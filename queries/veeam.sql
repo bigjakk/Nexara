@@ -152,9 +152,11 @@ WHERE veeam_server_id = $1
   AND bucket >= $3
 ORDER BY bucket;
 
--- name: UpsertVeeamJob :exec
+-- name: UpsertVeeamJob :one
 -- platform_id is deliberately absent from the UPDATE below: it is derived from
--- sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh.
+-- sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh. So
+-- are guests_count and guests_session_id (SetVeeamJobGuests); the run the count
+-- came from is returned, so the caller counts each run once.
 INSERT INTO veeam_jobs (
     veeam_server_id, veeam_id, name, job_type, workload, description,
     status, last_result, last_run, next_run, next_run_policy,
@@ -186,7 +188,20 @@ DO UPDATE SET
     processed_size = EXCLUDED.processed_size,
     read_size = EXCLUDED.read_size,
     transferred_size = EXCLUDED.transferred_size,
-    last_seen_at = now();
+    last_seen_at = now()
+RETURNING guests_session_id;
+
+-- name: SetVeeamJobGuests :exec
+-- How many guests the job's last finished run processed, and that run
+-- (countJobGuests). Only a whole run (Success or Warning) replaces the count: a
+-- failed or stopped one lists only the guests it reached, so it fills an empty
+-- count if it reached any, and no count (a run Veeam no longer has) keeps the
+-- one before.
+UPDATE veeam_jobs
+SET guests_count = CASE WHEN sqlc.arg('whole')::boolean THEN sqlc.narg('guests_count')
+                        ELSE COALESCE(guests_count, NULLIF(sqlc.narg('guests_count'), 0)) END,
+    guests_session_id = sqlc.arg('guests_session_id')::uuid
+WHERE veeam_server_id = sqlc.arg('veeam_server_id') AND veeam_id = sqlc.arg('veeam_id');
 
 -- name: DeriveVeeamJobPlatforms :exec
 -- Job states carry no platformId; sessions are the only bridge. STICKY by

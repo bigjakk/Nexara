@@ -1531,10 +1531,12 @@ type VeeamJob struct {
 	ReadSize        int64  `json:"read_size"`
 	TransferredSize int64  `json:"transferred_size"`
 	// DERIVED from sessions and STICKY — job states carry no platformId, sessions are the only bridge. Once set it is never cleared: session retention pruning would otherwise silently un-attribute a job and drop it out of a cluster-scoped user's view with nothing to explain why
-	PlatformID pgtype.UUID `json:"platform_id"`
-	LastSeenAt time.Time   `json:"last_seen_at"`
-	CreatedAt  time.Time   `json:"created_at"`
-	UpdatedAt  time.Time   `json:"updated_at"`
+	PlatformID      pgtype.UUID `json:"platform_id"`
+	LastSeenAt      time.Time   `json:"last_seen_at"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+	GuestsCount     pgtype.Int4 `json:"guests_count"`
+	GuestsSessionID pgtype.UUID `json:"guests_session_id"`
 }
 
 // Maps a Veeam platformId (one Proxmox connection) to a Nexara cluster. The join that makes every other Veeam table cluster-scopable for RBAC

@@ -76,6 +76,22 @@ describe("VeeamJobTable", () => {
     expect(screen.queryByText("N/A")).not.toBeInTheDocument();
   });
 
+  // Veeam's objects_count is 1 for a job on a whole resource pool.
+  it("counts guests from the last run, not Veeam's objects_count", () => {
+    const { rerender } = renderWithProviders(
+      <VeeamJobTable
+        serverId="srv-1"
+        jobs={[job({ objects_count: 1, guests_count: 4 })]}
+      />,
+    );
+    expect(screen.getByRole("cell", { name: "4" })).toBeInTheDocument();
+
+    rerender(
+      <VeeamJobTable serverId="srv-1" jobs={[job({ guests_count: null })]} />,
+    );
+    expect(screen.getByRole("cell", { name: "-" })).toBeInTheDocument();
+  });
+
   it("shows a progress bar only while a job is running", () => {
     const { rerender } = renderWithProviders(
       <VeeamJobTable

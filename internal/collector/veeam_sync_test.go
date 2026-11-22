@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ type fakeVeeamQueries struct {
 	repositories  []db.UpsertVeeamRepositoryParams
 	repoMetrics   []db.InsertVeeamRepositoryMetricParams
 	jobs          []db.UpsertVeeamJobParams
+	jobGuests     []db.SetVeeamJobGuestsParams
 	objects       []db.UpsertVeeamBackupObjectParams
 	restorePoints []db.UpsertVeeamRestorePointParams
 	sessions      []db.UpsertVeeamSessionParams
@@ -182,10 +184,24 @@ func (q *fakeVeeamQueries) InsertVeeamRepositoryMetric(_ context.Context, arg db
 	return nil
 }
 
-func (q *fakeVeeamQueries) UpsertVeeamJob(_ context.Context, arg db.UpsertVeeamJobParams) error {
+func (q *fakeVeeamQueries) UpsertVeeamJob(_ context.Context, arg db.UpsertVeeamJobParams) (pgtype.UUID, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.jobs = append(q.jobs, arg)
+	// The run whose guests were counted last, as the row keeps it.
+	var counted pgtype.UUID
+	for _, g := range q.jobGuests {
+		if g.VeeamID == arg.VeeamID {
+			counted = pgtype.UUID{Bytes: g.GuestsSessionID, Valid: true}
+		}
+	}
+	return counted, nil
+}
+
+func (q *fakeVeeamQueries) SetVeeamJobGuests(_ context.Context, arg db.SetVeeamJobGuestsParams) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.jobGuests = append(q.jobGuests, arg)
 	return nil
 }
 
@@ -309,6 +325,8 @@ type fakeVeeamClient struct {
 	byID           map[string]veeam.Session
 	sessionErrByID map[string]error
 	sessionGets    []string
+	// tasks answers TaskSessions, by run.
+	tasks map[string][]veeam.TaskSession
 
 	reposErr    error
 	jobsErr     error
@@ -399,6 +417,12 @@ func (c *fakeVeeamClient) Session(_ context.Context, sessionID string) (*veeam.S
 		return nil, fmt.Errorf("%w: %s", veeam.ErrSessionNotFound, sessionID)
 	}
 	return &s, nil
+}
+
+func (c *fakeVeeamClient) TaskSessions(_ context.Context, sessionID string) ([]veeam.TaskSession, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.tasks[sessionID], nil
 }
 
 func (c *fakeVeeamClient) License(context.Context) (*veeam.License, error) {
@@ -545,6 +569,117 @@ func TestVeeamSync_Inventory(t *testing.T) {
 	}
 	if c.logouts != 1 {
 		t.Errorf("logouts = %d, want 1 — the token should not be left to expire", c.logouts)
+	}
+}
+
+// A job's Guests are counted from its last finished run, once per run (Veeam's
+// objectsCount is 1 for a job on a whole resource pool). Only a whole run
+// replaces the count; a run still going or a failed read waits for a later pass.
+func TestVeeamSync_CountsAJobsGuestsFromItsLastRun(t *testing.T) {
+	t.Parallel()
+	run, original := uuid.New(), uuid.New()
+	task := func(name, platform string) veeam.TaskSession {
+		return veeam.TaskSession{Type: veeam.BackupTaskType, Name: name, PlatformID: platform}
+	}
+	ended := func(result, from string) map[string]veeam.Session {
+		s := veeam.Session{ID: run.String(), State: "Stopped", PlatformID: testPlatformID, OriginalSessionID: from}
+		s.Result.Result = result
+		return map[string]veeam.Session{run.String(): s}
+	}
+	finished := map[string][]veeam.TaskSession{run.String(): {
+		task("web01", testPlatformID), task("WEB01", testPlatformID), task("db01", testPlatformID),
+		task("web02", uuid.NewString()), {Type: "Restore", Name: "web03", PlatformID: testPlatformID},
+	}}
+	for _, tc := range []struct {
+		name      string
+		session   string
+		byID      map[string]veeam.Session
+		tasks     map[string][]veeam.TaskSession
+		readErr   error
+		wantAsks  int // across two passes
+		wantSet   bool
+		wantCount pgtype.Int4
+		wantWhole bool
+	}{
+		{"a finished run", run.String(), ended("Success", run.String()), finished, nil, 1, true, pgtype.Int4{Int32: 2, Valid: true}, true},
+		{"a retry, with the run it retried", run.String(), ended("Success", original.String()), map[string][]veeam.TaskSession{
+			run.String():      {task("db01", testPlatformID)},
+			original.String(): {task("web01", testPlatformID), task("db01", testPlatformID), task("app01", testPlatformID)},
+		}, nil, 1, true, pgtype.Int4{Int32: 3, Valid: true}, true},
+		{"a failed or stopped run", run.String(), ended("Failed", run.String()), map[string][]veeam.TaskSession{
+			run.String(): {task("db01", testPlatformID)},
+		}, nil, 1, true, pgtype.Int4{Int32: 1, Valid: true}, false},
+		{"a run still going", run.String(), map[string]veeam.Session{run.String(): {ID: run.String(), State: "Working"}}, finished, nil, 2, false, pgtype.Int4{}, false},
+		{"a run Veeam no longer has", run.String(), nil, nil, nil, 1, true, pgtype.Int4{}, false},
+		{"a failed read", run.String(), ended("Success", run.String()), finished, errors.New("connection reset"), 2, false, pgtype.Int4{}, false},
+		{"a job that never ran", uuid.Nil.String(), nil, nil, nil, 0, false, pgtype.Int4{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			q := &fakeVeeamQueries{servers: []db.VeeamServer{testVeeamServer(t)}}
+			c := &fakeVeeamClient{
+				jobs: []veeam.JobState{{ID: testJobID, Name: "Daily-Backup", Type: veeam.ProxmoxJobType,
+					Status: "Stopped", ObjectsCount: 1, SessionID: tc.session}},
+				byID:  tc.byID,
+				tasks: tc.tasks,
+			}
+			if tc.readErr != nil {
+				c.sessionErrByID = map[string]error{run.String(): tc.readErr}
+			}
+			syncer := newVeeamTestSyncer(t, q, c)
+
+			syncer.SyncInventory(context.Background())
+			syncer.SyncInventory(context.Background())
+
+			if len(c.sessionGets) != tc.wantAsks {
+				t.Errorf("asked about the run %d times, want %d", len(c.sessionGets), tc.wantAsks)
+			}
+			var want []db.SetVeeamJobGuestsParams
+			if tc.wantSet {
+				jobID, _ := parseUUID(testJobID)
+				want = []db.SetVeeamJobGuestsParams{{Whole: tc.wantWhole, GuestsCount: tc.wantCount, GuestsSessionID: run,
+					VeeamServerID: q.servers[0].ID, VeeamID: jobID}}
+			}
+			if !slices.Equal(q.jobGuests, want) {
+				t.Errorf("guests stored %+v, want %+v", q.jobGuests, want)
+			}
+		})
+	}
+}
+
+// The count leaves the pass its margin: with less time left than that, it asks
+// nothing.
+func TestVeeamSync_GuestCountLeavesThePassItsMargin(t *testing.T) {
+	t.Parallel()
+	c := &fakeVeeamClient{}
+	syncer := newVeeamTestSyncer(t, &fakeVeeamQueries{}, c)
+	ctx, cancel := context.WithTimeout(context.Background(), veeamGuestCountMargin/2)
+	defer cancel()
+
+	syncer.countJobGuests(ctx, testVeeamServer(t), c, []uncountedRun{{job: uuid.New(), run: uuid.New()}})
+
+	if len(c.sessionGets) != 0 {
+		t.Errorf("asked about %d runs with less than the margin left, want none", len(c.sessionGets))
+	}
+}
+
+// An unreachable server ends the counting at its first job, and the pass that
+// stored the catalog still succeeds.
+func TestVeeamSync_GuestCountStopsWhenVeeamIsUnreachable(t *testing.T) {
+	t.Parallel()
+	q := &fakeVeeamQueries{servers: []db.VeeamServer{testVeeamServer(t)}}
+	c := &fakeVeeamClient{sessionErrByID: map[string]error{}}
+	for range 2 {
+		run := uuid.NewString()
+		c.jobs = append(c.jobs, veeam.JobState{ID: uuid.NewString(), Name: "Daily-Backup", Type: veeam.ProxmoxJobType, SessionID: run})
+		c.sessionErrByID[run] = fmt.Errorf("%w: dial tcp: i/o timeout", veeam.ErrUnreachable)
+	}
+	syncer := newVeeamTestSyncer(t, q, c)
+
+	syncer.SyncInventory(context.Background())
+
+	if len(c.sessionGets) != 1 || len(q.syncSuccesses) != 1 || len(q.syncErrors) != 0 {
+		t.Errorf("asked %d times, %d successes, %d errors; want 1, 1, 0", len(c.sessionGets), len(q.syncSuccesses), len(q.syncErrors))
 	}
 }
 

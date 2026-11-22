@@ -290,6 +290,10 @@ type veeamJobResponse struct {
 	// handle on the latest run of a job that is not currently running, and so
 	// the one the per-guest breakdown opens for a finished job.
 	LastSessionID string `json:"last_session_id"`
+	// GuestsCount is how many guests the job's last finished run processed,
+	// null until Nexara has counted one. ObjectsCount is Veeam's count of what
+	// the job includes, where a resource pool is one.
+	GuestsCount *int32 `json:"guests_count"`
 }
 
 // ListJobs handles GET /api/v1/veeam-servers/:id/jobs.
@@ -347,6 +351,9 @@ func (h *VeeamHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error {
 			// the wire from a server the operator chose.
 			RunningSessionID:    j.RunningSessionID,
 			RunningSessionState: auditSafe(j.RunningSessionState),
+		}
+		if j.GuestsCount.Valid {
+			row.GuestsCount = &j.GuestsCount.Int32
 		}
 		if j.LastSessionID.Valid {
 			row.LastSessionID = uuid.UUID(j.LastSessionID.Bytes).String()

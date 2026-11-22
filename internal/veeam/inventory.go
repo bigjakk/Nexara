@@ -299,6 +299,9 @@ type Session struct {
 	Progress     Progress      `json:"progress"`
 	Result       SessionResult `json:"result"`
 	InitiatedBy  string        `json:"initiatedBy"`
+	// OriginalSessionID is the run a retry retried; a run's own id otherwise
+	// (every one of 200 captured runs).
+	OriginalSessionID string `json:"originalSessionId"`
 	// ProgressPercent duplicates Progress.ProgressPercent at the top level;
 	// both are present on real payloads.
 	ProgressPercent int `json:"progressPercent"`

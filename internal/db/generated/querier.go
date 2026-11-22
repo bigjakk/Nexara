@@ -3427,6 +3427,12 @@ type Querier interface {
 	// here rather than passed in, so a caller cannot supply one that does not
 	// match the guest they named.
 	SetVeeamBackupObjectGuest(ctx context.Context, arg SetVeeamBackupObjectGuestParams) (VeeamBackupObject, error)
+	// How many guests the job's last finished run processed, and that run
+	// (countJobGuests). Only a whole run (Success or Warning) replaces the count: a
+	// failed or stopped one lists only the guests it reached, so it fills an empty
+	// count if it reached any, and no count (a run Veeam no longer has) keeps the
+	// one before.
+	SetVeeamJobGuests(ctx context.Context, arg SetVeeamJobGuestsParams) error
 	// SetVeeamPlatformCluster attaches (or, with NULL, detaches) a Proxmox
 	// connection from a Nexara cluster. This is the operator-confirmed mapping
 	// every cluster-scoped Veeam permission resolves through, which is why it is
@@ -3780,8 +3786,10 @@ type Querier interface {
 	// fields, exactly as veeam_jobs.platform_id does.
 	UpsertVeeamInfrastructure(ctx context.Context, arg UpsertVeeamInfrastructureParams) error
 	// platform_id is deliberately absent from the UPDATE below: it is derived from
-	// sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh.
-	UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) error
+	// sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh. So
+	// are guests_count and guests_session_id (SetVeeamJobGuests); the run the count
+	// came from is returned, so the caller counts each run once.
+	UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) (pgtype.UUID, error)
 	// cluster_id is set ONLY on first discovery, and only when the install has
 	// exactly one active cluster — there is then no second cluster whose data a
 	// wrong guess could expose.

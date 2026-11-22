@@ -839,7 +839,7 @@ func (q *Queries) GetVeeamGuestProtection(ctx context.Context, arg GetVeeamGuest
 
 const getVeeamJobByVeeamID = `-- name: GetVeeamJobByVeeamID :one
 
-SELECT id, veeam_server_id, veeam_id, name, job_type, workload, description, status, last_result, last_run, next_run, next_run_policy, repository_veeam_id, repository_name, objects_count, last_session_id, progress_percent, bottleneck, duration, processing_rate, processed_size, read_size, transferred_size, platform_id, last_seen_at, created_at, updated_at FROM veeam_jobs WHERE veeam_server_id = $1 AND veeam_id = $2
+SELECT id, veeam_server_id, veeam_id, name, job_type, workload, description, status, last_result, last_run, next_run, next_run_policy, repository_veeam_id, repository_name, objects_count, last_session_id, progress_percent, bottleneck, duration, processing_rate, processed_size, read_size, transferred_size, platform_id, last_seen_at, created_at, updated_at, guests_count, guests_session_id FROM veeam_jobs WHERE veeam_server_id = $1 AND veeam_id = $2
 `
 
 type GetVeeamJobByVeeamIDParams struct {
@@ -887,6 +887,8 @@ func (q *Queries) GetVeeamJobByVeeamID(ctx context.Context, arg GetVeeamJobByVee
 		&i.LastSeenAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.GuestsCount,
+		&i.GuestsSessionID,
 	)
 	return i, err
 }
@@ -1419,7 +1421,7 @@ func (q *Queries) ListVeeamInfrastructureGuestsForCluster(ctx context.Context, c
 }
 
 const listVeeamJobsByServer = `-- name: ListVeeamJobsByServer :many
-SELECT j.id, j.veeam_server_id, j.veeam_id, j.name, j.job_type, j.workload, j.description, j.status, j.last_result, j.last_run, j.next_run, j.next_run_policy, j.repository_veeam_id, j.repository_name, j.objects_count, j.last_session_id, j.progress_percent, j.bottleneck, j.duration, j.processing_rate, j.processed_size, j.read_size, j.transferred_size, j.platform_id, j.last_seen_at, j.created_at, j.updated_at,
+SELECT j.id, j.veeam_server_id, j.veeam_id, j.name, j.job_type, j.workload, j.description, j.status, j.last_result, j.last_run, j.next_run, j.next_run_policy, j.repository_veeam_id, j.repository_name, j.objects_count, j.last_session_id, j.progress_percent, j.bottleneck, j.duration, j.processing_rate, j.processed_size, j.read_size, j.transferred_size, j.platform_id, j.last_seen_at, j.created_at, j.updated_at, j.guests_count, j.guests_session_id,
        COALESCE(s.veeam_id::text, '')::text AS running_session_id,
        COALESCE(s.state, '')::text          AS running_session_state
 FROM veeam_jobs j
@@ -1465,6 +1467,8 @@ type ListVeeamJobsByServerRow struct {
 	LastSeenAt          time.Time          `json:"last_seen_at"`
 	CreatedAt           time.Time          `json:"created_at"`
 	UpdatedAt           time.Time          `json:"updated_at"`
+	GuestsCount         pgtype.Int4        `json:"guests_count"`
+	GuestsSessionID     pgtype.UUID        `json:"guests_session_id"`
 	RunningSessionID    string             `json:"running_session_id"`
 	RunningSessionState string             `json:"running_session_state"`
 }
@@ -1525,6 +1529,8 @@ func (q *Queries) ListVeeamJobsByServer(ctx context.Context, veeamServerID uuid.
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.GuestsCount,
+			&i.GuestsSessionID,
 			&i.RunningSessionID,
 			&i.RunningSessionState,
 		); err != nil {
@@ -2527,6 +2533,38 @@ func (q *Queries) SetVeeamBackupObjectGuest(ctx context.Context, arg SetVeeamBac
 	return i, err
 }
 
+const setVeeamJobGuests = `-- name: SetVeeamJobGuests :exec
+UPDATE veeam_jobs
+SET guests_count = CASE WHEN $1::boolean THEN $2
+                        ELSE COALESCE(guests_count, NULLIF($2, 0)) END,
+    guests_session_id = $3::uuid
+WHERE veeam_server_id = $4 AND veeam_id = $5
+`
+
+type SetVeeamJobGuestsParams struct {
+	Whole           bool        `json:"whole"`
+	GuestsCount     pgtype.Int4 `json:"guests_count"`
+	GuestsSessionID uuid.UUID   `json:"guests_session_id"`
+	VeeamServerID   uuid.UUID   `json:"veeam_server_id"`
+	VeeamID         uuid.UUID   `json:"veeam_id"`
+}
+
+// How many guests the job's last finished run processed, and that run
+// (countJobGuests). Only a whole run (Success or Warning) replaces the count: a
+// failed or stopped one lists only the guests it reached, so it fills an empty
+// count if it reached any, and no count (a run Veeam no longer has) keeps the
+// one before.
+func (q *Queries) SetVeeamJobGuests(ctx context.Context, arg SetVeeamJobGuestsParams) error {
+	_, err := q.db.Exec(ctx, setVeeamJobGuests,
+		arg.Whole,
+		arg.GuestsCount,
+		arg.GuestsSessionID,
+		arg.VeeamServerID,
+		arg.VeeamID,
+	)
+	return err
+}
+
 const setVeeamPlatformCluster = `-- name: SetVeeamPlatformCluster :one
 UPDATE veeam_platforms
 SET cluster_id = $3
@@ -2907,7 +2945,7 @@ func (q *Queries) UpsertVeeamInfrastructure(ctx context.Context, arg UpsertVeeam
 	return err
 }
 
-const upsertVeeamJob = `-- name: UpsertVeeamJob :exec
+const upsertVeeamJob = `-- name: UpsertVeeamJob :one
 INSERT INTO veeam_jobs (
     veeam_server_id, veeam_id, name, job_type, workload, description,
     status, last_result, last_run, next_run, next_run_policy,
@@ -2940,6 +2978,7 @@ DO UPDATE SET
     read_size = EXCLUDED.read_size,
     transferred_size = EXCLUDED.transferred_size,
     last_seen_at = now()
+RETURNING guests_session_id
 `
 
 type UpsertVeeamJobParams struct {
@@ -2968,9 +3007,11 @@ type UpsertVeeamJobParams struct {
 }
 
 // platform_id is deliberately absent from the UPDATE below: it is derived from
-// sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh.
-func (q *Queries) UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) error {
-	_, err := q.db.Exec(ctx, upsertVeeamJob,
+// sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh. So
+// are guests_count and guests_session_id (SetVeeamJobGuests); the run the count
+// came from is returned, so the caller counts each run once.
+func (q *Queries) UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) (pgtype.UUID, error) {
+	row := q.db.QueryRow(ctx, upsertVeeamJob,
 		arg.VeeamServerID,
 		arg.VeeamID,
 		arg.Name,
@@ -2994,7 +3035,9 @@ func (q *Queries) UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) 
 		arg.ReadSize,
 		arg.TransferredSize,
 	)
-	return err
+	var guests_session_id pgtype.UUID
+	err := row.Scan(&guests_session_id)
+	return guests_session_id, err
 }
 
 const upsertVeeamPlatform = `-- name: UpsertVeeamPlatform :exec

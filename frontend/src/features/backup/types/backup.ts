@@ -467,7 +467,10 @@ export interface VeeamJob {
   next_run: string | null;
   next_run_policy: string;
   repository_name: string;
+  /** Veeam's count of what the job includes: a resource pool is one. */
   objects_count: number;
+  /** The guests the last finished run processed; null until one is counted. */
+  guests_count: number | null;
   progress_percent: number;
   /** Veeam's own bottleneck analysis: Source/Target/Network/Proxy/NotDefined. */
   bottleneck: string;

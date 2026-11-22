@@ -196,8 +196,10 @@ const COLUMNS: ColumnDef<VeeamJob, JobSortKey, JobCtx>[] = [
     label: "Guests",
     width: 80,
     align: "right",
-    sortValue: (job) => job.objects_count,
-    cell: (job) => job.objects_count,
+    // Counted by Nexara from the last finished run: Veeam's objects_count
+    // is what the job includes, so a job on a resource pool reads 1.
+    sortValue: (job) => job.guests_count,
+    cell: (job) => job.guests_count ?? "-",
   },
   {
     key: "actions",

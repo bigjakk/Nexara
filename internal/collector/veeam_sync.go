@@ -108,7 +108,8 @@ type VeeamSyncQueries interface {
 	InsertVeeamRepositoryMetric(ctx context.Context, arg db.InsertVeeamRepositoryMetricParams) error
 
 	CountVeeamJobsByServer(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
-	UpsertVeeamJob(ctx context.Context, arg db.UpsertVeeamJobParams) error
+	UpsertVeeamJob(ctx context.Context, arg db.UpsertVeeamJobParams) (pgtype.UUID, error)
+	SetVeeamJobGuests(ctx context.Context, arg db.SetVeeamJobGuestsParams) error
 	DeleteStaleVeeamJobs(ctx context.Context, arg db.DeleteStaleVeeamJobsParams) error
 	DeriveVeeamJobPlatforms(ctx context.Context, veeamServerID uuid.UUID) error
 
@@ -144,6 +145,7 @@ type VeeamClient interface {
 	RestorePointsForObject(ctx context.Context, objectID string) ([]veeam.RestorePoint, error)
 	Sessions(ctx context.Context, since time.Time, limit int) ([]veeam.Session, error)
 	Session(ctx context.Context, sessionID string) (*veeam.Session, error)
+	TaskSessions(ctx context.Context, sessionID string) ([]veeam.TaskSession, error)
 	ServerInfo(ctx context.Context) (*veeam.ServerInfo, error)
 	License(ctx context.Context) (*veeam.License, error)
 	Logout(ctx context.Context) error
@@ -438,6 +440,9 @@ func (v *VeeamSyncer) syncServerInventory(ctx context.Context, server db.VeeamSe
 	// as a VBR server took to finish loading its catalog.
 	v.correlate(ctx, server)
 
+	// After everything else that reads Veeam, as it may spend its own minute.
+	v.countJobGuests(ctx, server, client, res.uncounted)
+
 	// The prune is gated on the SAME verdict as the sweeps, not merely on the
 	// pass not erroring. A pass that refused to sweep because the catalog came
 	// back empty touched no restore points either — so pruning on last_seen_at
@@ -640,6 +645,8 @@ type passResult struct {
 	// refusedSweep records that at least one section declined to prune. It
 	// suppresses the restore-point prune for the same reason.
 	refusedSweep bool
+	// uncounted are the jobs whose last run countJobGuests counts.
+	uncounted []uncountedRun
 }
 
 func (r *passResult) warn(format string, args ...any) {
@@ -740,7 +747,7 @@ func (v *VeeamSyncer) syncJobs(ctx context.Context, server db.VeeamServer, clien
 			continue
 		}
 
-		if err := v.queries.UpsertVeeamJob(ctx, db.UpsertVeeamJobParams{
+		counted, err := v.queries.UpsertVeeamJob(ctx, db.UpsertVeeamJobParams{
 			VeeamServerID:     server.ID,
 			VeeamID:           veeamID,
 			Name:              j.Name,
@@ -763,10 +770,14 @@ func (v *VeeamSyncer) syncJobs(ctx context.Context, server db.VeeamServer, clien
 			ProcessedSize:     j.SessionProgress.ProcessedSize,
 			ReadSize:          j.SessionProgress.ReadSize,
 			TransferredSize:   j.SessionProgress.TransferredSize,
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("upsert job %s: %w", j.Name, err)
 		}
 		stored++
+		if run, ok := parseUUID(j.SessionID); ok && run != uuid.Nil && (!counted.Valid || uuid.UUID(counted.Bytes) != run) {
+			res.uncounted = append(res.uncounted, uncountedRun{job: veeamID, run: run, name: j.Name})
+		}
 	}
 
 	if !v.shouldSweep(server, res, "backup jobs", stored, int(existing)) {
@@ -776,6 +787,105 @@ func (v *VeeamSyncer) syncJobs(ctx context.Context, server db.VeeamServer, clien
 		VeeamServerID: server.ID,
 		GraceSeconds:  v.sweepGraceSeconds(),
 	})
+}
+
+// uncountedRun is a job whose last run's guests are not counted yet.
+type uncountedRun struct {
+	job, run uuid.UUID
+	name     string
+}
+
+// veeamGuestCountTimeout bounds countJobGuests, so a VBR slow to answer for
+// runs delays the counts and nothing else. It also stops veeamGuestCountMargin
+// short of the pass's own deadline, for the prune and the change event after it.
+const (
+	veeamGuestCountTimeout = time.Minute
+	veeamGuestCountMargin  = 15 * time.Second
+)
+
+// countJobGuests records how many guests each job's last finished run
+// processed: Veeam's objectsCount counts what the job includes, so a job on a
+// resource pool reads 1. Last in the pass and never fatal; a run that cannot
+// be read is counted on a later pass, and a broken credential or an
+// unreachable server ends the batch, as in reconcileUnfinishedSessions.
+func (v *VeeamSyncer) countJobGuests(ctx context.Context, server db.VeeamServer, client VeeamClient, runs []uncountedRun) {
+	budget := veeamGuestCountTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)-veeamGuestCountMargin)
+	}
+	if len(runs) == 0 || budget <= 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	for _, r := range runs {
+		count, done, err := countRun(ctx, client, r.run)
+		if err != nil {
+			v.logger.Warn("veeam sync: counting a job's guests failed; it is counted on a later pass",
+				"veeam_server_id", server.ID, "name", r.name, "error", err)
+			if errors.Is(err, veeam.ErrAuthFailed) || errors.Is(err, veeam.ErrUnreachable) || ctx.Err() != nil {
+				return
+			}
+			continue
+		}
+		if !done {
+			continue
+		}
+		if err := v.queries.SetVeeamJobGuests(ctx, db.SetVeeamJobGuestsParams{
+			VeeamServerID: server.ID, VeeamID: r.job, GuestsSessionID: r.run,
+			GuestsCount: count.n, Whole: count.whole,
+		}); err != nil {
+			v.logger.Warn("veeam sync: storing a job's guest count failed",
+				"veeam_server_id", server.ID, "name", r.name, "error", err)
+		}
+	}
+}
+
+// runCount is what one run says about its job's guests: n, if anything, and
+// whether the run reached every guest, so that n replaces the job's count.
+type runCount struct {
+	n     pgtype.Int4
+	whole bool
+}
+
+// countRun counts the distinct guests among a stopped run's backup tasks on
+// its platform. done is false while it runs: a running run lists no tasks yet.
+// Tasks are listed as they finish, so only a run that succeeded, or warned, is
+// whole; a run Veeam no longer has says nothing. A retry counts the run it
+// retried too, which saw every guest.
+func countRun(ctx context.Context, client VeeamClient, runID uuid.UUID) (count runCount, done bool, err error) {
+	run, err := client.Session(ctx, runID.String())
+	if errors.Is(err, veeam.ErrSessionNotFound) {
+		return runCount{}, true, nil
+	}
+	if err != nil {
+		return runCount{}, false, err
+	}
+	if run.State != "Stopped" {
+		return runCount{}, false, nil
+	}
+	runs := []uuid.UUID{runID}
+	if original, ok := parseUUID(run.OriginalSessionID); ok && original != uuid.Nil && original != runID {
+		runs = append(runs, original)
+	}
+	platform, onePlatform := parseUUID(run.PlatformID)
+	guests := map[string]struct{}{}
+	for _, id := range runs {
+		tasks, err := client.TaskSessions(ctx, id.String())
+		if err != nil {
+			return runCount{}, false, err
+		}
+		for _, t := range tasks {
+			if taskPlatform, ok := parseUUID(t.PlatformID); !t.IsBackup() || (onePlatform && (!ok || taskPlatform != platform)) {
+				continue
+			}
+			guests[strings.ToLower(t.Name)] = struct{}{}
+		}
+	}
+	return runCount{
+		n:     pgtype.Int4{Int32: int32(len(guests)), Valid: true}, //nolint:gosec // bounded by maxInventoryRows
+		whole: run.Result.Result == "Success" || run.Result.Result == "Warning",
+	}, true, nil
 }
 
 // syncBackupObjects converges backup objects and their restore points.

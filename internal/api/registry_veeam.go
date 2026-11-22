@@ -341,6 +341,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Method: fiber.MethodGet,
 		Path:   veeamScope + "/:id/jobs",
 		Description: "List the server's Proxmox backup jobs with their last result and progress. " +
+			"guests_count is how many guests a job's last finished run processed (null until one is " +
+			"counted); objects_count is Veeam's count of what the job includes, where a resource pool is one. " +
 			"Filtered rather than gated: a job appears only when the caller holds view:veeam on the " +
 			"cluster its Veeam platform maps to, and a job that has never run has no platform yet — so " +
 			"it needs the instance-wide grant.",

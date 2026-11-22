@@ -1399,7 +1399,7 @@ Job control needs **`execute:veeam`**, which is separate from `manage:veeam`. Th
 
 The server's tabs are **Jobs**, **Runs**, **Repositories**, **Clusters**, **Orphaned** and **Servers**.
 
-From **Jobs** you can **start** and **stop** a run, and **enable** or **disable** a job's schedule. **Runs** lists the sessions; open one to see its per-guest **tasks**, which is what names *which* guest in a job failed rather than showing the job as a single red row. Session logs are read live from Veeam on demand rather than stored, so an empty log is the normal result for a run that was killed.
+From **Jobs** you can **start** and **stop** a run, and **enable** or **disable** a job's schedule. A job's **Guests** are the guests its last finished run processed, counted from that run's tasks (a run that failed or was stopped counts only while the job has no count): Veeam's own figure counts what the job includes, so a whole resource pool is one. A job with no counted run reads `-`. **Runs** lists the sessions; open one to see its per-guest **tasks**, which is what names *which* guest in a job failed rather than showing the job as a single red row. Session logs are read live from Veeam on demand rather than stored, so an empty log is the normal result for a run that was killed.
 
 Job control has its own rate limit (30/min per IP), deliberately separate from and looser than the 10/min budget shared by add/edit/test — an afternoon of ordinary job control should not lock you out of registering a server.
 
