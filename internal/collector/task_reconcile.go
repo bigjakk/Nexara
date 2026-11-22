@@ -149,7 +149,21 @@ func taskEndTime(ctx context.Context, client ProxmoxClient, node string, row db.
 // first decides the stored text. Where that mattered — the cross-cluster
 // migration die message, which the orchestrator scrubs and this pass cannot —
 // it is settled by keeping the row out of the caller's SELECT entirely.
+//
+// A task that failed (not one that vanished) first gets its entry back in the
+// Activity feed, in case it was filed routine (routineTask). First, so a pass
+// that stops between the two leaves the row running for the next one to retry.
 func (s *Syncer) finalizeTask(ctx context.Context, cluster db.Cluster, upid, status, exitStatus string, finishedAt time.Time) {
+	if status == "failed" && exitStatus != vanishedExitStatus {
+		if err := s.queries.ShowFailedRoutineTask(ctx, db.ShowFailedRoutineTaskParams{ClusterID: cluster.ID, Upid: upid}); err != nil {
+			s.logger.Warn("task reconcile: could not show a failed task in Activity; it stays running until the next pass",
+				"cluster_id", cluster.ID,
+				"upid", upid,
+				"error", err,
+			)
+			return
+		}
+	}
 	n, err := s.queries.ReconcileTaskHistory(ctx, db.ReconcileTaskHistoryParams{
 		Upid:       upid,
 		Status:     status,

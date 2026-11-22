@@ -188,6 +188,7 @@ type SyncQueries interface {
 	// Task reconcile
 	ListRunningTaskHistoryByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.TaskHistory, error)
 	ReconcileTaskHistory(ctx context.Context, arg db.ReconcileTaskHistoryParams) (int64, error)
+	ShowFailedRoutineTask(ctx context.Context, arg db.ShowFailedRoutineTaskParams) error
 	// Changes to the cluster page's objects (replication jobs, Ceph OSDs and pools)
 	MarkClusterObjectBaseline(ctx context.Context, arg db.MarkClusterObjectBaselineParams) error
 	InsertClusterObjectChange(ctx context.Context, arg db.InsertClusterObjectChangeParams) error

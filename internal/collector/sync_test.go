@@ -64,6 +64,8 @@ type mockQueries struct {
 
 	runningTasks   []db.TaskHistory
 	reconcileCalls []db.ReconcileTaskHistoryParams
+	showFailed     []db.ShowFailedRoutineTaskParams
+	showFailedErr  error // when set, ShowFailedRoutineTask fails
 	classifyCalls  []db.ClassifyGuestStatusChangesParams
 	// The cluster page's objects: the baselines marked, the changes recorded
 	// and the classification passes asked for.
@@ -655,6 +657,11 @@ func (m *mockQueries) ListRunningTaskHistoryByCluster(_ context.Context, _ uuid.
 func (m *mockQueries) ReconcileTaskHistory(_ context.Context, arg db.ReconcileTaskHistoryParams) (int64, error) {
 	m.reconcileCalls = append(m.reconcileCalls, arg)
 	return 1, nil
+}
+
+func (m *mockQueries) ShowFailedRoutineTask(_ context.Context, arg db.ShowFailedRoutineTaskParams) error {
+	m.showFailed = append(m.showFailed, arg)
+	return m.showFailedErr
 }
 
 func (m *mockQueries) MarkClusterObjectBaseline(_ context.Context, arg db.MarkClusterObjectBaselineParams) error {

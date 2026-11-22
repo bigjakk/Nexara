@@ -171,7 +171,7 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 }
 
 const insertAuditLogWithSource = `-- name: InsertAuditLogWithSource :exec
-INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action, details, source, created_at, vmid)
+INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action, details, source, created_at, vmid, routine)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
     CASE
         WHEN $6::jsonb->>'vmid' ~ '^[0-9]{1,9}$'
@@ -182,7 +182,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
             THEN $4::int
         WHEN $7 = 'nexara' AND $3 IN ('vm', 'container', 'vm_folder_membership')
             THEN (SELECT v.vmid FROM vms v WHERE v.id::text = $4)
-    END)
+    END,
+    $9)
 `
 
 type InsertAuditLogWithSourceParams struct {
@@ -194,8 +195,10 @@ type InsertAuditLogWithSourceParams struct {
 	Details      json.RawMessage `json:"details"`
 	Source       string          `json:"source"`
 	CreatedAt    time.Time       `json:"created_at"`
+	Routine      bool            `json:"routine"`
 }
 
+// routine ($9) as in InsertAuditLog.
 func (q *Queries) InsertAuditLogWithSource(ctx context.Context, arg InsertAuditLogWithSourceParams) error {
 	_, err := q.db.Exec(ctx, insertAuditLogWithSource,
 		arg.ClusterID,
@@ -206,6 +209,7 @@ func (q *Queries) InsertAuditLogWithSource(ctx context.Context, arg InsertAuditL
 		arg.Details,
 		arg.Source,
 		arg.CreatedAt,
+		arg.Routine,
 	)
 	return err
 }
@@ -510,7 +514,8 @@ WITH feed AS (
   (SELECT a.id
    FROM task_history th
    JOIN audit_log a ON (a.details->>'upid') = th.upid AND a.cluster_id = th.cluster_id
-   WHERE th.started_at > now() - interval '7 days'
+   WHERE NOT a.routine
+     AND th.started_at > now() - interval '7 days'
      AND ((th.status = 'running'
            AND NOT EXISTS (SELECT 1 FROM nodes n
                            WHERE n.cluster_id = th.cluster_id AND n.name = th.node AND n.status = 'offline'))
@@ -596,9 +601,9 @@ type ListRecentAuditLogEnrichedRow struct {
 // but not the check that the cluster exists.
 //
 // A routine entry (000158: a scheduled LDAP sync or a daily memory read nobody
-// needs to hear of) is left out before the LIMIT, so an hourly sync takes none of
-// the 50 places. The audit log keeps it. The task arm needs no such clause: only
-// an entry with a UPID joins it, and no routine entry has one.
+// needs to hear of, 000159: a package-list refresh that has not failed) is left
+// out before the LIMIT, so an hourly sync takes none of the 50 places, and out of
+// the task arm, which would show a refresh while it runs. The audit log keeps it.
 // A row that names its guest by VMID only (a backup, a restore over an existing
 // guest, a console token, a guest-tools policy): the cluster's guest with that
 // VMID now, if Nexara already knew it when the row was written. A guest first
@@ -647,4 +652,22 @@ func (q *Queries) ListRecentAuditLogEnriched(ctx context.Context, accessibleClus
 		return nil, err
 	}
 	return items, nil
+}
+
+const showFailedRoutineTask = `-- name: ShowFailedRoutineTask :exec
+UPDATE audit_log SET routine = false
+WHERE cluster_id = $1::uuid AND details->>'upid' = $2::text AND routine
+`
+
+type ShowFailedRoutineTaskParams struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Upid      string    `json:"upid"`
+}
+
+// ShowFailedRoutineTask puts the routine entry of a task that failed back in the
+// Activity feed: a task is filed routine while it runs (the collector's
+// routineTask), and stays so unless it fails. idx_audit_log_upid serves it.
+func (q *Queries) ShowFailedRoutineTask(ctx context.Context, arg ShowFailedRoutineTaskParams) error {
+	_, err := q.db.Exec(ctx, showFailedRoutineTask, arg.ClusterID, arg.Upid)
+	return err
 }

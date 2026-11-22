@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	gen "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -25,9 +26,9 @@ const (
 
 // TestRecentFeed_KeepsLongTasks protects the activity drawer: a task's entry is
 // written when it starts, so a long one must survive 50 newer entries, and only
-// for callers scoped to its cluster; a routine entry is never shown and takes no
-// place. Not parallel: it seeds the shared database.
-// Skipped unless NEXARA_TEST_DB_URL names a throwaway database.
+// for callers scoped to its cluster; a routine entry takes no place and is not
+// shown, even for a running task, until ShowFailedRoutineTask. Not parallel: it
+// seeds the shared database. Skipped unless NEXARA_TEST_DB_URL names a throwaway one.
 func TestRecentFeed_KeepsLongTasks(t *testing.T) {
 	env := setupMigration(t)
 	defer env.Cleanup()
@@ -144,6 +145,26 @@ func TestRecentFeed_KeepsLongTasks(t *testing.T) {
 	}
 
 	queries := gen.New(pool)
+
+	// A package-list refresh filed routine by the sourced insert, its task still
+	// running: older than the 50 newest, so only the task arm could bring it in.
+	const refreshUPID = "UPID:recent-feed-test:refresh"
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO task_history (cluster_id, user_id, upid, status, started_at)
+		 VALUES ($1, $2, $3, 'running', $4)`,
+		feedTestClusterA, feedTestUser, refreshUPID, now.Add(-2*time.Hour)); err != nil {
+		t.Fatalf("seed refresh task: %v", err)
+	}
+	if err := queries.InsertAuditLogWithSource(ctx, gen.InsertAuditLogWithSourceParams{
+		ClusterID:    pgtype.UUID{Bytes: feedTestClusterA, Valid: true},
+		UserID:       pgtype.UUID{Bytes: feedTestUser, Valid: true},
+		ResourceType: feedTestResourceType, ResourceID: "refresh", Action: "refresh",
+		Details: []byte(`{"upid":"` + refreshUPID + `"}`), Source: "proxmox",
+		CreatedAt: now.Add(-2 * time.Hour), Routine: true,
+	}); err != nil {
+		t.Fatalf("seed refresh entry: %v", err)
+	}
+
 	for _, tt := range []struct {
 		name  string
 		scope []uuid.UUID
@@ -176,5 +197,24 @@ func TestRecentFeed_KeepsLongTasks(t *testing.T) {
 				t.Errorf("feed holds %v, want %v", got, tt.want)
 			}
 		})
+	}
+
+	// The refresh failed: its entry is shown.
+	if err := queries.ShowFailedRoutineTask(ctx, gen.ShowFailedRoutineTaskParams{ClusterID: feedTestClusterA, Upid: refreshUPID}); err != nil {
+		t.Fatalf("ShowFailedRoutineTask: %v", err)
+	}
+	rows, err := queries.ListRecentAuditLogEnriched(ctx, nil)
+	if err != nil {
+		t.Fatalf("ListRecentAuditLogEnriched: %v", err)
+	}
+	if !slices.ContainsFunc(rows, func(r gen.ListRecentAuditLogEnrichedRow) bool {
+		return r.ResourceType == feedTestResourceType && r.Action == "refresh"
+	}) {
+		t.Error("a failed refresh is not in the feed")
+	}
+	if slices.ContainsFunc(rows, func(r gen.ListRecentAuditLogEnrichedRow) bool {
+		return r.ResourceType == feedTestResourceType && r.Action == "routine"
+	}) {
+		t.Error("showing the failed refresh showed other routine entries too")
 	}
 }

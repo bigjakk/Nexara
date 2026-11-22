@@ -373,6 +373,55 @@ func TestIngestTask_FlagsATaskDisagreeingWithItsUPID(t *testing.T) {
 	}
 }
 
+// A package-list refresh is filed routine unless it failed; one still running
+// counts, as finalizeTask shows it again if it fails.
+func TestRoutineTask(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		task proxmox.NodeTask
+		want bool
+	}{
+		{"a refresh still running", proxmox.NodeTask{Type: "aptupdate", Status: "RUNNING"}, true},
+		{"a refresh that succeeded", proxmox.NodeTask{Type: "aptupdate", Status: "OK", EndTime: 2}, true},
+		{"a refresh that failed", proxmox.NodeTask{Type: "aptupdate", Status: "command 'apt-get update' failed: exit code 100", EndTime: 2}, false},
+		{"another task that succeeded", proxmox.NodeTask{Type: "vzdump", Status: "OK", EndTime: 2}, false},
+	} {
+		if got := routineTask(tc.task); got != tc.want {
+			t.Errorf("%s: routineTask = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// ingestTask files a refresh routine, but not a task flagged for disagreeing
+// with its UPID, even one the UPID calls a refresh.
+func TestIngestTask_FilesARefreshRoutine(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, reportedType string
+		want               bool
+	}{
+		{"a refresh", "aptupdate", true},
+		{"a task whose UPID names a refresh", "qmstart", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			q := newMockQueries()
+			s := &Syncer{queries: q, logger: testLogger()}
+			task := proxmox.NodeTask{
+				UPID: "UPID:pve-01:00001A2B:00C0FFEE:6540A1B2:aptupdate::root@pam:", Type: tc.reportedType,
+				Status: "RUNNING", StartTime: time.Now().Add(-time.Minute).Unix(),
+			}
+			if _, err := s.ingestTask(context.Background(), db.Cluster{ID: uuid.New()}, "pve-01", task, nil, nil); err != nil {
+				t.Fatalf("ingestTask: %v", err)
+			}
+			if len(q.auditWithSourceCalls) != 1 || q.auditWithSourceCalls[0].Routine != tc.want {
+				t.Errorf("audit rows %+v, want one with routine %v", q.auditWithSourceCalls, tc.want)
+			}
+		})
+	}
+}
+
 // An ingested task's audit row is filed under what its UPID's id field names,
 // so that a storage's History can find it. imgdel's and prunebackups' ids end
 // in the storage; imgcopy (an upload or a volume copy) has none, and download's

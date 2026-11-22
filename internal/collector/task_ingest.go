@@ -381,6 +381,7 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 		Details:      details,
 		Source:       "proxmox",
 		CreatedAt:    time.Unix(task.StartTime, 0),
+		Routine:      !mismatch && routineTask(task),
 	}); err != nil {
 		return nil, fmt.Errorf("insert audit log: %w", err)
 	}
@@ -391,6 +392,15 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 	}
 	s.publishTaskEvents(ctx, cluster, ev)
 	return nil, nil
+}
+
+// routineTask reports whether an ingested task's entry is routine, kept out of
+// the Activity feed (audit_log.routine): a package-list refresh, which Proxmox
+// runs daily and a rolling update runs on each node, that has not failed. One
+// still running counts, so the feed does not show it for the seconds it runs;
+// finalizeTask shows it again if it fails.
+func routineTask(task proxmox.NodeTask) bool {
+	return task.Type == "aptupdate" && (task.EndTime <= 0 || proxmox.TaskSucceeded(task.Status))
 }
 
 // taskEvents are the two events an ingested task is announced with.

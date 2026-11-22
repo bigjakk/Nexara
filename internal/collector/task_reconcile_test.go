@@ -165,6 +165,55 @@ func (f *endTimeReconcileClient) FindNodeTask(_ context.Context, node string, up
 	return nil, nil
 }
 
+// A failed task's entry goes back in Activity, in case it was filed routine,
+// before its row is closed: a row whose entry could not be shown stays running
+// for the next pass. A success, or a task that only vanished, stays routine.
+func TestReconcileRunningTasks_ShowsAFailedRoutineTask(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve1:aptupdate"
+	failed := &proxmox.TaskStatus{Status: "stopped", ExitStatus: "command 'apt-get update' failed: exit code 100"}
+	for _, tc := range []struct {
+		name                  string
+		status                *proxmox.TaskStatus // nil: Proxmox cannot say, past the grace
+		showErr               error
+		wantShown, wantClosed bool
+	}{
+		{"failed", failed, nil, true, true},
+		{"succeeded", &proxmox.TaskStatus{Status: "stopped", ExitStatus: "OK"}, nil, false, true},
+		{"vanished", nil, nil, false, true},
+		{"failed, its entry not shown", failed, errors.New("connection reset"), true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			q := newMockQueries()
+			q.showFailedErr = tc.showErr
+			started := time.Now()
+			client := &reconcileFakeClient{statuses: map[string]*proxmox.TaskStatus{}}
+			if tc.status != nil {
+				client.statuses[upid] = tc.status
+			} else {
+				started = started.Add(-2 * staleTaskGrace)
+			}
+			q.runningTasks = []db.TaskHistory{runningRow(upid, started)}
+			cluster := memberCluster(q)
+			s := &Syncer{queries: q, logger: testLogger()}
+
+			s.reconcileRunningTasks(context.Background(), client, cluster, memberNodesOnline)
+
+			var want []db.ShowFailedRoutineTaskParams
+			if tc.wantShown {
+				want = []db.ShowFailedRoutineTaskParams{{ClusterID: cluster.ID, Upid: upid}}
+			}
+			if !slices.Equal(q.showFailed, want) {
+				t.Errorf("shown %+v, want %+v", q.showFailed, want)
+			}
+			if closed := len(q.reconcileCalls) == 1; closed != tc.wantClosed {
+				t.Errorf("row closed = %v, want %v", closed, tc.wantClosed)
+			}
+		})
+	}
+}
+
 // TestReconcileRunningTasks_FinishedAtIsTheTasksOwnEnd: a row closed late
 // records when Proxmox says the task ended, not when the poll noticed; with
 // no end time from Proxmox, now.

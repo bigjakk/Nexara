@@ -1510,6 +1510,7 @@ type Querier interface {
 	// routine ($7) marks a background run nobody needs to hear of (000158): kept
 	// here, left out of the Activity feed.
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
+	// routine ($9) as in InsertAuditLog.
 	InsertAuditLogWithSource(ctx context.Context, arg InsertAuditLogWithSourceParams) error
 	InsertCVENotificationConfigChannel(ctx context.Context, arg InsertCVENotificationConfigChannelParams) error
 	InsertCVEScan(ctx context.Context, arg InsertCVEScanParams) (CveScan, error)
@@ -2517,9 +2518,9 @@ type Querier interface {
 	// but not the check that the cluster exists.
 	//
 	// A routine entry (000158: a scheduled LDAP sync or a daily memory read nobody
-	// needs to hear of) is left out before the LIMIT, so an hourly sync takes none of
-	// the 50 places. The audit log keeps it. The task arm needs no such clause: only
-	// an entry with a UPID joins it, and no routine entry has one.
+	// needs to hear of, 000159: a package-list refresh that has not failed) is left
+	// out before the LIMIT, so an hourly sync takes none of the 50 places, and out of
+	// the task arm, which would show a refresh while it runs. The audit log keeps it.
 	// A row that names its guest by VMID only (a backup, a restore over an existing
 	// guest, a console token, a guest-tools policy): the cluster's guest with that
 	// VMID now, if Nexara already knew it when the row was written. A guest first
@@ -3453,6 +3454,10 @@ type Querier interface {
 	// index on unfinished (cluster, storage, version) can reject a concurrent
 	// duplicate; the UPID only exists after that call returns.
 	SetVirtioWinDownloadUPID(ctx context.Context, arg SetVirtioWinDownloadUPIDParams) error
+	// ShowFailedRoutineTask puts the routine entry of a task that failed back in the
+	// Activity feed: a task is filed routine while it runs (the collector's
+	// routineTask), and stays so unless it fails. idx_audit_log_upid serves it.
+	ShowFailedRoutineTask(ctx context.Context, arg ShowFailedRoutineTaskParams) error
 	// ShowUnclassifiedObservedChanges shows what could not be classified: a change
 	// the observer filed, or a global kind's, still undecided after before — its
 	// cluster's ingest never ran, the classification kept failing — is shown, not
