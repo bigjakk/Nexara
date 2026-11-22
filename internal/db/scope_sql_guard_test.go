@@ -87,6 +87,11 @@ var auditReadsExemptFromScope = map[string]string{
 	"proxmox_task_sync.sql.LinkMigrationTargetStarts": "collector-internal; one cluster by a required arg, rewrites its own rows, no user context",
 	"proxmox_task_sync.sql.LinkHAWorkerTasks":         "collector-internal; one cluster by a required arg, rewrites its own rows, no user context",
 
+	// The scheduled LDAP sync asking how its directory's last sync ended, to decide
+	// whether its own row is routine (000158): one config's ldap_sync rows, which
+	// name no cluster, and a failure class returned to no user.
+	"audit_log.sql.GetLastLDAPSyncFailure": "scheduler-internal; one LDAP config's newest ldap_sync row, a failure class returned to no user",
+
 	// The task outcomes of an audit page: read by the ids of the rows the
 	// scoped ListAuditLogAdvanced just returned, so the scope is that query's.
 	"audit_log.sql.ListAuditTaskOutcomes": "by the ids of a page the scoped ListAuditLogAdvanced returned; a status per row",

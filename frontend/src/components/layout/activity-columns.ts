@@ -65,6 +65,8 @@ export function deriveSeverity(
     return "error";
   if (details["status"] === "failed" || details["status"] === "error")
     return "error";
+  // A sync that stopped (ldap_sync) says so here; its action reads as routine.
+  if (details["outcome"] === "failed") return "error";
   const a = action.toLowerCase();
   if (a.includes("error") || a.includes("failed") || a.includes("fail"))
     return "error";

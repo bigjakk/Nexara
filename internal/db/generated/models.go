@@ -92,6 +92,7 @@ type AuditLog struct {
 	CreatedAt    time.Time       `json:"created_at"`
 	Source       string          `json:"source"`
 	Vmid         pgtype.Int4     `json:"vmid"`
+	Routine      bool            `json:"routine"`
 }
 
 type BackupJobLog struct {

@@ -1196,6 +1196,12 @@ type Querier interface {
 	GetKEVEntry(ctx context.Context, cveID string) (KevCache, error)
 	GetLDAPConfig(ctx context.Context, id uuid.UUID) (LdapConfig, error)
 	GetLastDRSMigrationForVM(ctx context.Context, arg GetLastDRSMigrationForVMParams) (DrsHistory, error)
+	// GetLastLDAPSyncFailure is how a directory's last sync ended, scheduled or Sync
+	// Now, from its newest ldap_sync entry: the failure class ('' for a success or no
+	// entry). Read from the log rather than kept in memory, so a Sync Now, another
+	// replica's sync and a restart all count (scheduledSyncRoutine).
+	// idx_audit_log_resource_created serves it.
+	GetLastLDAPSyncFailure(ctx context.Context, configID string) (string, error)
 	// GetLatestAlertForRule backs the engine's dedup/transition/resolve logic.
 	// The node param MUST be sqlc.narg (nullable pgtype.UUID): with a plain @
 	// param sqlc generates non-nullable uuid.UUID, and pgx encodes uuid.Nil as
@@ -1500,6 +1506,9 @@ type Querier interface {
 	//
 	// Non-guest entries (settings, logins, node actions) resolve to NULL and stay
 	// NULL. {1,9} digits bounds the ::int cast, as in 000076.
+	//
+	// routine ($7) marks a background run nobody needs to hear of (000158): kept
+	// here, left out of the Activity feed.
 	InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error
 	InsertAuditLogWithSource(ctx context.Context, arg InsertAuditLogWithSourceParams) error
 	InsertCVENotificationConfigChannel(ctx context.Context, arg InsertCVENotificationConfigChannelParams) error
@@ -2506,6 +2515,11 @@ type Querier interface {
 	// DeleteCompletedTasks never prunes it, so it would otherwise stay in the feed
 	// for good. A task_history row goes with its cluster, so this arm needs the scope
 	// but not the check that the cluster exists.
+	//
+	// A routine entry (000158: a scheduled LDAP sync or a daily memory read nobody
+	// needs to hear of) is left out before the LIMIT, so an hourly sync takes none of
+	// the 50 places. The audit log keeps it. The task arm needs no such clause: only
+	// an entry with a UPID joins it, and no routine entry has one.
 	// A row that names its guest by VMID only (a backup, a restore over an existing
 	// guest, a console token, a guest-tools policy): the cluster's guest with that
 	// VMID now, if Nexara already knew it when the row was written. A guest first

@@ -25,7 +25,8 @@ const (
 
 // TestRecentFeed_KeepsLongTasks protects the activity drawer: a task's entry is
 // written when it starts, so a long one must survive 50 newer entries, and only
-// for callers scoped to its cluster. Not parallel: it seeds the shared database.
+// for callers scoped to its cluster; a routine entry is never shown and takes no
+// place. Not parallel: it seeds the shared database.
 // Skipped unless NEXARA_TEST_DB_URL names a throwaway database.
 func TestRecentFeed_KeepsLongTasks(t *testing.T) {
 	env := setupMigration(t)
@@ -131,6 +132,15 @@ func TestRecentFeed_KeepsLongTasks(t *testing.T) {
 		 VALUES ($1, $2, $3, 'archived', 'archived', $4)`,
 		feedTestClusterA, feedTestUser, feedTestResourceType, `{"upid":"`+archivedUPID+`","status":"RUNNING"}`); err != nil {
 		t.Fatalf("seed archived entry: %v", err)
+	}
+
+	// 50 routine entries, newest of all (an hourly LDAP sync): left out before the
+	// LIMIT, or they would show and push "archived", which only that arm finds, out.
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action, routine)
+		 SELECT $1::uuid, $2::uuid, $3, 'routine', 'routine', true FROM generate_series(1, 50)`,
+		feedTestClusterA, feedTestUser, feedTestResourceType); err != nil {
+		t.Fatalf("seed routine entries: %v", err)
 	}
 
 	queries := gen.New(pool)

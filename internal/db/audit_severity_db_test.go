@@ -51,6 +51,7 @@ func TestAuditSeverityFilter(t *testing.T) {
 		{"vm", "5", "Vm_Start_Failed", `{}`, "error", "error"},
 		{"vm", "6", "vm_shutdown", `{}`, "warning", "warning"},
 		{"vm", "7", "vm_created", `[]`, "info", "info"},
+		{"ldap", "8", "ldap_sync", `{"outcome":"failed","reason":"connection_failed"}`, "error", "error"},
 		{"setting", "syslog_forwarding", "syslog_tested", `{"error":"refused"}`, "error", "info"},
 	}
 	ids := make(map[uuid.UUID]int, len(rows))

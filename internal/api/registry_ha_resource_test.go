@@ -234,8 +234,8 @@ func haDeleteAudit(t *testing.T, d *haCreateDBTX) map[string]any {
 		t.Fatalf("the request wrote %d audit rows, want exactly 1", len(d.audits))
 	}
 	args := d.audits[0]
-	if len(args) != 6 {
-		t.Fatalf("the audit insert took %d arguments, want InsertAuditLog's 6", len(args))
+	if len(args) != 7 {
+		t.Fatalf("the audit insert took %d arguments, want InsertAuditLog's 7", len(args))
 	}
 	resourceType, _ := args[2].(string)
 	resourceID, _ := args[3].(string)

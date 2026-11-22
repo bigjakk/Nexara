@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -582,6 +584,19 @@ func (s *epochStore) doQueryRow(name string, args []any, remember func(func())) 
 		}
 		s.syncLeased = true
 		return authFakeRow{value: *s.ldapConfig}
+	case "GetLastLDAPSyncFailure":
+		// config_id; read from the newest ldap_sync row written for it, as the SQL does.
+		for i := len(s.auditRows) - 1; i >= 0; i-- {
+			if r := s.auditRows[i]; r.action == "ldap_sync" && r.resourceID == args[0].(string) {
+				var d struct{ Outcome, Reason string }
+				_ = json.Unmarshal([]byte(s.auditDetails[i]), &d)
+				if d.Outcome != "failed" {
+					return authFakeScalar{value: ""}
+				}
+				return authFakeScalar{value: cmp.Or(d.Reason, "other")}
+			}
+		}
+		return authFakeScalar{value: ""}
 	case "TOTPStepUpAuthTimeIsFresh":
 		return authFakeScalar{value: stepUpAuthTimeFresh(args[0].(float64), args[1].(float64), args[2].(float64))}
 	case "GetEnabledOIDCConfig", "GetOIDCConfig":

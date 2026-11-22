@@ -28,7 +28,8 @@ WHERE ($1::uuid IS NULL OR cluster_id = $1)
          WHEN NOT (audit_log.resource_type = 'setting'
                    AND audit_log.resource_id = ANY(COALESCE($10::text[], '{}')))
               AND ((jsonb_typeof(audit_log.details->'error') = 'string' AND audit_log.details->>'error' <> '')
-                   OR (jsonb_typeof(audit_log.details->'status') = 'string' AND audit_log.details->>'status' IN ('failed', 'error')))
+                   OR (jsonb_typeof(audit_log.details->'status') = 'string' AND audit_log.details->>'status' IN ('failed', 'error'))
+                   OR (jsonb_typeof(audit_log.details->'outcome') = 'string' AND audit_log.details->>'outcome' = 'failed'))
            THEN 'error'
          WHEN lower(audit_log.action) LIKE '%error%' OR lower(audit_log.action) LIKE '%fail%' THEN 'error'
          WHEN lower(audit_log.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel)' THEN 'warning'
@@ -78,8 +79,31 @@ func (q *Queries) CountAuditLogAdvanced(ctx context.Context, arg CountAuditLogAd
 	return count, err
 }
 
+const getLastLDAPSyncFailure = `-- name: GetLastLDAPSyncFailure :one
+SELECT COALESCE((
+    SELECT CASE WHEN a.details->>'outcome' = 'failed'
+                THEN COALESCE(NULLIF(a.details->>'reason', ''), 'other')
+                ELSE '' END
+    FROM audit_log a
+    WHERE a.resource_type = 'ldap' AND a.resource_id = $1::text AND a.action = 'ldap_sync'
+    ORDER BY a.created_at DESC
+    LIMIT 1), '')::text AS failure
+`
+
+// GetLastLDAPSyncFailure is how a directory's last sync ended, scheduled or Sync
+// Now, from its newest ldap_sync entry: the failure class (” for a success or no
+// entry). Read from the log rather than kept in memory, so a Sync Now, another
+// replica's sync and a restart all count (scheduledSyncRoutine).
+// idx_audit_log_resource_created serves it.
+func (q *Queries) GetLastLDAPSyncFailure(ctx context.Context, configID string) (string, error) {
+	row := q.db.QueryRow(ctx, getLastLDAPSyncFailure, configID)
+	var failure string
+	err := row.Scan(&failure)
+	return failure, err
+}
+
 const insertAuditLog = `-- name: InsertAuditLog :exec
-INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action, details, vmid)
+INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action, details, vmid, routine)
 VALUES ($1, $2, $3, $4, $5, $6,
     CASE
         WHEN $6::jsonb->>'vmid' ~ '^[0-9]{1,9}$'
@@ -90,7 +114,8 @@ VALUES ($1, $2, $3, $4, $5, $6,
             THEN $4::int
         WHEN $3 IN ('vm', 'container', 'vm_folder_membership')
             THEN (SELECT v.vmid FROM vms v WHERE v.id::text = $4)
-    END)
+    END,
+    $7)
 `
 
 type InsertAuditLogParams struct {
@@ -100,6 +125,7 @@ type InsertAuditLogParams struct {
 	ResourceID   string          `json:"resource_id"`
 	Action       string          `json:"action"`
 	Details      json.RawMessage `json:"details"`
+	Routine      bool            `json:"routine"`
 }
 
 // Both insert queries derive vmid from the entry itself so app code cannot
@@ -128,6 +154,9 @@ type InsertAuditLogParams struct {
 //
 // Non-guest entries (settings, logins, node actions) resolve to NULL and stay
 // NULL. {1,9} digits bounds the ::int cast, as in 000076.
+//
+// routine ($7) marks a background run nobody needs to hear of (000158): kept
+// here, left out of the Activity feed.
 func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) error {
 	_, err := q.db.Exec(ctx, insertAuditLog,
 		arg.ClusterID,
@@ -136,6 +165,7 @@ func (q *Queries) InsertAuditLog(ctx context.Context, arg InsertAuditLogParams) 
 		arg.ResourceID,
 		arg.Action,
 		arg.Details,
+		arg.Routine,
 	)
 	return err
 }
@@ -218,7 +248,8 @@ WHERE ($3::uuid IS NULL OR a.cluster_id = $3)
          WHEN NOT (a.resource_type = 'setting'
                    AND a.resource_id = ANY(COALESCE($12::text[], '{}')))
               AND ((jsonb_typeof(a.details->'error') = 'string' AND a.details->>'error' <> '')
-                   OR (jsonb_typeof(a.details->'status') = 'string' AND a.details->>'status' IN ('failed', 'error')))
+                   OR (jsonb_typeof(a.details->'status') = 'string' AND a.details->>'status' IN ('failed', 'error'))
+                   OR (jsonb_typeof(a.details->'outcome') = 'string' AND a.details->>'outcome' = 'failed'))
            THEN 'error'
          WHEN lower(a.action) LIKE '%error%' OR lower(a.action) LIKE '%fail%' THEN 'error'
          WHEN lower(a.action) ~ '(delete|destroy|disable|revoke|reset|stop|shutdown|suspend|cancel)' THEN 'warning'
@@ -469,7 +500,8 @@ WITH feed AS (
   (SELECT a.id
    FROM audit_log a
    LEFT JOIN clusters c ON c.id = a.cluster_id
-   WHERE ($1::uuid[] IS NULL
+   WHERE NOT a.routine
+     AND ($1::uuid[] IS NULL
           OR a.cluster_id = ANY($1::uuid[]))
      AND ($1::uuid[] IS NULL OR c.id IS NOT NULL)
    ORDER BY a.created_at DESC
@@ -562,6 +594,11 @@ type ListRecentAuditLogEnrichedRow struct {
 // DeleteCompletedTasks never prunes it, so it would otherwise stay in the feed
 // for good. A task_history row goes with its cluster, so this arm needs the scope
 // but not the check that the cluster exists.
+//
+// A routine entry (000158: a scheduled LDAP sync or a daily memory read nobody
+// needs to hear of) is left out before the LIMIT, so an hourly sync takes none of
+// the 50 places. The audit log keeps it. The task arm needs no such clause: only
+// an entry with a UPID joins it, and no routine entry has one.
 // A row that names its guest by VMID only (a backup, a restore over an existing
 // guest, a console token, a guest-tools policy): the cluster's guest with that
 // VMID now, if Nexara already knew it when the row was written. A guest first

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -244,6 +245,71 @@ func TestLDAPSync_TheScheduleRunsWhenDueOneSyncAtATime(t *testing.T) {
 	h.RunScheduledSync(context.Background())
 	if runs() != 1 {
 		t.Error("a sync ran with the interval at 0 (off)")
+	}
+}
+
+// TestScheduledSyncRoutine: a scheduled sync reaches the Activity feed only when it
+// changed an account, when it first fails or fails another way, and when it first
+// succeeds after a failure.
+func TestScheduledSyncRoutine(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name              string
+		res               ldapSyncResult
+		failure, previous string
+		want              bool
+	}{
+		{"nothing changed", ldapSyncResult{synced: 3, skipped: 1}, "", "", true},
+		{"an account disabled", ldapSyncResult{disabled: 1}, "", "", false},
+		{"an account re-enabled", ldapSyncResult{reEnabled: 1}, "", "", false},
+		{"the first failure", ldapSyncResult{}, "connection_failed", "", false},
+		{"the same failure again", ldapSyncResult{}, "connection_failed", "connection_failed", true},
+		{"another failure", ldapSyncResult{}, "service_bind_failed", "connection_failed", false},
+		{"the same failure after a deactivation", ldapSyncResult{disabled: 1}, "other", "other", false},
+		{"the first sync after a failure", ldapSyncResult{synced: 3}, "", "connection_failed", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := scheduledSyncRoutine(tt.res, tt.failure, tt.previous); got != tt.want {
+				t.Errorf("routine = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestLDAPSync_TheFeedHearsOfAScheduledFailureOnce: RunScheduledSync marks its row by how
+// the directory's last sync ended, read from the log, so a Sync Now that succeeded
+// between two failing syncs makes the second one news again.
+func TestLDAPSync_TheFeedHearsOfAScheduledFailureOnce(t *testing.T) {
+	t.Parallel()
+	const brokenFilter = "(|(uid={{username}})(mail={{username}})x" // filter_invalid
+	now := time.Now()
+	store := newEpochStore(db.User{ID: uuid.New(), Email: "alice@example.com", IsActive: true, AuthSource: "ldap"})
+	store.ldapConfig = &db.LdapConfig{ID: uuid.New(), Enabled: true, SyncIntervalMinutes: 60, EmailAttribute: "mail"}
+	a, h, syncNow := ldapSyncApp(t, store, &fakeDirectory{found: &auth.LDAPUser{}})
+	h.now = func() time.Time { return now }
+	scheduled := func(filter string) {
+		store.ldapConfig.UserFilter = filter
+		h.RunScheduledSync(context.Background())
+		now = now.Add(61 * time.Minute)
+	}
+	scheduled(brokenFilter)
+	scheduled(brokenFilter)
+	store.ldapConfig.UserFilter = mailFilter
+	if status := syncNow(); status != http.StatusOK {
+		t.Fatalf("Sync Now answered %d, want 200", status)
+	}
+	scheduled(brokenFilter)
+	scheduled(mailFilter)
+	scheduled(mailFilter)
+	rows, _ := auditOf(a, "ldap_sync")
+	routine := make([]bool, 0, len(rows))
+	for _, r := range rows {
+		routine = append(routine, r.routine)
+	}
+	// Failed, the same again, Sync Now, failed again, recovered, clean.
+	if want := []bool{false, true, false, false, false, true}; !slices.Equal(routine, want) {
+		t.Errorf("routine per sync = %v, want %v", routine, want)
 	}
 }
 

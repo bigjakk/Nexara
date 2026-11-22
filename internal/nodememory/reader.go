@@ -237,7 +237,8 @@ func (r *Reader) read(ctx context.Context, clusterID, nodeID uuid.UUID, nodeName
 // audit records a background read that reached for a node, as the system
 // actor: a daily root login is something an operator has to be able to trace.
 // A read that dialed nothing is not recorded; it repeats hourly and touches no
-// node.
+// node. One that succeeded is routine (000158): in the audit log, not the
+// Activity feed, which hears only of a read that failed.
 func (r *Reader) audit(ctx context.Context, clusterID uuid.UUID, nodeName, status string) {
 	details, _ := json.Marshal(map[string]string{"status": status, "trigger": "daily"})
 	if err := audit.Write(ctx, r.store, r.eventPub, db.InsertAuditLogParams{
@@ -247,6 +248,7 @@ func (r *Reader) audit(ctx context.Context, clusterID uuid.UUID, nodeName, statu
 		ResourceID:   nodeName,
 		Action:       "read_memory_modules",
 		Details:      details,
+		Routine:      status == StatusOK,
 	}); err != nil {
 		r.logger.Warn("node memory: audit the read", "node", nodeName, "error", err)
 	}

@@ -1286,17 +1286,26 @@ func (h *LDAPHandler) RunScheduledSync(ctx context.Context) {
 	}
 	h.lastScheduled[cfg.ID] = now
 	h.scheduleMu.Unlock()
+	failure := ""
 	if err != nil {
-		slog.Warn("LDAP sync: the scheduled sync stopped", "config_id", cfg.ID, "reason", ldapFailureClass(err))
+		failure = ldapFailureClass(err)
+		slog.Warn("LDAP sync: the scheduled sync stopped", "config_id", cfg.ID, "reason", failure)
 	}
 	actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	// How the directory's last sync ended, scheduled or Sync Now. A lookup that cannot
+	// answer files this row in the feed rather than guessing it routine.
+	previous, prevErr := h.queries.GetLastLDAPSyncFailure(actx, cfg.ID.String())
+	if prevErr != nil {
+		slog.Warn("LDAP sync: could not read how the last sync ended; this one is filed in Activity", "config_id", cfg.ID, "error", prevErr)
+	}
 	if err := audit.Write(actx, h.queries, h.eventPub, db.InsertAuditLogParams{
 		UserID:       pgtype.UUID{Bytes: auth.SystemUserID, Valid: true},
 		ResourceType: "ldap",
 		ResourceID:   cfg.ID.String(),
 		Action:       "ldap_sync",
 		Details:      res.auditDetails(err),
+		Routine:      prevErr == nil && scheduledSyncRoutine(res, failure, previous),
 	}); err != nil {
 		slog.Warn("LDAP sync: failed to insert the audit row of a scheduled sync", "config_id", cfg.ID, "error", err)
 	}
@@ -1314,6 +1323,16 @@ func (h *LDAPHandler) RunScheduledSync(ctx context.Context) {
 			slog.Warn("LDAP sync: failed to insert the audit row of an address change", "user_id", f.userID, "error", err)
 		}
 	}
+}
+
+// scheduledSyncRoutine says whether a scheduled sync's audit row is routine: kept in
+// the audit log, left out of the Activity feed (000158). Only a sync that disabled and
+// re-enabled nobody can be: one that succeeded after a success, or one that failed the
+// way the sync before it did. So the feed hears once of an outage, of a change in what
+// fails and of its end. failure and previous are the ldapFailureClass of this sync and
+// of the directory's last one, scheduled or Sync Now ("" for a success or none).
+func scheduledSyncRoutine(res ldapSyncResult, failure, previous string) bool {
+	return failure == previous && res.disabled == 0 && res.reEnabled == 0
 }
 
 func (h *LDAPHandler) buildLDAPConfig(cfg db.LdapConfig) (auth.LDAPConfig, error) {

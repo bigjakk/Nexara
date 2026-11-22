@@ -45,10 +45,11 @@ type authFakeAuditRow struct {
 	resourceType string
 	resourceID   string
 	action       string
+	routine      bool
 }
 
 func (r authFakeAuditRow) String() string {
-	return fmt.Sprintf("{actor %s: %s %s %s}", r.actor, r.action, r.resourceType, r.resourceID)
+	return fmt.Sprintf("{actor %s: %s %s %s routine=%t}", r.actor, r.action, r.resourceType, r.resourceID, r.routine)
 }
 
 // authFakeModel is the data half of a store. Its methods run with authFakeDB.mu held;
@@ -194,9 +195,10 @@ func (d *authFakeDB) poolStatementDone(sql string) {
 }
 
 // insertAudit records an InsertAuditLog: cluster_id, user_id, resource_type, resource_id,
-// action, details. Called by the model, with the lock held.
+// action, details, routine. Called by the model, with the lock held.
 func (d *authFakeDB) insertAudit(args []any) (pgconn.CommandTag, error) {
 	row := authFakeAuditRow{resourceType: args[2].(string), resourceID: args[3].(string), action: args[4].(string)}
+	row.routine, _ = args[6].(bool)
 	if actor, ok := args[1].(pgtype.UUID); ok && actor.Valid {
 		row.actor = uuid.UUID(actor.Bytes)
 	}

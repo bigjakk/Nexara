@@ -351,7 +351,7 @@ type backupRunTaskRow struct {
 
 // backupRunAuditRow is one audit insert, read positionally from
 // InsertAuditLog's: (cluster_id, user_id, resource_type, resource_id, action,
-// details).
+// details, routine).
 type backupRunAuditRow struct {
 	cluster                          pgtype.UUID
 	resourceType, resourceID, action string
@@ -378,8 +378,8 @@ func (d *backupRunDBTX) decodedAudits(t *testing.T) []backupRunAuditRow {
 	t.Helper()
 	rows := make([]backupRunAuditRow, 0, len(d.audits))
 	for _, args := range d.audits {
-		if len(args) != 6 {
-			t.Fatalf("audit insert took %d arguments, want InsertAuditLog's 6", len(args))
+		if len(args) != 7 {
+			t.Fatalf("audit insert took %d arguments, want InsertAuditLog's 7", len(args))
 		}
 		row := backupRunAuditRow{}
 		row.cluster, _ = args[0].(pgtype.UUID)

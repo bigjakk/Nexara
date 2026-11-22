@@ -218,7 +218,7 @@ func (haCreateNoRow) Scan(...any) error { return pgx.ErrNoRows }
 // It fails unless exactly one row was written and it is the create's.
 //
 // The argument positions are InsertAuditLog's (internal/db/generated): cluster,
-// user, resource type, resource id, action, details. A regenerated query that
+// user, resource type, resource id, action, details, routine. A regenerated query that
 // moved them fails here, on a type or a value, rather than reading the wrong one.
 func (d *haCreateDBTX) onlyAudit(t *testing.T) map[string]any {
 	t.Helper()
@@ -228,8 +228,8 @@ func (d *haCreateDBTX) onlyAudit(t *testing.T) map[string]any {
 		t.Fatalf("the request wrote %d audit rows, want exactly 1", len(d.audits))
 	}
 	args := d.audits[0]
-	if len(args) != 6 {
-		t.Fatalf("the audit insert took %d arguments, want InsertAuditLog's 6", len(args))
+	if len(args) != 7 {
+		t.Fatalf("the audit insert took %d arguments, want InsertAuditLog's 7", len(args))
 	}
 	resourceType, _ := args[2].(string)
 	resourceID, _ := args[3].(string)

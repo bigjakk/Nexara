@@ -169,8 +169,9 @@ func TestRunDue(t *testing.T) {
 					wantStatus = tt.wantStored
 				}
 				if a := store.audits[0]; a.UserID.Bytes != auth.SystemUserID || a.Action != "read_memory_modules" || a.ResourceID != "pve-01" ||
-					a.ClusterID.Bytes != node.ClusterID || !strings.Contains(string(a.Details), `"status":"`+wantStatus+`"`) {
-					t.Errorf("audit row = %+v, details %s; want status %s", a, a.Details, wantStatus)
+					a.ClusterID.Bytes != node.ClusterID || !strings.Contains(string(a.Details), `"status":"`+wantStatus+`"`) ||
+					a.Routine != (wantStatus == StatusOK) {
+					t.Errorf("audit row = %+v, details %s; want status %s, routine only when ok", a, a.Details, wantStatus)
 				}
 			}
 		})

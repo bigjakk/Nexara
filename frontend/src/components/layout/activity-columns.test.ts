@@ -141,6 +141,21 @@ describe("decorateActivity", () => {
     );
     expect(row.severity).toBe("error");
   });
+
+  it("reads a stopped sync as an error", () => {
+    // ldap_sync's name says nothing alarming; its outcome does.
+    const row = decorateActivity(
+      entry({
+        action: "ldap_sync",
+        details: JSON.stringify({
+          outcome: "failed",
+          reason: "connection_failed",
+        }),
+      }),
+      noLive,
+    );
+    expect(row.severity).toBe("error");
+  });
 });
 
 describe("activityLabel", () => {

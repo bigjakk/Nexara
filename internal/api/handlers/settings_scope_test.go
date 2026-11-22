@@ -307,8 +307,8 @@ func (c *captureDBTX) auditInserts(t *testing.T) []db.InsertAuditLogParams {
 		if !strings.Contains(q.sql, "INSERT INTO audit_log") {
 			continue
 		}
-		if len(q.args) != 6 {
-			t.Fatalf("audit insert got %d args, want 6: %#v", len(q.args), q.args)
+		if len(q.args) != 7 {
+			t.Fatalf("audit insert got %d args, want 7: %#v", len(q.args), q.args)
 		}
 		out = append(out, db.InsertAuditLogParams{
 			ClusterID:    argAs[pgtype.UUID](t, q.args, 0),
@@ -317,6 +317,7 @@ func (c *captureDBTX) auditInserts(t *testing.T) []db.InsertAuditLogParams {
 			ResourceID:   argAs[string](t, q.args, 3),
 			Action:       argAs[string](t, q.args, 4),
 			Details:      argAs[json.RawMessage](t, q.args, 5),
+			Routine:      argAs[bool](t, q.args, 6),
 		})
 	}
 	return out

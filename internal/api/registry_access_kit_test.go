@@ -398,15 +398,15 @@ func (d *accessUpdateDB) auditRows() [][]any {
 
 // oneAccessAuditRow returns the audit row a request wrote, and fails unless it wrote
 // exactly one. The argument positions are InsertAuditLog's: cluster, user, resource
-// type, resource id, action, details.
+// type, resource id, action, details, routine.
 func oneAccessAuditRow(t *testing.T, rows [][]any) auditRowWant {
 	t.Helper()
 	if len(rows) != 1 {
 		t.Fatalf("the request wrote %d audit rows, want exactly 1", len(rows))
 	}
 	args := rows[0]
-	if len(args) != 6 {
-		t.Fatalf("the audit insert took %d arguments, want InsertAuditLog's 6", len(args))
+	if len(args) != 7 {
+		t.Fatalf("the audit insert took %d arguments, want InsertAuditLog's 7", len(args))
 	}
 	details, ok := args[5].(json.RawMessage)
 	if !ok {
