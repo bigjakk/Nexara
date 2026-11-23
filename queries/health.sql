@@ -68,7 +68,8 @@ WHERE run_state = 'io-error';
 -- error string) matches "in error state" as the PVE GUI shows it.
 SELECT cluster_id, guest, node, target, fail_count, error
 FROM replication_jobs
-WHERE fail_count > 0;
+-- A disabled job keeps its last run state (Proxmox never resets it), so it is not failing.
+WHERE fail_count > 0 AND COALESCE(disable, 0) = 0;
 
 -- name: ListClusterPinnedFingerprints :many
 -- Feeds the "TLS certificate changed" health issue.

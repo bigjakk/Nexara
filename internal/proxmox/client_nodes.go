@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -1314,4 +1315,33 @@ func (c *Client) RevokeNodeCertificate(ctx context.Context, node string) (string
 		return "", fmt.Errorf("revoke certificate for node %s: %w", node, err)
 	}
 	return upid, nil
+}
+
+// AskableNodes is the set of the nodes a pass calls by name (/nodes/{node}/…):
+// those the listing names and does not report offline. pveproxy forwards such
+// a call to the node, and on one that is down each call waits out the forward,
+// about 3 s when the host is off and up to pveproxy's 30 s when the forward
+// hangs; a full pass made some ten such calls per node, so one node that was
+// down could run its cluster's whole pass out of its deadline. A node listed
+// "unknown" is still asked: corosync has it and only its status daemon is not
+// reporting, so its pveproxy usually answers, and on a host that is not
+// clustered it is the API's own node.
+func AskableNodes(nodes []NodeListEntry) map[string]bool {
+	askable := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		if n.Status != "offline" {
+			askable[n.Node] = true
+		}
+	}
+	return askable
+}
+
+// AskableNodeNames is AskableNodes as a sorted list.
+func AskableNodeNames(nodes []NodeListEntry) []string {
+	names := make([]string, 0, len(nodes))
+	for name := range AskableNodes(nodes) {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
 }

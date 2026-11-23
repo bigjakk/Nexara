@@ -42,7 +42,15 @@ func (h *ReplicationHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	jobs, err := pxClient.GetReplicationJobs(c.Context())
+	// Run state is per node; a node list that cannot be read leaves every job's
+	// status unknown rather than failing the whole listing.
+	var nodeNames []string
+	if nodes, nerr := pxClient.GetNodes(c.Context()); nerr == nil {
+		nodeNames = proxmox.AskableNodeNames(nodes)
+	} else {
+		slog.Warn("replication status: node list unreadable", "cluster_id", clusterID, "error", nerr)
+	}
+	jobs, err := pxClient.ReplicationJobsWithStatus(c.Context(), nodeNames)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

@@ -125,7 +125,7 @@ func (q *Queries) ListFailedDisks(ctx context.Context) ([]ListFailedDisksRow, er
 const listFailedReplication = `-- name: ListFailedReplication :many
 SELECT cluster_id, guest, node, target, fail_count, error
 FROM replication_jobs
-WHERE fail_count > 0
+WHERE fail_count > 0 AND COALESCE(disable, 0) = 0
 `
 
 type ListFailedReplicationRow struct {
@@ -140,6 +140,7 @@ type ListFailedReplicationRow struct {
 // Replication jobs currently in an error state. Proxmox resets fail_count to 0
 // on the next successful run, so gating on fail_count (not the possibly-stale
 // error string) matches "in error state" as the PVE GUI shows it.
+// A disabled job keeps its last run state (Proxmox never resets it), so it is not failing.
 func (q *Queries) ListFailedReplication(ctx context.Context) ([]ListFailedReplicationRow, error) {
 	rows, err := q.db.Query(ctx, listFailedReplication)
 	if err != nil {

@@ -64,7 +64,7 @@ func (s *Syncer) syncTasks(ctx context.Context, client ProxmoxClient, cluster db
 		// `since` past tasks that started on THIS node before the new
 		// watermark, and the since-filter would skip them forever once the
 		// node recovers. One the listing reports offline is not asked at all
-		// (askableNodes).
+		// (proxmox.AskableNodes).
 		if node.Status == "offline" {
 			fetchFailed = true
 			offline = append(offline, node.Node)

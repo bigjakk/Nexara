@@ -48,6 +48,11 @@ import { DateTime } from "@/components/DateTime";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useTranslation } from "react-i18next";
 
+/** A job whose last runs failed, as its node reports it. */
+function isFailing(job: ReplicationJob): boolean {
+  return (job.fail_count ?? 0) > 0 || Boolean(job.error);
+}
+
 interface ClusterReplicationTabProps {
   clusterId: string;
 }
@@ -71,7 +76,7 @@ export function ClusterReplicationTab({
   );
 
   const jobs = jobsQuery.data ?? [];
-  const failing = jobs.filter((job) => Boolean(job.error)).length;
+  const failing = jobs.filter((job) => !job.disable && isFailing(job)).length;
 
   return (
     <>
@@ -169,12 +174,24 @@ export function ClusterReplicationTab({
                     {formatTime(job.last_sync)}
                   </TableCell>
                   <TableCell>
-                    {job.error ? (
-                      <Badge variant="destructive" title={job.error}>
-                        Error ({job.fail_count})
+                    {job.disable ? (
+                      <Badge variant="secondary" title={job.error}>
+                        Disabled
                       </Badge>
-                    ) : job.disable ? (
-                      <Badge variant="secondary">Disabled</Badge>
+                    ) : !job.status_known ? (
+                      <Badge
+                        variant="secondary"
+                        title="No node reported this job's status"
+                      >
+                        Unknown
+                      </Badge>
+                    ) : isFailing(job) ? (
+                      <Badge variant="destructive" title={job.error}>
+                        {job.remove_job ? "Removal scheduled, error" : "Error"}{" "}
+                        ({job.fail_count ?? 0})
+                      </Badge>
+                    ) : job.remove_job ? (
+                      <Badge variant="secondary">Removal scheduled</Badge>
                     ) : (
                       <Badge variant="healthy">OK</Badge>
                     )}

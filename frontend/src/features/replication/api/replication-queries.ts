@@ -13,6 +13,8 @@ export interface ReplicationJob {
   rate?: string;
   comment?: string;
   disable?: number;
+  remove_job?: string;
+  status_known?: boolean;
   error?: string;
   duration?: number;
   fail_count?: number;

@@ -1,5 +1,5 @@
--- Storage-replication job status, collected per cluster from /cluster/replication
--- so failing jobs can surface in the health indicator.
+-- Storage-replication job status: configuration from /cluster/replication, run state
+-- (fail_count, error) from each node's /nodes/{node}/replication, so failing jobs can surface in the health indicator.
 
 --
 -- schedule, rate, disable and comment are the job's configuration as listed;
@@ -13,8 +13,8 @@ ON CONFLICT (cluster_id, job_id) DO UPDATE SET
     guest = EXCLUDED.guest,
     node = EXCLUDED.node,
     target = EXCLUDED.target,
-    fail_count = EXCLUDED.fail_count,
-    error = EXCLUDED.error,
+    fail_count = CASE WHEN sqlc.arg('status_known')::bool THEN EXCLUDED.fail_count ELSE replication_jobs.fail_count END,
+    error = CASE WHEN sqlc.arg('status_known')::bool THEN EXCLUDED.error ELSE replication_jobs.error END,
     schedule = EXCLUDED.schedule,
     rate = EXCLUDED.rate,
     disable = EXCLUDED.disable,

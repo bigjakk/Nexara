@@ -61,6 +61,7 @@ func TestClusterObjectChanges(t *testing.T) {
 		id, node, target, schedule, rate, comment string
 		disable, failCount                        int32
 		runError                                  string
+		unread                                    bool // the job's node could not be read: run state is not written
 	}
 	upsert := func(cluster uuid.UUID, j job) {
 		t.Helper()
@@ -69,7 +70,7 @@ func TestClusterObjectChanges(t *testing.T) {
 		}
 		if err := q.UpsertReplicationJob(ctx, gen.UpsertReplicationJobParams{
 			ClusterID: cluster, JobID: j.id, Guest: 100, Node: j.node, Target: j.target,
-			FailCount: j.failCount, Error: j.runError,
+			FailCount: j.failCount, Error: j.runError, StatusKnown: !j.unread,
 			Schedule: j.schedule, Rate: j.rate, Disable: j.disable, Comment: j.comment,
 		}); err != nil {
 			t.Fatalf("upsert %s: %v", j.id, err)
@@ -126,6 +127,30 @@ func TestClusterObjectChanges(t *testing.T) {
 	upsert(objChangesCluster, base)
 	upsert(objChangesCluster, other)
 	expectN("run state alone: fail count and error", objChangesCluster, 0)
+
+	// An unread node must not wipe a recorded failure; a read one clears it.
+	storedFails := func() int32 {
+		t.Helper()
+		var n int32
+		if err := pool.QueryRow(ctx, `SELECT fail_count FROM replication_jobs WHERE cluster_id = $1 AND job_id = $2`,
+			objChangesCluster, base.id).Scan(&n); err != nil {
+			t.Fatalf("read fail_count: %v", err)
+		}
+		return n
+	}
+	unread := base
+	unread.failCount, unread.runError, unread.unread = 0, "", true
+	upsert(objChangesCluster, unread)
+	if got := storedFails(); got != 5 {
+		t.Errorf("fail_count after an unread-node upsert = %d, want 5 kept", got)
+	}
+	cleared := base
+	cleared.failCount, cleared.runError = 0, ""
+	upsert(objChangesCluster, cleared)
+	if got := storedFails(); got != 0 {
+		t.Errorf("fail_count after a read-node upsert = %d, want 0", got)
+	}
+	upsert(objChangesCluster, base)
 
 	// A guest's migration swaps a job's source and target; it is not an edit.
 	base.node, base.target = "pve-02", "pve-01"

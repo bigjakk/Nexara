@@ -1744,7 +1744,7 @@ true` when the deleted one had a comment — never the comment's text.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/replication` | List replication jobs |
+| GET | `/clusters/:id/replication` | List replication jobs: configuration merged with each node's run state (`fail_count`, `error`, `last_sync`, …); `status_known` is false for a job no node reported |
 | POST | `/clusters/:id/replication` | Create replication job |
 | GET | `/clusters/:id/replication/:job_id` | Get replication job |
 | PUT | `/clusters/:id/replication/:job_id` | Update replication job |

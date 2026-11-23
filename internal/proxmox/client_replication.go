@@ -3,9 +3,99 @@ package proxmox
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strconv"
+	"sync"
+	"time"
 )
+
+// replicationNodeTimeout bounds each node's status read, so one node that hangs
+// (pveproxy forwarding to a host that is down) cannot stall the others' jobs.
+const replicationNodeTimeout = 10 * time.Second
+
+// GetNodeReplication reads GET /nodes/{node}/replication: the run state
+// (last_sync, fail_count, error, …) of the jobs of the guests that node holds.
+// /cluster/replication carries configuration only.
+func (c *Client) GetNodeReplication(ctx context.Context, node string) ([]ReplicationJob, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	var jobs []ReplicationJob
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/replication", &jobs); err != nil {
+		return nil, fmt.Errorf("get replication status on %s: %w", node, err)
+	}
+	return jobs, nil
+}
+
+// ReplicationJobsWithStatus is the cluster's job configuration with each job's
+// run state from the nodes. A job no node reported (its node could not be read,
+// or none holds the guest) keeps StatusKnown=false.
+func (c *Client) ReplicationJobsWithStatus(ctx context.Context, nodes []string) ([]ReplicationJob, error) {
+	jobs, err := c.GetReplicationJobs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(jobs) == 0 {
+		// Most clusters have none, and each node read takes the replication.cfg lock.
+		return jobs, nil
+	}
+	perNode := make([][]ReplicationJob, len(nodes))
+	var wg sync.WaitGroup
+	for i, node := range nodes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			nctx, cancel := context.WithTimeout(ctx, replicationNodeTimeout)
+			defer cancel()
+			st, err := c.GetNodeReplication(nctx, node)
+			if err != nil {
+				slog.Debug("replication status unreadable on a node", "node", node, "error", err)
+				return
+			}
+			perNode[i] = st
+		}()
+	}
+	wg.Wait()
+	return mergeReplicationStatus(jobs, perNode), nil
+}
+
+// mergeReplicationStatus lays each node-reported job's run state over the
+// configured job of the same id. An unread node contributes nothing.
+func mergeReplicationStatus(jobs []ReplicationJob, perNode [][]ReplicationJob) []ReplicationJob {
+	status := make(map[string]ReplicationJob)
+	for _, node := range perNode {
+		for _, st := range node {
+			status[st.ID] = st
+		}
+	}
+	out := make([]ReplicationJob, len(jobs))
+	for i, j := range jobs {
+		if st, ok := status[j.ID]; ok {
+			j.Error = st.Error
+			j.Duration = st.Duration
+			j.FailCount = st.FailCount
+			j.LastSync = st.LastSync
+			j.LastTry = st.LastTry
+			j.NextSync = st.NextSync
+			j.PID = st.PID
+			j.VMType = st.VMType
+			// The node's view is current (after an HA recovery the config's is not).
+			if st.Source != "" {
+				j.Source = st.Source
+			}
+			if st.Target != "" {
+				j.Target = st.Target
+			}
+			if j.RemoveJob == "" {
+				j.RemoveJob = st.RemoveJob
+			}
+			j.StatusKnown = true
+		}
+		out[i] = j
+	}
+	return out
+}
 
 func (c *Client) GetReplicationJobs(ctx context.Context) ([]ReplicationJob, error) {
 	var jobs []ReplicationJob

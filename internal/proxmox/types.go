@@ -2761,6 +2761,12 @@ type ReplicationJob struct {
 	LastSync  int64      `json:"last_sync,omitempty"`
 	LastTry   int64      `json:"last_try,omitempty"`
 	NextSync  int64      `json:"next_sync,omitempty"`
+	PID       int        `json:"pid,omitempty"`
+	VMType    string     `json:"vmtype,omitempty"`
+	// StatusKnown is set by Nexara, never by Proxmox: true when a node's
+	// GET /nodes/{node}/replication reported this job, so the run-state fields
+	// above are real. False means "not read", which is not "no failures".
+	StatusKnown bool `json:"status_known"`
 }
 
 // CreateReplicationJobParams holds parameters for POST /cluster/replication.

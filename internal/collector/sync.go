@@ -685,7 +685,7 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	}
 
 	storageAdded := false
-	askable := askableNodes(nodes)
+	askable := proxmox.AskableNodes(nodes)
 	// Node IDs whose VM+container sync completed without error this cycle.
 	// Only these nodes are eligible for stale-VM pruning — see the
 	// DeleteStaleVMsForNodes call below.
@@ -734,7 +734,7 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	nodesRemoved := s.pruneRemovedNodes(ctx, cluster, knownNodes, knownErr, nodes, clusterStatus, statusErr)
 
 	// Collect storage-replication job status.
-	s.syncReplication(ctx, client, cluster.ID)
+	s.syncReplication(ctx, client, cluster.ID, proxmox.AskableNodeNames(nodes))
 
 	// Sync Ceph data once per cluster using the first node not offline.
 	if i := slices.IndexFunc(nodes, func(n proxmox.NodeListEntry) bool { return askable[n.Node] }); i >= 0 {
@@ -906,25 +906,6 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	}
 
 	return result, nil
-}
-
-// askableNodes is the set of the nodes a pass calls by name (/nodes/{node}/…):
-// those the listing names and does not report offline. pveproxy forwards such
-// a call to the node, and on one that is down each call waits out the forward,
-// about 3 s when the host is off and up to pveproxy's 30 s when the forward
-// hangs; a full pass made some ten such calls per node, so one node that was
-// down could run its cluster's whole pass out of its deadline. A node listed
-// "unknown" is still asked: corosync has it and only its status daemon is not
-// reporting, so its pveproxy usually answers, and on a host that is not
-// clustered it is the API's own node.
-func askableNodes(nodes []proxmox.NodeListEntry) map[string]bool {
-	askable := make(map[string]bool, len(nodes))
-	for _, n := range nodes {
-		if n.Status != "offline" {
-			askable[n.Node] = true
-		}
-	}
-	return askable
 }
 
 // parseNodeHAState extracts per-node HA state (e.g. "online", "maintenance",
@@ -1252,7 +1233,7 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 
 // syncListedNode writes a node the listing reports offline from the listing
 // alone, as syncNode did when every call to the node failed, and asks it
-// nothing (askableNodes). Its guests and hardware are left as they are: only a
+// nothing (proxmox.AskableNodes). Its guests and hardware are left as they are: only a
 // read of the node prunes them.
 func (s *Syncer) syncListedNode(ctx context.Context, clusterID uuid.UUID, node proxmox.NodeListEntry, nodeHAState map[string]string) (*nodeCollectionResult, error) {
 	dbNode, err := s.queries.UpsertNode(ctx, db.UpsertNodeParams{
@@ -1916,14 +1897,14 @@ func (s *Syncer) syncNodeAddresses(ctx context.Context, clusterID uuid.UUID, ent
 // syncReplication collects storage-replication job status so failing jobs can
 // surface in the health indicator. A runtime type assertion keeps the
 // collector's ProxmoxClient interface (and its test fakes) unchanged.
-func (s *Syncer) syncReplication(ctx context.Context, client ProxmoxClient, clusterID uuid.UUID) {
+func (s *Syncer) syncReplication(ctx context.Context, client ProxmoxClient, clusterID uuid.UUID, nodes []string) {
 	rc, ok := client.(interface {
-		GetReplicationJobs(context.Context) ([]proxmox.ReplicationJob, error)
+		ReplicationJobsWithStatus(context.Context, []string) ([]proxmox.ReplicationJob, error)
 	})
 	if !ok {
 		return
 	}
-	jobs, err := rc.GetReplicationJobs(ctx)
+	jobs, err := rc.ReplicationJobsWithStatus(ctx, nodes)
 	if err != nil {
 		s.logger.Debug("failed to get replication jobs", "cluster_id", clusterID, "error", err)
 		return
@@ -1942,6 +1923,8 @@ func (s *Syncer) syncReplication(ctx context.Context, client ProxmoxClient, clus
 			Rate:      j.Rate.String(),
 			Disable:   safeconv.Int32(j.Disable),
 			Comment:   j.Comment,
+			// An unread node must not wipe a failure already recorded.
+			StatusKnown: j.StatusKnown,
 		}); upErr != nil {
 			s.logger.Debug("failed to upsert replication job",
 				"cluster_id", clusterID, "job", j.ID, "error", upErr)

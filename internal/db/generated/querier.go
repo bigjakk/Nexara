@@ -1966,6 +1966,7 @@ type Querier interface {
 	// Replication jobs currently in an error state. Proxmox resets fail_count to 0
 	// on the next successful run, so gating on fail_count (not the possibly-stale
 	// error string) matches "in error state" as the PVE GUI shows it.
+	// A disabled job keeps its last run state (Proxmox never resets it), so it is not failing.
 	ListFailedReplication(ctx context.Context) ([]ListFailedReplicationRow, error)
 	// ListFailedTaskHistoryInWindow is the digest's failed-task list, newest
 	// first. 'vanished' is excluded for the reason GetClusterFailedTaskStats
@@ -3731,8 +3732,8 @@ type Querier interface {
 	UpsertPBSSnapshot(ctx context.Context, arg UpsertPBSSnapshotParams) (PbsSnapshot, error)
 	UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobParams) (PbsSyncJob, error)
 	UpsertPBSVerifyJob(ctx context.Context, arg UpsertPBSVerifyJobParams) (PbsVerifyJob, error)
-	// Storage-replication job status, collected per cluster from /cluster/replication
-	// so failing jobs can surface in the health indicator.
+	// Storage-replication job status: configuration from /cluster/replication, run state
+	// (fail_count, error) from each node's /nodes/{node}/replication, so failing jobs can surface in the health indicator.
 	//
 	// schedule, rate, disable and comment are the job's configuration as listed;
 	// the triggers on this table (migrations/000120) record a change to one of them,

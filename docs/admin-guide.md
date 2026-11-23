@@ -380,7 +380,7 @@ All four are under the cluster's **Configure** tab.
 
 **Resource pools** (`view:pool`, `manage:pool`). **Create pool**, then expand a pool's row for **Add VM** and **Add storage**. Proxmox refuses to delete a pool that still has members, and on success the delete removes the ACL entries on it too.
 
-**Replication** (`view:replication`, `manage:replication`). **Create job** takes the guest, **Target node**, **Schedule** (a Proxmox calendar event, `*/15` by default), **Rate limit** and **Comment**. A row's action triggers a sync now. Deleting a job also removes the target's copy once Proxmox gets to it. A job's log is available only through the API.
+**Replication** (`view:replication`, `manage:replication`). **Create job** takes the guest, **Target node**, **Schedule** (a Proxmox calendar event, `*/15` by default), **Rate limit** and **Comment**. A row's action triggers a sync now. Deleting a job also removes the target's copy once Proxmox gets to it. Each job's **Status** is read from the node holding its guest: **Error** (with the failure count) for a failing job, **Removal scheduled** for one Proxmox is deleting, and **Unknown** when no node could be read for it. A failing job also raises the "Replication failing" health issue. A job's log is available only through the API.
 
 **Options** (`manage:cluster`). **Notes**; **General**, whose **Datacenter options** include the migration network, fencing, the HA **Shutdown policy**, [CRS](#native-crs-coexistence-proxmox-ve-92), **Bandwidth limits** and the **Next VMID range**, saved with **Save changes**; **Tags**; and **Cluster info**.
 

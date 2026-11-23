@@ -292,8 +292,8 @@ func TestSyncReplicationMarksTheBaselineAfterEveryWholePass(t *testing.T) {
 		t.Parallel()
 		mq := &mockQueries{}
 		s := &Syncer{queries: mq, logger: testLogger()}
-		s.syncReplication(context.Background(), client, clusterID)
-		s.syncReplication(context.Background(), client, clusterID)
+		s.syncReplication(context.Background(), client, clusterID, nil)
+		s.syncReplication(context.Background(), client, clusterID, nil)
 		if len(mq.baselineMarks) != 2 || mq.baselineMarks[1].ClusterID != clusterID || mq.baselineMarks[1].ResourceType != "replication" {
 			t.Errorf("baseline marks = %+v, want one per pass for this cluster's replication", mq.baselineMarks)
 		}
@@ -306,7 +306,7 @@ func TestSyncReplicationMarksTheBaselineAfterEveryWholePass(t *testing.T) {
 		t.Parallel()
 		mq := &mockQueries{replicationUpsertErr: errors.New("db down")}
 		s := &Syncer{queries: mq, logger: testLogger()}
-		s.syncReplication(context.Background(), client, clusterID)
+		s.syncReplication(context.Background(), client, clusterID, nil)
 		if len(mq.baselineMarks) != 0 {
 			t.Errorf("baseline marked after a failed write: %+v", mq.baselineMarks)
 		}

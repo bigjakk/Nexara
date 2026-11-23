@@ -30,6 +30,9 @@ const JOBS: ReplicationJob[] = [
   },
 ];
 
+/** The jobs the stubbed list returns. */
+let served: ReplicationJob[] = JOBS;
+
 /** Every request other than a GET, as "METHOD path". */
 let writes: string[] = [];
 
@@ -42,6 +45,7 @@ function json(status: number, body: unknown): Response {
 
 beforeEach(() => {
   writes = [];
+  served = JOBS;
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -59,7 +63,7 @@ beforeEach(() => {
         writes.push(`${method} ${url}`);
         return Promise.resolve(json(200, { status: "ok" }));
       }
-      const items = url === JOBS_PATH ? JOBS : [];
+      const items = url === JOBS_PATH ? served : [];
       return Promise.resolve(json(200, { items, total: items.length }));
     }),
   );
@@ -119,5 +123,27 @@ describe("ClusterReplicationTab — deleting a job", () => {
       expect(writes).toEqual([`DELETE ${JOBS_PATH}/102-0`]);
     });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("ClusterReplicationTab — status badge", () => {
+  // Proxmox reports run state per node; an unread job must not read "OK".
+  it.each([
+    [{ fail_count: 3, error: "boom", status_known: true }, "Error (3)"],
+    [{ status_known: false }, "Unknown"],
+    [{ remove_job: "local", status_known: true }, "Removal scheduled"],
+    [
+      { disable: 1, fail_count: 3, error: "boom", status_known: true },
+      "Disabled",
+    ],
+  ])("shows %j as %s", async (state, badge) => {
+    served = [
+      { id: "101-0", type: "local", target: "pve-02", guest: 101, ...state },
+    ];
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    expect(await screen.findByText(badge)).toBeInTheDocument();
   });
 });

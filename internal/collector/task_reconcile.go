@@ -28,7 +28,7 @@ const staleTaskGrace = 24 * time.Hour
 const vanishedExitStatus = "vanished"
 
 // errNodeNotAsked stands in for the status of a task on a node the pass does
-// not ask (askableNodes).
+// not ask (proxmox.AskableNodes).
 var errNodeNotAsked = errors.New("node offline or not listed")
 
 // reconcileRunningTasks updates task_history rows still marked "running" by
@@ -48,7 +48,7 @@ var errNodeNotAsked = errors.New("node offline or not listed")
 // those rows.
 //
 // Nor is a task polled whose node is not among the askable ones, those the
-// pass's listing names and does not report offline (askableNodes): Proxmox
+// pass's listing names and does not report offline (proxmox.AskableNodes): Proxmox
 // cannot report on it until the node is back, so it waits, and ages out like
 // any task Proxmox cannot report on.
 func (s *Syncer) reconcileRunningTasks(ctx context.Context, client ProxmoxClient, cluster db.Cluster, askable map[string]bool) {

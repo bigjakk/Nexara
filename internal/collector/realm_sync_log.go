@@ -120,7 +120,7 @@ type realmRead struct {
 // cannot be read maps none). A sync still running names nothing yet: its log
 // ends only once it wrote user.cfg, and one read before that is read again. A
 // log that cannot be read spends none of the pass's reads, and one on a node
-// the pass does not ask (askableNodes) is not read until it does. With the
+// the pass does not ask (proxmox.AskableNodes) is not read until it does. With the
 // observer off there is nothing of it to classify, and nothing is read.
 // Nothing read is "{}".
 func (s *Syncer) readRealmSyncs(ctx context.Context, client ProxmoxClient, cluster db.Cluster, askable map[string]bool) (taskLogs, realmFields json.RawMessage) {
