@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
+import { setupUser } from "@/test/user";
 import { grantPermissions } from "@/test/permissions";
 import { useAuthStore } from "@/stores/auth-store";
 import { BackupPanel } from "./BackupPanel";
@@ -144,6 +145,62 @@ describe("BackupPanel", () => {
       expect(vi.mocked(apiClient.get)).toHaveBeenCalledWith(
         "/api/v1/clusters/c1/pbs-snapshots?backup_id=101",
       );
+    },
+  );
+
+  // Omitted, vzdump prunes by the storage's retention policy: the dialog always
+  // says which, and prunes only when asked.
+  it.each([
+    [false, false],
+    [true, true],
+  ])(
+    "Back up now with Prune ticked: %s sends remove=%s",
+    async (ticked, remove) => {
+      vi.mocked(apiClient.get).mockResolvedValue({
+        items: [],
+        total: 0,
+        storage_unread: false,
+      });
+      vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
+        Promise.resolve(
+          String(path).endsWith("/storage")
+            ? [
+                {
+                  storage: "store01",
+                  type: "dir",
+                  content: "backup",
+                  active: true,
+                  enabled: true,
+                },
+              ]
+            : [],
+        ),
+      );
+      vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:1" });
+      const user = setupUser();
+      renderWithProviders(
+        <BackupPanel vmid={101} clusterId="c1" nodeName="pve-01" kind="vm" />,
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Back up now" }),
+      );
+      const prune = await screen.findByRole("checkbox", {
+        name: "Prune older backups",
+      });
+      expect(prune).not.toBeChecked();
+      if (ticked) await user.click(prune);
+      const start = screen.getByRole("button", { name: "Start backup" });
+      await vi.waitFor(() => {
+        expect(start).toBeEnabled();
+      });
+      await user.click(start);
+      await vi.waitFor(() => {
+        expect(apiClient.post).toHaveBeenCalled();
+      });
+      expect(vi.mocked(apiClient.post).mock.lastCall?.[1]).toMatchObject({
+        storage: "store01",
+        remove,
+      });
     },
   );
 });

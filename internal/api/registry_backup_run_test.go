@@ -89,6 +89,8 @@ type backupRunPVE struct {
 
 	// created is the form of each job create, in order.
 	created []url.Values
+	// vzdumpForms is the form of each vzdump POST, in order.
+	vzdumpForms []url.Values
 	// readTimeout, when set, is the bound the harness gives the handler's reads,
 	// so a hung read costs a moment, not the production bound.
 	readTimeout time.Duration
@@ -141,7 +143,9 @@ func (p *backupRunPVE) serve(t *testing.T) string {
 			write(http.StatusOK, `{"data":`+p.nodes+`}`)
 		case r.Method == http.MethodPost && strings.HasSuffix(path, "/vzdump"):
 			node := strings.TrimSuffix(strings.TrimPrefix(path, "/api2/json/nodes/"), "/vzdump")
+			_ = r.ParseForm()
 			p.mu.Lock()
+			p.vzdumpForms = append(p.vzdumpForms, r.PostForm)
 			p.posted = append(p.posted, node)
 			p.mu.Unlock()
 			if reply, ok := p.replies[node]; ok {
@@ -1047,6 +1051,45 @@ func TestTriggerBackupTracksOnlyATaskID(t *testing.T) {
 			}
 			if len(tasks) != 0 || audits[0].details["upid"] != nil || audits[0].details["outcome"] != tt.outcome {
 				t.Errorf("tasks = %+v, audit = %s; want no task and outcome %s", tasks, audits[0].raw, tt.outcome)
+			}
+		})
+	}
+}
+
+// A one-off backup sends remove only when the caller chose it: omitted, vzdump
+// prunes by the storage's retention policy, so the UI always sends it.
+func TestTriggerBackupForwardsRemoveOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, body, want string
+		sent             bool
+	}{
+		{"false sends remove=0", `,"remove":false`, "0", true},
+		{"true sends remove=1", `,"remove":true`, "1", true},
+		{"omitted sends no remove", ``, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &backupRunPVE{replies: map[string]string{"pve-01": `"` + backupRunUPID01 + `"`}}
+			app, _ := newBackupJobApp(t, pve, fiber.MethodPost, clusterScope+"/backup", (*handlers.BackupHandler).TriggerBackup)
+			req := httptest.NewRequest(http.MethodPost, backupRoute(clusterScope+"/backup"),
+				strings.NewReader(`{"vmid":"101","node":"pve-01"`+tt.body+`}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			_ = resp.Body.Close()
+			pve.mu.Lock()
+			forms := slices.Clone(pve.vzdumpForms)
+			pve.mu.Unlock()
+			if len(forms) != 1 {
+				t.Fatalf("vzdump forms = %v, want one", forms)
+			}
+			if _, got := forms[0]["remove"]; got != tt.sent || forms[0].Get("remove") != tt.want {
+				t.Errorf("form = %v, want remove=%q sent=%v", forms[0], tt.want, tt.sent)
 			}
 		})
 	}

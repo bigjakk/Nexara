@@ -70,6 +70,8 @@
   "guestBackupsStorageUnread": "Proxmox could not be asked which datastores this cluster backs up to, so this list goes by what it said when last asked, and is read-only until it answers: no restore or delete from here.",
   "guestSnapshotsSharedDatastore": "Matched by VMID on the datastores this cluster backs up to. A guest with the same VMID on another cluster that backs up to the same datastore shows here too: PBS cannot tell them apart.",
   "guestBackupDeleteAction": "Deleting the backup of {{backup}} from {{time}}",
+  "guestBackupNowPrune": "Prune older backups",
+  "guestBackupNowPruneHint": "Left off, Proxmox keeps the older backups and refuses this one once the storage's retention policy (or vzdump.conf's) keep limit is reached.",
   "guestBackupNowAction": "Backing up {{vmid}} to {{storage}}",
   "triggerBackup": "Trigger backup",
   "startBackupDesc": "Start a vzdump backup on the selected cluster.",

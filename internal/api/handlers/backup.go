@@ -1174,6 +1174,7 @@ type triggerBackupRequest struct {
 	Storage  string
 	Mode     string
 	Compress string
+	Remove   *bool
 }
 
 // TriggerBackup handles POST /api/v1/clusters/:cluster_id/backup
@@ -1189,6 +1190,7 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		Storage:  p.String("storage"),
 		Mode:     p.String("mode"),
 		Compress: p.String("compress"),
+		Remove:   optBoolPtr(p.OptBool("remove")),
 	}
 
 	client, err := h.createPVEClient(c, clusterID)
@@ -1201,6 +1203,7 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		Storage:  req.Storage,
 		Mode:     req.Mode,
 		Compress: req.Compress,
+		Remove:   req.Remove,
 	})
 	if err != nil {
 		return mapProxmoxError(err)
@@ -1228,6 +1231,10 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 			"Proxmox answered the backup of VMID "+req.VMID+" on "+req.Node+" without a task id, so whether it started cannot be told. Check the node's task list before backing up again.")
 	}
 
+	extra := map[string]any{"vmid": req.VMID, "storage": req.Storage, "mode": req.Mode}
+	if req.Remove != nil {
+		extra["remove"] = *req.Remove
+	}
 	description := "Backup VMID " + req.VMID + " on " + req.Node
 	if req.Storage != "" {
 		description += " → " + req.Storage
@@ -1241,11 +1248,7 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		UPID:         upid,
 		TaskType:     "vzdump",
 		Description:  description,
-		Extra: map[string]any{
-			"vmid":    req.VMID,
-			"storage": req.Storage,
-			"mode":    req.Mode,
-		},
+		Extra:        extra,
 	})
 
 	return c.JSON(fiber.Map{"upid": upid})
@@ -1957,6 +1960,14 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if err := requireNodeInCluster(c, lookupOf(h.queries), clusterID, p.String("target_node")); err != nil {
 		return err
+	}
+
+	// pct restore with no storage falls back to "local" and rewrites the
+	// container's rootfs there (pve-container API2/LXC.pm); only a VM restore may
+	// leave the storage to the archive. Refused before anything is read or stopped.
+	if p.String("backup_type") == "ct" && p.String("storage") == "" {
+		return fiber.NewError(fiber.StatusBadRequest,
+			"A container restore needs a storage for its disks: Proxmox would otherwise put them on 'local'.")
 	}
 
 	req := restoreBackupRequest{

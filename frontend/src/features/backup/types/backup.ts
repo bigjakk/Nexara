@@ -260,6 +260,8 @@ export interface TriggerBackupRequest {
   storage?: string;
   mode?: string;
   compress?: string;
+  /** false keeps the guest's older backups; omitted leaves vzdump's default, which prunes. */
+  remove?: boolean;
   node: string;
 }
 

@@ -2302,6 +2302,9 @@ type BackupParams struct {
 	Storage  string `json:"storage,omitempty"`
 	Mode     string `json:"mode,omitempty"`
 	Compress string `json:"compress,omitempty"`
+	// Remove, when set, is sent as remove=0|1; nil sends nothing, which leaves
+	// vzdump's default (1: prune by the storage's retention policy).
+	Remove *bool `json:"remove,omitempty"`
 }
 
 // BackupJob represents a cluster-level vzdump backup job schedule.

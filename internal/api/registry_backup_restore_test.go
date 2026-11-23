@@ -105,6 +105,10 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 			[]string{storageGet}, "", "", false, false, "", false},
 		{"a storage list that never answers: refused in time, and the guest is not stopped", withExecDel, restoreHangs, true, 502,
 			[]string{storageGet}, "", "", false, false, "", false},
+		// pct restore with no storage would put the disks on "local".
+		{"a container restore without a storage: refused, nothing asked of Proxmox", both, restoreStorages, false, 400, nil, "", "", false, true, "", false},
+		{"a container restore with a storage: it reaches Proxmox's lxc route", both, restoreStorages, false, 200,
+			[]string{storageGet, "POST /api2/json/nodes/pve-01/lxc"}, "store04", "address", false, true, "", false},
 		// A server the caller may not view is a missing one, and nothing is asked of Proxmox.
 		{"a caller who may manage backups here but not view the PBS server", grantsOf("manage:backup"), restoreStorages, false, 404, nil, "", "", false, false, "", false},
 		{"a caller who may view the PBS server but not manage backups here", grantsOf("view:backup"), restoreStorages, false, 403, nil, "", "", false, false, "", false},
@@ -144,8 +148,12 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 				"GetNodeByClusterAndName": db.Node{ID: uuid.MustParse("5c4b3a29-1817-4615-9413-000000000004"), ClusterID: clusterID, Name: "pve-01"},
 			}
 
+			ctStorage := ""
+			if tt.ct && tt.status == 200 {
+				ctStorage = `"storage":"store02",`
+			}
 			body := `{"pbs_server_id":"` + testPBSServerID + `","backup_type":"` + backupType + `","backup_id":"101","backup_time":1700000000,` +
-				`"target_node":"pve-01","vmid":101,"datastore":"datastore01","force":` + strconv.FormatBool(tt.force) +
+				`"target_node":"pve-01","vmid":101,"datastore":"datastore01",` + ctStorage + `"force":` + strconv.FormatBool(tt.force) +
 				`,"start_after_restore":` + strconv.FormatBool(tt.start) + `}`
 			req := httptest.NewRequest(http.MethodPost, backupRoute(clusterScope+"/restore"), strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
@@ -182,7 +190,10 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 				return
 			}
 
-			wantArchive := tt.from + ":backup/vm/101/2023-11-14T22:13:20Z"
+			wantArchive := tt.from + ":backup/" + backupType + "/101/2023-11-14T22:13:20Z"
+			if got, want := pve.restoreForm.Get("storage"), map[bool]string{true: "store02"}[tt.ct]; got != want {
+				t.Errorf("storage = %q, want %q", got, want)
+			}
 			node := "pve-01"
 			wantTasks := []string{restoreRestoreUPID}
 			if tt.force {
@@ -194,7 +205,7 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 			if got, want := pve.restoreForm.Get("start"), map[bool]string{true: "1"}[tt.start]; got != want {
 				t.Errorf("start = %q, want %q", got, want)
 			}
-			if got := pve.restoreForm.Get("archive"); got != wantArchive {
+			if got := pve.restoreForm.Get(map[bool]string{true: "ostemplate", false: "archive"}[tt.ct]); got != wantArchive {
 				t.Errorf("archive = %q, want %q", got, wantArchive)
 			}
 			var gotTasks []string

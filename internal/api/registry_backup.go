@@ -635,6 +635,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"storage":  optString(100, "<storage>", "Storage to write the archive to. Omitted lets Proxmox use the node's default."),
 			"mode":     optString(32, "<snapshot|suspend|stop>", "vzdump mode. Omitted leaves Proxmox's default."),
 			"compress": optString(32, "<0|1|gzip|lzo|zstd>", "Compression for the archive. Omitted leaves Proxmox's default."),
+			"remove": optTristateBool("Prune the guest's older backups by the storage's retention policy (or vzdump.conf's) once this one finishes. " +
+				"Omitted leaves vzdump's default, which prunes; false keeps them, and Proxmox then refuses the backup " +
+				"once the keep limit is reached."),
 		}),
 		Handler: h.TriggerBackup,
 	})
@@ -874,7 +877,8 @@ func restoreBackupParams() apischema.Properties {
 		},
 		"datastore": datastore,
 		"storage": optString(100, "<storage>",
-			"Storage to restore the disks onto. Omitted lets Proxmox use the archive's own."),
+			"Storage to restore the disks onto. Required for a container (backup_type ct), since Proxmox would otherwise use 'local'; "+
+				"for a VM, omitted lets Proxmox use the archive's own storages."),
 		"force": optFlag("Overwrite an existing guest with this VMID. Requires delete:vm (delete:container for a ct) " +
 			"on this cluster, whether or not a guest holds the VMID. The guest is stopped first, as a task of its own, " +
 			"once the storage the archive is read through has been found."),

@@ -34,6 +34,13 @@ func (c *Client) TriggerBackup(ctx context.Context, node string, params BackupPa
 	if params.Compress != "" {
 		form.Set("compress", params.Compress)
 	}
+	if params.Remove != nil {
+		if *params.Remove {
+			form.Set("remove", "1")
+		} else {
+			form.Set("remove", "0")
+		}
+	}
 	path := "/nodes/" + url.PathEscape(node) + "/vzdump"
 	var upid string
 	if err := c.doPost(ctx, path, form, &upid); err != nil {

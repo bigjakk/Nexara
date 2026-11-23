@@ -4,6 +4,7 @@ import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { fill, setupUser } from "@/test/user";
 import { useAuthStore } from "@/stores/auth-store";
+import { makeStorage } from "@/test/storage.fixtures";
 import { makeCluster, makeNode } from "@/test/cluster.fixtures";
 import { RestoreDialog } from "./RestoreDialog";
 import type { PBSSnapshot } from "../types/backup";
@@ -234,5 +235,70 @@ describe("RestoreDialog — target cluster", () => {
     const select = await screen.findByLabelText("Target cluster");
     await screen.findByRole("option", { name: "cluster02" });
     expect((select as HTMLSelectElement).value).toBe("");
+  });
+});
+
+// pct restore with no storage rewrites the disks onto "local", so a container
+// archive offers no Default: it preselects a storage that holds rootdir.
+describe("RestoreDialog — container storage", () => {
+  it("offers no Default and sends the first rootdir storage on the node", async () => {
+    const store = (storage: string, content: string, node_id: string) =>
+      makeStorage({ storage, node_id, type: "lvmthin", content });
+    vi.mocked(apiClient.list).mockImplementation((path: string) => {
+      if (path.endsWith("/clusters"))
+        return Promise.resolve([makeCluster({ id: "c1", name: "cluster01" })]);
+      if (path.endsWith("/nodes"))
+        return Promise.resolve([
+          makeNode({ id: "n1", cluster_id: "c1", name: "pve-01" }),
+          makeNode({ id: "n2", cluster_id: "c1", name: "pve-02" }),
+        ]);
+      if (path.endsWith("/storage"))
+        return Promise.resolve([
+          { ...store("store01", "backup", "n1"), type: "pbs" },
+          // Shared store limited to other nodes: pve-01's own row is disabled.
+          { ...store("store00", "rootdir", "n2"), shared: true },
+          { ...store("store00", "rootdir", "n1"), enabled: false, shared: true },
+          store("store02", "rootdir", "n2"),
+          store("store03", "images", "n1"),
+          store("store04", "rootdir,images", "n1"),
+        ]);
+      return Promise.resolve([]);
+    });
+    vi.mocked(apiClient.get).mockResolvedValue([]);
+    vi.mocked(apiClient.post).mockClear();
+    vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:1" });
+    useAuthStore.setState({ permissions: ["manage:backup"] });
+    try {
+      const user = setupUser();
+      renderWithProviders(
+        <RestoreDialog
+          snapshot={{ ...SNAPSHOT, backup_type: "ct" }}
+          pbsId="p1"
+          defaultClusterId="c1"
+          defaultNode="pve-01"
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Restore" }));
+      const select = await screen.findByLabelText("Target storage");
+      expect(
+        screen.queryByRole("option", { name: /Default/ }),
+      ).not.toBeInTheDocument();
+      await vi.waitFor(() => {
+        expect((select as HTMLSelectElement).value).toBe("store04");
+      });
+      await user.click(
+        within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Restore",
+        }),
+      );
+      await vi.waitFor(() => {
+        expect(apiClient.post).toHaveBeenCalled();
+      });
+      expect(vi.mocked(apiClient.post).mock.lastCall?.[1]).toMatchObject({
+        storage: "store04",
+      });
+    } finally {
+      useAuthStore.setState({ permissions: [] });
+    }
   });
 });

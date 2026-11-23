@@ -1838,7 +1838,7 @@ either 8007 or 443 (where Nexara dials an `https` URL).
 With no tie at all, a single remaining candidate that no other Nexara PBS server
 is tied to is used, and the restore's audit entry records `matched_by` as
 `only_candidate` (`fingerprint` and `address` otherwise). The answer is `400`
-when no storage can be used, `409` when more than one is tied to the server
+when no storage can be used, or a `ct` restore names no `storage` (Proxmox would put its disks on `local`), `409` when more than one is tied to the server
 (remove the duplicate) and `502` when Proxmox does not list its storages within
 five seconds, in which case nothing has been changed. With `force`, the existing guest is stopped only once the
 storage is found, and the stop is recorded as a task of its own. The caller needs

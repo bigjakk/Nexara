@@ -25,6 +25,7 @@ import {
   useClusterStorage,
   useClusterVMs,
 } from "@/features/clusters/api/cluster-queries";
+import { filterStorageByContent } from "@/features/vms/lib/storage-filter";
 import type { PBSSnapshot } from "../types/backup";
 
 interface RestoreDialogProps {
@@ -86,18 +87,27 @@ export function RestoreDialog({
   const vmsQuery = useClusterVMs(targetClusterId);
   const clusterVMs = useMemo(() => vmsQuery.data ?? [], [vmsQuery.data]);
 
-  // Filter to storage that accepts disk images, deduplicate shared storage
-  const targetStorage = useMemo(() => {
-    const seen = new Set<string>();
-    return allStorage.filter((s) => {
-      if (!s.active || !s.enabled) return false;
-      if (!s.content.includes("images") && !s.content.includes("rootdir"))
-        return false;
-      if (seen.has(s.storage)) return false;
-      seen.add(s.storage);
-      return true;
-    });
-  }, [allStorage]);
+  // A container restore must name its storage: pct restore falls back to
+  // "local" otherwise. A VM restore may leave it to the archive's own.
+  const isCT = snapshot.backup_type === "ct";
+
+  // Storage that takes the guest's disks (rootdir for a container, images for
+  // a VM) and that the target node can use, by the shared placement filter.
+  const targetStorage = useMemo(
+    () =>
+      filterStorageByContent(
+        allStorage,
+        isCT ? "rootdir" : "images",
+        nodes,
+        targetNode,
+      ),
+    [allStorage, isCT, nodes, targetNode],
+  );
+  const chosenStorage = targetStorage.some((s) => s.storage === storage)
+    ? storage
+    : "";
+  const effectiveStorage =
+    chosenStorage || (isCT ? (targetStorage[0]?.storage ?? "") : "");
 
   // Find PBS storage entries for this cluster (used to build archive string)
   const pbsStorage = allStorage.filter((s) => s.type === "pbs");
@@ -148,6 +158,7 @@ export function RestoreDialog({
 
     const parsedVmid = parseInt(vmid, 10);
     if (isNaN(parsedVmid) || parsedVmid <= 0) return;
+    if (isCT && !effectiveStorage) return;
 
     setError(null);
     settle(
@@ -161,7 +172,7 @@ export function RestoreDialog({
           datastore: snapshot.datastore,
           target_node: targetNode,
           vmid: parsedVmid,
-          ...(storage ? { storage } : {}),
+          ...(effectiveStorage ? { storage: effectiveStorage } : {}),
           force: overwrite,
           unique,
           start_after_restore: startAfter && canStart,
@@ -317,17 +328,25 @@ export function RestoreDialog({
 
               <div className="space-y-2">
                 <Label htmlFor="restore-storage">
-                  Target storage (optional)
+                  {isCT ? "Target storage" : "Target storage (optional)"}
                 </Label>
                 <select
                   id="restore-storage"
                   className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-                  value={storage}
+                  value={effectiveStorage}
                   onChange={(e) => {
                     setStorage(e.target.value);
                   }}
                 >
-                  <option value="">Default (original storage)</option>
+                  {isCT ? (
+                    targetStorage.length === 0 && (
+                      <option value="">
+                        No storage on this node takes container disks
+                      </option>
+                    )
+                  ) : (
+                    <option value="">Default (original storage)</option>
+                  )}
                   {targetStorage.map((s) => (
                     <option key={s.storage} value={s.storage}>
                       {s.storage} ({s.type})
@@ -417,6 +436,7 @@ export function RestoreDialog({
                   !targetClusterId ||
                   !targetNode ||
                   !vmid ||
+                  (isCT && !effectiveStorage) ||
                   pbsStorage.length === 0
                 }
               >

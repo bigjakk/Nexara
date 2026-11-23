@@ -374,6 +374,7 @@ function BackupNowDialog({
   const [storage, setStorage] = useState("");
   const [mode, setMode] = useState("snapshot");
   const [compress, setCompress] = useState("zstd");
+  const [prune, setPrune] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [backupUpid, setBackupUpid] = useState<string | null>(null);
 
@@ -429,6 +430,8 @@ function BackupNowDialog({
           storage: effectiveStorage,
           mode,
           compress,
+          // Always sent: omitted, vzdump prunes by the storage's retention policy.
+          remove: prune,
         },
       }),
       {
@@ -453,6 +456,7 @@ function BackupNowDialog({
       setError(null);
       setBackupUpid(null);
       setStorage("");
+      setPrune(false);
     }
   };
 
@@ -561,6 +565,23 @@ function BackupNowDialog({
                   <option value="gzip">GZIP</option>
                   <option value="0">None</option>
                 </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={prune}
+                    onChange={(e) => {
+                      setPrune(e.target.checked);
+                    }}
+                    className="rounded"
+                  />
+                  {t("guestBackupNowPrune")}
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  {t("guestBackupNowPruneHint")}
+                </p>
               </div>
 
               {error && <p className="text-sm text-destructive">{error}</p>}
