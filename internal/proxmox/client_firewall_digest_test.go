@@ -37,7 +37,7 @@ func newFWDigestCaptureServer(t *testing.T) (*httptest.Server, *[]fwDigestReques
 // these methods made before they took a digest.
 func TestFirewallRuleWritesSendTheDigestOnlyWhenSet(t *testing.T) {
 	const digest = "0123456789abcdef0123456789abcdef01234567"
-	rule := FirewallRuleParams{Type: "in", Action: "ACCEPT", Enable: 1}
+	rule := FirewallRuleUpdate{Action: strPtr("ACCEPT")}
 	for _, tt := range []struct {
 		name   string
 		method string

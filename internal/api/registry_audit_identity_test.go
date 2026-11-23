@@ -177,6 +177,7 @@ func TestClusterObjectAuditRowsFileUnderOneKey(t *testing.T) {
 			name: "and a rename says where it went", method: fiber.MethodPut, path: firewallScope + "/aliases/:name",
 			target: "/firewall/aliases/MyNet", body: `{"rename":"Other"}`,
 			bind:     func(q *db.Queries) Handler { return net(q).UpdateFirewallAlias },
+			replies:  map[string]string{"GET /api2/json/cluster/firewall/aliases": `[{"name":"MyNet","cidr":"192.0.2.0/24","comment":"lab"}]`},
 			wantType: "firewall_alias", wantID: "mynet", wantAction: "updated", wantDetails: map[string]any{"rename": "other"},
 		},
 		{
@@ -364,6 +365,7 @@ func TestClusterObjectAuditRowsFileUnderOneKey(t *testing.T) {
 			name: "a firewall alias update", method: fiber.MethodPut, path: firewallScope + "/aliases/:name",
 			target: "/firewall/aliases/mynet", body: `{"cidr":"192.0.2.0/24","comment":"lab"}`,
 			bind:     func(q *db.Queries) Handler { return net(q).UpdateFirewallAlias },
+			replies:  map[string]string{"GET /api2/json/cluster/firewall/aliases": `[{"name":"MyNet","cidr":"192.0.2.0/24","comment":"lab"}]`},
 			wantType: "firewall_alias", wantID: "mynet", wantAction: "updated", wantSent: true,
 		},
 		{

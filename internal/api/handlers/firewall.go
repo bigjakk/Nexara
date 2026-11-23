@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -26,6 +28,11 @@ import (
 // position that is no longer there. Deliberately just the one: "no such alias"
 // is a different object on a neighbouring endpoint and must keep its 502.
 var firewallRuleMissingPhrases = []string{"no rule at position"}
+
+// firewallAliasStaleMessage is the 409 an alias update answers when the alias
+// list changed since the digest it carried was read.
+const firewallAliasStaleMessage = "The firewall alias list changed since it was loaded, so nothing was " +
+	"changed. Reload it and try again."
 
 // firewallRuleStaleMessage is the 409 a rule update or delete answers when the
 // digest it carried no longer matches the rule list. Nothing was changed: PVE
@@ -98,14 +105,66 @@ func firewallRuleFromParams(p *apischema.Params) proxmox.FirewallRuleParams {
 	}
 }
 
-// firewallRuleAudit renders a rule for the audit log.
+// firewallRuleUpdateFromParams reads a rule update's body. Unlike the create
+// body, a field the caller left out stays nil (not sent to Proxmox, so the rule
+// keeps it) and one sent as "" is non-nil (cleared). See proxmox.FirewallRuleUpdate.
+func firewallRuleUpdateFromParams(p *apischema.Params) proxmox.FirewallRuleUpdate {
+	return proxmox.FirewallRuleUpdate{
+		Type:    optStringPtr(p.OptString("type")),
+		Action:  optStringPtr(p.OptString("action")),
+		Source:  optStringPtr(p.OptString("source")),
+		Dest:    optStringPtr(p.OptString("dest")),
+		Sport:   optStringPtr(p.OptString("sport")),
+		Dport:   optStringPtr(p.OptString("dport")),
+		Proto:   optStringPtr(p.OptString("proto")),
+		Enable:  optIntPtr(p.OptInt("enable")),
+		Comment: optStringPtr(p.OptString("comment")),
+		Macro:   optStringPtr(p.OptString("macro")),
+		Log:     optStringPtr(p.OptString("log")),
+		Iface:   optStringPtr(p.OptString("iface")),
+	}
+}
+
+// firewallRuleUpdateAudit renders an update for the audit log: the fields it
+// sent with their values, and the names it cleared. The comment, as in
+// firewallRuleAudit, is recorded only as comment_set (whether it now has one).
+func firewallRuleUpdateAudit(rule proxmox.FirewallRuleUpdate, pos int) []byte {
+	fields := map[string]any{"position": pos}
+	var cleared []string
+	for key, v := range map[string]*string{
+		"type": rule.Type, "action": rule.Action, "source": rule.Source, "dest": rule.Dest,
+		"sport": rule.Sport, "dport": rule.Dport, "proto": rule.Proto, "macro": rule.Macro,
+		"log": rule.Log, "iface": rule.Iface,
+	} {
+		switch {
+		case v == nil:
+		case *v == "" && key != "type" && key != "action":
+			cleared = append(cleared, key)
+		case *v != "":
+			fields[key] = *v
+		}
+	}
+	if rule.Comment != nil {
+		fields["comment_set"] = *rule.Comment != ""
+	}
+	if rule.Enable != nil {
+		fields["enable"] = *rule.Enable
+	}
+	if len(cleared) > 0 {
+		slices.Sort(cleared)
+		fields["cleared"] = cleared
+	}
+	details, _ := json.Marshal(fields)
+	return details
+}
+
+// firewallRuleAudit renders a rule CREATE for the audit log.
 //
-// Only the NODE firewall routes use it, even though it lives here with the
-// rule body it renders. The cluster, guest and security-group handlers below
-// deliberately keep the narrower {action, type} payloads they recorded
-// before this migration: widening them would make a row written today
-// incomparable with one written last week, which is the same argument this
-// function exists for from the other direction.
+// Only the node create uses it, even though it lives here with the rule body
+// it renders. The cluster, guest and security-group creates deliberately keep
+// the narrower {action, type} payloads they recorded before this migration:
+// widening them would make a row written today incomparable with one written
+// last week. Updates use firewallRuleUpdateAudit.
 //
 // It exists rather than marshalling the proxmox.FirewallRuleParams value
 // directly because that type carries `omitempty` on eight of its twelve
@@ -116,7 +175,7 @@ func firewallRuleFromParams(p *apischema.Params) proxmox.FirewallRuleParams {
 // with one recorded before it, and on an UPDATE "the caller cleared dport"
 // would become indistinguishable from "the caller never sent it".
 //
-// pos is the rule's position when the edit named one (an update): it is in the row
+// pos is the rule's position when the edit named one: it is in the row
 // beside the rule, where it reads as of that moment.
 func firewallRuleAudit(rule proxmox.FirewallRuleParams, pos *int) []byte {
 	fields := map[string]any{
@@ -209,7 +268,7 @@ func (h *NetworkHandler) UpdateClusterFirewallRule(c fiber.Ctx, p *apischema.Par
 	// are both a 400 that names the parameter before this runs. The
 	// hand-rolled Atoi caught the first and never the second.
 	pos := int(p.Int("pos"))
-	req := firewallRuleFromParams(p)
+	req := firewallRuleUpdateFromParams(p)
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -220,7 +279,7 @@ func (h *NetworkHandler) UpdateClusterFirewallRule(c fiber.Ctx, p *apischema.Par
 		return mapFirewallRuleError(err)
 	}
 
-	details, _ := json.Marshal(map[string]interface{}{"position": pos, "action": req.Action, "type": req.Type})
+	details := firewallRuleUpdateAudit(req, pos)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_rule", "cluster", "firewall_rule_updated", details)
 
 	return c.JSON(fiber.Map{"status": "ok"})
@@ -351,7 +410,7 @@ func (h *NetworkHandler) UpdateVMFirewallRule(c fiber.Ctx, p *apischema.Params) 
 	}
 	vmid := int(p.Int("vm_id"))
 	pos := int(p.Int("pos"))
-	req := firewallRuleFromParams(p)
+	req := firewallRuleUpdateFromParams(p)
 
 	nodeName, guestType, err := h.resolveGuest(c, clusterID, safeconv.Int32(vmid))
 	if err != nil {
@@ -367,7 +426,10 @@ func (h *NetworkHandler) UpdateVMFirewallRule(c fiber.Ctx, p *apischema.Params) 
 		return mapFirewallRuleError(err)
 	}
 
-	details, _ := json.Marshal(map[string]interface{}{"vmid": vmid, "guest_type": guestType, "node": nodeName, "position": pos, "action": req.Action, "type": req.Type})
+	var audit map[string]any
+	_ = json.Unmarshal(firewallRuleUpdateAudit(req, pos), &audit)
+	audit["vmid"], audit["guest_type"], audit["node"] = vmid, guestType, nodeName
+	details, _ := json.Marshal(audit)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_rule", fmt.Sprintf("vm/%d", vmid), "firewall_rule_updated", details)
 
 	return c.JSON(fiber.Map{"status": "ok"})
@@ -520,17 +582,51 @@ func (h *NetworkHandler) UpdateFirewallAlias(c fiber.Ctx, p *apischema.Params) e
 	// No Name here: the alias being changed comes from the PATH, and the
 	// schema declares no body field for it — so a body that named a
 	// different alias, which used to be silently dropped, is now a 400.
-	req := proxmox.FirewallAliasParams{
-		CIDR:    p.String("cidr"),
-		Comment: p.String("comment"),
+	// cidr and comment are pointers so a comment sent as "" clears it. Before
+	// pve-firewall 6.0.7 Proxmox requires cidr and drops an omitted comment, so
+	// an omitted one is filled from the alias as it stands, and the write
+	// carries that read's digest (or the caller's) so a change in between is
+	// refused rather than overwritten.
+	digest, _ := p.OptString("digest")
+	req := proxmox.FirewallAliasUpdate{
+		CIDR:    optStringPtr(p.OptString("cidr")),
+		Comment: optStringPtr(p.OptString("comment")),
 		Rename:  p.String("rename"),
+		Digest:  digest,
 	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.UpdateFirewallAlias(c.Context(), name, req); err != nil {
+	// Read through the LIST: it is the only read that carries the digest
+	// update_alias compares (the by-name read has none), and PVE keys aliases
+	// by their lower-cased name.
+	aliases, err := pxClient.GetFirewallAliases(c.Context())
+	if err != nil {
 		return mapProxmoxError(err)
+	}
+	i := slices.IndexFunc(aliases, func(a proxmox.FirewallAlias) bool { return strings.EqualFold(a.Name, name) })
+	if i < 0 {
+		return mapProxmoxError(fmt.Errorf("firewall alias %s: %w", name, proxmox.ErrNotFound))
+	}
+	current := aliases[i]
+	if current.CIDR == "" {
+		// A read with no address is not the alias; writing from it would clear
+		// its comment, so nothing is written.
+		return fiber.NewError(fiber.StatusBadGateway, "Proxmox returned the alias without an address; nothing was changed")
+	}
+	send := req
+	if send.CIDR == nil {
+		send.CIDR = &current.CIDR
+	}
+	if send.Comment == nil {
+		send.Comment = &current.Comment
+	}
+	if send.Digest == "" {
+		send.Digest = current.Digest
+	}
+	if err := pxClient.UpdateFirewallAlias(c.Context(), name, send); err != nil {
+		return mapProxmoxDieError(fiber.StatusConflict, firewallAliasStaleMessage, staleDigestPhrases, err)
 	}
 	// A rename moves the alias to another key, so the row names where it went:
 	// without it the old name's History ends there and the new name's begins
@@ -802,7 +898,7 @@ func (h *NetworkHandler) UpdateSecurityGroupRule(c fiber.Ctx, p *apischema.Param
 	}
 	group := p.String("group")
 	pos := int(p.Int("pos"))
-	req := firewallRuleFromParams(p)
+	req := firewallRuleUpdateFromParams(p)
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err

@@ -2,6 +2,8 @@ package proxmox
 
 import (
 	"context"
+	"net/url"
+	"reflect"
 	"testing"
 )
 
@@ -26,8 +28,8 @@ func TestUpdateFirewallAliasOmitsAnEmptyRename(t *testing.T) {
 			srv, seen := newFormCaptureServer(t)
 			c := newTestClient(t, srv.URL)
 
-			if err := c.UpdateFirewallAlias(context.Background(), "alias01", FirewallAliasParams{
-				CIDR:   "192.0.2.0/24",
+			if err := c.UpdateFirewallAlias(context.Background(), "alias01", FirewallAliasUpdate{
+				CIDR:   strPtr("192.0.2.0/24"),
 				Rename: tt.rename,
 			}); err != nil {
 				t.Fatalf("UpdateFirewallAlias: %v", err)
@@ -43,10 +45,37 @@ func TestUpdateFirewallAliasOmitsAnEmptyRename(t *testing.T) {
 			if tt.wantKey && form.Get("rename") != tt.rename {
 				t.Errorf("rename = %q, want %q", form.Get("rename"), tt.rename)
 			}
-			// The control: the field that is always sent is there, so a form
+			// The control: the cidr that was given is there, so a form
 			// that lost everything cannot pass the check above by being empty.
 			if got := form.Get("cidr"); got != "192.0.2.0/24" {
 				t.Errorf("cidr = %q, want it sent alongside", got)
+			}
+		})
+	}
+}
+
+// pve-firewall's update_alias takes `$param->{cidr} // old` and
+// `$param->{comment} // old`: an absent key keeps the value, an empty comment
+// clears it. The form must tell those apart, and carry the digest.
+func TestUpdateFirewallAliasSendsOnlyWhatWasGiven(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name string
+		in   FirewallAliasUpdate
+		want url.Values
+	}{
+		{"rename only", FirewallAliasUpdate{Rename: "alias02"}, url.Values{"rename": {"alias02"}}},
+		{"empty comment clears", FirewallAliasUpdate{Comment: strPtr("")}, url.Values{"comment": {""}}},
+		{"cidr, comment and digest", FirewallAliasUpdate{CIDR: strPtr("192.0.2.0/24"), Comment: strPtr("web"), Digest: "aa11"},
+			url.Values{"cidr": {"192.0.2.0/24"}, "comment": {"web"}, "digest": {"aa11"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, seen := newFormCaptureServer(t)
+			if err := newTestClient(t, srv.URL).UpdateFirewallAlias(context.Background(), "alias01", tt.in); err != nil {
+				t.Fatalf("UpdateFirewallAlias: %v", err)
+			}
+			if len(*seen) != 1 || !reflect.DeepEqual((*seen)[0], tt.want) {
+				t.Errorf("form = %v, want %v", *seen, tt.want)
 			}
 		})
 	}

@@ -44,6 +44,11 @@ const (
 type fwRulePVE struct {
 	mu     sync.Mutex
 	writes []fwRuleWrite
+	// read, when set, is the alias LIST a GET of .../aliases answers with (the
+	// read before an alias update); such a GET is not recorded as a write. As
+	// in pve-firewall, only the list carries the digest: a GET of one alias
+	// (read_alias) has none, so it answers without.
+	read string
 }
 
 // fwRuleWrite is one write the stand-in received: where it went, and the
@@ -62,6 +67,15 @@ func (p *fwRulePVE) serve(t *testing.T) string {
 		}
 		// r.PostForm is filled for a PUT's form body only; the query of a
 		// DELETE lands in r.URL.Query(), so the two stay apart.
+		if r.Method == http.MethodGet && p.read != "" {
+			w.Header().Set("Content-Type", "application/json")
+			if strings.HasSuffix(r.URL.Path, "/aliases") {
+				_, _ = w.Write([]byte(`{"data":` + p.read + `}`))
+			} else {
+				_, _ = w.Write([]byte(`{"data":{"name":"alias01","cidr":"192.0.2.0/24","comment":"web"}}`))
+			}
+			return
+		}
 		write := fwRuleWrite{method: r.Method, path: r.URL.Path, query: r.URL.Query(), form: r.PostForm}
 		p.mu.Lock()
 		p.writes = append(p.writes, write)

@@ -104,8 +104,8 @@ var firewallRuleDigestParam = optString(64, "<digest>",
 //
 // optional makes type and action optional, which is the update spelling:
 // the create handlers refused an empty either, and the update handlers
-// refused neither, because firewallRuleToForm drops an empty field rather
-// than sending it and Proxmox then keeps the rule's current value. Making
+// refused neither, because an empty type or action is not sent and Proxmox
+// then keeps the rule's current value. Making
 // them required on update as well would look tidier and would reject a
 // request that has always worked.
 //
@@ -178,11 +178,34 @@ func firewallRuleBody(optional bool) apischema.Properties {
 			Minimum:  apischema.Ptr(0.0),
 			Maximum:  apischema.Ptr(2147483647.0),
 			Typetext: "<integer>",
-			Description: "0 disables the rule; any higher value enables it. Unlike every other field " +
-				"here it is ALWAYS sent to Proxmox (firewallRuleToForm), so omitting it on an update " +
-				"disables the rule rather than leaving it as it was.",
+			Description: "0 disables the rule; any higher value enables it. Always sent; " +
+				"omitted creates the rule disabled.",
 		},
 	}
+}
+
+// firewallRuleUpdateBody is firewallRuleBody for the five rule UPDATE routes,
+// which read it through firewallRuleUpdateFromParams: a field left out is not
+// sent and keeps its value, and a clearable one sent as "" is cleared (PVE's
+// update_rule `delete`). So enable carries NO Default — an update that omitted
+// it used to write 0 and disable the rule — and the descriptions say so.
+func firewallRuleUpdateBody() apischema.Properties {
+	body := firewallRuleBody(true)
+	for _, key := range []string{"source", "dest", "sport", "dport", "proto", "macro", "comment", "log", "iface"} {
+		prop := body[key]
+		prop.Description += " Omitted keeps the current value; an empty string clears it."
+		body[key] = prop
+	}
+	for _, key := range []string{"type", "action"} {
+		prop := body[key]
+		prop.Description += " Omitted keeps the current value."
+		body[key] = prop
+	}
+	enable := body["enable"]
+	enable.Default = nil
+	enable.Description = "0 disables the rule; any higher value enables it. Omitted keeps the current state."
+	body["enable"] = enable
+	return body
 }
 
 // firewallOptionsParams is the PUT body for the cluster firewall options.
@@ -303,12 +326,11 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   firewallScope + "/rules/:pos",
-		Description: "Change one cluster-wide firewall rule. A field left out is not sent, so Proxmox " +
-			"keeps its current value — except enable, which is always written and therefore resets to 0 " +
-			"when the body omits it.",
+		Description: "Change one cluster-wide firewall rule. A field left out keeps its current value " +
+			"(enable included); a field sent as an empty string is cleared.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(firewallRuleBody(true), apischema.Properties{
+		Parameters: clusterParams(withParams(firewallRuleUpdateBody(), apischema.Properties{
 			"pos":    firewallRulePosParam,
 			"digest": firewallRuleDigestParam,
 		})),
@@ -372,11 +394,11 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   guestFirewallScope + "/rules/:pos",
-		Description: "Change one of a guest's (VM or container) firewall rules. A field left out keeps its current value; " +
-			"enable is always written and resets to 0 when the body omits it.",
+		Description: "Change one of a guest's (VM or container) firewall rules. A field left out keeps its current " +
+			"value (enable included); a field sent as an empty string is cleared.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(firewallRuleBody(true), apischema.Properties{
+		Parameters: clusterParams(withParams(firewallRuleUpdateBody(), apischema.Properties{
 			"vm_id":  firewallVMIDParam,
 			"pos":    firewallRulePosParam,
 			"digest": firewallRuleDigestParam,
@@ -435,21 +457,16 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Handler: h.CreateFirewallAlias,
 	})
 	reg.Register(Endpoint{
-		Method: fiber.MethodPut,
-		Path:   firewallScope + "/aliases/:name",
-		Description: "Change a firewall alias, or rename it. cidr is optional here because the handler " +
-			"never required it — Proxmox answers for an empty one.",
+		Method:      fiber.MethodPut,
+		Path:        firewallScope + "/aliases/:name",
+		Description: "Change a firewall alias, or rename it. A field left out keeps its current value.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(apischema.Properties{
-			"name": pveObjectNameParam("Alias to change."),
-			// Optional, pinned to what UpdateFirewallAlias enforced: nothing.
-			// It is still always SENT (firewall client), so an omitted cidr
-			// reaches Proxmox as an empty one and Proxmox rejects it — the
-			// same answer a caller got before. Making it required here would
-			// be tidier and would move a rejection the handler never made.
-			"cidr":    optString(64, "<ip|cidr>", "New address or network. Proxmox requires one, so omitting it is rejected there."),
-			"comment": optString(512, "<string>", "Free-text note stored with the alias."),
+			"name":    pveObjectNameParam("Alias to change."),
+			"cidr":    optString(64, "<ip|cidr>", "New address or network. Omitted keeps the current one (read first, so this holds on every Proxmox version)."),
+			"comment": optString(512, "<string>", "Free-text note. Omitted keeps the current one (read first, as for cidr); an empty string clears it."),
+			"digest":  optString(64, "<digest>", "Digest of the alias list as you read it; the update is refused with 409 if it changed since. Omitted uses the digest of the alias list read just before the write."),
 			// Empty-or-name rather than pveObjectNameParam's bare rule, which
 			// refuses "": proxmox.UpdateFirewallAlias sends rename only
 			// `if params.Rename != ""`, so "" has always meant "keep the
@@ -616,11 +633,11 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   firewallScope + "/groups/:group/rules/:pos",
-		Description: "Change one rule inside a security group. A field left out keeps its current value; " +
-			"enable is always written and resets to 0 when the body omits it.",
+		Description: "Change one rule inside a security group. A field left out keeps its current value " +
+			"(enable included); a field sent as an empty string is cleared.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(firewallRuleBody(true), apischema.Properties{
+		Parameters: clusterParams(withParams(firewallRuleUpdateBody(), apischema.Properties{
 			"group":  pveObjectNameParam("Security group the rule lives in."),
 			"pos":    firewallRulePosParam,
 			"digest": firewallRuleDigestParam,

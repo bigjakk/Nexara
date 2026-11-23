@@ -819,9 +819,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   nodeScope + "/:node_name/firewall/rules/:pos",
-		Description: "Change one of a node's firewall rules. A field left out is not sent, so Proxmox keeps " +
-			"its current value — except enable, which is always written and therefore resets to 0 when the " +
-			"body omits it. Requires manage:network, not manage:node — see the resource note above.",
+		Description: "Change one of a node's firewall rules. A field left out keeps its current value " +
+			"(enable included); a field sent as an empty string is cleared. Requires manage:network, not manage:node — see the resource note above.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters:  nodeParams(updateNodeFirewallRuleParams()),
@@ -882,8 +881,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 }
 
 // createNodeFirewallRuleParams and updateNodeFirewallRuleParams are the two
-// bodies of the node firewall rule routes. They differ in exactly two ways,
-// and both differences are what the handlers already enforced rather than
+// bodies of the node firewall rule routes. They differ in a few ways,
+// and each is what the handlers already enforced rather than
 // anything introduced here: the create route requires type and action, and
 // the update route additionally carries :pos — and the list digest, which
 // only a positional write has any use for (firewallRuleDigestParam).
@@ -896,7 +895,7 @@ func createNodeFirewallRuleParams() apischema.Properties {
 }
 
 func updateNodeFirewallRuleParams() apischema.Properties {
-	p := firewallRuleBody(true)
+	p := firewallRuleUpdateBody()
 	p["pos"] = firewallRulePosParam
 	p["digest"] = firewallRuleDigestParam
 	return p

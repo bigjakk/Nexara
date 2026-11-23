@@ -40,7 +40,7 @@ func (h *NodeHandler) CreateNodeFirewallRule(c fiber.Ctx, p *apischema.Params) e
 	// type and action are REQUIRED and non-empty by the schema on this route
 	// and optional on the update one, which is the split the handlers already
 	// had: Proxmox's rule update keeps the existing direction and action when
-	// they are omitted, and firewallRuleToForm omits an empty one rather than
+	// they are omitted, and firewallRuleUpdateForm omits an empty one rather than
 	// sending it, so only a create has to name them.
 	rule := firewallRuleFromParams(p)
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -65,7 +65,7 @@ func (h *NodeHandler) UpdateNodeFirewallRule(c fiber.Ctx, p *apischema.Params) e
 	// both a 400 that names the parameter before this runs. The hand-rolled
 	// Atoi caught the first and never the second.
 	pos := int(p.Int("pos"))
-	rule := firewallRuleFromParams(p)
+	rule := firewallRuleUpdateFromParams(p)
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
@@ -73,7 +73,7 @@ func (h *NodeHandler) UpdateNodeFirewallRule(c fiber.Ctx, p *apischema.Params) e
 	if err := pxClient.UpdateNodeFirewallRule(c.Context(), nodeName, pos, rule, firewallRuleDigest(p)); err != nil {
 		return mapFirewallRuleError(err)
 	}
-	details := firewallRuleAudit(rule, &pos)
+	details := firewallRuleUpdateAudit(rule, pos)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_rule", nodeFirewallScope(nodeName), "firewall_rule_updated", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }

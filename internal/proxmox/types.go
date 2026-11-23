@@ -1854,6 +1854,26 @@ type FirewallRuleParams struct {
 	Iface   string `json:"iface,omitempty"`
 }
 
+// FirewallRuleUpdate is the body of a rule update. A nil field was not sent and
+// is left as it is; a non-nil one is set, and an empty Source, Dest, Sport,
+// Dport, Proto, Macro, Log, Iface or Comment clears it (the client sends it in
+// PVE's `delete` list). Type and Action cannot be cleared, so an empty one is
+// treated as not sent.
+type FirewallRuleUpdate struct {
+	Type    *string
+	Action  *string
+	Source  *string
+	Dest    *string
+	Sport   *string
+	Dport   *string
+	Proto   *string
+	Enable  *int
+	Comment *string
+	Macro   *string
+	Log     *string
+	Iface   *string
+}
+
 // FirewallOptions represents firewall options for cluster/node/VM.
 type FirewallOptions struct {
 	Enable      *int   `json:"enable,omitempty"`
@@ -2613,6 +2633,15 @@ type FirewallAliasParams struct {
 	CIDR    string `json:"cidr"`
 	Comment string `json:"comment,omitempty"`
 	Rename  string `json:"rename,omitempty"`
+}
+
+// FirewallAliasUpdate is the body of an alias update. A nil CIDR or Comment was
+// not sent and keeps its value; an empty non-nil Comment clears it.
+type FirewallAliasUpdate struct {
+	CIDR    *string `json:"cidr,omitempty"`
+	Comment *string `json:"comment,omitempty"`
+	Rename  string  `json:"rename,omitempty"`
+	Digest  string  `json:"digest,omitempty"`
 }
 
 // FirewallIPSet represents an IP set from GET /cluster/firewall/ipset.

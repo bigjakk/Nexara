@@ -65,8 +65,8 @@ func (c *Client) CreateClusterFirewallRule(ctx context.Context, rule FirewallRul
 	}
 	return nil
 }
-func (c *Client) UpdateClusterFirewallRule(ctx context.Context, pos int, rule FirewallRuleParams, digest string) error {
-	form := firewallRuleDigestForm(firewallRuleToForm(rule), digest)
+func (c *Client) UpdateClusterFirewallRule(ctx context.Context, pos int, rule FirewallRuleUpdate, digest string) error {
+	form := firewallRuleUpdateForm(rule, digest)
 	path := "/cluster/firewall/rules/" + strconv.Itoa(pos)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update cluster firewall rule %d: %w", pos, err)
@@ -91,11 +91,11 @@ func (c *Client) GetNodeFirewallRules(ctx context.Context, node string) ([]Firew
 	}
 	return rules, nil
 }
-func (c *Client) UpdateNodeFirewallRule(ctx context.Context, node string, pos int, rule FirewallRuleParams, digest string) error {
+func (c *Client) UpdateNodeFirewallRule(ctx context.Context, node string, pos int, rule FirewallRuleUpdate, digest string) error {
 	if err := validateNodeName(node); err != nil {
 		return err
 	}
-	form := firewallRuleDigestForm(firewallRuleToForm(rule), digest)
+	form := firewallRuleUpdateForm(rule, digest)
 	path := "/nodes/" + url.PathEscape(node) + "/firewall/rules/" + strconv.Itoa(pos)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update firewall rule %d on %s: %w", pos, node, err)
@@ -176,12 +176,12 @@ func (c *Client) CreateVMFirewallRule(ctx context.Context, node, guestType strin
 
 // UpdateVMFirewallRule changes one of a guest's firewall rules (see
 // GetVMFirewallRules for guestType).
-func (c *Client) UpdateVMFirewallRule(ctx context.Context, node, guestType string, vmid int, pos int, rule FirewallRuleParams, digest string) error {
+func (c *Client) UpdateVMFirewallRule(ctx context.Context, node, guestType string, vmid int, pos int, rule FirewallRuleUpdate, digest string) error {
 	path, err := guestFirewallRulesPath(node, guestType, vmid)
 	if err != nil {
 		return err
 	}
-	form := firewallRuleDigestForm(firewallRuleToForm(rule), digest)
+	form := firewallRuleUpdateForm(rule, digest)
 	if err := c.doPut(ctx, path+"/"+strconv.Itoa(pos), form, nil); err != nil {
 		return fmt.Errorf("update firewall rule %d for %s %d on %s: %w", pos, guestType, vmid, node, err)
 	}
@@ -241,11 +241,20 @@ func (c *Client) GetFirewallAlias(ctx context.Context, name string) (*FirewallAl
 	}
 	return &alias, nil
 }
-func (c *Client) UpdateFirewallAlias(ctx context.Context, name string, params FirewallAliasParams) error {
+
+// UpdateFirewallAlias sends only what the caller gave, as pve-firewall's
+// update_alias reads it: an omitted cidr or comment keeps its value, and an
+// empty comment clears the comment.
+func (c *Client) UpdateFirewallAlias(ctx context.Context, name string, params FirewallAliasUpdate) error {
 	form := url.Values{}
-	form.Set("cidr", params.CIDR)
-	if params.Comment != "" {
-		form.Set("comment", params.Comment)
+	if params.CIDR != nil {
+		form.Set("cidr", *params.CIDR)
+	}
+	if params.Comment != nil {
+		form.Set("comment", *params.Comment)
+	}
+	if params.Digest != "" {
+		form.Set("digest", params.Digest)
 	}
 	if params.Rename != "" {
 		form.Set("rename", params.Rename)
@@ -417,8 +426,8 @@ func (c *Client) CreateSecurityGroupRule(ctx context.Context, group string, para
 	}
 	return nil
 }
-func (c *Client) UpdateSecurityGroupRule(ctx context.Context, group string, pos int, params FirewallRuleParams, digest string) error {
-	form := firewallRuleDigestForm(firewallRuleToForm(params), digest)
+func (c *Client) UpdateSecurityGroupRule(ctx context.Context, group string, pos int, params FirewallRuleUpdate, digest string) error {
+	form := firewallRuleUpdateForm(params, digest)
 	path := "/cluster/firewall/groups/" + url.PathEscape(group) + "/" + strconv.Itoa(pos)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update rule %d in security group %s: %w", pos, group, err)

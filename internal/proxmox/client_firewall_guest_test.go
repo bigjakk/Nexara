@@ -19,6 +19,7 @@ type guestFirewallCall struct {
 func guestFirewallCalls() []guestFirewallCall {
 	ctx := context.Background()
 	rule := FirewallRuleParams{Type: "in", Action: "ACCEPT", Enable: 1}
+	update := FirewallRuleUpdate{Action: strPtr("ACCEPT")}
 	return []guestFirewallCall{
 		{"list", http.MethodGet, "", func(c *Client, gt string) error {
 			_, err := c.GetVMFirewallRules(ctx, "pve-01", gt, 101)
@@ -28,7 +29,7 @@ func guestFirewallCalls() []guestFirewallCall {
 			return c.CreateVMFirewallRule(ctx, "pve-01", gt, 101, rule)
 		}},
 		{"update", http.MethodPut, "/3", func(c *Client, gt string) error {
-			return c.UpdateVMFirewallRule(ctx, "pve-01", gt, 101, 3, rule, "")
+			return c.UpdateVMFirewallRule(ctx, "pve-01", gt, 101, 3, update, "")
 		}},
 		{"delete", http.MethodDelete, "/3", func(c *Client, gt string) error {
 			return c.DeleteVMFirewallRule(ctx, "pve-01", gt, 101, 3, "")

@@ -650,6 +650,46 @@ func firewallRuleToForm(rule FirewallRuleParams) url.Values {
 	return form
 }
 
+// firewallRuleUpdateForm builds a rule update's form the way pve-firewall's
+// update_rule reads it: a sent field is set, and a field the caller emptied goes
+// in `delete` (an empty value would fail the field's format check). type and
+// action are never deleted. digest is added when there is one.
+func firewallRuleUpdateForm(rule FirewallRuleUpdate, digest string) url.Values {
+	form := url.Values{}
+	for _, f := range []struct {
+		key string
+		v   *string
+	}{{"type", rule.Type}, {"action", rule.Action}} {
+		if f.v != nil && *f.v != "" {
+			form.Set(f.key, *f.v)
+		}
+	}
+	var cleared []string
+	for _, f := range []struct {
+		key string
+		v   *string
+	}{
+		{"source", rule.Source}, {"dest", rule.Dest}, {"sport", rule.Sport},
+		{"dport", rule.Dport}, {"proto", rule.Proto}, {"comment", rule.Comment},
+		{"macro", rule.Macro}, {"log", rule.Log}, {"iface", rule.Iface},
+	} {
+		switch {
+		case f.v == nil:
+		case *f.v == "":
+			cleared = append(cleared, f.key)
+		default:
+			form.Set(f.key, *f.v)
+		}
+	}
+	if rule.Enable != nil {
+		form.Set("enable", strconv.Itoa(*rule.Enable))
+	}
+	if len(cleared) > 0 {
+		form.Set("delete", strings.Join(cleared, ","))
+	}
+	return firewallRuleDigestForm(form, digest)
+}
+
 // firewallOptionsToForm converts FirewallOptions to url.Values.
 func firewallOptionsToForm(opts FirewallOptions) url.Values {
 	form := url.Values{}
