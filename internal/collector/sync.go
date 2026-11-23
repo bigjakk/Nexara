@@ -154,6 +154,7 @@ type SyncQueries interface {
 	SetVMOSType(ctx context.Context, arg db.SetVMOSTypeParams) error
 	SetVMConfigOSType(ctx context.Context, arg db.SetVMConfigOSTypeParams) error
 	UpsertStoragePool(ctx context.Context, arg db.UpsertStoragePoolParams) (db.UpsertStoragePoolRow, error)
+	DeleteStoragePool(ctx context.Context, id uuid.UUID) error
 	DeleteStaleStoragePools(ctx context.Context, arg db.DeleteStaleStoragePoolsParams) (int64, error)
 	GetNodeByClusterAndName(ctx context.Context, arg db.GetNodeByClusterAndNameParams) (db.Node, error)
 	DeleteClusterNodes(ctx context.Context, arg db.DeleteClusterNodesParams) ([]db.DeleteClusterNodesRow, error)
@@ -1368,7 +1369,7 @@ func (s *Syncer) syncStorage(ctx context.Context, client ProxmoxClient, clusterI
 		return false, fmt.Errorf("get storage pools on %s: %w", nodeName, err)
 	}
 
-	added := false
+	var inserted []db.UpsertStoragePoolRow
 	for _, pool := range pools {
 		row, err := s.queries.UpsertStoragePool(ctx, db.UpsertStoragePoolParams{
 			ClusterID: clusterID,
@@ -1384,14 +1385,45 @@ func (s *Syncer) syncStorage(ctx context.Context, client ProxmoxClient, clusterI
 			Avail:     pool.Avail,
 		})
 		if err != nil {
-			return added, fmt.Errorf("upsert storage pool %s on %s: %w", pool.Storage, nodeName, err)
+			return len(inserted) > 0, fmt.Errorf("upsert storage pool %s on %s: %w", pool.Storage, nodeName, err)
 		}
 		if row.Inserted {
-			added = true
+			inserted = append(inserted, row)
 		}
 	}
 
-	return added, nil
+	s.dropDeletedStorageRows(ctx, client, nodeName, inserted)
+	// Still "added" when a row was dropped again: a browser may have fetched it in
+	// between, and the inventory change makes it refetch.
+	return len(inserted) > 0, nil
+}
+
+// dropDeletedStorageRows re-reads the node's storage list when this pass inserted
+// rows, and deletes any whose storage is gone. A storage deleted after the list
+// above was read has had its rows removed by the delete handler, and this pass's
+// upsert would bring the row back for the stale-prune grace window. If the re-read
+// fails, the rows are kept: the prune removes a real leftover later.
+func (s *Syncer) dropDeletedStorageRows(ctx context.Context, client ProxmoxClient, nodeName string, inserted []db.UpsertStoragePoolRow) {
+	if len(inserted) == 0 {
+		return
+	}
+	current, err := client.GetStoragePools(ctx, nodeName)
+	if err != nil {
+		s.logger.Debug("storage re-read after an insert failed; keeping the rows", "node", nodeName, "error", err)
+		return
+	}
+	present := make(map[string]bool, len(current))
+	for _, p := range current {
+		present[p.Storage] = true
+	}
+	for _, row := range inserted {
+		if present[row.Storage] {
+			continue
+		}
+		if err := s.queries.DeleteStoragePool(ctx, row.ID); err != nil {
+			s.logger.Warn("failed to drop a storage row whose storage is gone", "node", nodeName, "storage", row.Storage, "error", err)
+		}
+	}
 }
 
 // cephCollectionResult holds Ceph metric data from a sync cycle.

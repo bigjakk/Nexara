@@ -46,6 +46,8 @@ type mockQueries struct {
 	pbsServers                    []db.PbsServer // ListActivePBSServers' answer
 	pbsSyncJobsFor                []uuid.UUID    // the server of each sync job written
 	upsertStorageCalls            []db.UpsertStoragePoolParams
+	storageUpsertInserts          bool        // UpsertStoragePool reports a new row
+	deletedStoragePools           []uuid.UUID // DeleteStoragePool calls
 	replicationUpserts            []db.UpsertReplicationJobParams
 	replicationUpsertErr          error
 	deleteStaleReplicationCalls   int
@@ -302,8 +304,14 @@ func (m *mockQueries) UpsertStoragePool(_ context.Context, arg db.UpsertStorageP
 		NodeID:    arg.NodeID,
 		Storage:   arg.Storage,
 		Type:      arg.Type,
+		Inserted:  m.storageUpsertInserts,
 	}
 	return row, nil
+}
+
+func (m *mockQueries) DeleteStoragePool(_ context.Context, id uuid.UUID) error {
+	m.deletedStoragePools = append(m.deletedStoragePools, id)
+	return nil
 }
 
 func (m *mockQueries) GetNodeByClusterAndName(_ context.Context, arg db.GetNodeByClusterAndNameParams) (db.Node, error) {
@@ -1182,6 +1190,52 @@ func TestSyncCluster_VMMigration(t *testing.T) {
 		if len(call.ListedNodes) != 0 {
 			t.Errorf("classified changes on nodes whose tasks were not listed: %+v", call)
 		}
+	}
+}
+
+// A storage deleted between a pass's list read and its upsert has had its rows
+// removed by the delete handler; the upsert must not bring one back for the
+// stale-prune grace window. A storage that is still there is kept.
+func TestSyncStorageDropsARowDeletedDuringThePass(t *testing.T) {
+	t.Parallel()
+	pool := proxmox.StoragePool{Storage: "store01", Type: "dir", Active: 1, Enabled: 1}
+	tests := []struct {
+		name      string
+		reread    []proxmox.StoragePool
+		wantDrops int
+	}{
+		{"deleted after the read", []proxmox.StoragePool{}, 1},
+		{"still there", []proxmox.StoragePool{pool}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var reads atomic.Int32
+			srv := newTestServer(t, map[string]http.HandlerFunc{
+				"/api2/json/nodes/pve-01/storage": func(w http.ResponseWriter, _ *http.Request) {
+					if reads.Add(1) == 1 {
+						jsonResponse(w, []proxmox.StoragePool{pool})
+						return
+					}
+					jsonResponse(w, tt.reread)
+				},
+			})
+			defer srv.Close()
+			client, err := DefaultClientFactory(srv.URL, "nexara@pve!token", "secret", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			mq := newMockQueries()
+			mq.storageUpsertInserts = true
+			added, err := newTestSyncer(mq).syncStorage(context.Background(), client, uuid.New(), uuid.New(), "pve-01")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A dropped row still reports a change: a browser may have fetched it.
+			if len(mq.deletedStoragePools) != tt.wantDrops || !added {
+				t.Errorf("dropped %d rows, added=%v; want %d, true", len(mq.deletedStoragePools), added, tt.wantDrops)
+			}
+		})
 	}
 }
 
