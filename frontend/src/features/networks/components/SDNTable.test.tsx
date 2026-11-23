@@ -240,3 +240,133 @@ describe("SDNTable — focus after a delete", () => {
     });
   });
 });
+
+describe("SDNTable — applying with a node network change staged", () => {
+  it("holds Apply until the node changes are acknowledged, then sends the apply", async () => {
+    api = stubApi(
+      {
+        [`${SDN}/zones`]: listOf(ZONES),
+        [`${SDN}/vnets`]: listOf([]),
+        [`${SDN}/apply-impact`]: {
+          nodes: [
+            { node: "pve-01", pending: true, diff: "+iface vmbr9" },
+            { node: "pve-02", pending: false },
+          ],
+        },
+      },
+      { [`PUT ${SDN}/apply`]: { status: "ok" } },
+    );
+    const user = setupUser();
+    renderWithProviders(<SDNTable clusterId={CLUSTER} />);
+    await user.click(
+      await screen.findByRole("button", { name: /Apply changes/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("pve-01")).toBeInTheDocument();
+    expect(within(dialog).queryByText("pve-02")).not.toBeInTheDocument();
+    const apply = within(dialog).getByRole("button", { name: "Apply" });
+    expect(apply).toBeDisabled();
+
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: "Apply these node network changes too",
+      }),
+    );
+    expect(apply).toBeEnabled();
+    await user.click(apply);
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`PUT ${SDN}/apply`]);
+    });
+  });
+
+  it("keeps Apply disabled on reopen until the new check lands, not on the old clean answer", async () => {
+    let reads = 0;
+    api = stubApi(
+      {
+        [`${SDN}/zones`]: listOf(ZONES),
+        [`${SDN}/vnets`]: listOf([]),
+        [`${SDN}/apply-impact`]: () => {
+          reads += 1;
+          return reads === 1
+            ? Response.json({ nodes: [{ node: "pve-01", pending: false }] })
+            : new Promise<Response>(() => undefined);
+        },
+      },
+      {},
+    );
+    const user = setupUser();
+    renderWithProviders(<SDNTable clusterId={CLUSTER} />);
+    await user.click(
+      await screen.findByRole("button", { name: /Apply changes/ }),
+    );
+    let dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(
+        within(dialog).getByRole("button", { name: "Apply" }),
+      ).toBeEnabled();
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /Apply changes/ }));
+    dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(
+      within(dialog).getByRole("button", { name: "Apply" }),
+    ).toBeDisabled();
+  });
+
+  it("a tick given for a failed check does not carry into the re-check", async () => {
+    let reads = 0;
+    let release: (r: Response) => void = () => undefined;
+    api = stubApi(
+      {
+        [`${SDN}/zones`]: listOf(ZONES),
+        [`${SDN}/vnets`]: listOf([]),
+        [`${SDN}/apply-impact`]: () => {
+          reads += 1;
+          if (reads === 1)
+            return Response.json({ error: "x" }, { status: 500 });
+          return new Promise<Response>((r) => {
+            release = r;
+          });
+        },
+      },
+      {},
+    );
+    const user = setupUser();
+    const { queryClient } = renderWithProviders(
+      <SDNTable clusterId={CLUSTER} />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Apply changes/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("checkbox", {
+        name: "Apply without the node check",
+      }),
+    );
+    const apply = within(dialog).getByRole("button", { name: "Apply" });
+    expect(apply).toBeEnabled();
+
+    void queryClient.refetchQueries({ queryKey: ["sdn", "apply-impact"] });
+    await waitFor(() => {
+      expect(reads).toBe(2);
+    });
+    expect(apply).toBeDisabled();
+
+    release(
+      Response.json({ nodes: [{ node: "pve-01", pending: true, diff: "+x" }] }),
+    );
+    const box = await within(dialog).findByRole("checkbox", {
+      name: "Apply these node network changes too",
+    });
+    expect(box).not.toBeChecked();
+    expect(apply).toBeDisabled();
+  });
+});

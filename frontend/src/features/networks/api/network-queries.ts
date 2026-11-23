@@ -517,6 +517,28 @@ export function useDeleteSDNSubnet(clusterId: string, vnet: string) {
   });
 }
 
+export interface SDNApplyImpactNode {
+  node: string;
+  pending: boolean;
+  diff?: string;
+  error?: string;
+}
+
+/** Nodes holding a staged network change that an SDN apply would also apply. */
+export function useSDNApplyImpact(clusterId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["sdn", "apply-impact", clusterId],
+    queryFn: () =>
+      apiClient.get<{ nodes: SDNApplyImpactNode[] }>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/apply-impact`,
+      ),
+    enabled: enabled && clusterId.length > 0,
+    // Read afresh each time the dialog opens.
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
 export function useApplySDN(clusterId: string) {
   const queryClient = useQueryClient();
   return useMutation({

@@ -425,3 +425,25 @@ func TestNetworkIfaceOptionsToForm_SkipsEmptyStrings(t *testing.T) {
 		t.Errorf("cidr = %q, want 10.0.0.1/24", form.Get("cidr"))
 	}
 }
+
+// The network index carries the staged diff in a top-level "changes", beside
+// data; an index without it means nothing is staged.
+func TestGetNodeNetworkChanges(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, body, want string }{
+		{"staged", `{"data":[{"iface":"vmbr0","type":"bridge"}],"changes":"--- a\n+++ b\n"}`, "--- a\n+++ b\n"},
+		{"none", `{"data":[{"iface":"vmbr0","type":"bridge"}]}`, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(srv.Close)
+			got, err := newTestClient(t, srv.URL).GetNodeNetworkChanges(context.Background(), "pve-01")
+			if err != nil || got != tt.want {
+				t.Errorf("GetNodeNetworkChanges = %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}

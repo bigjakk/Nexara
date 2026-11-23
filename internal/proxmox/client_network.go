@@ -34,6 +34,23 @@ func (c *Client) GetNetworkInterfaces(ctx context.Context, node string) ([]Netwo
 	}
 	return ifaces, nil
 }
+
+// GetNodeNetworkChanges returns the diff of the node's staged network
+// configuration (interfaces.new), which Proxmox reports as a "changes"
+// attribute beside the interface list. Empty means nothing is staged.
+func (c *Client) GetNodeNetworkChanges(ctx context.Context, node string) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/network"
+	// The interface list is not decoded: an odd field in it must not turn a
+	// clean node into an unreadable one.
+	env, err := c.doEnvelope(ctx, path, nil)
+	if err != nil {
+		return "", fmt.Errorf("get pending network changes on %s: %w", node, err)
+	}
+	return env.Changes, nil
+}
 func (c *Client) GetSDNZones(ctx context.Context) ([]SDNZone, error) {
 	var zones []SDNZone
 	if err := c.do(ctx, "/cluster/sdn/zones", &zones); err != nil {

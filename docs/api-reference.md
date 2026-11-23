@@ -1698,6 +1698,7 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 | PUT | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Update subnet |
 | DELETE | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Delete subnet |
 | PUT | `/clusters/:id/sdn/apply` | Apply SDN config |
+| GET | `/clusters/:id/sdn/apply-impact` | Per non-offline node: whether it holds a staged network change (with its diff) that an SDN apply would also apply, or an error if it could not be read |
 | GET | `/clusters/:id/sdn/controllers` | List SDN controllers |
 | POST | `/clusters/:id/sdn/controllers` | Create controller |
 | PUT | `/clusters/:id/sdn/controllers/:controller` | Update controller |

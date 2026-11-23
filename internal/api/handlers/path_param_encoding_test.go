@@ -140,7 +140,10 @@ var errPathParamUnexpectedQuery = errors.New("unexpected query")
 // everything else — including any OTHER statement sent to Query, so a handler
 // that starts reading a different result set fails loudly here rather than
 // being handed node rows that happen to satisfy it.
-type pathParamDBTX struct{ node db.Node }
+type pathParamDBTX struct {
+	node  db.Node
+	extra []db.Node // further nodes, for a route that asks every node
+}
 
 func (pathParamDBTX) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
 	return pgconn.CommandTag{}, errPathParamUnexpectedQuery
@@ -150,7 +153,7 @@ func (d pathParamDBTX) Query(_ context.Context, sql string, _ ...any) (pgx.Rows,
 	if !strings.Contains(sql, "FROM nodes") {
 		return nil, errPathParamUnexpectedQuery
 	}
-	return &nodeRows{rows: []db.Node{d.node}}, nil
+	return &nodeRows{rows: append([]db.Node{d.node}, d.extra...)}, nil
 }
 
 func (pathParamDBTX) QueryRow(context.Context, string, ...any) pgx.Row {

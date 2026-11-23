@@ -85,9 +85,10 @@ var upidMethods = map[string]bool{
 // but whose string is NOT a task UPID, so handlers need not TrackTask them. They
 // exist only to keep TestGuard_UPIDMethodListInSync exhaustive.
 var nonUPIDStringMethods = map[string]bool{
-	"GetNodeAptChangelog": true, // returns package changelog text
-	"GetACMETOS":          true, // returns the ACME Terms-of-Service URL
-	"GetNodeReport":       true, // returns the pvereport bundle text, generated synchronously
+	"GetNodeAptChangelog":   true, // returns package changelog text
+	"GetACMETOS":            true, // returns the ACME Terms-of-Service URL
+	"GetNodeReport":         true, // returns the pvereport bundle text, generated synchronously
+	"GetNodeNetworkChanges": true, // returns the diff text of a node's staged interfaces.new
 
 	// returns the digest of a node's config file, read for the save check
 	"GetNodeConfigDigest": true,

@@ -242,5 +242,11 @@
   "createSDNSubnet": "Create SDN subnet",
   "subnet": "Subnet",
   "subnetPlaceholder": "e.g. 10.0.0.0/24",
-  "dnsDomain": "DNS domain (optional)"
+  "dnsDomain": "DNS domain (optional)",
+  "sdnApplyNodeWarning": "Applying SDN will also apply any pending local node network changes.",
+  "sdnApplyNodeUnreadable": "Could not read this node's pending network changes.",
+  "sdnApplyImpactUnreadable": "Could not check the nodes for pending network changes.",
+  "sdnApplyChecking": "Checking nodes for pending network changes…",
+  "sdnApplyAcknowledgeUnchecked": "Apply without the node check",
+  "sdnApplyAcknowledge": "Apply these node network changes too"
 }

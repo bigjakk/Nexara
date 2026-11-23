@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -583,6 +584,67 @@ func (h *NetworkHandler) ApplySDN(c fiber.Ctx, p *apischema.Params) error {
 	})
 
 	return c.JSON(fiber.Map{"status": "ok", "upid": upid})
+}
+
+// sdnApplyImpactNodeTimeout bounds one node's read, so a hung node cannot
+// hold the dialog open.
+const sdnApplyImpactNodeTimeout = 10 * time.Second
+
+// sdnApplyImpactNode is one node's answer: a staged diff, a read error, or
+// neither (clean). An unreadable node is never reported as clean.
+type sdnApplyImpactNode struct {
+	Node    string `json:"node"`
+	Pending bool   `json:"pending"`
+	Diff    string `json:"diff,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// SDNApplyImpact handles GET /api/v1/clusters/:cluster_id/sdn/apply-impact.
+// An SDN apply reloads networking on every node, which also takes any node's
+// staged interfaces.new live; this reports which nodes hold one.
+func (h *NetworkHandler) SDNApplyImpact(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+	}
+
+	asked := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		if n.Status != "offline" {
+			asked = append(asked, n.Name)
+		}
+	}
+	results := make([]sdnApplyImpactNode, len(asked))
+	reqCtx := c.Context()
+	var wg sync.WaitGroup
+	for i, name := range asked {
+		results[i].Node = name
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(reqCtx, sdnApplyImpactNodeTimeout)
+			defer cancel()
+			diff, err := pxClient.GetNodeNetworkChanges(ctx, name)
+			switch {
+			case err != nil:
+				results[i].Error = "could not read this node's pending network changes"
+				slog.Warn("SDN apply impact: node read failed", "node", name, "error", err)
+			case diff != "":
+				results[i].Pending, results[i].Diff = true, diff
+			}
+		}()
+	}
+	wg.Wait()
+
+	return c.JSON(fiber.Map{"nodes": results})
 }
 
 // --- SDN Controllers ---

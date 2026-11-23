@@ -7,7 +7,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -30,6 +32,7 @@ import {
   useDeleteSDNSubnet,
   useSDNSubnets,
   useApplySDN,
+  useSDNApplyImpact,
   useSDNControllers,
   useDeleteSDNController,
   useSDNIPAMs,
@@ -570,6 +573,23 @@ export function SDNTable({ clusterId }: SDNTableProps) {
   const deleteZone = useDeleteSDNZone(clusterId);
   const applySDN = useApplySDN(clusterId);
   const [applyOpen, setApplyOpen] = useState(false);
+  // The answer (by its timestamp) the box was ticked for; any newer answer
+  // leaves it unticked.
+  const [ackedAt, setAckedAt] = useState<number | null>(null);
+  const { t } = useTranslation("networks");
+  const impact = useSDNApplyImpact(clusterId, applyOpen);
+  // A node that is pending, one that could not be read, and an impact check
+  // that failed or is still running all hold Apply until acknowledged: an
+  // unknown is not "no changes".
+  const impactNodes = (impact.data?.nodes ?? []).filter(
+    (n) => n.pending || n.error,
+  );
+  // isFetching, not just isPending: on a reopen the observer still holds the
+  // previous answer while the new read is in flight.
+  const checking = impact.isPending || impact.isFetching;
+  const answerStamp = Math.max(impact.dataUpdatedAt, impact.errorUpdatedAt);
+  const applyNodeChanges = !checking && ackedAt === answerStamp;
+  const needsAck = checking || impact.isError || impactNodes.length > 0;
   const { canManage, canDelete } = usePermissions();
   const access: SDNAccess = {
     canEdit: canManage("network"),
@@ -603,6 +623,7 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                   variant="outline"
                   size="sm"
                   onClick={() => {
+                    setAckedAt(null);
                     setApplyOpen(true);
                   }}
                   disabled={applySDN.isPending}
@@ -779,6 +800,50 @@ export function SDNTable({ clusterId }: SDNTableProps) {
               cluster. Are you sure?
             </DialogDescription>
           </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {t("sdnApplyNodeWarning")}
+          </p>
+          {impact.isError && !checking && (
+            <p role="alert" className="text-sm text-destructive">
+              {t("sdnApplyImpactUnreadable")}
+            </p>
+          )}
+          {impactNodes.length > 0 && (
+            <div className="max-h-60 space-y-2 overflow-y-auto">
+              {impactNodes.map((n) => (
+                <div key={n.node} className="text-sm">
+                  <div className="font-medium">{n.node}</div>
+                  {n.error ? (
+                    <p className="text-destructive">
+                      {t("sdnApplyNodeUnreadable")}
+                    </p>
+                  ) : (
+                    <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-xs">
+                      {n.diff}
+                    </pre>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {checking && (
+            <p className="text-sm text-muted-foreground">
+              {t("sdnApplyChecking")}
+            </p>
+          )}
+          {needsAck && !checking && (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={applyNodeChanges}
+                onCheckedChange={(v) => {
+                  setAckedAt(v === true ? answerStamp : null);
+                }}
+              />
+              {impactNodes.length > 0
+                ? t("sdnApplyAcknowledge")
+                : t("sdnApplyAcknowledgeUnchecked")}
+            </label>
+          )}
           <DialogFooter>
             <Button
               variant="outline"
@@ -796,7 +861,11 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                   },
                 });
               }}
-              disabled={applySDN.isPending}
+              disabled={
+                applySDN.isPending ||
+                checking ||
+                (needsAck && !applyNodeChanges)
+              }
             >
               Apply
             </Button>

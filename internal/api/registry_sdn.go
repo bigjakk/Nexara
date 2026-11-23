@@ -269,10 +269,10 @@ func sdnDNSSettings() apischema.Properties {
 	}
 }
 
-// registerSDNEndpoints declares the 25 SDN routes served by NetworkHandler.
+// registerSDNEndpoints declares the 26 SDN routes served by NetworkHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 25 declare a plain
+// then one static requireClusterPerm. So all 26 declare a plain
 // cluster-scoped Check — nothing here is Deferred, Advisory, Public,
 // SelfService or global.
 //
@@ -483,6 +483,17 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	})
 
 	// ── Apply ─────────────────────────────────────────────────────────
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   sdnScope + "/apply-impact",
+		Description: "Report, for each node that is not offline, whether it holds a staged node network change (interfaces.new), with the diff. " +
+			"An SDN apply reloads networking on every node, so it applies those changes too. " +
+			"A node that could not be read carries an error rather than being reported as clean.",
+		Group:       "SDN",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  clusterParams(nil),
+		Handler:     h.SDNApplyImpact,
+	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   sdnScope + "/apply",

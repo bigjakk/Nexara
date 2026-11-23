@@ -144,26 +144,33 @@ func formatFingerprint(der []byte) string {
 
 // do performs an authenticated GET request and unmarshals the response data into dst.
 func (a *apiClient) do(ctx context.Context, path string, dst interface{}) error {
+	_, err := a.doEnvelope(ctx, path, dst)
+	return err
+}
+
+// doEnvelope is do that also hands back the envelope, for the few answers
+// that carry an attribute beside "data" (the node network index's "changes").
+func (a *apiClient) doEnvelope(ctx context.Context, path string, dst interface{}) (response, error) {
 	apiURL := a.baseURL + "/api2/json" + path
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
+		return response{}, fmt.Errorf("build request: %w", err)
 	}
 	a.applyAuth(req)
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return a.connectionFailed(err, nil)
+		return response{}, a.connectionFailed(err, nil)
 	}
 	defer resp.Body.Close()
 
 	body, err := a.readBody(resp, nil)
 	if err != nil {
-		return err
+		return response{}, err
 	}
 
-	return unmarshalData(body, dst)
+	return unmarshalEnvelope(body, dst)
 }
 
 // doPostRaw performs an authenticated POST request with a pre-encoded form body.
@@ -878,18 +885,24 @@ func recoverMessage(body []byte) (string, bool) {
 
 // unmarshalData unmarshals the standard Proxmox API response envelope.
 func unmarshalData(body []byte, dst interface{}) error {
+	_, err := unmarshalEnvelope(body, dst)
+	return err
+}
+
+// unmarshalEnvelope is unmarshalData that returns the decoded envelope too.
+func unmarshalEnvelope(body []byte, dst interface{}) (response, error) {
 	var envelope response
 	if err := json.Unmarshal(body, &envelope); err != nil {
-		return fmt.Errorf("%w: %s", ErrInvalidResponse, err)
+		return response{}, fmt.Errorf("%w: %s", ErrInvalidResponse, err)
 	}
 
 	if dst != nil && len(envelope.Data) > 0 {
 		if err := json.Unmarshal(envelope.Data, dst); err != nil {
-			return fmt.Errorf("%w: %s", ErrInvalidResponse, err)
+			return response{}, fmt.Errorf("%w: %s", ErrInvalidResponse, err)
 		}
 	}
 
-	return nil
+	return envelope, nil
 }
 
 // unmarshalDataWithTotal unmarshals both data and total from the Proxmox response envelope.

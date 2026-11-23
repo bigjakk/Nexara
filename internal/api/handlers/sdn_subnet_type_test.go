@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -174,5 +175,75 @@ func TestSDNSubnetKeyIsBounded(t *testing.T) {
 	}
 	if got := sdnSubnetKeyWithin(context.Background(), 50*time.Millisecond, hang, "vnet01", "192.0.2.0/24"); got != "192.0.2.0/24" {
 		t.Errorf("sdnSubnetKeyWithin = %q, want the CIDR as sent", got)
+	}
+}
+
+// SDN apply-impact reports each non-offline node's staged diff, and a node it could
+// not read as an error — never as clean. "unknown" nodes are asked; offline ones are not.
+func TestSDNApplyImpact(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, "/nodes/pve-01/"):
+			_, _ = w.Write([]byte(`{"data":[],"changes":"--- a\n+++ b\n"}`))
+		case strings.Contains(r.URL.Path, "/nodes/pve-02/"):
+			w.WriteHeader(http.StatusInternalServerError)
+		case strings.Contains(r.URL.Path, "/nodes/pve-04/"):
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	clusterID := uuid.New()
+	encrypted, err := crypto.Encrypt("token-secret-value", pathParamEncKey)
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	cache := proxmox.NewClientCache(pathParamCacheQueries{cluster: db.Cluster{
+		ID: clusterID, Name: "cluster01", ApiUrl: srv.URL, TokenID: "user@pam!test",
+		TokenSecretEncrypted: encrypted, IsActive: true,
+	}}, pathParamEncKey, nil, nil)
+	node := func(name, status string) db.Node {
+		return db.Node{ID: uuid.New(), ClusterID: clusterID, Name: name, Status: status}
+	}
+	handler := NewNetworkHandler(db.New(pathParamDBTX{
+		node:  node("pve-01", "online"),
+		extra: []db.Node{node("pve-02", "online"), node("pve-03", "offline"), node("pve-04", "unknown")},
+	}), pathParamEncKey, nil)
+	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
+	app.Use(func(c fiber.Ctx) error {
+		SetProxmoxCacheLocal(c, cache)
+		return c.Next()
+	})
+	mirror := compiledMirror(t, apischema.Properties{
+		"cluster_id": {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+	})
+	app.Get("/clusters/:cluster_id/sdn/apply-impact",
+		withRequestParams(t, mirror, []string{"cluster_id"}, handler.SDNApplyImpact))
+
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/clusters/"+clusterID.String()+"/sdn/apply-impact", nil))
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var got struct {
+		Nodes []sdnApplyImpactNode `json:"nodes"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&got) != nil {
+		t.Fatalf("status = %d, want 200 with a JSON body", resp.StatusCode)
+	}
+	if len(got.Nodes) != 3 {
+		t.Fatalf("nodes = %+v, want the three that are not offline", got.Nodes)
+	}
+	if n := got.Nodes[0]; n.Node != "pve-01" || !n.Pending || n.Diff == "" || n.Error != "" {
+		t.Errorf("pve-01 = %+v, want pending with its diff", n)
+	}
+	if n := got.Nodes[1]; n.Node != "pve-02" || n.Pending || n.Error == "" {
+		t.Errorf("pve-02 = %+v, want an error and not pending", n)
+	}
+	if n := got.Nodes[2]; n.Node != "pve-04" || n.Pending || n.Error != "" {
+		t.Errorf("pve-04 = %+v, want clean", n)
 	}
 }
