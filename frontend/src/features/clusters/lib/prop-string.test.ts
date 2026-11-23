@@ -3,6 +3,7 @@ import {
   parsePropString,
   serializePropString,
   propStringsEqual,
+  replaceOwnedKeys,
 } from "./prop-string";
 
 describe("parsePropString", () => {
@@ -69,5 +70,31 @@ describe("propStringsEqual", () => {
 
   it("notices a key being added or removed", () => {
     expect(propStringsEqual("a=1", "a=1,b=2")).toBe(false);
+  });
+});
+
+describe("replaceOwnedKeys", () => {
+  it.each([
+    [
+      "keeps a foreign key when an owned one changes",
+      "lower=100,upper=900,unique=1",
+      { lower: "200", upper: "900" },
+      "lower=200,upper=900,unique=1",
+    ],
+    [
+      "removes an owned key whose value is empty",
+      "lower=100,upper=900,unique=1",
+      { lower: "100", upper: "" },
+      "lower=100,unique=1",
+    ],
+    [
+      "keeps keys of an original with no owned ones",
+      "unique=1,enforce=1",
+      { lower: "" },
+      "unique=1,enforce=1",
+    ],
+    ["adds an owned key the original lacked", "", { lower: "50" }, "lower=50"],
+  ])("%s", (_name, original, values, want) => {
+    expect(replaceOwnedKeys(original, ["lower", "upper"], values)).toBe(want);
   });
 });

@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -11,6 +13,8 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -379,6 +383,77 @@ func TestEveryClusterOptionsEndpointIsDocumented(t *testing.T) {
 			if strings.TrimSpace(prop.Description) == "" {
 				t.Errorf("%s: parameter %q has no description", key, name)
 			}
+		}
+	}
+}
+
+// A Viewer (view:cluster) reads the options without http_proxy's credentials;
+// a manager, who edits it, gets the value as Proxmox holds it.
+func TestGetClusterOptionsMasksProxyCredentialsForViewers(t *testing.T) {
+	t.Parallel()
+	const proxy = "http://user:secret@192.0.2.40:3128/"
+	const otherClusterID = "9f2504e0-4f89-11d3-9a0c-0305e82c3309"
+	const digest = "0123456789abcdef"
+	for _, tt := range []struct {
+		name   string
+		grants map[string]bool
+		want   string
+	}{
+		{"viewer", map[string]bool{"view:cluster": true}, "http://(set)@192.0.2.40:3128/"},
+		{"manage on another cluster", map[string]bool{"view:cluster": true, "manage:cluster@" + otherClusterID: true}, "http://(set)@192.0.2.40:3128/"},
+		{"manager", map[string]bool{"view:cluster": true, "manage:cluster": true}, proxy},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &haCreatePVE{replies: map[string]string{
+				"GET /api2/json/cluster/options": `{"http_proxy":"` + proxy + `","digest":"` + digest + `"}`,
+			}}
+			e := declaredEndpoint(t, fiber.MethodGet, clusterScope+"/options")
+			e.Handler = handlers.NewClusterOptionsHandler(db.New(&haCreateDBTX{}), haCreateEncKey, nil).GetOptions
+			app := newHAStandInApp(t, e, pve, &haCreateDBTX{}, tt.grants)
+			resp, err := app.Test(authedRequest(http.MethodGet, "/api/v1/clusters/"+testClusterID+"/options"))
+			if err != nil {
+				t.Fatalf("request: %v", err)
+			}
+			defer resp.Body.Close()
+			var got struct {
+				HTTPProxy string `json:"http_proxy"`
+				Digest    string `json:"digest"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if got.Digest != "" {
+				t.Fatalf("digest = %q, want it withheld", got.Digest)
+			}
+			if got.HTTPProxy != tt.want {
+				t.Fatalf("http_proxy = %q, want %q", got.HTTPProxy, tt.want)
+			}
+		})
+	}
+}
+
+// A masked http_proxy saved back would overwrite the real credential.
+func TestPutClusterOptionsRefusesMaskedProxy(t *testing.T) {
+	t.Parallel()
+	for _, proxy := range []string{"(set)", "http://(set)@192.0.2.40:3128/"} {
+		pve := &haCreatePVE{}
+		e := declaredEndpoint(t, fiber.MethodPut, clusterScope+"/options")
+		e.Handler = handlers.NewClusterOptionsHandler(db.New(&haCreateDBTX{}), haCreateEncKey, nil).UpdateOptions
+		app := newHAStandInApp(t, e, pve, &haCreateDBTX{}, map[string]bool{"manage:cluster": true})
+		req := authedRequest(http.MethodPut, "/api/v1/clusters/"+testClusterID+"/options")
+		req.Header.Set("Content-Type", "application/json")
+		req.Body = io.NopCloser(strings.NewReader(`{"http_proxy":"` + proxy + `"}`))
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("PUT http_proxy=%q: status %d, want 400", proxy, resp.StatusCode)
+		}
+		if len(pve.seen) != 0 {
+			t.Fatalf("the refused write still reached Proxmox: %+v", pve.seen)
 		}
 	}
 }

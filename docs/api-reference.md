@@ -994,7 +994,7 @@ leaves provenance intact.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/options` | Get cluster options |
+| GET | `/clusters/:id/options` | Get cluster options; `http_proxy` has the userinfo before its last `@` replaced by `(set)@`, keeping the scheme (`http://(set)@host:port/`), unless the caller also holds `manage:cluster` |
 | PUT | `/clusters/:id/options` | Update cluster options |
 | GET | `/clusters/:id/description` | Get cluster description |
 | PUT | `/clusters/:id/description` | Update cluster description |

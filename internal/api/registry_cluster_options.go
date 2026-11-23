@@ -49,7 +49,7 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        clusterScope + "/options",
-		Description: "Read the cluster's datacenter options as Proxmox stores them.",
+		Description: "Read the cluster's datacenter options as Proxmox stores them; without manage:cluster, http_proxy has its credentials masked.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters:  clusterParams(nil),

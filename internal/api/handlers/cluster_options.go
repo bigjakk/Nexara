@@ -14,6 +14,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/pvefield"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // ClusterOptionsHandler handles cluster options and datacenter config endpoints.
@@ -72,11 +73,39 @@ func (h *ClusterOptionsHandler) GetOptions(c fiber.Ctx, p *apischema.Params) err
 	if err != nil {
 		return err
 	}
+	// view:cluster is every Viewer, and http_proxy may carry user:password@.
+	// Proxmox shows it only to Sys.Audit on /; here manage:cluster, the
+	// permission to edit it, stands in. A failed check fails the read.
+	canManage, err := hasClusterPerm(c, "manage", "cluster", clusterID)
+	if err != nil {
+		return err
+	}
 	opts, err := pxClient.GetClusterOptions(c.Context())
 	if err != nil {
 		return mapProxmoxError(err)
 	}
+	// Proxmox's digest is nothing Nexara uses, and a Viewer has no use for it.
+	opts.Digest = ""
+	if !canManage {
+		opts.HTTPProxy = maskProxyCredentials(opts.HTTPProxy)
+	}
 	return c.JSON(opts)
+}
+
+// maskProxyCredentials replaces everything of an http_proxy value before its
+// last "@" with the redact marker. It does not parse the URL: apt ends the
+// authority only at "/", so a raw "#" or "?" in a password is still userinfo
+// to it, and net/url would print the tail of it as a fragment or query.
+func maskProxyCredentials(raw string) string {
+	at := strings.LastIndexByte(raw, '@')
+	if at < 0 {
+		return raw
+	}
+	scheme, _, ok := strings.Cut(raw, "://")
+	if !ok || strings.ContainsAny(scheme, "/?#@") {
+		return redact.Set
+	}
+	return scheme + "://" + redact.Set + "@" + raw[at+1:]
 }
 
 // UpdateOptions handles PUT /clusters/:cluster_id/options.
@@ -112,6 +141,10 @@ func (h *ClusterOptionsHandler) UpdateOptions(c fiber.Ctx, p *apischema.Params) 
 		UserTagAccess:  optStringPtr(p.OptString("user-tag-access")),
 		TagStyle:       optStringPtr(p.OptString("tag-style")),
 		Delete:         p.String("delete"),
+	}
+	// A Viewer-masked value saved back would overwrite the real credential.
+	if hp := req.HTTPProxy; hp != nil && (*hp == redact.Set || strings.Contains(*hp, "://"+redact.Set+"@")) {
+		return fiber.NewError(fiber.StatusBadRequest, "http_proxy holds the masked placeholder; enter the full proxy URL")
 	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {

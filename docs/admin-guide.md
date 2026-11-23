@@ -920,7 +920,7 @@ If Nexara shuts down while following a migration, the attempt is recorded as `in
 
 ### Native CRS Coexistence (Proxmox VE 9.2+)
 
-Proxmox VE 9.2 added a native dynamic load balancer to its Cluster Resource Scheduler (CRS). When a cluster has it enabled (`crs: ha=dynamic, ha-auto-rebalance=1` in the datacenter options), Nexara detects it and **disables its own automatic migrations** so the two balancers don't fight — Advisory mode still works as a read-only second opinion, and a banner on **Configure** → **DRS** explains the state. You can manage the native CRS options from the cluster's **Configure** → **Options**, under **General** → **Resource scheduling (CRS)**: choose the scheduler **Dynamic: live load balancing**, turn on **Automatic rebalancing**, and set the threshold, hold rounds, margin and method.
+Proxmox VE 9.2 added a native dynamic load balancer to its Cluster Resource Scheduler (CRS). When a cluster has it enabled (`crs: ha=dynamic, ha-auto-rebalance=1` in the datacenter options), Nexara detects it and **disables its own automatic migrations** so the two balancers don't fight — Advisory mode still works as a read-only second opinion, and a banner on **Configure** → **DRS** explains the state. You can manage the native CRS options from the cluster's **Configure** → **Options**, under **General** → **Resource scheduling (CRS)**: choose the scheduler **Dynamic: live load balancing** (or **Static**, which offers it too), turn on **Automatic rebalancing**, and set the threshold, hold rounds, margin and method.
 
 ---
 

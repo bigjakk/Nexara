@@ -58,3 +58,17 @@ export function propStringsEqual(
   }
   return true;
 }
+
+/** The original property string with only `ownedKeys` replaced by `values`
+ *  (an empty or missing value removes the key); every other key of the
+ *  original is kept as is, so a setting the form does not edit survives. */
+export function replaceOwnedKeys(
+  original: string | undefined | null,
+  ownedKeys: readonly string[],
+  values: PropString,
+): string {
+  const out = parsePropString(original);
+  // serializePropString skips empty values, so "" removes the key.
+  for (const key of ownedKeys) out[key] = values[key] ?? "";
+  return serializePropString(out);
+}

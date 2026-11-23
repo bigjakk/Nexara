@@ -64,6 +64,7 @@ import type { ClusterOptions } from "../api/cluster-options-queries";
 import {
   parsePropString,
   propStringsEqual,
+  replaceOwnedKeys,
   serializePropString,
 } from "../lib/prop-string";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
@@ -210,6 +211,30 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
   };
 }
 
+/** Proxmox allows the auto-rebalance keys with the static and dynamic
+ *  schedulers only (CRSOptions.js canUseAutoRebalancing). */
+function crsAutoRebalanceAllowed(mode: string): boolean {
+  return mode === "static" || mode === "dynamic";
+}
+
+/** The keys of each property string the form edits; every other key of the
+ *  stored value (next-id unique/enforce, ...) is kept on save. */
+const OWNED_KEYS = {
+  migration: ["type", "network"],
+  ha: ["shutdown_policy"],
+  crs: [
+    "ha",
+    "ha-rebalance-on-start",
+    "ha-auto-rebalance",
+    "ha-auto-rebalance-threshold",
+    "ha-auto-rebalance-hold-duration",
+    "ha-auto-rebalance-margin",
+    "ha-auto-rebalance-method",
+  ],
+  bwlimit: ["clone", "migration", "move", "restore", "default"],
+  nextId: ["lower", "upper"],
+} as const;
+
 /** Build the property-string values from the form (used for both
  *  diffing against the original and for sending the PUT body). */
 function buildPropStrings(form: OptionsFormData): {
@@ -228,10 +253,10 @@ function buildPropStrings(form: OptionsFormData): {
     crs: serializePropString({
       ha: form.crs_ha,
       "ha-rebalance-on-start": form.crs_rebalance_on_start ? "1" : "",
-      // Auto-rebalance keys apply only to the dynamic scheduler; omit them
-      // otherwise so Proxmox doesn't reject ha-auto-rebalance with a
-      // non-dynamic scheduler. (serializePropString drops empty values.)
-      ...(form.crs_ha === "dynamic"
+      // Auto-rebalance keys apply to the static and dynamic schedulers; omit
+      // them otherwise, as Proxmox's own GUI drops those fields when disabled.
+      // (serializePropString drops empty values.)
+      ...(crsAutoRebalanceAllowed(form.crs_ha)
         ? {
             "ha-auto-rebalance": form.crs_auto_rebalance ? "1" : "",
             "ha-auto-rebalance-threshold": form.crs_auto_rebalance
@@ -273,7 +298,8 @@ function ErrorBanner({ error }: { error: Error }) {
   const message = error.message || "Failed to load data";
   const isForbidden =
     message.includes("403") ||
-    message.toLowerCase().includes("permission") ||
+    (message.toLowerCase().includes("permission") &&
+      !message.includes("Permission check failed")) ||
     message.toLowerCase().includes("forbidden");
   return (
     <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
@@ -546,22 +572,34 @@ function GeneralSection({
     if (form.max_workers !== orig.max_workers)
       params["max_workers"] = form.max_workers;
 
-    // Property-string fields: rebuild from subfields, compare to original
-    // raw value (whitespace + key-order tolerant) so we only PUT when the
-    // user actually changed something.
+    // Property-string fields: compare what the form owns of each against what
+    // it owned when loaded, so an untouched one is never sent. A changed one
+    // is the stored value with only the owned keys replaced.
     const next = buildPropStrings(form);
-    const origRaw = {
+    const loaded = buildPropStrings(orig);
+    const rawOf = {
       migration: toStr(origData?.["migration"]),
       ha: toStr(origData?.["ha"]),
       crs: toStr(origData?.["crs"]),
       bwlimit: toStr(origData?.["bwlimit"]),
       nextId: toStr(origData?.["next-id"]),
     };
-    diffProp(next.migration, origRaw.migration, "migration");
-    diffProp(next.ha, origRaw.ha, "ha");
-    diffProp(next.crs, origRaw.crs, "crs");
-    diffProp(next.bwlimit, origRaw.bwlimit, "bwlimit");
-    diffProp(next.nextId, origRaw.nextId, "next-id");
+    const wireKey = {
+      migration: "migration",
+      ha: "ha",
+      crs: "crs",
+      bwlimit: "bwlimit",
+      nextId: "next-id",
+    } as const;
+    for (const k of Object.keys(wireKey) as (keyof typeof wireKey)[]) {
+      if (propStringsEqual(next[k], loaded[k])) continue;
+      const merged = replaceOwnedKeys(
+        rawOf[k],
+        OWNED_KEYS[k],
+        parsePropString(next[k]),
+      );
+      diffProp(merged, rawOf[k], wireKey[k]);
+    }
 
     if (toDelete.length > 0) params["delete"] = toDelete.join(",");
 
@@ -983,23 +1021,24 @@ function GeneralSection({
             disabled={!canEdit}
           />
         </SettingRow>
-        {form.crs_ha === "dynamic" && (
-          <SettingRow
-            label="Automatic rebalancing"
-            description="Let Proxmox live-migrate HA-managed guests to even out node load. While this is on, Nexara DRS automatic mode is disabled to avoid conflicting migrations."
-            htmlFor={id("crs_auto_rebalance")}
-          >
-            <Switch
-              id={id("crs_auto_rebalance")}
-              checked={form.crs_auto_rebalance}
-              onCheckedChange={(v) => {
-                updateField("crs_auto_rebalance", v);
-              }}
-              disabled={!canEdit}
-            />
-          </SettingRow>
-        )}
-        {form.crs_ha === "dynamic" && form.crs_auto_rebalance && (
+        {crsAutoRebalanceAllowed(form.crs_ha) &&
+          (crsDynamicSupported || form.crs_auto_rebalance) && (
+            <SettingRow
+              label="Automatic rebalancing"
+              description="Let Proxmox live-migrate HA-managed guests to even out node load. While this is on, Nexara DRS automatic mode is disabled to avoid conflicting migrations."
+              htmlFor={id("crs_auto_rebalance")}
+            >
+              <Switch
+                id={id("crs_auto_rebalance")}
+                checked={form.crs_auto_rebalance}
+                onCheckedChange={(v) => {
+                  updateField("crs_auto_rebalance", v);
+                }}
+                disabled={!canEdit}
+              />
+            </SettingRow>
+          )}
+        {crsAutoRebalanceAllowed(form.crs_ha) && form.crs_auto_rebalance && (
           <>
             <SettingRow label="Threshold" htmlFor={id("crs_threshold")}>
               <NumField
