@@ -2089,23 +2089,41 @@ func (h *VMHandler) SetVMPool(c fiber.Ctx, p *apischema.Params) error {
 	vmidStr := strconv.Itoa(int(vm.Vmid))
 	oldPool := vm.Pool
 
-	// Remove from old pool if it had one.
-	if oldPool != "" && oldPool != newPool {
-		if err := pxClient.UpdateResourcePool(c.Context(), oldPool, proxmox.UpdatePoolParams{
-			VMs:    vmidStr,
-			Delete: "1",
-		}); err != nil {
-			return mapProxmoxError(err)
+	// Before PVE 8.1 a move is two calls (leave, then join) and a nested pool id
+	// does not fit; 8.1+ does it in one request.
+	twoCalls := func() error {
+		if oldPool != "" && oldPool != newPool {
+			if err := pxClient.UpdateResourcePool(c.Context(), oldPool, proxmox.UpdatePoolParams{
+				VMs:    vmidStr,
+				Delete: "1",
+			}); err != nil {
+				return err
+			}
+		}
+		if newPool != "" && newPool != oldPool {
+			return pxClient.UpdateResourcePool(c.Context(), newPool, proxmox.UpdatePoolParams{VMs: vmidStr})
+		}
+		return nil
+	}
+	// An unknown version tries the one request first; an older cluster's
+	// pveproxy answers it 501 (no such method) and the two calls take over.
+	atomicMove := true
+	if cluster, cerr := h.queries.GetCluster(c.Context(), clusterID); cerr == nil {
+		if _, _, _, known := proxmox.ParseVersion(cluster.PveVersion); known {
+			atomicMove = proxmox.VersionAtLeast(cluster.PveVersion, proxmox.CapPoolMove)
 		}
 	}
-
-	// Add to new pool if specified.
-	if newPool != "" && newPool != oldPool {
-		if err := pxClient.UpdateResourcePool(c.Context(), newPool, proxmox.UpdatePoolParams{
-			VMs: vmidStr,
-		}); err != nil {
-			return mapProxmoxError(err)
+	if atomicMove {
+		err = pxClient.SetGuestPool(c.Context(), vm.Vmid, oldPool, newPool)
+		var apiErr *proxmox.APIError
+		if errors.As(err, &apiErr) && apiErr.StatusCode == fiber.StatusNotImplemented {
+			err = twoCalls()
 		}
+	} else {
+		err = twoCalls()
+	}
+	if err != nil {
+		return mapProxmoxError(err)
 	}
 
 	// Update local DB immediately so the UI reflects the change.

@@ -621,10 +621,11 @@ func patternRules() []RuleDoc {
 			// it there would stop a guest being put into a pool Proxmox
 			// has. Careful with the reason those six are safe: five of
 			// them pass `pool` as a FORM field where nothing traverses,
-			// but the sixth — SetVMPool — hands it to UpdateResourcePool,
-			// which builds "/pools/" + PathEscape(id). What closes that one
-			// is proxmox.validatePathSegment at the client, NOT the absence
-			// of a path segment. See the note on optPoolID in
+			// but the sixth — SetVMPool — on a cluster older than PVE 8.1
+			// hands it to UpdateResourcePool, which builds "/pools/" +
+			// PathEscape(id). What closes that one is
+			// proxmox.validatePathSegment at the client, NOT the absence
+			// of a path segment (8.1+ sends it as a form field too). See the note on optPoolID in
 			// registry_vms.go, which has said so all along.
 			Accepts: []string{"infra", ".hidden", "-lead", "infra/prod", "infra/prod/db"},
 			Rejects: []string{"", "/infra", "infra/", "infra/prod/db/extra", "infra prod"},
@@ -719,10 +720,10 @@ func patternRules() []RuleDoc {
 				"is still listed, and this API can still create a guest INTO one: VM create, " +
 				"container create and VM import take `pool` under pve-poolid-or-empty, CreateVM and " +
 				"CreateCT send it as a form field, and the create_vm of both qemu-server and " +
-				"pve-container hands it to add_vm_to_pool. What it cannot do is MOVE a guest in or out " +
-				"afterwards, because SetVMPool goes through proxmox.UpdateResourcePool for both halves " +
-				"of a move and that refuses the id — so a guest created into such a pool can never be " +
-				"moved out through Nexara.\n" +
+				"pve-container hands it to add_vm_to_pool. Moving a guest in or out afterwards " +
+				"works on PVE 8.1+, where SetVMPool sends PUT /pools with the id as a form field; on an " +
+				"older cluster it goes through proxmox.UpdateResourcePool, which refuses the id, so such a " +
+				"guest cannot be moved out through Nexara there.\n" +
 				"Lifting the limit is more than a client change, and has not been done. Upstream " +
 				"Pool.pm marks the {poolid} path forms deprecated (update_pool_deprecated, " +
 				"delete_pool_deprecated, and read_pool's own description) in favour of PUT, DELETE and " +

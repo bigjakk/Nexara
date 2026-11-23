@@ -3,6 +3,7 @@ package handlers
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -454,6 +455,13 @@ func (h *StorageHandler) DeleteContent(c fiber.Ctx) error {
 	volume, err := url.PathUnescape(rawVolume)
 	if err != nil {
 		return fiber.NewError(fiber.StatusBadRequest, "Invalid volume ID")
+	}
+
+	if err := contentDeleteRefusal(c.Context(), volume, pool.Shared, pool.NodeID,
+		func(ctx context.Context, vmid int32) (db.Vm, error) {
+			return h.queries.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: pool.ClusterID, Vmid: vmid})
+		}); err != nil {
+		return err
 	}
 
 	log.Printf("DELETE storage content: node=%s storage=%s volume=%q", node.Name, pool.Storage, volume)

@@ -52,12 +52,9 @@ import (
 // more than the pools themselves. POST /pools no longer creates such a pool
 // (poolCreateIDParam below), but one made outside Nexara can exist, and the
 // VM, container and import create routes can create a guest INTO one, since
-// they send `pool` as a form field; but no guest can be moved in or out of it
-// afterwards, because SetVMPool goes through proxmox.UpdateResourcePool, so a
-// guest created there can never be moved out through Nexara. Switching the
-// client to PVE's non-deprecated forms, which take poolid as a parameter,
-// would fix only the Nexara-to-PVE leg: this route still carries the id in
-// its own path, and a browser resolves a "." or ".." segment before the
+// they send `pool` as a form field. SetVMPool moves a guest with PUT /pools
+// (poolid as a form field) on PVE 8.1+, so a nested id works there; the
+// per-pool routes below still carry the id in its own path, and a browser resolves a "." or ".." segment before the
 // request leaves, so lifting the dot limit also needs the id moved out of
 // this route's path. The catalogue entry has the full account.
 //

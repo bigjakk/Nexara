@@ -31,6 +31,7 @@ import { backupHistories } from "@/features/history/lib/backup-histories";
 import {
   useCluster,
   useClusterNodes,
+  useClusterVMs,
 } from "@/features/clusters/api/cluster-queries";
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatBytes, formatPercent } from "@/lib/format";
@@ -78,6 +79,7 @@ export function StorageDetailPage() {
 
   const storageQuery = useClusterStorage(clusterId);
   const nodesQuery = useClusterNodes(clusterId);
+  const clusterVMs = useClusterVMs(clusterId);
   const contentQuery = useStorageContent(clusterId, storageId);
   const clusterQuery = useCluster(clusterId);
   // What the store's routes take: manage:storage to edit it or add content,
@@ -490,6 +492,9 @@ export function StorageDetailPage() {
                 items={shownItems}
                 clusterId={clusterId}
                 storageId={pool.id}
+                guests={clusterVMs.isError ? [] : clusterVMs.data}
+                shared={pool.shared}
+                nodeId={pool.node_id}
                 emptyText={
                   shownKind === ALL_KINDS
                     ? undefined

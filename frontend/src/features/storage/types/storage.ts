@@ -90,7 +90,7 @@ export type StorageType =
 
 /** Content types that can be stored */
 export type StorageContentType =
-  "images" | "rootdir" | "iso" | "vztmpl" | "backup" | "snippets";
+  "images" | "rootdir" | "iso" | "vztmpl" | "backup" | "snippets" | "vm-vol";
 
 /** Create storage request body */
 export interface CreateStorageRequest {

@@ -1072,6 +1072,8 @@ Useful for ISO / template cleanup. Each delete is a separate Proxmox
 task; failures are reported individually so a single broken volume
 doesn't block the rest of the batch.
 
+A disk image of a guest that still exists is not deletable here, as in Proxmox's own GUI: its row has no checkbox or Delete, and says to remove the disk from the guest's Hardware (VM) or Resources (container) tab. On a local store that holds only for a guest on the same node. Deleting any other disk image asks for its VMID to be typed.
+
 ### Evacuating a Pool Entirely
 
 **Evacuate**, under **More actions** (**⋯**) at the top of a store's page, kicks off a

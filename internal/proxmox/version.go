@@ -9,6 +9,9 @@ import (
 // PVE capability thresholds — the minimum Proxmox VE release that introduced
 // each feature. Use with VersionAtLeast to gate version-dependent behavior.
 const (
+	// CapPoolMove — PUT /pools with poolid as a form field and allow-move, the
+	// call that moves a guest between (nested) pools atomically (PVE 8.1).
+	CapPoolMove = "8.1"
 	// CapHARules — HA node/resource affinity rules (HA groups deprecated, PVE 9.0).
 	CapHARules = "9.0"
 	// CapOCIImages — OCI registry image pull (PVE 9.1).

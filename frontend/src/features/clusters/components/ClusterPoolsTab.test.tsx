@@ -193,3 +193,23 @@ function reasonFor(name: string): string {
   if (reason === null) throw new Error(`${name} is addressable`);
   return reason;
 }
+
+describe("editing a pool", () => {
+  it("offers no Save when the pool could not be read, so no PUT can blank its comment", async () => {
+    getMock.mockRejectedValue(new Error("boom"));
+    const user = userEvent.setup();
+    renderTab();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Edit pool01" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByRole("button", { name: "Retry" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Save" }),
+    ).not.toBeInTheDocument();
+  });
+});

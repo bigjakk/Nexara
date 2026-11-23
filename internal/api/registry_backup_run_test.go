@@ -477,6 +477,17 @@ func newBackupAppAs(t *testing.T, pve *backupRunPVE, grants map[string]bool, met
 func newPVEAppAs(t *testing.T, pve *backupRunPVE, grants map[string]bool, method, path string,
 	bind func(*db.Queries) func(fiber.Ctx, *apischema.Params) error) (*fiber.App, *backupRunDBTX) {
 	t.Helper()
+	dbtx, auth := newPVEStack(t, pve, grants)
+	e := declaredEndpoint(t, method, path)
+	e.Handler = bind(db.New(dbtx))
+	return newRegistryApp(t, auth, e), dbtx
+}
+
+// newPVEStack is the two stand-ins and the auth middleware that hands a
+// handler the client cache pointing at the stand-in Proxmox, for a caller
+// holding exactly grants. For a route the registry does not declare.
+func newPVEStack(t *testing.T, pve *backupRunPVE, grants map[string]bool) (*backupRunDBTX, fiber.Handler) {
+	t.Helper()
 	baseURL := pve.serve(t)
 	encrypted, err := crypto.Encrypt("token-secret-value", backupRunEncKey)
 	if err != nil {
@@ -491,19 +502,14 @@ func newPVEAppAs(t *testing.T, pve *backupRunPVE, grants map[string]bool, method
 		IsActive:             true,
 	}}, backupRunEncKey, nil, nil)
 
-	dbtx := &backupRunDBTX{}
-	e := declaredEndpoint(t, method, path)
-	e.Handler = bind(db.New(dbtx))
-
 	// stubAuth sets the user TrackTask and AuditLog need — without one they
 	// record nothing, and every "no rows" assertion below would pass for that
 	// reason alone.
 	authed := stubAuthWith(&stubRBACEngine{grants: grants, listed: pve.listed})
-	auth := func(c fiber.Ctx) error {
+	return &backupRunDBTX{}, func(c fiber.Ctx) error {
 		handlers.SetProxmoxCacheLocal(c, cache)
 		return authed(c)
 	}
-	return newRegistryApp(t, auth, e), dbtx
 }
 
 // runBackupJob sends the run and returns the status and the raw body.

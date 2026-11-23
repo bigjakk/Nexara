@@ -69,11 +69,15 @@ async function deleteEverySelected() {
         items={ITEMS}
         clusterId={CLUSTER}
         storageId={STORAGE}
+        guests={[]}
       />
     </QueryClientProvider>,
   );
   await user.click(screen.getByRole("checkbox", { name: "Select all items" }));
   await user.click(screen.getByRole("button", { name: "Delete selected" }));
+  // Disk images ask for their VMIDs to be typed.
+  await user.type(await screen.findByRole("textbox"), "101, 102, 103");
+  await user.click(screen.getByRole("button", { name: "Delete" }));
   return view;
 }
 
@@ -176,6 +180,7 @@ describe("StorageContentTable, by grant", () => {
         items={ITEMS}
         clusterId={CLUSTER}
         storageId={STORAGE}
+        guests={[]}
       />,
     );
 
@@ -190,5 +195,39 @@ describe("StorageContentTable, by grant", () => {
       screen.queryByRole("button", { name: `Delete ${VOLIDS[0] ?? ""}` }) !==
         null,
     ).toBe(offered);
+  });
+});
+
+// Proxmox refuses a disk image whose guest exists, except on a local store
+// when that guest lives on another node.
+describe("StorageContentTable, disks of existing guests", () => {
+  const guestOn = (node: string) => [
+    { vmid: 101, name: "linux01", node_id: node },
+  ];
+  it.each([
+    ["shared store", true, guestOn("node-a"), "blocked"],
+    ["local store, guest on this node", false, guestOn("node-a"), "blocked"],
+    ["local store, guest on another node", false, guestOn("node-b"), "allowed"],
+    ["guests not loaded yet", true, undefined, "blocked"],
+  ])("%s", (_name, shared, guests, expectation) => {
+    grantPermissions("delete:storage");
+    renderWithProviders(
+      <StorageContentTable
+        items={ITEMS.slice(0, 1)}
+        clusterId={CLUSTER}
+        storageId={STORAGE}
+        guests={guests}
+        shared={shared}
+        nodeId="node-a"
+      />,
+    );
+    const offered =
+      screen.queryByRole("button", { name: `Delete ${VOLIDS[0] ?? ""}` }) !==
+      null;
+    expect(offered).toBe(expectation === "allowed");
+    expect(
+      screen.queryByRole("checkbox", { name: `Select ${VOLIDS[0] ?? ""}` }) !==
+        null,
+    ).toBe(expectation === "allowed");
   });
 });

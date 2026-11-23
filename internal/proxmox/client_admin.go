@@ -166,6 +166,40 @@ func (c *Client) UpdateResourcePool(ctx context.Context, poolID string, params U
 	}
 	return nil
 }
+
+// SetGuestPool moves one guest between resource pools in a single request:
+// PUT /pools with poolid as a form field, so a nested id ("a/b") fits, which
+// the "/pools/{poolid}" path form of UpdateResourcePool cannot carry. With
+// allow-move the guest leaves oldPool as it joins newPool; an empty newPool
+// removes it from oldPool. Needs PVE 8.1 or newer (CapPoolMove). Nothing is
+// sent when the guest would stay where it is.
+func (c *Client) SetGuestPool(ctx context.Context, vmid int32, oldPool, newPool string) error {
+	pool, remove := newPool, false
+	if newPool == "" {
+		pool, remove = oldPool, true
+	}
+	if pool == "" || oldPool == newPool {
+		return nil
+	}
+	if hasControlChar(pool) {
+		return fmt.Errorf("%w: pool id %q contains a control character", ErrInvalidInput, pool)
+	}
+	form := url.Values{}
+	form.Set("poolid", pool)
+	form.Set("vms", strconv.Itoa(int(vmid)))
+	if remove {
+		form.Set("delete", "1")
+	} else {
+		form.Set("allow-move", "1")
+	}
+	if err := c.doPut(ctx, "/pools", form, nil); err != nil {
+		if remove {
+			return fmt.Errorf("remove guest %d from pool %q: %w", vmid, pool, err)
+		}
+		return fmt.Errorf("move guest %d to pool %q: %w", vmid, pool, err)
+	}
+	return nil
+}
 func (c *Client) DeleteResourcePool(ctx context.Context, poolID string) error {
 	if err := validatePathSegment("pool id", poolID); err != nil {
 		return err

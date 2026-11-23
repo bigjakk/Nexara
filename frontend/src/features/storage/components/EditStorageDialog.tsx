@@ -98,6 +98,8 @@ export function EditStorageDialog({
   const [nodes, setNodes] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [useLuns, setUseLuns] = useState(true);
+  // What the toggle read when the form loaded: content is sent only when it moves.
+  const [initialUseLuns, setInitialUseLuns] = useState(true);
   const [encryption, setEncryption] = useState<PBSEncryptionChoice>(() =>
     initialPBSEncryption(false),
   );
@@ -155,8 +157,12 @@ export function EditStorageDialog({
       setNodes(cfg.nodes ?? "");
       // Proxmox omits `disable` entirely when the storage is enabled.
       setEnabled(getConfigValue(cfg, "disable") !== "1");
-      // An iSCSI storage with no explicit content is "images" by default.
-      setUseLuns(content === "" || contentSet.has("images"));
+      // As Proxmox's IScsiEdit: no content, "images" and "vm-vol" (PVE 9.2.29+)
+      // all mean the LUNs are used directly.
+      const lunsOn =
+        content === "" || contentSet.has("images") || contentSet.has("vm-vol");
+      setUseLuns(lunsOn);
+      setInitialUseLuns(lunsOn);
       // The key itself is never loaded — the read carries only its
       // fingerprint — so the choice starts at "leave it alone".
       setEncryption(
@@ -226,9 +232,8 @@ export function EditStorageDialog({
 
     const currentContent = cfg.content ?? "";
     if (isISCSI) {
-      const newContent = useLuns ? "images" : "none";
-      if (newContent !== currentContent) {
-        submitParams["content"] = newContent;
+      if (useLuns !== initialUseLuns) {
+        submitParams["content"] = useLuns ? "images" : "none";
       }
     } else {
       const newContent = Array.from(selectedContent).join(",");

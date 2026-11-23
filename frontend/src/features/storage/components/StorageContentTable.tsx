@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 import {
   Table,
@@ -18,6 +18,7 @@ import { sessionScope } from "@/lib/api-client";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { contentKindName } from "../lib/store-rows";
 import { DateTime } from "@/components/DateTime";
+import { TypeToConfirmDialog } from "@/components/TypeToConfirmDialog";
 
 interface StorageContentTableProps {
   items: StorageContentItem[];
@@ -25,6 +26,28 @@ interface StorageContentTableProps {
   storageId: string;
   /** What to say when there is nothing to list. */
   emptyText?: string | undefined;
+  /**
+   * The cluster's guests: a disk image of one that exists is not deletable
+   * here. Undefined while they load; disk images are not offered until then.
+   */
+  guests?:
+    readonly { vmid: number; name: string; node_id: string }[] | undefined;
+  /** Whether the store is shared, and which node a local one sits on. */
+  shared?: boolean | undefined;
+  nodeId?: string | undefined;
+}
+
+/** A disk image: content kinds whose volume belongs to a guest's disks. */
+function isDiskImage(item: StorageContentItem): boolean {
+  return (
+    (item.content === "images" || item.content === "rootdir") && !!item.vmid
+  );
+}
+
+/** What is waiting for its VMID to be typed: the volumes and the VMIDs they belong to. */
+interface DiskDeleteTarget {
+  volids: string[];
+  vmids: number[];
 }
 
 function formatDate(unixTs: number): string {
@@ -40,6 +63,9 @@ export function StorageContentTable({
   clusterId,
   storageId,
   emptyText = "This store holds no content yet.",
+  guests,
+  shared = false,
+  nodeId = "",
 }: StorageContentTableProps) {
   const deleteMutation = useDeleteContent();
   const queryClient = useQueryClient();
@@ -49,16 +75,34 @@ export function StorageContentTable({
   const [deletingVolid, setDeletingVolid] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [typedTarget, setTypedTarget] = useState<DiskDeleteTarget | null>(null);
   const [bulkProgress, setBulkProgress] = useState<{
     done: number;
     failed: number;
   } | null>(null);
 
+  // Proxmox's own rule: a disk image of a guest that exists stays put, except
+  // on a local store when that guest lives on another node. The server
+  // enforces it too; this keeps the offer honest.
+  const guestByVmid = useMemo(
+    () => new Map((guests ?? []).map((g) => [g.vmid, g])),
+    [guests],
+  );
+  function blockedBy(item: StorageContentItem): string | null {
+    if (!isDiskImage(item)) return null;
+    if (guests === undefined) return "Checking which guests exist.";
+    const guest = guestByVmid.get(item.vmid ?? 0);
+    if (!guest || (!shared && guest.node_id !== nodeId)) return null;
+    return `Guest ${String(guest.vmid)} exists. Remove the disk from its Hardware/Resources tab.`;
+  }
+  const deletable = items.filter((i) => blockedBy(i) === null);
+
   // Drop selections that no longer exist in items (e.g. after a delete or
-  // when the parent re-tabs).
+  // when the parent re-tabs), or that the guest list has since blocked: a
+  // blocked row has no checkbox to untick.
   useEffect(() => {
     setSelected((prev) => {
-      const valid = new Set(items.map((i) => i.volid));
+      const valid = new Set(deletable.map((i) => i.volid));
       let changed = false;
       const next = new Set<string>();
       for (const v of prev) {
@@ -67,11 +111,13 @@ export function StorageContentTable({
       }
       return changed ? next : prev;
     });
-  }, [items]);
+    // deletable is rebuilt each render; its inputs are these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, guests, shared, nodeId]);
 
   function toggleAll() {
-    if (selected.size === items.length) setSelected(new Set());
-    else setSelected(new Set(items.map((i) => i.volid)));
+    if (selected.size === deletable.length) setSelected(new Set());
+    else setSelected(new Set(deletable.map((i) => i.volid)));
   }
 
   function toggleRow(volid: string) {
@@ -84,7 +130,16 @@ export function StorageContentTable({
   }
 
   function handleDelete(volid: string) {
+    const item = items.find((i) => i.volid === volid);
+    if (item && isDiskImage(item)) {
+      setTypedTarget({ volids: [volid], vmids: [item.vmid ?? 0] });
+      return;
+    }
     if (!confirm(`Delete ${volid}?`)) return;
+    runDelete(volid);
+  }
+
+  function runDelete(volid: string) {
     setDeletingVolid(volid);
     deleteMutation.mutate(
       { clusterId, storageId, volume: volid },
@@ -103,9 +158,20 @@ export function StorageContentTable({
     );
   }
 
-  async function handleBulkDelete() {
+  function handleBulkDelete() {
     const volids = Array.from(selected);
     if (volids.length === 0) return;
+    const vmids = [
+      ...new Set(
+        items
+          .filter((i) => selected.has(i.volid) && isDiskImage(i))
+          .map((i) => i.vmid ?? 0),
+      ),
+    ].sort((a, b) => a - b);
+    if (vmids.length > 0) {
+      setTypedTarget({ volids, vmids });
+      return;
+    }
     if (
       !confirm(
         `Delete ${String(volids.length)} ${volids.length === 1 ? "item" : "items"}?\n\nThis cannot be undone.`,
@@ -113,6 +179,10 @@ export function StorageContentTable({
     ) {
       return;
     }
+    void runBulkDelete(volids);
+  }
+
+  async function runBulkDelete(volids: string[]) {
     setBulkDeleting(true);
     setBulkProgress({ done: 0, failed: 0 });
 
@@ -151,8 +221,9 @@ export function StorageContentTable({
     );
   }
 
-  const allSelected = selected.size === items.length;
-  const someSelected = selected.size > 0 && selected.size < items.length;
+  const allSelected =
+    deletable.length > 0 && selected.size === deletable.length;
+  const someSelected = selected.size > 0 && !allSelected;
 
   return (
     <div>
@@ -178,9 +249,7 @@ export function StorageContentTable({
             <Button
               size="sm"
               variant="destructive"
-              onClick={() => {
-                void handleBulkDelete();
-              }}
+              onClick={handleBulkDelete}
               disabled={bulkDeleting}
             >
               <Trash2 className="mr-1.5 h-3.5 w-3.5" />
@@ -220,7 +289,7 @@ export function StorageContentTable({
               data-state={selected.has(item.volid) ? "selected" : undefined}
             >
               <TableCell>
-                {canDelete && (
+                {canDelete && blockedBy(item) === null && (
                   <Checkbox
                     checked={selected.has(item.volid)}
                     onCheckedChange={() => {
@@ -263,7 +332,12 @@ export function StorageContentTable({
                 {item.vmid ? item.vmid : "—"}
               </TableCell>
               <TableCell>
-                {canDelete && (
+                {canDelete && blockedBy(item) !== null && (
+                  <span className="block max-w-40 text-right text-xs text-muted-foreground">
+                    {blockedBy(item)}
+                  </span>
+                )}
+                {canDelete && blockedBy(item) === null && (
                   <div className="flex items-center justify-end">
                     <Button
                       aria-label={`Delete ${item.volid}`}
@@ -284,6 +358,28 @@ export function StorageContentTable({
           ))}
         </TableBody>
       </Table>
+      <TypeToConfirmDialog
+        target={typedTarget}
+        onClose={() => {
+          setTypedTarget(null);
+        }}
+        onConfirm={(target) => {
+          setTypedTarget(null);
+          const [only] = target.volids;
+          if (target.volids.length === 1 && only !== undefined) runDelete(only);
+          else void runBulkDelete(target.volids);
+        }}
+        title={(t) =>
+          t.volids.length === 1
+            ? "Delete this disk image?"
+            : `Delete ${String(t.volids.length)} items?`
+        }
+        description={(t) =>
+          `${t.volids.join(", ")} will be deleted for good. Disk images belong to VMID ${t.vmids.join(", ")}.`
+        }
+        name={(t) => t.vmids.join(", ")}
+        confirmLabel="Delete"
+      />
     </div>
   );
 }

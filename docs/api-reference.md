@@ -1269,7 +1269,7 @@ permission, and nothing is asked of Proxmox.
 | POST | `/clusters/:id/vms/:vm_id/disks/attach` | Allocate and attach a disk. Omit `index` to take the lowest free slot on the bus; an occupied slot, or one the VM boots from, is refused. `size` takes `500`, `"500"`, `"500G"`, `"512M"` or `"1T"` and may not exceed the target pool's total capacity |
 | POST | `/clusters/:id/vms/:vm_id/disks/detach` | Detach a disk by its config key. A drive key (`ide0`–`ide3`, `sata0`–`sata5`, `scsi0`–`scsi30`, `virtio0`–`virtio15`, `efidisk0`, `tpmstate0`) parks a volume the VM owns as `unusedN`, except a cloud-init drive, which is deleted; `unused0`–`unused255` and `vmstate` delete the volume from storage if this VM owns it. Any other config key is refused |
 | POST | `/clusters/:id/vms/:vm_id/media` | Change CD/DVD media (`execute:vm`; `volid` is an ISO, `<storage>:iso/<file>`, or `none`, and anything else answers `400`; optional `device` names the drive, e.g. `ide3`, and is required when the VM has several CD/DVD drives; the cloud-init drive and disks are never replaced and answer `409`) |
-| PUT | `/clusters/:id/vms/:vm_id/pool` | Set VM resource pool |
+| PUT | `/clusters/:id/vms/:vm_id/pool` | Set VM resource pool. On Proxmox 8.1 or newer, or a version not yet known, the move is one request and accepts a nested pool id (`a/b`); older clusters make two calls and cannot take a nested id |
 
 ### VM Folders
 
@@ -1330,7 +1330,7 @@ row: QEMU rows require `view:vm` on the row's cluster, LXC rows
 | DELETE | `/clusters/:id/storage/:sid` | Delete storage |
 | GET | `/clusters/:id/storage/:sid/content` | List storage content |
 | POST | `/clusters/:id/storage/:sid/upload` | Upload a file |
-| DELETE | `/clusters/:id/storage/:sid/content/*` | Delete content |
+| DELETE | `/clusters/:id/storage/:sid/content/*` | Delete content. A disk image whose guest still exists is refused with 409 (as Proxmox's own GUI does), unless the store is local and that guest lives on another node; a failed guest lookup answers 503 |
 | POST | `/clusters/:id/storage/:sid/oci-pull` | Pull an OCI image as a container template |
 | POST | `/clusters/:id/storage/:sid/download-url` | Download a file from a URL to storage |
 | POST | `/clusters/:id/storage/:sid/appliances` | Download a turnkey appliance |

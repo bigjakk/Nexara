@@ -1,3 +1,4 @@
+import { describeError } from "@/lib/api-error";
 import { Fragment, useRef, useState, useMemo } from "react";
 import { Panel } from "@/components/page/Panel";
 import { Badge } from "@/components/ui/badge";
@@ -383,8 +384,13 @@ function EditCommentDialog({
 
   const handleSave = (e: React.SyntheticEvent) => {
     e.preventDefault();
+    // The comment goes only when it was edited, so a save never rewrites it
+    // with a value this form did not show.
     updatePool.mutate(
-      { poolid: poolId, comment: currentComment },
+      {
+        poolid: poolId,
+        ...(editComment === null ? {} : { comment: editComment }),
+      },
       { onSuccess: onClose },
     );
   };
@@ -400,7 +406,26 @@ function EditCommentDialog({
         <DialogHeader>
           <DialogTitle>Edit pool: {poolId}</DialogTitle>
         </DialogHeader>
-        {poolQuery.isLoading ? (
+        {poolQuery.isError ? (
+          <div className="space-y-3">
+            <p className="text-sm text-destructive">
+              Could not read the pool: {describeError(poolQuery.error)}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  void poolQuery.refetch();
+                }}
+              >
+                Retry
+              </Button>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : !poolQuery.isSuccess ? (
           <Skeleton className="h-20 w-full" />
         ) : (
           <form onSubmit={handleSave} className="space-y-4">

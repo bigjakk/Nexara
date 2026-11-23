@@ -377,17 +377,10 @@ var (
 // create a 100-character pool through POST /pools, and a 64-cap here would
 // leave it unassignable.
 //
-// NOTE, not fixed here: a NESTED id ("infra/prod") is valid to PVE and now
-// passes this schema, but SetVMPool still cannot apply one, because
-// UpdateResourcePool uses the legacy "/pools/{poolid}" path form that
-// cannot carry a slash. PVE's replacement is "PUT /pools?poolid=…". Of the
-// six routes taking this parameter, SetVMPool is the only one affected —
-// the other five pass `pool` as a form field and handle nesting fine.
-//
-// What that failure LOOKS like changed once UpdateResourcePool gained
-// validatePathSegment: the separator is now refused at the client, so the
-// caller gets a local 400 naming it instead of whatever Proxmox made of a
-// truncated path. Better, and still not the fix.
+// A NESTED id ("infra/prod") is valid to PVE and passes this schema. SetVMPool
+// moves the guest with PVE 8.1's "PUT /pools" (poolid as a form field), which
+// carries it; a cluster older than 8.1 still uses the legacy "/pools/{poolid}"
+// path form, which cannot, and answers a local 400 naming the separator.
 func optPoolID(description string) apischema.Property {
 	p := optString(100, "<pool>", description)
 	p.Pattern = emptyOrPoolID
@@ -663,9 +656,9 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Parameters: vmParams(apischema.Properties{
 			// A pattern rather than a format: the EMPTY string is the
 			// meaningful value that removes the guest from its pool, and
-			// every format in the registry rejects it. This is also the
-			// route whose value becomes a Proxmox path segment — see
-			// optPoolID.
+			// every format in the registry rejects it. On a cluster older
+			// than PVE 8.1 this is also the route whose value becomes a
+			// Proxmox path segment — see optPoolID.
 			"pool": optPoolID("Target pool id. An empty value removes the guest from its current pool."),
 		}),
 		Handler: h.SetVMPool,

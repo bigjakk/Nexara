@@ -716,3 +716,26 @@ describe("EditStorageDialog — read-only", () => {
     expect(screen.queryByLabelText(/^Keyring/)).toBeNull();
   });
 });
+
+describe("EditStorageDialog — iSCSI content", () => {
+  it("leaves content alone when the store's vm-vol content was not touched", async () => {
+    const { user } = await openEditor(
+      {
+        storage: "store01",
+        type: "iscsi",
+        content: "vm-vol",
+        portal: "192.0.2.10",
+        target: "iqn.2026-01.com.example:target01",
+      },
+      "iscsi",
+    );
+
+    await user.click(screen.getByLabelText("Enable"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalled();
+    });
+    expect(sentBody()).toEqual({ params: { disable: "1" } });
+  });
+});
