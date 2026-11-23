@@ -19,7 +19,13 @@ import {
 import { Eye, Plus, Pencil } from "lucide-react";
 import { useCreateSDNDNS, useUpdateSDNDNS } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import type { SDNDNS, CreateSDNDNSRequest } from "../types/network";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import { sdnUpdateBody } from "../lib/sdn-edit";
+import type {
+  SDNDNS,
+  CreateSDNDNSRequest,
+  UpdateSDNDNSRequest,
+} from "../types/network";
 import { useTranslation } from "react-i18next";
 
 interface CreateSDNDNSDialogProps {
@@ -48,6 +54,8 @@ export function CreateSDNDNSDialog({
   const create = useCreateSDNDNS(clusterId);
   const settle = useSaveOutcome(open);
   const update = useUpdateSDNDNS(clusterId);
+  const { data: cluster } = useCluster(open ? clusterId : "");
+  const pveVersion = cluster?.pve_version ?? "";
   const mutation = isEdit ? update : create;
   const errorMessage =
     mutation.error instanceof Error ? mutation.error.message : "";
@@ -74,10 +82,12 @@ export function CreateSDNDNSDialog({
     if (key) params.key = key;
 
     if (isEdit) {
-      const updateParams: Omit<CreateSDNDNSRequest, "dns" | "type"> =
-        Object.fromEntries(
-          Object.entries(params).filter(([k]) => k !== "dns" && k !== "type"),
-        );
+      const updateParams = sdnUpdateBody<UpdateSDNDNSRequest>(
+        { url: initialData.url, key: initialData.key },
+        { url, key },
+        {},
+        pveVersion,
+      );
       settle(
         update.mutateAsync({ dns: initialData.dns, params: updateParams }),
         {

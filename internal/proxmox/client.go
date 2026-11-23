@@ -523,6 +523,7 @@ func sdnZoneUpdateToForm(p UpdateSDNZoneParams) url.Values {
 	if p.DisableArp != 0 {
 		form.Set("disable-arp-nd-suppression", strconv.Itoa(p.DisableArp))
 	}
+	sdnSetDelete(form, p.Delete)
 	return form
 }
 
@@ -564,10 +565,25 @@ func sdnVNetUpdateToForm(p UpdateSDNVNetParams) url.Values {
 	if p.Isolate != 0 {
 		form.Set("isolate-ports", strconv.Itoa(p.Isolate))
 	}
-	if len(p.Delete) > 0 {
-		form.Set("delete", strings.Join(p.Delete, ","))
-	}
+	sdnSetDelete(form, p.Delete)
 	return form
+}
+
+// sdnSetDelete writes an update's delete list, the options Proxmox clears.
+func sdnSetDelete(form url.Values, keys []string) {
+	if len(keys) > 0 {
+		form.Set("delete", strings.Join(keys, ","))
+	}
+}
+
+// sdnAddRanges writes each DHCP range as its own dhcp-range key, the way
+// Proxmox takes an array; an empty entry is no range.
+func sdnAddRanges(form url.Values, ranges []string) {
+	for _, r := range ranges {
+		if r != "" {
+			form.Add("dhcp-range", r)
+		}
+	}
 }
 
 // sdnSubnetCreateToForm converts SDN subnet create params to url.Values.
@@ -583,9 +599,7 @@ func sdnSubnetCreateToForm(p CreateSDNSubnetParams) url.Values {
 	if p.SNAT != 0 {
 		form.Set("snat", strconv.Itoa(p.SNAT))
 	}
-	if p.DHCPRange != "" {
-		form.Set("dhcp-range", p.DHCPRange)
-	}
+	sdnAddRanges(form, p.DHCPRange)
 	if p.DHCPDNSServer != "" {
 		form.Set("dhcp-dns-server", p.DHCPDNSServer)
 	}
@@ -601,12 +615,11 @@ func sdnSubnetUpdateToForm(p UpdateSDNSubnetParams) url.Values {
 	if p.SNAT != 0 {
 		form.Set("snat", strconv.Itoa(p.SNAT))
 	}
-	if p.DHCPRange != "" {
-		form.Set("dhcp-range", p.DHCPRange)
-	}
+	sdnAddRanges(form, p.DHCPRange)
 	if p.DHCPDNSServer != "" {
 		form.Set("dhcp-dns-server", p.DHCPDNSServer)
 	}
+	sdnSetDelete(form, p.Delete)
 	return form
 }
 

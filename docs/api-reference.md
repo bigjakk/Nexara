@@ -1711,6 +1711,8 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 | PUT | `/clusters/:id/sdn/dns/:dns` | Update DNS config |
 | DELETE | `/clusters/:id/sdn/dns/:dns` | Delete DNS config |
 
+Every SDN update (PUT) takes an optional `delete` list of the setting names to clear, limited to that route's own settings; Proxmox keeps a setting that is merely left out. A flag sent as `0` (for example `snat`) and a subnet's `dhcp-range` sent as an empty list are cleared the same way, an implied entry the object does not have is ignored, and a setting both named in `delete` and sent with a value is a 400. IPAM and DNS settings cannot be cleared: Proxmox refuses every one of them. A subnet's `dhcp-range` is a list of `start-address=<ip>,end-address=<ip>` strings, one per range (a lone string is one range); sending it replaces every range. Partial updates and `delete` on the zone, VNet and subnet PUTs need PVE 8.1 or later: earlier versions replace the whole section and refuse `delete`, so the web UI sends those a full body unless the cluster is known to run 8.1 or later.
+
 ### HA (High Availability)
 
 | Method | Path | Description |

@@ -43,6 +43,8 @@ export const PVE_FEATURES = {
   CRS_DYNAMIC: "9.2",
   /** Cluster-wide Arm/Disarm HA maintenance. */
   HA_ARM_DISARM: "9.2",
+  /** SDN zone, VNet and subnet updates that merge (partial body, `delete`). */
+  SDN_PARTIAL_UPDATE: "8.1",
   /** A backup job's notification-mode. */
   BACKUP_NOTIFICATION_MODE: "8.1",
   /** A backup job's fleecing, and its performance options in Proxmox's job editor. */

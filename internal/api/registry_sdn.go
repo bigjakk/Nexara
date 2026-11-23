@@ -1,6 +1,9 @@
 package api
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
@@ -107,6 +110,47 @@ func sdnTypeParam(typetext, description string) apischema.Property {
 	}
 }
 
+// sdnDeleteParam is an update's list of options to clear, an allow-list of
+// that route's settable keys (the way backupJobDeleteParam is): Proxmox clears
+// an option only by name, so an emptied field or an unticked flag reaches it
+// through here. keys are Proxmox's option names. The one an update cannot
+// clear — a VNet's zone — is simply not listed.
+func sdnDeleteParam(keys ...string) apischema.Property {
+	keys = slices.Sorted(slices.Values(keys))
+	return apischema.Property{
+		Type:     apischema.Array,
+		Optional: true,
+		Items:    &apischema.Property{Type: apischema.String, Enum: keys},
+		// One entry per clearable option; a longer list can only repeat itself.
+		MaxLength: apischema.Ptr(len(keys)),
+		Typetext:  "<option>[,<option>...]",
+		Description: "Options to clear: " + strings.Join(keys, ", ") + ". A flag sent as 0 is cleared " +
+			"the same way. An option both named here and sent with a value is refused.",
+	}
+}
+
+// sdnRequiredDeleteParam is sdnDeleteParam for the IPAM and DNS plugins, whose
+// settings every external type requires (NetBox, phpIPAM, PowerDNS): Proxmox
+// refuses to clear any of them, so the list is accepted and relayed, not promised.
+func sdnRequiredDeleteParam(keys ...string) apischema.Property {
+	p := sdnDeleteParam(keys...)
+	p.Description = "Settings to remove: " + strings.Join(p.Items.Enum, ", ") +
+		". Proxmox refuses to remove any of them, since every external plugin type requires them. " +
+		"An entry sent with a value is refused."
+	return p
+}
+
+// sdnSettingKeys is the names of a settings set.
+func sdnSettingKeys(settings apischema.Properties) []string {
+	return slices.Collect(func(yield func(string) bool) {
+		for k := range settings {
+			if !yield(k) {
+				return
+			}
+		}
+	})
+}
+
 // sdnZoneSettings are the sixteen settings a zone create and a zone update
 // share, one per optional field of proxmox.CreateSDNZoneParams.
 //
@@ -156,9 +200,17 @@ func sdnVNetSettings() apischema.Properties {
 // sdnSubnetSettings are the four settings a subnet create and update share.
 func sdnSubnetSettings() apischema.Properties {
 	return apischema.Properties{
-		"gateway":         optString(64, "<ip>", "Gateway address inside the subnet."),
-		"snat":            sdnFlagParam("1 source-NATs traffic leaving the subnet."),
-		"dhcp-range":      optString(255, "start-address=<ip>,end-address=<ip>", "Address range the built-in DHCP server hands out."),
+		"gateway": optString(64, "<ip>", "Gateway address inside the subnet."),
+		"snat":    sdnFlagParam("1 source-NATs traffic leaving the subnet."),
+		"dhcp-range": {
+			Type:      apischema.Array,
+			Optional:  true,
+			Items:     &apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(255)},
+			MaxLength: apischema.Ptr(64),
+			Typetext:  "start-address=<ip>,end-address=<ip>",
+			Description: "Address ranges the built-in DHCP server hands out, one string per range. " +
+				"The list replaces every range the subnet has, and an empty list removes them all; a lone string is one range.",
+		},
 		"dhcp-dns-server": optString(64, "<ip>", "DNS server the built-in DHCP server advertises."),
 	}
 }
@@ -273,7 +325,12 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnZoneSettings(), apischema.Properties{
-			"zone": pveObjectNameParam("Zone to change."),
+			"zone":   pveObjectNameParam("Zone to change."),
+			"delete": sdnDeleteParam(sdnSettingKeys(sdnZoneSettings())...),
+			"advertise-subnets": sdnUpdateFlagParam(
+				"1 advertises an EVPN zone's subnets into BGP."),
+			"disable-arp-nd-suppression": sdnUpdateFlagParam(
+				"1 turns OFF ARP/ND suppression on an EVPN zone."),
 			// No `type` here, mirroring proxmox.UpdateSDNZoneParams: the
 			// handler bound a struct that has no Type field, so a body
 			// carrying one was silently dropped and is now a 400.
@@ -320,7 +377,8 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnVNetSettings(), apischema.Properties{
-			"vnet": pveObjectNameParam("VNet to change."),
+			"vnet":   pveObjectNameParam("VNet to change."),
+			"delete": sdnDeleteParam("tag", "alias", "vlanaware", "isolate-ports"),
 			// On the update 0 clears a flag (delete=), where on create it means "not set".
 			"vlanaware": sdnUpdateFlagParam("1 makes the VNet carry tagged traffic through to the guest."),
 			"isolate":   sdnUpdateFlagParam("1 stops guests on this VNet from reaching each other."),
@@ -404,6 +462,8 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"vnet": pveObjectNameParam("VNet the subnet belongs to."),
 			// NOT the CIDR the create body takes — see sdnSubnetIDParam.
 			"subnet": sdnSubnetIDParam,
+			"delete": sdnDeleteParam(sdnSettingKeys(sdnSubnetSettings())...),
+			"snat":   sdnUpdateFlagParam("1 source-NATs traffic leaving the subnet."),
 			// No `subnet` CIDR and no `type` here, mirroring
 			// proxmox.UpdateSDNSubnetParams, which has neither field.
 		})),
@@ -464,6 +524,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnControllerSettings(), apischema.Properties{
 			"controller": pveObjectNameParam("Controller to change."),
+			"delete":     sdnDeleteParam(sdnSettingKeys(sdnControllerSettings())...),
 		})),
 		Handler: h.UpdateSDNController,
 	})
@@ -507,7 +568,8 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnIPAMSettings(), apischema.Properties{
-			"ipam": pveObjectNameParam("IPAM plugin to change."),
+			"ipam":   pveObjectNameParam("IPAM plugin to change."),
+			"delete": sdnRequiredDeleteParam(sdnSettingKeys(sdnIPAMSettings())...),
 		})),
 		Handler: h.UpdateSDNIPAM,
 	})
@@ -551,7 +613,8 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnDNSSettings(), apischema.Properties{
-			"dns": pveObjectNameParam("DNS plugin to change."),
+			"dns":    pveObjectNameParam("DNS plugin to change."),
+			"delete": sdnRequiredDeleteParam(sdnSettingKeys(sdnDNSSettings())...),
 		})),
 		Handler: h.UpdateSDNDNS,
 	})

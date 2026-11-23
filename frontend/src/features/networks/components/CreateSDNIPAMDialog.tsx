@@ -19,7 +19,13 @@ import {
 import { Eye, Plus, Pencil } from "lucide-react";
 import { useCreateSDNIPAM, useUpdateSDNIPAM } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import type { SDNIPAM, CreateSDNIPAMRequest } from "../types/network";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import { sdnUpdateBody } from "../lib/sdn-edit";
+import type {
+  SDNIPAM,
+  CreateSDNIPAMRequest,
+  UpdateSDNIPAMRequest,
+} from "../types/network";
 import { useTranslation } from "react-i18next";
 
 interface CreateSDNIPAMDialogProps {
@@ -49,6 +55,8 @@ export function CreateSDNIPAMDialog({
   const create = useCreateSDNIPAM(clusterId);
   const settle = useSaveOutcome(open);
   const update = useUpdateSDNIPAM(clusterId);
+  const { data: cluster } = useCluster(open ? clusterId : "");
+  const pveVersion = cluster?.pve_version ?? "";
   const mutation = isEdit ? update : create;
   const errorMessage =
     mutation.error instanceof Error ? mutation.error.message : "";
@@ -80,10 +88,16 @@ export function CreateSDNIPAMDialog({
     if (section) params.section = Number(section);
 
     if (isEdit) {
-      const updateParams: Omit<CreateSDNIPAMRequest, "ipam" | "type"> =
-        Object.fromEntries(
-          Object.entries(params).filter(([k]) => k !== "ipam" && k !== "type"),
-        );
+      const updateParams = sdnUpdateBody<UpdateSDNIPAMRequest>(
+        {
+          url: initialData.url,
+          token: initialData.token,
+          section: initialData.section,
+        },
+        { url, token, section: Number(section) },
+        {},
+        pveVersion,
+      );
       settle(
         update.mutateAsync({ ipam: initialData.ipam, params: updateParams }),
         {

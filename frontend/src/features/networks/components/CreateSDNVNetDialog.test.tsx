@@ -4,6 +4,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { setupUser } from "@/test/user";
 import { CreateSDNVNetDialog } from "./CreateSDNVNetDialog";
+import { clusterAt } from "@/test/cluster-at";
 
 const VNET_PATH = "/api/v1/clusters/c1/sdn/vnets/vnet01";
 
@@ -13,8 +14,8 @@ afterEach(() => {
 
 describe("CreateSDNVNetDialog — edit", () => {
   // Left out, an unticked box changed nothing on Proxmox while the save
-  // reported success; 0 is what the update clears it with.
-  it("sends 0 for a box unticked on an existing VNet", async () => {
+  // reported success; delete names the option to clear.
+  it("deletes a box unticked on an existing VNet", async () => {
     stubApi({ "/api/v1/clusters/c1/sdn/zones": { items: [], total: 0 } });
     const user = setupUser();
     renderWithProviders(
@@ -27,6 +28,7 @@ describe("CreateSDNVNetDialog — edit", () => {
           isolate: 1,
         }}
       />,
+      { client: clusterAt("9.0.0") },
     );
 
     await user.click(screen.getByRole("button", { name: "Edit VNet vnet01" }));
@@ -37,14 +39,14 @@ describe("CreateSDNVNetDialog — edit", () => {
 
     await waitFor(() => {
       expect(bodiesOf("PUT", VNET_PATH)).toEqual([
-        { zone: "zone01", vlanaware: 1, isolate: 0 },
+        { delete: ["isolate-ports"] },
       ]);
     });
   });
 
   // Older pve-network has no isolate-ports, and a delete naming it fails the
   // whole edit; a flag never set must send no key at all.
-  it("sends neither flag when neither was ever set", async () => {
+  it("sends nothing for what was not changed", async () => {
     stubApi({ "/api/v1/clusters/c1/sdn/zones": { items: [], total: 0 } });
     const user = setupUser();
     renderWithProviders(
@@ -52,15 +54,14 @@ describe("CreateSDNVNetDialog — edit", () => {
         clusterId="c1"
         initialData={{ vnet: "vnet01", zone: "zone01", alias: "lab" }}
       />,
+      { client: clusterAt("9.0.0") },
     );
 
     await user.click(screen.getByRole("button", { name: "Edit VNet vnet01" }));
     await user.click(await screen.findByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(bodiesOf("PUT", VNET_PATH)).toEqual([
-        { zone: "zone01", alias: "lab" },
-      ]);
+      expect(bodiesOf("PUT", VNET_PATH)).toEqual([{}]);
     });
   });
 });

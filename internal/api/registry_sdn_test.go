@@ -122,10 +122,6 @@ func TestSDNBodiesDeclareEveryProxmoxParamField(t *testing.T) {
 				t.Fatal("no JSON tags found; this guard would pass vacuously")
 			}
 			for _, tag := range tags {
-				// The VNet update's delete is built by the handler from a flag sent as 0.
-				if tag == "delete" && tt.name == "vnet update" {
-					continue
-				}
 				if _, ok := e.Parameters[tag]; !ok {
 					t.Errorf("%s %s does not declare %q, which c.Bind().Body accepted before the "+
 						"migration", tt.method, tt.path, tag)
@@ -469,6 +465,7 @@ func TestSDNVNetUpdateClearsAFlagSentAsZero(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pve := &accessUpdatePVE{}
+			pve.reply("GET /api2/json/cluster/sdn/vnets/vnet01", `{"data":{"vlanaware":1,"isolate-ports":1}}`)
 			h := handlers.NewNetworkHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
 			app := mountReal(t, stubAuth(grantsOf("manage:network")),
 				realRoute{fiber.MethodPut, sdnScope + "/vnets/:vnet", h.UpdateSDNVNet})
@@ -477,6 +474,73 @@ func TestSDNVNetUpdateClearsAFlagSentAsZero(t *testing.T) {
 			req.Header.Set("X-Test-User", "yes")
 			if status, body := sendBody(t, app, req); status != fiber.StatusOK {
 				t.Fatalf("answered %d %s", status, body)
+			}
+			var got url.Values
+			for _, r := range pve.requests() {
+				if r.method == fiber.MethodPut {
+					got = r.form
+				}
+			}
+			if !sameForm(got, tt.want) {
+				t.Errorf("Proxmox was sent %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// An update clears by name: a flag sent as 0 or a `delete` entry reaches Proxmox as
+// delete=, but only for an option the object read just before has, and an option
+// both deleted and set is a 400. Subnet, VNet and DNS stand for the six kinds.
+func TestSDNUpdatesClearByName(t *testing.T) {
+	t.Parallel()
+	type route struct {
+		pattern, target string
+		handler         func(*handlers.NetworkHandler) Handler
+	}
+	subnet := route{"/vnets/:vnet/subnets/:subnet", "/vnets/vnet01/subnets/zone01-192.0.2.0-24",
+		func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNSubnet }}
+	vnet := route{"/vnets/:vnet", "/vnets/vnet01", func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNVNet }}
+	dns := route{"/dns/:dns", "/dns/dns01", func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNDNS }}
+	zone := route{"/zones/:zone", "/zones/zone01", func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNZone }}
+	controller := route{"/controllers/:controller", "/controllers/ctl01",
+		func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNController }}
+	ipam := route{"/ipams/:ipam", "/ipams/ipam01", func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNIPAM }}
+	ranges := []string{"start-address=192.0.2.10,end-address=192.0.2.20", "start-address=192.0.2.30,end-address=192.0.2.40"}
+	for _, tt := range []struct {
+		name       string
+		r          route
+		body, read string
+		want       url.Values
+		status     int
+	}{
+		{"snat unticked", subnet, `{"snat":0}`, `{"snat":1}`, url.Values{"delete": {"snat"}}, 200},
+		{"snat unticked, not set", subnet, `{"snat":0}`, `{"gateway":"192.0.2.1"}`, nil, 200},
+		{"ranges sent one key each", subnet,
+			`{"gateway":"192.0.2.1","dhcp-range":["` + ranges[0] + `","` + ranges[1] + `"]}`, `{}`,
+			url.Values{"gateway": {"192.0.2.1"}, "dhcp-range": ranges}, 200},
+		{"alias emptied", vnet, `{"delete":["alias"]}`, `{"alias":"uplink"}`, url.Values{"delete": {"alias"}}, 200},
+		{"read failed keeps only explicit deletes", subnet, `{"snat":0,"delete":["gateway"]}`, `null`, url.Values{"delete": {"gateway"}}, 200},
+		{"empty range list", subnet, `{"dhcp-range":[]}`, `{"dhcp-range":[{"start-address":"192.0.2.10","end-address":"192.0.2.20"}]}`,
+			url.Values{"delete": {"dhcp-range"}}, 200},
+		{"zone flag unticked", zone, `{"advertise-subnets":0}`, `{"advertise-subnets":1}`, url.Values{"delete": {"advertise-subnets"}}, 200},
+		{"controller loopback cleared", controller, `{"delete":["loopback"]}`, `{"loopback":"lo"}`, url.Values{"delete": {"loopback"}}, 200},
+		// The two plugin routes carry delete to Proxmox as well, whichever it accepts.
+		{"ipam delete carried", ipam, `{"delete":["token"]}`, `{"token":"x"}`, url.Values{"delete": {"token"}}, 200},
+		{"dns delete carried", dns, `{"delete":["url"]}`, `{"url":"https://dns.example.com"}`, url.Values{"delete": {"url"}}, 200},
+		{"set and deleted", vnet, `{"alias":"uplink","delete":["alias"]}`, `{"alias":"old"}`, nil, 400},
+		{"not deletable", vnet, `{"delete":["zone"]}`, `{}`, nil, 400},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.reply("GET /api2/json/cluster/sdn"+tt.r.target, `{"data":`+tt.read+`}`)
+			h := handlers.NewNetworkHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
+			app := mountReal(t, stubAuth(grantsOf("manage:network")),
+				realRoute{fiber.MethodPut, sdnScope + tt.r.pattern, tt.r.handler(h)})
+			req := jsonRequest(fiber.MethodPut, strings.ReplaceAll(sdnScope, ":cluster_id", testClusterID)+tt.r.target, tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			if status, body := sendBody(t, app, req); status != tt.status {
+				t.Fatalf("answered %d %s, want %d", status, body, tt.status)
 			}
 			var got url.Values
 			for _, r := range pve.requests() {

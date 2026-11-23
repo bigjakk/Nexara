@@ -24,7 +24,13 @@ import {
   useSDNZones,
 } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import type { SDNVNet, CreateSDNVNetRequest } from "../types/network";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import { sdnUpdateBody } from "../lib/sdn-edit";
+import type {
+  SDNVNet,
+  CreateSDNVNetRequest,
+  UpdateSDNVNetRequest,
+} from "../types/network";
 import { useTranslation } from "react-i18next";
 
 interface CreateSDNVNetDialogProps {
@@ -54,6 +60,8 @@ export function CreateSDNVNetDialog({
   const create = useCreateSDNVNet(clusterId);
   const settle = useSaveOutcome(open);
   const update = useUpdateSDNVNet(clusterId);
+  const { data: cluster } = useCluster(open ? clusterId : "");
+  const pveVersion = cluster?.pve_version ?? "";
   const mutation = isEdit ? update : create;
   const errorMessage =
     mutation.error instanceof Error ? mutation.error.message : "";
@@ -82,19 +90,30 @@ export function CreateSDNVNetDialog({
     const params: CreateSDNVNetRequest = { vnet, zone };
     if (tag) params.tag = Number(tag);
     if (alias) params.alias = alias;
-    // On an edit, a box that was set and is now unticked is sent as 0, which
-    // clears the setting. One never set sends nothing: before pve-network
-    // 0.9.9 there is no isolate-ports option to clear, and naming it fails.
     if (vlanaware) params.vlanaware = 1;
-    else if (isEdit && initialData.vlanaware === 1) params.vlanaware = 0;
     if (isolate) params.isolate = 1;
-    else if (isEdit && initialData.isolate === 1) params.isolate = 0;
 
     if (isEdit) {
-      const updateParams: Omit<CreateSDNVNetRequest, "vnet"> =
-        Object.fromEntries(
-          Object.entries(params).filter(([k]) => k !== "vnet"),
-        ) as Omit<CreateSDNVNetRequest, "vnet">;
+      // A flag unticked goes in delete, but only one that was set: before
+      // pve-network 0.9.9 there is no isolate-ports option, and naming it fails.
+      const updateParams = sdnUpdateBody<UpdateSDNVNetRequest>(
+        {
+          zone: initialData.zone,
+          tag: initialData.tag,
+          alias: initialData.alias,
+          vlanaware: initialData.vlanaware,
+          isolate: initialData.isolate,
+        },
+        {
+          zone,
+          tag: Number(tag),
+          alias,
+          vlanaware: vlanaware ? 1 : 0,
+          isolate: isolate ? 1 : 0,
+        },
+        { isolate: "isolate-ports" },
+        pveVersion,
+      );
       settle(
         update.mutateAsync({ vnet: initialData.vnet, params: updateParams }),
         {

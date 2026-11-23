@@ -132,8 +132,10 @@ func zoneNodes(sent string, _ map[string]string) (json.RawMessage, bool) {
 // dhcpRanges is a subnet's dhcp-range, an array of property strings its
 // reading gives back parsed (pve-network API2 Subnets.pm, Subnets.pm
 // get_dhcp_ranges: parse_property_string, which takes each "<key>=<value>"
-// as it is). A form sends one range, which replaces the array.
+// as it is). A form sends one key per range and the audit joins them with
+// commas, so a key that comes round again starts the next range.
 func dhcpRanges(sent string, _ map[string]string) (json.RawMessage, bool) {
+	var ranges []map[string]string
 	r := map[string]string{}
 	for _, part := range strings.Split(sent, ",") {
 		if strings.TrimSpace(part) == "" {
@@ -143,9 +145,13 @@ func dhcpRanges(sent string, _ map[string]string) (json.RawMessage, bool) {
 		if !ok {
 			return text(sent), true
 		}
+		if _, again := r[key]; again {
+			ranges = append(ranges, r)
+			r = map[string]string{}
+		}
 		r[key] = value
 	}
-	b, _ := json.Marshal([]map[string]string{r})
+	b, _ := json.Marshal(append(ranges, r))
 	return b, true
 }
 

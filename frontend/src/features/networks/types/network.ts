@@ -131,13 +131,19 @@ export interface SDNVNet {
   isolate?: number;
 }
 
+/** One DHCP range as Proxmox reads it back. */
+export interface SDNSubnetRange {
+  "start-address": string;
+  "end-address": string;
+}
+
 export interface SDNSubnet {
   subnet: string;
   type?: string;
   gateway?: string;
   snat?: number;
   vnet?: string;
-  "dhcp-range"?: string;
+  "dhcp-range"?: SDNSubnetRange[];
   "dhcp-dns-server"?: string;
 }
 
@@ -210,6 +216,8 @@ export interface UpdateSDNZoneRequest {
   mac?: string;
   "advertise-subnets"?: number;
   "disable-arp-nd-suppression"?: number;
+  /** Settings to clear: Proxmox keeps one that is merely left out. */
+  delete?: string[];
 }
 
 export interface CreateSDNVNetRequest {
@@ -227,6 +235,8 @@ export interface UpdateSDNVNetRequest {
   alias?: string;
   vlanaware?: number;
   isolate?: number;
+  /** Settings to clear: Proxmox keeps one that is merely left out. */
+  delete?: string[];
 }
 
 export interface CreateSDNSubnetRequest {
@@ -234,15 +244,17 @@ export interface CreateSDNSubnetRequest {
   gateway?: string;
   snat?: number;
   type?: string;
-  "dhcp-range"?: string;
+  /** One "start-address=<ip>,end-address=<ip>" string per range. */
+  "dhcp-range"?: string[];
   "dhcp-dns-server"?: string;
 }
 
 export interface UpdateSDNSubnetRequest {
   gateway?: string;
   snat?: number;
-  "dhcp-range"?: string;
+  "dhcp-range"?: string[];
   "dhcp-dns-server"?: string;
+  delete?: string[];
 }
 
 export interface CreateSDNControllerRequest {
@@ -269,6 +281,8 @@ export interface UpdateSDNControllerRequest {
   "ebgp-multihop"?: number;
   loopback?: string;
   node?: string;
+  /** Settings to clear: Proxmox keeps one that is merely left out. */
+  delete?: string[];
 }
 
 export interface CreateSDNIPAMRequest {
@@ -283,6 +297,8 @@ export interface UpdateSDNIPAMRequest {
   url?: string;
   token?: string;
   section?: number;
+  /** Settings to clear: Proxmox keeps one that is merely left out. */
+  delete?: string[];
 }
 
 export interface CreateSDNDNSRequest {
@@ -295,6 +311,8 @@ export interface CreateSDNDNSRequest {
 export interface UpdateSDNDNSRequest {
   url?: string;
   key?: string;
+  /** Settings to clear: Proxmox keeps one that is merely left out. */
+  delete?: string[];
 }
 
 export interface FirewallTemplate {

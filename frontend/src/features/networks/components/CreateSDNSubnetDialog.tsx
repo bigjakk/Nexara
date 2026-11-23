@@ -10,11 +10,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Eye, Plus, Pencil } from "lucide-react";
+import { Eye, Plus, Pencil, X } from "lucide-react";
 import { useCreateSDNSubnet, useUpdateSDNSubnet } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import type { SDNSubnet, CreateSDNSubnetRequest } from "../types/network";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import { sdnUpdateBody, serializeRange } from "../lib/sdn-edit";
+import type {
+  SDNSubnet,
+  CreateSDNSubnetRequest,
+  UpdateSDNSubnetRequest,
+} from "../types/network";
 import { useTranslation } from "react-i18next";
+
+interface RangeRow {
+  start: string;
+  end: string;
+}
+
+/** The ranges Proxmox read back, as the update takes them. */
+const openedRanges = (subnet: SDNSubnet): string[] =>
+  (Array.isArray(subnet["dhcp-range"]) ? subnet["dhcp-range"] : []).map((r) =>
+    serializeRange(r["start-address"], r["end-address"]),
+  );
 
 interface CreateSDNSubnetDialogProps {
   clusterId: string;
@@ -37,12 +54,14 @@ export function CreateSDNSubnetDialog({
   const [subnet, setSubnet] = useState("");
   const [gateway, setGateway] = useState("");
   const [snat, setSnat] = useState(false);
-  const [dhcpRange, setDhcpRange] = useState("");
+  const [ranges, setRanges] = useState<RangeRow[]>([]);
   const [dhcpDnsServer, setDhcpDnsServer] = useState("");
 
   const create = useCreateSDNSubnet(clusterId, vnet);
   const settle = useSaveOutcome(open);
   const update = useUpdateSDNSubnet(clusterId, vnet);
+  const { data: cluster } = useCluster(open ? clusterId : "");
+  const pveVersion = cluster?.pve_version ?? "";
   const mutation = isEdit ? update : create;
   const errorMessage =
     mutation.error instanceof Error ? mutation.error.message : "";
@@ -52,38 +71,59 @@ export function CreateSDNSubnetDialog({
       setSubnet(initialData.subnet);
       setGateway(initialData.gateway ?? "");
       setSnat(initialData.snat === 1);
-      setDhcpRange(initialData["dhcp-range"] ?? "");
+      setRanges(
+        (Array.isArray(initialData["dhcp-range"])
+          ? initialData["dhcp-range"]
+          : []
+        ).map((r) => ({ start: r["start-address"], end: r["end-address"] })),
+      );
       setDhcpDnsServer(initialData["dhcp-dns-server"] ?? "");
     }
     if (open && !initialData) {
       setSubnet("");
       setGateway("");
       setSnat(false);
-      setDhcpRange("");
+      setRanges([]);
       setDhcpDnsServer("");
     }
   }, [open, initialData]);
 
+  // A row with both addresses is a range; one with a single address blocks the save.
+  const rangeStrings = ranges
+    .filter((r) => r.start && r.end)
+    .map((r) => serializeRange(r.start, r.end));
+  const incompleteRange = ranges.some(
+    (r) => Boolean(r.start) !== Boolean(r.end),
+  );
+  const setRange = (i: number, patch: Partial<RangeRow>) => {
+    setRanges((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  };
+
   const handleSubmit = () => {
-    if (!subnet) return;
+    if (!subnet || incompleteRange) return;
     const params: CreateSDNSubnetRequest = { subnet, type: "subnet" };
     if (gateway) params.gateway = gateway;
     if (snat) params.snat = 1;
-    if (dhcpRange) params["dhcp-range"] = dhcpRange;
+    if (rangeStrings.length > 0) params["dhcp-range"] = rangeStrings;
     if (dhcpDnsServer) params["dhcp-dns-server"] = dhcpDnsServer;
 
     if (isEdit) {
-      const updateParams: {
-        gateway?: string;
-        snat?: number;
-        "dhcp-range"?: string;
-        "dhcp-dns-server"?: string;
-      } = {
-        snat: snat ? 1 : 0,
-      };
-      if (gateway) updateParams.gateway = gateway;
-      if (dhcpRange) updateParams["dhcp-range"] = dhcpRange;
-      if (dhcpDnsServer) updateParams["dhcp-dns-server"] = dhcpDnsServer;
+      const updateParams = sdnUpdateBody<UpdateSDNSubnetRequest>(
+        {
+          gateway: initialData.gateway,
+          snat: initialData.snat,
+          "dhcp-range": openedRanges(initialData),
+          "dhcp-dns-server": initialData["dhcp-dns-server"],
+        },
+        {
+          gateway,
+          snat: snat ? 1 : 0,
+          "dhcp-range": rangeStrings,
+          "dhcp-dns-server": dhcpDnsServer,
+        },
+        {},
+        pveVersion,
+      );
       settle(
         update.mutateAsync({
           subnet: initialData.subnet,
@@ -174,14 +214,50 @@ export function CreateSDNSubnetDialog({
             <Label htmlFor="snat">Enable SNAT</Label>
           </div>
           <div className="space-y-2">
-            <Label>DHCP range (optional)</Label>
-            <Input
-              placeholder="start-address=10.0.0.50,end-address=10.0.0.200"
-              value={dhcpRange}
-              onChange={(e) => {
-                setDhcpRange(e.target.value);
+            <Label>DHCP ranges (optional)</Label>
+            {ranges.map((r, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <Input
+                  aria-label={`Range ${String(i + 1)} start`}
+                  placeholder="10.0.0.50"
+                  value={r.start}
+                  onChange={(e) => {
+                    setRange(i, { start: e.target.value });
+                  }}
+                />
+                <Input
+                  aria-label={`Range ${String(i + 1)} end`}
+                  placeholder="10.0.0.200"
+                  value={r.end}
+                  onChange={(e) => {
+                    setRange(i, { end: e.target.value });
+                  }}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 shrink-0"
+                  aria-label={`Remove range ${String(i + 1)}`}
+                  onClick={() => {
+                    setRanges((rows) => rows.filter((_, j) => j !== i));
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setRanges((rows) => [...rows, { start: "", end: "" }]);
               }}
-            />
+            >
+              <Plus className="h-4 w-4" />
+              Add range
+            </Button>
           </div>
           <div className="space-y-2">
             <Label>DHCP DNS server (optional)</Label>
@@ -209,7 +285,7 @@ export function CreateSDNSubnetDialog({
           {!readOnly && (
             <Button
               onClick={handleSubmit}
-              disabled={mutation.isPending || !subnet}
+              disabled={mutation.isPending || !subnet || incompleteRange}
             >
               {isEdit ? "Save" : "Create"}
             </Button>

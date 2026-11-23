@@ -22,9 +22,12 @@ import {
   useUpdateSDNController,
 } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import { sdnUpdateBody } from "../lib/sdn-edit";
 import type {
   SDNController,
   CreateSDNControllerRequest,
+  UpdateSDNControllerRequest,
 } from "../types/network";
 import { useTranslation } from "react-i18next";
 
@@ -61,6 +64,8 @@ export function CreateSDNControllerDialog({
   const create = useCreateSDNController(clusterId);
   const settle = useSaveOutcome(open);
   const update = useUpdateSDNController(clusterId);
+  const { data: cluster } = useCluster(open ? clusterId : "");
+  const pveVersion = cluster?.pve_version ?? "";
   const mutation = isEdit ? update : create;
   const errorMessage =
     mutation.error instanceof Error ? mutation.error.message : "";
@@ -112,13 +117,31 @@ export function CreateSDNControllerDialog({
     if (ebgpMultihop) params["ebgp-multihop"] = Number(ebgpMultihop);
 
     if (isEdit) {
-      const updateParams: Omit<
-        CreateSDNControllerRequest,
-        "controller" | "type"
-      > = Object.fromEntries(
-        Object.entries(params).filter(
-          ([k]) => k !== "controller" && k !== "type",
-        ),
+      const updateParams = sdnUpdateBody<UpdateSDNControllerRequest>(
+        {
+          asn: initialData.asn,
+          peers: initialData.peers,
+          nodes: initialData.nodes,
+          loopback: initialData.loopback,
+          node: initialData.node,
+          "isis-domain": initialData["isis-domain"],
+          "isis-ifaces": initialData["isis-ifaces"],
+          "isis-net": initialData["isis-net"],
+          "ebgp-multihop": initialData["ebgp-multihop"],
+        },
+        {
+          asn: Number(asn),
+          peers,
+          nodes,
+          loopback,
+          node,
+          "isis-domain": isisDomain,
+          "isis-ifaces": isisIfaces,
+          "isis-net": isisNet,
+          "ebgp-multihop": Number(ebgpMultihop),
+        },
+        {},
+        pveVersion,
       );
       settle(
         update.mutateAsync({

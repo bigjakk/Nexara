@@ -1985,6 +1985,9 @@ type UpdateSDNControllerParams struct {
 	EBGPMultihop int    `json:"ebgp-multihop,omitempty"`
 	Loopback     string `json:"loopback,omitempty"`
 	Node         string `json:"node,omitempty"`
+	// Delete names the options to clear (SectionConfig's delete list), which a zero
+	// or empty value above cannot say.
+	Delete []string `json:"delete,omitempty"`
 }
 
 // SDNIPAM represents an SDN IPAM plugin from GET /cluster/sdn/ipams.
@@ -2010,6 +2013,9 @@ type UpdateSDNIPAMParams struct {
 	URL       string `json:"url,omitempty"`
 	Token     string `json:"token,omitempty"`
 	SectionID int    `json:"section,omitempty"`
+	// Delete names the options to clear (SectionConfig's delete list), which a zero
+	// or empty value above cannot say.
+	Delete []string `json:"delete,omitempty"`
 }
 
 // SDNDNS represents an SDN DNS plugin from GET /cluster/sdn/dns.
@@ -2033,6 +2039,9 @@ type CreateSDNDNSParams struct {
 type UpdateSDNDNSParams struct {
 	URL string `json:"url,omitempty"`
 	Key string `json:"key,omitempty"`
+	// Delete names the options to clear (SectionConfig's delete list), which a zero
+	// or empty value above cannot say.
+	Delete []string `json:"delete,omitempty"`
 }
 
 // CreateSDNZoneParams holds parameters for creating an SDN zone.
@@ -2075,6 +2084,9 @@ type UpdateSDNZoneParams struct {
 	Mac          string `json:"mac,omitempty"`
 	AdvSubnets   int    `json:"advertise-subnets,omitempty"`
 	DisableArp   int    `json:"disable-arp-nd-suppression,omitempty"`
+	// Delete names the options to clear (SectionConfig's delete list), which a zero
+	// or empty value above cannot say.
+	Delete []string `json:"delete,omitempty"`
 }
 
 // CreateSDNVNetParams holds parameters for creating an SDN VNet.
@@ -2101,20 +2113,23 @@ type UpdateSDNVNetParams struct {
 
 // CreateSDNSubnetParams holds parameters for creating an SDN subnet.
 type CreateSDNSubnetParams struct {
-	Subnet        string `json:"subnet"`
-	Gateway       string `json:"gateway,omitempty"`
-	SNAT          int    `json:"snat,omitempty"`
-	Type          string `json:"type,omitempty"`
-	DHCPRange     string `json:"dhcp-range,omitempty"`
-	DHCPDNSServer string `json:"dhcp-dns-server,omitempty"`
+	Subnet        string   `json:"subnet"`
+	Gateway       string   `json:"gateway,omitempty"`
+	SNAT          int      `json:"snat,omitempty"`
+	Type          string   `json:"type,omitempty"`
+	DHCPRange     []string `json:"dhcp-range,omitempty"`
+	DHCPDNSServer string   `json:"dhcp-dns-server,omitempty"`
 }
 
 // UpdateSDNSubnetParams holds parameters for updating an SDN subnet.
 type UpdateSDNSubnetParams struct {
-	Gateway       string `json:"gateway,omitempty"`
-	SNAT          int    `json:"snat,omitempty"`
-	DHCPRange     string `json:"dhcp-range,omitempty"`
-	DHCPDNSServer string `json:"dhcp-dns-server,omitempty"`
+	Gateway       string   `json:"gateway,omitempty"`
+	SNAT          int      `json:"snat,omitempty"`
+	DHCPRange     []string `json:"dhcp-range,omitempty"`
+	DHCPDNSServer string   `json:"dhcp-dns-server,omitempty"`
+	// Delete names the options to clear (SectionConfig's delete list), which a zero
+	// or empty value above cannot say.
+	Delete []string `json:"delete,omitempty"`
 }
 
 // HARuleEntry represents an HA rule from GET /cluster/ha/rules (PVE 9+).

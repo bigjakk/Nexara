@@ -20,7 +20,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Eye, Plus, Pencil } from "lucide-react";
 import { useCreateSDNZone, useUpdateSDNZone } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import type { SDNZone, CreateSDNZoneRequest } from "../types/network";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import { sdnUpdateBody } from "../lib/sdn-edit";
+import type {
+  SDNZone,
+  CreateSDNZoneRequest,
+  UpdateSDNZoneRequest,
+} from "../types/network";
 import { useTranslation } from "react-i18next";
 
 interface CreateSDNZoneDialogProps {
@@ -62,6 +68,8 @@ export function CreateSDNZoneDialog({
   const create = useCreateSDNZone(clusterId);
   const settle = useSaveOutcome(open);
   const update = useUpdateSDNZone(clusterId);
+  const { data: cluster } = useCluster(open ? clusterId : "");
+  const pveVersion = cluster?.pve_version ?? "";
   const mutation = isEdit ? update : create;
   const errorMessage =
     mutation.error instanceof Error ? mutation.error.message : "";
@@ -134,10 +142,45 @@ export function CreateSDNZoneDialog({
     };
 
     if (isEdit) {
-      const updateParams: Omit<CreateSDNZoneRequest, "zone" | "type"> =
-        Object.fromEntries(
-          Object.entries(params).filter(([k]) => k !== "zone" && k !== "type"),
-        );
+      const updateParams = sdnUpdateBody<UpdateSDNZoneRequest>(
+        {
+          bridge: initialData.bridge,
+          tag: initialData.tag,
+          peers: initialData.peers,
+          mtu: initialData.mtu,
+          nodes: initialData.nodes,
+          ipam: initialData.ipam,
+          dns: initialData.dns,
+          reversedns: initialData.reversedns,
+          dnszone: initialData.dnszone,
+          controller: initialData.controller,
+          "vrf-vxlan": initialData["vrf-vxlan"],
+          exitnodes: initialData.exitnodes,
+          mac: initialData.mac,
+          "advertise-subnets": initialData["advertise-subnets"],
+          "disable-arp-nd-suppression":
+            initialData["disable-arp-nd-suppression"],
+        },
+        {
+          bridge,
+          tag: Number(tag),
+          peers,
+          mtu: Number(mtu),
+          nodes,
+          ipam,
+          dns,
+          reversedns,
+          dnszone,
+          controller,
+          "vrf-vxlan": Number(vrfVxlan),
+          exitnodes,
+          mac,
+          "advertise-subnets": advertiseSubnets ? 1 : 0,
+          "disable-arp-nd-suppression": disableArpNdSuppression ? 1 : 0,
+        },
+        {},
+        pveVersion,
+      );
       settle(
         update.mutateAsync({ zone: initialData.zone, params: updateParams }),
         {

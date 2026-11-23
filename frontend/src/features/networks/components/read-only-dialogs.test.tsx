@@ -75,13 +75,15 @@ it.each<{
         initialData={{
           subnet: "zone01-192.0.2.0-26",
           gateway: "192.0.2.1",
-          "dhcp-range": "start-address=192.0.2.10,end-address=192.0.2.20",
+          "dhcp-range": [
+            { "start-address": "192.0.2.10", "end-address": "192.0.2.20" },
+          ],
         }}
         readOnly
       />
     ),
     opener: "View Subnet zone01-192.0.2.0-26",
-    shows: ["192.0.2.1", "start-address=192.0.2.10,end-address=192.0.2.20"],
+    shows: ["192.0.2.1", "192.0.2.10", "192.0.2.20"],
     selects: 0,
   },
   {

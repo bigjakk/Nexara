@@ -42,6 +42,82 @@ import (
 // UpdateSDNVNetParams both carry Zone, so embedding shadows a field there and
 // it is a change to make deliberately rather than in passing.
 
+// sdnBodyKey is the body key behind an option name where the two differ.
+var sdnBodyKey = map[string]string{"isolate-ports": "isolate"}
+
+// sdnClears is what an update asks Proxmox to clear: explicit is the caller's
+// own `delete` entries, implied what the body means by a flag sent as 0 or a
+// list sent empty.
+type sdnClears struct{ explicit, implied []string }
+
+// sdnDeletes reads an update's clears. flags maps a flag's body key to its
+// option name, and emptyLists names list parameters whose explicit empty list
+// clears them. An option both deleted and set is a 400, where Proxmox would
+// die with the same words.
+func sdnDeletes(p *apischema.Params, flags map[string]string, emptyLists ...string) (sdnClears, error) {
+	c := sdnClears{explicit: p.Strings("delete")}
+	for _, option := range c.explicit {
+		key := option
+		if k, ok := sdnBodyKey[option]; ok {
+			key = k
+		}
+		if sdnIsSet(p.Raw()[key]) {
+			return c, fiber.NewError(fiber.StatusBadRequest, "cannot set and delete "+option+" in one request")
+		}
+	}
+	for key, option := range flags {
+		if v, supplied := p.OptInt(key); supplied && v == 0 {
+			c.implied = append(c.implied, option)
+		}
+	}
+	for _, key := range emptyLists {
+		if p.Has(key) && len(p.Strings(key)) == 0 {
+			c.implied = append(c.implied, key)
+		}
+	}
+	return c, nil
+}
+
+// sdnIsSet is whether a body value is one the form builders would send: 0, ""
+// and an empty list are how "not set" is spelled.
+func sdnIsSet(v any) bool {
+	switch v := v.(type) {
+	case nil:
+		return false
+	case string:
+		return v != ""
+	case int64:
+		return v != 0
+	case float64:
+		return v != 0
+	case []any:
+		return len(v) > 0
+	case []string:
+		return len(v) > 0
+	}
+	return true
+}
+
+// sdnKeepDeletes is the sorted delete list to send. The implied options are
+// kept only when the object read just before the write has them (as are the
+// explicit ones): there is nothing to clear otherwise, and Proxmox refuses an
+// option its plugin type does not know. When that read failed (before nil)
+// only the caller's explicit entries go, since nothing says the implied ones
+// exist.
+func sdnKeepDeletes(c sdnClears, before map[string]json.RawMessage) []string {
+	if before == nil {
+		out := slices.Clone(c.explicit)
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	out := slices.DeleteFunc(slices.Concat(c.explicit, c.implied), func(option string) bool {
+		raw := before[option]
+		return len(raw) == 0 || string(raw) == "null"
+	})
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // --- SDN Zones ---
 
 // sdnZoneSettingsFromParams reads the sixteen settings a zone create and
@@ -143,12 +219,17 @@ func (h *NetworkHandler) UpdateSDNZone(c fiber.Ctx, p *apischema.Params) error {
 	zone := p.String("zone")
 	req := sdnZoneSettingsFromParams(p)
 
+	clears, err := sdnDeletes(p, map[string]string{"advertise-subnets": "advertise-subnets", "disable-arp-nd-suppression": "disable-arp-nd-suppression"})
+	if err != nil {
+		return err
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
 
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("zones", zone))
+	req.Delete = sdnKeepDeletes(clears, before)
 	if err := pxClient.UpdateSDNZone(c.Context(), zone, req); err != nil {
 		return mapProxmoxError(err)
 	}
@@ -261,20 +342,18 @@ func (h *NetworkHandler) UpdateSDNVNet(c fiber.Ctx, p *apischema.Params) error {
 	// Optional on this route only; an omitted zone stays empty and the form
 	// builder drops it, which is how "keep the current zone" is spelled.
 	req.Zone = p.String("zone")
-	// On an update a flag sent as 0 is an untick: Proxmox clears it only by name.
-	for key, option := range map[string]string{"vlanaware": "vlanaware", "isolate": "isolate-ports"} {
-		if v, supplied := p.OptInt(key); supplied && v == 0 {
-			req.Delete = append(req.Delete, option)
-		}
-	}
-	slices.Sort(req.Delete)
 
+	clears, err := sdnDeletes(p, map[string]string{"vlanaware": "vlanaware", "isolate": "isolate-ports"})
+	if err != nil {
+		return err
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
 
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("vnets", vnet))
+	req.Delete = sdnKeepDeletes(clears, before)
 	if err := pxClient.UpdateSDNVNet(c.Context(), vnet, req); err != nil {
 		return mapProxmoxError(err)
 	}
@@ -316,7 +395,7 @@ func sdnSubnetSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNSubnetPar
 	return proxmox.UpdateSDNSubnetParams{
 		Gateway:       p.String("gateway"),
 		SNAT:          int(p.Int("snat")),
-		DHCPRange:     p.String("dhcp-range"),
+		DHCPRange:     p.Strings("dhcp-range"),
 		DHCPDNSServer: p.String("dhcp-dns-server"),
 	}
 }
@@ -429,12 +508,17 @@ func (h *NetworkHandler) UpdateSDNSubnet(c fiber.Ctx, p *apischema.Params) error
 	vnet, subnet := p.String("vnet"), p.String("subnet")
 	req := sdnSubnetSettingsFromParams(p)
 
+	clears, err := sdnDeletes(p, map[string]string{"snat": "snat"}, "dhcp-range")
+	if err != nil {
+		return err
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
 
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDNSubnet(vnet, subnet))
+	req.Delete = sdnKeepDeletes(clears, before)
 	if err := pxClient.UpdateSDNSubnet(c.Context(), vnet, subnet, req); err != nil {
 		return mapProxmoxError(err)
 	}
@@ -576,11 +660,16 @@ func (h *NetworkHandler) UpdateSDNController(c fiber.Ctx, p *apischema.Params) e
 	}
 	controller := p.String("controller")
 	req := sdnControllerSettingsFromParams(p)
+	clears, err := sdnDeletes(p, nil)
+	if err != nil {
+		return err
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("controllers", controller))
+	req.Delete = sdnKeepDeletes(clears, before)
 	if err := pxClient.UpdateSDNController(c.Context(), controller, req); err != nil {
 		return mapProxmoxError(err)
 	}
@@ -696,11 +785,16 @@ func (h *NetworkHandler) UpdateSDNIPAM(c fiber.Ctx, p *apischema.Params) error {
 	}
 	ipam := p.String("ipam")
 	req := sdnIPAMSettingsFromParams(p)
+	clears, err := sdnDeletes(p, nil)
+	if err != nil {
+		return err
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("ipams", ipam))
+	req.Delete = sdnKeepDeletes(clears, before)
 	if err := pxClient.UpdateSDNIPAM(c.Context(), ipam, req); err != nil {
 		return mapProxmoxError(err)
 	}
@@ -807,11 +901,16 @@ func (h *NetworkHandler) UpdateSDNDNS(c fiber.Ctx, p *apischema.Params) error {
 	}
 	dns := p.String("dns")
 	req := sdnDNSSettingsFromParams(p)
+	clears, err := sdnDeletes(p, nil)
+	if err != nil {
+		return err
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("dns", dns))
+	req.Delete = sdnKeepDeletes(clears, before)
 	if err := pxClient.UpdateSDNDNS(c.Context(), dns, req); err != nil {
 		return mapProxmoxError(err)
 	}

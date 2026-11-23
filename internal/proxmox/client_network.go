@@ -205,6 +205,7 @@ func (c *Client) UpdateSDNController(ctx context.Context, controller string, par
 	if params.Node != "" {
 		form.Set("node", params.Node)
 	}
+	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/controllers/" + url.PathEscape(controller)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN controller %s: %w", controller, err)
@@ -254,6 +255,7 @@ func (c *Client) UpdateSDNIPAM(ctx context.Context, ipam string, params UpdateSD
 	if params.SectionID != 0 {
 		form.Set("section", strconv.Itoa(params.SectionID))
 	}
+	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/ipams/" + url.PathEscape(ipam)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN IPAM %s: %w", ipam, err)
@@ -297,6 +299,7 @@ func (c *Client) UpdateSDNDNS(ctx context.Context, dns string, params UpdateSDND
 	if params.Key != "" {
 		form.Set("key", params.Key)
 	}
+	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/dns/" + url.PathEscape(dns)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN DNS %s: %w", dns, err)
