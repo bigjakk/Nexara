@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/google/uuid"
 )
 
 // The DRS vocabularies are declared once, in drs.go, and registry_drs.go uses them as its
@@ -72,6 +74,17 @@ func TestDRSConfigResponseShowsTheWeightsDRSUses(t *testing.T) {
 	} {
 		if got := toDRSConfigResponse(db.DrsConfig{Weights: []byte(raw)}).Weights; string(got) != want {
 			t.Errorf("stored %s: response weights = %s, want %s", raw, got, want)
+		}
+	}
+}
+
+// An "avoid these nodes" Proxmox rule must not read as a pin to those nodes on the DRS page.
+func TestHARuleToResponse_AvoidRuleIsNotAPin(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ affinity, want string }{{"", "pin"}, {"positive", "pin"}, {"negative", "avoid"}} {
+		got := haRuleToResponse(uuid.New(), proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-03", Affinity: tt.affinity})
+		if got.RuleType != tt.want {
+			t.Errorf("affinity %q: rule_type = %q, want %q", tt.affinity, got.RuleType, tt.want)
 		}
 	}
 }

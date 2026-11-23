@@ -1,6 +1,7 @@
 package rolling
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/bigjakk/nexara/internal/drs"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -710,4 +712,52 @@ func TestLoadHAConstraints_ExportedFormIsRequestScoped(t *testing.T) {
 			t.Errorf("SelectTarget chose %q from a failed load", target)
 		}
 	})
+}
+
+// TestSelectTarget_ReadsRulesAsProxmoxDoes: avoid rules, node priorities and resource-affinity
+// (always hard, no strict key) steer the target; when every candidate is refused it errors
+// instead of naming a node Proxmox would reject.
+func TestSelectTarget_ReadsRulesAsProxmoxDoes(t *testing.T) {
+	t.Parallel()
+	guest := GuestSnapshot{VMID: 100, Name: "linux01", Type: "qemu"}
+	partnerOn := func(node string) map[string][]drs.Workload {
+		return map[string][]drs.Workload{node: {{VMID: 101, Type: "qemu"}}}
+	}
+	busy := map[string][]drs.Workload{"pve-02": {{VMID: 7}, {VMID: 8}, {VMID: 9}}}
+	for _, tt := range []struct {
+		name       string
+		rule       proxmox.HARuleEntry
+		source     string // "" = pve-04
+		candidates []string
+		workloads  map[string][]drs.Workload
+		want       string // "" = ErrNoAllowedTarget
+	}{
+		{"avoid strict skips the listed node", proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-01", Affinity: "negative", Strict: 1}, "", []string{"pve-01", "pve-02"}, nil, "pve-02"},
+		{"prioritised strict rule matches pve-02 over a freer pve-03", proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-01:2,pve-02:1", Strict: 1}, "", []string{"pve-02", "pve-03"}, busy, "pve-02"},
+		{"anti-affinity partner sends it elsewhere", proxmox.HARuleEntry{Type: "resource-affinity", Affinity: "negative", Resources: "vm:100,vm:101"}, "", []string{"pve-02", "pve-03"}, partnerOn("pve-02"), "pve-03"},
+		{"anti-affinity partner on the only candidate", proxmox.HARuleEntry{Type: "resource-affinity", Affinity: "negative", Resources: "vm:100,vm:101"}, "", []string{"pve-02"}, partnerOn("pve-02"), ""},
+		{"failback refuses a move out of the top class, source included", proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-01:2,pve-02:1", Strict: 1}, "pve-01", []string{"pve-02", "pve-03"}, nil, ""},
+		{"every candidate refused", proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-01", Affinity: "negative", Strict: 1}, "", []string{"pve-01"}, nil, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tt.rule.Rule, tt.rule.Resources = "r1", cmp.Or(tt.rule.Resources, "vm:100")
+			ha := HAConstraints{
+				loaded:    true,
+				resources: map[string]proxmox.HAResource{},
+				groups:    map[string]proxmox.HAGroup{},
+				rules:     []proxmox.HARuleEntry{tt.rule},
+			}
+			got, err := SelectTarget(guest, cmp.Or(tt.source, "pve-04"), tt.candidates, ha, nil, tt.workloads)
+			if tt.want == "" {
+				if !errors.Is(err, ErrNoAllowedTarget) {
+					t.Fatalf("got %q, %v; want ErrNoAllowedTarget", got, err)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("got %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
 }

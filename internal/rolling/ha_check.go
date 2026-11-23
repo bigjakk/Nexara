@@ -2,8 +2,8 @@ package rolling
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +13,10 @@ import (
 	"github.com/bigjakk/nexara/internal/drs"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
+
+// ErrNoAllowedTarget: every candidate is refused by an HA constraint, so a
+// migration would only be rejected by Proxmox.
+var ErrNoAllowedTarget = errors.New("no allowed target node: every candidate is refused by an HA rule or group")
 
 // HAConflict describes a single HA/DRS conflict detected during pre-flight analysis.
 type HAConflict struct {
@@ -89,6 +93,13 @@ func AnalyzeHAConstraints(
 	}
 
 	nodeWorkloads := BuildNodeWorkloads(ctx, client, clusterNodes)
+
+	var onlineNames []string
+	for _, cn := range clusterNodes {
+		if cn.Status == "online" {
+			onlineNames = append(onlineNames, cn.Node)
+		}
+	}
 
 	drainSet := make(map[string]bool, len(nodesToDrain))
 	for _, n := range nodesToDrain {
@@ -196,7 +207,9 @@ func AnalyzeHAConstraints(
 
 				switch rule.Type {
 				case "node-affinity":
-					allowedNodes := parseCSV(rule.Nodes)
+					// A non-strict rule allows every node (the rest at priority
+					// -1), so only a strict or avoid-strict rule can leave none.
+					allowedNodes, _ := proxmox.HANodeTargets(rule, onlineNames, true)
 					hasValidTarget := false
 					for _, t := range targets {
 						if allowedNodes[t] {
@@ -205,16 +218,12 @@ func AnalyzeHAConstraints(
 						}
 					}
 					if !hasValidTarget {
-						severity := "warning"
-						if rule.Strict == 1 {
-							severity = "error"
-							report.HasErrors = true
-						}
+						report.HasErrors = true
 						report.Conflicts = append(report.Conflicts, HAConflict{
 							Source:   "ha_rule",
 							RuleName: rule.Rule,
 							Type:     "node_affinity",
-							Severity: severity,
+							Severity: "error",
 							VMID:     guest.VMID,
 							VMName:   guest.Name,
 							Message:  fmt.Sprintf("VM %d (%s) has node-affinity rule %q — no allowed target node when draining %s", guest.VMID, guest.Name, rule.Rule, drainNode),
@@ -226,23 +235,31 @@ func AnalyzeHAConstraints(
 					if rule.Affinity != "negative" {
 						continue
 					}
-					// Anti-affinity: check if any other resource in this rule group
-					// is already on a target node, forcing colocation.
+					// Resource-affinity is always hard in Proxmox (the rule has
+					// no strict key). Only an error when EVERY target already
+					// hosts a partner; otherwise a free target exists.
 					otherSIDs := parseCSV(rule.Resources)
 					delete(otherSIDs, sid)
+					partnerNodes := make(map[string]bool)
 					for otherSID := range otherSIDs {
-						otherNode := findWorkloadNode(otherSID, nodeWorkloads)
-						if otherNode == "" || otherNode == drainNode {
-							continue
+						partnerNodes[findWorkloadNode(otherSID, nodeWorkloads)] = true
+					}
+					blocked := 0
+					for _, t := range targets {
+						if partnerNodes[t] {
+							blocked++
 						}
-						// The other resource is on a target node — draining would
-						// potentially force this guest onto the same node.
-						severity := "warning"
-						if rule.Strict == 1 {
-							severity = "error"
-							report.HasErrors = true
-						}
-						otherVMID := vmidFromSID(otherSID)
+					}
+					// The drain disables the rule before it picks targets, so a
+					// partly blocked set is a warning, not a guarantee.
+					severity := "warning"
+					msg := fmt.Sprintf("VM %d (%s) has anti-affinity rule %q — a target node already hosts a partner; the drain may place it beside one when draining %s", guest.VMID, guest.Name, rule.Rule, drainNode)
+					if blocked == len(targets) {
+						severity = "error"
+						report.HasErrors = true
+						msg = fmt.Sprintf("VM %d (%s) has anti-affinity rule %q — every target node already hosts a partner when draining %s", guest.VMID, guest.Name, rule.Rule, drainNode)
+					}
+					if blocked > 0 {
 						report.Conflicts = append(report.Conflicts, HAConflict{
 							Source:   "ha_rule",
 							RuleName: rule.Rule,
@@ -250,10 +267,9 @@ func AnalyzeHAConstraints(
 							Severity: severity,
 							VMID:     guest.VMID,
 							VMName:   guest.Name,
-							Message:  fmt.Sprintf("VM %d (%s) has anti-affinity with VM %d — may be forced onto same node when draining %s", guest.VMID, guest.Name, otherVMID, drainNode),
+							Message:  msg,
 							Node:     drainNode,
 						})
-						break
 					}
 				}
 			}
@@ -337,7 +353,7 @@ func checkDRSConflicts(report *HAPreFlightReport, guest drs.Workload, drainNode 
 // Returns the target node name and any warnings generated.
 func SelectTarget(
 	guest GuestSnapshot,
-	_ string,
+	source string,
 	candidates []string,
 	ha HAConstraints,
 	drsRules []drs.Rule,
@@ -360,12 +376,14 @@ func SelectTarget(
 	type scored struct {
 		node  string
 		score int
+		hard  bool // a constraint Proxmox would refuse
 	}
 
 	results := make([]scored, 0, len(candidates))
 
 	for _, candidate := range candidates {
 		s := 100
+		hard := false
 
 		// HA group restricted check.
 		if res, ok := ha.resources[sid]; ok && res.Group != "" {
@@ -373,6 +391,7 @@ func SelectTarget(
 				groupNodes := parseHAGroupNodes(grp.Nodes)
 				if !groupNodes[candidate] {
 					s -= 1000 // Hard constraint — will be rejected by Proxmox.
+					hard = true
 				}
 			}
 		}
@@ -388,27 +407,33 @@ func SelectTarget(
 
 			switch rule.Type {
 			case "node-affinity":
-				allowedNodes := parseCSV(rule.Nodes)
-				if !allowedNodes[candidate] {
-					if rule.Strict == 1 {
-						s -= 1000
-					} else {
-						s -= 50
-					}
+				failback := true
+				if res, ok := ha.resources[sid]; ok && res.Failback != nil && *res.Failback == 0 {
+					failback = false
+				}
+				// Proxmox ranks over every online node, the source included.
+				allowed, preferred := proxmox.HANodeTargets(rule, append([]string{source}, candidates...), failback)
+				switch {
+				case !allowed[candidate]:
+					s -= 1000
+					hard = true
+				case !preferred[candidate] && failback:
+					// pve-ha-manager >= 5.2.1 refuses a move outside the top class.
+					s -= 1000
+					hard = true
+				case !preferred[candidate]:
+					s -= 50
 				}
 
 			case "resource-affinity":
+				// Always hard in Proxmox: the rule has no strict key.
 				if rule.Affinity == "negative" {
 					otherSIDs := parseCSV(rule.Resources)
 					delete(otherSIDs, sid)
 					for otherSID := range otherSIDs {
-						otherNode := findWorkloadNode(otherSID, nodeWorkloads)
-						if otherNode == candidate {
-							if rule.Strict == 1 {
-								s -= 1000
-							} else {
-								s -= 50
-							}
+						if findWorkloadNode(otherSID, nodeWorkloads) == candidate {
+							s -= 1000
+							hard = true
 							break
 						}
 					}
@@ -453,17 +478,22 @@ func SelectTarget(
 		wlCount := len(nodeWorkloads[candidate])
 		s -= wlCount
 
-		results = append(results, scored{node: candidate, score: s})
+		results = append(results, scored{node: candidate, score: s, hard: hard})
 	}
 
-	// Pick the highest score.
-	best := results[0]
-	for _, r := range results[1:] {
-		if r.score > best.score {
-			best = r
+	// Pick the highest score among candidates Proxmox would accept.
+	var best *scored
+	for i := range results {
+		if results[i].hard {
+			continue
+		}
+		if best == nil || results[i].score > best.score {
+			best = &results[i]
 		}
 	}
-
+	if best == nil {
+		return "", ErrNoAllowedTarget
+	}
 	return best.node, nil
 }
 
@@ -571,15 +601,6 @@ func findWorkloadNode(sid string, nodeWorkloads map[string][]drs.Workload) strin
 		}
 	}
 	return ""
-}
-
-func vmidFromSID(sid string) int {
-	_, after, ok := strings.Cut(sid, ":")
-	if !ok {
-		return 0
-	}
-	v, _ := strconv.Atoi(after)
-	return v
 }
 
 func containsInt(slice []int, val int) bool {

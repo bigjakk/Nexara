@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 
@@ -31,6 +32,8 @@ func (h *warnCounter) Handle(_ context.Context, r slog.Record) error {
 }
 func (h *warnCounter) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *warnCounter) WithGroup(string) slog.Handler      { return h }
+
+var haOnline = []string{"pve1", "pve2", "pve3"}
 
 const (
 	haRulesPath     = "/api2/json/cluster/ha/rules"
@@ -85,9 +88,12 @@ func TestImportHARules_PVE9RulesUsedAndGroupsNotQueried(t *testing.T) {
 				{Rule: "pin-100", Type: "node-affinity", Resources: "vm:100", Nodes: "pve1", Strict: 1},
 			})
 		},
+		haResourcesPath: func(w http.ResponseWriter, _ *http.Request) {
+			haData(w, []proxmox.HAResource{{SID: "vm:100"}})
+		},
 	})
 	e := &Engine{logger: slog.Default()}
-	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), nil)
+	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
 	if err != nil {
 		t.Fatalf("importHARules: %v", err)
 	}
@@ -114,7 +120,7 @@ func TestImportHARules_EmptyPVE9RulesDoNotFallBackToGroups(t *testing.T) {
 		},
 	})
 	e := &Engine{logger: slog.New(wc)}
-	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), nil)
+	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
 	if err != nil {
 		t.Fatalf("importHARules: %v", err)
 	}
@@ -145,7 +151,7 @@ func TestImportHARules_FallsBackToGroupsOnPVE8(t *testing.T) {
 		},
 	})
 	e := &Engine{logger: slog.Default()}
-	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), nil)
+	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
 	if err != nil {
 		t.Fatalf("importHARules: %v", err)
 	}
@@ -184,7 +190,7 @@ func TestImportHARules_GroupsMigratedErrorIsQuiet(t *testing.T) {
 		haGroupsPath: groupsMigrated,
 	})
 	e := &Engine{logger: slog.New(wc)}
-	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), nil)
+	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
 	if err != nil {
 		t.Fatalf("importHARules: %v", err)
 	}
@@ -223,7 +229,7 @@ func TestImportHARules_UnreadableRulesAreSurfaced(t *testing.T) {
 				haGroupsPath: groupsMigrated,
 			})
 			e := &Engine{logger: slog.Default()}
-			rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), nil)
+			rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
 			if err == nil {
 				t.Fatalf("a %d on /cluster/ha/rules read as a cluster with no HA rules (got %+v); DRS would migrate unconstrained", tt.status, rules)
 			}
@@ -287,7 +293,7 @@ func TestImportHARulesLegacy_UnreadableListingsAreSurfaced(t *testing.T) {
 				haGroupsPath:    tt.groups,
 			})
 			e := &Engine{logger: slog.Default()}
-			rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), nil)
+			rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
 			if tt.wantErr && err == nil {
 				t.Fatalf("an unreadable legacy listing read as a cluster with no HA groups (got %+v)", rules)
 			}
@@ -296,6 +302,54 @@ func TestImportHARulesLegacy_UnreadableListingsAreSurfaced(t *testing.T) {
 			}
 			if len(rules) != 0 {
 				t.Errorf("rules = %+v, want none", rules)
+			}
+		})
+	}
+}
+
+// TestImportHARules_NodeAffinityTargets: DRS targets what Proxmox would leave a guest on. An
+// avoid rule is no pin to its nodes, priorities pick the top class under failback, and a guest
+// with failback off may go to any node at priority >= 0.
+func TestImportHARules_NodeAffinityTargets(t *testing.T) {
+	t.Parallel()
+	zero := 0
+	for _, tt := range []struct {
+		name string
+		rule proxmox.HARuleEntry
+		res  proxmox.HAResource
+		want []string
+	}{
+		{"priorities, failback absent", proxmox.HARuleEntry{Nodes: "pve1:2,pve2:1", Strict: 1}, proxmox.HAResource{SID: "vm:100"}, []string{"pve1"}},
+		{"priorities, failback 0", proxmox.HARuleEntry{Nodes: "pve1:2,pve2:1", Strict: 1}, proxmox.HAResource{SID: "vm:100", Failback: &zero}, []string{"pve1", "pve2"}},
+		{"unreadable resources listing is an error", proxmox.HARuleEntry{Nodes: "pve1", Strict: 1}, proxmox.HAResource{}, nil},
+		{"avoid pve3", proxmox.HARuleEntry{Nodes: "pve3", Affinity: "negative", Strict: 1}, proxmox.HAResource{SID: "vm:100"}, []string{"pve1", "pve2"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tt.rule.Rule, tt.rule.Type, tt.rule.Resources = "r1", "node-affinity", "vm:100"
+			srv, _ := haTestServer(t, map[string]http.HandlerFunc{
+				haRulesPath: func(w http.ResponseWriter, _ *http.Request) { haData(w, []proxmox.HARuleEntry{tt.rule}) },
+				haResourcesPath: func(w http.ResponseWriter, _ *http.Request) {
+					if tt.want == nil {
+						http.Error(w, "boom", http.StatusInternalServerError)
+						return
+					}
+					haData(w, []proxmox.HAResource{tt.res})
+				},
+			})
+			e := &Engine{logger: slog.Default()}
+			rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
+			if tt.want == nil {
+				if err == nil {
+					t.Fatalf("an unreadable HA resources listing read as failback on everywhere: %+v", rules)
+				}
+				return
+			}
+			if err != nil || len(rules) != 1 {
+				t.Fatalf("importHARules = %+v, %v", rules, err)
+			}
+			if !slices.Equal(rules[0].NodeNames, tt.want) {
+				t.Fatalf("targets = %v, want %v", rules[0].NodeNames, tt.want)
 			}
 		})
 	}

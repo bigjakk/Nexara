@@ -367,7 +367,15 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 	// evaluation: planning against the empty rule set it would otherwise yield
 	// is how DRS migrates a guest off its node-affinity pin, or onto the node
 	// holding its anti-affinity partner, with no error anywhere.
-	haRules, err := e.importHARules(ctx, client, nodeWorkloads)
+	onlineNodes := make([]string, 0, len(nodeEntries))
+	for name := range nodeEntries {
+		onlineNodes = append(onlineNodes, name)
+	}
+	allNodes := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		allNodes = append(allNodes, n.Node)
+	}
+	haRules, err := e.importHARules(ctx, client, onlineNodes, allNodes)
 	if err != nil {
 		return nil, fmt.Errorf("import HA rules: %w", err)
 	}
@@ -831,14 +839,17 @@ func (e *Engine) createClient(ctx context.Context, clusterID uuid.UUID) (*proxmo
 // the log above Debug. The third outcome is now an error, and both callers of
 // Evaluate already skip the cycle on one (the scheduler retries on the next
 // tick; the API handler 500s).
-func (e *Engine) importHARules(ctx context.Context, client *proxmox.Client, _ map[string][]Workload) ([]Rule, error) {
+//
+// online is the node set DRS can place on (online, healthy, listed): HA node
+// priorities and "avoid" rules resolve against it; cluster is every node.
+func (e *Engine) importHARules(ctx context.Context, client *proxmox.Client, online, cluster []string) ([]Rule, error) {
 	// Prefer the PVE 9+ rules API. It is authoritative whenever it responds —
 	// including when the cluster has zero rules defined — so we fall back to the
 	// deprecated groups API only when the rules endpoint is genuinely
 	// unavailable (PVE 8 or earlier). Falling back on an empty-but-available
 	// result would hit /cluster/ha/groups, which PVE 9 soft-disables with a
 	// "migrated to rules" 500 logged on every evaluation.
-	rules, available, err := e.importHARulesPVE9(ctx, client)
+	rules, available, err := e.importHARulesPVE9(ctx, client, online, cluster)
 	if err != nil {
 		return nil, err
 	}
@@ -847,7 +858,7 @@ func (e *Engine) importHARules(ctx context.Context, client *proxmox.Client, _ ma
 	}
 
 	// Fallback to legacy HA resources + groups (PVE 8).
-	return e.importHARulesLegacy(ctx, client)
+	return e.importHARulesLegacy(ctx, client, online, cluster)
 }
 
 // importHARulesPVE9 reads HA rules from the PVE 9+ GET /cluster/ha/rules
@@ -870,7 +881,7 @@ func (e *Engine) importHARules(ctx context.Context, client *proxmox.Client, _ ma
 // deployed behind nginx/Traefik/Caddy, so a proxy rewrite or a misrouted path
 // would arrive indistinguishable from "this PVE has no rules endpoint" — and
 // would place guests unconstrained on a cluster that has rules.
-func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client) ([]Rule, bool, error) {
+func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client, online, cluster []string) ([]Rule, bool, error) {
 	haRules, err := client.GetHARules(ctx)
 	if err != nil {
 		if proxmox.IsHARulesUnsupportedError(err) {
@@ -881,6 +892,7 @@ func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client) 
 	}
 
 	var rules []Rule
+	var failbacks map[int]bool // read on the first node-affinity rule
 	for _, entry := range haRules {
 		if entry.Disable != 0 {
 			continue
@@ -900,14 +912,25 @@ func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client) 
 
 		switch entry.Type {
 		case "node-affinity":
-			nodes := parseHAGroupNodes(entry.Nodes)
-			e.logger.Info("HA node-affinity rule (pin)", "rule", entry.Rule, "vmids", vmIDs, "nodes", nodes)
-			rules = append(rules, Rule{
-				Type:      RuleTypePin,
-				VMIDs:     vmIDs,
-				NodeNames: nodes,
-				Enabled:   true,
-			})
+			// failback is per resource, so a rule whose resources disagree
+			// becomes one DRS rule per failback value.
+			if failbacks == nil {
+				failbacks, err = e.haFailbacks(ctx, client)
+				if err != nil {
+					return nil, false, err
+				}
+			}
+			for _, group := range splitByFailback(vmIDs, failbacks) {
+				targets := haDRSTargets(entry, online, cluster, group.failback)
+				e.logger.Info("HA node-affinity rule", "rule", entry.Rule, "vmids", group.vmids,
+					"affinity", entry.Affinity, "failback", group.failback, "targets", targets)
+				rules = append(rules, Rule{
+					Type:      RuleTypePin,
+					VMIDs:     group.vmids,
+					NodeNames: targets,
+					Enabled:   true,
+				})
+			}
 
 		case "resource-affinity":
 			if entry.Affinity == "negative" {
@@ -943,7 +966,7 @@ func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client) 
 //
 // "migrated to rules" stays benign — it is PVE saying there are no groups here,
 // which is a complete answer.
-func (e *Engine) importHARulesLegacy(ctx context.Context, client *proxmox.Client) ([]Rule, error) {
+func (e *Engine) importHARulesLegacy(ctx context.Context, client *proxmox.Client, online, cluster []string) ([]Rule, error) {
 	haResources, err := client.GetHAResources(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list HA resources: %w", err)
@@ -962,45 +985,107 @@ func (e *Engine) importHARulesLegacy(ctx context.Context, client *proxmox.Client
 		return nil, fmt.Errorf("list HA groups: %w", err)
 	}
 
-	// Build group→nodes map for restricted groups only.
-	restrictedGroups := make(map[string][]string)
+	// A group is a node-affinity rule by another name: restricted = strict,
+	// priorities as in the PVE 9 rule, and an unrestricted group still pulls a
+	// guest back to its nodes under failback.
+	groups := make(map[string]proxmox.HAGroup, len(haGroups))
 	for _, g := range haGroups {
-		if g.Restricted == 1 {
-			restrictedGroups[g.Group] = parseHAGroupNodes(g.Nodes)
-		}
-	}
-
-	if len(restrictedGroups) == 0 {
-		return nil, nil
+		groups[g.Group] = g
 	}
 
 	rules := make([]Rule, 0, len(haResources))
 	for _, res := range haResources {
-		if res.Group == "" {
+		g, ok := groups[res.Group]
+		if res.Group == "" || !ok {
 			continue
 		}
-		nodes, ok := restrictedGroups[res.Group]
-		if !ok {
-			continue
-		}
-
 		vmid, ok := parseSIDToVMID(res.SID)
 		if !ok {
 			continue
 		}
+		failback := g.NoFailback == 0 && (res.Failback == nil || *res.Failback != 0)
+		targets := haDRSTargets(proxmox.HARuleEntry{Nodes: g.Nodes, Strict: g.Restricted}, online, cluster, failback)
 
-		e.logger.Info("HA pin rule: VM restricted to nodes",
-			"vmid", vmid, "nodes", nodes, "group", res.Group)
+		e.logger.Info("HA group placement", "vmid", vmid, "group", res.Group,
+			"restricted", g.Restricted == 1, "failback", failback, "targets", targets)
 
 		rules = append(rules, Rule{
 			Type:      RuleTypePin,
 			VMIDs:     []int{vmid},
-			NodeNames: nodes,
+			NodeNames: targets,
 			Enabled:   true,
 		})
 	}
 
 	return rules, nil
+}
+
+// haFailbacks reads each HA resource's failback flag by VMID (absent = on, per
+// pve-ha-manager's default). An unreadable listing is an error, never "all on".
+func (e *Engine) haFailbacks(ctx context.Context, client *proxmox.Client) (map[int]bool, error) {
+	resources, err := client.GetHAResources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list HA resources: %w", err)
+	}
+	out := make(map[int]bool, len(resources))
+	for _, r := range resources {
+		if vmid, ok := parseSIDToVMID(r.SID); ok {
+			out[vmid] = r.Failback == nil || *r.Failback != 0
+		}
+	}
+	return out, nil
+}
+
+type failbackGroup struct {
+	failback bool
+	vmids    []int
+}
+
+// splitByFailback partitions vmids by their failback flag (absent = on).
+func splitByFailback(vmids []int, failbacks map[int]bool) []failbackGroup {
+	var on, off []int
+	for _, v := range vmids {
+		if fb, ok := failbacks[v]; ok && !fb {
+			off = append(off, v)
+		} else {
+			on = append(on, v)
+		}
+	}
+	var out []failbackGroup
+	if len(on) > 0 {
+		out = append(out, failbackGroup{true, on})
+	}
+	if len(off) > 0 {
+		out = append(out, failbackGroup{false, off})
+	}
+	return out
+}
+
+// haDRSTargets is the node set DRS may move a guest of this rule to: the
+// preferred (highest-priority) class under failback, since HA would move it
+// back otherwise, or every node at priority >= 0 without. Never an avoided or
+// priority -1 node. When no online node qualifies it falls back to the rule's
+// own (offline) nodes, so the pin blocks every move rather than reading as
+// empty, which means unconstrained.
+func haDRSTargets(rule proxmox.HARuleEntry, online, cluster []string, failback bool) []string {
+	_, preferred := proxmox.HANodeTargets(rule, online, failback)
+	prios := proxmox.HANodePriorities(rule, online)
+	fallback := proxmox.HANodePriorities(rule, cluster)
+	var targets []string
+	for n := range preferred {
+		if prios[n] >= 0 {
+			targets = append(targets, n)
+		}
+	}
+	if len(targets) == 0 {
+		for n, p := range fallback {
+			if p >= 0 {
+				targets = append(targets, n)
+			}
+		}
+	}
+	slices.Sort(targets)
+	return targets
 }
 
 // pinVeeamInfrastructure marks the guests belonging to a Veeam deployment —
@@ -1101,28 +1186,6 @@ func (e *Engine) detectPassthrough(ctx context.Context, client *proxmox.Client, 
 			}
 		}
 	}
-}
-
-// parseHAGroupNodes parses an HA group nodes string like "node1:100,node2:50" or "node1,node2"
-// into a slice of node names (stripping optional priority suffixes).
-func parseHAGroupNodes(nodesStr string) []string {
-	if nodesStr == "" {
-		return nil
-	}
-	parts := strings.Split(nodesStr, ",")
-	nodes := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		// Strip optional priority suffix (e.g. "node1:100" → "node1").
-		if idx := strings.Index(p, ":"); idx >= 0 {
-			p = p[:idx]
-		}
-		nodes = append(nodes, p)
-	}
-	return nodes
 }
 
 // hasPassthrough checks if a VM config contains any PCI passthrough (hostpci0..hostpci15)

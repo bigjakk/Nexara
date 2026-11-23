@@ -707,6 +707,9 @@ func haRuleToResponse(clusterID uuid.UUID, entry proxmox.HARuleEntry) drsRuleRes
 	switch entry.Type {
 	case "node-affinity":
 		ruleType = "pin"
+		if entry.Affinity == "negative" {
+			ruleType = "avoid" // an "avoid these nodes" rule, not a pin to them
+		}
 	case "resource-affinity":
 		if entry.Affinity == "negative" {
 			ruleType = "anti-affinity"

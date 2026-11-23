@@ -1,6 +1,6 @@
 export type DRSMode = "disabled" | "advisory" | "automatic";
 
-export type RuleType = "affinity" | "anti-affinity" | "pin";
+export type RuleType = "affinity" | "anti-affinity" | "pin" | "avoid";
 
 export interface DRSWeights {
   cpu: number;
