@@ -1243,6 +1243,58 @@ export function buildCPU(parsed: ParsedCPU): string {
   return parts.join(",");
 }
 
+/**
+ * The model a config with no `cpu:` line runs: Proxmox's get_default_cpu_type
+ * (kvm64). Create VM's own default for new guests is a different, newer model.
+ */
+export const DEFAULT_CPU_TYPE = "kvm64";
+
+/** Canonical form of a raw `cpu` value, with the default model applied. */
+export function normalizeCPU(raw: string): string {
+  const parsed = parseCPU(raw);
+  return buildCPU({ ...parsed, model: parsed.model || DEFAULT_CPU_TYPE });
+}
+
+// ---------------------------------------------------------------------------
+// hotplug
+// ---------------------------------------------------------------------------
+
+/** The features Proxmox hotplugs when the option is absent (or `1`). */
+const DEFAULT_HOTPLUG = ["network", "disk", "usb"];
+const HOTPLUG_ORDER = ["network", "disk", "usb", "memory", "cpu"];
+
+/**
+ * The features a stored `hotplug` value enables: absent, empty or `1` is the
+ * default set, `0` is none, anything else the comma list (unknown features
+ * such as cloudinit kept).
+ */
+export function hotplugFeatures(raw: string): string[] {
+  const v = raw.trim();
+  if (v === "" || v === "1") return [...DEFAULT_HOTPLUG];
+  if (v === "0") return [];
+  return v.split(",").filter(Boolean);
+}
+
+/**
+ * What to send for the ticked features: null when they match what the stored
+ * value already enables, "0" when none, else the list in a fixed order with
+ * unknown stored features kept.
+ */
+export function hotplugValue(ticked: string[], stored: string): string | null {
+  const effective = hotplugFeatures(stored);
+  const same =
+    ticked.length === effective.length &&
+    ticked.every((f) => effective.includes(f));
+  if (same) return null;
+  const kept = effective.filter(
+    (f) => !HOTPLUG_ORDER.includes(f) && !ticked.includes(f),
+  );
+  const all = [...ticked, ...kept];
+  if (all.length === 0) return "0";
+  const known = HOTPLUG_ORDER.filter((f) => all.includes(f));
+  return [...known, ...all.filter((f) => !HOTPLUG_ORDER.includes(f))].join(",");
+}
+
 // ---------------------------------------------------------------------------
 // watchdog
 // ---------------------------------------------------------------------------

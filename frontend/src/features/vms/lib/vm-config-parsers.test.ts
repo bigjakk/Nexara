@@ -23,6 +23,10 @@ import {
   isCloudInitVolume,
   parseCPU,
   buildCPU,
+  normalizeCPU,
+  DEFAULT_CPU_TYPE,
+  hotplugFeatures,
+  hotplugValue,
   parseWatchdog,
   buildWatchdog,
   parseSMBIOS,
@@ -879,24 +883,16 @@ describe("parseCPU / buildCPU", () => {
     expect(buildCPU(c)).toBe("host,flags=+nested-virt");
   });
 
-  it("a VM with no cpu line normalises the same on both sides of a diff", () => {
-    // Regression: the panel defaulted the model when loading but not when
-    // building the comparison baseline, so every VM without a `cpu:` line
-    // looked dirty at mount and any save rewrote its CPU model — Proxmox's
-    // real default for an absent cpu is kvm64, not this placeholder.
-    const DEFAULT = "x86-64-v2-AES";
-    const normalize = (raw: string) => {
-      const p = parseCPU(raw);
-      return buildCPU({ ...p, model: p.model || DEFAULT });
-    };
-    const loaded = parseCPU("");
-    const asDisplayed = buildCPU({
-      model: loaded.model || DEFAULT,
-      flags: loaded.flags,
-      extra: loaded.extra,
-    });
-    expect(normalize("")).toBe(asDisplayed);
-    expect(normalize(DEFAULT)).toBe(asDisplayed);
+  it("a VM with no cpu line runs kvm64, so a flag edit keeps that model", () => {
+    expect(normalizeCPU("")).toBe("kvm64");
+    expect(
+      buildCPU({
+        ...parseCPU(""),
+        model: DEFAULT_CPU_TYPE,
+        flags: { pcid: "on" },
+      }),
+    ).toBe("kvm64,flags=+pcid");
+    expect(normalizeCPU("host,flags=+aes")).toBe("host,flags=+aes");
   });
 
   it("drops the flags= segment entirely when no flag is set", () => {
@@ -1148,5 +1144,43 @@ describe("parsePCI / buildPCI", () => {
     // first: beside a mapping, a host still makes it root@pam's.
     expect(isRootOnlyPCI(parsePCI("0000:01:00.0,mapping=gpu01"))).toBe(true);
     expect(isRootOnlyPCI(parsePCI(""))).toBe(false);
+  });
+});
+
+describe("hotplugFeatures / hotplugValue", () => {
+  it.each([
+    { stored: "", ticked: ["network", "disk", "usb"], out: null },
+    { stored: "1", ticked: ["network", "disk", "usb"], out: null },
+    { stored: "0", ticked: [], out: null },
+    {
+      stored: "",
+      ticked: ["network", "disk", "usb", "memory"],
+      out: "network,disk,usb,memory",
+    },
+    {
+      stored: "1",
+      ticked: ["usb", "network", "disk", "cpu"],
+      out: "network,disk,usb,cpu",
+    },
+    { stored: "0", ticked: ["memory"], out: "memory" },
+    {
+      stored: "network,cloudinit",
+      ticked: ["network", "cloudinit", "cpu"],
+      out: "network,cpu,cloudinit",
+    },
+    { stored: "network,disk", ticked: [], out: "0" },
+    { stored: "network,disk", ticked: ["disk", "network"], out: null },
+  ])(
+    "stored '$stored', ticked $ticked sends $out",
+    ({ stored, ticked, out }) => {
+      expect(hotplugValue(ticked, stored)).toBe(out);
+    },
+  );
+
+  it("reads absent, 1 and 0 as Proxmox does and keeps unknown features", () => {
+    expect(hotplugFeatures("")).toEqual(["network", "disk", "usb"]);
+    expect(hotplugFeatures("1")).toEqual(["network", "disk", "usb"]);
+    expect(hotplugFeatures("0")).toEqual([]);
+    expect(hotplugFeatures("disk,cloudinit")).toEqual(["disk", "cloudinit"]);
   });
 });

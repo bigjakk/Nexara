@@ -1518,3 +1518,87 @@ describe("HardwarePanel PCI devices", () => {
     expect(within(dialog).getByLabelText(/^PCIe/)).toBeChecked();
   });
 });
+
+// Each Options/CPU/Memory edit must keep Proxmox's own defaults for a setting
+// the config never stored: hotplug network,disk,usb, cpu kvm64, and no balloon
+// minimum meaning "delete the key" (balloon=0 removes the device).
+describe("HardwarePanel Proxmox defaults on save", () => {
+  beforeEach(() => {
+    mockedPut.mockResolvedValue({ status: "ok" });
+  });
+
+  it.each([
+    {
+      name: "hotplug without a stored line saves the default set plus the tick",
+      config: nicVM(),
+      edit: () => user.click(document.getElementById("hp-memory") as Element),
+      fields: { hotplug: "network,disk,usb,memory" },
+    },
+    {
+      name: "a cleared balloon minimum is deleted, not written as 0",
+      config: nicVM({ balloon: 512 }),
+      edit: () => {
+        fill(control(document.body, "Balloon minimum (MiB)"), "");
+      },
+      fields: { delete: "balloon" },
+    },
+    {
+      name: "a CPU flag on a VM without a cpu line writes kvm64, not the wizard default",
+      config: nicVM(),
+      edit: () => {
+        fill(screen.getByLabelText("pcid CPU flag"), "on");
+      },
+      fields: { cpu: "kvm64,flags=+pcid" },
+    },
+  ])("$name", async ({ config, edit, fields }) => {
+    const save = await renderPanel(config);
+    await edit();
+    expect(await saveAndGetFields(save)).toEqual([[CONFIG_URL, { fields }]]);
+  });
+
+  // A disk staged through the Add disk form shares one fields map with a
+  // cloud-init drive, so its slot must not be offered as free.
+  it("does not offer a slot a staged new disk will take to a cloud-init drive", async () => {
+    await renderPanel(
+      nicVM({ ide2: "none,media=cdrom", ide0: "store01:vm-100-disk-0" }),
+    );
+    for (let i = 0; i < 2; i++) {
+      await user.click(screen.getByRole("button", { name: "Add disk" }));
+      const form = screen.getByText("New hard disk").parentElement;
+      if (!form) throw new Error("Add Disk form not found");
+      if (i === 0) fill(within(form).getByDisplayValue("Select..."), "store01");
+      await user.click(within(form).getByRole("button", { name: "Add" }));
+    }
+    await user.click(screen.getByRole("button", { name: /add device/i }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: /cloud-init drive/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const slot = within(dialog).getAllByRole("combobox")[1];
+    expect(slot).toHaveValue("sata0");
+  });
+
+  it("gives a new disk the next SCSI index after a staged cloud-init drive took one", async () => {
+    await renderPanel(
+      nicVM({
+        ide2: "none,media=cdrom",
+        ide0: "store01:vm-100-disk-0",
+        scsi0: "store01:vm-100-disk-1",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /add device/i }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: /cloud-init drive/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("combobox")[1]).toHaveValue("scsi1");
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+
+    await user.click(screen.getByRole("button", { name: "Add disk" }));
+    const form = screen.getByText("New hard disk").parentElement;
+    if (!form) throw new Error("Add Disk form not found");
+    fill(within(form).getByDisplayValue("Select..."), "store01");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    expect(screen.getByText("scsi2")).toBeInTheDocument();
+  });
+});

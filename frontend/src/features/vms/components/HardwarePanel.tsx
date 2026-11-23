@@ -131,6 +131,10 @@ import {
   parseTPMState,
   parseCPU,
   buildCPU,
+  DEFAULT_CPU_TYPE,
+  normalizeCPU,
+  hotplugFeatures,
+  hotplugValue,
   parseWatchdog,
   buildWatchdog,
   parseSMBIOS,
@@ -157,15 +161,6 @@ const DISK_KEY_RE = /^(scsi|ide|sata|virtio|efidisk|tpmstate|unused)\d+$/;
  * which the boot list does not offer.
  */
 const BOOT_DISK_KEY_RE = /^(scsi|ide|sata|virtio)\d+$/;
-
-/**
- * Shown when a VM config carries no `cpu:` line. Proxmox's real default there
- * is kvm64 (get_default_cpu_type), so this is only a UI placeholder — never
- * write it back for a VM that never had it. normalizeCPU applies it to both
- * sides of every comparison so an untouched VM is not dirty and no save
- * silently upgrades the guest-visible CPU model.
- */
-const DEFAULT_CPU_TYPE = "x86-64-v2-AES";
 
 /**
  * The memory a config without a memory line runs with: $memory_fmt's
@@ -215,12 +210,6 @@ function emptySmbios(): Record<SMBIOSTextField, string> {
     sku: "",
     family: "",
   };
-}
-
-/** Canonical form of a raw `cpu` value, with the placeholder model applied. */
-function normalizeCPU(raw: string): string {
-  const parsed = parseCPU(raw);
-  return buildCPU({ ...parsed, model: parsed.model || DEFAULT_CPU_TYPE });
 }
 
 const diskBusTypes = [
@@ -648,7 +637,7 @@ function HardwarePanelBody({
   // --- Boot / Options ---
   const [onboot, setOnboot] = useState(false);
   const [tablet, setTablet] = useState(true);
-  const [hotplug, setHotplug] = useState("");
+  const [hotplug, setHotplug] = useState<string[]>([]);
   const [bootOrder, setBootOrder] = useState<
     Array<{ device: string; enabled: boolean }>
   >([]);
@@ -836,10 +825,15 @@ function HardwarePanelBody({
         }
       }
     }
-    // From pending new disks
-    for (const d of pendingNewDisks) {
-      if (d.key.startsWith(bus)) {
-        const idx = parseInt(d.key.slice(bus.length), 10);
+    // From everything staged: all three land in one fields map on Save.
+    const stagedKeys = [
+      ...pendingNewDisks.map((d) => d.key),
+      ...Object.keys(pendingDeviceAdds),
+      ...Object.keys(cdromEdits),
+    ];
+    for (const key of stagedKeys) {
+      if (key.startsWith(bus)) {
+        const idx = parseInt(key.slice(bus.length), 10);
         if (!Number.isNaN(idx)) usedIndices.add(idx);
       }
     }
@@ -977,7 +971,7 @@ function HardwarePanelBody({
     // Boot / Options
     setOnboot(bool01(config["onboot"]));
     setTablet(config["tablet"] != null ? bool01(config["tablet"]) : true);
-    setHotplug(str(config["hotplug"] ?? ""));
+    setHotplug(hotplugFeatures(str(config["hotplug"] ?? "")));
     setOstype(str(config["ostype"] ?? DEFAULT_OSTYPE));
     setProtection(bool01(config["protection"]));
     setLocaltime(bool01(config["localtime"]));
@@ -1213,7 +1207,11 @@ function HardwarePanelBody({
       fields["memory"] = memory;
     const origBalloon =
       original["balloon"] != null ? str(original["balloon"]) : "";
-    if (balloon !== origBalloon) fields["balloon"] = balloon || "0";
+    if (balloon !== origBalloon) {
+      // Empty means "no minimum" = delete the key; balloon=0 removes the device.
+      if (balloon) fields["balloon"] = balloon;
+      else deleteFields.push("balloon");
+    }
     const origShares =
       original["shares"] != null ? str(original["shares"]) : "";
     if (shares !== origShares) {
@@ -1291,7 +1289,8 @@ function HardwarePanelBody({
     const origTablet =
       original["tablet"] != null ? bool01(original["tablet"]) : true;
     if (tablet !== origTablet) fields["tablet"] = tablet ? "1" : "0";
-    if (hotplug !== str(original["hotplug"] ?? "")) fields["hotplug"] = hotplug;
+    const hotplugOut = hotplugValue(hotplug, str(original["hotplug"] ?? ""));
+    if (hotplugOut !== null) fields["hotplug"] = hotplugOut;
     if (ostype !== str(original["ostype"] ?? DEFAULT_OSTYPE))
       fields["ostype"] = ostype;
     const origProtection = bool01(original["protection"]);
@@ -1637,7 +1636,8 @@ function HardwarePanelBody({
       (original["tablet"] != null ? bool01(original["tablet"]) : true)
     )
       return true;
-    if (hotplug !== str(original["hotplug"] ?? "")) return true;
+    if (hotplugValue(hotplug, str(original["hotplug"] ?? "")) !== null)
+      return true;
     if (ostype !== str(original["ostype"] ?? DEFAULT_OSTYPE)) return true;
     if (protection !== bool01(original["protection"])) return true;
     if (localtime !== bool01(original["localtime"])) return true;
@@ -1851,7 +1851,13 @@ function HardwarePanelBody({
             // rather than the second replacing the first. The machine type is the
             // staged one too: it is saved in the same write as a device added
             // now, and PCIe is offered by it.
-            config={{ ...config, ...pendingDeviceAdds, ...cdromEdits, machine }}
+            config={{
+              ...config,
+              ...Object.fromEntries(pendingNewDisks.map((d) => [d.key, true])),
+              ...pendingDeviceAdds,
+              ...cdromEdits,
+              machine,
+            }}
             clusterId={clusterId}
             nodeName={nodeName}
             diskStorages={diskStorages.map((s) => ({
@@ -2137,7 +2143,7 @@ function HardwarePanelBody({
                       onChange={(e) => {
                         setBalloon(e.target.value);
                       }}
-                      placeholder={t("hardwarePanel.n0Disabled")}
+                      placeholder={t("hardwarePanel.balloonMinPlaceholder")}
                       className={fieldInputClass}
                     />
                   </Field>
@@ -3516,9 +3522,7 @@ function HardwarePanelBody({
                   <Checks>
                     {(["network", "disk", "usb", "memory", "cpu"] as const).map(
                       (opt) => {
-                        const parts = hotplug
-                          ? hotplug.split(",").filter(Boolean)
-                          : [];
+                        const parts = hotplug;
                         const checked = parts.includes(opt);
                         return (
                           <Check
@@ -3531,7 +3535,7 @@ function HardwarePanelBody({
                                 v === true
                                   ? [...parts, opt]
                                   : parts.filter((p) => p !== opt);
-                              setHotplug(next.join(","));
+                              setHotplug(next);
                             }}
                           />
                         );

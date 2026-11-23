@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -220,6 +221,7 @@ interface MenuOptions {
   config?: VMConfig;
   usbDevices?: NodeUSBDevice[] | "unavailable";
   pciDevices?: NodePCIDevice[] | "unavailable";
+  diskStorages?: ComponentProps<typeof AddDeviceMenu>["diskStorages"];
 }
 
 function menuElement(
@@ -231,7 +233,7 @@ function menuElement(
       config={options.config ?? {}}
       clusterId={CLUSTER}
       nodeName={NODE}
-      diskStorages={[]}
+      diskStorages={options.diskStorages ?? []}
       usbDevices={
         options.usbDevices === "unavailable"
           ? undefined
@@ -1128,5 +1130,32 @@ describe("AddPCIDialog", () => {
     ).toBeInTheDocument();
     expect(ack(dialog)).not.toBeChecked();
     expect(await button(dialog, "Add")).toBeDisabled();
+  });
+});
+
+describe("AddCloudInitDialog", () => {
+  it("refuses to overwrite a used slot when IDE 2, IDE 0, SCSI 1 and SATA 0 are all taken", async () => {
+    const { user } = {
+      user: userEvent.setup(),
+      ...mount({
+        config: {
+          ide2: "none,media=cdrom",
+          ide0: "store01:vm-100-disk-0",
+          scsi1: "store01:vm-100-disk-1",
+          sata0: "store01:vm-100-disk-2",
+        },
+        diskStorages: [{ id: "store01", storage: "store01", type: "dir" }],
+      }),
+    };
+    const dialog = await openDialog(user, /cloud-init drive/i);
+    await user.selectOptions(
+      within(dialog).getAllByRole("combobox")[0] as HTMLElement,
+      "store01",
+    );
+
+    expect(
+      within(dialog).getByText(/IDE 2, IDE 0, SCSI 1 and SATA 0 are in use/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Add" })).toBeDisabled();
   });
 });

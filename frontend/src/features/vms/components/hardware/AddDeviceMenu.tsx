@@ -1903,13 +1903,14 @@ function AddCloudInitDialog({
 }) {
   const { t } = useTranslation("vms");
   const [storage, setStorage] = useState(diskStorages[0]?.storage ?? "");
-  // Find first available slot
+  // First free slot; "" when all four are taken (Add stays disabled).
   const availableSlot =
-    cloudInitBuses.find((b) => config[b.value] == null)?.value ?? "ide2";
+    cloudInitBuses.find((b) => config[b.value] == null)?.value ?? "";
   const [slot, setSlot] = useState(availableSlot);
+  const slotFree = slot !== "" && config[slot] == null;
 
   function handleAdd() {
-    if (!storage) return;
+    if (!storage || !slotFree) return;
     onAdd(slot, `${storage}:cloudinit`);
     onClose();
   }
@@ -1958,13 +1959,18 @@ function AddCloudInitDialog({
                 </option>
               ))}
             </select>
+            {availableSlot === "" && (
+              <p className="text-xs text-muted-foreground">
+                {t("addDeviceMenu.cloudInitSlotsInUse")}
+              </p>
+            )}
           </div>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             {t("addDeviceMenu.cancel")}
           </Button>
-          <Button onClick={handleAdd} disabled={!storage}>
+          <Button onClick={handleAdd} disabled={!storage || !slotFree}>
             {t("addDeviceMenu.add")}
           </Button>
         </DialogFooter>
