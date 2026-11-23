@@ -212,16 +212,17 @@ interface MountISOParams {
   clusterId: string;
   vmId: string;
   volid: string; // "local:iso/file.iso" or "none" to eject
+  device?: string | undefined; // the CD/DVD drive key; omitted when there is one
 }
 
 export function useMountISO() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ clusterId, vmId, volid }: MountISOParams) =>
+    mutationFn: ({ clusterId, vmId, volid, device }: MountISOParams) =>
       apiClient.post<{ status: string; device: string }>(
         apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/media`,
-        { volid },
+        device ? { volid, device } : { volid },
       ),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({

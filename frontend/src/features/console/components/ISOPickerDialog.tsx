@@ -19,6 +19,8 @@ interface ISOPickerDialogProps {
   node: string;
   vmResourceId: string;
   currentISO: string | null;
+  /** The CD/DVD drive to act on; omitted when the VM has one. */
+  device?: string | undefined;
 }
 
 export function ISOPickerDialog({
@@ -28,6 +30,7 @@ export function ISOPickerDialog({
   node,
   vmResourceId,
   currentISO,
+  device,
 }: ISOPickerDialogProps) {
   const { t } = useTranslation("console");
   const [search, setSearch] = useState("");
@@ -40,7 +43,7 @@ export function ISOPickerDialog({
 
   function handleMount(volid: string) {
     mountISO.mutate(
-      { clusterId, vmId: vmResourceId, volid },
+      { clusterId, vmId: vmResourceId, volid, device },
       {
         onSuccess: () => {
           onOpenChange(false);
@@ -51,7 +54,7 @@ export function ISOPickerDialog({
 
   function handleEject() {
     mountISO.mutate(
-      { clusterId, vmId: vmResourceId, volid: "none" },
+      { clusterId, vmId: vmResourceId, volid: "none", device },
       {
         onSuccess: () => {
           onOpenChange(false);

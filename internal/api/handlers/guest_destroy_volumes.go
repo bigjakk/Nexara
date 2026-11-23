@@ -20,9 +20,6 @@ var (
 	// vm-, base-, subvol- or basevol-<vmid>-…, the last one in a linked clone's
 	// "<base>/<clone>" name.
 	volumeOwner = regexp.MustCompile(`(?:^|/)(?:vm|base|subvol|basevol)-(\d+)-`)
-	// cloudinitVolume is qemu-server's drive_is_cloudinit: a CD-ROM drive that
-	// destroy_vm frees all the same.
-	cloudinitVolume = regexp.MustCompile(`[:/](?:vm-\d+-)?cloudinit(?:\.(?:raw|qcow2|vmdk))?$`)
 )
 
 // destroyedVolumes is the volumes a guest's destroy frees with it, read from
@@ -48,7 +45,7 @@ func destroyedVolumes(config proxmox.VMConfig, vmid int32, lxc bool) []string {
 		if !found || storage == "" || strings.HasPrefix(volid, "/") {
 			continue
 		}
-		if !lxc && slices.Contains(parts[1:], "media=cdrom") && !cloudinitVolume.MatchString(volid) {
+		if !lxc && slices.Contains(parts[1:], "media=cdrom") && !cloudInitVolumeRe.MatchString(volid) {
 			continue
 		}
 		matches := volumeOwner.FindAllStringSubmatch(volname, -1)

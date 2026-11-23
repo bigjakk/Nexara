@@ -462,9 +462,11 @@ func detachedVolume(ctx context.Context, probe detachProbe, node string, vmid in
 }
 
 // cloudInitVolumeRe matches the volume ids PVE treats as cloud-init drives.
-// Mirrors drive_is_cloudinit in qemu-server's Drive.pm: PVE FREES these on
-// detach rather than parking them, via vmconfig_register_unused_drive.
-var cloudInitVolumeRe = regexp.MustCompile(`[:/](?:vm-\d+-)?cloudinit(\.[a-z0-9]+)?$`)
+// Mirrors drive_is_cloudinit in qemu-server's Drive.pm (its format list is
+// raw|qcow|qcow2|qed|vmdk|cloop; a bare "cloudinit.iso" is an ISO): PVE FREES these on
+// detach rather than parking them, via vmconfig_register_unused_drive, and on
+// destroy. The one definition: destroy, detach and the media route share it.
+var cloudInitVolumeRe = regexp.MustCompile(`[:/](?:vm-\d+-)?cloudinit(?:\.(?:raw|qcow|qcow2|qed|vmdk|cloop))?$`)
 
 // detachRemovesVolume reports whether detaching disk destroys the volume
 // rather than parking it in an unusedN slot — the difference between a

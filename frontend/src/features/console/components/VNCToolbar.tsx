@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { Fragment, useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
@@ -40,6 +40,10 @@ import {
 } from "@/features/vms/lib/vm-action-defs";
 import type { VMAction } from "@/features/vms/types/vm";
 import { useTaskLogStore } from "@/stores/task-log-store";
+import {
+  isCloudInitVolume,
+  parseDriveMedia,
+} from "@/features/vms/lib/vm-config-parsers";
 import { useMountISO } from "../api/console-queries";
 import { ISOPickerDialog } from "./ISOPickerDialog";
 import { typeTextIntoVnc } from "../lib/vnc-keys";
@@ -136,17 +140,31 @@ export function VNCToolbar({
     tab.clusterID,
     isVM ? (tab.resourceId ?? "") : "",
   );
-  // Find the CD-ROM device from VM config (could be ide0, ide2, scsi*, etc.)
-  const cdromValue = (() => {
-    if (!vmConfig) return "";
-    for (const key of Object.keys(vmConfig)) {
+  // The VM's CD/DVD drives, sorted by key. The cloud-init drive is also
+  // media=cdrom but is not one to mount on or eject.
+  const cdDrives = (() => {
+    if (!vmConfig) return [];
+    const drives: { key: string; iso: string | null }[] = [];
+    for (const key of Object.keys(vmConfig).sort()) {
       const val = vmConfig[key];
-      if (typeof val === "string" && val.includes("media=cdrom")) return val;
+      if (typeof val !== "string" || !/^(ide|sata|scsi)\d+$/.test(key)) {
+        continue;
+      }
+      const media = parseDriveMedia(val);
+      if (!media.cdrom || isCloudInitVolume(media.file)) continue;
+      drives.push({
+        key,
+        iso: media.file === "none" || media.file === "" ? null : media.file,
+      });
     }
-    return "";
+    return drives;
   })();
-  const hasISO = cdromValue.length > 0 && !cdromValue.startsWith("none,");
-  const currentISO = hasISO ? (cdromValue.split(",")[0] ?? null) : null;
+  const manyDrives = cdDrives.length > 1;
+  // Which drive the picker mounts on: named only when there are several.
+  const [pickerDevice, setPickerDevice] = useState<string | undefined>();
+  const currentISO = manyDrives
+    ? (cdDrives.find((d) => d.key === pickerDevice)?.iso ?? null)
+    : (cdDrives[0]?.iso ?? null);
   const mountISO = useMountISO();
 
   const actionMutation = useVMAction();
@@ -314,38 +332,50 @@ export function VNCToolbar({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem
-                onClick={() => {
-                  setIsoPickerOpen(true);
-                }}
-              >
-                {t("vncToolbar.mountISO")}
-              </DropdownMenuItem>
-              {hasISO && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => {
-                      if (tab.resourceId) {
-                        mountISO.mutate({
-                          clusterId: tab.clusterID,
-                          vmId: tab.resourceId,
-                          volid: "none",
-                        });
-                      }
-                    }}
-                  >
-                    {t("vncToolbar.ejectCDROM")}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    disabled
-                    className="text-xs text-muted-foreground"
-                  >
-                    {t("vncToolbar.currentCurrentISO", { currentISO })}
-                  </DropdownMenuItem>
-                </>
-              )}
+              {(manyDrives ? cdDrives : [undefined]).map((drive) => (
+                <DropdownMenuItem
+                  key={drive?.key ?? "mount"}
+                  onClick={() => {
+                    setPickerDevice(drive?.key);
+                    setIsoPickerOpen(true);
+                  }}
+                >
+                  {drive
+                    ? t("vncToolbar.mountISOOn", { device: drive.key })
+                    : t("vncToolbar.mountISO")}
+                </DropdownMenuItem>
+              ))}
+              {cdDrives
+                .filter((d) => d.iso !== null)
+                .map((drive) => (
+                  <Fragment key={drive.key}>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => {
+                        if (tab.resourceId) {
+                          mountISO.mutate({
+                            clusterId: tab.clusterID,
+                            vmId: tab.resourceId,
+                            volid: "none",
+                            device: manyDrives ? drive.key : undefined,
+                          });
+                        }
+                      }}
+                    >
+                      {manyDrives
+                        ? t("vncToolbar.ejectCDROMOn", { device: drive.key })
+                        : t("vncToolbar.ejectCDROM")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled
+                      className="text-xs text-muted-foreground"
+                    >
+                      {t("vncToolbar.currentCurrentISO", {
+                        currentISO: drive.iso,
+                      })}
+                    </DropdownMenuItem>
+                  </Fragment>
+                ))}
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -356,6 +386,7 @@ export function VNCToolbar({
             node={tab.node}
             vmResourceId={tab.resourceId}
             currentISO={currentISO}
+            device={pickerDevice}
           />
         </>
       )}

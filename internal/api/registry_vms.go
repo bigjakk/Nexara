@@ -628,7 +628,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        clusterScope + "/vms/:vm_id/media",
-		Description: "Mount an ISO on the VM's CD-ROM device, or eject it with volid=none.",
+		Description: "Mount an ISO on the VM's CD/DVD drive, or eject it with volid=none. With several CD/DVD drives, name one with device (409 otherwise). The cloud-init drive and disks are never used; with no CD/DVD drive a mount creates one on ide2 only if ide2 is free (409 otherwise).",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("execute", "vm"),
 		Parameters: vmParams(apischema.Properties{
@@ -642,6 +642,14 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				Pattern:     `^(none|` + handlers.ISOVolumePattern + `)$`,
 				Typetext:    "<storage>:iso/<file>|none",
 				Description: `Volume id of the ISO ("store01:iso/debian.iso"), or "none" to eject. Any other volume, or a comma, is refused with 400.`,
+			},
+			"device": {
+				Type:        apischema.String,
+				Optional:    true,
+				MaxLength:   apischema.Ptr(8),
+				Pattern:     `^(ide[0-3]|sata[0-5]|scsi(30|[12]?[0-9]))$`,
+				Typetext:    "<drive key>",
+				Description: `Optional drive key ("ide2"): an existing CD/DVD drive or a free slot. A disk or the cloud-init drive answers 409.`,
 			},
 		}),
 		Handler: h.ChangeMedia,

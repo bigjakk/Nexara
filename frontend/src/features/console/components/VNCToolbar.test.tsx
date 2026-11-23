@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type RFB from "@novnc/novnc";
 import { renderWithProviders } from "@/test/test-utils";
 import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
-import { stubApi } from "@/test/fetch-stub";
+import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { makeVM } from "@/test/cluster.fixtures";
 import type { ConsoleTab } from "../types/console";
 import { VNCToolbar } from "./VNCToolbar";
@@ -119,5 +119,37 @@ describe("VNCToolbar — power", () => {
     await user.click(power);
     const items = screen.getAllByRole("menuitem").map((i) => i.textContent);
     expect(items).toEqual(["Stop", "Reset", "Resume"]);
+  });
+});
+
+describe("VNCToolbar — media", () => {
+  // Cloud-init also reads media=cdrom; Eject must name the real CD drive.
+  it("ejects the CD drive, not the cloud-init drive, naming it when there are two", async () => {
+    grantPermissions(...GUEST_ACTION_PERMISSIONS);
+    stubApi({
+      "/api/v1/clusters/c1/vms/v1": makeVM({ status: "running" }),
+      "/api/v1/clusters/c1/vms/v1/config": {
+        ide2: "store01:vm-101-cloudinit,media=cdrom",
+        ide3: "local:iso/linux01.iso,media=cdrom",
+        sata0: "none,media=cdrom",
+      },
+    });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <VNCToolbar
+        rfb={fakeConsole().rfb}
+        tab={{ ...TAB, resourceId: "v1", kind: "vm" }}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Media" }));
+    expect(screen.queryByRole("menuitem", { name: /ide2/ })).toBeNull();
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Eject ide3" }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", "/api/v1/clusters/c1/vms/v1/media")).toEqual([
+        { volid: "none", device: "ide3" },
+      ]);
+    });
   });
 });

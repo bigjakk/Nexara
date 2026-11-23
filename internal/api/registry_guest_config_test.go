@@ -156,3 +156,30 @@ func TestGuestConfigWriteNamesOnlyItsOwnVolumes(t *testing.T) {
 		})
 	}
 }
+
+// Mount ISO with two CD drives and a cloud-init drive: the named drive is the
+// one written, with its other options kept; ide2 (cloud-init) is not touched.
+func TestChangeMediaWritesTheNamedDrive(t *testing.T) {
+	t.Parallel()
+	const read = "/api2/json/nodes/pve-01/qemu/101/config"
+	pve := &accessUpdatePVE{}
+	pve.reply("GET "+read, `{"data":{"ide2":"store01:vm-101-cloudinit,media=cdrom","ide3":"none,media=cdrom","sata0":"none,media=cdrom,size=100M"}}`)
+	store := newClusterStore(t, pve.serve(t), "", "")
+	nodeID, guestID := uuid.New(), uuid.New()
+	queries := db.New(blockJobsDB{
+		accessUpdateDB: store,
+		vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "qemu"},
+		node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+	})
+	route := clusterScope + "/vms/:vm_id/media"
+	app := mountReal(t, stubAuth(grantsOf("execute:vm")),
+		realRoute{fiber.MethodPost, route, handlers.NewVMHandler(queries, accessUpdateEncKey, nil).ChangeMedia})
+	target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String()).Replace(route)
+	req := jsonRequest(http.MethodPost, target, `{"volid":"store01:iso/linux01.iso","device":"sata0"}`)
+	req.Header.Set("X-Test-User", "yes")
+	requireAudited(t, app, pve, store, req, auditWant{
+		status: fiber.StatusOK, method: http.MethodPut, path: read, read: read,
+		form:  url.Values{"sata0": {"store01:iso/linux01.iso,media=cdrom,size=100M"}},
+		audit: auditRow("vm", guestID.String(), "media_mount", `{"device":"sata0","volid":"store01:iso/linux01.iso"}`),
+	})
+}

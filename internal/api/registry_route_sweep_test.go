@@ -488,6 +488,7 @@ func syntheticFingerprint() string {
 // as a skip rather than guessed at; see maxAllowedRouteSweepSkips.
 var stringCandidatePool = []string{
 	"test01",
+	"ide2",
 	"test-01",
 	"123456",
 	"8006",

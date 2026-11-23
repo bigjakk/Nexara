@@ -1918,7 +1918,8 @@ func (h *VMHandler) ListNodeISOs(c fiber.Ctx, p *apischema.Params) error {
 }
 
 // ChangeMedia mounts or ejects a CD-ROM ISO on a VM.
-// It detects the existing CD-ROM device from the VM config and writes the
+// It picks the CD-ROM drive with mediaTarget (never the cloud-init drive or a
+// disk) from the VM config and writes the
 // change synchronously, so the "ok" it answers with means the media really
 // changed — and a hotplug rejection comes back as this request's 400 rather
 // than as a 200 followed by a task nobody opened. A running guest sees the
@@ -1929,7 +1930,8 @@ func (h *VMHandler) ChangeMedia(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	volid := p.String("volid") // an ISO or "none": the route's pattern
+	volid := p.String("volid")         // an ISO or "none": the route's pattern
+	device, _ := p.OptString("device") // optional drive key, the route's pattern
 
 	vm, node, cluster, pxClient, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
@@ -1942,33 +1944,13 @@ func (h *VMHandler) ChangeMedia(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
-	cdromKey := ""
-	for key, val := range config {
-		valStr, ok := val.(string)
-		if !ok {
-			continue
-		}
-		if strings.Contains(valStr, "media=cdrom") {
-			cdromKey = key
-			break
-		}
+	cdromKey, value, err := mediaTarget(config, device, volid)
+	if err != nil {
+		return err
 	}
-
-	// If no existing CD-ROM device and ejecting, nothing to do.
-	if cdromKey == "" && volid == "none" {
-		return c.JSON(fiber.Map{"status": "ok"})
-	}
-
-	// Default to ide2 if no CD-ROM device exists yet.
+	// Ejecting with no CD-ROM device: nothing to do.
 	if cdromKey == "" {
-		cdromKey = "ide2"
-	}
-
-	var value string
-	if volid == "none" {
-		value = "none,media=cdrom"
-	} else {
-		value = volid + ",media=cdrom"
+		return c.JSON(fiber.Map{"status": "ok"})
 	}
 
 	// Synchronous: a media change is a config edit, not a long-running job, so

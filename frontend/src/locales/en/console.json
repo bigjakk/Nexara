@@ -70,6 +70,8 @@
     "media": "Media",
     "mountISO": "Mount ISO...",
     "ejectCDROM": "Eject CD-ROM",
+    "mountISOOn": "Mount ISO on {{device}}...",
+    "ejectCDROMOn": "Eject {{device}}",
     "currentCurrentISO": "Current: {{currentISO}}",
     "keys": "Keys",
     "sendKeys": "Send keys",
