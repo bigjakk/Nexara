@@ -384,9 +384,12 @@ func networkIfaceOptionsToForm(form url.Values, o NetworkInterfaceOptions) {
 		}
 	}
 
-	// autostart is the one flag always sent: Proxmox's checkbox uses an
-	// unchecked value of 0, so 0 is how "do not start on boot" is expressed.
-	form.Set("autostart", strconv.Itoa(o.Autostart))
+	// autostart is sent when given: Proxmox's checkbox uses an unchecked value
+	// of 0, so 0 is how "do not start on boot" is expressed. Left out, an
+	// update keeps what the interface has.
+	if o.Autostart != nil {
+		form.Set("autostart", strconv.Itoa(*o.Autostart))
+	}
 }
 
 func (c *Client) CreateNetworkInterface(ctx context.Context, node string, params CreateNetworkInterfaceParams) error {

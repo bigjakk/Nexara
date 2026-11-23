@@ -2201,7 +2201,9 @@ type NetworkInterfaceOptions struct {
 	Gateway6 string `json:"gateway6,omitempty"`
 	CIDR6    string `json:"cidr6,omitempty"`
 
-	Autostart int    `json:"autostart,omitempty"`
+	// Autostart is sent only when set: an update that leaves it out keeps the
+	// interface as it was, and 0 is the explicit off.
+	Autostart *int   `json:"autostart,omitempty"`
 	Comments  string `json:"comments,omitempty"`
 	Comments6 string `json:"comments6,omitempty"`
 	MTU       int    `json:"mtu,omitempty"`

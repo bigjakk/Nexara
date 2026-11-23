@@ -41,7 +41,7 @@ func TestCreateNetworkInterface_SendsEveryOption(t *testing.T) {
 			Gateway:            "10.0.0.1",
 			CIDR6:              "fd00::2/64",
 			Gateway6:           "fd00::1",
-			Autostart:          1,
+			Autostart:          intPtr(1),
 			Comments:           "uplink",
 			MTU:                9000,
 			Slaves:             "eno1 eno2",
@@ -97,9 +97,9 @@ func TestNetworkInterfaceForm_FlagsFollowProxmoxSemantics(t *testing.T) {
 		wantAutostart        string
 		wantVLANAwarePresent bool
 	}{
-		{"vlan aware on", NetworkInterfaceOptions{Autostart: 1, BridgeVLANAware: 1}, "1", true},
-		{"vlan aware off", NetworkInterfaceOptions{Autostart: 1, BridgeVLANAware: 0}, "1", false},
-		{"autostart off is explicit", NetworkInterfaceOptions{Autostart: 0}, "0", false},
+		{"vlan aware on", NetworkInterfaceOptions{Autostart: intPtr(1), BridgeVLANAware: 1}, "1", true},
+		{"vlan aware off", NetworkInterfaceOptions{Autostart: intPtr(1), BridgeVLANAware: 0}, "1", false},
+		{"autostart off is explicit", NetworkInterfaceOptions{Autostart: intPtr(0)}, "0", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -157,7 +157,7 @@ func TestUpdateNetworkInterface_SendsDeleteList(t *testing.T) {
 
 	err := c.UpdateNetworkInterface(context.Background(), "pve1", "vmbr0", UpdateNetworkInterfaceParams{
 		Type:                    "bridge",
-		NetworkInterfaceOptions: NetworkInterfaceOptions{CIDR: "10.0.0.2/24", Autostart: 1},
+		NetworkInterfaceOptions: NetworkInterfaceOptions{CIDR: "10.0.0.2/24", Autostart: intPtr(1)},
 		Delete:                  []string{"gateway", "comments"},
 	})
 	if err != nil {

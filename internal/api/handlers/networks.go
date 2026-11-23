@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -146,10 +147,10 @@ func networkAuditSettings(o proxmox.NetworkInterfaceOptions) []string {
 // int field, because that is the round trip Proxmox itself makes: both are
 // boolean parameters it spells 0/1, and networkIfaceOptionsToForm renders
 // the int back into that spelling. The two are not symmetric, and the
-// declarations say which is which — autostart is always sent, so false
-// means "autostart=0"; bridge_vlan_aware is omitted when false, so false
-// means "say nothing" and clearing it on an existing bridge goes through
-// delete.
+// declarations say which is which — autostart is sent when the caller gave
+// it, so false means "autostart=0" and an omitted one keeps the interface's
+// own; bridge_vlan_aware is omitted when false, so false means "say
+// nothing" and clearing it on an existing bridge goes through delete.
 func networkInterfaceOptionsFromParams(p *apischema.Params) proxmox.NetworkInterfaceOptions {
 	return proxmox.NetworkInterfaceOptions{
 		Address:  p.String("address"),
@@ -161,7 +162,7 @@ func networkInterfaceOptionsFromParams(p *apischema.Params) proxmox.NetworkInter
 		Gateway6: p.String("gateway6"),
 		CIDR6:    p.String("cidr6"),
 
-		Autostart: boolToInt(p.Bool("autostart")),
+		Autostart: optIntPtr(autostartValue(p.OptBool("autostart"))),
 		Comments:  p.String("comments"),
 		Comments6: p.String("comments6"),
 		MTU:       int(p.Int("mtu")),
@@ -187,6 +188,39 @@ func networkInterfaceOptionsFromParams(p *apischema.Params) proxmox.NetworkInter
 
 		VLANID:        int(p.Int("vlan-id")),
 		VLANRawDevice: p.String("vlan-raw-device"),
+	}
+}
+
+// autostartValue is OptBool's pair in the shape optIntPtr takes.
+func autostartValue(value, supplied bool) (int64, bool) {
+	return int64(boolToInt(value)), supplied
+}
+
+// keepAddresses fills the address of a family the caller sent nothing for,
+// from the interface as Proxmox holds it. update_network does not merge the
+// addresses: with none in the request it writes method=manual and drops that
+// family from the stanza (an IPv4 address line survives under inet manual
+// unless an IPv6 address is sent), so editing the comment alone removed the
+// address. Proxmox reads back cidr/cidr6 for every addressed interface, which
+// is what is re-sent. A family the delete list names is cleared on purpose.
+func keepAddresses(req *proxmox.UpdateNetworkInterfaceParams, current map[string]json.RawMessage) {
+	o := &req.NetworkInterfaceOptions
+	for _, f := range []struct {
+		address, netmask, cidr *string
+		keys                   []string
+	}{
+		{&o.Address, &o.Netmask, &o.CIDR, []string{"address", "netmask", "cidr"}},
+		{&o.Address6, &o.Netmask6, &o.CIDR6, []string{"address6", "netmask6", "cidr6"}},
+	} {
+		if *f.address != "" || *f.netmask != "" || *f.cidr != "" || slices.ContainsFunc(req.Delete, func(k string) bool {
+			return slices.Contains(f.keys, k)
+		}) {
+			continue
+		}
+		var cidr string
+		if json.Unmarshal(current[f.keys[2]], &cidr) == nil {
+			*f.cidr = cidr
+		}
 	}
 }
 
@@ -252,19 +286,34 @@ func (h *NetworkHandler) UpdateNetworkInterface(c fiber.Ctx, p *apischema.Params
 		return err
 	}
 
-	before := readBefore(c.Context(), pxClient)(proxmox.ObjectNodeNetworkInterface(nodeName, ifaceName))
+	// Proxmox rebuilds the stanza's addresses from the request, so what the
+	// caller left out is filled from this read. When it fails nothing is
+	// written: a blind write could drop an address.
+	target, err := proxmox.ObjectNodeNetworkInterface(nodeName, ifaceName)
+	if err != nil {
+		return mapNamedOpError("read network interface", err)
+	}
+	raw, err := pxClient.ObserveRead(c.Context(), target)
+	if err != nil {
+		return mapNamedOpError("read network interface", err)
+	}
+	var before map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &before); err != nil {
+		return fiber.NewError(fiber.StatusBadGateway, "Proxmox returned the interface unreadably; nothing was changed")
+	}
+	settings := networkAuditSettings(req.NetworkInterfaceOptions)
+	keepAddresses(&req, before)
 	if err := pxClient.UpdateNetworkInterface(c.Context(), nodeName, ifaceName, req); err != nil {
 		return mapNamedOpError("update network interface", err)
 	}
 
-	// The client sends autostart whatever its value (networkIfaceOptionsToForm).
 	details, _ := json.Marshal(auditFields(map[string]any{
 		"node":     nodeName,
 		"iface":    ifaceName,
 		"type":     req.Type,
-		"settings": networkAuditSettings(req.NetworkInterfaceOptions),
+		"settings": settings,
 		"cleared":  req.Delete,
-	}, auditSentOf(req, "autostart"), before, pvefield.Network))
+	}, auditSentOf(req), before, pvefield.Network))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "network", fmt.Sprintf("%s/%s", nodeName, ifaceName), "interface_updated", details)
 
 	return c.JSON(fiber.Map{"status": "ok"})

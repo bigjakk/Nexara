@@ -286,17 +286,16 @@ func TestClusterObjectAuditRowsFileUnderOneKey(t *testing.T) {
 		},
 		{
 			name: "a network interface update", method: fiber.MethodPut, path: networkScope + "/:node_name/:iface",
-			target: "/networks/pve-01/vmbr0", body: `{"type":"bridge","cidr":"192.0.2.10/24","delete":["gateway"]}`,
+			target: "/networks/pve-01/vmbr0", body: `{"type":"bridge","cidr":"192.0.2.10/24","autostart":0,"delete":["gateway"]}`,
 			bind: func(q *db.Queries) Handler { return net(q).UpdateNetworkInterface },
-			// The client sends autostart whatever the body says: 0 here, and the
-			// interface started on boot.
+			// autostart 0 is sent here, and the interface started on boot.
 			replies: map[string]string{"GET /api2/json/nodes/pve-01/network/vmbr0": `{"iface":"vmbr0","type":"bridge",` +
 				`"cidr":"192.0.2.10/24","gateway":"192.0.2.1","autostart":1}`},
 			wantType: "network", wantID: "pve-01/vmbr0", wantAction: "interface_updated", wantFields: []string{"autostart", "gateway"},
 		},
 		{
-			// And one that does not, listing no autostart: 0 is what it has.
-			name: "a network interface update re-sending autostart off", method: fiber.MethodPut, path: networkScope + "/:node_name/:iface",
+			// And one that sends no autostart, which it does not list.
+			name: "a network interface update leaving autostart out", method: fiber.MethodPut, path: networkScope + "/:node_name/:iface",
 			target: "/networks/pve-01/vmbr1", body: `{"type":"bridge","cidr":"192.0.2.21/24"}`,
 			bind:     func(q *db.Queries) Handler { return net(q).UpdateNetworkInterface },
 			replies:  map[string]string{"GET /api2/json/nodes/pve-01/network/vmbr1": `{"iface":"vmbr1","type":"bridge","cidr":"192.0.2.20/24"}`},

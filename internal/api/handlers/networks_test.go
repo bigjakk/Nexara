@@ -53,7 +53,7 @@ func TestBindBody_PromotesEmbeddedNetworkOptions(t *testing.T) {
 		{"VLANID", got.VLANID, 42},
 		{"OVSTag", got.OVSTag, 100},
 		{"BridgeVLANAware", got.BridgeVLANAware, 1},
-		{"Autostart", got.Autostart, 1},
+		{"Autostart", *got.Autostart, 1},
 	}
 	for _, c := range checks {
 		if c.got != c.want {

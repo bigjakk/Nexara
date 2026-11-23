@@ -49,6 +49,10 @@ type fwRulePVE struct {
 	// in pve-firewall, only the list carries the digest: a GET of one alias
 	// (read_alias) has none, so it answers without.
 	read string
+	// iface, when set, answers a GET of .../network/{iface} (the read before an
+	// interface update); readFails makes that GET a 500. Neither is a write.
+	iface     string
+	readFails bool
 }
 
 // fwRuleWrite is one write the stand-in received: where it went, and the
@@ -67,6 +71,16 @@ func (p *fwRulePVE) serve(t *testing.T) string {
 		}
 		// r.PostForm is filled for a PUT's form body only; the query of a
 		// DELETE lands in r.URL.Query(), so the two stay apart.
+		if r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/network/") {
+			w.Header().Set("Content-Type", "application/json")
+			if p.readFails {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"data":null,"message":"interface read failed\n"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":` + p.iface + `}`))
+			return
+		}
 		if r.Method == http.MethodGet && p.read != "" {
 			w.Header().Set("Content-Type", "application/json")
 			if strings.HasSuffix(r.URL.Path, "/aliases") {

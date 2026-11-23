@@ -728,8 +728,8 @@ function toOptions(
   number("vlan-id", fields.vlanId);
   text("vlan-raw-device", fields.vlanRawDevice);
 
-  // Always sent: the form builder writes autostart unconditionally, so leaving
-  // it out of the body would bind to 0 and silently disable it.
+  // Always sent, so the checkbox is what the edit writes: a PUT that left
+  // autostart out would keep the interface's own value.
   options.autostart = flags.autostart ? 1 : 0;
   // Off is expressed by omission; clearing it on an existing bridge is
   // clearedSettings' job, matching how Proxmox's own dialog does it.

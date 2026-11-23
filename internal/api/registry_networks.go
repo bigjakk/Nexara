@@ -189,17 +189,9 @@ func networkInterfaceOptionParams() apischema.Properties {
 		"autostart": {
 			Type:     apischema.Boolean,
 			Optional: true,
-			// The one setting ALWAYS sent to Proxmox, so its default is
-			// load-bearing rather than cosmetic: networkIfaceOptionsToForm
-			// writes autostart unconditionally, and Proxmox's own checkbox
-			// spells "do not start on boot" as the explicit 0. Omitting it
-			// therefore means autostart=0 on the wire, which is what the
-			// Go zero value meant before this declaration existed — so the
-			// default states it rather than changing it.
-			Default:  false,
 			Typetext: "<boolean>",
-			Description: "Bring the interface up at boot. ALWAYS sent to Proxmox, so omitting it " +
-				"turns autostart OFF rather than leaving it as it was.",
+			Description: "Bring the interface up at boot. false is the explicit off. Omitted, an " +
+				"edit keeps what the interface has and a create leaves it off.",
 		},
 		"comments":  optString(1024, "<string>", "Free-text note stored beside the IPv4 stanza."),
 		"comments6": optString(1024, "<string>", "Free-text note stored beside the IPv6 stanza."),
@@ -378,8 +370,13 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   networkScope + "/:node_name/:iface",
-		Description: "Change a network interface. A setting left out keeps its current value; clearing " +
-			"one means naming it in delete. Lands in the pending configuration until apply runs.",
+		Description: "Change a network interface. A setting left out keeps its current value, the IPv4 and " +
+			"IPv6 addresses included (Nexara re-sends them from a read of the interface; if that read " +
+			"fails nothing is written and its error status passes through: 400 or 403, and 502 for a " +
+			"Proxmox failure). A DHCP or SLAAC family (inet dhcp, inet6 auto/dhcp) still becomes manual " +
+			"on any edit, because Proxmox sets the method from the addresses sent and has no method " +
+			"parameter. Clearing one means naming it in delete. Lands in the " +
+			"pending configuration until apply runs.",
 		Group:       "Networks",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters:  nodeParams(updateNetworkInterfaceParams()),

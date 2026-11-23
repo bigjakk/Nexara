@@ -1618,7 +1618,7 @@ request set the comment (`""` clears it) — never the comment's text.
 | GET | `/clusters/:id/networks` | List all network interfaces |
 | GET | `/clusters/:id/networks/:node` | List node network interfaces |
 | POST | `/clusters/:id/networks/:node` | Create network interface |
-| PUT | `/clusters/:id/networks/:node/:iface` | Update network interface |
+| PUT | `/clusters/:id/networks/:node/:iface` | Update network interface. A setting left out keeps its value, `autostart` and the IPv4/IPv6 addresses included (Nexara reads the interface first and re-sends the addresses; a failed read writes nothing and its error status passes through: 400 or 403, 502 for a Proxmox failure). A DHCP or SLAAC family still becomes manual on any edit, as Proxmox sets the method from the addresses sent. Clear a setting by naming it in `delete` |
 | DELETE | `/clusters/:id/networks/:node/:iface` | Delete network interface |
 | POST | `/clusters/:id/networks/:node/apply` | Apply network config |
 | POST | `/clusters/:id/networks/:node/revert` | Revert network config |

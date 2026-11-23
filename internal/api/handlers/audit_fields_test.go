@@ -62,9 +62,9 @@ func TestAuditSentChanged(t *testing.T) {
 			t.Errorf("%s: %v, want fields %q, unverified %v", tc.name, got, tc.want, tc.unverified)
 		}
 	}
-	if got := auditSentOf(proxmox.UpdateNetworkInterfaceParams{Type: "bridge"}, "autostart").values; got["autostart"] != "0" ||
+	if got := auditSentOf(proxmox.UpdateNetworkInterfaceParams{Type: "bridge"}, "mtu").values; got["mtu"] != "0" ||
 		got["type"] != "bridge" || len(got) != 2 {
-		t.Errorf("a field always sent: %v, want autostart 0 beside type", got)
+		t.Errorf("a field always sent: %v, want mtu 0 beside type", got)
 	}
 }
 

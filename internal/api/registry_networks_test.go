@@ -296,8 +296,7 @@ func TestNetworkInterfaceDeleteKeysAreAllowListed(t *testing.T) {
 }
 
 // TestNetworkInterfaceSentinelsSurvive covers the case class a format would have broken. Three values
-// must keep meaning what they always meant: autostart 0, the explicit off (Proxmox's unchecked checkbox,
-// ALWAYS written to the form); mtu 0, ovs_tag 0 and vlan-id 0, "not set", which networkIfaceOptionsToForm
+// must keep meaning what they always meant: autostart 0, the explicit off (Proxmox's unchecked checkbox); mtu 0, ovs_tag 0 and vlan-id 0, "not set", which networkIfaceOptionsToForm
 // spells by omitting the key (a Minimum of 1280 or 1 would 400 a caller who has spelled it that way since
 // the endpoint shipped); and an empty string on any text setting, also "not set" and dropped by the same
 // function (every registered apischema format rejects "", so none carries one).
@@ -324,14 +323,9 @@ func TestNetworkInterfaceSentinelsSurvive(t *testing.T) {
 		})
 	}
 
-	// And the value the handler reads back for an OMITTED autostart is the
-	// explicit off, not "absent" — because the form always carries it.
 	params, err := e.Parameters.Validate(networkParamsWith(t, e, nil))
 	if err != nil {
 		t.Fatalf("the known-good parameter set was rejected: %v", err)
-	}
-	if params.Bool("autostart") {
-		t.Error("an omitted autostart reads back as true; the form would then enable it")
 	}
 	if got := params.Int("mtu"); got != 0 {
 		t.Errorf("an omitted mtu reads back as %d, want 0 (the \"not set\" sentinel)", got)
