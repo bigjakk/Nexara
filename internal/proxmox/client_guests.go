@@ -1175,7 +1175,9 @@ func (c *Client) CreateVM(ctx context.Context, node string, params CreateVMParam
 		form.Set("ipconfig0", params.IPConfig0)
 	}
 	if params.SSHKeys != "" {
-		form.Set("sshkeys", url.QueryEscape(params.SSHKeys))
+		// Already urlencoded by the caller, as Proxmox's own GUI sends it:
+		// qemu-server unescapes it once and refuses "+" for a space.
+		form.Set("sshkeys", params.SSHKeys)
 	}
 	if params.CIType != "" {
 		form.Set("citype", params.CIType)
@@ -1295,8 +1297,8 @@ func (c *Client) CreateCT(ctx context.Context, node string, params CreateCTParam
 	if params.Memory > 0 {
 		form.Set("memory", strconv.Itoa(params.Memory))
 	}
-	if params.Swap > 0 {
-		form.Set("swap", strconv.Itoa(params.Swap))
+	if params.Swap != nil {
+		form.Set("swap", strconv.Itoa(*params.Swap))
 	}
 	if params.Cores > 0 {
 		form.Set("cores", strconv.Itoa(params.Cores))
@@ -1308,10 +1310,16 @@ func (c *Client) CreateCT(ctx context.Context, node string, params CreateCTParam
 		form.Set("password", params.Password)
 	}
 	if params.SSHKeys != "" {
-		form.Set("ssh-public-keys", url.QueryEscape(params.SSHKeys))
+		// pve-container validates the keys as given, without unescaping.
+		form.Set("ssh-public-keys", params.SSHKeys)
 	}
-	if params.Unprivileged {
-		form.Set("unprivileged", "1")
+	if params.Unprivileged != nil {
+		// 0 must be sent: a missing value makes pve-container create an
+		// unprivileged container.
+		form.Set("unprivileged", "0")
+		if *params.Unprivileged {
+			form.Set("unprivileged", "1")
+		}
 	}
 	if params.Start {
 		form.Set("start", "1")

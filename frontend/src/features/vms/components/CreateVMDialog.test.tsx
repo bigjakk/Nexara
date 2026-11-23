@@ -396,6 +396,26 @@ describe("CreateVMDialog, disk formats", () => {
   });
 });
 
+// Proxmox unescapes sshkeys once and refuses "+" for a space, so the dialog
+// sends it urlencoded the way Proxmox's own GUI does.
+describe("CreateVMDialog, SSH keys", () => {
+  it("sends the keys urlencoded", async () => {
+    const sent = captureCreate();
+    const { user, next } = await openFilledIn();
+    for (let step = 0; step < 7; step++) await next(); // up to Cloud-init
+    fireEvent.change(screen.getByLabelText("SSH public keys"), {
+      target: { value: "ssh-ed25519 AAAA user@example.com" },
+    });
+    await next();
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.sshkeys).toBe("ssh-ed25519%20AAAA%20user%40example.com");
+  });
+});
+
 // A disk or EFI disk left on "Default" was not sent at all, so the VM was made
 // without it.
 describe("CreateVMDialog, stores left unset", () => {

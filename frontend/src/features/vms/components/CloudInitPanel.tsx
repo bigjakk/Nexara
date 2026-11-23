@@ -33,6 +33,8 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
   const [nameserver, setNameserver] = useState("");
   const [searchdomain, setSearchdomain] = useState("");
   const [sshkeys, setSshkeys] = useState("");
+  // The stored value, when it did not decode and is shown as stored.
+  const [undecodable, setUndecodable] = useState<string | null>(null);
 
   // Detect cloud-init drive
   const hasCloudInit = config
@@ -57,11 +59,13 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
     setSearchdomain(
       typeof config["searchdomain"] === "string" ? config["searchdomain"] : "",
     );
+    setUndecodable(null);
     if (typeof config["sshkeys"] === "string") {
       try {
         setSshkeys(decodeURIComponent(config["sshkeys"]));
       } catch {
         setSshkeys(config["sshkeys"]);
+        setUndecodable(config["sshkeys"]);
       }
     } else {
       setSshkeys("");
@@ -77,7 +81,14 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
     if (ipconfig0) fields["ipconfig0"] = ipconfig0;
     if (nameserver) fields["nameserver"] = nameserver;
     if (searchdomain) fields["searchdomain"] = searchdomain;
-    if (sshkeys) fields["sshkeys"] = sshkeys;
+    // Proxmox takes the keys urlencoded; an emptied field removes them.
+    // Unedited, an undecodable stored value goes back as stored: encoding it
+    // again would double-escape it.
+    if (sshkeys)
+      fields["sshkeys"] =
+        sshkeys === undecodable ? sshkeys : encodeURIComponent(sshkeys);
+    else if (typeof config?.["sshkeys"] === "string")
+      fields["delete"] = "sshkeys";
 
     if (Object.keys(fields).length === 0) return;
 

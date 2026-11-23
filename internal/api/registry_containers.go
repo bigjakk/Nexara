@@ -361,14 +361,11 @@ func createCTParams() apischema.Properties {
 		},
 		"rootfs": optString(512, "<volume>", `Root filesystem spec, e.g. "store01:8" for an 8 GiB volume.`),
 
-		// Hardware. All three are forwarded only when positive (CreateCT in
-		// internal/proxmox/client_guests.go), so 0 is the same as omitting
-		// them and Proxmox's own default applies. Saying "0 disables swap"
-		// here would be a false claim rendered straight into the published
-		// API docs — clearing the field in the create dialog yields
-		// Number("") === 0, so it is reachable rather than theoretical.
+		// Hardware. memory and cores are forwarded only when positive, so 0
+		// is the same as omitting them. swap is forwarded whenever it is
+		// supplied, 0 included: left out, Proxmox gives the container 512 MiB.
 		"memory": optCount(4194304, "RAM in MiB. Omitted or 0 leaves Proxmox's default."),
-		"swap":   optCount(4194304, "Swap in MiB. Omitted or 0 leaves Proxmox's default."),
+		"swap":   optCount(4194304, "Swap in MiB. 0 means no swap; omitted leaves Proxmox's default (512 MiB)."),
 		"cores":  optCount(1024, "CPU cores. Omitted or 0 leaves Proxmox's default."),
 		"net0":   optString(512, "<name>=<value>[,<name>=<value>]", "First network device, as a Proxmox LXC net string."),
 
@@ -377,8 +374,13 @@ func createCTParams() apischema.Properties {
 		"password": optString(1024, "<password>", "Root password to set inside the container."),
 		"ssh_keys": optString(32768, "<keys>", "SSH public keys to authorize for root, one per line."),
 
-		"unprivileged": optFlag("Create an unprivileged container, which maps root inside the container to " +
-			"an unprivileged uid on the host."),
+		// Creating a privileged container needs only manage:container here, by
+		// the project owner's decision of 2026-11-23; Proxmox's own Sys.Modify
+		// check applies to the API token.
+		"unprivileged": optTristateBool("Whether the container is unprivileged, mapping root inside it to an " +
+			"unprivileged uid on the host. Omitted leaves Proxmox's default (unprivileged). false creates a " +
+			"privileged container (root is host uid 0): Proxmox requires Sys.Modify on / for the API token, and " +
+			"Nexara requires only manage:container."),
 		"start": optFlag("Start the container once it is created. Requires execute:container as well."),
 
 		// Metadata.

@@ -681,7 +681,8 @@ export function CreateVMDialog({
     // Cloud-Init
     if (ciuser) body.ciuser = ciuser;
     if (cipassword) body.cipassword = cipassword;
-    if (sshkeys) body.sshkeys = sshkeys;
+    // Proxmox takes this field urlencoded, as its own GUI sends it.
+    if (sshkeys) body.sshkeys = encodeURIComponent(sshkeys);
     if (ipconfig0) body.ipconfig0 = ipconfig0;
     if (nameserver) body.nameserver = nameserver;
     if (searchdomain) body.searchdomain = searchdomain;

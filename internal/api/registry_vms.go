@@ -1195,7 +1195,7 @@ func createVMParams() apischema.Properties {
 		// Cloud-init.
 		"ciuser":       optString(255, "<user>", "Cloud-init user to create."),
 		"cipassword":   optString(1024, "<password>", "Cloud-init password. Proxmox stores it hashed in the guest's config."),
-		"sshkeys":      optString(32768, "<keys>", "Cloud-init SSH public keys, URL-encoded as Proxmox expects."),
+		"sshkeys":      optString(32768, "<keys>", "Cloud-init SSH public keys, percent-encoded as JavaScript's encodeURIComponent does (a space is %20, never +); Proxmox refuses + and an unencoded /."),
 		"ipconfig0":    optString(512, "<ipconfig>", "Cloud-init network config for net0."),
 		"nameserver":   optString(512, "<addresses>", "Cloud-init DNS servers."),
 		"searchdomain": optString(512, "<domains>", "Cloud-init DNS search domains."),

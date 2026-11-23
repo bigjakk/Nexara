@@ -1388,12 +1388,12 @@ type CreateCTParams struct {
 	Storage      string `json:"storage,omitempty"`
 	RootFS       string `json:"rootfs,omitempty"`
 	Memory       int    `json:"memory,omitempty"`
-	Swap         int    `json:"swap,omitempty"`
+	Swap         *int   `json:"swap,omitempty"`
 	Cores        int    `json:"cores,omitempty"`
 	Net0         string `json:"net0,omitempty"`
 	Password     string `json:"password,omitempty"`
 	SSHKeys      string `json:"ssh-public-keys,omitempty"`
-	Unprivileged bool   `json:"unprivileged,omitempty"`
+	Unprivileged *bool  `json:"unprivileged,omitempty"`
 	Start        bool   `json:"start,omitempty"`
 
 	// Description / Tags / Pool / DNS

@@ -340,7 +340,7 @@ export function CreateCTDialog({
           storage: rootName,
           rootfs,
           memory: Number(memory),
-          swap: Number(swap),
+          ...(swap === "" ? {} : { swap: Number(swap) }),
           cores: Number(cores),
           net0: buildNet0(),
           password,

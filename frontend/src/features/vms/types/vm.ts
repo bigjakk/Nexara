@@ -116,7 +116,7 @@ export interface CreateCTRequest {
   storage: string;
   rootfs: string;
   memory: number;
-  swap: number;
+  swap?: number;
   cores: number;
   net0: string;
   password: string;
