@@ -825,7 +825,7 @@ func (h *ClusterHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	// else. A proxy that resolves dot segments turns a script's
 	// DELETE .../clusters/<id>/pools/.. into DELETE .../clusters/<id>, with
 	// no trailing slash for refuseTrailingSlashWrites to see — Traefik does
-	// that by default (README.md, Reverse Proxy). No such rewritten request
+	// that by default (docs/installation.md, Reverse Proxy). No such rewritten request
 	// carries the cluster's name as confirm.
 	//
 	// Its place is load-bearing on both sides. It follows the two refusals

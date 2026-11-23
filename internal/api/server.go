@@ -236,7 +236,7 @@ func New(a *nexapp.App) *Server {
 // It has to outlast the reverse proxy's own idle timeout on its connections to
 // Nexara: a proxy that reuses a connection just as Nexara closes it has sent a
 // request nobody answers, and it may not resend one that is not idempotent.
-// The proxies the README configures keep an idle upstream connection for:
+// The proxies the installation guide configures keep an idle upstream connection for:
 //
 //   - nginx: 60 s — keepalive_timeout, defaulted in
 //     ngx_http_upstream_keepalive_init_main_conf

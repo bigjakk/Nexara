@@ -36,8 +36,8 @@ import (
 // API, which the credential revocation calls. The request that matters most is the one a
 // proxy makes: Traefik resolves dot segments by default, so a script's
 // DELETE /api/v1/clusters/<id>/pools/.. reaches Nexara as DELETE /api/v1/clusters/<id>,
-// with no trailing slash for refuseTrailingSlashWrites to refuse (README.md, Reverse
-// Proxy), and no confirm.
+// with no trailing slash for refuseTrailingSlashWrites to refuse (docs/installation.md,
+// Reverse Proxy), and no confirm.
 
 // clusterDeleteEncKey encrypts the stand-in cluster's token secret. A fixture.
 const clusterDeleteEncKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -388,7 +388,7 @@ func TestClusterDeleteDoesNotTellAGuessRightFromWrong(t *testing.T) {
 }
 
 // TestAnUnresolvedDotSegmentNeverReachesThePoolOrTheCluster is what lets the
-// README say Nexara does not rely on Traefik's sanitizePath. With it off,
+// installation guide say Nexara does not rely on Traefik's sanitizePath. With it off,
 // Traefik forwards a dot segment unresolved (it still decodes %2E, so the
 // segment arrives as the dots themselves). Since v3.6 Fiber resolves it as a
 // browser does, keeping the slash a final dot segment leaves, so

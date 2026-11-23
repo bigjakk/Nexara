@@ -122,6 +122,97 @@ All configuration is via environment variables.
 
 > Compose reads `.env` only to substitute `${VAR}` references inside `docker-compose.yml` — it is **not** an env file for the container. A variable reaches Nexara only if the `nexara` service's `environment:` block passes it through, and that block names just these: `PUID`, `PGID`, `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `ENCRYPTION_KEY`, `METRICS_COLLECT_INTERVAL`, `TASK_HISTORY_RETENTION`, `NODE_MEMORY_READ_INTERVAL`, `NODE_PRESSURE_SYNC_INTERVAL`, `SNAPSHOT_SYNC_INTERVAL`, `OBJECT_OBSERVE_INTERVAL`, `NUT_POLL_INTERVAL`, `SECURE_COOKIES`, `HSTS_MAX_AGE`, `LOG_LEVEL`, `TRUSTED_PROXIES`, `PROXY_HEADER`, `WS_ALLOWED_ORIGINS`, `COMPRESSION_ENABLED`. A few more are consumed by the **compose file itself** rather than forwarded to the container — `NEXARA_VERSION` picks the image tag, `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` configure the database service and are substituted into `DATABASE_URL`, and `DATA_DIR` rewrites the volume paths — so those work as documented. **Everything remaining in this table is silently ignored in the default Docker deployment** until you add a line for it (e.g. `RESOURCE_SYNC_INTERVAL: ${RESOURCE_SYNC_INTERVAL:-5s}`) to that block, or to a `docker-compose.override.yml`. The values apply as written when you run the binary directly, except `PUID`/`PGID`, which only the container's entrypoint reads, and `DATA_DIR`, which the binary reads as the directory it keeps its own files in (its row).
 
+## Reverse Proxy
+
+Nexara serves the UI, the API and its WebSockets on one port, so a proxy needs a single route. Starting points:
+
+<details>
+<summary><strong>Nginx</strong></summary>
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name nexara.example.com;
+
+    client_max_body_size 15G;      # your largest ISO upload; Nexara sets no limit of its own
+    proxy_request_buffering off;   # stream large uploads straight through
+
+    location / {
+        proxy_pass http://127.0.0.1:80;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # WebSocket support
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 86400s;
+    }
+}
+```
+</details>
+
+<details>
+<summary><strong>Traefik</strong></summary>
+
+```yaml
+# docker-compose.override.yml
+services:
+  nexara:
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.nexara.rule=Host(`nexara.example.com`)"
+      - "traefik.http.routers.nexara.tls.certresolver=letsencrypt"
+      - "traefik.http.services.nexara.loadbalancer.server.port=8080"
+```
+</details>
+
+<details>
+<summary><strong>Caddy</strong></summary>
+
+```
+nexara.example.com {
+    reverse_proxy nexara:8080
+}
+```
+</details>
+
+### Uploads and connections
+
+- Set the proxy's maximum body size as large as your biggest ISO upload (Nexara streams uploads and sets no limit of its own), and turn request buffering off so the proxy streams them instead of spooling them to its own disk first.
+- Forward the WebSocket `Upgrade` headers, and give WebSocket connections a long read timeout.
+- Nexara closes a kept-alive connection after 3 minutes without a request. If you raise the proxy's idle timeout for its connections to Nexara, keep it under that; the nginx, Traefik and Caddy defaults (60 s, 90 s, 2 min) all are.
+
+### Client addresses
+
+Set `TRUSTED_PROXIES` to the proxy's IP or CIDR (e.g. `127.0.0.1` or `10.0.0.0/8`). Without it every request appears to come from the proxy, so the per-IP auth, refresh and general rate limiters count every client as one and throttle them together. If the proxy uses a non-standard header, also set `PROXY_HEADER`.
+
+### Paths
+
+**Do not strip or redirect trailing slashes under `/api/`.** Nexara refuses a `POST`, `PUT`, `PATCH` or `DELETE` whose path ends in `/`, because that is what a browser sends when it resolves a path segment named `.` or `..` away: a `DELETE` meant for a pool named `..` arrives as `DELETE /api/v1/clusters/<id>/`. A proxy that removes the slash turns that refused request back into the parent's `DELETE`, and so does one that answers with a redirect to the slash-less path. Browsers repeat the request at the new URL, with its `Authorization` header when the redirect stays on the same origin: a 307 or 308 keeps every method, and a 301 or 302 keeps every method but `POST`, the only one they turn into a `GET` — so a `DELETE`, `PUT` or `PATCH` follows any of the four.
+
+**Pass the path on as the client sent it.**
+
+- **nginx:** `proxy_pass` without a URI part, as above, does, provided nothing such as a `rewrite` has changed the URI first. With a URI part (even a bare `/`), or after such a change, nginx forwards its decoded, normalised copy of the path, in which a `%2F` inside a name is a path separator again. A configuration that has to rewrite can forward the original URI explicitly, as `proxy_pass http://127.0.0.1:80$request_uri;` — nginx passes a URI built from variables as it is, and `$request_uri` is the one the client sent.
+- **Caddy:** `reverse_proxy` forwards the path as sent unless a rewrite is configured.
+
+### Behind Traefik
+
+Traefik resolves `.` and `..` segments itself before it routes a request — its `sanitizePath` entry-point option, on by default — after decoding `%2E` to `.`, and a final dot segment loses its slash on the way: `DELETE /api/v1/clusters/<id>/pools/..` from a script or other non-browser client, spelled raw or as `%2E%2E`, reaches Nexara as `DELETE /api/v1/clusters/<id>`, with no slash left to refuse. (Measured by replaying Traefik v3.7.13's own path-handling code on those requests.) Nexara refuses it anyway: a cluster delete must carry `confirm` set to the cluster's name, which a request rewritten from another route never does. A browser's request meets the trailing-slash refusal above, because the browser resolves the segment itself and keeps the slash, which Traefik leaves in place.
+
+Nexara does not rely on that sanitising. With `sanitizePath` off, Traefik still decodes `%2E` but forwards the dot segment unresolved — its proxy joins the path as a string — and Nexara resolves it itself, as RFC 3986 and a browser do, keeping the slash a final dot segment leaves, so the same request meets the trailing-slash refusal with a `400`. An entry point that serves only Nexara can therefore turn it off (`entryPoints.<name>.http.sanitizePath=false`); one it shares with other services should keep whatever they need.
+
+Whatever the proxy, an API client must never send `.` or `..` as a path segment, and percent-encoding it does not help.
+
+### TLS at the proxy
+
+With TLS terminated at the proxy, Nexara sees plain HTTP:
+
+- Set `SECURE_COOKIES=always`. The `auto` default infers HTTPS from `X-Forwarded-Proto` only on a `TRUSTED_PROXIES` upstream, and warns at startup when it can't.
+- Set `WS_ALLOWED_ORIGINS=https://nexara.example.com` (exact scheme, host and port) to lock WebSocket upgrades to your own origin.
+- Leave `HSTS_MAX_AGE` at `0` and send HSTS from the proxy instead.
+
 ## First-Time Setup
 
 ### 1. Create Your Admin Account

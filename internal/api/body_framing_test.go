@@ -925,7 +925,7 @@ func TestChunkedBodyClosesTheConnectionAfterItsStreamIsReleased(t *testing.T) {
 // TestServerConfigKeepsTheBodyFramingInvariants pins the fasthttp server New builds to the configuration
 // closeConnectionsLeftMidBody and bodyMayBeLeftUnread are written for; each row says what breaks without
 // it. The timeouts are held to their reasons: the idle timeout must outlast the longest upstream idle
-// timeout of the proxies the README configures (Caddy's two minutes), the read timeout must be shorter
+// timeout of the proxies the installation guide configures (Caddy's two minutes), the read timeout must be shorter
 // than the idle one (it bounds what comes after the idle wait, never the wait), and the body timeout is
 // the operator's five minutes, which the wrapper New installs must arm before a handler runs, on every
 // request but a multipart one for the storage upload (a JSON one included) and not at all on that one.
