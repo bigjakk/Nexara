@@ -1486,7 +1486,7 @@ with are never returned.
 | POST | `/clusters/:id/access/users` | Create a Proxmox user |
 | GET | `/clusters/:id/access/users/:userid` | Get a Proxmox user |
 | PUT | `/clusters/:id/access/users/:userid` | Update a Proxmox user |
-| DELETE | `/clusters/:id/access/users/:userid` | Delete a user and every token it owns |
+| DELETE | `/clusters/:id/access/users/:userid` | Delete a user with its tokens, second factors, group memberships and ACL entries. `root@pam` is refused with **409** whatever `force` says, as Proxmox's own console refuses it |
 | GET | `/clusters/:id/access/users/:userid/tokens` | List a user's API tokens |
 | GET | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Get token metadata (never the secret) |
 | POST | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Mint an API token — returns the secret **once** |
@@ -1601,12 +1601,12 @@ request set the comment (`""` clears it) — never the comment's text.
 | GET | `/clusters/:id/ceph/rules` | List CRUSH rules |
 | POST | `/clusters/:id/ceph/pools` | Create Ceph pool. Proxmox runs this in a background worker, so it answers `202` with the task `upid` — the pool does not exist yet |
 | DELETE | `/clusters/:id/ceph/pools/:name` | Delete Ceph pool and its data. Also a background worker: `202` with the task `upid`. Proxmox refuses outright, before dispatching, if a storage still references the pool and holds disks |
-| GET | `/clusters/:id/ceph/osds/:osd_id/preflight?action=` | Redundancy verdict for a proposed OSD action (`out` by default), cross-referencing OSD counts against pool `size`/`min_size`. A pool-config read failure does not block it — the gap is flagged instead |
+| GET | `/clusters/:id/ceph/osds/:osd_id/preflight?action=` | Redundancy verdict for a proposed OSD action (`out` by default), cross-referencing OSD counts against pool `size`/`min_size`. A pool-config read failure does not block it — the gap is flagged instead. For `stop` and `restart` the answer also carries `ceph_safety` (`asked`, `safe`, `status`, `error`): Ceph's own `cmd-safety` verdict, asked of the OSD's host (the token needs `Sys.Audit` on `/`); `asked` is false for an OSD that is already down |
 | POST | `/clusters/:id/ceph/osds/:osd_id/in` | Mark OSD in |
 | POST | `/clusters/:id/ceph/osds/:osd_id/out` | Mark OSD out |
 | POST | `/clusters/:id/ceph/osds/:osd_id/start` | Start OSD daemon |
-| POST | `/clusters/:id/ceph/osds/:osd_id/stop` | Stop OSD daemon |
-| POST | `/clusters/:id/ceph/osds/:osd_id/restart` | Restart OSD daemon |
+| POST | `/clusters/:id/ceph/osds/:osd_id/stop` | Stop OSD daemon. For an OSD that is up, Ceph is asked first: **409** `ceph_not_ok_to_stop` with Ceph's text when it says no, **503** `ceph_safety_unavailable` when it could not be asked. Body `override_ceph_safety: true` proceeds anyway and is recorded in the audit entry with Ceph's verdict |
+| POST | `/clusters/:id/ceph/osds/:osd_id/restart` | Restart OSD daemon. Asked and overridden as for stop |
 | GET | `/clusters/:id/ceph/metrics` | Get Ceph historical metrics |
 | GET | `/clusters/:id/ceph/osds/metrics` | Get OSD metrics |
 | GET | `/clusters/:id/ceph/pools/metrics` | Get pool metrics |

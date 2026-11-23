@@ -612,12 +612,17 @@ func TestCephPoolNameRefusesABackslashOnBothHalves(t *testing.T) {
 // sends: an explicit `{}`. bodyValues decodes a mutating verb's body
 // whether or not the schema declares one, precisely so an undeclared
 // payload is refused — and "{}" has to stay on the right side of that
-// line, because it carries nothing to refuse.
+// line, because it carries nothing to refuse. Stop and restart declare one
+// optional flag, override_ceph_safety; the others declare nothing.
 func TestCephOSDActionsTakeNoBody(t *testing.T) {
 	for _, action := range handlers.CephOSDActions {
 		path := cephScope + "/osds/:osd_id/" + action
-		if got := len(declaredEndpoint(t, fiber.MethodPost, path).Parameters); got != 2 {
-			t.Errorf("%s declares %d parameters, want just the two path ids", action, got)
+		wantParams := 2
+		if action == "stop" || action == "restart" {
+			wantParams = 3
+		}
+		if got := len(declaredEndpoint(t, fiber.MethodPost, path).Parameters); got != wantParams {
+			t.Errorf("%s declares %d parameters, want %d", action, got, wantParams)
 		}
 		for _, body := range []string{`{}`, ``} {
 			cap := &capture{}

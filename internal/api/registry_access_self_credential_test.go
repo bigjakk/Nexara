@@ -336,3 +336,28 @@ func TestAccessGuardRefusesWithoutADatabase(t *testing.T) {
 		t.Errorf("status = %d (%q), want a 500 saying the check could not be made", status, env.Message)
 	}
 }
+
+// TestAccessDeleteRefusesRootWhateverForceSays: Proxmox's own console offers no Remove for
+// root@pam, though its API deletes the account with its second factors, tokens and ACL
+// entries. The refusal is not the self-credential override, so force=1 does not lift it.
+func TestAccessDeleteRefusesRootWhateverForceSays(t *testing.T) {
+	t.Parallel()
+	route := accessGuardedRoutes[0] // delete the user
+	for _, query := range []string{"", "?force=1"} {
+		t.Run("query "+query, func(t *testing.T) {
+			t.Parallel()
+			app, pve, store := newAccessGuardedApp(t, route)
+			target := strings.Replace(accessRoute(route.path), testAccessUserID, "root%40pam", 1) + query
+			status, env := send(t, app, authedRequest(http.MethodDelete, target))
+			if status != fiber.StatusConflict || !strings.Contains(env.Message, "root@pam") {
+				t.Fatalf("status = %d (%q), want 409 naming root@pam", status, env.Message)
+			}
+			if sent := pve.requests(); len(sent) != 0 {
+				t.Errorf("the refused request reached Proxmox: %+v", sent)
+			}
+			if rows := store.auditRows(); len(rows) != 0 {
+				t.Errorf("the refused request wrote %d audit row(s)", len(rows))
+			}
+		})
+	}
+}

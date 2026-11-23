@@ -18,6 +18,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/crypto"
@@ -216,12 +217,23 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 
 	clusterOnly := apischema.Properties{"cluster_id": apischema.StdOption("cluster-id")}
 	app := fiber.New()
-	app.Use(func(c fiber.Ctx) error { SetProxmoxCacheLocal(c, cache); return c.Next() })
+	app.Use(func(c fiber.Ctx) error {
+		SetProxmoxCacheLocal(c, cache)
+		c.Locals("user_id", uuid.New()) // AuditLog records only for a signed-in actor
+		return c.Next()
+	})
 	base := "/api/v1/clusters/:cluster_id/ceph"
 	app.Get(base+"/status", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.GetStatus))
 	app.Get(base+"/osds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListOSDs))
 	app.Delete(base+"/pools/:pool_name", withRequestParams(t, cephPoolNameMirror(t),
 		[]string{"cluster_id", "pool_name"}, h.DeletePool))
+	osdAction := compiledMirror(t, apischema.Properties{
+		"cluster_id":           apischema.StdOption("cluster-id"),
+		"osd_id":               {Type: apischema.Integer},
+		"override_ceph_safety": {Type: apischema.Boolean, Optional: true},
+	})
+	app.Post(base+"/osds/:osd_id/stop", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.StopOSD))
+	app.Post(base+"/osds/:osd_id/restart", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.RestartOSD))
 	return app, cluster.ID
 }
 
@@ -405,5 +417,127 @@ func TestCephStatusRemembersAClusterWithoutCeph(t *testing.T) {
 		if _, body := cephCall(t, app, http.MethodGet, target); !strings.Contains(body, "binary not installed") || requests.Load() != want.requests {
 			t.Errorf("after %v: %s in %d requests, want not installed in %d", want.after, body, requests.Load(), want.requests)
 		}
+	}
+}
+
+// cephAuditDBTX is cephNodesDBTX that also keeps the audit rows written.
+type cephAuditDBTX struct {
+	cephNodesDBTX
+	captured *captureDBTX
+}
+
+func (d cephAuditDBTX) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	return d.captured.Exec(ctx, sql, args...)
+}
+
+// Proxmox's console asks Ceph before a stop; Nexara asks before a stop and a restart, and
+// without override_ceph_safety refuses on a "not safe" (409) or an unanswered question (503)
+// before anything is sent to the daemon. With the flag the action is dispatched and audited
+// with Ceph's verdict. A "safe" answer (PVE 8 sends 1/0, not a boolean) needs no flag and
+// leaves no override in the audit.
+func TestOSDStopAndRestartRefusedWhenCephSaysNo(t *testing.T) {
+	t.Parallel()
+	const (
+		tree   = `{"root":{"type":"root","children":[{"type":"host","name":"pve-01","children":[{"type":"osd","id":1,"name":"osd.1","status":"up","in":1}]}]}}`
+		unsafe = `{"safe":0,"status":"Error EBUSY: 12 PGs would become inactive"}`
+		safe   = `{"safe":1}`
+	)
+	for _, tt := range []struct {
+		action, name string
+		safety       string // the cmd-safety reply; "" is an unanswered question
+		wantStatus   int    // without the flag
+		wantText     string
+	}{
+		{"stop", "not safe", unsafe, http.StatusConflict, "12 PGs would become inactive"},
+		{"restart", "not safe", unsafe, http.StatusConflict, "12 PGs would become inactive"},
+		{"stop", "unanswered", "", http.StatusServiceUnavailable, "could not be asked"},
+		{"restart", "unanswered", "", http.StatusServiceUnavailable, "could not be asked"},
+		{"stop", "safe", safe, http.StatusOK, ""},
+	} {
+		t.Run(tt.action+" "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			actPath := "/api2/json/nodes/pve-01/ceph/" + tt.action
+			for _, override := range []bool{false, true} {
+				srv := httptest.NewUnstartedServer(nil)
+				reply := map[string]string{
+					"/api2/json/nodes/pve-01/ceph/osd": tree,
+					actPath:                            `"UPID:pve-01:0000:0000:0000:srvstop:osd.1:user@pam:"`,
+				}
+				if tt.safety != "" {
+					reply["/api2/json/nodes/pve-01/ceph/cmd-safety"] = tt.safety
+				}
+				member := cephMember(t, srv, reply)
+				srv.Start()
+				captured := &captureDBTX{}
+				nodes := []db.Node{{Name: "pve-01", Status: "online"}}
+				app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+					h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+				})
+				target := "/api/v1/clusters/" + clusterID.String() + "/ceph/osds/1/" + tt.action
+				body := `{}`
+				if override {
+					body = `{"override_ceph_safety":true}`
+				}
+				req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+				if err != nil {
+					t.Fatalf("app.Test: %v", err)
+				}
+				text, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				sent := slices.Contains(member.seen(), actPath)
+				audits := captured.auditInserts(t)
+
+				if tt.wantStatus == http.StatusOK {
+					if resp.StatusCode != http.StatusOK || !sent || len(audits) != 1 ||
+						strings.Contains(string(audits[0].Details), "ceph_safety_override") {
+						t.Errorf("safe (override=%v): %d %s, sent=%v, audits=%v; want dispatched, one audit row, no override", override, resp.StatusCode, text, sent, audits)
+					}
+					continue
+				}
+				if !override {
+					if resp.StatusCode != tt.wantStatus || !strings.Contains(string(text), tt.wantText) || !strings.Contains(string(text), CephSafetyAPIHint) || sent {
+						t.Errorf("refused: %d %s, daemon action sent=%v; want %d with %q and nothing sent",
+							resp.StatusCode, text, sent, tt.wantStatus, tt.wantText)
+					}
+					continue
+				}
+				if resp.StatusCode != http.StatusOK || !sent || len(audits) != 1 ||
+					!strings.Contains(string(audits[0].Details), `"ceph_safety_override":true`) {
+					t.Errorf("override: %d %s, sent=%v, audits=%v; want 200, dispatched, one audit row marked as an override",
+						resp.StatusCode, text, sent, audits)
+				}
+			}
+		})
+	}
+}
+
+// An override whose dispatch Proxmox then refuses is still recorded, as its own action: the
+// success name would read as a stop that happened and explain an unrelated OSD going down.
+func TestOSDOverrideWithFailedDispatchIsAuditedAsFailed(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewUnstartedServer(nil)
+	cephMember(t, srv, map[string]string{
+		"/api2/json/nodes/pve-01/ceph/osd":        `{"root":{"type":"root","children":[{"type":"host","name":"pve-01","children":[{"type":"osd","id":1,"name":"osd.1","status":"up","in":1}]}]}}`,
+		"/api2/json/nodes/pve-01/ceph/cmd-safety": `{"safe":0,"status":"no"}`,
+	}) // the daemon action itself is unanswered: 595
+	srv.Start()
+	captured := &captureDBTX{}
+	nodes := []db.Node{{Name: "pve-01", Status: "online"}}
+	app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+		h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/clusters/"+clusterID.String()+"/ceph/osds/1/stop",
+		strings.NewReader(`{"override_ceph_safety":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	_ = resp.Body.Close()
+	audits := captured.auditInserts(t)
+	if resp.StatusCode < 400 || len(audits) != 1 || audits[0].Action != "osd_stop_failed" {
+		t.Errorf("status %d, audits %v; want an error and exactly one osd_stop_failed row", resp.StatusCode, audits)
 	}
 }

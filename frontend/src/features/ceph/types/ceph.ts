@@ -83,6 +83,19 @@ export interface CephOSDPreflight {
   max_pool_min_size: number;
   pools: CephPoolConstraint[];
   warnings: string[];
+  /** Ceph's own verdict on stopping the OSD; present for stop and restart. */
+  ceph_safety?: CephSafetyReport;
+}
+
+/** What asking Ceph "is it safe to stop this OSD" came to. */
+export interface CephSafetyReport {
+  /** False when no question was put: the OSD is already down. */
+  asked: boolean;
+  safe: boolean;
+  /** Ceph's text, the reason an action is not safe. */
+  status?: string;
+  /** Set when Ceph could not be asked. */
+  error?: string;
 }
 
 export interface CephOSDActionResponse {

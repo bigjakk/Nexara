@@ -674,6 +674,14 @@ func (h *AccessHandler) DeleteUser(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	// Proxmox's own GUI offers no Remove for root@pam, though its API accepts the
+	// delete and drops root's second factors, tokens, groups and ACL entries with
+	// it. Refused whatever force says: force is the self-credential override.
+	if userid == rootUser {
+		return fiber.NewError(fiber.StatusConflict,
+			"root@pam cannot be deleted from Nexara. Proxmox's own console does not offer it either: "+
+				"it erases the account's second factors, API tokens, group memberships and ACL entries.")
+	}
 	force := p.Bool("force")
 	if err := h.guardSelfCredential(c, clusterID, userid, "", force); err != nil {
 		return err

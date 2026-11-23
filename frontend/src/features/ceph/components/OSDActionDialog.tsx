@@ -7,12 +7,45 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
+import { useState } from "react";
+import { ApiClientError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { useCephOSDAction, useCephOSDPreflight } from "../api/ceph-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import type { CephOSD, CephOSDAction, CephOSDPreflight } from "../types/ceph";
+import type {
+  CephOSD,
+  CephOSDAction,
+  CephOSDPreflight,
+  CephSafetyReport,
+} from "../types/ceph";
+
+/** The slugs of the 409 and 503 a stop or restart answers Ceph's verdict with (handlers.CephNotOKToStopCode, CephSafetyUnavailableCode). */
+const CEPH_SAFETY_REFUSALS = new Set([
+  "ceph_not_ok_to_stop",
+  "ceph_safety_unavailable",
+]);
+
+/** The API hint the server ends a refusal with; the dialog has its own wording. */
+export const API_HINT =
+  " Nothing was done; override_ceph_safety=true proceeds anyway.";
+
+function refusalText(err: Error): string {
+  return err.message.endsWith(API_HINT)
+    ? err.message.slice(0, -API_HINT.length)
+    : err.message;
+}
+
+/** Whether Ceph's verdict stands in the way: it said no, or could not be asked. */
+function cephObjects(safety: CephSafetyReport | undefined): boolean {
+  return (
+    safety !== undefined &&
+    safety.asked &&
+    (safety.error !== undefined || !safety.safe)
+  );
+}
 
 interface OSDActionDialogProps {
   clusterId: string;
@@ -101,13 +134,42 @@ function OSDActionDialogContent({
   const osdName = osd.name || `osd.${String(osd.id)}`;
   const assessment = preflight.data;
   const critical = assessment?.severity === "critical";
+  // Ceph's own answer gates stop and restart: until the operator says they
+  // understand, only the override path is offered. A refusal at click time (the
+  // state changed after the pre-flight) opens the same path.
+  const [understood, setUnderstood] = useState(false);
+  const [refusedByServer, setRefusedByServer] = useState(false);
+  const needsOverride = cephObjects(assessment?.ceph_safety) || refusedByServer;
 
-  function handleConfirm() {
-    settle(osdAction.mutateAsync({ clusterId, osdId: osd.id, action }), {
-      action: copy.title.replace("%s", osdName),
-      onSuccess: onClose,
-      onError: () => undefined, // shown below from the mutation's state
-    });
+  function handleConfirm(overrideCephSafety: boolean) {
+    settle(
+      osdAction.mutateAsync({
+        clusterId,
+        osdId: osd.id,
+        action,
+        overrideCephSafety,
+      }),
+      {
+        action: copy.title.replace("%s", osdName),
+        // Said without the API hint: nothing is open to answer with a prompt.
+        lateFailure: (err) =>
+          err instanceof ApiClientError &&
+          CEPH_SAFETY_REFUSALS.has(err.body.error)
+            ? `${copy.title.replace("%s", osdName)} was refused, and nothing was changed: ${refusalText(err)} Do it again and tick the box to go ahead anyway.`
+            : undefined,
+        onSuccess: onClose,
+        onError: (err) => {
+          // Kept once seen: the retry clears the mutation's error, and the
+          // override must stay on offer while it is in flight.
+          if (
+            err instanceof ApiClientError &&
+            CEPH_SAFETY_REFUSALS.has(err.body.error)
+          ) {
+            setRefusedByServer(true);
+          }
+        }, // the message is shown below from the mutation's state
+      },
+    );
   }
 
   function handleOpenChange(next: boolean) {
@@ -141,12 +203,33 @@ function OSDActionDialogContent({
             </div>
           )}
 
+          {assessment?.ceph_safety && !refusedByServer && (
+            <CephSafetyNotice safety={assessment.ceph_safety} />
+          )}
+
           {assessment && <PreflightSummary assessment={assessment} />}
 
           {osdAction.isError && (
             <p className="text-sm text-destructive">
-              {osdAction.error.message}
+              {refusalText(osdAction.error)}
             </p>
+          )}
+
+          {needsOverride && (
+            <label className="flex items-start gap-2 text-sm">
+              <Checkbox
+                checked={understood}
+                onCheckedChange={(next) => {
+                  setUnderstood(next === true);
+                }}
+                disabled={osdAction.isPending}
+                className="mt-0.5"
+              />
+              <span>
+                I understand Ceph does not confirm this is safe, and want to{" "}
+                {copy.verb.toLowerCase()} it anyway.
+              </span>
+            </label>
           )}
         </div>
 
@@ -162,18 +245,64 @@ function OSDActionDialogContent({
             variant={
               (assessment?.disruptive ?? true) ? "destructive" : "default"
             }
-            onClick={handleConfirm}
-            disabled={osdAction.isPending}
+            onClick={() => {
+              handleConfirm(false);
+            }}
+            disabled={osdAction.isPending || needsOverride}
           >
-            {osdAction.isPending
+            {osdAction.isPending && !needsOverride
               ? "Working..."
-              : critical
+              : critical && !needsOverride
                 ? `${copy.verb} anyway`
                 : copy.verb}
           </Button>
+          {needsOverride && (
+            <Button
+              variant="destructive"
+              onClick={() => {
+                handleConfirm(true);
+              }}
+              disabled={osdAction.isPending || !understood}
+            >
+              {osdAction.isPending ? "Working..." : `${copy.verb} anyway`}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function CephSafetyNotice({ safety }: { safety: CephSafetyReport }) {
+  if (!safety.asked) return null;
+  if (safety.error !== undefined) {
+    return (
+      <div className="rounded-[8px] bg-amber-500/10 px-3.5 py-3 text-sm">
+        <div className="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-400">
+          <AlertTriangle className="h-4 w-4" />
+          Ceph could not be asked
+        </div>
+        <p className="mt-1 text-muted-foreground">{safety.error}</p>
+      </div>
+    );
+  }
+  if (!safety.safe) {
+    return (
+      <div className="rounded-[8px] bg-destructive/10 px-3.5 py-3 text-sm">
+        <div className="flex items-center gap-2 font-medium text-destructive">
+          <ShieldAlert className="h-4 w-4" />
+          Ceph says this is not safe
+        </div>
+        <p className="mt-1 text-muted-foreground">
+          {safety.status ?? "Ceph reports it is not safe."}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <p className="text-sm text-muted-foreground">
+      Ceph reports it is safe to stop this OSD.
+    </p>
   );
 }
 

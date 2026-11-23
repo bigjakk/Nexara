@@ -215,6 +215,8 @@ interface OSDActionParams {
   clusterId: string;
   osdId: number;
   action: CephOSDAction;
+  /** Stop and restart only: go ahead although Ceph says it is not safe, or could not be asked. */
+  overrideCephSafety?: boolean;
 }
 
 export function useCephOSDAction() {
@@ -222,10 +224,15 @@ export function useCephOSDAction() {
 
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: ({ clusterId, osdId, action }: OSDActionParams) =>
+    mutationFn: ({
+      clusterId,
+      osdId,
+      action,
+      overrideCephSafety,
+    }: OSDActionParams) =>
       apiClient.post<CephOSDActionResponse>(
         apiPath`/api/v1/clusters/${clusterId}/ceph/osds/${osdId}/${action}`,
-        {},
+        overrideCephSafety === true ? { override_ceph_safety: true } : {},
       ),
     onSuccess: (data, variables) => {
       const invalidate = () =>

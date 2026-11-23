@@ -142,7 +142,7 @@
     "state": "State",
     "groups": "Groups",
     "deleteTitle": "Delete {{name}}?",
-    "deleteDescription": "This removes the Proxmox user and every API token it owns. Anything authenticating with one of those tokens loses access immediately, and the secrets cannot be recovered. This cannot be undone.",
+    "deleteDescription": "This removes the Proxmox user together with its second factors, its group memberships, its ACL entries and every API token it owns. Anything authenticating with one of those tokens loses access immediately, and the secrets cannot be recovered. This cannot be undone.",
     "deleteUser": "Delete user",
     "deleteConflictTitle": "Deleting this user can cut off Nexara's access",
     "email": "Email",

@@ -354,3 +354,33 @@ func TestFlexBool_ProxmoxShapes(t *testing.T) {
 		}
 	}
 }
+
+// A stop that removes a serving OSD from a host that has others leaves the host count
+// alone, yet on a cluster that is already degraded it is no longer free: it is graded.
+func TestEvaluateOSDPreflight_StopOnDegradedClusterWarnsEvenWhenTheHostKeepsAnOSD(t *testing.T) {
+	t.Parallel()
+	osds := []cephOSDResponse{
+		{ID: 0, Name: "osd.0", Host: "pve1", Up: 1, In: 1, Status: "up"},
+		{ID: 1, Name: "osd.1", Host: "pve1", Up: 1, In: 1, Status: "up"},
+		{ID: 2, Name: "osd.2", Host: "pve2", Up: 0, In: 1, Status: "down"},
+		{ID: 3, Name: "osd.3", Host: "pve2", Up: 1, In: 1, Status: "up"},
+	}
+	pf := evaluateOSDPreflight(0, "stop", osds, size3Pool(), false)
+	if pf.Severity != cephPreflightWarning || !strings.Contains(strings.Join(pf.Warnings, "\n"), "already degraded") {
+		t.Errorf("severity = %q, warnings = %#v, want a warning that the cluster is already degraded", pf.Severity, pf.Warnings)
+	}
+}
+
+// A healthy single-host cluster (OSD failure domain) loses no host by a stop, so the
+// absolute min_size grading does not run: it is ok, not critical.
+func TestEvaluateOSDPreflight_StopOnHealthySingleHostIsOK(t *testing.T) {
+	t.Parallel()
+	osds := []cephOSDResponse{
+		{ID: 0, Name: "osd.0", Host: "pve1", Up: 1, In: 1, Status: "up"},
+		{ID: 1, Name: "osd.1", Host: "pve1", Up: 1, In: 1, Status: "up"},
+		{ID: 2, Name: "osd.2", Host: "pve1", Up: 1, In: 1, Status: "up"},
+	}
+	if pf := evaluateOSDPreflight(0, "stop", osds, size3Pool(), false); pf.Severity != cephPreflightOK {
+		t.Errorf("severity = %q, warnings = %#v, want ok", pf.Severity, pf.Warnings)
+	}
+}

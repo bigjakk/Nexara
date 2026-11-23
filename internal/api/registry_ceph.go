@@ -46,6 +46,15 @@ func osdParams(extra apischema.Properties) apischema.Properties {
 	}, extra)
 }
 
+// cephSafetyDescription is the stop and restart routes' text. The question goes to
+// the OSD's host, as Proxmox's console does before a stop.
+func cephSafetyDescription(verb string) string {
+	return verb + " an OSD's daemon on its own host. For an OSD that is up, Ceph is asked first " +
+		"(GET /nodes/{host}/ceph/cmd-safety, needing Sys.Audit on /): a \"not safe\" answer is refused with 409 " +
+		"ceph_not_ok_to_stop and Ceph's text, a question that could not be put with 503 ceph_safety_unavailable, " +
+		"and override_ceph_safety=true proceeds anyway. A down OSD is not asked."
+}
+
 // cephPoolNameParam is a Ceph pool name as a PATH parameter.
 //
 // The rule is the catalogue's ceph-pool-name, shared with the create body
@@ -172,7 +181,9 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Method: fiber.MethodGet,
 		Path:   cephScope + "/osds/:osd_id/preflight",
 		Description: "Assess what a lifecycle action would cost this OSD's cluster in redundancy. " +
-			"Advisory only — the action endpoints never consult it.",
+			"The redundancy verdict is advisory and never refuses an action. For stop and restart the answer " +
+			"also carries ceph_safety: Ceph's own cmd-safety verdict on stopping an OSD that is up, which the " +
+			"stop and restart endpoints ask themselves and refuse on until override_ceph_safety is sent.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("view", "ceph"),
 		Parameters: osdParams(apischema.Properties{
@@ -202,16 +213,26 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		{"/in", "Mark an OSD in, returning it to the CRUSH map. Applied immediately; no task is spawned.", h.SetOSDIn},
 		{"/out", "Mark an OSD out, draining its data onto the rest of the cluster. Applied immediately; no task is spawned.", h.SetOSDOut},
 		{"/start", "Start an OSD's daemon on its own host.", h.StartOSD},
-		{"/stop", "Stop an OSD's daemon on its own host.", h.StopOSD},
-		{"/restart", "Restart an OSD's daemon on its own host.", h.RestartOSD},
+		{"/stop", cephSafetyDescription("Stop"), h.StopOSD},
+		{"/restart", cephSafetyDescription("Restart"), h.RestartOSD},
 	} {
+		var extra apischema.Properties
+		if r.suffix == "/stop" || r.suffix == "/restart" {
+			extra = apischema.Properties{"override_ceph_safety": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Typetext: "<boolean>",
+				Description: "Proceed although Ceph says it is not safe, or could not be asked. " +
+					"Recorded in the audit entry with Ceph's verdict.",
+			}}
+		}
 		reg.Register(Endpoint{
 			Method:      fiber.MethodPost,
 			Path:        cephScope + "/osds/:osd_id" + r.suffix,
 			Description: r.description,
 			Group:       "Ceph",
 			Permissions: clusterCheck("manage", "ceph"),
-			Parameters:  osdParams(nil),
+			Parameters:  osdParams(extra),
 			Handler:     r.handler,
 		})
 	}

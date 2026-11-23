@@ -309,7 +309,8 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 		Method: fiber.MethodDelete,
 		Path:   accessScope + "/users/:userid",
 		Description: "Delete a Proxmox user and, with it, every API token it owns. Deleting the account " +
-			"Nexara authenticates with requires ?force=true.",
+			"Nexara authenticates with requires ?force=true. root@pam is refused with 409 whatever force says, " +
+			"as Proxmox's own console refuses it.",
 		Group:       "Proxmox Access Control",
 		Permissions: accessManage(),
 		Parameters:  accessUserParams(apischema.Properties{"force": accessForceParam("the account")}),

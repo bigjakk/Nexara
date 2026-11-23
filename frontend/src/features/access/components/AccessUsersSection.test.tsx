@@ -1456,3 +1456,29 @@ describe("a confirmation held while its request is in flight", () => {
     },
   );
 });
+
+describe("the Delete button", () => {
+  it("is not offered for root@pam, which Proxmox's own console does not delete either, and is for another account", async () => {
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === USERS_URL
+          ? [
+              { userid: "root@pam", enable: true },
+              { userid: OTHER, enable: true },
+            ]
+          : [],
+      ),
+    );
+    renderSection();
+
+    expect(
+      await screen.findByRole("button", { name: `Delete ${OTHER}` }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Edit root@pam" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete root@pam" }),
+    ).not.toBeInTheDocument();
+  });
+});

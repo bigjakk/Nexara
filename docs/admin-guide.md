@@ -603,6 +603,8 @@ and a separated token holds only the permissions granted to the token itself, an
 never more than its user holds, so turning separation on can only take
 permissions away.
 
+`root@pam` is the exception: it has no Delete button, and a `DELETE` for it is refused with 409 whatever `force` says. Proxmox's own console offers no Remove for it either, and deleting it erases its second factors, API tokens, group memberships and ACL entries. Edit is still offered.
+
 It warns rather than blocking outright: an operator rotating credentials by hand
 has a legitimate reason to do exactly this, and a hard block would just send them
 to the Proxmox UI to do it less safely. Append `?force=true` to proceed. A
@@ -1100,7 +1102,7 @@ A cluster's **Ceph** tab needs `view:ceph` to read and `manage:ceph` to change a
 - **Monitors**, and **CephFS** when there is one — read-only
 - **History**
 
-**Before a daemon stops or an OSD goes out,** Nexara shows the hosts serving data, the OSDs up and in, and each pool's redundancy, and warns *Redundancy will be reduced* or *This can stall guest I/O*, in which case the button reads "… anyway". This assumes host-level failure domains. It advises and never blocks, and reads **Safety check unavailable** when it cannot be worked out.
+**Before a daemon stops or an OSD goes out,** Nexara shows the hosts serving data, the OSDs up and in, and each pool's redundancy, and warns *Redundancy will be reduced* or *This can stall guest I/O*, in which case the button reads "… anyway". This assumes host-level failure domains. That redundancy assessment advises and never blocks, and reads **Safety check unavailable** when it cannot be worked out. **Stop** and **Restart** of an OSD that is up also ask Ceph itself whether it is safe, as Proxmox does before a stop (the API token needs `Sys.Audit` on `/`). When Ceph says no, or cannot be asked (no active manager, say), the plain button is disabled; tick *I understand…* and use **Stop anyway** / **Restart anyway**, which is recorded in the audit log with Ceph's answer. An OSD that is already down is not asked.
 
 **While a node is down,** the tab keeps reading through the others. A read that the cluster's API address cannot pass on to the node it asked is asked once more of each other node. When the node behind the API URL is the one down, a read that finds it gone — refused at once, or silent for 10 seconds — is repeated once through the node Nexara switches to (see [When the Node Behind the API URL Is Down](#when-the-node-behind-the-api-url-is-down)). Changes are never retried: a pool or OSD action that cannot reach its node fails and says so.
 

@@ -951,6 +951,44 @@ func (c *Client) CephServiceAction(ctx context.Context, node, service, action st
 	return upid, nil
 }
 
+// CephSafety is Ceph's answer to "is it safe to stop this daemon".
+type CephSafety struct {
+	// Safe is Ceph's own verdict (its "ok-to-stop" returned 0).
+	// A FlexBool: pve-manager before 9.1.18 sends 1/0, not a JSON boolean.
+	Safe FlexBool `json:"safe"`
+	// Status is Ceph's text, the reason an action is not safe; empty when Ceph
+	// sent none.
+	Status string `json:"status,omitempty"`
+}
+
+// CephCmdSafety asks GET /nodes/{node}/ceph/cmd-safety whether stopping a
+// daemon is safe, as Proxmox's own console does before a Stop. The API takes
+// only stop and destroy, so a restart is asked as a stop. It needs Sys.Audit on
+// "/" and a reachable active manager, and node must be the daemon's host.
+func (c *Client) CephCmdSafety(ctx context.Context, node, service, id, action string) (CephSafety, error) {
+	if err := validateNodeName(node); err != nil {
+		return CephSafety{}, err
+	}
+	if service != "osd" && service != "mon" && service != "mds" {
+		return CephSafety{}, fmt.Errorf("invalid ceph service type %q", service)
+	}
+	if action != "stop" && action != "destroy" {
+		return CephSafety{}, fmt.Errorf("invalid ceph safety action %q", action)
+	}
+	if !cephServicePattern.MatchString(service + "." + id) {
+		return CephSafety{}, fmt.Errorf("invalid ceph service id %q", id)
+	}
+	q := url.Values{}
+	q.Set("service", service)
+	q.Set("id", id)
+	q.Set("action", action)
+	var out CephSafety
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/ceph/cmd-safety?"+q.Encode(), &out); err != nil {
+		return CephSafety{}, fmt.Errorf("ceph cmd-safety %s.%s on %s: %w", service, id, node, err)
+	}
+	return out, nil
+}
+
 // cephServicePattern mirrors the Proxmox API's own `service` parameter format,
 // e.g. "osd.3", "mon.pve1". An unqualified type ("osd") would target every
 // daemon of that type on the node, so the id suffix is required here.

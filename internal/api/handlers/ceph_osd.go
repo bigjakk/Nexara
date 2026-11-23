@@ -1,10 +1,15 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -67,11 +72,12 @@ type cephPoolConstraint struct {
 	MinSize  int    `json:"min_size"`
 }
 
-// cephOSDPreflight is the advisory safety assessment for a disruptive OSD
-// action. It is deliberately advisory only: the action endpoints do not consult
-// it and never refuse on its basis. Operators of small or unusual clusters
-// routinely need to do things this assessment flags, so the contract is
-// "show the cost, then let them confirm" rather than a hard block.
+// cephOSDPreflight is the advisory redundancy assessment for a disruptive OSD
+// action. Its own severity never refuses anything: operators of small or unusual
+// clusters routinely need to do things it flags, so the contract is "show the
+// cost, then let them confirm". Ceph's own answer (CephSafety) is different: the
+// stop and restart endpoints ask it themselves and refuse on a "not safe" until
+// the request carries override_ceph_safety.
 type cephOSDPreflight struct {
 	OSDID  int    `json:"osd_id"`
 	Action string `json:"action"`
@@ -91,6 +97,69 @@ type cephOSDPreflight struct {
 	MaxPoolMinSize int                  `json:"max_pool_min_size"`
 	Pools          []cephPoolConstraint `json:"pools"`
 	Warnings       []string             `json:"warnings"`
+
+	// CephSafety is Ceph's own verdict on a stop or restart, present for those
+	// two actions only.
+	CephSafety *cephSafetyReport `json:"ceph_safety,omitempty"`
+}
+
+// cephSafetyReport is what asking Ceph "is it safe to stop this OSD" came to.
+type cephSafetyReport struct {
+	// Asked is false when no question was put: the OSD is already down, so
+	// stopping it costs nothing and restarting it is the remedy.
+	Asked bool `json:"asked"`
+	// Safe and Status are Ceph's answer, meaningful when Asked and Error is empty.
+	Safe   bool   `json:"safe"`
+	Status string `json:"status,omitempty"`
+	// Error says Ceph could not be asked (no active manager, no Sys.Audit, the
+	// host unreachable). Never Proxmox's own text.
+	Error string `json:"error,omitempty"`
+}
+
+// cephSafetyTimeout bounds the question: cmd-safety waits on the active manager.
+const cephSafetyTimeout = 10 * time.Second
+
+const (
+	// CephNotOKToStopCode and CephSafetyUnavailableCode are the error slugs the
+	// stop and restart routes answer with, so the SPA can offer its override.
+	CephNotOKToStopCode       = "ceph_not_ok_to_stop"
+	CephSafetyUnavailableCode = "ceph_safety_unavailable"
+)
+
+// CephSafetyAPIHint ends both refusals; the SPA strips it (OSDActionDialog's
+// API_HINT) and words the override itself.
+const CephSafetyAPIHint = " Nothing was done; override_ceph_safety=true proceeds anyway."
+
+// slugError is a fiber error that names its own envelope slug (errorHandler
+// reads it through ErrorSlug).
+type slugError struct {
+	err  *fiber.Error
+	slug string
+}
+
+func (e slugError) Error() string     { return e.err.Message }
+func (e slugError) Unwrap() error     { return e.err }
+func (e slugError) ErrorSlug() string { return e.slug }
+
+// askCephSafety asks the OSD's host whether stopping it is safe. Only an OSD
+// that is up and being stopped or restarted is asked: a down one costs nothing
+// to stop, and restarting it is the remedy. The API's action enum is stop and
+// destroy, so a restart is asked as the stop it begins with.
+func askCephSafety(ctx context.Context, client *proxmox.Client, node string, osd cephOSDResponse, action string) cephSafetyReport {
+	// Skipped only for an OSD KNOWN to be down or destroyed: a missing or
+	// unrecognised status (it is omitempty) is asked, not read as down.
+	if (action != "stop" && action != "restart") || osd.Status == "down" || osd.Status == "destroyed" {
+		return cephSafetyReport{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, cephSafetyTimeout)
+	defer cancel()
+	verdict, err := client.CephCmdSafety(ctx, node, "osd", strconv.Itoa(osd.ID), "stop")
+	if err != nil {
+		slog.Warn("ceph cmd-safety could not be asked", "node", node, "osd", osd.ID, "error", err)
+		return cephSafetyReport{Asked: true, Error: "Ceph could not be asked whether this is safe " +
+			"(no active manager, the host unreachable, or the API token lacking Sys.Audit on /)."}
+	}
+	return cephSafetyReport{Asked: true, Safe: bool(verdict.Safe), Status: verdict.Status}
 }
 
 // GetOSDPreflight handles
@@ -127,7 +196,21 @@ func (h *CephHandler) GetOSDPreflight(c fiber.Ctx, p *apischema.Params) error {
 		})
 	}
 
-	return c.JSON(evaluateOSDPreflight(osdID, action, octx.osds, constraints, poolErr != nil))
+	pf := evaluateOSDPreflight(osdID, action, octx.osds, constraints, poolErr != nil)
+	if action == "stop" || action == "restart" {
+		var report cephSafetyReport
+		if node, nodeErr := h.daemonNode(c, clusterID, octx.target); nodeErr != nil {
+			report = cephSafetyReport{Asked: true, Error: nodeErr.Error()}
+			var fe *fiber.Error
+			if errors.As(nodeErr, &fe) {
+				report.Error = fe.Message
+			}
+		} else {
+			report = askCephSafety(c.Context(), octx.client, node, octx.target, action)
+		}
+		pf.CephSafety = &report
+	}
+	return c.JSON(pf)
 }
 
 // evaluateOSDPreflight projects the cluster's redundancy state forward across
@@ -187,8 +270,10 @@ func evaluateOSDPreflight(osdID int, action string, osds []cephOSDResponse, pool
 	// daemon that is already out — the second step of the ordinary
 	// drain-then-swap-the-disk path — costs no redundancy, and must not inherit
 	// the alarm for degradation it did not cause. An advisory check that cries
-	// wolf on the safe steps gets clicked through on the dangerous one.
-	if !pf.Disruptive || pf.HostsServingAfter >= pf.HostsServing {
+	// wolf on the safe steps gets clicked through on the dangerous one. Only an
+	// action that removes no serving OSD is exempt: one that removes a serving
+	// OSD from a host that has others still costs redundancy the host count hides.
+	if !pf.Disruptive || pf.OSDsServingAfter >= pf.OSDsServing {
 		return pf
 	}
 
@@ -198,7 +283,11 @@ func evaluateOSDPreflight(osdID int, action string, osds []cephOSDResponse, pool
 		poolsUnavailable = true
 	}
 
+	// The absolute host-count grading applies only when the host count drops:
+	// an OSD-domain cluster on one host would otherwise grade every stop critical.
+	hostsDrop := pf.HostsServingAfter < pf.HostsServing
 	switch {
+	case !hostsDrop:
 	case pf.MaxPoolMinSize > 0 && pf.HostsServingAfter < pf.MaxPoolMinSize:
 		pf.Severity = cephPreflightCritical
 		pf.Warnings = append(pf.Warnings, fmt.Sprintf(
@@ -384,22 +473,26 @@ func (h *CephHandler) osdMembershipAction(c fiber.Ctx, p *apischema.Params, acti
 
 // StartOSD handles POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/start
 func (h *CephHandler) StartOSD(c fiber.Ctx, p *apischema.Params) error {
-	return h.osdDaemonAction(c, p, "start")
+	return h.osdDaemonAction(c, p, "start", false)
 }
 
 // StopOSD handles POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/stop
 func (h *CephHandler) StopOSD(c fiber.Ctx, p *apischema.Params) error {
-	return h.osdDaemonAction(c, p, "stop")
+	override, _ := p.OptBool("override_ceph_safety")
+	return h.osdDaemonAction(c, p, "stop", override)
 }
 
 // RestartOSD handles POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/restart
 func (h *CephHandler) RestartOSD(c fiber.Ctx, p *apischema.Params) error {
-	return h.osdDaemonAction(c, p, "restart")
+	override, _ := p.OptBool("override_ceph_safety")
+	return h.osdDaemonAction(c, p, "restart", override)
 }
 
 // osdDaemonAction starts, stops or restarts an OSD daemon. Proxmox returns a
-// UPID for these, so the result is recorded via TrackTask.
-func (h *CephHandler) osdDaemonAction(c fiber.Ctx, p *apischema.Params, action string) error {
+// UPID for these, so the result is recorded via TrackTask. overrideCephSafety is
+// the caller's override_ceph_safety, read by the stop and restart handlers (the
+// start route does not declare it).
+func (h *CephHandler) osdDaemonAction(c fiber.Ctx, p *apischema.Params, action string, overrideCephSafety bool) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
 		return err
@@ -418,13 +511,39 @@ func (h *CephHandler) osdDaemonAction(c fiber.Ctx, p *apischema.Params, action s
 		return err
 	}
 
+	// Ask Ceph before a stop or restart of an OSD that is up, as Proxmox's own
+	// console does before a stop. A "not safe" or a question that could not be
+	// put needs the caller's explicit override_ceph_safety, which is recorded.
+	extra := map[string]any{"osd_id": osdID}
+	if action == "stop" || action == "restart" {
+		report := askCephSafety(c.Context(), octx.client, node, octx.target, action)
+		if report.Asked && (report.Error != "" || !report.Safe) {
+			if !overrideCephSafety {
+				return cephSafetyRefusal(octx.target, action, report)
+			}
+			extra["ceph_safety_override"] = true
+			extra["ceph_safe"] = report.Safe && report.Error == ""
+			extra["ceph_status"] = auditSafe(report.Status)
+			if report.Error != "" {
+				extra["ceph_status"] = "Ceph could not be asked"
+			}
+		}
+	}
+
 	osdName := osdDisplayName(octx.target)
 	upid, err := octx.client.CephServiceAction(c.Context(), node, "osd."+strconv.Itoa(osdID), action)
 	if err != nil {
+		// A used override is never unrecorded, even when the dispatch failed.
+		if extra["ceph_safety_override"] == true {
+			extra["failed"] = true
+			details, _ := json.Marshal(extra)
+			// Its own action: "osd_stop" would read as a stop that happened and
+			// let the change classifier credit it with an unrelated OSD going down.
+			AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "ceph_osd", strconv.Itoa(osdID), "osd_"+action+"_failed", details)
+		}
 		return mapProxmoxError(err)
 	}
 
-	extra := map[string]any{"osd_id": osdID}
 	addRedundancySnapshot(extra, osdID, action, octx.osds)
 
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
@@ -446,6 +565,26 @@ func (h *CephHandler) osdDaemonAction(c fiber.Ctx, p *apischema.Params, action s
 		Node:   node,
 		UPID:   upid,
 	})
+}
+
+// cephSafetyRefusal is the 409 (Ceph says no) or 503 (Ceph could not be asked)
+// of a stop or restart sent without override_ceph_safety.
+func cephSafetyRefusal(osd cephOSDResponse, action string, report cephSafetyReport) error {
+	name := osdDisplayName(osd)
+	if report.Error != "" {
+		return slugError{slug: CephSafetyUnavailableCode, err: fiber.NewError(fiber.StatusServiceUnavailable,
+			report.Error+CephSafetyAPIHint)}
+	}
+	text := strings.TrimSpace(report.Status)
+	if text == "" {
+		text = "Ceph reports that it is not safe."
+	}
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return slugError{slug: CephNotOKToStopCode, err: fiber.NewError(fiber.StatusConflict,
+		"Ceph says it is not safe to "+action+" "+name+": "+text+
+			CephSafetyAPIHint)}
 }
 
 // --- Helpers ---

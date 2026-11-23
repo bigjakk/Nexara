@@ -446,18 +446,23 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                           >
                             <Pencil className="h-4 w-4" />
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                            aria-label={t("deleteLabel", { name: user.userid })}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setDeleteTarget(user);
-                            }}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          {/* Proxmox's own console offers no Remove for root@pam; the API refuses it too. */}
+                          {user.userid !== "root@pam" && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                              aria-label={t("deleteLabel", {
+                                name: user.userid,
+                              })}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget(user);
+                              }}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
                         </TableCell>
                       )}
                     </TableRow>
