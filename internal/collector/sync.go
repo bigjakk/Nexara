@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -995,7 +996,11 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 		cpuCores = safeconv.Int32(status.CPUInfo.Cores)
 		cpuSockets = safeconv.Int32(status.CPUInfo.Sockets)
 		cpuThreads = safeconv.Int32(status.CPUInfo.Threads)
-		cpuMhz = status.CPUInfo.MHz
+		cpuMhz = status.CPUInfo.MHz.String()
+		// arm64 reports the number 0 for "not read"; keep it empty so the UI shows "—".
+		if v, err := strconv.ParseFloat(strings.TrimSpace(cpuMhz), 64); err == nil && v == 0 {
+			cpuMhz = ""
+		}
 		kernelVersion = status.Kversion
 		swapTotal = status.Swap.Total
 		swapUsed = status.Swap.Used
@@ -1125,7 +1130,7 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 				DiskType: d.Type,
 				Health:   d.Health,
 				Wearout:  d.Wearout.String(),
-				Rpm:      safeconv.Int32(d.RPM),
+				Rpm:      safeconv.Int32(int(d.RPM)),
 				Vendor:   d.Vendor,
 				Wwn:      d.WWN,
 			})
@@ -1342,7 +1347,7 @@ func (s *Syncer) syncContainers(ctx context.Context, client ProxmoxClient, clust
 			Name:      ct.Name,
 			Type:      "lxc",
 			Status:    ct.Status,
-			CpuCount:  safeconv.Int32(ct.CPUs),
+			CpuCount:  safeconv.Int32(int(ct.CPUs)),
 			MemTotal:  ct.MaxMem,
 			DiskTotal: ct.MaxDisk,
 			Uptime:    ct.Uptime,

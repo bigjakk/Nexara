@@ -553,7 +553,7 @@ func collectNodeWorkloads(ctx context.Context, client *proxmox.Client, node stri
 			Type:     "lxc",
 			Node:     node,
 			CPUUsage: proxmox.GuestCPU(ct.Status == "running", ct.CPU, resourceCPU[ct.VMID]),
-			CPUs:     ct.CPUs,
+			CPUs:     int(ct.CPUs),
 			Mem:      ct.Mem,
 			MaxMem:   ct.MaxMem,
 			NetIn:    ct.NetIn,

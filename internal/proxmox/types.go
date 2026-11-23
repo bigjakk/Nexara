@@ -135,7 +135,7 @@ type NodeDisk struct {
 	Type    string     `json:"type"`
 	Health  string     `json:"health"`
 	Wearout FlexString `json:"wearout"`
-	RPM     int        `json:"rpm"`
+	RPM     FlexInt    `json:"rpm"`
 	Vendor  string     `json:"vendor"`
 	WWN     string     `json:"wwn"`
 	GPT     int        `json:"gpt"`
@@ -271,13 +271,13 @@ type SyslogEntry struct {
 
 // CPUInfo represents CPU information from a node status response.
 type CPUInfo struct {
-	Cores   int    `json:"cores"`
-	CPUs    int    `json:"cpus"`
-	MHz     string `json:"mhz"`
-	Model   string `json:"model"`
-	Sockets int    `json:"sockets"`
-	Threads int    `json:"threads"`
-	Flags   string `json:"flags"`
+	Cores   int        `json:"cores"`
+	CPUs    int        `json:"cpus"`
+	MHz     FlexString `json:"mhz"`
+	Model   string     `json:"model"`
+	Sockets int        `json:"sockets"`
+	Threads int        `json:"threads"`
+	Flags   string     `json:"flags"`
 }
 
 // Memory represents memory usage from a node status response.
@@ -359,7 +359,7 @@ type Container struct {
 	Lock      string  `json:"lock"`
 	Node      string  `json:"node"`
 	CPU       float64 `json:"cpu"`
-	CPUs      int     `json:"cpus"`
+	CPUs      CeilInt `json:"cpus"`
 	Mem       int64   `json:"mem"`
 	MaxMem    int64   `json:"maxmem"`
 	Disk      int64   `json:"disk"`
@@ -387,7 +387,7 @@ type ClusterResource struct {
 	Name       string  `json:"name"`
 	VMID       int     `json:"vmid,omitempty"`
 	CPU        float64 `json:"cpu,omitempty"`
-	MaxCPU     int     `json:"maxcpu,omitempty"`
+	MaxCPU     CeilInt `json:"maxcpu,omitempty"`
 	Mem        int64   `json:"mem,omitempty"`
 	MaxMem     int64   `json:"maxmem,omitempty"`
 	Disk       int64   `json:"disk,omitempty"`
@@ -521,6 +521,54 @@ func (fi *FlexInt) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	return fmt.Errorf("FlexInt: cannot unmarshal %s", string(b))
+}
+
+// CeilInt is a Proxmox CPU count that is normally a JSON number but is a
+// fraction (0.5) for a container with a fractional cpulimit and no cores, and
+// may be a numeric string. It rounds up so a fractional allotment counts as a
+// CPU; anything unreadable is 0, never an error.
+type CeilInt int
+
+func (c *CeilInt) UnmarshalJSON(b []byte) error {
+	var f float64
+	if err := json.Unmarshal(b, &f); err != nil {
+		var s string
+		if json.Unmarshal(b, &s) != nil {
+			*c = 0
+			return nil
+		}
+		f, err = strconv.ParseFloat(strings.TrimSpace(s), 64)
+		if err != nil {
+			*c = 0
+			return nil
+		}
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > math.MaxInt32 {
+		*c = 0
+		return nil
+	}
+	*c = CeilInt(math.Ceil(f))
+	return nil
+}
+
+// SemicolonList is a Proxmox ";"-separated list that GET /cluster/options reads
+// back as a JSON array (registered-tags) but is written as a string. It is held
+// as the joined string; anything else decodes to empty, never an error.
+type SemicolonList string
+
+func (l *SemicolonList) UnmarshalJSON(b []byte) error {
+	var arr []string
+	if json.Unmarshal(b, &arr) == nil {
+		*l = SemicolonList(strings.Join(arr, ";"))
+		return nil
+	}
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*l = SemicolonList(s)
+		return nil
+	}
+	*l = ""
+	return nil
 }
 
 // FlexBool decodes a Proxmox boolean that may arrive as 0/1, true/false, or
@@ -2444,27 +2492,27 @@ type BackupJobRunFailure struct {
 // Fields that Proxmox may return as either a string or a JSON object (property strings)
 // are typed as interface{} to handle both PVE versions gracefully.
 type ClusterOptions struct {
-	Console        string      `json:"console,omitempty"`
-	Keyboard       string      `json:"keyboard,omitempty"`
-	Language       string      `json:"language,omitempty"`
-	EmailFrom      string      `json:"email_from,omitempty"`
-	HTTPProxy      string      `json:"http_proxy,omitempty"`
-	MacPrefix      string      `json:"mac_prefix,omitempty"`
-	Migration      interface{} `json:"migration,omitempty"`
-	MigrationType  string      `json:"migration_type,omitempty"`
-	BWLimit        interface{} `json:"bwlimit,omitempty"`
-	NextID         interface{} `json:"next-id,omitempty"`
-	HA             interface{} `json:"ha,omitempty"`
-	Fencing        string      `json:"fencing,omitempty"`
-	CRS            interface{} `json:"crs,omitempty"`
-	MaxWorkers     int         `json:"max_workers,omitempty"`
-	Description    string      `json:"description,omitempty"`
-	U2F            interface{} `json:"u2f,omitempty"`
-	WebAuthn       interface{} `json:"webauthn,omitempty"`
-	RegisteredTags string      `json:"registered-tags,omitempty"`
-	UserTagAccess  interface{} `json:"user-tag-access,omitempty"`
-	TagStyle       interface{} `json:"tag-style,omitempty"`
-	Digest         string      `json:"digest,omitempty"`
+	Console        string        `json:"console,omitempty"`
+	Keyboard       string        `json:"keyboard,omitempty"`
+	Language       string        `json:"language,omitempty"`
+	EmailFrom      string        `json:"email_from,omitempty"`
+	HTTPProxy      string        `json:"http_proxy,omitempty"`
+	MacPrefix      string        `json:"mac_prefix,omitempty"`
+	Migration      interface{}   `json:"migration,omitempty"`
+	MigrationType  string        `json:"migration_type,omitempty"`
+	BWLimit        interface{}   `json:"bwlimit,omitempty"`
+	NextID         interface{}   `json:"next-id,omitempty"`
+	HA             interface{}   `json:"ha,omitempty"`
+	Fencing        string        `json:"fencing,omitempty"`
+	CRS            interface{}   `json:"crs,omitempty"`
+	MaxWorkers     FlexInt       `json:"max_workers,omitempty"`
+	Description    string        `json:"description,omitempty"`
+	U2F            interface{}   `json:"u2f,omitempty"`
+	WebAuthn       interface{}   `json:"webauthn,omitempty"`
+	RegisteredTags SemicolonList `json:"registered-tags,omitempty"`
+	UserTagAccess  interface{}   `json:"user-tag-access,omitempty"`
+	TagStyle       interface{}   `json:"tag-style,omitempty"`
+	Digest         string        `json:"digest,omitempty"`
 }
 
 // UpdateClusterOptionsParams holds parameters for PUT /cluster/options.
@@ -2623,7 +2671,7 @@ type PoolMember struct {
 	Status  string  `json:"status,omitempty"`
 	Uptime  int64   `json:"uptime,omitempty"`
 	CPU     float64 `json:"cpu,omitempty"`
-	MaxCPU  int     `json:"maxcpu,omitempty"`
+	MaxCPU  CeilInt `json:"maxcpu,omitempty"`
 	Mem     int64   `json:"mem,omitempty"`
 	MaxMem  int64   `json:"maxmem,omitempty"`
 	Disk    int64   `json:"disk,omitempty"`

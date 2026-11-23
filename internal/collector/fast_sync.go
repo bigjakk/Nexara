@@ -269,7 +269,7 @@ func (s *Syncer) syncClusterResources(ctx context.Context, cluster db.Cluster) e
 				Name:      r.Name,
 				Type:      r.Type,
 				Status:    status,
-				CpuCount:  safeconv.Int32(r.MaxCPU),
+				CpuCount:  safeconv.Int32(int(r.MaxCPU)),
 				MemTotal:  r.MaxMem,
 				DiskTotal: r.MaxDisk,
 				Uptime:    r.Uptime,

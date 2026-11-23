@@ -108,7 +108,7 @@ func AnalyzeCapacity(
 					Name:   ct.Name,
 					Type:   "lxc",
 					MaxMem: ct.MaxMem,
-					CPUs:   ct.CPUs,
+					CPUs:   int(ct.CPUs),
 				}
 				nc.Guests = append(nc.Guests, gr)
 				nc.MigratableMem += gr.MaxMem

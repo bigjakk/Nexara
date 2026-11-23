@@ -225,3 +225,59 @@ func TestCephOSDResponseReportsClusterFlags(t *testing.T) {
 		})
 	}
 }
+
+// TestPVEReadsDecode pins loosely typed PVE fields that used to fail a whole read: a list sent
+// for registered-tags, quoted numbers (max_workers, ATA rpm), the number 0 for arm64 cpuinfo.mhz,
+// and fractional CPU counts from a container with a cpulimit and no cores.
+func TestPVEReadsDecode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		payload string
+		into    any
+		check   func(t *testing.T, v any)
+	}{
+		{"options", `{"registered-tags":["tag01","tag02"],"max_workers":"4","allowed-tags":[]}`, &ClusterOptions{}, func(t *testing.T, v any) {
+			o := v.(*ClusterOptions)
+			if o.RegisteredTags != "tag01;tag02" || o.MaxWorkers != 4 {
+				t.Errorf("got %q / %d", o.RegisteredTags, o.MaxWorkers)
+			}
+		}},
+		{"disk rpm string", `{"rpm":"7200"}`, &NodeDisk{}, func(t *testing.T, v any) {
+			if got := v.(*NodeDisk).RPM; got != 7200 {
+				t.Errorf("rpm = %d", got)
+			}
+		}},
+		{"arm64 mhz number", `{"cpuinfo":{"mhz":0}}`, &NodeStatus{}, func(t *testing.T, v any) {}},
+		{"x86 mhz string", `{"cpuinfo":{"mhz":"2400.000"}}`, &NodeStatus{}, func(t *testing.T, v any) {
+			if got := v.(*NodeStatus).CPUInfo.MHz; got != "2400.000" {
+				t.Errorf("mhz = %q", got)
+			}
+		}},
+		{"resource maxcpu", `{"maxcpu":0.5}`, &ClusterResource{}, func(t *testing.T, v any) {
+			if got := v.(*ClusterResource).MaxCPU; got != 1 {
+				t.Errorf("maxcpu = %d, want 1 (rounded up)", got)
+			}
+		}},
+		{"container cpus", `{"cpus":0.5}`, &Container{}, func(t *testing.T, v any) {
+			if got := v.(*Container).CPUs; got != 1 {
+				t.Errorf("cpus = %d, want 1 (rounded up)", got)
+			}
+		}},
+		{"pool member maxcpu", `{"maxcpu":0.5}`, &PoolMember{}, func(t *testing.T, v any) {
+			if got := v.(*PoolMember).MaxCPU; got != 1 {
+				t.Errorf("maxcpu = %d, want 1 (rounded up)", got)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if err := json.Unmarshal([]byte(tt.payload), tt.into); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			tt.check(t, tt.into)
+		})
+	}
+}
