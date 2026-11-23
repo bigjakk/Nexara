@@ -99,9 +99,9 @@ var identityRules = []struct {
 		name:    "a backup job row is keyed by the job's id, not a literal",
 		applies: func(_, action string) bool { return strings.HasPrefix(action, "backup_job_") },
 		ok:      func(s auditSite) bool { return !s.literal },
-		why: "A backup job's audit rows are keyed by the id Proxmox gave the job. A literal names no\n" +
-			"\tjob (it is what backup_job_created carried until the id was looked up). Use the job's id,\n" +
-			"\tor backupJobIDUnknown when it cannot be found.",
+		why: "A backup job's audit rows are keyed by the job's id. A literal names no job (it is what\n" +
+			"\tbackup_job_created carried before creates named their jobs). Use the job's id, or\n" +
+			"\tbackupJobIDUnknown for a row that cannot name one.",
 	},
 }
 

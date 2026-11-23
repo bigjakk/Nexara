@@ -37,6 +37,11 @@ func TestKindChanged(t *testing.T) {
 			"start-address=192.0.2.10,end-address=192.0.2.30", nil, true},
 		{"a job's enabled, no default", Backup, "enabled", "", "1", nil, true},
 		{"a job's guests, members", Backup, "vmid", `"100,101"`, "101 100", nil, false},
+		{"a job's retention by its keys", Backup, "prune-backups", `{"keep-daily":7,"keep-last":"3"}`, "keep-last=3,keep-daily=7", nil, false},
+		{"a job's retention moved", Backup, "prune-backups", `{"keep-last":3}`, "keep-last=4", nil, true},
+		{"no count kept reads back as keep-all", Backup, "prune-backups", `{"keep-all":1}`, "keep-last=0", nil, false},
+		{"fleecing's default key and boolean", Backup, "fleecing", `{"enabled":1,"storage":"store01"}`, "yes,storage=store01", nil, false},
+		{"a job's bandwidth limit numified", Backup, "bwlimit", `1000`, "01000", nil, false},
 		{"autostart off, left out", Network, "autostart", "", "0", nil, false},
 		{"autostart on", Network, "autostart", "", "1", nil, true},
 		{"an OVS port's autostart, an auto line whatever was sent", Network, "autostart", `1`, "0", map[string]string{"type": "OVSPort"}, false},
@@ -95,6 +100,28 @@ func TestSplitList(t *testing.T) {
 	} {
 		if got := SplitList(in); !slices.Equal(got, want) {
 			t.Errorf("SplitList(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A property string reads as parse_property_string reads it, and what that
+// refuses is not one.
+func TestParsePropertyString(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		in, defaultKey string
+		want           map[string]string // nil: refused
+	}{
+		{"keep-last=3, ,keep-daily=7", "", map[string]string{"keep-last": "3", "keep-daily": "7"}},
+		{"1,storage=store01", "enabled", map[string]string{"enabled": "1", "storage": "store01"}},
+		{"key=a=b", "", map[string]string{"key": "a=b"}},
+		{"1,storage=store01", "", nil},
+		{"keep-last=", "", nil},
+		{"keep-last=1,keep-last=2", "", nil},
+	} {
+		got, ok := ParsePropertyString(tc.in, tc.defaultKey)
+		if ok != (tc.want != nil) || !maps.Equal(got, tc.want) {
+			t.Errorf("ParsePropertyString(%q, %q) = %v, %v, want %v", tc.in, tc.defaultKey, got, ok, tc.want)
 		}
 	}
 }

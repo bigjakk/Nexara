@@ -2,11 +2,13 @@ package api
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary this file uses — clusterScope,
@@ -650,22 +652,27 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   clusterScope + "/backup-jobs",
 		Description: "Create a scheduled vzdump backup job. Nothing is required: the handler has always " +
 			"relayed whatever the body named and let Proxmox refuse an unusable combination with a " +
-			"message of its own.",
+			"message of its own. Answers with the id the job was created under. Proxmox refuses a token " +
+			"without Sys.Modify on / and Datastore.Allocate on the job's storage.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
-		Parameters:  clusterParams(backupJobParams()),
+		Parameters:  clusterParams(withParams(backupJobParams(), apischema.Properties{"job_id": backupJobNewIDParam()})),
 		Handler:     h.CreateBackupJob,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   clusterScope + "/backup-jobs/:job_id",
 		Description: "Change a scheduled vzdump backup job. Naming one guest selection clears the " +
-			"others, and an explicitly empty node or comment clears that property — omitting either " +
-			"leaves it as it is.",
+			"others, an explicitly empty node or comment clears that property, and delete clears the " +
+			"options it names — anything the body leaves out stays as it is. Proxmox refuses a token " +
+			"without Sys.Modify on / and Datastore.Allocate on the job's storage.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
-		Parameters:  clusterParams(withParams(backupJobParams(), apischema.Properties{"job_id": pveBackupJobIDParam})),
-		Handler:     h.UpdateBackupJob,
+		Parameters: clusterParams(withParams(backupJobParams(), apischema.Properties{
+			"job_id": pveBackupJobIDParam,
+			"delete": backupJobDeleteParam(),
+		})),
+		Handler: h.UpdateBackupJob,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodDelete,
@@ -888,16 +895,24 @@ func restoreBackupParams() apischema.Properties {
 // its own message. Making `schedule` or `storage` required here would look
 // tidier and would reject a create that has always been Proxmox's to judge.
 //
-// FOUR parameters carry no Default, and that is the load-bearing part.
-// `enabled`, `all`, `node` and `comment` are read back with OptInt/OptString
-// so that "the caller never mentioned this" stays distinct from "the caller
-// sent zero or empty": clearedProperties() unsets node and comment only on
-// an explicit empty, and selectionKeys() reads all=0 as "not a selection".
-// A Default would not collapse the two — OptInt and OptString report a
+// SEVEN parameters carry no Default, and that is the load-bearing part.
+// `enabled`, `all`, `node`, `comment`, `bwlimit`, `zstd` and `repeat-missed`
+// are read back with OptInt/OptString so that "the caller never mentioned
+// this" stays distinct from "the caller sent zero or empty": clearedProperties()
+// unsets node and comment only on an explicit empty, selectionKeys() reads
+// all=0 as "not a selection", and a 0 bandwidth limit (unlimited) is a value of
+// its own. A Default would not collapse the two — OptInt and OptString report a
 // default as not supplied (apischema.Property.Default) — but it would
 // document a value an omitted field never gets. What WOULD collapse them,
 // disabling jobs and clearing comments on every partial save, is reading any
-// of the four with a plain accessor (see backupJobRequestFromParams).
+// of them with a plain accessor (see backupJobRequestFromParams).
+//
+// The options Proxmox VE's job editor keeps on its Notifications, Retention,
+// Note Template and Advanced tabs take Proxmox's own names and bounds
+// (POST /cluster/backup), no stricter, and the three property strings stay
+// strings, as the datacenter options do: apischema checks no object's keys,
+// so Proxmox judges them. Each new string refuses an empty value: delete is
+// how it is cleared.
 func backupJobParams() apischema.Properties {
 	return apischema.Properties{
 		"enabled": {
@@ -947,5 +962,107 @@ func backupJobParams() apischema.Properties {
 			Typetext:    "<string>",
 			Description: "Free-text note on the job. An explicit empty value clears it; omitting it leaves it as it is.",
 		},
+		"notification-mode": {
+			Type:     apischema.String,
+			Optional: true,
+			Enum:     []string{"auto", "legacy-sendmail", "notification-system", "none"},
+			Typetext: "<auto|legacy-sendmail|notification-system|none>",
+			Description: "How Proxmox tells about the job's runs: notification-system through its notification " +
+				"targets and matchers, legacy-sendmail by email to mailto, none not at all, and auto — Proxmox's " +
+				"default — as legacy-sendmail when mailto is set and notification-system when it is not. " +
+				"Proxmox VE 8.1 and later; none from pve-manager 9.2.27.",
+		},
+		"notes-template": backupJobOption(1024, "<string>",
+			"Notes added to each backup the job makes; Proxmox fills in {{cluster}}, {{guestname}}, {{node}} "+
+				"and {{vmid}}. One line: a line break is written \\n and a backslash \\\\."),
+		"prune-backups": backupJobOption(256, "<property string>",
+			"The job's own retention, used instead of the storage's, e.g. \"keep-last=3,keep-daily=7\" or "+
+				"\"keep-all=1\". Name it in delete to go back to the storage's."),
+		"fleecing": backupJobOption(256, "<property string>",
+			"Backup fleecing for VMs, e.g. \"enabled=1,storage=local-lvm\": a storage that must hold disk "+
+				"images, on which Nexara's Proxmox token needs Datastore.AllocateSpace. Proxmox VE 8.2 and later."),
+		"performance": backupJobOption(128, "<property string>",
+			"Performance settings, e.g. \"max-workers=16\" (IO workers for VMs, 1 to 256). It is replaced "+
+				"whole, so send pbs-entries-max too when the job has one."),
+		"bwlimit": {
+			Type:     apischema.Integer,
+			Optional: true,
+			// NO Default — see the doc comment.
+			Minimum:  apischema.Ptr(0.0),
+			Typetext: "<integer> (0 - N)",
+			Description: "I/O bandwidth limit in KiB/s; 0 is no limit. A job without one uses the node's " +
+				"vzdump.conf.",
+		},
+		"zstd": {
+			Type:     apischema.Integer,
+			Optional: true,
+			// NO Default — see the doc comment.
+			Typetext:    "<integer>",
+			Description: "Threads for zstd compression (not on Proxmox Backup Server); 0 uses half the cores.",
+		},
+		"repeat-missed": {
+			Type:     apischema.Integer,
+			Optional: true,
+			// NO Default — see the doc comment.
+			Minimum:     apischema.Ptr(0.0),
+			Maximum:     apischema.Ptr(1.0),
+			Typetext:    "<integer>",
+			Description: "1 runs the job as soon as it can when a run was missed while the scheduler was not running.",
+		},
+		"pbs-change-detection-mode": {
+			Type:     apischema.String,
+			Optional: true,
+			Enum:     []string{"legacy", "data", "metadata"},
+			Typetext: "<legacy|data|metadata>",
+			Description: "How container backups to Proxmox Backup Server detect changed files. Proxmox VE 8.3 " +
+				"and later.",
+		},
+	}
+}
+
+// backupJobOption is one of a job's string options: never empty, because
+// delete is how one is cleared.
+func backupJobOption(maxLen int, typetext, description string) apischema.Property {
+	p := optString(maxLen, typetext, description)
+	p.MinLength = apischema.Ptr(1)
+	return p
+}
+
+// backupJobNewIDParam is the id a create gives the job (Proxmox's "id"), named
+// job_id as the job's other routes name it in their paths: a body "id" is the
+// name the permission middleware reads a cluster from. Proxmox takes any
+// pve-configid there, but its own routes then address a job by an id of at
+// most 50 characters (pve-backup-jobid, PVE/API2/Backup.pm), so a longer one
+// would make a job nothing could change or delete.
+func backupJobNewIDParam() apischema.Property {
+	return apischema.Property{
+		Type:      apischema.String,
+		Optional:  true,
+		Format:    "pve-configid",
+		MaxLength: apischema.Ptr(50),
+		Typetext:  "<job id>",
+		Description: "Id for the new job: a letter, then letters, digits, - and _, up to 50 characters. Omitted, " +
+			"Nexara makes one as Proxmox's own GUI does (backup- and 13 characters of a fresh UUID).",
+	}
+}
+
+// backupJobDeleteParam is an update's list of options to clear, an allow-list
+// stated here so the refusal names the entry: Proxmox's delete takes raw option
+// names, and one of the job's guest selection or schedule would remake the job.
+// Proxmox applies delete before the assignments, so a key in both ends up set.
+func backupJobDeleteParam() apischema.Property {
+	return apischema.Property{
+		Type:     apischema.Array,
+		Optional: true,
+		Items: &apischema.Property{
+			Type: apischema.String,
+			Enum: slices.Clone(proxmox.DeletableBackupJobKeys),
+		},
+		// One entry per clearable option; a longer list can only repeat itself.
+		MaxLength: apischema.Ptr(len(proxmox.DeletableBackupJobKeys)),
+		Typetext:  "<option>[,<option>...]",
+		Description: "Options to clear: " + strings.Join(proxmox.DeletableBackupJobKeys, ", ") + ". A cleared " +
+			"option falls back to the node's vzdump.conf, the storage's retention or Proxmox's default. " +
+			"Proxmox clears before it sets, so an option both named here and sent keeps the value sent.",
 	}
 }

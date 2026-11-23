@@ -143,6 +143,11 @@ func TestBackupJobRequestClearedProperties(t *testing.T) {
 			backupJobRequest{Node: strPtr("pve1"), Comment: strPtr("nightly")},
 			nil,
 		},
+		{
+			"the options delete names are cleared beside the selection's",
+			backupJobRequest{VMID: "100", Delete: []string{"bwlimit", "prune-backups"}},
+			[]string{"all", "exclude", "pool", "bwlimit", "prune-backups"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -182,6 +187,15 @@ func TestBackupJobRequestToParams(t *testing.T) {
 			if cleared == "all" {
 				t.Error("clearedProperties() deletes the selection toParams() sets")
 			}
+		}
+	})
+
+	t.Run("the job options pass through, a zero number included", func(t *testing.T) {
+		params := backupJobRequest{BWLimit: intPtr(0), RepeatMissed: intPtr(1), PruneBackups: "keep-last=3",
+			NotificationMode: "none"}.toParams()
+		if params.BWLimit == nil || *params.BWLimit != 0 || params.RepeatMissed == nil || *params.RepeatMissed != 1 ||
+			params.Zstd != nil || params.PruneBackups != "keep-last=3" || params.NotificationMode != "none" {
+			t.Errorf("params = %+v, want bwlimit 0, repeat-missed 1, retention and mode sent, zstd not", params)
 		}
 	})
 
@@ -243,6 +257,23 @@ func TestBackupJobRequestAuditDetails(t *testing.T) {
 		} {
 			if got := decode(t, tt.req)["selection"]; got != tt.want {
 				t.Errorf("selection = %v, want %q", got, tt.want)
+			}
+		}
+	})
+
+	t.Run("names an option it sets, never its value", func(t *testing.T) {
+		// Audit details are readable by every Viewer; notes and recipients are
+		// free text a job's own routes keep behind view:backup.
+		raw := string(backupJobRequest{NotesTemplate: "{{guestname}} owner", MailTo: "alice@example.com",
+			BWLimit: intPtr(5000)}.auditDetails("backup-1a2b3c4d", nil))
+		for _, name := range []string{`"notes-template"`, `"mailto"`, `"bwlimit"`} {
+			if !strings.Contains(raw, name) {
+				t.Errorf("details = %s, want %s among the fields", raw, name)
+			}
+		}
+		for _, value := range []string{"owner", "alice@example.com", "5000"} {
+			if strings.Contains(raw, value) {
+				t.Errorf("details = %s, carry the value %q", raw, value)
 			}
 		}
 	})

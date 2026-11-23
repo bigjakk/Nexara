@@ -426,14 +426,15 @@ func TestDeleteSnapshotReadsItsBodyNotTheQueryString(t *testing.T) {
 	}
 }
 
-// TestBackupJobBodyKeepsItsFourTristates is the compatibility assertion for the partial-update contract.
-// enabled, all, node and comment were bound as pointers so "the caller never mentioned this" stays distinct
-// from "the caller sent zero or empty": clearedProperties() unsets node and comment only on an explicit
-// empty, and selectionKeys() reads all=0 as "not a selection". The handler's OptInt/OptString reads keep that
+// TestBackupJobBodyKeepsItsTristates is the compatibility assertion for the partial-update contract.
+// enabled, all, node, comment, bwlimit, zstd and repeat-missed are bound as pointers so "the caller never
+// mentioned this" stays distinct from "the caller sent zero or empty": clearedProperties() unsets node and
+// comment only on an explicit empty, selectionKeys() reads all=0 as "not a selection", and bwlimit=0 lifts
+// the node's limit. The handler's OptInt/OptString reads keep that
 // even with a Default declared (apischema.Property.Default); the end-to-end check below pins the toggle,
 // which PUTs `{"enabled":0}` alone, so the declaration check is about the docs: a default would describe an
 // omitted field as set to it, when it is left alone.
-func TestBackupJobBodyKeepsItsFourTristates(t *testing.T) {
+func TestBackupJobBodyKeepsItsTristates(t *testing.T) {
 	for _, path := range []string{clusterScope + "/backup-jobs", clusterScope + "/backup-jobs/:job_id"} {
 		method := fiber.MethodPost
 		if strings.HasSuffix(path, ":job_id") {
@@ -441,7 +442,7 @@ func TestBackupJobBodyKeepsItsFourTristates(t *testing.T) {
 		}
 		t.Run(method+" "+path, func(t *testing.T) {
 			e := declaredEndpoint(t, method, path)
-			for _, name := range []string{"enabled", "all", "node", "comment"} {
+			for _, name := range []string{"enabled", "all", "node", "comment", "bwlimit", "zstd", "repeat-missed"} {
 				prop, ok := e.Parameters[name]
 				if !ok {
 					t.Fatalf("%s is not declared", name)
@@ -505,6 +506,37 @@ func TestBackupJobBodyAcceptsWhatTheDialogSends(t *testing.T) {
 	app = newRegistryApp(t, noAuth(), probeBackupEndpoint(t, fiber.MethodPost, path, cap))
 	if status, _ := send(t, app, jsonRequest(http.MethodPost, backupRoute(path), `{"node":"../etc"}`)); status != fiber.StatusBadRequest {
 		t.Errorf("status = %d, want 400 for a node name carrying a traversal", status)
+	}
+}
+
+// The job options take Proxmox's bounds, no stricter: delete names only what
+// the dialog can empty, a new job's id is one Proxmox's other job routes can
+// address, and an option is cleared through delete, never by an empty value.
+func TestBackupJobOptionsAreHeldToProxmoxBounds(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		method, body string
+		want         int
+	}{
+		{fiber.MethodPost, `{"notification-mode":"legacy-sendmail","mailto":"alice@example.com","notes-template":"{{guestname}}\\n{{vmid}}",` +
+			`"prune-backups":"keep-last=3","fleecing":"enabled=1,storage=local-lvm","performance":"max-workers=8",` +
+			`"bwlimit":0,"zstd":0,"repeat-missed":1,"pbs-change-detection-mode":"metadata","job_id":"nightly-db"}`, fiber.StatusNoContent},
+		{fiber.MethodPut, `{"delete":["prune-backups","bwlimit"]}`, fiber.StatusNoContent},
+		{fiber.MethodPut, `{"delete":["vmid"]}`, fiber.StatusBadRequest},
+		{fiber.MethodPost, `{"job_id":"1nightly"}`, fiber.StatusBadRequest},
+		{fiber.MethodPost, `{"job_id":"` + strings.Repeat("j", 51) + `"}`, fiber.StatusBadRequest},
+		{fiber.MethodPost, `{"notes-template":""}`, fiber.StatusBadRequest},
+		{fiber.MethodPost, `{"bwlimit":-1}`, fiber.StatusBadRequest},
+		{fiber.MethodPost, `{"notification-mode":"email"}`, fiber.StatusBadRequest},
+	} {
+		path := clusterScope + "/backup-jobs"
+		if tc.method == fiber.MethodPut {
+			path += "/:job_id"
+		}
+		app := newRegistryApp(t, noAuth(), probeBackupEndpoint(t, tc.method, path, &capture{}))
+		if status, env := send(t, app, jsonRequest(tc.method, backupRoute(path), tc.body)); status != tc.want {
+			t.Errorf("%s %s: status = %d (%q), want %d", tc.method, tc.body, status, env.Message, tc.want)
+		}
 	}
 }
 

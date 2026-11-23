@@ -19,16 +19,32 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Plus } from "lucide-react";
 import {
+  useCluster,
   useClusterNodes,
   useClusterStorage,
 } from "@/features/clusters/api/cluster-queries";
 import { useResourcePools } from "@/features/pools/api/pool-queries";
+import { filterStorageByContent } from "@/features/vms/lib/storage-filter";
 import { formatBytes } from "@/lib/format";
 import { useCreateBackupJob, useUpdateBackupJob } from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import {
+  backupJobOptionSupport,
+  changedBackupJobOptions,
+  checkBackupJobOptions,
+  draftFromJob,
+  type BackupJobOptionsDraft,
+} from "../lib/backup-job-options";
 import type { BackupJob, BackupJobParams } from "../types/backup";
+import {
+  BackupJobAdvancedTab,
+  BackupJobNoteTemplateTab,
+  BackupJobNotificationsTab,
+  BackupJobRetentionTab,
+} from "./BackupJobOptionTabs";
 import { GuestMultiSelect } from "./GuestMultiSelect";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 
@@ -36,7 +52,18 @@ import { ScheduleBuilder } from "./ScheduleBuilder";
 // exclusion list, which is why it ships all=1 alongside the list.
 type GuestSelection = "all" | "include" | "exclude" | "pool";
 
+/** Proxmox VE's job editor tabs. */
+type JobTab = "general" | "notifications" | "retention" | "notes" | "advanced";
+
 const ALL_NODES = "__all__";
+
+const TAB_LABELS: readonly (readonly [JobTab, string])[] = [
+  ["general", "General"],
+  ["notifications", "Notifications"],
+  ["retention", "Retention"],
+  ["notes", "Note Template"],
+  ["advanced", "Advanced"],
+];
 const DEFAULT_SCHEDULE = "02:00";
 
 interface BackupJobDialogProps {
@@ -68,6 +95,13 @@ export function BackupJobDialog({
   const [compress, setCompress] = useState("zstd");
   const [enabled, setEnabled] = useState(true);
   const [comment, setComment] = useState("");
+  const [tab, setTab] = useState<JobTab>("general");
+  const [options, setOptions] = useState<BackupJobOptionsDraft>(() =>
+    draftFromJob(undefined),
+  );
+  const patchOptions = (patch: Partial<BackupJobOptionsDraft>) => {
+    setOptions((current) => ({ ...current, ...patch }));
+  };
 
   const createMutation = useCreateBackupJob();
   const updateMutation = useUpdateBackupJob();
@@ -76,6 +110,9 @@ export function BackupJobDialog({
   const storageQuery = useClusterStorage(clusterId);
   const nodesQuery = useClusterNodes(clusterId);
   const poolsQuery = useResourcePools(clusterId);
+  // Read only while the dialog is open: the pages mount it closed, as their
+  // Add button.
+  const clusterQuery = useCluster(open ? clusterId : "");
 
   // Storage is reported per node, so shared targets repeat; dedupe by name and
   // keep only what can actually hold backups.
@@ -98,6 +135,8 @@ export function BackupJobDialog({
     if (!open) return;
     resetCreate();
     resetUpdate();
+    setTab("general");
+    setOptions(draftFromJob(job ?? undefined));
     if (job) {
       setSchedule(job.schedule ?? "");
       setStorage(job.storage ?? "");
@@ -158,12 +197,56 @@ export function BackupJobDialog({
     return names;
   }, [backupStorages, storage]);
 
+  // A PBS storage compresses with zstd whatever the job says, and Proxmox's
+  // editor locks the choice to it.
+  const storageIsPBS =
+    backupStorages.find((s) => s.storage === storage)?.type === "pbs";
+  const effectiveCompress = storageIsPBS ? "zstd" : compress;
+
+  const support = useMemo(
+    () =>
+      backupJobOptionSupport(
+        clusterQuery.data?.pve_version ?? "",
+        job ?? undefined,
+        (nodesQuery.data ?? []).map((n) => n.pve_version),
+      ),
+    [clusterQuery.data?.pve_version, job, nodesQuery.data],
+  );
+  const optionErrors = useMemo(
+    () => checkBackupJobOptions(options, !isEdit),
+    [options, isEdit],
+  );
+  const tabErrors: Record<JobTab, boolean> = {
+    general: false,
+    notifications: false,
+    retention: optionErrors.keep !== undefined,
+    notes: optionErrors.notes !== undefined,
+    advanced: [
+      optionErrors.jobId,
+      optionErrors.bwlimit,
+      optionErrors.zstd,
+      optionErrors.maxWorkers,
+      optionErrors.fleecingStorage,
+    ].some((e) => e !== undefined),
+  };
+  const fleecingStorages = useMemo(
+    () =>
+      filterStorageByContent(
+        storageQuery.data,
+        "images",
+        nodesQuery.data,
+        node,
+      ).map((s) => s.storage),
+    [storageQuery.data, nodesQuery.data, node],
+  );
+
   const selectionValue =
     selection === "include" ? vmid : selection === "exclude" ? exclude : pool;
   const canSubmit =
     schedule.trim() !== "" &&
     storage !== "" &&
-    (selection === "all" || selectionValue.trim() !== "");
+    (selection === "all" || selectionValue.trim() !== "") &&
+    !Object.values(tabErrors).some(Boolean);
 
   const handleSubmit = () => {
     const guests: BackupJobParams =
@@ -181,9 +264,10 @@ export function BackupJobDialog({
       storage,
       node,
       mode,
-      compress,
+      compress: effectiveCompress,
       comment,
       ...guests,
+      ...changedBackupJobOptions(job ?? undefined, options, support),
     };
 
     if (job) {
@@ -231,187 +315,241 @@ export function BackupJobDialog({
               : "Create a new vzdump backup job schedule."}
           </DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label>Schedule</Label>
-            <ScheduleBuilder value={schedule} onChange={setSchedule} />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
+        <Tabs
+          value={tab}
+          onValueChange={(v) => {
+            setTab(v as JobTab);
+          }}
+        >
+          <TabsList>
+            {TAB_LABELS.map(([value, label]) => (
+              <TabsTrigger key={value} value={value}>
+                {label}
+                {tabErrors[value] && (
+                  <span className="ml-1.5 inline-block size-1.5 rounded-full bg-destructive">
+                    <span className="sr-only"> (needs a fix)</span>
+                  </span>
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="general" className="space-y-4 py-2">
             <div className="space-y-2">
-              <Label htmlFor="backup-storage">Storage</Label>
-              <Select
-                value={storage}
-                onValueChange={setStorage}
-                disabled={storageQuery.isLoading}
-              >
-                <SelectTrigger id="backup-storage">
-                  <SelectValue
-                    placeholder={
-                      storageQuery.isLoading
-                        ? "Loading..."
-                        : "Select backup storage"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent>
-                  {storageOptions.map((s) => (
-                    <SelectItem key={s.name} value={s.name}>
-                      {s.name}
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {s.detail}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {storageQuery.isSuccess && backupStorages.length === 0 && (
-                <p className="text-xs text-muted-foreground">
-                  No storage on this cluster accepts backups. Enable the
-                  &quot;VZDump backup file&quot; content type on a storage
-                  first.
-                </p>
+              <Label>Schedule</Label>
+              <ScheduleBuilder value={schedule} onChange={setSchedule} />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="backup-storage">Storage</Label>
+                <Select
+                  value={storage}
+                  onValueChange={setStorage}
+                  disabled={storageQuery.isLoading}
+                >
+                  <SelectTrigger id="backup-storage">
+                    <SelectValue
+                      placeholder={
+                        storageQuery.isLoading
+                          ? "Loading..."
+                          : "Select backup storage"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {storageOptions.map((s) => (
+                      <SelectItem key={s.name} value={s.name}>
+                        {s.name}
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {s.detail}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {storageQuery.isSuccess && backupStorages.length === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    No storage on this cluster accepts backups. Enable the
+                    &quot;VZDump backup file&quot; content type on a storage
+                    first.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="backup-node">Node</Label>
+                <Select
+                  value={node === "" ? ALL_NODES : node}
+                  onValueChange={(v) => {
+                    setNode(v === ALL_NODES ? "" : v);
+                  }}
+                >
+                  <SelectTrigger id="backup-node">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_NODES}>All nodes</SelectItem>
+                    {(nodesQuery.data ?? []).map((n) => (
+                      <SelectItem key={n.id} value={n.name}>
+                        {n.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="backup-selection">Guests</Label>
+                <Select
+                  value={selection}
+                  onValueChange={(v) => {
+                    setSelection(v as GuestSelection);
+                  }}
+                >
+                  <SelectTrigger id="backup-selection">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All guests</SelectItem>
+                    <SelectItem value="include">Selected guests</SelectItem>
+                    <SelectItem value="exclude">All except selected</SelectItem>
+                    <SelectItem value="pool">Resource pool</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {selection !== "all" && (
+                <div className="space-y-2">
+                  <Label htmlFor="backup-guests">
+                    {selection === "pool"
+                      ? "Pool"
+                      : selection === "exclude"
+                        ? "Excluded guests"
+                        : "Included guests"}
+                  </Label>
+                  {selection === "pool" ? (
+                    <Select value={pool} onValueChange={setPool}>
+                      <SelectTrigger id="backup-guests">
+                        <SelectValue placeholder="Select a pool" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(poolsQuery.data ?? []).map((p) => (
+                          <SelectItem key={p.poolid} value={p.poolid}>
+                            {p.poolid}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <GuestMultiSelect
+                      id="backup-guests"
+                      clusterId={clusterId}
+                      value={selection === "exclude" ? exclude : vmid}
+                      onChange={selection === "exclude" ? setExclude : setVmid}
+                      placeholder={
+                        selection === "exclude"
+                          ? "Select guests to skip..."
+                          : "Select guests..."
+                      }
+                    />
+                  )}
+                </div>
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="backup-node">Node</Label>
-              <Select
-                value={node === "" ? ALL_NODES : node}
-                onValueChange={(v) => {
-                  setNode(v === ALL_NODES ? "" : v);
-                }}
-              >
-                <SelectTrigger id="backup-node">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_NODES}>All nodes</SelectItem>
-                  {(nodesQuery.data ?? []).map((n) => (
-                    <SelectItem key={n.id} value={n.name}>
-                      {n.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="backup-selection">Guests</Label>
-              <Select
-                value={selection}
-                onValueChange={(v) => {
-                  setSelection(v as GuestSelection);
-                }}
-              >
-                <SelectTrigger id="backup-selection">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All guests</SelectItem>
-                  <SelectItem value="include">Selected guests</SelectItem>
-                  <SelectItem value="exclude">All except selected</SelectItem>
-                  <SelectItem value="pool">Resource pool</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {selection !== "all" && (
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="backup-guests">
-                  {selection === "pool"
-                    ? "Pool"
-                    : selection === "exclude"
-                      ? "Excluded guests"
-                      : "Included guests"}
-                </Label>
-                {selection === "pool" ? (
-                  <Select value={pool} onValueChange={setPool}>
-                    <SelectTrigger id="backup-guests">
-                      <SelectValue placeholder="Select a pool" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(poolsQuery.data ?? []).map((p) => (
-                        <SelectItem key={p.poolid} value={p.poolid}>
-                          {p.poolid}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : (
-                  <GuestMultiSelect
-                    id="backup-guests"
-                    clusterId={clusterId}
-                    value={selection === "exclude" ? exclude : vmid}
-                    onChange={selection === "exclude" ? setExclude : setVmid}
-                    placeholder={
-                      selection === "exclude"
-                        ? "Select guests to skip..."
-                        : "Select guests..."
-                    }
-                  />
-                )}
+                <Label htmlFor="backup-mode">Mode</Label>
+                <Select value={mode} onValueChange={setMode}>
+                  <SelectTrigger id="backup-mode">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="snapshot">Snapshot</SelectItem>
+                    <SelectItem value="suspend">Suspend</SelectItem>
+                    <SelectItem value="stop">Stop</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
-            )}
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor="backup-mode">Mode</Label>
-              <Select value={mode} onValueChange={setMode}>
-                <SelectTrigger id="backup-mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="snapshot">Snapshot</SelectItem>
-                  <SelectItem value="suspend">Suspend</SelectItem>
-                  <SelectItem value="stop">Stop</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="space-y-2">
+                <Label htmlFor="backup-compress">Compression</Label>
+                <Select
+                  value={effectiveCompress}
+                  onValueChange={setCompress}
+                  disabled={storageIsPBS}
+                >
+                  <SelectTrigger id="backup-compress">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="zstd">zstd</SelectItem>
+                    <SelectItem value="lzo">lzo</SelectItem>
+                    <SelectItem value="gzip">gzip</SelectItem>
+                    <SelectItem value="0">None</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
+
             <div className="space-y-2">
-              <Label htmlFor="backup-compress">Compression</Label>
-              <Select value={compress} onValueChange={setCompress}>
-                <SelectTrigger id="backup-compress">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="zstd">zstd</SelectItem>
-                  <SelectItem value="lzo">lzo</SelectItem>
-                  <SelectItem value="gzip">gzip</SelectItem>
-                  <SelectItem value="0">None</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label htmlFor="backup-comment">Comment</Label>
+              <Input
+                id="backup-comment"
+                value={comment}
+                onChange={(e) => {
+                  setComment(e.target.value);
+                }}
+                placeholder="Optional description"
+              />
             </div>
-          </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="backup-comment">Comment</Label>
-            <Input
-              id="backup-comment"
-              value={comment}
-              onChange={(e) => {
-                setComment(e.target.value);
-              }}
-              placeholder="Optional description"
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="backup-enabled"
+                checked={enabled}
+                onCheckedChange={(checked) => {
+                  setEnabled(checked === true);
+                }}
+              />
+              <Label htmlFor="backup-enabled">Enabled</Label>
+            </div>
+          </TabsContent>
+          <TabsContent value="notifications" className="py-2">
+            <BackupJobNotificationsTab
+              draft={options}
+              onChange={patchOptions}
+              support={support}
             />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="backup-enabled"
-              checked={enabled}
-              onCheckedChange={(checked) => {
-                setEnabled(checked === true);
-              }}
+          </TabsContent>
+          <TabsContent value="retention" className="py-2">
+            <BackupJobRetentionTab
+              draft={options}
+              onChange={patchOptions}
+              errors={optionErrors}
             />
-            <Label htmlFor="backup-enabled">Enabled</Label>
-          </div>
-
-          {error && <p className="text-sm text-destructive">{error.message}</p>}
-        </div>
+          </TabsContent>
+          <TabsContent value="notes" className="py-2">
+            <BackupJobNoteTemplateTab
+              draft={options}
+              onChange={patchOptions}
+              errors={optionErrors}
+            />
+          </TabsContent>
+          <TabsContent value="advanced" className="py-2">
+            <BackupJobAdvancedTab
+              draft={options}
+              onChange={patchOptions}
+              errors={optionErrors}
+              isCreate={!isEdit}
+              support={support}
+              zstdApplies={effectiveCompress === "zstd" && !storageIsPBS}
+              fleecingStorages={fleecingStorages}
+            />
+          </TabsContent>
+        </Tabs>
+        {error && <p className="text-sm text-destructive">{error.message}</p>}
         <DialogFooter>
           <Button
             variant="outline"

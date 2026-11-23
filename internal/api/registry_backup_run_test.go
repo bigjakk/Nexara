@@ -87,13 +87,8 @@ type backupRunPVE struct {
 	// answered, and that connection with it, so no vzdump POST can connect.
 	stopListeningAfterNodes bool
 
-	// listBefore and listAfter are what the job list answers to its first read
-	// and to every later one, around a create; listReads counts the reads. An
-	// empty one makes that read fail with a 500, and a read in hangReads (0 is
-	// the first) blocks until its caller gives up. creates counts the POSTs.
-	listBefore, listAfter string
-	listReads, creates    int
-	hangReads             map[int]bool
+	// created is the form of each job create, in order.
+	created []url.Values
 	// readTimeout, when set, is the bound the harness gives the handler's reads,
 	// so a hung read costs a moment, not the production bound.
 	readTimeout time.Duration
@@ -129,28 +124,13 @@ func (p *backupRunPVE) serve(t *testing.T) string {
 		switch path := r.URL.Path; {
 		case r.Method == http.MethodGet && path == "/api2/json/cluster/backup/"+backupRunJobID:
 			write(http.StatusOK, `{"data":`+p.job+`}`)
-		case r.Method == http.MethodGet && path == "/api2/json/cluster/backup":
-			p.mu.Lock()
-			list := p.listAfter
-			if p.listReads == 0 {
-				list = p.listBefore
-			}
-			hang := p.hangReads[p.listReads]
-			p.listReads++
-			p.mu.Unlock()
-			if hang {
-				<-r.Context().Done()
-				return
-			}
-			if list == "" {
-				write(http.StatusInternalServerError, `{"data":null,"message":"fixture: the job list is unreadable\n"}`)
-				return
-			}
-			write(http.StatusOK, `{"data":`+list+`}`)
 		case r.Method == http.MethodPost && path == "/api2/json/cluster/backup":
 			// A create answers null, not the id it gave the job.
+			if err := r.ParseForm(); err != nil {
+				p.t.Errorf("stand-in Proxmox: create form: %v", err)
+			}
 			p.mu.Lock()
-			p.creates++
+			p.created = append(p.created, r.PostForm)
 			p.mu.Unlock()
 			write(http.StatusOK, `{"data":null}`)
 		case r.Method == http.MethodGet && path == "/api2/json/nodes":
@@ -186,6 +166,13 @@ func (p *backupRunPVE) serve(t *testing.T) string {
 	}
 	p.host = u.Hostname()
 	return srv.URL
+}
+
+// createdForms is the form of each job create so far.
+func (p *backupRunPVE) createdForms() []url.Values {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.created)
 }
 
 func (p *backupRunPVE) postedTo() []string {

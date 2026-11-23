@@ -163,6 +163,75 @@ func netPorts(sent string, _ map[string]string) (json.RawMessage, bool) {
 	return text(strings.Join(slices.Sorted(maps.Keys(seen)), " ")), true
 }
 
+// vzdumpProperty is a backup job's property string, fleecing or performance, as
+// its reading gives it back: pve-guest-common VZDump/JobBase.pm decode_value
+// parses each of PROPERTY_STRINGS (VZDump/Common.pm) on every read, and
+// parse_property_string reads a boolean key's on/yes/true and off/no/false as 1
+// and 0. defaultKey is the format's default_key and booleans its boolean keys.
+// A string parse_property_string refuses is compared as sent: Proxmox refuses
+// the write.
+func vzdumpProperty(defaultKey string, booleans ...string) Store {
+	return func(sent string, _ map[string]string) (json.RawMessage, bool) {
+		obj, ok := propertyObject(sent, defaultKey, booleans)
+		if !ok {
+			return text(sent), true
+		}
+		b, _ := json.Marshal(obj)
+		return b, true
+	}
+}
+
+// pruneBackups is a backup job's prune-backups, read back as vzdumpProperty
+// reads one and then as the format's verifier returns it (pve-storage
+// Storage/Plugin.pm validate_prune_backups, which parse_property_string
+// applies): keep-all is dropped, and a string whose keep-* counts are all 0,
+// or that has none, reads back as keep-all=1.
+func pruneBackups(sent string, _ map[string]string) (json.RawMessage, bool) {
+	obj, ok := propertyObject(sent, "", []string{"keep-all"})
+	if !ok {
+		return text(sent), true
+	}
+	delete(obj, "keep-all")
+	kept := false
+	for _, v := range obj {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			kept = true
+		}
+	}
+	if !kept {
+		obj = map[string]string{"keep-all": "1"}
+	}
+	b, _ := json.Marshal(obj)
+	return b, true
+}
+
+// propertyObject is sent parsed as parse_property_string parses it, with each
+// of booleans read as parse_boolean reads it.
+func propertyObject(sent, defaultKey string, booleans []string) (map[string]string, bool) {
+	obj, ok := ParsePropertyString(sent, defaultKey)
+	if !ok {
+		return nil, false
+	}
+	for _, key := range booleans {
+		if b, isBool := perlBoolean(obj[key]); isBool {
+			obj[key] = b
+		}
+	}
+	return obj, true
+}
+
+// perlBoolean is pve-common's parse_boolean (JSONSchema.pm): 1, on, yes and true
+// are 1, and 0, off, no and false are 0, in any case; anything else is none.
+func perlBoolean(s string) (string, bool) {
+	switch strings.ToLower(s) {
+	case "1", "on", "yes", "true":
+		return "1", true
+	case "0", "off", "no", "false":
+		return "0", true
+	}
+	return "", false
+}
+
 // netSTP is a bridge's bridge_stp, read back as on for on or yes in any case,
 // and off for anything else.
 func netSTP(sent string, _ map[string]string) (json.RawMessage, bool) {
@@ -283,9 +352,13 @@ var (
 	// guest destroyed with purge leaves them (VZDump::Plugin
 	// remove_vmid_from_backup_jobs), and only that guest's destroy explains it.
 	// create_job writes enabled always, so a job lists it: there is no default
-	// to read it as.
+	// to read it as. fleecing, performance and prune-backups are sent as
+	// property strings and read back parsed (vzdumpProperty, pruneBackups).
 	Backup = Kind{Ignore: []string{"next-run"}, Members: []string{"vmid", "exclude"},
-		Stored: numbers("enabled", "all")}
+		Stored: with(with(with(numbers("enabled", "all", "bwlimit", "zstd", "repeat-missed"),
+			"fleecing", vzdumpProperty("enabled", "enabled")),
+			"performance", vzdumpProperty("")),
+			"prune-backups", pruneBackups)}
 	// pve-manager API2/Network.pm index (read_file('interfaces', 1), so the
 	// pending interfaces.new): active and exists are the interface's run state,
 	// altnames come from `ip link`, priority is the stanza's place in the file

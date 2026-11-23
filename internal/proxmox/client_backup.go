@@ -58,102 +58,27 @@ func (c *Client) GetBackupJob(ctx context.Context, id string) (*BackupJob, error
 	}
 	return &job, nil
 }
+
+// CreateBackupJob creates a vzdump job named params.ID; Proxmox names it when
+// that is empty, and answers null either way.
 func (c *Client) CreateBackupJob(ctx context.Context, params BackupJobParams) error {
-	form := url.Values{}
-	if params.Schedule != "" {
-		form.Set("schedule", params.Schedule)
-	}
-	if params.Storage != "" {
-		form.Set("storage", params.Storage)
-	}
-	if params.Node != "" {
-		form.Set("node", params.Node)
-	}
-	if params.VMID != "" {
-		form.Set("vmid", params.VMID)
-	}
-	if params.All != nil {
-		form.Set("all", strconv.Itoa(*params.All))
-	}
-	if params.Exclude != "" {
-		form.Set("exclude", params.Exclude)
-	}
-	if params.Pool != "" {
-		form.Set("pool", params.Pool)
-	}
-	if params.Mode != "" {
-		form.Set("mode", params.Mode)
-	}
-	if params.Compress != "" {
-		form.Set("compress", params.Compress)
-	}
-	if params.Enabled != nil {
-		form.Set("enabled", strconv.Itoa(*params.Enabled))
-	}
-	if params.MailNotification != "" {
-		form.Set("mailnotification", params.MailNotification)
-	}
-	if params.MailTo != "" {
-		form.Set("mailto", params.MailTo)
-	}
-	if params.Comment != "" {
-		form.Set("comment", params.Comment)
-	}
-	if params.Type != "" {
-		form.Set("type", params.Type)
+	form := backupJobForm(params)
+	if params.ID != "" {
+		form.Set("id", params.ID)
 	}
 	if err := c.doPost(ctx, "/cluster/backup", form, nil); err != nil {
 		return fmt.Errorf("create backup job: %w", err)
 	}
 	return nil
 }
+
+// UpdateBackupJob changes the fields params sets and unsets params.Delete;
+// Proxmox keeps every other field as it was. params.ID is not sent.
 func (c *Client) UpdateBackupJob(ctx context.Context, id string, params BackupJobParams) error {
 	if id == "" {
 		return fmt.Errorf("backup job ID is required")
 	}
-	form := url.Values{}
-	if params.Schedule != "" {
-		form.Set("schedule", params.Schedule)
-	}
-	if params.Storage != "" {
-		form.Set("storage", params.Storage)
-	}
-	if params.Node != "" {
-		form.Set("node", params.Node)
-	}
-	if params.VMID != "" {
-		form.Set("vmid", params.VMID)
-	}
-	if params.All != nil {
-		form.Set("all", strconv.Itoa(*params.All))
-	}
-	if params.Exclude != "" {
-		form.Set("exclude", params.Exclude)
-	}
-	if params.Pool != "" {
-		form.Set("pool", params.Pool)
-	}
-	if params.Mode != "" {
-		form.Set("mode", params.Mode)
-	}
-	if params.Compress != "" {
-		form.Set("compress", params.Compress)
-	}
-	if params.Enabled != nil {
-		form.Set("enabled", strconv.Itoa(*params.Enabled))
-	}
-	if params.MailNotification != "" {
-		form.Set("mailnotification", params.MailNotification)
-	}
-	if params.MailTo != "" {
-		form.Set("mailto", params.MailTo)
-	}
-	if params.Comment != "" {
-		form.Set("comment", params.Comment)
-	}
-	if params.Type != "" {
-		form.Set("type", params.Type)
-	}
+	form := backupJobForm(params)
 	if len(params.Delete) > 0 {
 		form.Set("delete", strings.Join(params.Delete, ","))
 	}
@@ -161,6 +86,51 @@ func (c *Client) UpdateBackupJob(ctx context.Context, id string, params BackupJo
 		return fmt.Errorf("update backup job %s: %w", id, err)
 	}
 	return nil
+}
+
+// backupJobForm is the form a create and an update both send: each field
+// params sets, a string when it is not empty and a number when it is not nil.
+func backupJobForm(params BackupJobParams) url.Values {
+	form := url.Values{}
+	for _, f := range []struct{ key, value string }{
+		{"schedule", params.Schedule},
+		{"storage", params.Storage},
+		{"node", params.Node},
+		{"vmid", params.VMID},
+		{"exclude", params.Exclude},
+		{"pool", params.Pool},
+		{"mode", params.Mode},
+		{"compress", params.Compress},
+		{"mailnotification", params.MailNotification},
+		{"mailto", params.MailTo},
+		{"comment", params.Comment},
+		{"type", params.Type},
+		{"notification-mode", params.NotificationMode},
+		{"notes-template", params.NotesTemplate},
+		{"prune-backups", params.PruneBackups},
+		{"fleecing", params.Fleecing},
+		{"performance", params.Performance},
+		{"pbs-change-detection-mode", params.PBSChangeDetectionMode},
+	} {
+		if f.value != "" {
+			form.Set(f.key, f.value)
+		}
+	}
+	for _, f := range []struct {
+		key   string
+		value *int
+	}{
+		{"all", params.All},
+		{"enabled", params.Enabled},
+		{"bwlimit", params.BWLimit},
+		{"zstd", params.Zstd},
+		{"repeat-missed", params.RepeatMissed},
+	} {
+		if f.value != nil {
+			form.Set(f.key, strconv.Itoa(*f.value))
+		}
+	}
+	return form
 }
 
 // RunBackupJob runs a scheduled backup job now, outside its schedule, the way

@@ -43,6 +43,13 @@ export const PVE_FEATURES = {
   CRS_DYNAMIC: "9.2",
   /** Cluster-wide Arm/Disarm HA maintenance. */
   HA_ARM_DISARM: "9.2",
+  /** A backup job's notification-mode. */
+  BACKUP_NOTIFICATION_MODE: "8.1",
+  /** A backup job's fleecing, and its performance options in Proxmox's job editor. */
+  BACKUP_FLEECING: "8.2",
+  BACKUP_PERFORMANCE: "8.2",
+  /** A backup job's change-detection mode for containers sent to PBS. */
+  BACKUP_CHANGE_DETECTION: "8.3",
 } as const;
 
 /**
@@ -87,4 +94,9 @@ export const PVE_NODE_FEATURES = {
   WOL_BIND_BROADCAST: "8.1.9",
   /** "node config: add location property": 9.1.13, five days before 9.2.0. */
   LOCATION: "9.1.13",
+  /**
+   * A backup job's notification-mode none ("fix #5713: vzdump: add
+   * notification-mode none"): 9.2.27, with libpve-guest-common-perl 6.0.8.
+   */
+  BACKUP_NOTIFY_NONE: "9.2.27",
 } as const;

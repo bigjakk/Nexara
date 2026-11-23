@@ -9,6 +9,7 @@ vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
 );
 
+const mockedGet = vi.mocked(apiClient.get);
 const mockedList = vi.mocked(apiClient.list);
 const mockedPost = vi.mocked(apiClient.post);
 const mockedPut = vi.mocked(apiClient.put);
@@ -23,9 +24,12 @@ const commonFields = {
   compress: "zstd",
   comment: "",
 };
+// A new job also gets Proxmox's own notes default.
+const createFields = { ...commonFields, "notes-template": "{{guestname}}" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockedGet.mockResolvedValue({ id: "cluster-1", pve_version: "9.2" });
   mockedList.mockImplementation((path: string) => {
     if (path.endsWith("/storage")) {
       return Promise.resolve([
@@ -50,7 +54,9 @@ beforeEach(() => {
       ] as never);
     }
     if (path.endsWith("/nodes")) {
-      return Promise.resolve([{ id: "n1", name: "pve1" }] as never);
+      return Promise.resolve([
+        { id: "n1", name: "pve1", pve_version: "pve-manager/9.2.30/abc" },
+      ] as never);
     }
     if (path.endsWith("/vms")) {
       return Promise.resolve([
@@ -110,7 +116,7 @@ describe("BackupJobDialog", () => {
     // is not the same thing and the job would back up nothing.
     expect(mockedPost).toHaveBeenCalledWith(
       "/api/v1/clusters/cluster-1/backup-jobs",
-      { ...commonFields, all: 1 },
+      { ...createFields, all: 1 },
     );
   });
 
@@ -131,7 +137,7 @@ describe("BackupJobDialog", () => {
     // Sorted numerically, not by click order.
     expect(mockedPost).toHaveBeenCalledWith(
       "/api/v1/clusters/cluster-1/backup-jobs",
-      { ...commonFields, vmid: "101,102" },
+      { ...createFields, vmid: "101,102" },
     );
   });
 
@@ -148,7 +154,7 @@ describe("BackupJobDialog", () => {
     });
     expect(mockedPost).toHaveBeenCalledWith(
       "/api/v1/clusters/cluster-1/backup-jobs",
-      { ...commonFields, all: 1, exclude: "101" },
+      { ...createFields, all: 1, exclude: "101" },
     );
   });
 
@@ -167,7 +173,7 @@ describe("BackupJobDialog", () => {
     });
     expect(mockedPost).toHaveBeenCalledWith(
       "/api/v1/clusters/cluster-1/backup-jobs",
-      { ...commonFields, schedule: "sat,sun 23:00", all: 1 },
+      { ...createFields, schedule: "sat,sun 23:00", all: 1 },
     );
   });
 
@@ -274,6 +280,64 @@ describe("BackupJobDialog", () => {
       await screen.findByRole("combobox", { name: "Guests" }),
     ).toHaveTextContent("All except selected");
     expect(screen.getByText("1 guest selected")).toBeInTheDocument();
+  });
+
+  // The options tabs feed the same body as the General tab: a value set on
+  // two of them reaches the create, and one emptied on an update is cleared.
+  it("creates a job with options from the other tabs", async () => {
+    const user = await openCreate();
+    await user.click(screen.getByRole("tab", { name: "Retention" }));
+    await user.type(screen.getByLabelText("Keep last"), "7");
+    await user.click(screen.getByRole("tab", { name: "Advanced" }));
+    await user.type(screen.getByLabelText("Bandwidth limit (KiB/s)"), "0");
+    await user.click(submitButton(/^Create$/));
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedPost).toHaveBeenCalledWith(
+      "/api/v1/clusters/cluster-1/backup-jobs",
+      { ...createFields, all: 1, "prune-backups": "keep-last=7", bwlimit: 0 },
+    );
+  });
+
+  it("shows a job's options and clears the one emptied", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <BackupJobDialog
+        clusterId="cluster-1"
+        open
+        onOpenChange={() => undefined}
+        job={{
+          id: "backup-1",
+          type: "vzdump",
+          schedule: "02:00",
+          storage: "pbs-store",
+          all: 1,
+          enabled: 1,
+          mode: "snapshot",
+          compress: "zstd",
+          "prune-backups": { "keep-daily": "7" },
+          "notes-template": "{{guestname}}\\n{{vmid}}",
+        }}
+      />,
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "Note Template" }));
+    expect(screen.getByLabelText("Backup notes")).toHaveValue(
+      "{{guestname}}\n{{vmid}}",
+    );
+    await user.click(screen.getByRole("tab", { name: "Retention" }));
+    await user.clear(screen.getByLabelText("Keep daily"));
+    await user.click(submitButton(/^Update$/));
+
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedPut).toHaveBeenCalledWith(
+      "/api/v1/clusters/cluster-1/backup-jobs/backup-1",
+      { ...commonFields, all: 1, delete: ["prune-backups"] },
+    );
   });
 
   it("surfaces the API error instead of closing silently", async () => {

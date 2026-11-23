@@ -1823,8 +1823,8 @@ true` when the deleted one had a comment — never the comment's text.
 | POST | `/clusters/:id/restore` | Restore a backup (`force`, over an existing guest, also needs `delete:vm` / `delete:container`) |
 | POST | `/clusters/:id/backup` | Trigger an ad-hoc backup |
 | GET | `/clusters/:id/backup-jobs` | List backup jobs |
-| POST | `/clusters/:id/backup-jobs` | Create backup job |
-| PUT | `/clusters/:id/backup-jobs/:job_id` | Update backup job |
+| POST | `/clusters/:id/backup-jobs` | Create backup job. Besides the General fields it takes Proxmox's own job options under their Proxmox names — `notification-mode`, `mailto`, `mailnotification`, `prune-backups`, `notes-template`, `bwlimit`, `zstd`, `performance`, `fleecing`, `repeat-missed`, `pbs-change-detection-mode`, the three property strings as strings — and `job_id`, the new job's id; without one Nexara makes one as Proxmox's GUI does. Answers `{"status":"created","id":…}`. Proxmox requires `Sys.Modify` on `/` and `Datastore.Allocate` on the job's storage of the cluster's token, here and on update |
+| PUT | `/clusters/:id/backup-jobs/:job_id` | Update backup job. Sends only what the body names; `delete` lists options to clear (one of the options above). The newer options refuse an empty value; `mailto` and `mailnotification` take one and send nothing |
 | DELETE | `/clusters/:id/backup-jobs/:job_id` | Delete backup job. Its audit row records what the job was (schedule, storage, node, mode, enabled, the guests it backed up), read before the delete, or `prior_state_unknown: true`; never its comment |
 | POST | `/clusters/:id/backup-jobs/:job_id/run` | Run backup job |
 
@@ -2414,7 +2414,7 @@ Each answers one object's timeline, newest first, in the shape of a guest's Hist
 | GET | `/veeam-servers/:id/history` | A Veeam server, with its connection tests, its platform and backup-object mappings, and every job and run control action taken on it (`view:veeam`, instance-wide) |
 | GET | `/veeam-servers/:id/jobs/:job_id/history` | A Veeam job of that server, by Veeam's own id, with its runs stopped; a second server that repeats the id is not this job (`view:veeam`, instance-wide) |
 | GET | `/veeam-servers/:id/sessions/:session_id/history` | A Veeam run of that server, by Veeam's own id (`view:veeam`, instance-wide) |
-| GET | `/clusters/:id/backup-jobs/:job_id/history` | A Proxmox backup job, by the id Proxmox gave it, taken as the job's update, delete and run routes take it (a job made without an id is named by a UUID, which may start with a digit). Only the job's own rows are read (`backup_job_*` actions), so an id that is also a guest's VMID or a node's name reads none of that guest's or node's backups. The id `backup-job`, which a create files its row under when it could not find which job it made, reads only the rows that name it as `job_id`: those creates are in no job's History (`view:backup`) |
+| GET | `/clusters/:id/backup-jobs/:job_id/history` | A Proxmox backup job, by the id Proxmox gave it, taken as the job's update, delete and run routes take it (a job made without an id is named by a UUID, which may start with a digit). Only the job's own rows are read (`backup_job_*` actions), so an id that is also a guest's VMID or a node's name reads none of that guest's or node's backups. The id `backup-job`, which a create filed its row under when it could not find which job it made, before creates named their jobs, reads only the rows that name it as `job_id`: those creates are in no job's History (`view:backup`) |
 
 A run in the Veeam run listing, `GET /veeam-servers/:id/sessions`, names its job as `job_veeam_id`.
 

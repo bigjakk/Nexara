@@ -36,6 +36,11 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useDeleteBackupJob, useRunBackupJob } from "../api/backup-queries";
 import { describeBackupJobRunConfirm } from "../lib/backup-job-run";
 import { describeSchedule } from "../lib/schedule";
+import {
+  notificationSummary,
+  retentionSummary,
+  unescapeNotesTemplate,
+} from "../lib/backup-job-options";
 import { BackupJobDialog } from "./BackupJobDialog";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { backupHistories } from "@/features/history/lib/backup-histories";
@@ -266,8 +271,17 @@ export function BackupJobTable({ jobs, clusterId }: BackupJobTableProps) {
                       <DetailField label="Compression">
                         {job.compress ?? "-"}
                       </DetailField>
-                      <DetailField label="Mail to">
-                        {job.mailto ?? "-"}
+                      <DetailField label="Notifications">
+                        {notificationSummary(job)}
+                      </DetailField>
+                      <DetailField label="Retention">
+                        {retentionSummary(job)}
+                      </DetailField>
+                      <DetailField label="Notes template">
+                        <span className="whitespace-pre-wrap">
+                          {unescapeNotesTemplate(job["notes-template"] ?? "") ||
+                            "-"}
+                        </span>
                       </DetailField>
                       <DetailField label="Comment">
                         {job.comment ?? "-"}

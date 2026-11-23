@@ -353,14 +353,16 @@ func narrowedByPublishedFacet(prop apischema.Property, v string) bool {
 // ruleNarrowingSites is the closed set of declared parameters that refuse a value their own
 // catalogued rule permits. Each is a DECLARED, PUBLISHED narrowing (the test below re-derives
 // the set and checks the payload shows it); the list exists for the direction no derivation
-// gives, a narrowing that DISAPPEARS. Both entries stop the payload contradicting itself:
-// proxmox.ValidateSnapshotName caps snap_name at 40 where pve-configid permits 128, and deleting
-// the two MaxLength lines leaves every other test green. Blind spots: a site that stops carrying
+// gives, a narrowing that DISAPPEARS. Each entry stops the payload contradicting itself:
+// proxmox.ValidateSnapshotName caps snap_name at 40 where pve-configid permits 128, a backup
+// job's id is capped at 50 because Proxmox's own job routes address none longer, and deleting
+// those MaxLength lines leaves every other test green. Blind spots: a site that stops carrying
 // the rule at all leaves declaredRuleSites' walk (registry_rule_reference_ratchet_test.go closes
 // that by reading the source); a narrowing only the handler enforces leaves no trace, and scraping
 // Descriptions was rejected because it would demand bounds that should not exist (SDN zone's
 // 8-character cap is Proxmox's, deliberately unenforced).
 var ruleNarrowingSites = []string{
+	"POST /api/v1/clusters/:cluster_id/backup-jobs [job_id] narrows pve-configid",
 	"POST /api/v1/clusters/:cluster_id/containers/:ct_id/snapshots [snap_name] narrows pve-configid",
 	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/snapshots [snap_name] narrows pve-configid",
 }
@@ -488,7 +490,7 @@ func declaredRuleSites(t *testing.T) []ruleSite {
 // maximum), which the witnesses below cover. A count survives a path or parameter rename, which
 // a list of sites does not, and is not expected to move in ordinary work.
 var baseRuleSiteCounts = map[string]int{
-	"pve-configid": 7,
+	"pve-configid": 8,
 }
 
 // TestGuard_ExistingRuleSitesAcceptWhatTheCreateRuleMints closes the half of the create/addressing

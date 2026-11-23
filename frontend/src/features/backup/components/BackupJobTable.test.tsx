@@ -154,6 +154,26 @@ it.each([
   expect(screen.getByTitle(JOB_ID).textContent).toBe(want);
 });
 
+// The expanded row says what the job's options are, Proxmox's defaults included.
+it("details a job's notifications, retention and notes", async () => {
+  const user = userEvent.setup();
+  renderTable([
+    job({
+      mailto: "alice@example.com",
+      "prune-backups": { "keep-last": "3" },
+      "notes-template": "{{guestname}}",
+    }),
+  ]);
+  await user.click(screen.getByTitle(JOB_ID));
+  for (const text of [
+    "Email to alice@example.com, always",
+    "Keep last 3",
+    "{{guestname}}",
+  ]) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+});
+
 describe("BackupJobTable — Run now", () => {
   // The Proxmox GUI asks "Start the selected backup job now?" before a run,
   // and so does this. The assertion that matters is that NOTHING is sent until

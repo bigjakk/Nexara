@@ -197,7 +197,25 @@ export interface BackupJob {
   mailto?: string;
   "next-run"?: number;
   comment?: string;
+  /** Absent is Proxmox's "auto": sendmail when mailto is set, else the notification system. */
+  "notification-mode"?: string;
+  /** One line: `\n` stands for a line break and `\\` for a backslash. */
+  "notes-template"?: string;
+  bwlimit?: number;
+  zstd?: number;
+  "repeat-missed"?: boolean;
+  "pbs-change-detection-mode"?: string;
+  /**
+   * The three property strings, read back parsed: each key's value as text
+   * ("3", "1"). Absent retention means the storage's.
+   */
+  "prune-backups"?: BackupJobPropertyObject;
+  fleecing?: BackupJobPropertyObject;
+  performance?: BackupJobPropertyObject;
 }
+
+/** A backup job's property string as the API reads it back, key by key. */
+export type BackupJobPropertyObject = Readonly<Record<string, string>>;
 
 /** One vzdump task a backup job run started. */
 export interface BackupJobRunTask {
@@ -296,20 +314,14 @@ export interface PBSDatastoreConfig {
 
 /** Which providers actually protect a guest. */
 export type BackupProtection =
-  | "both"
-  | "veeam"
-  | "pbs"
-  | "none"
-  | "not_eligible";
+  "both" | "veeam" | "pbs" | "none" | "not_eligible";
 
 /**
  * Why a guest is not a backup target at all. Templates never appear in the
  * coverage report, so they are not represented here.
  */
 export type BackupEligibility =
-  | "eligible"
-  | "veeam_worker"
-  | "veeam_backup_server";
+  "eligible" | "veeam_worker" | "veeam_backup_server";
 
 /** The Veeam side of one guest's protection. Absent when no Veeam data applies. */
 export interface VeeamCoverage {
@@ -363,6 +375,19 @@ export interface BackupJobParams {
   mailnotification?: string;
   mailto?: string;
   comment?: string;
+  "notification-mode"?: string;
+  "notes-template"?: string;
+  "prune-backups"?: string;
+  fleecing?: string;
+  performance?: string;
+  bwlimit?: number;
+  zstd?: number;
+  "repeat-missed"?: number;
+  "pbs-change-detection-mode"?: string;
+  /** Create only: the new job's id. */
+  job_id?: string;
+  /** Update only: the options to clear. */
+  delete?: string[];
 }
 
 // --- Veeam Backup & Replication ---

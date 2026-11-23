@@ -74,13 +74,6 @@ func (h *BackupHandler) readContext(c fiber.Ctx) (context.Context, context.Cance
 	return context.WithTimeout(c.Context(), d)
 }
 
-// listBackupJobsBounded reads the cluster's backup jobs within the bound.
-func (h *BackupHandler) listBackupJobsBounded(c fiber.Ctx, client *proxmox.Client) ([]proxmox.BackupJob, error) {
-	ctx, cancel := h.readContext(c)
-	defer cancel()
-	return client.ListBackupJobs(ctx)
-}
-
 // createPBSClient creates a PBS client for the given server ID. Routes
 // through the per-server Proxmox client cache when one is available
 // (set on the request via api/middleware), falling back to per-call
@@ -1297,36 +1290,61 @@ type backupJobRequest struct {
 	MailNotification string
 	MailTo           string
 	Comment          *string
+
+	// The options of Proxmox VE's Notifications, Retention, Note Template and
+	// Advanced tabs. The three numbers are pointers because 0 is a value of
+	// its own (no bandwidth limit, half the cores, do not repeat): omitted, a
+	// job's own value, or vzdump.conf's, stays.
+	NotificationMode       string
+	NotesTemplate          string
+	PruneBackups           string
+	Fleecing               string
+	Performance            string
+	BWLimit                *int
+	Zstd                   *int
+	RepeatMissed           *int
+	PBSChangeDetectionMode string
+	// Delete is the options an update clears, from the allow-list its route
+	// declares (proxmox.DeletableBackupJobKeys); the update handler reads it.
+	Delete []string
 }
 
 // backupJobRequestFromParams reads the create/update body.
 //
-// The four pointer fields keep the distinction the declaration exists to
-// preserve: `enabled`, `all`, `node` and `comment` are optional, and
-// OptInt/OptString report whether the caller named them at all — with or
-// without a declared default, which is never reported as supplied
-// (apischema.Property.Default). Collapsing any of them into a plain value
-// would turn "leave this alone" into "set it to zero" — which for `enabled`
-// means disabling a job on every partial save, and for `node` and `comment`
-// means clearing them.
+// The pointer fields keep the distinction the declaration exists to
+// preserve: `enabled`, `all`, `node`, `comment`, `bwlimit`, `zstd` and
+// `repeat-missed` are optional, and OptInt/OptString report whether the caller
+// named them at all — with or without a declared default, which is never
+// reported as supplied (apischema.Property.Default). Collapsing any of them
+// into a plain value would turn "leave this alone" into "set it to zero" —
+// which for `enabled` means disabling a job on every partial save, for `node`
+// and `comment` clearing them, and for `bwlimit` lifting the node's limit.
 func backupJobRequestFromParams(p *apischema.Params) backupJobRequest {
 	req := backupJobRequest{
-		Type:             p.String("type"),
-		Schedule:         p.String("schedule"),
-		Storage:          p.String("storage"),
-		VMID:             p.String("vmid"),
-		Exclude:          p.String("exclude"),
-		Pool:             p.String("pool"),
-		Mode:             p.String("mode"),
-		Compress:         p.String("compress"),
-		MailNotification: p.String("mailnotification"),
-		MailTo:           p.String("mailto"),
+		Type:                   p.String("type"),
+		Schedule:               p.String("schedule"),
+		Storage:                p.String("storage"),
+		VMID:                   p.String("vmid"),
+		Exclude:                p.String("exclude"),
+		Pool:                   p.String("pool"),
+		Mode:                   p.String("mode"),
+		Compress:               p.String("compress"),
+		MailNotification:       p.String("mailnotification"),
+		MailTo:                 p.String("mailto"),
+		NotificationMode:       p.String("notification-mode"),
+		NotesTemplate:          p.String("notes-template"),
+		PruneBackups:           p.String("prune-backups"),
+		Fleecing:               p.String("fleecing"),
+		Performance:            p.String("performance"),
+		PBSChangeDetectionMode: p.String("pbs-change-detection-mode"),
 	}
-	if v, supplied := p.OptInt("enabled"); supplied {
-		req.Enabled = intPtr(int(v))
-	}
-	if v, supplied := p.OptInt("all"); supplied {
-		req.All = intPtr(int(v))
+	for key, dst := range map[string]**int{
+		"enabled": &req.Enabled, "all": &req.All, "bwlimit": &req.BWLimit,
+		"zstd": &req.Zstd, "repeat-missed": &req.RepeatMissed,
+	} {
+		if v, supplied := p.OptInt(key); supplied {
+			*dst = intPtr(int(v))
+		}
 	}
 	if v, supplied := p.OptString("node"); supplied {
 		req.Node = strPtr(v)
@@ -1389,19 +1407,28 @@ func (r backupJobRequest) clearedProperties() []string {
 	if r.Comment != nil && *r.Comment == "" {
 		cleared = append(cleared, "comment")
 	}
-	return cleared
+	return append(cleared, r.Delete...)
 }
 
 func (r backupJobRequest) toParams() proxmox.BackupJobParams {
 	params := proxmox.BackupJobParams{
-		Enabled:          r.Enabled,
-		Type:             r.Type,
-		Schedule:         r.Schedule,
-		Storage:          r.Storage,
-		Mode:             r.Mode,
-		Compress:         r.Compress,
-		MailNotification: r.MailNotification,
-		MailTo:           r.MailTo,
+		Enabled:                r.Enabled,
+		Type:                   r.Type,
+		Schedule:               r.Schedule,
+		Storage:                r.Storage,
+		Mode:                   r.Mode,
+		Compress:               r.Compress,
+		MailNotification:       r.MailNotification,
+		MailTo:                 r.MailTo,
+		NotificationMode:       r.NotificationMode,
+		NotesTemplate:          r.NotesTemplate,
+		PruneBackups:           r.PruneBackups,
+		Fleecing:               r.Fleecing,
+		Performance:            r.Performance,
+		BWLimit:                r.BWLimit,
+		Zstd:                   r.Zstd,
+		RepeatMissed:           r.RepeatMissed,
+		PBSChangeDetectionMode: r.PBSChangeDetectionMode,
 	}
 	if r.Node != nil {
 		params.Node = *r.Node
@@ -1500,55 +1527,34 @@ func (h *BackupHandler) CreateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 		return err
 	}
 
-	// POST /cluster/backup answers null, not the id it gave the job, so the id
-	// is found by what the job list gained. A list that cannot be read, or not
-	// within the bound, costs the row its id, never the create.
-	before, beforeErr := h.listBackupJobsBounded(c, client)
-
-	if err := client.CreateBackupJob(c.Context(), req.toParams()); err != nil {
+	// POST /cluster/backup answers null, not the id it gave the job, so the job
+	// is named here, as Proxmox's own GUI names every job it creates
+	// (pve-manager BackupAdvancedOptions.js onGetValues), and the row names it.
+	jobID := p.String("job_id")
+	if jobID == "" {
+		jobID = newBackupJobID()
+	}
+	params := req.toParams()
+	params.ID = jobID
+	if err := client.CreateBackupJob(c.Context(), params); err != nil {
 		return mapProxmoxError(err)
 	}
 
-	jobID := backupJobIDUnknown
-	if beforeErr == nil {
-		if after, err := h.listBackupJobsBounded(c, client); err == nil {
-			jobID = soleNewBackupJobID(before, after)
-		}
-	}
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{Valid: true, Bytes: clusterID}, "backup", jobID, "backup_job_created", req.auditDetails(jobID, nil))
 
-	return c.JSON(fiber.Map{"status": "created"})
+	return c.JSON(fiber.Map{"status": "created", "id": jobID})
 }
 
-// backupJobIDUnknown is the resource id a backup_job_created row carries when
-// the id Proxmox gave the job could not be found. It is the literal every such
-// row carried before the id was looked for, so "no id" stays one marker.
+// newBackupJobID is the id Proxmox's GUI gives a job it creates: "backup-"
+// and the first 13 characters of a fresh UUID.
+func newBackupJobID() string {
+	return "backup-" + uuid.NewString()[:13]
+}
+
+// backupJobIDUnknown is the resource id a backup_job_created row carried when
+// the id Proxmox gave the job could not be found, before creates named their
+// jobs themselves. Those rows still carry it, so "no id" stays one marker.
 const backupJobIDUnknown = "backup-job"
-
-// soleNewBackupJobID is the id of the one job in after that is not in before,
-// or backupJobIDUnknown when there is not exactly one. Two new jobs mean
-// another administrator created one in the same moment, and neither can be
-// told from the other: no id is recorded rather than a guess at one.
-func soleNewBackupJobID(before, after []proxmox.BackupJob) string {
-	known := make(map[string]bool, len(before))
-	for _, j := range before {
-		known[j.ID] = true
-	}
-	id := ""
-	for _, j := range after {
-		if j.ID == "" || known[j.ID] {
-			continue
-		}
-		if id != "" {
-			return backupJobIDUnknown
-		}
-		id = j.ID
-	}
-	if id == "" {
-		return backupJobIDUnknown
-	}
-	return id
-}
 
 // UpdateBackupJob handles PUT /api/v1/clusters/:cluster_id/backup-jobs/:job_id
 func (h *BackupHandler) UpdateBackupJob(c fiber.Ctx, p *apischema.Params) error {
@@ -1559,6 +1565,7 @@ func (h *BackupHandler) UpdateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 
 	jobID := p.String("job_id")
 	req := backupJobRequestFromParams(p)
+	req.Delete = p.Strings("delete") // declared on the update alone
 
 	client, err := h.createPVEClient(c, clusterID)
 	if err != nil {

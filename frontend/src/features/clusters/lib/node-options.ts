@@ -601,7 +601,8 @@ export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
  * goes out as a JSON number, so a digit the browser cannot read as one is no
  * use however Proxmox would count it, and that is the one place this is
  * narrower than Proxmox. The bounds are $confdesc's (PVE/NodeConfig.pm):
- * startall-onboot-delay 0-300, ballooning-target 0-100, both inclusive.
+ * startall-onboot-delay 0-300, ballooning-target 0-100, both inclusive. A
+ * max of Infinity is no upper bound.
  */
 export function checkInteger(
   text: string,
@@ -614,7 +615,10 @@ export function checkInteger(
   if (!/^[+-]?[0-9]+$/.test(trimmed) || value < min || value > max) {
     return {
       ok: false,
-      error: `Enter a whole number from ${String(min)} to ${String(max)}.`,
+      error:
+        max === Infinity
+          ? `Enter a whole number, ${String(min)} or more.`
+          : `Enter a whole number from ${String(min)} to ${String(max)}.`,
     };
   }
   // -0 is a number, and prints as "0"; keep one zero.

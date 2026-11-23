@@ -1,6 +1,7 @@
 package proxmox
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -8,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/bigjakk/nexara/internal/pvefield"
 )
 
 // response is the standard Proxmox API envelope.
@@ -2276,6 +2279,65 @@ type BackupJob struct {
 	MailTo           string `json:"mailto,omitempty"`
 	NextRun          int64  `json:"next-run,omitempty"`
 	Comment          string `json:"comment,omitempty"`
+
+	NotificationMode       string    `json:"notification-mode,omitempty"`
+	NotesTemplate          string    `json:"notes-template,omitempty"`
+	BWLimit                *FlexInt  `json:"bwlimit,omitempty"`
+	Zstd                   *FlexInt  `json:"zstd,omitempty"`
+	RepeatMissed           *FlexBool `json:"repeat-missed,omitempty"`
+	PBSChangeDetectionMode string    `json:"pbs-change-detection-mode,omitempty"`
+	// PruneBackups, Fleecing and Performance are written as property strings
+	// and read back parsed into objects (pve-guest-common VZDump/JobBase.pm
+	// decode_value). They are kept key by key, the keys Nexara does not edit
+	// included, so the dialog can send them back unchanged.
+	PruneBackups PropertyObject `json:"prune-backups,omitempty"`
+	Fleecing     PropertyObject `json:"fleecing,omitempty"`
+	Performance  PropertyObject `json:"performance,omitempty"`
+}
+
+// PropertyObject is a property string Proxmox reads back as a JSON object, each
+// value as its text: a number's digits, a boolean as 1 or 0. It also takes the
+// string itself, and takes anything else as nothing rather than failing: one
+// job's odd value must not fail the whole job list.
+type PropertyObject map[string]string
+
+func (p *PropertyObject) UnmarshalJSON(b []byte) error {
+	*p = nil
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v any
+	if dec.Decode(&v) != nil {
+		return nil
+	}
+	obj := PropertyObject{}
+	switch t := v.(type) {
+	case string:
+		parsed, ok := pvefield.ParsePropertyString(t, "")
+		if !ok {
+			return nil
+		}
+		obj = parsed
+	case map[string]any:
+		for key, value := range t {
+			switch x := value.(type) {
+			case string:
+				if x != "" {
+					obj[key] = x
+				}
+			case json.Number:
+				obj[key] = x.String()
+			case bool:
+				obj[key] = "0"
+				if x {
+					obj[key] = "1"
+				}
+			}
+		}
+	}
+	if len(obj) > 0 {
+		*p = obj
+	}
+	return nil
 }
 
 // BackupJobParams holds parameters for creating or updating a backup job.
@@ -2294,9 +2356,32 @@ type BackupJobParams struct {
 	MailNotification string `json:"mailnotification,omitempty"`
 	MailTo           string `json:"mailto,omitempty"`
 	Comment          string `json:"comment,omitempty"`
+
+	NotificationMode       string `json:"notification-mode,omitempty"`
+	NotesTemplate          string `json:"notes-template,omitempty"`
+	PruneBackups           string `json:"prune-backups,omitempty"`
+	Fleecing               string `json:"fleecing,omitempty"`
+	Performance            string `json:"performance,omitempty"`
+	BWLimit                *int   `json:"bwlimit,omitempty"`
+	Zstd                   *int   `json:"zstd,omitempty"`
+	RepeatMissed           *int   `json:"repeat-missed,omitempty"`
+	PBSChangeDetectionMode string `json:"pbs-change-detection-mode,omitempty"`
+
+	// ID names a new job (PVE's "id"). Only sent on create.
+	ID string `json:"id,omitempty"`
 	// Delete names job properties to unset (PVE's "delete" parameter). Only
 	// honoured on update; used to clear the properties a job no longer uses.
 	Delete []string `json:"delete,omitempty"`
+}
+
+// DeletableBackupJobKeys are the job options a caller may name in an update's
+// delete: the ones Nexara's dialog can empty. The guest selection is cleared by
+// the handler as it switches selections, node and comment by an explicit empty
+// value, and the rest (schedule, storage, mode, …) is nothing a job goes
+// without.
+var DeletableBackupJobKeys = []string{
+	"notification-mode", "mailto", "mailnotification", "notes-template", "prune-backups",
+	"fleecing", "performance", "bwlimit", "zstd", "repeat-missed", "pbs-change-detection-mode",
 }
 
 // BackupJobRun is what RunBackupJob did, node by node. Every node it

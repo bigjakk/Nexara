@@ -173,6 +173,33 @@ func SplitList(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ';' || isPerlSpace(r) })
 }
 
+// ParsePropertyString reads a property string, "key=value,…", into its keys as
+// pve-common's parse_property_string does (src/PVE/JSONSchema.pm): a blank part
+// is skipped, a key runs to the first "=" and its value is the rest, and a part
+// with no "=" is the value of defaultKey, the format's default_key ("" when it
+// has none). ok is false for a string parse_property_string refuses: a key with
+// no value, a key named twice, or a bare value with no default key to take it.
+func ParsePropertyString(s, defaultKey string) (map[string]string, bool) {
+	out := map[string]string{}
+	for _, part := range strings.Split(s, ",") {
+		if strings.TrimFunc(part, isPerlSpace) == "" {
+			continue
+		}
+		key, value, hasValue := strings.Cut(part, "=")
+		if !hasValue {
+			key, value = defaultKey, part
+		}
+		if key == "" || value == "" {
+			return nil, false
+		}
+		if _, dup := out[key]; dup {
+			return nil, false
+		}
+		out[key] = value
+	}
+	return out, true
+}
+
 // isPerlSpace is Perl's \s on bytes: space, tab, newline, carriage return,
 // form feed and vertical tab.
 func isPerlSpace(r rune) bool {
