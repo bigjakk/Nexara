@@ -23,10 +23,18 @@ beforeEach(() => {
     snap("100", 2),
     snap("101", 1),
   ]);
-  vi.mocked(apiClient.post).mockResolvedValue([
-    { "backup-type": "vm", "backup-id": "100", "backup-time": 1, keep: false },
-    { "backup-type": "vm", "backup-id": "100", "backup-time": 2, keep: true },
-  ]);
+  vi.mocked(apiClient.post).mockResolvedValue({
+    items: [
+      {
+        "backup-type": "vm",
+        "backup-id": "100",
+        "backup-time": 1,
+        keep: false,
+      },
+      { "backup-type": "vm", "backup-id": "100", "backup-time": 2, keep: true },
+    ],
+    total: 2,
+  });
 });
 
 // PBS prunes one group at a time and requires its type and id, so the dialog
@@ -86,9 +94,17 @@ describe("PruneDialog", () => {
       expect(select).toBeDisabled();
     });
     fireEvent.change(select, { target: { value: "vm/101" } });
-    answer([
-      { "backup-type": "vm", "backup-id": "100", "backup-time": 1, keep: false },
-    ]);
+    answer({
+      items: [
+        {
+          "backup-type": "vm",
+          "backup-id": "100",
+          "backup-time": 1,
+          keep: false,
+        },
+      ],
+      total: 1,
+    });
 
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Preview" })).toBeEnabled();

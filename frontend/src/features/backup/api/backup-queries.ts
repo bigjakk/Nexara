@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { apiClient, sessionScope } from "@/lib/api-client";
+import { apiClient, sessionScope, type ListResponse } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import {
@@ -673,10 +673,13 @@ export function usePruneDatastore() {
       store: string;
       body: PBSPruneRequest;
     }) =>
-      apiClient.post<PBSPruneResult[]>(
-        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/prune`,
-        body,
-      ),
+      // The server answers with the collection envelope, not a bare array.
+      apiClient
+        .post<ListResponse<PBSPruneResult>>(
+          apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/prune`,
+          body,
+        )
+        .then((res) => res.items),
     onSuccess: (_data, variables) => {
       if (!variables.body.dry_run) {
         void queryClient.invalidateQueries({
