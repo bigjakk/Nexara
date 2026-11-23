@@ -34,9 +34,14 @@
   "pruneDialog": {
     "prune": "Prune",
     "title": "Prune {{store}}",
-    "description": "Set how many snapshots to keep, then preview which ones would be removed.",
+    "description": "Pick a backup group and how many of its snapshots to keep, then preview which ones would be removed. Leave every count empty to keep everything.",
+    "group": "Backup group",
+    "pickGroup": "Choose a group",
+    "groupOption": "{{type}}/{{id}} ({{count}})",
+    "noGroups": "This datastore has no backup groups.",
     "keep": "Keep",
     "keepLast": "Last",
+    "keepHourly": "Hourly",
     "keepDaily": "Daily",
     "keepWeekly": "Weekly",
     "keepMonthly": "Monthly",
@@ -48,6 +53,14 @@
     "preview": "Preview",
     "pruning": "Pruning...",
     "removeSnapshots": "Remove {{n}} snapshots"
+  },
+  "snapshotNotesDialog": {
+    "title": "Note for {{group}}",
+    "description": "The snapshot's whole note, every line.",
+    "note": "Note",
+    "unreadable": "Proxmox Backup Server did not return this snapshot's note.",
+    "saving": "Saving...",
+    "savingAction": "Saving the note of {{group}}"
   },
   "starting": "Starting...",
   "deleteSnapshot": "Delete snapshot",

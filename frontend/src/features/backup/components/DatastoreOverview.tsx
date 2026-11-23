@@ -152,7 +152,18 @@ function DatastorePanel({
     [week.data, ds.store],
   );
 
-  const usedPct = ds.total > 0 ? (ds.used / ds.total) * 100 : null;
+  const sized = ds.total !== null && ds.used !== null && ds.avail !== null;
+  const usedPct =
+    ds.total !== null && ds.used !== null && ds.total > 0
+      ? (ds.used / ds.total) * 100
+      : null;
+  // Why there are no figures, in PBS's words where it gave any.
+  const unsizedReason =
+    ds["mount-status"] === "notmounted"
+      ? "Not mounted"
+      : ds.error
+        ? ds.error
+        : "Size not reported";
   const level = usageLevel(usedPct);
   const snaps = snapshotFacts(snapshots ?? [], ds.store);
   const lastGC = lastGarbageCollection(tasks ?? [], ds.store);
@@ -211,24 +222,28 @@ function DatastorePanel({
       <StatStrip className="pb-4">
         <Stat
           label="Used"
-          value={formatBytes(ds.used)}
+          value={sized ? formatBytes(ds.used ?? 0) : "—"}
           sub={
-            usedPct === null
-              ? undefined
-              : `${formatPercent(usedPct)} of ${formatBytes(ds.total)}`
+            !sized
+              ? unsizedReason
+              : usedPct === null || ds.total === null
+                ? undefined
+                : `${formatPercent(usedPct)} of ${formatBytes(ds.total)}`
           }
           percent={usedPct}
           tone={level === "err" ? "bad" : level === "warn" ? "warn" : "default"}
         />
         <Stat
           label="Free"
-          value={formatBytes(ds.avail)}
+          value={sized ? formatBytes(ds.avail ?? 0) : "—"}
           sub={
-            forecast.fullDate
-              ? `Full around ${formatExactDate(forecast.fullDate)}`
-              : forecast.points.length > 0
-                ? `Not full within ${String(FORECAST_HORIZON_DAYS)} days`
-                : undefined
+            !sized
+              ? undefined
+              : forecast.fullDate
+                ? `Full around ${formatExactDate(forecast.fullDate)}`
+                : forecast.points.length > 0
+                  ? `Not full within ${String(FORECAST_HORIZON_DAYS)} days`
+                  : undefined
           }
           tone={forecast.fullDate ? "warn" : "default"}
         />

@@ -119,6 +119,50 @@ describe("SnapshotTable — change owner", () => {
   });
 });
 
+// The list's comment is only a note's first line; saving it back would erase
+// the rest, so the editor loads the whole note and saves all of it.
+describe("SnapshotTable — notes", () => {
+  const NOTE = "line 1\nline 2\nline 3";
+
+  async function openEditor() {
+    const user = setupUser();
+    renderTable([{ ...snapshot(1700000000), comment: "line 1" }], {
+      canManage: true,
+    });
+    await user.click(screen.getByText("121"));
+    await user.click(
+      screen.getByRole("button", {
+        name: "Edit comment for vm-121-1700000000",
+      }),
+    );
+    return user;
+  }
+
+  it("saves every line of a note saved without changes", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ comment: NOTE });
+    const user = await openEditor();
+    const field = await screen.findByLabelText("Note");
+    await waitFor(() => {
+      expect(field).toHaveValue(NOTE);
+    });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(apiClient.put).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/pbs-1/datastores/datastore01/snapshots/notes",
+        expect.objectContaining({ comment: NOTE }),
+      );
+    });
+  });
+
+  it("offers no field when the note cannot be read", async () => {
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("no answer"));
+    await openEditor();
+    expect(await screen.findByRole("alert")).toHaveTextContent("no answer");
+    expect(screen.queryByLabelText("Note")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+});
+
 // Each action is offered only with its route's grant: protect, the comment and
 // the owner take manage:backup on the server's scope, a delete delete:backup,
 // and a restore manage:backup on a cluster.

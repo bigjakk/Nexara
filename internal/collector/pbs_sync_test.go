@@ -2,6 +2,7 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -22,12 +23,13 @@ import (
 type pbsFakeClient struct {
 	PBSProxmoxClient
 	statusErr, datastoresErr, syncErr, verifyErr error
+	status                                       []proxmox.PBSDatastoreStatus
 	snapshotsErrFor                              string        // the datastore whose snapshots cannot be listed
 	hang                                         chan struct{} // when set, a snapshot listing answers once it is closed, or fails when its context ends
 }
 
 func (c *pbsFakeClient) GetDatastoreStatus(context.Context) ([]proxmox.PBSDatastoreStatus, error) {
-	return nil, c.statusErr
+	return c.status, c.statusErr
 }
 
 func (c *pbsFakeClient) GetDatastores(context.Context) ([]proxmox.PBSDatastore, error) {
@@ -127,6 +129,39 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 				t.Fatalf("sync job prune kept %s, want %s", got, tc.wantSyncKept)
 			}
 		})
+	}
+}
+
+// A datastore PBS cannot size comes back without total/used/avail; recording it
+// as zeros would read as an empty disk, so only a sized one is sampled.
+func TestSyncPBSServerSkipsADatastorePBSCannotSize(t *testing.T) {
+	t.Parallel()
+	var status []proxmox.PBSDatastoreStatus
+	if err := json.Unmarshal([]byte(`[
+		{"store":"datastore01","total":100,"used":40,"avail":60},
+		{"store":"datastore02","mount-status":"notmounted"},
+		{"store":"datastore03","error":"unable to open datastore"}]`), &status); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := crypto.Encrypt("secret-token-value", testEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Syncer{
+		queries:       &mockQueries{},
+		encryptionKey: testEncryptionKey,
+		pbsClientFactory: func(string, string, string, string) (PBSProxmoxClient, error) {
+			return &pbsFakeClient{status: status}, nil
+		},
+		logger: testLogger(),
+	}
+	server := db.PbsServer{ID: uuid.New(), ApiUrl: "https://192.0.2.20:8007", TokenSecretEncrypted: secret}
+	res, err := s.syncPBSServer(context.Background(), server)
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if len(res.DatastoreMetrics) != 1 || res.DatastoreMetrics[0].Datastore != "datastore01" || res.DatastoreMetrics[0].Total != 100 {
+		t.Fatalf("sampled %+v, want only datastore01 at 100", res.DatastoreMetrics)
 	}
 }
 

@@ -21,7 +21,7 @@ import (
 // backupRouteCount is how many endpoints registerBackupEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const backupRouteCount = 30
+const backupRouteCount = 31
 
 const testPBSStore = "datastore01"
 
@@ -36,7 +36,7 @@ func backupRoute(path string) string {
 }
 
 // backupRoutesOutsideTheClusterCheckShape is this domain's half of the registry-wide exception list in
-// registry_vms_test.go. TWENTY-THREE of the 29 are here, the highest proportion of any domain and its own
+// registry_vms_test.go. TWENTY-FOUR of the 29 are here, the highest proportion of any domain and its own
 // shape: a PBS server may belong to a cluster or to none, which decides whether the grant is cluster-scoped
 // or instance-wide, a DB read on every one of the 20 routes nested under /pbs-servers/:pbs_id; two more
 // span every cluster and filter instead of gating, and the restore checks the PBS server its body names
@@ -60,6 +60,7 @@ var backupRoutesOutsideTheClusterCheckShape = func() map[string]string {
 		"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/gc",
 		"DELETE /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots",
 		"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/protect",
+		"GET /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes",
 		"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes",
 		"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/owner",
 		"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/prune",
@@ -100,6 +101,7 @@ var backupLegacyPermissions = map[string]struct {
 	"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/gc":               {"manage:backup", "Deferred", 2},
 	"DELETE /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots":      {"delete:backup", "Deferred", 2},
 	"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/protect": {"manage:backup", "Deferred", 2},
+	"GET /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes":   {"view:backup", "Deferred", 2},
 	"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes":   {"manage:backup", "Deferred", 2},
 	"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/owner":      {"manage:backup", "Deferred", 2},
 	"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/prune":            {"manage:backup", "Deferred", 2},
@@ -221,8 +223,9 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	}
 	// 43 at the migration, and the backup group owner route added since keeps two more; the
 	// cluster's own snapshot listing added since is declared, the seventh.
-	if hoisted != 7 || kept != 45 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 7 / 45",
+	// The notes read added since keeps two more.
+	if hoisted != 7 || kept != 47 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 7 / 47",
 			hoisted, kept)
 	}
 
@@ -248,6 +251,7 @@ func TestBackupPathSegmentsAreAnchored(t *testing.T) {
 			"POST " + pbsBackupScope + "/datastores/:store/gc",
 			"DELETE " + pbsBackupScope + "/datastores/:store/snapshots",
 			"PUT " + pbsBackupScope + "/datastores/:store/snapshots/protect",
+			"GET " + pbsBackupScope + "/datastores/:store/snapshots/notes",
 			"PUT " + pbsBackupScope + "/datastores/:store/snapshots/notes",
 			"PUT " + pbsBackupScope + "/datastores/:store/groups/owner",
 			"POST " + pbsBackupScope + "/datastores/:store/prune",
@@ -361,7 +365,9 @@ func TestSnapshotRoutesRequireTheSnapshotTriple(t *testing.T) {
 	}{
 		{fiber.MethodDelete, pbsBackupScope + "/datastores/:store/snapshots", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "store"}},
 		{fiber.MethodPut, pbsBackupScope + "/datastores/:store/snapshots/protect", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "store"}},
-		{fiber.MethodPut, pbsBackupScope + "/datastores/:store/snapshots/notes", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "store"}},
+		{fiber.MethodGet, pbsBackupScope + "/datastores/:store/snapshots/notes", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "store"}},
+		{fiber.MethodPut, pbsBackupScope + "/datastores/:store/snapshots/notes", []string{"backup_id", "backup_time", "backup_type", "comment", "pbs_id", "store"}},
+		{fiber.MethodPost, pbsBackupScope + "/datastores/:store/prune", []string{"backup_id", "backup_type", "pbs_id", "store"}},
 	} {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
 			e := declaredEndpoint(t, tt.method, tt.path)
@@ -377,6 +383,9 @@ func TestSnapshotRoutesRequireTheSnapshotTriple(t *testing.T) {
 			}
 			// The zero timestamp was refused by name before the migration and
 			// apischema would otherwise take an explicit 0 as supplied.
+			if _, has := e.Parameters["backup_time"]; !has {
+				return // the prune names a group, not a snapshot
+			}
 			if min := e.Parameters["backup_time"].Minimum; min == nil || *min != 1 {
 				t.Errorf("backup_time declares minimum %v, want 1 — zero was refused outright", min)
 			}

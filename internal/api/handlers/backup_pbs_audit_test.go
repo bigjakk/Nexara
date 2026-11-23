@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -38,6 +39,10 @@ func mountPBSAuditRoutes(t *testing.T, app *fiber.App, h *BackupHandler) {
 		apischema.Properties{"pbs_id": pbsID, "job_id": name}, []string{"pbs_id", "job_id"}, h.RunSyncJob))
 	app.Post(base+"/verify-jobs/:job_id/run", withRequestParams(t,
 		apischema.Properties{"pbs_id": pbsID, "job_id": name}, []string{"pbs_id", "job_id"}, h.RunVerifyJob))
+	app.Get(base+"/datastores/:store/snapshots/notes", withRequestParams(t, apischema.Properties{
+		"pbs_id": pbsID, "store": name, "backup_type": {Type: apischema.String},
+		"backup_id": {Type: apischema.String}, "backup_time": {Type: apischema.Integer},
+	}, []string{"pbs_id", "store"}, h.GetSnapshotNotes))
 	app.Put(base+"/datastores/:store/snapshots/protect", withRequestParams(t,
 		snapshot, []string{"pbs_id", "store"}, h.ProtectSnapshot))
 	app.Delete(base+"/datastores/:store/snapshots", withRequestParams(t, apischema.Properties{
@@ -168,5 +173,34 @@ func TestPBSDatastoreActionsAreAuditedUnderTheirServer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The note editor starts from the whole note, not the list's first line: the
+// read must ask PBS for the snapshot the caller named and hand back every line.
+func TestGetSnapshotNotesReturnsTheWholeNoteOfTheNamedSnapshot(t *testing.T) {
+	t.Parallel()
+	h := newPBSUPIDHarness(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/pbs-servers/"+h.pbsID.String()+
+		"/datastores/datastore01/snapshots/notes?backup_type=vm&backup_id=101&backup_time=1700000000", nil)
+	resp, err := h.app.Test(req)
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out struct {
+		Comment string `json:"comment"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&out) != nil {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, body %s", resp.StatusCode, b)
+	}
+	if out.Comment != "first line\nsecond line" {
+		t.Errorf("comment = %q, want both lines", out.Comment)
+	}
+	const want = "/api2/json/admin/datastore/datastore01/notes?backup-id=101&backup-time=1700000000&backup-type=vm"
+	if got := h.capture.only(t); got != want {
+		t.Errorf("PBS was asked for %q, want %q", got, want)
 	}
 }

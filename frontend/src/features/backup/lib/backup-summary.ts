@@ -41,9 +41,13 @@ export function pbsSummaryLine({
   if (snapshotCount !== undefined) {
     figures.push(counted(snapshotCount, "snapshot", "snapshots"));
   }
-  const total = (datastores ?? []).reduce((sum, ds) => sum + ds.total, 0);
+  // A datastore PBS cannot size has no figures and counts toward neither.
+  const sized = (datastores ?? []).filter(
+    (ds) => ds.total !== null && ds.used !== null,
+  );
+  const total = sized.reduce((sum, ds) => sum + (ds.total ?? 0), 0);
   if (total > 0) {
-    const used = (datastores ?? []).reduce((sum, ds) => sum + ds.used, 0);
+    const used = sized.reduce((sum, ds) => sum + (ds.used ?? 0), 0);
     figures.push(
       `${formatPercent((used / total) * 100)} of ${formatBytes(total)} used`,
     );

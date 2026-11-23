@@ -19,9 +19,14 @@ export interface PBSDatastore {
 
 export interface PBSDatastoreStatus {
   store: string;
-  total: number;
-  used: number;
-  avail: number;
+  /** Null (all three) for a datastore PBS cannot size. */
+  total: number | null;
+  used: number | null;
+  avail: number | null;
+  /** PBS's own reason it could not read the datastore. */
+  error?: string;
+  /** E.g. "notmounted" for a removable datastore. */
+  "mount-status"?: string;
 }
 
 export interface PBSSnapshot {
@@ -159,10 +164,11 @@ export interface PBSTaskLogEntry {
 }
 
 export interface PBSPruneRequest {
-  backup_type?: string;
-  backup_id?: string;
+  backup_type: string;
+  backup_id: string;
   dry_run: boolean;
   keep_last: number;
+  keep_hourly: number;
   keep_daily: number;
   keep_weekly: number;
   keep_monthly: number;

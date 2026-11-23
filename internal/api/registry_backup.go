@@ -315,23 +315,34 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Handler: h.ProtectSnapshot,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/datastores/:store/snapshots/notes",
+		Description: "Read a snapshot's whole free-text note, answered as {\"comment\": \"...\"}. The snapshot " +
+			"list carries only the note's first line. Requires view:backup on the server's cluster, or " +
+			"the instance-wide view:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(snapshotRefParams(apischema.SourceAuto)),
+		Handler:     h.GetSnapshotNotes,
+	})
+	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   pbsBackupScope + "/datastores/:store/snapshots/notes",
-		Description: "Replace a snapshot's free-text note. Requires manage:backup on the server's " +
+		Description: "Replace a snapshot's whole free-text note. Requires manage:backup on the server's " +
 			"cluster, or the instance-wide manage:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(withParams(snapshotRefParams(apischema.SourceAuto), apischema.Properties{
-			// Optional and unbounded-below: the handler never checked it, and
-			// an empty comment is how the notes dialog clears one.
-			//
-			// The 4096-character ceiling is NEW — the handler had none — and it
-			// is chosen against the wire rather than against PBS: the note
-			// travels to PBS as a URL QUERY parameter (UpdateSnapshotNotes
-			// builds ?notes=…), so a longer one runs into the server's
-			// request-line limit and fails upstream with a message that names
-			// nothing.
-			"comment": optString(4096, "<string>", "Note to store on the snapshot. Empty clears it."),
+			// REQUIRED so a client that forgets it cannot wipe a note by
+			// omission; an explicit empty string still clears one. The 4096
+			// ceiling is Nexara's own sanity bound: PBS sets no maximum, so a
+			// longer note written there opens but cannot be saved back here.
+			"comment": {
+				Type:        apischema.String,
+				MaxLength:   apischema.Ptr(4096),
+				Typetext:    "<string>",
+				Description: "The whole note to store on the snapshot, every line. Empty clears it.",
+			},
 		})),
 		Handler: h.UpdateSnapshotNotes,
 	})
@@ -364,9 +375,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   pbsBackupScope + "/datastores/:store/prune",
-		Description: "Apply a retention policy to a datastore, optionally as a dry run that only reports " +
-			"what it would remove. Every keep-* count is optional and 0 means \"do not send this rule\", " +
-			"which is how the prune dialog spells an unused one. Requires manage:backup on the server's " +
+		Description: "Apply a retention policy to ONE backup group of a datastore, optionally as a dry run " +
+			"that only reports what it would remove. Every keep-* count is optional and 0 means \"do not " +
+			"send this rule\"; with none sent nothing is removed. Requires manage:backup on the server's " +
 			"cluster, or the instance-wide manage:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
@@ -781,12 +792,10 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 
 // pruneDatastoreParams is the body of POST .../datastores/:store/prune.
 //
-// NOTHING is required, which is exactly what the handler enforced: it bound
-// the body and checked nothing, and proxmox.PruneDatastore sends only the
-// keep-* rules that are greater than zero. That zero sentinel is why each
-// count carries a Default of 0 rather than being left without one — omitting
-// a rule and sending it as 0 have always meant the same thing here, unlike
-// the tristate fields on the backup job below.
+// The prune is PER GROUP, as PBS's own: its /admin/datastore/{store}/prune
+// requires backup-type and backup-id, so both are required here. Every keep-*
+// count is optional and 0 means "do not send this rule"; with none sent PBS
+// keeps everything.
 //
 // The ceilings are sanity bounds rather than PBS limits: PBS itself takes
 // any non-negative integer, and a keep count in the millions is a typo.
@@ -797,12 +806,23 @@ func pruneDatastoreParams() apischema.Properties {
 		return p
 	}
 	return apischema.Properties{
-		"backup_type": optString(32, "<vm|ct|host>",
-			"Narrow the prune to one kind of guest. Omitted or empty prunes every kind."),
-		"backup_id": optString(255, "<id>",
-			"Narrow the prune to one backup group. Omitted or empty prunes every group."),
+		"backup_type": {
+			Type:        apischema.String,
+			MinLength:   apischema.Ptr(1),
+			MaxLength:   apischema.Ptr(32),
+			Typetext:    "<vm|ct|host>",
+			Description: "Kind of guest whose backup group is pruned.",
+		},
+		"backup_id": {
+			Type:        apischema.String,
+			MinLength:   apischema.Ptr(1),
+			MaxLength:   apischema.Ptr(255),
+			Typetext:    "<id>",
+			Description: "The backup group to prune, which for a Proxmox guest is its VMID.",
+		},
 		"dry_run":      optFlag("Report what would be removed without removing anything. A dry run writes no audit row."),
-		"keep_last":    keep("Keep this many of the most recent snapshots per group. 0 does not send the rule."),
+		"keep_last":    keep("Keep this many of the most recent snapshots. 0 does not send the rule."),
+		"keep_hourly":  keep("Keep one snapshot per hour for this many hours. 0 does not send the rule."),
 		"keep_daily":   keep("Keep one snapshot per day for this many days. 0 does not send the rule."),
 		"keep_weekly":  keep("Keep one snapshot per week for this many weeks. 0 does not send the rule."),
 		"keep_monthly": keep("Keep one snapshot per month for this many months. 0 does not send the rule."),

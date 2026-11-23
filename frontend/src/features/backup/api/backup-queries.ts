@@ -90,14 +90,18 @@ export function usePBSDatastoreStatus(pbsId: string) {
 
 // --- Snapshot Queries (DB-backed) ---
 
-export function usePBSSnapshots(pbsId: string, datastore?: string) {
+export function usePBSSnapshots(
+  pbsId: string,
+  datastore?: string,
+  enabled = true,
+) {
   return useQuery({
     queryKey: ["pbs-servers", pbsId, "snapshots", datastore ?? "all"],
     queryFn: () =>
       apiClient.list<PBSSnapshot>(
         apiPath`/api/v1/pbs-servers/${pbsId}/snapshots?${queryParams({ datastore: datastore || undefined })}`,
       ),
-    enabled: pbsId.length > 0,
+    enabled: enabled && pbsId.length > 0,
   });
 }
 
@@ -436,10 +440,40 @@ export function useProtectSnapshot() {
   });
 }
 
+/**
+ * A snapshot's whole note. The snapshot list's comment is only its first line,
+ * so an editor must start from this, read fresh each time it opens.
+ */
+export function useSnapshotNotes(
+  pbsId: string,
+  store: string,
+  snap: { backup_type: string; backup_id: string; backup_time: number },
+) {
+  return useQuery({
+    queryKey: [
+      "pbs-servers",
+      pbsId,
+      "snapshot-notes",
+      store,
+      snap.backup_type,
+      snap.backup_id,
+      snap.backup_time,
+    ],
+    queryFn: () =>
+      apiClient.get<{ comment: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/snapshots/notes?${queryParams({ backup_type: snap.backup_type, backup_id: snap.backup_id, backup_time: String(snap.backup_time) })}`,
+      ),
+    staleTime: 0,
+    gcTime: 0,
+    enabled: pbsId.length > 0 && store.length > 0,
+  });
+}
+
 export function useUpdateSnapshotNotes() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    ...errorsHandledLocally,
     mutationFn: ({
       pbsId,
       store,

@@ -456,6 +456,28 @@ type updateSnapshotNotesRequest struct {
 	Comment string
 }
 
+// GetSnapshotNotes handles GET /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes
+func (h *BackupHandler) GetSnapshotNotes(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+
+	ref := snapshotRefFromParams(p)
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	notes, err := client.GetSnapshotNotes(c.Context(), p.String("store"), ref.BackupType, ref.BackupID, ref.BackupTime)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(fiber.Map{"comment": notes})
+}
+
 // UpdateSnapshotNotes handles PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes
 func (h *BackupHandler) UpdateSnapshotNotes(c fiber.Ctx, p *apischema.Params) error {
 	pbsID, err := pbsIDFromParams(p)
@@ -565,6 +587,7 @@ type pruneDatastoreRequest struct {
 	BackupID    string
 	DryRun      bool
 	KeepLast    int
+	KeepHourly  int
 	KeepDaily   int
 	KeepWeekly  int
 	KeepMonthly int
@@ -588,6 +611,7 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 		BackupID:    p.String("backup_id"),
 		DryRun:      p.Bool("dry_run"),
 		KeepLast:    int(p.Int("keep_last")),
+		KeepHourly:  int(p.Int("keep_hourly")),
 		KeepDaily:   int(p.Int("keep_daily")),
 		KeepWeekly:  int(p.Int("keep_weekly")),
 		KeepMonthly: int(p.Int("keep_monthly")),
@@ -604,6 +628,7 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 		BackupID:    req.BackupID,
 		DryRun:      req.DryRun,
 		KeepLast:    req.KeepLast,
+		KeepHourly:  req.KeepHourly,
 		KeepDaily:   req.KeepDaily,
 		KeepWeekly:  req.KeepWeekly,
 		KeepMonthly: req.KeepMonthly,
@@ -618,6 +643,7 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 			"backup_type":  req.BackupType,
 			"backup_id":    req.BackupID,
 			"keep_last":    req.KeepLast,
+			"keep_hourly":  req.KeepHourly,
 			"keep_daily":   req.KeepDaily,
 			"keep_weekly":  req.KeepWeekly,
 			"keep_monthly": req.KeepMonthly,

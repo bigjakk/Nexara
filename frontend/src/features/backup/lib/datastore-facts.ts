@@ -149,7 +149,11 @@ export function capacityForecast(
   metrics: readonly PBSDatastoreMetric[],
   store: string,
 ): CapacityForecast {
-  const storeMetrics = metrics.filter((m) => m.datastore === store);
+  // A sample with no capacity (stored as zeros before PBS's missing sizes were
+  // skipped) would pull the trend through an empty disk.
+  const storeMetrics = metrics.filter(
+    (m) => m.datastore === store && m.total > 0,
+  );
   if (storeMetrics.length < 3) {
     return { points: [], fullDate: null, totalCapacity: 0 };
   }

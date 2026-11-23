@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 )
 
@@ -75,9 +76,8 @@ func TestPBSClient_GetDatastores(t *testing.T) {
 }
 
 func TestPBSClient_GetDatastoreStatus(t *testing.T) {
-	data := []PBSDatastoreStatus{
-		{Store: "store1", Total: 1000, Used: 500, Avail: 500},
-	}
+	// The second store is unmounted: PBS omits its sizes.
+	data := json.RawMessage(`[{"store":"store1","total":1000,"used":500,"avail":500},{"store":"store2","mount-status":"notmounted"}]`)
 
 	srv := pbsTestServer(t, map[string]interface{}{
 		"/status/datastore-usage": data,
@@ -94,11 +94,8 @@ func TestPBSClient_GetDatastoreStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(status) != 1 {
-		t.Fatalf("got %d status entries, want 1", len(status))
-	}
-	if status[0].Store != "store1" {
-		t.Errorf("got store %q, want %q", status[0].Store, "store1")
+	if len(status) != 2 || status[0].Store != "store1" || !status[0].Sized() || status[1].Sized() || status[1].MountStatus != "notmounted" {
+		t.Errorf("got %+v, want store1 sized and an unmounted store2 without sizes", status)
 	}
 }
 
@@ -407,5 +404,37 @@ func TestPBSClient_ChangeBackupOwnerPostsTheGroupAndOwner(t *testing.T) {
 		form.Encode() != want.Encode() {
 		t.Errorf("PBS received %s %s %v, want POST /api2/json/admin/datastore/datastore01/change-owner %v",
 			method, path, form, want)
+	}
+}
+
+// A note travels in the form body (as PBS's own editor sends it), a group prune
+// names its group and may keep hourlies, and a prune without a group is refused.
+func TestPBSClient_NotesBodyAndGroupPrune(t *testing.T) {
+	t.Parallel()
+	var got []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		got = append(got, r.Method+" "+r.URL.RawQuery+" | "+r.PostForm.Encode())
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer srv.Close()
+	c := &PBSClient{apiClient: &apiClient{httpClient: srv.Client(), baseURL: srv.URL}}
+	ctx := context.Background()
+
+	if err := c.UpdateSnapshotNotes(ctx, "datastore01", "vm", "100", 1700000000, "line 1\nline 2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.PruneDatastore(ctx, "datastore01", PBSPruneParams{BackupType: "vm", BackupID: "100", KeepHourly: 3, DryRun: true}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"PUT  | backup-id=100&backup-time=1700000000&backup-type=vm&notes=line+1%0Aline+2",
+		"POST  | backup-id=100&backup-type=vm&dry-run=true&keep-hourly=3",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
+	if _, err := c.PruneDatastore(ctx, "datastore01", PBSPruneParams{KeepLast: 1}); err == nil {
+		t.Error("a prune without a backup group was sent")
 	}
 }

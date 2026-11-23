@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Scissors } from "lucide-react";
-import { usePruneDatastore } from "../api/backup-queries";
+import { usePBSSnapshots, usePruneDatastore } from "../api/backup-queries";
+import { NativeSelect } from "@/components/page/Field";
 import type { PBSPruneResult } from "../types/backup";
 import { DateTime } from "@/components/DateTime";
 
@@ -26,83 +27,145 @@ function formatUnixTime(ts: number) {
   return <DateTime value={ts * 1000} />;
 }
 
-/** The five retention counts, in the order PBS applies them. */
+/** The six retention counts, in the order PBS applies them. */
 const KEEP_FIELDS = [
   { id: "last", labelKey: "pruneDialog.keepLast" },
+  { id: "hourly", labelKey: "pruneDialog.keepHourly" },
   { id: "daily", labelKey: "pruneDialog.keepDaily" },
   { id: "weekly", labelKey: "pruneDialog.keepWeekly" },
   { id: "monthly", labelKey: "pruneDialog.keepMonthly" },
   { id: "yearly", labelKey: "pruneDialog.keepYearly" },
 ] as const;
 
+type KeepId = (typeof KEEP_FIELDS)[number]["id"];
+
+/** Every count empty: PBS's default, which keeps everything. */
+const NO_KEEP: Record<KeepId, string> = {
+  last: "",
+  hourly: "",
+  daily: "",
+  weekly: "",
+  monthly: "",
+  yearly: "",
+};
+
+const GROUP_SEPARATOR = "/";
+
+/** What a preview was asked with; Remove sends this, never the live form. */
+type PruneBody = {
+  backup_type: string;
+  backup_id: string;
+  dry_run: boolean;
+  keep_last: number;
+  keep_hourly: number;
+  keep_daily: number;
+  keep_weekly: number;
+  keep_monthly: number;
+  keep_yearly: number;
+};
+
 export function PruneDialog({ pbsId, store }: PruneDialogProps) {
   const { t } = useTranslation("backup");
   const [open, setOpen] = useState(false);
-  const [keepLast, setKeepLast] = useState(3);
-  const [keepDaily, setKeepDaily] = useState(7);
-  const [keepWeekly, setKeepWeekly] = useState(4);
-  const [keepMonthly, setKeepMonthly] = useState(6);
-  const [keepYearly, setKeepYearly] = useState(1);
-  const [preview, setPreview] = useState<PBSPruneResult[] | null>(null);
+  // "<type>/<id>" of the group to prune; "" until one is picked.
+  const [group, setGroup] = useState("");
+  const [keep, setKeep] = useState(NO_KEEP);
+  const [preview, setPreview] = useState<{
+    sent: PruneBody;
+    results: PBSPruneResult[];
+  } | null>(null);
 
   const pruneMutation = usePruneDatastore();
+  const { data: snapshots } = usePBSSnapshots(pbsId, store, open);
+  const groups = useMemo(() => {
+    const counts = new Map<string, { type: string; id: string; n: number }>();
+    for (const snap of snapshots ?? []) {
+      const key = `${snap.backup_type}${GROUP_SEPARATOR}${snap.backup_id}`;
+      const entry = counts.get(key) ?? {
+        type: snap.backup_type,
+        id: snap.backup_id,
+        n: 0,
+      };
+      entry.n += 1;
+      counts.set(key, entry);
+    }
+    return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [snapshots]);
 
-  const body = {
-    dry_run: true,
-    keep_last: keepLast,
-    keep_daily: keepDaily,
-    keep_weekly: keepWeekly,
-    keep_monthly: keepMonthly,
-    keep_yearly: keepYearly,
+  const selected = groups.find(([key]) => key === group)?.[1];
+
+  // The previewed values are the ones Remove sends, so any change to the group
+  // or a count drops the preview rather than let Remove send what it never showed.
+  const changeGroup = (value: string) => {
+    setGroup(value);
+    setPreview(null);
+  };
+  const changeKeep = (id: KeepId, value: string) => {
+    setKeep((prev) => ({ ...prev, [id]: value }));
+    setPreview(null);
+  };
+
+  const count = (id: KeepId) => Number(keep[id] === "" ? 0 : keep[id]);
+  const body = (dryRun: boolean): PruneBody => ({
+    backup_type: selected?.type ?? "",
+    backup_id: selected?.id ?? "",
+    dry_run: dryRun,
+    keep_last: count("last"),
+    keep_hourly: count("hourly"),
+    keep_daily: count("daily"),
+    keep_weekly: count("weekly"),
+    keep_monthly: count("monthly"),
+    keep_yearly: count("yearly"),
+  });
+
+  // The form as of the latest render, to drop a preview answered after the
+  // form moved on.
+  const liveForm = useRef("");
+  liveForm.current = JSON.stringify(body(true));
+
+  const resetForm = () => {
+    setPreview(null);
+    setGroup("");
+    setKeep(NO_KEEP);
   };
 
   const handlePreview = () => {
+    const sent = body(true);
     pruneMutation.mutate(
-      { pbsId, store, body: { ...body, dry_run: true } },
+      { pbsId, store, body: sent },
       {
         onSuccess: (results) => {
-          setPreview(results);
+          if (JSON.stringify(sent) === liveForm.current) {
+            setPreview({ sent, results });
+          }
         },
       },
     );
   };
 
   const handleExecute = () => {
+    if (!preview) return;
     pruneMutation.mutate(
-      { pbsId, store, body: { ...body, dry_run: false } },
+      { pbsId, store, body: { ...preview.sent, dry_run: false } },
       {
         onSuccess: () => {
           setOpen(false);
-          setPreview(null);
+          resetForm();
         },
       },
     );
   };
 
-  const keep = {
-    last: keepLast,
-    daily: keepDaily,
-    weekly: keepWeekly,
-    monthly: keepMonthly,
-    yearly: keepYearly,
-  };
-  const keepSetters = {
-    last: setKeepLast,
-    daily: setKeepDaily,
-    weekly: setKeepWeekly,
-    monthly: setKeepMonthly,
-    yearly: setKeepYearly,
-  };
-
-  const toRemove = preview?.filter((r) => !r.keep && !r.protected) ?? [];
-  const toKeep = preview?.filter((r) => r.keep || r.protected) ?? [];
+  const results = preview?.results;
+  const toRemove = results?.filter((r) => !r.keep && !r.protected) ?? [];
+  const toKeep = results?.filter((r) => r.keep || r.protected) ?? [];
 
   return (
     <Dialog
       open={open}
       onOpenChange={(v) => {
         setOpen(v);
-        if (!v) setPreview(null);
+        if (!v) resetForm();
       }}
     >
       <DialogTrigger asChild>
@@ -117,6 +180,34 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
           <DialogDescription>{t("pruneDialog.description")}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="prune-group" className="text-sm font-medium">
+              {t("pruneDialog.group")}
+            </Label>
+            <NativeSelect
+              id="prune-group"
+              value={group}
+              disabled={pruneMutation.isPending}
+              onChange={(e) => {
+                changeGroup(e.target.value);
+              }}
+            >
+              <option value="">
+                {groups.length === 0
+                  ? t("pruneDialog.noGroups")
+                  : t("pruneDialog.pickGroup")}
+              </option>
+              {groups.map(([key, g]) => (
+                <option key={key} value={key}>
+                  {t("pruneDialog.groupOption", {
+                    type: g.type,
+                    id: g.id,
+                    count: g.n,
+                  })}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
           <fieldset>
             <legend className="pb-2 text-sm font-medium">
               {t("pruneDialog.keep")}
@@ -134,9 +225,11 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
                     id={`prune-${field.id}`}
                     type="number"
                     min={0}
+                    max={100000}
                     value={keep[field.id]}
+                    disabled={pruneMutation.isPending}
                     onChange={(e) => {
-                      keepSetters[field.id](Number(e.target.value));
+                      changeKeep(field.id, e.target.value);
                     }}
                     className="h-8 text-sm"
                   />
@@ -159,7 +252,7 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
                 />
               </p>
               <ul className="max-h-56 divide-y overflow-auto rounded-[7px] bg-foreground/[0.04] px-3">
-                {preview.map((r) => (
+                {preview.results.map((r) => (
                   <li
                     key={`${r["backup-type"]}-${r["backup-id"]}-${String(r["backup-time"])}`}
                     className="flex items-center justify-between gap-3 py-1.5 text-xs"
@@ -194,13 +287,16 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
             variant="outline"
             onClick={() => {
               setOpen(false);
-              setPreview(null);
+              resetForm();
             }}
           >
             {t("common:cancel")}
           </Button>
           {!preview && (
-            <Button onClick={handlePreview} disabled={pruneMutation.isPending}>
+            <Button
+              onClick={handlePreview}
+              disabled={pruneMutation.isPending || selected === undefined}
+            >
               {pruneMutation.isPending
                 ? t("common:loading")
                 : t("pruneDialog.preview")}

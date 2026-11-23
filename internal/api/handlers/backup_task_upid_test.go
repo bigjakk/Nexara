@@ -99,6 +99,10 @@ func newPBSUPIDCaptureServer(t *testing.T) (string, *pbsUPIDCapture) {
 			_, _ = w.Write([]byte(`{"data":"` + pbsUPIDSample + `"}`))
 			return
 		}
+		if strings.HasSuffix(target, "/notes") {
+			_, _ = w.Write([]byte(`{"data":"first line\nsecond line"}`))
+			return
+		}
 		if strings.HasSuffix(target, "/log") {
 			_, _ = w.Write([]byte(`{"data":[{"n":1,"t":"starting garbage collection"}]}`))
 			return

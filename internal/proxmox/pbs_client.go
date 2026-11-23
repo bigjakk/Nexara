@@ -202,18 +202,38 @@ func (c *PBSClient) ChangeBackupOwner(ctx context.Context, store, backupType, ba
 	return nil
 }
 
-// UpdateSnapshotNotes updates the comment/notes on a snapshot.
-func (c *PBSClient) UpdateSnapshotNotes(ctx context.Context, store, backupType, backupID string, backupTime int64, comment string) error {
+// GetSnapshotNotes returns a snapshot's whole note. The snapshot list's
+// comment field is only the note's first line, so anything that edits a note
+// must start from this.
+func (c *PBSClient) GetSnapshotNotes(ctx context.Context, store, backupType, backupID string, backupTime int64) (string, error) {
 	if store == "" {
-		return fmt.Errorf("store name is required")
+		return "", fmt.Errorf("store name is required")
 	}
 	qp := url.Values{}
 	qp.Set("backup-type", backupType)
 	qp.Set("backup-id", backupID)
 	qp.Set("backup-time", strconv.FormatInt(backupTime, 10))
-	qp.Set("notes", comment)
 	path := "/admin/datastore/" + url.PathEscape(store) + "/notes?" + qp.Encode()
-	if err := c.doPut(ctx, path, nil, nil); err != nil {
+	var notes string
+	if err := c.do(ctx, path, &notes); err != nil {
+		return "", fmt.Errorf("get snapshot notes on %s: %w", store, err)
+	}
+	return notes, nil
+}
+
+// UpdateSnapshotNotes replaces a snapshot's whole note. The snapshot id and
+// the note travel in the form body, as PBS's own notes editor sends them.
+func (c *PBSClient) UpdateSnapshotNotes(ctx context.Context, store, backupType, backupID string, backupTime int64, comment string) error {
+	if store == "" {
+		return fmt.Errorf("store name is required")
+	}
+	form := url.Values{}
+	form.Set("backup-type", backupType)
+	form.Set("backup-id", backupID)
+	form.Set("backup-time", strconv.FormatInt(backupTime, 10))
+	form.Set("notes", comment)
+	path := "/admin/datastore/" + url.PathEscape(store) + "/notes"
+	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update snapshot notes on %s: %w", store, err)
 	}
 	return nil
@@ -306,23 +326,27 @@ func (c *PBSClient) GetTaskLog(ctx context.Context, upid string) ([]PBSTaskLogEn
 	return entries, nil
 }
 
-// PruneDatastore runs or dry-runs a prune operation on a datastore.
+// PruneDatastore runs or dry-runs a prune of ONE backup group in a datastore.
 func (c *PBSClient) PruneDatastore(ctx context.Context, store string, params PBSPruneParams) ([]PBSPruneResult, error) {
 	if store == "" {
 		return nil, fmt.Errorf("store name is required")
 	}
+	// PBS's per-group prune requires both; without them it answers with a
+	// parameter error that names neither.
+	if params.BackupType == "" || params.BackupID == "" {
+		return nil, fmt.Errorf("backup type and id are required")
+	}
 	form := url.Values{}
-	if params.BackupType != "" {
-		form.Set("backup-type", params.BackupType)
-	}
-	if params.BackupID != "" {
-		form.Set("backup-id", params.BackupID)
-	}
+	form.Set("backup-type", params.BackupType)
+	form.Set("backup-id", params.BackupID)
 	if params.DryRun {
 		form.Set("dry-run", "true")
 	}
 	if params.KeepLast > 0 {
 		form.Set("keep-last", strconv.Itoa(params.KeepLast))
+	}
+	if params.KeepHourly > 0 {
+		form.Set("keep-hourly", strconv.Itoa(params.KeepHourly))
 	}
 	if params.KeepDaily > 0 {
 		form.Set("keep-daily", strconv.Itoa(params.KeepDaily))

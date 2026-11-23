@@ -1793,13 +1793,14 @@ true` when the deleted one had a comment — never the comment's text.
 | DELETE | `/pbs-servers/:id` | Remove PBS server |
 | GET | `/clusters/:id/pbs-servers` | List the PBS servers attached to a cluster (requires `view:pbs` on that cluster) |
 | GET | `/pbs-servers/:id/datastores` | List datastores |
-| GET | `/pbs-servers/:id/datastores/status` | Get datastore status |
+| GET | `/pbs-servers/:id/datastores/status` | Get datastore status. A datastore PBS cannot size (unmounted, offline, unreadable) has `total`, `used` and `avail` of `null`, with PBS's `error` or `mount-status` |
 | POST | `/pbs-servers/:id/datastores/:store/gc` | Trigger garbage collection |
 | DELETE | `/pbs-servers/:id/datastores/:store/snapshots` | Delete snapshot |
 | PUT | `/pbs-servers/:id/datastores/:store/snapshots/protect` | Protect/unprotect snapshot |
-| PUT | `/pbs-servers/:id/datastores/:store/snapshots/notes` | Update snapshot notes |
+| GET | `/pbs-servers/:id/datastores/:store/snapshots/notes` | Read a snapshot's whole note as `{"comment"}` (`backup_type`, `backup_id`, `backup_time` in the query; the snapshot list carries only its first line) |
+| PUT | `/pbs-servers/:id/datastores/:store/snapshots/notes` | Replace a snapshot's whole note (`backup_type`, `backup_id`, `backup_time`, `comment`, all required; an empty `comment` clears it) |
 | PUT | `/pbs-servers/:id/datastores/:store/groups/owner` | Change a backup group's owner (`backup_type`, `backup_id`, `owner`) |
-| POST | `/pbs-servers/:id/datastores/:store/prune` | Prune datastore |
+| POST | `/pbs-servers/:id/datastores/:store/prune` | Prune one backup group (`backup_type`, `backup_id` required; optional `dry_run` and `keep_last`, `keep_hourly`, `keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`; with no keep count nothing is removed) |
 | GET | `/pbs-servers/:id/datastores/:store/rrd` | Get datastore RRD data |
 | GET | `/pbs-servers/:id/datastores/:store/config` | Get datastore config |
 | GET | `/pbs-servers/:id/snapshots` | List all snapshots |

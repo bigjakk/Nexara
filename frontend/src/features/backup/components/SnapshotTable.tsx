@@ -8,7 +8,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   ChevronRight,
   ChevronDown,
@@ -16,8 +15,6 @@ import {
   ShieldCheck,
   ShieldOff,
   Pencil,
-  Check,
-  X,
   Loader2,
 } from "lucide-react";
 import { DetailField } from "@/components/DetailField";
@@ -28,11 +25,8 @@ import type { PBSSnapshot } from "../types/backup";
 import { RestoreDialog } from "./RestoreDialog";
 import { DeleteSnapshotDialog } from "./DeleteSnapshotDialog";
 import { ChangeOwnerDialog } from "./ChangeOwnerDialog";
-import {
-  usePBSServers,
-  useProtectSnapshot,
-  useUpdateSnapshotNotes,
-} from "../api/backup-queries";
+import { SnapshotNotesDialog } from "./SnapshotNotesDialog";
+import { usePBSServers, useProtectSnapshot } from "../api/backup-queries";
 import { formatBytes } from "@/lib/format";
 import { DateTime } from "@/components/DateTime";
 
@@ -72,8 +66,7 @@ export function SnapshotTable({
   const ownerSuggestions = [
     ...new Set(snapshots.map((s) => s.owner).filter((o) => o !== "")),
   ];
-  const [editingComment, setEditingComment] = useState<string | null>(null);
-  const [commentValue, setCommentValue] = useState("");
+  const [notesTarget, setNotesTarget] = useState<PBSSnapshot | null>(null);
   // Optimistic overrides: snapKey -> protected value
   const [protectOverrides, setProtectOverrides] = useState<
     Record<string, boolean>
@@ -82,7 +75,6 @@ export function SnapshotTable({
   const [protectError, setProtectError] = useState<string | null>(null);
 
   const protectMutation = useProtectSnapshot();
-  const notesMutation = useUpdateSnapshotNotes();
 
   if (snapshots.length === 0) {
     return (
@@ -151,32 +143,6 @@ export function SnapshotTable({
       );
   };
 
-  const startEditComment = (snap: PBSSnapshot) => {
-    const key = snapKey(snap);
-    setEditingComment(key);
-    setCommentValue(snap.comment || "");
-  };
-
-  const saveComment = (snap: PBSSnapshot) => {
-    notesMutation.mutate(
-      {
-        pbsId,
-        store: snap.datastore,
-        body: {
-          backup_type: snap.backup_type,
-          backup_id: snap.backup_id,
-          backup_time: snap.backup_time,
-          comment: commentValue,
-        },
-      },
-      {
-        onSuccess: () => {
-          setEditingComment(null);
-        },
-      },
-    );
-  };
-
   return (
     <>
       <Panel flush>
@@ -200,7 +166,6 @@ export function SnapshotTable({
             {snapshots.map((snap) => {
               const key = snapKey(snap);
               const isExpanded = expanded.has(key);
-              const isEditingThis = editingComment === key;
 
               return (
                 <Fragment key={key}>
@@ -339,69 +304,26 @@ export function SnapshotTable({
                       </DefGrid>
                       <div className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="text-muted-foreground">Comment</span>
-                        {isEditingThis ? (
-                          <div
-                            className="flex items-center gap-1"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                            }}
-                          >
-                            <Input
-                              className="h-7 w-64 max-w-full text-sm"
-                              value={commentValue}
-                              onChange={(e) => {
-                                setCommentValue(e.target.value);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") saveComment(snap);
-                                if (e.key === "Escape") setEditingComment(null);
-                              }}
-                              autoFocus
-                            />
+                        <div
+                          className="flex items-center gap-1"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                          }}
+                        >
+                          <span>{snap.comment || "-"}</span>
+                          {canManage && (
                             <Button
-                              aria-label={`Save comment for ${snap.backup_type}/${snap.backup_id}`}
+                              aria-label={`Edit comment for ${snapKey(snap)}`}
                               variant="ghost"
                               size="sm"
                               onClick={() => {
-                                saveComment(snap);
-                              }}
-                              disabled={notesMutation.isPending}
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              aria-label="Cancel editing comment"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setEditingComment(null);
+                                setNotesTarget(snap);
                               }}
                             >
-                              <X className="h-3.5 w-3.5" />
+                              <Pencil className="h-3.5 w-3.5" />
                             </Button>
-                          </div>
-                        ) : (
-                          <div
-                            className="flex items-center gap-1"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                            }}
-                          >
-                            <span>{snap.comment || "-"}</span>
-                            {canManage && (
-                              <Button
-                                aria-label={`Edit comment for ${snapKey(snap)}`}
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  startEditComment(snap);
-                                }}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
                     </ExpandedDetailRow>
                   )}
@@ -411,6 +333,16 @@ export function SnapshotTable({
           </TableBody>
         </Table>
       </Panel>
+      {notesTarget && (
+        <SnapshotNotesDialog
+          key={snapKey(notesTarget)}
+          pbsId={pbsId}
+          snapshot={notesTarget}
+          onClose={() => {
+            setNotesTarget(null);
+          }}
+        />
+      )}
       {ownerTarget && (
         <ChangeOwnerDialog
           pbsId={pbsId}

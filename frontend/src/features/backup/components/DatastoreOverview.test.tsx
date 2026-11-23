@@ -39,3 +39,27 @@ it("does not report nothing for what could not be read", async () => {
     await screen.findByText("I/O could not be loaded from the server."),
   ).toBeInTheDocument();
 });
+
+// A datastore PBS cannot size has no figures: a dash and PBS's reason, never 0 B.
+it("shows a dash and the reason for a datastore PBS cannot size", async () => {
+  vi.mocked(apiClient.list).mockResolvedValue([]);
+  vi.mocked(apiClient.get).mockResolvedValue({});
+  renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[
+        {
+          store: "datastore02",
+          total: null,
+          used: null,
+          avail: null,
+          "mount-status": "notmounted",
+        },
+      ]}
+      canManage={false}
+    />,
+  );
+
+  expect(await screen.findByText("Not mounted")).toBeInTheDocument();
+  expect(screen.queryByText("0 B")).toBeNull();
+});

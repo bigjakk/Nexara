@@ -10,9 +10,20 @@ type PBSDatastore struct {
 // PBSDatastoreStatus represents usage from GET /api2/json/status/datastore-usage.
 type PBSDatastoreStatus struct {
 	Store string `json:"store"`
-	Total int64  `json:"total"`
-	Used  int64  `json:"used"`
-	Avail int64  `json:"avail"`
+	// Total, Used and Avail are absent for a datastore PBS cannot size (an
+	// unmounted removable store, an offline or erroring one, one the token may
+	// not read). They are pointers without omitempty so Nexara serves null
+	// rather than a 0 that reads as an empty disk.
+	Total       *int64 `json:"total"`
+	Used        *int64 `json:"used"`
+	Avail       *int64 `json:"avail"`
+	Error       string `json:"error,omitempty"`
+	MountStatus string `json:"mount-status,omitempty"`
+}
+
+// Sized reports whether PBS gave all three sizes.
+func (s PBSDatastoreStatus) Sized() bool {
+	return s.Total != nil && s.Used != nil && s.Avail != nil
 }
 
 // PBSGCStatus represents the garbage collection status.
@@ -141,6 +152,7 @@ type PBSPruneParams struct {
 	BackupID    string `json:"backup_id"`
 	DryRun      bool   `json:"dry_run"`
 	KeepLast    int    `json:"keep_last"`
+	KeepHourly  int    `json:"keep_hourly"`
 	KeepDaily   int    `json:"keep_daily"`
 	KeepWeekly  int    `json:"keep_weekly"`
 	KeepMonthly int    `json:"keep_monthly"`

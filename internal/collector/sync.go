@@ -1686,12 +1686,19 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 	if err == nil {
 		s.logger.Debug("PBS datastore status", "pbs_id", server.ID, "count", len(dsStatus))
 		for _, ds := range dsStatus {
+			// A datastore PBS cannot size (unmounted, offline, erroring, or
+			// unreadable by the token) comes back without its figures; a
+			// sample of zeros would read as an empty disk and drag the
+			// capacity forecast.
+			if !ds.Sized() {
+				continue
+			}
 			result.DatastoreMetrics = append(result.DatastoreMetrics, pbsDatastoreMetricSnapshot{
 				PBSServerID: server.ID,
 				Datastore:   ds.Store,
-				Total:       ds.Total,
-				Used:        ds.Used,
-				Avail:       ds.Avail,
+				Total:       *ds.Total,
+				Used:        *ds.Used,
+				Avail:       *ds.Avail,
 			})
 		}
 	}

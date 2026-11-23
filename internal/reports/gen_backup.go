@@ -166,6 +166,9 @@ func (g *Generator) fetchBackupInput(ctx context.Context, gc genCtx) (backupInpu
 				continue
 			}
 			served = append(served, m.Datastore)
+			if m.Total <= 0 {
+				continue
+			}
 			item := capacityItem{Name: m.Datastore, Detail: "PBS datastore · " + srv.Name, Provider: providerPBS, Used: float64(m.Used), Total: float64(m.Total)}
 			hist, hErr := g.queries.GetPBSDatastoreMetricsHistory(ctx, db.GetPBSDatastoreMetricsHistoryParams{
 				BucketSeconds: 3600,
