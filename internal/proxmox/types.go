@@ -808,12 +808,12 @@ type ISCSITarget struct {
 
 // StorageContent represents an item from GET /nodes/{node}/storage/{storage}/content.
 type StorageContent struct {
-	Volid   string `json:"volid"`
-	Format  string `json:"format"`
-	Size    int64  `json:"size"`
-	CTime   int64  `json:"ctime"`
-	Content string `json:"content"`
-	VMID    int    `json:"vmid,omitempty"`
+	Volid   string  `json:"volid"`
+	Format  string  `json:"format"`
+	Size    FlexInt `json:"size"`
+	CTime   FlexInt `json:"ctime"`
+	Content string  `json:"content"`
+	VMID    FlexInt `json:"vmid,omitempty"`
 }
 
 // ImportMetadata is the parsed guest definition returned by

@@ -1904,8 +1904,8 @@ func (h *VMHandler) ListNodeISOs(c fiber.Ctx, p *apischema.Params) error {
 				Volid:   item.Volid,
 				Storage: pool.Storage,
 				Name:    proxmox.VolumeFilename(item.Volid),
-				Size:    item.Size,
-				CTime:   item.CTime,
+				Size:    int64(item.Size),
+				CTime:   int64(item.CTime),
 			})
 		}
 	}

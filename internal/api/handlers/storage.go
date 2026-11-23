@@ -172,10 +172,10 @@ func (h *StorageHandler) GetContent(c fiber.Ctx, p *apischema.Params) error {
 		resp[i] = storageContentResponse{
 			Volid:   item.Volid,
 			Format:  item.Format,
-			Size:    item.Size,
-			CTime:   item.CTime,
+			Size:    int64(item.Size),
+			CTime:   int64(item.CTime),
 			Content: item.Content,
-			VMID:    item.VMID,
+			VMID:    int(item.VMID),
 		}
 	}
 

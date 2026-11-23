@@ -244,6 +244,14 @@ func TestPVEReadsDecode(t *testing.T) {
 				t.Errorf("got %q / %d", o.RegisteredTags, o.MaxWorkers)
 			}
 		}},
+		// PVE's content index int()s size and vmid but passes ctime through from lvs as a
+		// string on LVM and LVM-thin stores; size/vmid as strings are covered defensively.
+		{"lvm-thin content strings", `{"volid":"local-lvm:vm-101-disk-0","content":"images","format":"raw","size":"1073741824","ctime":"1700000000","vmid":"101"}`, &StorageContent{}, func(t *testing.T, v any) {
+			c := v.(*StorageContent)
+			if c.VMID != 101 || c.CTime != 1700000000 || c.Size != 1073741824 {
+				t.Errorf("got vmid=%d ctime=%d size=%d", c.VMID, c.CTime, c.Size)
+			}
+		}},
 		{"disk rpm string", `{"rpm":"7200"}`, &NodeDisk{}, func(t *testing.T, v any) {
 			if got := v.(*NodeDisk).RPM; got != 7200 {
 				t.Errorf("rpm = %d", got)
