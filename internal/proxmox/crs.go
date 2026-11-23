@@ -1,6 +1,7 @@
 package proxmox
 
 import (
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -20,7 +21,7 @@ type CRSSettings struct {
 	Margin           int    // ha-auto-rebalance-margin (0-100, default 10)
 	Method           string // ha-auto-rebalance-method: bruteforce | topsis
 	RebalanceOnStart bool   // ha-rebalance-on-start
-	Raw              string // original property-string (empty when decoded from an object)
+	Raw              string // property-string to replay verbatim; for an object, its keys re-printed sorted with each value as its own text
 }
 
 // AutoRebalanceActive reports whether Proxmox's native CRS dynamic load balancer
@@ -31,9 +32,9 @@ func (s CRSSettings) AutoRebalanceActive() bool {
 }
 
 // ParseCRSSettings parses the `crs` value from GET /cluster/options. Proxmox
-// returns it as a property-string, but some round-trips decode it into an
-// object; accept both shapes (mirrors the frontend's tolerant handling of the
-// migration/ha options).
+// returns it as an object (DataCenterConfig.pm decodes the property-string);
+// a property-string is accepted too (mirrors the frontend's tolerant handling
+// of the migration/ha options).
 func ParseCRSSettings(v interface{}) CRSSettings {
 	var s CRSSettings
 	switch val := v.(type) {
@@ -42,10 +43,20 @@ func ParseCRSSettings(v interface{}) CRSSettings {
 		assignCRS(splitCRSPropString(val), &s)
 	case map[string]interface{}:
 		m := make(map[string]string, len(val))
+		keys := make([]string, 0, len(val))
 		for k, vv := range val {
 			m[k] = crsValueToString(vv)
+			keys = append(keys, k)
 		}
 		assignCRS(m, &s)
+		// Re-print the object verbatim (sorted keys, values as their own text,
+		// unknown keys kept) so a restore loses no zero, decimal or unmodelled key.
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			parts = append(parts, k+"="+m[k])
+		}
+		s.Raw = strings.Join(parts, ",")
 	}
 	return s
 }
@@ -112,26 +123,17 @@ func crsValueToString(v interface{}) string {
 }
 
 // Restorable returns a property-string that, when written back to
-// /cluster/options, restores these settings. It prefers the verbatim original
-// raw string (so keys Nexara doesn't model are preserved) and falls back to
-// serializing the parsed fields when the value arrived in object shape.
+// /cluster/options, restores these settings exactly: the verbatim original
+// string, or for the object shape the object re-printed with every key kept.
 func (s CRSSettings) Restorable() string {
-	if s.Raw != "" {
-		return s.Raw
-	}
-	return s.serialize()
+	return s.Raw
 }
 
 // PausedAutoRebalance returns a property-string identical to the original but
 // with ha-auto-rebalance turned off, preserving every other key. Used to pause
 // Proxmox's native dynamic load balancer for the duration of a rolling update.
 func (s CRSSettings) PausedAutoRebalance() string {
-	if s.Raw != "" {
-		return setCRSKey(s.Raw, "ha-auto-rebalance", "0")
-	}
-	cp := s
-	cp.AutoRebalance = false
-	return cp.serialize()
+	return setCRSKey(s.Raw, "ha-auto-rebalance", "0")
 }
 
 // setCRSKey returns the property-string raw with key set to val, replacing it
@@ -158,39 +160,4 @@ func setCRSKey(raw, key, val string) string {
 		out = append(out, key+"="+val)
 	}
 	return strings.Join(out, ",")
-}
-
-// serialize rebuilds a property-string from the parsed fields. Only used as the
-// object-shape fallback for Restorable/PausedAutoRebalance; the common
-// string-shape path edits the verbatim raw string instead. Integer knobs are
-// emitted only when non-zero so an absent (defaulted) value isn't pinned to 0.
-func (s CRSSettings) serialize() string {
-	var parts []string
-	if s.HA != "" {
-		parts = append(parts, "ha="+s.HA)
-	}
-	parts = append(parts, "ha-auto-rebalance="+crsBoolStr(s.AutoRebalance))
-	if s.Threshold > 0 {
-		parts = append(parts, "ha-auto-rebalance-threshold="+strconv.Itoa(s.Threshold))
-	}
-	if s.HoldDuration > 0 {
-		parts = append(parts, "ha-auto-rebalance-hold-duration="+strconv.Itoa(s.HoldDuration))
-	}
-	if s.Margin > 0 {
-		parts = append(parts, "ha-auto-rebalance-margin="+strconv.Itoa(s.Margin))
-	}
-	if s.Method != "" {
-		parts = append(parts, "ha-auto-rebalance-method="+s.Method)
-	}
-	if s.RebalanceOnStart {
-		parts = append(parts, "ha-rebalance-on-start=1")
-	}
-	return strings.Join(parts, ",")
-}
-
-func crsBoolStr(b bool) string {
-	if b {
-		return "1"
-	}
-	return "0"
 }

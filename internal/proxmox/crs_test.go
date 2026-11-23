@@ -77,12 +77,18 @@ func TestCRSPauseRestore(t *testing.T) {
 			"ha=dynamic,ha-auto-rebalance=0",
 		},
 		{
-			// Object shape has no Raw, so both paths serialize the parsed fields
-			// in a fixed key order (map iteration order is irrelevant).
-			"object shape serialized",
+			// Object shape is re-printed with sorted keys (map order is irrelevant).
+			"object shape re-printed",
 			map[string]interface{}{"ha": "dynamic", "ha-auto-rebalance": float64(1), "ha-auto-rebalance-threshold": float64(40)},
 			"ha=dynamic,ha-auto-rebalance=1,ha-auto-rebalance-threshold=40",
 			"ha=dynamic,ha-auto-rebalance=0,ha-auto-rebalance-threshold=40",
+		},
+		{
+			// Decimals, explicit zeros and unknown keys must survive an object-shape restore.
+			"object shape lossless",
+			map[string]interface{}{"ha": "static", "ha-auto-rebalance": float64(1), "ha-auto-rebalance-threshold": 12.5, "ha-auto-rebalance-hold-duration": float64(0), "ha-future": "x"},
+			"ha=static,ha-auto-rebalance=1,ha-auto-rebalance-hold-duration=0,ha-auto-rebalance-threshold=12.5,ha-future=x",
+			"ha=static,ha-auto-rebalance=0,ha-auto-rebalance-hold-duration=0,ha-auto-rebalance-threshold=12.5,ha-future=x",
 		},
 	}
 	for _, tt := range tests {
