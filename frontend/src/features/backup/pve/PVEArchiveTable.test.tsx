@@ -74,3 +74,20 @@ describe("PVEArchiveTable", () => {
     ).toBeEnabled();
   });
 });
+
+// An archive whose notes name another guest than the VMID's is flagged under
+// the guest (the rule is notesNameAnother's).
+it("flags an archive whose notes name another guest", async () => {
+  vi.mocked(apiClient.list).mockImplementation((path: string) =>
+    Promise.resolve(
+      path === "/api/v1/backup-archives"
+        ? [{ ...archive("c1", "linux01"), notes: "linux03" }]
+        : [],
+    ),
+  );
+  renderWithProviders(<PVEArchiveTable />);
+  const row = (await screen.findByText("linux01")).closest("tr") as HTMLElement;
+  expect(
+    within(row).getByText("Notes say linux03, not linux01"),
+  ).toBeInTheDocument();
+});

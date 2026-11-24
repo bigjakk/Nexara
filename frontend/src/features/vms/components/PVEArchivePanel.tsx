@@ -28,6 +28,9 @@ import { ArchiveRowActions } from "@/features/backup/components/ArchiveRowAction
 import { ProviderBadge } from "@/features/backup/components/ProviderIdentity";
 import { BackupTime } from "@/features/backup/components/BackupTime";
 import { storagePlaces } from "@/features/backup/lib/backup-places";
+import { NotesNameAnother } from "@/features/backup/components/NotesNameAnother";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
+import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import type {
   PVEBackupArchive,
   PVEBackupListing,
@@ -44,6 +47,8 @@ interface PVEArchivePanelProps {
   /** The node the guest runs on, to say which archives only another can restore. */
   nodeName: string;
   kind: "vm" | "ct";
+  /** The guest's name, to flag an archive whose notes name another guest. */
+  guestName?: string | undefined;
 }
 
 /**
@@ -58,9 +63,18 @@ export function PVEArchivePanel({
   vmid,
   nodeName,
   kind,
+  guestName,
 }: PVEArchivePanelProps) {
   const { t } = useTranslation("backup");
   const { data, isLoading, error } = useGuestPVEArchives(clusterId, vmid);
+  // A note naming the cluster or one of its nodes ({{cluster}}, {{node}}) is
+  // not a guest's name.
+  const nodes = useClusterNodes(clusterId);
+  const clusters = useClusters();
+  const notGuests = [
+    ...(nodes.data ?? []).map((n) => n.name),
+    clusters.data?.find((c) => c.id === clusterId)?.name,
+  ];
   const list = useShowMore(data?.items.length ?? 0);
 
   if (isLoading) {
@@ -177,6 +191,11 @@ export function PVEArchivePanel({
                   >
                     <TableCell>
                       <BackupTime unixSeconds={a.ctime} />
+                      <NotesNameAnother
+                        notes={a.notes}
+                        guestName={guestName}
+                        notGuests={notGuests}
+                      />
                     </TableCell>
                     <TableCell>
                       {a.storage}{" "}

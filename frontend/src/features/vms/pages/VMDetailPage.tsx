@@ -585,6 +585,7 @@ export function VMDetailPage() {
             vmid={vm.vmid}
             nodeName={nodeName}
             kind={kind}
+            guestName={vm.name}
           />
           <BackupPanel
             vmid={vm.vmid}

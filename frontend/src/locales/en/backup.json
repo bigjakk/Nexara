@@ -125,6 +125,8 @@
   "pveVisibilityNone": "Nexara's API token cannot see the backups on {{place}}. Proxmox lists them only with Datastore.Allocate on the storage, or Datastore.AllocateSpace there and VM.Backup on the guest.",
   "pveVisibilityPartial": "Nexara's API token may not see every guest's backups on {{place}}: it holds VM.Backup on some guests only.",
   "pveOnlyNodeRestores": "Only {{node}} can restore it",
+  "pveNotesNameAnother": "Notes say {{name}}, not {{guest}}",
+  "pveNotesNameAnotherHint": "Proxmox's default note is the guest's name, so this may be a backup of an earlier guest with this VMID, or of this guest before a rename.",
   "pveRestoreDescription": "Restore {{file}} from {{place}}.",
   "pveRestoreNodeConflict": "Guest {{vmid}} is on {{guestNode}}, and only {{node}} can read this archive. Restore it under another VMID.",
   "pveArchiveReadOnly": "Read-only",

@@ -12,6 +12,7 @@ import { ResetColumnsButton } from "@/components/ResetColumnsButton";
 import { Panel } from "@/components/page/Panel";
 import { formatBytes } from "@/lib/format";
 import { ArchiveRowActions } from "../components/ArchiveRowActions";
+import { NotesNameAnother } from "../components/NotesNameAnother";
 import { BackupTime } from "../components/BackupTime";
 import {
   usePVEBackupArchives,
@@ -55,6 +56,11 @@ const COLUMNS: ColumnDef<PVEBackupArchiveListed, Key, ArchiveCtx>[] = [
           <span className="font-mono text-xs text-muted-foreground">
             {a.guest_type === "lxc" ? "CT" : "VM"} {a.vmid}
           </span>
+          <NotesNameAnother
+            notes={a.notes}
+            guestName={a.guest_name}
+            notGuests={[a.cluster_name, a.node]}
+          />
         </span>
       ) : (
         <span className="text-amber-700 dark:text-amber-400">

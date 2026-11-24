@@ -67,6 +67,7 @@ function serve(body: GuestPVEArchives) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(apiClient.list).mockResolvedValue([]);
 });
 
 describe("PVEArchivePanel", () => {
@@ -196,4 +197,26 @@ describe("PVEArchivePanel", () => {
       "Still listing the backup storages. The list updates when that finishes.",
     );
   });
+});
+
+// An archive whose notes name another guest is flagged on its row (the rule is
+// notesNameAnother's).
+it("flags an archive whose notes name another guest", async () => {
+  serve({
+    items: [{ ...archive("store01", "", 1795482004), notes: "linux03" }],
+    total: 1,
+    listings: [listing("store01", "")],
+  });
+  renderWithProviders(
+    <PVEArchivePanel
+      clusterId="c1"
+      vmid={107}
+      nodeName="pve-01"
+      kind="vm"
+      guestName="linux07"
+    />,
+  );
+  expect(
+    await screen.findByText("Notes say linux03, not linux07"),
+  ).toBeInTheDocument();
 });
