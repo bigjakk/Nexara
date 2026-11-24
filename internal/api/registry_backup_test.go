@@ -21,7 +21,7 @@ import (
 // backupRouteCount is how many endpoints registerBackupEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const backupRouteCount = 31
+const backupRouteCount = 34
 
 const testPBSStore = "datastore01"
 
@@ -36,9 +36,9 @@ func backupRoute(path string) string {
 }
 
 // backupRoutesOutsideTheClusterCheckShape is this domain's half of the registry-wide exception list in
-// registry_vms_test.go. TWENTY-FOUR of the 29 are here, the highest proportion of any domain and its own
+// registry_vms_test.go. TWENTY-SIX of the 34 are here, the highest proportion of any domain and its own
 // shape: a PBS server may belong to a cluster or to none, which decides whether the grant is cluster-scoped
-// or instance-wide, a DB read on every one of the 20 routes nested under /pbs-servers/:pbs_id; two more
+// or instance-wide, a DB read on every one of the routes nested under /pbs-servers/:pbs_id; four more
 // span every cluster and filter instead of gating, and the restore checks the PBS server its body names
 // after the cluster in its path. The map is built rather than written out because the 20 share one reason
 // verbatim, and twenty copies of one sentence is a list nobody re-reads.
@@ -50,6 +50,10 @@ var backupRoutesOutsideTheClusterCheckShape = func() map[string]string {
 			"it per PBS server; the snapshots span every server, so there is no single cluster to gate on",
 		"GET /api/v1/backup-coverage": "Advisory: two accessibleClusters reads (view:backup and view:veeam) " +
 			"become per-cluster predicates handed to backupcoverage.Compute; the report spans every cluster",
+		"GET /api/v1/backup-archives": "Advisory: accessibleClusters builds the scope, applied in SQL and per " +
+			"row; Proxmox VE's own backups span every cluster",
+		"GET /api/v1/backup-storages": "Advisory: accessibleClusters builds the scope, applied in SQL and per " +
+			"row; the backup storages span every cluster",
 		"POST /api/v1/clusters/:cluster_id/restore": "Deferred: manage:backup on the cluster in the path, then " +
 			"view:backup on the PBS server the body names (requirePBSPerm), both in the handler; force adds " +
 			"delete and start_after_restore execute on the archive's guest kind, from the body",
@@ -130,7 +134,10 @@ var backupLegacyPermissions = map[string]struct {
 	"GET /api/v1/backup-coverage": {"view:backup", "Advisory", 2},
 
 	// Added after the migration, declared from the start.
-	"GET /api/v1/clusters/:cluster_id/pbs-snapshots": {"view:backup", "Check", 1},
+	"GET /api/v1/clusters/:cluster_id/pbs-snapshots":   {"view:backup", "Check", 1},
+	"GET /api/v1/clusters/:cluster_id/backup-archives": {"view:backup", "Check", 1},
+	"GET /api/v1/backup-archives":                      {"view:backup", "Advisory", 1},
+	"GET /api/v1/backup-storages":                      {"view:backup", "Advisory", 1},
 }
 
 // declaredBackupEndpoints returns every declaration in this domain, keyed
@@ -223,9 +230,10 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	}
 	// 43 at the migration, and the backup group owner route added since keeps two more; the
 	// cluster's own snapshot listing added since is declared, the seventh.
-	// The notes read added since keeps two more.
-	if hoisted != 7 || kept != 47 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 7 / 47",
+	// The notes read added since keeps two more. A guest's Proxmox VE archives are the eighth
+	// declared, and the two listings of every cluster's keep one each.
+	if hoisted != 8 || kept != 49 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 8 / 49",
 			hoisted, kept)
 	}
 

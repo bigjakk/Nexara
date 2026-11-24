@@ -36,6 +36,7 @@ type fakeQuerier struct {
 	vmIO      map[uuid.UUID][]db.GetVMIODailyRateRow
 	rightsize []db.GetVMRightsizingStatsRow
 	memInv    []db.ListNodeMemoryInventoryByClusterRow
+	listings  []db.PveBackupListing
 }
 
 var (
@@ -90,6 +91,12 @@ func (f *fakeQuerier) ListPBSServers(context.Context) ([]db.PbsServer, error) {
 }
 func (f *fakeQuerier) ListPBSSnapshotsByServer(context.Context, uuid.UUID) ([]db.PbsSnapshot, error) {
 	return []db.PbsSnapshot{{PbsServerID: testPBS, Datastore: "store01", BackupType: "vm", BackupID: "100", BackupTime: testNow.Add(-2 * time.Hour).Unix()}}, nil
+}
+func (f *fakeQuerier) ListPVEBackupArchiveSummaryForCluster(context.Context, uuid.UUID) ([]db.ListPVEBackupArchiveSummaryForClusterRow, error) {
+	return nil, nil
+}
+func (f *fakeQuerier) ListPVEBackupListingsByCluster(context.Context, uuid.UUID) ([]db.PveBackupListing, error) {
+	return f.listings, nil
 }
 func (f *fakeQuerier) ListVeeamGuestProtectionForCluster(context.Context, uuid.UUID) ([]db.ListVeeamGuestProtectionForClusterRow, error) {
 	f.veeamReads++
@@ -520,4 +527,29 @@ func TestCapacityForecast_MemoryHeadroom(t *testing.T) {
 	if table != nil && len(table.Rows) == 2 && table.Rows[1][1].Sub != "the node has 16.0 GiB: the table is incomplete" {
 		t.Errorf("pve-03's installed cell = %+v, want it called incomplete", table.Rows[1][1])
 	}
+}
+
+// A registered PBS storage need not be named like its datastore: the report
+// finds the datastore's server and capacity through the name the archive
+// inventory recorded, as backup coverage credits its snapshots.
+func TestGenerate_FindsAPBSDatastoreThroughTheInventory(t *testing.T) {
+	t.Parallel()
+	q := &fakeQuerier{
+		cluster:  db.Cluster{ID: testCluster, Name: "cluster01"},
+		pools:    []db.StoragePool{{ClusterID: testCluster, NodeID: testNode, Storage: "pbs-main", Type: "pbs"}},
+		listings: []db.PveBackupListing{{ClusterID: testCluster, Storage: "pbs-main", StorageType: "pbs", State: "registered_pbs", Datastore: "store01"}},
+	}
+	data, err := newTestGenerator(q, nil).Generate(context.Background(), backupRequest())
+	if err != nil {
+		t.Fatalf("Generate: %v", err)
+	}
+	for _, m := range data.Meta {
+		if m.Label == "Providers consulted" {
+			if !strings.Contains(m.Value, "pbs01 (PBS, datastore store01)") {
+				t.Errorf("Providers consulted = %q, want the PBS server named", m.Value)
+			}
+			return
+		}
+	}
+	t.Error("no Providers consulted line")
 }

@@ -378,12 +378,19 @@ func clampTime(t, lo, hi time.Time) time.Time {
 // a NUL would fail the job's jsonb write on every pass, and the others would
 // let the text be shown as something it does not say.
 func guestBackupError(s string) string {
+	return cappedText(s, maxGuestBackupErrorLen)
+}
+
+// cappedText is text from a node kept for display: at most limit runes, and
+// without control or bidirectional-override characters (guestBackupError says
+// why).
+func cappedText(s string, limit int) string {
 	// Cut first, at a length no capped text exceeds: a node can send a line
 	// of any length, and a split rune at the cut is dropped below.
-	limit := 4*maxGuestBackupErrorLen + 4
-	cut := len(s) > limit
+	byteLimit := 4*limit + 4
+	cut := len(s) > byteLimit
 	if cut {
-		s = s[:limit]
+		s = s[:byteLimit]
 	}
 	r := []rune(strings.Map(func(c rune) rune {
 		if unicode.IsControl(c) || unicode.Is(unicode.Bidi_Control, c) {
@@ -392,8 +399,8 @@ func guestBackupError(s string) string {
 		return c
 	}, strings.ToValidUTF8(s, "")))
 	switch {
-	case len(r) > maxGuestBackupErrorLen:
-		return string(r[:maxGuestBackupErrorLen]) + "…"
+	case len(r) > limit:
+		return string(r[:limit]) + "…"
 	case cut:
 		return string(r) + "…"
 	}

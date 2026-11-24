@@ -113,6 +113,11 @@ type mockQueries struct {
 	guestSnapVanishedCalls   []db.DeleteGuestSnapshotsForVanishedGuestsParams
 	guestSnapVanishedRemoved int64
 
+	// Backup archive inventory, kept as the real tables would
+	// (backup_archive_sync_test.go), and the datastores pbs_snapshots holds
+	archives              *archiveStore
+	pbsSnapshotDatastores []db.ListPBSSnapshotDatastoresRow
+
 	// Guest SMBIOS cache (the Veeam correlation key)
 	veeamLinkedClusters  []db.Cluster
 	guestSmbiosByCluster []db.GuestSmbios

@@ -233,21 +233,22 @@ func snapshotRefParams(source apischema.Source) apischema.Properties {
 	}
 }
 
-// registerBackupEndpoints declares the 29 routes served by BackupHandler.
+// registerBackupEndpoints declares the 34 routes served by BackupHandler.
 //
 // The split is the widest of any domain so far, and it is the domain's own
 // shape rather than an accident of migration:
 //
-//	20  Deferred  the /pbs-servers/:pbs_id routes, every one of which gates
-//	              through requirePBSPerm — see backupDeferredReason
-//	 7  Check     the cluster-scoped restore and backup-job routes, whose
-//	              cluster is the first parameter of their own path
-//	 2  Advisory  the two instance-wide listings, which filter through
+//	22  Deferred  the /pbs-servers/:pbs_id routes, every one of which gates
+//	              through requirePBSPerm — see backupDeferredReason — and
+//	              the restore, which checks the PBS server its body names
+//	 8  Check     the cluster-scoped backup-job, backup and guest-listing
+//	              routes, whose cluster is the first parameter of their path
+//	 4  Advisory  the instance-wide listings, which filter through
 //	              accessibleClusters instead of gating
 //
-// None of the 20 can hoist and none of the 2 can gate, so seven hand-placed
-// calls move into middleware and the rest stay where they are. The tally in
-// registry_backup_test.go states that out loud.
+// None of the Deferred can hoist and none of the Advisory can gate, so eight
+// hand-placed calls move into middleware and the rest stay where they are.
+// The tally in registry_backup_test.go states that out loud.
 func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 	// ── PBS datastores ────────────────────────────────────────────────
 	reg.Register(Endpoint{
@@ -785,9 +786,85 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 				"backupcoverage.Compute as per-cluster predicates, and the report spans every cluster " +
 				"at once so there is none for a gate to resolve",
 		}},
-		Parameters: nil,
-		Handler:    h.GetBackupCoverage,
+		Parameters: apischema.Properties{
+			"filter_cluster_id": backupFilterClusterParam,
+			"vmid": {
+				Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(1.0), Maximum: apischema.Ptr(999999999.0),
+				Typetext:    "<vmid>",
+				Description: "Report only the guest holding this VMID (on each cluster in scope), as a guest's Backups tab does.",
+			},
+		},
+		Handler: h.GetBackupCoverage,
 	})
+
+	// ── Proxmox VE's own backups ──────────────────────────────────────
+	// What Proxmox VE lists on each backup storage (NFS, SMB, directory,
+	// CephFS, and a PBS storage whose server Nexara does not read), as the
+	// collector last listed it.
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/backup-archives",
+		Description: "List one guest's backups that Proxmox VE lists on this cluster's backup storages, newest " +
+			"first, as the collector last listed them, together with every listing of the cluster: which storages " +
+			"were read, when, which could not be, and whether Nexara's API token may see the backups there.",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "backup"),
+		Parameters: clusterParams(apischema.Properties{
+			"vmid": {
+				Type: apischema.Integer, Minimum: apischema.Ptr(1.0), Maximum: apischema.Ptr(999999999.0),
+				Typetext:    "<vmid>",
+				Description: "The guest whose archives to list, by its VMID.",
+			},
+		}),
+		Handler: h.ListClusterBackupArchives,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pathPrefix + "backup-archives",
+		Description: "List every backup Proxmox VE lists on the backup storages of the clusters the caller can " +
+			"see, newest first, with the name of the guest holding each one's VMID (null when none does).",
+		Group: "Backup",
+		Permissions: Permissions{Advisory: &AdvisoryCheck{
+			Check:  Check{Action: "view", Resource: "backup", Scope: ScopeCluster},
+			Reason: backupArchiveScopeReason,
+		}},
+		Parameters: apischema.Properties{"filter_cluster_id": backupFilterClusterParam},
+		Handler:    h.ListBackupArchives,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pathPrefix + "backup-storages",
+		Description: "List every backup storage listing on the clusters the caller can see (a shared storage " +
+			"once per cluster, a local one once per node): whether the last listing worked, what Nexara's API " +
+			"token may see there, and how many backups, guests and bytes it holds.",
+		Group: "Backup",
+		Permissions: Permissions{Advisory: &AdvisoryCheck{
+			Check:  Check{Action: "view", Resource: "backup", Scope: ScopeCluster},
+			Reason: backupArchiveScopeReason,
+		}},
+		Parameters: apischema.Properties{"filter_cluster_id": backupFilterClusterParam},
+		Handler:    h.ListBackupStorages,
+	})
+}
+
+// backupArchiveScopeReason is the Advisory justification for the two listings
+// of Proxmox VE's own backups.
+const backupArchiveScopeReason = "accessibleClusters(\"view\", \"backup\") builds the scope, applied in SQL " +
+	"and again per row; the listing spans every cluster, so there is none for a gate to resolve"
+
+// backupFilterClusterParam narrows a backup listing that spans every cluster to
+// one. Not "cluster_id": that name is the gate's, refused for a query parameter
+// (registry.go checkPathParams), so it is accepted as an alias, as on
+// /guest-snapshots. Empty means every cluster.
+var backupFilterClusterParam = apischema.Property{
+	Type:      apischema.String,
+	Alias:     "cluster_id",
+	Optional:  true,
+	Pattern:   emptyOrUUID,
+	MaxLength: apischema.Ptr(36),
+	Typetext:  "<uuid>",
+	Description: "Narrow the answer to one cluster; the caller must hold view:backup on it. Empty or omitted " +
+		"covers every cluster the caller can see. Also accepted as \"cluster_id\".",
 }
 
 // pruneDatastoreParams is the body of POST .../datastores/:store/prune.

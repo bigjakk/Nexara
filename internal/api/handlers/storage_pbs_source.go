@@ -13,6 +13,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/pbstie"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -124,7 +125,7 @@ func pbsServerPerm(c fiber.Ctx, server db.PbsServer, action string) (bool, error
 // PBS server: the host of its API URL, its port unless that is the default,
 // and the certificate fingerprint Nexara pinned for it.
 //
-// A URL naming no port is read as 8007, as storageTie reads one, so a restore
+// A URL naming no port is read as 8007, as pbstie.StorageTie reads one, so a restore
 // ties the storage this writes back to the same server by its address. An IPv6
 // host goes in bare: Proxmox keeps it so in storage.cfg and adds the brackets
 // itself. With no fingerprint pinned, none is sent, and Proxmox checks the
@@ -136,7 +137,7 @@ func pbsConnectionSettings(apiURL, fingerprint string) (url.Values, error) {
 	}
 	settings := url.Values{}
 	settings.Set("server", u.Hostname())
-	if port := u.Port(); port != "" && port != strconv.Itoa(defaultPBSPort) {
+	if port := u.Port(); port != "" && port != strconv.Itoa(pbstie.DefaultPort) {
 		settings.Set("port", port)
 	}
 	if fingerprint != "" {

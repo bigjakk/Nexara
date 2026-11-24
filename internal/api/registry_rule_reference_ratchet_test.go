@@ -35,7 +35,7 @@ import (
 // reaches 33 routes through pveObjectNameParam alone, a route count moves on every endpoint
 // change (a ratchet people learn to bump) and a tightened literal at one site cancels a new rule
 // reference at another. The list moves only when a route declares its OWN inline rule reference,
-// which 16 of the 53 entries do.
+// which 16 of the 54 entries do.
 var ruleReferenceSites = []string{
 	"registry_access.go accessNameParam = path-safe-dotted-name",
 	"registry_access.go createAccessUserParams [userid] = pve-userid",
@@ -45,6 +45,7 @@ var ruleReferenceSites = []string{
 	"registry_alerts.go maintenanceWindowParams [node_id] = uuid-or-empty",
 	"registry_audit.go auditFilterClusterParam = uuid-or-empty",
 	"registry_audit.go auditFilterParams [user_id] = uuid-or-empty",
+	"registry_backup.go backupFilterClusterParam = uuid-or-empty",
 	"registry_backup.go backupJobParams [node] = node-name-or-empty",
 	"registry_backup.go pbsDatastoreParam = pbs-safe-id",
 	"registry_backup.go pbsJobIDParam = pbs-safe-id",

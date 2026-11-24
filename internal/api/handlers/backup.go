@@ -23,6 +23,7 @@ import (
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/pbstie"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/pvefield"
 	"github.com/bigjakk/nexara/internal/safeconv"
@@ -1088,7 +1089,7 @@ func visiblePBSServers(access clusterAccess, servers []db.PbsServer) map[uuid.UU
 //
 // A guest's backups, which PBS groups by VMID alone: a snapshot is this
 // cluster's only when it lies on a datastore one of the cluster's pbs storages
-// reads (clusterReadsDatastore), so another cluster's guest with the same VMID
+// reads (pbstie.ClusterReadsDatastore), so another cluster's guest with the same VMID
 // on another datastore is not offered here. Two clusters writing to one
 // datastore and namespace cannot be told apart, and both are listed.
 func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema.Params) error {
@@ -1119,13 +1120,13 @@ func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema
 	live, err := client.ListStorageConfigs(ctx)
 	cancel()
 	storageUnread := err != nil
-	var cfgs []pbsStorage
+	var cfgs []pbstie.Storage
 	if storageUnread {
 		slog.Warn("guest backups: could not read the cluster's storages; filtering by the last reading",
 			"cluster_id", clusterID, "error", err)
 		cfgs = h.lastStorages.get(clusterID)
 	} else {
-		cfgs = pbsStoragesOf(live)
+		cfgs = pbstie.StoragesOf(live)
 		h.lastStorages.put(clusterID, cfgs)
 	}
 
@@ -1136,7 +1137,7 @@ func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema
 	filtered := make([]db.PbsSnapshot, 0, len(snaps))
 	for _, sn := range snaps {
 		server, ok := allowedPBS[sn.PbsServerID]
-		if ok && clusterReadsDatastore(cfgs, clusterID, server, servers, sn.Datastore) {
+		if ok && pbstie.ClusterReadsDatastore(cfgs, clusterID, server, servers, sn.Datastore) {
 			filtered = append(filtered, sn)
 		}
 	}
@@ -1157,25 +1158,25 @@ type guestSnapshotList struct {
 const maxRememberedStorages = 256
 
 // storageMemory is the last storage list read from each cluster, as the tie
-// rules read it (pbsStorage: no credential), for the guest Backups tab to
+// rules read it (pbstie.Storage: no credential), for the guest Backups tab to
 // filter by when a live read fails. In memory only: a restart forgets it, and
 // the tab then lists nothing until a read succeeds.
 type storageMemory struct {
 	mu   sync.Mutex
-	byID map[uuid.UUID][]pbsStorage
+	byID map[uuid.UUID][]pbstie.Storage
 }
 
-func (m *storageMemory) get(clusterID uuid.UUID) []pbsStorage {
+func (m *storageMemory) get(clusterID uuid.UUID) []pbstie.Storage {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.byID[clusterID]
 }
 
-func (m *storageMemory) put(clusterID uuid.UUID, cfgs []pbsStorage) {
+func (m *storageMemory) put(clusterID uuid.UUID, cfgs []pbstie.Storage) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.byID == nil {
-		m.byID = map[uuid.UUID][]pbsStorage{}
+		m.byID = map[uuid.UUID][]pbstie.Storage{}
 	}
 	if _, known := m.byID[clusterID]; !known && len(m.byID) >= maxRememberedStorages {
 		for id := range m.byID { // drop any one: a cluster past the bound is rare
@@ -2400,8 +2401,9 @@ func requireGuestActionPerm(c fiber.Ctx, action, resource string, clusterID uuid
 // report shares it. Two grants feed the scope: view:backup decides which
 // clusters' guests appear, and view:veeam — resolved separately — decides
 // where Veeam data may be consulted. A caller holding the first but not the
-// second gets exactly the report they got before Veeam existed.
-func (h *BackupHandler) GetBackupCoverage(c fiber.Ctx, _ *apischema.Params) error {
+// second gets exactly the report they got before Veeam existed. filter_cluster_id
+// and vmid narrow it to one guest, which is how a guest's Backups tab asks.
+func (h *BackupHandler) GetBackupCoverage(c fiber.Ctx, p *apischema.Params) error {
 	access, err := accessibleClusters(c, "view", "backup")
 	if err != nil {
 		return err
@@ -2411,10 +2413,24 @@ func (h *BackupHandler) GetBackupCoverage(c fiber.Ctx, _ *apischema.Params) erro
 		return err
 	}
 
-	entries, err := backupcoverage.Compute(c.Context(), h.queries, backupcoverage.Scope{
-		Cluster: access.PermitsCluster,
-		Veeam:   veeamAccess.PermitsCluster,
-	}, backupcoverage.Options{})
+	scope := backupcoverage.Scope{Cluster: access.PermitsCluster, Veeam: veeamAccess.PermitsCluster}
+	// One cluster, as a guest's Backups tab asks: one the caller may see.
+	if cid := p.String("filter_cluster_id"); cid != "" {
+		id, err := parseParamUUID(cid)
+		if err != nil {
+			return err
+		}
+		if !access.PermitsCluster(id) {
+			return fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")
+		}
+		scope.Cluster = backupcoverage.OneCluster(id)
+	}
+	var opts backupcoverage.Options
+	if vmid, ok := p.OptInt("vmid"); ok {
+		opts.VMID = safeconv.Int32(int(vmid))
+	}
+
+	entries, err := backupcoverage.Compute(c.Context(), h.queries, scope, opts)
 	if err != nil {
 		slog.Error("backup coverage: computation failed", "error", err)
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to compute backup coverage")

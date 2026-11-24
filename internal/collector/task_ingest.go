@@ -339,6 +339,11 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 	}); err != nil {
 		return nil, fmt.Errorf("insert external task_history: %w", err)
 	}
+	// A task already finished when first listed never reaches finalizeTask,
+	// so a backup, prune or volume delete asks for the archive pass here.
+	if task.EndTime > 0 {
+		s.noteFinishedTask(task.UPID)
+	}
 	// Audited already, by Nexara or an earlier ingest: the row was owed, the
 	// entry is not.
 	if audited[task.UPID] {

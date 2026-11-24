@@ -515,6 +515,12 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 	pbsInterval := max(cfg.MetricsCollectInterval, 30*time.Second)
 	syncer.SetPBSInterval(pbsInterval)
 
+	// Fired by the syncer itself when a backup, prune or volume delete
+	// finishes, so it is set before any loop starts and needs no handler
+	// wiring (InventoryTrigger's comment says why that matters elsewhere).
+	backupArchiveTrigger := collector.NewInventoryTrigger()
+	syncer.SetBackupArchiveTrigger(backupArchiveTrigger)
+
 	runWithLeaderRetry(ctx, application.Pool, "collector", logger, func(ctx context.Context) {
 		syncer.ForgetOutages()
 		logger.Info("collector started",
@@ -522,6 +528,7 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 			"pbs_interval", pbsInterval,
 			"resource_sync_interval", cfg.ResourceSyncInterval,
 			"snapshot_sync_interval", cfg.SnapshotSyncInterval,
+			"backup_archive_sync_interval", cfg.BackupArchiveSyncInterval,
 			"object_observe_interval", cfg.ObjectObserveInterval)
 
 		ticker := cfg.NewMetricsTicker()
@@ -581,6 +588,33 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 					select {
 					case <-snapTicker.C:
 						syncer.SyncAllGuestSnapshots(ctx)
+					case <-ctx.Done():
+						return
+					}
+				}
+			}()
+		}
+
+		// Backup archive inventory loop: one listing per backup storage per
+		// pass, on its own cadence, and an early pass when a backup, prune or
+		// volume delete finishes (the trigger). Floored at 60s; 0 disables.
+		if cfg.BackupArchiveSyncInterval > 0 {
+			archiveInterval := max(cfg.BackupArchiveSyncInterval, time.Minute)
+			go func() {
+				defer func() {
+					if r := recover(); r != nil {
+						logger.Error("backup archive sync loop panicked", "panic", r)
+					}
+				}()
+				syncer.SyncAllBackupArchives(ctx)
+				ticker := time.NewTicker(archiveInterval)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-ticker.C:
+						syncer.SyncAllBackupArchives(ctx)
+					case <-backupArchiveTrigger.C():
+						syncer.SyncAllBackupArchives(ctx)
 					case <-ctx.Done():
 						return
 					}

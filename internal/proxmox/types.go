@@ -810,6 +810,11 @@ type ISCSITarget struct {
 }
 
 // StorageContent represents an item from GET /nodes/{node}/storage/{storage}/content.
+//
+// The fields after VMID are set on backups only. Subtype is the guest kind the
+// archive was made from (qemu or lxc), Notes the first line of its notes, and
+// Protected whether pruning skips it. Encrypted (the key's fingerprint, or "1")
+// and Verification come from a PBS storage alone.
 type StorageContent struct {
 	Volid   string  `json:"volid"`
 	Format  string  `json:"format"`
@@ -817,6 +822,19 @@ type StorageContent struct {
 	CTime   FlexInt `json:"ctime"`
 	Content string  `json:"content"`
 	VMID    FlexInt `json:"vmid,omitempty"`
+
+	Subtype      string                      `json:"subtype,omitempty"`
+	Notes        string                      `json:"notes,omitempty"`
+	Protected    FlexBool                    `json:"protected,omitempty"`
+	Encrypted    FlexString                  `json:"encrypted,omitempty"`
+	Verification *StorageContentVerification `json:"verification,omitempty"`
+}
+
+// StorageContentVerification is a PBS snapshot's last verification as Proxmox
+// VE reports it on the storage listing: State is "ok" or "failed".
+type StorageContentVerification struct {
+	State string `json:"state"`
+	UPID  string `json:"upid,omitempty"`
 }
 
 // ImportMetadata is the parsed guest definition returned by

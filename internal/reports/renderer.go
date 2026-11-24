@@ -94,7 +94,7 @@ func cellHTML(c Cell) string {
 	case CellChips:
 		for _, ch := range c.Chips {
 			switch ch.Kind {
-			case ChipPBS, ChipVeeam:
+			case ChipPBS, ChipPVE, ChipVeeam:
 				fmt.Fprintf(&b, `<span class="prov %s"><i></i>%s</span>`, ch.Kind, html.EscapeString(ch.Text))
 			case ChipFlag:
 				fmt.Fprintf(&b, `<span class="flag">%s</span>`, html.EscapeString(ch.Text))
@@ -166,7 +166,7 @@ const htmlShell = `<!DOCTYPE html>
     --warn: #D97706; --warn-ink: #9A5B00; --warn-soft: #FDF0DC;
     --crit: #DC2626; --crit-ink: #B42318; --crit-soft: #FCE4E4;
     --neutral: #94A3B8; --neutral-ink: #4B5563; --neutral-soft: #EEF1F4;
-    --pbs: #A36814; --veeam: #54821C;
+    --pbs: #A36814; --pve: #6A3BB6; --veeam: #54821C;
   }
   * { box-sizing: border-box; }
   body { margin: 0; padding: 24px 16px; background: var(--ground); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 13.5px; line-height: 1.45; }
@@ -226,7 +226,7 @@ const htmlShell = `<!DOCTYPE html>
   .pill.ok { background: var(--good-soft); color: var(--good-ink); } .pill.stale { background: var(--warn-soft); color: var(--warn-ink); } .pill.none { background: var(--crit-soft); color: var(--crit-ink); } .pill.na { background: var(--neutral-soft); color: var(--neutral-ink); }
   .prov { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; font-size: 11px; font-weight: 600; color: var(--ink); white-space: nowrap; margin-right: 4px; }
   .prov i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
-  .prov.pbs i { background: var(--pbs); } .prov.veeam i { background: var(--veeam); }
+  .prov.pbs i { background: var(--pbs); } .prov.pve i { background: var(--pve); } .prov.veeam i { background: var(--veeam); }
   .flag { display: inline-block; border: 1px dashed var(--warn-ink); color: var(--warn-ink); border-radius: 4px; padding: 0 5px; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
   .type { font-size: 10.5px; font-weight: 600; color: var(--ink2); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-right: 4px; }
   .meters .row { display: grid; grid-template-columns: 1.3fr 90px 2fr 1.2fr; gap: 14px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }

@@ -992,6 +992,40 @@ type ProxmoxTaskSyncState struct {
 	LastSyncedAt int64     `json:"last_synced_at"`
 }
 
+type PveBackupArchive struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Storage   string    `json:"storage"`
+	Node      string    `json:"node"`
+	Volid     string    `json:"volid"`
+	// The guest Proxmox read from the archive name; NULL when it named none
+	Vmid      pgtype.Int4 `json:"vmid"`
+	GuestType string      `json:"guest_type"`
+	Format    string      `json:"format"`
+	Size      int64       `json:"size"`
+	// Backup time as unix seconds; 0 = Proxmox gave none
+	Ctime     int64  `json:"ctime"`
+	Notes     string `json:"notes"`
+	Protected bool   `json:"protected"`
+	// PBS storages only: the last verification, ok or failed; empty otherwise
+	VerifyState string    `json:"verify_state"`
+	Encrypted   bool      `json:"encrypted"`
+	FirstSeenAt time.Time `json:"first_seen_at"`
+}
+
+type PveBackupListing struct {
+	ClusterID   uuid.UUID          `json:"cluster_id"`
+	Storage     string             `json:"storage"`
+	Node        string             `json:"node"`
+	StorageType string             `json:"storage_type"`
+	Datastore   string             `json:"datastore"`
+	State       string             `json:"state"`
+	Visibility  string             `json:"visibility"`
+	ReadNode    string             `json:"read_node"`
+	Error       string             `json:"error"`
+	ListedAt    pgtype.Timestamptz `json:"listed_at"`
+	CheckedAt   time.Time          `json:"checked_at"`
+}
+
 type RemovedCluster struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`

@@ -246,6 +246,15 @@ type SyncQueries interface {
 	// Node pressure (copied from each node's RRD)
 	GetNewestNodePressureTime(ctx context.Context, nodeID uuid.UUID) (time.Time, error)
 	InsertNodePressure(ctx context.Context, arg db.InsertNodePressureParams) error
+	// Backup archive inventory (backup_archive_sync.go)
+	ListPVEBackupListingsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.PveBackupListing, error)
+	ListPBSSnapshotDatastores(ctx context.Context) ([]db.ListPBSSnapshotDatastoresRow, error)
+	UpsertPVEBackupListing(ctx context.Context, arg db.UpsertPVEBackupListingParams) error
+	ListPVEBackupArchivesForListing(ctx context.Context, arg db.ListPVEBackupArchivesForListingParams) ([]db.PveBackupArchive, error)
+	UpsertPVEBackupArchives(ctx context.Context, arg db.UpsertPVEBackupArchivesParams) error
+	DeletePVEBackupArchivesNotInSet(ctx context.Context, arg db.DeletePVEBackupArchivesNotInSetParams) (int64, error)
+	DeletePVEBackupArchivesOutsidePlan(ctx context.Context, arg db.DeletePVEBackupArchivesOutsidePlanParams) (int64, error)
+	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg db.DeletePVEBackupListingsOutsidePlanParams) (int64, error)
 }
 
 // ProxmoxClient defines the Proxmox API methods needed by the Syncer.
@@ -278,6 +287,10 @@ type ProxmoxClient interface {
 	GetHAManagerStatus(ctx context.Context) (map[string]json.RawMessage, error)
 	ListVMSnapshots(ctx context.Context, node string, vmid int) ([]proxmox.Snapshot, error)
 	ListCTSnapshots(ctx context.Context, node string, vmid int) ([]proxmox.Snapshot, error)
+	// The backup archive inventory (backup_archive_sync.go)
+	ListStorageConfigs(ctx context.Context) ([]proxmox.StorageConfig, error)
+	GetStorageContentByType(ctx context.Context, node, storage, content string) ([]proxmox.StorageContent, error)
+	GetEffectivePermissions(ctx context.Context) (proxmox.AccessPermissions, error)
 }
 
 // ClientFactory creates a ProxmoxClient from cluster credentials.
@@ -347,23 +360,27 @@ type Syncer struct {
 	eventPub             eventPublisher
 	alertNotifier        alertResolveNotifier // sends a resolved alert's "resolved"; nil sends none
 	logger               *slog.Logger
-	outages              outages                 // each cluster's current outage, told once (outage.go)
-	pbsOutages           outages                 // each PBS server's, for the server log only
-	fastSyncInFlight     sync.Map                // cluster ID → struct{}: whose SyncAllResources pass is running
-	fullSyncInFlight     sync.Map                // cluster ID → struct{}: whose SyncAll pass is running
-	pbsSyncInFlight      sync.Map                // PBS server ID → struct{}: whose SyncAllPBS pass is running
-	snapshotSyncInFlight atomic.Bool             // re-entrancy guard for SyncAllGuestSnapshots
-	smbiosSyncInFlight   atomic.Bool             // re-entrancy guard for SyncAllGuestSmbios
-	osTypeSyncInFlight   atomic.Bool             // re-entrancy guard for SyncAllGuestOSTypes
-	nodePressureInFlight atomic.Bool             // re-entrancy guard for SyncAllNodePressure
-	disk                 diskCarry               // VMs' last reported disk counters
-	resourceStatus       sync.Map                // cluster ID → map[int32]string: each guest's status at the last fast tick
-	resourceUnknownSince sync.Map                // cluster ID → map[int32]time.Time: since when each guest is listed "unknown"
-	backupLogJobBudget   time.Duration           // one backup job's log read; zero is backupLogJobBudget, which tests shorten
-	backupLogTimeouts    sync.Map                // backup job UPID → reads of its log that ran out their own time
-	cephMu               sync.Mutex              // guards cephSeen
-	cephSeen             map[uuid.UUID]*cephSeen // each cluster's last Ceph reading, for the change diff
-	nodeAbsent           sync.Map                // cluster ID → map[string]bool: the nodes the last membership reading lacked (pruneRemovedNodes)
+	outages              outages     // each cluster's current outage, told once (outage.go)
+	pbsOutages           outages     // each PBS server's, for the server log only
+	fastSyncInFlight     sync.Map    // cluster ID → struct{}: whose SyncAllResources pass is running
+	fullSyncInFlight     sync.Map    // cluster ID → struct{}: whose SyncAll pass is running
+	pbsSyncInFlight      sync.Map    // PBS server ID → struct{}: whose SyncAllPBS pass is running
+	snapshotSyncInFlight atomic.Bool // re-entrancy guard for SyncAllGuestSnapshots
+	smbiosSyncInFlight   atomic.Bool // re-entrancy guard for SyncAllGuestSmbios
+	osTypeSyncInFlight   atomic.Bool // re-entrancy guard for SyncAllGuestOSTypes
+	nodePressureInFlight atomic.Bool // re-entrancy guard for SyncAllNodePressure
+	// re-entrancy guard for SyncAllBackupArchives, and the trigger a finished
+	// backup, prune or volume delete fires (noteFinishedTask); nil fires none
+	backupArchiveSyncInFlight atomic.Bool
+	backupArchiveTrigger      *InventoryTrigger
+	disk                      diskCarry               // VMs' last reported disk counters
+	resourceStatus            sync.Map                // cluster ID → map[int32]string: each guest's status at the last fast tick
+	resourceUnknownSince      sync.Map                // cluster ID → map[int32]time.Time: since when each guest is listed "unknown"
+	backupLogJobBudget        time.Duration           // one backup job's log read; zero is backupLogJobBudget, which tests shorten
+	backupLogTimeouts         sync.Map                // backup job UPID → reads of its log that ran out their own time
+	cephMu                    sync.Mutex              // guards cephSeen
+	cephSeen                  map[uuid.UUID]*cephSeen // each cluster's last Ceph reading, for the change diff
+	nodeAbsent                sync.Map                // cluster ID → map[string]bool: the nodes the last membership reading lacked (pruneRemovedNodes)
 
 	// objectObserveInterval is OBJECT_OBSERVE_INTERVAL, which bounds how far
 	// back an observed change's explanation is looked for (observedLookback).

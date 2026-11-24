@@ -3,6 +3,7 @@ package backupcoverage
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -26,62 +27,79 @@ func TestVerdict(t *testing.T) {
 	tests := []struct {
 		name           string
 		eligibility    string
-		pbs, veeam     bool
+		held           Held
 		freshest       int64
+		wantProviders  []string
 		wantProtection string
 		wantStatus     string
 	}{
 		{
 			name:        "protected by both, recently",
-			eligibility: Eligible, pbs: true, veeam: true, freshest: fresh,
-			wantProtection: ProtectionBoth, wantStatus: StatusRecent,
+			eligibility: Eligible, held: Held{PBS: true, Veeam: true}, freshest: fresh,
+			wantProviders: []string{ProviderPBS, ProviderVeeam}, wantProtection: ProtectionBoth, wantStatus: StatusRecent,
 		},
 		{
 			// The case that was simply wrong before Veeam data reached this
 			// function: a guest Veeam protects reported "none".
 			name:        "Veeam only still counts as protected",
-			eligibility: Eligible, pbs: false, veeam: true, freshest: fresh,
-			wantProtection: ProtectionVeeam, wantStatus: StatusRecent,
+			eligibility: Eligible, held: Held{Veeam: true}, freshest: fresh,
+			wantProviders: []string{ProviderVeeam}, wantProtection: ProtectionVeeam, wantStatus: StatusRecent,
 		},
 		{
 			name:        "PBS only",
-			eligibility: Eligible, pbs: true, veeam: false, freshest: fresh,
-			wantProtection: ProtectionPBS, wantStatus: StatusRecent,
+			eligibility: Eligible, held: Held{PBS: true}, freshest: fresh,
+			wantProviders: []string{ProviderPBS}, wantProtection: ProtectionPBS, wantStatus: StatusRecent,
+		},
+		{
+			// The case the archive inventory exists for: a guest backed up to
+			// an NFS share read "No backup". The deprecated protection value
+			// keeps its PBS-and-Veeam meaning.
+			name:        "Proxmox VE only counts as protected",
+			eligibility: Eligible, held: Held{PVE: true}, freshest: fresh,
+			wantProviders: []string{ProviderPVE}, wantProtection: ProtectionNone, wantStatus: StatusRecent,
+		},
+		{
+			name:        "every provider, in order",
+			eligibility: Eligible, held: Held{PBS: true, PVE: true, Veeam: true}, freshest: old,
+			wantProviders: []string{ProviderPBS, ProviderPVE, ProviderVeeam}, wantProtection: ProtectionBoth, wantStatus: StatusStale,
 		},
 		{
 			name:        "protected but overdue",
-			eligibility: Eligible, pbs: true, veeam: false, freshest: old,
-			wantProtection: ProtectionPBS, wantStatus: StatusStale,
+			eligibility: Eligible, held: Held{PBS: true}, freshest: old,
+			wantProviders: []string{ProviderPBS}, wantProtection: ProtectionPBS, wantStatus: StatusStale,
 		},
 		{
 			// "stale" would read as "there is an old backup" — there is not.
 			name:        "unprotected is never stale, even with an ancient timestamp",
-			eligibility: Eligible, pbs: false, veeam: false, freshest: old,
-			wantProtection: ProtectionNone, wantStatus: StatusNone,
+			eligibility: Eligible, freshest: old,
+			wantProviders: []string{}, wantProtection: ProtectionNone, wantStatus: StatusNone,
 		},
 		{
 			// A Veeam worker appliance with no backup is not an alarm, and
 			// rendering it as one is how a coverage view teaches operators to
 			// ignore it.
 			name:        "a Veeam worker is not an alarm",
-			eligibility: VeeamWorker, pbs: false, veeam: false, freshest: 0,
-			wantProtection: ProtectionNotEligible, wantStatus: StatusNotEligible,
+			eligibility: VeeamWorker, freshest: 0,
+			wantProviders: []string{}, wantProtection: ProtectionNotEligible, wantStatus: StatusNotEligible,
 		},
 		{
 			// Ineligibility wins even when a backup exists: the VBR server
 			// being backed up does not make it a workload guest.
 			name:        "ineligibility outranks an existing backup",
-			eligibility: VeeamBackupServer, pbs: true, veeam: true, freshest: fresh,
-			wantProtection: ProtectionNotEligible, wantStatus: StatusNotEligible,
+			eligibility: VeeamBackupServer, held: Held{PBS: true, PVE: true, Veeam: true}, freshest: fresh,
+			wantProviders: []string{}, wantProtection: ProtectionNotEligible, wantStatus: StatusNotEligible,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			protection, status := Verdict(tt.eligibility, tt.pbs, tt.veeam, tt.freshest, now, stale)
+			protection, providers, status := Verdict(tt.eligibility, tt.held, tt.freshest, now, stale)
 			if protection != tt.wantProtection {
 				t.Errorf("protection = %q, want %q", protection, tt.wantProtection)
+			}
+			if !slices.Equal(providers, tt.wantProviders) || providers == nil {
+				t.Errorf("providers = %#v, want %#v", providers, tt.wantProviders)
 			}
 			if status != tt.wantStatus {
 				t.Errorf("status = %q, want %q", status, tt.wantStatus)
@@ -99,6 +117,8 @@ type fakeStore struct {
 	snaps    map[uuid.UUID][]db.PbsSnapshot
 	veeam    map[uuid.UUID][]db.ListVeeamGuestProtectionForClusterRow
 	infra    map[uuid.UUID][]db.ListVeeamInfrastructureGuestsForClusterRow
+	pve      map[uuid.UUID][]db.ListPVEBackupArchiveSummaryForClusterRow
+	listings map[uuid.UUID][]db.PveBackupListing
 
 	veeamErr, infraErr, poolsErr, snapsErr error
 
@@ -119,6 +139,26 @@ func (f *fakeStore) ListPBSSnapshotsByServer(_ context.Context, id uuid.UUID) ([
 		return nil, f.snapsErr
 	}
 	return f.snaps[id], nil
+}
+func (f *fakeStore) ListPBSSnapshotsByBackupID(_ context.Context, backupID string) ([]db.PbsSnapshot, error) {
+	if f.snapsErr != nil {
+		return nil, f.snapsErr
+	}
+	var out []db.PbsSnapshot
+	for _, snaps := range f.snaps {
+		for _, sn := range snaps {
+			if sn.BackupID == backupID {
+				out = append(out, sn)
+			}
+		}
+	}
+	return out, nil
+}
+func (f *fakeStore) ListPVEBackupArchiveSummaryForCluster(_ context.Context, id uuid.UUID) ([]db.ListPVEBackupArchiveSummaryForClusterRow, error) {
+	return f.pve[id], nil
+}
+func (f *fakeStore) ListPVEBackupListingsByCluster(_ context.Context, id uuid.UUID) ([]db.PveBackupListing, error) {
+	return f.listings[id], nil
 }
 func (f *fakeStore) ListVeeamGuestProtectionForCluster(_ context.Context, id uuid.UUID) ([]db.ListVeeamGuestProtectionForClusterRow, error) {
 	f.veeamReads = append(f.veeamReads, id)
@@ -451,5 +491,89 @@ func TestCompute_PBSReadFailuresAreErrors(t *testing.T) {
 	snaps.snapsErr = errors.New("pbs_snapshots unavailable")
 	if _, err := Compute(context.Background(), snaps, Scope{}, Options{Now: now}); err == nil {
 		t.Error("a failed PBS snapshot listing must fail the computation")
+	}
+}
+
+// Archives Proxmox VE lists count for the guest that holds their VMID on that
+// cluster, and the one-guest computation (a Backups tab) reads the same
+// answer as the whole report would.
+func TestCompute_CountsProxmoxVEArchives(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 14, 6, 0, 0, 0, time.UTC)
+	store := newEstate(now)
+	store.pve = map[uuid.UUID][]db.ListPVEBackupArchiveSummaryForClusterRow{
+		clusterA: {{Vmid: 104, ArchiveCount: 3, LatestCtime: now.Add(-2 * time.Hour).Unix(), ArchiveBytes: 3 << 30, Storages: []string{"store03"}}},
+		clusterB: {{Vmid: 100, ArchiveCount: 1, LatestCtime: now.Add(-3 * 24 * time.Hour).Unix(), Storages: []string{"local"}}},
+	}
+
+	for _, vmid := range []int32{0, 104, 100} {
+		entries, err := Compute(context.Background(), store, Scope{Veeam: allVeeam}, Options{Now: now, VMID: vmid})
+		if err != nil {
+			t.Fatalf("Compute(VMID %d): %v", vmid, err)
+		}
+		got := byName(entries)
+		if vmid != 0 && len(entries) != map[int32]int{104: 1, 100: 2}[vmid] {
+			t.Fatalf("VMID %d: %d entries, want only that VMID's guests", vmid, len(entries))
+		}
+		if vmid != 100 {
+			win01 := mustEntry(t, got, "cluster01/win01")
+			if !slices.Equal(win01.Providers, []string{ProviderPVE}) || win01.CoverageStatus != StatusRecent ||
+				win01.Protection != ProtectionNone || win01.PVE == nil || win01.PVE.ArchiveCount != 3 {
+				t.Errorf("VMID %d: win01 = %+v, want protected by Proxmox VE alone", vmid, win01)
+			}
+		}
+		if vmid != 104 {
+			// Cluster B's VMID 100: its own PBS datastore and its own archive,
+			// both older than a day; cluster A's VMID 100 has no archive.
+			linux10 := mustEntry(t, got, "cluster02/linux10")
+			if !slices.Equal(linux10.Providers, []string{ProviderPBS, ProviderPVE}) || linux10.CoverageStatus != StatusStale {
+				t.Errorf("VMID %d: linux10 = %+v, want PBS and Proxmox VE, stale", vmid, linux10)
+			}
+			if dc01 := mustEntry(t, got, "cluster01/dc01"); dc01.PVE != nil {
+				t.Errorf("VMID %d: cluster A's VMID 100 took cluster B's archive", vmid)
+			}
+		}
+	}
+}
+
+// A PBS storage the archive inventory left to pbs_snapshots is matched by the
+// datastore it names, not by its own name; one Proxmox VE has listed itself is
+// not matched by name as well, which would count its backups twice, while one
+// it never listed keeps the name rule meanwhile.
+func TestCompute_MatchesPBSThroughTheInventorysDatastore(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 14, 6, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		listedAt  pgtype.Timestamptz
+		wantCount int // linux10's PBS snapshots, credited through store02's name
+	}{
+		{"cluster B's PBS storage listed by Proxmox VE", pgtype.Timestamptz{Time: now, Valid: true}, 0},
+		{"cluster B's PBS storage never listed", pgtype.Timestamptz{}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := newEstate(now)
+			store.snaps[pbs01] = append(store.snaps[pbs01],
+				db.PbsSnapshot{PbsServerID: pbs01, Datastore: "datastore07", BackupType: "vm", BackupID: "104", BackupTime: now.Add(-time.Hour).Unix()})
+			store.listings = map[uuid.UUID][]db.PveBackupListing{
+				clusterA: {{Storage: "store01", StorageType: "pbs", State: "registered_pbs", Datastore: "datastore07"}},
+				clusterB: {{Storage: "store02", StorageType: "pbs", State: "unreadable", Visibility: "all", ListedAt: tc.listedAt}},
+			}
+			entries, err := Compute(context.Background(), store, Scope{Veeam: allVeeam}, Options{Now: now})
+			if err != nil {
+				t.Fatalf("Compute: %v", err)
+			}
+			got := byName(entries)
+			if e := mustEntry(t, got, "cluster01/win01"); !slices.Equal(e.Providers, []string{ProviderPBS}) {
+				t.Errorf("win01 providers = %v, want PBS through datastore07", e.Providers)
+			}
+			if e := mustEntry(t, got, "cluster01/dc01"); e.BackupCount != 0 {
+				t.Errorf("dc01 was credited %d snapshots on a datastore named like the storage", e.BackupCount)
+			}
+			if e := mustEntry(t, got, "cluster02/linux10"); e.BackupCount != tc.wantCount {
+				t.Errorf("linux10 has %d PBS snapshots credited, want %d", e.BackupCount, tc.wantCount)
+			}
+		})
 	}
 }

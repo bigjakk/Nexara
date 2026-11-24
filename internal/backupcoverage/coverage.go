@@ -1,5 +1,6 @@
 // Package backupcoverage decides, for every guest on a cluster, whether it is
-// backed up, by which provider, and how recently.
+// backed up, by which provider (PBS, Proxmox VE's own backup storage, Veeam),
+// and how recently.
 //
 // One computation, two consumers: the GET /api/v1/backup-coverage endpoint
 // and the backup compliance report. Until they shared it, the report read
@@ -10,6 +11,7 @@
 package backupcoverage
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -29,7 +31,15 @@ const (
 	VeeamBackupServer = "veeam_backup_server"
 )
 
-// Protection values: which providers actually protect a guest.
+// Provider names, in the order Entry.Providers lists them.
+const (
+	ProviderPBS   = "pbs"
+	ProviderPVE   = "pve"
+	ProviderVeeam = "veeam"
+)
+
+// Protection values: which of PBS and Veeam protect a guest (Entry.Protection,
+// which Entry.Providers supersedes).
 const (
 	ProtectionBoth        = "both"
 	ProtectionVeeam       = "veeam"
@@ -62,8 +72,7 @@ type Entry struct {
 	RunState    string `json:"run_state,omitempty"` // a running VM's halted QEMU state
 	ClusterID   string `json:"cluster_id"`
 	ClusterName string `json:"cluster_name"`
-	// LatestBackup and BackupCount are the PBS figures, unchanged, and remain
-	// the fields the existing UI reads.
+	// LatestBackup and BackupCount are the PBS figures, unchanged.
 	LatestBackup *int64 `json:"latest_backup"`
 	BackupCount  int    `json:"backup_count"`
 	// CoverageStatus is freshness across EVERY provider — "recent", "stale",
@@ -82,8 +91,18 @@ type Entry struct {
 	// Veeam is nil when no Veeam data applies: no server configured, the
 	// cluster's platform is unmapped, or the caller holds no view:veeam.
 	Veeam *Veeam `json:"veeam"`
-	// Protection names the providers actually protecting this guest:
-	// "both", "veeam", "pbs", "none", or "not_eligible".
+	// PVE is nil when Proxmox VE lists no archive of this guest on the
+	// cluster's backup storages.
+	PVE *PVE `json:"pve"`
+	// Providers names every provider holding a restore point for this guest,
+	// in the order "pbs", "pve", "veeam"; empty when none does or the guest
+	// is not a backup target. The answer to "protected by what".
+	Providers []string `json:"providers"`
+	// Protection is the same answer for PBS and Veeam alone: "both", "veeam",
+	// "pbs", "none", or "not_eligible". Superseded by Providers and kept with
+	// the values it always had for API callers that read it: a guest only
+	// Proxmox VE protects reads "none" here while CoverageStatus, judged
+	// across every provider, reads "recent".
 	Protection string `json:"protection"`
 
 	// NodeID is the guest's node, for consumers that group or label by node.
@@ -115,6 +134,16 @@ type Veeam struct {
 	LastRunFailed bool   `json:"last_run_failed"`
 }
 
+// PVE is the Proxmox VE side of one guest's protection: the archives Proxmox
+// VE lists on the cluster's backup storages (pve_backup_archives), which the
+// collector keeps (internal/collector/backup_archive_sync.go).
+type PVE struct {
+	ArchiveCount  int64    `json:"archive_count"`
+	LatestArchive int64    `json:"latest_archive"` // unix seconds
+	ArchiveBytes  int64    `json:"archive_bytes"`
+	Storages      []string `json:"storages"`
+}
+
 // Querier is the slice of the store the computation reads. *db.Queries
 // satisfies it; tests supply a fake.
 type Querier interface {
@@ -123,6 +152,9 @@ type Querier interface {
 	ListStoragePoolsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.StoragePool, error)
 	ListPBSServers(ctx context.Context) ([]db.PbsServer, error)
 	ListPBSSnapshotsByServer(ctx context.Context, pbsServerID uuid.UUID) ([]db.PbsSnapshot, error)
+	ListPBSSnapshotsByBackupID(ctx context.Context, backupID string) ([]db.PbsSnapshot, error)
+	ListPVEBackupArchiveSummaryForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListPVEBackupArchiveSummaryForClusterRow, error)
+	ListPVEBackupListingsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.PveBackupListing, error)
 	ListVeeamGuestProtectionForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamGuestProtectionForClusterRow, error)
 	ListVeeamInfrastructureGuestsForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamInfrastructureGuestsForClusterRow, error)
 }
@@ -159,6 +191,10 @@ type Options struct {
 	// Logger receives the warnings for a Veeam read that failed. nil means
 	// slog.Default().
 	Logger *slog.Logger
+	// VMID, when not zero, computes the one guest holding that VMID (on each
+	// cluster in scope) and reads only its PBS snapshots: a guest's own
+	// Backups tab asks for this.
+	VMID int32
 	// VeeamStrict turns a failed Veeam read into an error instead of a
 	// warning. The coverage page leaves it off: it re-fetches every few
 	// seconds and a momentary Veeam outage should degrade to the PBS answer
@@ -169,7 +205,12 @@ type Options struct {
 	VeeamStrict bool
 }
 
-// Verdict decides one guest's protection and freshness.
+// Held says which providers hold a restore point for a guest.
+type Held struct{ PBS, PVE, Veeam bool }
+
+// Verdict decides one guest's protection and freshness: the providers holding
+// a restore point, the deprecated PBS-and-Veeam protection value, and the
+// status judged on the freshest point from any of them.
 //
 // Split out from the loop so the decision has a test of its own: it is the
 // sentence the whole feature exists to say, and every branch of it is a claim
@@ -179,37 +220,52 @@ type Options struct {
 // is not an alarm, and rendering it as one is how a coverage view teaches
 // operators to ignore it — on one real estate nearly half of the naive
 // alarms were of that kind.
-func Verdict(eligibility string, pbsProtected, veeamProtected bool, freshest, now, staleThreshold int64) (protection, status string) {
+func Verdict(eligibility string, held Held, freshest, now, staleThreshold int64) (protection string, providers []string, status string) {
+	providers = []string{}
 	if eligibility != Eligible {
-		return ProtectionNotEligible, StatusNotEligible
+		return ProtectionNotEligible, providers, StatusNotEligible
+	}
+	if held.PBS {
+		providers = append(providers, ProviderPBS)
+	}
+	if held.PVE {
+		providers = append(providers, ProviderPVE)
+	}
+	if held.Veeam {
+		providers = append(providers, ProviderVeeam)
 	}
 
 	switch {
-	case pbsProtected && veeamProtected:
+	case held.PBS && held.Veeam:
 		protection = ProtectionBoth
-	case veeamProtected:
+	case held.Veeam:
 		protection = ProtectionVeeam
-	case pbsProtected:
+	case held.PBS:
 		protection = ProtectionPBS
 	default:
+		protection = ProtectionNone
+	}
+
+	switch {
+	case len(providers) == 0:
 		// No provider protects it, so there is no freshness to report — and
 		// "stale" would read as "there is an old backup", which there is not.
-		return ProtectionNone, StatusNone
+		return protection, providers, StatusNone
+	case now-freshest < staleThreshold:
+		return protection, providers, StatusRecent
 	}
-
-	if now-freshest < staleThreshold {
-		return protection, StatusRecent
-	}
-	return protection, StatusStale
+	return protection, providers, StatusStale
 }
 
-// Compute cross-references three data sources to determine every in-scope
+// Compute cross-references four data sources to determine every in-scope
 // guest's backup coverage:
 //  1. PVE storage pools — which clusters have PBS-type storage and which
 //     datastore name each maps to (PVE's PBS storage name = PBS datastore name)
 //  2. PBS snapshots — keyed by (datastore, backup_id/VMID)
 //  3. Veeam backup objects and restore points, correlated to guests by SMBIOS
 //     UUID, plus Veeam's own appliances on the cluster
+//  4. The archives Proxmox VE lists on the cluster's backup storages, keyed by
+//     (cluster, VMID) as Proxmox's own Backup panel keys them
 //
 // VMs are matched only against datastores their cluster actually mounts. That
 // is what makes multi-cluster installs with overlapping VMIDs come out right:
@@ -248,7 +304,12 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		return nil, fmt.Errorf("list clusters: %w", err)
 	}
 
-	// Step 1: cluster → set of PBS datastore names, from PVE storage config.
+	// Step 1: cluster → set of PBS datastore names its guests back up to.
+	// A pbs storage the archive inventory left to pbs_snapshots
+	// (registered_pbs) names its datastore, which need not be the storage's
+	// own name. One the inventory lists itself is counted as Proxmox VE's
+	// (step 2b), so its name is not matched here as well. One the inventory
+	// has not seen yet keeps the older rule: its name taken as the datastore's.
 	clusterDatastores := make(map[uuid.UUID]map[string]bool)
 	for _, cl := range clusters {
 		if !inScope(cl.ID) {
@@ -258,14 +319,36 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		if pErr != nil {
 			return nil, fmt.Errorf("list storage pools for cluster %s: %w", cl.ID, pErr)
 		}
-		for _, pool := range pools {
-			if pool.Type != "pbs" {
-				continue
-			}
+		listings, lErr := q.ListPVEBackupListingsByCluster(ctx, cl.ID)
+		if lErr != nil {
+			return nil, fmt.Errorf("list backup storage listings for cluster %s: %w", cl.ID, lErr)
+		}
+		add := func(datastore string) {
 			if clusterDatastores[cl.ID] == nil {
 				clusterDatastores[cl.ID] = make(map[string]bool)
 			}
-			clusterDatastores[cl.ID][pool.Storage] = true
+			clusterDatastores[cl.ID][datastore] = true
+		}
+		inventoried := map[string]bool{}
+		for _, l := range listings {
+			if l.StorageType != "pbs" {
+				continue
+			}
+			switch {
+			case l.State == "registered_pbs":
+				inventoried[l.Storage] = true
+				add(cmp.Or(l.Datastore, l.Storage))
+			case l.ListedAt.Valid && l.Visibility != "none":
+				// Proxmox VE has listed it, and what it holds is counted as
+				// Proxmox VE's. One that never listed, or whose backups the
+				// token cannot see, keeps the name rule below meanwhile.
+				inventoried[l.Storage] = true
+			}
+		}
+		for _, pool := range pools {
+			if pool.Type == "pbs" && !inventoried[pool.Storage] {
+				add(pool.Storage)
+			}
 		}
 	}
 
@@ -284,15 +367,7 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		count      int
 	}
 	backupMap := make(map[string]*backupInfo)
-	servers, err := q.ListPBSServers(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list PBS servers: %w", err)
-	}
-	for _, srv := range servers {
-		snaps, sErr := q.ListPBSSnapshotsByServer(ctx, srv.ID)
-		if sErr != nil {
-			return nil, fmt.Errorf("list PBS snapshots for server %s: %w", srv.ID, sErr)
-		}
+	addSnaps := func(snaps []db.PbsSnapshot) {
 		for _, snap := range snaps {
 			key := snap.Datastore + ":" + snap.BackupID
 			info, ok := backupMap[key]
@@ -305,6 +380,44 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 				info.latestTime = snap.BackupTime
 			}
 		}
+	}
+	if opts.VMID != 0 {
+		// One guest: its snapshots on every server, in one read.
+		snaps, sErr := q.ListPBSSnapshotsByBackupID(ctx, strconv.Itoa(int(opts.VMID)))
+		if sErr != nil {
+			return nil, fmt.Errorf("list PBS snapshots for VMID %d: %w", opts.VMID, sErr)
+		}
+		addSnaps(snaps)
+	} else {
+		servers, err := q.ListPBSServers(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list PBS servers: %w", err)
+		}
+		for _, srv := range servers {
+			snaps, sErr := q.ListPBSSnapshotsByServer(ctx, srv.ID)
+			if sErr != nil {
+				return nil, fmt.Errorf("list PBS snapshots for server %s: %w", srv.ID, sErr)
+			}
+			addSnaps(snaps)
+		}
+	}
+
+	// Step 2b: the archives Proxmox VE lists, per guest, per cluster in
+	// scope. Our own table, so a failed read is an error, as PBS's is.
+	pveByCluster := make(map[uuid.UUID]map[int32]db.ListPVEBackupArchiveSummaryForClusterRow)
+	for _, cl := range clusters {
+		if !inScope(cl.ID) {
+			continue
+		}
+		rows, aErr := q.ListPVEBackupArchiveSummaryForCluster(ctx, cl.ID)
+		if aErr != nil {
+			return nil, fmt.Errorf("list Proxmox VE backup archives for cluster %s: %w", cl.ID, aErr)
+		}
+		byVmid := make(map[int32]db.ListPVEBackupArchiveSummaryForClusterRow, len(rows))
+		for _, r := range rows {
+			byVmid[r.Vmid] = r
+		}
+		pveByCluster[cl.ID] = byVmid
 	}
 
 	// Step 3: Veeam protection and Veeam-owned guests, per cluster the caller
@@ -358,7 +471,7 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 
 	entries := make([]Entry, 0, len(vms))
 	for _, vm := range vms {
-		if !inScope(vm.ClusterID) {
+		if !inScope(vm.ClusterID) || (opts.VMID != 0 && vm.Vmid != opts.VMID) {
 			continue
 		}
 		vmidStr := strconv.Itoa(int(vm.Vmid))
@@ -402,10 +515,19 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 			entry.BackupCount = totalCount
 		}
 
-		// The freshest point from EITHER provider drives the status. Reading
+		// The freshest point from ANY provider drives the status. Reading
 		// only PBS here reported every Veeam-protected guest as unprotected,
 		// which is the wrong answer in the one direction that matters.
 		freshest := latestTime
+		if row, ok := pveByCluster[vm.ClusterID][vm.Vmid]; ok && row.ArchiveCount > 0 {
+			entry.PVE = &PVE{
+				ArchiveCount:  row.ArchiveCount,
+				LatestArchive: row.LatestCtime,
+				ArchiveBytes:  row.ArchiveBytes,
+				Storages:      row.Storages,
+			}
+			freshest = max(freshest, row.LatestCtime)
+		}
 		if row, ok := veeamByCluster[vm.ClusterID][vm.Vmid]; ok {
 			v := &Veeam{
 				RestorePointCount: row.RestorePointCount,
@@ -428,13 +550,12 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 			entry.Veeam = v
 		}
 
-		entry.Protection, entry.CoverageStatus = Verdict(
+		entry.Protection, entry.Providers, entry.CoverageStatus = Verdict(
 			entry.Eligibility,
-			totalCount > 0,
-			entry.Veeam != nil && entry.Veeam.Protected,
+			Held{PBS: totalCount > 0, PVE: entry.PVE != nil, Veeam: entry.Veeam != nil && entry.Veeam.Protected},
 			freshest, nowUnix, staleThreshold,
 		)
-		if entry.Protection != ProtectionNone && entry.Protection != ProtectionNotEligible {
+		if entry.CoverageStatus == StatusRecent || entry.CoverageStatus == StatusStale {
 			entry.Freshest = freshest
 		}
 

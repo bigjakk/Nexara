@@ -28,6 +28,10 @@ func entry(vmid int32, name, kind, status string, hoursAgo float64, protection s
 		}
 		if protection == backupcoverage.ProtectionPBS || protection == backupcoverage.ProtectionBoth {
 			e.BackupCount = 3
+			e.Providers = append(e.Providers, backupcoverage.ProviderPBS)
+		}
+		if protection == backupcoverage.ProtectionVeeam || protection == backupcoverage.ProtectionBoth {
+			e.Providers = append(e.Providers, backupcoverage.ProviderVeeam)
 		}
 	}
 	return e
@@ -53,8 +57,8 @@ func sampleBackupInput() backupInput {
 	worker.CoverageStatus = backupcoverage.StatusNotEligible
 	in.entries = append(in.entries, worker)
 	in.runs = []backupRun{
-		{When: testNow.Add(-3 * time.Hour), Job: "backup-daily", Provider: providerPBS, Detail: "vzdump · pve-01", Outcome: "fail", Guests: "linux09 (115)", Message: "job errors"},
-		{When: testNow.Add(-27 * time.Hour), Job: "backup-daily", Provider: providerPBS, Detail: "vzdump · pve-01", Outcome: "ok", Message: "OK"},
+		{When: testNow.Add(-3 * time.Hour), Job: "backup-daily", Provider: providerPVE, Detail: "vzdump · pve-01", Outcome: "fail", Guests: "linux09 (115)", Message: "job errors"},
+		{When: testNow.Add(-27 * time.Hour), Job: "backup-daily", Provider: providerPVE, Detail: "vzdump · pve-01", Outcome: "ok", Message: "OK"},
 		{When: testNow.Add(-4 * time.Hour), Job: "Proxmox Windows Daily", Provider: providerVeeam, Detail: "Veeam backup", Outcome: "warn", Message: "1 of 5 guests warned"},
 		{When: testNow.Add(-28 * time.Hour), Job: "Proxmox Windows Daily", Provider: providerVeeam, Detail: "Veeam backup", Outcome: "ok"},
 	}
@@ -196,8 +200,8 @@ func TestBuildBackupCompliance_SectionsAndGuestTable(t *testing.T) {
 	if guests.Rows[2][1].Text != "win05" || guests.Rows[3][1].Text != "linux09" {
 		t.Errorf("stale ordering: %q, %q", guests.Rows[2][1].Text, guests.Rows[3][1].Text)
 	}
-	if !strings.Contains(guests.Rows[2][9].Text, "Last Veeam run for this guest failed") {
-		t.Errorf("win05 note = %q", guests.Rows[2][9].Text)
+	if !strings.Contains(guests.Rows[2][10].Text, "Last Veeam run for this guest failed") {
+		t.Errorf("win05 note = %q", guests.Rows[2][10].Text)
 	}
 	// The name-matched guest carries the dashed flag chip.
 	var win02 []Cell
@@ -217,8 +221,8 @@ func TestBuildBackupCompliance_SectionsAndGuestTable(t *testing.T) {
 	}
 	// A container shows n/a in the Veeam column rather than a dash.
 	for _, r := range guests.Rows {
-		if r[1].Text == "linux03" && r[8].Text != "n/a" {
-			t.Errorf("container Veeam column = %q, want n/a", r[8].Text)
+		if r[1].Text == "linux03" && r[9].Text != "n/a" {
+			t.Errorf("container Veeam column = %q, want n/a", r[9].Text)
 		}
 	}
 
@@ -253,7 +257,7 @@ func TestBuildBackupCompliance_PBSOnlyEstate(t *testing.T) {
 		}
 	}
 	guests := data.Sections[3].Blocks[0].Table
-	if len(guests.Columns) != 9 || guests.Columns[7].Name != "PBS" || guests.Columns[8].Name != "Notes" {
+	if len(guests.Columns) != 10 || guests.Columns[7].Name != "PBS" || guests.Columns[8].Name != "PVE" || guests.Columns[9].Name != "Notes" {
 		t.Errorf("PBS-only guest columns = %+v", guests.Columns)
 	}
 	if !strings.Contains(data.Subtitle, "Proxmox Backup Server.") || strings.Contains(data.Subtitle, "Veeam") {
@@ -406,5 +410,35 @@ func TestBucketIndex_Weekly(t *testing.T) {
 	}
 	if bucketIndex(starts, step, testNow.Add(24*time.Hour)) != -1 {
 		t.Error("a time past the last bucket must not be placed")
+	}
+}
+
+// A guest only Proxmox VE backs up is protected, by Proxmox VE, in every
+// place the report says so; and a vzdump job is Proxmox VE's, whatever it
+// writes to.
+func TestBuildBackupCompliance_ProxmoxVEOnlyGuest(t *testing.T) {
+	t.Parallel()
+	in := sampleBackupInput()
+	in.entries = append(in.entries, backupcoverage.Entry{VMID: 120, Name: "nas01", Type: "qemu", Eligibility: backupcoverage.Eligible,
+		CoverageStatus: backupcoverage.StatusRecent, Providers: []string{backupcoverage.ProviderPVE},
+		Protection: backupcoverage.ProtectionNone, PVE: &backupcoverage.PVE{ArchiveCount: 4},
+		Freshest: testNow.Add(-6 * time.Hour).Unix()})
+	data := &ReportData{}
+	buildBackupCompliance(in, data)
+
+	split := data.Sections[0].Blocks[2].Table
+	if row := split.Rows[1]; row[0].Chips[0].Kind != ChipPVE || row[1].Text != "1" {
+		t.Errorf("Protected by row 2 = %+v, want Proxmox VE only: 1", row)
+	}
+	for _, r := range data.Sections[3].Blocks[0].Table.Rows {
+		if r[1].Text != "nas01" {
+			continue
+		}
+		if r[4].Text != "Protected" || len(r[5].Chips) != 1 || r[5].Chips[0].Kind != ChipPVE || r[8].Text != "4" {
+			t.Errorf("nas01 row = %+v, want protected by Proxmox VE with 4 archives", r)
+		}
+	}
+	if jobs := data.Sections[1].Blocks[1].Table; jobs.Rows[1][1].Chips[0].Kind != ChipPVE {
+		t.Errorf("a vzdump job's provider = %+v, want Proxmox VE", jobs.Rows[1][1].Chips)
 	}
 }

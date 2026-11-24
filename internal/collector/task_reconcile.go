@@ -181,6 +181,9 @@ func (s *Syncer) finalizeTask(ctx context.Context, cluster db.Cluster, upid, sta
 	if n > 0 && s.eventPub != nil {
 		s.eventPub.ClusterEvent(ctx, cluster.ID.String(), events.KindTaskUpdate, "task", upid, status)
 	}
+	if n > 0 {
+		s.noteFinishedTask(upid)
+	}
 }
 
 // classifyTaskExit maps a Proxmox task exitstatus to (status, exit_status),

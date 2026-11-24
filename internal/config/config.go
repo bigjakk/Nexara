@@ -64,6 +64,13 @@ type Config struct {
 	// 60s in the collector; 0 disables collection entirely (the central
 	// page then only refreshes via per-guest resyncs).
 	SnapshotSyncInterval time.Duration `envconfig:"SNAPSHOT_SYNC_INTERVAL" default:"5m"`
+	// BackupArchiveSyncInterval drives the backup archive inventory loop:
+	// one listing of each backup storage (a shared one per cluster, a local
+	// one per node) feeding a guest's Backups tab, the Backup page and backup
+	// coverage. A finished backup, prune or volume delete also starts a pass,
+	// so this is the fallback for changes made outside a task Nexara sees.
+	// Floored at 60s in the collector; 0 disables the inventory.
+	BackupArchiveSyncInterval time.Duration `envconfig:"BACKUP_ARCHIVE_SYNC_INTERVAL" default:"5m"`
 	// NodeMemoryReadInterval is how old a node's memory DIMM read may get
 	// before the background pass reads it again with dmidecode over the
 	// cluster's SSH credentials (as root); a read that failed after reaching

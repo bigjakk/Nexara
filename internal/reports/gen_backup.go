@@ -3,6 +3,7 @@ package reports
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 
 const (
 	providerPBS   = "pbs"
+	providerPVE   = "pve"
 	providerVeeam = "veeam"
 	providerLocal = "local"
 )
@@ -68,6 +70,7 @@ type backupInput struct {
 	nodeCount    int
 	entries      []backupcoverage.Entry
 	nodeNames    map[uuid.UUID]string
+	pveStorages  []string // the cluster's backup storages Proxmox VE lists archives on
 	pbsServers   []string // "pbs01 (datastores store01, store02)"
 	veeamServers []string // "vbr01 (Veeam 13.1)"
 	runs         []backupRun
@@ -136,6 +139,31 @@ func (g *Generator) fetchBackupInput(ctx context.Context, gc genCtx) (backupInpu
 			}
 		}
 	}
+	// The storages Proxmox VE's backups were looked for on: the archive
+	// inventory's, which include a PBS storage whose server Nexara does not
+	// read, or, before its first listing, the pools that hold backups.
+	listings, err := g.queries.ListPVEBackupListingsByCluster(ctx, gc.cluster.ID)
+	if err != nil {
+		return in, fmt.Errorf("list backup storage listings: %w", err)
+	}
+	for _, l := range listings {
+		switch {
+		case l.State == "registered_pbs":
+			// Its datastore need not share the storage's name: the PBS
+			// server line and capacity below must find it by its own.
+			if l.Datastore != "" {
+				datastores[l.Datastore] = true
+			}
+		case !slices.Contains(in.pveStorages, l.Storage):
+			in.pveStorages = append(in.pveStorages, l.Storage)
+		}
+	}
+	if len(listings) == 0 {
+		for name := range localPools {
+			in.pveStorages = append(in.pveStorages, name)
+		}
+	}
+	slices.Sort(in.pveStorages)
 	for _, p := range localPools {
 		detail := p.Type
 		if p.Shared {
@@ -299,7 +327,7 @@ func pveBackupRun(t db.TaskHistory, entries []backupcoverage.Entry) backupRun {
 	if t.FinishedAt.Valid {
 		when = t.FinishedAt.Time
 	}
-	run := backupRun{When: when, Provider: providerPBS, Detail: "vzdump · " + t.Node, Message: t.ExitStatus}
+	run := backupRun{When: when, Provider: providerPVE, Detail: "vzdump · " + t.Node, Message: t.ExitStatus}
 	run.Job = t.Description
 	if run.Job == "" {
 		run.Job = "vzdump"
@@ -382,7 +410,10 @@ func buildBackupCompliance(in backupInput, data *ReportData) {
 
 	// --- counts ---
 	var targets, recent, stale, none, excluded int
-	var pbsOnly, veeamOnly, both, pbsOnlyStale, veeamOnlyStale, bothStale int
+	// Guests per provider set: one provider alone, or more than one.
+	only := map[string]int{}
+	onlyStale := map[string]int{}
+	var several, severalStale int
 	var noneNames, staleNames, nameMatches, failedVeeam, malware []string
 	var oldest time.Duration
 	hist := make([]float64, len(rpoBuckets))
@@ -406,21 +437,18 @@ func buildBackupCompliance(in backupInput, data *ReportData) {
 			none++
 			noneNames = append(noneNames, guestLabel(e))
 		}
-		switch e.Protection {
-		case backupcoverage.ProtectionPBS:
-			pbsOnly++
-			if e.CoverageStatus == backupcoverage.StatusStale {
-				pbsOnlyStale++
+		isStale := e.CoverageStatus == backupcoverage.StatusStale
+		switch len(e.Providers) {
+		case 0:
+		case 1:
+			only[e.Providers[0]]++
+			if isStale {
+				onlyStale[e.Providers[0]]++
 			}
-		case backupcoverage.ProtectionVeeam:
-			veeamOnly++
-			if e.CoverageStatus == backupcoverage.StatusStale {
-				veeamOnlyStale++
-			}
-		case backupcoverage.ProtectionBoth:
-			both++
-			if e.CoverageStatus == backupcoverage.StatusStale {
-				bothStale++
+		default:
+			several++
+			if isStale {
+				severalStale++
 			}
 		}
 		if e.Freshest == 0 {
@@ -511,21 +539,25 @@ func buildBackupCompliance(in backupInput, data *ReportData) {
 	// --- masthead ---
 	scope := fmt.Sprintf("%s · %s · %s", plural(in.nodeCount, "node", "nodes"), plural(len(in.entries), "guest", "guests"), plural(targets, "backup target", "backup targets"))
 	data.addMeta("Scope", scope)
-	providers := append(append([]string{}, in.pbsServers...), in.veeamServers...)
+	var providers []string
+	if len(in.pveStorages) > 0 {
+		providers = append(providers, "Proxmox VE storage "+strings.Join(in.pveStorages, ", "))
+	}
+	providers = append(append(providers, in.pbsServers...), in.veeamServers...)
 	switch {
 	case len(providers) > 0:
 		data.addMeta("Providers consulted", strings.Join(providers, " · "))
 	case in.includeVeeam:
-		data.addMeta("Providers consulted", "No PBS datastore mounted and no Veeam platform mapped to this cluster")
+		data.addMeta("Providers consulted", "No backup storage, no PBS datastore and no Veeam platform on this cluster")
 	default:
-		data.addMeta("Providers consulted", "Proxmox Backup Server only")
+		data.addMeta("Providers consulted", "No backup storage and no PBS datastore on this cluster")
 	}
 	data.addMeta("Freshness rule", fmt.Sprintf("Stale after %s without a restore point", staleLabel))
-	data.Subtitle = "Every guest on the cluster, checked against Proxmox Backup Server"
 	if in.includeVeeam {
-		data.Subtitle += " and Veeam Backup & Replication"
+		data.Subtitle = "Every guest on the cluster, checked against Proxmox VE backup storage, Proxmox Backup Server and Veeam Backup & Replication."
+	} else {
+		data.Subtitle = "Every guest on the cluster, checked against Proxmox VE backup storage and Proxmox Backup Server."
 	}
-	data.Subtitle += "."
 
 	// --- KPIs ---
 	pct := 0.0
@@ -642,16 +674,16 @@ func buildBackupCompliance(in backupInput, data *ReportData) {
 			{Name: "Stale", Tone: ToneWarn, Values: []float64{float64(stale)}},
 			{Name: "No backup", Tone: ToneCrit, Values: []float64{float64(none)}},
 		}}
-	splitRows := [][]Cell{
-		{chips(Chip{Text: "PBS", Kind: ChipPBS}, Chip{Text: "only", Kind: ""}), num(pbsOnly), num(pbsOnly - pbsOnlyStale), num(pbsOnlyStale)},
+	onlyRow := func(provider string) []Cell {
+		return []Cell{chips(providerChip(provider), Chip{Text: "only", Kind: ""}), num(only[provider]), num(only[provider] - onlyStale[provider]), num(onlyStale[provider])}
 	}
+	splitRows := [][]Cell{onlyRow(providerPBS), onlyRow(providerPVE)}
 	if in.includeVeeam {
-		splitRows = append(splitRows,
-			[]Cell{chips(Chip{Text: "Veeam", Kind: ChipVeeam}, Chip{Text: "only", Kind: ""}), num(veeamOnly), num(veeamOnly - veeamOnlyStale), num(veeamOnlyStale)},
-			[]Cell{chips(Chip{Text: "PBS", Kind: ChipPBS}, Chip{Text: "Veeam", Kind: ChipVeeam}, Chip{Text: "both", Kind: ""}), num(both), num(both - bothStale), num(bothStale)},
-		)
+		splitRows = append(splitRows, onlyRow(providerVeeam))
 	}
-	splitRows = append(splitRows, []Cell{text("No provider"), num(none), mute("—"), mute("—")})
+	splitRows = append(splitRows,
+		[]Cell{text("More than one provider"), num(several), num(several - severalStale), num(severalStale)},
+		[]Cell{text("No provider"), num(none), mute("—"), mute("—")})
 	coverageSub := ""
 	if excluded > 0 {
 		coverageSub = fmt.Sprintf("%s excluded from the denominator (Veeam infrastructure).", plural(excluded, "guest", "guests"))
@@ -694,7 +726,7 @@ func buildBackupCompliance(in backupInput, data *ReportData) {
 	}
 
 	// --- guests table ---
-	data.addSection("Guests", "Problems first. \"Newest backup\" is the freshest point from any provider; the PBS and Veeam columns count what each one holds.",
+	data.addSection("Guests", "Problems first. \"Newest backup\" is the freshest point from any provider; the PBS, PVE and Veeam columns count what each one holds.",
 		wideTable("", buildGuestTable(in), "No guests on this cluster."))
 
 	// --- veeam findings ---
@@ -726,8 +758,9 @@ func buildBackupCompliance(in backupInput, data *ReportData) {
 
 	// --- notes ---
 	method := []string{
-		fmt.Sprintf("A guest is current when its newest restore point from any provider is under %s old (parameter stale_after_hours), stale otherwise, and has no backup when neither provider holds a point.", staleLabel),
+		fmt.Sprintf("A guest is current when its newest restore point from any provider is under %s old (parameter stale_after_hours), stale otherwise, and has no backup when no provider holds a point.", staleLabel),
 		"PBS snapshots are matched through the datastores this cluster mounts, so a same-numbered guest on another cluster never counts.",
+		"Proxmox VE archives are the backups Proxmox VE lists on this cluster's own backup storages, matched by VMID as Proxmox's Backup panel matches them; a PBS storage whose snapshots Nexara reads from its registered server is counted under PBS instead.",
 	}
 	if in.includeVeeam {
 		method = append(method,
@@ -796,13 +829,9 @@ func buildRunsSection(in backupInput, data *ReportData, ok, warn, fail, other in
 	jobRows := make([][]Cell, 0, len(jobOrder))
 	for _, key := range jobOrder {
 		j := jobs[key]
-		chip := Chip{Text: "PBS", Kind: ChipPBS}
-		if j.provider == providerVeeam {
-			chip = Chip{Text: "Veeam", Kind: ChipVeeam}
-		}
 		jobRows = append(jobRows, []Cell{
 			{Text: j.name, Kind: CellStrong, Sub: j.detail},
-			{Kind: CellChips, Chips: []Chip{chip}},
+			{Kind: CellChips, Chips: []Chip{providerChip(j.provider)}},
 			num(j.runs), num(j.ok), num(j.warn), num(j.fail),
 			outcomePillSub(j.last.Outcome, ts(j.last.When)),
 		})
@@ -870,7 +899,7 @@ func buildGuestTable(in backupInput) *Table {
 		}
 		return a.VMID < b.VMID
 	})
-	cols := []Column{nowrapCol("VMID"), nowrapCol("Guest"), col("Type"), nowrapCol("Node"), nowrapCol("Coverage"), col("Protected by"), nowrapCol("Newest backup"), numCol("PBS")}
+	cols := []Column{nowrapCol("VMID"), nowrapCol("Guest"), col("Type"), nowrapCol("Node"), nowrapCol("Coverage"), col("Protected by"), nowrapCol("Newest backup"), numCol("PBS"), numCol("PVE")}
 	if in.includeVeeam {
 		cols = append(cols, numCol("Veeam"))
 	}
@@ -900,14 +929,11 @@ func buildGuestTable(in backupInput) *Table {
 			prov = Cell{Kind: CellChips, Text: "Veeam backup server"}
 		default:
 			var cs []Chip
-			if e.BackupCount > 0 {
-				cs = append(cs, Chip{Text: "PBS", Kind: ChipPBS})
+			for _, p := range e.Providers {
+				cs = append(cs, providerChip(p))
 			}
-			if e.Veeam != nil && e.Veeam.Protected {
-				cs = append(cs, Chip{Text: "Veeam", Kind: ChipVeeam})
-				if e.Veeam.MatchMethod == "name" {
-					cs = append(cs, Chip{Text: "name match", Kind: ChipFlag})
-				}
+			if e.Veeam != nil && e.Veeam.Protected && e.Veeam.MatchMethod == "name" {
+				cs = append(cs, Chip{Text: "name match", Kind: ChipFlag})
 			}
 			if len(cs) == 0 {
 				prov = mute("—")
@@ -929,7 +955,11 @@ func buildGuestTable(in backupInput) *Table {
 		if e.BackupCount > 0 {
 			pbsCount = num(e.BackupCount)
 		}
-		row := []Cell{idCell(e.VMID), strong(e.Name), chips(Chip{Text: kind, Kind: ChipType}), text(in.nodeNames[e.NodeID]), coverage, prov, newest, pbsCount}
+		pveCount := mute("—")
+		if e.PVE != nil {
+			pveCount = num(int(e.PVE.ArchiveCount))
+		}
+		row := []Cell{idCell(e.VMID), strong(e.Name), chips(Chip{Text: kind, Kind: ChipType}), text(in.nodeNames[e.NodeID]), coverage, prov, newest, pbsCount, pveCount}
 		if in.includeVeeam {
 			switch {
 			case e.Veeam != nil && e.Veeam.RestorePointCount > 0:
@@ -1052,4 +1082,15 @@ func projectFull(c *capacityItem) (perDay, days float64, state string) {
 		return slope, 0, projectionFull
 	}
 	return slope, free / slope, projectionGrowing
+}
+
+// providerChip is a provider's chip in a table cell.
+func providerChip(provider string) Chip {
+	switch provider {
+	case providerVeeam:
+		return Chip{Text: "Veeam", Kind: ChipVeeam}
+	case providerPVE:
+		return Chip{Text: "Proxmox VE", Kind: ChipPVE}
+	}
+	return Chip{Text: "PBS", Kind: ChipPBS}
 }

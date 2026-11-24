@@ -223,6 +223,7 @@ type Cell struct {
 // Chip kinds.
 const (
 	ChipPBS   = "pbs"
+	ChipPVE   = "pve"
 	ChipVeeam = "veeam"
 	ChipFlag  = "flag"
 	ChipType  = "type"

@@ -773,6 +773,17 @@ type Querier interface {
 	// stored too, so the lists stop offering it before the next sync prunes it (a
 	// second delete of it fails on the PBS).
 	DeletePBSSnapshot(ctx context.Context, arg DeletePBSSnapshotParams) error
+	// DeletePVEBackupArchivesNotInSet removes the archives of one listing that the
+	// listing no longer names. Call it only after that listing SUCCEEDED: a failed
+	// read says nothing about what is on the storage. volids must be a non-nil
+	// slice: pgx sends nil as NULL, and NOT (x = ANY(NULL)) deletes nothing.
+	DeletePVEBackupArchivesNotInSet(ctx context.Context, arg DeletePVEBackupArchivesNotInSetParams) (int64, error)
+	// DeletePVEBackupArchivesOutsidePlan removes the archives of every listing the
+	// cluster no longer has: the storage was removed or no longer holds backups,
+	// or its node left the cluster. keys is a jsonb array of {storage, node}. Call
+	// it only after the cluster's storage configuration was read.
+	DeletePVEBackupArchivesOutsidePlan(ctx context.Context, arg DeletePVEBackupArchivesOutsidePlanParams) (int64, error)
+	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg DeletePVEBackupListingsOutsidePlanParams) (int64, error)
 	// The row count is the spend: two requests that matched the same code both send this,
 	// and only the one that deletes the row has used it (consumeRecoveryCode).
 	DeleteRecoveryCode(ctx context.Context, id uuid.UUID) (int64, error)
@@ -1760,6 +1771,11 @@ type Querier interface {
 	// churn (or gone) still render; vm_id/vm_name/vm_status are NULL then and the
 	// frontend disables the guest link. Unknown ages (snap_time = 0) sort last.
 	ListAllGuestSnapshots(ctx context.Context) ([]ListAllGuestSnapshotsRow, error)
+	// ListAllPVEBackupArchives feeds the Backup page's archive list. The guest is
+	// joined on the stable (cluster_id, vmid) identity, so guest_name is NULL for
+	// an archive whose VMID no guest holds. accessible_cluster_ids is the caller's
+	// view:backup scope: NULL means every cluster, '{}' none.
+	ListAllPVEBackupArchives(ctx context.Context, arg ListAllPVEBackupArchivesParams) ([]ListAllPVEBackupArchivesRow, error)
 	ListAllVMs(ctx context.Context) ([]ListAllVMsRow, error)
 	// ListAuditLogAdvanced backs the audit log page and the CSV/JSON/syslog export:
 	// the optional cluster/type/user/action/source/time filters plus offset
@@ -2481,11 +2497,26 @@ type Querier interface {
 	ListOpenUpsEventsByServer(ctx context.Context, serverID uuid.UUID) ([]UpsEvent, error)
 	ListPBSServers(ctx context.Context) ([]PbsServer, error)
 	ListPBSServersByCluster(ctx context.Context, clusterID pgtype.UUID) ([]PbsServer, error)
+	// ListPBSSnapshotDatastores is every datastore Nexara holds PBS snapshots of,
+	// per registered server: the collector leaves a pbs storage to pbs_snapshots
+	// only when its datastore is among them.
+	ListPBSSnapshotDatastores(ctx context.Context) ([]ListPBSSnapshotDatastoresRow, error)
 	ListPBSSnapshotsByBackupID(ctx context.Context, backupID string) ([]PbsSnapshot, error)
 	ListPBSSnapshotsByDatastore(ctx context.Context, arg ListPBSSnapshotsByDatastoreParams) ([]PbsSnapshot, error)
 	ListPBSSnapshotsByServer(ctx context.Context, pbsServerID uuid.UUID) ([]PbsSnapshot, error)
 	ListPBSSyncJobsByServer(ctx context.Context, pbsServerID uuid.UUID) ([]PbsSyncJob, error)
 	ListPBSVerifyJobsByServer(ctx context.Context, pbsServerID uuid.UUID) ([]PbsVerifyJob, error)
+	// ListPVEBackupArchiveSummaryForCluster is each guest's archives in one line,
+	// for backup coverage (internal/backupcoverage).
+	ListPVEBackupArchiveSummaryForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListPVEBackupArchiveSummaryForClusterRow, error)
+	// ListPVEBackupArchivesByGuest is one guest's archives for its Backups tab,
+	// newest first, with the type of the storage each is on.
+	ListPVEBackupArchivesByGuest(ctx context.Context, arg ListPVEBackupArchivesByGuestParams) ([]ListPVEBackupArchivesByGuestRow, error)
+	ListPVEBackupArchivesForListing(ctx context.Context, arg ListPVEBackupArchivesForListingParams) ([]PveBackupArchive, error)
+	ListPVEBackupListingsByCluster(ctx context.Context, clusterID uuid.UUID) ([]PveBackupListing, error)
+	// ListPVEBackupStorages feeds the Backup page's storage list: every listing
+	// with what it holds. Scoped as ListAllPVEBackupArchives is.
+	ListPVEBackupStorages(ctx context.Context, accessibleClusterIds []uuid.UUID) ([]ListPVEBackupStoragesRow, error)
 	ListPermissions(ctx context.Context) ([]Permission, error)
 	// ListPinnedVirtioWinVersions returns every version any cluster has pinned.
 	// The prune keep-set is built from this plus the newest release, so a pin held
@@ -3732,6 +3763,17 @@ type Querier interface {
 	UpsertPBSSnapshot(ctx context.Context, arg UpsertPBSSnapshotParams) (PbsSnapshot, error)
 	UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobParams) (PbsSyncJob, error)
 	UpsertPBSVerifyJob(ctx context.Context, arg UpsertPBSVerifyJobParams) (PbsVerifyJob, error)
+	// UpsertPVEBackupArchives writes the archives of one listing (one storage read
+	// through one node, see migrations/000161) that are new or changed since the
+	// stored copy; the caller diffs first, so an unchanged archive costs no write. The batch arrives as one jsonb array because sqlc
+	// cannot parse multi-argument unnest(...), and DISTINCT ON keeps Postgres from
+	// refusing a batch that names a volid twice.
+	UpsertPVEBackupArchives(ctx context.Context, arg UpsertPVEBackupArchivesParams) error
+	// UpsertPVEBackupListing records one listing's outcome. listed_at moves only
+	// on a successful listing, so an unreadable storage keeps the time of the
+	// list its archives come from. keep_visibility leaves the stored visibility as
+	// it was, for a pass that could not read the token's permissions.
+	UpsertPVEBackupListing(ctx context.Context, arg UpsertPVEBackupListingParams) error
 	// Storage-replication job status: configuration from /cluster/replication, run state
 	// (fail_count, error) from each node's /nodes/{node}/replication, so failing jobs can surface in the health indicator.
 	//
