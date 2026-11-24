@@ -6,6 +6,7 @@ import { listOf, stubApi } from "@/test/fetch-stub";
 import { makeNode, makeVM } from "@/test/cluster.fixtures";
 import type { ClusterResponse } from "@/types/api";
 import { grantPermissions } from "@/test/permissions";
+import { useSidebarStore } from "@/stores/sidebar-store";
 import { InventoryTree } from "./InventoryTree";
 
 function cluster(id: string, name: string): ClusterResponse {
@@ -30,6 +31,7 @@ let api: ReturnType<typeof stubApi>;
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  useSidebarStore.setState({ expandedNodes: new Set() });
 });
 
 // Delete cluster takes the cluster's whole branch away — the Actions button
@@ -140,4 +142,33 @@ describe("InventoryTree — name filter", () => {
       screen.getByRole("button", { name: "Collapse cluster cluster01" }),
     ).toHaveAttribute("aria-expanded", "true");
   });
+});
+
+// The cluster and node open to show the guest whose page is open, here by the
+// Inventory table's link (the tree's own is qemu/lxc), which opened neither.
+// The chevron then folds the node: the reveal used to reopen it at once.
+it("opens to the open guest, and its node's chevron folds it", async () => {
+  api = stubApi({
+    "/api/v1/clusters": listOf([cluster("c1", "cluster01")]),
+    "/api/v1/clusters/c1/nodes": listOf([
+      makeNode({ id: "n1", name: "pve-01" }),
+    ]),
+    "/api/v1/clusters/c1/vms": listOf([
+      makeVM({ id: "v1", node_id: "n1", vmid: 101, name: "linux01" }),
+    ]),
+  });
+  const user = userEvent.setup();
+  renderWithProviders(<InventoryTree />, {
+    router: { initialEntries: ["/inventory/vm/c1/v1"] },
+  });
+  expect(await screen.findByText("linux01")).toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole("button", { name: "Collapse node pve-01" }),
+  );
+
+  expect(screen.queryByText("linux01")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Expand node pve-01" }),
+  ).toHaveAttribute("aria-expanded", "false");
 });

@@ -63,6 +63,7 @@ import {
 } from "@/features/favorites/components/FavoriteMenuItem";
 import { CreateResourceContextItems } from "./create-resource-actions";
 import { useVisibleCreateActions } from "./create-actions";
+import { openGuest } from "./open-guest";
 import {
   TreeChevron,
   TreeGuestRow,
@@ -123,21 +124,18 @@ function NodeBranch({ node, vms, clusterId, filter }: NodeBranchProps) {
   const canMaintenance = (ssh.configured || ssh.unknown) && canManage("node");
   const [maintOpen, setMaintOpen] = useState(false);
 
-  // Auto-expand if a child VM is active
+  // The open guest, when it runs on this node. The node opens to show it when
+  // that changes (arriving at its page, or its row loading), not on every
+  // render: keyed on the guest list, a new array each render, it reopened the
+  // moment its chevron closed it.
+  const open = openGuest(location.pathname);
+  const openGuestHere =
+    open?.clusterId === clusterId
+      ? nodeVMs.find((vm) => vm.id === open.guestId)?.id
+      : undefined;
   useEffect(() => {
-    const match = location.pathname.match(
-      /^\/inventory\/(qemu|lxc)\/([^/]+)\/([^/]+)$/,
-    );
-    if (match) {
-      const [, , pathClusterId, pathVmId] = match;
-      if (pathClusterId === clusterId) {
-        const vm = nodeVMs.find((v) => v.id === pathVmId);
-        if (vm) {
-          expandNode(nodeKey);
-        }
-      }
-    }
-  }, [location.pathname, clusterId, nodeKey, nodeVMs, expandNode]);
+    if (openGuestHere !== undefined) expandNode(nodeKey);
+  }, [openGuestHere, nodeKey, expandNode]);
 
   if (filter !== null && !filter.visible.has(nodeKey)) return null;
 
@@ -305,9 +303,7 @@ function ClusterBranch({ cluster, filter }: ClusterBranchProps) {
   useEffect(() => {
     if (
       location.pathname.startsWith(`/clusters/${cluster.id}/`) ||
-      location.pathname.match(
-        new RegExp(`^/inventory/(qemu|lxc)/${cluster.id}/`),
-      )
+      openGuest(location.pathname)?.clusterId === cluster.id
     ) {
       expandNode(clusterKey);
     }

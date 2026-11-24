@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
 import { TreeChevron, TreeRowAside } from "@/components/layout/TreeRow";
+import { FROM_TREE } from "@/components/layout/tree-reveal";
 import {
   TREE_ROW_TOGGLE,
   treeIndent,
@@ -75,7 +76,7 @@ function FavoriteRow({
   const row = (
     <button
       onClick={() => {
-        void navigate(path);
+        void navigate(path, { state: FROM_TREE });
       }}
       title={
         fav.resource_type === "cluster"

@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { FavoritesSection } from "./FavoritesSection";
+import { FROM_TREE } from "@/components/layout/tree-reveal";
 import { useAuthStore } from "@/stores/auth-store";
 import { useSidebarStore } from "@/stores/sidebar-store";
 import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
@@ -139,7 +140,8 @@ describe("FavoritesSection", () => {
     renderSection();
 
     await userEvent.click(await screen.findByText("linux01"));
-    expect(navigateMock).toHaveBeenCalledWith(expected);
+    // Marked as followed in the tree, which keeps Favorites from scrolling away.
+    expect(navigateMock).toHaveBeenCalledWith(expected, { state: FROM_TREE });
   });
 
   it("navigates a starred node to its cluster's node page", async () => {
@@ -158,6 +160,7 @@ describe("FavoritesSection", () => {
     await userEvent.click(await screen.findByText("pve-01"));
     expect(navigateMock).toHaveBeenCalledWith(
       `/clusters/${CLUSTER}/nodes/node-row-id`,
+      { state: FROM_TREE },
     );
   });
 

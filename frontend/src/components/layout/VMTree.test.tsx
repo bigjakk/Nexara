@@ -67,3 +67,23 @@ it.each([
     expect(offered("New folder")).toBe(taken);
   },
 );
+
+// A guest's page opens its cluster here too, whichever link led there: the
+// Inventory table's vm/ct links used to open nothing.
+it("opens the cluster of the open guest", async () => {
+  grantPermissions("view:vm");
+  vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
+    Promise.resolve(String(path) === "/api/v1/clusters" ? [makeCluster()] : []),
+  );
+  vi.mocked(apiClient.get).mockResolvedValue({ folders: [], memberships: [] });
+  useSidebarStore.setState({ expandedNodes: new Set() });
+  renderWithProviders(<VMTree />, {
+    router: { initialEntries: ["/inventory/vm/c1/v1"] },
+  });
+
+  expect(
+    await screen.findByRole("button", {
+      name: "Collapse cluster test-cluster",
+    }),
+  ).toHaveAttribute("aria-expanded", "true");
+});

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { use, useEffect, useRef, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { OSIcon } from "@/components/OSIcon";
@@ -9,6 +9,8 @@ import { VMContextMenu } from "@/features/vms/components/VMContextMenu";
 import { classifyOS } from "@/lib/os-classify";
 import { cn } from "@/lib/utils";
 import type { VMResponse } from "@/types/api";
+import { openGuest } from "./open-guest";
+import { FROM_TREE, RevealGuestRow } from "./tree-reveal";
 import { treeIndent, treeRowClass } from "./tree-row-style";
 
 /** A branch row's chevron. The row's style is in tree-row-style.ts. */
@@ -108,11 +110,15 @@ export function TreeGuestRow({
   const location = useLocation();
   const kind = vm.type === "lxc" ? "lxc" : "qemu";
   const path = `/inventory/${kind}/${clusterId}/${vm.id}`;
-  // The guest's page is reached under more than one kind segment (the tree
-  // links to qemu and lxc, the inventory table to vm and ct), so the open row
-  // is told by its cluster and id, whichever link led there.
-  const open = /^\/inventory\/[^/]+\/([^/]+)\/([^/]+)$/.exec(location.pathname);
-  const active = open?.[1] === clusterId && open[2] === vm.id;
+  const open = openGuest(location.pathname);
+  const active = open?.clusterId === clusterId && open.guestId === vm.id;
+  // The open guest's row tells the panel it is on the page, when it mounts
+  // and on each navigation; TreeView decides whether to bring it into sight.
+  const reveal = use(RevealGuestRow);
+  const row = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (active && row.current) reveal?.(row.current, location.key);
+  }, [active, location.key, reveal]);
   const knownOS =
     classifyOS(vm.ostype) !== "unknown" ||
     classifyOS(vm.config_ostype) !== "unknown";
@@ -132,8 +138,9 @@ export function TreeGuestRow({
       }}
     >
       <button
+        ref={row}
         onClick={() => {
-          void navigate(path);
+          void navigate(path, { state: FROM_TREE });
         }}
         title={`${vm.name} (${String(vm.vmid)})`}
         className={treeRowClass({ active })}

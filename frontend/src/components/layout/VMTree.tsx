@@ -37,6 +37,7 @@ import {
   type FolderNode,
 } from "@/features/vms/lib/folder-tree";
 import type { ClusterResponse, VMFolder, VMResponse } from "@/types/api";
+import { openGuest } from "./open-guest";
 import {
   TreeChevron,
   TreeGuestRow,
@@ -419,9 +420,7 @@ function VMClusterBranch({
   useEffect(() => {
     if (
       location.pathname.startsWith(`/clusters/${cluster.id}/`) ||
-      location.pathname.match(
-        new RegExp(`^/inventory/(qemu|lxc)/${cluster.id}/`),
-      )
+      openGuest(location.pathname)?.clusterId === cluster.id
     ) {
       expandNode(clusterKey);
     }

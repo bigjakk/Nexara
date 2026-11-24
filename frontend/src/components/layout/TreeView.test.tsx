@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { Link } from "react-router-dom";
 import { makeCluster, makeNode, makeVM } from "@/test/cluster.fixtures";
 import { listOf, stubApi } from "@/test/fetch-stub";
 import { renderWithProviders } from "@/test/test-utils";
 import { fill } from "@/test/user";
 import { useSidebarStore } from "@/stores/sidebar-store";
+import { FROM_TREE } from "./tree-reveal";
 import { TreeView } from "./TreeView";
 
 afterEach(() => {
@@ -59,4 +61,56 @@ describe("TreeView filter", () => {
       new Set(["cluster:c1"]),
     );
   });
+});
+
+// The open guest's row is brought into sight when the panel mounts on its page
+// (even one an earlier panel's click led to: a reload), and once per link
+// followed from outside. Reopening its branch leaves the panel where it is, and
+// a guest opened in this panel scrolls nothing: Favorites would scroll away.
+it("scrolls to the open guest on mounting and once per outside link", async () => {
+  stubApi({
+    "/api/v1/clusters": listOf([makeCluster({ name: "cluster01" })]),
+    "/api/v1/clusters/c1/nodes": listOf([
+      makeNode({ id: "n1", name: "pve-01" }),
+    ]),
+    "/api/v1/clusters/c1/vms": listOf([
+      makeVM({ id: "v1", node_id: "n1", vmid: 101, name: "linux01" }),
+      makeVM({ id: "v2", node_id: "n1", vmid: 102, name: "linux02" }),
+    ]),
+  });
+  useSidebarStore.setState({ perspective: "hosts", expandedNodes: new Set() });
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  const scrolledTo = () =>
+    scroll.mock.contexts.map((row) => (row as HTMLElement).title);
+  renderWithProviders(
+    <>
+      <Link to="/inventory/vm/c1/v2">outside</Link>
+      <TreeView />
+    </>,
+    {
+      router: {
+        initialEntries: [
+          { pathname: "/inventory/qemu/c1/v1", state: FROM_TREE },
+        ],
+      },
+    },
+  );
+  await waitFor(() => {
+    expect(scrolledTo()).toEqual(["linux01 (101)"]);
+  });
+
+  const outside = screen.getByRole("link", { name: "outside" });
+  fireEvent.click(outside);
+  fireEvent.click(outside); // the same guest again
+  expect(scrolledTo()).toEqual([
+    "linux01 (101)",
+    "linux02 (102)",
+    "linux02 (102)",
+  ]);
+
+  fireEvent.click(screen.getByRole("button", { name: "Collapse node pve-01" }));
+  fireEvent.click(screen.getByRole("button", { name: "Expand node pve-01" }));
+  fireEvent.click(screen.getByTitle("linux01 (101)"));
+  expect(scroll).toHaveBeenCalledTimes(3);
+  scroll.mockRestore();
 });

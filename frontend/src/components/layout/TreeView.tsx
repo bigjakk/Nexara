@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { ListFilter, X } from "lucide-react";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
 import { normalizeTreeFilter } from "@/lib/tree-filter";
@@ -6,7 +7,9 @@ import { cn } from "@/lib/utils";
 import { useSidebarStore, type TreePerspective } from "@/stores/sidebar-store";
 import { FavoritesSection } from "@/features/favorites/components/FavoritesSection";
 import { InventoryTree } from "./InventoryTree";
+import { openGuest } from "./open-guest";
 import { StorageTree } from "./StorageTree";
+import { isFromTree, RevealGuestRow } from "./tree-reveal";
 import { VMTree } from "./VMTree";
 
 /** The label is the grouping; the hover hint says what it holds. */
@@ -80,6 +83,29 @@ export function TreeView({ className }: { className?: string }) {
   const [query, setQuery] = useState("");
   const filter = normalizeTreeFilter(query);
 
+  // A guest's page reached from outside the panel (the Inventory table,
+  // search), or the panel shown on one: the guest's row is brought into sight
+  // once, when it is first on the page. A row that mounts again later (its
+  // branch reopened, the grouping switched) leaves the panel where it is, and a
+  // link followed in this panel scrolls nothing: Favorites would scroll away.
+  // An earlier panel's click (before a reload) does not count.
+  const location = useLocation();
+  const mountedAt = useRef(location.key);
+  const pendingReveal = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const fromThisPanel =
+      location.key !== mountedAt.current && isFromTree(location.state);
+    pendingReveal.current =
+      openGuest(location.pathname) !== null && !fromThisPanel
+        ? location.key
+        : null;
+  }, [location.key, location.pathname, location.state]);
+  const reveal = useCallback((row: HTMLElement, navigation: string) => {
+    if (pendingReveal.current !== navigation) return;
+    pendingReveal.current = null;
+    row.scrollIntoView({ block: "nearest" });
+  }, []);
+
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="shrink-0 space-y-1.5 px-2.5 pb-2 pt-2.5">
@@ -94,10 +120,12 @@ export function TreeView({ className }: { className?: string }) {
       </div>
       {/* VMTree's drag-to-folder auto-scroll finds its scroller by this attribute. */}
       <div data-tree-scroller className="min-h-0 flex-1 overflow-y-auto pb-2">
-        <FavoritesSection />
-        {perspective === "hosts" && <InventoryTree filter={filter} />}
-        {perspective === "vms" && <VMTree filter={filter} />}
-        {perspective === "storage" && <StorageTree filter={filter} />}
+        <RevealGuestRow value={reveal}>
+          <FavoritesSection />
+          {perspective === "hosts" && <InventoryTree filter={filter} />}
+          {perspective === "vms" && <VMTree filter={filter} />}
+          {perspective === "storage" && <StorageTree filter={filter} />}
+        </RevealGuestRow>
       </div>
     </div>
   );
