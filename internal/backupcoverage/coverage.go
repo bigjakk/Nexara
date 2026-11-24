@@ -135,8 +135,8 @@ type Veeam struct {
 }
 
 // PVE is the Proxmox VE side of one guest's protection: the archives Proxmox
-// VE lists on the cluster's backup storages (pve_backup_archives), which the
-// collector keeps (internal/collector/backup_archive_sync.go).
+// VE lists on the cluster's backup storages (pve_backup_archives), kept by
+// internal/backuparchive.
 type PVE struct {
 	ArchiveCount  int64    `json:"archive_count"`
 	LatestArchive int64    `json:"latest_archive"` // unix seconds

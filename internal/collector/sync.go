@@ -19,6 +19,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/backuparchive"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -246,15 +247,6 @@ type SyncQueries interface {
 	// Node pressure (copied from each node's RRD)
 	GetNewestNodePressureTime(ctx context.Context, nodeID uuid.UUID) (time.Time, error)
 	InsertNodePressure(ctx context.Context, arg db.InsertNodePressureParams) error
-	// Backup archive inventory (backup_archive_sync.go)
-	ListPVEBackupListingsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.PveBackupListing, error)
-	ListPBSSnapshotDatastores(ctx context.Context) ([]db.ListPBSSnapshotDatastoresRow, error)
-	UpsertPVEBackupListing(ctx context.Context, arg db.UpsertPVEBackupListingParams) error
-	ListPVEBackupArchivesForListing(ctx context.Context, arg db.ListPVEBackupArchivesForListingParams) ([]db.PveBackupArchive, error)
-	UpsertPVEBackupArchives(ctx context.Context, arg db.UpsertPVEBackupArchivesParams) error
-	DeletePVEBackupArchivesNotInSet(ctx context.Context, arg db.DeletePVEBackupArchivesNotInSetParams) (int64, error)
-	DeletePVEBackupArchivesOutsidePlan(ctx context.Context, arg db.DeletePVEBackupArchivesOutsidePlanParams) (int64, error)
-	DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg db.DeletePVEBackupListingsOutsidePlanParams) (int64, error)
 }
 
 // ProxmoxClient defines the Proxmox API methods needed by the Syncer.
@@ -287,7 +279,7 @@ type ProxmoxClient interface {
 	GetHAManagerStatus(ctx context.Context) (map[string]json.RawMessage, error)
 	ListVMSnapshots(ctx context.Context, node string, vmid int) ([]proxmox.Snapshot, error)
 	ListCTSnapshots(ctx context.Context, node string, vmid int) ([]proxmox.Snapshot, error)
-	// The backup archive inventory (backup_archive_sync.go)
+	// The backup archive inventory (internal/backuparchive.Client)
 	ListStorageConfigs(ctx context.Context) ([]proxmox.StorageConfig, error)
 	GetStorageContentByType(ctx context.Context, node, storage, content string) ([]proxmox.StorageContent, error)
 	GetEffectivePermissions(ctx context.Context) (proxmox.AccessPermissions, error)
@@ -369,10 +361,12 @@ type Syncer struct {
 	smbiosSyncInFlight   atomic.Bool // re-entrancy guard for SyncAllGuestSmbios
 	osTypeSyncInFlight   atomic.Bool // re-entrancy guard for SyncAllGuestOSTypes
 	nodePressureInFlight atomic.Bool // re-entrancy guard for SyncAllNodePressure
-	// re-entrancy guard for SyncAllBackupArchives, and the trigger a finished
-	// backup, prune or volume delete fires (noteFinishedTask); nil fires none
+	// re-entrancy guard for SyncAllBackupArchives, the trigger a finished
+	// backup, prune or volume delete fires (noteFinishedTask; nil fires none),
+	// and the process's archive inventory (nil runs no pass)
 	backupArchiveSyncInFlight atomic.Bool
 	backupArchiveTrigger      *InventoryTrigger
+	backupArchives            *backuparchive.Inventory
 	disk                      diskCarry               // VMs' last reported disk counters
 	resourceStatus            sync.Map                // cluster ID → map[int32]string: each guest's status at the last fast tick
 	resourceUnknownSince      sync.Map                // cluster ID → map[int32]time.Time: since when each guest is listed "unknown"

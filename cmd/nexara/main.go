@@ -520,6 +520,10 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 	// wiring (InventoryTrigger's comment says why that matters elsewhere).
 	backupArchiveTrigger := collector.NewInventoryTrigger()
 	syncer.SetBackupArchiveTrigger(backupArchiveTrigger)
+	// The inventory an operator's Refresh shares, so a pass the trigger asks
+	// for never overlaps one a Refresh in this process is making. Another
+	// replica's Refresh can still overlap it; the next pass heals that.
+	syncer.SetBackupArchiveInventory(application.BackupArchives)
 
 	runWithLeaderRetry(ctx, application.Pool, "collector", logger, func(ctx context.Context) {
 		syncer.ForgetOutages()

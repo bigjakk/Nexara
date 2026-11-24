@@ -23,6 +23,8 @@ var bannedConstructors = map[string]map[string]bool{
 	"github.com/bigjakk/nexara/internal/reports":       {"NewGenerator": true},
 	"github.com/bigjakk/nexara/internal/events":        {"NewPublisher": true},
 	"github.com/bigjakk/nexara/internal/proxmox":       {"NewClientCache": true},
+	// A second inventory would let two passes over a cluster overlap.
+	"github.com/bigjakk/nexara/internal/backuparchive": {"NewInventory": true},
 }
 
 // guardedDirs are the trees that must not construct domain services. Engine

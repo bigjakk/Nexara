@@ -12,10 +12,9 @@ import (
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
-// The archive inventory the collector keeps of the backups Proxmox VE lists
-// on each backup storage (pve_backup_archives, internal/collector/
-// backup_archive_sync.go): a guest's Backups tab, and the Backup page's
-// Proxmox VE tab.
+// The archive inventory of the backups Proxmox VE lists on each backup storage
+// (pve_backup_archives, kept by internal/backuparchive): a guest's Backups tab,
+// and the Backup page's Proxmox VE tab.
 
 // pveArchive is one archive as the API answers it.
 type pveArchive struct {

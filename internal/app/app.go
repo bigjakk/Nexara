@@ -38,6 +38,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/auth"
+	"github.com/bigjakk/nexara/internal/backuparchive"
 	"github.com/bigjakk/nexara/internal/config"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/drs"
@@ -90,6 +91,9 @@ type App struct {
 	VirtioWin      *virtiowin.Engine
 	GuestTools     *guesttools.Engine
 	NodeMemory     *nodememory.Reader
+	// BackupArchives is the one archive inventory: the collector's passes and
+	// an operator's Refresh share it, so passes over a cluster never overlap.
+	BackupArchives *backuparchive.Inventory
 }
 
 // New builds every singleton in dependency order. shutdownCtx is the
@@ -187,6 +191,7 @@ func New(shutdownCtx context.Context, cfg *config.Config, pool *pgxpool.Pool, rd
 		a.NodeMemory = nodememory.NewReader(func(ctx context.Context, clusterID uuid.UUID, nodeName, command string) (*sshpkg.ExecResult, error) {
 			return rolling.RunNodeCommandLimited(ctx, queries, encKey, clusterID, nodeName, command, nodememory.MaxOutput)
 		}, a.Queries, cfg.NodeMemoryReadInterval, logger.With("component", "node-memory"), a.EventPub)
+		a.BackupArchives = backuparchive.NewInventory(shutdownCtx, a.Queries, a.EventPub, logger.With("component", "backup-archives"))
 
 		// Nil-safe on every setter; a keyless or DB-less install simply leaves
 		// the engines building clients per call.
