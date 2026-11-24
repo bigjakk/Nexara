@@ -14,6 +14,16 @@ import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
 import { formatExactDateTime } from "@/lib/format";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  useBackupArchiveConfig,
   useBackupArchiveNotes,
   useDeleteBackupArchive,
   useSetBackupArchiveProtected,
@@ -53,12 +63,22 @@ export function ArchiveRowActions({
   const { hasPermission } = usePermissions();
   const canManage = hasPermission("manage", "backup");
   const canDelete = hasPermission("delete", "backup");
+  // A backup's configuration is its guest's: the server asks view on the
+  // guest's kind, and on both for a backup of no known kind.
+  const canShowConfig = (
+    archive.guest_type === "qemu"
+      ? ["vm"]
+      : archive.guest_type === "lxc"
+        ? ["container"]
+        : ["vm", "container"]
+  ).every((kind) => hasPermission("view", kind));
   const [deleting, setDeleting] = useState<PVEBackupArchive | null>(null);
   const [editingNotes, setEditingNotes] = useState(false);
+  const [showingConfig, setShowingConfig] = useState(false);
   const protect = useSetBackupArchiveProtected();
   const remove = useDeleteBackupArchive();
 
-  if (!canManage && !canDelete) return null;
+  if (!canManage && !canDelete && !canShowConfig) return null;
   if (!readable) {
     return (
       <span
@@ -101,7 +121,7 @@ export function ArchiveRowActions({
           </Button>
         </span>
       )}
-      {canManage && (
+      {(canManage || canShowConfig) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -115,26 +135,39 @@ export function ArchiveRowActions({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onSelect={() => {
-                setEditingNotes(true);
-              }}
-            >
-              {t("pveArchiveEditNotes")}
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={protect.isPending}
-              onSelect={() => {
-                protect.mutate({
-                  ref: refOf(archive),
-                  protected: !archive.protected,
-                });
-              }}
-            >
-              {archive.protected
-                ? t("pveArchiveUnprotect")
-                : t("pveArchiveProtect")}
-            </DropdownMenuItem>
+            {canShowConfig && (
+              <DropdownMenuItem
+                onSelect={() => {
+                  setShowingConfig(true);
+                }}
+              >
+                {t("pveArchiveShowConfig")}
+              </DropdownMenuItem>
+            )}
+            {canManage && (
+              <DropdownMenuItem
+                onSelect={() => {
+                  setEditingNotes(true);
+                }}
+              >
+                {t("pveArchiveEditNotes")}
+              </DropdownMenuItem>
+            )}
+            {canManage && (
+              <DropdownMenuItem
+                disabled={protect.isPending}
+                onSelect={() => {
+                  protect.mutate({
+                    ref: refOf(archive),
+                    protected: !archive.protected,
+                  });
+                }}
+              >
+                {archive.protected
+                  ? t("pveArchiveUnprotect")
+                  : t("pveArchiveProtect")}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -154,6 +187,14 @@ export function ArchiveRowActions({
           })
         }
       />
+      {showingConfig && (
+        <ArchiveConfigDialog
+          archive={archive}
+          onClose={() => {
+            setShowingConfig(false);
+          }}
+        />
+      )}
       {editingNotes && (
         <ArchiveNotesDialog
           archive={archive}
@@ -163,6 +204,53 @@ export function ArchiveRowActions({
         />
       )}
     </div>
+  );
+}
+
+/** The guest configuration a backup holds, read-only. */
+function ArchiveConfigDialog({
+  archive,
+  onClose,
+}: {
+  archive: PVEBackupArchive;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("backup");
+  const config = useBackupArchiveConfig(refOf(archive));
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{t("pveArchiveConfigTitle")}</DialogTitle>
+          <DialogDescription>
+            {t("pveArchiveConfigDescription", {
+              file: archive.volid.split("/").pop() ?? archive.volid,
+            })}
+          </DialogDescription>
+        </DialogHeader>
+        {config.isLoading ? (
+          <Skeleton className="h-40 w-full" />
+        ) : config.isError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {describeError(config.error)}
+          </p>
+        ) : (
+          <pre className="max-h-[60vh] overflow-auto whitespace-pre rounded-md bg-muted p-3 font-mono text-xs">
+            {config.data?.config}
+          </pre>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t("common:close")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

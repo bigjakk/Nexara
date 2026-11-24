@@ -41,9 +41,15 @@ async function fromMenu(user: User, item: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  grantPermissions("manage:backup", "delete:backup");
+  grantPermissions("manage:backup", "delete:backup", "view:vm");
   vi.mocked(apiClient.list).mockResolvedValue([]);
-  vi.mocked(apiClient.get).mockResolvedValue({ notes: NOTE });
+  vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
+    Promise.resolve(
+      String(path).includes("/config?")
+        ? { config: "name: linux07" }
+        : { notes: NOTE },
+    ),
+  );
   vi.mocked(apiClient.put).mockResolvedValue({ status: "ok" });
   vi.mocked(apiClient.delete).mockResolvedValue({ upid: "UPID:pve-01:1" });
 });
@@ -102,6 +108,18 @@ describe("ArchiveRowActions", () => {
         );
       },
     },
+    {
+      action: "Show configuration",
+      run: async (user: User) => {
+        await fromMenu(user, "Show configuration");
+        await screen.findByText("name: linux07");
+      },
+      sent: () => {
+        expect(apiClient.get).toHaveBeenCalledWith(
+          `/api/v1/clusters/c1/backup-archives/config?${new URLSearchParams(REF).toString()}`,
+        );
+      },
+    },
   ])("$action sends the archive as the routes name it", async (row) => {
     const user = setupUser();
     renderWithProviders(<ArchiveRowActions archive={ARCHIVE} readable />);
@@ -110,7 +128,8 @@ describe("ArchiveRowActions", () => {
   });
 
   // Restore, the note and protection take manage:backup, a delete
-  // delete:backup; a protected archive cannot be deleted until it is not.
+  // delete:backup, and the configuration view on the guest's kind; a
+  // protected archive cannot be deleted until it is not.
   it.each([
     {
       grants: ["manage:backup", "delete:backup"],
@@ -121,23 +140,46 @@ describe("ArchiveRowActions", () => {
       grants: ["manage:backup"],
       archive: ARCHIVE,
       shown: { Restore: true, "More actions": true },
+      menu: ["Edit notes", "Protect"],
     },
     {
       grants: ["delete:backup"],
       archive: ARCHIVE,
       shown: { "Delete archive": true },
     },
-  ])("with $grants it offers $shown", ({ grants, archive, shown }) => {
-    grantPermissions(...grants);
-    renderWithProviders(<ArchiveRowActions archive={archive} readable />);
-    for (const name of ["Restore", "Delete archive", "More actions"]) {
-      const button = screen.queryByRole("button", { name });
-      const enabled = (shown as Record<string, boolean | undefined>)[name];
-      if (enabled === undefined) {
-        expect(button).not.toBeInTheDocument();
-      } else {
-        expect(button?.hasAttribute("disabled")).toBe(!enabled);
+    {
+      grants: ["view:vm"],
+      archive: ARCHIVE,
+      shown: { "More actions": true },
+      menu: ["Show configuration"],
+    },
+  ] as {
+    grants: string[];
+    archive: PVEBackupArchive;
+    shown: Record<string, boolean>;
+    menu?: string[];
+  }[])(
+    "with $grants it offers $shown",
+    async ({ grants, archive, shown, menu }) => {
+      grantPermissions(...grants);
+      renderWithProviders(<ArchiveRowActions archive={archive} readable />);
+      for (const name of ["Restore", "Delete archive", "More actions"]) {
+        const button = screen.queryByRole("button", { name });
+        const enabled = shown[name];
+        if (enabled === undefined) {
+          expect(button).not.toBeInTheDocument();
+        } else {
+          expect(button?.hasAttribute("disabled")).toBe(!enabled);
+        }
       }
-    }
-  });
+      if (menu) {
+        await setupUser().click(
+          screen.getByRole("button", { name: "More actions" }),
+        );
+        expect(
+          screen.getAllByRole("menuitem").map((item) => item.textContent),
+        ).toEqual(menu);
+      }
+    },
+  );
 });

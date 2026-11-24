@@ -887,6 +887,19 @@ export function useBackupArchiveNotes(ref: BackupArchiveRef) {
   });
 }
 
+/** The guest configuration a backup holds, read from Proxmox each time it opens. */
+export function useBackupArchiveConfig(ref: BackupArchiveRef) {
+  return useQuery({
+    queryKey: ["backup-archive-config", ref.clusterId, ref.node, ref.volid],
+    queryFn: () =>
+      apiClient.get<{ config: string }>(
+        apiPath`/api/v1/clusters/${ref.clusterId}/backup-archives/config?${queryParams({ volid: ref.volid, node: ref.node })}`,
+      ),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 export function useUpdateBackupArchiveNotes() {
   const queryClient = useQueryClient();
   return useMutation({
