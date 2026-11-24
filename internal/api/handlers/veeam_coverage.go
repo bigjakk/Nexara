@@ -298,6 +298,10 @@ type veeamGuestRestorePointRow struct {
 	SizeBytes     int64     `json:"size_bytes"`
 	SupportsFLR   bool      `json:"supports_flr"`
 	ObjectName    string    `json:"object_name"`
+	// BackupName is the Veeam backup the point sits in, and RepositoryName
+	// where that backup is stored; both empty until the backup is listed.
+	BackupName     string `json:"backup_name"`
+	RepositoryName string `json:"repository_name"`
 }
 
 // maxVeeamGuestRestorePoints bounds the history one guest's card renders. A
@@ -373,16 +377,18 @@ func (h *VeeamHandler) GetGuestVeeamProtection(c fiber.Ctx, p *apischema.Params)
 	// meanings in one function.
 	for _, point := range points {
 		resp.RestorePoints = append(resp.RestorePoints, veeamGuestRestorePointRow{
-			ID:            point.ID,
-			VeeamID:       point.VeeamID,
-			Name:          point.Name,
-			PointType:     point.PointType,
-			MalwareStatus: point.MalwareStatus,
-			GuestOSFamily: point.GuestOsFamily,
-			CreationTime:  point.CreationTime,
-			SizeBytes:     point.SizeBytes,
-			SupportsFLR:   point.SupportsFlr,
-			ObjectName:    point.ObjectName,
+			ID:             point.ID,
+			VeeamID:        point.VeeamID,
+			Name:           point.Name,
+			PointType:      point.PointType,
+			MalwareStatus:  point.MalwareStatus,
+			GuestOSFamily:  point.GuestOsFamily,
+			CreationTime:   point.CreationTime,
+			SizeBytes:      point.SizeBytes,
+			SupportsFLR:    point.SupportsFlr,
+			ObjectName:     point.ObjectName,
+			BackupName:     point.BackupName,
+			RepositoryName: point.RepositoryName,
 		})
 	}
 

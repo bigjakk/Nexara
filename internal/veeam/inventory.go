@@ -224,6 +224,25 @@ func (c *Client) BackupObjects(ctx context.Context) ([]BackupObject, error) {
 	return listPaged[BackupObject](ctx, c, "/api/v1/backupObjects", nil, maxInventoryRows)
 }
 
+// Backup is one row from GET /api/v1/backups: what one job wrote to one
+// repository. A restore point's BackupID resolves here (a backup object's does
+// not), so it names the backup a point sits in.
+type Backup struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	JobID          string `json:"jobId"`
+	JobType        string `json:"jobType"`
+	PlatformName   string `json:"platformName"`
+	RepositoryID   string `json:"repositoryId"`
+	RepositoryName string `json:"repositoryName"`
+}
+
+// Backups lists every backup on the server, whatever its platform: a backup
+// copy job's backup of Proxmox points reports platformName "CustomPlatform".
+func (c *Client) Backups(ctx context.Context) ([]Backup, error) {
+	return listPaged[Backup](ctx, c, "/api/v1/backups", nil, maxInventoryRows)
+}
+
 // RestorePoint is one recoverable point in time for a backup object.
 type RestorePoint struct {
 	ID           string `json:"id"`

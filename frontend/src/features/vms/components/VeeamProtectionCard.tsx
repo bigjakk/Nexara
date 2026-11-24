@@ -225,15 +225,14 @@ export function VeeamProtectionCard({
             <TableHeader>
               <TableRow>
                 <TableHead>Created</TableHead>
-                <TableHead>Type</TableHead>
                 {/*
-                  No "Backup" column. The collector folds Veeam's listing to
-                  one backup object per guest, so the object name is just the
-                  guest's own — a column repeating "linux03" on every row
-                  under a header promising to say which job produced the
-                  point. The point's backup id is a bare UUID and no more
-                  use. Better to omit it than to imply an answer.
+                  The backup the point sits in, from Veeam's backups listing
+                  (the backup object's name is just the guest's own). A guest
+                  in a job and in a backup copy of it has two points per run
+                  with the same time, and this is what tells them apart.
                 */}
+                <TableHead>Backup</TableHead>
+                <TableHead className="hidden sm:table-cell">Type</TableHead>
                 <TableHead>Malware</TableHead>
                 <TableHead className="text-right">Size</TableHead>
               </TableRow>
@@ -244,7 +243,21 @@ export function VeeamProtectionCard({
                   <TableCell className="whitespace-nowrap tabular-nums">
                     <DateTime value={point.creation_time} fallback="Never" />
                   </TableCell>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell>
+                    {point.backup_name || (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                    {point.backup_name !== "" &&
+                      point.repository_name !== "" && (
+                        <>
+                          {" "}
+                          <span className="text-muted-foreground">
+                            on {point.repository_name}
+                          </span>
+                        </>
+                      )}
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground sm:table-cell">
                     {point.point_type || "—"}
                   </TableCell>
                   <TableCell>

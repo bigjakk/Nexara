@@ -5,7 +5,10 @@ import { renderWithProviders } from "@/test/test-utils";
 import { SHOW_MORE_FIRST } from "@/hooks/useShowMore";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { VeeamProtectionCard } from "./VeeamProtectionCard";
-import type { VeeamGuestProtection } from "@/features/backup/types/backup";
+import type {
+  VeeamGuestProtection,
+  VeeamGuestRestorePoint,
+} from "@/features/backup/types/backup";
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
@@ -29,6 +32,27 @@ function protection(
     match_method: "smbios",
     last_run_failed: false,
     restore_points: [],
+    ...over,
+  };
+}
+
+function point(
+  i: number,
+  over: Partial<VeeamGuestRestorePoint> = {},
+): VeeamGuestRestorePoint {
+  return {
+    id: `rp${String(i)}`,
+    veeam_id: `v${String(i)}`,
+    name: "linux03",
+    point_type: "Increment",
+    malware_status: "Clean",
+    guest_os_family: "Linux",
+    creation_time: `2026-08-${String(27 - i)}T02:00:00Z`,
+    size_bytes: 1024,
+    supports_flr: true,
+    object_name: "linux03",
+    backup_name: "Daily-Backup-Win",
+    repository_name: "repo-nas-01",
     ...over,
   };
 }
@@ -114,18 +138,7 @@ describe("VeeamProtectionCard", () => {
     mockedGet.mockResolvedValue(
       protection({
         restore_point_count: 30,
-        restore_points: Array.from({ length: fetched }, (_, i) => ({
-          id: `rp${String(i)}`,
-          veeam_id: `v${String(i)}`,
-          name: "linux03",
-          point_type: "Increment",
-          malware_status: "Clean",
-          guest_os_family: "Linux",
-          creation_time: `2026-08-${String(27 - i)}T02:00:00Z`,
-          size_bytes: 1024,
-          supports_flr: true,
-          object_name: "linux03",
-        })),
+        restore_points: Array.from({ length: fetched }, (_, i) => point(i)),
       }),
     );
     renderWithProviders(<VeeamProtectionCard clusterId={CLUSTER} vmId={VM} />);
@@ -139,6 +152,29 @@ describe("VeeamProtectionCard", () => {
     expect(
       screen.getByText(`Showing the newest ${String(fetched)} of 30.`),
     ).toBeInTheDocument();
+  });
+
+  // A guest in a job and in a backup copy of it has two points per run with
+  // the same time; the backup they sit in is what tells them apart.
+  it("names the backup each restore point is in", async () => {
+    mockedGet.mockResolvedValue(
+      protection({
+        restore_points: [
+          point(0),
+          point(1, {
+            creation_time: point(0).creation_time,
+            backup_name: "Backup-Copy-01",
+            repository_name: "example-bucket",
+          }),
+        ],
+      }),
+    );
+    renderWithProviders(<VeeamProtectionCard clusterId={CLUSTER} vmId={VM} />);
+
+    expect(await screen.findByText("Daily-Backup-Win")).toBeInTheDocument();
+    expect(screen.getByText("Backup-Copy-01").closest("td")).toHaveTextContent(
+      "Backup-Copy-01 on example-bucket",
+    );
   });
 
   it("surfaces a malware verdict on the newest point", async () => {

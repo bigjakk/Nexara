@@ -1487,6 +1487,14 @@ type UserRole struct {
 	CreatedAt time.Time   `json:"created_at"`
 }
 
+type VeeamBackup struct {
+	VeeamServerID  uuid.UUID `json:"veeam_server_id"`
+	VeeamID        uuid.UUID `json:"veeam_id"`
+	Name           string    `json:"name"`
+	RepositoryName string    `json:"repository_name"`
+	LastSeenAt     time.Time `json:"last_seen_at"`
+}
+
 type VeeamBackupObject struct {
 	ID            uuid.UUID `json:"id"`
 	VeeamServerID uuid.UUID `json:"veeam_server_id"`

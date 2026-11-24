@@ -310,6 +310,25 @@ DELETE FROM veeam_backup_objects
 WHERE veeam_server_id = $1
   AND last_seen_at < now() - make_interval(secs => @grace_seconds::int);
 
+-- name: UpsertVeeamBackup :exec
+-- One of Veeam's backups, for the name a restore point's backup_id resolves to.
+INSERT INTO veeam_backups (veeam_server_id, veeam_id, name, repository_name, last_seen_at)
+VALUES (@veeam_server_id, @veeam_id, @name, @repository_name, now())
+ON CONFLICT (veeam_server_id, veeam_id)
+DO UPDATE SET
+    name = EXCLUDED.name,
+    repository_name = EXCLUDED.repository_name,
+    last_seen_at = now();
+
+-- name: CountVeeamBackupsByServer :one
+SELECT count(*) FROM veeam_backups WHERE veeam_server_id = $1;
+
+-- name: DeleteStaleVeeamBackups :exec
+-- Grace-windowed on the DB clock, as DeleteStaleVeeamBackupObjects.
+DELETE FROM veeam_backups
+WHERE veeam_server_id = $1
+  AND last_seen_at < now() - make_interval(secs => @grace_seconds::int);
+
 -- name: UpsertVeeamRestorePoint :exec
 INSERT INTO veeam_restore_points (
     veeam_server_id, backup_object_id, veeam_id, name, point_type,
@@ -1047,7 +1066,8 @@ CROSS JOIN totals t
 LEFT JOIN newest n ON true;
 
 -- ListVeeamRestorePointsForGuest is the guest's recovery history across every
--- backup it appears in, newest first.
+-- backup it appears in, newest first, each point with the backup it sits in.
+-- A point whose backup is not (yet) listed reads an empty backup_name.
 -- name: ListVeeamRestorePointsForGuest :many
 SELECT
     rp.id,
@@ -1059,12 +1079,19 @@ SELECT
     rp.creation_time,
     rp.size_bytes,
     rp.supports_flr,
-    o.name AS object_name
+    o.name AS object_name,
+    COALESCE(b.name, '')::text            AS backup_name,
+    COALESCE(b.repository_name, '')::text AS repository_name
 FROM veeam_restore_points rp
 JOIN veeam_backup_objects o ON o.id = rp.backup_object_id
+LEFT JOIN veeam_backups b
+  ON b.veeam_server_id = rp.veeam_server_id
+ AND b.veeam_id = rp.backup_id
 WHERE o.cluster_id = @cluster_id::uuid
   AND o.vmid = @vmid::int
-ORDER BY rp.creation_time DESC
+-- A job's point and its copy's share a creation time: the backup's name puts
+-- the pair in the same order on every read, and in or out of the LIMIT together.
+ORDER BY rp.creation_time DESC, b.name, rp.id
 LIMIT @row_limit::int;
 
 -- ---------------------------------------------------------------------------

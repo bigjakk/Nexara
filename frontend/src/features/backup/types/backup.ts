@@ -802,8 +802,12 @@ export interface VeeamGuestRestorePoint {
   creation_time: string;
   size_bytes: number;
   supports_flr: boolean;
-  /** Which backup this point belongs to — a guest appears in several. */
+  /** The guest's own name in Veeam, the same on every point. */
   object_name: string;
+  /** The Veeam backup the point sits in; "" until that backup is listed. */
+  backup_name: string;
+  /** Where that backup is stored; "" when not known. */
+  repository_name: string;
 }
 
 export interface VeeamRestorePoint {

@@ -176,6 +176,17 @@ func (q *Queries) CorrelateVeeamBackupObjects(ctx context.Context, veeamServerID
 	return result.RowsAffected(), nil
 }
 
+const countVeeamBackupsByServer = `-- name: CountVeeamBackupsByServer :one
+SELECT count(*) FROM veeam_backups WHERE veeam_server_id = $1
+`
+
+func (q *Queries) CountVeeamBackupsByServer(ctx context.Context, veeamServerID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countVeeamBackupsByServer, veeamServerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countVeeamJobsByServer = `-- name: CountVeeamJobsByServer :one
 SELECT count(*) FROM veeam_jobs WHERE veeam_server_id = $1
 `
@@ -270,6 +281,23 @@ type DeleteStaleVeeamBackupObjectsParams struct {
 // look stale. The grace window absorbs a momentary non-observation on top.
 func (q *Queries) DeleteStaleVeeamBackupObjects(ctx context.Context, arg DeleteStaleVeeamBackupObjectsParams) error {
 	_, err := q.db.Exec(ctx, deleteStaleVeeamBackupObjects, arg.VeeamServerID, arg.GraceSeconds)
+	return err
+}
+
+const deleteStaleVeeamBackups = `-- name: DeleteStaleVeeamBackups :exec
+DELETE FROM veeam_backups
+WHERE veeam_server_id = $1
+  AND last_seen_at < now() - make_interval(secs => $2::int)
+`
+
+type DeleteStaleVeeamBackupsParams struct {
+	VeeamServerID uuid.UUID `json:"veeam_server_id"`
+	GraceSeconds  int32     `json:"grace_seconds"`
+}
+
+// Grace-windowed on the DB clock, as DeleteStaleVeeamBackupObjects.
+func (q *Queries) DeleteStaleVeeamBackups(ctx context.Context, arg DeleteStaleVeeamBackupsParams) error {
+	_, err := q.db.Exec(ctx, deleteStaleVeeamBackups, arg.VeeamServerID, arg.GraceSeconds)
 	return err
 }
 
@@ -1921,12 +1949,17 @@ SELECT
     rp.creation_time,
     rp.size_bytes,
     rp.supports_flr,
-    o.name AS object_name
+    o.name AS object_name,
+    COALESCE(b.name, '')::text            AS backup_name,
+    COALESCE(b.repository_name, '')::text AS repository_name
 FROM veeam_restore_points rp
 JOIN veeam_backup_objects o ON o.id = rp.backup_object_id
+LEFT JOIN veeam_backups b
+  ON b.veeam_server_id = rp.veeam_server_id
+ AND b.veeam_id = rp.backup_id
 WHERE o.cluster_id = $1::uuid
   AND o.vmid = $2::int
-ORDER BY rp.creation_time DESC
+ORDER BY rp.creation_time DESC, b.name, rp.id
 LIMIT $3::int
 `
 
@@ -1937,20 +1970,25 @@ type ListVeeamRestorePointsForGuestParams struct {
 }
 
 type ListVeeamRestorePointsForGuestRow struct {
-	ID            uuid.UUID `json:"id"`
-	VeeamID       uuid.UUID `json:"veeam_id"`
-	Name          string    `json:"name"`
-	PointType     string    `json:"point_type"`
-	MalwareStatus string    `json:"malware_status"`
-	GuestOsFamily string    `json:"guest_os_family"`
-	CreationTime  time.Time `json:"creation_time"`
-	SizeBytes     int64     `json:"size_bytes"`
-	SupportsFlr   bool      `json:"supports_flr"`
-	ObjectName    string    `json:"object_name"`
+	ID             uuid.UUID `json:"id"`
+	VeeamID        uuid.UUID `json:"veeam_id"`
+	Name           string    `json:"name"`
+	PointType      string    `json:"point_type"`
+	MalwareStatus  string    `json:"malware_status"`
+	GuestOsFamily  string    `json:"guest_os_family"`
+	CreationTime   time.Time `json:"creation_time"`
+	SizeBytes      int64     `json:"size_bytes"`
+	SupportsFlr    bool      `json:"supports_flr"`
+	ObjectName     string    `json:"object_name"`
+	BackupName     string    `json:"backup_name"`
+	RepositoryName string    `json:"repository_name"`
 }
 
 // ListVeeamRestorePointsForGuest is the guest's recovery history across every
-// backup it appears in, newest first.
+// backup it appears in, newest first, each point with the backup it sits in.
+// A point whose backup is not (yet) listed reads an empty backup_name.
+// A job's point and its copy's share a creation time: the backup's name puts
+// the pair in the same order on every read, and in or out of the LIMIT together.
 func (q *Queries) ListVeeamRestorePointsForGuest(ctx context.Context, arg ListVeeamRestorePointsForGuestParams) ([]ListVeeamRestorePointsForGuestRow, error) {
 	rows, err := q.db.Query(ctx, listVeeamRestorePointsForGuest, arg.ClusterID, arg.Vmid, arg.RowLimit)
 	if err != nil {
@@ -1971,6 +2009,8 @@ func (q *Queries) ListVeeamRestorePointsForGuest(ctx context.Context, arg ListVe
 			&i.SizeBytes,
 			&i.SupportsFlr,
 			&i.ObjectName,
+			&i.BackupName,
+			&i.RepositoryName,
 		); err != nil {
 			return nil, err
 		}
@@ -2716,6 +2756,34 @@ func (q *Queries) UpdateVeeamServer(ctx context.Context, arg UpdateVeeamServerPa
 		&i.SessionsSyncedAt,
 	)
 	return i, err
+}
+
+const upsertVeeamBackup = `-- name: UpsertVeeamBackup :exec
+INSERT INTO veeam_backups (veeam_server_id, veeam_id, name, repository_name, last_seen_at)
+VALUES ($1, $2, $3, $4, now())
+ON CONFLICT (veeam_server_id, veeam_id)
+DO UPDATE SET
+    name = EXCLUDED.name,
+    repository_name = EXCLUDED.repository_name,
+    last_seen_at = now()
+`
+
+type UpsertVeeamBackupParams struct {
+	VeeamServerID  uuid.UUID `json:"veeam_server_id"`
+	VeeamID        uuid.UUID `json:"veeam_id"`
+	Name           string    `json:"name"`
+	RepositoryName string    `json:"repository_name"`
+}
+
+// One of Veeam's backups, for the name a restore point's backup_id resolves to.
+func (q *Queries) UpsertVeeamBackup(ctx context.Context, arg UpsertVeeamBackupParams) error {
+	_, err := q.db.Exec(ctx, upsertVeeamBackup,
+		arg.VeeamServerID,
+		arg.VeeamID,
+		arg.Name,
+		arg.RepositoryName,
+	)
+	return err
 }
 
 const upsertVeeamBackupObject = `-- name: UpsertVeeamBackupObject :one

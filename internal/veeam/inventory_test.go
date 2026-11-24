@@ -270,6 +270,44 @@ func TestRestorePointsForObject(t *testing.T) {
 	}
 }
 
+// A restore point's backupId resolves into /backups (a backup object's does
+// not), which is what names the backup each point sits in. The capture's
+// backup copy job reports a non-Proxmox platform, so the listing is kept whole.
+func TestBackups_NameEveryRestorePointsBackup(t *testing.T) {
+	t.Parallel()
+	f, srv := newFakeVBR(t)
+	const objectID = "3aad74b4-8013-4b41-b266-d21b6d88cc21"
+	f.serveFixtureList("/api/v1/backups", "backups_list.json")
+	f.serveFixtureList("/api/v1/backupObjects/"+objectID+"/restorePoints", "restorepoints_list.json")
+	c := newTestClient(t, srv, "administrator")
+
+	backups, err := c.Backups(context.Background())
+	if err != nil {
+		t.Fatalf("Backups: %v", err)
+	}
+	byID := map[string]Backup{}
+	for _, b := range backups {
+		byID[b.ID] = b
+	}
+	points, err := c.RestorePointsForObject(context.Background(), objectID)
+	if err != nil {
+		t.Fatalf("RestorePointsForObject: %v", err)
+	}
+	var inACopy int
+	for _, p := range points {
+		b, ok := byID[p.BackupID]
+		if !ok || b.Name == "" || b.RepositoryName == "" {
+			t.Fatalf("point %s: backup %q is not listed with a name and repository", p.ID, p.BackupID)
+		}
+		if b.JobType == "BackupCopy" && b.PlatformName != ProxmoxPlatformName {
+			inACopy++
+		}
+	}
+	if inACopy == 0 {
+		t.Error("no point sits in a non-Proxmox backup copy; the capture no longer shows why every platform is kept")
+	}
+}
+
 func TestRestorePointsForObject_RejectsEmptyID(t *testing.T) {
 	_, srv := newFakeVBR(t)
 	c := newTestClient(t, srv, "administrator")

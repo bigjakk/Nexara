@@ -559,6 +559,7 @@ type Querier interface {
 	// How many accounts are bound to an identity of this issuer: the accounts a change of
 	// a configuration's issuer would leave refused at sign-in.
 	CountUsersLinkedToIssuer(ctx context.Context, oidcIssuer string) (int64, error)
+	CountVeeamBackupsByServer(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
 	// How many jobs are stored for this server, for the empty-listing sweep guard.
 	//
 	// Its own query rather than len(ListVeeamJobsByServer): that listing carries a
@@ -850,6 +851,8 @@ type Querier interface {
 	// second behind the Nexara container cannot make rows this very pass wrote
 	// look stale. The grace window absorbs a momentary non-observation on top.
 	DeleteStaleVeeamBackupObjects(ctx context.Context, arg DeleteStaleVeeamBackupObjectsParams) error
+	// Grace-windowed on the DB clock, as DeleteStaleVeeamBackupObjects.
+	DeleteStaleVeeamBackups(ctx context.Context, arg DeleteStaleVeeamBackupsParams) error
 	// DeleteStaleVeeamInfrastructure prunes rows Veeam has stopped reporting.
 	//
 	// An ordinary grace-windowed sweep, deliberately WITHOUT the empty-listing
@@ -2924,7 +2927,10 @@ type Querier interface {
 	ListVeeamRepositoriesByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamRepository, error)
 	ListVeeamRestorePointsByObject(ctx context.Context, backupObjectID uuid.UUID) ([]VeeamRestorePoint, error)
 	// ListVeeamRestorePointsForGuest is the guest's recovery history across every
-	// backup it appears in, newest first.
+	// backup it appears in, newest first, each point with the backup it sits in.
+	// A point whose backup is not (yet) listed reads an empty backup_name.
+	// A job's point and its copy's share a creation time: the backup's name puts
+	// the pair in the same order on every read, and in or out of the LIMIT together.
 	ListVeeamRestorePointsForGuest(ctx context.Context, arg ListVeeamRestorePointsForGuestParams) ([]ListVeeamRestorePointsForGuestRow, error)
 	ListVeeamServers(ctx context.Context) ([]VeeamServer, error)
 	// Scoped in SQL, not in Go, because of the LIMIT: filtering after the limit
@@ -3803,6 +3809,8 @@ type Querier interface {
 	// "running" status (migrations/000143); a change to it alone is not a status
 	// change and records nothing there.
 	UpsertVM(ctx context.Context, arg UpsertVMParams) (Vm, error)
+	// One of Veeam's backups, for the name a restore point's backup_id resolves to.
+	UpsertVeeamBackup(ctx context.Context, arg UpsertVeeamBackupParams) error
 	UpsertVeeamBackupObject(ctx context.Context, arg UpsertVeeamBackupObjectParams) (VeeamBackupObject, error)
 	// Writes the session a start or stop returned inline, immediately.
 	//

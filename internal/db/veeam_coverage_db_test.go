@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -270,6 +271,41 @@ func TestVeeamCoverageQueries(t *testing.T) {
 	}
 	if cleared.MatchMethod != "none" || cleared.ManualGuestKey != "" || cleared.ClusterID.Valid {
 		t.Errorf("cleared = %+v, want an unmapped row with no key", cleared)
+	}
+
+	// --- each point names the backup it sits in -----------------------------
+	//
+	// A job's point and its backup copy's share a creation time. The backup
+	// tells them apart and orders them; a point whose backup is not listed
+	// reads no name. Seeded last, so the counts above stay as they were.
+	job, backupCopy := uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO veeam_backups (veeam_server_id, veeam_id, name, repository_name)
+		 VALUES ($1, $2, 'Daily-Backup-Win', 'repo-nas-01'), ($1, $3, 'Backup-Copy-01', 'example-bucket')`,
+		vcServer, job, backupCopy); err != nil {
+		t.Fatalf("seed backups: %v", err)
+	}
+	for _, backup := range []uuid.UUID{job, backupCopy} {
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO veeam_restore_points (veeam_server_id, backup_object_id, veeam_id, creation_time, backup_id)
+			 VALUES ($1, $2, $3, $4, $5)`,
+			vcServer, daily, uuid.New(), base.Add(96*time.Hour), backup); err != nil {
+			t.Fatalf("seed a point in a backup: %v", err)
+		}
+	}
+	points, err := q.ListVeeamRestorePointsForGuest(ctx, gen.ListVeeamRestorePointsForGuestParams{
+		ClusterID: vcCluster, Vmid: 100, RowLimit: 10,
+	})
+	if err != nil {
+		t.Fatalf("ListVeeamRestorePointsForGuest: %v", err)
+	}
+	got := make([]string, 0, len(points))
+	for _, p := range points {
+		got = append(got, p.BackupName+" on "+p.RepositoryName)
+	}
+	want := []string{"Backup-Copy-01 on example-bucket", "Daily-Backup-Win on repo-nas-01", " on "}
+	if len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Errorf("newest points' backups = %q, want %q first", got, want)
 	}
 }
 

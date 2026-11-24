@@ -121,6 +121,10 @@ type VeeamSyncQueries interface {
 	UpsertVeeamBackupObject(ctx context.Context, arg db.UpsertVeeamBackupObjectParams) (db.VeeamBackupObject, error)
 	DeleteStaleVeeamBackupObjects(ctx context.Context, arg db.DeleteStaleVeeamBackupObjectsParams) error
 
+	CountVeeamBackupsByServer(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
+	UpsertVeeamBackup(ctx context.Context, arg db.UpsertVeeamBackupParams) error
+	DeleteStaleVeeamBackups(ctx context.Context, arg db.DeleteStaleVeeamBackupsParams) error
+
 	UpsertVeeamRestorePoint(ctx context.Context, arg db.UpsertVeeamRestorePointParams) error
 	PruneVeeamRestorePoints(ctx context.Context, arg db.PruneVeeamRestorePointsParams) error
 
@@ -142,6 +146,7 @@ type VeeamClient interface {
 	ProxyStates(ctx context.Context) ([]veeam.ProxyState, error)
 	ManagedServers(ctx context.Context) ([]veeam.ManagedServer, error)
 	BackupObjects(ctx context.Context) ([]veeam.BackupObject, error)
+	Backups(ctx context.Context) ([]veeam.Backup, error)
 	RestorePointsForObject(ctx context.Context, objectID string) ([]veeam.RestorePoint, error)
 	Sessions(ctx context.Context, since time.Time, limit int) ([]veeam.Session, error)
 	Session(ctx context.Context, sessionID string) (*veeam.Session, error)
@@ -421,6 +426,8 @@ func (v *VeeamSyncer) syncServerInventory(ctx context.Context, server db.VeeamSe
 	// backoff besides. It raises a warning instead, which reaches
 	// last_sync_error alongside a fresh last_sync_at: "synced, with a caveat".
 	v.syncInfrastructure(ctx, server, client, &res)
+	// An enrichment too, for the same reasons: the names restore points carry.
+	v.syncBackups(ctx, server, client, &res)
 
 	lic := v.refreshServerInfo(ctx, server, client)
 	v.recordPlatforms(ctx, server, lic, platforms)
@@ -584,6 +591,62 @@ func (v *VeeamSyncer) syncInfrastructure(ctx context.Context, server db.VeeamSer
 	// searches the clusters this server has MAPPED platforms on, and
 	// recordPlatforms has not run yet at this point in the pass. Doing it
 	// here would resolve nothing on the very first sync of a new server.
+}
+
+// syncBackups records the name and repository of each of Veeam's backups,
+// which is what tells a guest's restore points apart: a guest in a backup job
+// and in a backup copy of it has two points per run with the same creation
+// time, and only the backup they sit in differs.
+//
+// A failed read warns and keeps the names already stored. An empty read while
+// backups are on record is refused like any catalog section (shouldSweep).
+func (v *VeeamSyncer) syncBackups(ctx context.Context, server db.VeeamServer, client VeeamClient, res *passResult) {
+	backups, err := client.Backups(ctx)
+	if err != nil {
+		v.logger.Warn("veeam sync: backups unreadable",
+			"veeam_server_id", server.ID, "error", err)
+		res.warn("Veeam's backups could not be listed, so restore points may not name the backup they are in.")
+		return
+	}
+	previous, countErr := v.queries.CountVeeamBackupsByServer(ctx, server.ID)
+
+	for _, b := range backups {
+		veeamID, ok := parseUUID(b.ID)
+		if !ok {
+			v.logger.Warn("veeam sync: backup has an unparseable id",
+				"veeam_server_id", server.ID, "name", b.Name)
+			continue
+		}
+		if uErr := v.queries.UpsertVeeamBackup(ctx, db.UpsertVeeamBackupParams{
+			VeeamServerID:  server.ID,
+			VeeamID:        veeamID,
+			Name:           b.Name,
+			RepositoryName: b.RepositoryName,
+		}); uErr != nil {
+			// One row failing to store is no reason to drop the rest; its
+			// last name stays until the grace window passes.
+			v.logger.Warn("veeam sync: upserting a backup failed",
+				"veeam_server_id", server.ID, "name", b.Name, "error", uErr)
+		}
+	}
+
+	// Without the count the empty-listing guard cannot decide, so nothing is
+	// pruned this pass.
+	if countErr != nil {
+		v.logger.Warn("veeam sync: counting stored backups failed",
+			"veeam_server_id", server.ID, "error", countErr)
+		return
+	}
+	if !v.shouldSweep(server, res, "backups", len(backups), int(previous)) {
+		return
+	}
+	if err := v.queries.DeleteStaleVeeamBackups(ctx, db.DeleteStaleVeeamBackupsParams{
+		VeeamServerID: server.ID,
+		GraceSeconds:  v.sweepGraceSeconds(),
+	}); err != nil {
+		v.logger.Warn("veeam sync: pruning stale Veeam backups failed",
+			"veeam_server_id", server.ID, "error", err)
+	}
 }
 
 // Roles a Veeam-owned guest can have, matching the CHECK on

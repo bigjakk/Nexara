@@ -54,6 +54,12 @@ type fakeVeeamQueries struct {
 	staleJobs    []db.DeleteStaleVeeamJobsParams
 	staleObjects []db.DeleteStaleVeeamBackupObjectsParams
 
+	// Veeam's backups, the names restore points carry. existingBackups is
+	// what CountVeeamBackupsByServer answers.
+	backups         []db.UpsertVeeamBackupParams
+	staleBackups    []db.DeleteStaleVeeamBackupsParams
+	existingBackups int64
+
 	// existing* are what the List*ByServer calls return — what the sync
 	// compares against when deciding whether an empty listing is suspicious.
 	existingObjects []db.VeeamBackupObject
@@ -245,6 +251,26 @@ func (q *fakeVeeamQueries) DeleteStaleVeeamBackupObjects(_ context.Context, arg 
 	return nil
 }
 
+func (q *fakeVeeamQueries) CountVeeamBackupsByServer(context.Context, uuid.UUID) (int64, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.existingBackups, nil
+}
+
+func (q *fakeVeeamQueries) UpsertVeeamBackup(_ context.Context, arg db.UpsertVeeamBackupParams) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.backups = append(q.backups, arg)
+	return nil
+}
+
+func (q *fakeVeeamQueries) DeleteStaleVeeamBackups(_ context.Context, arg db.DeleteStaleVeeamBackupsParams) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.staleBackups = append(q.staleBackups, arg)
+	return nil
+}
+
 func (q *fakeVeeamQueries) UpsertVeeamRestorePoint(_ context.Context, arg db.UpsertVeeamRestorePointParams) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -349,6 +375,9 @@ type fakeVeeamClient struct {
 	managed    []veeam.ManagedServer
 	proxiesErr error
 	managedErr error
+
+	backups    []veeam.Backup
+	backupsErr error
 }
 
 func (c *fakeVeeamClient) Repositories(context.Context) ([]veeam.Repository, error) {
@@ -359,6 +388,10 @@ func (c *fakeVeeamClient) JobStates(context.Context) ([]veeam.JobState, error) {
 }
 func (c *fakeVeeamClient) BackupObjects(context.Context) ([]veeam.BackupObject, error) {
 	return c.objects, c.objectsErr
+}
+
+func (c *fakeVeeamClient) Backups(context.Context) ([]veeam.Backup, error) {
+	return c.backups, c.backupsErr
 }
 
 func (c *fakeVeeamClient) RestorePointsForObject(_ context.Context, objectID string) ([]veeam.RestorePoint, error) {
@@ -517,6 +550,12 @@ func TestVeeamSync_Inventory(t *testing.T) {
 					AllowedOperations: []string{"StartFlrRestore"}},
 			},
 		},
+		// Every backup is stored, whatever its platform: a backup copy job's
+		// backup of Proxmox points reports CustomPlatform.
+		backups: []veeam.Backup{
+			{ID: uuid.NewString(), Name: "Daily-Backup-Win", PlatformName: "Proxmox", RepositoryName: "repo-nas-01"},
+			{ID: uuid.NewString(), Name: "Backup-Copy-01", JobType: "BackupCopy", PlatformName: "CustomPlatform", RepositoryName: "example-bucket"},
+		},
 	}
 	// One Proxmox cluster on the licence labels the platform the pass found.
 	c.license = &veeam.License{}
@@ -556,9 +595,12 @@ func TestVeeamSync_Inventory(t *testing.T) {
 	if !q.restorePoints[0].SupportsFlr {
 		t.Error("SupportsFlr false despite StartFlrRestore being allowed")
 	}
+	if len(q.backups) != 2 || q.backups[1].RepositoryName != "example-bucket" {
+		t.Errorf("backups = %+v, want both, the copy's included", q.backups)
+	}
 
 	// A successful pass sweeps stale rows and clears the error.
-	if len(q.staleRepos) != 1 || len(q.staleJobs) != 1 || len(q.staleObjects) != 1 {
+	if len(q.staleRepos) != 1 || len(q.staleJobs) != 1 || len(q.staleObjects) != 1 || len(q.staleBackups) != 1 {
 		t.Error("a successful pass should sweep each section's stale rows")
 	}
 	if len(q.syncSuccesses) != 1 {
@@ -1843,6 +1885,40 @@ func TestVeeamSync_ProxyListingFailureWarnsButKeepsThePass(t *testing.T) {
 	// Veeam's own are being reported as unprotected.
 	if q.note() == "" {
 		t.Error("a failed proxy listing left no warning on the server row")
+	}
+}
+
+// The backups listing only names restore points. A failed read, or an empty one
+// while backups are on record, keeps the pass and the names already stored,
+// and says so on the server row.
+func TestVeeamSync_BackupsListingKeepsThePassAndTheNames(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"unreadable", errors.New("connection reset")},
+		{"empty while on record", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := testVeeamServer(t)
+			q := &fakeVeeamQueries{servers: []db.VeeamServer{server}, existingBackups: 3}
+			c := &fakeVeeamClient{backupsErr: tc.err}
+			syncer := newVeeamTestSyncer(t, q, c)
+
+			syncer.SyncInventory(context.Background())
+
+			if len(q.staleBackups) != 0 {
+				t.Error("pruned the stored backup names")
+			}
+			if len(q.syncSuccesses) != 1 {
+				t.Errorf("syncSuccesses = %v, want the pass to succeed", q.syncSuccesses)
+			}
+			if q.note() == "" {
+				t.Error("left no warning on the server row")
+			}
+		})
 	}
 }
 
