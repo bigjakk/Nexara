@@ -376,6 +376,21 @@ export interface BackupCoverageEntry {
   /** Every provider holding a restore point, in the order pbs, pve, veeam. */
   providers: BackupProviderId[];
   protection: BackupProtection;
+  /**
+   * Whether an enabled Proxmox VE backup job covers the guest, by Proxmox's
+   * own rule; null when the cluster's jobs could not be read.
+   */
+  in_backup_job: boolean | null;
+  /** The guest's newest backup run that ended, from a job or a one-off backup. */
+  last_run: BackupRun | null;
+  /** How many of the guest's newest runs failed, one after another. */
+  failed_runs: number;
+}
+
+/** One backup run of a guest that ended. */
+export interface BackupRun {
+  status: "completed" | "failed";
+  finished_at: string;
 }
 
 /** The Proxmox VE side of one guest's protection. */

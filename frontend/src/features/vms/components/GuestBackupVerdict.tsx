@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Play } from "lucide-react";
+import { CalendarClock, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Panel } from "@/components/page/Panel";
@@ -9,6 +9,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { ApiClientError } from "@/lib/api-client";
 import {
   useGuestBackupCoverage,
+  useGuestBackupJobs,
   useGuestPVEArchives,
 } from "@/features/backup/api/backup-queries";
 import {
@@ -16,7 +17,11 @@ import {
   type StateTone,
 } from "@/features/backup/components/StateText";
 import { storagePlaces } from "@/features/backup/lib/backup-places";
-import type { BackupCoverageEntry } from "@/features/backup/types/backup";
+import { describeSchedule } from "@/features/backup/lib/schedule";
+import type {
+  BackupCoverageEntry,
+  BackupJob,
+} from "@/features/backup/types/backup";
 import { BackupNowDialog } from "./BackupNowDialog";
 
 const TONE: Record<BackupCoverageEntry["coverage_status"], StateTone> = {
@@ -184,6 +189,9 @@ export function GuestBackupVerdict({
           )}
           {backUpNow}
         </div>
+        {entry && entry.coverage_status !== "not_eligible" && (
+          <BackupJobLine clusterId={clusterId} vmid={vmid} entry={entry} />
+        )}
         {checked && (
           <p className="mt-1.5 text-[12.5px] text-muted-foreground">
             {checked}
@@ -199,5 +207,94 @@ export function GuestBackupVerdict({
         kind={kind}
       />
     </>
+  );
+}
+
+/** A job's name as an operator knows it: its comment, else its id. */
+function jobLabel(job: BackupJob): string {
+  return job.comment?.trim() || job.id;
+}
+
+/**
+ * Which Proxmox VE backup jobs cover the guest, by Proxmox's own rule, and how
+ * its newest runs went. A guest in no job that runs is a warning only while it
+ * has no backup or a stale one: one Veeam protects is not expected in a job.
+ */
+function BackupJobLine({
+  clusterId,
+  vmid,
+  entry,
+}: {
+  clusterId: string;
+  vmid: number;
+  entry: BackupCoverageEntry;
+}) {
+  const { t } = useTranslation("backup");
+  const jobs = useGuestBackupJobs(clusterId, vmid);
+  if (jobs.isLoading) return null;
+  if (!jobs.data) {
+    return (
+      <p className="mt-1.5 text-[12.5px] text-muted-foreground">
+        {t("guestJobsUnread")}
+      </p>
+    );
+  }
+  const running = jobs.data.filter((j) => j.enabled !== 0);
+  const disabled = jobs.data.filter((j) => j.enabled === 0);
+  const unprotected =
+    entry.coverage_status === "none" || entry.coverage_status === "stale";
+  const only = running.length === 1 ? running[0] : undefined;
+  const schedule = only?.schedule
+    ? (describeSchedule(only.schedule) ?? only.schedule)
+    : "";
+  const last = entry.last_run;
+
+  return (
+    <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px]">
+      <CalendarClock
+        className="h-3.5 w-3.5 text-muted-foreground"
+        aria-hidden="true"
+      />
+      {running.length > 0 ? (
+        <span>
+          {t("guestInJobs", {
+            count: running.length,
+            jobs: running.map(jobLabel).join(", "),
+          })}
+          {schedule && (
+            <span className="text-muted-foreground"> · {schedule}</span>
+          )}
+        </span>
+      ) : (
+        <StateText tone={unprotected ? "warn" : "idle"}>
+          {disabled.length > 0
+            ? t("guestOnlyDisabledJobs", {
+                count: disabled.length,
+                jobs: disabled.map(jobLabel).join(", "),
+              })
+            : t("coverageInNoJob")}
+        </StateText>
+      )}
+      {last &&
+        (entry.failed_runs > 1 ? (
+          <StateText tone="bad">
+            {t("coverageRunsFailed", { count: entry.failed_runs })}
+          </StateText>
+        ) : (
+          <span
+            className={
+              last.status === "failed"
+                ? "text-red-700 dark:text-red-400"
+                : "text-muted-foreground"
+            }
+          >
+            ·{" "}
+            {last.status === "failed"
+              ? t("guestLastRunFailed")
+              : t("guestLastRunOK")}{" "}
+            <DateTime value={last.finished_at} auto="relative" />
+          </span>
+        ))}
+    </p>
   );
 }

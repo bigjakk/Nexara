@@ -37,6 +37,9 @@ function guest(
         : coverage_status === "not_eligible"
           ? "not_eligible"
           : "none",
+    in_backup_job: null,
+    last_run: null,
+    failed_runs: 0,
   };
 }
 
@@ -106,4 +109,23 @@ it("names Proxmox VE as what protects a guest backed up to its storage", async (
   ).toBeInTheDocument();
   expect(within(row as HTMLElement).getByText("3h ago")).toBeInTheDocument();
   expect(within(row as HTMLElement).getByText("9")).toBeInTheDocument();
+});
+
+// A guest's row says when its runs are failing, and when no Proxmox VE job
+// covers a guest with no backup (the logic is coverageNotes').
+it("notes failing runs and a guest in no backup job", async () => {
+  vi.mocked(apiClient.list).mockResolvedValue([
+    { ...guest(101, "linux01", "recent"), in_backup_job: true, failed_runs: 2 },
+    { ...guest(102, "linux02", "none"), in_backup_job: false },
+  ]);
+  renderWithProviders(<BackupCoverageReport />);
+
+  const row = async (name: string) =>
+    (await screen.findByText(name)).closest("tr") as HTMLElement;
+  expect(
+    within(await row("linux01")).getByText("Last 2 runs failed"),
+  ).toBeInTheDocument();
+  expect(
+    within(await row("linux02")).getByText("In no Proxmox VE backup job"),
+  ).toBeInTheDocument();
 });

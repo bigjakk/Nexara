@@ -546,6 +546,22 @@ export function useBackupJobs(clusterId: string) {
   });
 }
 
+/**
+ * The backup jobs that cover one guest, enabled or not, by Proxmox's own rule.
+ * Under the cluster's job list key, so a job's change reads it again.
+ */
+export function useGuestBackupJobs(clusterId: string, vmid: number) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "backup-jobs", { vmid }],
+    queryFn: () =>
+      apiClient.list<BackupJob>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-jobs?${queryParams({ vmid })}`,
+      ),
+    enabled: clusterId.length > 0 && vmid > 0,
+    staleTime: 60_000,
+  });
+}
+
 export function useCreateBackupJob() {
   const queryClient = useQueryClient();
 

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Table,
   TableBody,
@@ -16,6 +17,7 @@ import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
 import { useBackupCoverage } from "../api/backup-queries";
 import { coverageStats } from "../lib/backup-summary";
+import { coverageNotes } from "../lib/backup-notes";
 import type {
   BackupCoverageEntry,
   BackupEligibility,
@@ -108,6 +110,23 @@ function ProtectionCell({ entry }: { entry: BackupCoverageEntry }) {
       )}
     </div>
   );
+}
+
+/** Failing runs, or no job behind a guest with no backup or a stale one. */
+function CoverageNotes({ entry }: { entry: BackupCoverageEntry }) {
+  const { t } = useTranslation("backup");
+  return coverageNotes(entry).map((note) => (
+    <div
+      key={note.key}
+      className={
+        note.tone === "bad"
+          ? "mt-0.5 text-[11.5px] text-red-700 dark:text-red-400"
+          : "mt-0.5 text-[11.5px] text-amber-700 dark:text-amber-400"
+      }
+    >
+      {t(note.key, { count: note.count })}
+    </div>
+  ));
 }
 
 /** How fresh a guest's newest backup is. Only a problem takes a colour. */
@@ -316,6 +335,7 @@ export function BackupCoverageReport() {
                 </TableCell>
                 <TableCell>
                   <CoverageState status={entry.coverage_status} />
+                  <CoverageNotes entry={entry} />
                 </TableCell>
                 <TableCell>
                   <ProtectionCell entry={entry} />

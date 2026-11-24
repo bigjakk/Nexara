@@ -38,6 +38,9 @@ const ENTRY: BackupCoverageEntry = {
   },
   providers: ["pve"],
   protection: "none",
+  in_backup_job: true,
+  last_run: null,
+  failed_runs: 0,
 };
 
 const ARCHIVES: GuestPVEArchives = {
@@ -62,11 +65,16 @@ const ARCHIVES: GuestPVEArchives = {
   })) as GuestPVEArchives["listings"],
 };
 
-function serve(storages: object[] = []) {
+function serve(
+  storages: object[] = [],
+  entry: BackupCoverageEntry = ENTRY,
+  jobs: object[] = [],
+) {
   vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
     const p = String(path);
     if (p.startsWith("/api/v1/backup-coverage"))
-      return Promise.resolve([ENTRY]);
+      return Promise.resolve([entry]);
+    if (p.includes("/backup-jobs?")) return Promise.resolve(jobs);
     if (p.endsWith("/storage")) return Promise.resolve(storages);
     return Promise.resolve([]);
   });
@@ -177,4 +185,52 @@ describe("GuestBackupVerdict", () => {
       });
     },
   );
+
+  // The jobs that cover the guest are Proxmox's answer for it; the line names
+  // the ones that run, says when only a disabled one or none does, and how its
+  // newest runs went.
+  it.each([
+    {
+      name: "in a job that runs",
+      jobs: [
+        { id: "backup-a", enabled: 1, comment: "Nightly", schedule: "01:00" },
+      ],
+      entry: {
+        last_run: { status: "completed", finished_at: "2026-11-24T01:00:00Z" },
+      },
+      shown: [/In backup job Nightly/, /Every day at 01:00/, /last run OK/],
+    },
+    {
+      name: "only in a disabled job",
+      jobs: [{ id: "backup-b", enabled: 0 }],
+      entry: { coverage_status: "none" },
+      shown: [/Only in disabled backup job backup-b/],
+    },
+    {
+      name: "in no job, its runs failing",
+      jobs: [],
+      entry: {
+        coverage_status: "stale",
+        failed_runs: 3,
+        last_run: { status: "failed", finished_at: "2026-11-24T01:00:00Z" },
+      },
+      shown: [/In no Proxmox VE backup job/, /Last 3 runs failed/],
+    },
+  ] as const)("$name", async ({ jobs, entry, shown }) => {
+    serve([], { ...ENTRY, ...entry }, [...jobs]);
+    renderWithProviders(
+      <GuestBackupVerdict
+        clusterId="c1"
+        vmid={107}
+        nodeName="pve-01"
+        kind="vm"
+      />,
+    );
+    for (const text of shown) {
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    }
+    expect(vi.mocked(apiClient.list)).toHaveBeenCalledWith(
+      "/api/v1/clusters/c1/backup-jobs?vmid=107",
+    );
+  });
 });
