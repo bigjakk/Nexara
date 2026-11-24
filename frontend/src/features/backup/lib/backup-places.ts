@@ -19,3 +19,8 @@ export function storagePlaces(
     )
     .join(", ");
 }
+
+/** One archive's storage inside a sentence: "store01", or "local on pve-02". */
+export function archivePlace(a: { storage: string; node: string }): string {
+  return a.node === "" ? a.storage : `${a.storage} on ${a.node}`;
+}

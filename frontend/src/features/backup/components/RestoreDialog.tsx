@@ -14,7 +14,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 import { RotateCcw, AlertTriangle, Loader2 } from "lucide-react";
-import { useRestoreBackup } from "../api/backup-queries";
+import {
+  useRestoreBackup,
+  useRestoreBackupArchive,
+} from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
@@ -26,44 +29,64 @@ import {
   useClusterVMs,
 } from "@/features/clusters/api/cluster-queries";
 import { filterStorageByContent } from "@/features/vms/lib/storage-filter";
-import type { PBSSnapshot } from "../types/backup";
+import type { PBSSnapshot, PVEBackupArchive } from "../types/backup";
+import { archivePlace } from "../lib/backup-places";
 
-interface RestoreDialogProps {
-  snapshot: PBSSnapshot;
-  pbsId: string;
-  /**
-   * Where the restore goes unless the user picks elsewhere: the guest's own
-   * cluster and node, when the dialog opens from that guest's Backups tab.
-   */
-  defaultClusterId?: string;
-  defaultNode?: string;
-}
+/**
+ * Where the restore goes unless the user picks elsewhere: the guest's own
+ * cluster and node, when the dialog opens from that guest's Backups tab. It
+ * restores either a PBS snapshot, read through the cluster's PBS storage, or
+ * an archive Proxmox VE lists on one of the cluster's backup storages.
+ */
+type RestoreDialogProps = {
+  defaultClusterId?: string | undefined;
+  defaultNode?: string | undefined;
+} & (
+  | { snapshot: PBSSnapshot; pbsId: string; archive?: never }
+  | { archive: PVEBackupArchive; snapshot?: never; pbsId?: never }
+);
 
-export function RestoreDialog({
-  snapshot,
-  pbsId,
-  defaultClusterId,
-  defaultNode,
-}: RestoreDialogProps) {
+export function RestoreDialog(props: RestoreDialogProps) {
+  const { snapshot, pbsId, archive } = props;
+  // An archive is its cluster's, and a local one is its node's alone.
+  const defaultClusterId = archive?.cluster_id ?? props.defaultClusterId;
+  const fixedNode = archive?.node ?? "";
+  const defaultNode = fixedNode || props.defaultNode;
+  const backupType: "vm" | "ct" = snapshot
+    ? snapshot.backup_type === "ct"
+      ? "ct"
+      : "vm"
+    : archive.guest_type === "lxc"
+      ? "ct"
+      : "vm";
+  const sourceVmid = snapshot
+    ? snapshot.backup_id
+    : archive.vmid === null
+      ? ""
+      : String(archive.vmid);
+  const label = snapshot
+    ? `${snapshot.backup_type}/${snapshot.backup_id}`
+    : (archive.volid.split("/").pop() ?? archive.volid);
+  const { t: tb } = useTranslation("backup");
   const [open, setOpen] = useState(false);
   const [targetClusterId, setTargetClusterId] = useState(
     defaultClusterId ?? "",
   );
   const [targetNode, setTargetNode] = useState(defaultNode ?? "");
-  const [vmid, setVmid] = useState(snapshot.backup_id);
+  const [vmid, setVmid] = useState(sourceVmid);
   const [storage, setStorage] = useState("");
   const [force, setForce] = useState(false);
   // Unique gives the guest new MAC addresses and a new identity: right for a
   // copy under a new VMID, wrong for the original guest coming back. So it
   // follows the VMID until the user sets it.
   const [uniqueChoice, setUniqueChoice] = useState<boolean | null>(null);
-  const unique = uniqueChoice ?? vmid.trim() !== snapshot.backup_id;
+  const unique = uniqueChoice ?? vmid.trim() !== sourceVmid;
   const [startAfter, setStartAfter] = useState(false);
   // The server holds a start after restore to what the guest's power route
   // needs (execute on its kind), so the tick is offered only to a holder.
   const { canExecute, canDelete, canManage } = usePermissions();
   const { t } = useTranslation("vms");
-  const startKind = snapshot.backup_type === "ct" ? "container" : "vm";
+  const startKind = backupType === "ct" ? "container" : "vm";
   const canStart = canExecute(startKind);
   // Overwriting a guest replaces it as deleting it would, so the server holds a
   // force restore to delete on the archive's kind; the tick is offered only to a holder.
@@ -77,19 +100,22 @@ export function RestoreDialog({
     () => clustersQuery.data ?? [],
     [clustersQuery.data],
   );
-  const nodesQuery = useClusterNodes(targetClusterId);
+  // A list shows a dialog per row, closed: only an open one reads the
+  // cluster's nodes, storage and guests (an empty id leaves them idle).
+  const readCluster = open ? targetClusterId : "";
+  const nodesQuery = useClusterNodes(readCluster);
   const nodes = useMemo(() => nodesQuery.data ?? [], [nodesQuery.data]);
-  const storageQuery = useClusterStorage(targetClusterId);
+  const storageQuery = useClusterStorage(readCluster);
   const allStorage = useMemo(
     () => storageQuery.data ?? [],
     [storageQuery.data],
   );
-  const vmsQuery = useClusterVMs(targetClusterId);
+  const vmsQuery = useClusterVMs(readCluster);
   const clusterVMs = useMemo(() => vmsQuery.data ?? [], [vmsQuery.data]);
 
   // A container restore must name its storage: pct restore falls back to
   // "local" otherwise. A VM restore may leave it to the archive's own.
-  const isCT = snapshot.backup_type === "ct";
+  const isCT = backupType === "ct";
 
   // Storage that takes the guest's disks (rootdir for a container, images for
   // a VM) and that the target node can use, by the shared placement filter.
@@ -109,8 +135,13 @@ export function RestoreDialog({
   const effectiveStorage =
     chosenStorage || (isCT ? (targetStorage[0]?.storage ?? "") : "");
 
-  // Find PBS storage entries for this cluster (used to build archive string)
-  const pbsStorage = allStorage.filter((s) => s.type === "pbs");
+  // A PBS snapshot is read through one of the cluster's PBS storages; without
+  // one there is nothing to restore it through. Said only once the list has
+  // been read, which a dialog does when it opens.
+  const noPBSStorage =
+    snapshot !== undefined &&
+    storageQuery.isSuccess &&
+    !allStorage.some((s) => s.type === "pbs");
 
   // Find which node an existing VM lives on (for force restore)
   const existingVM = useMemo(() => {
@@ -141,14 +172,22 @@ export function RestoreDialog({
     }
   }, [nodes, targetNode]);
 
-  // When force is checked and VM exists on a specific node, auto-select that node
+  // When force is checked and VM exists on a specific node, auto-select that
+  // node, unless the archive is a local one, which only its own node can read.
   useEffect(() => {
-    if (overwrite && existingVMNode) {
+    if (overwrite && existingVMNode && !fixedNode) {
       setTargetNode(existingVMNode.name);
     }
-  }, [overwrite, existingVMNode]);
+  }, [overwrite, existingVMNode, fixedNode]);
+  const nodeConflict =
+    overwrite &&
+    !!existingVMNode &&
+    !!fixedNode &&
+    existingVMNode.name !== fixedNode;
 
   const restoreMutation = useRestoreBackup();
+  const restoreArchiveMutation = useRestoreBackupArchive();
+  const pending = restoreMutation.isPending || restoreArchiveMutation.isPending;
   // The dialog shows a failure itself (the hook opts out of the app's toast),
   // and one that lands after it was closed is toasted instead.
   const settle = useSaveOutcome(open);
@@ -162,24 +201,39 @@ export function RestoreDialog({
 
     setError(null);
     settle(
-      restoreMutation.mutateAsync({
-        clusterId: targetClusterId,
-        body: {
-          pbs_server_id: pbsId,
-          backup_type: snapshot.backup_type,
-          backup_id: snapshot.backup_id,
-          backup_time: snapshot.backup_time,
-          datastore: snapshot.datastore,
-          target_node: targetNode,
-          vmid: parsedVmid,
-          ...(effectiveStorage ? { storage: effectiveStorage } : {}),
-          force: overwrite,
-          unique,
-          start_after_restore: startAfter && canStart,
-        },
-      }),
+      snapshot
+        ? restoreMutation.mutateAsync({
+            clusterId: targetClusterId,
+            body: {
+              pbs_server_id: pbsId,
+              backup_type: snapshot.backup_type,
+              backup_id: snapshot.backup_id,
+              backup_time: snapshot.backup_time,
+              datastore: snapshot.datastore,
+              target_node: targetNode,
+              vmid: parsedVmid,
+              ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+              force: overwrite,
+              unique,
+              start_after_restore: startAfter && canStart,
+            },
+          })
+        : restoreArchiveMutation.mutateAsync({
+            clusterId: targetClusterId,
+            body: {
+              volid: archive.volid,
+              node: archive.node,
+              backup_type: backupType,
+              target_node: targetNode,
+              vmid: parsedVmid,
+              ...(effectiveStorage ? { target_storage: effectiveStorage } : {}),
+              force: overwrite,
+              unique,
+              start_after_restore: startAfter && canStart,
+            },
+          }),
       {
-        action: `Restoring ${snapshot.backup_type}/${snapshot.backup_id} to ${targetNode}`,
+        action: `Restoring ${label} to ${targetNode}`,
         onSuccess: (data) => {
           setError(null);
           setRestoreUpid(data.upid);
@@ -216,8 +270,12 @@ export function RestoreDialog({
         <DialogHeader>
           <DialogTitle>Restore backup</DialogTitle>
           <DialogDescription>
-            Restore {snapshot.backup_type.toUpperCase()}/{snapshot.backup_id}{" "}
-            from {snapshot.datastore} to a PVE node.
+            {snapshot
+              ? `Restore ${snapshot.backup_type.toUpperCase()}/${snapshot.backup_id} from ${snapshot.datastore} to a PVE node.`
+              : tb("pveRestoreDescription", {
+                  file: label,
+                  place: archivePlace(archive),
+                })}
           </DialogDescription>
         </DialogHeader>
 
@@ -227,7 +285,7 @@ export function RestoreDialog({
               <TaskProgressBanner
                 clusterId={targetClusterId}
                 upid={restoreUpid}
-                description={`Restoring ${snapshot.backup_type}/${snapshot.backup_id}`}
+                description={`Restoring ${label}`}
               />
             </div>
             <DialogFooter>
@@ -243,7 +301,7 @@ export function RestoreDialog({
           </>
         ) : (
           <>
-            {pbsStorage.length === 0 && (
+            {noPBSStorage && (
               <div className="flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                 <span>
@@ -266,6 +324,7 @@ export function RestoreDialog({
                 <Label htmlFor="restore-cluster">Target cluster</Label>
                 <select
                   id="restore-cluster"
+                  disabled={archive !== undefined}
                   className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                   value={targetClusterId}
                   onChange={(e) => {
@@ -293,7 +352,9 @@ export function RestoreDialog({
                     setTargetNode(e.target.value);
                   }}
                   disabled={
-                    nodes.length === 0 || (overwrite && !!existingVMNode)
+                    nodes.length === 0 ||
+                    !!fixedNode ||
+                    (overwrite && !!existingVMNode)
                   }
                 >
                   <option value="">Select node...</option>
@@ -303,7 +364,21 @@ export function RestoreDialog({
                     </option>
                   ))}
                 </select>
-                {overwrite && existingVMNode && (
+                {fixedNode && !nodeConflict && (
+                  <p className="text-xs text-muted-foreground">
+                    {tb("pveOnlyNodeRestores", { node: fixedNode })}
+                  </p>
+                )}
+                {nodeConflict && (
+                  <p className="text-xs text-destructive">
+                    {tb("pveRestoreNodeConflict", {
+                      vmid,
+                      guestNode: existingVMNode.name,
+                      node: fixedNode,
+                    })}
+                  </p>
+                )}
+                {overwrite && existingVMNode && !fixedNode && (
                   <p className="text-xs text-muted-foreground">
                     Auto-selected {existingVMNode.name}: VM {vmid} exists on
                     this node.
@@ -341,7 +416,9 @@ export function RestoreDialog({
                   {isCT ? (
                     targetStorage.length === 0 && (
                       <option value="">
-                        No storage on this node takes container disks
+                        {storageQuery.isSuccess
+                          ? "No storage on this node takes container disks"
+                          : tb("common:loading")}
                       </option>
                     )
                   ) : (
@@ -432,15 +509,16 @@ export function RestoreDialog({
               <Button
                 onClick={handleRestore}
                 disabled={
-                  restoreMutation.isPending ||
+                  pending ||
                   !targetClusterId ||
                   !targetNode ||
                   !vmid ||
                   (isCT && !effectiveStorage) ||
-                  pbsStorage.length === 0
+                  noPBSStorage ||
+                  nodeConflict
                 }
               >
-                {restoreMutation.isPending ? (
+                {pending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     Restoring...

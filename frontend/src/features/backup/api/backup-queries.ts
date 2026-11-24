@@ -1,4 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient, sessionScope, type ListResponse } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
@@ -34,6 +39,8 @@ import type {
   PBSPruneJob,
   BackupCoverageEntry,
   GuestPVEArchives,
+  BackupArchiveRef,
+  RestoreArchiveRequest,
   PVEBackupArchiveListed,
   PVEBackupStorage,
   VeeamServer,
@@ -798,6 +805,123 @@ export function usePVEBackupArchives() {
       apiClient.list<PVEBackupArchiveListed>(apiPath`/api/v1/backup-archives`),
     staleTime: 60_000,
     refetchInterval,
+  });
+}
+
+/** Every list the archive inventory feeds, read again. */
+function invalidateArchives(queryClient: QueryClient) {
+  for (const queryKey of [
+    ["backup-archives"],
+    ["backup-storages"],
+    ["backup-coverage"],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
+export function useRestoreBackupArchive() {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      clusterId,
+      body,
+    }: {
+      clusterId: string;
+      body: RestoreArchiveRequest;
+    }) =>
+      apiClient.post<{ upid: string; status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-archives/restore`,
+        body,
+      ),
+  });
+}
+
+/**
+ * Deletes an archive as a task, confirmed first with nothing left open, so a
+ * failure is the app's toast. The row goes once the collector re-lists the
+ * storage after the task.
+ */
+export function useDeleteBackupArchive() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clusterId, volid, node }: BackupArchiveRef) =>
+      apiClient.delete<{ upid: string; status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-archives`,
+        { volid, node },
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["recent-activity"] });
+    },
+  });
+}
+
+/**
+ * An archive's whole note. The lists carry its first line only, so an editor
+ * must start from this, read fresh each time it opens.
+ */
+export function useBackupArchiveNotes(ref: BackupArchiveRef) {
+  return useQuery({
+    queryKey: ["backup-archive-notes", ref.clusterId, ref.node, ref.volid],
+    queryFn: () =>
+      apiClient.get<{ notes: string }>(
+        apiPath`/api/v1/clusters/${ref.clusterId}/backup-archives/notes?${queryParams({ volid: ref.volid, node: ref.node })}`,
+      ),
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export function useUpdateBackupArchiveNotes() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ ref, notes }: { ref: BackupArchiveRef; notes: string }) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/clusters/${ref.clusterId}/backup-archives/notes`,
+        { volid: ref.volid, node: ref.node, notes },
+      ),
+    onSuccess: () => {
+      invalidateArchives(queryClient);
+    },
+  });
+}
+
+/** A menu action with nothing open: a failure is the app's toast. */
+export function useSetBackupArchiveProtected() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      ref,
+      protected: isProtected,
+    }: {
+      ref: BackupArchiveRef;
+      protected: boolean;
+    }) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/clusters/${ref.clusterId}/backup-archives/protected`,
+        { volid: ref.volid, node: ref.node, protected: isProtected },
+      ),
+    onSuccess: () => {
+      invalidateArchives(queryClient);
+    },
+  });
+}
+
+/**
+ * Lists a cluster's backup storages now. The server waits up to 45 seconds
+ * and answers "listing" when the pass outlives that; it ends on its own, and
+ * its event updates the lists.
+ */
+export function useRefreshBackupArchives() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (clusterId: string) =>
+      apiClient.post<{ status: "listed" | "listing"; changed?: boolean }>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-archives/refresh`,
+      ),
+    onSuccess: () => {
+      invalidateArchives(queryClient);
+    },
   });
 }
 

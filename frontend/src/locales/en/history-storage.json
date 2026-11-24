@@ -35,7 +35,10 @@
     "backup_restored": "Restore",
     "backup_triggered": "Backup",
     "backup_job_created": "Backup job created",
-    "backup_job_updated": "Backup job changed"
+    "backup_job_updated": "Backup job changed",
+    "backup_archive_notes_updated": "Backup note changed",
+    "backup_archive_protected": "Backup protected",
+    "backup_archive_unprotected": "Backup protection removed"
   },
   "poolMembership": {
     "added": "Added to a pool",

@@ -413,6 +413,27 @@ export interface PVEBackupArchive {
   encrypted: boolean;
 }
 
+/** An archive as the action routes name it. */
+export interface BackupArchiveRef {
+  clusterId: string;
+  volid: string;
+  /** "" for a shared storage. */
+  node: string;
+}
+
+/** The body of POST /clusters/{id}/backup-archives/restore. */
+export interface RestoreArchiveRequest {
+  volid: string;
+  node: string;
+  backup_type: "vm" | "ct";
+  target_node: string;
+  vmid: number;
+  target_storage?: string;
+  force: boolean;
+  unique: boolean;
+  start_after_restore: boolean;
+}
+
 /** An archive on the Backup page's list, with its cluster and guest. */
 export interface PVEBackupArchiveListed extends PVEBackupArchive {
   cluster_name: string;

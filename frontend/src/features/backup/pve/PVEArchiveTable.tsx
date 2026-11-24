@@ -11,8 +11,12 @@ import { DataTableCells } from "@/components/DataTableCells";
 import { ResetColumnsButton } from "@/components/ResetColumnsButton";
 import { Panel } from "@/components/page/Panel";
 import { formatBytes } from "@/lib/format";
+import { ArchiveRowActions } from "../components/ArchiveRowActions";
 import { BackupTime } from "../components/BackupTime";
-import { usePVEBackupArchives } from "../api/backup-queries";
+import {
+  usePVEBackupArchives,
+  usePVEBackupStorages,
+} from "../api/backup-queries";
 import type { PVEBackupArchiveListed } from "../types/backup";
 
 /** Past this many rows the list asks for a search rather than drawing more. */
@@ -26,9 +30,19 @@ type Key =
   | "format"
   | "size"
   | "notes"
-  | "protected";
+  | "protected"
+  | "actions";
 
-const COLUMNS: ColumnDef<PVEBackupArchiveListed, Key>[] = [
+interface ArchiveCtx {
+  /** cluster/storage/node of each listing whose last read worked; null
+   *  until the listings have been read. */
+  listed: ReadonlySet<string> | null;
+}
+
+const listingKey = (l: { cluster_id: string; storage: string; node: string }) =>
+  `${l.cluster_id}/${l.storage}/${l.node}`;
+
+const COLUMNS: ColumnDef<PVEBackupArchiveListed, Key, ArchiveCtx>[] = [
   {
     key: "guest",
     label: "Guest",
@@ -116,6 +130,20 @@ const COLUMNS: ColumnDef<PVEBackupArchiveListed, Key>[] = [
         />
       ) : null,
   },
+  {
+    key: "actions",
+    label: "Actions",
+    width: 120,
+    align: "right",
+    fixed: true,
+    cell: (a, ctx) =>
+      ctx.listed && (
+        <ArchiveRowActions
+          archive={a}
+          readable={ctx.listed.has(listingKey(a))}
+        />
+      ),
+  },
 ];
 
 const rowKey = (a: PVEBackupArchiveListed) =>
@@ -128,6 +156,18 @@ const rowKey = (a: PVEBackupArchiveListed) =>
  */
 export function PVEArchiveTable() {
   const { data, isLoading, error } = usePVEBackupArchives();
+  // The tab reads the listings already; an action needs its archive's.
+  const storages = usePVEBackupStorages();
+  const ctx = useMemo<ArchiveCtx>(
+    () => ({
+      listed: storages.data
+        ? new Set(
+            storages.data.filter((l) => l.state === "listed").map(listingKey),
+          )
+        : null,
+    }),
+    [storages.data],
+  );
   const [search, setSearch] = useState("");
   const archives = useMemo(() => data ?? [], [data]);
   const filtered = useMemo(() => {
@@ -209,7 +249,7 @@ export function PVEArchiveTable() {
             <TableBody>
               {shown.map((a) => (
                 <TableRow key={rowKey(a)}>
-                  <DataTableCells row={a} layout={layout} ctx={undefined} />
+                  <DataTableCells row={a} layout={layout} ctx={ctx} />
                 </TableRow>
               ))}
             </TableBody>

@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
-import { Info, Lock } from "lucide-react";
+import { toast } from "sonner";
+import { Info, Lock, RefreshCw } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -9,6 +10,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
@@ -17,7 +19,12 @@ import { DateTime } from "@/components/DateTime";
 import { useShowMore } from "@/hooks/useShowMore";
 import { ApiClientError } from "@/lib/api-client";
 import { formatBytes, formatDateTime } from "@/lib/format";
-import { useGuestPVEArchives } from "@/features/backup/api/backup-queries";
+import { cn } from "@/lib/utils";
+import {
+  useGuestPVEArchives,
+  useRefreshBackupArchives,
+} from "@/features/backup/api/backup-queries";
+import { ArchiveRowActions } from "@/features/backup/components/ArchiveRowActions";
 import { ProviderBadge } from "@/features/backup/components/ProviderIdentity";
 import { BackupTime } from "@/features/backup/components/BackupTime";
 import { storagePlaces } from "@/features/backup/lib/backup-places";
@@ -97,6 +104,13 @@ export function PVEArchivePanel({
   );
   const latest: PVEBackupArchive | undefined = items[0];
   const holding = storagePlaces(items);
+  // An action rests on the archive's storage having been read at its last
+  // listing, as the server requires.
+  const listed = new Set(
+    data.listings
+      .filter((l) => l.state === "listed")
+      .map((l) => `${l.storage}/${l.node}`),
+  );
 
   return (
     <Panel
@@ -107,6 +121,7 @@ export function PVEArchivePanel({
           ? t("pveGuestAside", { count: items.length, places: holding })
           : undefined
       }
+      actions={<RefreshArchivesButton clusterId={clusterId} />}
     >
       {problems.map((l) => (
         <ListingProblem key={`${l.storage}/${l.node}`} listing={l} />
@@ -149,6 +164,9 @@ export function PVEArchivePanel({
                   <TableHead className="text-right">Size</TableHead>
                   <TableHead className="hidden md:table-cell">Notes</TableHead>
                   <TableHead>Protected</TableHead>
+                  <TableHead className="w-24">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -191,6 +209,13 @@ export function PVEArchivePanel({
                         <span className="text-muted-foreground">No</span>
                       )}
                     </TableCell>
+                    <TableCell>
+                      <ArchiveRowActions
+                        archive={a}
+                        readable={listed.has(`${a.storage}/${a.node}`)}
+                        defaultNode={nodeName}
+                      />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -200,6 +225,38 @@ export function PVEArchivePanel({
         </>
       )}
     </Panel>
+  );
+}
+
+/**
+ * Lists the cluster's backup storages now, rather than at the collector's next
+ * pass. The server answers once the listing is done, or after 45 seconds with
+ * the listing still going, which then updates the list when it ends.
+ */
+function RefreshArchivesButton({ clusterId }: { clusterId: string }) {
+  const { t } = useTranslation("backup");
+  const refresh = useRefreshBackupArchives();
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="gap-1.5"
+      disabled={refresh.isPending}
+      title={t("pveRefreshHint")}
+      onClick={() => {
+        refresh.mutate(clusterId, {
+          onSuccess: (r) => {
+            if (r.status === "listing") toast.info(t("pveRefreshStillListing"));
+          },
+        });
+      }}
+    >
+      <RefreshCw
+        className={cn("h-3.5 w-3.5", refresh.isPending && "animate-spin")}
+        aria-hidden="true"
+      />
+      {refresh.isPending ? t("pveRefreshing") : t("pveRefresh")}
+    </Button>
   );
 }
 

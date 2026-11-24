@@ -1,7 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import { toast } from "sonner";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
+import { grantPermissions } from "@/test/permissions";
+import { setupUser } from "@/test/user";
 import { SHOW_MORE_FIRST } from "@/hooks/useShowMore";
 import type {
   GuestPVEArchives,
@@ -13,6 +16,7 @@ import { PVEArchivePanel } from "./PVEArchivePanel";
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
 );
+vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
 
 function listing(
   storage: string,
@@ -60,6 +64,10 @@ function archive(
 function serve(body: GuestPVEArchives) {
   vi.mocked(apiClient.get).mockResolvedValue(body);
 }
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
 describe("PVEArchivePanel", () => {
   // A storage that could not be read, or whose backups the token may not see,
@@ -135,5 +143,57 @@ describe("PVEArchivePanel", () => {
     expect(
       await screen.findByText("No archives of CT 112 on store01."),
     ).toBeInTheDocument();
+  });
+
+  // The server acts only on an archive whose storage was read at its last
+  // listing, so the row of one it could not read offers nothing.
+  it("offers the actions on a row whose storage was read", async () => {
+    grantPermissions("manage:backup", "delete:backup");
+    vi.mocked(apiClient.list).mockResolvedValue([]);
+    serve({
+      items: [
+        archive("store01", "", 1795482004),
+        archive("local", "pve-02", 1790979291),
+      ],
+      total: 2,
+      listings: [
+        listing("store01", "", { state: "unreadable", error: "timeout" }),
+        listing("local", "pve-02"),
+      ],
+    });
+    renderWithProviders(
+      <PVEArchivePanel clusterId="c1" vmid={107} nodeName="pve-01" kind="vm" />,
+    );
+    await screen.findByText(/store01 could not be read/);
+    const [, unread, read] = screen.getAllByRole("row") as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(within(unread).getByText("Read-only")).toBeInTheDocument();
+    expect(
+      within(read).getByRole("button", { name: "Delete archive" }),
+    ).toBeEnabled();
+  });
+
+  // A listing that outlives the server's wait goes on, and its event updates
+  // the list: the panel says so rather than showing the old list as new.
+  it("refreshes the cluster's listing and reads the archives again", async () => {
+    serve({ items: [], total: 0, listings: [listing("store01", "")] });
+    vi.mocked(apiClient.post).mockResolvedValue({ status: "listing" });
+    const user = setupUser();
+    renderWithProviders(
+      <PVEArchivePanel clusterId="c1" vmid={107} nodeName="pve-01" kind="vm" />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Refresh" }));
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/clusters/c1/backup-archives/refresh",
+    );
+    await waitFor(() => {
+      expect(apiClient.get).toHaveBeenCalledTimes(2);
+    });
+    expect(toast.info).toHaveBeenCalledWith(
+      "Still listing the backup storages. The list updates when that finishes.",
+    );
   });
 });

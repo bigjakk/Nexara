@@ -1,0 +1,212 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { MoreHorizontal, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { describeError } from "@/lib/api-error";
+import { formatExactDateTime } from "@/lib/format";
+import {
+  useBackupArchiveNotes,
+  useDeleteBackupArchive,
+  useSetBackupArchiveProtected,
+  useUpdateBackupArchiveNotes,
+} from "../api/backup-queries";
+import { archivePlace } from "../lib/backup-places";
+import type { BackupArchiveRef, PVEBackupArchive } from "../types/backup";
+import { NotesDialog } from "./NotesDialog";
+import { RestoreDialog } from "./RestoreDialog";
+
+function refOf(a: PVEBackupArchive): BackupArchiveRef {
+  return { clusterId: a.cluster_id, volid: a.volid, node: a.node };
+}
+
+interface ArchiveRowActionsProps {
+  archive: PVEBackupArchive;
+  /**
+   * Whether the archive's storage was read at its last listing. The server
+   * acts only on what it could list again, so the row is read-only otherwise.
+   */
+  readable: boolean;
+  /** Where a restore goes unless the user picks elsewhere: the guest's node. */
+  defaultNode?: string | undefined;
+}
+
+/**
+ * Restore, delete, edit the note of, and protect an archive Proxmox VE lists,
+ * each as the caller's grants allow: manage:backup for all but the delete,
+ * which takes delete:backup.
+ */
+export function ArchiveRowActions({
+  archive,
+  readable,
+  defaultNode,
+}: ArchiveRowActionsProps) {
+  const { t } = useTranslation("backup");
+  const { hasPermission } = usePermissions();
+  const canManage = hasPermission("manage", "backup");
+  const canDelete = hasPermission("delete", "backup");
+  const [deleting, setDeleting] = useState<PVEBackupArchive | null>(null);
+  const [editingNotes, setEditingNotes] = useState(false);
+  const protect = useSetBackupArchiveProtected();
+  const remove = useDeleteBackupArchive();
+
+  if (!canManage && !canDelete) return null;
+  if (!readable) {
+    return (
+      <span
+        className="text-xs text-muted-foreground"
+        title={t("pveArchiveReadOnlyHint")}
+      >
+        {t("pveArchiveReadOnly")}
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {/* An archive of no known kind has nothing to restore it as. */}
+      {canManage && archive.guest_type !== "" && (
+        <RestoreDialog archive={archive} defaultNode={defaultNode} />
+      )}
+      {canDelete && (
+        // The hint is the wrapper's: a disabled button takes no pointer events.
+        <span
+          className="inline-flex"
+          title={archive.protected ? t("pveArchiveDeleteProtected") : undefined}
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+            title={
+              archive.protected
+                ? t("pveArchiveDeleteProtected")
+                : t("pveArchiveDelete")
+            }
+            aria-label={t("pveArchiveDelete")}
+            disabled={archive.protected}
+            onClick={() => {
+              setDeleting(archive);
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </span>
+      )}
+      {canManage && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0 text-muted-foreground"
+              aria-label={t("pveArchiveMore")}
+              title={t("pveArchiveMore")}
+            >
+              <MoreHorizontal className="h-4 w-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onSelect={() => {
+                setEditingNotes(true);
+              }}
+            >
+              {t("pveArchiveEditNotes")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={protect.isPending}
+              onSelect={() => {
+                protect.mutate({
+                  ref: refOf(archive),
+                  protected: !archive.protected,
+                });
+              }}
+            >
+              {archive.protected
+                ? t("pveArchiveUnprotect")
+                : t("pveArchiveProtect")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <ConfirmDeleteDialog
+        target={deleting}
+        onClose={() => {
+          setDeleting(null);
+        }}
+        onConfirm={(a) => {
+          remove.mutate(refOf(a));
+        }}
+        title={() => t("pveArchiveDeleteTitle")}
+        description={(a) =>
+          t("pveArchiveDeleteDescription", {
+            time: formatExactDateTime(a.ctime * 1000),
+            place: archivePlace(a),
+          })
+        }
+      />
+      {editingNotes && (
+        <ArchiveNotesDialog
+          archive={archive}
+          onClose={() => {
+            setEditingNotes(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Edits an archive's whole note, read from Proxmox when it opens. */
+function ArchiveNotesDialog({
+  archive,
+  onClose,
+}: {
+  archive: PVEBackupArchive;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("backup");
+  const ref = refOf(archive);
+  const notes = useBackupArchiveNotes(ref);
+  const saveMutation = useUpdateBackupArchiveNotes();
+  const settle = useSaveOutcome(`${ref.clusterId}/${ref.node}/${ref.volid}`);
+  const loaded =
+    typeof notes.data?.notes === "string" ? notes.data.notes : undefined;
+  const loadError = notes.isError
+    ? describeError(notes.error)
+    : notes.data !== undefined && loaded === undefined
+      ? t("pveArchiveNotesUnreadable")
+      : null;
+
+  return (
+    <NotesDialog
+      title={t("pveArchiveNotesTitle")}
+      description={t("pveArchiveNotesDescription", {
+        time: formatExactDateTime(archive.ctime * 1000),
+      })}
+      notes={loaded}
+      loadError={loadError}
+      saving={saveMutation.isPending}
+      saveError={saveMutation.error?.message ?? null}
+      onSave={(value) => {
+        settle(saveMutation.mutateAsync({ ref, notes: value }), {
+          action: t("pveArchiveNotesSaving", {
+            file: archive.volid.split("/").pop() ?? archive.volid,
+          }),
+          onSuccess: onClose,
+          onError: () => undefined, // shown in the dialog from the mutation's state
+        });
+      }}
+      onClose={onClose}
+    />
+  );
+}

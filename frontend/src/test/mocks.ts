@@ -46,11 +46,12 @@ export async function apiClientMock(
   };
 }
 
-/** sonner, with the toasts a component raises (success, warning, error) as spies. */
+/** sonner, with the toasts a component raises (success, info, warning, error) as spies. */
 export function sonnerMock() {
   return {
     toast: {
       success: vi.fn(),
+      info: vi.fn(),
       warning: vi.fn(),
       error: vi.fn(),
       // The session reset dismisses what a session left on screen.

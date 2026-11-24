@@ -7,7 +7,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { makeStorage } from "@/test/storage.fixtures";
 import { makeCluster, makeNode } from "@/test/cluster.fixtures";
 import { RestoreDialog } from "./RestoreDialog";
-import type { PBSSnapshot } from "../types/backup";
+import type { PBSSnapshot, PVEBackupArchive } from "../types/backup";
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
@@ -87,7 +87,14 @@ describe("RestoreDialog — no PBS storage", () => {
     [["manage:backup"], false],
     [["manage:backup", "manage:storage"], true],
   ])("with %j it says how to add one: %s", async (permissions, advised) => {
-    vi.mocked(apiClient.list).mockResolvedValue([]);
+    // One cluster, whose storage list has been read and holds no PBS storage.
+    vi.mocked(apiClient.list).mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/api/v1/clusters"
+          ? [makeCluster({ id: "c1", name: "cluster01" })]
+          : [],
+      ),
+    );
     vi.mocked(apiClient.get).mockResolvedValue([]);
     useAuthStore.setState({ permissions });
     try {
@@ -103,6 +110,21 @@ describe("RestoreDialog — no PBS storage", () => {
     } finally {
       useAuthStore.setState({ permissions: [] });
     }
+  });
+
+  // A dialog reads the list only once it opens: until then nothing is known.
+  it("says nothing while the storage list is being read", async () => {
+    vi.mocked(apiClient.list).mockImplementation((path: string) =>
+      path === "/api/v1/clusters"
+        ? Promise.resolve([makeCluster({ id: "c1", name: "cluster01" })])
+        : new Promise(() => undefined),
+    );
+    vi.mocked(apiClient.get).mockResolvedValue([]);
+    const user = setupUser();
+    renderWithProviders(<RestoreDialog snapshot={SNAPSHOT} pbsId="p1" />);
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await screen.findByRole("option", { name: "cluster01" });
+    expect(screen.queryByText(/No PBS storage/)).not.toBeInTheDocument();
   });
 });
 
@@ -257,7 +279,11 @@ describe("RestoreDialog — container storage", () => {
           { ...store("store01", "backup", "n1"), type: "pbs" },
           // Shared store limited to other nodes: pve-01's own row is disabled.
           { ...store("store00", "rootdir", "n2"), shared: true },
-          { ...store("store00", "rootdir", "n1"), enabled: false, shared: true },
+          {
+            ...store("store00", "rootdir", "n1"),
+            enabled: false,
+            shared: true,
+          },
           store("store02", "rootdir", "n2"),
           store("store03", "images", "n1"),
           store("store04", "rootdir,images", "n1"),
@@ -301,4 +327,89 @@ describe("RestoreDialog — container storage", () => {
       useAuthStore.setState({ permissions: [] });
     }
   });
+});
+
+// An archive is restored on its own cluster, and one on a node's local storage
+// on that node alone; nothing about it goes through a PBS storage.
+describe("RestoreDialog — a Proxmox VE archive", () => {
+  const archive = (node: string): PVEBackupArchive => ({
+    cluster_id: "c1",
+    storage: node ? "local" : "store01",
+    node,
+    storage_type: node ? "dir" : "nfs",
+    volid: `${node ? "local" : "store01"}:backup/vzdump-qemu-107-2026_11_20-01_00_04.vma.zst`,
+    vmid: 107,
+    guest_type: "qemu",
+    format: "vma.zst",
+    size: 1024,
+    ctime: 1795482004,
+    notes: "",
+    protected: false,
+    verify_state: "",
+    encrypted: false,
+  });
+
+  it.each([
+    { kind: "local", node: "pve-02", sentTo: "pve-02", nodeFixed: true },
+    { kind: "shared", node: "", sentTo: "pve-01", nodeFixed: false },
+  ])(
+    "a $kind archive is restored on $sentTo",
+    async ({ node, sentTo, nodeFixed }) => {
+      vi.mocked(apiClient.list).mockImplementation((path: string) => {
+        if (path === "/api/v1/clusters")
+          return Promise.resolve([
+            makeCluster({ id: "c1", name: "cluster01" }),
+            makeCluster({ id: "c2", name: "cluster02" }),
+          ]);
+        if (path === "/api/v1/clusters/c1/nodes")
+          return Promise.resolve([
+            makeNode({ id: "n1", cluster_id: "c1", name: "pve-01" }),
+            makeNode({ id: "n2", cluster_id: "c1", name: "pve-02" }),
+          ]);
+        return Promise.resolve([]);
+      });
+      vi.mocked(apiClient.get).mockResolvedValue([]);
+      vi.mocked(apiClient.post).mockClear();
+      vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:1" });
+      useAuthStore.setState({ permissions: ["manage:backup"] });
+      try {
+        const user = setupUser();
+        renderWithProviders(
+          <RestoreDialog archive={archive(node)} defaultNode="pve-01" />,
+        );
+        await user.click(screen.getByRole("button", { name: "Restore" }));
+        await screen.findByRole("option", { name: /pve-02/ });
+        const cluster =
+          screen.getByLabelText<HTMLSelectElement>("Target cluster");
+        expect([cluster.value, cluster.disabled]).toEqual(["c1", true]);
+        const target = screen.getByLabelText<HTMLSelectElement>("Target node");
+        expect([target.value, target.disabled]).toEqual([sentTo, nodeFixed]);
+        expect(screen.queryByText(/No PBS storage/)).not.toBeInTheDocument();
+
+        await user.click(
+          within(screen.getByRole("dialog")).getByRole("button", {
+            name: "Restore",
+          }),
+        );
+        await vi.waitFor(() => {
+          expect(apiClient.post).toHaveBeenCalled();
+        });
+        expect(vi.mocked(apiClient.post).mock.lastCall).toEqual([
+          "/api/v1/clusters/c1/backup-archives/restore",
+          {
+            volid: archive(node).volid,
+            node,
+            backup_type: "vm",
+            target_node: sentTo,
+            vmid: 107,
+            force: false,
+            unique: false,
+            start_after_restore: false,
+          },
+        ]);
+      } finally {
+        useAuthStore.setState({ permissions: [] });
+      }
+    },
+  );
 });
