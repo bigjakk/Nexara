@@ -656,7 +656,20 @@ type sweepEndpointOverride struct {
 	excludeFromOptional []string
 }
 
+// archiveSweepOverride is the Proxmox VE archive routes' volid: archiveRefOf
+// (handlers/backup_archives.go) wants storage:path, which nothing in
+// stringCandidatePool is. Scoped to the routes because the media route's volid
+// is an ISO.
+var archiveSweepOverride = sweepEndpointOverride{
+	values: map[string]any{"volid": "store01:backup/vzdump-qemu-100-2026_01_01-00_00_00.vma.zst"},
+}
+
 var sweepRouteOverrides = map[string]sweepEndpointOverride{
+	"POST " + clusterScope + "/backup-archives/restore":  archiveSweepOverride,
+	"DELETE " + clusterScope + "/backup-archives":        archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,
+	"PUT " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,
+	"PUT " + clusterScope + "/backup-archives/protected": archiveSweepOverride,
 	// An SDN update refuses an option both sent and named in delete, and the
 	// with-optional variant sends every setting, so delete is sent empty.
 	"PUT " + sdnScope + "/zones/:zone":                 {values: map[string]any{"delete": []any{}}},

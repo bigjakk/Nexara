@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/backuparchive"
 	"github.com/bigjakk/nexara/internal/backupcoverage"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -43,6 +44,10 @@ type BackupHandler struct {
 	stopPoll time.Duration
 	// lastStorages is each cluster's last storage list read; see storageMemory.
 	lastStorages storageMemory
+	// archives is the process's archive inventory, which Refresh runs a pass
+	// of; refreshWait how long Refresh waits for it, zero meaning refreshWaitDefault.
+	archives    *backuparchive.Inventory
+	refreshWait time.Duration
 }
 
 // NewBackupHandler creates a new backup handler.
@@ -66,6 +71,10 @@ func (h *BackupHandler) SetReadTimeout(d time.Duration) { h.readTimeout = d }
 // SetStopPollInterval shortens the wait between looks at a force restore's stop
 // task, so that a test does not wait a second for each.
 func (h *BackupHandler) SetStopPollInterval(d time.Duration) { h.stopPoll = d }
+
+// SetRefreshWait sets how long the archive Refresh waits for its pass before
+// it answers 202. Tests shorten it.
+func (h *BackupHandler) SetRefreshWait(d time.Duration) { h.refreshWait = d }
 
 // readContext is the request's context with the read bound on it.
 func (h *BackupHandler) readContext(c fiber.Ctx) (context.Context, context.CancelFunc) {

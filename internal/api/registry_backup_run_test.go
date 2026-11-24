@@ -270,6 +270,8 @@ type backupRunDBTX struct {
 	// one run, in order. Any other statement but an audit insert fails.
 	execs    []string
 	executed []string
+	// execArgs is the arguments of the last run of each of execs, by name.
+	execArgs map[string][]any
 }
 
 func (d *backupRunDBTX) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -277,6 +279,10 @@ func (d *backupRunDBTX) Exec(_ context.Context, sql string, args ...any) (pgconn
 	defer d.mu.Unlock()
 	if name := stmtName(sql); slices.Contains(d.execs, name) {
 		d.executed = append(d.executed, name)
+		if d.execArgs == nil {
+			d.execArgs = map[string][]any{}
+		}
+		d.execArgs[name] = args
 		return pgconn.NewCommandTag("UPDATE 1"), nil
 	}
 	if !strings.Contains(sql, "INSERT INTO audit_log") {

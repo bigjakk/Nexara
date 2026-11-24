@@ -2,8 +2,11 @@ package proxmox
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -230,5 +233,52 @@ func TestScanISCSI_RejectsBadInputWithoutIssuingRequest(t *testing.T) {
 				t.Errorf("issued %d request(s) %v, want none", len(*seen), *seen)
 			}
 		})
+	}
+}
+
+// A volume's attributes: the id goes into the path as it is, a bad one is
+// refused before anything is sent, and each attribute is sent only when set
+// (an empty note and protected=0 do go out: they clear).
+func TestStorageVolumeAttributes(t *testing.T) {
+	t.Parallel()
+	const volid = "store01:backup/vzdump-qemu-107-2026_11_24-01_00_04.vma.zst"
+	const path = "/api2/json/nodes/pve-01/storage/store01/content/" + volid
+	empty, yes, no := "", true, false
+	for _, tc := range []struct {
+		name      string
+		notes     *string
+		protected *bool
+		want      url.Values
+	}{
+		{"an empty note, which clears it", &empty, nil, url.Values{"notes": {""}}},
+		{"protection off", nil, &no, url.Values{"protected": {"0"}}},
+		{"both", &empty, &yes, url.Values{"notes": {""}, "protected": {"1"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := requireSentOnce(t, func(c *Client) error {
+				return c.UpdateStorageVolume(context.Background(), "pve-01", "store01", volid, tc.notes, tc.protected)
+			})
+			if got.method != http.MethodPut || got.path != path || !maps.EqualFunc(got.form, tc.want, slices.Equal) {
+				t.Errorf("sent %s %s %v, want PUT %s %v", got.method, got.path, got.form, path, tc.want)
+			}
+		})
+	}
+	requireRefusedUnsent(t, func(c *Client) error {
+		return c.UpdateStorageVolume(context.Background(), "pve-01", "store01", volid, nil, nil)
+	}, ErrInvalidInput)
+	requireRefusedUnsent(t, func(c *Client) error {
+		_, err := c.GetStorageVolume(context.Background(), "pve-01", "store01", "store01:backup/../../access")
+		return err
+	}, ErrInvalidInput)
+
+	srv, seen := newRecordingServer(t, `{"data":{"format":"vma.zst","size":7408779264,"used":7408779264,`+
+		`"notes":"linux07\nbefore the upgrade","protected":1,"path":"/mnt/pve/store01/dump/a.vma.zst"}}`)
+	v, err := newTestClient(t, srv.URL).GetStorageVolume(context.Background(), "pve-01", "store01", volid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Notes != "linux07\nbefore the upgrade" || !bool(v.Protected) || v.Size != 7408779264 || (*seen)[0].path != path {
+		t.Errorf("read %+v from %s", v, (*seen)[0].path)
 	}
 }

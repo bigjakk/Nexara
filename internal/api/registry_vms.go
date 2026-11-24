@@ -70,7 +70,7 @@ func (s *Server) buildRegistry() *Registry {
 	// are BackupHandler's, and a Server holding one handler but not the
 	// other would have silently dropped them.
 	if s.backupHandler != nil {
-		registerBackupEndpoints(reg, s.backupHandler)
+		registerBackupEndpoints(reg, s.backupHandler, s.backupArchiveRefreshLimiter())
 	}
 	if s.vmImportHandler != nil {
 		registerVMImportEndpoints(reg, s.vmImportHandler)

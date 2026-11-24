@@ -94,6 +94,69 @@ func (q *Queries) DeletePVEBackupListingsOutsidePlan(ctx context.Context, arg De
 	return result.RowsAffected(), nil
 }
 
+const getPVEBackupArchive = `-- name: GetPVEBackupArchive :one
+SELECT
+    a.cluster_id, a.storage, a.node, a.volid, a.vmid, a.guest_type, a.format,
+    a.size, a.ctime, a.notes, a.protected,
+    COALESCE(l.state, '')::text     AS listing_state,
+    COALESCE(l.read_node, '')::text AS listing_read_node
+FROM pve_backup_archives a
+LEFT JOIN pve_backup_listings l
+  ON l.cluster_id = a.cluster_id AND l.storage = a.storage AND l.node = a.node
+WHERE a.cluster_id = $1 AND a.storage = $2 AND a.node = $3 AND a.volid = $4
+`
+
+type GetPVEBackupArchiveParams struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Storage   string    `json:"storage"`
+	Node      string    `json:"node"`
+	Volid     string    `json:"volid"`
+}
+
+type GetPVEBackupArchiveRow struct {
+	ClusterID       uuid.UUID   `json:"cluster_id"`
+	Storage         string      `json:"storage"`
+	Node            string      `json:"node"`
+	Volid           string      `json:"volid"`
+	Vmid            pgtype.Int4 `json:"vmid"`
+	GuestType       string      `json:"guest_type"`
+	Format          string      `json:"format"`
+	Size            int64       `json:"size"`
+	Ctime           int64       `json:"ctime"`
+	Notes           string      `json:"notes"`
+	Protected       bool        `json:"protected"`
+	ListingState    string      `json:"listing_state"`
+	ListingReadNode string      `json:"listing_read_node"`
+}
+
+// GetPVEBackupArchive is one archive with what an action on it checks first:
+// its listing's state and the node that listing was read through.
+func (q *Queries) GetPVEBackupArchive(ctx context.Context, arg GetPVEBackupArchiveParams) (GetPVEBackupArchiveRow, error) {
+	row := q.db.QueryRow(ctx, getPVEBackupArchive,
+		arg.ClusterID,
+		arg.Storage,
+		arg.Node,
+		arg.Volid,
+	)
+	var i GetPVEBackupArchiveRow
+	err := row.Scan(
+		&i.ClusterID,
+		&i.Storage,
+		&i.Node,
+		&i.Volid,
+		&i.Vmid,
+		&i.GuestType,
+		&i.Format,
+		&i.Size,
+		&i.Ctime,
+		&i.Notes,
+		&i.Protected,
+		&i.ListingState,
+		&i.ListingReadNode,
+	)
+	return i, err
+}
+
 const listAllPVEBackupArchives = `-- name: ListAllPVEBackupArchives :many
 SELECT a.cluster_id, a.storage, a.node, a.volid, a.vmid, a.guest_type, a.format, a.size, a.ctime, a.notes,
        a.protected, a.verify_state, a.encrypted, a.first_seen_at,
@@ -486,6 +549,40 @@ func (q *Queries) ListPVEBackupStorages(ctx context.Context, accessibleClusterId
 		return nil, err
 	}
 	return items, nil
+}
+
+const updatePVEBackupArchiveAttributes = `-- name: UpdatePVEBackupArchiveAttributes :execrows
+UPDATE pve_backup_archives
+SET notes     = COALESCE($1, notes),
+    protected = COALESCE($2, protected)
+WHERE cluster_id = $3 AND storage = $4 AND node = $5 AND volid = $6
+`
+
+type UpdatePVEBackupArchiveAttributesParams struct {
+	Notes     pgtype.Text `json:"notes"`
+	Protected pgtype.Bool `json:"protected"`
+	ClusterID uuid.UUID   `json:"cluster_id"`
+	Storage   string      `json:"storage"`
+	Node      string      `json:"node"`
+	Volid     string      `json:"volid"`
+}
+
+// UpdatePVEBackupArchiveAttributes writes the notes or protection an operator
+// just set through Nexara, as the next listing will read them, so the
+// inventory shows the change at once. A NULL leaves its value as it is.
+func (q *Queries) UpdatePVEBackupArchiveAttributes(ctx context.Context, arg UpdatePVEBackupArchiveAttributesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updatePVEBackupArchiveAttributes,
+		arg.Notes,
+		arg.Protected,
+		arg.ClusterID,
+		arg.Storage,
+		arg.Node,
+		arg.Volid,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertPVEBackupArchives = `-- name: UpsertPVEBackupArchives :exec

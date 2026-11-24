@@ -38,9 +38,10 @@ const (
 	KindSnapshotChange    = "snapshot_change"
 	KindAccessChange      = "access_change"
 	KindVeeamChange       = "veeam_change"
-	// KindBackupArchiveChange announces that the collector's listing of a
-	// cluster's backup storages changed what the inventory holds: archives
-	// added or removed, or a storage that became readable or unreadable.
+	// KindBackupArchiveChange announces that a cluster's backup archive
+	// inventory changed: a listing of its backup storages added or removed
+	// archives, or a storage became readable or unreadable, or an operator
+	// changed an archive's notes or protection through Nexara.
 	KindBackupArchiveChange = "backup_archive_change"
 	// KindUPSChange announces that a UPS changed state or reachability, that a
 	// device appeared or vanished, or that a NUT server was added, changed or

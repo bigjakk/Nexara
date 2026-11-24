@@ -1290,6 +1290,9 @@ type Querier interface {
 	// two identical requests could return rows in different orders.
 	GetPBSDatastoreMetricsHistory(ctx context.Context, arg GetPBSDatastoreMetricsHistoryParams) ([]GetPBSDatastoreMetricsHistoryRow, error)
 	GetPBSServer(ctx context.Context, id uuid.UUID) (PbsServer, error)
+	// GetPVEBackupArchive is one archive with what an action on it checks first:
+	// its listing's state and the node that listing was read through.
+	GetPVEBackupArchive(ctx context.Context, arg GetPVEBackupArchiveParams) (GetPVEBackupArchiveRow, error)
 	// Reads the stored password hash the way a caller must when it wants to know
 	// whether a transaction that may still be running has changed it: a LOCKING
 	// read. A plain SELECT sees the newest COMMITTED version, and a transaction whose
@@ -3575,6 +3578,10 @@ type Querier interface {
 	UpdateOIDCUserProfile(ctx context.Context, arg UpdateOIDCUserProfileParams) (User, error)
 	UpdateOpenUpsEvent(ctx context.Context, arg UpdateOpenUpsEventParams) error
 	UpdatePBSServer(ctx context.Context, arg UpdatePBSServerParams) (PbsServer, error)
+	// UpdatePVEBackupArchiveAttributes writes the notes or protection an operator
+	// just set through Nexara, as the next listing will read them, so the
+	// inventory shows the change at once. A NULL leaves its value as it is.
+	UpdatePVEBackupArchiveAttributes(ctx context.Context, arg UpdatePVEBackupArchiveAttributesParams) (int64, error)
 	// A compare-and-swap on the password hash the caller verified, not a plain
 	// overwrite: it sets the new hash only on a row whose current hash is
 	// expected_hash, and says how many rows it changed. Two requests that proved the

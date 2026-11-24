@@ -1063,6 +1063,23 @@ func (s *Server) upsCommandLimiter() fiber.Handler {
 	})
 }
 
+// backupArchiveRefreshLimiter caps the backup archive Refresh at 10 a minute
+// per user: each one lists every backup storage of the cluster, a share that
+// stops answering costing its 30 s bound. Per user, as upsCommandLimiter is, so
+// one caller cannot spend an operator's bucket.
+func (s *Server) backupArchiveRefreshLimiter() fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        10,
+		Expiration: 1 * time.Minute,
+		KeyGenerator: func(c fiber.Ctx) string {
+			if uid, ok := c.Locals("user_id").(uuid.UUID); ok {
+				return "user:" + uid.String() + ":backup-archive-refresh"
+			}
+			return c.IP() + ":backup-archive-refresh"
+		},
+	})
+}
+
 // veeamControlLimiter caps the Veeam job-control endpoints at 30/min/IP.
 //
 // A SEPARATE instance from veeamConnectLimiter, not a shared one, and that is

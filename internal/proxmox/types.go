@@ -830,6 +830,17 @@ type StorageContent struct {
 	Verification *StorageContentVerification `json:"verification,omitempty"`
 }
 
+// StorageVolume is what Proxmox says of one volume
+// (GET /nodes/{node}/storage/{storage}/content/{volume}). The answer also
+// carries the volume's path on the node, which is deliberately not decoded.
+type StorageVolume struct {
+	Format    string   `json:"format"`
+	Size      FlexInt  `json:"size"`
+	Used      FlexInt  `json:"used"`
+	Notes     string   `json:"notes,omitempty"`
+	Protected FlexBool `json:"protected,omitempty"`
+}
+
 // StorageContentVerification is a PBS snapshot's last verification as Proxmox
 // VE reports it on the storage listing: State is "ok" or "failed".
 type StorageContentVerification struct {

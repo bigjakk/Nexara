@@ -1,14 +1,25 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/backuparchive"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
@@ -227,4 +238,466 @@ func (h *BackupHandler) ListBackupStorages(c fiber.Ctx, p *apischema.Params) err
 		})
 	}
 	return RespondItems(c, items)
+}
+
+// SetBackupArchives attaches the process's archive inventory, which Refresh
+// runs a pass of. Without one Refresh answers 503.
+func (h *BackupHandler) SetBackupArchives(inv *backuparchive.Inventory) {
+	h.archives = inv
+}
+
+// archiveRef is the archive an action names: its volume id, and its node, ""
+// for a shared storage. Its storage is the volume id's prefix.
+type archiveRef struct {
+	Volid, Node, Storage string
+}
+
+func archiveRefOf(p *apischema.Params) (archiveRef, error) {
+	volid := p.String("volid")
+	storage, _, ok := strings.Cut(volid, ":")
+	if !ok || storage == "" {
+		return archiveRef{}, fiber.NewError(fiber.StatusBadRequest, "volid must be a volume id, storage:backup/<file>")
+	}
+	return archiveRef{Volid: volid, Node: p.String("node"), Storage: storage}, nil
+}
+
+// archiveFor reads the archive an action names from the inventory. Only an
+// archive Nexara has listed can be acted on, and only while its storage was
+// read at the last listing: an action does not rest on a list Nexara could
+// not refresh.
+func (h *BackupHandler) archiveFor(c fiber.Ctx, clusterID uuid.UUID, ref archiveRef) (db.GetPVEBackupArchiveRow, error) {
+	a, err := h.queries.GetPVEBackupArchive(c.Context(), db.GetPVEBackupArchiveParams{
+		ClusterID: clusterID, Storage: ref.Storage, Node: ref.Node, Volid: ref.Volid,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return a, fiber.NewError(fiber.StatusNotFound, "Nexara has not listed this backup archive. Refresh the list and try again.")
+	}
+	if err != nil {
+		return a, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the backup archive")
+	}
+	if a.ListingState != "listed" {
+		return a, fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+			"Nexara could not read %s at its last listing, so it will not act on what it last saw there. Refresh once %s answers.",
+			a.Storage, a.Storage))
+	}
+	return a, nil
+}
+
+// archiveNode is the node an action on the archive goes through
+// (backuparchive.ReadNode).
+func (h *BackupHandler) archiveNode(c fiber.Ctx, clusterID uuid.UUID, a db.GetPVEBackupArchiveRow) (string, error) {
+	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
+	if err != nil {
+		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+	}
+	var pools []db.StoragePool
+	if a.Node == "" {
+		if pools, err = h.queries.ListStoragePoolsByCluster(c.Context(), clusterID); err != nil {
+			return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list storage pools")
+		}
+	}
+	node := backuparchive.ReadNode(a.Storage, a.Node, a.ListingReadNode, nodes, pools)
+	if node == "" {
+		if a.Node != "" {
+			return "", fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+				"%s is not online, and this archive is on its local storage, which no other node can read.", a.Node))
+		}
+		return "", fiber.NewError(fiber.StatusConflict, fmt.Sprintf("No online node can reach %s now.", a.Storage))
+	}
+	return node, nil
+}
+
+// storageReachableFrom refuses a node Proxmox last reported the storage not
+// active on (backuparchive.ActiveOn).
+func (h *BackupHandler) storageReachableFrom(c fiber.Ctx, clusterID uuid.UUID, storage, node string) error {
+	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
+	}
+	pools, err := h.queries.ListStoragePoolsByCluster(c.Context(), clusterID)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list storage pools")
+	}
+	if !backuparchive.ActiveOn(storage, node, nodes, pools) {
+		return fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+			"%s cannot reach %s now: Proxmox reports the storage not active there. Nothing was changed.", node, storage))
+	}
+	return nil
+}
+
+// archiveMissingPhrases are pve-storage's dies for a volume that is not there
+// (API2/Storage/Content.pm info: "volume_size_info on '<volid>' failed - no
+// format"; Storage.pm: "storage '<id>' does not exist"), a plain 500 that
+// mapProxmoxError would report as the cluster failing.
+var archiveMissingPhrases = []string{"failed - no format", "failed - no size", "does not exist"}
+
+// archiveProtectLimitPhrases is pve-storage's refusal to protect one more
+// backup of a guest than the storage allows (Storage.pm
+// update_volume_attribute: "The number of protected backups per guest is
+// limited to <n> on storage '<id>'").
+var archiveProtectLimitPhrases = []string{"number of protected backups per guest is limited"}
+
+// mapArchiveVolumeError is the archive half of mapMissingObjectError, with the
+// protection limit as the 409 it is.
+func mapArchiveVolumeError(storage string, err error) error {
+	mapped := mapProxmoxDieError(fiber.StatusConflict,
+		"This guest already has as many protected backups on "+storage+" as Proxmox allows. Remove another one's protection first.",
+		archiveProtectLimitPhrases, err)
+	var fe *fiber.Error
+	if errors.As(mapped, &fe) && fe.Code == fiber.StatusConflict {
+		return mapped
+	}
+	return mapMissingObjectError("Proxmox no longer has this archive on "+storage+". Refresh the list.", archiveMissingPhrases, err)
+}
+
+// archiveAuditDetails is what an archive's audit row records. Never its notes:
+// they are the operator's free text.
+func archiveAuditDetails(a db.GetPVEBackupArchiveRow, node string) json.RawMessage {
+	d := map[string]any{"storage": a.Storage, "volume": a.Volid, "node": node, "resource_name": a.Volid}
+	if a.Vmid.Valid {
+		d["vmid"] = a.Vmid.Int32
+	}
+	raw, _ := json.Marshal(d)
+	return raw
+}
+
+// RestoreBackupArchive handles POST /api/v1/clusters/:cluster_id/backup-archives/restore:
+// a guest restored from an archive Proxmox VE lists on one of the cluster's
+// backup storages. manage:backup on the cluster is declared. From the request
+// alone, before any row is read, force needs delete on the archive's kind and
+// start_after_restore execute on it, as on the PBS restore. A local archive
+// restores on its own node only.
+func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	container := p.String("backup_type") == "ct"
+	if p.Bool("start_after_restore") {
+		if err := requireGuestPowerPerm(c, guestResource(container), clusterID, "Starting the guest after the restore"); err != nil {
+			return err
+		}
+	}
+	if p.Bool("force") {
+		if err := requireGuestActionPerm(c, "delete", guestResource(container), clusterID, "Restoring over an existing guest"); err != nil {
+			return err
+		}
+	}
+	ref, err := archiveRefOf(p)
+	if err != nil {
+		return err
+	}
+	archive, err := h.archiveFor(c, clusterID, ref)
+	if err != nil {
+		return err
+	}
+	if want := map[bool]string{true: "lxc", false: "qemu"}[container]; archive.GuestType != want {
+		if archive.GuestType == "" {
+			return fiber.NewError(fiber.StatusBadRequest, "Nexara cannot tell whether this archive holds a VM or a container.")
+		}
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("This archive holds %s, not %s.",
+			map[bool]string{true: "a container", false: "a VM"}[archive.GuestType == "lxc"],
+			map[bool]string{true: "a container", false: "a VM"}[container]))
+	}
+	// pct restore with no storage puts the disks on "local", as on the PBS restore.
+	targetStorage := p.String("target_storage")
+	if container && targetStorage == "" {
+		return fiber.NewError(fiber.StatusBadRequest,
+			"A container restore needs a storage for its disks: Proxmox would otherwise put them on 'local'.")
+	}
+	vmid := int(p.Int("vmid"))
+	targetNode := p.String("target_node")
+
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID, 60*time.Second)
+	if err != nil {
+		return err
+	}
+	var overwrite restoreOverwrite
+	if p.Bool("force") {
+		if overwrite, err = h.restoreOverwriteOf(c, clusterID, vmid, container); err != nil {
+			return err
+		}
+		if overwrite.exists {
+			targetNode = overwrite.node
+		}
+	}
+	// A local archive is on its own node's disk, which no other node can read.
+	if archive.Node != "" && targetNode != archive.Node {
+		if overwrite.exists {
+			return fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+				"VMID %d is on %s, and this archive is on %s's local storage, which only %s can read. Nothing was changed.",
+				vmid, targetNode, archive.Node, archive.Node))
+		}
+		return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf(
+			"This archive is on %s's local storage: only %s can restore it.", archive.Node, archive.Node))
+	}
+	// The node can reach the storage, and the archive is still there: both
+	// checked before any guest is stopped. The volume read alone cannot tell
+	// the two apart.
+	if err := h.storageReachableFrom(c, clusterID, archive.Storage, targetNode); err != nil {
+		return err
+	}
+	if _, err := client.GetStorageVolume(c.Context(), targetNode, archive.Storage, archive.Volid); err != nil {
+		return mapArchiveVolumeError(archive.Storage, err)
+	}
+	if err := h.stopForRestore(c, client, clusterID, overwrite); err != nil {
+		return err
+	}
+
+	params := proxmox.RestoreParams{
+		VMID: vmid, Archive: archive.Volid, Storage: targetStorage,
+		Force: p.Bool("force"), Unique: p.Bool("unique"), Start: p.Bool("start_after_restore"),
+	}
+	var upid string
+	if container {
+		upid, err = client.RestoreCT(c.Context(), targetNode, params)
+	} else {
+		upid, err = client.RestoreVM(c.Context(), targetNode, params)
+	}
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         targetNode,
+		ResourceType: "backup",
+		ResourceID:   strconv.Itoa(vmid) + "/" + p.String("backup_type"),
+		Action:       "backup_restored",
+		UPID:         upid,
+		Description:  "Restore " + archive.Volid + " → VMID " + strconv.Itoa(vmid) + " on " + targetNode,
+		Extra: map[string]any{
+			"backup_type":         p.String("backup_type"),
+			"target_node":         targetNode,
+			"vmid":                vmid,
+			"storage":             targetStorage,
+			"from_storage":        archive.Storage,
+			"archive":             archive.Volid,
+			"force":               p.Bool("force"),
+			"unique":              p.Bool("unique"),
+			"start_after_restore": p.Bool("start_after_restore"),
+		},
+	})
+	return c.JSON(fiber.Map{"upid": upid, "status": "restoring"})
+}
+
+// DeleteBackupArchive handles DELETE /api/v1/clusters/:cluster_id/backup-archives:
+// one archive Nexara has listed, deleted as a task. The inventory loses it
+// when the collector re-lists the storage after the task.
+func (h *BackupHandler) DeleteBackupArchive(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	ref, err := archiveRefOf(p)
+	if err != nil {
+		return err
+	}
+	archive, err := h.archiveFor(c, clusterID, ref)
+	if err != nil {
+		return err
+	}
+	node, err := h.archiveNode(c, clusterID, archive)
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	// Read live: Proxmox accepts the delete of a protected archive and fails
+	// its task afterwards, so it is refused here instead.
+	vol, err := client.GetStorageVolume(c.Context(), node, archive.Storage, archive.Volid)
+	if err != nil {
+		return mapArchiveVolumeError(archive.Storage, err)
+	}
+	if bool(vol.Protected) {
+		return fiber.NewError(fiber.StatusConflict, "This archive is protected. Remove its protection first.")
+	}
+	upid, err := client.DeleteStorageContent(c.Context(), node, archive.Storage, archive.Volid)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	extra := map[string]any{"storage": archive.Storage, "volume": archive.Volid}
+	if archive.Vmid.Valid {
+		extra["vmid"] = archive.Vmid.Int32
+	}
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         node,
+		ResourceType: "storage",
+		ResourceID:   archive.Storage,
+		ResourceName: archive.Storage,
+		Action:       "delete_content",
+		UPID:         upid,
+		Description:  "Delete " + archive.Volid,
+		Extra:        extra,
+	})
+	return c.JSON(fiber.Map{"upid": upid, "status": "dispatched"})
+}
+
+// GetBackupArchiveNotes handles GET /api/v1/clusters/:cluster_id/backup-archives/notes:
+// an archive's whole note, read live. The inventory keeps its first line.
+func (h *BackupHandler) GetBackupArchiveNotes(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	ref, err := archiveRefOf(p)
+	if err != nil {
+		return err
+	}
+	archive, err := h.archiveFor(c, clusterID, ref)
+	if err != nil {
+		return err
+	}
+	node, err := h.archiveNode(c, clusterID, archive)
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	vol, err := client.GetStorageVolume(c.Context(), node, archive.Storage, archive.Volid)
+	if err != nil {
+		return mapArchiveVolumeError(archive.Storage, err)
+	}
+	return c.JSON(fiber.Map{"notes": vol.Notes})
+}
+
+// UpdateBackupArchiveNotes handles PUT /api/v1/clusters/:cluster_id/backup-archives/notes.
+func (h *BackupHandler) UpdateBackupArchiveNotes(c fiber.Ctx, p *apischema.Params) error {
+	notes := p.String("notes")
+	return h.setArchiveAttributes(c, p, &notes, nil)
+}
+
+// SetBackupArchiveProtected handles PUT /api/v1/clusters/:cluster_id/backup-archives/protected.
+func (h *BackupHandler) SetBackupArchiveProtected(c fiber.Ctx, p *apischema.Params) error {
+	protected := p.Bool("protected")
+	return h.setArchiveAttributes(c, p, nil, &protected)
+}
+
+// setArchiveAttributes writes an archive's notes or protection to Proxmox, then
+// to the inventory row as the next listing will read it, so every viewer sees
+// the change at once. A row write that fails after Proxmox took the change is
+// logged and the answer is still 200: the next listing writes it anyway. A
+// pass that listed the storage just before the change can write the old value
+// back; the pass after it corrects that.
+func (h *BackupHandler) setArchiveAttributes(c fiber.Ctx, p *apischema.Params, notes *string, protected *bool) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	ref, err := archiveRefOf(p)
+	if err != nil {
+		return err
+	}
+	archive, err := h.archiveFor(c, clusterID, ref)
+	if err != nil {
+		return err
+	}
+	node, err := h.archiveNode(c, clusterID, archive)
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	// Proxmox writes a note or a protection mark beside a volume without asking
+	// whether the volume is there: read it first, so that a change to an
+	// archive gone since the listing is refused, not left on the storage.
+	if _, err := client.GetStorageVolume(c.Context(), node, archive.Storage, archive.Volid); err != nil {
+		return mapArchiveVolumeError(archive.Storage, err)
+	}
+	if err := client.UpdateStorageVolume(c.Context(), node, archive.Storage, archive.Volid, notes, protected); err != nil {
+		return mapArchiveVolumeError(archive.Storage, err)
+	}
+
+	update := db.UpdatePVEBackupArchiveAttributesParams{
+		ClusterID: clusterID, Storage: archive.Storage, Node: archive.Node, Volid: archive.Volid,
+	}
+	action := "backup_archive_notes_updated"
+	if notes != nil {
+		update.Notes = pgtype.Text{String: backuparchive.FirstLineCapped(*notes), Valid: true}
+	}
+	if protected != nil {
+		update.Protected = pgtype.Bool{Bool: *protected, Valid: true}
+		action = map[bool]string{true: "backup_archive_protected", false: "backup_archive_unprotected"}[*protected]
+	}
+	if _, err := h.queries.UpdatePVEBackupArchiveAttributes(c.Context(), update); err != nil {
+		slog.Warn("backup archive: Proxmox took the change, the inventory row did not",
+			"cluster_id", clusterID, "volid", archive.Volid, "error", err)
+	} else {
+		h.eventPub.ClusterEvent(c.Context(), clusterID.String(), events.KindBackupArchiveChange, "cluster", clusterID.String(), action)
+	}
+	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{Bytes: clusterID, Valid: true}, "backup", archive.Volid, action,
+		archiveAuditDetails(archive, node))
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// refreshWaitDefault is how long Refresh waits for its pass before it answers
+// 202: inside the 60 s that nginx, Traefik and AWS load balancers wait by
+// default for an answer, which would otherwise turn the 202 into their 504.
+const refreshWaitDefault = 45 * time.Second
+
+// RefreshBackupArchives handles POST /api/v1/clusters/:cluster_id/backup-archives/refresh:
+// the cluster's backup storages listed now, through the inventory the
+// collector uses, so a listing made before the request never answers it. It
+// waits up to refreshWaitDefault: 200 when the pass is done, 202 while it still runs
+// (it ends on its own; a change it finds is announced to every open list, and
+// a failure is logged).
+func (h *BackupHandler) RefreshBackupArchives(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	if h.archives == nil {
+		return fiber.NewError(fiber.StatusServiceUnavailable, "The backup archive inventory is not running")
+	}
+	cluster, err := h.queries.GetCluster(c.Context(), clusterID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fiber.NewError(fiber.StatusNotFound, "Cluster not found")
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get cluster")
+	}
+	if !cluster.IsActive {
+		return fiber.NewError(fiber.StatusConflict, "This cluster is inactive, and Nexara lists nothing on it.")
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	type outcome struct {
+		changed bool
+		err     error
+	}
+	done := make(chan outcome, 1)
+	// The wait outlives the request when it answers 202, so it is not the
+	// request's to cut short; the pass itself runs on the process's context.
+	waitCtx := context.WithoutCancel(c.Context())
+	go func() {
+		changed, err := h.archives.SyncCluster(waitCtx, client, clusterID)
+		if err != nil {
+			slog.Warn("backup archive refresh failed", "cluster_id", clusterID, "error", err)
+		}
+		done <- outcome{changed, err}
+	}()
+	wait := h.refreshWait
+	if wait <= 0 {
+		wait = refreshWaitDefault
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case o := <-done:
+		if o.err != nil {
+			return fiber.NewError(fiber.StatusBadGateway,
+				"Nexara could not list this cluster's backup storages. The list is as the last listing left it.")
+		}
+		return c.JSON(fiber.Map{"status": "listed", "changed": o.changed})
+	case <-timer.C:
+		return c.Status(fiber.StatusAccepted).JSON(fiber.Map{"status": "listing"})
+	}
 }

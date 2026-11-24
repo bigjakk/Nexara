@@ -1,7 +1,10 @@
 package api
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/handlers"
@@ -263,14 +267,19 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 }
 
 // restorePVE answers the storage list, the stop, the restore and the polling of
-// the stop, and keeps the order they arrived in.
+// the stop, and a backup archive's own calls, and keeps the order they arrived in.
 type restorePVE struct {
 	storage string
+	// volumeGone makes a backup archive's own read answer as pve-storage does
+	// for a volume that is not there.
+	volumeGone bool
+	protected  bool // the archive's protection, as its own read reports it
 
 	mu          sync.Mutex
 	calls       []string
 	restoreForm url.Values
-	listings    int // the node's guests listed so far
+	volumeForm  url.Values // the last change sent to an archive
+	listings    int        // the node's guests listed so far
 }
 
 func (p *restorePVE) requests() []string {
@@ -291,6 +300,25 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 		p.calls = append(p.calls, r.Method+" "+path)
 	}
 	switch {
+	case strings.Contains(path, "/content/"):
+		record()
+		switch r.Method {
+		case http.MethodGet:
+			if p.volumeGone {
+				http.Error(w, "volume_size_info on 'store01:backup/a.vma.zst' failed - no format", http.StatusInternalServerError)
+				return true
+			}
+			reply(fmt.Sprintf(`{"format":"vma.zst","size":7408779264,"notes":"line one\nline two","protected":%d}`,
+				map[bool]int{true: 1}[p.protected]))
+		case http.MethodDelete:
+			reply(`"UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:imgdel:107@store01:user@pam!test:"`)
+		default:
+			_ = r.ParseForm()
+			p.mu.Lock()
+			p.volumeForm = r.PostForm
+			p.mu.Unlock()
+			reply(`null`)
+		}
 	case r.Method == http.MethodGet && path == "/api2/json/storage":
 		record()
 		p.mu.Lock()
@@ -417,6 +445,130 @@ func TestClusterSnapshotsAreTheClustersOwn(t *testing.T) {
 			wantUnread := tt.reads[len(tt.reads)-1] == restoreHangs
 			if !slices.Equal(where, tt.want) || unread != wantUnread {
 				t.Errorf("listed %q, storage_unread %v; want %q, %v", where, unread, tt.want, wantUnread)
+			}
+		})
+	}
+}
+
+// An archive Proxmox VE lists is restored through the same rules as a PBS
+// snapshot (TestRestoreReadsThroughTheRequestedServersStorage), with its own:
+// the archive is read on the node that restores it before any guest is
+// stopped, and a local archive restores on its own node only.
+func TestRestoreFromABackupArchive(t *testing.T) {
+	t.Parallel()
+	const (
+		vmVolid = "store01:backup/vzdump-qemu-101-2026_11_24-01_00_04.vma.zst"
+		ctVolid = "store01:backup/vzdump-lxc-101-2026_11_24-01_00_04.tar.zst"
+		read01  = "GET /api2/json/nodes/pve-01/storage/store01/content/" + vmVolid
+		read02  = "GET /api2/json/nodes/pve-02/storage/store01/content/" + vmVolid
+	)
+	manage := grantsOf("manage:backup")
+	overwrite := grantsOf("manage:backup", "delete:vm", "execute:vm")
+	tests := []struct {
+		name     string
+		grants   map[string]bool
+		ct       bool   // backup_type ct
+		rowKind  string // the archive row's guest_type; the request's when empty
+		local    string // the archive's node: "" for a shared storage
+		storage  string // target_storage
+		force    bool
+		guest    string // the guest holding the VMID: "", "qemu running", "qemu stopped"
+		inactive bool   // Proxmox reports store01 not active on pve-01
+		gone     bool   // Proxmox no longer has it
+		status   int
+		calls    []string
+		restored string // the node the restore was sent to; "" when refused
+	}{
+		{"a shared archive, on the node asked for", manage, false, "", "", "", false, "", false, false, 200,
+			[]string{read01, "POST /api2/json/nodes/pve-01/qemu"}, "pve-01"},
+		{"a container archive, onto the storage given", manage, true, "", "", "store02", false, "", false, false, 200,
+			[]string{"GET /api2/json/nodes/pve-01/storage/store01/content/" + ctVolid, "POST /api2/json/nodes/pve-01/lxc"}, "pve-01"},
+		{"a container with no storage: refused", manage, true, "", "", "", false, "", false, false, 400, nil, ""},
+		{"a local archive onto another node: refused", manage, false, "", "pve-02", "", false, "", false, false, 400, nil, ""},
+		{"over a guest on another node than the local archive's: refused", overwrite, false, "", "pve-01", "", true,
+			"qemu stopped", false, false, 409, nil, ""},
+		{"over a running guest: read on its node, then the stop, then the restore", overwrite, false, "", "", "", true,
+			"qemu running", false, false, 200, []string{read02, "POST /api2/json/nodes/pve-02/qemu/101/status/stop",
+				"GET /api2/json/nodes/pve-02/tasks/" + restoreStopUPID + "/status", "GET /api2/json/nodes/pve-02/qemu",
+				"POST /api2/json/nodes/pve-02/qemu"}, "pve-02"},
+		// Proxmox's read answers a node that cannot reach the storage as it
+		// answers an archive that is gone: the first is refused before it.
+		{"onto a node the storage is not active on: refused", manage, false, "", "", "", false, "", true, false, 409, nil, ""},
+		{"an archive Proxmox no longer has: nothing is stopped", overwrite, false, "", "", "", true, "qemu running", false, true,
+			404, []string{read02}, ""},
+		{"an archive whose row is a container's, asked as a VM: refused", manage, false, "lxc", "", "", false, "", false, false,
+			400, nil, ""},
+		// Overwriting is deleting, decided from the request before the archive is read.
+		{"force without delete:vm", manage, false, "", "", "", true, "", false, false, 403, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &restorePVE{storage: restoreStorages, volumeGone: tt.gone}
+			base := &backupRunPVE{handle: pve.handle, stopPoll: time.Millisecond}
+			app, dbtx := newBackupAppAs(t, base, tt.grants, fiber.MethodPost, clusterScope+"/backup-archives/restore",
+				(*handlers.BackupHandler).RestoreBackupArchive)
+			clusterID, nodeID := uuid.MustParse(testClusterID), uuid.MustParse("5c4b3a29-1817-4615-9413-000000000002")
+			volid, backupType, kind := vmVolid, "vm", "qemu"
+			if tt.ct {
+				volid, backupType, kind = ctVolid, "ct", "lxc"
+			}
+			archive := db.GetPVEBackupArchiveRow{ClusterID: clusterID, Storage: "store01", Node: tt.local, Volid: volid,
+				GuestType: cmp.Or(tt.rowKind, kind), ListingState: "listed", ListingReadNode: cmp.Or(tt.local, "pve-01")}
+			var guest any = pgx.ErrNoRows
+			if tt.guest != "" {
+				gType, gStatus, _ := strings.Cut(tt.guest, " ")
+				guest = db.Vm{ID: uuid.MustParse("5c4b3a29-1817-4615-9413-000000000003"), ClusterID: clusterID, NodeID: nodeID,
+					Vmid: 101, Name: "linux01", Type: gType, Status: gStatus}
+			}
+			pve01 := uuid.MustParse("5c4b3a29-1817-4615-9413-000000000004")
+			dbtx.lookups = map[string]any{
+				"GetPVEBackupArchive":     archive,
+				"GetVMByClusterAndVmid":   guest,
+				"GetNode":                 db.Node{ID: nodeID, ClusterID: clusterID, Name: "pve-02"},
+				"GetNodeByClusterAndName": db.Node{ID: pve01, ClusterID: clusterID, Name: "pve-01"},
+			}
+			dbtx.lists = map[string][]any{
+				"ListNodesByCluster": {db.Node{ID: pve01, Name: "pve-01", Status: "online"},
+					db.Node{ID: nodeID, Name: "pve-02", Status: "online"}},
+				"ListStoragePoolsByCluster": {db.StoragePool{Storage: "store01", NodeID: pve01, Active: !tt.inactive},
+					db.StoragePool{Storage: "store01", NodeID: nodeID, Active: true}},
+			}
+
+			body, _ := json.Marshal(map[string]any{"volid": volid, "node": tt.local, "backup_type": backupType,
+				"target_node": "pve-01", "vmid": 101, "target_storage": tt.storage, "force": tt.force})
+			req := httptest.NewRequest(http.MethodPost, backupRoute(clusterScope+"/backup-archives/restore"), bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			answer, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.status {
+				t.Errorf("status = %d (%s), want %d", resp.StatusCode, answer, tt.status)
+			}
+			if got := pve.requests(); !slices.Equal(got, tt.calls) {
+				t.Errorf("requests to Proxmox = %q, want %q", got, tt.calls)
+			}
+			if tt.status == 403 && slices.Contains(dbtx.asked, "GetPVEBackupArchive") {
+				t.Error("the archive was read before the caller was refused")
+			}
+			if tt.restored == "" {
+				return
+			}
+			if got := pve.restoreForm.Get(map[bool]string{true: "ostemplate", false: "archive"}[tt.ct]); got != volid {
+				t.Errorf("archive = %q, want %q", got, volid)
+			}
+			if got := pve.restoreForm.Get("storage"); got != tt.storage {
+				t.Errorf("storage = %q, want %q", got, tt.storage)
+			}
+			audits := dbtx.decodedAudits(t)
+			last := audits[len(audits)-1]
+			if last.action != "backup_restored" || last.details["archive"] != volid || last.details["from_storage"] != "store01" ||
+				last.details["target_node"] != tt.restored {
+				t.Errorf("restore audit row = %s, want backup_restored of %s from store01 on %s", last.raw, volid, tt.restored)
 			}
 		})
 	}

@@ -55,6 +55,12 @@ var dieStringMappers = map[string]string{
 	"UpdateUSBMapping": "mapUSBMappingUpdateError",
 	// The same for pci.cfg; DeletePCIMapping is left out for the same reason.
 	"UpdatePCIMapping": "mapPCIMappingUpdateError",
+
+	// A backup archive gone from its storage dies on a read as a plain 500
+	// (archiveMissingPhrases), and too many protected backups of a guest on
+	// an update as another, which is 409.
+	"GetStorageVolume":    "mapArchiveVolumeError",
+	"UpdateStorageVolume": "mapArchiveVolumeError",
 }
 
 func TestGuard_DieStringEndpointsMapPastThe502(t *testing.T) {

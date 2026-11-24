@@ -29,6 +29,28 @@ ON CONFLICT (cluster_id, storage, node, volid) DO UPDATE SET
 SELECT * FROM pve_backup_archives
 WHERE cluster_id = @cluster_id AND storage = @storage AND node = @node;
 
+-- GetPVEBackupArchive is one archive with what an action on it checks first:
+-- its listing's state and the node that listing was read through.
+-- name: GetPVEBackupArchive :one
+SELECT
+    a.cluster_id, a.storage, a.node, a.volid, a.vmid, a.guest_type, a.format,
+    a.size, a.ctime, a.notes, a.protected,
+    COALESCE(l.state, '')::text     AS listing_state,
+    COALESCE(l.read_node, '')::text AS listing_read_node
+FROM pve_backup_archives a
+LEFT JOIN pve_backup_listings l
+  ON l.cluster_id = a.cluster_id AND l.storage = a.storage AND l.node = a.node
+WHERE a.cluster_id = @cluster_id AND a.storage = @storage AND a.node = @node AND a.volid = @volid;
+
+-- UpdatePVEBackupArchiveAttributes writes the notes or protection an operator
+-- just set through Nexara, as the next listing will read them, so the
+-- inventory shows the change at once. A NULL leaves its value as it is.
+-- name: UpdatePVEBackupArchiveAttributes :execrows
+UPDATE pve_backup_archives
+SET notes     = COALESCE(sqlc.narg('notes'), notes),
+    protected = COALESCE(sqlc.narg('protected'), protected)
+WHERE cluster_id = @cluster_id AND storage = @storage AND node = @node AND volid = @volid;
+
 -- DeletePVEBackupArchivesNotInSet removes the archives of one listing that the
 -- listing no longer names. Call it only after that listing SUCCEEDED: a failed
 -- read says nothing about what is on the storage. volids must be a non-nil

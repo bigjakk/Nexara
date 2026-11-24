@@ -64,21 +64,69 @@ func (c *Client) UploadToStorage(ctx context.Context, node, storage, contentType
 	return upid, nil
 }
 func (c *Client) DeleteStorageContent(ctx context.Context, node, storage, volume string) (string, error) {
+	path, err := volumePath(node, storage, volume)
+	if err != nil {
+		return "", err
+	}
+	var upid string
+	if err := c.doDelete(ctx, path, &upid); err != nil {
+		return "", fmt.Errorf("delete volume %s on %s/%s: %w", volume, node, storage, err)
+	}
+	return upid, nil
+}
+
+// GetStorageVolume reads one volume's attributes
+// (GET /nodes/{node}/storage/{storage}/content/{volume}). A backup's notes come
+// back in full here; the content listing gives their first line only.
+func (c *Client) GetStorageVolume(ctx context.Context, node, storage, volume string) (StorageVolume, error) {
+	path, err := volumePath(node, storage, volume)
+	if err != nil {
+		return StorageVolume{}, err
+	}
+	var v StorageVolume
+	if err := c.do(ctx, path, &v); err != nil {
+		return StorageVolume{}, fmt.Errorf("read volume %s on %s/%s: %w", volume, node, storage, err)
+	}
+	return v, nil
+}
+
+// UpdateStorageVolume sets a volume's notes, its protection, or both
+// (PUT /nodes/{node}/storage/{storage}/content/{volume}). A nil one is left
+// as it is: Proxmox writes each attribute only when the request carries it,
+// so an empty note and protected=0 are sent, and clear.
+func (c *Client) UpdateStorageVolume(ctx context.Context, node, storage, volume string, notes *string, protected *bool) error {
+	path, err := volumePath(node, storage, volume)
+	if err != nil {
+		return err
+	}
+	form := url.Values{}
+	if notes != nil {
+		form.Set("notes", *notes)
+	}
+	if protected != nil {
+		form.Set("protected", map[bool]string{true: "1", false: "0"}[*protected])
+	}
+	if len(form) == 0 {
+		return fmt.Errorf("%w: nothing to update on volume %s", ErrInvalidInput, volume)
+	}
+	if err := c.doPut(ctx, path, form, nil); err != nil {
+		return fmt.Errorf("update volume %s on %s/%s: %w", volume, node, storage, err)
+	}
+	return nil
+}
+
+// volumePath is a volume's path in the API: the node and storage escaped, the
+// volume id as it is. Volume ids contain ":" (storage:path), which PathEscape
+// would over-encode, and Proxmox matches the literal path; validateVolumeID is
+// what makes interpolating it safe.
+func volumePath(node, storage, volume string) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
 	if err := validateVolumeID(volume); err != nil {
 		return "", err
 	}
-	// Volume IDs contain ":" (storage:path) — PathEscape would over-encode it.
-	// Proxmox expects the volume as-is in the URL path. validateVolumeID above
-	// is what makes interpolating it here safe.
-	path := "/nodes/" + url.PathEscape(node) + "/storage/" + url.PathEscape(storage) + "/content/" + volume
-	var upid string
-	if err := c.doDelete(ctx, path, &upid); err != nil {
-		return "", fmt.Errorf("delete volume %s on %s/%s: %w", volume, node, storage, err)
-	}
-	return upid, nil
+	return "/nodes/" + url.PathEscape(node) + "/storage/" + url.PathEscape(storage) + "/content/" + volume, nil
 }
 
 // volumeStorageIDPattern matches the "storeid" half of a volume id.

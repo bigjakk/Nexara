@@ -425,6 +425,7 @@ func (s *Server) registerInventory(d *serverDeps) {
 		s.vmImportHandler = handlers.NewVMImportHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.cephHandler = handlers.NewCephHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.backupHandler = handlers.NewBackupHandler(d.queries, d.encryptionKey, d.eventPub)
+		s.backupHandler.SetBackupArchives(d.app.BackupArchives)
 		s.guestSnapshotHandler = handlers.NewGuestSnapshotHandler(d.queries, d.encryptionKey, d.eventPub)
 	}
 	if d.hasDB() {

@@ -525,3 +525,34 @@ func TestSyncCluster_CallersWaitingOnAPassShareTheNextOne(t *testing.T) {
 		t.Errorf("%d listings ran on a context a caller had ended", n)
 	}
 }
+
+// An action on a local archive can go only through its own node; one on a
+// shared archive goes through the node it was listed through while that one is
+// up, else another online node where the storage is active.
+func TestReadNode(t *testing.T) {
+	t.Parallel()
+	pve01 := db.Node{ID: uuid.New(), Name: "pve-01", Status: "offline"}
+	pve02 := db.Node{ID: uuid.New(), Name: "pve-02", Status: "online"}
+	pve03 := db.Node{ID: uuid.New(), Name: "pve-03", Status: "online"}
+	nodes := []db.Node{pve01, pve02, pve03}
+	pools := []db.StoragePool{
+		{Storage: "store01", NodeID: pve01.ID, Active: true},
+		{Storage: "store01", NodeID: pve02.ID, Active: false},
+		{Storage: "store01", NodeID: pve03.ID, Active: true},
+		{Storage: "store02", NodeID: pve01.ID, Active: true},
+	}
+	for _, tc := range []struct {
+		name, storage, archiveNode, listed, want string
+	}{
+		{"local, on its online node", "store01", "pve-02", "pve-02", "pve-02"},
+		{"local, its node down", "store01", "pve-01", "pve-01", ""},
+		{"shared, through the node it was listed through", "store01", "", "pve-03", "pve-03"},
+		{"shared, that node down: an online node where it is active", "store01", "", "pve-01", "pve-03"},
+		{"shared, no longer active where it was listed", "store01", "", "pve-02", "pve-03"},
+		{"shared, active on no online node", "store02", "", "pve-01", ""},
+	} {
+		if got := ReadNode(tc.storage, tc.archiveNode, tc.listed, nodes, pools); got != tc.want {
+			t.Errorf("%s: ReadNode = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

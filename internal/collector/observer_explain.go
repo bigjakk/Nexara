@@ -727,7 +727,8 @@ var realmSyncRules = func() []explainRule {
 var observedActionsExplainingNothing = map[string][]string{
 	"storage": {"delete_content", "download_appliance", "download_url", "pull_oci",
 		"upload", "virtio_win_config_update", "virtio_win_download", "prune_backups"},
-	"backup":  {"backup", "backup_job_run", "backup_job_run_requested", "backup_restored", "backup_triggered"},
+	"backup": {"backup", "backup_job_run", "backup_job_run_requested", "backup_restored", "backup_triggered",
+		"backup_archive_notes_updated", "backup_archive_protected", "backup_archive_unprotected"},
 	"network": {"network_applied"},
 	"node": {"acme_register", "apt_update", "create_directory", "create_lvm", "create_lvmthin", "create_zfs_pool",
 		"delete_lvm", "delete_lvmthin", "delete_zfs_pool", "download", "download_report", "evacuate", "image_copy",

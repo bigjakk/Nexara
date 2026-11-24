@@ -233,7 +233,7 @@ func snapshotRefParams(source apischema.Source) apischema.Properties {
 	}
 }
 
-// registerBackupEndpoints declares the 34 routes served by BackupHandler.
+// registerBackupEndpoints declares the 40 routes served by BackupHandler.
 //
 // The split is the widest of any domain so far, and it is the domain's own
 // shape rather than an accident of migration:
@@ -241,15 +241,19 @@ func snapshotRefParams(source apischema.Source) apischema.Properties {
 //	22  Deferred  the /pbs-servers/:pbs_id routes, every one of which gates
 //	              through requirePBSPerm — see backupDeferredReason — and
 //	              the restore, which checks the PBS server its body names
-//	 8  Check     the cluster-scoped backup-job, backup and guest-listing
-//	              routes, whose cluster is the first parameter of their path
+//	14  Check     the cluster-scoped backup-job, backup, guest-listing and
+//	              archive routes, whose cluster is the first parameter of
+//	              their path
 //	 4  Advisory  the instance-wide listings, which filter through
 //	              accessibleClusters instead of gating
 //
 // None of the Deferred can hoist and none of the Advisory can gate, so eight
 // hand-placed calls move into middleware and the rest stay where they are.
 // The tally in registry_backup_test.go states that out loud.
-func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
+//
+// refreshLimiter is the archive Refresh's own per-user bucket (each one lists
+// every backup storage of the cluster); nil in tests not about it.
+func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLimiter fiber.Handler) {
 	// ── PBS datastores ────────────────────────────────────────────────
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
@@ -845,6 +849,134 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters: apischema.Properties{"filter_cluster_id": backupFilterClusterParam},
 		Handler:    h.ListBackupStorages,
 	})
+
+	// ── Acting on Proxmox VE's own backups ────────────────────────────
+	// Each names an archive by its volume id and node, and acts only on one
+	// the inventory holds, from a storage read at its last listing.
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/backup-archives/restore",
+		Description: "Restore a guest from a backup Proxmox VE lists on one of this cluster's backup storages. " +
+			"Requires manage:backup on the cluster; force also needs delete:vm (delete:container for a ct), and " +
+			"start_after_restore execute:vm (execute:container). An archive on a node's local storage restores on " +
+			"that node only. The archive is read on the node that will restore it before any guest is stopped.",
+		Group:       "Backup",
+		Permissions: clusterCheck("manage", "backup"),
+		Parameters:  clusterParams(withParams(backupArchiveRefParams(apischema.SourceAuto), backupArchiveRestoreParams())),
+		Handler:     h.RestoreBackupArchive,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   clusterScope + "/backup-archives",
+		Description: "Delete one backup Proxmox VE lists on one of this cluster's backup storages, named in the " +
+			"request BODY, as a task. A protected archive is refused. Requires delete:backup on the cluster.",
+		Group:       "Backup",
+		Permissions: clusterCheck("delete", "backup"),
+		// SourceBody explicitly: this is a DELETE, and ResolveSource would
+		// otherwise infer the query string while the handler reads the body.
+		Parameters: clusterParams(backupArchiveRefParams(apischema.SourceBody)),
+		Handler:    h.DeleteBackupArchive,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/backup-archives/notes",
+		Description: "Read a backup's whole note from Proxmox, answered as {\"notes\": \"...\"}. The backup lists " +
+			"carry its first line only. Requires view:backup on the cluster.",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "backup"),
+		Parameters:  clusterParams(backupArchiveRefParams(apischema.SourceAuto)),
+		Handler:     h.GetBackupArchiveNotes,
+	})
+	reg.Register(Endpoint{
+		Method:      fiber.MethodPut,
+		Path:        clusterScope + "/backup-archives/notes",
+		Description: "Replace a backup's whole note. Requires manage:backup on the cluster.",
+		Group:       "Backup",
+		Permissions: clusterCheck("manage", "backup"),
+		Parameters: clusterParams(withParams(backupArchiveRefParams(apischema.SourceAuto), apischema.Properties{
+			// REQUIRED, as on the PBS snapshot's note, so a client that forgets
+			// it cannot wipe a note by omission; an explicit empty one clears it.
+			"notes": {
+				Type:        apischema.String,
+				MaxLength:   apischema.Ptr(4096),
+				Typetext:    "<string>",
+				Description: "The whole note, every line. Empty clears it.",
+			},
+		})),
+		Handler: h.UpdateBackupArchiveNotes,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   clusterScope + "/backup-archives/protected",
+		Description: "Protect a backup from pruning and deletion, or release it. A storage can limit how many of " +
+			"one guest's backups are protected (409 when this one would pass it). Requires manage:backup on the cluster.",
+		Group:       "Backup",
+		Permissions: clusterCheck("manage", "backup"),
+		Parameters: clusterParams(withParams(backupArchiveRefParams(apischema.SourceAuto), apischema.Properties{
+			"protected": {
+				Type:        apischema.Boolean,
+				Typetext:    "<boolean>",
+				Description: "true protects the backup, false releases it.",
+			},
+		})),
+		Handler: h.SetBackupArchiveProtected,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/backup-archives/refresh",
+		Description: "List this cluster's backup storages now, rather than at the next pass, and wait up to " +
+			"45 seconds for it: 200 when the listing is done, 202 while it still runs (it finishes on its own). " +
+			"Requires view:backup on the cluster.",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "backup"),
+		RateLimiter: refreshLimiter,
+		Parameters:  clusterParams(nil),
+		Handler:     h.RefreshBackupArchives,
+	})
+}
+
+// backupArchiveRefParams names the backup an action is on: its volume id, and
+// its node, empty for a shared storage. The node is a node name, so the
+// registry checks it against the cluster in the path.
+func backupArchiveRefParams(source apischema.Source) apischema.Properties {
+	return apischema.Properties{
+		"volid": {
+			Type:        apischema.String,
+			MinLength:   apischema.Ptr(3),
+			MaxLength:   apischema.Ptr(512),
+			Source:      source,
+			Typetext:    "<volid>",
+			Description: "The backup's volume id as Proxmox lists it, storage:backup/<file>.",
+		},
+		"node": {
+			Type:        apischema.String,
+			Optional:    true,
+			Pattern:     emptyOrNodeName,
+			MaxLength:   apischema.Ptr(63),
+			Source:      source,
+			Typetext:    "<node>",
+			Description: "The node whose local storage holds the backup; empty or omitted for a shared storage.",
+		},
+	}
+}
+
+// backupArchiveRestoreParams is the rest of an archive restore's body.
+func backupArchiveRestoreParams() apischema.Properties {
+	pbs := restoreBackupParams()
+	return apischema.Properties{
+		// The PBS restore's: the kind decides the permissions before any row is read.
+		"backup_type": pbs["backup_type"],
+		"target_node": requiredNode(
+			"Node to restore onto: the archive's own for a local one. A force restore over an existing guest " +
+				"runs on the node that guest lives on, because Proxmox requires it."),
+		"vmid": pbs["vmid"],
+		"target_storage": optString(100, "<storage>",
+			"Storage to restore the disks onto. Required for a container (backup_type ct), since Proxmox would "+
+				"otherwise use 'local'; for a VM, omitted lets Proxmox use the archive's own storages."),
+		"force":               pbs["force"],
+		"unique":              pbs["unique"],
+		"start_after_restore": pbs["start_after_restore"],
+	}
 }
 
 // backupArchiveScopeReason is the Advisory justification for the two listings

@@ -340,6 +340,68 @@ func pickReadNode(allowed []string, status map[string]string, active map[string]
 	return fallback
 }
 
+// activeNodes is the nodes where Proxmox last reported the storage active.
+func activeNodes(storage string, nodes []db.Node, pools []db.StoragePool) map[string]bool {
+	names := make(map[uuid.UUID]string, len(nodes))
+	for _, n := range nodes {
+		names[n.ID] = n.Name
+	}
+	active := map[string]bool{}
+	for _, p := range pools {
+		if name, ok := names[p.NodeID]; ok && p.Storage == storage && p.Active {
+			active[name] = true
+		}
+	}
+	return active
+}
+
+// ActiveOn says whether Proxmox last reported the storage active on the node.
+// A node a shared storage is not configured for, or whose mount dropped,
+// cannot read an archive there, and Proxmox's volume read then answers as it
+// does for an archive that is gone.
+func ActiveOn(storage, node string, nodes []db.Node, pools []db.StoragePool) bool {
+	return activeNodes(storage, nodes, pools)[node]
+}
+
+// ReadNode is the node an action on an archive goes through. A local archive
+// (archiveNode set) is on its own node's disk, which no other node can reach.
+// A shared one goes through an online node where the storage is active: the
+// one its listing was read through while it still is, else the first. ""
+// when there is none.
+func ReadNode(storage, archiveNode, listedThrough string, nodes []db.Node, pools []db.StoragePool) string {
+	status := make(map[string]string, len(nodes))
+	all := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		status[n.Name] = n.Status
+		all = append(all, n.Name)
+	}
+	if archiveNode != "" {
+		if status[archiveNode] == "online" {
+			return archiveNode
+		}
+		return ""
+	}
+	active := activeNodes(storage, nodes, pools)
+	if status[listedThrough] == "online" && active[listedThrough] {
+		return listedThrough
+	}
+	slices.Sort(all)
+	for _, n := range all {
+		if status[n] == "online" && active[n] {
+			return n
+		}
+	}
+	return ""
+}
+
+// FirstLineCapped is an archive's notes as the storage listing gives them and
+// the inventory keeps them: the first line, capped. Writing a note through
+// Nexara stores it this way, so the next listing does not rewrite the row.
+func FirstLineCapped(notes string) string {
+	first, _, _ := strings.Cut(notes, "\n")
+	return CappedText(first, maxArchiveNotesLen)
+}
+
 // backupVisibility is what Nexara's API token may see of the backups on a
 // storage. Proxmox lists a backup only to a caller holding Datastore.Allocate
 // on the storage, or Datastore.AllocateSpace there and VM.Backup on the guest
