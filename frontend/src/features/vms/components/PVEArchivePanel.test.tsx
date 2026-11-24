@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
+import { SHOW_MORE_FIRST } from "@/hooks/useShowMore";
 import type {
   GuestPVEArchives,
   PVEBackupArchive,
@@ -98,6 +99,25 @@ describe("PVEArchivePanel", () => {
     expect(vi.mocked(apiClient.get)).toHaveBeenCalledWith(
       "/api/v1/clusters/c1/backup-archives?vmid=107",
     );
+  });
+
+  it("shows the newest archives and folds the rest", async () => {
+    const count = SHOW_MORE_FIRST + 2;
+    serve({
+      items: Array.from({ length: count }, (_, i) =>
+        archive("store01", "", 1795482004 - i * 86400),
+      ),
+      total: count,
+      listings: [listing("store01", "")],
+    });
+    renderWithProviders(
+      <PVEArchivePanel clusterId="c1" vmid={107} nodeName="pve-01" kind="vm" />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Show 2 more" }),
+    ).toBeInTheDocument();
+    // The header row, then the newest archives.
+    expect(screen.getAllByRole("row")).toHaveLength(SHOW_MORE_FIRST + 1);
   });
 
   it("names the storages it checked when it found nothing", async () => {

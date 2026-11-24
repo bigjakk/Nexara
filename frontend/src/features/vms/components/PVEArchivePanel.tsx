@@ -12,7 +12,9 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
+import { ShowMoreToggle } from "@/components/page/ShowMoreToggle";
 import { DateTime } from "@/components/DateTime";
+import { useShowMore } from "@/hooks/useShowMore";
 import { ApiClientError } from "@/lib/api-client";
 import { formatBytes, formatDateTime } from "@/lib/format";
 import { useGuestPVEArchives } from "@/features/backup/api/backup-queries";
@@ -52,6 +54,7 @@ export function PVEArchivePanel({
 }: PVEArchivePanelProps) {
   const { t } = useTranslation("backup");
   const { data, isLoading, error } = useGuestPVEArchives(clusterId, vmid);
+  const list = useShowMore(data?.items.length ?? 0);
 
   if (isLoading) {
     return <Skeleton className="h-40 w-full rounded-[10px]" />;
@@ -149,8 +152,11 @@ export function PVEArchivePanel({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {items.map((a) => (
-                  <TableRow key={`${a.storage}/${a.node}/${a.volid}`}>
+                {items.map((a, i) => (
+                  <TableRow
+                    key={`${a.storage}/${a.node}/${a.volid}`}
+                    hidden={list.isHidden(i)}
+                  >
                     <TableCell>
                       <BackupTime unixSeconds={a.ctime} />
                     </TableCell>
@@ -190,6 +196,7 @@ export function PVEArchivePanel({
               </TableBody>
             </Table>
           </div>
+          <ShowMoreToggle list={list} />
         </>
       )}
     </Panel>

@@ -2,6 +2,8 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DetailField } from "@/components/DetailField";
 import { DefGrid, Panel } from "@/components/page/Panel";
+import { ShowMoreToggle } from "@/components/page/ShowMoreToggle";
+import { useShowMore } from "@/hooks/useShowMore";
 import {
   Table,
   TableBody,
@@ -109,6 +111,7 @@ export function VeeamProtectionCard({
     clusterId,
     vmId,
   );
+  const list = useShowMore(data?.restore_points.length ?? 0);
 
   if (isLoading) {
     return <Skeleton className="h-32" />;
@@ -207,15 +210,17 @@ export function VeeamProtectionCard({
 
       {data.restore_points.length > 0 && (
         <div className="mt-3 border-t">
-          {data.restore_point_count > data.restore_points.length && (
-            // Said out loud. The summary above reports the true total, and
-            // an operator scanning this list for a specific date would
-            // otherwise conclude that point does not exist.
-            <p className="px-[18px] pt-3 text-[12.5px] text-muted-foreground">
-              Showing the newest {data.restore_points.length} of{" "}
-              {data.restore_point_count}.
-            </p>
-          )}
+          {list.hidden === 0 &&
+            data.restore_point_count > data.restore_points.length && (
+              // Said out loud. The summary above reports the true total, and
+              // an operator scanning this list for a specific date would
+              // otherwise conclude that point does not exist. While the list is
+              // folded, its toggle says so instead.
+              <p className="px-[18px] pt-3 text-[12.5px] text-muted-foreground">
+                Showing the newest {data.restore_points.length} of{" "}
+                {data.restore_point_count}.
+              </p>
+            )}
           <Table>
             <TableHeader>
               <TableRow>
@@ -234,8 +239,8 @@ export function VeeamProtectionCard({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.restore_points.map((point) => (
-                <TableRow key={point.id}>
+              {data.restore_points.map((point, i) => (
+                <TableRow key={point.id} hidden={list.isHidden(i)}>
                   <TableCell className="whitespace-nowrap tabular-nums">
                     <DateTime value={point.creation_time} fallback="Never" />
                   </TableCell>
@@ -259,6 +264,7 @@ export function VeeamProtectionCard({
               ))}
             </TableBody>
           </Table>
+          <ShowMoreToggle list={list} />
         </div>
       )}
     </Panel>

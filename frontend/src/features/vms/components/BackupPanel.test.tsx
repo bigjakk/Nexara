@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { grantPermissions } from "@/test/permissions";
 import { useAuthStore } from "@/stores/auth-store";
+import { SHOW_MORE_FIRST } from "@/hooks/useShowMore";
 import { BackupPanel } from "./BackupPanel";
 
 vi.mock("@/lib/api-client", async () =>
@@ -59,6 +61,38 @@ describe("BackupPanel", () => {
       ).toBe(del);
     },
   );
+
+  // A newer backup pushes the last row shown under the fold. It stays mounted,
+  // so a restore dialog open on it is not closed.
+  it("shows the newest snapshots, and keeps a row the fold takes mounted", async () => {
+    const serve = (count: number) => {
+      vi.mocked(apiClient.get).mockResolvedValue({
+        items: Array.from({ length: count }, (_, i) => ({
+          ...SNAPSHOT,
+          id: `s${String(i)}`,
+          backup_time: SNAPSHOT.backup_time + i * 86400,
+        })),
+        total: count,
+        storage_unread: false,
+      });
+    };
+    serve(SHOW_MORE_FIRST + 2);
+    vi.mocked(apiClient.list).mockResolvedValue([]);
+    const { queryClient } = renderWithProviders(
+      <BackupPanel vmid={101} clusterId="c1" nodeName="pve-01" kind="vm" />,
+    );
+    await screen.findByRole("button", { name: "Show 2 more" });
+    // The header row, then the newest snapshots.
+    const rows = screen.getAllByRole("row");
+    expect(rows).toHaveLength(SHOW_MORE_FIRST + 1);
+
+    serve(SHOW_MORE_FIRST + 3);
+    await queryClient.invalidateQueries();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show 3 more" }),
+    );
+    expect(screen.getAllByRole("row")).toContain(rows[SHOW_MORE_FIRST]);
+  });
 
   // A delete takes delete:backup on the PBS server's cluster, or across the
   // install for a server attached to none; a grant on one cluster showed it on

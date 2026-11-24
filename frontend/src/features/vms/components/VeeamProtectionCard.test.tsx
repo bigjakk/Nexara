@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { SHOW_MORE_FIRST } from "@/hooks/useShowMore";
 import { apiClient, ApiClientError } from "@/lib/api-client";
 import { VeeamProtectionCard } from "./VeeamProtectionCard";
 import type { VeeamGuestProtection } from "@/features/backup/types/backup";
@@ -105,6 +107,38 @@ describe("VeeamProtectionCard", () => {
     // what tells an operator the backup object still exists.
     expect(await screen.findByText("No restore points")).toBeInTheDocument();
     expect(screen.getByText(/every one has been pruned/i)).toBeInTheDocument();
+  });
+
+  it("folds a long history, and says what the server held back once opened", async () => {
+    const fetched = SHOW_MORE_FIRST + 2;
+    mockedGet.mockResolvedValue(
+      protection({
+        restore_point_count: 30,
+        restore_points: Array.from({ length: fetched }, (_, i) => ({
+          id: `rp${String(i)}`,
+          veeam_id: `v${String(i)}`,
+          name: "linux03",
+          point_type: "Increment",
+          malware_status: "Clean",
+          guest_os_family: "Linux",
+          creation_time: `2026-08-${String(27 - i)}T02:00:00Z`,
+          size_bytes: 1024,
+          supports_flr: true,
+          object_name: "linux03",
+        })),
+      }),
+    );
+    renderWithProviders(<VeeamProtectionCard clusterId={CLUSTER} vmId={VM} />);
+
+    // Folded, the toggle says there is more; opened, the note says the server
+    // sent only the newest of them.
+    const more = await screen.findByRole("button", { name: "Show 2 more" });
+    expect(screen.getAllByRole("row")).toHaveLength(SHOW_MORE_FIRST + 1);
+    expect(screen.queryByText(/Showing the newest/)).toBeNull();
+    await userEvent.click(more);
+    expect(
+      screen.getByText(`Showing the newest ${String(fetched)} of 30.`),
+    ).toBeInTheDocument();
   });
 
   it("surfaces a malware verdict on the newest point", async () => {

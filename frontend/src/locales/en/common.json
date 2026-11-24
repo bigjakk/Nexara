@@ -73,6 +73,8 @@
   "others": "Others",
   "expandActivity": "Expand activity",
   "collapseActivity": "Collapse activity",
+  "showMoreRows": "Show {{count}} more",
+  "showFewerRows": "Show fewer",
   "linkedTask": {
     "haRequest": "HA request",
     "haManager": "HA manager",

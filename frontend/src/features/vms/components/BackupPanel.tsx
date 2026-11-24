@@ -21,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
+import { ShowMoreToggle } from "@/components/page/ShowMoreToggle";
+import { useShowMore } from "@/hooks/useShowMore";
 import {
   usePBSSnapshotsByBackupID,
   useDeleteSnapshot,
@@ -122,14 +124,16 @@ export function BackupPanel({
     );
   };
 
-  if (isLoading) {
-    return <Skeleton className="h-40 w-full" />;
-  }
-
   const hasSnapshots = !error && snapshots && snapshots.length > 0;
   const sorted = hasSnapshots
     ? [...snapshots].sort((a, b) => b.backup_time - a.backup_time)
     : [];
+  const list = useShowMore(sorted.length);
+
+  if (isLoading) {
+    return <Skeleton className="h-40 w-full" />;
+  }
+
   const latest: PBSSnapshot | undefined = sorted[0];
   const unverified = sorted.filter((snap) => !snap.verified).length;
 
@@ -203,9 +207,10 @@ export function BackupPanel({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sorted.map((snap) => (
+                  {sorted.map((snap, i) => (
                     <TableRow
                       key={`${snap.backup_type}-${snap.backup_id}-${String(snap.backup_time)}`}
+                      hidden={list.isHidden(i)}
                     >
                       <TableCell className="whitespace-nowrap">
                         <span className="tabular-nums">
@@ -273,6 +278,7 @@ export function BackupPanel({
                 </TableBody>
               </Table>
             </div>
+            <ShowMoreToggle list={list} />
           </>
         )}
       </Panel>
