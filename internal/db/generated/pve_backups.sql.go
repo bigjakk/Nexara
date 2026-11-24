@@ -241,6 +241,90 @@ func (q *Queries) ListAllPVEBackupArchives(ctx context.Context, arg ListAllPVEBa
 	return items, nil
 }
 
+const listGuestBackupRuns = `-- name: ListGuestBackupRuns :many
+SELECT ranked.cluster_id, ranked.vmid, ranked.status, ranked.finished_at
+FROM (
+    SELECT r.cluster_id, r.vmid, r.status, r.finished_at,
+           row_number() OVER (PARTITION BY r.cluster_id, r.vmid ORDER BY r.finished_at DESC) AS rn
+    FROM (
+        SELECT th.cluster_id, th.vmid::int AS vmid, th.status, th.finished_at::timestamptz AS finished_at
+        FROM task_history th
+        WHERE th.cluster_id = ANY($1::uuid[])
+          AND th.vmid IS NOT NULL
+          AND split_part(th.upid, ':', 6) = 'vzdump'
+          AND th.status IN ('completed', 'failed')
+          AND th.exit_status <> 'vanished'
+          AND th.source <> 'filed'
+          AND th.finished_at >= $2::timestamptz
+          AND ($3::int IS NULL OR th.vmid = $3::int)
+        UNION ALL
+        SELECT ar.cluster_id, ar.vmid, ar.status, ar.finished_at::timestamptz
+        FROM task_history_archive ar
+        WHERE ar.cluster_id = ANY($1::uuid[])
+          AND split_part(ar.upid, ':', 6) = 'vzdump'
+          AND ar.status IN ('completed', 'failed')
+          AND ar.exit_status <> 'vanished'
+          AND ar.source <> 'filed'
+          AND ar.finished_at >= $2::timestamptz
+          AND ($3::int IS NULL OR ar.vmid = $3::int)
+        UNION ALL
+        SELECT gb.cluster_id, gb.vmid, gb.status, gb.finished_at
+        FROM guest_backups gb
+        WHERE gb.cluster_id = ANY($1::uuid[])
+          AND gb.finished_at >= $2::timestamptz
+          AND ($3::int IS NULL OR gb.vmid = $3::int)
+    ) r
+) ranked
+WHERE ranked.rn <= 10
+ORDER BY ranked.cluster_id, ranked.vmid, ranked.finished_at DESC
+`
+
+type ListGuestBackupRunsParams struct {
+	ClusterIds []uuid.UUID `json:"cluster_ids"`
+	Since      time.Time   `json:"since"`
+	Vmid       pgtype.Int4 `json:"vmid"`
+}
+
+type ListGuestBackupRunsRow struct {
+	ClusterID  uuid.UUID `json:"cluster_id"`
+	Vmid       int32     `json:"vmid"`
+	Status     string    `json:"status"`
+	FinishedAt time.Time `json:"finished_at"`
+}
+
+// ListGuestBackupRuns is each guest's newest backup runs that ended, newest
+// first, at most 10 a guest and none older than @since. A run is a vzdump task
+// of that one guest (task_history, or task_history_archive once it has been
+// pruned to there; the move is one statement, so a task is never in both), or
+// the guest's part of a backup job's task that backed up several
+// (guest_backups). A filed row is someone's claim, not a run, and a task the
+// collector saw vanish says nothing of how it went, so neither counts. A NULL
+// vmid reads every guest of the clusters.
+func (q *Queries) ListGuestBackupRuns(ctx context.Context, arg ListGuestBackupRunsParams) ([]ListGuestBackupRunsRow, error) {
+	rows, err := q.db.Query(ctx, listGuestBackupRuns, arg.ClusterIds, arg.Since, arg.Vmid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGuestBackupRunsRow{}
+	for rows.Next() {
+		var i ListGuestBackupRunsRow
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.Vmid,
+			&i.Status,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPBSSnapshotDatastores = `-- name: ListPBSSnapshotDatastores :many
 SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots
 `

@@ -2042,6 +2042,15 @@ type Querier interface {
 	ListFiringUnacknowledged(ctx context.Context) ([]AlertHistory, error)
 	// No row-level tiebreak, for the reasons noted on ListSettingsByScope above.
 	ListGlobalSettings(ctx context.Context) ([]Setting, error)
+	// ListGuestBackupRuns is each guest's newest backup runs that ended, newest
+	// first, at most 10 a guest and none older than @since. A run is a vzdump task
+	// of that one guest (task_history, or task_history_archive once it has been
+	// pruned to there; the move is one statement, so a task is never in both), or
+	// the guest's part of a backup job's task that backed up several
+	// (guest_backups). A filed row is someone's claim, not a run, and a task the
+	// collector saw vanish says nothing of how it went, so neither counts. A NULL
+	// vmid reads every guest of the clusters.
+	ListGuestBackupRuns(ctx context.Context, arg ListGuestBackupRunsParams) ([]ListGuestBackupRunsRow, error)
 	// ListGuestLifecycleEvents returns the audit rows that begin or end a guest's
 	// occupancy of a VMID, newest first, for the handler to pick where the
 	// timeline starts (guestHistoryCutoff). Proxmox hands out the lowest free

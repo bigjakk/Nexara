@@ -658,13 +658,20 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Handler: h.TriggerBackup,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterScope + "/backup-jobs",
-		Description: "List the cluster's scheduled vzdump backup jobs, read live from Proxmox.",
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/backup-jobs",
+		Description: "List the cluster's scheduled vzdump backup jobs, read live from Proxmox. With vmid, only the " +
+			"jobs that cover that guest, enabled or not, by Proxmox's own rule (each job's included_volumes), read " +
+			"through each Nexara replica's cache: fresh for two minutes, read again after a job is created, changed " +
+			"or deleted through that replica, and while the cluster cannot be read its last answer is served for up " +
+			"to 15 minutes.",
 		Group:       "Backup",
 		Permissions: clusterCheck("view", "backup"),
-		Parameters:  clusterParams(nil),
-		Handler:     h.ListBackupJobs,
+		Parameters: clusterParams(apischema.Properties{
+			"vmid": {Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(1.0),
+				Description: "Only the jobs that cover this guest."},
+		}),
+		Handler: h.ListBackupJobs,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,

@@ -2415,6 +2415,15 @@ type BackupJob struct {
 	Performance  PropertyObject `json:"performance,omitempty"`
 }
 
+// BackupJobGuest is one guest a backup job covers (BackupJobGuests).
+type BackupJobGuest struct {
+	VMID FlexInt `json:"id"`
+	// Type is qemu or lxc, or unknown for a guest removed but not purged from
+	// the job, which then has no name.
+	Type string `json:"type"`
+	Name string `json:"name,omitempty"`
+}
+
 // PropertyObject is a property string Proxmox reads back as a JSON object, each
 // value as its text: a number's digits, a boolean as 1 or 0. It also takes the
 // string itself, and takes anything else as nothing rather than failing: one

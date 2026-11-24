@@ -22,6 +22,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/backuparchive"
 	"github.com/bigjakk/nexara/internal/backupcoverage"
+	"github.com/bigjakk/nexara/internal/backupjobs"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
@@ -48,11 +49,15 @@ type BackupHandler struct {
 	// of; refreshWait how long Refresh waits for it, zero meaning refreshWaitDefault.
 	archives    *backuparchive.Inventory
 	refreshWait time.Duration
+	// jobs is each cluster's backup jobs and the guests each covers, read
+	// live and kept briefly: Coverage and a guest's Backups tab both ask.
+	jobs *backupjobs.Cache
 }
 
 // NewBackupHandler creates a new backup handler.
 func NewBackupHandler(queries *db.Queries, encryptionKey string, eventPub *events.Publisher) *BackupHandler {
-	return &BackupHandler{queries: queries, encryptionKey: encryptionKey, eventPub: eventPub}
+	return &BackupHandler{queries: queries, encryptionKey: encryptionKey, eventPub: eventPub,
+		jobs: backupjobs.NewCache(backupjobs.DefaultTTL)}
 }
 
 // backupReadTimeout bounds the reads a backup action makes only to label or
@@ -1303,6 +1308,15 @@ func (h *BackupHandler) ListBackupJobs(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	// With a VMID, the jobs that cover that guest, by Proxmox's own rule.
+	if vmid, ok := p.OptInt("vmid"); ok {
+		m, err := h.jobs.Get(c.Context(), clusterID, client)
+		if err != nil {
+			return mapProxmoxError(err)
+		}
+		return RespondItems(c, m.JobsOf(int(vmid)))
+	}
+
 	jobs, err := client.ListBackupJobs(c.Context())
 	if err != nil {
 		return mapProxmoxError(err)
@@ -1580,6 +1594,7 @@ func (h *BackupHandler) CreateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 		return mapProxmoxError(err)
 	}
 
+	h.jobs.Forget(clusterID)
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{Valid: true, Bytes: clusterID}, "backup", jobID, "backup_job_created", req.auditDetails(jobID, nil))
 
 	return c.JSON(fiber.Map{"status": "created", "id": jobID})
@@ -1619,6 +1634,7 @@ func (h *BackupHandler) UpdateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 		return mapProxmoxError(err)
 	}
 
+	h.jobs.Forget(clusterID)
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{Valid: true, Bytes: clusterID}, "backup", jobID, "backup_job_updated", req.auditDetails(jobID, before))
 
 	return c.JSON(fiber.Map{"status": "updated"})
@@ -1644,6 +1660,7 @@ func (h *BackupHandler) DeleteBackupJob(c fiber.Ctx, p *apischema.Params) error 
 	if err := client.DeleteBackupJob(c.Context(), jobID); err != nil {
 		return mapProxmoxError(err)
 	}
+	h.jobs.Forget(clusterID)
 
 	if readErr != nil || job.ID == "" {
 		job = nil
@@ -2541,6 +2558,126 @@ func (h *BackupHandler) GetBackupCoverage(c fiber.Ctx, p *apischema.Params) erro
 		slog.Error("backup coverage: computation failed", "error", err)
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to compute backup coverage")
 	}
+	if err := h.addRunsAndJobs(c, entries, opts.VMID); err != nil {
+		return err
+	}
 
 	return RespondItems(c, entries)
+}
+
+// ownRuns drops the runs of an earlier guest that held the same VMID: Proxmox
+// gives a new guest the lowest free one. A guest's runs start where its History
+// does (guestHistoryCutoff): at its newest create or restore, or after a newer
+// destroy.
+func (h *BackupHandler) ownRuns(ctx context.Context, runs []db.ListGuestBackupRunsRow) ([]db.ListGuestBackupRunsRow, error) {
+	type guest struct {
+		cluster uuid.UUID
+		vmid    int32
+	}
+	type cutoff struct {
+		after     pgtype.Timestamptz
+		inclusive bool
+	}
+	vmids := map[uuid.UUID][]int32{}
+	for _, r := range runs {
+		if !slices.Contains(vmids[r.ClusterID], r.Vmid) {
+			vmids[r.ClusterID] = append(vmids[r.ClusterID], r.Vmid)
+		}
+	}
+	cutoffs := map[guest]cutoff{}
+	for cluster, ids := range vmids {
+		lifecycle, err := h.queries.ListGuestLifecycleEvents(ctx, db.ListGuestLifecycleEventsParams{
+			ClusterID: pgtype.UUID{Bytes: cluster, Valid: true}, Vmids: ids})
+		if err != nil {
+			return nil, fmt.Errorf("guest lifecycle events: %w", err)
+		}
+		byVMID := map[int32][]db.ListGuestLifecycleEventsRow{}
+		for _, e := range lifecycle {
+			byVMID[e.Vmid] = append(byVMID[e.Vmid], e)
+		}
+		for vmid, evs := range byVMID {
+			after, inclusive := guestHistoryCutoff(evs)
+			cutoffs[guest{cluster, vmid}] = cutoff{after, inclusive}
+		}
+	}
+	kept := make([]db.ListGuestBackupRunsRow, 0, len(runs))
+	for _, r := range runs {
+		if c, ok := cutoffs[guest{r.ClusterID, r.Vmid}]; ok && c.after.Valid {
+			if r.FinishedAt.Before(c.after.Time) || (!c.inclusive && r.FinishedAt.Equal(c.after.Time)) {
+				continue
+			}
+		}
+		kept = append(kept, r)
+	}
+	return kept, nil
+}
+
+// coverageJobsWait bounds how long Coverage waits for the clusters' backup
+// jobs: a cluster that has not answered by then leaves its guests'
+// in_backup_job null, and its read goes on for the next load.
+const coverageJobsWait = 4 * time.Second
+
+// addRunsAndJobs adds to the coverage what it does not compute: each guest's
+// backup runs, from the database, and whether an enabled backup job covers
+// it, which only the cluster can say (backupjobs).
+func (h *BackupHandler) addRunsAndJobs(c fiber.Ctx, entries []backupcoverage.Entry, vmid int32) error {
+	var clusters []uuid.UUID
+	for _, e := range entries {
+		id, err := uuid.Parse(e.ClusterID)
+		if err == nil && !slices.Contains(clusters, id) {
+			clusters = append(clusters, id)
+		}
+	}
+	if len(clusters) == 0 {
+		return nil
+	}
+
+	params := db.ListGuestBackupRunsParams{ClusterIds: clusters, Since: time.Now().Add(-backupcoverage.RunHistoryWindow)}
+	if vmid != 0 {
+		params.Vmid = pgtype.Int4{Int32: vmid, Valid: true}
+	}
+	runs, err := h.queries.ListGuestBackupRuns(c.Context(), params)
+	if err == nil {
+		runs, err = h.ownRuns(c.Context(), runs)
+	}
+	if err != nil {
+		slog.Error("backup coverage: reading the backup runs failed", "error", err)
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to compute backup coverage")
+	}
+	backupcoverage.ApplyRuns(entries, runs)
+
+	// Each cluster's client is built here, where the request may be used; the
+	// reads then run side by side, each bounded by the one wait.
+	wait, cancel := context.WithTimeout(c.Context(), coverageJobsWait)
+	defer cancel()
+	answers := make([]*backupjobs.Membership, len(clusters))
+	var reads sync.WaitGroup
+	for i, id := range clusters {
+		client, err := h.createPVEClient(c, id)
+		if err != nil {
+			continue
+		}
+		reads.Go(func() {
+			m, err := h.jobs.Get(wait, id, client)
+			if err != nil {
+				slog.Debug("backup coverage: backup jobs unread", "cluster_id", id, "error", err)
+				return
+			}
+			answers[i] = &m
+		})
+	}
+	reads.Wait()
+	byCluster := make(map[string]*backupjobs.Membership, len(clusters))
+	for i, id := range clusters {
+		if answers[i] != nil {
+			byCluster[id.String()] = answers[i]
+		}
+	}
+	for i := range entries {
+		if m := byCluster[entries[i].ClusterID]; m != nil {
+			in := m.InEnabledJob(int(entries[i].VMID))
+			entries[i].InBackupJob = &in
+		}
+	}
+	return nil
 }

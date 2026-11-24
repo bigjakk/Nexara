@@ -104,6 +104,15 @@ type Entry struct {
 	// Proxmox VE protects reads "none" here while CoverageStatus, judged
 	// across every provider, reads "recent".
 	Protection string `json:"protection"`
+	// InBackupJob says whether an enabled backup job of the guest's cluster
+	// covers it, by Proxmox's own rule; nil when the jobs could not be read.
+	// The coverage route reads the jobs live and sets it; a report leaves it
+	// nil.
+	InBackupJob *bool `json:"in_backup_job"`
+	// LastRun is the guest's newest backup run that ended, and FailedRuns how
+	// many of its newest runs failed one after another (ApplyRuns).
+	LastRun    *Run `json:"last_run"`
+	FailedRuns int  `json:"failed_runs"`
 
 	// NodeID is the guest's node, for consumers that group or label by node.
 	// Not part of the API response.

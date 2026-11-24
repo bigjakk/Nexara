@@ -176,3 +176,48 @@ ORDER BY a.vmid;
 -- only when its datastore is among them.
 -- name: ListPBSSnapshotDatastores :many
 SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots;
+
+-- ListGuestBackupRuns is each guest's newest backup runs that ended, newest
+-- first, at most 10 a guest and none older than @since. A run is a vzdump task
+-- of that one guest (task_history, or task_history_archive once it has been
+-- pruned to there; the move is one statement, so a task is never in both), or
+-- the guest's part of a backup job's task that backed up several
+-- (guest_backups). A filed row is someone's claim, not a run, and a task the
+-- collector saw vanish says nothing of how it went, so neither counts. A NULL
+-- vmid reads every guest of the clusters.
+-- name: ListGuestBackupRuns :many
+SELECT ranked.cluster_id, ranked.vmid, ranked.status, ranked.finished_at
+FROM (
+    SELECT r.cluster_id, r.vmid, r.status, r.finished_at,
+           row_number() OVER (PARTITION BY r.cluster_id, r.vmid ORDER BY r.finished_at DESC) AS rn
+    FROM (
+        SELECT th.cluster_id, th.vmid::int AS vmid, th.status, th.finished_at::timestamptz AS finished_at
+        FROM task_history th
+        WHERE th.cluster_id = ANY(sqlc.arg('cluster_ids')::uuid[])
+          AND th.vmid IS NOT NULL
+          AND split_part(th.upid, ':', 6) = 'vzdump'
+          AND th.status IN ('completed', 'failed')
+          AND th.exit_status <> 'vanished'
+          AND th.source <> 'filed'
+          AND th.finished_at >= sqlc.arg('since')::timestamptz
+          AND (sqlc.narg('vmid')::int IS NULL OR th.vmid = sqlc.narg('vmid')::int)
+        UNION ALL
+        SELECT ar.cluster_id, ar.vmid, ar.status, ar.finished_at::timestamptz
+        FROM task_history_archive ar
+        WHERE ar.cluster_id = ANY(sqlc.arg('cluster_ids')::uuid[])
+          AND split_part(ar.upid, ':', 6) = 'vzdump'
+          AND ar.status IN ('completed', 'failed')
+          AND ar.exit_status <> 'vanished'
+          AND ar.source <> 'filed'
+          AND ar.finished_at >= sqlc.arg('since')::timestamptz
+          AND (sqlc.narg('vmid')::int IS NULL OR ar.vmid = sqlc.narg('vmid')::int)
+        UNION ALL
+        SELECT gb.cluster_id, gb.vmid, gb.status, gb.finished_at
+        FROM guest_backups gb
+        WHERE gb.cluster_id = ANY(sqlc.arg('cluster_ids')::uuid[])
+          AND gb.finished_at >= sqlc.arg('since')::timestamptz
+          AND (sqlc.narg('vmid')::int IS NULL OR gb.vmid = sqlc.narg('vmid')::int)
+    ) r
+) ranked
+WHERE ranked.rn <= 10
+ORDER BY ranked.cluster_id, ranked.vmid, ranked.finished_at DESC;

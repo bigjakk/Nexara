@@ -1,11 +1,36 @@
 package proxmox
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"net/url"
+	"slices"
 	"testing"
 )
+
+// A job's guests are its included_volumes' children, the guests only: their
+// volumes, whose ids are strings, are not decoded, and a guest removed but not
+// purged comes as unknown with no name.
+func TestBackupJobGuests(t *testing.T) {
+	t.Parallel()
+	srv, seen := newRecordingServer(t, `{"data":{"children":[
+		{"id":101,"type":"qemu","name":"linux01","leaf":0,"children":[
+			{"id":"101:scsi0","name":"store01:vm-101-disk-0","included":true,"reason":"backup=1","leaf":1}]},
+		{"id":"102","type":"lxc","name":"linux02","leaf":1},
+		{"id":109,"type":"unknown","leaf":1}]}}`)
+	guests, err := newTestClient(t, srv.URL).BackupJobGuests(context.Background(), "backup-a1b2")
+	if err != nil {
+		t.Fatalf("BackupJobGuests: %v", err)
+	}
+	want := []BackupJobGuest{{101, "qemu", "linux01"}, {102, "lxc", "linux02"}, {109, "unknown", ""}}
+	if !slices.Equal(guests, want) {
+		t.Errorf("guests = %+v, want %+v", guests, want)
+	}
+	if len(*seen) != 1 || (*seen)[0].path != "/api2/json/cluster/backup/backup-a1b2/included_volumes" {
+		t.Errorf("requests = %+v, want one GET of the job's included_volumes", *seen)
+	}
+}
 
 // A create and an update send each field their params set — a zero number
 // included, an empty string never — under Proxmox's own key.

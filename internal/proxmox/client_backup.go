@@ -55,6 +55,25 @@ func (c *Client) ListBackupJobs(ctx context.Context) ([]BackupJob, error) {
 	}
 	return jobs, nil
 }
+
+// BackupJobGuests lists the guests a backup job covers, as Proxmox's own rule
+// decides it from the job's all, exclude, pool, node and vmid settings
+// (GET /cluster/backup/{id}/included_volumes, Sys.Audit on /). Each guest's
+// volumes, which the same answer carries, are not read. Proxmox leaves out a
+// guest the token may not audit.
+func (c *Client) BackupJobGuests(ctx context.Context, id string) ([]BackupJobGuest, error) {
+	if id == "" {
+		return nil, fmt.Errorf("backup job ID is required")
+	}
+	var tree struct {
+		Children []BackupJobGuest `json:"children"`
+	}
+	if err := c.do(ctx, "/cluster/backup/"+url.PathEscape(id)+"/included_volumes", &tree); err != nil {
+		return nil, fmt.Errorf("list the guests of backup job %s: %w", id, err)
+	}
+	return tree.Children, nil
+}
+
 func (c *Client) GetBackupJob(ctx context.Context, id string) (*BackupJob, error) {
 	if id == "" {
 		return nil, fmt.Errorf("backup job ID is required")
