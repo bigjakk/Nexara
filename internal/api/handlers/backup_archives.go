@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -287,25 +288,32 @@ func (h *BackupHandler) archiveFor(c fiber.Ctx, clusterID uuid.UUID, ref archive
 // archiveNode is the node an action on the archive goes through
 // (backuparchive.ReadNode).
 func (h *BackupHandler) archiveNode(c fiber.Ctx, clusterID uuid.UUID, a db.GetPVEBackupArchiveRow) (string, error) {
+	return h.listingNode(c, clusterID, a.Storage, a.Node, a.ListingReadNode)
+}
+
+// listingNode is the node an action on a listing's storage goes through: a
+// local storage's own, or for a shared one an online node where it is active
+// (backuparchive.ReadNode).
+func (h *BackupHandler) listingNode(c fiber.Ctx, clusterID uuid.UUID, storage, node, listedThrough string) (string, error) {
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil {
 		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list nodes")
 	}
 	var pools []db.StoragePool
-	if a.Node == "" {
+	if node == "" {
 		if pools, err = h.queries.ListStoragePoolsByCluster(c.Context(), clusterID); err != nil {
 			return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list storage pools")
 		}
 	}
-	node := backuparchive.ReadNode(a.Storage, a.Node, a.ListingReadNode, nodes, pools)
-	if node == "" {
-		if a.Node != "" {
+	read := backuparchive.ReadNode(storage, node, listedThrough, nodes, pools)
+	if read == "" {
+		if node != "" {
 			return "", fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
-				"%s is not online, and this archive is on its local storage, which no other node can read.", a.Node))
+				"%s is not online, and %s on it is its local storage, which no other node can read.", node, storage))
 		}
-		return "", fiber.NewError(fiber.StatusConflict, fmt.Sprintf("No online node can reach %s now.", a.Storage))
+		return "", fiber.NewError(fiber.StatusConflict, fmt.Sprintf("No online node can reach %s now.", storage))
 	}
-	return node, nil
+	return read, nil
 }
 
 // storageReachableFrom refuses a node Proxmox last reported the storage not
@@ -709,6 +717,142 @@ func (h *BackupHandler) setArchiveAttributes(c fiber.Ctx, p *apischema.Params, n
 // 202: inside the 60 s that nginx, Traefik and AWS load balancers wait by
 // default for an answer, which would otherwise turn the 202 into their 504.
 const refreshWaitDefault = 45 * time.Second
+
+// pruneRequestOf is the prune a request asks for: one guest's backups of its
+// kind, keeping the counts it sends, or by the storage's own retention when
+// it sends none. A count of 0 is Proxmox's "none of that kind"; every count 0
+// keeps everything.
+func pruneRequestOf(p *apischema.Params) proxmox.PruneBackupsRequest {
+	var keep []string
+	for _, k := range []string{"last", "hourly", "daily", "weekly", "monthly", "yearly"} {
+		if v, ok := p.OptInt("keep_" + k); ok {
+			keep = append(keep, fmt.Sprintf("keep-%s=%d", k, v))
+		}
+	}
+	return proxmox.PruneBackupsRequest{
+		Keep: strings.Join(keep, ","), Type: p.String("type"), VMID: int(p.Int("vmid")),
+	}
+}
+
+// pruneNode is the node a prune of a storage goes through, refused as an
+// archive's actions are: a storage Nexara lists no backups on, or could not
+// read at its last listing.
+func (h *BackupHandler) pruneNode(c fiber.Ctx, clusterID uuid.UUID, storage, node string) (string, error) {
+	listings, err := h.queries.ListPVEBackupListingsByCluster(c.Context(), clusterID)
+	if err != nil {
+		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to read the backup listings")
+	}
+	i := slices.IndexFunc(listings, func(l db.PveBackupListing) bool { return l.Storage == storage && l.Node == node })
+	if i < 0 {
+		return "", fiber.NewError(fiber.StatusNotFound, "Nexara lists no backups on that storage.")
+	}
+	if listings[i].State != "listed" {
+		return "", fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+			"Nexara could not read %s at its last listing, so it will not act on what it last saw there. Refresh once %s answers.",
+			storage, storage))
+	}
+	return h.listingNode(c, clusterID, storage, node, listings[i].ReadNode)
+}
+
+// pruneNoRetentionPhrases is pve-storage's refusal of a prune that sends no
+// retention on a storage that has none of its own (Storage.pm prune_backups:
+// "no prune-backups options configured for storage '<id>'").
+var pruneNoRetentionPhrases = []string{"no prune-backups options configured"}
+
+func mapPruneError(storage string, err error) error {
+	return mapProxmoxDieError(fiber.StatusConflict,
+		storage+" has no retention of its own: say how many backups to keep.", pruneNoRetentionPhrases, err)
+}
+
+// sameRemovals reports whether the marks remove exactly the volids expected.
+func sameRemovals(marks []proxmox.PruneMark, expected []string) bool {
+	removed := map[string]bool{}
+	for _, m := range marks {
+		if m.Mark == "remove" {
+			removed[m.Volid] = true
+		}
+	}
+	want := map[string]bool{}
+	for _, v := range expected {
+		want[v] = true
+	}
+	return maps.Equal(removed, want)
+}
+
+// PreviewPruneBackups handles GET /api/v1/clusters/:cluster_id/backup-archives/prune:
+// which of one guest's backups on a storage a prune would keep or remove.
+func (h *BackupHandler) PreviewPruneBackups(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	storage := p.String("storage")
+	node, err := h.pruneNode(c, clusterID, storage, p.String("node"))
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	marks, err := client.PruneStorageBackupsPreview(c.Context(), node, storage, pruneRequestOf(p))
+	if err != nil {
+		return mapPruneError(storage, err)
+	}
+	return RespondItems(c, marks)
+}
+
+// PruneBackups handles DELETE /api/v1/clusters/:cluster_id/backup-archives/prune:
+// the prune as a task. The archives it removes leave the inventory when the
+// collector lists the storage again after the task, as it does after a delete.
+func (h *BackupHandler) PruneBackups(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	storage := p.String("storage")
+	node, err := h.pruneNode(c, clusterID, storage, p.String("node"))
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	req := pruneRequestOf(p)
+	// Proxmox runs the prune again in its task, so what it removes is what a
+	// run then marks: a backup written since the preview, or the storage's
+	// retention changed, would change that. Checked again just before it
+	// starts, against what the operator saw.
+	marks, err := client.PruneStorageBackupsPreview(c.Context(), node, storage, req)
+	if err != nil {
+		return mapPruneError(storage, err)
+	}
+	if !sameRemovals(marks, p.Strings("expect_remove")) {
+		return fiber.NewError(fiber.StatusConflict,
+			"The prune would now remove other backups than its preview showed. Preview it again.")
+	}
+	upid, err := client.PruneStorageBackups(c.Context(), node, storage, req)
+	if err != nil {
+		return mapPruneError(storage, err)
+	}
+	keep := req.Keep
+	if keep == "" {
+		keep = "storage"
+	}
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         node,
+		ResourceType: "storage",
+		ResourceID:   storage,
+		ResourceName: storage,
+		Action:       "prune_backups",
+		UPID:         upid,
+		Description:  fmt.Sprintf("Prune the backups of %d on %s", req.VMID, storage),
+		Extra:        map[string]any{"storage": storage, "vmid": req.VMID, "backup_type": req.Type, "keep": keep},
+	})
+	return c.JSON(fiber.Map{"upid": upid, "status": "dispatched"})
+}
 
 // RefreshBackupArchives handles POST /api/v1/clusters/:cluster_id/backup-archives/refresh:
 // the cluster's backup storages listed now, through the inventory the

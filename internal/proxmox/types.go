@@ -2415,6 +2415,17 @@ type BackupJob struct {
 	Performance  PropertyObject `json:"performance,omitempty"`
 }
 
+// PruneMark is one backup a prune considers (PruneStorageBackupsPreview). Mark is
+// keep, remove, protected, or renamed for a backup Proxmox will not touch
+// because its name does not follow vzdump's.
+type PruneMark struct {
+	Volid string  `json:"volid"`
+	Ctime FlexInt `json:"ctime"`
+	Mark  string  `json:"mark"`
+	Type  string  `json:"type"`
+	VMID  FlexInt `json:"vmid"`
+}
+
 // BackupJobGuest is one guest a backup job covers (BackupJobGuests).
 type BackupJobGuest struct {
 	VMID FlexInt `json:"id"`

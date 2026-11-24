@@ -274,6 +274,10 @@ type restorePVE struct {
 	// for a volume that is not there.
 	volumeGone bool
 	protected  bool // the archive's protection, as its own read reports it
+	// noRetention makes a prune that sends no retention die as Proxmox does
+	// on a storage with none of its own.
+	noRetention bool
+	pruneQuery  url.Values // the last prune or preview's query
 
 	mu          sync.Mutex
 	calls       []string
@@ -300,6 +304,23 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 		p.calls = append(p.calls, r.Method+" "+path)
 	}
 	switch {
+	case strings.HasSuffix(path, "/prunebackups"):
+		record()
+		p.mu.Lock()
+		p.pruneQuery = r.URL.Query()
+		// Only the dry run dies at once: the prune dies in its task.
+		noRetention := p.noRetention && r.Method == http.MethodGet && !r.URL.Query().Has("prune-backups")
+		p.mu.Unlock()
+		if noRetention {
+			http.Error(w, "no prune-backups options configured for storage 'store01'", http.StatusInternalServerError)
+			return true
+		}
+		if r.Method == http.MethodDelete {
+			reply(`"UPID:pve-01:0000A1B4:00C0FFF0:66F1A2B5:prunebackups::user@pam!test:"`)
+			return true
+		}
+		reply(`[{"volid":"store01:backup/vzdump-qemu-107-2026_11_23-01_00_04.vma.zst","ctime":1795395604,"mark":"remove","type":"qemu","vmid":107},
+			{"volid":"store01:backup/vzdump-qemu-107-2026_11_24-01_00_04.vma.zst","ctime":1795482004,"mark":"keep","type":"qemu","vmid":107}]`)
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/vzdump/extractconfig"):
 		record()
 		reply(`"cipassword: Passw0rd\nenv: DB_PASSWORD=Passw0rd\nname: linux07\n"`)

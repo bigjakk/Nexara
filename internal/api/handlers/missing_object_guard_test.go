@@ -62,6 +62,11 @@ var dieStringMappers = map[string]string{
 	"GetStorageVolume":    "mapArchiveVolumeError",
 	"UpdateStorageVolume": "mapArchiveVolumeError",
 	"ExtractBackupConfig": "mapArchiveVolumeError",
+	// A prune's dry run that sends no retention on a storage with none dies
+	// as a plain 500, a 409 (pruneNoRetentionPhrases); the prune itself dies
+	// in its task, after the dry run PruneBackups runs first.
+	"PruneStorageBackupsPreview": "mapPruneError",
+	"PruneStorageBackups":        "mapPruneError",
 }
 
 func TestGuard_DieStringEndpointsMapPastThe502(t *testing.T) {

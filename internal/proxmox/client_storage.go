@@ -75,6 +75,88 @@ func (c *Client) DeleteStorageContent(ctx context.Context, node, storage, volume
 	return upid, nil
 }
 
+// PruneBackupsRequest is what a prune considers and keeps: the backups of one
+// guest of one kind, or every guest's when VMID is 0, and Keep, the
+// prune-backups property string ("keep-last=3,keep-daily=7"; "" for the
+// storage's own retention, which Proxmox refuses when the storage has none).
+type PruneBackupsRequest struct {
+	Keep string
+	Type string // qemu or lxc; "" for both
+	VMID int
+}
+
+// query is the request as prunebackups takes it, or an error for a kind
+// Proxmox does not know.
+func (r PruneBackupsRequest) query() (url.Values, error) {
+	q := url.Values{}
+	if r.Keep != "" {
+		q.Set("prune-backups", r.Keep)
+	}
+	switch r.Type {
+	case "":
+	case "qemu", "lxc":
+		q.Set("type", r.Type)
+	default:
+		return nil, fmt.Errorf("%w: backup type %q is neither qemu nor lxc", ErrInvalidInput, r.Type)
+	}
+	if r.VMID < 0 {
+		return nil, fmt.Errorf("%w: vmid %d", ErrInvalidInput, r.VMID)
+	}
+	if r.VMID > 0 {
+		q.Set("vmid", strconv.Itoa(r.VMID))
+	}
+	return q, nil
+}
+
+func prunePath(node, storage string, r PruneBackupsRequest) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	if !volumeStorageIDPattern.MatchString(storage) {
+		return "", fmt.Errorf("%w: storage id %q", ErrInvalidInput, storage)
+	}
+	q, err := r.query()
+	if err != nil {
+		return "", err
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/storage/" + url.PathEscape(storage) + "/prunebackups"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	return path, nil
+}
+
+// PruneStorageBackupsPreview is a prune's dry run
+// (GET /nodes/{node}/storage/{storage}/prunebackups): each backup it
+// considers, and whether it would keep or remove it. Proxmox needs
+// Datastore.Allocate on the storage, or with a VMID AllocateSpace there and
+// VM.Backup on the guest.
+func (c *Client) PruneStorageBackupsPreview(ctx context.Context, node, storage string, r PruneBackupsRequest) ([]PruneMark, error) {
+	path, err := prunePath(node, storage, r)
+	if err != nil {
+		return nil, err
+	}
+	var marks []PruneMark
+	if err := c.do(ctx, path, &marks); err != nil {
+		return nil, fmt.Errorf("preview a prune of %s on %s: %w", storage, node, err)
+	}
+	return marks, nil
+}
+
+// PruneStorageBackups removes the backups a prune marks remove, as a task
+// (DELETE /nodes/{node}/storage/{storage}/prunebackups); it returns its UPID.
+func (c *Client) PruneStorageBackups(ctx context.Context, node, storage string, r PruneBackupsRequest) (string, error) {
+	path, err := prunePath(node, storage, r)
+	if err != nil {
+		return "", err
+	}
+	var upid string
+	if err := c.doDelete(ctx, path, &upid); err != nil {
+		return "", fmt.Errorf("prune %s on %s: %w", storage, node, err)
+	}
+	return upid, nil
+}
+
 // GetStorageVolume reads one volume's attributes
 // (GET /nodes/{node}/storage/{storage}/content/{volume}). A backup's notes come
 // back in full here; the content listing gives their first line only.

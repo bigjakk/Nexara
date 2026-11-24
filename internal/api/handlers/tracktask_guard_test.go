@@ -60,6 +60,7 @@ var upidMethods = map[string]bool{
 	"TriggerReplication":   true,
 	"UploadToStorage":      true,
 	"DeleteStorageContent": true,
+	"PruneStorageBackups":  true,
 	"PullOCIImage":         true,
 	"DownloadURLToStorage": true,
 	"DownloadAppliance":    true,

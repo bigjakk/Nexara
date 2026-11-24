@@ -896,6 +896,38 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
+		Path:   clusterScope + "/backup-archives/prune",
+		Description: "Preview a prune of one guest's backups on a backup storage: each backup with what the prune " +
+			"would do to it (keep, remove, protected, or renamed for one Proxmox will not touch). Requires " +
+			"view:backup on the cluster.",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "backup"),
+		Parameters:  clusterParams(backupPruneParams(apischema.SourceAuto)),
+		Handler:     h.PreviewPruneBackups,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   clusterScope + "/backup-archives/prune",
+		Description: "Prune one guest's backups on a backup storage, as a task. Proxmox runs the prune again in " +
+			"its task, so expect_remove names what the preview marked remove, and the prune is refused (409) when " +
+			"a preview run just before it marks others. Requires delete:backup on the cluster.",
+		Group:       "Backup",
+		Permissions: clusterCheck("delete", "backup"),
+		Parameters: clusterParams(withParams(backupPruneParams(apischema.SourceBody), apischema.Properties{
+			"expect_remove": {
+				Type:      apischema.Array,
+				MaxLength: apischema.Ptr(100000),
+				Items:     &apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(512), Typetext: "<volid>"},
+				Source:    apischema.SourceBody,
+				Typetext:  "<volid>[,<volid>…]",
+				Description: "The volids the preview marked remove. The prune goes ahead only when a preview run " +
+					"just before it marks exactly these.",
+			},
+		})),
+		Handler: h.PruneBackups,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
 		Path:   clusterScope + "/backup-archives/config",
 		Description: "Read the guest configuration a backup holds, live from Proxmox (vzdump extractconfig), " +
 			"answered as {\"config\": \"...\"}. Requires view:backup on the cluster, and view on the backup's " +
@@ -976,6 +1008,43 @@ func backupArchiveRefParams(source apischema.Source) apischema.Properties {
 			Description: "The node whose local storage holds the backup; empty or omitted for a shared storage.",
 		},
 	}
+}
+
+// backupPruneParams names a prune: one guest's backups of its kind on one
+// storage Nexara lists, and the counts to keep (none sent: the storage's own
+// retention).
+func backupPruneParams(source apischema.Source) apischema.Properties {
+	storage := requiredStorage("The backup storage to prune, as Nexara lists it.")
+	storage.Source = source
+	props := apischema.Properties{
+		"storage": storage,
+		"node": {
+			Type:        apischema.String,
+			Optional:    true,
+			Pattern:     emptyOrNodeName,
+			MaxLength:   apischema.Ptr(63),
+			Source:      source,
+			Typetext:    "<node>",
+			Description: "The node whose local storage it is; empty or omitted for a shared storage.",
+		},
+		"vmid": {
+			Type: apischema.Integer, Minimum: apischema.Ptr(1.0), Maximum: apischema.Ptr(999999999.0),
+			Source: source, Typetext: "<vmid>", Description: "The guest whose backups to prune.",
+		},
+		"type": {
+			Type: apischema.String, Enum: []string{"qemu", "lxc"}, Source: source, Typetext: "<qemu|lxc>",
+			Description: "The guest's kind.",
+		},
+	}
+	for _, k := range []string{"last", "hourly", "daily", "weekly", "monthly", "yearly"} {
+		props["keep_"+k] = apischema.Property{
+			Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0), Maximum: apischema.Ptr(100000.0),
+			Source: source, Typetext: "<n>",
+			Description: "How many of the " + k + " backups to keep (Proxmox's keep-" + k + "). Send none of the " +
+				"keep_ counts to use the storage's own retention; send every one 0 to keep everything.",
+		}
+	}
+	return props
 }
 
 // backupArchiveRestoreParams is the rest of an archive restore's body.

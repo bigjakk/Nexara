@@ -36,7 +36,7 @@ import (
 // a number somebody has to update deliberately.
 const (
 	nodeNamePathRouteCount  = 67
-	nodeNameQueryRouteCount = 9
+	nodeNameQueryRouteCount = 10
 )
 
 // memberNode is the one node the membership fakes below hold.

@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -257,6 +258,104 @@ func TestBackupArchiveConfig(t *testing.T) {
 			}
 			if tc.status == 200 && !strings.Contains(string(answer), `"config":"`+tc.config+`"`) {
 				t.Errorf("answer %s, want the configuration %s", answer, tc.config)
+			}
+		})
+	}
+}
+
+// A prune goes through the node its storage is listed through, sends the counts
+// as Proxmox's prune-backups (none for the storage's own retention), and is a
+// task, sent only when a dry run just before it marks what its preview did; a
+// storage Nexara lists no backups on, or could not read, is refused unsent,
+// and one with no retention of its own says so.
+func TestBackupArchivePrune(t *testing.T) {
+	t.Parallel()
+	prune := "/api2/json/nodes/pve-01/storage/store01/prunebackups"
+	removed := "store01:backup/vzdump-qemu-107-2026_11_23-01_00_04.vma.zst" // the fake's one remove mark
+	for _, tc := range []struct {
+		name, method string
+		keep         map[string]any
+		state        string // the listing's state; "" when Nexara lists none
+		noRetention  bool
+		status       int
+		calls        []string
+		sentKeep     string
+	}{
+		{"a preview keeping two and a day's for a week", fiber.MethodGet, map[string]any{"keep_last": 2, "keep_daily": 7},
+			"listed", false, 200, []string{"GET " + prune}, "keep-last=2,keep-daily=7"},
+		{"a prune by the storage's own retention, as previewed", fiber.MethodDelete,
+			map[string]any{"expect_remove": []string{removed}}, "listed", false, 200,
+			[]string{"GET " + prune, "DELETE " + prune}, ""},
+		{"a prune that would now remove other than its preview", fiber.MethodDelete,
+			map[string]any{"expect_remove": []string{}}, "listed", false, 409, []string{"GET " + prune}, ""},
+		{"a storage Nexara lists no backups on", fiber.MethodGet, nil, "", false, 404, nil, ""},
+		{"a storage not read at its last listing", fiber.MethodDelete, map[string]any{"expect_remove": []string{}},
+			"unreadable", false, 409, nil, ""},
+		{"a storage with no retention of its own", fiber.MethodGet, nil, "listed", true, 409, []string{"GET " + prune}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &restorePVE{noRetention: tc.noRetention}
+			handler := map[string]func(*handlers.BackupHandler, fiber.Ctx, *apischema.Params) error{
+				fiber.MethodGet:    (*handlers.BackupHandler).PreviewPruneBackups,
+				fiber.MethodDelete: (*handlers.BackupHandler).PruneBackups,
+			}[tc.method]
+			app, dbtx := newBackupAppAs(t, &backupRunPVE{handle: pve.handle}, grantsOf("view:backup", "delete:backup"),
+				tc.method, clusterScope+"/backup-archives/prune", handler)
+			cluster, pve01 := uuid.MustParse(testClusterID), uuid.New()
+			var listings []any
+			if tc.state != "" {
+				listings = []any{db.PveBackupListing{ClusterID: cluster, Storage: "store01", State: tc.state, ReadNode: "pve-01"}}
+			}
+			dbtx.lists = map[string][]any{
+				"ListPVEBackupListingsByCluster": listings,
+				"ListNodesByCluster":             {db.Node{ID: pve01, Name: "pve-01", Status: "online"}},
+				"ListStoragePoolsByCluster":      {db.StoragePool{Storage: "store01", NodeID: pve01, Active: true}},
+			}
+
+			fields := map[string]any{"storage": "store01", "node": "", "vmid": 107, "type": "qemu"}
+			maps.Copy(fields, tc.keep)
+			target := backupRoute(clusterScope + "/backup-archives/prune")
+			var req *http.Request
+			if tc.method == fiber.MethodGet {
+				q := url.Values{}
+				for k, v := range fields {
+					q.Set(k, fmt.Sprint(v))
+				}
+				req = httptest.NewRequest(tc.method, target+"?"+q.Encode(), nil)
+			} else {
+				raw, _ := json.Marshal(fields)
+				req = httptest.NewRequest(tc.method, target, bytes.NewReader(raw))
+				req.Header.Set("Content-Type", "application/json")
+			}
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			answer, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.status || !slices.Equal(pve.requests(), tc.calls) {
+				t.Fatalf("status %d (%s), requests %q; want %d, %q", resp.StatusCode, answer, pve.requests(), tc.status, tc.calls)
+			}
+			if tc.noRetention && !strings.Contains(string(answer), "no retention of its own") {
+				t.Errorf("answer %s, want it to say the storage has no retention", answer)
+			}
+			if tc.status != 200 {
+				return
+			}
+			if got := pve.pruneQuery.Get("prune-backups"); got != tc.sentKeep || pve.pruneQuery.Get("vmid") != "107" ||
+				pve.pruneQuery.Get("type") != "qemu" {
+				t.Errorf("sent %v, want prune-backups %q for VMID 107 (qemu)", pve.pruneQuery, tc.sentKeep)
+			}
+			if tc.method == fiber.MethodGet && !strings.Contains(string(answer), `"mark":"remove"`) {
+				t.Errorf("answer %s, want the preview's marks", answer)
+			}
+			if tc.method == fiber.MethodDelete {
+				audits := dbtx.decodedAudits(t)
+				if len(audits) == 0 || audits[len(audits)-1].action != "prune_backups" {
+					t.Errorf("audit rows %v, want the prune's task", audits)
+				}
 			}
 		})
 	}

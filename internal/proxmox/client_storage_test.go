@@ -282,3 +282,35 @@ func TestStorageVolumeAttributes(t *testing.T) {
 		t.Errorf("read %+v from %s", v, (*seen)[0].path)
 	}
 }
+
+// A prune's preview and the prune send the guest, its kind and the counts as
+// prunebackups takes them, no prune-backups at all for the storage's own
+// retention; a kind Proxmox does not know, or a storage id that could name
+// another path, is refused unsent.
+func TestPruneStorageBackups(t *testing.T) {
+	t.Parallel()
+	req := PruneBackupsRequest{Keep: "keep-last=2,keep-daily=7", Type: "qemu", VMID: 107}
+	got := requireSentOnce(t, func(c *Client) error {
+		_, err := c.PruneStorageBackupsPreview(context.Background(), "pve-01", "store01", req)
+		return err
+	})
+	if got.method != "GET" || got.path != "/api2/json/nodes/pve-01/storage/store01/prunebackups" ||
+		got.query.Get("prune-backups") != req.Keep || got.query.Get("type") != "qemu" || got.query.Get("vmid") != "107" {
+		t.Errorf("preview sent %+v", got)
+	}
+	got = requireSentOnce(t, func(c *Client) error {
+		_, err := c.PruneStorageBackups(context.Background(), "pve-01", "store01", PruneBackupsRequest{Type: "lxc", VMID: 108})
+		return err
+	})
+	if got.method != "DELETE" || got.query.Has("prune-backups") || got.query.Get("type") != "lxc" {
+		t.Errorf("prune sent %+v, want a DELETE with no prune-backups", got)
+	}
+	requireRefusedUnsent(t, func(c *Client) error {
+		_, err := c.PruneStorageBackups(context.Background(), "pve-01", "store01", PruneBackupsRequest{Type: "openvz", VMID: 1})
+		return err
+	}, ErrInvalidInput)
+	requireRefusedUnsent(t, func(c *Client) error {
+		_, err := c.PruneStorageBackupsPreview(context.Background(), "pve-01", "../store01", req)
+		return err
+	}, ErrInvalidInput)
+}
