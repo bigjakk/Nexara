@@ -16,7 +16,12 @@ import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
 import { useBackupCoverage } from "../api/backup-queries";
 import { coverageStats } from "../lib/backup-summary";
-import type { BackupCoverageEntry, BackupEligibility } from "../types/backup";
+import type {
+  BackupCoverageEntry,
+  BackupEligibility,
+  BackupProviderId,
+} from "../types/backup";
+import { ProviderBadge } from "./ProviderIdentity";
 import { StateText } from "./StateText";
 
 /**
@@ -36,17 +41,25 @@ function formatBackupAge(unixTs: number | null): string {
 
 /**
  * The freshest backup from ANY provider. Reading only latest_backup showed
- * "Never" beside a "Protected" badge for every guest Veeam protects, since
- * that field is deliberately still the PBS figure.
+ * "Never" beside a "Protected" badge for every guest Veeam or Proxmox VE
+ * protects, since that field is deliberately still the PBS figure.
  */
 function freshestBackup(entry: BackupCoverageEntry): number | null {
-  const veeamTs = entry.veeam?.latest_restore_point
-    ? Math.floor(new Date(entry.veeam.latest_restore_point).getTime() / 1000)
-    : null;
-  if (entry.latest_backup == null) return veeamTs;
-  if (veeamTs == null) return entry.latest_backup;
-  return Math.max(entry.latest_backup, veeamTs);
+  const points = [
+    entry.latest_backup,
+    entry.pve?.latest_archive ?? null,
+    entry.veeam?.latest_restore_point
+      ? Math.floor(new Date(entry.veeam.latest_restore_point).getTime() / 1000)
+      : null,
+  ].filter((p): p is number => p != null);
+  return points.length > 0 ? Math.max(...points) : null;
 }
+
+const PROVIDER_NAMES: Record<BackupProviderId, string> = {
+  pbs: "PBS",
+  pve: "Proxmox VE",
+  veeam: "Veeam",
+};
 
 const ELIGIBILITY_LABELS: Record<BackupEligibility, string> = {
   eligible: "",
@@ -68,20 +81,17 @@ function ProtectionCell({ entry }: { entry: BackupCoverageEntry }) {
       </span>
     );
   }
-  if (entry.protection === "none") {
+  if (entry.providers.length === 0) {
     return <span className="text-xs text-muted-foreground">—</span>;
   }
-  const providers = [
-    ...(entry.protection === "pbs" || entry.protection === "both"
-      ? ["PBS"]
-      : []),
-    ...(entry.protection === "veeam" || entry.protection === "both"
-      ? ["Veeam"]
-      : []),
-  ];
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <span>{providers.join(" and ")}</span>
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      {entry.providers.map((p) => (
+        <span key={p} className="inline-flex items-center gap-1.5">
+          <ProviderBadge provider={p} />
+          {PROVIDER_NAMES[p]}
+        </span>
+      ))}
       {/*
         A name match is a guess: a rebuilt host reuses its name, so the
         backup behind it may be of the machine it replaced. Saying so is the
@@ -314,7 +324,9 @@ export function BackupCoverageReport() {
                   {formatBackupAge(freshestBackup(entry))}
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
-                  {entry.backup_count + (entry.veeam?.restore_point_count ?? 0)}
+                  {entry.backup_count +
+                    (entry.pve?.archive_count ?? 0) +
+                    (entry.veeam?.restore_point_count ?? 0)}
                 </TableCell>
               </TableRow>
             ))}

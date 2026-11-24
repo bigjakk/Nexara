@@ -43,7 +43,7 @@ export const REPORT_TYPES: readonly ReportTypeInfo[] = [
     value: "backup_compliance",
     label: "Backup compliance",
     blurb:
-      "Every guest against Proxmox Backup Server and Veeam: coverage, runs, repository headroom, findings.",
+      "Every guest against Proxmox VE backup storage, Proxmox Backup Server and Veeam: coverage, runs, repository headroom, findings.",
     sections: [
       "Coverage by state and recovery-point age",
       "Backup runs, jobs and failures in the period",

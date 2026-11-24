@@ -81,6 +81,8 @@
   --color-provider-veeam-foreground: hsl(var(--provider-veeam-foreground));
   --color-provider-pbs: hsl(var(--provider-pbs));
   --color-provider-pbs-foreground: hsl(var(--provider-pbs-foreground));
+  --color-provider-pve: hsl(var(--provider-pve));
+  --color-provider-pve-foreground: hsl(var(--provider-pve-foreground));
 
   /* Custom radius scale tied to --radius (NOT the Tailwind defaults — this
      project overrode borderRadius.sm/md/lg in v3). Keep mapped so rounded-*
@@ -179,6 +181,10 @@
     --provider-veeam-foreground: 0 0% 100%;
     --provider-pbs: 35 78% 36%;
     --provider-pbs-foreground: 0 0% 100%;
+    /* Proxmox VE's own backups: a violet, clear of both providers above, the
+       status colours and the theme blue. 7.4:1 against white. */
+    --provider-pve: 262 52% 47%;
+    --provider-pve-foreground: 0 0% 100%;
 
     --radius: 0.5625rem;
   }
@@ -216,6 +222,8 @@
     --provider-veeam-foreground: 87 60% 10%;
     --provider-pbs: 35 80% 55%;
     --provider-pbs-foreground: 35 80% 10%;
+    --provider-pve: 262 72% 76%;
+    --provider-pve-foreground: 262 60% 12%;
   }
 }
 

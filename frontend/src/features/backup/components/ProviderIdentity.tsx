@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { Check, StretchHorizontal, type LucideIcon } from "lucide-react";
+import {
+  Archive,
+  Check,
+  StretchHorizontal,
+  type LucideIcon,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   PROVIDER_FILL_CLASSES,
@@ -27,10 +32,12 @@ import {
  *
  * - Veeam: two stacked bars — one copy, then another. Replication.
  * - PBS:   a check. Verifying what it stored is what distinguishes it.
+ * - Proxmox VE: an archive box. vzdump writes one archive file per backup.
  */
 const GLYPHS: Record<BackupProvider, LucideIcon> = {
   veeam: StretchHorizontal,
   pbs: Check,
+  pve: Archive,
 };
 
 interface ProviderBadgeProps {
@@ -163,8 +170,11 @@ export function ProviderTrademarkNote({
 }) {
   return (
     <p className="text-xs text-muted-foreground">
-      {providers.map((p) => PROVIDER_TRADEMARK_OWNERS[p]).join(" ")} Nexara is
-      an independent project, not affiliated with or endorsed by them.
+      {/* A set: PBS and Proxmox VE share Proxmox's line. */}
+      {[...new Set(providers.map((p) => PROVIDER_TRADEMARK_OWNERS[p]))].join(
+        " ",
+      )}{" "}
+      Nexara is an independent project, not affiliated with or endorsed by them.
     </p>
   );
 }

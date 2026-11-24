@@ -69,8 +69,9 @@ const notFound = () =>
   );
 
 // The page on these PBS servers, whose datastore status answers `status`, for
-// a role with these grants (the global ones install-wide).
-function mountPage(
+// a role with these grants (the global ones install-wide), turned to the PBS
+// tab: it opens on Proxmox VE.
+async function mountPage(
   servers: PBSServer[],
   permissions: string[],
   globalPermissions: string[],
@@ -86,6 +87,9 @@ function mountPage(
   });
   vi.mocked(apiClient.get).mockRejectedValue(new Error("not stubbed"));
   renderWithProviders(<BackupDashboardPage />);
+  await setupUser().click(
+    screen.getByRole("tab", { name: /Proxmox Backup Server/ }),
+  );
 }
 
 beforeEach(() => {
@@ -111,7 +115,7 @@ describe("BackupDashboardPage", () => {
     "offers a server's actions to %s by its scope",
     async (_, permissions, globalPermissions, clusterId, offered) => {
       const user = setupUser();
-      mountPage([pbsServer(clusterId)], permissions, globalPermissions);
+      await mountPage([pbsServer(clusterId)], permissions, globalPermissions);
 
       expect(
         await screen.findByRole("tab", { name: /^Snapshots/ }),
@@ -142,7 +146,7 @@ describe("BackupDashboardPage", () => {
   // Its settings are view:pbs's to read: Configuration opens them read-only.
   it("opens a server's settings read-only to a viewer", async () => {
     const user = setupUser();
-    mountPage([pbsServer("c1")], VIEW, VIEW);
+    await mountPage([pbsServer("c1")], VIEW, VIEW);
 
     await user.click(
       await screen.findByRole("button", { name: "Configuration" }),
@@ -194,10 +198,48 @@ describe("BackupDashboardPage", () => {
   ])(
     "says what to do for %s",
     async (_, servers, grants, status, shown, hidden) => {
-      mountPage(servers, grants, grants, status);
+      await mountPage(servers, grants, grants, status);
 
       expect(await screen.findByText(shown)).toBeInTheDocument();
       expect(screen.queryByText(hidden)).toBeNull();
     },
   );
+
+  // Proxmox VE's own backups come first, as every install has them, and the
+  // backup jobs live there: they write to any storage, PBS included.
+  it("opens on Proxmox VE, whose Schedules lists the cluster's backup jobs", async () => {
+    const user = setupUser();
+    useAuthStore.setState({
+      user: null,
+      permissions: VIEW,
+      globalPermissions: VIEW,
+    });
+    vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
+      const p = String(path);
+      if (p === "/api/v1/clusters") {
+        return Promise.resolve([{ id: "c1", name: "cluster01" }]);
+      }
+      if (p === "/api/v1/clusters/c1/backup-jobs") {
+        return Promise.resolve([
+          {
+            id: "backup-1a2b3c4d",
+            schedule: "01:00",
+            storage: "store01",
+            enabled: 1,
+            all: 1,
+          },
+        ]);
+      }
+      return Promise.resolve([]);
+    });
+    vi.mocked(apiClient.get).mockRejectedValue(new Error("not stubbed"));
+    renderWithProviders(<BackupDashboardPage />);
+
+    expect(screen.getByRole("tab", { name: /Proxmox VE/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await user.click(await screen.findByRole("tab", { name: /^Schedules/ }));
+    expect(await screen.findByText("store01")).toBeInTheDocument();
+  });
 });

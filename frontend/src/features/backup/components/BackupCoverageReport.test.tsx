@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
@@ -29,6 +29,8 @@ function guest(
       coverage_status === "not_eligible" ? "veeam_worker" : "eligible",
     veeam_capable: true,
     veeam: null,
+    pve: null,
+    providers: coverage_status === "recent" ? ["pbs"] : [],
     protection:
       coverage_status === "recent"
         ? "pbs"
@@ -78,4 +80,30 @@ it("shows a halted guest in its halted state", async () => {
   renderWithProviders(<BackupCoverageReport />);
 
   expect(await screen.findByText("Watchdog fired")).toBeInTheDocument();
+});
+
+// A guest only Proxmox VE backs up is protected by it, with its archives
+// counted: the guest the report used to call "No backup".
+it("names Proxmox VE as what protects a guest backed up to its storage", async () => {
+  vi.mocked(apiClient.list).mockResolvedValue([
+    {
+      ...guest(107, "linux07", "recent"),
+      protection: "none",
+      providers: ["pve"],
+      pve: {
+        archive_count: 9,
+        latest_archive: Math.floor(Date.now() / 1000) - 3 * 3600,
+        archive_bytes: 0,
+        storages: ["store01"],
+      },
+    },
+  ]);
+  renderWithProviders(<BackupCoverageReport />);
+
+  const row = (await screen.findByText("linux07")).closest("tr");
+  expect(
+    within(row as HTMLElement).getByText("Proxmox VE"),
+  ).toBeInTheDocument();
+  expect(within(row as HTMLElement).getByText("3h ago")).toBeInTheDocument();
+  expect(within(row as HTMLElement).getByText("9")).toBeInTheDocument();
 });

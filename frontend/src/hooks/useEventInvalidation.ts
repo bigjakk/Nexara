@@ -278,6 +278,17 @@ export function useEventInvalidation(clusterIds: string[]): void {
           );
           break;
 
+        case "backup_archive_change":
+          // The collector's listing of a cluster's backup storages changed
+          // what it holds: a backup written, pruned or deleted, or a storage
+          // that became readable or unreadable.
+          scheduleInvalidation(
+            ["backup-archives"],
+            ["backup-storages"],
+            ["backup-coverage"],
+          );
+          break;
+
         case "schedule_change":
           // The scheduler settled a run from its Proxmox task. The run's own
           // task_update came earlier, before the row changed, so this is

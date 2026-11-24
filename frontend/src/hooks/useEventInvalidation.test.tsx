@@ -376,6 +376,13 @@ describe("useEventInvalidation — kinds the pages missed", () => {
       undefined,
       ["veeam-servers", "s1", "jobs"],
     ],
+    [
+      "backup_archive_change",
+      `cluster:${CLUSTER}:events`,
+      CLUSTER,
+      CLUSTER,
+      ["backup-archives", CLUSTER, 107],
+    ],
   ])("%s marks its page stale", (kind, channel, cluster, resource, key) => {
     vi.useFakeTimers();
     const control = ["clusters", OTHER_CLUSTER, "vm-imports"];

@@ -2,6 +2,7 @@ import { formatBytes, formatPercent } from "@/lib/format";
 import type {
   BackupCoverageEntry,
   PBSDatastoreStatus,
+  PVEBackupStorage,
   VeeamServer,
 } from "../types/backup";
 import { veeamServerStatus } from "../veeam/veeam-server-status";
@@ -57,6 +58,31 @@ export function pbsSummaryLine({
   return serverCount === 1
     ? [servers, ...figures].join(", ")
     : `${servers}. ${activeName}: ${figures.join(", ")}`;
+}
+
+/**
+ * The sentence for the Proxmox VE tab: "412 archives, 2.6 TiB on 7 storages in
+ * 2 clusters, 1 not readable". A local storage counts once per node, as it is
+ * listed. Null before the collector has listed anything.
+ */
+export function pveSummaryLine(
+  storages: readonly PVEBackupStorage[],
+): string | null {
+  // A PBS storage whose server Nexara reads is the PBS tab's.
+  const own = storages.filter((s) => s.state !== "registered_pbs");
+  if (own.length === 0) return null;
+  const archives = own.reduce((n, s) => n + s.archive_count, 0);
+  const bytes = own.reduce((n, s) => n + s.total_size, 0);
+  const clusters = new Set(own.map((s) => s.cluster_id)).size;
+  let line = counted(archives, "archive", "archives");
+  if (archives > 0) line += `, ${formatBytes(bytes)}`;
+  line += ` on ${counted(own.length, "storage", "storages")}`;
+  if (clusters > 1) line += ` in ${String(clusters)} clusters`;
+  const unreadable = own.filter(
+    (s) => s.state === "unreadable" || s.visibility === "none",
+  ).length;
+  if (unreadable > 0) line += `, ${String(unreadable)} not readable`;
+  return line;
 }
 
 /** The sentence for the Veeam tab. Null without a server. */

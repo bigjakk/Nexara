@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import type { BackupCoverageEntry, VeeamServer } from "../types/backup";
+import type {
+  BackupCoverageEntry,
+  PVEBackupStorage,
+  VeeamServer,
+} from "../types/backup";
 import {
   coverageStats,
   coverageSummaryLine,
   pbsSummaryLine,
+  pveSummaryLine,
   veeamSummaryLine,
 } from "./backup-summary";
 
@@ -109,5 +114,35 @@ describe("coverageSummaryLine", () => {
     ],
   ])("%s", (_, entries, expected) => {
     expect(coverageSummaryLine(coverageStats(entries))).toBe(expected);
+  });
+});
+
+describe("pveSummaryLine", () => {
+  const storage = (
+    cluster: string,
+    archives: number,
+    state: PVEBackupStorage["state"] = "listed",
+  ) =>
+    ({
+      cluster_id: cluster,
+      state,
+      visibility: "all",
+      archive_count: archives,
+      total_size: archives * GIB,
+    }) as PVEBackupStorage;
+
+  it.each([
+    ["nothing listed yet", [], null],
+    [
+      "two clusters, one storage unreadable, a registered PBS left out",
+      [
+        storage("c1", 10),
+        storage("c2", 2, "unreadable"),
+        storage("c1", 40, "registered_pbs"),
+      ],
+      "12 archives, 12.0 GiB on 2 storages in 2 clusters, 1 not readable",
+    ],
+  ])("%s", (_name, storages, want) => {
+    expect(pveSummaryLine(storages)).toBe(want);
   });
 });

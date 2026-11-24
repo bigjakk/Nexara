@@ -69,6 +69,8 @@ import { HardwarePanel } from "../components/HardwarePanel";
 import { ContainerResourcesPanel } from "../components/ContainerResourcesPanel";
 import { SchedulePanel } from "../components/SchedulePanel";
 import { BackupPanel } from "../components/BackupPanel";
+import { GuestBackupVerdict } from "../components/GuestBackupVerdict";
+import { PVEArchivePanel } from "../components/PVEArchivePanel";
 import { VeeamProtectionCard } from "../components/VeeamProtectionCard";
 import { GuestHistoryTab } from "../components/GuestHistoryTab";
 import { LiveBlockJobsCard } from "../components/LiveBlockJobRows";
@@ -566,11 +568,24 @@ export function VMDetailPage() {
 
         <TabsContent value="backups" className="mt-4 space-y-4">
           {/*
-            Both providers on one tab, on purpose. A guest can be protected by
-            PBS, by Veeam, by both, or by neither, and an operator asking "is
-            this backed up" has to see the whole answer in one place — a
-            separate Veeam tab would let them read half of it and stop.
+            Every provider on one tab, on purpose. A guest can be protected by
+            Proxmox VE's own backup storage, by PBS, by Veeam, by several or by
+            none, and an operator asking "is this backed up" has to see the
+            whole answer in one place: the verdict on top says it, the
+            providers' panels below show what each holds.
           */}
+          <GuestBackupVerdict
+            clusterId={clusterId}
+            vmid={vm.vmid}
+            nodeName={nodeName}
+            kind={kind}
+          />
+          <PVEArchivePanel
+            clusterId={clusterId}
+            vmid={vm.vmid}
+            nodeName={nodeName}
+            kind={kind}
+          />
           <BackupPanel
             vmid={vm.vmid}
             clusterId={clusterId}

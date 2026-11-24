@@ -16,11 +16,10 @@ import {
   usePBSSyncJobs,
   usePBSVerifyJobs,
   usePBSTasks,
-  useBackupJobs,
   useBackupCoverage,
+  usePVEBackupStorages,
   useVeeamServers,
 } from "../api/backup-queries";
-import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import { useCanAddPBSServer } from "../hooks/useCanAddPBSServer";
 import { DatastoreOverview } from "../components/DatastoreOverview";
 import { SnapshotTable } from "../components/SnapshotTable";
@@ -33,9 +32,8 @@ import { backupHistories } from "@/features/history/lib/backup-histories";
 import { AddPBSServerDialog } from "../components/AddPBSServerDialog";
 import { EditPBSServerDialog } from "../components/EditPBSServerDialog";
 import { DeletePBSServerDialog } from "../components/DeletePBSServerDialog";
-import { BackupJobTable } from "../components/BackupJobTable";
-import { BackupJobDialog } from "../components/BackupJobDialog";
 import { BackupCoverageReport } from "../components/BackupCoverageReport";
+import { PVEBackupsTab } from "../pve/PVEBackupsTab";
 import { ServerActions } from "../components/ServerActions";
 import { VeeamServersPanel } from "../veeam/VeeamServersPanel";
 import { AddVeeamServerDialog } from "../veeam/AddVeeamServerDialog";
@@ -49,17 +47,26 @@ import {
   coverageStats,
   coverageSummaryLine,
   pbsSummaryLine,
+  pveSummaryLine,
   veeamSummaryLine,
 } from "../lib/backup-summary";
 
-type ProviderTab = "pbs" | "veeam" | "coverage";
+type ProviderTab = "pve" | "pbs" | "veeam" | "coverage";
 
+const PVE_PURPOSE =
+  "Backups Proxmox VE keeps on your clusters' own storage, and the jobs that write them";
 const PBS_PURPOSE =
   "Datastores, snapshots and jobs on your Proxmox Backup Servers";
 const VEEAM_PURPOSE =
   "Proxmox backup jobs on your Veeam Backup & Replication servers";
 const COVERAGE_PURPOSE =
   "Which guests are backed up, by which provider, and which are not";
+
+/** The header's sentence while the Proxmox VE tab is open. */
+function PVESummary() {
+  const { data } = usePVEBackupStorages();
+  return <>{(data && pveSummaryLine(data)) ?? PVE_PURPOSE}</>;
+}
 
 /**
  * The header's sentence while the Veeam tab is open. A component of its own
@@ -90,7 +97,8 @@ function AddVeeamServerAction() {
 
 export function BackupDashboardPage() {
   const { t } = useTranslation("backup");
-  const [providerTab, setProviderTab] = useState<ProviderTab>("pbs");
+  // Proxmox VE first: every install has it, and it needs no extra server.
+  const [providerTab, setProviderTab] = useState<ProviderTab>("pve");
   const serversQuery = usePBSServers();
   const servers = serversQuery.data ?? [];
   const [selectedServerId, setSelectedServerId] = useState<string>("");
@@ -116,18 +124,6 @@ export function BackupDashboardPage() {
   const verifyJobsQuery = usePBSVerifyJobs(activeServerId);
   const tasksQuery = usePBSTasks(activeServerId);
 
-  // Cluster data for backup jobs
-  const clustersQuery = useClusters();
-  const clusters = clustersQuery.data ?? [];
-  const [selectedClusterId, setSelectedClusterId] = useState<string>("");
-  // Reconciled for the same reason the server selection above is.
-  const clusterSelectionIsLive = clusters.some(
-    (c) => c.id === selectedClusterId,
-  );
-  const activeClusterId = clusterSelectionIsLive
-    ? selectedClusterId
-    : (clusters[0]?.id ?? "");
-  const backupJobsQuery = useBackupJobs(activeClusterId);
   const { hasPermission, hasGlobalPermission } = usePermissions();
   const canAddPBS = useCanAddPBSServer();
   // A PBS server's routes take their grant on the cluster it is attached to,
@@ -145,7 +141,6 @@ export function BackupDashboardPage() {
   const syncJobs = syncJobsQuery.data ?? [];
   const verifyJobs = verifyJobsQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
-  const backupJobs = backupJobsQuery.data ?? [];
 
   const isNotFound =
     dsStatusQuery.isError &&
@@ -192,7 +187,9 @@ export function BackupDashboardPage() {
       <PageHeader
         title="Backup"
         summary={
-          providerTab === "pbs" ? (
+          providerTab === "pve" ? (
+            <PVESummary />
+          ) : providerTab === "pbs" ? (
             pbsSummary
           ) : providerTab === "veeam" ? (
             <VeeamSummary />
@@ -209,13 +206,13 @@ export function BackupDashboardPage() {
         }
       />
 
-      {/* Provider tabs. PBS and Veeam are independent backup providers with
-          nothing in common at the connection level, and either can be
-          configured without the other — so Veeam must be reachable even when
-          no PBS server exists.
+      {/* Provider tabs. Proxmox VE's own backup storage, PBS and Veeam are
+          independent providers with nothing in common at the connection
+          level, and any can be in use without the others — so each must be
+          reachable even when no PBS server exists.
 
-          Coverage sits BESIDE them rather than inside either. It is the one
-          view that spans both providers — "which guests are protected, by
+          Coverage sits BESIDE them rather than inside any. It is the one
+          view that spans every provider — "which guests are protected, by
           what, and which genuinely aren't" — so filing it under one provider
           made it a claim about that provider alone. It was previously a PBS
           sub-tab nested inside the `activeServerId && !isError` guard, which
@@ -228,6 +225,9 @@ export function BackupDashboardPage() {
         }}
       >
         <TabsList>
+          <TabsTrigger value="pve">
+            <ProviderTabLabel provider="pve">Proxmox VE</ProviderTabLabel>
+          </TabsTrigger>
           <TabsTrigger value="pbs">
             <ProviderTabLabel provider="pbs">
               Proxmox Backup Server
@@ -241,6 +241,10 @@ export function BackupDashboardPage() {
               provider alone. */}
           <TabsTrigger value="coverage">Coverage</TabsTrigger>
         </TabsList>
+
+        <TabsContent value="pve" className="mt-5 space-y-4">
+          <PVEBackupsTab />
+        </TabsContent>
 
         <TabsContent value="pbs" className="mt-5 space-y-4">
           {activeServer && (
@@ -348,9 +352,6 @@ export function BackupDashboardPage() {
                   <TabsTrigger value="snapshots">
                     Snapshots ({snapshots.length})
                   </TabsTrigger>
-                  <TabsTrigger value="schedules">
-                    Schedules ({backupJobs.length})
-                  </TabsTrigger>
                   <TabsTrigger value="replication">
                     Replication ({syncJobs.length})
                   </TabsTrigger>
@@ -383,39 +384,6 @@ export function BackupDashboardPage() {
                   />
                 </TabsContent>
 
-                <TabsContent value="schedules">
-                  <Panel
-                    flush
-                    title="Backup schedules"
-                    aside={
-                      clusters.length === 1 ? clusters[0]?.name : undefined
-                    }
-                    actions={
-                      <>
-                        {clusters.length > 1 && (
-                          <Segmented
-                            aria-label="Cluster"
-                            value={activeClusterId}
-                            onValueChange={setSelectedClusterId}
-                            options={clusters.map((cluster) => ({
-                              value: cluster.id,
-                              label: cluster.name,
-                            }))}
-                          />
-                        )}
-                        {hasPermission("manage", "backup") && (
-                          <BackupJobDialog clusterId={activeClusterId} />
-                        )}
-                      </>
-                    }
-                  >
-                    <BackupJobTable
-                      jobs={backupJobs}
-                      clusterId={activeClusterId}
-                    />
-                  </Panel>
-                </TabsContent>
-
                 <TabsContent value="replication">
                   <SyncJobTable
                     jobs={syncJobs}
@@ -446,8 +414,8 @@ export function BackupDashboardPage() {
         </TabsContent>
 
         {/* Multi-provider by design: the report asks each cluster's
-            /backup-coverage, which answers across PBS and Veeam together and
-            models eligibility, so it needs neither provider to be selected. */}
+            /backup-coverage, which answers across every provider together and
+            models eligibility, so it needs no provider to be selected. */}
         <TabsContent value="coverage" className="mt-5 space-y-4">
           <BackupCoverageReport />
         </TabsContent>
@@ -456,7 +424,7 @@ export function BackupDashboardPage() {
       {/* Below the tab set, not inside a tab: the Coverage report names Veeam
           in its own right, and a note nested in a provider panel would miss
           that panel's own loading and error returns. */}
-      <ProviderTrademarkNote providers={["pbs", "veeam"]} />
+      <ProviderTrademarkNote providers={["pve", "pbs", "veeam"]} />
     </div>
   );
 }

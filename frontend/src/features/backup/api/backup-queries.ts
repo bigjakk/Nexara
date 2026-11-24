@@ -33,6 +33,9 @@ import type {
   PBSDatastoreConfig,
   PBSPruneJob,
   BackupCoverageEntry,
+  GuestPVEArchives,
+  PVEBackupArchiveListed,
+  PVEBackupStorage,
   VeeamServer,
   VeeamProbeResult,
   CreateVeeamServerRequest,
@@ -744,6 +747,67 @@ export function useBackupCoverage() {
     queryKey: ["backup-coverage"],
     queryFn: () =>
       apiClient.list<BackupCoverageEntry>(apiPath`/api/v1/backup-coverage`),
+    staleTime: 60_000,
+    refetchInterval,
+  });
+}
+
+/**
+ * One guest's coverage across every provider: the Coverage report's own
+ * computation, narrowed to the guest, so the tab and the report cannot
+ * disagree. Null for a guest the report does not list (a template). Under the
+ * "backup-coverage" prefix, so whatever refreshes the report refreshes this.
+ */
+export function useGuestBackupCoverage(clusterId: string, vmid: number) {
+  const refetchInterval = useRefreshInterval(60_000);
+  return useQuery({
+    queryKey: ["backup-coverage", clusterId, vmid],
+    queryFn: async () => {
+      const entries = await apiClient.list<BackupCoverageEntry>(
+        apiPath`/api/v1/backup-coverage?cluster_id=${clusterId}&vmid=${String(vmid)}`,
+      );
+      return entries[0] ?? null;
+    },
+    enabled: clusterId.length > 0 && vmid > 0,
+    refetchInterval,
+  });
+}
+
+// --- Proxmox VE's own backups (the collector's archive inventory) ---
+
+/** One guest's archives on its cluster's backup storages, and the listings. */
+export function useGuestPVEArchives(clusterId: string, vmid: number) {
+  const refetchInterval = useRefreshInterval(60_000);
+  return useQuery({
+    queryKey: ["backup-archives", clusterId, vmid],
+    queryFn: () =>
+      apiClient.get<GuestPVEArchives>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-archives?vmid=${String(vmid)}`,
+      ),
+    enabled: clusterId.length > 0 && vmid > 0,
+    refetchInterval,
+  });
+}
+
+/** Every archive on the clusters the caller can see, for the Backup page. */
+export function usePVEBackupArchives() {
+  const refetchInterval = useRefreshInterval(120_000);
+  return useQuery({
+    queryKey: ["backup-archives", "all"],
+    queryFn: () =>
+      apiClient.list<PVEBackupArchiveListed>(apiPath`/api/v1/backup-archives`),
+    staleTime: 60_000,
+    refetchInterval,
+  });
+}
+
+/** Every backup storage listing on the clusters the caller can see. */
+export function usePVEBackupStorages() {
+  const refetchInterval = useRefreshInterval(120_000);
+  return useQuery({
+    queryKey: ["backup-storages"],
+    queryFn: () =>
+      apiClient.list<PVEBackupStorage>(apiPath`/api/v1/backup-storages`),
     staleTime: 60_000,
     refetchInterval,
   });

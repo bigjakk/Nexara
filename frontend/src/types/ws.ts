@@ -168,7 +168,8 @@ export type EventKind =
   | "report_generated"
   | "apt_repo_change"
   | "vm_import"
-  | "veeam_change";
+  | "veeam_change"
+  | "backup_archive_change";
 
 /** Event pushed from the backend through the WS pipeline. */
 export interface NexaraEvent {

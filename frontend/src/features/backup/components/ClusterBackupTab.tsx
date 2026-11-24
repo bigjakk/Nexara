@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Panel } from "@/components/page/Panel";
 import { useBackupJobs } from "../api/backup-queries";
@@ -8,16 +9,20 @@ interface ClusterBackupTabProps {
   clusterId: string;
   /** The caller may add schedules (manage:backup). */
   canManage: boolean;
+  /** A cluster picker, where the page lists more than one cluster's jobs. */
+  switcher?: ReactNode;
 }
 
 /**
  * A cluster's backup schedules, where Proxmox has Datacenter > Backup. They are
  * Proxmox's own vzdump jobs and back up to any store that holds backups, so
- * they need no registered PBS server, whose page lists them too.
+ * they need no registered PBS server; the Backup page's Proxmox VE tab lists
+ * them too.
  */
 export function ClusterBackupTab({
   clusterId,
   canManage,
+  switcher,
 }: ClusterBackupTabProps) {
   const jobsQuery = useBackupJobs(clusterId);
   const jobs = jobsQuery.data ?? [];
@@ -34,7 +39,12 @@ export function ClusterBackupTab({
             : undefined
       }
       actions={
-        canManage ? <BackupJobDialog clusterId={clusterId} /> : undefined
+        switcher !== undefined || canManage ? (
+          <>
+            {switcher}
+            {canManage && <BackupJobDialog clusterId={clusterId} />}
+          </>
+        ) : undefined
       }
     >
       {jobsQuery.isLoading ? (

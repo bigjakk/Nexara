@@ -320,9 +320,15 @@ export interface PBSDatastoreConfig {
   "notification-mode"?: string;
 }
 
-/** Which providers actually protect a guest. */
+/**
+ * Which of PBS and Veeam protect a guest. Superseded by `providers`, which
+ * also names Proxmox VE: a guest only Proxmox VE backs up reads "none" here.
+ */
 export type BackupProtection =
   "both" | "veeam" | "pbs" | "none" | "not_eligible";
+
+/** A backup provider as the API names it, in `providers`. */
+export type BackupProviderId = "pbs" | "pve" | "veeam";
 
 /**
  * Why a guest is not a backup target at all. Templates never appear in the
@@ -365,7 +371,96 @@ export interface BackupCoverageEntry {
   /** False for LXC containers, which Veeam cannot back up. PBS still can. */
   veeam_capable: boolean;
   veeam: VeeamCoverage | null;
+  /** The archives Proxmox VE lists on the cluster's backup storages. */
+  pve: PVECoverage | null;
+  /** Every provider holding a restore point, in the order pbs, pve, veeam. */
+  providers: BackupProviderId[];
   protection: BackupProtection;
+}
+
+/** The Proxmox VE side of one guest's protection. */
+export interface PVECoverage {
+  archive_count: number;
+  /** Unix seconds. */
+  latest_archive: number;
+  archive_bytes: number;
+  storages: string[];
+}
+
+/**
+ * A backup Proxmox VE lists on one of the cluster's backup storages, as the
+ * collector last listed it: a vzdump archive on NFS, SMB, directory or CephFS
+ * storage, or a snapshot on a PBS storage whose server Nexara does not read.
+ */
+export interface PVEBackupArchive {
+  cluster_id: string;
+  storage: string;
+  /** "" for a shared storage; the node whose local storage holds it. */
+  node: string;
+  storage_type: string;
+  volid: string;
+  vmid: number | null;
+  guest_type: "qemu" | "lxc" | "";
+  /** vma.zst, tar.zst, pbs-vm, ... */
+  format: string;
+  size: number;
+  /** Unix seconds. */
+  ctime: number;
+  notes: string;
+  protected: boolean;
+  /** PBS storages only: "ok" or "failed"; "" otherwise. */
+  verify_state: "ok" | "failed" | "";
+  encrypted: boolean;
+}
+
+/** An archive on the Backup page's list, with its cluster and guest. */
+export interface PVEBackupArchiveListed extends PVEBackupArchive {
+  cluster_name: string;
+  /** Null when no guest holds the archive's VMID on its cluster. */
+  guest_name: string | null;
+}
+
+/**
+ * One listing the collector makes: a shared storage once per cluster (node
+ * ""), a local one once per node, and how the last one went.
+ */
+export interface PVEBackupListing {
+  cluster_id: string;
+  storage: string;
+  node: string;
+  storage_type: string;
+  /**
+   * listed: the last listing worked; unreadable: it failed (error says why)
+   * and the archives are the last good listing's; registered_pbs: a PBS
+   * storage whose server Nexara reads, shown under PBS instead.
+   */
+  state: "listed" | "unreadable" | "registered_pbs";
+  /**
+   * What Nexara's API token may see there. Proxmox leaves out, without an
+   * error, every backup the token may not read.
+   */
+  visibility: "all" | "partial" | "none" | "unknown";
+  read_node: string;
+  error: string;
+  listed_at: string | null;
+  checked_at: string;
+}
+
+/** A listing with what it holds, for the Backup page. */
+export interface PVEBackupStorage extends PVEBackupListing {
+  cluster_name: string;
+  archive_count: number;
+  guest_count: number;
+  total_size: number;
+  /** Unix seconds; 0 when it holds none. */
+  newest_ctime: number;
+}
+
+/** GET /clusters/:id/backup-archives: one guest's archives and the listings. */
+export interface GuestPVEArchives {
+  items: PVEBackupArchive[];
+  total: number;
+  listings: PVEBackupListing[];
 }
 
 export interface BackupJobParams {
