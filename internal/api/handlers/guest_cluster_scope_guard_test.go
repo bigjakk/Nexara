@@ -145,8 +145,9 @@ var guestKindCrossoverPairs = map[string]string{
 var guestKindCrossoverExemptions = map[string]string{
 	"VMHandler.convertCloneToTemplate": "a detached background goroutine with no request context: it cannot " +
 		"check a permission at all, and the decision was already made at the dispatch site (CloneToTemplate)",
-	"BackupHandler.RestoreBackup": "gated manage:backup, which is a different authority from manage:vm — " +
-		"a backup covers both guest kinds by nature, so restoring either is what that grant is for",
+	"BackupHandler.stopForRestore": "a force restore's stop, behind manage:backup, which is a different authority " +
+		"from manage:vm — a backup covers both guest kinds by nature — and the execute check on the guest's own kind " +
+		"that restoreOverwriteOf makes before it is reached",
 	"NodeHandler.EvacuateNode": "gated manage:node: evacuating a node necessarily moves every guest on it, " +
 		"and demanding manage:container would make evacuation fail on any node hosting one",
 }

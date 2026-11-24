@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"regexp"
@@ -2033,40 +2034,17 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	// When overwriting an existing VM, PVE requires the restore to run on the
-	// node the VM lives on: find it now, before anything below is decided on the
+	// When overwriting an existing guest, Proxmox requires the restore to run on
+	// the node it lives on: find it now, before anything below is decided on the
 	// node or changed on the cluster.
-	var existingVM *db.Vm
-	// stopFirst is set only once the caller was checked for execute on the
-	// guest: a row that says stopped sends no stop (Proxmox itself refuses a
-	// restore over a guest that is running after all).
-	stopFirst := false
+	var overwrite restoreOverwrite
 	if req.Force {
-		vm, vmErr := h.queries.GetVMByClusterAndVmid(c.Context(), db.GetVMByClusterAndVmidParams{
-			ClusterID: clusterID,
-			Vmid:      safeconv.Int32(req.VMID),
-		})
-		if vmErr != nil && !errors.Is(vmErr, pgx.ErrNoRows) {
-			return fiber.NewError(fiber.StatusInternalServerError, "Failed to check existing VM")
+		overwrite, err = h.restoreOverwriteOf(c, clusterID, req.VMID, req.BackupType == "ct")
+		if err != nil {
+			return err
 		}
-		if vmErr == nil {
-			// VM exists — force restore must target the node where the VM lives.
-			existingNode, nodeErr := h.queries.GetNode(c.Context(), vm.NodeID)
-			if nodeErr != nil {
-				return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up VM node")
-			}
-			// The restore stops a guest that is not stopped, as the power route
-			// would, so it needs what that route needs on the guest's own kind.
-			if vm.Status != "stopped" {
-				if err := requireGuestPowerPerm(c, guestResource(vm.Type == "lxc"), clusterID,
-					"Restoring over a running guest stops it, which"); err != nil {
-					return err
-				}
-				stopFirst = true
-			}
-			// Auto-correct to the correct node.
-			req.TargetNode = existingNode.Name
-			existingVM = &vm
+		if overwrite.exists {
+			req.TargetNode = overwrite.node
 		}
 	}
 
@@ -2099,50 +2077,8 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 	backupTime := time.Unix(req.BackupTime, 0).UTC()
 	archive := pveStorageName + ":backup/" + req.BackupType + "/" + req.BackupID + "/" + backupTime.Format(time.RFC3339Nano)
 
-	// Stop the VM before overwriting.
-	if existingVM != nil && stopFirst {
-		var stopUpid string
-		var stopErr error
-		resourceType := "vm"
-		switch req.BackupType {
-		case "vm":
-			stopUpid, stopErr = pveClient.StopVM(c.Context(), req.TargetNode, req.VMID)
-		case "ct":
-			resourceType = "container"
-			stopUpid, stopErr = pveClient.StopCT(c.Context(), req.TargetNode, req.VMID)
-		}
-		if stopErr != nil {
-			// VM might already be stopped.
-			slog.Debug("stop before force restore failed (may already be stopped)", "vmid", req.VMID, "error", stopErr)
-		} else if stopUpid != "" {
-			// A task like any other the guest is stopped by, recorded as the
-			// stop it is, beside the restore that asked for it.
-			TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
-				ClusterID:    clusterID,
-				Node:         req.TargetNode,
-				ResourceType: resourceType,
-				ResourceID:   existingVM.ID.String(),
-				ResourceName: existingVM.Name,
-				Action:       "stop",
-				UPID:         stopUpid,
-				Description:  guestActionDesc("stop", *existingVM),
-				Extra:        map[string]any{"vmid": existingVM.Vmid, "reason": "force restore"},
-			})
-			interval := h.stopPoll
-			if interval <= 0 {
-				interval = time.Second
-			}
-			for i := 0; i < 60; i++ {
-				time.Sleep(interval)
-				ts, tsErr := pveClient.GetTaskStatus(c.Context(), req.TargetNode, stopUpid)
-				if tsErr != nil {
-					break
-				}
-				if ts.Status == "stopped" {
-					break
-				}
-			}
-		}
+	if err := h.stopForRestore(c, pveClient, clusterID, overwrite); err != nil {
+		return err
 	}
 
 	params := proxmox.RestoreParams{
@@ -2180,7 +2116,6 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		ResourceID:   strconv.Itoa(req.VMID) + "/" + req.BackupType,
 		Action:       "backup_restored",
 		UPID:         upid,
-		TaskType:     "qmrestore",
 		Description:  "Restore " + req.BackupType + "/" + req.BackupID + " → VMID " + strconv.Itoa(req.VMID) + " on " + req.TargetNode,
 		Extra: map[string]any{
 			"pbs_server_id":       req.PBSServerID,
@@ -2203,6 +2138,168 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		"upid":   upid,
 		"status": "restoring",
 	})
+}
+
+// restoreOverwrite is the guest a force restore would overwrite, as its vms
+// row has it. exists is false when no guest holds the VMID.
+type restoreOverwrite struct {
+	exists bool
+	vm     db.Vm
+	// node is where the guest lives, which is where the restore must run.
+	node string
+	// stopFirst is set only once the caller was checked for execute on the
+	// guest: a row that says stopped sends no stop (Proxmox itself refuses a
+	// restore over a guest that is running after all).
+	stopFirst bool
+}
+
+// restoreOverwriteOf finds the guest a force restore of this kind would
+// overwrite. A guest of the other kind is refused before anything else:
+// qemu-server and pve-container refuse a VMID the other kind holds
+// (check_vmid_unused), so stopping it first would stop it for nothing. Over a
+// guest that is not stopped the restore stops it, as the power route would, so
+// it needs what that route needs on the guest's kind.
+func (h *BackupHandler) restoreOverwriteOf(c fiber.Ctx, clusterID uuid.UUID, vmid int, container bool) (restoreOverwrite, error) {
+	vm, err := h.queries.GetVMByClusterAndVmid(c.Context(), db.GetVMByClusterAndVmidParams{
+		ClusterID: clusterID,
+		Vmid:      safeconv.Int32(vmid),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return restoreOverwrite{}, nil
+	}
+	if err != nil {
+		return restoreOverwrite{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to check existing VM")
+	}
+	if (vm.Type == "lxc") != container {
+		held, backup := "a VM", "a container"
+		if vm.Type == "lxc" {
+			held, backup = "a container", "a VM"
+		}
+		return restoreOverwrite{}, fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+			"VMID %d is %s and the backup is of %s: Proxmox cannot restore over a guest of the other kind. Nothing was changed.",
+			vmid, held, backup))
+	}
+	node, err := h.queries.GetNode(c.Context(), vm.NodeID)
+	if err != nil {
+		return restoreOverwrite{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up VM node")
+	}
+	o := restoreOverwrite{exists: true, vm: vm, node: node.Name}
+	if vm.Status != "stopped" {
+		if err := requireGuestPowerPerm(c, guestResource(container), clusterID,
+			"Restoring over a running guest stops it, which"); err != nil {
+			return restoreOverwrite{}, err
+		}
+		o.stopFirst = true
+	}
+	return o, nil
+}
+
+// stopForRestore stops the guest a force restore overwrites, when the overwrite
+// says it must, as a task of its own beside the restore, and returns only once
+// the guest is stopped: a stop that failed, or that Nexara could not confirm,
+// leaves the guest as it is and nothing restored. The stop task's success is
+// not enough: an HA-managed guest's stop (hastop) only queues the request, and
+// HA stops the guest 10-20 s later.
+func (h *BackupHandler) stopForRestore(c fiber.Ctx, client *proxmox.Client, clusterID uuid.UUID, o restoreOverwrite) error {
+	if !o.stopFirst {
+		return nil
+	}
+	container := o.vm.Type == "lxc"
+	vmid := int(o.vm.Vmid)
+	resourceType := "vm"
+	var upid string
+	var err error
+	if container {
+		resourceType = "container"
+		upid, err = client.StopCT(c.Context(), o.node, vmid)
+	} else {
+		upid, err = client.StopVM(c.Context(), o.node, vmid)
+	}
+	if err != nil {
+		// pve-container refuses to stop a container that is not running, which
+		// a row lagging a stop made elsewhere can still say it is.
+		if status, found, sErr := guestStatusOn(c.Context(), client, o.node, vmid, container); sErr == nil && (!found || status == "stopped") {
+			return nil
+		}
+		return fiber.NewError(fiber.StatusBadGateway,
+			fmt.Sprintf("Proxmox did not stop %s (%s), so nothing was restored.", o.vm.Name, backupJobRunFailureMessage(err)))
+	}
+	if upid == "" {
+		return fiber.NewError(fiber.StatusBadGateway,
+			fmt.Sprintf("Nexara could not confirm that %s stopped, so nothing was restored.", o.vm.Name))
+	}
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         o.node,
+		ResourceType: resourceType,
+		ResourceID:   o.vm.ID.String(),
+		ResourceName: o.vm.Name,
+		Action:       "stop",
+		UPID:         upid,
+		Description:  guestActionDesc("stop", o.vm),
+		Extra:        map[string]any{"vmid": o.vm.Vmid, "reason": "force restore"},
+	})
+	interval := h.stopPoll
+	if interval <= 0 {
+		interval = time.Second
+	}
+	unconfirmed := fiber.NewError(fiber.StatusBadGateway,
+		fmt.Sprintf("Nexara could not confirm that %s stopped, so nothing was restored. Try again once it has.", o.vm.Name))
+	const polls = 60
+	taskDone := false
+	for range polls {
+		time.Sleep(interval)
+		if !taskDone {
+			ts, err := client.GetTaskStatus(c.Context(), o.node, upid)
+			if err != nil {
+				return unconfirmed
+			}
+			if ts.Status != "stopped" {
+				continue
+			}
+			if !proxmox.TaskSucceeded(ts.ExitStatus) {
+				return fiber.NewError(fiber.StatusConflict,
+					fmt.Sprintf("Stopping %s failed (%s), so nothing was restored.", o.vm.Name, ts.ExitStatus))
+			}
+			taskDone = true
+		}
+		status, found, err := guestStatusOn(c.Context(), client, o.node, vmid, container)
+		if err != nil {
+			return unconfirmed
+		}
+		if !found || status == "stopped" {
+			return nil
+		}
+	}
+	return fiber.NewError(fiber.StatusConflict,
+		fmt.Sprintf("%s did not stop within %d s, so nothing was restored.", o.vm.Name, int(polls*interval/time.Second)))
+}
+
+// guestStatusOn is a guest's status as its node lists it now; found is false
+// when the node no longer lists it.
+func guestStatusOn(ctx context.Context, client *proxmox.Client, node string, vmid int, container bool) (status string, found bool, err error) {
+	if container {
+		cts, err := client.GetContainers(ctx, node)
+		if err != nil {
+			return "", false, err
+		}
+		for _, ct := range cts {
+			if ct.VMID == vmid {
+				return ct.Status, true, nil
+			}
+		}
+		return "", false, nil
+	}
+	vms, err := client.GetVMs(ctx, node)
+	if err != nil {
+		return "", false, err
+	}
+	for _, vm := range vms {
+		if vm.VMID == vmid {
+			return vm.Status, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // guestResource is the RBAC resource of a guest's kind.

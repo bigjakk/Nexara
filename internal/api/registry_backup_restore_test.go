@@ -36,8 +36,14 @@ const (
 	// candidate ties to the requested server.
 	restoreOtherServerOnly = `[{"storage":"store01","type":"pbs","server":"pbs02.example.com","datastore":"datastore01"}]`
 	restoreAliasOnly       = `[{"storage":"store05","type":"pbs","server":"pbs-alias.example.com","datastore":"datastore01"}]`
-	// restoreHangs makes the storage list never answer.
-	restoreHangs = "hangs"
+	// restoreHangs makes the storage list never answer. The others answer it
+	// as restoreStorages does, and then: the guest's stop task fails; the
+	// guest is listed running once after its stop task ended (HA stops it a
+	// round later); the container's stop is refused because it is not running.
+	restoreHangs        = "hangs"
+	restoreStopFails    = "stop fails"
+	restoreHAStop       = "ha stop"
+	restoreCTNotRunning = "ct not running"
 )
 
 // A restore reads the snapshot through the Proxmox storage that points at the
@@ -51,6 +57,7 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 		storageGet = "GET /api2/json/storage"
 		stopPost   = "POST /api2/json/nodes/pve-02/qemu/101/status/stop"
 		stopPoll   = "GET /api2/json/nodes/pve-02/tasks/" + restoreStopUPID + "/status"
+		listed     = "GET /api2/json/nodes/pve-02/qemu" // the guest's status after its stop
 		restore    = "POST /api2/json/nodes/pve-02/qemu"
 	)
 	both := grantsOf("manage:backup", "view:backup")
@@ -82,9 +89,25 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 		{"a container's start needs execute:container", withExec, restoreStorages, false, 403, nil, "", "", true, true, "", false},
 		{"execute:vm held on another cluster does not count", grantsOf("manage:backup", "view:backup", "execute:vm@"+otherCluster),
 			restoreStorages, false, 403, nil, "", "", true, false, "", false},
-		// Over a running guest the restore stops it first: execute on the guest's own kind, from its row.
-		{"over a running container without execute:container: nothing is stopped", withExecDel, restoreStorages, true, 403,
+		// Proxmox refuses a restore over a guest of the other kind, so it is
+		// refused before the guest is stopped for nothing.
+		{"a VM backup over a container: refused before anything is stopped", withExecDel, restoreStorages, true, 409,
 			nil, "", "", false, false, "lxc", false},
+		{"over a running guest whose stop fails: nothing is restored", withExecDel, restoreStopFails, true, 409,
+			[]string{storageGet, stopPost, stopPoll}, "", "", false, false, "", false},
+		// The stop is sent only once the caller holds what the power route asks.
+		{"over a running VM without execute:vm: nothing is stopped", withDel, restoreStorages, true, 403,
+			nil, "", "", false, false, "", false},
+		// An HA-managed guest's stop task only queues the stop: the restore waits
+		// for the guest itself to be stopped.
+		{"over an HA-managed VM: the restore waits until it is stopped", withExecDel, restoreHAStop, true, 200,
+			[]string{storageGet, stopPost, stopPoll, listed, listed, restore}, "store02", "address", false, false, "", false},
+		// pve-container refuses to stop a container that is not running, which a
+		// lagging row can still say it is: the restore goes on.
+		{"over a container its row says is running but is stopped: restored", grantsOf("manage:backup", "view:backup",
+			"execute:container", "delete:container"), restoreCTNotRunning, true, 200,
+			[]string{storageGet, "POST /api2/json/nodes/pve-02/lxc/101/status/stop", "GET /api2/json/nodes/pve-02/lxc",
+				"POST /api2/json/nodes/pve-02/lxc"}, "store02", "address", false, true, "lxc", false},
 		// Overwriting is deleting: delete on the archive's kind, from the request
 		// alone, before the PBS server or any row is read (so a 403, not this caller's 404).
 		// No force needs none: the first row.
@@ -100,7 +123,7 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 		{"the only candidate is used, and recorded as such", both, restoreAliasOnly, false, 200,
 			[]string{storageGet, "POST /api2/json/nodes/pve-01/qemu"}, "store05", "only_candidate", false, false, "", false},
 		{"over an existing guest: the storage is chosen on the guest's node, then the stop, then the restore", withExecDel, restoreStorages, true, 200,
-			[]string{storageGet, stopPost, stopPoll, restore}, "store02", "address", false, false, "", false},
+			[]string{storageGet, stopPost, stopPoll, listed, restore}, "store02", "address", false, false, "", false},
 		{"over an existing guest with no such storage: it is not stopped", withExecDel, restoreOtherServerOnly, true, 400,
 			[]string{storageGet}, "", "", false, false, "", false},
 		{"a storage list that never answers: refused in time, and the guest is not stopped", withExecDel, restoreHangs, true, 502,
@@ -184,8 +207,10 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 			}
 			tasks, audits := dbtx.decodedTasks(t), dbtx.decodedAudits(t)
 			if tt.from == "" {
-				if len(tasks) != 0 || len(audits) != 0 {
-					t.Errorf("a refused restore recorded %d tasks and %d audit rows", len(tasks), len(audits))
+				// A stop that was sent is recorded; nothing else is.
+				stops := map[bool]int{true: 1}[tt.storage == restoreStopFails]
+				if len(tasks) != stops || len(audits) != stops {
+					t.Errorf("a refused restore recorded %d tasks and %d audit rows, want %d", len(tasks), len(audits), stops)
 				}
 				return
 			}
@@ -196,11 +221,13 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 			}
 			node := "pve-01"
 			wantTasks := []string{restoreRestoreUPID}
+			// A stop Proxmox refused (the container was already stopped) is no task.
+			stopSent := tt.force && !tt.stopped && tt.storage != restoreCTNotRunning
 			if tt.force {
 				node = "pve-02"
-				if !tt.stopped {
-					wantTasks = []string{restoreStopUPID, restoreRestoreUPID}
-				}
+			}
+			if stopSent {
+				wantTasks = []string{restoreStopUPID, restoreRestoreUPID}
 			}
 			if got, want := pve.restoreForm.Get("start"), map[bool]string{true: "1"}[tt.start]; got != want {
 				t.Errorf("start = %q, want %q", got, want)
@@ -224,7 +251,7 @@ func TestRestoreReadsThroughTheRequestedServersStorage(t *testing.T) {
 				last.details["matched_by"] != tt.by {
 				t.Errorf("restore audit row = %s (%s), want backup_restored reading through %s (%s) as %s", last.raw, last.action, tt.from, tt.by, wantArchive)
 			}
-			if tt.force && !tt.stopped {
+			if stopSent {
 				stop := audits[0]
 				if len(audits) != 2 || stop.action != "stop" || stop.resourceType != "vm" || stop.resourceID != "5c4b3a29-1817-4615-9413-000000000003" ||
 					stop.details["reason"] != "force restore" {
@@ -243,6 +270,7 @@ type restorePVE struct {
 	mu          sync.Mutex
 	calls       []string
 	restoreForm url.Values
+	listings    int // the node's guests listed so far
 }
 
 func (p *restorePVE) requests() []string {
@@ -268,16 +296,41 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 		p.mu.Lock()
 		storage := p.storage
 		p.mu.Unlock()
-		if storage == restoreHangs {
+		switch storage {
+		case restoreHangs:
 			<-r.Context().Done()
 			return true
+		case restoreStopFails, restoreHAStop, restoreCTNotRunning:
+			storage = restoreStorages
 		}
 		reply(storage)
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/status/stop"):
 		record()
+		p.mu.Lock()
+		refused := p.storage == restoreCTNotRunning
+		p.mu.Unlock()
+		if refused {
+			http.Error(w, "CT 101 not running", http.StatusInternalServerError)
+			return true
+		}
 		reply(`"` + restoreStopUPID + `"`)
+	case r.Method == http.MethodGet && (strings.HasSuffix(path, "/qemu") || strings.HasSuffix(path, "/lxc")):
+		// The node's guests: 101 stopped, except once after an HA stop's task.
+		record()
+		p.mu.Lock()
+		p.listings++
+		status := map[bool]string{true: "running", false: "stopped"}[p.storage == restoreHAStop && p.listings == 1]
+		p.mu.Unlock()
+		reply(`[{"vmid":101,"status":"` + status + `"}]`)
 	case r.Method == http.MethodGet && strings.Contains(path, "/tasks/") && strings.HasSuffix(path, "/status"):
 		record()
+		p.mu.Lock()
+		failed := p.storage == restoreStopFails
+		p.mu.Unlock()
+		if failed {
+			reply(`{"status":"stopped","exitstatus":"command 'qm stop 101' failed: got timeout"}`)
+			return true
+		}
 		reply(`{"status":"stopped","exitstatus":"OK"}`)
 	case r.Method == http.MethodPost && (strings.HasSuffix(path, "/qemu") || strings.HasSuffix(path, "/lxc")):
 		record()
