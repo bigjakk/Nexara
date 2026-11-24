@@ -32,8 +32,8 @@ const (
 type Cache struct {
 	ttl time.Duration
 	now func() time.Time
-	// onStore, when set, runs after a read has stored what it found. Tests
-	// wait on it.
+	// onStore, when set, runs once a read has stored what it found and no
+	// caller can join it any longer. Tests wait on it.
 	onStore func()
 
 	mu     sync.Mutex
@@ -95,6 +95,12 @@ func (c *Cache) Get(ctx context.Context, clusterID uuid.UUID, client Client) (Me
 		defer cancel()
 		m, err := Read(readCtx, client)
 		c.store(clusterID, epoch, m, err)
+		// Kept, so a caller from now on is answered from it, or reads anew:
+		// none joins a read that has finished.
+		c.reads.Forget(key)
+		if c.onStore != nil {
+			c.onStore()
+		}
 		return m, err
 	})
 	if usable {
@@ -126,9 +132,6 @@ func (c *Cache) store(clusterID uuid.UUID, epoch uint64, m Membership, err error
 		c.held[clusterID] = h
 	}
 	c.mu.Unlock()
-	if c.onStore != nil {
-		c.onStore()
-	}
 }
 
 // Forget drops a cluster's answer, after one of its jobs was created, changed
