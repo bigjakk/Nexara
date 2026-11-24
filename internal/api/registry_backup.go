@@ -895,6 +895,17 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Handler:     h.GetBackupArchiveNotes,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/backup-archives/config",
+		Description: "Read the guest configuration a backup holds, live from Proxmox (vzdump extractconfig), " +
+			"answered as {\"config\": \"...\"}. Requires view:backup on the cluster, and view on the backup's " +
+			"guest kind (vm or container; both for a backup of no known kind).",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "backup"),
+		Parameters:  clusterParams(backupArchiveRefParams(apischema.SourceAuto)),
+		Handler:     h.GetBackupArchiveConfig,
+	})
+	reg.Register(Endpoint{
 		Method:      fiber.MethodPut,
 		Path:        clusterScope + "/backup-archives/notes",
 		Description: "Replace a backup's whole note. Requires manage:backup on the cluster.",

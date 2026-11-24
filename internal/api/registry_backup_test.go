@@ -21,7 +21,7 @@ import (
 // backupRouteCount is how many endpoints registerBackupEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const backupRouteCount = 40
+const backupRouteCount = 41
 
 const testPBSStore = "datastore01"
 
@@ -142,6 +142,7 @@ var backupLegacyPermissions = map[string]struct {
 	"POST /api/v1/clusters/:cluster_id/backup-archives/restore":  {"manage:backup", "Check", 1},
 	"DELETE /api/v1/clusters/:cluster_id/backup-archives":        {"delete:backup", "Check", 1},
 	"GET /api/v1/clusters/:cluster_id/backup-archives/notes":     {"view:backup", "Check", 1},
+	"GET /api/v1/clusters/:cluster_id/backup-archives/config":    {"view:backup", "Check", 1},
 	"PUT /api/v1/clusters/:cluster_id/backup-archives/notes":     {"manage:backup", "Check", 1},
 	"PUT /api/v1/clusters/:cluster_id/backup-archives/protected": {"manage:backup", "Check", 1},
 	"POST /api/v1/clusters/:cluster_id/backup-archives/refresh":  {"view:backup", "Check", 1},
@@ -239,9 +240,10 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// cluster's own snapshot listing added since is declared, the seventh.
 	// The notes read added since keeps two more. A guest's Proxmox VE archives are the eighth
 	// declared, and the two listings of every cluster's keep one each. The six actions on an
-	// archive are declared too, the ninth to the fourteenth.
-	if hoisted != 14 || kept != 49 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 14 / 49",
+	// archive are declared too, the ninth to the fourteenth, and reading one's configuration the
+	// fifteenth.
+	if hoisted != 15 || kept != 49 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 15 / 49",
 			hoisted, kept)
 	}
 

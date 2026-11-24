@@ -51,7 +51,9 @@ func (s *stubClient) readCount() int {
 	return s.reads
 }
 
-func job(id string, enabled *int) proxmox.BackupJob { return proxmox.BackupJob{ID: id, Enabled: enabled} }
+func job(id string, enabled *int) proxmox.BackupJob {
+	return proxmox.BackupJob{ID: id, Enabled: enabled}
+}
 
 func threeJobs() *stubClient {
 	off, on := 0, 1

@@ -204,6 +204,64 @@ func TestBackupArchiveVolumeRoutes(t *testing.T) {
 	}
 }
 
+// A backup's configuration is the guest's, so reading it takes view on the
+// backup's kind besides view:backup, and on both kinds for a backup of no
+// known kind, checked before Proxmox is asked. Its cloud-init password is
+// always masked, and a container's env unless the caller may manage
+// containers (maskArchiveConfig), as in Proxmox's own config read.
+func TestBackupArchiveConfig(t *testing.T) {
+	t.Parallel()
+	const volid = "store01:backup/vzdump-qemu-107-2026_11_24-01_00_04.vma.zst"
+	extract := []string{"GET /api2/json/nodes/pve-01/vzdump/extractconfig"}
+	for _, tc := range []struct {
+		name, kind string
+		grants     map[string]bool
+		status     int
+		calls      []string
+		config     string
+	}{
+		{"a VM's backup, with view:vm", "qemu", grantsOf("view:backup", "view:vm"), 200, extract,
+			`cipassword: **********\nenv: **********\nname: linux07\n`},
+		{"a container's backup, by one who may only view containers", "lxc",
+			grantsOf("view:backup", "view:container"), 200, extract,
+			`cipassword: **********\nenv: **********\nname: linux07\n`},
+		{"a container's backup, by one who may manage containers", "lxc",
+			grantsOf("view:backup", "view:container", "manage:container"), 200, extract,
+			`cipassword: **********\nenv: DB_PASSWORD=Passw0rd\nname: linux07\n`},
+		{"a backup of no known kind, without view:container", "", grantsOf("view:backup", "view:vm"), 403, nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &restorePVE{}
+			app, dbtx := newBackupAppAs(t, &backupRunPVE{handle: pve.handle}, tc.grants,
+				fiber.MethodGet, clusterScope+"/backup-archives/config", (*handlers.BackupHandler).GetBackupArchiveConfig)
+			pve01 := uuid.New()
+			dbtx.lookups = map[string]any{"GetPVEBackupArchive": db.GetPVEBackupArchiveRow{
+				ClusterID: uuid.MustParse(testClusterID), Storage: "store01", Volid: volid, GuestType: tc.kind,
+				ListingState: "listed", ListingReadNode: "pve-01"}}
+			dbtx.lists = map[string][]any{
+				"ListNodesByCluster":        {db.Node{ID: pve01, Name: "pve-01", Status: "online"}},
+				"ListStoragePoolsByCluster": {db.StoragePool{Storage: "store01", NodeID: pve01, Active: true}},
+			}
+			q := url.Values{"volid": {volid}, "node": {""}}
+			req := httptest.NewRequest(http.MethodGet, backupRoute(clusterScope+"/backup-archives/config")+"?"+q.Encode(), nil)
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			answer, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tc.status || !slices.Equal(pve.requests(), tc.calls) {
+				t.Fatalf("status %d (%s), requests %q; want %d, %q", resp.StatusCode, answer, pve.requests(), tc.status, tc.calls)
+			}
+			if tc.status == 200 && !strings.Contains(string(answer), `"config":"`+tc.config+`"`) {
+				t.Errorf("answer %s, want the configuration %s", answer, tc.config)
+			}
+		})
+	}
+}
+
 // Refresh runs a pass of the cluster in the path through the process's
 // inventory and waits for it: 200 when it ends in time, 202 when it outlives
 // the wait (it goes on, and its event updates every open list).

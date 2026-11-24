@@ -668,6 +668,7 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"POST " + clusterScope + "/backup-archives/restore":  archiveSweepOverride,
 	"DELETE " + clusterScope + "/backup-archives":        archiveSweepOverride,
 	"GET " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/config":    archiveSweepOverride,
 	"PUT " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,
 	"PUT " + clusterScope + "/backup-archives/protected": archiveSweepOverride,
 	// An SDN update refuses an option both sent and named in delete, and the

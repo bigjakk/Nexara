@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -327,9 +328,10 @@ func (h *BackupHandler) storageReachableFrom(c fiber.Ctx, clusterID uuid.UUID, s
 
 // archiveMissingPhrases are pve-storage's dies for a volume that is not there
 // (API2/Storage/Content.pm info: "volume_size_info on '<volid>' failed - no
-// format"; Storage.pm: "storage '<id>' does not exist"), a plain 500 that
+// format"; Storage.pm: "storage '<id>' does not exist", and extractconfig's
+// abs_filesystem_path: "can't find file '<volid>'"), a plain 500 that
 // mapProxmoxError would report as the cluster failing.
-var archiveMissingPhrases = []string{"failed - no format", "failed - no size", "does not exist"}
+var archiveMissingPhrases = []string{"failed - no format", "failed - no size", "does not exist", "can't find file"}
 
 // archiveProtectLimitPhrases is pve-storage's refusal to protect one more
 // backup of a guest than the storage allows (Storage.pm
@@ -563,6 +565,73 @@ func (h *BackupHandler) GetBackupArchiveNotes(c fiber.Ctx, p *apischema.Params) 
 		return mapArchiveVolumeError(archive.Storage, err)
 	}
 	return c.JSON(fiber.Map{"notes": vol.Notes})
+}
+
+// GetBackupArchiveConfig handles GET /api/v1/clusters/:cluster_id/backup-archives/config:
+// the guest configuration the archive holds, read live (Proxmox's
+// extractconfig). view:backup is declared; a guest's configuration also takes
+// view on its kind, as the guest's own does, so the archive's kind is read
+// first. One of no known kind takes view on both.
+func (h *BackupHandler) GetBackupArchiveConfig(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	ref, err := archiveRefOf(p)
+	if err != nil {
+		return err
+	}
+	archive, err := h.archiveFor(c, clusterID, ref)
+	if err != nil {
+		return err
+	}
+	kinds := []bool{false, true}
+	if archive.GuestType != "" {
+		kinds = []bool{archive.GuestType == "lxc"}
+	}
+	for _, container := range kinds {
+		if err := requireGuestActionPerm(c, "view", guestResource(container), clusterID, "Reading a backup's configuration"); err != nil {
+			return err
+		}
+	}
+	node, err := h.archiveNode(c, clusterID, archive)
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	config, err := client.ExtractBackupConfig(c.Context(), node, archive.Volid)
+	if err != nil {
+		return mapArchiveVolumeError(archive.Storage, err)
+	}
+	// Proxmox masks cipassword in every config read: a Windows guest keeps it
+	// in plain text, any other as a hash that can be cracked offline. It
+	// withholds a container's env (an OCI application container's
+	// environment, where secrets go) from a caller without VM.Config.Options,
+	// which manage:container stands for here. A backup carries both as stored.
+	masked := []string{"cipassword"}
+	canEnv, err := hasClusterPerm(c, "manage", "container", clusterID)
+	if err != nil {
+		return err
+	}
+	if !canEnv {
+		masked = append(masked, "env")
+	}
+	return c.JSON(fiber.Map{"config": maskArchiveConfig(config, masked)})
+}
+
+// maskArchiveConfig replaces the value of each line whose key is one of keys.
+func maskArchiveConfig(config string, keys []string) string {
+	lines := strings.Split(config, "\n")
+	for i, line := range lines {
+		key, _, ok := strings.Cut(line, ":")
+		if key = strings.TrimSpace(key); ok && slices.Contains(keys, key) {
+			lines[i] = key + ": **********"
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // UpdateBackupArchiveNotes handles PUT /api/v1/clusters/:cluster_id/backup-archives/notes.

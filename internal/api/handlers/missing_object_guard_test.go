@@ -61,6 +61,7 @@ var dieStringMappers = map[string]string{
 	// an update as another, which is 409.
 	"GetStorageVolume":    "mapArchiveVolumeError",
 	"UpdateStorageVolume": "mapArchiveVolumeError",
+	"ExtractBackupConfig": "mapArchiveVolumeError",
 }
 
 func TestGuard_DieStringEndpointsMapPastThe502(t *testing.T) {

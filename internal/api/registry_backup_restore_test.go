@@ -300,6 +300,9 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 		p.calls = append(p.calls, r.Method+" "+path)
 	}
 	switch {
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/vzdump/extractconfig"):
+		record()
+		reply(`"cipassword: Passw0rd\nenv: DB_PASSWORD=Passw0rd\nname: linux07\n"`)
 	case strings.Contains(path, "/content/"):
 		record()
 		switch r.Method {

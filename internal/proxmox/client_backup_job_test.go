@@ -9,6 +9,26 @@ import (
 	"testing"
 )
 
+// A backup's configuration is asked of the node by its volid, sent as a query
+// value; a volid that could name another path is refused unsent.
+func TestExtractBackupConfig(t *testing.T) {
+	t.Parallel()
+	const volid = "store01:backup/vzdump-qemu-107-2026_11_20-01_00_04.vma.zst"
+	srv, seen := newRecordingServer(t, `{"data":"boot: order=scsi0\nname: linux07\n"}`)
+	config, err := newTestClient(t, srv.URL).ExtractBackupConfig(context.Background(), "pve-01", volid)
+	if err != nil || config != "boot: order=scsi0\nname: linux07\n" {
+		t.Fatalf("config = %q, %v; want the guest's configuration", config, err)
+	}
+	if len(*seen) != 1 || (*seen)[0].path != "/api2/json/nodes/pve-01/vzdump/extractconfig" ||
+		(*seen)[0].query.Get("volume") != volid {
+		t.Errorf("requests = %+v, want one GET of the node's extractconfig for the volid", *seen)
+	}
+	requireRefusedUnsent(t, func(c *Client) error {
+		_, err := c.ExtractBackupConfig(context.Background(), "pve-01", "store01:backup/a?b=c")
+		return err
+	}, ErrInvalidInput)
+}
+
 // A job's guests are its included_volumes' children, the guests only: their
 // volumes, whose ids are strings, are not decoded, and a guest removed but not
 // purged comes as unknown with no name.

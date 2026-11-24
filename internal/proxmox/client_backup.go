@@ -48,6 +48,27 @@ func (c *Client) TriggerBackup(ctx context.Context, node string, params BackupPa
 	}
 	return upid, nil
 }
+
+// ExtractBackupConfig reads the guest configuration a backup holds
+// (GET /nodes/{node}/vzdump/extractconfig): the main section of a VM's or a
+// container's config as it was stored, unmasked. The node must reach the
+// backup's storage. Proxmox needs Datastore.Allocate on that storage, or
+// VM.Backup on the guest and Datastore.AllocateSpace there.
+func (c *Client) ExtractBackupConfig(ctx context.Context, node, volume string) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	if err := validateVolumeID(volume); err != nil {
+		return "", err
+	}
+	q := url.Values{"volume": {volume}}
+	var config string
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/vzdump/extractconfig?"+q.Encode(), &config); err != nil {
+		return "", fmt.Errorf("read the configuration in %s on %s: %w", volume, node, err)
+	}
+	return config, nil
+}
+
 func (c *Client) ListBackupJobs(ctx context.Context) ([]BackupJob, error) {
 	var jobs []BackupJob
 	if err := c.do(ctx, "/cluster/backup", &jobs); err != nil {
