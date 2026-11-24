@@ -14,49 +14,52 @@ import {
   type BackupJobRunWire,
 } from "../lib/backup-job-run";
 import type {
-  PBSServer,
-  PBSDatastore,
-  PBSDatastoreStatus,
-  PBSSnapshot,
-  PBSSyncJob,
-  PBSVerifyJob,
-  PBSTask,
-  PBSDatastoreMetric,
-  PBSTaskLogEntry,
-  RestoreRequest,
-  DeleteSnapshotRequest,
-  ChangeBackupOwnerRequest,
-  ProtectSnapshotRequest,
-  UpdateSnapshotNotesRequest,
-  PBSPruneRequest,
-  PBSPruneResult,
+  BackupArchiveRef,
+  BackupCoverageEntry,
   BackupJob,
   BackupJobParams,
   BackupJobRunResult,
-  TriggerBackupRequest,
-  PBSDatastoreRRDEntry,
-  PBSDatastoreConfig,
-  PBSPruneJob,
-  BackupCoverageEntry,
+  ChangeBackupOwnerRequest,
+  CreateVeeamServerRequest,
+  DeleteSnapshotRequest,
   GuestPVEArchives,
-  BackupArchiveRef,
-  RestoreArchiveRequest,
+  PBSDatastore,
+  PBSDatastoreConfig,
+  PBSDatastoreMetric,
+  PBSDatastoreRRDEntry,
+  PBSDatastoreStatus,
+  PBSPruneJob,
+  PBSPruneRequest,
+  PBSPruneResult,
+  PBSServer,
+  PBSSnapshot,
+  PBSSyncJob,
+  PBSTask,
+  PBSTaskLogEntry,
+  PBSVerifyJob,
   PVEBackupArchiveListed,
   PVEBackupStorage,
-  VeeamServer,
-  VeeamProbeResult,
-  CreateVeeamServerRequest,
+  ProtectSnapshotRequest,
+  PruneExecution,
+  PruneMark,
+  PruneRequest,
+  RestoreArchiveRequest,
+  RestoreRequest,
+  TriggerBackupRequest,
+  UpdateSnapshotNotesRequest,
   UpdateVeeamServerRequest,
+  VeeamBackupObject,
+  VeeamGuestProtection,
+  VeeamInfrastructureGuest,
+  VeeamJob,
+  VeeamOrphanedObject,
+  VeeamPlatform,
+  VeeamProbeResult,
   VeeamRepository,
   VeeamRepositoryMetric,
-  VeeamJob,
-  VeeamSession,
-  VeeamBackupObject,
   VeeamRestorePoint,
-  VeeamPlatform,
-  VeeamInfrastructureGuest,
-  VeeamOrphanedObject,
-  VeeamGuestProtection,
+  VeeamServer,
+  VeeamSession,
   VeeamSessionLogRecord,
   VeeamTaskSession,
 } from "../types/backup";
@@ -884,6 +887,48 @@ export function useBackupArchiveNotes(ref: BackupArchiveRef) {
       ),
     staleTime: 0,
     gcTime: 0,
+  });
+}
+
+/** A prune's dry run, asked for from its dialog, which shows a failure itself. */
+export function usePreviewPrune() {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      clusterId,
+      req,
+    }: {
+      clusterId: string;
+      req: PruneRequest;
+    }) =>
+      apiClient.list<PruneMark>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-archives/prune?${queryParams({ ...req })}`,
+      ),
+  });
+}
+
+/**
+ * The prune as a task. Its archives leave the lists once the collector lists
+ * the storage again after the task.
+ */
+export function usePruneBackups() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      clusterId,
+      req,
+    }: {
+      clusterId: string;
+      req: PruneExecution;
+    }) =>
+      apiClient.delete<{ upid: string; status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-archives/prune`,
+        req,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["recent-activity"] });
+    },
   });
 }
 

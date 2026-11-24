@@ -175,6 +175,8 @@ describe("PVEArchivePanel", () => {
     expect(
       within(read).getByRole("button", { name: "Delete archive" }),
     ).toBeEnabled();
+    // A prune is offered for the storage that was read.
+    expect(screen.getByRole("button", { name: "Prune" })).toBeInTheDocument();
   });
 
   // A listing that outlives the server's wait goes on, and its event updates

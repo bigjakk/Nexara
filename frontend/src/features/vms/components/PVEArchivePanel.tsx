@@ -29,6 +29,11 @@ import { ProviderBadge } from "@/features/backup/components/ProviderIdentity";
 import { BackupTime } from "@/features/backup/components/BackupTime";
 import { storagePlaces } from "@/features/backup/lib/backup-places";
 import { NotesNameAnother } from "@/features/backup/components/NotesNameAnother";
+import {
+  PruneArchivesDialog,
+  type PrunePlace,
+} from "@/features/backup/components/PruneArchivesDialog";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import type {
@@ -67,6 +72,7 @@ export function PVEArchivePanel({
 }: PVEArchivePanelProps) {
   const { t } = useTranslation("backup");
   const { data, isLoading, error } = useGuestPVEArchives(clusterId, vmid);
+  const { hasPermission } = usePermissions();
   // A note naming the cluster or one of its nodes ({{cluster}}, {{node}}) is
   // not a guest's name.
   const nodes = useClusterNodes(clusterId);
@@ -125,6 +131,20 @@ export function PVEArchivePanel({
       .filter((l) => l.state === "listed")
       .map((l) => `${l.storage}/${l.node}`),
   );
+  // A prune takes delete:backup, and a storage of the guest's archives that
+  // was read at its last listing.
+  const prunable: PrunePlace[] = hasPermission("delete", "backup")
+    ? [
+        ...new Map(
+          items
+            .filter((a) => listed.has(`${a.storage}/${a.node}`))
+            .map((a) => [
+              `${a.storage}/${a.node}`,
+              { storage: a.storage, node: a.node },
+            ]),
+        ).values(),
+      ]
+    : [];
 
   return (
     <Panel
@@ -135,7 +155,24 @@ export function PVEArchivePanel({
           ? t("pveGuestAside", { count: items.length, places: holding })
           : undefined
       }
-      actions={<RefreshArchivesButton clusterId={clusterId} />}
+      actions={
+        <>
+          {prunable.length > 0 && (
+            <PruneArchivesDialog
+              clusterId={clusterId}
+              vmid={vmid}
+              kind={kind}
+              guestName={
+                guestName ?? `${kind === "ct" ? "CT" : "VM"} ${String(vmid)}`
+              }
+              places={prunable}
+              archives={items}
+              notGuests={notGuests}
+            />
+          )}
+          <RefreshArchivesButton clusterId={clusterId} />
+        </>
+      }
     >
       {problems.map((l) => (
         <ListingProblem key={`${l.storage}/${l.node}`} listing={l} />

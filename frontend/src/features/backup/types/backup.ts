@@ -387,6 +387,38 @@ export interface BackupCoverageEntry {
   failed_runs: number;
 }
 
+/** A prune of one guest's backups on one storage, as the prune routes take it. */
+export interface PruneRequest {
+  storage: string;
+  /** "" for a shared storage. */
+  node: string;
+  vmid: number;
+  type: "qemu" | "lxc";
+  /** None sent: the storage's own retention. Every one 0: keep everything. */
+  keep_last?: number;
+  keep_hourly?: number;
+  keep_daily?: number;
+  keep_weekly?: number;
+  keep_monthly?: number;
+  keep_yearly?: number;
+}
+
+/** A prune as sent: with the volids its preview marked remove. */
+export interface PruneExecution extends PruneRequest {
+  expect_remove: string[];
+}
+
+/** What a prune would do to one backup it considers. */
+export interface PruneMark {
+  volid: string;
+  /** Unix seconds. */
+  ctime: number;
+  /** renamed: a backup Proxmox will not touch, its name not vzdump's. */
+  mark: "keep" | "remove" | "protected" | "renamed";
+  type: string;
+  vmid: number;
+}
+
 /** One backup run of a guest that ended. */
 export interface BackupRun {
   status: "completed" | "failed";
