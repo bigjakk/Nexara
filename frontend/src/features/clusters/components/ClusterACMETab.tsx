@@ -148,9 +148,9 @@ function AccountsTab({ clusterId }: { clusterId: string }) {
     >
       <>
         <p className="max-w-[75ch] px-[18px] pb-3 text-sm text-muted-foreground">
-          ACME accounts must be created directly in the Proxmox web UI
-          (Datacenter &gt; ACME). Proxmox restricts account registration to
-          interactive root@pam sessions.
+          Proxmox allows adding, editing and deleting ACME accounts only for
+          root@pam, and Nexara connects with an API token. Manage them in the
+          Proxmox web UI (Datacenter &gt; ACME).
         </p>
         {accountsQuery.isLoading ? (
           <div className="px-[18px] pb-1">

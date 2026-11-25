@@ -86,8 +86,8 @@ describe("NodeDetailPage Disks tab — row actions", () => {
     grantPermissions("manage:node");
   });
 
-  // Both actions open one shared confirmation from a row's menu: it must name
-  // the disk whose menu it was, and send that disk and no other.
+  // The action opens a confirmation from a row's menu: it must name the disk
+  // whose menu it was, and send that disk and no other.
   it.each([
     {
       item: "Initialize with GPT",
@@ -95,13 +95,6 @@ describe("NodeDetailPage Disks tab — row actions", () => {
       confirm: "Initialize",
       method: "POST",
       path: "initgpt",
-    },
-    {
-      item: "Wipe disk",
-      title: "Wipe /dev/sdb?",
-      confirm: "Wipe",
-      method: "PUT",
-      path: "wipe",
     },
   ])(
     "$item asks first, naming the disk, and sends it only on confirm",
@@ -130,6 +123,27 @@ describe("NodeDetailPage Disks tab — row actions", () => {
       expect(bodiesOf(method, url)).toEqual([{ disk: "/dev/sdb" }]);
     },
   );
+});
+
+describe("NodeDetailPage Disks tab — Wipe disk", () => {
+  // Proxmox allows wipedisk only for root@pam; a token always gets a 403.
+  it("is disabled, with the root@pam reason", async () => {
+    grantPermissions("manage:node");
+    api = stubApi({
+      [`/api/v1/clusters/${CLUSTER}/nodes/n1/disks`]: listOf([disk("/dev/sda")]),
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <DisksTab clusterId={CLUSTER} nodeId="n1" nodeName={NODE} isOnline />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Actions for /dev/sda" }),
+    );
+    const item = await screen.findByRole("menuitem", { name: /Wipe disk/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveTextContent("only for root@pam");
+  });
 });
 
 describe("NodeDetailPage Network tab — deleting an interface", () => {

@@ -36,6 +36,9 @@ import {
 } from "./NodeStorageSections";
 import { NoValue, StateText, type StateTone } from "./StateText";
 
+const ROOT_ONLY_REASON =
+  "Proxmox allows this only for root@pam, and Nexara connects with an API token.";
+
 /**
  * How a S.M.A.R.T. verdict reads: a pass is quiet, no verdict is not a fault,
  * and anything else is one.
@@ -178,13 +181,17 @@ export function DisksTab({
                           >
                             Initialize with GPT
                           </DropdownMenuItem>
+                          {/* Proxmox's wipedisk declares no permissions, so only
+                              root@pam passes; a disabled item's title never shows,
+                              so the reason is text in the item. */}
                           <DropdownMenuItem
-                            className="text-red-700 focus:text-red-700 dark:text-red-400 dark:focus:text-red-400"
-                            onClick={() => {
-                              setPending({ disk: d.dev_path, action: "wipe" });
-                            }}
+                            disabled
+                            className="flex-col items-start"
                           >
                             Wipe disk
+                            <span className="max-w-60 text-xs font-normal text-muted-foreground">
+                              {ROOT_ONLY_REASON}
+                            </span>
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>

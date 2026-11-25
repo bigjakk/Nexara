@@ -845,3 +845,19 @@ func TestMissingObjectPhrasesAreLowercase(t *testing.T) {
 		}
 	}
 }
+
+// A token is never root@pam, so a root@pam-only method (ACME accounts, wipe
+// disk) answers 403; the message says why, through both mappers.
+func TestMapProxmoxError_RootOnlyRefusalIsExplained(t *testing.T) {
+	t.Parallel()
+	err := fmt.Errorf("%w: Permission check failed (user != root@pam)", proxmox.ErrForbidden)
+	for name, mapped := range map[string]error{
+		"mapProxmoxError": mapProxmoxError(err),
+		"mapNamedOpError": mapNamedOpError("wipe disk", err),
+	} {
+		var fe *fiber.Error
+		if !errors.As(mapped, &fe) || fe.Code != fiber.StatusForbidden || fe.Message != proxmoxRootOnlyMessage {
+			t.Errorf("%s = %v, want 403 %q", name, mapped, proxmoxRootOnlyMessage)
+		}
+	}
+}

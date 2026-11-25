@@ -20,6 +20,13 @@ const proxmoxRequestTooLargeMessage = "The request is too large for Proxmox: it 
 	"(512 KiB from Proxmox VE 8.4), counted after encoding, where a line break or a non-ASCII character " +
 	"takes several bytes — shorten the notes."
 
+// proxmoxRootOnlyMarker is the text of Proxmox's refusal ("user != root@pam")
+// of a method that declares no permissions.
+const (
+	proxmoxRootOnlyMarker  = "user != root@pam"
+	proxmoxRootOnlyMessage = "Proxmox allows this only for root@pam, and Nexara connects with an API token."
+)
+
 // mapProxmoxError converts a Proxmox client error to an appropriate Fiber error.
 func mapProxmoxError(err error) error {
 	// The client refused to send a body that every Proxmox would refuse, and the
@@ -37,6 +44,11 @@ func mapProxmoxError(err error) error {
 		return fiber.NewError(fiber.StatusNotFound, "Resource not found on Proxmox")
 	}
 	if errors.Is(err, proxmox.ErrForbidden) {
+		// Methods that declare no permissions (ACME accounts, wipe disk) pass
+		// only root@pam, and a token is never root@pam.
+		if strings.Contains(err.Error(), proxmoxRootOnlyMarker) {
+			return fiber.NewError(fiber.StatusForbidden, proxmoxRootOnlyMessage)
+		}
 		if unwrapped := err.Error(); unwrapped != "" && unwrapped != "forbidden" {
 			return fiber.NewError(fiber.StatusForbidden, "Proxmox API: "+unwrapped)
 		}

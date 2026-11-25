@@ -135,7 +135,7 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 		Path:   acmeScope + "/accounts",
 		Description: "Register an ACME account with a directory. This runs as a Proxmox TASK — the " +
 			"response carries its UPID — because registering involves a round trip to the CA and " +
-			"accepting its terms of service.",
+			"accepting its terms of service." + " Proxmox allows this only for root@pam, so a Nexara API token always gets 403.",
 		Group:       "Certificates",
 		Permissions: acmeManage(),
 		Parameters:  clusterParams(createACMEAccountParams()),
@@ -144,7 +144,7 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        acmeScope + "/accounts/:name",
-		Description: "Get one ACME account: its directory, its registration location and the terms it accepted.",
+		Description: "Get one ACME account: its directory, its registration location and the terms it accepted. Proxmox allows this only for root@pam, so a Nexara API token always gets 403.",
 		Group:       "Certificates",
 		Permissions: acmeView(),
 		Parameters: clusterParams(apischema.Properties{
@@ -157,7 +157,7 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 		Path:   acmeScope + "/accounts/:name",
 		Description: "Change an ACME account's contact address. Empty or omitted leaves the stored " +
 			"contact alone — there is no way to clear it through this route, which is how it has always " +
-			"behaved.",
+			"behaved." + " Proxmox allows this only for root@pam, so a Nexara API token always gets 403.",
 		Group:       "Certificates",
 		Permissions: acmeManage(),
 		Parameters: clusterParams(apischema.Properties{
@@ -170,7 +170,7 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 		Method: fiber.MethodDelete,
 		Path:   acmeScope + "/accounts/:name",
 		Description: "Deregister an ACME account. Certificates already issued through it keep working " +
-			"until they expire; nothing renews them afterwards.",
+			"until they expire; nothing renews them afterwards." + " Proxmox allows this only for root@pam, so a Nexara API token always gets 403.",
 		Group:       "Certificates",
 		Permissions: acmeManage(),
 		Parameters: clusterParams(apischema.Properties{

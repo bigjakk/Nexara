@@ -1186,7 +1186,7 @@ A node's firewall rule routes are listed with the other rule sets under [Firewal
 | GET | `/clusters/:id/nodes/:node/disks/directory` | List directory storages |
 | POST | `/clusters/:id/nodes/:node/disks/directory` | Create directory storage |
 | POST | `/clusters/:id/nodes/:node/disks/initgpt` | Initialize a disk with GPT |
-| PUT | `/clusters/:id/nodes/:node/disks/wipe` | Wipe a disk |
+| PUT | `/clusters/:id/nodes/:node/disks/wipe` | Wipe a disk (Proxmox allows this only for root@pam: always 403 for Nexara) |
 
 ### APT Repositories
 
@@ -1760,10 +1760,10 @@ true` when the deleted one had a comment — never the comment's text.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/clusters/:id/acme/accounts` | List ACME accounts |
-| POST | `/clusters/:id/acme/accounts` | Create ACME account |
-| GET | `/clusters/:id/acme/accounts/:name` | Get account |
-| PUT | `/clusters/:id/acme/accounts/:name` | Update account |
-| DELETE | `/clusters/:id/acme/accounts/:name` | Delete account |
+| POST | `/clusters/:id/acme/accounts` | Create ACME account (Proxmox allows this only for root@pam: always 403 for Nexara) |
+| GET | `/clusters/:id/acme/accounts/:name` | Get account (Proxmox allows this only for root@pam: always 403 for Nexara) |
+| PUT | `/clusters/:id/acme/accounts/:name` | Update account (Proxmox allows this only for root@pam: always 403 for Nexara) |
+| DELETE | `/clusters/:id/acme/accounts/:name` | Delete account (Proxmox allows this only for root@pam: always 403 for Nexara) |
 | GET | `/clusters/:id/acme/plugins` | List ACME plugins |
 | POST | `/clusters/:id/acme/plugins` | Create plugin |
 | PUT | `/clusters/:id/acme/plugins/:id` | Update plugin |

@@ -282,7 +282,7 @@ A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **
 
 **Network** — see [Network Interfaces](#network-interfaces). **Firewall** — see [Node Firewall](#node-firewall).
 
-**Disks** (`manage:node`). Click a device for its S.M.A.R.T. data. **Initialize with GPT** and **Wipe disk**, in a disk's **⋯** menu, act on it, and ZFS, LVM, LVM-Thin and Directory storage can be created from the node's disks. Destroying one offers **Clean up disks** and **Clean up storage configuration**; a Directory cannot be destroyed here.
+**Disks** (`manage:node`). Click a device for its S.M.A.R.T. data. **Initialize with GPT**, in a disk's **⋯** menu, acts on it, **Wipe disk** is shown disabled (Proxmox allows it only for `root@pam`, and Nexara connects with an API token), and ZFS, LVM, LVM-Thin and Directory storage can be created from the node's disks. Destroying one offers **Clean up disks** and **Clean up storage configuration**; a Directory cannot be destroyed here.
 
 **Services.** Start, restart and stop node daemons (`manage:node`). **Restart** and **Stop** ask first; **Start** does not. Proxmox will not stop `pveproxy`, `pvedaemon` or `pve-cluster`, so those offer **Restart** only. **Syslog.** The node's log for the last hour, day, three days or week, filtered by service, 500 lines a page. **PCI devices** is read-only.
 
@@ -1151,7 +1151,7 @@ A cluster's **Configure** → **Networks** → **SDN** has **Zones** (simple, VL
 
 A cluster's **Configure** → **Certificates** reads with `view:certificate` and changes with `manage:certificate`, which among the built-in roles only Admin holds.
 
-- **Accounts** are read-only here: create one in the Proxmox web UI. The API has routes for them
+- **Accounts** are read-only here: Proxmox allows adding, editing and deleting them only for `root@pam`, and Nexara connects with an API token, so manage them in the Proxmox web UI. The API still has routes for them, and they answer 403 with that reason.
 - **Plugins** — **Add plugin** takes Standalone (HTTP) or DNS with its **Validation delay (seconds)** (30 by default). A plugin can be deleted but not edited
 - **Node certificates** — pick a node. **Add domain** (up to 6) and **Edit** set its ACME domains; removing a domain is done in Proxmox. **Order certificate** needs a domain and restarts `pveproxy`. **Renew** always forces a renewal, and Proxmox then revokes the old certificate. Both ask first. If Nexara pinned the certificate of the node it connects through, a new one there breaks the pin: see [When a Node's Certificate Changes](#when-a-nodes-certificate-changes). A certificate with under 30 days left reads **Expiring**. Revoking is API only
 

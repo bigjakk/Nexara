@@ -611,7 +611,7 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPut,
 		Path:        nodeScope + "/:node_name/disks/wipe",
-		Description: "Wipe a node's disk, destroying every partition and signature on it. Irreversible.",
+		Description: "Wipe a node's disk, destroying every partition and signature on it. Irreversible. Proxmox allows this only for root@pam, so a Nexara API token always gets 403.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(apischema.Properties{
