@@ -26,13 +26,6 @@ const (
 	CapNodeMaintenanceAPI = "9.3"
 )
 
-// NodeCapGuestIdentity is the first pve-manager release whose qemu-server and
-// pve-container check a restore over a guest against the backup's uid and
-// take allow-identity-mismatch (pve-guest-common GuestIdentity.pm
-// MIN_PVE_MANAGER_VERSION). An older node refuses the key. It is a NODE's full
-// version, compared with NodeVersionAtLeast, not a cluster's release.
-const NodeCapGuestIdentity = "9.2.33"
-
 // Per-node floors, at pve-manager PATCH precision, for NodeVersionAtLeast: each
 // is the first pve-manager release whose dependencies guarantee the guest
 // package that brought the parameter.
@@ -47,7 +40,9 @@ const (
 	CapNodeMigrateSkipConfigCheck = "9.2.33"
 	// CapNodeGuestIdentity — the first pve-manager that keeps a guest's identity
 	// (pve-guest-common GuestIdentity MIN_PVE_MANAGER_VERSION). A source from
-	// it on refuses to move a guest with a uid to an older node.
+	// it on refuses to move a guest with a uid to an older node, and its
+	// qemu-server and pve-container check a restore over a guest against the
+	// backup's uid and take allow-identity-mismatch, which an older node refuses.
 	CapNodeGuestIdentity = "9.2.33"
 )
 

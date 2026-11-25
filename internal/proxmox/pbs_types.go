@@ -233,6 +233,6 @@ type RestoreParams struct {
 	Start bool `json:"start,omitempty"`
 	// AllowIdentityMismatch overwrites a guest whose uid differs from the
 	// backup's, which then keeps its own (allow-identity-mismatch). Only a node
-	// at NodeCapGuestIdentity or later knows the key: set it only for one.
+	// at CapNodeGuestIdentity or later knows the key: set it only for one.
 	AllowIdentityMismatch bool `json:"allow_identity_mismatch,omitempty"`
 }

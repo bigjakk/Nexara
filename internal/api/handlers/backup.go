@@ -2161,7 +2161,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 
 // identityOverride is allow_identity_mismatch as Proxmox may be sent it: only
 // on an overwrite (force) whose caller set it, and only for a node at
-// NodeCapGuestIdentity or later. An older node has no identity check to
+// CapNodeGuestIdentity or later. An older node has no identity check to
 // override and refuses the key.
 func (h *BackupHandler) identityOverride(c fiber.Ctx, p *apischema.Params, clusterID uuid.UUID, node string) (bool, error) {
 	if !p.Bool("force") || !p.Bool("allow_identity_mismatch") {
@@ -2171,7 +2171,7 @@ func (h *BackupHandler) identityOverride(c fiber.Ctx, p *apischema.Params, clust
 }
 
 // nodeKeepsIdentity is whether the node's pve-manager checks a restore's guest
-// identity (NodeCapGuestIdentity). A node Nexara has no row of is not one.
+// identity (CapNodeGuestIdentity). A node Nexara has no row of is not one.
 func (h *BackupHandler) nodeKeepsIdentity(c fiber.Ctx, clusterID uuid.UUID, node string) (bool, error) {
 	n, err := h.queries.GetNodeByClusterAndName(c.Context(), db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: node})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -2180,7 +2180,7 @@ func (h *BackupHandler) nodeKeepsIdentity(c fiber.Ctx, clusterID uuid.UUID, node
 	if err != nil {
 		return false, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the target node")
 	}
-	return proxmox.NodeVersionAtLeast(n.PveVersion, proxmox.NodeCapGuestIdentity), nil
+	return proxmox.NodeVersionAtLeast(n.PveVersion, proxmox.CapNodeGuestIdentity), nil
 }
 
 // identityRefusal refuses, before the guest is stopped, a force restore that
