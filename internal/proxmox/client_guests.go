@@ -81,14 +81,14 @@ func (c *Client) CloneVM(ctx context.Context, node string, vmid int, params Clon
 	}
 	return upid, nil
 }
-func (c *Client) DestroyVM(ctx context.Context, node string, vmid int) (string, error) {
+func (c *Client) DestroyVM(ctx context.Context, node string, vmid int, params DestroyParams) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
 	if err := validateVMID(vmid); err != nil {
 		return "", err
 	}
-	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid)
+	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + params.query()
 	var upid string
 	if err := c.doDelete(ctx, path, &upid); err != nil {
 		return "", fmt.Errorf("destroy VM %d on %s: %w", vmid, node, err)
@@ -174,14 +174,14 @@ func (c *Client) CloneCT(ctx context.Context, node string, vmid int, params Clon
 	}
 	return upid, nil
 }
-func (c *Client) DestroyCT(ctx context.Context, node string, vmid int) (string, error) {
+func (c *Client) DestroyCT(ctx context.Context, node string, vmid int, params DestroyParams) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
 	if err := validateVMID(vmid); err != nil {
 		return "", err
 	}
-	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid)
+	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + params.query()
 	var upid string
 	if err := c.doDelete(ctx, path, &upid); err != nil {
 		return "", fmt.Errorf("destroy CT %d on %s: %w", vmid, node, err)

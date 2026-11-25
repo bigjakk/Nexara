@@ -7,7 +7,7 @@ import {
   type UseQueryResult,
 } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type { VMResponse } from "@/types/api";
 import type {
@@ -300,6 +300,10 @@ interface DestroyParams {
   clusterId: string;
   resourceId: string;
   kind: ResourceKind;
+  /** Also remove the guest from replication, HA and backup jobs. */
+  purge?: boolean;
+  /** Also delete the guest's disks that its configuration no longer names. */
+  destroyUnreferencedDisks?: boolean;
 }
 
 /**
@@ -312,11 +316,24 @@ export function useDestroyVM(errorsShownByCaller = false) {
 
   return useMutation({
     ...(errorsShownByCaller ? errorsHandledLocally : {}),
-    mutationFn: ({ clusterId, resourceId, kind }: DestroyParams) => {
+    mutationFn: ({
+      clusterId,
+      resourceId,
+      kind,
+      purge,
+      destroyUnreferencedDisks,
+    }: DestroyParams) => {
+      // A flag goes only when ticked, as the server forwards only what it gets.
+      const flags = queryParams({
+        purge: purge ? "true" : undefined,
+        destroy_unreferenced_disks: destroyUnreferencedDisks
+          ? "true"
+          : undefined,
+      });
       const base =
         kind === "ct"
-          ? apiPath`/api/v1/clusters/${clusterId}/containers/${resourceId}`
-          : apiPath`/api/v1/clusters/${clusterId}/vms/${resourceId}`;
+          ? apiPath`/api/v1/clusters/${clusterId}/containers/${resourceId}?${flags}`
+          : apiPath`/api/v1/clusters/${clusterId}/vms/${resourceId}?${flags}`;
       return apiClient.delete<VMActionResponse>(base);
     },
     onSuccess: (_data, variables) => {

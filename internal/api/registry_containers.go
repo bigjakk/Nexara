@@ -92,7 +92,7 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Description: "Destroy a container and its volumes. Irreversible.",
 		Group:       "Containers",
 		Permissions: clusterCheck("delete", "container"),
-		Parameters:  ctParams(nil),
+		Parameters:  ctParams(destroyFlagParams()),
 		Handler:     h.DestroyContainer,
 	})
 	reg.Register(Endpoint{
@@ -159,8 +159,8 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 
 	// ── Configuration ─────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        containerScope + "/:ct_id/config",
+		Method: fiber.MethodGet,
+		Path:   containerScope + "/:ct_id/config",
 		Description: "Read a container's live Proxmox configuration. Its env (an OCI application container's " +
 			"environment) reads as ********** without manage:container, as Proxmox withholds it without " +
 			"VM.Config.Options.",

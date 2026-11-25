@@ -545,7 +545,10 @@ func (h *VMHandler) DestroyVM(c fiber.Ctx, p *apischema.Params) error {
 		return pxClient.GetVMConfig(ctx, node.Name, int(vm.Vmid))
 	}, vm.Vmid, false)
 	extra["vmid"] = vm.Vmid
-	upid, err := pxClient.DestroyVM(c.Context(), node.Name, int(vm.Vmid))
+	flags := destroyParams(p)
+	extra["purge"] = flags.Purge
+	extra["destroy_unreferenced_disks"] = flags.DestroyUnreferencedDisks
+	upid, err := pxClient.DestroyVM(c.Context(), node.Name, int(vm.Vmid), flags)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

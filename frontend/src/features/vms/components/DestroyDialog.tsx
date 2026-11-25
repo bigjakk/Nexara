@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { CheckField } from "@/components/page/Field";
 import { CopyableName } from "@/components/CopyableName";
 import { ConfirmNameField } from "@/components/TypeToConfirmDialog";
 import { useDestroyVM } from "../api/vm-queries";
@@ -46,25 +47,38 @@ export function DestroyDialog({
   const settle = useSaveOutcome(open ? resourceId : null);
   const [upid, setUpid] = useState<string | null>(null);
   const [confirmText, setConfirmText] = useState("");
+  const [purge, setPurge] = useState(false);
+  const [destroyUnreferenced, setDestroyUnreferenced] = useState(false);
 
   const isConfirmed = confirmText === resourceName;
 
   function handleSubmit(e: React.SyntheticEvent) {
     e.preventDefault();
-    settle(destroyMutation.mutateAsync({ clusterId, resourceId, kind }), {
-      action: t("destroyDialogActions.action", {
-        resourceName,
+    settle(
+      destroyMutation.mutateAsync({
+        clusterId,
+        resourceId,
+        kind,
+        purge,
+        destroyUnreferencedDisks: destroyUnreferenced,
       }),
-      onSuccess: (data) => {
-        setUpid(data.upid);
+      {
+        action: t("destroyDialogActions.action", {
+          resourceName,
+        }),
+        onSuccess: (data) => {
+          setUpid(data.upid);
+        },
+        onError: () => undefined, // shown below from the mutation's state
       },
-      onError: () => undefined, // shown below from the mutation's state
-    });
+    );
   }
 
   function handleClose() {
     setUpid(null);
     setConfirmText("");
+    setPurge(false);
+    setDestroyUnreferenced(false);
     destroyMutation.reset();
     onOpenChange(false);
   }
@@ -104,6 +118,21 @@ export function DestroyDialog({
               assist
               value={confirmText}
               onChange={setConfirmText}
+            />
+
+            <CheckField
+              id="destroy-purge"
+              label="Purge from job configurations"
+              hint="Remove from replication, HA and backup jobs."
+              checked={purge}
+              onCheckedChange={setPurge}
+            />
+            <CheckField
+              id="destroy-unreferenced"
+              label="Destroy unreferenced disks owned by guest"
+              hint="Scan all enabled storages for unreferenced disks and delete them. Referenced disks are always destroyed."
+              checked={destroyUnreferenced}
+              onCheckedChange={setDestroyUnreferenced}
             />
 
             {destroyMutation.isError && (

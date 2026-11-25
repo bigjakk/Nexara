@@ -85,6 +85,43 @@ describe("DestroyDialog", () => {
     expect(router.state.location.pathname).toBe(to);
   });
 
+  // Both boxes start unticked, as in Proxmox's remove window, and a tick
+  // reaches the request; an untouched dialog sends neither.
+  it.each([
+    ["unticked", false, "/api/v1/clusters/c1/vms/vm-1"],
+    [
+      "ticked",
+      true,
+      "/api/v1/clusters/c1/vms/vm-1?purge=true&destroy_unreferenced_disks=true",
+    ],
+  ])("destroys with its boxes %s", async (_, tick, path) => {
+    const del = vi
+      .spyOn(apiClient, "delete")
+      .mockResolvedValue({
+        upid: "UPID:pve-01:1:2:3:qmdestroy:101:x:",
+        status: "OK",
+      });
+    vi.spyOn(apiClient, "get").mockResolvedValue({});
+    const user = userEvent.setup();
+    renderWithProviders(<DestroyDialog {...defaultProps} />);
+    const purge = screen.getByLabelText("Purge from job configurations");
+    const unref = screen.getByLabelText(
+      "Destroy unreferenced disks owned by guest",
+    );
+    expect(purge).not.toBeChecked();
+    expect(unref).not.toBeChecked();
+    if (tick) {
+      await user.click(purge);
+      await user.click(unref);
+    }
+    await user.type(screen.getByPlaceholderText("my-test-vm"), "my-test-vm");
+    await user.click(screen.getByRole("button", { name: /^destroy$/i }));
+
+    await waitFor(() => {
+      expect(del).toHaveBeenCalledWith(path);
+    });
+  });
+
   it("renders dialog with confirmation prompt", () => {
     renderWithProviders(<DestroyDialog {...defaultProps} />);
     expect(screen.getByText(/destroy vm/i)).toBeInTheDocument();

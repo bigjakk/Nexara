@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -21,6 +22,14 @@ var (
 	// "<base>/<clone>" name.
 	volumeOwner = regexp.MustCompile(`(?:^|/)(?:vm|base|subvol|basevol)-(\d+)-`)
 )
+
+// destroyParams reads the destroy routes' two optional flags. Only a flag the
+// caller sent is forwarded, so a bare DELETE reaches Proxmox as it always did.
+func destroyParams(p *apischema.Params) proxmox.DestroyParams {
+	purge, _ := p.OptBool("purge")
+	unref, _ := p.OptBool("destroy_unreferenced_disks")
+	return proxmox.DestroyParams{Purge: purge, DestroyUnreferencedDisks: unref}
+}
 
 // destroyedVolumes is the volumes a guest's destroy frees with it, read from
 // its configuration before the destroy is sent: each storage volume a disk,

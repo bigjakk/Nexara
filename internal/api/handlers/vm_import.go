@@ -730,7 +730,7 @@ func (h *VMImportHandler) CancelVMImport(c fiber.Ctx, p *apischema.Params) error
 	// Optional cleanup of the partially-created guest. A job with no UPID never reached
 	// Proxmox, so its VMID names no guest of this import: one another guest may hold.
 	if deleteVM && job.TargetVmid > 0 && job.Upid != "" {
-		if upid, destroyErr := pxClient.DestroyVM(c.Context(), job.TargetNode, int(job.TargetVmid)); destroyErr == nil {
+		if upid, destroyErr := pxClient.DestroyVM(c.Context(), job.TargetNode, int(job.TargetVmid), proxmox.DestroyParams{}); destroyErr == nil {
 			TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 				ClusterID:    cluster.ID,
 				Node:         job.TargetNode,

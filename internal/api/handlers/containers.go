@@ -401,7 +401,10 @@ func (h *ContainerHandler) DestroyContainer(c fiber.Ctx, p *apischema.Params) er
 		return pxClient.GetCTConfig(ctx, node.Name, int(ct.Vmid))
 	}, ct.Vmid, true)
 	extra["vmid"] = ct.Vmid
-	upid, err := pxClient.DestroyCT(c.Context(), node.Name, int(ct.Vmid))
+	flags := destroyParams(p)
+	extra["purge"] = flags.Purge
+	extra["destroy_unreferenced_disks"] = flags.DestroyUnreferencedDisks
+	upid, err := pxClient.DestroyCT(c.Context(), node.Name, int(ct.Vmid), flags)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

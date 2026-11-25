@@ -11,6 +11,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { CheckField } from "@/components/page/Field";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -47,6 +48,8 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
   const destroyMutation = useDestroyVM();
   const allowed = useGuestActionAllowed();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [purge, setPurge] = useState(false);
+  const [destroyUnreferenced, setDestroyUnreferenced] = useState(false);
   // `verb` asks the question and labels its button ("Shut down 3 resources");
   // `label` is the noun the title uses.
   const [confirmBulk, setConfirmBulk] = useState<{
@@ -65,6 +68,14 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
   const vmCtRows = selectedRows.filter(
     (r) => r.original.type === "vm" || r.original.type === "ct",
   );
+
+  // Closing the dialog, however it closes, unticks both boxes: they free disks
+  // on every storage, so the next delete must not open with them ticked.
+  function closeDeleteDialog() {
+    setConfirmDelete(false);
+    setPurge(false);
+    setDestroyUnreferenced(false);
+  }
 
   async function executeBulkAction(
     action: "start" | "stop" | "shutdown" | "reboot",
@@ -98,7 +109,7 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
 
   async function executeBulkDelete() {
     const rows = vmCtRows;
-    setConfirmDelete(false);
+    closeDeleteDialog();
     setProgress({ done: 0, total: rows.length });
     let done = 0;
     const promises = rows.map((row) =>
@@ -107,6 +118,8 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
           clusterId: row.original.clusterId,
           resourceId: row.original.id,
           kind: row.original.type as ResourceKind,
+          purge,
+          destroyUnreferencedDisks: destroyUnreferenced,
         })
         .then(() => {
           done++;
@@ -320,7 +333,13 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+      <Dialog
+        open={confirmDelete}
+        onOpenChange={(open) => {
+          if (open) setConfirmDelete(true);
+          else closeDeleteDialog();
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Confirm bulk delete</DialogTitle>
@@ -329,11 +348,25 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
               {vmCtRows.length !== 1 ? "s" : ""}. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          <CheckField
+            id="bulk-destroy-purge"
+            label="Purge from job configurations"
+            hint="Remove from replication, HA and backup jobs."
+            checked={purge}
+            onCheckedChange={setPurge}
+          />
+          <CheckField
+            id="bulk-destroy-unreferenced"
+            label="Destroy unreferenced disks owned by guest"
+            hint="Scan all enabled storages for unreferenced disks and delete them. Referenced disks are always destroyed."
+            checked={destroyUnreferenced}
+            onCheckedChange={setDestroyUnreferenced}
+          />
           <DialogFooter>
             <Button
               variant="outline"
               onClick={() => {
-                setConfirmDelete(false);
+                closeDeleteDialog();
               }}
             >
               Cancel

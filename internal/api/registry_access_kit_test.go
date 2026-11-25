@@ -237,6 +237,7 @@ type accessUpdatePVERequest struct {
 	method string
 	path   string
 	form   url.Values
+	query  string // the raw query string, for a DELETE that carries its flags there
 }
 
 // accessUpdatePVE stands in for the cluster's Proxmox API: it records every
@@ -292,7 +293,7 @@ func (p *accessUpdatePVE) serve(t *testing.T) string {
 			t.Errorf("stand-in Proxmox: ParseForm: %v", err)
 		}
 		p.mu.Lock()
-		p.seen = append(p.seen, accessUpdatePVERequest{method: r.Method, path: r.URL.Path, form: r.PostForm})
+		p.seen = append(p.seen, accessUpdatePVERequest{method: r.Method, path: r.URL.Path, form: r.PostForm, query: r.URL.RawQuery})
 		key := r.Method + " " + r.URL.Path
 		if _, ok := p.replies[key]; !ok && len(p.sequence[key]) == 0 {
 			key = r.URL.Path

@@ -108,15 +108,27 @@ func TestDestroyAuditRecordsTheVolumesItFrees(t *testing.T) {
 			app := newRegistryApp(t, noAuth(), e)
 
 			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String(), ":ct_id", guestID.String()).Replace(tt.path)
-			if status, body := sendBody(t, app, httptest.NewRequest(http.MethodDelete, target, nil)); status != fiber.StatusOK {
+			flags := "?purge=true&destroy_unreferenced_disks=true"
+			if status, body := sendBody(t, app, httptest.NewRequest(http.MethodDelete, target+flags, nil)); status != fiber.StatusOK {
 				t.Fatalf("status = %d (%s), want 200", status, body)
+			}
+			// Both flags reach Proxmox as its own query parameters.
+			for _, r := range pve.requests() {
+				if r.method == http.MethodDelete && r.query != "destroy-unreferenced-disks=1&purge=1" {
+					t.Errorf("destroy query = %q, want both flags", r.query)
+				}
 			}
 			row := oneAccessAuditRow(t, store.auditRows())
 			var details struct {
 				Volumes []string `json:"volumes"`
+				Purge   bool     `json:"purge"`
+				Unref   bool     `json:"destroy_unreferenced_disks"`
 			}
 			if err := json.Unmarshal([]byte(row.details), &details); err != nil {
 				t.Fatalf("details: %v", err)
+			}
+			if !details.Purge || !details.Unref {
+				t.Errorf("audit row = %s, want both destroy flags recorded", row.details)
 			}
 			if !slices.Equal(details.Volumes, []string{tt.want}) {
 				t.Errorf("audit row = %s, want volumes [%s]", row.details, tt.want)

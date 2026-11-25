@@ -862,24 +862,42 @@ func TestCloneVM_MissingNewID(t *testing.T) {
 
 // --- DestroyVM ---
 
-func TestDestroyVM(t *testing.T) {
-	srv := newTestServer(t, map[string]http.HandlerFunc{
-		"/api2/json/nodes/pve1/qemu/100": func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodDelete {
-				t.Errorf("expected DELETE, got %s", r.Method)
-			}
-			jsonResponse(w, "UPID:pve1:000012:00AB:65000000:qmdestroy:100:user@pam:")
-		},
-	})
-	defer srv.Close()
-
-	c := newTestClient(t, srv.URL)
-	upid, err := c.DestroyVM(context.Background(), "pve1", 100)
-	if err != nil {
-		t.Fatalf("DestroyVM: %v", err)
-	}
-	if upid == "" {
-		t.Error("expected non-empty UPID")
+// Each flag is sent only when set, under Proxmox's own names; a plain destroy sends none.
+func TestDestroyFlagsReachProxmox(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		params DestroyParams
+		want   string
+	}{
+		{"none", DestroyParams{}, ""},
+		{"purge", DestroyParams{Purge: true}, "purge=1"},
+		{"both", DestroyParams{Purge: true, DestroyUnreferencedDisks: true}, "destroy-unreferenced-disks=1&purge=1"},
+	} {
+		for _, kind := range []string{"qemu", "lxc"} {
+			t.Run(kind+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+				var got string
+				srv := newTestServer(t, map[string]http.HandlerFunc{
+					"/api2/json/nodes/pve1/" + kind + "/100": func(w http.ResponseWriter, r *http.Request) {
+						got = r.URL.RawQuery
+						jsonResponse(w, "UPID:pve1:000012:00AB:65000000:destroy:100:user@pam:")
+					},
+				})
+				defer srv.Close()
+				c := newTestClient(t, srv.URL)
+				destroy := c.DestroyVM
+				if kind == "lxc" {
+					destroy = c.DestroyCT
+				}
+				if _, err := destroy(context.Background(), "pve1", 100, tt.params); err != nil {
+					t.Fatalf("destroy: %v", err)
+				}
+				if got != tt.want {
+					t.Errorf("query = %q, want %q", got, tt.want)
+				}
+			})
+		}
 	}
 }
 
@@ -1058,29 +1076,6 @@ func TestCloneCT_MissingNewID(t *testing.T) {
 	_, err := c.CloneCT(context.Background(), "pve1", 200, CloneParams{})
 	if err == nil {
 		t.Fatal("expected error for missing newid")
-	}
-}
-
-// --- DestroyCT ---
-
-func TestDestroyCT(t *testing.T) {
-	srv := newTestServer(t, map[string]http.HandlerFunc{
-		"/api2/json/nodes/pve1/lxc/200": func(w http.ResponseWriter, r *http.Request) {
-			if r.Method != http.MethodDelete {
-				t.Errorf("expected DELETE, got %s", r.Method)
-			}
-			jsonResponse(w, "UPID:pve1:000012:00AB:65000000:vzdestroy:200:user@pam:")
-		},
-	})
-	defer srv.Close()
-
-	c := newTestClient(t, srv.URL)
-	upid, err := c.DestroyCT(context.Background(), "pve1", 200)
-	if err != nil {
-		t.Fatalf("DestroyCT: %v", err)
-	}
-	if upid == "" {
-		t.Error("expected non-empty UPID")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -701,6 +702,32 @@ type CloneParams struct {
 	Target  string `json:"target,omitempty"`
 	Full    bool   `json:"full,omitempty"`
 	Storage string `json:"storage,omitempty"`
+}
+
+// DestroyParams holds the optional flags of a VM or CT destroy, the two the
+// Proxmox GUI's remove window offers. Both default to off.
+type DestroyParams struct {
+	// Purge also removes the guest from replication, HA and backup jobs; without
+	// it Proxmox refuses to destroy an HA-managed or replicated guest.
+	Purge bool
+	// DestroyUnreferencedDisks deletes disks the guest owns on any storage but
+	// its config no longer references.
+	DestroyUnreferencedDisks bool
+}
+
+// query is the destroy's query string, with a flag only when it is set.
+func (d DestroyParams) query() string {
+	q := url.Values{}
+	if d.Purge {
+		q.Set("purge", "1")
+	}
+	if d.DestroyUnreferencedDisks {
+		q.Set("destroy-unreferenced-disks", "1")
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "?" + q.Encode()
 }
 
 // MigrateParams holds parameters for a CT/VM migration operation.

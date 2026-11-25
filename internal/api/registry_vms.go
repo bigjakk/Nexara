@@ -462,6 +462,16 @@ func optFlag(description string) apischema.Property {
 	}
 }
 
+// destroyFlagParams are the two optional query flags of a VM or container
+// destroy, the checkboxes of Proxmox's remove window. The handler reads them
+// with OptBool, so only a flag the caller sent reaches Proxmox.
+func destroyFlagParams() apischema.Properties {
+	return apischema.Properties{
+		"purge":                      optFlag("Also remove the guest from replication, HA and backup jobs. Proxmox refuses to destroy an HA-managed or replicated guest without it."),
+		"destroy_unreferenced_disks": optFlag("Also delete disks the guest owns on any storage but its configuration no longer references."),
+	}
+}
+
 // bothGuestKindsReason is the Deferred justification shared by the two
 // routes that act on either guest kind through one /vms/ path.
 //
@@ -524,7 +534,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Destroy a VM and its disks. Irreversible.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("delete", "vm"),
-		Parameters:  vmParams(nil),
+		Parameters:  vmParams(destroyFlagParams()),
 		Handler:     h.DestroyVM,
 	})
 	reg.Register(Endpoint{
