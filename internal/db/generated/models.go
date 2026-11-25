@@ -1138,6 +1138,7 @@ type RollingUpdateJob struct {
 	CephNooutState   string             `json:"ceph_noout_state"`
 	CephNooutReason  string             `json:"ceph_noout_reason"`
 	PauseReason      string             `json:"pause_reason"`
+	WithLocalDisks   bool               `json:"with_local_disks"`
 }
 
 type RollingUpdateNode struct {

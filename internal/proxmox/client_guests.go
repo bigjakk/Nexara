@@ -256,6 +256,18 @@ func (c *Client) MigrateVM(ctx context.Context, node string, vmid int, params Mi
 	if params.BWLimit > 0 {
 		form.Set("bwlimit", strconv.Itoa(params.BWLimit))
 	}
+	if params.WithLocalDisks {
+		form.Set("with-local-disks", "1")
+	}
+	if params.TargetStorage != "" {
+		form.Set("targetstorage", params.TargetStorage)
+	}
+	if params.WithConntrackState {
+		form.Set("with-conntrack-state", "1")
+	}
+	if params.SkipConfigCheck {
+		form.Set("skip-config-check", "1")
+	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/migrate"
 	var upid string
@@ -263,6 +275,23 @@ func (c *Client) MigrateVM(ctx context.Context, node string, vmid int, params Mi
 		return "", fmt.Errorf("migrate VM %d on %s: %w", vmid, node, err)
 	}
 	return upid, nil
+}
+
+// GetVMMigratePreconditions reads what a migration of the VM would meet, as
+// Proxmox's Migrate window does (VM.Migrate on the VM).
+func (c *Client) GetVMMigratePreconditions(ctx context.Context, node string, vmid int) (*MigratePreconditions, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	if err := validateVMID(vmid); err != nil {
+		return nil, err
+	}
+	var pre MigratePreconditions
+	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/migrate"
+	if err := c.do(ctx, path, &pre); err != nil {
+		return nil, fmt.Errorf("read migration preconditions of VM %d on %s: %w", vmid, node, err)
+	}
+	return &pre, nil
 }
 func (c *Client) ResizeDisk(ctx context.Context, node string, vmid int, params DiskResizeParams) error {
 	if err := validateNodeName(node); err != nil {

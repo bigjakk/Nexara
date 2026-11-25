@@ -2012,10 +2012,33 @@ func (h *VMHandler) MigrateVM(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	upid, err := pxClient.MigrateVM(c.Context(), node.Name, int(vm.Vmid), proxmox.MigrateParams{
-		Target: target,
-		Online: p.Bool("online"),
-	})
+	params := proxmox.MigrateParams{Target: target, Online: p.Bool("online")}
+	// Proxmox refuses a parameter its node does not know, so each is sent only to
+	// a node whose version has it.
+	if skip, _ := p.OptBool("skip_config_check"); skip {
+		if !proxmox.NodeVersionAtLeast(node.PveVersion, proxmox.CapNodeMigrateSkipConfigCheck) {
+			return fiber.NewError(fiber.StatusBadRequest,
+				"skip_config_check requires Proxmox VE "+proxmox.CapNodeMigrateSkipConfigCheck+" or newer on "+node.Name)
+		}
+		params.SkipConfigCheck = true
+	}
+	if conntrack, _ := p.OptBool("with_conntrack_state"); conntrack {
+		targetNode, lookErr := h.queries.GetNodeByClusterAndName(c.Context(), db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: target})
+		if !proxmox.NodeVersionAtLeast(node.PveVersion, proxmox.CapNodeMigrateConntrack) ||
+			lookErr != nil || !proxmox.NodeVersionAtLeast(targetNode.PveVersion, proxmox.CapNodeMigrateConntrack) {
+			return fiber.NewError(fiber.StatusBadRequest,
+				"with_conntrack_state requires Proxmox VE "+proxmox.CapNodeMigrateConntrack+" or newer on both nodes")
+		}
+		params.WithConntrackState = true
+	}
+	// What Proxmox's Migrate window sends for a running VM with local disks; a
+	// preconditions read that fails leaves the request as it was.
+	if pre, preErr := pxClient.GetVMMigratePreconditions(c.Context(), node.Name, int(vm.Vmid)); preErr == nil && pre.LiveLocalDisks() {
+		params.WithLocalDisks = true
+		params.TargetStorage = p.String("target_storage")
+	}
+
+	upid, err := pxClient.MigrateVM(c.Context(), node.Name, int(vm.Vmid), params)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -2038,6 +2061,45 @@ func (h *VMHandler) MigrateVM(c fiber.Ctx, p *apischema.Params) error {
 		UPID:   upid,
 		Status: "dispatched",
 	})
+}
+
+type migrateLocalDiskResponse struct {
+	VolID  string `json:"volid"`
+	CDROM  bool   `json:"cdrom"`
+	Unused bool   `json:"unused"`
+}
+
+type migratePreconditionsResponse struct {
+	Running    bool                       `json:"running"`
+	LocalDisks []migrateLocalDiskResponse `json:"local_disks"`
+	// MovesLocalDisks is proxmox.MigratePreconditions.LiveLocalDisks: a migration
+	// now copies local disks, so it is sent with-local-disks.
+	MovesLocalDisks bool `json:"moves_local_disks"`
+}
+
+// GetVMMigratePreconditions handles GET /api/v1/clusters/:cluster_id/vms/:vm_id/migrate.
+func (h *VMHandler) GetVMMigratePreconditions(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, vmID, err := guestIDs(p)
+	if err != nil {
+		return err
+	}
+	vm, node, _, pxClient, err := h.resolveVM(c, clusterID, vmID)
+	if err != nil {
+		return err
+	}
+	pre, err := pxClient.GetVMMigratePreconditions(c.Context(), node.Name, int(vm.Vmid))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	resp := migratePreconditionsResponse{
+		Running:         bool(pre.Running),
+		LocalDisks:      make([]migrateLocalDiskResponse, 0, len(pre.LocalDisks)),
+		MovesLocalDisks: pre.LiveLocalDisks(),
+	}
+	for _, d := range pre.LocalDisks {
+		resp.LocalDisks = append(resp.LocalDisks, migrateLocalDiskResponse{VolID: d.VolID, CDROM: bool(d.CDROM), Unused: bool(d.Unused)})
+	}
+	return c.JSON(resp)
 }
 
 // ListNodeUSBDevices handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/hardware/usb.

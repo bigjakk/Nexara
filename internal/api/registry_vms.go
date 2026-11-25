@@ -599,16 +599,42 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		},
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        clusterScope + "/vms/:vm_id/migrate",
-		Description: "Migrate a VM to another node in the same cluster.",
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/vms/:vm_id/migrate",
+		Description: "Migrate a VM to another node in the same cluster. A running VM's local disks move with it " +
+			"(with-local-disks), as in Proxmox's Migrate window.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("execute", "vm"),
 		Parameters: vmParams(apischema.Properties{
 			"target": requiredNode("Node to migrate onto."),
-			"online": optFlag("Migrate without stopping the guest. Requires shared storage or a live-migratable disk set."),
+			"online": optFlag("Migrate without stopping the guest."),
+			"target_storage": {
+				Type:      apischema.String,
+				Optional:  true,
+				Pattern:   emptyOrStorageID,
+				MaxLength: apischema.Ptr(100),
+				Typetext:  "<storage>",
+				Description: "Storage on the target node for a running VM's local disks. Used only when the VM " +
+					"runs and has any; empty or omitted keeps each disk on a storage of the same name.",
+			},
+			"with_conntrack_state": optFlag("Migrate a running VM's conntrack entries, so its open connections " +
+				"survive. Needs Proxmox VE 9.0 or later on both nodes; 400 otherwise."),
+			"skip_config_check": optFlag("Skip Proxmox's check that the target node can parse the VM's config; " +
+				"an outdated target may then drop settings it cannot parse. Needs Proxmox VE 9.2.33 or later on " +
+				"the source node; 400 otherwise."),
 		}),
 		Handler: h.MigrateVM,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/vms/:vm_id/migrate",
+		Description: "Read what a migration of the VM would meet, from Proxmox's migration preconditions: " +
+			"whether it runs, its volumes on storage that is not shared, and whether a migration now moves " +
+			"local disks.",
+		Group:       "Virtual Machines",
+		Permissions: clusterCheck("view", "vm"),
+		Parameters:  vmParams(nil),
+		Handler:     h.GetVMMigratePreconditions,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,

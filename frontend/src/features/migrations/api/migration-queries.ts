@@ -12,6 +12,7 @@ import type { VMResponse } from "@/types/api";
 import type {
   MigrationJob,
   CreateMigrationRequest,
+  MigratePreconditions,
   PreFlightReport,
 } from "../types/migration";
 
@@ -43,6 +44,22 @@ export function useMigrationJob(id: string) {
       }
       return 3000;
     },
+  });
+}
+
+/** Proxmox's migration preconditions for a VM, read when the Migrate dialog opens. */
+export function useMigratePreconditions(
+  clusterId: string,
+  vmId: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "vms", vmId, "migrate-preconditions"],
+    queryFn: () =>
+      apiClient.get<MigratePreconditions>(
+        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/migrate`,
+      ),
+    enabled: enabled && clusterId.length > 0 && vmId.length > 0,
   });
 }
 

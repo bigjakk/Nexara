@@ -204,3 +204,34 @@ describe("EvaluateButton boot hold-off", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("EvaluateButton, VMs with local disks", () => {
+  // DRS leaves a running VM with local disks in place; that is why no move was
+  // planned, so it says so instead of the generic explanation.
+  it("names the VMs it left in place for their local disks", async () => {
+    mockEvaluation({
+      blocked: false,
+      recommendations: [],
+      count: 0,
+      node_scores: [
+        { node: "pve-01", score: 0.7, cpu_load: 0.7, mem_load: 0.7 },
+        { node: "pve-02", score: 0.1, cpu_load: 0.1, mem_load: 0.1 },
+      ],
+      local_disk_vmids: [101, 102],
+      imbalance: 0.75,
+      threshold: 0.25,
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<EvaluateButton clusterId="c1" />);
+    await user.click(screen.getByRole("button", { name: /Run Evaluation/i }));
+
+    expect(
+      screen.getByText(
+        "VMs 101, 102 have local disks, so DRS leaves them where they are: it does not copy disks to balance load.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/no single VM migration would improve the balance/i),
+    ).not.toBeInTheDocument();
+  });
+});

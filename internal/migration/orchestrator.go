@@ -502,11 +502,31 @@ func (o *Orchestrator) executeIntraCluster(ctx context.Context, client *proxmox.
 
 	switch job.VmType {
 	case VMTypeQEMU:
+		o.localDiskParams(ctx, client, job, &params)
 		return client.MigrateVM(ctx, job.SourceNode, int(job.Vmid), params)
 	case VMTypeLXC:
 		return client.MigrateCT(ctx, job.SourceNode, int(job.Vmid), params)
 	default:
 		return "", fmt.Errorf("unsupported VM type: %s", job.VmType)
+	}
+}
+
+// localDiskParams adds what Proxmox's Migrate window sends for a running VM with
+// local disks: with-local-disks, and for a live-mode job its target storage (a
+// both-mode job moves the disks afterwards). A preconditions read that fails
+// leaves the request as it was, for Proxmox to answer as before.
+func (o *Orchestrator) localDiskParams(ctx context.Context, client *proxmox.Client, job db.MigrationJob, params *proxmox.MigrateParams) {
+	pre, err := client.GetVMMigratePreconditions(ctx, job.SourceNode, int(job.Vmid))
+	if err != nil {
+		o.logger.Warn("migration: could not read the VM's migration preconditions", "job_id", job.ID, "error", err)
+		return
+	}
+	if !pre.LiveLocalDisks() {
+		return
+	}
+	params.WithLocalDisks = true
+	if job.MigrationMode == ModeLive {
+		params.TargetStorage = job.TargetStorage
 	}
 }
 

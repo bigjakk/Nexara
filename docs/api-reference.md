@@ -1105,7 +1105,7 @@ leaves provenance intact.
 | POST | `/clusters/:id/nodes/:node/shutdown` | Shut down a node |
 | POST | `/clusters/:id/nodes/:node/reboot` | Reboot a node |
 | POST | `/clusters/:id/nodes/:node/maintenance` | Enter/exit HA node maintenance (through Proxmox's API on PVE 9.3, where the token needs `Sys.Modify` on `/`; an older cluster, or a token without it, needs the cluster's SSH credentials) |
-| POST | `/clusters/:id/nodes/:node/evacuate` | Migrate all guests off a node |
+| POST | `/clusters/:id/nodes/:node/evacuate` | Migrate all guests off a node. `with_local_disks` (default `true`): a running VM's local disks move with it, as in Proxmox's bulk migrate; `false` leaves such a VM where it is, its result saying why |
 | GET | `/clusters/:id/nodes/:node/services` | List node services |
 | POST | `/clusters/:id/nodes/:node/services/:service/:action` | Start/stop/restart a node service |
 | GET | `/clusters/:id/nodes/:node/syslog` | Read node syslog over a time window |
@@ -1268,7 +1268,8 @@ permission, and nothing is asked of Proxmox.
 | POST | `/clusters/:id/vms/:vm_id/clone` | Clone a VM |
 | POST | `/clusters/:id/vms/:vm_id/convert-to-template` | Convert VM to template |
 | POST | `/clusters/:id/vms/:vm_id/clone-to-template` | Clone VM as template |
-| POST | `/clusters/:id/vms/:vm_id/migrate` | Migrate VM to another node |
+| POST | `/clusters/:id/vms/:vm_id/migrate` | Migrate VM to another node. A running VM's local disks move with it (`with-local-disks`), to `target_storage` when given, else each to a storage of the same name. `skip_config_check` (Proxmox VE 9.2.33 or newer on the source node) and `with_conntrack_state` (9.0 or newer on both nodes) are sent only when set; on an older node they answer `400` |
+| GET | `/clusters/:id/vms/:vm_id/migrate` | What a migration of the VM would meet, from Proxmox's migration preconditions: `running`, `local_disks[]` (`volid`, `cdrom`, `unused`: its volumes on storage that is not shared) and `moves_local_disks` (a migration now copies them) |
 | DELETE | `/clusters/:id/vms/:vm_id` | Destroy a VM. Optional query flags `purge` (also remove it from replication, HA and backup jobs) and `destroy_unreferenced_disks`, both off by default. The audit row records the flags. Its audit row lists in `volumes` the storage volumes its config held that it owned, which Proxmox frees with it (read before the destroy; `volumes_unknown: true` when the config could not be read) |
 | GET | `/clusters/:id/vms/:vm_id/snapshot-capability` | Check whether the guest can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |
 | GET | `/clusters/:id/vms/:vm_id/snapshots` | List VM snapshots |
@@ -2119,7 +2120,7 @@ after the node is back).
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/migrations` | Create a cross-cluster migration |
+| POST | `/migrations` | Create a migration job. For a live move within a cluster of a running VM with local disks, the job sends `with-local-disks`, and `target_storage` names where they go (empty keeps each on a storage of the same name) |
 | GET | `/migrations` | List migrations the caller can view on either endpoint cluster |
 | GET | `/migrations/:id` | Get migration details |
 | POST | `/migrations/:id/check` | Run the pre-flight checks of a job not yet started; `409` for one that has started, failed, completed or been cancelled, and for one started, or checked by another request, while the check ran (that report is not saved) |
@@ -2205,7 +2206,7 @@ Failed notification deliveries land here for inspection, retry, or dismissal.
 | GET | `/clusters/:id/drs/rules` | List DRS rules |
 | POST | `/clusters/:id/drs/rules` | Create DRS rule. `enabled` omitted creates it enabled |
 | DELETE | `/clusters/:id/drs/rules/:rule_id` | Delete DRS rule |
-| POST | `/clusters/:id/drs/evaluate` | Trigger DRS evaluation. The answer's `held_nodes[]` (`node`, `uptime_seconds`, `holdoff_seconds`) names the nodes left alone because they booted within the hold-off |
+| POST | `/clusters/:id/drs/evaluate` | Trigger DRS evaluation. The answer's `held_nodes[]` (`node`, `uptime_seconds`, `holdoff_seconds`) names the nodes left alone because they booted within the hold-off, and `local_disk_vmids[]` the running VMs left in place because they have local disks |
 | GET | `/clusters/:id/drs/history` | List DRS evaluation history |
 | GET | `/clusters/:id/drs/ha-rules` | List HA-aware DRS rules |
 | POST | `/clusters/:id/drs/ha-rules` | Create HA-aware DRS rule. `400` on a cluster older than Proxmox VE 9.0, which has no HA rules |
@@ -2216,7 +2217,7 @@ Failed notification deliveries land here for inspection, retry, or dismissal.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/clusters/:id/rolling-updates` | List rolling update jobs |
-| POST | `/clusters/:id/rolling-updates` | Create job. `reboot_after_update` (default `false`): `true` reboots every node after its upgrade; `false` reboots one only when its upgrade installs a kernel or, for an automated upgrade, leaves `/var/run/reboot-required`. `ceph_wait` and `ceph_noout` (both default `true`, ignored on a cluster without Ceph): wait for every PG `active+clean` and the OSDs up before a node is taken down and before it is called healthy (a wait over 30 minutes pauses the job), and hold Ceph's `noout` flag while the job runs (a flag already set is left alone; the token needs `Sys.Modify` on `/`). A job carries `ceph_wait`, `ceph_noout`, `ceph_present` (`null` until Proxmox answered), `ceph_noout_state` (`""`, `held`, `already_set`, `not_held`, `released`), `ceph_noout_reason` (why it is not held, or not cleared yet) and `pause_reason` (why Nexara paused it itself). With `ceph_wait` on a Ceph cluster the nodes are taken one at a time whatever `parallelism` |
+| POST | `/clusters/:id/rolling-updates` | Create job. `reboot_after_update` (default `false`): `true` reboots every node after its upgrade; `false` reboots one only when its upgrade installs a kernel or, for an automated upgrade, leaves `/var/run/reboot-required`. `ceph_wait` and `ceph_noout` (both default `true`, ignored on a cluster without Ceph): wait for every PG `active+clean` and the OSDs up before a node is taken down and before it is called healthy (a wait over 30 minutes pauses the job), and hold Ceph's `noout` flag while the job runs (a flag already set is left alone; the token needs `Sys.Modify` on `/`). A job carries `ceph_wait`, `ceph_noout`, `ceph_present` (`null` until Proxmox answered), `ceph_noout_state` (`""`, `held`, `already_set`, `not_held`, `released`), `ceph_noout_reason` (why it is not held, or not cleared yet) and `pause_reason` (why Nexara paused it itself). With `ceph_wait` on a Ceph cluster the nodes are taken one at a time whatever `parallelism`. `with_local_disks` (default `true`, on the job too): a running VM's local disks move with it when its node is drained and when it moves back; `false` fails such a VM's migration, as Proxmox refuses it, and the pre-flight names each one |
 | GET | `/clusters/:id/rolling-updates/:id` | Get job details |
 | POST | `/clusters/:id/rolling-updates/:id/start` | Start job |
 | POST | `/clusters/:id/rolling-updates/:id/cancel` | Cancel job |
@@ -2225,7 +2226,7 @@ Failed notification deliveries land here for inspection, retry, or dismissal.
 | GET | `/clusters/:id/rolling-updates/:id/nodes` | List node statuses. A node waiting for Ceph carries `ceph_wait_reason` and `ceph_wait_started_at` |
 | POST | `/clusters/:id/rolling-updates/:id/nodes/:nid/confirm-upgrade` | Confirm upgrade |
 | POST | `/clusters/:id/rolling-updates/:id/nodes/:nid/skip` | Skip node |
-| POST | `/clusters/:id/rolling-updates/preflight-ha` | Pre-flight HA check. `ceph` says whether the cluster runs Ceph (`status`: `absent`, `clean`, `not_clean`, `unknown`) with `reason`, `pgs_not_clean`, `pgs_total`, `osds_up` and `osds_total`; Ceph not clean or unreadable, and `parallelism` above 1 on a Ceph cluster, add `warning` conflicts with `source` `ceph`, which never set `has_errors` |
+| POST | `/clusters/:id/rolling-updates/preflight-ha` | Pre-flight HA check. With `with_local_disks` `false`, each running VM with local disks on the nodes is a `warning` conflict with `source` `local_disks`. `ceph` says whether the cluster runs Ceph (`status`: `absent`, `clean`, `not_clean`, `unknown`) with `reason`, `pgs_not_clean`, `pgs_total`, `osds_up` and `osds_total`; Ceph not clean or unreadable, and `parallelism` above 1 on a Ceph cluster, add `warning` conflicts with `source` `ceph`, which never set `has_errors` |
 
 ### SSH Credentials
 

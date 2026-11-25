@@ -243,3 +243,69 @@ describe("MigrateJobDialog, a stopped HA guest", () => {
     ).toBeEnabled();
   });
 });
+
+describe("MigrateJobDialog, a running VM with local disks", () => {
+  // Proxmox's preconditions say a live move copies its local disks: the dialog
+  // offers the target node's image stores, as Proxmox's Migrate window does,
+  // and sends the one chosen; "Current layout" sends none.
+  it("offers the target node's image stores and sends the one chosen", async () => {
+    let sent: Record<string, unknown> = {};
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/vms/guest-01/migrate`] =
+      () =>
+        json({
+          running: true,
+          local_disks: [
+            { volid: "store01:vm-101-disk-0", cdrom: false, unused: false },
+          ],
+          moves_local_disks: true,
+        });
+    const store = (node_id: string, storage: string, content: string) => ({
+      node_id,
+      storage,
+      type: "lvmthin",
+      content,
+      active: true,
+      enabled: true,
+      shared: false,
+    });
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/storage`] = () =>
+      json({
+        items: [
+          store("node-02", "store02", "images,rootdir"),
+          store("node-02", "store03", "iso"),
+          store("node-01", "store04", "images"),
+        ],
+        total: 3,
+      });
+    server.routes[CREATE] = (init) => {
+      const body = init?.body;
+      sent = (typeof body === "string" ? JSON.parse(body) : {}) as Record<
+        string,
+        unknown
+      >;
+      return created.promise;
+    };
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(dialog("running"));
+
+    await user.click(
+      await screen.findByRole("combobox", { name: "Target storage" }),
+    );
+    expect(
+      screen.queryByRole("option", { name: /store03|store04/ }),
+    ).toBeNull();
+    await user.click(await screen.findByRole("option", { name: /store02/ }));
+    await user.click(
+      screen.getByRole("button", { name: "Run pre-flight checks" }),
+    );
+
+    await waitFor(() => {
+      expect(sent).toMatchObject({
+        migration_mode: "live",
+        target_node: "pve-02",
+        target_storage: "store02",
+      });
+    });
+  });
+});

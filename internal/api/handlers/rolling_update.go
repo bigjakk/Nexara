@@ -63,6 +63,7 @@ type rollingUpdateJobResponse struct {
 	HAWarnings        json.RawMessage `json:"ha_warnings"`
 	AutoUpgrade       bool            `json:"auto_upgrade"`
 	DrainGuests       bool            `json:"drain_guests"`
+	WithLocalDisks    bool            `json:"with_local_disks"`
 	FailureReason     string          `json:"failure_reason"`
 	NotifyChannelID   string          `json:"notify_channel_id,omitempty"`
 	CreatedBy         string          `json:"created_by"`
@@ -135,6 +136,7 @@ func toJobResponse(j db.RollingUpdateJob) rollingUpdateJobResponse {
 		HAWarnings:        haWarnings,
 		AutoUpgrade:       j.AutoUpgrade,
 		DrainGuests:       j.DrainGuests,
+		WithLocalDisks:    j.WithLocalDisks,
 		CephWait:          j.CephWait,
 		CephNoout:         j.CephNoout,
 		CephNooutState:    j.CephNooutState,
@@ -344,6 +346,7 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 	rebootAfter := p.Bool("reboot_after_update")
 	autoRestore := p.Bool("auto_restore_guests")
 	drainGuests := p.Bool("drain_guests")
+	withLocalDisks := p.Bool("with_local_disks")
 
 	// A non-nil slice, because package_excludes is a NOT NULL jsonb column and
 	// an omitted list must reach it as [] rather than as null.
@@ -378,6 +381,9 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 		// the workload when each batch of nodes is drained.
 		capConflicts, capHasErrors, capErr := rolling.AnalyzeCapacity(c.Context(), client, nodes, parallelism)
 		allConflicts, preflightHasErrors := foldPreflight(report, haErr, capConflicts, capHasErrors, capErr)
+		if !withLocalDisks {
+			allConflicts = append(allConflicts, rolling.AnalyzeLocalDisks(c.Context(), client, nodes)...)
+		}
 
 		if haPolicy == "strict" && preflightHasErrors {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{
@@ -422,6 +428,7 @@ func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error
 		HaWarnings:        haWarningsJSON,
 		AutoUpgrade:       autoUpgrade,
 		DrainGuests:       drainGuests,
+		WithLocalDisks:    withLocalDisks,
 		CephWait:          cephWait,
 		CephNoout:         cephNoout,
 		CephPresent:       cephPresent,
@@ -811,6 +818,9 @@ func (h *RollingUpdateHandler) PreflightHA(c fiber.Ctx, p *apischema.Params) err
 	// haErr is nil here on purpose: an HA failure already returned above, so
 	// only the capacity half can still be unavailable at this point.
 	conflicts, hasErrors := foldPreflight(report, nil, capConflicts, capHasErrors, capErr)
+	if !p.Bool("with_local_disks") {
+		conflicts = append(conflicts, rolling.AnalyzeLocalDisks(c.Context(), client, nodes)...)
+	}
 	// Warnings only: they never set has_errors, so a strict job is not refused.
 	ceph, cephConflicts := rolling.AnalyzeCeph(c.Context(), client, parallelism)
 	conflicts = append(conflicts, cephConflicts...)

@@ -868,6 +868,7 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 	// target per guest" — which is why the schema declares a pattern rather
 	// than the node-name format. Every branch below tests it directly.
 	requestedTarget := p.String("target_node")
+	withLocalDisks := p.Bool("with_local_disks")
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
@@ -948,6 +949,18 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 	// Assign targets and kick off migrations.
 	migrations := make([]evacuateMigration, 0, len(guests))
 	for _, guest := range guests {
+		// With local disk migration off, Proxmox refuses such a VM only once its
+		// task runs, so it stays and its result says why. A preconditions read
+		// that fails sends the migration as before.
+		if guest.Type != "lxc" && !withLocalDisks {
+			if pre, preErr := pxClient.GetVMMigratePreconditions(ctx, nodeName, guest.VMID); preErr == nil && pre.LiveLocalDisks() {
+				migrations = append(migrations, evacuateMigration{
+					VMID: guest.VMID, Name: guest.Name, Type: guest.Type,
+					Error: "Not moved: it has local disks, and local disk migration is off",
+				})
+				continue
+			}
+		}
 		target := requestedTarget
 		// Same condition the constraints were loaded under, one derived from
 		// the other. If they ever drift the failure is fail-closed and loud —
@@ -975,7 +988,8 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 		if guest.Type == "lxc" {
 			upid, migrateErr = pxClient.MigrateCT(ctx, nodeName, guest.VMID, proxmox.MigrateParams{Target: target, Online: true})
 		} else {
-			upid, migrateErr = pxClient.MigrateVM(ctx, nodeName, guest.VMID, proxmox.MigrateParams{Target: target, Online: true})
+			upid, migrateErr = pxClient.MigrateVM(ctx, nodeName, guest.VMID,
+				proxmox.MigrateParams{Target: target, Online: true, WithLocalDisks: withLocalDisks})
 		}
 
 		m := evacuateMigration{

@@ -928,6 +928,8 @@ export interface RollingUpdateJob {
   /** False means the job upgrades each node in place, leaving its guests
    * running. Lets the progress view explain why a node shows no drain. */
   drain_guests: boolean;
+  /** A running VM's local disks move with it (with-local-disks). */
+  with_local_disks: boolean;
   /** Wait for Ceph before a node goes down and before it is called healthy. */
   ceph_wait: boolean;
   /** Hold Ceph's noout flag while the job runs. */
@@ -1030,6 +1032,8 @@ export interface CreateRollingUpdateRequest {
   /** Both default to true on the server, and only act on a Ceph cluster. */
   ceph_wait?: boolean | undefined;
   ceph_noout?: boolean | undefined;
+  /** Running VMs' local disks move with them (with-local-disks); true on the server. */
+  with_local_disks?: boolean | undefined;
 }
 
 export interface SSHCredential {

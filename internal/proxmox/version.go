@@ -33,11 +33,36 @@ const (
 // version, compared with NodeVersionAtLeast, not a cluster's release.
 const NodeCapGuestIdentity = "9.2.33"
 
-// NodeVersionAtLeast is VersionAtLeast for a node's stored version, the
-// pve-manager package string "pve-manager/9.2.33/<build hash>". An empty or
-// unparseable one returns false.
-func NodeVersionAtLeast(nodeVersion, minVer string) bool {
-	return VersionAtLeast(strings.TrimPrefix(strings.TrimSpace(nodeVersion), "pve-manager/"), minVer)
+// Per-node floors, at pve-manager PATCH precision, for NodeVersionAtLeast: each
+// is the first pve-manager release whose dependencies guarantee the guest
+// package that brought the parameter.
+const (
+	// CapNodeMigrateConntrack — with-conntrack-state on a VM migration
+	// (qemu-server 9.0.10, which pve-manager 9.0's migration capabilities call
+	// needs).
+	CapNodeMigrateConntrack = "9.0.0"
+	// CapNodeMigrateSkipConfigCheck — skip-config-check on a VM migration
+	// (qemu-server 9.2.19). pve-manager 9.2.33 is the first to depend on a
+	// qemu-server that has it; a 9.2.32 node's API lacks it.
+	CapNodeMigrateSkipConfigCheck = "9.2.33"
+)
+
+// NodeVersion reduces what Nexara stores for a node, the pveversion string
+// "pve-manager/9.2.20/<build hash>", to "9.2.20". Anything else is returned
+// trimmed, as it is (the frontend's nodePVEVersion).
+func NodeVersion(pveVersion string) string {
+	s := strings.TrimSpace(pveVersion)
+	if rest, ok := strings.CutPrefix(s, "pve-manager/"); ok {
+		v, _, _ := strings.Cut(rest, "/")
+		return v
+	}
+	return s
+}
+
+// NodeVersionAtLeast is VersionAtLeast for a node's stored version, the pve-manager
+// package string "pve-manager/9.2.33/<build hash>"; an empty or unreadable one is false.
+func NodeVersionAtLeast(pveVersion, minVer string) bool {
+	return VersionAtLeast(NodeVersion(pveVersion), minVer)
 }
 
 var versionRe = regexp.MustCompile(`^(\d+)(?:\.(\d+))?(?:\.(\d+))?`)

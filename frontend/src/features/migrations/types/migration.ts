@@ -74,3 +74,18 @@ export interface CreateMigrationRequest {
   /** Target image format for storage moves; "" lets the storage decide. */
   disk_format: string;
 }
+
+/** A volume of the guest on storage that is not shared. */
+export interface MigrateLocalDisk {
+  volid: string;
+  cdrom: boolean;
+  unused: boolean;
+}
+
+/** What a migration of the guest would meet, from Proxmox's migration preconditions. */
+export interface MigratePreconditions {
+  running: boolean;
+  local_disks: MigrateLocalDisk[];
+  /** A migration now copies local disks of the running VM (with-local-disks). */
+  moves_local_disks: boolean;
+}

@@ -109,6 +109,9 @@ type EvalResult struct {
 	// than the cluster's hold-off ago (see bootHeldNodes). They are still
 	// scored and counted in Imbalance.
 	HeldNodes []HeldNode
+	// LocalDiskVMIDs are the running VMs outside HA left in place because they
+	// have local disks (see pinLocalDiskGuests), in VMID order.
+	LocalDiskVMIDs []int
 }
 
 // HeldNode is a node DRS plans no move onto or off, because it booted
@@ -447,6 +450,7 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 	if err := e.pinBackedOffGuests(ctx, clusterID, nodeWorkloads, time.Now()); err != nil {
 		return nil, err
 	}
+	result.LocalDiskVMIDs = e.pinLocalDiskGuests(ctx, client, clusterID, nodeWorkloads)
 
 	// Pinned workloads (PCI/USB passthrough, containers when include_containers
 	// is off, etc.) are NOT filtered out before planning. They still occupy

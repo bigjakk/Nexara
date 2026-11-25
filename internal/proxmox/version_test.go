@@ -57,21 +57,25 @@ func TestVersionAtLeast(t *testing.T) {
 	}
 }
 
-// A node's stored version is the pve-manager package string, which
-// VersionAtLeast alone cannot parse.
+// A node's stored version is the pveversion string, which VersionAtLeast alone
+// cannot parse; the floors compare its pve-manager release, at patch precision.
 func TestNodeVersionAtLeast(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
-		version string
-		want    bool
+		stored, min string
+		want        bool
 	}{
-		{"pve-manager/9.2.33/1a2b3c4d", true},
-		{"pve-manager/9.2.32/1a2b3c4d", false},
-		{"9.3.1", true},
-		{"", false},
+		{"pve-manager/9.2.32/0123abcd", CapNodeMigrateSkipConfigCheck, false},
+		{"pve-manager/9.2.33/0123abcd", CapNodeMigrateSkipConfigCheck, true},
+		{"pve-manager/9.3.1/0123abcd", CapNodeMigrateSkipConfigCheck, true},
+		{"9.3.1", CapNodeMigrateSkipConfigCheck, true},
+		{"pve-manager/8.4.14/0123abcd", CapNodeMigrateConntrack, false},
+		{"", CapNodeMigrateConntrack, false},
+		{"pve-manager/9.2.33/1a2b3c4d", NodeCapGuestIdentity, true},
+		{"pve-manager/9.2.32/1a2b3c4d", NodeCapGuestIdentity, false},
 	} {
-		if got := NodeVersionAtLeast(tt.version, NodeCapGuestIdentity); got != tt.want {
-			t.Errorf("NodeVersionAtLeast(%q, %q) = %v, want %v", tt.version, NodeCapGuestIdentity, got, tt.want)
+		if got := NodeVersionAtLeast(tt.stored, tt.min); got != tt.want {
+			t.Errorf("NodeVersionAtLeast(%q, %q) = %v, want %v", tt.stored, tt.min, got, tt.want)
 		}
 	}
 }

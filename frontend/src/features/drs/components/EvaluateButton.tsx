@@ -51,6 +51,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
   const [results, setResults] = useState<DRSRecommendation[] | null>(null);
   const [nodeScores, setNodeScores] = useState<NodeScore[] | null>(null);
   const [heldNodes, setHeldNodes] = useState<HeldNode[]>([]);
+  const [localDiskVMIDs, setLocalDiskVMIDs] = useState<number[]>([]);
   const [imbalance, setImbalance] = useState(0);
   const [threshold, setThreshold] = useState(0);
   const [evaluated, setEvaluated] = useState(false);
@@ -70,6 +71,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
     setResults(null);
     setNodeScores(null);
     setHeldNodes([]);
+    setLocalDiskVMIDs([]);
     setImbalance(0);
     setThreshold(0);
     setBlocked(false);
@@ -92,6 +94,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
         setResults(data.recommendations);
         setNodeScores(data.node_scores);
         setHeldNodes(data.held_nodes ?? []);
+        setLocalDiskVMIDs(data.local_disk_vmids ?? []);
         setImbalance(data.imbalance);
         setThreshold(data.threshold);
         setBlocked(data.blocked ?? false);
@@ -261,15 +264,27 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
               </p>
             ))}
 
-            {/* Imbalanced but no moves help */}
-            {isImbalancedNoMoves && heldNodes.length === 0 && (
+            {/* Running VMs with local disks: DRS does not copy disks */}
+            {localDiskVMIDs.length > 0 && (
               <p className="text-sm text-muted-foreground">
-                {t("drsEvaluateButton.loadVarianceImbalanceExceedsThe", {
-                  imbalance: pct(imbalance),
-                  threshold: pct(threshold),
+                {t("drsLocalDiskVMs", {
+                  count: localDiskVMIDs.length,
+                  vmids: localDiskVMIDs.join(", "),
                 })}
               </p>
             )}
+
+            {/* Imbalanced but no moves help */}
+            {isImbalancedNoMoves &&
+              heldNodes.length === 0 &&
+              localDiskVMIDs.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {t("drsEvaluateButton.loadVarianceImbalanceExceedsThe", {
+                    imbalance: pct(imbalance),
+                    threshold: pct(threshold),
+                  })}
+                </p>
+              )}
 
             {/* Recommendations */}
             {isImbalancedWithMoves && (

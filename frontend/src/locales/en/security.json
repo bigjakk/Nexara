@@ -17,6 +17,8 @@
   "cephWaitLabel": "Wait for Ceph",
   "cephWaitHelp": "Take a node down, and move its guests back, only once every placement group is active+clean. A wait over 30 minutes pauses the job.",
   "cephOneAtATime": "With this on, the nodes are taken one at a time whatever the parallelism.",
+  "allowLocalDisks": "Allow local disk migration",
+  "allowLocalDisksHelp": "A running VM's local disks move with it when its node is drained and when it moves back. Off, Proxmox refuses such a VM unless HA manages it, and the check lists each one.",
   "cephNooutLabel": "Hold noout",
   "cephNooutHelp": "Keep Ceph from marking a rebooting node's OSDs out and copying their data elsewhere. Cleared when the job ends.",
   "noRollingUpdateJobs": "No rolling update jobs yet",

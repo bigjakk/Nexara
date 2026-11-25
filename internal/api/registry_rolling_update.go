@@ -135,6 +135,17 @@ func rollingParallelismParam() apischema.Property {
 	}
 }
 
+// rollingWithLocalDisksParam is the job's "Allow local disk migration", which
+// the pre-flight reads too: off, it names the VMs whose migration would fail.
+func rollingWithLocalDisksParam() apischema.Property {
+	return apischema.Property{
+		Type: apischema.Boolean, Optional: true, Default: true, Typetext: "<boolean>",
+		Description: "Let a running VM's local disks move with it when its node is drained and when it moves " +
+			"back (with-local-disks), as Proxmox's bulk migrate does. False fails such a VM's migration, as " +
+			"Proxmox refuses it, and the pre-flight names each one.",
+	}
+}
+
 // registerRollingUpdateEndpoints declares all 19 of RollingUpdateHandler's
 // routes.
 //
@@ -202,8 +213,9 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Group:       "Rolling Updates",
 		Permissions: rollingView(),
 		Parameters: clusterParams(apischema.Properties{
-			"nodes":       rollingNodeListParam("The nodes the proposed job would update."),
-			"parallelism": rollingParallelismParam(),
+			"nodes":            rollingNodeListParam("The nodes the proposed job would update."),
+			"parallelism":      rollingParallelismParam(),
+			"with_local_disks": rollingWithLocalDisksParam(),
 		}),
 		Handler: h.PreflightHA,
 	})
@@ -530,6 +542,7 @@ func createRollingUpdateParams() apischema.Properties {
 				"with the guests running, which is the only shape a single-node cluster can run — and it " +
 				"skips the HA and capacity pre-flight, because neither has an answer when nothing moves.",
 		},
+		"with_local_disks": rollingWithLocalDisksParam(),
 		"package_excludes": {
 			Type:     apischema.Array,
 			Optional: true,

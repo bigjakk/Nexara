@@ -318,6 +318,11 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 				Description: "Send every guest to this one node. Empty or omitted lets Nexara score a " +
 					"target per guest against the cluster's HA and DRS rules.",
 			},
+			"with_local_disks": {
+				Type: apischema.Boolean, Optional: true, Default: true, Typetext: "<boolean>",
+				Description: "Let a running VM's local disks move with it (with-local-disks), as Proxmox's bulk " +
+					"migrate does. False leaves a running VM with local disks where it is, its result saying why.",
+			},
 		}),
 		Handler: h.EvacuateNode,
 	})

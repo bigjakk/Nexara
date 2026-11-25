@@ -711,10 +711,7 @@ func (o *Orchestrator) startNode(ctx context.Context, client *proxmox.Client, jo
 			return
 		}
 
-		params := proxmox.MigrateParams{
-			Target: target,
-			Online: guest.Status == "running",
-		}
+		params := migrateParams(job, target, guest.Status == "running")
 
 		upid, migrateErr := o.migrateWithRetry(ctx, client, node.NodeName, guest, params)
 		if migrateErr != nil {
@@ -919,10 +916,7 @@ func (o *Orchestrator) resumeDrain(ctx context.Context, client *proxmox.Client, 
 			return
 		}
 
-		params := proxmox.MigrateParams{
-			Target: target,
-			Online: guest.Status == "running",
-		}
+		params := migrateParams(job, target, guest.Status == "running")
 
 		upid, migrateErr := o.migrateWithRetry(ctx, client, node.NodeName, guest, params)
 		if migrateErr != nil {
@@ -1536,10 +1530,7 @@ func (o *Orchestrator) advanceHealthCheck(ctx context.Context, client *proxmox.C
 			continue // Already on this node or not found.
 		}
 
-		params := proxmox.MigrateParams{
-			Target: node.NodeName,
-			Online: true,
-		}
+		params := migrateParams(job, node.NodeName, true)
 
 		var upid string
 		var migrateErr error

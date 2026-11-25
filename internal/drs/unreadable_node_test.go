@@ -85,6 +85,12 @@ func unreadableNodeHandlers() map[string]http.HandlerFunc {
 		node2VM201Cfg:  noPassthrough,
 		node3VM301Cfg:  noPassthrough,
 
+		// pinLocalDiskGuests reads every movable VM's migration preconditions.
+		node1VMMigrate: runningWithLocalDisks(),
+		"/api2/json/nodes/pve-01/qemu/102/migrate": runningWithLocalDisks(),
+		"/api2/json/nodes/pve-02/qemu/201/migrate": runningWithLocalDisks(),
+		"/api2/json/nodes/pve-03/qemu/301/migrate": runningWithLocalDisks(),
+
 		haStatusPath: func(w http.ResponseWriter, _ *http.Request) {
 			haData(w, []proxmox.HAStatusEntry{
 				{ID: "lrm:pve-01", Type: "lrm", Node: "pve-01", Status: "pve-01 (idle, Wed Apr 29 07:55:26 2026)"},

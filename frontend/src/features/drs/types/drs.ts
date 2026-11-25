@@ -110,6 +110,8 @@ export interface EvaluateResponse {
   imbalance: number;
   threshold: number;
   held_nodes?: HeldNode[];
+  /** Running VMs DRS left where they are because they have local disks. */
+  local_disk_vmids?: number[];
   /** True when DRS automatic migrations were suppressed by Proxmox native CRS. */
   blocked?: boolean;
   block_reason?: string;

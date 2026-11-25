@@ -299,7 +299,7 @@ func (q *Queries) GetNextPendingNode(ctx context.Context, jobID uuid.UUID) (Roll
 }
 
 const getRollingUpdateJob = `-- name: GetRollingUpdateJob :one
-SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason FROM rolling_update_jobs WHERE id = $1
+SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason, with_local_disks FROM rolling_update_jobs WHERE id = $1
 `
 
 func (q *Queries) GetRollingUpdateJob(ctx context.Context, id uuid.UUID) (RollingUpdateJob, error) {
@@ -338,6 +338,7 @@ func (q *Queries) GetRollingUpdateJob(ctx context.Context, id uuid.UUID) (Rollin
 		&i.CephNooutState,
 		&i.CephNooutReason,
 		&i.PauseReason,
+		&i.WithLocalDisks,
 	)
 	return i, err
 }
@@ -410,9 +411,9 @@ func (q *Queries) IncrementJobCleanupAttempts(ctx context.Context, id uuid.UUID)
 }
 
 const insertRollingUpdateJob = `-- name: InsertRollingUpdateJob :one
-INSERT INTO rolling_update_jobs (cluster_id, parallelism, reboot_after_update, auto_restore_guests, package_excludes, ha_policy, ha_warnings, auto_upgrade, created_by, notify_channel_id, drain_guests, ceph_wait, ceph_noout, ceph_present)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason
+INSERT INTO rolling_update_jobs (cluster_id, parallelism, reboot_after_update, auto_restore_guests, package_excludes, ha_policy, ha_warnings, auto_upgrade, created_by, notify_channel_id, drain_guests, ceph_wait, ceph_noout, ceph_present, with_local_disks)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+RETURNING id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason, with_local_disks
 `
 
 type InsertRollingUpdateJobParams struct {
@@ -430,6 +431,7 @@ type InsertRollingUpdateJobParams struct {
 	CephWait          bool            `json:"ceph_wait"`
 	CephNoout         bool            `json:"ceph_noout"`
 	CephPresent       pgtype.Bool     `json:"ceph_present"`
+	WithLocalDisks    bool            `json:"with_local_disks"`
 }
 
 func (q *Queries) InsertRollingUpdateJob(ctx context.Context, arg InsertRollingUpdateJobParams) (RollingUpdateJob, error) {
@@ -448,6 +450,7 @@ func (q *Queries) InsertRollingUpdateJob(ctx context.Context, arg InsertRollingU
 		arg.CephWait,
 		arg.CephNoout,
 		arg.CephPresent,
+		arg.WithLocalDisks,
 	)
 	var i RollingUpdateJob
 	err := row.Scan(
@@ -483,6 +486,7 @@ func (q *Queries) InsertRollingUpdateJob(ctx context.Context, arg InsertRollingU
 		&i.CephNooutState,
 		&i.CephNooutReason,
 		&i.PauseReason,
+		&i.WithLocalDisks,
 	)
 	return i, err
 }
@@ -541,7 +545,7 @@ func (q *Queries) InsertRollingUpdateNode(ctx context.Context, arg InsertRolling
 }
 
 const listCleanupPendingJobsForCluster = `-- name: ListCleanupPendingJobsForCluster :many
-SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason FROM rolling_update_jobs
+SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason, with_local_disks FROM rolling_update_jobs
 WHERE cluster_id = $1
   AND cleanup_pending = true
   AND status IN ('completed', 'failed', 'cancelled')
@@ -590,6 +594,7 @@ func (q *Queries) ListCleanupPendingJobsForCluster(ctx context.Context, clusterI
 			&i.CephNooutState,
 			&i.CephNooutReason,
 			&i.PauseReason,
+			&i.WithLocalDisks,
 		); err != nil {
 			return nil, err
 		}
@@ -602,7 +607,7 @@ func (q *Queries) ListCleanupPendingJobsForCluster(ctx context.Context, clusterI
 }
 
 const listRollingUpdateJobs = `-- name: ListRollingUpdateJobs :many
-SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason FROM rolling_update_jobs
+SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason, with_local_disks FROM rolling_update_jobs
 WHERE cluster_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3
@@ -656,6 +661,7 @@ func (q *Queries) ListRollingUpdateJobs(ctx context.Context, arg ListRollingUpda
 			&i.CephNooutState,
 			&i.CephNooutReason,
 			&i.PauseReason,
+			&i.WithLocalDisks,
 		); err != nil {
 			return nil, err
 		}
@@ -668,7 +674,7 @@ func (q *Queries) ListRollingUpdateJobs(ctx context.Context, arg ListRollingUpda
 }
 
 const listRollingUpdateJobsNeedingCleanup = `-- name: ListRollingUpdateJobsNeedingCleanup :many
-SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason FROM rolling_update_jobs
+SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason, with_local_disks FROM rolling_update_jobs
 WHERE cleanup_pending = true
   AND status IN ('completed', 'failed', 'cancelled')
 ORDER BY updated_at
@@ -717,6 +723,7 @@ func (q *Queries) ListRollingUpdateJobsNeedingCleanup(ctx context.Context) ([]Ro
 			&i.CephNooutState,
 			&i.CephNooutReason,
 			&i.PauseReason,
+			&i.WithLocalDisks,
 		); err != nil {
 			return nil, err
 		}
@@ -783,7 +790,7 @@ func (q *Queries) ListRollingUpdateNodes(ctx context.Context, jobID uuid.UUID) (
 }
 
 const listRunningRollingUpdateJobs = `-- name: ListRunningRollingUpdateJobs :many
-SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason FROM rolling_update_jobs
+SELECT id, cluster_id, status, parallelism, reboot_after_update, auto_restore_guests, package_excludes, failure_reason, created_by, started_at, completed_at, created_at, updated_at, ha_policy, ha_warnings, auto_upgrade, drs_was_enabled, notify_channel_id, native_crs_paused, saved_crs_config, disabled_ha_rules, cleanup_pending, cleanup_attempts, drain_guests, resumed_at, ceph_wait, ceph_noout, ceph_present, ceph_osds_baseline, ceph_noout_state, ceph_noout_reason, pause_reason, with_local_disks FROM rolling_update_jobs
 WHERE status = 'running'
 ORDER BY created_at
 `
@@ -830,6 +837,7 @@ func (q *Queries) ListRunningRollingUpdateJobs(ctx context.Context) ([]RollingUp
 			&i.CephNooutState,
 			&i.CephNooutReason,
 			&i.PauseReason,
+			&i.WithLocalDisks,
 		); err != nil {
 			return nil, err
 		}

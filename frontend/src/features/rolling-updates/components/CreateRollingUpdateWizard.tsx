@@ -105,6 +105,9 @@ export function CreateRollingUpdateWizard({
   const [startImmediately, setStartImmediately] = useState(true);
   const [cephWait, setCephWait] = useState(true);
   const [cephNoout, setCephNoout] = useState(true);
+  // As in Proxmox's bulk migrate, ticked by default. Set before the pre-flight,
+  // which names the VMs whose migration fails without it.
+  const [withLocalDisks, setWithLocalDisks] = useState(true);
 
   const { data: nodes, isLoading: nodesLoading } = useClusterNodes(clusterId);
   const ssh = useSSHConfigured(clusterId);
@@ -148,6 +151,7 @@ export function CreateRollingUpdateWizard({
     setStartImmediately(true);
     setCephWait(true);
     setCephNoout(true);
+    setWithLocalDisks(true);
   };
 
   // Run preflight when entering HA review step. Its capacity check depends on
@@ -160,6 +164,7 @@ export function CreateRollingUpdateWizard({
           clusterId,
           nodes: selectedNodes,
           parallelism: effectiveParallelism,
+          with_local_disks: withLocalDisks,
         }),
         {
           action: t("createRollingUpdateWizardActions.checkingHAConstraints"),
@@ -192,6 +197,7 @@ export function CreateRollingUpdateWizard({
         auto_upgrade: effectiveAutoUpgrade,
         ceph_wait: cephWait,
         ceph_noout: cephNoout,
+        with_local_disks: withLocalDisks,
         notify_channel_id:
           notifyChannelId !== "none" ? notifyChannelId : undefined,
       },
@@ -398,6 +404,22 @@ export function CreateRollingUpdateWizard({
                         ),
                       );
                     }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <Label htmlFor="with-local-disks">
+                      {t("allowLocalDisks")}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t("allowLocalDisksHelp")}
+                    </p>
+                  </div>
+                  <Switch
+                    id="with-local-disks"
+                    checked={withLocalDisks}
+                    onCheckedChange={setWithLocalDisks}
                   />
                 </div>
               </>

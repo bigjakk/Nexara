@@ -111,4 +111,37 @@ describe("NodePowerActions", () => {
       ).toHaveAttribute("title", title);
     },
   );
+
+  // "Allow local disk migration" is ticked by default, as in Proxmox's bulk
+  // migrate, and the evacuate sends what it says.
+  it("sends with_local_disks as Allow local disk migration says", async () => {
+    const EVACUATE = "POST /api/v1/clusters/c1/nodes/pve-01/evacuate";
+    useAuthStore.setState({ user: null, permissions: ["manage:node"] });
+    stubApi(
+      { [CONFIGURED]: { configured: true } },
+      { [EVACUATE]: { status: "ok", migrations: [] } },
+    );
+    renderActions();
+    const user = setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "More actions" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Evacuate" }));
+    const box = await screen.findByRole("checkbox", {
+      name: "Allow local disk migration",
+    });
+    expect(box).toBeChecked();
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Evacuate" }));
+
+    await waitFor(() => {
+      const call = vi
+        .mocked(fetch)
+        .mock.calls.find(([, init]) => init?.method === "POST");
+      const body = call?.[1]?.body;
+      expect(typeof body === "string" ? JSON.parse(body) : body).toEqual({
+        with_local_disks: false,
+      });
+    });
+  });
 });

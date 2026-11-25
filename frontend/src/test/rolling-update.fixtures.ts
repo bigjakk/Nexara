@@ -16,6 +16,7 @@ export function makeRollingUpdateJob(
     ha_warnings: null,
     auto_upgrade: true,
     drain_guests: true,
+    with_local_disks: true,
     ceph_wait: true,
     ceph_noout: true,
     ceph_present: false,

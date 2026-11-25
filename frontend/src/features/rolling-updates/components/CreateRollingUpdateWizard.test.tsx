@@ -59,7 +59,34 @@ describe("CreateRollingUpdateWizard", () => {
       expect(postMock).toHaveBeenCalledWith(PREFLIGHT_PATH, {
         nodes: ["pve-01", "pve-02"],
         parallelism: 2,
+        with_local_disks: true,
       });
+    });
+  });
+
+  // Allow local disk migration is set before the pre-flight, which names the
+  // VMs whose migration fails without it, and the job is created with it.
+  it("sends Allow local disk migration to the pre-flight and the create", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<CreateRollingUpdateWizard clusterId={CLUSTER} />);
+    await openWithBothNodes(user);
+    const allow = screen.getByRole("switch", {
+      name: "Allow local disk migration",
+    });
+    expect(allow).toBeChecked();
+    await user.click(allow);
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(await screen.findByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("switch", { name: "Start immediately" }));
+    await user.click(screen.getByRole("button", { name: "Create job" }));
+
+    await waitFor(() => {
+      for (const path of [PREFLIGHT_PATH, CREATE_PATH]) {
+        expect(postMock).toHaveBeenCalledWith(
+          path,
+          expect.objectContaining({ with_local_disks: false }),
+        );
+      }
     });
   });
 

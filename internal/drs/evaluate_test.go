@@ -55,6 +55,7 @@ const (
 	node1LxcPath    = "/api2/json/nodes/pve-01/lxc"
 	node1TasksPath  = "/api2/json/nodes/pve-01/tasks"
 	node1VMCfgPath  = "/api2/json/nodes/pve-01/qemu/101/config"
+	node1VMMigrate  = "/api2/json/nodes/pve-01/qemu/101/migrate"
 	node2QemuPath   = "/api2/json/nodes/pve-02/qemu"
 	node2LxcPath    = "/api2/json/nodes/pve-02/lxc"
 	node2TasksPath  = "/api2/json/nodes/pve-02/tasks"
@@ -91,6 +92,8 @@ func evaluateHandlers() map[string]http.HandlerFunc {
 		node1VMCfgPath: func(w http.ResponseWriter, _ *http.Request) {
 			haData(w, proxmox.VMConfig{})
 		},
+		// pinLocalDiskGuests reads every movable VM's migration preconditions.
+		node1VMMigrate: runningWithLocalDisks(),
 		node1LxcPath:   empty,
 		node1TasksPath: empty,
 		node2QemuPath:  empty,
@@ -106,9 +109,22 @@ func evaluateHandlers() map[string]http.HandlerFunc {
 		haRulesPath: func(w http.ResponseWriter, _ *http.Request) {
 			haData(w, []proxmox.HARuleEntry{})
 		},
+		haResourcesPath: empty,
 		resourcesPath: func(w http.ResponseWriter, _ *http.Request) {
 			haData(w, []proxmox.ClusterResource{{Type: "qemu", VMID: evalGuestVMID, CPU: 0.5}})
 		},
+	}
+}
+
+// runningWithLocalDisks answers GET …/qemu/{vmid}/migrate as qemu-server does for
+// a running VM with these volumes on storage that is not shared (none: shared only).
+func runningWithLocalDisks(volids ...string) http.HandlerFunc {
+	disks := make([]map[string]any, 0, len(volids))
+	for _, v := range volids {
+		disks = append(disks, map[string]any{"volid": v, "cdrom": 0, "is_unused": 0, "is_attached": 1})
+	}
+	return func(w http.ResponseWriter, _ *http.Request) {
+		haData(w, map[string]any{"running": 1, "local_disks": disks, "local_resources": []string{}})
 	}
 }
 

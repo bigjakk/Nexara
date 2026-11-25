@@ -242,7 +242,7 @@ A VM's button opens VNC, and a container's **Attach** is its VNC terminal. The `
 
 **Migrate** on a guest, or in the bulk toolbar, moves it within its cluster or to another one.
 
-1. Set **Migration type**: **Within this cluster** or **To another cluster**. Within a cluster, choose **What to move** (the guest, its disks, or both), a **Target node** (the least loaded is picked for you) and a **Target storage**, per disk where there are several. Across clusters, choose a **Target cluster**, **Target node**, **Storage mapping** and **Network mapping** (an unmapped network keeps its name), and optionally a **Target VMID**
+1. Set **Migration type**: **Within this cluster** or **To another cluster**. Within a cluster, choose **What to move** (the guest, its disks, or both), a **Target node** (the least loaded is picked for you) and a **Target storage**, per disk where there are several. A running VM with disks on local storage copies them to the target node, as Proxmox's Migrate window does; moving the guest, **Target storage** then offers the target node's stores for disk images, and **Current layout** keeps each disk on a storage of the same name. Across clusters, choose a **Target cluster**, **Target node**, **Storage mapping** and **Network mapping** (an unmapped network keeps its name), and optionally a **Target VMID**
 2. Under **Options**, set **Live migration** (for a container, a restart migration), **Bandwidth limit (KiB/s)**, **Format** where the target allows a choice, and **Delete source after migration**, which is on for a storage move and off across clusters, where it destroys the source
 3. Click **Run pre-flight checks**, then **Execute migration**. A failed check blocks it; a warning does not
 
@@ -256,7 +256,7 @@ This needs `manage:migration` on the source cluster and, across clusters, on the
 
 ### Node Evacuation
 
-**Evacuate**, under **More actions** (**⋯**) in a node's header (`manage:node`; needs another online node) moves its running guests away, **Distribute across nodes (DRS-aware)** or to a **Single target**. Stopped guests stay. The results list per-guest errors, and "migrated" there means the migration started, so follow the tasks. See [API Token Requirements](#api-token-requirements) for what Proxmox must let the token read.
+**Evacuate**, under **More actions** (**⋯**) in a node's header (`manage:node`; needs another online node) moves its running guests away, **Distribute across nodes (DRS-aware)** or to a **Single target**. Stopped guests stay. **Allow local disk migration**, ticked by default as in Proxmox's bulk migrate, copies a running VM's local disks to its target node; unticked, such a VM stays and its result says why. The results list per-guest errors, and "migrated" there means the migration started, so follow the tasks. See [API Token Requirements](#api-token-requirements) for what Proxmox must let the token read.
 
 ---
 
@@ -912,7 +912,7 @@ The **Migrations** sub-tab of DRS shows the moves DRS proposed or carried out. A
 
 ### Guests DRS Leaves in Place
 
-DRS does not pick a guest Proxmox cannot migrate right now: one with a config lock (a backup or a snapshot, say) or with a task running on it, such as a disk move. An open console does not count. If a node's tasks cannot be read, its guests stay put until the next evaluation. All of these still count toward their node's load and toward rules.
+DRS does not pick a guest Proxmox cannot migrate right now: one with a config lock (a backup or a snapshot, say) or with a task running on it, such as a disk move. An open console does not count. If a node's tasks cannot be read, its guests stay put until the next evaluation. Nor does it pick a running VM with local disks outside HA, as it does not copy disks to balance load; **Run evaluation** names those VMs. HA's own migration copies them, so an HA-managed VM still moves. All of these still count toward their node's load and toward rules.
 
 DRS also leaves a whole node alone for the **Hold-off after a node boots** (10 minutes by default) after it boots, so a cluster started from cold is not rebalanced while its guests are still starting. It moves no guest onto that node or off it; the node still counts in the scores and the variance, and its guests still count toward rules. It goes by the uptime Proxmox reports for the node, and a node with no uptime reading is not held. **Run evaluation** names each node it left alone and when it booted. A manual migrate is not affected.
 
@@ -1937,6 +1937,7 @@ Open **Security** in the navigation rail, then its **Rolling updates** tab.
 2. Work through the wizard's three steps — **Select nodes**, **HA constraint check**, **Configure update**:
    - **Nodes** — select which nodes to update (or all)
    - **Parallelism (max nodes updated at once)** — default 1, set on the **Select nodes** step because the pre-flight that follows checks capacity for that many nodes drained at once
+   - **Allow local disk migration** — on by default, as in Proxmox's bulk migrate: a running VM's local disks move with it when its node is drained and when it moves back. Off, Proxmox refuses to move such a VM unless HA manages it, which fails its node, and the pre-flight lists each one. Set on the **Select nodes** step for that reason
    - **Conflict policy** — offered on the **HA constraint check** step when the pre-flight finds conflicts: **Warn and proceed** (continue despite the findings) or **Strict (fail on violation)**. With **Strict** selected you cannot move on to the configure step while the pre-flight report contains errors. A guest whose anti-affinity rule leaves no node without a partner (for example one guest per node) is such an error, and a node that already hosts a partner is a warning
    - **Reboot after update** — on means always reboot. Off, a node is rebooted only when a reboot is owed: its upgrade installs a kernel (a `proxmox-kernel-*`, `pve-kernel-*` or `linux-image-*` package, or `proxmox-default-kernel`, among the node's pending updates when its turn came), or, for an automated upgrade, the node has `/var/run/reboot-required` afterwards. A manual upgrade is judged by the same pending list when you click **Confirm upgrade**. An automated upgrade never counts a kernel package it holds back, and while it holds any kernel package it does not count a newly installed kernel either, so excluding the series package and `proxmox-default-kernel` keeps the node from being rebooted for a kernel it did not install. An in-place job never reboots unless you asked for it; it marks the node **Reboot required** instead
    - **Auto-restore guests** — migrate drained guests back after the node returns healthy

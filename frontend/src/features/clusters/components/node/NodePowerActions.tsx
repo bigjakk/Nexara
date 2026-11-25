@@ -12,6 +12,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -112,6 +113,8 @@ export function NodePowerActions({
   >(null);
   const [mode, setMode] = useState<"distribute" | "single">("distribute");
   const [targetNode, setTargetNode] = useState("");
+  // Proxmox's bulk migrate has "Allow local disk migration" ticked by default.
+  const [withLocalDisks, setWithLocalDisks] = useState(true);
   const [migrations, setMigrations] = useState<EvacuateMigration[] | null>(
     null,
   );
@@ -132,7 +135,10 @@ export function NodePowerActions({
     setActionError(null);
     setEvacuateError(null);
     setMigrations(null);
-    const params = mode === "single" ? { target_node: targetNode } : {};
+    const params = {
+      ...(mode === "single" ? { target_node: targetNode } : {}),
+      with_local_disks: withLocalDisks,
+    };
     // Focus the first successful migration task, the dialog open or not.
     const focusFirst = (data: { migrations: EvacuateMigration[] }) => {
       const first = data.migrations.find((m) => m.upid && !m.error);
@@ -162,6 +168,7 @@ export function NodePowerActions({
     setDialog(null);
     setTargetNode("");
     setMode("distribute");
+    setWithLocalDisks(true);
     setMigrations(null);
     setEvacuateError(null);
   };
@@ -392,6 +399,23 @@ export function NodePowerActions({
                     </select>
                   </div>
                 )}
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="evac-local-disks"
+                    checked={withLocalDisks}
+                    onCheckedChange={(v) => {
+                      setWithLocalDisks(v === true);
+                    }}
+                  />
+                  <div className="grid gap-1">
+                    <Label htmlFor="evac-local-disks">
+                      {t("nodePowerActions.allowLocalDisks")}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t("nodePowerActions.allowLocalDisksHint")}
+                    </p>
+                  </div>
+                </div>
               </div>
               {evacuateError && (
                 <p role="alert" className="text-sm text-destructive">

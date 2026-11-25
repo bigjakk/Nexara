@@ -92,6 +92,7 @@ var ruleReferenceSites = []string{
 	"registry_vms.go cloneParams [target] = node-name-or-empty",
 	"registry_vms.go optPoolID = pve-poolid-or-empty",
 	"registry_vms.go registerVMEndpoints [size] = disk-resize",
+	"registry_vms.go registerVMEndpoints [target_storage] = storage-id-or-empty",
 	"registry_vms.go snapshotNameParam = pve-configid-existing",
 }
 

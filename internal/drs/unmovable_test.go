@@ -58,14 +58,29 @@ func TestEvaluate_LeavesBusyAndBackedOffGuestsInPlace(t *testing.T) {
 	failed := func(failures int32, ago time.Duration) []db.ListDRSMigrationFailuresRow {
 		return []db.ListDRSMigrationFailuresRow{{VmID: 101, Failures: failures, LastFailedAt: now.Add(-ago)}}
 	}
+	// VM 101 with a local disk, and in HA in that state.
+	inHA := func(state string) map[string]http.HandlerFunc {
+		return map[string]http.HandlerFunc{
+			node1VMMigrate: runningWithLocalDisks("store01:vm-101-disk-0"),
+			haResourcesPath: func(w http.ResponseWriter, _ *http.Request) {
+				haData(w, []proxmox.HAResource{{SID: "vm:101", Type: "vm", State: state}})
+			},
+		}
+	}
 
 	for _, tc := range []struct {
-		name     string
-		handlers map[string]http.HandlerFunc
-		failures []db.ListDRSMigrationFailuresRow
-		want     []int
+		name      string
+		handlers  map[string]http.HandlerFunc
+		failures  []db.ListDRSMigrationFailuresRow
+		want      []int
+		wantLocal []int
 	}{
 		{name: "a free guest moves", want: []int{101}},
+		{name: "running VM with local disks", handlers: map[string]http.HandlerFunc{
+			node1VMMigrate: runningWithLocalDisks("store01:vm-101-disk-0"),
+		}, want: []int{102}, wantLocal: []int{101}},
+		{name: "HA-managed VM with local disks", handlers: inHA("started"), want: []int{101}},
+		{name: "HA-ignored VM with local disks", handlers: inHA("ignored"), want: []int{102}, wantLocal: []int{101}},
 		{name: "a free container moves", handlers: listCT(""), want: []int{101}},
 		{name: "running disk move", handlers: task(node1TasksPath, "qmmove", 0), want: []int{102}},
 		{name: "task running on another node", handlers: task(node2TasksPath, "qmigrate", 0), want: []int{102}},
@@ -99,8 +114,8 @@ func TestEvaluate_LeavesBusyAndBackedOffGuestsInPlace(t *testing.T) {
 			for _, r := range result.Recommendations {
 				got = append(got, r.VMID)
 			}
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("recommended %v, want %v", got, tc.want)
+			if !slices.Equal(got, tc.want) || !slices.Equal(result.LocalDiskVMIDs, tc.wantLocal) {
+				t.Errorf("recommended %v, left %v for local disks; want %v and %v", got, result.LocalDiskVMIDs, tc.want, tc.wantLocal)
 			}
 		})
 	}

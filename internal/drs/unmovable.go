@@ -3,6 +3,7 @@ package drs
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -118,4 +119,68 @@ func runningGuestTask(t proxmox.NodeTask) (int, bool) {
 		return 0, false
 	}
 	return vmid, true
+}
+
+// pinLocalDiskGuests pins each running VM with local disks that HA does not
+// manage, as DRS does not copy disks to balance load, and returns their VMIDs.
+// HA's migrate always copies them (pve-ha-manager PVEVM.pm sends
+// with-local-disks), so an HA-managed VM stays movable. Only guests still
+// movable are asked; one whose preconditions cannot be read stays movable, as
+// Proxmox refuses to copy its disks anyway.
+func (e *Engine) pinLocalDiskGuests(ctx context.Context, client *proxmox.Client, clusterID uuid.UUID, nodeWorkloads map[string][]Workload) []int {
+	type found struct {
+		node string
+		w    *Workload
+	}
+	var withDisks []found
+	for node, workloads := range nodeWorkloads {
+		for i, w := range workloads {
+			if w.Pinned || w.Type != "qemu" {
+				continue
+			}
+			pre, err := client.GetVMMigratePreconditions(ctx, node, w.VMID)
+			if err != nil {
+				e.logger.Debug("DRS could not read a VM's migration preconditions",
+					"cluster_id", clusterID, "vmid", w.VMID, "node", node, "error", err)
+				continue
+			}
+			if pre.LiveLocalDisks() {
+				withDisks = append(withDisks, found{node, &workloads[i]})
+			}
+		}
+	}
+	if len(withDisks) == 0 {
+		return nil
+	}
+	managed := e.haManagedGuests(ctx, client, clusterID)
+	var pinned []int
+	for _, f := range withDisks {
+		if managed[f.w.VMID] {
+			continue
+		}
+		e.logger.Info("DRS leaving a VM with local disks in place",
+			"cluster_id", clusterID, "vmid", f.w.VMID, "node", f.node)
+		f.w.Pinned = true
+		pinned = append(pinned, f.w.VMID)
+	}
+	slices.Sort(pinned)
+	return pinned
+}
+
+// haManagedGuests is the VMIDs HA manages (proxmox.HAResource.Managed); none
+// when HA's resources cannot be listed, which leaves such VMs in place.
+func (e *Engine) haManagedGuests(ctx context.Context, client *proxmox.Client, clusterID uuid.UUID) map[int]bool {
+	resources, err := client.GetHAResources(ctx)
+	if err != nil {
+		e.logger.Warn("DRS could not list HA resources; leaving every VM with local disks in place",
+			"cluster_id", clusterID, "error", err)
+		return nil
+	}
+	managed := make(map[int]bool, len(resources))
+	for _, r := range resources {
+		if vmid, ok := parseSIDToVMID(r.SID); ok && r.Managed() {
+			managed[vmid] = true
+		}
+	}
+	return managed
 }

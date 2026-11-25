@@ -48,6 +48,7 @@ import {
   useCreateMigration,
   useRunPreFlightCheck,
   useExecuteMigration,
+  useMigratePreconditions,
   useMigrationJob,
 } from "@/features/migrations/api/migration-queries";
 import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
@@ -72,6 +73,9 @@ import {
 } from "lucide-react";
 
 type WizardStep = "config" | "preflight" | "progress";
+
+/** The local-disk storage select's "Current layout": no targetstorage is sent. */
+const CURRENT_LAYOUT = "__current__";
 
 const severityIcon: Record<CheckSeverity, React.ReactNode> = {
   pass: <CheckCircle2 className="h-4 w-4 text-emerald-500" />,
@@ -145,10 +149,23 @@ export function MigrateJobDialog({
     migrationType === "cross-cluster" ? targetClusterId : clusterId;
   const { data: targetNodes } = useClusterNodes(effectiveTargetClusterId);
   const { data: sourceStorage } = useClusterStorage(clusterId);
+  // A live move of a running VM with local disks copies them, as Proxmox's
+  // Migrate window does (with-local-disks), and may send them to another storage.
+  const { data: preconditions } = useMigratePreconditions(
+    clusterId,
+    resourceId,
+    open && kind !== "ct" && migrationType === "intra-cluster",
+  );
+  const movesLocalDisks =
+    kind !== "ct" &&
+    migrationType === "intra-cluster" &&
+    migrationMode === "live" &&
+    preconditions?.moves_local_disks === true;
   const needsStorageList =
     migrationType === "cross-cluster" ||
     migrationMode === "storage" ||
-    migrationMode === "both";
+    migrationMode === "both" ||
+    movesLocalDisks;
   const { data: targetStorageList } = useClusterStorage(
     migrationType === "cross-cluster"
       ? targetClusterId
@@ -332,7 +349,7 @@ export function MigrateJobDialog({
         (effectiveMode === "storage" || effectiveMode === "both") &&
         !perDiskStorage
           ? targetStorage
-          : "",
+          : liveTargetStorage,
     };
 
     // The check is a write to the job the create just made — it sets it to
@@ -494,6 +511,22 @@ export function MigrateJobDialog({
   const eligibleTargetStorage = compatibleStorage.filter(
     (s) => !currentDiskStorages.has(s.storage),
   );
+
+  // Where a live move's local disks may go: the target node's own stores for
+  // disk images, as in Proxmox's Migrate window. A store chosen on another
+  // target is not sent.
+  const targetNodeId = targetNodes?.find((n) => n.name === targetNode)?.id;
+  const localDiskStorage = (targetStorageList ?? []).filter(
+    (s) =>
+      s.node_id === targetNodeId &&
+      s.active &&
+      s.enabled &&
+      s.content.includes("images"),
+  );
+  const liveTargetStorage =
+    movesLocalDisks && localDiskStorage.some((s) => s.storage === targetStorage)
+      ? targetStorage
+      : "";
 
   const hasPerDiskSelection = Object.values(diskTargets).some((v) => v !== "");
   const { value: bwlimitKib, invalid: bwlimitInvalid } = parseBwlimit(bwlimit);
@@ -699,6 +732,36 @@ export function MigrateJobDialog({
                         </SelectItem>
                       );
                     })}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
+
+            {/* Where a live move's local disks go (Proxmox's targetstorage) */}
+            {movesLocalDisks && (
+              <Field
+                label={t("migrateLocalDiskStorage")}
+                htmlFor="migrate-local-disk-storage"
+                hint={t("migrateLocalDiskHint")}
+              >
+                <Select
+                  value={liveTargetStorage || CURRENT_LAYOUT}
+                  onValueChange={(v) => {
+                    setTargetStorage(v === CURRENT_LAYOUT ? "" : v);
+                  }}
+                >
+                  <SelectTrigger id="migrate-local-disk-storage">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={CURRENT_LAYOUT}>
+                      {t("migrateLocalDiskCurrentLayout")}
+                    </SelectItem>
+                    {localDiskStorage.map((s) => (
+                      <SelectItem key={s.storage} value={s.storage}>
+                        {s.storage} ({s.type})
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </Field>

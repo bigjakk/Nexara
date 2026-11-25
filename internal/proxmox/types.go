@@ -739,6 +739,55 @@ type MigrateParams struct {
 	Online bool   `json:"online,omitempty"`
 	// BWLimit throttles the transfer in KiB/s (0 = the datacenter default).
 	BWLimit int `json:"bwlimit,omitempty"`
+
+	// The rest exist only on a VM's migrate (qemu-server), so MigrateCT never
+	// sends them. Each is sent only when set.
+	//
+	// WithLocalDisks lets a running VM's local disks move with it; without it
+	// Proxmox refuses to live-migrate one that has any.
+	WithLocalDisks bool `json:"with-local-disks,omitempty"`
+	// TargetStorage is where those disks go; empty keeps each on a storage of
+	// the same name on the target.
+	TargetStorage string `json:"targetstorage,omitempty"`
+	// WithConntrackState moves the VM's conntrack entries along
+	// (CapNodeMigrateConntrack, on both nodes).
+	WithConntrackState bool `json:"with-conntrack-state,omitempty"`
+	// SkipConfigCheck skips the check that the target can parse the VM's
+	// config (CapNodeMigrateSkipConfigCheck, on the source).
+	SkipConfigCheck bool `json:"skip-config-check,omitempty"`
+}
+
+// MigratePreconditions is the answer of GET /nodes/{node}/qemu/{vmid}/migrate
+// (qemu-server migrate_vm_precondition): what a migration of the VM would meet.
+// Only what Nexara reads is decoded.
+type MigratePreconditions struct {
+	Running FlexBool `json:"running"`
+	// LocalDisks are the VM's volumes on storage that is not shared, CD/DVD
+	// drives and unused or snapshot-only volumes included.
+	LocalDisks []MigrateLocalDisk `json:"local_disks"`
+}
+
+// MigrateLocalDisk is one of MigratePreconditions.LocalDisks.
+type MigrateLocalDisk struct {
+	VolID  string   `json:"volid"`
+	CDROM  FlexBool `json:"cdrom"`
+	Unused FlexBool `json:"is_unused"`
+}
+
+// LiveLocalDisks reports whether a migration now moves local disks of a running
+// VM: one that runs and has a local volume other than a CD/DVD drive. That is
+// when Proxmox's Migrate window sends with-local-disks and offers a target
+// storage, and when a live migration without it is refused.
+func (p *MigratePreconditions) LiveLocalDisks() bool {
+	if p == nil || !bool(p.Running) {
+		return false
+	}
+	for _, d := range p.LocalDisks {
+		if !d.CDROM {
+			return true
+		}
+	}
+	return false
 }
 
 // TaskStatus represents the status of an async Proxmox task.
@@ -1333,6 +1382,10 @@ type HAResource struct {
 	Comment     string `json:"comment,omitempty"`
 	Failback    *int   `json:"failback,omitempty"`
 }
+
+// Managed reports whether HA acts for the resource. An ignored one behaves as
+// not HA-managed: Proxmox migrates it directly (pve-ha-manager Config.pm).
+func (r HAResource) Managed() bool { return r.State != "ignored" }
 
 // HAGroup represents an HA group from GET /cluster/ha/groups.
 //

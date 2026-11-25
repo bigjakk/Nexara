@@ -545,7 +545,10 @@ export function useEvacuateNode(clusterId: string, nodeName: string) {
   const queryClient = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: (params: { target_node?: string | undefined }) =>
+    mutationFn: (params: {
+      target_node?: string | undefined;
+      with_local_disks: boolean;
+    }) =>
       apiClient.post<EvacuateResponse>(
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/evacuate`,
         params,

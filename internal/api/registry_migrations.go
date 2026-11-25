@@ -323,7 +323,8 @@ func createMigrationParams() apischema.Properties {
 			MaxLength: apischema.Ptr(100),
 			Typetext:  "<storage>",
 			Description: "Single destination storage for every disk. Either this or storage_map is " +
-				"required for the storage and both modes.",
+				"required for the storage and both modes. In live mode, within a cluster, it is where a running " +
+				"VM's local disks go (with-local-disks); empty keeps each on a storage of the same name.",
 		},
 		"disk_format": imageFormatParam("Convert the disks on the way over. Empty lets the storage decide, " +
 			"which is the only valid choice for a container or for block storage."),

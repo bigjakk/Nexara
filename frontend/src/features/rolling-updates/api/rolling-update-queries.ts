@@ -294,14 +294,17 @@ export function usePreflightHA() {
       clusterId,
       nodes,
       parallelism,
+      with_local_disks,
     }: {
       clusterId: string;
       nodes: string[];
       parallelism?: number;
+      /** Off, the pre-flight names the VMs whose migration fails without it. */
+      with_local_disks?: boolean;
     }) =>
       apiClient.post<HAPreFlightReport>(
         apiPath`/api/v1/clusters/${clusterId}/rolling-updates/preflight-ha`,
-        { nodes, parallelism: parallelism ?? 1 },
+        { nodes, parallelism: parallelism ?? 1, with_local_disks },
       ),
   });
 }
