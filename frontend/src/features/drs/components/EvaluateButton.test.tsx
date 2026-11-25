@@ -235,3 +235,30 @@ describe("EvaluateButton, VMs with local disks", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("EvaluateButton, a partly upgraded cluster", () => {
+  // A node older than a guest's identity needs gets no guest from an upgraded
+  // node; the panel says which node and why.
+  it("names a node DRS moves no guest to from an upgraded node", async () => {
+    mockEvaluation({
+      blocked: false,
+      recommendations: [],
+      count: 0,
+      node_scores: [],
+      identity_refused_nodes: [
+        { node: "pve-02", version: "9.2.32", required_version: "9.2.33" },
+      ],
+      imbalance: 0.75,
+      threshold: 0.25,
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<EvaluateButton clusterId="c1" />);
+    await user.click(screen.getByRole("button", { name: /Run Evaluation/i }));
+
+    expect(
+      screen.getByText(
+        "pve-02 runs Proxmox VE 9.2.32, so DRS moves no guest onto it from a node on 9.2.33 or later, which would drop the guest's identity.",
+      ),
+    ).toBeInTheDocument();
+  });
+});

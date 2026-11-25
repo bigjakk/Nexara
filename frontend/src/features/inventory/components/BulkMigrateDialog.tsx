@@ -50,6 +50,11 @@ import type {
 } from "@/features/migrations/types/migration";
 import { MigrationStatusText } from "@/features/migrations/components/MigrationStatusText";
 import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
+import {
+  identityRefusesTarget,
+  nodePVEVersion,
+  PVE_NODE_FEATURES,
+} from "@/lib/pve-version";
 import type { InventoryRow } from "../types/inventory";
 import type { Row } from "@tanstack/react-table";
 import { ArrowLeftRight, CheckCircle2, XCircle, Loader2 } from "lucide-react";
@@ -176,6 +181,34 @@ export function BulkMigrateDialog({
 
   const availableTargetNodes = targetNodes;
 
+  // A source on Proxmox VE 9.2.33 or later refuses an older target for a guest
+  // with a uid. Which guests have one is not known here, so, as Proxmox's bulk
+  // migrate does, such a target is refused for the whole selection.
+  const identityRefused = useMemo(() => {
+    const refused = new Map<string, string>();
+    if (migrationType !== "intra-cluster" || !targetNodes) return refused;
+    const versionOf = new Map(targetNodes.map((n) => [n.name, n.pve_version]));
+    const sources = [...new Set(rows.map((r) => r.original.nodeName))];
+    for (const n of targetNodes) {
+      const source = sources.find(
+        (s) =>
+          s !== n.name &&
+          identityRefusesTarget(versionOf.get(s) ?? "", n.pve_version),
+      );
+      if (source !== undefined) {
+        refused.set(
+          n.name,
+          t("bulkMigrateRefusedIdentity", {
+            version: nodePVEVersion(n.pve_version),
+            source,
+            required: PVE_NODE_FEATURES.GUEST_IDENTITY,
+          }),
+        );
+      }
+    }
+    return refused;
+  }, [migrationType, targetNodes, rows, t]);
+
   useEffect(() => {
     if (!availableTargetNodes || availableTargetNodes.length === 0) return;
     if (targetNode.length > 0) return;
@@ -185,7 +218,7 @@ export function BulkMigrateDialog({
     let bestScore = Infinity;
 
     for (const node of availableTargetNodes) {
-      if (node.status !== "online") continue;
+      if (node.status !== "online" || identityRefused.has(node.name)) continue;
       const live = nodeMetrics?.get(node.id);
       const cpu = live?.cpuPercent ?? 0;
       const mem = live?.memPercent ?? 0;
@@ -199,7 +232,7 @@ export function BulkMigrateDialog({
 
     if (bestNode === "") {
       const firstOnline = availableTargetNodes.find(
-        (n) => n.status === "online",
+        (n) => n.status === "online" && !identityRefused.has(n.name),
       );
       if (firstOnline) bestNode = firstOnline.name;
     }
@@ -210,7 +243,13 @@ export function BulkMigrateDialog({
     clusterMetrics?.nodeMetrics,
     targetNode.length,
     vmCountByNodeId,
+    identityRefused,
   ]);
+
+  // A node refused once the node versions are read is dropped for another.
+  useEffect(() => {
+    if (identityRefused.has(targetNode)) setTargetNode("");
+  }, [identityRefused, targetNode]);
 
   // Deduplicate storage
   const uniqueSourceStorage = sourceStorage
@@ -251,6 +290,7 @@ export function BulkMigrateDialog({
       return targetNode.length > 0 && targetClusterId.length > 0;
     }
     if (migrationMode === "storage") return targetStorage.length > 0;
+    if (identityRefused.has(targetNode)) return false;
     if (migrationMode === "both")
       return targetNode.length > 0 && targetStorage.length > 0;
     return targetNode.length > 0;
@@ -524,6 +564,7 @@ export function BulkMigrateDialog({
             clusters={clusters}
             clusterId={clusterId}
             availableTargetNodes={availableTargetNodes}
+            identityRefused={identityRefused}
             clusterMetrics={clusterMetrics}
             filteredTargetStorage={filteredTargetStorage}
             uniqueSourceStorage={uniqueSourceStorage}
@@ -697,6 +738,8 @@ interface ConfigStepProps {
   availableTargetNodes:
     | Array<{ id: string; name: string; status: string }>
     | undefined;
+  /** Target nodes refused by the identity rule, each with why. */
+  identityRefused: Map<string, string>;
   clusterMetrics: ReturnType<typeof useClusterMetrics>;
   filteredTargetStorage: Array<{
     storage: string;
@@ -752,6 +795,7 @@ function ConfigStep({
   clusters,
   clusterId,
   availableTargetNodes,
+  identityRefused,
   clusterMetrics,
   filteredTargetStorage,
   uniqueSourceStorage,
@@ -859,8 +903,13 @@ function ConfigStep({
                 const memLabel = live
                   ? `${String(Math.round(live.memPercent))}%`
                   : null;
+                const refusal = identityRefused.get(n.name);
                 return (
-                  <SelectItem key={n.id} value={n.name}>
+                  <SelectItem
+                    key={n.id}
+                    value={n.name}
+                    disabled={refusal !== undefined}
+                  >
                     <span className="flex items-center gap-2">
                       {n.name}
                       {n.status !== "online" && (
@@ -868,10 +917,17 @@ function ConfigStep({
                           ({n.status})
                         </span>
                       )}
-                      {cpuLabel && memLabel && (
+                      {refusal !== undefined ? (
                         <span className="text-[10px] text-muted-foreground">
-                          CPU {cpuLabel} · Mem {memLabel}
+                          {refusal}
                         </span>
+                      ) : (
+                        cpuLabel &&
+                        memLabel && (
+                          <span className="text-[10px] text-muted-foreground">
+                            CPU {cpuLabel} · Mem {memLabel}
+                          </span>
+                        )
                       )}
                     </span>
                   </SelectItem>

@@ -112,6 +112,16 @@ type EvalResult struct {
 	// LocalDiskVMIDs are the running VMs outside HA left in place because they
 	// have local disks (see pinLocalDiskGuests), in VMID order.
 	LocalDiskVMIDs []int
+	// IdentityRefusedNodes are the nodes no guest moves onto from a node at
+	// proxmox.CapNodeGuestIdentity or later (see identityRule), in node order.
+	IdentityRefusedNodes []IdentityRefusedNode
+}
+
+// IdentityRefusedNode is a node whose pve-manager Version is older than a
+// guest's identity needs.
+type IdentityRefusedNode struct {
+	Node    string
+	Version string
 }
 
 // HeldNode is a node DRS plans no move onto or off, because it booted
@@ -451,6 +461,13 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 		return nil, err
 	}
 	result.LocalDiskVMIDs = e.pinLocalDiskGuests(ctx, client, clusterID, nodeWorkloads)
+	versions := client.NodeVersions(ctx, slices.Sorted(maps.Keys(nodeEntries)))
+	if rule, refused := identityRule(versions, nodeWorkloads); rule != nil {
+		e.logger.Info("DRS keeping guests off nodes that would drop their identity",
+			"cluster_id", clusterID, "nodes", refused)
+		rules = append(rules, *rule)
+		result.IdentityRefusedNodes = refused
+	}
 
 	// Pinned workloads (PCI/USB passthrough, containers when include_containers
 	// is off, etc.) are NOT filtered out before planning. They still occupy

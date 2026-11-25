@@ -82,10 +82,20 @@ export interface MigrateLocalDisk {
   unused: boolean;
 }
 
+/** Why Proxmox refuses one node as the guest's target, as it reports it. */
+export interface MigrateNodeRefusal {
+  unavailable_storages?: string[];
+  unavailable_resources?: string[];
+  blocking_ha_resources?: { sid: string; cause: string }[];
+  /** Proxmox VE 9.3: the node's version would drop the guest's identity. */
+  guest_identity_unsupported?: { version: string; required_version: string };
+}
+
 /** What a migration of the guest would meet, from Proxmox's migration preconditions. */
 export interface MigratePreconditions {
   running: boolean;
   local_disks: MigrateLocalDisk[];
   /** A migration now copies local disks of the running VM (with-local-disks). */
   moves_local_disks: boolean;
+  not_allowed_nodes: Record<string, MigrateNodeRefusal>;
 }

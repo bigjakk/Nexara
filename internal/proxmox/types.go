@@ -757,14 +757,73 @@ type MigrateParams struct {
 	SkipConfigCheck bool `json:"skip-config-check,omitempty"`
 }
 
-// MigratePreconditions is the answer of GET /nodes/{node}/qemu/{vmid}/migrate
-// (qemu-server migrate_vm_precondition): what a migration of the VM would meet.
-// Only what Nexara reads is decoded.
+// MigratePreconditions is the answer of GET /nodes/{node}/qemu|lxc/{vmid}/migrate
+// (migrate_vm_precondition): what a migration of the guest would meet. Only what
+// Nexara reads is decoded.
 type MigratePreconditions struct {
 	Running FlexBool `json:"running"`
 	// LocalDisks are the VM's volumes on storage that is not shared, CD/DVD
-	// drives and unused or snapshot-only volumes included.
+	// drives and unused or snapshot-only volumes included. A container has none.
 	LocalDisks []MigrateLocalDisk `json:"local_disks"`
+	// NotAllowedNodes says why each node Proxmox refuses is refused: a VM's
+	// not_allowed_nodes, a container's not-allowed-nodes.
+	NotAllowedNodes MigrateRefusals `json:"not_allowed_nodes"`
+}
+
+// MigrateRefusals is a preconditions answer's refused nodes, keyed by node. The
+// data was keyed by node on 9.2 as well, but 9.2's schema put the reasons at
+// the top level, so each value is read on its own and one that is not an
+// object, naming no node, is skipped. qemu-server lists every other node, an
+// allowed one as {} (check_local_storage_availability), so an empty object is
+// no refusal: Proxmox allows a node for which nothing came up.
+type MigrateRefusals map[string]MigrateNodeRefusal
+
+// UnmarshalJSON reads what it can: anything but an object is no refusals, and a
+// node's object it cannot read is a refusal with no reason it knows.
+func (r *MigrateRefusals) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if json.Unmarshal(b, &raw) != nil {
+		*r = nil
+		return nil
+	}
+	out := make(MigrateRefusals, len(raw))
+	for node, v := range raw {
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(v, &fields) != nil || len(fields) == 0 {
+			continue
+		}
+		var reason MigrateNodeRefusal
+		if json.Unmarshal(v, &reason) != nil {
+			reason = MigrateNodeRefusal{}
+		}
+		out[node] = reason
+	}
+	*r = out
+	return nil
+}
+
+// MigrateNodeRefusal is why a migration to one node is refused.
+type MigrateNodeRefusal struct {
+	UnavailableStorages  []string            `json:"unavailable_storages"`
+	UnavailableResources []string            `json:"unavailable-resources"`
+	BlockingHAResources  []MigrateBlockingHA `json:"blocking-ha-resources"`
+	// GuestIdentityUnsupported (PVE 9.3): the node's version would drop the
+	// guest's uid.
+	GuestIdentityUnsupported *MigrateIdentityRefusal `json:"guest-identity-unsupported"`
+}
+
+// MigrateBlockingHA is an HA resource that keeps the guest off a node; Cause is
+// node-affinity or resource-affinity.
+type MigrateBlockingHA struct {
+	SID   string `json:"sid"`
+	Cause string `json:"cause"`
+}
+
+// MigrateIdentityRefusal is the version a node reports and the one the guest's
+// identity needs.
+type MigrateIdentityRefusal struct {
+	Version         string `json:"version"`
+	RequiredVersion string `json:"required-version"`
 }
 
 // MigrateLocalDisk is one of MigratePreconditions.LocalDisks.

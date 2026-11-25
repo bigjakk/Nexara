@@ -29,6 +29,25 @@ func (c *Client) GetNodeStatus(ctx context.Context, node string) (*NodeStatus, e
 	return &status, nil
 }
 
+// NodeVersions reads the pve-manager version each node runs now, from GET
+// /nodes/{node}/version (open to any token). Nexara's stored version lags an
+// upgrade until the next sync; a node that does not answer is "", unknown.
+func (c *Client) NodeVersions(ctx context.Context, nodes []string) map[string]string {
+	out := make(map[string]string, len(nodes))
+	for _, node := range nodes {
+		if _, done := out[node]; done || validateNodeName(node) != nil {
+			continue
+		}
+		var v Version
+		if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/version", &v); err != nil {
+			out[node] = ""
+			continue
+		}
+		out[node] = v.Version
+	}
+	return out
+}
+
 // GetNodeRRDData returns the node's RRD steps over timeframe ("hour", "day",
 // ...), consolidated with cf ("AVERAGE" or "MAX"). The API node answers from
 // its own rrdcached, which holds every node's RRD, so the call is not proxied.

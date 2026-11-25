@@ -629,8 +629,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Method: fiber.MethodGet,
 		Path:   clusterScope + "/vms/:vm_id/migrate",
 		Description: "Read what a migration of the VM would meet, from Proxmox's migration preconditions: " +
-			"whether it runs, its volumes on storage that is not shared, and whether a migration now moves " +
-			"local disks.",
+			"whether it runs, its volumes on storage that is not shared, whether a migration now moves " +
+			"local disks, and why each node Proxmox refuses is refused.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),

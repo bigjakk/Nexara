@@ -33,6 +33,7 @@
   "drsHeldNode": "{{node}} booted {{uptime}} ago, so DRS leaves it alone until its {{holdoff}}-minute hold-off ends.",
   "drsLocalDiskVMs_one": "VM {{vmids}} has local disks, so DRS leaves it where it is: it does not copy disks to balance load.",
   "drsLocalDiskVMs_other": "VMs {{vmids}} have local disks, so DRS leaves them where they are: it does not copy disks to balance load.",
+  "drsIdentityRefusedNode": "{{node}} runs Proxmox VE {{version}}, so DRS moves no guest onto it from a node on {{required}} or later, which would drop the guest's identity.",
   "drsSaveAction": "Saving the DRS configuration",
   "drsEvaluateAction": "Evaluating DRS",
   "drsRulesTable": {

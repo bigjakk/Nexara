@@ -156,6 +156,17 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		}),
 		Handler: h.MigrateContainer,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   containerScope + "/:ct_id/migrate",
+		Description: "Read what a migration of the container would meet, from Proxmox's migration " +
+			"preconditions: whether it runs and why each node Proxmox refuses is refused. Proxmox VE 9.0 " +
+			"or later: an older node has no such route, and this answers 502 with Proxmox's message.",
+		Group:       "Containers",
+		Permissions: clusterCheck("view", "container"),
+		Parameters:  ctParams(nil),
+		Handler:     h.GetCTMigratePreconditions,
+	})
 
 	// ── Configuration ─────────────────────────────────────────────────
 	reg.Register(Endpoint{

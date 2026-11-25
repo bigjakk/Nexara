@@ -45,7 +45,27 @@ const (
 	// (qemu-server 9.2.19). pve-manager 9.2.33 is the first to depend on a
 	// qemu-server that has it; a 9.2.32 node's API lacks it.
 	CapNodeMigrateSkipConfigCheck = "9.2.33"
+	// CapNodeGuestIdentity — the first pve-manager that keeps a guest's identity
+	// (pve-guest-common GuestIdentity MIN_PVE_MANAGER_VERSION). A source from
+	// it on refuses to move a guest with a uid to an older node.
+	CapNodeGuestIdentity = "9.2.33"
 )
+
+// IdentityRefusesTarget is the migration rule that needs no uid, as Proxmox's
+// bulk migrate applies it: a target known to be older than CapNodeGuestIdentity
+// is refused for the guests of a source not known to be older. A node with no
+// version is never the refused one (node_identity_unsupported).
+func IdentityRefusesTarget(sourceVersion, targetVersion string) bool {
+	if !nodeVersionKnown(targetVersion) || NodeVersionAtLeast(targetVersion, CapNodeGuestIdentity) {
+		return false
+	}
+	return !nodeVersionKnown(sourceVersion) || NodeVersionAtLeast(sourceVersion, CapNodeGuestIdentity)
+}
+
+func nodeVersionKnown(pveVersion string) bool {
+	_, _, _, ok := ParseVersion(NodeVersion(pveVersion))
+	return ok
+}
 
 // NodeVersion reduces what Nexara stores for a node, the pveversion string
 // "pve-manager/9.2.20/<build hash>", to "9.2.20". Anything else is returned

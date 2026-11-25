@@ -533,15 +533,16 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 		details, _ := json.Marshal(map[string]any{"reason": result.BlockReason})
 		AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "drs", clusterID.String(), "evaluate_blocked_native_crs", details)
 		return c.JSON(fiber.Map{
-			"blocked":          true,
-			"block_reason":     result.BlockReason,
-			"recommendations":  []any{},
-			"count":            0,
-			"node_scores":      []any{},
-			"held_nodes":       []any{},
-			"local_disk_vmids": []int{},
-			"imbalance":        0,
-			"threshold":        0,
+			"blocked":                true,
+			"block_reason":           result.BlockReason,
+			"recommendations":        []any{},
+			"count":                  0,
+			"node_scores":            []any{},
+			"held_nodes":             []any{},
+			"local_disk_vmids":       []int{},
+			"identity_refused_nodes": []any{},
+			"imbalance":              0,
+			"threshold":              0,
 		})
 	}
 
@@ -629,6 +630,13 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 	heldNodes := []heldNodeResponse{}
 	// The running VMs DRS left in place because they have local disks.
 	localDiskVMIDs := []int{}
+	// The nodes no guest moves onto from a node at 9.2.33 or later.
+	type identityRefusedResponse struct {
+		Node            string `json:"node"`
+		Version         string `json:"version"`
+		RequiredVersion string `json:"required_version"`
+	}
+	identityRefused := []identityRefusedResponse{}
 
 	// Build node scores for the response.
 	var nodeScores []nodeScoreResponse
@@ -638,6 +646,9 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 			heldNodes = append(heldNodes, heldNodeResponse{Node: h.Node, UptimeSeconds: h.UptimeSeconds, HoldoffSeconds: h.HoldoffSeconds})
 		}
 		localDiskVMIDs = append(localDiskVMIDs, result.LocalDiskVMIDs...)
+		for _, n := range result.IdentityRefusedNodes {
+			identityRefused = append(identityRefused, identityRefusedResponse{Node: n.Node, Version: n.Version, RequiredVersion: proxmox.CapNodeGuestIdentity})
+		}
 		for _, s := range result.NodeScores {
 			nodeScores = append(nodeScores, nodeScoreResponse{
 				Node:    s.Node,
@@ -658,14 +669,15 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 	h.eventPub.ClusterEvent(c.Context(), clusterID.String(), events.KindDRSAction, "drs", clusterID.String(), "evaluate_triggered")
 
 	return c.JSON(fiber.Map{
-		"blocked":          false,
-		"recommendations":  resp,
-		"count":            len(resp),
-		"node_scores":      nodeScores,
-		"held_nodes":       heldNodes,
-		"local_disk_vmids": localDiskVMIDs,
-		"imbalance":        imbalance,
-		"threshold":        threshold,
+		"blocked":                false,
+		"recommendations":        resp,
+		"count":                  len(resp),
+		"node_scores":            nodeScores,
+		"held_nodes":             heldNodes,
+		"local_disk_vmids":       localDiskVMIDs,
+		"identity_refused_nodes": identityRefused,
+		"imbalance":              imbalance,
+		"threshold":              threshold,
 		// queued=true means an evaluation was queued for the scheduler
 		// leader. It re-plans against live state before executing, so these
 		// recommendations are a snapshot, not a committed work list — the UI

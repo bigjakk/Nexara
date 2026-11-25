@@ -90,6 +90,9 @@ func unreadableNodeHandlers() map[string]http.HandlerFunc {
 		"/api2/json/nodes/pve-01/qemu/102/migrate": runningWithLocalDisks(),
 		"/api2/json/nodes/pve-02/qemu/201/migrate": runningWithLocalDisks(),
 		"/api2/json/nodes/pve-03/qemu/301/migrate": runningWithLocalDisks(),
+		node1Version:                      nodeVersion("9.3.1"),
+		node2Version:                      nodeVersion("9.3.1"),
+		"/api2/json/nodes/pve-03/version": nodeVersion("9.3.1"),
 
 		haStatusPath: func(w http.ResponseWriter, _ *http.Request) {
 			haData(w, []proxmox.HAStatusEntry{

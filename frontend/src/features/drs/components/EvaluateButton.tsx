@@ -8,7 +8,12 @@ import { usageLevel, USAGE_TEXT_CLASS } from "@/lib/usage-level";
 import { formatUptime } from "@/lib/format";
 import { useTriggerEvaluation } from "../api/drs-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import type { DRSRecommendation, HeldNode, NodeScore } from "../types/drs";
+import type {
+  DRSRecommendation,
+  HeldNode,
+  IdentityRefusedNode,
+  NodeScore,
+} from "../types/drs";
 import { Play, Loader2, AlertTriangle } from "lucide-react";
 
 interface EvaluateButtonProps {
@@ -52,6 +57,9 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
   const [nodeScores, setNodeScores] = useState<NodeScore[] | null>(null);
   const [heldNodes, setHeldNodes] = useState<HeldNode[]>([]);
   const [localDiskVMIDs, setLocalDiskVMIDs] = useState<number[]>([]);
+  const [identityRefused, setIdentityRefused] = useState<IdentityRefusedNode[]>(
+    [],
+  );
   const [imbalance, setImbalance] = useState(0);
   const [threshold, setThreshold] = useState(0);
   const [evaluated, setEvaluated] = useState(false);
@@ -72,6 +80,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
     setNodeScores(null);
     setHeldNodes([]);
     setLocalDiskVMIDs([]);
+    setIdentityRefused([]);
     setImbalance(0);
     setThreshold(0);
     setBlocked(false);
@@ -95,6 +104,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
         setNodeScores(data.node_scores);
         setHeldNodes(data.held_nodes ?? []);
         setLocalDiskVMIDs(data.local_disk_vmids ?? []);
+        setIdentityRefused(data.identity_refused_nodes ?? []);
         setImbalance(data.imbalance);
         setThreshold(data.threshold);
         setBlocked(data.blocked ?? false);
@@ -273,6 +283,17 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
                 })}
               </p>
             )}
+
+            {/* Nodes a guest on 9.2.33 or later may not move to */}
+            {identityRefused.map((n) => (
+              <p key={n.node} className="text-sm text-muted-foreground">
+                {t("drsIdentityRefusedNode", {
+                  node: n.node,
+                  version: n.version,
+                  required: n.required_version,
+                })}
+              </p>
+            ))}
 
             {/* Imbalanced but no moves help */}
             {isImbalancedNoMoves &&

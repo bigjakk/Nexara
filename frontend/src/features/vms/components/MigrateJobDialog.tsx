@@ -52,6 +52,7 @@ import {
   useMigrationJob,
 } from "@/features/migrations/api/migration-queries";
 import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
+import { refusedTargets } from "@/features/migrations/lib/migrate-refusal";
 import { useVMConfig, useContainerConfig } from "../api/vm-queries";
 import { parseDisk } from "../lib/vm-config-parsers";
 import type { TaskLogLine } from "@/features/tasks/api/tasks-queries";
@@ -149,12 +150,22 @@ export function MigrateJobDialog({
     migrationType === "cross-cluster" ? targetClusterId : clusterId;
   const { data: targetNodes } = useClusterNodes(effectiveTargetClusterId);
   const { data: sourceStorage } = useClusterStorage(clusterId);
-  // A live move of a running VM with local disks copies them, as Proxmox's
-  // Migrate window does (with-local-disks), and may send them to another storage.
+  // Proxmox's own answer to where the guest may go, read as its Migrate window
+  // does: a node it refuses is shown disabled, with its reason, and a live move
+  // of a running VM with local disks copies them (with-local-disks), maybe to
+  // another storage. Without an answer every node is offered, as before.
   const { data: preconditions } = useMigratePreconditions(
     clusterId,
     resourceId,
-    open && kind !== "ct" && migrationType === "intra-cluster",
+    kind === "ct",
+    open && migrationType === "intra-cluster",
+  );
+  const refused = useMemo(
+    () =>
+      migrationType === "intra-cluster"
+        ? refusedTargets(preconditions, kind === "ct", t)
+        : new Map<string, string>(),
+    [migrationType, preconditions, kind, t],
   );
   const movesLocalDisks =
     kind !== "ct" &&
@@ -456,7 +467,7 @@ export function MigrateJobDialog({
     let bestScore = Infinity;
 
     for (const node of availableTargetNodes) {
-      if (node.status !== "online") continue;
+      if (node.status !== "online" || refused.has(node.name)) continue;
 
       const live = nodeMetrics?.get(node.id);
       // If no live metrics, assume idle (0%) — don't penalize nodes missing metrics
@@ -475,7 +486,7 @@ export function MigrateJobDialog({
     // Fallback: just pick the first online node if no metrics
     if (bestNode === "") {
       const firstOnline = availableTargetNodes.find(
-        (n) => n.status === "online",
+        (n) => n.status === "online" && !refused.has(n.name),
       );
       if (firstOnline) bestNode = firstOnline.name;
     }
@@ -488,7 +499,14 @@ export function MigrateJobDialog({
     clusterMetrics?.nodeMetrics,
     targetNode.length,
     vmCountByNodeId,
+    refused,
   ]);
+
+  // A node picked before Proxmox's answer came in, and refused by it, is
+  // dropped, so the least loaded allowed node is picked instead.
+  useEffect(() => {
+    if (refused.has(targetNode)) setTargetNode("");
+  }, [refused, targetNode]);
 
   // Deduplicate storage pools by name
   const uniqueSourceStorage = sourceStorage
@@ -544,11 +562,12 @@ export function MigrateJobDialog({
     if (migrationMode === "both") {
       return (
         targetNode.length > 0 &&
+        !refused.has(targetNode) &&
         (perDiskStorage ? hasPerDiskSelection : targetStorage.length > 0)
       );
     }
     // Live mode
-    return targetNode.length > 0;
+    return targetNode.length > 0 && !refused.has(targetNode);
   })();
 
   // A format only makes sense when every disk lands on one known storage, so
@@ -707,6 +726,7 @@ export function MigrateJobDialog({
                   </SelectTrigger>
                   <SelectContent>
                     {availableTargetNodes?.map((n) => {
+                      const refusal = refused.get(n.name);
                       const live = clusterMetrics?.nodeMetrics.get(n.id);
                       const cpuLabel = live
                         ? `${String(Math.round(live.cpuPercent))}%`
@@ -715,7 +735,11 @@ export function MigrateJobDialog({
                         ? `${String(Math.round(live.memPercent))}%`
                         : null;
                       return (
-                        <SelectItem key={n.id} value={n.name}>
+                        <SelectItem
+                          key={n.id}
+                          value={n.name}
+                          disabled={refusal !== undefined}
+                        >
                           <span className="flex items-baseline gap-2">
                             {n.name}
                             {n.status !== "online" && (
@@ -723,10 +747,17 @@ export function MigrateJobDialog({
                                 ({n.status})
                               </span>
                             )}
-                            {cpuLabel && memLabel && (
+                            {refusal !== undefined ? (
                               <span className="text-xs text-muted-foreground">
-                                CPU {cpuLabel} · Mem {memLabel}
+                                {refusal}
                               </span>
+                            ) : (
+                              cpuLabel &&
+                              memLabel && (
+                                <span className="text-xs text-muted-foreground">
+                                  CPU {cpuLabel} · Mem {memLabel}
+                                </span>
+                              )
                             )}
                           </span>
                         </SelectItem>

@@ -91,6 +91,8 @@ func TestEvacuate_LocalDiskMigrationOption(t *testing.T) {
 				"GET /nodes/pve-02/lxc":               `{"data":[]}`,
 				"GET /nodes/pve-01/qemu/101/migrate":  runningWithLocalDisk,
 				"POST /nodes/pve-01/qemu/101/migrate": `{"data":"` + migrateUPID + `"}`,
+				"GET /nodes/pve-01/version":           `{"data":{"version":"9.3.1","release":"9.3","repoid":"0123abcd"}}`,
+				"GET /nodes/pve-02/version":           `{"data":{"version":"9.3.1","release":"9.3","repoid":"0123abcd"}}`,
 			}}
 			path := clusterScope + "/nodes/:node_name/evacuate"
 			app, _ := newPVEAppAs(t, stub.pve(), grantsOf("manage:node"), fiber.MethodPost, path,
@@ -108,25 +110,78 @@ func TestEvacuate_LocalDiskMigrationOption(t *testing.T) {
 	}
 }
 
-// The Migrate dialog asks this before it offers a target storage.
-func TestVMMigratePreconditionsRoute(t *testing.T) {
+// The Migrate dialog asks this when it opens: whether a live move copies local
+// disks, and why each node Proxmox refuses is refused, in Nexara's spelling.
+func TestMigratePreconditionsRoutes(t *testing.T) {
 	t.Parallel()
-	stub := &pve93Stub{answers: map[string]string{"GET /nodes/pve-01/qemu/101/migrate": runningWithLocalDisk}}
-	path := clusterScope + "/vms/:vm_id/migrate"
-	app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("view:vm"), fiber.MethodGet, path,
-		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
-			return handlers.NewVMHandler(q, backupRunEncKey, nil).GetVMMigratePreconditions
+	const identity = `"guest-identity-unsupported":{"version":"9.2.32","required-version":"9.2.33"}`
+	for _, tt := range []struct {
+		name, path, proxmox, answer, grant, lookup string
+		handler                                    func(*db.Queries) func(fiber.Ctx, *apischema.Params) error
+	}{
+		{"VM", clusterScope + "/vms/:vm_id/migrate", "GET /nodes/pve-01/qemu/101/migrate",
+			`{"data":{"running":1,"local_disks":[{"volid":"store01:vm-101-disk-0","cdrom":0,"is_unused":0}],` +
+				`"allowed_nodes":["pve-03"],"not_allowed_nodes":{"pve-02":{` + identity +
+				`,"blocking-ha-resources":[{"sid":"vm:102","cause":"resource-affinity"}]},"pve-03":{}}}}`,
+			"view:vm", "GetVM",
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewVMHandler(q, backupRunEncKey, nil).GetVMMigratePreconditions
+			}},
+		{"container", containerScope + "/:ct_id/migrate", "GET /nodes/pve-01/lxc/101/migrate",
+			`{"data":{"running":1,"not-allowed-nodes":{"pve-02":{` + identity + `}}}}`,
+			"view:container", "GetContainer",
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewContainerHandler(q, backupRunEncKey, nil).GetCTMigratePreconditions
+			}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{tt.proxmox: tt.answer}}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(tt.grant), fiber.MethodGet, tt.path, tt.handler)
+			cluster, node := uuid.MustParse(testClusterID), uuid.New()
+			dbtx.lookups = map[string]any{
+				tt.lookup:    db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101},
+				"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+				"GetCluster": db.Cluster{ID: cluster},
+			}
+			target := strings.NewReplacer(":vm_id", testVMID, ":ct_id", testVMID).Replace(backupRoute(tt.path))
+			status, body := sendAs(t, app, http.MethodGet, target, "")
+			want := map[string]string{
+				"VM": `{"running":true,"local_disks":[{"volid":"store01:vm-101-disk-0","cdrom":false,"unused":false}],` +
+					`"moves_local_disks":true,"not_allowed_nodes":{"pve-02":{"blocking_ha_resources":` +
+					`[{"sid":"vm:102","cause":"resource-affinity"}],"guest_identity_unsupported":` +
+					`{"version":"9.2.32","required_version":"9.2.33"}}}}`,
+				"container": `{"running":true,"local_disks":[],"moves_local_disks":false,"not_allowed_nodes":` +
+					`{"pve-02":{"guest_identity_unsupported":{"version":"9.2.32","required_version":"9.2.33"}}}}`,
+			}[tt.name]
+			if status != http.StatusOK || strings.TrimSpace(string(body)) != want {
+				t.Errorf("answered %d %s, want 200 %s", status, body, want)
+			}
 		})
-	cluster, node := uuid.MustParse(testClusterID), uuid.New()
-	dbtx.lookups = map[string]any{
-		"GetVM":      db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101},
-		"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
-		"GetCluster": db.Cluster{ID: cluster},
 	}
-	status, body := sendAs(t, app, http.MethodGet, strings.Replace(backupRoute(path), ":vm_id", testVMID, 1), "")
-	const want = `{"running":true,"local_disks":[{"volid":"store01:vm-101-disk-0","cdrom":false,"unused":false}],` +
-		`"moves_local_disks":true}`
-	if status != http.StatusOK || strings.TrimSpace(string(body)) != want {
-		t.Errorf("answered %d %s, want 200 %s", status, body, want)
+}
+
+// An explicit Evacuate target the source would refuse for a guest with a uid is
+// refused once, saying why, before anything is sent.
+func TestEvacuate_RefusesATargetThatWouldDropTheGuestsIdentity(t *testing.T) {
+	t.Parallel()
+	stub := &pve93Stub{answers: map[string]string{
+		"GET /nodes":                `{"data":[{"node":"pve-01","status":"online"},{"node":"pve-02","status":"online"}]}`,
+		"GET /nodes/pve-01/qemu":    `{"data":[{"vmid":101,"name":"linux01","status":"running"}]}`,
+		"GET /nodes/pve-01/lxc":     `{"data":[]}`,
+		"GET /nodes/pve-02/qemu":    `{"data":[]}`,
+		"GET /nodes/pve-02/lxc":     `{"data":[]}`,
+		"GET /nodes/pve-01/version": `{"data":{"version":"9.3.1","release":"9.3","repoid":"0123abcd"}}`,
+		"GET /nodes/pve-02/version": `{"data":{"version":"9.2.32","release":"9.2","repoid":"0123abcd"}}`,
+	}}
+	path := clusterScope + "/nodes/:node_name/evacuate"
+	app, _ := newPVEAppAs(t, stub.pve(), grantsOf("manage:node"), fiber.MethodPost, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewNodeHandler(q, backupRunEncKey, nil).EvacuateNode
+		})
+	status, body := sendAs(t, app, http.MethodPost, strings.Replace(backupRoute(path), ":node_name", "pve-01", 1),
+		`{"target_node":"pve-02"}`)
+	if status != http.StatusBadRequest || !strings.Contains(string(body), "pve-02 runs Proxmox VE 9.2.32") || len(stub.sent()) != 0 {
+		t.Errorf("answered %d %s after sending %v; want 400 naming pve-02's version, nothing sent", status, body, stub.sent())
 	}
 }

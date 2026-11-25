@@ -255,6 +255,23 @@ func (h *ContainerHandler) MigrateContainer(c fiber.Ctx, p *apischema.Params) er
 	})
 }
 
+// GetCTMigratePreconditions handles GET /api/v1/clusters/:cluster_id/containers/:ct_id/migrate.
+func (h *ContainerHandler) GetCTMigratePreconditions(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, ctID, err := containerIDs(p)
+	if err != nil {
+		return err
+	}
+	ct, node, _, pxClient, err := h.resolveCT(c, clusterID, ctID)
+	if err != nil {
+		return err
+	}
+	pre, err := pxClient.GetCTMigratePreconditions(c.Context(), node.Name, int(ct.Vmid))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(toMigratePreconditionsResponse(pre))
+}
+
 // ConvertToTemplate handles POST /api/v1/clusters/:cluster_id/containers/:ct_id/convert-to-template.
 // This converts a stopped container to a template. The operation is irreversible in Proxmox.
 func (h *ContainerHandler) ConvertToTemplate(c fiber.Ctx, p *apischema.Params) error {

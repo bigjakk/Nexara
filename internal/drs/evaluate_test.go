@@ -56,6 +56,8 @@ const (
 	node1TasksPath  = "/api2/json/nodes/pve-01/tasks"
 	node1VMCfgPath  = "/api2/json/nodes/pve-01/qemu/101/config"
 	node1VMMigrate  = "/api2/json/nodes/pve-01/qemu/101/migrate"
+	node1Version    = "/api2/json/nodes/pve-01/version"
+	node2Version    = "/api2/json/nodes/pve-02/version"
 	node2QemuPath   = "/api2/json/nodes/pve-02/qemu"
 	node2LxcPath    = "/api2/json/nodes/pve-02/lxc"
 	node2TasksPath  = "/api2/json/nodes/pve-02/tasks"
@@ -92,8 +94,11 @@ func evaluateHandlers() map[string]http.HandlerFunc {
 		node1VMCfgPath: func(w http.ResponseWriter, _ *http.Request) {
 			haData(w, proxmox.VMConfig{})
 		},
-		// pinLocalDiskGuests reads every movable VM's migration preconditions.
+		// pinLocalDiskGuests reads every movable VM's migration preconditions,
+		// and the identity rule each node's version.
 		node1VMMigrate: runningWithLocalDisks(),
+		node1Version:   nodeVersion("9.3.1"),
+		node2Version:   nodeVersion("9.3.1"),
 		node1LxcPath:   empty,
 		node1TasksPath: empty,
 		node2QemuPath:  empty,
@@ -125,6 +130,13 @@ func runningWithLocalDisks(volids ...string) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, _ *http.Request) {
 		haData(w, map[string]any{"running": 1, "local_disks": disks, "local_resources": []string{}})
+	}
+}
+
+// nodeVersion answers GET /nodes/{node}/version as pve-manager does.
+func nodeVersion(version string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		haData(w, map[string]string{"version": version, "release": version[:3], "repoid": "0123abcd"})
 	}
 }
 

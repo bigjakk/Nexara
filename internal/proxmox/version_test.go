@@ -79,3 +79,28 @@ func TestNodeVersionAtLeast(t *testing.T) {
 		}
 	}
 }
+
+// The rule Proxmox's bulk migrate applies without a uid: a target known to be
+// older than 9.2.33 is refused unless the source is known to be older too.
+func TestIdentityRefusesTarget(t *testing.T) {
+	t.Parallel()
+	const (
+		old = "pve-manager/9.2.32/0123abcd"
+		now = "pve-manager/9.3.1/0123abcd"
+	)
+	for _, tt := range []struct {
+		name, source, target string
+		want                 bool
+	}{
+		{"new source, old target", now, old, true},
+		{"old source, old target", old, old, false},
+		{"old source, new target", old, now, false},
+		{"new source, new target", now, "pve-manager/9.2.33/0123abcd", false},
+		{"unknown source, old target", "", old, true},
+		{"new source, unknown target", now, "", false},
+	} {
+		if got := IdentityRefusesTarget(tt.source, tt.target); got != tt.want {
+			t.Errorf("%s: IdentityRefusesTarget(%q, %q) = %v, want %v", tt.name, tt.source, tt.target, got, tt.want)
+		}
+	}
+}

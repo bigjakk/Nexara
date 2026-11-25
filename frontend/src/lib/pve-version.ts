@@ -104,9 +104,29 @@ export const PVE_NODE_FEATURES = {
    */
   BACKUP_NOTIFY_NONE: "9.2.27",
   /**
-   * Guest identity: a restore over a guest whose uid differs from the
-   * backup's needs allow-identity-mismatch, which older nodes refuse
-   * (pve-guest-common GuestIdentity.pm MIN_PVE_MANAGER_VERSION): 9.2.33.
+   * Guest identity (pve-guest-common GuestIdentity.pm MIN_PVE_MANAGER_VERSION):
+   * 9.2.33, shipped as 9.3. A restore over a guest whose uid differs from the
+   * backup's needs allow-identity-mismatch, which older nodes refuse, and a
+   * guest with a uid cannot migrate to an older node.
    */
   GUEST_IDENTITY: "9.2.33",
 } as const;
+
+/**
+ * identityRefusesTarget is the migration rule that needs no uid, as Proxmox's
+ * bulk migrate applies it: a target known to run a pve-manager older than
+ * GUEST_IDENTITY is refused for the guests of a source not known to be older,
+ * which would refuse such a target for a guest with a uid. A node with no
+ * version is never the refused one. internal/proxmox IdentityRefusesTarget is
+ * the same rule.
+ */
+export function identityRefusesTarget(
+  sourcePveVersion: string,
+  targetPveVersion: string,
+): boolean {
+  const floor = PVE_NODE_FEATURES.GUEST_IDENTITY;
+  const target = nodePVEVersion(targetPveVersion);
+  if (!isPVEVersionKnown(target) || isPVEAtLeast(target, floor)) return false;
+  const source = nodePVEVersion(sourcePveVersion);
+  return !isPVEVersionKnown(source) || isPVEAtLeast(source, floor);
+}

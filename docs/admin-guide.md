@@ -246,9 +246,13 @@ A VM's button opens VNC, and a container's **Attach** is its VNC terminal. The `
 2. Under **Options**, set **Live migration** (for a container, a restart migration), **Bandwidth limit (KiB/s)**, **Format** where the target allows a choice, and **Delete source after migration**, which is on for a storage move and off across clusters, where it destroys the source
 3. Click **Run pre-flight checks**, then **Execute migration**. A failed check blocks it; a warning does not
 
+When it opens, the dialog asks Proxmox where a guest can go within its cluster. A node Proxmox refuses is shown disabled with Proxmox's reason: an HA rule, mapped resources it lacks, for a stopped VM a storage it lacks, or, on Proxmox VE 9.3, a version that would drop the guest's identity. If Proxmox cannot be asked, every node is offered as before.
+
 The bulk toolbar's dialog asks the same questions for every selected guest at once, except that a storage move sends every disk to one **Target storage**. It has no **Target VMID**, and starts every guest that passed with one **Execute *n* migrations** button.
 
 For an HA-managed guest, Proxmox only queues the migration with the HA manager. The job follows the migration the HA manager starts and ends as that does; if the HA manager starts none within two minutes, the job fails as not moved, and the HA log on the source node says why. A stopped HA guest is handed to the HA manager to move offline, and when that cannot run it stays where it is, so both migrate dialogs warn about one and execute only after **Execute migration anyway**; to move it now, start it and migrate it live.
+
+The bulk dialog cannot ask Proxmox per guest, so in a cluster partly upgraded to Proxmox VE 9.3 it disables a target older than 9.2.33 whenever a selected guest is on a node at 9.2.33 or later, as Proxmox's bulk migrate does: that node would refuse a guest with an identity. DRS, Node Evacuate and rolling updates follow the same rule.
 
 Within a cluster the checks are that the target node is online and the VMID is free. Across clusters they add both clusters being Proxmox VE 7 or later, CPU compatibility (a warning) and the storage and network mappings. Nothing checks capacity.
 
@@ -912,7 +916,7 @@ The **Migrations** sub-tab of DRS shows the moves DRS proposed or carried out. A
 
 ### Guests DRS Leaves in Place
 
-DRS does not pick a guest Proxmox cannot migrate right now: one with a config lock (a backup or a snapshot, say) or with a task running on it, such as a disk move. An open console does not count. If a node's tasks cannot be read, its guests stay put until the next evaluation. Nor does it pick a running VM with local disks outside HA, as it does not copy disks to balance load; **Run evaluation** names those VMs. HA's own migration copies them, so an HA-managed VM still moves. All of these still count toward their node's load and toward rules.
+DRS does not pick a guest Proxmox cannot migrate right now: one with a config lock (a backup or a snapshot, say) or with a task running on it, such as a disk move. An open console does not count. If a node's tasks cannot be read, its guests stay put until the next evaluation. Nor does it pick a running VM with local disks outside HA, as it does not copy disks to balance load; **Run evaluation** names those VMs. HA's own migration copies them, so an HA-managed VM still moves. In a cluster partly upgraded to Proxmox VE 9.3 it moves no guest from a node at 9.2.33 or later onto an older node, which would refuse a guest with an identity, and **Run evaluation** names such nodes. All of these still count toward their node's load and toward rules.
 
 DRS also leaves a whole node alone for the **Hold-off after a node boots** (10 minutes by default) after it boots, so a cluster started from cold is not rebalanced while its guests are still starting. It moves no guest onto that node or off it; the node still counts in the scores and the variance, and its guests still count toward rules. It goes by the uptime Proxmox reports for the node, and a node with no uptime reading is not held. **Run evaluation** names each node it left alone and when it booted. A manual migrate is not affected.
 
@@ -1954,12 +1958,12 @@ A cluster has one active job at a time, and any failed node fails the job; a nod
 
 Each node goes through these steps:
 
-1. **Draining** — migrates guests off the node: VMs live, containers by restart. A guest with a PCI or USB device cannot migrate, so it is shut down where it is and started again afterwards
+1. **Draining** — migrates guests off the node: VMs live, containers by restart. A guest with a PCI or USB device cannot migrate, so it is shut down where it is and started again afterwards. A node at Proxmox VE 9.2.33 or later is never drained onto an older one, which would refuse a guest with an identity, and the pre-flight names a node this leaves with no target; in the usual order, an older node drained onto upgraded ones, nothing is refused
 2. **Awaiting upgrade** — manual mode only; the job holds here until you click **Confirm upgrade** for that node
 3. **Upgrading** — applies package updates (manual or automated)
 4. **Rebooting** — reboots the node when **Reboot after update** is on or a reboot is owed (see above)
 5. **Health check** — waits for the node to come back online (its API answers with an uptime that started after the reboot); on a Ceph cluster with **Wait for Ceph** on, also for Ceph to be clean (see **Ceph Clusters**)
-6. **Restoring** — migrates VMs back to the node
+6. **Restoring** — migrates VMs back to the node. A guest now on a node at 9.2.33 or later stays there if this node's upgrade left it older
 
 > **Native CRS:** if the cluster runs Proxmox VE 9.2's native CRS dynamic balancer with auto-rebalance enabled, Nexara pauses `ha-auto-rebalance` for the duration of the job — so the balancer can't move guests back onto a node being drained — and restores it when the job finishes or fails.
 

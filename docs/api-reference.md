@@ -1105,7 +1105,7 @@ leaves provenance intact.
 | POST | `/clusters/:id/nodes/:node/shutdown` | Shut down a node |
 | POST | `/clusters/:id/nodes/:node/reboot` | Reboot a node |
 | POST | `/clusters/:id/nodes/:node/maintenance` | Enter/exit HA node maintenance (through Proxmox's API on PVE 9.3, where the token needs `Sys.Modify` on `/`; an older cluster, or a token without it, needs the cluster's SSH credentials) |
-| POST | `/clusters/:id/nodes/:node/evacuate` | Migrate all guests off a node. `with_local_disks` (default `true`): a running VM's local disks move with it, as in Proxmox's bulk migrate; `false` leaves such a VM where it is, its result saying why |
+| POST | `/clusters/:id/nodes/:node/evacuate` | Migrate all guests off a node. `with_local_disks` (default `true`): a running VM's local disks move with it, as in Proxmox's bulk migrate; `false` leaves such a VM where it is, its result saying why. A target node older than Proxmox VE 9.2.33 is refused for the guests of a source at 9.2.33 or later, as in Proxmox's bulk migrate: a `target_node` so refused answers `400`, and `message` names the nodes left out |
 | GET | `/clusters/:id/nodes/:node/services` | List node services |
 | POST | `/clusters/:id/nodes/:node/services/:service/:action` | Start/stop/restart a node service |
 | GET | `/clusters/:id/nodes/:node/syslog` | Read node syslog over a time window |
@@ -1269,7 +1269,7 @@ permission, and nothing is asked of Proxmox.
 | POST | `/clusters/:id/vms/:vm_id/convert-to-template` | Convert VM to template |
 | POST | `/clusters/:id/vms/:vm_id/clone-to-template` | Clone VM as template |
 | POST | `/clusters/:id/vms/:vm_id/migrate` | Migrate VM to another node. A running VM's local disks move with it (`with-local-disks`), to `target_storage` when given, else each to a storage of the same name. `skip_config_check` (Proxmox VE 9.2.33 or newer on the source node) and `with_conntrack_state` (9.0 or newer on both nodes) are sent only when set; on an older node they answer `400` |
-| GET | `/clusters/:id/vms/:vm_id/migrate` | What a migration of the VM would meet, from Proxmox's migration preconditions: `running`, `local_disks[]` (`volid`, `cdrom`, `unused`: its volumes on storage that is not shared) and `moves_local_disks` (a migration now copies them) |
+| GET | `/clusters/:id/vms/:vm_id/migrate` | What a migration of the VM would meet, from Proxmox's migration preconditions: `running`, `local_disks[]` (`volid`, `cdrom`, `unused`: its volumes on storage that is not shared), `moves_local_disks` (a migration now copies them) and `not_allowed_nodes`, per node the reasons Proxmox gives: `unavailable_storages`, `unavailable_resources`, `blocking_ha_resources[]` (`sid`, `cause`) and, on Proxmox VE 9.3, `guest_identity_unsupported` (`version`, `required_version`) |
 | DELETE | `/clusters/:id/vms/:vm_id` | Destroy a VM. Optional query flags `purge` (also remove it from replication, HA and backup jobs) and `destroy_unreferenced_disks`, both off by default. The audit row records the flags. Its audit row lists in `volumes` the storage volumes its config held that it owned, which Proxmox frees with it (read before the destroy; `volumes_unknown: true` when the config could not be read) |
 | GET | `/clusters/:id/vms/:vm_id/snapshot-capability` | Check whether the guest can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |
 | GET | `/clusters/:id/vms/:vm_id/snapshots` | List VM snapshots |
@@ -1312,6 +1312,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | POST | `/clusters/:id/containers/:ct_id/convert-to-template` | Convert to template |
 | POST | `/clusters/:id/containers/:ct_id/clone-to-template` | Clone as template. Takes the same optional `snapname` as a clone |
 | POST | `/clusters/:id/containers/:ct_id/migrate` | Migrate container |
+| GET | `/clusters/:id/containers/:ct_id/migrate` | What a migration of the container would meet, as for a VM: `running` and `not_allowed_nodes` (`blocking_ha_resources`, `guest_identity_unsupported`). Proxmox VE 9.0 or later: an older node has no such route, and this answers `502` with Proxmox's message |
 | DELETE | `/clusters/:id/containers/:ct_id` | Destroy a container; takes the same `purge` and `destroy_unreferenced_disks` flags as a VM destroy. Its audit row lists its own volumes in `volumes`, as a VM destroy does |
 | GET | `/clusters/:id/containers/:ct_id/snapshot-capability` | Check whether the container can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |
 | GET | `/clusters/:id/containers/:ct_id/snapshots` | List snapshots |
@@ -2206,7 +2207,7 @@ Failed notification deliveries land here for inspection, retry, or dismissal.
 | GET | `/clusters/:id/drs/rules` | List DRS rules |
 | POST | `/clusters/:id/drs/rules` | Create DRS rule. `enabled` omitted creates it enabled |
 | DELETE | `/clusters/:id/drs/rules/:rule_id` | Delete DRS rule |
-| POST | `/clusters/:id/drs/evaluate` | Trigger DRS evaluation. The answer's `held_nodes[]` (`node`, `uptime_seconds`, `holdoff_seconds`) names the nodes left alone because they booted within the hold-off, and `local_disk_vmids[]` the running VMs left in place because they have local disks |
+| POST | `/clusters/:id/drs/evaluate` | Trigger DRS evaluation. The answer's `held_nodes[]` (`node`, `uptime_seconds`, `holdoff_seconds`) names the nodes left alone because they booted within the hold-off, `local_disk_vmids[]` the running VMs left in place because they have local disks, and `identity_refused_nodes[]` (`node`, `version`, `required_version`) the nodes no guest moves onto from a node at 9.2.33 or later |
 | GET | `/clusters/:id/drs/history` | List DRS evaluation history |
 | GET | `/clusters/:id/drs/ha-rules` | List HA-aware DRS rules |
 | POST | `/clusters/:id/drs/ha-rules` | Create HA-aware DRS rule. `400` on a cluster older than Proxmox VE 9.0, which has no HA rules |

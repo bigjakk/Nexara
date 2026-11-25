@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -132,8 +133,13 @@ func AnalyzeHAConstraints(
 		}
 	}
 
+	// The drain's identity rule (drainTargets), from each node's version now. A
+	// node this job drains earlier is upgraded before a later one drains, so its
+	// version now says nothing about it then.
+	versions := client.NodeVersions(ctx, onlineNames)
+
 	// Analyze each node being drained.
-	for _, drainNode := range nodesToDrain {
+	for i, drainNode := range nodesToDrain {
 		guests, ok := nodeWorkloads[drainNode]
 		if !ok || len(guests) == 0 {
 			continue
@@ -165,6 +171,25 @@ func AnalyzeHAConstraints(
 			report.HasErrors = true
 			continue
 		}
+
+		atDrain := maps.Clone(versions)
+		for _, earlier := range nodesToDrain[:i] {
+			atDrain[earlier] = ""
+		}
+		kept, refused := identityFilter(atDrain, drainNode, targets)
+		if len(kept) == 0 {
+			report.Conflicts = append(report.Conflicts, HAConflict{
+				Source:   "cluster",
+				RuleName: "no_targets",
+				Type:     "no_available_nodes",
+				Severity: "error",
+				Message:  fmt.Sprintf("No available target nodes when draining %s: %s", drainNode, IdentityRefusals(refused)),
+				Node:     drainNode,
+			})
+			report.HasErrors = true
+			continue
+		}
+		targets = kept
 
 		for _, guest := range guests {
 			sid := guestSID(guest)

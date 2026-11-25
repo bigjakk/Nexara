@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  identityRefusesTarget,
   isNodePVEAtLeast,
   isPVEAtLeast,
   isPVEVersionKnown,
@@ -89,5 +90,22 @@ describe("isNodePVEAtLeast", () => {
       false,
     );
     expect(isNodePVEAtLeast(`pve-manager/${from}/0123abcd`, floor)).toBe(true);
+  });
+});
+
+// The Go rule's table (TestIdentityRefusesTarget): a target known to be older
+// than 9.2.33 is refused unless the source is known to be older too.
+describe("identityRefusesTarget", () => {
+  const old = "pve-manager/9.2.32/0123abcd";
+  const now = "pve-manager/9.3.1/0123abcd";
+  it.each([
+    ["new source, old target", now, old, true],
+    ["old source, old target", old, old, false],
+    ["old source, new target", old, now, false],
+    ["new source, new target", now, "pve-manager/9.2.33/0123abcd", false],
+    ["unknown source, old target", "", old, true],
+    ["new source, unknown target", now, "", false],
+  ] as const)("%s: %s", (_name, source, target, refused) => {
+    expect(identityRefusesTarget(source, target)).toBe(refused);
   });
 });

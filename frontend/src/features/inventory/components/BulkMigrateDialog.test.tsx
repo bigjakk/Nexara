@@ -40,6 +40,7 @@ const NODES = ["pve-01", "pve-02"].map((name, i) => ({
   cluster_id: CLUSTER,
   name,
   status: "online",
+  pve_version: "", // as the API sends a node it has not read yet
 }));
 
 const ROWS = [
@@ -187,5 +188,53 @@ describe("BulkMigrateDialog, a stopped HA guest", () => {
     expect(
       await screen.findByRole("button", { name: "Execute 1 migration anyway" }),
     ).toBeEnabled();
+  });
+});
+
+describe("BulkMigrateDialog, a partly upgraded cluster", () => {
+  // As in Proxmox's bulk migrate, a node older than 9.2.33 is refused for a
+  // selection with a guest on a node at 9.2.33 or later: offered disabled, with
+  // why, and not picked.
+  it("disables a target older than the selection's source needs", async () => {
+    // The older node first, where the least-loaded pick would land on it.
+    const nodes = [
+      ["pve-02", "pve-manager/9.2.32/0123abcd"],
+      ["pve-01", "pve-manager/9.3.1/0123abcd"],
+    ].map(([name, pve_version], i) => ({
+      id: `node-0${String(i + 1)}`,
+      cluster_id: CLUSTER,
+      name,
+      status: "online",
+      pve_version,
+    }));
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/nodes`] = () =>
+      json({ items: nodes, total: nodes.length });
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BulkMigrateDialog
+          open
+          onOpenChange={() => undefined}
+          rows={ROWS}
+          onComplete={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+
+    // The target node's select is the one showing the node it picked.
+    const picked = await waitFor(() => {
+      const trigger = screen
+        .getAllByRole("combobox")
+        .find((c) => c.textContent.includes("pve-01"));
+      expect(trigger).toBeDefined();
+      return trigger as HTMLElement;
+    });
+    await user.click(picked);
+    const refused = await screen.findByRole("option", { name: /pve-02/ });
+    expect(refused).toHaveAttribute("aria-disabled", "true");
+    expect(refused).toHaveTextContent(
+      "runs Proxmox VE 9.2.32; guests on pve-01 need 9.2.33 or later",
+    );
   });
 });

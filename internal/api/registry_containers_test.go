@@ -20,7 +20,7 @@ import (
 // containerRouteCount is how many endpoints registerContainerEndpoints
 // declares. See vmRouteCount in registry_vms_test.go for why the registry
 // total is a sum of per-domain constants rather than one number.
-const containerRouteCount = 18
+const containerRouteCount = 19
 
 const testCTID = "8a1d2ab3-3f0e-4b4c-9f8a-000000000002"
 
@@ -53,6 +53,7 @@ var containerLegacyPermissions = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/containers/:ct_id/convert-to-template":           "manage:container",
 	"POST /api/v1/clusters/:cluster_id/containers/:ct_id/clone-to-template":             "manage:container",
 	"POST /api/v1/clusters/:cluster_id/containers/:ct_id/migrate":                       "execute:container",
+	"GET /api/v1/clusters/:cluster_id/containers/:ct_id/migrate":                        "view:container",
 	"GET /api/v1/clusters/:cluster_id/containers/:ct_id/config":                         "view:container",
 	"PUT /api/v1/clusters/:cluster_id/containers/:ct_id/config":                         "manage:container",
 	"GET /api/v1/clusters/:cluster_id/containers/:ct_id/snapshot-capability":            "view:container",

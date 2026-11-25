@@ -897,12 +897,23 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 			candidates = append(candidates, cn.Node)
 		}
 	}
+	// A source on Proxmox VE 9.2.33 or later refuses an older target for a guest
+	// with a uid. Which guests have one is not known here, so, as Proxmox's bulk
+	// migrate does, such a target is refused for all of them, once.
+	candidates, refused := rolling.IdentityTargets(ctx, pxClient, nodeName, candidates)
 	if len(candidates) == 0 {
-		return fiber.NewError(fiber.StatusBadRequest, "No available target nodes in the cluster")
+		msg := "No available target nodes in the cluster"
+		if len(refused) > 0 {
+			msg += ": " + rolling.IdentityRefusals(refused)
+		}
+		return fiber.NewError(fiber.StatusBadRequest, msg)
 	}
 
 	// If a single target is specified, skip DRS selection.
 	if requestedTarget != "" {
+		if why, ok := refused[requestedTarget]; ok {
+			return fiber.NewError(fiber.StatusBadRequest, fmt.Sprintf("Target node %q is not available: %s", requestedTarget, why))
+		}
 		found := false
 		for _, c := range candidates {
 			if c == requestedTarget {
@@ -1023,5 +1034,9 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 
 	details, _ := json.Marshal(migrations)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "node", nodeName, "evacuate", details)
-	return c.JSON(fiber.Map{"status": "ok", "migrations": migrations})
+	resp := fiber.Map{"status": "ok", "migrations": migrations}
+	if len(refused) > 0 {
+		resp["message"] = "Left out as targets: " + rolling.IdentityRefusals(refused)
+	}
+	return c.JSON(resp)
 }

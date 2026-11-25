@@ -309,3 +309,50 @@ describe("MigrateJobDialog, a running VM with local disks", () => {
     });
   });
 });
+
+describe("MigrateJobDialog, a node Proxmox refuses", () => {
+  // Proxmox's preconditions say why it refuses a node: the node is offered
+  // disabled with that reason, and an allowed one is picked instead.
+  it("shows the refused node disabled with Proxmox's reason", async () => {
+    const nodes = ["pve-01", "pve-02", "pve-03"].map((name, i) => ({
+      id: `node-0${String(i + 1)}`,
+      cluster_id: CLUSTER,
+      name,
+      status: "online",
+    }));
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/nodes`] = () =>
+      json({ items: nodes, total: nodes.length });
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/vms/guest-01/migrate`] =
+      () =>
+        json({
+          running: true,
+          local_disks: [],
+          moves_local_disks: false,
+          not_allowed_nodes: {
+            "pve-02": {
+              guest_identity_unsupported: {
+                version: "9.2.32",
+                required_version: "9.2.33",
+              },
+            },
+            "pve-03": {},
+          },
+        });
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(dialog("running"));
+
+    const trigger = await screen.findByRole("combobox", {
+      name: "Target node",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("pve-03");
+    });
+    await user.click(trigger);
+    const refused = await screen.findByRole("option", { name: /pve-02/ });
+    expect(refused).toHaveAttribute("aria-disabled", "true");
+    expect(refused).toHaveTextContent(
+      "runs Proxmox VE 9.2.32; this guest needs 9.2.33 or later",
+    );
+  });
+});

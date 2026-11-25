@@ -632,8 +632,9 @@ func (o *Orchestrator) startNode(ctx context.Context, client *proxmox.Client, jo
 		}
 	}
 
-	if len(targets) == 0 {
-		o.failNode(ctx, job, node, "no available target nodes for migration")
+	targets, failure := o.drainTargets(ctx, client, node.NodeName, targets)
+	if failure != "" {
+		o.failNode(ctx, job, node, failure)
 		return
 	}
 
@@ -854,8 +855,9 @@ func (o *Orchestrator) resumeDrain(ctx context.Context, client *proxmox.Client, 
 			targets = append(targets, cn.Node)
 		}
 	}
-	if len(targets) == 0 {
-		o.failNode(ctx, job, node, "resume drain — no available target nodes")
+	targets, failure := o.drainTargets(ctx, client, node.NodeName, targets)
+	if failure != "" {
+		o.failNode(ctx, job, node, "resume drain — "+failure)
 		return
 	}
 
@@ -1510,6 +1512,16 @@ func (o *Orchestrator) advanceHealthCheck(ctx context.Context, client *proxmox.C
 		return
 	}
 
+	// An upgrade that left this node below 9.2.33 cannot take back a guest from
+	// a node at 9.2.33 or later, whose migration refuses a guest with a uid.
+	online := make([]string, 0, len(clusterNodes))
+	for _, cn := range clusterNodes {
+		if cn.Status == "online" {
+			online = append(online, cn.Node)
+		}
+	}
+	versions := client.NodeVersions(ctx, online)
+
 	for _, guest := range guests {
 		if guest.Passthrough {
 			continue // Started above; passthrough guests never migrate.
@@ -1528,6 +1540,11 @@ func (o *Orchestrator) advanceHealthCheck(ctx context.Context, client *proxmox.C
 		currentNode := o.findGuestLocation(ctx, client, clusterNodes, guest, node.NodeName)
 		if currentNode == "" || currentNode == node.NodeName {
 			continue // Already on this node or not found.
+		}
+		if proxmox.IdentityRefusesTarget(versions[currentNode], versions[node.NodeName]) {
+			o.logger.Warn("not restoring guest: "+identityRefusal(node.NodeName, versions[node.NodeName], currentNode),
+				"vmid", guest.VMID, "type", guest.Type)
+			continue
 		}
 
 		params := migrateParams(job, node.NodeName, true)

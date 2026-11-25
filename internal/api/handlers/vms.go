@@ -2069,12 +2069,57 @@ type migrateLocalDiskResponse struct {
 	Unused bool   `json:"unused"`
 }
 
+type migrateBlockingHAResponse struct {
+	SID   string `json:"sid"`
+	Cause string `json:"cause"`
+}
+
+type migrateIdentityResponse struct {
+	Version         string `json:"version"`
+	RequiredVersion string `json:"required_version"`
+}
+
+// migrateNodeRefusalResponse is why Proxmox refuses one node, each reason under
+// Nexara's snake_case spelling of Proxmox's key.
+type migrateNodeRefusalResponse struct {
+	UnavailableStorages      []string                    `json:"unavailable_storages,omitempty"`
+	UnavailableResources     []string                    `json:"unavailable_resources,omitempty"`
+	BlockingHAResources      []migrateBlockingHAResponse `json:"blocking_ha_resources,omitempty"`
+	GuestIdentityUnsupported *migrateIdentityResponse    `json:"guest_identity_unsupported,omitempty"`
+}
+
 type migratePreconditionsResponse struct {
 	Running    bool                       `json:"running"`
 	LocalDisks []migrateLocalDiskResponse `json:"local_disks"`
 	// MovesLocalDisks is proxmox.MigratePreconditions.LiveLocalDisks: a migration
 	// now copies local disks, so it is sent with-local-disks.
-	MovesLocalDisks bool `json:"moves_local_disks"`
+	MovesLocalDisks bool                                  `json:"moves_local_disks"`
+	NotAllowedNodes map[string]migrateNodeRefusalResponse `json:"not_allowed_nodes"`
+}
+
+// toMigratePreconditionsResponse is the answer of the VM and the container
+// preconditions routes.
+func toMigratePreconditionsResponse(pre *proxmox.MigratePreconditions) migratePreconditionsResponse {
+	resp := migratePreconditionsResponse{
+		Running:         bool(pre.Running),
+		LocalDisks:      make([]migrateLocalDiskResponse, 0, len(pre.LocalDisks)),
+		MovesLocalDisks: pre.LiveLocalDisks(),
+		NotAllowedNodes: make(map[string]migrateNodeRefusalResponse, len(pre.NotAllowedNodes)),
+	}
+	for _, d := range pre.LocalDisks {
+		resp.LocalDisks = append(resp.LocalDisks, migrateLocalDiskResponse{VolID: d.VolID, CDROM: bool(d.CDROM), Unused: bool(d.Unused)})
+	}
+	for node, why := range pre.NotAllowedNodes {
+		r := migrateNodeRefusalResponse{UnavailableStorages: why.UnavailableStorages, UnavailableResources: why.UnavailableResources}
+		for _, ha := range why.BlockingHAResources {
+			r.BlockingHAResources = append(r.BlockingHAResources, migrateBlockingHAResponse(ha))
+		}
+		if id := why.GuestIdentityUnsupported; id != nil {
+			r.GuestIdentityUnsupported = &migrateIdentityResponse{Version: id.Version, RequiredVersion: id.RequiredVersion}
+		}
+		resp.NotAllowedNodes[node] = r
+	}
+	return resp
 }
 
 // GetVMMigratePreconditions handles GET /api/v1/clusters/:cluster_id/vms/:vm_id/migrate.
@@ -2091,15 +2136,7 @@ func (h *VMHandler) GetVMMigratePreconditions(c fiber.Ctx, p *apischema.Params) 
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	resp := migratePreconditionsResponse{
-		Running:         bool(pre.Running),
-		LocalDisks:      make([]migrateLocalDiskResponse, 0, len(pre.LocalDisks)),
-		MovesLocalDisks: pre.LiveLocalDisks(),
-	}
-	for _, d := range pre.LocalDisks {
-		resp.LocalDisks = append(resp.LocalDisks, migrateLocalDiskResponse{VolID: d.VolID, CDROM: bool(d.CDROM), Unused: bool(d.Unused)})
-	}
-	return c.JSON(resp)
+	return c.JSON(toMigratePreconditionsResponse(pre))
 }
 
 // ListNodeUSBDevices handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/hardware/usb.

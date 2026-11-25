@@ -3,6 +3,7 @@ package drs
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -183,4 +184,34 @@ func (e *Engine) haManagedGuests(ctx context.Context, client *proxmox.Client, cl
 		}
 	}
 	return managed
+}
+
+// identityRule keeps the guests of each node not known to be older than
+// proxmox.CapNodeGuestIdentity off the nodes known to be older: such a source
+// refuses them for a guest with a uid, and DRS cannot tell which guests have
+// one, so, as Proxmox's bulk migrate does, the rule holds for all of them. A
+// guest on an older node may still go anywhere. nil when no move is refused.
+func identityRule(versions map[string]string, nodeWorkloads map[string][]Workload) (*Rule, []IdentityRefusedNode) {
+	var refused []IdentityRefusedNode
+	var allowed []string
+	for _, node := range slices.Sorted(maps.Keys(versions)) {
+		// An unknown source is taken to keep identities, so this asks of the
+		// target alone.
+		if proxmox.IdentityRefusesTarget("", versions[node]) {
+			refused = append(refused, IdentityRefusedNode{Node: node, Version: proxmox.NodeVersion(versions[node])})
+		} else {
+			allowed = append(allowed, node)
+		}
+	}
+	var vmids []int
+	for _, node := range allowed {
+		for _, w := range nodeWorkloads[node] {
+			vmids = append(vmids, w.VMID)
+		}
+	}
+	if len(refused) == 0 || len(vmids) == 0 {
+		return nil, nil
+	}
+	slices.Sort(vmids)
+	return &Rule{Type: RuleTypePin, VMIDs: vmids, NodeNames: allowed, Enabled: true}, refused
 }

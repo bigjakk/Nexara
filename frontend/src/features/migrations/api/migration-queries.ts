@@ -47,19 +47,28 @@ export function useMigrationJob(id: string) {
   });
 }
 
-/** Proxmox's migration preconditions for a VM, read when the Migrate dialog opens. */
+/** Proxmox's migration preconditions for a guest, read when the Migrate dialog opens. */
 export function useMigratePreconditions(
   clusterId: string,
-  vmId: string,
+  guestId: string,
+  isContainer: boolean,
   enabled: boolean,
 ) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "vms", vmId, "migrate-preconditions"],
+    queryKey: [
+      "clusters",
+      clusterId,
+      isContainer ? "containers" : "vms",
+      guestId,
+      "migrate-preconditions",
+    ],
     queryFn: () =>
       apiClient.get<MigratePreconditions>(
-        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/migrate`,
+        isContainer
+          ? apiPath`/api/v1/clusters/${clusterId}/containers/${guestId}/migrate`
+          : apiPath`/api/v1/clusters/${clusterId}/vms/${guestId}/migrate`,
       ),
-    enabled: enabled && clusterId.length > 0 && vmId.length > 0,
+    enabled: enabled && clusterId.length > 0 && guestId.length > 0,
   });
 }
 

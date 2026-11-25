@@ -293,6 +293,26 @@ func (c *Client) GetVMMigratePreconditions(ctx context.Context, node string, vmi
 	}
 	return &pre, nil
 }
+
+// GetCTMigratePreconditions is GetVMMigratePreconditions for a container. The
+// call arrived with pve-container 6.0.8 (PVE 9.0): an older node answers 501.
+func (c *Client) GetCTMigratePreconditions(ctx context.Context, node string, vmid int) (*MigratePreconditions, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	if err := validateVMID(vmid); err != nil {
+		return nil, err
+	}
+	var raw struct {
+		Running         FlexBool        `json:"running"`
+		NotAllowedNodes MigrateRefusals `json:"not-allowed-nodes"`
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/migrate"
+	if err := c.do(ctx, path, &raw); err != nil {
+		return nil, fmt.Errorf("read migration preconditions of CT %d on %s: %w", vmid, node, err)
+	}
+	return &MigratePreconditions{Running: raw.Running, NotAllowedNodes: raw.NotAllowedNodes}, nil
+}
 func (c *Client) ResizeDisk(ctx context.Context, node string, vmid int, params DiskResizeParams) error {
 	if err := validateNodeName(node); err != nil {
 		return err

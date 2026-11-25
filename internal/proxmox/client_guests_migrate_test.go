@@ -3,6 +3,7 @@ package proxmox
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"sync"
 	"testing"
 )
@@ -89,6 +90,56 @@ func TestMigratePreconditions_LiveLocalDisks(t *testing.T) {
 			pre, err := newTestClient(t, srv.URL).GetVMMigratePreconditions(context.Background(), "pve-01", 101)
 			if err != nil || pre.LiveLocalDisks() != tt.want {
 				t.Errorf("LiveLocalDisks = %v (err %v), want %v", pre.LiveLocalDisks(), err, tt.want)
+			}
+		})
+	}
+}
+
+// Refused nodes decode as Proxmox sends them, keyed by node: a VM's under
+// not_allowed_nodes, which lists every other node and an allowed one as {}, a
+// container's under not-allowed-nodes. 9.2's schema put the reasons at the top
+// level, which names no node and is skipped; a node whose reasons do not read is
+// still refused.
+func TestMigratePreconditions_NotAllowedNodes(t *testing.T) {
+	t.Parallel()
+	const identity = `"guest-identity-unsupported":{"version":"9.2.32","required-version":"9.2.33"}`
+	for _, tt := range []struct {
+		name, kind, body string
+		want             MigrateRefusals
+	}{
+		{"VM on 9.3", "qemu", `{"running":1,"local_disks":[],"allowed_nodes":["pve-03"],"not_allowed_nodes":{` +
+			`"pve-02":{` + identity + `,"unavailable_storages":["store01"],"unavailable-resources":["hostpci0"],` +
+			`"blocking-ha-resources":[{"sid":"vm:102","cause":"resource-affinity"}]},"pve-03":{}}}`,
+			MigrateRefusals{"pve-02": {
+				UnavailableStorages:      []string{"store01"},
+				UnavailableResources:     []string{"hostpci0"},
+				BlockingHAResources:      []MigrateBlockingHA{{SID: "vm:102", Cause: "resource-affinity"}},
+				GuestIdentityUnsupported: &MigrateIdentityRefusal{Version: "9.2.32", RequiredVersion: "9.2.33"},
+			}}},
+		{"9.2 schema shape", "qemu", `{"running":0,"not_allowed_nodes":{"unavailable_storages":["store01"],` +
+			`"pve-02":{},"pve-03":{"unavailable_storages":["store01"]}}}`,
+			MigrateRefusals{"pve-03": {UnavailableStorages: []string{"store01"}}}},
+		{"unreadable reason", "qemu", `{"running":1,"not_allowed_nodes":{"pve-02":{"unavailable_storages":"store01"}}}`,
+			MigrateRefusals{"pve-02": {}}},
+		{"container", "lxc", `{"running":1,"allowed-nodes":["pve-03"],"not-allowed-nodes":{"pve-02":{` + identity + `}}}`,
+			MigrateRefusals{"pve-02": {GuestIdentityUnsupported: &MigrateIdentityRefusal{Version: "9.2.32", RequiredVersion: "9.2.33"}}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := newTestServer(t, map[string]http.HandlerFunc{
+				"/api2/json/nodes/pve-01/" + tt.kind + "/101/migrate": func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = w.Write([]byte(`{"data":` + tt.body + `}`))
+				},
+			})
+			defer srv.Close()
+			c := newTestClient(t, srv.URL)
+			get := c.GetVMMigratePreconditions
+			if tt.kind == "lxc" {
+				get = c.GetCTMigratePreconditions
+			}
+			pre, err := get(context.Background(), "pve-01", 101)
+			if err != nil || !reflect.DeepEqual(pre.NotAllowedNodes, tt.want) {
+				t.Errorf("NotAllowedNodes = %+v (err %v), want %+v", pre, err, tt.want)
 			}
 		})
 	}
