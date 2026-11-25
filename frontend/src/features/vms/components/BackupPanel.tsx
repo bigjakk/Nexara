@@ -33,8 +33,9 @@ import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
 import { describeError } from "@/lib/api-error";
 import { RestoreDialog } from "@/features/backup/components/RestoreDialog";
+import { BackupTime } from "@/features/backup/components/BackupTime";
 import type { PBSSnapshot } from "@/features/backup/types/backup";
-import { Trash2 } from "lucide-react";
+import { Lock, Trash2 } from "lucide-react";
 import { formatBytes, formatExactDateTime } from "@/lib/format";
 
 // The exact time: the Latest stat already gives its age (timeAgo).
@@ -198,9 +199,15 @@ export function BackupPanel({
                     <TableHead>Time</TableHead>
                     <TableHead className="hidden sm:table-cell">Type</TableHead>
                     <TableHead>Datastore</TableHead>
-                    <TableHead className="text-right">Size</TableHead>
-                    <TableHead>Verified</TableHead>
-                    <TableHead>Protected</TableHead>
+                    <TableHead className="hidden text-right md:table-cell">
+                      Size
+                    </TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      Verified
+                    </TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      Protected
+                    </TableHead>
                     <TableHead className="w-24">
                       <span className="sr-only">Actions</span>
                     </TableHead>
@@ -212,29 +219,41 @@ export function BackupPanel({
                       key={`${snap.backup_type}-${snap.backup_id}-${String(snap.backup_time)}`}
                       hidden={list.isHidden(i)}
                     >
-                      <TableCell className="whitespace-nowrap">
-                        <span className="tabular-nums">
-                          {formatUnixTime(snap.backup_time)}
-                        </span>
-                        <span className="ml-2 text-[12.5px] text-muted-foreground">
-                          {timeAgo(snap.backup_time)}
-                        </span>
+                      <TableCell>
+                        {/* Below md, a phone either way up, the Size, Verified
+                            and Protected columns are hidden: a lock here says a
+                            backup is protected, a badge under its datastore
+                            that it is verified. */}
+                        {snap.protected && (
+                          <Lock
+                            className="mr-1.5 inline h-3 w-3 text-muted-foreground md:hidden"
+                            aria-label="Protected"
+                          />
+                        )}
+                        <BackupTime unixSeconds={snap.backup_time} />
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground sm:table-cell">
                         {snap.backup_type.toUpperCase()}
                       </TableCell>
-                      <TableCell>{snap.datastore}</TableCell>
-                      <TableCell className="text-right font-mono text-[12.5px]">
+                      <TableCell>
+                        {snap.datastore}
+                        {snap.verified && (
+                          <div className="mt-1 md:hidden">
+                            <Badge variant="healthy">Verified</Badge>
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden text-right font-mono text-[12.5px] md:table-cell">
                         {formatBytes(snap.size)}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden md:table-cell">
                         {snap.verified ? (
                           <Badge variant="healthy">Verified</Badge>
                         ) : (
                           <span className="text-muted-foreground">No</span>
                         )}
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="hidden md:table-cell">
                         {snap.protected ? (
                           <Badge variant="outline">Protected</Badge>
                         ) : (
