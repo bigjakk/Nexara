@@ -3,6 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { grantPermissions } from "@/test/permissions";
+import { setupUser } from "@/test/user";
 import type { PVEBackupArchiveListed, PVEBackupStorage } from "../types/backup";
 import { PVEArchiveTable } from "./PVEArchiveTable";
 
@@ -90,4 +91,28 @@ it("flags an archive whose notes name another guest", async () => {
   expect(
     within(row).getByText("Notes say linux03, not linux01"),
   ).toBeInTheDocument();
+});
+
+// The archives no guest holds the VMID of are one filter away.
+it("filters to the archives no guest holds", async () => {
+  vi.mocked(apiClient.list).mockImplementation((path: string) =>
+    Promise.resolve(
+      path === "/api/v1/backup-archives"
+        ? [
+            archive("c1", "linux01"),
+            { ...archive("c1", "linux02"), guest_name: null, vmid: 131 },
+          ]
+        : [],
+    ),
+  );
+  const user = setupUser();
+  renderWithProviders(<PVEArchiveTable />);
+  await screen.findByText("linux01");
+  await user.click(
+    screen.getByRole("checkbox", {
+      name: "Only archives no guest holds (1)",
+    }),
+  );
+  expect(screen.queryByText("linux01")).not.toBeInTheDocument();
+  expect(screen.getByText("No guest holds VMID 131")).toBeInTheDocument();
 });

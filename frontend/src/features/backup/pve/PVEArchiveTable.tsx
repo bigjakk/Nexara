@@ -176,17 +176,25 @@ export function PVEArchiveTable() {
   );
   const [search, setSearch] = useState("");
   const archives = useMemo(() => data ?? [], [data]);
+  // An archive no guest holds the VMID of is a cleanup candidate, or the only
+  // copy of a guest that was deleted: one filter away.
+  const [orphansOnly, setOrphansOnly] = useState(false);
+  const orphans = useMemo(
+    () => archives.filter((a) => a.guest_name === null).length,
+    [archives],
+  );
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (q === "") return archives;
     return archives.filter(
       (a) =>
-        (a.guest_name ?? "").toLowerCase().includes(q) ||
-        String(a.vmid ?? "").includes(q) ||
-        a.notes.toLowerCase().includes(q) ||
-        a.storage.toLowerCase().includes(q),
+        (!orphansOnly || a.guest_name === null) &&
+        (q === "" ||
+          (a.guest_name ?? "").toLowerCase().includes(q) ||
+          String(a.vmid ?? "").includes(q) ||
+          a.notes.toLowerCase().includes(q) ||
+          a.storage.toLowerCase().includes(q)),
     );
-  }, [archives, search]);
+  }, [archives, search, orphansOnly]);
   const { layout, rows, toggle, directionFor } = useDataTable(
     "pve-backup-archives",
     COLUMNS,
@@ -211,7 +219,7 @@ export function PVEArchiveTable() {
       flush
       title="Archives"
       aside={
-        search.trim() === ""
+        search.trim() === "" && !orphansOnly
           ? `${String(archives.length)} listed`
           : `${String(filtered.length)} of ${String(archives.length)}`
       }
@@ -232,6 +240,18 @@ export function PVEArchiveTable() {
               className="h-8 w-60 pl-8"
             />
           </div>
+          {(orphans > 0 || orphansOnly) && (
+            <label className="flex items-center gap-1.5 text-sm">
+              <input
+                type="checkbox"
+                checked={orphansOnly}
+                onChange={(e) => {
+                  setOrphansOnly(e.target.checked);
+                }}
+              />
+              Only archives no guest holds ({orphans})
+            </label>
+          )}
           {layout.isCustomized && <ResetColumnsButton layout={layout} />}
         </>
       }
@@ -240,7 +260,7 @@ export function PVEArchiveTable() {
         <p className="px-[18px] py-6 text-center text-sm text-muted-foreground">
           {archives.length === 0
             ? "No archives on the backup storages Nexara has listed."
-            : "No archive matches the search."}
+            : "No archive matches the search and filter."}
         </p>
       ) : (
         <>
