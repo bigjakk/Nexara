@@ -252,3 +252,23 @@ func TestDeleteCephPoolRejectsPathTraversal(t *testing.T) {
 		})
 	}
 }
+
+// PVE's /ceph/rules returns only {name}; the rule_id/rule_name keys read before
+// left every rule blank. The name is also what a pool create takes.
+func TestGetCephCrushRulesReadsName(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/": func(w http.ResponseWriter, _ *http.Request) {
+			jsonResponse(w, []map[string]any{{"name": "replicated_rule"}, {"name": "ssd_rule"}})
+		},
+	})
+	defer srv.Close()
+
+	rules, err := newTestClient(t, srv.URL).GetCephCrushRules(context.Background(), "pve-01")
+	if err != nil {
+		t.Fatalf("GetCephCrushRules: %v", err)
+	}
+	if len(rules) != 2 || rules[0].Name != "replicated_rule" || rules[1].Name != "ssd_rule" {
+		t.Errorf("rules = %+v", rules)
+	}
+}

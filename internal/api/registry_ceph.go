@@ -139,7 +139,7 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		{"/status", "Read the cluster's live Ceph health, PG count and PG states with their counts, " +
 			"OSD and monitor counters.", h.GetStatus},
 		{"/osds", "List the cluster's OSDs, flattened out of the CRUSH tree with each one's host.", h.ListOSDs},
-		{"/pools", "List the cluster's Ceph pools with their size, PG count and throughput.", h.ListPools},
+		{"/pools", "List the cluster's Ceph pools with their size and PG count.", h.ListPools},
 		{"/monitors", "List the cluster's Ceph monitors.", h.ListMonitors},
 		{"/fs", "List the cluster's CephFS filesystems and the pools backing them.", h.ListFS},
 		{"/rules", "List the cluster's CRUSH rules.", h.ListCrushRules},

@@ -1,4 +1,4 @@
-import { Panel, PropertyList, PropertyRow } from "@/components/page/Panel";
+import { Panel } from "@/components/page/Panel";
 import { cn } from "@/lib/utils";
 import type { CephOSD, CephCrushRule } from "../types/ceph";
 
@@ -17,21 +17,6 @@ function osdStateLabel(osd: CephOSD): string {
   if (osd.up === 0) return "down";
   if (osd.in === 0) return "out";
   return "up and in";
-}
-
-/**
- * A rule's id, type and size range. Ceph releases since Quincy report no
- * size range, which arrives here as zeroes: left out, not shown as "0 to 0".
- * The same goes for a type that was not reported.
- */
-function crushRuleSummary(rule: CephCrushRule): string {
-  const parts = [`ID ${String(rule.rule_id)}`];
-  // Ceph's rule types start at 1 (replicated); 0 is a type nobody reported.
-  if (rule.type > 0) parts.push(`type ${String(rule.type)}`);
-  if (rule.max_size > 0) {
-    parts.push(`size ${String(rule.min_size)} to ${String(rule.max_size)}`);
-  }
-  return parts.join(", ");
 }
 
 /**
@@ -117,18 +102,13 @@ export function CrushTree({ osds, crushRules }: CrushTreeProps) {
 
       {crushRules.length > 0 && (
         <Panel title="CRUSH rules" className="flex-[1_1_300px]">
-          <PropertyList>
+          <ul className="space-y-1 text-[13px]">
             {crushRules.map((rule) => (
-              <PropertyRow
-                key={rule.rule_id}
-                label={rule.rule_name || `Rule ${String(rule.rule_id)}`}
-              >
-                <span className="text-muted-foreground">
-                  {crushRuleSummary(rule)}
-                </span>
-              </PropertyRow>
+              <li key={rule.name} className="font-mono">
+                {rule.name}
+              </li>
             ))}
-          </PropertyList>
+          </ul>
         </Panel>
       )}
     </div>

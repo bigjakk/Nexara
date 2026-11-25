@@ -1213,21 +1213,17 @@ func (r *CephOSDResponse) HasFlag(name string) bool {
 // CephPool represents a Ceph pool from GET /nodes/{node}/ceph/pool.
 // Many fields use FlexInt because some Proxmox versions return them as strings.
 type CephPool struct {
-	PoolName     string  `json:"pool_name"`
-	Pool         FlexInt `json:"pool"`
-	Size         FlexInt `json:"size"`
-	MinSize      FlexInt `json:"min_size"`
-	PGNum        FlexInt `json:"pg_num"`
-	PGNumMin     FlexInt `json:"pg_num_min,omitempty"`
-	PGAutoScale  string  `json:"pg_autoscale_mode,omitempty"`
-	CrushRule    FlexInt `json:"crush_rule"`
-	Type         string  `json:"type,omitempty"`
-	BytesUsed    int64   `json:"bytes_used"`
-	PercentUsed  float64 `json:"percent_used"`
-	ReadBytesSec int64   `json:"read_bytes_sec,omitempty"`
-	WritBytesSec int64   `json:"write_bytes_sec,omitempty"`
-	ReadOpPerSec int64   `json:"read_op_per_sec,omitempty"`
-	WritOpPerSec int64   `json:"write_op_per_sec,omitempty"`
+	PoolName    string  `json:"pool_name"`
+	Pool        FlexInt `json:"pool"`
+	Size        FlexInt `json:"size"`
+	MinSize     FlexInt `json:"min_size"`
+	PGNum       FlexInt `json:"pg_num"`
+	PGNumMin    FlexInt `json:"pg_num_min,omitempty"`
+	PGAutoScale string  `json:"pg_autoscale_mode,omitempty"`
+	CrushRule   FlexInt `json:"crush_rule"`
+	Type        string  `json:"type,omitempty"`
+	BytesUsed   int64   `json:"bytes_used"`
+	PercentUsed float64 `json:"percent_used"`
 }
 
 // CephPoolCreateParams holds parameters for creating a new Ceph pool.
@@ -1249,12 +1245,9 @@ type CephFS struct {
 }
 
 // CephCrushRule represents a CRUSH rule from GET /nodes/{node}/ceph/rules.
+// PVE returns only the name, which is also what a pool create takes.
 type CephCrushRule struct {
-	RuleID   int    `json:"rule_id"`
-	RuleName string `json:"rule_name"`
-	Type     int    `json:"type"`
-	MinSize  int    `json:"min_size"`
-	MaxSize  int    `json:"max_size"`
+	Name string `json:"name"`
 }
 
 // CephMon represents a Ceph monitor from GET /nodes/{node}/ceph/mon.

@@ -78,19 +78,15 @@ type cephOSDResponse struct {
 }
 
 type cephPoolResponse struct {
-	PoolName     string  `json:"pool_name"`
-	Pool         int     `json:"pool"`
-	Size         int     `json:"size"`
-	MinSize      int     `json:"min_size"`
-	PGNum        int     `json:"pg_num"`
-	PGAutoScale  string  `json:"pg_autoscale_mode"`
-	CrushRule    int     `json:"crush_rule"`
-	BytesUsed    int64   `json:"bytes_used"`
-	PercentUsed  float64 `json:"percent_used"`
-	ReadBytesSec int64   `json:"read_bytes_sec"`
-	WritBytesSec int64   `json:"write_bytes_sec"`
-	ReadOpPerSec int64   `json:"read_op_per_sec"`
-	WritOpPerSec int64   `json:"write_op_per_sec"`
+	PoolName    string  `json:"pool_name"`
+	Pool        int     `json:"pool"`
+	Size        int     `json:"size"`
+	MinSize     int     `json:"min_size"`
+	PGNum       int     `json:"pg_num"`
+	PGAutoScale string  `json:"pg_autoscale_mode"`
+	CrushRule   int     `json:"crush_rule"`
+	BytesUsed   int64   `json:"bytes_used"`
+	PercentUsed float64 `json:"percent_used"`
 }
 
 type cephMonResponse struct {
@@ -107,11 +103,7 @@ type cephFSResponse struct {
 }
 
 type cephCrushRuleResponse struct {
-	RuleID   int    `json:"rule_id"`
-	RuleName string `json:"rule_name"`
-	Type     int    `json:"type"`
-	MinSize  int    `json:"min_size"`
-	MaxSize  int    `json:"max_size"`
+	Name string `json:"name"`
 }
 
 // cephPoolActionResponse is returned by pool create and delete. Both are
@@ -244,19 +236,15 @@ func (h *CephHandler) ListPools(c fiber.Ctx, p *apischema.Params) error {
 	resp := make([]cephPoolResponse, len(pools))
 	for i, pool := range pools {
 		resp[i] = cephPoolResponse{
-			PoolName:     pool.PoolName,
-			Pool:         int(pool.Pool),
-			Size:         int(pool.Size),
-			MinSize:      int(pool.MinSize),
-			PGNum:        int(pool.PGNum),
-			PGAutoScale:  pool.PGAutoScale,
-			CrushRule:    int(pool.CrushRule),
-			BytesUsed:    pool.BytesUsed,
-			PercentUsed:  pool.PercentUsed,
-			ReadBytesSec: pool.ReadBytesSec,
-			WritBytesSec: pool.WritBytesSec,
-			ReadOpPerSec: pool.ReadOpPerSec,
-			WritOpPerSec: pool.WritOpPerSec,
+			PoolName:    pool.PoolName,
+			Pool:        int(pool.Pool),
+			Size:        int(pool.Size),
+			MinSize:     int(pool.MinSize),
+			PGNum:       int(pool.PGNum),
+			PGAutoScale: pool.PGAutoScale,
+			CrushRule:   int(pool.CrushRule),
+			BytesUsed:   pool.BytesUsed,
+			PercentUsed: pool.PercentUsed,
 		}
 	}
 	return RespondItems(c, resp)
@@ -323,13 +311,7 @@ func (h *CephHandler) ListCrushRules(c fiber.Ctx, p *apischema.Params) error {
 
 	resp := make([]cephCrushRuleResponse, len(rules))
 	for i, r := range rules {
-		resp[i] = cephCrushRuleResponse{
-			RuleID:   r.RuleID,
-			RuleName: r.RuleName,
-			Type:     r.Type,
-			MinSize:  r.MinSize,
-			MaxSize:  r.MaxSize,
-		}
+		resp[i] = cephCrushRuleResponse{Name: r.Name}
 	}
 	return RespondItems(c, resp)
 }

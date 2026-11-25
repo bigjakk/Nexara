@@ -13,7 +13,7 @@ import { UsageBar } from "@/components/UsageBar";
 import { Trash2 } from "lucide-react";
 import { PoolDeleteDialog } from "./PoolDeleteDialog";
 import type { CephPool } from "../types/ceph";
-import { formatBytes, formatBytesPerSecond, formatPercent } from "@/lib/format";
+import { formatBytes, formatPercent } from "@/lib/format";
 import { unaddressableHint } from "@/lib/api-path";
 import { USAGE_TEXT_CLASS, usageLevel } from "@/lib/usage-level";
 import { cn } from "@/lib/utils";
@@ -56,10 +56,6 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
               <TableHead className="text-right">PGs</TableHead>
               <TableHead className="text-right">Used</TableHead>
               <TableHead>% used</TableHead>
-              <TableHead className="text-right">IOPS, read / write</TableHead>
-              <TableHead className="text-right">
-                Throughput, read / write
-              </TableHead>
               {canManageCeph && (
                 <TableHead className="w-0">
                   <span className="sr-only">Actions</span>
@@ -111,13 +107,6 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
                       </span>
                     </div>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap text-right font-mono tabular-nums">
-                    {pool.read_op_per_sec} / {pool.write_op_per_sec}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-right font-mono tabular-nums">
-                    {formatBytesPerSecond(pool.read_bytes_sec)} /{" "}
-                    {formatBytesPerSecond(pool.write_bytes_sec)}
-                  </TableCell>
                   {canManageCeph && (
                     <TableCell className="py-1 text-right">
                       {/* Ceph and Proxmox both admit a pool named "." or "..";
@@ -149,7 +138,7 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
             {pools.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell
-                  colSpan={canManageCeph ? 8 : 7}
+                  colSpan={canManageCeph ? 6 : 5}
                   className="py-8 text-center text-muted-foreground"
                 >
                   No pools found.

@@ -117,10 +117,6 @@ export interface CephPool {
   crush_rule: number;
   bytes_used: number;
   percent_used: number;
-  read_bytes_sec: number;
-  write_bytes_sec: number;
-  read_op_per_sec: number;
-  write_op_per_sec: number;
 }
 
 export interface CephMon {
@@ -137,11 +133,7 @@ export interface CephFS {
 }
 
 export interface CephCrushRule {
-  rule_id: number;
-  rule_name: string;
-  type: number;
-  min_size: number;
-  max_size: number;
+  name: string;
 }
 
 /**

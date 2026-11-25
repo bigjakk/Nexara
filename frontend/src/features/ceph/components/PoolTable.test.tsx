@@ -23,10 +23,6 @@ function pool(name: string, id: number): CephPool {
     crush_rule: 0,
     bytes_used: 0,
     percent_used: 0,
-    read_bytes_sec: 0,
-    write_bytes_sec: 0,
-    read_op_per_sec: 0,
-    write_op_per_sec: 0,
   };
 }
 

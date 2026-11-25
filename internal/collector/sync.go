@@ -1508,20 +1508,16 @@ func (s *Syncer) syncCeph(ctx context.Context, client ProxmoxClient, clusterID u
 	} else {
 		for _, p := range pools {
 			result.CephPools = append(result.CephPools, cephPoolMetricSnapshot{
-				ClusterID:    clusterID,
-				PoolID:       int(p.Pool),
-				PoolName:     p.PoolName,
-				Size:         int(p.Size),
-				MinSize:      int(p.MinSize),
-				PGNum:        int(p.PGNum),
-				PGNumMin:     int(p.PGNumMin),
-				PGAutoscale:  p.PGAutoScale,
-				BytesUsed:    p.BytesUsed,
-				PercentUsed:  p.PercentUsed,
-				ReadOpsSec:   p.ReadOpPerSec,
-				WriteOpsSec:  p.WritOpPerSec,
-				ReadBytesSec: p.ReadBytesSec,
-				WritBytesSec: p.WritBytesSec,
+				ClusterID:   clusterID,
+				PoolID:      int(p.Pool),
+				PoolName:    p.PoolName,
+				Size:        int(p.Size),
+				MinSize:     int(p.MinSize),
+				PGNum:       int(p.PGNum),
+				PGNumMin:    int(p.PGNumMin),
+				PGAutoscale: p.PGAutoScale,
+				BytesUsed:   p.BytesUsed,
+				PercentUsed: p.PercentUsed,
 			})
 		}
 		s.observeCephPools(ctx, clusterID, result.CephPools)
