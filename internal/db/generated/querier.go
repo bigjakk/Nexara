@@ -2926,7 +2926,9 @@ type Querier interface {
 	// ListVeeamPlatformsForCluster answers "which Veeam servers protect this
 	// cluster": every platform an operator has mapped to it, with the server it
 	// belongs to. The backup compliance report reads repositories and orphaned
-	// objects per server from this list, and names the servers in its masthead.
+	// objects per server from this list, and names the servers in its masthead;
+	// Coverage counts Veeam as asked only through a server that is enabled and
+	// whose inventory pass has worked lately.
 	ListVeeamPlatformsForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListVeeamPlatformsForClusterRow, error)
 	// ---------------------------------------------------------------------------
 	// Phase 3: platform mapping and guest correlation.

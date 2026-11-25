@@ -1744,7 +1744,9 @@ SELECT
     p.platform_id,
     p.display_name,
     v.name            AS server_name,
-    v.product_version AS server_version
+    v.product_version AS server_version,
+    v.enabled         AS server_enabled,
+    v.last_sync_at    AS server_last_sync_at
 FROM veeam_platforms p
 JOIN veeam_servers v ON v.id = p.veeam_server_id
 WHERE p.cluster_id = $1::uuid
@@ -1752,11 +1754,13 @@ ORDER BY v.name, p.display_name, p.platform_id
 `
 
 type ListVeeamPlatformsForClusterRow struct {
-	VeeamServerID uuid.UUID `json:"veeam_server_id"`
-	PlatformID    uuid.UUID `json:"platform_id"`
-	DisplayName   string    `json:"display_name"`
-	ServerName    string    `json:"server_name"`
-	ServerVersion string    `json:"server_version"`
+	VeeamServerID    uuid.UUID          `json:"veeam_server_id"`
+	PlatformID       uuid.UUID          `json:"platform_id"`
+	DisplayName      string             `json:"display_name"`
+	ServerName       string             `json:"server_name"`
+	ServerVersion    string             `json:"server_version"`
+	ServerEnabled    bool               `json:"server_enabled"`
+	ServerLastSyncAt pgtype.Timestamptz `json:"server_last_sync_at"`
 }
 
 // ---------------------------------------------------------------------------
@@ -1765,7 +1769,9 @@ type ListVeeamPlatformsForClusterRow struct {
 // ListVeeamPlatformsForCluster answers "which Veeam servers protect this
 // cluster": every platform an operator has mapped to it, with the server it
 // belongs to. The backup compliance report reads repositories and orphaned
-// objects per server from this list, and names the servers in its masthead.
+// objects per server from this list, and names the servers in its masthead;
+// Coverage counts Veeam as asked only through a server that is enabled and
+// whose inventory pass has worked lately.
 func (q *Queries) ListVeeamPlatformsForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListVeeamPlatformsForClusterRow, error) {
 	rows, err := q.db.Query(ctx, listVeeamPlatformsForCluster, clusterID)
 	if err != nil {
@@ -1781,6 +1787,8 @@ func (q *Queries) ListVeeamPlatformsForCluster(ctx context.Context, clusterID uu
 			&i.DisplayName,
 			&i.ServerName,
 			&i.ServerVersion,
+			&i.ServerEnabled,
+			&i.ServerLastSyncAt,
 		); err != nil {
 			return nil, err
 		}

@@ -110,15 +110,16 @@ func TestVerdict(t *testing.T) {
 
 // fakeStore is the in-memory Querier the Compute tests run against.
 type fakeStore struct {
-	vms      []db.ListAllVMsRow
-	clusters []db.Cluster
-	pools    map[uuid.UUID][]db.StoragePool
-	servers  []db.PbsServer
-	snaps    map[uuid.UUID][]db.PbsSnapshot
-	veeam    map[uuid.UUID][]db.ListVeeamGuestProtectionForClusterRow
-	infra    map[uuid.UUID][]db.ListVeeamInfrastructureGuestsForClusterRow
-	pve      map[uuid.UUID][]db.ListPVEBackupArchiveSummaryForClusterRow
-	listings map[uuid.UUID][]db.PveBackupListing
+	vms       []db.ListAllVMsRow
+	clusters  []db.Cluster
+	pools     map[uuid.UUID][]db.StoragePool
+	servers   []db.PbsServer
+	snaps     map[uuid.UUID][]db.PbsSnapshot
+	veeam     map[uuid.UUID][]db.ListVeeamGuestProtectionForClusterRow
+	infra     map[uuid.UUID][]db.ListVeeamInfrastructureGuestsForClusterRow
+	pve       map[uuid.UUID][]db.ListPVEBackupArchiveSummaryForClusterRow
+	listings  map[uuid.UUID][]db.PveBackupListing
+	platforms map[uuid.UUID][]db.ListVeeamPlatformsForClusterRow
 
 	veeamErr, infraErr, poolsErr, snapsErr error
 
@@ -167,6 +168,9 @@ func (f *fakeStore) ListVeeamGuestProtectionForCluster(_ context.Context, id uui
 	}
 	return f.veeam[id], nil
 }
+func (f *fakeStore) ListVeeamPlatformsForCluster(_ context.Context, id uuid.UUID) ([]db.ListVeeamPlatformsForClusterRow, error) {
+	return f.platforms[id], nil
+}
 func (f *fakeStore) ListVeeamInfrastructureGuestsForCluster(_ context.Context, id uuid.UUID) ([]db.ListVeeamInfrastructureGuestsForClusterRow, error) {
 	if f.infraErr != nil {
 		return nil, f.infraErr
@@ -187,6 +191,12 @@ func vm(cluster uuid.UUID, vmid int32, name, kind string) db.ListAllVMsRow {
 		clusterName = "cluster02"
 	}
 	return db.ListAllVMsRow{ID: uuid.New(), ClusterID: cluster, NodeID: nodeA, Vmid: vmid, Name: name, Type: kind, Status: "running", ClusterName: clusterName}
+}
+
+// veeamPlatform is a mapping to an enabled server last inventoried at synced.
+func veeamPlatform(synced time.Time) db.ListVeeamPlatformsForClusterRow {
+	return db.ListVeeamPlatformsForClusterRow{PlatformID: uuid.New(), ServerEnabled: true,
+		ServerLastSyncAt: pgtype.Timestamptz{Time: synced, Valid: true}}
 }
 
 func pool(cluster uuid.UUID, storage, kind string) db.StoragePool {
@@ -216,6 +226,10 @@ func newEstate(now time.Time) *fakeStore {
 		pools: map[uuid.UUID][]db.StoragePool{
 			clusterA: {pool(clusterA, "store01", "pbs"), pool(clusterA, "local-zfs", "zfspool")},
 			clusterB: {pool(clusterB, "store02", "pbs")},
+		},
+		platforms: map[uuid.UUID][]db.ListVeeamPlatformsForClusterRow{
+			clusterA: {veeamPlatform(now.Add(-10 * time.Minute))},
+			clusterB: {veeamPlatform(now.Add(-10 * time.Minute))},
 		},
 		servers: []db.PbsServer{{ID: pbs01, Name: "pbs01"}},
 		snaps: map[uuid.UUID][]db.PbsSnapshot{
@@ -351,9 +365,29 @@ func TestCompute_VeeamProtectionAndEligibility(t *testing.T) {
 	if e := mustEntry(t, got, "cluster01/vbr01"); e.Eligibility != VeeamBackupServer {
 		t.Errorf("VBR server eligibility = %q, want backup_server", e.Eligibility)
 	}
-	// Nothing anywhere.
-	if e := mustEntry(t, got, "cluster01/win01"); e.Protection != ProtectionNone || e.Freshest != 0 {
+	// Nothing anywhere, Veeam asked and holding nothing.
+	if e := mustEntry(t, got, "cluster01/win01"); e.Protection != ProtectionNone || e.Freshest != 0 || !e.VeeamChecked {
 		t.Errorf("unprotected guest = %+v", e)
+	}
+	// A container is not Veeam's to back up, so nothing was asked of it.
+	if e := mustEntry(t, got, "cluster01/linux01"); e.VeeamChecked {
+		t.Errorf("a container reads as checked by Veeam: %+v", e)
+	}
+	// Veeam answers for a cluster only through a server mapped to it, enabled,
+	// and inventoried lately: an empty read through any other says nothing.
+	for name, platforms := range map[string][]db.ListVeeamPlatformsForClusterRow{
+		"unmapped":               nil,
+		"disabled":               {{ServerEnabled: false, ServerLastSyncAt: veeamPlatform(now).ServerLastSyncAt}},
+		"not inventoried lately": {veeamPlatform(now.Add(-3 * time.Hour))},
+	} {
+		store.platforms[clusterB] = platforms
+		entries, err = Compute(context.Background(), store, Scope{Veeam: allVeeam}, Options{Now: now})
+		if err != nil {
+			t.Fatalf("Compute: %v", err)
+		}
+		if e := mustEntry(t, byName(entries), "cluster02/linux10"); e.VeeamChecked {
+			t.Errorf("%s: a guest reads as checked by Veeam: %+v", name, e)
+		}
 	}
 }
 
@@ -373,7 +407,7 @@ func TestCompute_VeeamScopeIsHonoured(t *testing.T) {
 	// existed, and its worker is an ordinary unprotected guest: telling this
 	// caller it is a Veeam appliance would leak the mapping they hold no
 	// grant over.
-	if e := mustEntry(t, got, "cluster01/ca01"); e.Veeam != nil || e.Protection != ProtectionNone {
+	if e := mustEntry(t, got, "cluster01/ca01"); e.Veeam != nil || e.Protection != ProtectionNone || e.VeeamChecked {
 		t.Errorf("Veeam data leaked into an unscoped cluster: %+v", e)
 	}
 	if e := mustEntry(t, got, "cluster01/veeam-worker01"); e.Eligibility != Eligible {
@@ -453,7 +487,7 @@ func TestCompute_VeeamReadFailure(t *testing.T) {
 	if e := mustEntry(t, got, "cluster01/dc01"); e.Protection != ProtectionPBS {
 		t.Errorf("PBS protection lost when Veeam was unreadable: %+v", e)
 	}
-	if e := mustEntry(t, got, "cluster01/ca01"); e.Veeam != nil || e.Protection != ProtectionNone {
+	if e := mustEntry(t, got, "cluster01/ca01"); e.Veeam != nil || e.Protection != ProtectionNone || e.VeeamChecked {
 		t.Errorf("Veeam data invented from a failed read: %+v", e)
 	}
 	if e := mustEntry(t, got, "cluster01/veeam-worker01"); e.Eligibility != VeeamWorker {

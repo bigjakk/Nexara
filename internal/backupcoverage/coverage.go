@@ -15,6 +15,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -91,6 +92,10 @@ type Entry struct {
 	// Veeam is nil when no Veeam data applies: no server configured, the
 	// cluster's platform is unmapped, or the caller holds no view:veeam.
 	Veeam *Veeam `json:"veeam"`
+	// VeeamChecked says Veeam was asked about this guest and answered: a Veeam
+	// server protects its cluster, the caller may see that, and the read
+	// worked. With Veeam nil it means Veeam holds nothing of the guest.
+	VeeamChecked bool `json:"veeam_checked"`
 	// PVE is nil when Proxmox VE lists no archive of this guest on the
 	// cluster's backup storages.
 	PVE *PVE `json:"pve"`
@@ -166,6 +171,7 @@ type Querier interface {
 	ListPVEBackupListingsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.PveBackupListing, error)
 	ListVeeamGuestProtectionForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamGuestProtectionForClusterRow, error)
 	ListVeeamInfrastructureGuestsForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamInfrastructureGuestsForClusterRow, error)
+	ListVeeamPlatformsForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamPlatformsForClusterRow, error)
 }
 
 // Scope limits the computation to what the caller may see.
@@ -212,6 +218,18 @@ type Options struct {
 	// was unreadable for one second is the exact lie this package exists to
 	// end, and a failed run in the history is the honest outcome.
 	VeeamStrict bool
+}
+
+// veeamFreshFor is how lately a Veeam server's inventory pass must have
+// worked for what Nexara holds of it to count as Veeam's answer. The pass runs
+// every VEEAM_SYNC_INTERVAL, 5 minutes by default: an hour without one is a
+// pass failing, and an answer frozen since then says nothing of today.
+const veeamFreshFor = time.Hour
+
+// veeamAnswers reports whether a platform's server answers for the cluster:
+// enabled, and inventoried within veeamFreshFor.
+func veeamAnswers(p db.ListVeeamPlatformsForClusterRow, now time.Time) bool {
+	return p.ServerEnabled && p.ServerLastSyncAt.Valid && now.Sub(p.ServerLastSyncAt.Time) < veeamFreshFor
 }
 
 // Held says which providers hold a restore point for a guest.
@@ -436,6 +454,9 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 	// several times with a fraction of its restore points each.
 	veeamByCluster := make(map[uuid.UUID]map[int32]db.ListVeeamGuestProtectionForClusterRow)
 	veeamOwned := make(map[uuid.UUID]map[int32]string)
+	// veeamChecked is the clusters Veeam answered for: an unmapped cluster's
+	// read comes back empty too, and says nothing about its guests.
+	veeamChecked := make(map[uuid.UUID]bool)
 	for _, cl := range clusters {
 		if !inScope(cl.ID) || !veeamAllowed(cl.ID) {
 			continue
@@ -446,6 +467,17 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 				byVmid[r.Vmid] = r
 			}
 			veeamByCluster[cl.ID] = byVmid
+			platforms, pErr := q.ListVeeamPlatformsForCluster(ctx, cl.ID)
+			switch {
+			case pErr == nil:
+				veeamChecked[cl.ID] = slices.ContainsFunc(platforms, func(p db.ListVeeamPlatformsForClusterRow) bool {
+					return veeamAnswers(p, now)
+				})
+			case opts.VeeamStrict:
+				return nil, fmt.Errorf("list Veeam platforms for cluster %s: %w", cl.ID, pErr)
+			default:
+				logger.Warn("backup coverage: Veeam platforms unreadable", "cluster_id", cl.ID, "error", pErr)
+			}
 		} else if opts.VeeamStrict {
 			return nil, fmt.Errorf("list Veeam protection for cluster %s: %w", cl.ID, vErr)
 		} else {
@@ -537,6 +569,8 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 			}
 			freshest = max(freshest, row.LatestCtime)
 		}
+		// A container is not Veeam's to back up: nothing was asked of it.
+		entry.VeeamChecked = veeamChecked[vm.ClusterID] && entry.VeeamCapable
 		if row, ok := veeamByCluster[vm.ClusterID][vm.Vmid]; ok {
 			v := &Veeam{
 				RestorePointCount: row.RestorePointCount,

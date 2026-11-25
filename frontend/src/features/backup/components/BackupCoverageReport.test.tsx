@@ -29,6 +29,7 @@ function guest(
       coverage_status === "not_eligible" ? "veeam_worker" : "eligible",
     veeam_capable: true,
     veeam: null,
+    veeam_checked: false,
     pve: null,
     providers: coverage_status === "recent" ? ["pbs"] : [],
     protection:

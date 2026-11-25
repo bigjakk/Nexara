@@ -139,7 +139,7 @@ export function GuestBackupVerdict({
       ...(pbs.length > 0
         ? [t("guestCheckedPBS", { places: storagePlaces(pbs) })]
         : []),
-      ...(entry.veeam ? [t("providerNameVeeam")] : []),
+      ...(entry.veeam_checked || entry.veeam ? [t("providerNameVeeam")] : []),
       ...(unread.length > 0
         ? [t("guestCheckedNotRead", { places: storagePlaces(unread) })]
         : []),

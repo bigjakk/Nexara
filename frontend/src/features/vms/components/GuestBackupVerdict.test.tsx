@@ -30,6 +30,8 @@ const ENTRY: BackupCoverageEntry = {
   eligibility: "eligible",
   veeam_capable: true,
   veeam: null,
+  // Asked and holding nothing: still named as checked.
+  veeam_checked: true,
   pve: {
     archive_count: 9,
     latest_archive: NOW - 6 * 3600,
@@ -109,7 +111,7 @@ describe("GuestBackupVerdict", () => {
     ).toBeInTheDocument();
     expect(
       await screen.findByText(
-        "Checked: Proxmox VE storage local (pve-01), store01 · PBS datastore01 · could not read store03",
+        "Checked: Proxmox VE storage local (pve-01), store01 · PBS datastore01 · Veeam · could not read store03",
       ),
     ).toBeInTheDocument();
     expect(vi.mocked(apiClient.list)).toHaveBeenCalledWith(

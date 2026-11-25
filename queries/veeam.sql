@@ -1423,14 +1423,18 @@ SELECT
 -- ListVeeamPlatformsForCluster answers "which Veeam servers protect this
 -- cluster": every platform an operator has mapped to it, with the server it
 -- belongs to. The backup compliance report reads repositories and orphaned
--- objects per server from this list, and names the servers in its masthead.
+-- objects per server from this list, and names the servers in its masthead;
+-- Coverage counts Veeam as asked only through a server that is enabled and
+-- whose inventory pass has worked lately.
 -- name: ListVeeamPlatformsForCluster :many
 SELECT
     p.veeam_server_id,
     p.platform_id,
     p.display_name,
     v.name            AS server_name,
-    v.product_version AS server_version
+    v.product_version AS server_version,
+    v.enabled         AS server_enabled,
+    v.last_sync_at    AS server_last_sync_at
 FROM veeam_platforms p
 JOIN veeam_servers v ON v.id = p.veeam_server_id
 WHERE p.cluster_id = @cluster_id::uuid

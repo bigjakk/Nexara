@@ -371,6 +371,11 @@ export interface BackupCoverageEntry {
   /** False for LXC containers, which Veeam cannot back up. PBS still can. */
   veeam_capable: boolean;
   veeam: VeeamCoverage | null;
+  /**
+   * Veeam was asked about the guest and answered: a Veeam server protects its
+   * cluster. With veeam null, Veeam holds nothing of it.
+   */
+  veeam_checked: boolean;
   /** The archives Proxmox VE lists on the cluster's backup storages. */
   pve: PVECoverage | null;
   /** Every provider holding a restore point, in the order pbs, pve, veeam. */
