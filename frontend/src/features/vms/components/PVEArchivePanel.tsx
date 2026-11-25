@@ -212,9 +212,13 @@ export function PVEArchivePanel({
                   <TableHead>Time</TableHead>
                   <TableHead>Storage</TableHead>
                   <TableHead className="hidden sm:table-cell">Format</TableHead>
-                  <TableHead className="text-right">Size</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">
+                    Size
+                  </TableHead>
                   <TableHead className="hidden md:table-cell">Notes</TableHead>
-                  <TableHead>Protected</TableHead>
+                  <TableHead className="hidden sm:table-cell">
+                    Protected
+                  </TableHead>
                   <TableHead className="w-24">
                     <span className="sr-only">Actions</span>
                   </TableHead>
@@ -228,6 +232,13 @@ export function PVEArchivePanel({
                   >
                     <TableCell>
                       <BackupTime unixSeconds={a.ctime} />
+                      {/* Below sm the Protected column is hidden: a lock says it here. */}
+                      {a.protected && (
+                        <Lock
+                          className="ml-1.5 inline h-3 w-3 text-muted-foreground sm:hidden"
+                          aria-label="Protected"
+                        />
+                      )}
                       <NotesNameAnother
                         notes={a.notes}
                         guestName={guestName}
@@ -249,13 +260,13 @@ export function PVEArchivePanel({
                     <TableCell className="hidden font-mono text-[12.5px] sm:table-cell">
                       {a.format}
                     </TableCell>
-                    <TableCell className="text-right font-mono text-[12.5px]">
+                    <TableCell className="hidden text-right font-mono text-[12.5px] sm:table-cell">
                       {formatBytes(a.size)}
                     </TableCell>
                     <TableCell className="hidden max-w-[18rem] truncate md:table-cell">
                       {a.notes}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="hidden sm:table-cell">
                       {a.protected ? (
                         <Badge variant="outline" className="gap-1">
                           <Lock className="h-3 w-3" aria-hidden="true" />
