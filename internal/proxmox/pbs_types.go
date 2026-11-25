@@ -1,5 +1,7 @@
 package proxmox
 
+import "encoding/json"
+
 // PBSDatastore represents a datastore from GET /api2/json/admin/datastore.
 type PBSDatastore struct {
 	Name    string `json:"store"`
@@ -135,9 +137,26 @@ type PBSTaskStatus struct {
 	UPID       string `json:"upid"`
 	Status     string `json:"status"`
 	ExitStatus string `json:"exitstatus,omitempty"`
-	Type       string `json:"worker_type"`
+	Type       string `json:"type"`
 	StartTime  int64  `json:"starttime"`
 	EndTime    int64  `json:"endtime,omitempty"`
+}
+
+// UnmarshalJSON reads the task type from "type", which is what PBS sends for a
+// task's status, and falls back to "worker_type", the key of the task list.
+func (s *PBSTaskStatus) UnmarshalJSON(b []byte) error {
+	type plain PBSTaskStatus
+	aux := struct {
+		*plain
+		WorkerType string `json:"worker_type"`
+	}{plain: (*plain)(s)}
+	if err := json.Unmarshal(b, &aux); err != nil {
+		return err
+	}
+	if s.Type == "" {
+		s.Type = aux.WorkerType
+	}
+	return nil
 }
 
 // PBSTaskLogEntry represents a single log line from a PBS task.

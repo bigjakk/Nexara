@@ -102,10 +102,28 @@ func (c *PBSClient) DeleteSnapshot(ctx context.Context, store, backupType, backu
 	return nil
 }
 
-// GetSyncJobs returns all configured sync jobs.
+// pbsSyncDirectionMinVersion is the first PBS release taken to know the
+// sync-direction=all filter on GET /admin/sync. Push jobs came in test builds
+// 3.2.11 to 3.2.14, and "all" most likely arrived with 3.2.13's merged list, so
+// the floor is the 3.3.0 release. An older PBS rejects the parameter with a 400.
+const pbsSyncDirectionMinVersion = "3.3.0"
+
+// GetSyncJobs returns all configured sync jobs, push jobs included where the
+// PBS knows them: without sync-direction=all the list holds pull jobs only.
 func (c *PBSClient) GetSyncJobs(ctx context.Context) ([]PBSSyncJob, error) {
+	path := "/admin/sync"
+	// /version reports major.minor as version and the patch level as release.
+	// A failed read keeps the plain request, which every PBS accepts.
+	var ver struct {
+		Version string `json:"version"`
+		Release string `json:"release"`
+	}
+	if err := c.do(ctx, "/version", &ver); err == nil &&
+		VersionAtLeast(ver.Version+"."+ver.Release, pbsSyncDirectionMinVersion) {
+		path += "?sync-direction=all"
+	}
 	var jobs []PBSSyncJob
-	if err := c.do(ctx, "/admin/sync", &jobs); err != nil {
+	if err := c.do(ctx, path, &jobs); err != nil {
 		return nil, fmt.Errorf("get PBS sync jobs: %w", err)
 	}
 	return jobs, nil

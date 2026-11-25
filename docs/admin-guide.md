@@ -1305,7 +1305,7 @@ After adding a PBS server, Nexara syncs its datastores. For each datastore you c
 
 The Backup page's top tabs are **Proxmox Backup Server**, **Veeam** and **Coverage**. Under a PBS server are **Overview**, **Snapshots**, **Schedules**, **Replication**, **Verification**, **Tasks** and **History**:
 
-- **Replication** — the PBS server's sync jobs (pulling datastores from a remote PBS). List them, and run one on demand
+- **Replication** — the PBS server's sync jobs, pull and push (push jobs are listed from PBS 3.3). List them, and run one on demand
 - **Verification** — the PBS server's verify jobs, which re-check stored chunks for corruption. Same list-and-run treatment
 - **Tasks** — the PBS server's own task log, so a stuck garbage collection or verify is visible without leaving Nexara
 - **Coverage**, at the top level — the one that matters at review time. A strip of four figures counts **Backup targets**, **Protected** (backed up in the last 24 hours), **Stale** (longer ago) and **No backup**, over a searchable per-guest table showing how long ago each guest was last backed up; click a figure to list only those guests, and click it again to list them all. A guest that has never been backed up reads "Never"

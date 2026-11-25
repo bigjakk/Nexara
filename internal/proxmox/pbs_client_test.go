@@ -438,3 +438,59 @@ func TestPBSClient_NotesBodyAndGroupPrune(t *testing.T) {
 		t.Error("a prune without a backup group was sent")
 	}
 }
+
+// Push jobs list only with sync-direction=all, which a PBS older than 3.3.0
+// rejects: the parameter goes out only after /version shows a PBS that knows it.
+func TestPBSClient_GetSyncJobsDirection(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, version, release string
+		wantQuery              string
+	}{
+		{"push-aware", "3.3", "7", "sync-direction=all"},
+		{"first release", "3.3", "0", "sync-direction=all"},
+		{"push test build", "3.2", "14", ""},
+		{"no version", "", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var gotQuery string
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api2/json/version":
+					if tt.version == "" {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
+					raw, _ := json.Marshal(map[string]string{"version": tt.version, "release": tt.release})
+					_ = json.NewEncoder(w).Encode(response{Data: raw})
+				case "/api2/json/admin/sync":
+					gotQuery = r.URL.RawQuery
+					_ = json.NewEncoder(w).Encode(response{Data: json.RawMessage(`[{"id":"sync-1","store":"datastore01"}]`)})
+				}
+			}))
+			defer srv.Close()
+			client := &PBSClient{apiClient: &apiClient{httpClient: srv.Client(), baseURL: srv.URL, authHeader: "PBSAPIToken=test@pam!token:secret"}}
+
+			jobs, err := client.GetSyncJobs(context.Background())
+			if err != nil || len(jobs) != 1 {
+				t.Fatalf("GetSyncJobs = %v, %v", jobs, err)
+			}
+			if gotQuery != tt.wantQuery {
+				t.Errorf("query = %q, want %q", gotQuery, tt.wantQuery)
+			}
+		})
+	}
+}
+
+// PBS's task status carries the type as "type"; the task list uses worker_type.
+func TestPBSTaskStatusType(t *testing.T) {
+	t.Parallel()
+	for _, body := range []string{`{"type":"verificationjob"}`, `{"worker_type":"verificationjob"}`} {
+		var s PBSTaskStatus
+		if err := json.Unmarshal([]byte(body), &s); err != nil || s.Type != "verificationjob" {
+			t.Errorf("%s -> %+v, %v", body, s, err)
+		}
+	}
+}

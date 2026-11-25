@@ -90,7 +90,7 @@ export interface PBSTaskStatus {
   upid: string;
   status: string;
   exitstatus?: string;
-  worker_type: string;
+  type: string;
   starttime: number;
   endtime?: number;
 }
