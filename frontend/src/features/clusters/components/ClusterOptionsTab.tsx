@@ -67,6 +67,7 @@ import {
   replaceOwnedKeys,
   serializePropString,
 } from "../lib/prop-string";
+import { changedTagsParams, parseUserTagAccess } from "../lib/tag-options";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
 import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
 import { useTranslation } from "react-i18next";
@@ -101,7 +102,8 @@ interface OptionsFormData {
   http_proxy: string;
   mac_prefix: string;
   fencing: string;
-  max_workers: number;
+  /** "" = unset (Proxmox's default). */
+  max_workers: string;
   // migration property string subfields (PVE 8+ replaces standalone `migration_type`)
   migration_type: string;
   migration_network: string;
@@ -135,7 +137,7 @@ const EMPTY_FORM: OptionsFormData = {
   http_proxy: "",
   mac_prefix: "",
   fencing: "",
-  max_workers: 0,
+  max_workers: "",
   migration_type: "",
   migration_network: "",
   ha_shutdown_policy: "",
@@ -183,7 +185,8 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
     http_proxy: toStr(d["http_proxy"]),
     mac_prefix: toStr(d["mac_prefix"]),
     fencing: toStr(d["fencing"]),
-    max_workers: typeof d["max_workers"] === "number" ? d["max_workers"] : 0,
+    max_workers:
+      typeof d["max_workers"] === "number" ? String(d["max_workers"]) : "",
 
     // PVE 8+ stores migration type inside the `migration` property string;
     // older clusters may still have a top-level `migration_type` field.
@@ -569,8 +572,20 @@ function GeneralSection({
     diffStr(form.http_proxy, orig.http_proxy, "http_proxy");
     diffStr(form.mac_prefix, orig.mac_prefix, "mac_prefix");
     diffStr(form.fencing, orig.fencing, "fencing");
-    if (form.max_workers !== orig.max_workers)
-      params["max_workers"] = form.max_workers;
+    if (form.max_workers !== orig.max_workers) {
+      if (form.max_workers === "") toDelete.push("max_workers");
+      else {
+        const n = Number(form.max_workers);
+        if (!Number.isInteger(n) || n < 1 || n > 64) {
+          setFeedback({
+            kind: "error",
+            message: "Max workers must be a whole number from 1 to 64.",
+          });
+          return;
+        }
+        params["max_workers"] = n;
+      }
+    }
 
     // Property-string fields: compare what the form owns of each against what
     // it owned when loaded, so an untouched one is never sent. A changed one
@@ -919,17 +934,18 @@ function GeneralSection({
         </SettingRow>
         <SettingRow
           label="Max workers"
-          description="Max parallel worker processes (0 = auto)."
+          description="Max parallel worker processes, 1 to 64. Empty uses Proxmox's default (4)."
           htmlFor={id("max_workers")}
         >
           <Input
             id={id("max_workers")}
             type="number"
-            min={0}
+            min={1}
+            max={64}
             className="w-32"
             value={form.max_workers}
             onChange={(e) => {
-              updateField("max_workers", parseInt(e.target.value, 10) || 0);
+              updateField("max_workers", e.target.value);
             }}
             disabled={!canEdit}
             placeholder="4"
@@ -1174,6 +1190,16 @@ function NumField({
 
 // --- Tags Section ---
 
+function tagsFormOf(data: {
+  registered_tags: string;
+  user_tag_access: unknown;
+}) {
+  return {
+    registeredTags: data.registered_tags,
+    ...parseUserTagAccess(data.user_tag_access),
+  };
+}
+
 function TagsSection({
   tagsQuery,
   updateTags,
@@ -1184,22 +1210,28 @@ function TagsSection({
   canEdit: boolean;
 }) {
   const [tagInput, setTagInput] = useState("");
-  const [tagAccess, setTagAccess] = useState("");
+  const [tagMode, setTagMode] = useState("");
+  const [tagList, setTagList] = useState("");
   const [initialized, setInitialized] = useState(false);
   const uid = useId();
 
   useEffect(() => {
     if (tagsQuery.data && !initialized) {
-      setTagInput(tagsQuery.data.registered_tags);
-      setTagAccess(toStr(tagsQuery.data.user_tag_access));
+      const loaded = tagsFormOf(tagsQuery.data);
+      setTagInput(loaded.registeredTags);
+      setTagMode(loaded.mode);
+      setTagList(loaded.allowList);
       setInitialized(true);
     }
   }, [tagsQuery.data, initialized]);
 
   const handleSave = () => {
-    const params: { registered_tags?: string; user_tag_access?: string } = {};
-    if (tagInput) params.registered_tags = tagInput;
-    if (tagAccess) params.user_tag_access = tagAccess;
+    if (!tagsQuery.data) return;
+    const params = changedTagsParams(
+      { registeredTags: tagInput, mode: tagMode, allowList: tagList },
+      tagsFormOf(tagsQuery.data),
+    );
+    if (Object.keys(params).length === 0) return;
     updateTags.mutate(params);
   };
 
@@ -1245,9 +1277,9 @@ function TagsSection({
       </SettingRow>
       <SettingRow label="User tag access" htmlFor={`${uid}-access`}>
         <Select
-          value={tagAccess || "__default__"}
+          value={tagMode || "__default__"}
           onValueChange={(v) => {
-            setTagAccess(v === "__default__" ? "" : v);
+            setTagMode(v === "__default__" ? "" : v);
           }}
           disabled={!canEdit}
         >
@@ -1263,6 +1295,23 @@ function TagsSection({
           </SelectContent>
         </Select>
       </SettingRow>
+      {(tagMode === "list" || tagMode === "existing") && (
+        <SettingRow
+          label="Allowed tags"
+          description="Tags users may set, separated by semicolons."
+          htmlFor={`${uid}-allow`}
+        >
+          <Input
+            id={`${uid}-allow`}
+            value={tagList}
+            onChange={(e) => {
+              setTagList(e.target.value);
+            }}
+            placeholder="tag1;tag2"
+            disabled={!canEdit}
+          />
+        </SettingRow>
+      )}
       {canEdit && (
         <SettingsFooter>
           <Button

@@ -246,10 +246,19 @@ func (h *ClusterOptionsHandler) UpdateTags(c fiber.Ctx, p *apischema.Params) err
 	if err != nil {
 		return err
 	}
+	// Only the tag options are this route's to clear; the rest go through /options.
+	for _, name := range strings.Split(p.String("delete"), ",") {
+		switch strings.TrimSpace(name) {
+		case "", "registered-tags", "user-tag-access", "tag-style":
+		default:
+			return fiber.NewError(fiber.StatusBadRequest, "delete: only registered-tags, user-tag-access and tag-style can be cleared here")
+		}
+	}
 	req := proxmox.UpdateClusterOptionsParams{
 		RegisteredTags: optStringPtr(p.OptString("registered_tags")),
 		UserTagAccess:  optStringPtr(p.OptString("user_tag_access")),
 		TagStyle:       optStringPtr(p.OptString("tag_style")),
+		Delete:         p.String("delete"),
 	}
 	if err := pxClient.SetClusterOptions(c.Context(), req); err != nil {
 		return mapProxmoxError(err)

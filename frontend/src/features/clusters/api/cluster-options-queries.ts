@@ -133,6 +133,7 @@ export function useUpdateClusterTags(clusterId: string) {
       registered_tags?: string;
       user_tag_access?: string;
       tag_style?: string;
+      delete?: string;
     }) =>
       apiClient.put<{ status: string }>(
         apiPath`/api/v1/clusters/${clusterId}/tags`,

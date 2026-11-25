@@ -201,10 +201,10 @@ func TestClusterOptionsAcceptsTheOptionsTabPayload(t *testing.T) {
 	app := newRegistryApp(t, noAuth(), probeClusterOptionsEndpoint(t, fiber.MethodPut, path, cap))
 
 	body := `{"console":"xtermjs","keyboard":"en-us","language":"en","email_from":"noreply@example.com",` +
-		`"http_proxy":"","mac_prefix":"","fencing":"watchdog","max_workers":0,` +
+		`"http_proxy":"","mac_prefix":"","fencing":"watchdog","max_workers":8,` +
 		`"migration":"type=secure","ha":"shutdown_policy=migrate","crs":"ha=basic",` +
 		`"bwlimit":"migration=100000","next-id":"lower=100,upper=1000",` +
-		`"delete":"http_proxy,mac_prefix"}`
+		`"delete":"http_proxy,mac_prefix,max_workers"}`
 	status, env := send(t, app, jsonRequest(http.MethodPut, clusterOptionsRoute(path), body))
 	if status != fiber.StatusNoContent {
 		t.Fatalf("status = %d (%q), want 204 — this is the shape the options tab sends", status, env.Message)
@@ -212,14 +212,20 @@ func TestClusterOptionsAcceptsTheOptionsTabPayload(t *testing.T) {
 	if got := cap.params.String("next-id"); got != "lower=100,upper=1000" {
 		t.Errorf("next-id = %q; the hyphenated Proxmox spelling has to survive", got)
 	}
-	if got := cap.params.String("delete"); got != "http_proxy,mac_prefix" {
+	if got := cap.params.String("delete"); got != "http_proxy,mac_prefix,max_workers" {
 		t.Errorf("delete = %q, want the clear list to reach the handler", got)
 	}
-	// max_workers=0 is what the tab sends for an empty field, and it must
-	// stay distinguishable from an omitted one: the handler forwards it as
-	// a *int.
-	if value, supplied := cap.params.OptInt("max_workers"); !supplied || value != 0 {
-		t.Errorf("an explicit max_workers:0 read back as (%d, supplied=%v)", value, supplied)
+	if value, supplied := cap.params.OptInt("max_workers"); !supplied || value != 8 {
+		t.Errorf("max_workers read back as (%d, supplied=%v)", value, supplied)
+	}
+}
+
+// Proxmox's max_workers minimum is 1 and 0 is a 400, so the route refuses 0.
+func TestClusterOptionsMaxWorkersZeroRefused(t *testing.T) {
+	cap := &capture{}
+	app := newRegistryApp(t, noAuth(), probeClusterOptionsEndpoint(t, fiber.MethodPut, clusterScope+"/options", cap))
+	if status, _ := send(t, app, jsonRequest(http.MethodPut, clusterOptionsRoute(clusterScope+"/options"), `{"max_workers":0}`)); status != fiber.StatusBadRequest || cap.called {
+		t.Errorf("max_workers:0 = status %d, handler ran %v; want 400 and not run", status, cap.called)
 	}
 }
 
@@ -455,5 +461,40 @@ func TestPutClusterOptionsRefusesMaskedProxy(t *testing.T) {
 		if len(pve.seen) != 0 {
 			t.Fatalf("the refused write still reached Proxmox: %+v", pve.seen)
 		}
+	}
+}
+
+// PUT /tags reaches Proxmox with the delete list and the hyphenated names, and only the
+// tag options can be cleared through it (the rest are /options').
+func TestClusterTagsDeleteReachesProxmox(t *testing.T) {
+	for _, tt := range []struct {
+		name, body, wantDelete string
+		wantStatus             int
+	}{
+		{"clears both", `{"delete":"registered-tags,user-tag-access"}`, "registered-tags,user-tag-access", fiber.StatusOK},
+		{"another option is refused", `{"delete":"crs"}`, "", fiber.StatusBadRequest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pve, dbtx := &haCreatePVE{}, &haCreateDBTX{}
+			e := declaredEndpoint(t, fiber.MethodPut, clusterScope+"/tags")
+			e.Handler = handlers.NewClusterOptionsHandler(db.New(dbtx), haCreateEncKey, nil).UpdateTags
+			app := newHAStandInApp(t, e, pve, dbtx, map[string]bool{"manage:cluster": true})
+			req := jsonRequest(http.MethodPut, clusterOptionsRoute(clusterScope+"/tags"), tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			if status, env := send(t, app, req); status != tt.wantStatus {
+				t.Fatalf("status = %d (%q), want %d", status, env.Message, tt.wantStatus)
+			}
+			pve.mu.Lock()
+			defer pve.mu.Unlock()
+			if tt.wantDelete == "" {
+				if len(pve.seen) != 0 {
+					t.Fatalf("a refused request still reached Proxmox: %+v", pve.seen)
+				}
+				return
+			}
+			if len(pve.seen) != 1 || pve.seen[0].method != http.MethodPut || pve.seen[0].form.Get("delete") != tt.wantDelete {
+				t.Errorf("Proxmox saw %+v, want one PUT with delete=%q", pve.seen, tt.wantDelete)
+			}
+		})
 	}
 }

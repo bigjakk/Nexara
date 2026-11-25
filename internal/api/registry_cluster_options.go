@@ -11,6 +11,9 @@ import (
 // clusterParams, withParams, optString and optCount — lives in
 // registry_vms.go, where the first migrated domain defined it.
 
+// userTagAccessTypetext is Proxmox's format for user-tag-access (a bare mode is refused).
+const userTagAccessTypetext = "user-allow=<none|list|existing|free>[,user-allow-list=<tag>[;<tag>…]]"
+
 // clusterOptionString is the shape almost every datacenter option has: an
 // optional string the handler forwards as a *string, so that OMITTING the
 // key means "do not send this property" and an EMPTY value means "send it
@@ -130,10 +133,12 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 			// gain.
 			"registered_tags": clusterOptionString(4096, "<tag>[;<tag>…]",
 				"Semicolon-separated tags the cluster knows about."),
-			"user_tag_access": clusterOptionString(256, "<none|list|existing|free>",
-				"Which tags a non-privileged user may set on a guest."),
+			"user_tag_access": clusterOptionString(4096, userTagAccessTypetext,
+				"Which tags a non-privileged user may set on a guest, as a Proxmox property string."),
 			"tag_style": clusterOptionString(1024, "<property string>",
 				"Tag rendering options, as a Proxmox property string."),
+			"delete": clusterOptionString(1024, "<key>[,<key>…]",
+				"Comma-separated Proxmox names to clear: registered-tags, user-tag-access, tag-style."),
 		}),
 		Handler: h.UpdateTags,
 	})
@@ -185,16 +190,17 @@ func updateClusterOptionsParams() apischema.Properties {
 		"fencing":        clusterOptionString(64, "<watchdog|hardware|both>", "How the HA stack fences a failed node."),
 		"crs":            clusterOptionString(512, "<property string>", "Proxmox's own cluster resource scheduler settings, e.g. \"ha=basic\"."),
 
-		// The ceiling is int32's, not a policy. Proxmox's own max_workers
-		// schema has a minimum and NO maximum, and the handler forwarded
-		// whatever it was given, so a smaller bound here — 1024, say — would
-		// refuse a value that used to be stored, and refuse it for an
-		// operator whose form field (ClusterOptionsTab) carries no max
-		// either. What is worth bounding is only that the value survives the
-		// *int the client narrows it to.
-		"max_workers": optCount(2147483647,
-			"Parallel workers a bulk action may run per node. 0 leaves Proxmox's own default, which is "+
-				"what the options tab sends for an empty field."),
+		// Proxmox's schema has minimum 1 and no maximum; 0 is a 400 that fails the whole
+		// save. A field is cleared through delete. The ceiling is only what survives the *int.
+		"max_workers": {
+			Type:     apischema.Integer,
+			Optional: true,
+			Minimum:  apischema.Ptr(1.0),
+			Maximum:  apischema.Ptr(2147483647.0),
+			Typetext: "<integer>",
+			Description: "Parallel workers a bulk action may run per node, at least 1. To go back to " +
+				"Proxmox's default, name max_workers in delete.",
+		},
 
 		"description": clusterOptionString(8192, "<string>", "Free-text description, the same value PUT /description writes."),
 
@@ -202,7 +208,7 @@ func updateClusterOptionsParams() apischema.Properties {
 		// above takes the underscored ones; both reach the same three
 		// Proxmox properties.
 		"registered-tags": clusterOptionString(4096, "<tag>[;<tag>…]", "Semicolon-separated tags the cluster knows about."),
-		"user-tag-access": clusterOptionString(256, "<none|list|existing|free>", "Which tags a non-privileged user may set on a guest."),
+		"user-tag-access": clusterOptionString(4096, userTagAccessTypetext, "Which tags a non-privileged user may set on a guest, as a Proxmox property string."),
 		"tag-style":       clusterOptionString(1024, "<property string>", "Tag rendering options, as a Proxmox property string."),
 
 		"delete": clusterOptionString(1024, "<key>[,<key>…]",

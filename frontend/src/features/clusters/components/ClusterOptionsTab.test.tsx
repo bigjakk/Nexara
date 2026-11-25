@@ -65,3 +65,69 @@ describe("ClusterOptionsTab save", () => {
     },
   );
 });
+
+describe("ClusterOptionsTab clearing", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("an emptied Max workers is deleted, never sent as 0", async () => {
+    grantPermissions("manage:cluster");
+    stubApi({
+      [OPTIONS]: { max_workers: 8 },
+      [`/api/v1/clusters/${CLUSTER}/description`]: { description: "" },
+      [`/api/v1/clusters/${CLUSTER}/tags`]: {},
+      [`/api/v1/clusters/${CLUSTER}/networks`]: [],
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab
+        clusterId={CLUSTER}
+        pveVersion="pve-manager/9.2.1/x"
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "General" }));
+    fill(await screen.findByLabelText("Max workers"), "");
+    const [save] = screen.getAllByRole("button", { name: "Save changes" });
+    if (!save) throw new Error("no Save changes button");
+    await user.click(save);
+    await screen.findAllByText("Datacenter options saved.");
+    expect(bodiesOf("PUT", OPTIONS)).toEqual([{ delete: "max_workers" }]);
+  });
+
+  it("emptied registered tags and a default user access are cleared in one save", async () => {
+    const TAGS = `/api/v1/clusters/${CLUSTER}/tags`;
+    grantPermissions("manage:cluster");
+    stubApi({
+      [OPTIONS]: {},
+      [`/api/v1/clusters/${CLUSTER}/description`]: { description: "" },
+      [TAGS]: {
+        registered_tags: "tag01;tag02",
+        user_tag_access: {
+          "user-allow": "none",
+        },
+      },
+      [`/api/v1/clusters/${CLUSTER}/networks`]: [],
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab
+        clusterId={CLUSTER}
+        pveVersion="pve-manager/9.2.1/x"
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Tags" }));
+    fill(await screen.findByLabelText("Registered tags"), "");
+    await user.click(screen.getByLabelText("User tag access"));
+    await user.click(
+      await screen.findByRole("option", { name: "Default (free)" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save tags" }));
+    await vi.waitFor(() => {
+      expect(bodiesOf("PUT", TAGS)).toEqual([
+        { delete: "registered-tags,user-tag-access" },
+      ]);
+    });
+  });
+});
