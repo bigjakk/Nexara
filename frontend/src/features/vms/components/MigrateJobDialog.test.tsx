@@ -356,3 +356,88 @@ describe("MigrateJobDialog, a node Proxmox refuses", () => {
     );
   });
 });
+
+describe("MigrateJobDialog, to another cluster", () => {
+  // From a source on 9.2.33 or later, Options offer Proxmox's allow-new-uid,
+  // off by default; switched on, the start of the job asks for it.
+  it("starts the job with allow_new_uid when the option is on", async () => {
+    let started: unknown;
+    server.routes["GET /api/v1/clusters"] = () =>
+      json({
+        items: [
+          { id: CLUSTER, name: "cluster01" },
+          { id: "cluster02", name: "cluster02" },
+        ],
+        total: 2,
+      });
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/nodes`] = () =>
+      json({
+        items: NODES.map((n) => ({
+          ...n,
+          pve_version: "pve-manager/9.3.1/0123abcd",
+        })),
+        total: NODES.length,
+      });
+    server.routes["GET /api/v1/clusters/cluster02/nodes"] = () =>
+      json({
+        items: [
+          {
+            id: "node-11",
+            cluster_id: "cluster02",
+            name: "pve-03",
+            status: "online",
+          },
+        ],
+        total: 1,
+      });
+    server.routes["GET /api/v1/migrations/job-01"] = () =>
+      json({
+        id: "job-01",
+        status: "pending",
+        migration_mode: "live",
+        upid: "",
+        progress: 0,
+        error_message: "",
+        target_storage: "",
+        check_results: { passed: true, checks: [] },
+      });
+    // Held, so the dialog stays on its checks: the request is what is asserted.
+    server.routes["POST /api/v1/migrations/job-01/execute"] = (init) => {
+      started =
+        typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      return deferred<Response>().promise;
+    };
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(dialog("running"));
+
+    await user.click(
+      await screen.findByRole("combobox", { name: "Migration type" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "To another cluster" }),
+    );
+    await user.click(screen.getByRole("combobox", { name: "Target cluster" }));
+    await user.click(await screen.findByRole("option", { name: "cluster02" }));
+    const option = screen.getByRole("switch", {
+      name: "Give the guest a new identity if the target cluster already has it",
+    });
+    expect(option).not.toBeChecked();
+    await user.click(option);
+    const create = screen.getByRole("button", {
+      name: "Run pre-flight checks",
+    });
+    await waitFor(() => {
+      expect(create).toBeEnabled();
+    });
+    await user.click(create);
+    created.resolve(json({ id: "job-01", status: "pending" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Execute migration" }),
+    );
+
+    await waitFor(() => {
+      expect(started).toEqual({ allow_new_uid: true });
+    });
+  });
+});

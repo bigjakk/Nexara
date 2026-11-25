@@ -1059,6 +1059,9 @@ type Querier interface {
 	// pinned by the WHERE clause, so each bucket yields exactly one row.
 	GetCephClusterMetricsHistory(ctx context.Context, arg GetCephClusterMetricsHistoryParams) ([]GetCephClusterMetricsHistoryRow, error)
 	GetCluster(ctx context.Context, id uuid.UUID) (Cluster, error)
+	// The address alone, without the credentials: what a check reads before any
+	// Proxmox client is built (migration.CheckRemoteTunnel).
+	GetClusterAPIURL(ctx context.Context, id uuid.UUID) (string, error)
 	// The corosync name the cluster's node rows were read from, another one its
 	// API URL answered with since ('' when none), and whether an operator accepted
 	// the name (AcceptClusterCorosyncName). Syncer.pruneRemovedNodes.

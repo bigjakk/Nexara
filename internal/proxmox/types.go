@@ -1922,6 +1922,10 @@ type RemoteMigrateVMParams struct {
 	BWLimit        int            `json:"bwlimit,omitempty"`
 	Online         bool           `json:"online,omitempty"`
 	Delete         bool           `json:"delete,omitempty"`
+	// AllowNewUID lets the guest take a new uid when another guest in the target
+	// cluster has its uid (allow-new-uid, a source at CapNodeGuestIdentity or
+	// later).
+	AllowNewUID bool `json:"allow-new-uid,omitempty"`
 }
 
 // RemoteMigrateCTParams holds parameters for cross-cluster container migration via remote_migrate.
@@ -1933,6 +1937,8 @@ type RemoteMigrateCTParams struct {
 	BWLimit        int            `json:"bwlimit,omitempty"`
 	Restart        bool           `json:"restart,omitempty"`
 	Delete         bool           `json:"delete,omitempty"`
+	// AllowNewUID is as for a VM.
+	AllowNewUID bool `json:"allow-new-uid,omitempty"`
 }
 
 // GuestOSInfo represents the OS information returned by the QEMU guest agent.

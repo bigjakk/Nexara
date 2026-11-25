@@ -12,6 +12,11 @@ RETURNING *;
 -- name: GetCluster :one
 SELECT * FROM clusters WHERE id = $1;
 
+-- name: GetClusterAPIURL :one
+-- The address alone, without the credentials: what a check reads before any
+-- Proxmox client is built (migration.CheckRemoteTunnel).
+SELECT api_url FROM clusters WHERE id = $1;
+
 -- name: ListClusters :many
 SELECT * FROM clusters ORDER BY created_at DESC;
 

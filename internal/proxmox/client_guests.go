@@ -1440,6 +1440,9 @@ func (c *Client) RemoteMigrateVM(ctx context.Context, node string, vmid int, par
 	if params.Delete {
 		form.Set("delete", "1")
 	}
+	if params.AllowNewUID {
+		form.Set("allow-new-uid", "1")
+	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/remote_migrate"
 	var upid string
@@ -1473,6 +1476,9 @@ func (c *Client) RemoteMigrateCT(ctx context.Context, node string, vmid int, par
 	}
 	if params.Delete {
 		form.Set("delete", "1")
+	}
+	if params.AllowNewUID {
+		form.Set("allow-new-uid", "1")
 	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/remote_migrate"

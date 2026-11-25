@@ -124,11 +124,16 @@ export function useRunPreFlightCheck(errorsShownByCaller = false) {
 export function useExecuteMigration() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) =>
+    /**
+     * allowNewUID: a cross-cluster job's guest may take a new uid when another
+     * guest in the target cluster has its uid (Proxmox's allow-new-uid).
+     */
+    mutationFn: ({ id, allowNewUID }: { id: string; allowNewUID?: boolean }) =>
       apiClient.post<{ status: string; job_id: string; message: string }>(
         apiPath`/api/v1/migrations/${id}/execute`,
+        allowNewUID ? { allow_new_uid: true } : undefined,
       ),
-    onSuccess: (_data, id) => {
+    onSuccess: (_data, { id }) => {
       void queryClient.invalidateQueries({ queryKey: ["migrations", id] });
       void queryClient.invalidateQueries({ queryKey: ["migrations"] });
     },

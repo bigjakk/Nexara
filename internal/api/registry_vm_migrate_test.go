@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -183,5 +184,34 @@ func TestEvacuate_RefusesATargetThatWouldDropTheGuestsIdentity(t *testing.T) {
 		`{"target_node":"pve-02"}`)
 	if status != http.StatusBadRequest || !strings.Contains(string(body), "pve-02 runs Proxmox VE 9.2.32") || len(stub.sent()) != 0 {
 		t.Errorf("answered %d %s after sending %v; want 400 naming pve-02's version, nothing sent", status, body, stub.sent())
+	}
+}
+
+// A cross-cluster job from a source on 9.2.33 or later into a target cluster
+// whose node at its API address is older is refused at create, saying why, with
+// nothing recorded or sent.
+func TestMigrationCreate_RefusesATargetTooOldForTheSourcesTunnel(t *testing.T) {
+	t.Parallel()
+	path := migrationScope
+	app, dbtx := newPVEAppAs(t, &backupRunPVE{}, grantsOf("manage:migration"), fiber.MethodPost, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewMigrationHandler(context.Background(), q, backupRunEncKey, nil).Create
+		})
+	// One list stands for both clusters' nodes: the source is pve-01; the
+	// target's API address is pve-02's, whatever node the job names.
+	dbtx.lookups = map[string]any{
+		"GetNodeByClusterAndName": db.Node{Name: "pve-01"},
+		"GetClusterAPIURL":        struct{ APIURL string }{"https://192.0.2.12:8006"},
+	}
+	dbtx.lists = map[string][]any{"ListNodesByCluster": {
+		db.Node{Name: "pve-01", Address: "192.0.2.11", PveVersion: "pve-manager/9.3.1/0123abcd"},
+		db.Node{Name: "pve-02", Address: "192.0.2.12", PveVersion: "pve-manager/9.2.32/0123abcd"},
+	}}
+	body := `{"source_cluster_id":"` + testClusterID + `","target_cluster_id":"` + uuid.NewString() + `",` +
+		`"source_node":"pve-01","target_node":"pve-01","vmid":101,"vm_type":"qemu","migration_type":"cross-cluster"}`
+	status, resp := sendAs(t, app, http.MethodPost, "/api/v1/migrations", body)
+	if status != http.StatusBadRequest || !strings.Contains(string(resp), "pve-02, the target cluster's node at its API address") ||
+		slices.Contains(dbtx.asked, "CreateMigrationJob") {
+		t.Errorf("answered %d %s after asking %v; want 400 naming pve-02's version, no job", status, resp, dbtx.asked)
 	}
 }

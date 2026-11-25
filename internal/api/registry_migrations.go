@@ -123,7 +123,10 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 		// operator building a role needs is spelled out here — the same
 		// reason convert-to-template carries its requirement in prose.
 		Description: "Create a migration job. The job is only recorded; nothing moves until it is executed. " +
-			"Requires manage:migration on the source cluster, and on the target cluster as well when the two differ.",
+			"A cross-cluster job Proxmox would refuse as a remote tunnel endpoint too old answers 400: one from a " +
+			"source node on Proxmox VE 9.2.33 or later into a target cluster whose node at its API address, where " +
+			"the migration lands, is older (when no node has that address, whose every node is). Requires " +
+			"manage:migration on the source cluster, and on the target cluster as well when the two differ.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationBodyReason},
 		NodesCheckedByHandler: map[string]string{
@@ -162,12 +165,18 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 		Path:   migrationScope + "/:id/execute",
 		Description: "Start a migration job. It runs detached, so the response says only that it started; " +
 			"poll the job for progress. 409 unless the job is pending or checking, a start by another request " +
-			"included. Requires " +
+			"included. A cross-cluster job Proxmox would refuse as a remote tunnel endpoint too old (see the " +
+			"create) still answers 200, then fails with that reason, nothing sent. Requires " +
 			"manage:migration on the job's source cluster, and on its target cluster as well when the two differ.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationJobReason},
-		Parameters:  apischema.Properties{"id": migrationJobIDParam},
-		Handler:     h.Execute,
+		Parameters: apischema.Properties{
+			"id": migrationJobIDParam,
+			"allow_new_uid": optFlag("Cross-cluster only: let the guest take a new uid when another guest in " +
+				"the target cluster has its uid (allow-new-uid), which Proxmox refuses otherwise. Sent only from " +
+				"a source on Proxmox VE 9.2.33 or later, which keeps a guest's uid; ignored for any other job."),
+		},
+		Handler: h.Execute,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,

@@ -255,6 +255,19 @@ func (q *Queries) GetCluster(ctx context.Context, id uuid.UUID) (Cluster, error)
 	return i, err
 }
 
+const getClusterAPIURL = `-- name: GetClusterAPIURL :one
+SELECT api_url FROM clusters WHERE id = $1
+`
+
+// The address alone, without the credentials: what a check reads before any
+// Proxmox client is built (migration.CheckRemoteTunnel).
+func (q *Queries) GetClusterAPIURL(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getClusterAPIURL, id)
+	var api_url string
+	err := row.Scan(&api_url)
+	return api_url, err
+}
+
 const getClusterCorosyncName = `-- name: GetClusterCorosyncName :one
 SELECT corosync_name, corosync_name_reported, corosync_name_accepted FROM clusters WHERE id = $1
 `

@@ -144,3 +144,49 @@ func TestMigratePreconditions_NotAllowedNodes(t *testing.T) {
 		})
 	}
 }
+
+// allow-new-uid is sent with a remote migration only when asked for, for a VM
+// and a container alike.
+func TestRemoteMigrate_SendsAllowNewUIDOnlyWhenSet(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, kind string
+		allow      bool
+	}{
+		{"VM, not asked", "qemu", false},
+		{"VM, asked", "qemu", true},
+		{"container, asked", "lxc", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var sent string
+			srv := newTestServer(t, map[string]http.HandlerFunc{
+				"/api2/json/nodes/pve-01/" + tt.kind + "/101/remote_migrate": func(w http.ResponseWriter, r *http.Request) {
+					_ = r.ParseForm()
+					mu.Lock()
+					sent = r.PostForm.Get("allow-new-uid")
+					mu.Unlock()
+					jsonResponse(w, "UPID:pve-01:00001234:0001ABCD:65000000:qmigrate:101:user@pam:")
+				},
+			})
+			defer srv.Close()
+			c := newTestClient(t, srv.URL)
+			endpoint := TargetEndpoint{Host: "192.0.2.10", APIToken: "nexara@pve!api=secret"}
+			var err error
+			if tt.kind == "lxc" {
+				_, err = c.RemoteMigrateCT(context.Background(), "pve-01", 101,
+					RemoteMigrateCTParams{TargetEndpoint: endpoint, TargetBridge: "vmbr0", AllowNewUID: tt.allow})
+			} else {
+				_, err = c.RemoteMigrateVM(context.Background(), "pve-01", 101,
+					RemoteMigrateVMParams{TargetEndpoint: endpoint, TargetBridge: "vmbr0", AllowNewUID: tt.allow})
+			}
+			want := map[bool]string{true: "1", false: ""}[tt.allow]
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || sent != want {
+				t.Errorf("allow-new-uid = %q (err %v), want %q", sent, err, want)
+			}
+		})
+	}
+}

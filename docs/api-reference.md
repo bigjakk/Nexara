@@ -2121,11 +2121,11 @@ after the node is back).
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/migrations` | Create a migration job. For a live move within a cluster of a running VM with local disks, the job sends `with-local-disks`, and `target_storage` names where they go (empty keeps each on a storage of the same name) |
+| POST | `/migrations` | Create a migration job. For a live move within a cluster of a running VM with local disks, the job sends `with-local-disks`, and `target_storage` names where they go (empty keeps each on a storage of the same name). A cross-cluster job from a source node on Proxmox VE 9.2.33 or later answers `400` when the target cluster's node at its API address, where the migration lands, is older (when no node has that address, when every node is): Proxmox refuses such a target as a remote tunnel endpoint too old |
 | GET | `/migrations` | List migrations the caller can view on either endpoint cluster |
 | GET | `/migrations/:id` | Get migration details |
 | POST | `/migrations/:id/check` | Run the pre-flight checks of a job not yet started; `409` for one that has started, failed, completed or been cancelled, and for one started, or checked by another request, while the check ran (that report is not saved) |
-| POST | `/migrations/:id/execute` | Execute migration; `409` unless the job is pending or checking, a start by another request included. The instance running it keeps a heartbeat on the job; one whose heartbeat stops for ten minutes ends as `failed`, its `error_message` saying Nexara stopped following it |
+| POST | `/migrations/:id/execute` | Execute migration; `409` unless the job is pending or checking, a start by another request included. `allow_new_uid` (cross-cluster only) lets the guest take a new uid when another guest in the target cluster has its uid, which Proxmox refuses otherwise; it is sent only from a source on Proxmox VE 9.2.33 or later. A cross-cluster job whose target Proxmox would refuse as too old still answers `200`, then ends `failed` with that reason, nothing sent. The instance running it keeps a heartbeat on the job; one whose heartbeat stops for ten minutes ends as `failed`, its `error_message` saying Nexara stopped following it |
 | POST | `/migrations/:id/cancel` | Cancel a pending job, one not yet started; `409` for any other, a job being checked included |
 | GET | `/clusters/:id/migrations` | List migrations for a cluster |
 

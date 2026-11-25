@@ -273,6 +273,15 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusBadRequest, "disk_format only applies to storage and both migration modes")
 	}
 
+	// A source on Proxmox VE 9.2.33 or later refuses an older target cluster
+	// inside its task; it is refused here instead, from the versions Nexara
+	// keeps, with nothing sent to either cluster.
+	if migrationType == migration.TypeCrossCluster {
+		if why := migration.CheckRemoteTunnel(c.Context(), h.queries, srcClusterID, sourceNode, tgtClusterID).Refusal; why != "" {
+			return fiber.NewError(fiber.StatusBadRequest, why)
+		}
+	}
+
 	// For intra-cluster, source and target must be the same cluster.
 	if migrationType == migration.TypeIntraCluster {
 		if srcClusterID != tgtClusterID {
@@ -501,6 +510,8 @@ func (h *MigrationHandler) Execute(c fiber.Ctx, p *apischema.Params) error {
 	if uid, ok := c.Locals("user_id").(uuid.UUID); ok {
 		userID = uid
 	}
+	allowNewUID, _ := p.OptBool("allow_new_uid")
+	opts := migration.ExecuteOptions{AllowNewUID: allowNewUID && job.MigrationType == migration.TypeCrossCluster}
 
 	// Reserve a concurrency slot up-front. Non-blocking — if the cap is
 	// already saturated we reject with 429 rather than queue indefinitely.
@@ -535,7 +546,7 @@ func (h *MigrationHandler) Execute(c fiber.Ctx, p *apischema.Params) error {
 			}
 		}()
 		defer func() { <-h.slots }()
-		orch.Execute(h.shutdownCtx, jobID, userID)
+		orch.Execute(h.shutdownCtx, jobID, userID, opts)
 	}()
 
 	h.eventPub.ClusterEvent(c.Context(), job.SourceClusterID.String(), events.KindMigrationUpdate, "migration", jobID.String(), "started")
@@ -548,6 +559,8 @@ func (h *MigrationHandler) Execute(c fiber.Ctx, p *apischema.Params) error {
 	}); err == nil {
 		resourceID = vm.ID.String()
 	}
+	// allow_new_uid is audited where it is sent (migrate_running), as a source
+	// without it never gets it.
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(job.SourceClusterID), "vm", resourceID, "migrate_started", nil)
 
 	return c.JSON(fiber.Map{

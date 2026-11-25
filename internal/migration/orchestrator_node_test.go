@@ -26,11 +26,14 @@ import (
 // and answers GetCluster — the read behind clientForCluster, which is the first
 // step towards Proxmox — by failing the test, unless clusterErr is set (after
 // holdCluster closes, when there is one). Every write matches a row except
-// those named in unmatched; beat is signalled at each heartbeat stamp.
+// those named in unmatched; beat is signalled at each heartbeat stamp. nodes
+// and apiURL answer ListNodesByCluster and GetClusterAPIURL.
 type jobDB struct {
 	t           *testing.T
 	job         db.MigrationJob
 	members     map[uuid.UUID][]string
+	nodes       map[uuid.UUID][]db.Node
+	apiURL      string
 	lookErr     error
 	clusterErr  error
 	holdCluster chan struct{}
@@ -75,10 +78,34 @@ func (d *jobDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Command
 	return pgconn.NewCommandTag("UPDATE 1"), nil
 }
 
-func (d *jobDB) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
-	d.t.Errorf("unexpected query %s", d.record(sql))
+func (d *jobDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	name := d.record(sql)
+	if name == "ListNodesByCluster" {
+		cluster, _ := args[0].(uuid.UUID)
+		return &nodeRows{t: d.t, nodes: d.nodes[cluster]}, nil
+	}
+	d.t.Errorf("unexpected query %s", name)
 	return nil, errors.New("unexpected")
 }
+
+// nodeRows is a ListNodesByCluster result, each row scanned as structRow does.
+type nodeRows struct {
+	t     *testing.T
+	nodes []db.Node
+	next  int
+}
+
+func (r *nodeRows) Next() bool { r.next++; return r.next <= len(r.nodes) }
+func (r *nodeRows) Scan(dest ...any) error {
+	return structRow{t: r.t, v: r.nodes[r.next-1]}.Scan(dest...)
+}
+func (*nodeRows) Close()                                       {}
+func (*nodeRows) Err() error                                   { return nil }
+func (*nodeRows) CommandTag() pgconn.CommandTag                { return pgconn.CommandTag{} }
+func (*nodeRows) FieldDescriptions() []pgconn.FieldDescription { return nil }
+func (*nodeRows) Values() ([]any, error)                       { return nil, nil }
+func (*nodeRows) RawValues() [][]byte                          { return nil }
+func (*nodeRows) Conn() *pgx.Conn                              { return nil }
 
 func (d *jobDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	switch name := d.record(sql); name {
@@ -86,6 +113,8 @@ func (d *jobDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 		return structRow{t: d.t, v: d.job}
 	case "GetVMByClusterAndVmid", "InsertTaskHistory":
 		return structRow{err: pgx.ErrNoRows}
+	case "GetClusterAPIURL":
+		return structRow{t: d.t, v: struct{ APIURL string }{d.apiURL}}
 	case "GetNodeByClusterAndName":
 		cluster, _ := args[0].(uuid.UUID)
 		node, _ := args[1].(string)
@@ -107,7 +136,7 @@ func (d *jobDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 			return structRow{err: d.clusterErr}
 		}
 		d.t.Errorf("%s was asked: the job reached for a Proxmox client (or read something else) "+
-			"with a node the cluster does not hold", name)
+			"for a job it should have refused first", name)
 		return structRow{err: errors.New("unexpected")}
 	}
 }
@@ -215,7 +244,7 @@ func TestJobNodes_ANodeTheClusterDoesNotHoldIsNeverSentToProxmox(t *testing.T) {
 
 		t.Run(tt.name+": execute", func(t *testing.T) {
 			o, d := newOrch(t)
-			o.Execute(context.Background(), job.ID, uuid.New())
+			o.Execute(context.Background(), job.ID, uuid.New(), ExecuteOptions{})
 			if !slices.Equal(d.lookedAt, tt.wantAsked) {
 				t.Errorf("asked %v, want %v", d.lookedAt, tt.wantAsked)
 			}

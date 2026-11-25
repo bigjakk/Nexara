@@ -62,6 +62,17 @@ func IdentityRefusesTarget(sourceVersion, targetVersion string) bool {
 	return !nodeVersionKnown(sourceVersion) || NodeVersionAtLeast(sourceVersion, CapNodeGuestIdentity)
 }
 
+// RemoteTunnelRefuses reports whether Proxmox refuses a remote migration before
+// it moves anything: a source at CapNodeGuestIdentity or later speaks the tunnel
+// version that came with the guest identity (qemu-server 9.2.21, pve-container
+// 6.1.25) and refuses an older target ("Remote tunnel endpoint too old, upgrade
+// required"). A version that is not known refuses nothing.
+func RemoteTunnelRefuses(sourceVersion, targetVersion string) bool {
+	return nodeVersionKnown(sourceVersion) && nodeVersionKnown(targetVersion) &&
+		NodeVersionAtLeast(sourceVersion, CapNodeGuestIdentity) &&
+		!NodeVersionAtLeast(targetVersion, CapNodeGuestIdentity)
+}
+
 func nodeVersionKnown(pveVersion string) bool {
 	_, _, _, ok := ParseVersion(NodeVersion(pveVersion))
 	return ok

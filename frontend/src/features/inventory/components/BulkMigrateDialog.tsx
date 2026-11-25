@@ -425,7 +425,7 @@ export function BulkMigrateDialog({
     const executedIds: string[] = [];
 
     const results = await Promise.allSettled(
-      passingJobs.map((job) => executeMutation.mutateAsync(job.jobId)),
+      passingJobs.map((job) => executeMutation.mutateAsync({ id: job.jobId })),
     );
 
     for (let i = 0; i < results.length; i++) {

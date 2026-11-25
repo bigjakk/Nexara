@@ -29,7 +29,7 @@ func TestExecute_StampsItsJobsHeartbeatWhileItRuns(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		o.Execute(context.Background(), job.ID, uuid.New())
+		o.Execute(context.Background(), job.ID, uuid.New(), ExecuteOptions{})
 	}()
 	select {
 	case <-d.beat:

@@ -149,6 +149,18 @@ type migrationContext struct {
 	// directly. A closure rather than the secret itself: nothing that prints
 	// a migrationContext can then render the credential.
 	scrubber func(string) string
+
+	// allowNewUID is sent with a cross-cluster job's remote migrate
+	// (allow-new-uid), and recorded with its audit entry; Execute sets it only
+	// for a source that knows the option.
+	allowNewUID bool
+}
+
+// ExecuteOptions are what the caller decides when it starts a job.
+type ExecuteOptions struct {
+	// AllowNewUID lets a cross-cluster job's guest take a new uid when another
+	// guest in the target cluster has its uid; ignored for any other job.
+	AllowNewUID bool
 }
 
 // scrub cleans text that is about to be persisted or logged. Nil-safe in both
@@ -387,7 +399,7 @@ func (o *Orchestrator) saveCheckResults(ctx context.Context, jobID uuid.UUID, re
 }
 
 // Execute runs the migration for a job. This is intended to be called in a goroutine.
-func (o *Orchestrator) Execute(ctx context.Context, jobID uuid.UUID, userID uuid.UUID) {
+func (o *Orchestrator) Execute(ctx context.Context, jobID uuid.UUID, userID uuid.UUID, opts ExecuteOptions) {
 	// The claim stamped the job's heartbeat. It is kept fresh while this runs,
 	// so no instance's sweep takes the job for abandoned (ReconcileLapsed).
 	stop := o.keepBeating(ctx, jobID)
@@ -404,6 +416,17 @@ func (o *Orchestrator) Execute(ctx context.Context, jobID uuid.UUID, userID uuid
 	if err := o.requireJobNodes(ctx, job); err != nil {
 		o.failJob(ctx, jobID, err.Error(), &mc)
 		return
+	}
+
+	// Decided from what Nexara keeps, before any client is built: a tunnel
+	// Proxmox would refuse inside its task fails here, nothing sent.
+	if job.MigrationType == TypeCrossCluster {
+		tunnel := CheckRemoteTunnel(ctx, o.queries, job.SourceClusterID, job.SourceNode, job.TargetClusterID)
+		if tunnel.Refusal != "" {
+			o.failJob(ctx, jobID, tunnel.Refusal, &mc)
+			return
+		}
+		mc.allowNewUID = opts.AllowNewUID && tunnel.SourceHasNewUID
 	}
 
 	srcClient, srcCluster, err := o.clientForCluster(ctx, job.SourceClusterID)
@@ -481,9 +504,13 @@ func (o *Orchestrator) startAndPollMigration(ctx context.Context, client *proxmo
 	if job.VmType == VMTypeLXC {
 		typeLabel = "CT"
 	}
+	newUID := ""
+	if mc.allowNewUID {
+		newUID = `,"allow_new_uid":true`
+	}
 	o.auditLog(ctx, mc, "migrate_running",
-		fmt.Sprintf(`{"upid":%q,"vmid":%d,"vm_type":%q,"node":%q,"source_node":%q,"target_node":%q,"migration_type":%q}`,
-			upid, job.Vmid, typeLabel, job.SourceNode, job.SourceNode, job.TargetNode, job.MigrationType))
+		fmt.Sprintf(`{"upid":%q,"vmid":%d,"vm_type":%q,"node":%q,"source_node":%q,"target_node":%q,"migration_type":%q%s}`,
+			upid, job.Vmid, typeLabel, job.SourceNode, job.SourceNode, job.TargetNode, job.MigrationType, newUID))
 
 	// Poll task status.
 	o.pollTaskStatus(ctx, client, job.SourceNode, upid, jobID, mc)
@@ -1026,6 +1053,7 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 		if len(storageMap) > 0 {
 			params.TargetStorage = formatMapping(storageMap)
 		}
+		params.AllowNewUID = mc.allowNewUID
 		upid, err = srcClient.RemoteMigrateVM(ctx, job.SourceNode, int(job.Vmid), params)
 
 	case VMTypeLXC:
@@ -1044,6 +1072,7 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 		if len(storageMap) > 0 {
 			params.TargetStorage = formatMapping(storageMap)
 		}
+		params.AllowNewUID = mc.allowNewUID
 		upid, err = srcClient.RemoteMigrateCT(ctx, job.SourceNode, int(job.Vmid), params)
 
 	default:

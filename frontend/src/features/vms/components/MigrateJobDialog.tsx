@@ -53,6 +53,7 @@ import {
 } from "@/features/migrations/api/migration-queries";
 import { movesStoppedHAGuest } from "@/features/migrations/lib/ha-migrate";
 import { refusedTargets } from "@/features/migrations/lib/migrate-refusal";
+import { isNodePVEAtLeast, PVE_NODE_FEATURES } from "@/lib/pve-version";
 import { useVMConfig, useContainerConfig } from "../api/vm-queries";
 import { parseDisk } from "../lib/vm-config-parsers";
 import type { TaskLogLine } from "@/features/tasks/api/tasks-queries";
@@ -143,12 +144,22 @@ export function MigrateJobDialog({
   // Per-disk storage targets (disk key -> target storage) for intra-cluster
   // storage migration when disks span multiple storages. "" means keep in place.
   const [diskTargets, setDiskTargets] = useState<Record<string, string>>({});
+  // Across clusters: Proxmox's allow-new-uid, off by default.
+  const [allowNewUID, setAllowNewUID] = useState(false);
 
   // Data hooks
   const { data: clusters } = useClusters();
   const effectiveTargetClusterId =
     migrationType === "cross-cluster" ? targetClusterId : clusterId;
   const { data: targetNodes } = useClusterNodes(effectiveTargetClusterId);
+  const { data: sourceNodes } = useClusterNodes(clusterId);
+  // allow-new-uid exists only where the guest keeps a uid: from 9.2.33 on.
+  const offersNewUID =
+    migrationType === "cross-cluster" &&
+    isNodePVEAtLeast(
+      sourceNodes?.find((n) => n.name === currentNode)?.pve_version ?? "",
+      PVE_NODE_FEATURES.GUEST_IDENTITY,
+    );
   const { data: sourceStorage } = useClusterStorage(clusterId);
   // Proxmox's own answer to where the guest may go, read as its Migrate window
   // does: a node it refuses is shown disabled, with its reason, and a live move
@@ -310,6 +321,7 @@ export function MigrateJobDialog({
     setStorageMap({});
     setNetworkMap({});
     setDiskTargets({});
+    setAllowNewUID(false);
   }
 
   function handleClose() {
@@ -397,14 +409,16 @@ export function MigrateJobDialog({
   }
 
   function handleExecute() {
-    executeMutation.mutateAsync(jobId).then(
-      () => {
-        setStep("progress");
-        // Trigger task panel to pick up the new task_history entry from the backend.
-        void queryClient.invalidateQueries({ queryKey: ["recent-activity"] });
-      },
-      () => undefined, // reported by the app's error toast
-    );
+    executeMutation
+      .mutateAsync({ id: jobId, allowNewUID: offersNewUID && allowNewUID })
+      .then(
+        () => {
+          setStep("progress");
+          // Trigger task panel to pick up the new task_history entry from the backend.
+          void queryClient.invalidateQueries({ queryKey: ["recent-activity"] });
+        },
+        () => undefined, // reported by the app's error toast
+      );
   }
 
   function updateStorageMapping(sourcePool: string, targetPool: string) {
@@ -1005,6 +1019,18 @@ export function MigrateJobDialog({
                       id="migrate-online"
                       checked={online}
                       onCheckedChange={setOnline}
+                    />
+                  </div>
+                )}
+                {offersNewUID && (
+                  <div className="flex items-center justify-between gap-4">
+                    <Label htmlFor="migrate-new-uid">
+                      {t("migrateAllowNewUID")}
+                    </Label>
+                    <Switch
+                      id="migrate-new-uid"
+                      checked={allowNewUID}
+                      onCheckedChange={setAllowNewUID}
                     />
                   </div>
                 )}

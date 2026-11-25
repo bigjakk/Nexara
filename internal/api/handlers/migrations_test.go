@@ -148,8 +148,9 @@ func TestMigrationJob_RefusesAJobThatHasStarted(t *testing.T) {
 				return c.Next()
 			})
 			id := apischema.Properties{"id": {Type: apischema.String, Format: "uuid"}}
+			execute := apischema.Properties{"id": id["id"], "allow_new_uid": {Type: apischema.Boolean, Optional: true}}
 			app.Post("/migrations/:id/cancel", withRequestParams(t, id, []string{"id"}, h.Cancel))
-			app.Post("/migrations/:id/execute", withRequestParams(t, id, []string{"id"}, h.Execute))
+			app.Post("/migrations/:id/execute", withRequestParams(t, execute, []string{"id"}, h.Execute))
 			app.Post("/migrations/:id/check", withRequestParams(t, id, []string{"id"}, h.RunCheck))
 			resp, err := app.Test(httptest.NewRequest(http.MethodPost, "/migrations/"+uuid.NewString()+"/"+tt.action, nil))
 			if err != nil {

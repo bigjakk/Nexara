@@ -181,7 +181,7 @@ export function MigrateWizard() {
   }
 
   function handleExecute() {
-    executeMutation.mutateAsync(jobId).then(
+    executeMutation.mutateAsync({ id: jobId }).then(
       () => {
         setStep("progress");
       },
