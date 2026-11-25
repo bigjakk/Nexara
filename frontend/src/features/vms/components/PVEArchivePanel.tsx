@@ -211,12 +211,12 @@ export function PVEArchivePanel({
                 <TableRow>
                   <TableHead>Time</TableHead>
                   <TableHead>Storage</TableHead>
-                  <TableHead className="hidden sm:table-cell">Format</TableHead>
-                  <TableHead className="hidden text-right sm:table-cell">
+                  <TableHead className="hidden md:table-cell">Format</TableHead>
+                  <TableHead className="hidden text-right md:table-cell">
                     Size
                   </TableHead>
                   <TableHead className="hidden md:table-cell">Notes</TableHead>
-                  <TableHead className="hidden sm:table-cell">
+                  <TableHead className="hidden md:table-cell">
                     Protected
                   </TableHead>
                   <TableHead className="w-24">
@@ -231,14 +231,16 @@ export function PVEArchivePanel({
                     hidden={list.isHidden(i)}
                   >
                     <TableCell>
-                      <BackupTime unixSeconds={a.ctime} />
-                      {/* Below sm the Protected column is hidden: a lock says it here. */}
+                      {/* Below md, a phone either way up, the Protected column
+                          is hidden: a lock says it here, ahead of a time that
+                          may wrap. */}
                       {a.protected && (
                         <Lock
-                          className="ml-1.5 inline h-3 w-3 text-muted-foreground sm:hidden"
+                          className="mr-1.5 inline h-3 w-3 text-muted-foreground md:hidden"
                           aria-label="Protected"
                         />
                       )}
+                      <BackupTime unixSeconds={a.ctime} />
                       <NotesNameAnother
                         notes={a.notes}
                         guestName={guestName}
@@ -257,16 +259,16 @@ export function PVEArchivePanel({
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="hidden font-mono text-[12.5px] sm:table-cell">
+                    <TableCell className="hidden font-mono text-[12.5px] md:table-cell">
                       {a.format}
                     </TableCell>
-                    <TableCell className="hidden text-right font-mono text-[12.5px] sm:table-cell">
+                    <TableCell className="hidden text-right font-mono text-[12.5px] md:table-cell">
                       {formatBytes(a.size)}
                     </TableCell>
                     <TableCell className="hidden max-w-[18rem] truncate md:table-cell">
                       {a.notes}
                     </TableCell>
-                    <TableCell className="hidden sm:table-cell">
+                    <TableCell className="hidden md:table-cell">
                       {a.protected ? (
                         <Badge variant="outline" className="gap-1">
                           <Lock className="h-3 w-3" aria-hidden="true" />
