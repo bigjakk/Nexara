@@ -403,7 +403,12 @@ func TestGetAccessUserDecodesArrayGroups(t *testing.T) {
 // TestGetAccessUsersDecodesStringGroups is the index-side half of the split.
 func TestGetAccessUsersDecodesStringGroups(t *testing.T) {
 	srv := newTestServer(t, map[string]http.HandlerFunc{
-		"/api2/json/access/users": func(w http.ResponseWriter, _ *http.Request) {
+		"/api2/json/access/users": func(w http.ResponseWriter, r *http.Request) {
+			// PVE adds groups to the index only for full=1.
+			if r.URL.Query().Get("full") != "1" {
+				jsonResponse(w, []map[string]interface{}{{"userid": "alice@pve"}})
+				return
+			}
 			jsonResponse(w, []map[string]interface{}{
 				{"userid": "alice@pve", "groups": "admins,oncall", "totp-locked": 0, "tfa-locked-until": 1767225600},
 			})
