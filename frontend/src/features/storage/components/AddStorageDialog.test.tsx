@@ -506,6 +506,9 @@ it("leaves out a select left on Default", async () => {
   fill(screen.getByLabelText(/^Directory path/), "/mnt/storage");
   await pick("Preallocation", "Off");
   await pick("Preallocation", "Default");
+  expect(
+    screen.getByRole("combobox", { name: "Preallocation" }),
+  ).toHaveTextContent("Default");
   await user.click(screen.getByRole("button", { name: "Create storage" }));
   await waitFor(() => {
     expect(mockedPost).toHaveBeenCalled();

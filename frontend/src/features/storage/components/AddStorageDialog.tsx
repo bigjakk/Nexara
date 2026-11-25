@@ -443,7 +443,12 @@ export function AddStorageDialog({
                   />
                 ) : field.type === "select" && field.options ? (
                   <Select
-                    value={params[field.key] ?? ""}
+                    value={
+                      params[field.key] ||
+                      (field.options.some((o) => o.value === "")
+                        ? "_empty"
+                        : "")
+                    }
                     onValueChange={(v) => {
                       // "Default" is no value: the key is left out, since Proxmox
                       // takes an omitted one as its default and 400s on "_empty".

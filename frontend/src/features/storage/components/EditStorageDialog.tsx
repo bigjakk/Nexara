@@ -80,11 +80,33 @@ function getConfigValue(cfg: StorageConfigResponse, key: string): string {
   return "";
 }
 
+const SHOWN_ELSEWHERE = new Set([
+  "storage",
+  "type",
+  "nodes",
+  "disable",
+  "digest",
+  "other",
+]);
+const CREDENTIALISH =
+  /pass|secret|token|key|credential|psk|ticket|salt|auth|cert|fingerprint/i;
+
 function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
+  // Every setting that carries a value, modelled or not. Credential-looking names stay
+  // out as on the server (password, keyring and encryption-key among them).
   const rows = Object.entries({
-    ...(config.content ? { content: config.content } : {}),
+    ...(config as unknown as Record<string, unknown>),
     ...config.other,
-  });
+  })
+    .filter(
+      ([k, v]) =>
+        !SHOWN_ELSEWHERE.has(k) &&
+        (k === "skip-cert-verification" || !CREDENTIALISH.test(k)) &&
+        (typeof v === "string" || typeof v === "number") &&
+        v !== "" &&
+        v !== 0,
+    )
+    .map(([k, v]): [string, string] => [k, String(v)]);
   return (
     <div className="space-y-1.5">
       <Label>Configuration</Label>
@@ -444,7 +466,12 @@ export function EditStorageDialog({
                     />
                   ) : field.type === "select" && field.options ? (
                     <Select
-                      value={params[field.key] ?? ""}
+                      value={
+                        params[field.key] ||
+                        (field.options.some((o) => o.value === "")
+                          ? "_empty"
+                          : "")
+                      }
                       onValueChange={(v) => {
                         handleParamChange(field.key, v === "_empty" ? "" : v);
                       }}

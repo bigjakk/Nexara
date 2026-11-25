@@ -746,6 +746,25 @@ describe("EditStorageDialog — a type without a form", () => {
     mockedList.mockResolvedValue([]);
   });
 
+  it("lists an esxi store's own settings too, but no credential", async () => {
+    await openEditor(
+      {
+        storage: "store01",
+        type: "esxi",
+        server: "192.0.2.20",
+        username: "alice@pve",
+        password: "not-a-real-password",
+        other: { "skip-cert-verification": "1" },
+      },
+      "esxi",
+    );
+    expect(screen.getByText("server")).toBeInTheDocument();
+    expect(screen.getByText("192.0.2.20")).toBeInTheDocument();
+    expect(screen.getByText("username")).toBeInTheDocument();
+    expect(screen.getByText("skip-cert-verification")).toBeInTheDocument();
+    expect(screen.queryByText("password")).toBeNull();
+  });
+
   // nvmeof (PVE 9.3) and a third-party plugin have no field map; the dialog used to throw.
   it.each([
     ["nvmeof", "NVMe over Fabrics"],
