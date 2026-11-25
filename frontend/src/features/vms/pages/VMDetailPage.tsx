@@ -633,6 +633,7 @@ export function VMDetailPage() {
         resourceId={vmId}
         kind={kind}
         sourceName={vm.name}
+        status={vm.status}
       />
       <MigrateJobDialog
         open={migrateOpen}
@@ -661,6 +662,7 @@ export function VMDetailPage() {
         resourceId={vmId}
         kind={kind}
         sourceName={vm.name}
+        status={vm.status}
       />
 
       <DeployTemplateDialog

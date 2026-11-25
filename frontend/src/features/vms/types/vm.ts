@@ -22,6 +22,8 @@ export interface CloneRequest {
   target: string;
   full: boolean;
   storage: string;
+  /** A container's snapshot to clone from; Proxmox clones a running one only from a snapshot. */
+  snapname?: string;
 }
 
 export interface ConvertToTemplateResponse {

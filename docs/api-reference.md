@@ -1307,9 +1307,9 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | POST | `/clusters/:id/containers` | Create a new container |
 | GET | `/clusters/:id/containers/:ct_id` | Get container details |
 | POST | `/clusters/:id/containers/:ct_id/status` | Perform action (start/stop/shutdown/reboot/suspend/resume) |
-| POST | `/clusters/:id/containers/:ct_id/clone` | Clone a container |
+| POST | `/clusters/:id/containers/:ct_id/clone` | Clone a container. Optional `snapname` clones from that snapshot; Proxmox clones a running container in full only from one |
 | POST | `/clusters/:id/containers/:ct_id/convert-to-template` | Convert to template |
-| POST | `/clusters/:id/containers/:ct_id/clone-to-template` | Clone as template |
+| POST | `/clusters/:id/containers/:ct_id/clone-to-template` | Clone as template. Takes the same optional `snapname` as a clone |
 | POST | `/clusters/:id/containers/:ct_id/migrate` | Migrate container |
 | DELETE | `/clusters/:id/containers/:ct_id` | Destroy a container; takes the same `purge` and `destroy_unreferenced_disks` flags as a VM destroy. Its audit row lists its own volumes in `volumes`, as a VM destroy does |
 | GET | `/clusters/:id/containers/:ct_id/snapshot-capability` | Check whether the container can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |

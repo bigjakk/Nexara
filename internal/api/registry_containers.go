@@ -122,7 +122,7 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Description: "Clone a container, full or linked.",
 		Group:       "Containers",
 		Permissions: clusterCheck("manage", "container"),
-		Parameters:  ctParams(cloneParams()),
+		Parameters:  ctParams(withParams(cloneParams(), apischema.Properties{"snapname": cloneSnapshotParam()})),
 		Handler:     h.CloneContainer,
 	})
 	reg.Register(Endpoint{
@@ -140,7 +140,7 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Description: "Clone a container and convert the clone into a template once it settles.",
 		Group:       "Containers",
 		Permissions: clusterCheck("manage", "container"),
-		Parameters:  ctParams(cloneParams()),
+		Parameters:  ctParams(withParams(cloneParams(), apischema.Properties{"snapname": cloneSnapshotParam()})),
 		Handler:     h.CloneToTemplate,
 	})
 	reg.Register(Endpoint{
@@ -406,4 +406,13 @@ func createCTParams() apischema.Properties {
 				"in rootfs, is refused with 400 too: a create allocates new volumes.",
 		},
 	}
+}
+
+// cloneSnapshotParam is the optional snapshot a container clone starts from:
+// the existing-snapshot address shape, as the snapshot routes' path parameter.
+func cloneSnapshotParam() apischema.Property {
+	p := snapshotNameParam
+	p.Optional = true
+	p.Description = "Clone from this snapshot instead of the current state. Proxmox allows a full clone of a running container only from a snapshot."
+	return p
 }

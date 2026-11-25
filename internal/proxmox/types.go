@@ -702,6 +702,9 @@ type CloneParams struct {
 	Target  string `json:"target,omitempty"`
 	Full    bool   `json:"full,omitempty"`
 	Storage string `json:"storage,omitempty"`
+	// SnapName clones from that snapshot instead of the current state. Proxmox
+	// refuses a full clone of a running container without one (CT only).
+	SnapName string `json:"snapname,omitempty"`
 }
 
 // DestroyParams holds the optional flags of a VM or CT destroy, the two the

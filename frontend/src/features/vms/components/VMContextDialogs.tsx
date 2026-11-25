@@ -63,6 +63,7 @@ export function VMContextDialogs() {
         resourceId={target.resourceId}
         kind={target.kind}
         sourceName={target.name}
+        status={target.status}
       />
 
       <MigrateJobDialog
@@ -99,6 +100,7 @@ export function VMContextDialogs() {
         resourceId={target.resourceId}
         kind={target.kind}
         sourceName={target.name}
+        status={target.status}
       />
 
       <DeployTemplateDialog

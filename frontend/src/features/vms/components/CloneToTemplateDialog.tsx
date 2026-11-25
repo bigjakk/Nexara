@@ -10,16 +10,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckField, Field, NativeSelect } from "@/components/page/Field";
-import {
-  useClusterNodes,
-  useClusterStorage,
-} from "@/features/clusters/api/cluster-queries";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import {
   useCloneToTemplate,
   useClusterVMIDs,
   useSuggestedVMID,
 } from "../api/vm-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { CloneSnapshotField } from "./CloneSnapshotField";
+import { useCloneSource } from "../lib/useCloneSource";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import type { ResourceKind } from "../types/vm";
 import { useTranslation } from "react-i18next";
@@ -31,6 +30,8 @@ interface CloneToTemplateDialogProps {
   resourceId: string;
   kind: ResourceKind;
   sourceName: string;
+  /** The guest's power state. A running container clones only from a snapshot. */
+  status?: string;
 }
 
 export function CloneToTemplateDialog({
@@ -40,25 +41,15 @@ export function CloneToTemplateDialog({
   resourceId,
   kind,
   sourceName,
+  status,
 }: CloneToTemplateDialogProps) {
   const { t } = useTranslation("vms");
   const { data: nodes } = useClusterNodes(clusterId);
-  const { data: storageList } = useClusterStorage(clusterId);
+  const source = useCloneSource(clusterId, resourceId, kind, open, status);
+  const { snapname, storageOptions } = source;
   const { data: usedVMIDs } = useClusterVMIDs(clusterId);
   const cloneToTemplateMutation = useCloneToTemplate();
   const settle = useSaveOutcome(open ? resourceId : null);
-
-  const storageOptions = storageList
-    ? [
-        ...new Set(
-          storageList
-            .filter(
-              (s) => s.active && s.enabled && s.content.includes("images"),
-            )
-            .map((s) => s.storage),
-        ),
-      ].sort()
-    : [];
 
   const suggestedVMID = useSuggestedVMID(clusterId, open, usedVMIDs);
 
@@ -95,6 +86,7 @@ export function CloneToTemplateDialog({
           target,
           full,
           storage: full ? storage : "",
+          ...(source.isCT && snapname !== "" ? { snapname } : {}),
         },
       }),
       {
@@ -116,6 +108,7 @@ export function CloneToTemplateDialog({
     setTarget("");
     setFull(true);
     setStorage("");
+    source.setSnapChoice(null);
     cloneToTemplateMutation.reset();
     onOpenChange(false);
   }
@@ -197,6 +190,7 @@ export function CloneToTemplateDialog({
                 ))}
               </NativeSelect>
             </Field>
+            <CloneSnapshotField id="ctt-snapshot" source={source} full={full} />
             <CheckField
               id="ctt-full"
               label="Full clone"

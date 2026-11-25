@@ -1047,6 +1047,9 @@ func TestCloneCT(t *testing.T) {
 			if r.FormValue("full") != "1" {
 				t.Errorf("full = %q, want 1", r.FormValue("full"))
 			}
+			if r.FormValue("snapname") != "snap1" {
+				t.Errorf("snapname = %q, want snap1", r.FormValue("snapname"))
+			}
 			jsonResponse(w, "UPID:pve1:000012:00AB:65000000:vzclone:200:user@pam:")
 		},
 	})
@@ -1054,9 +1057,10 @@ func TestCloneCT(t *testing.T) {
 
 	c := newTestClient(t, srv.URL)
 	upid, err := c.CloneCT(context.Background(), "pve1", 200, CloneParams{
-		NewID: 300,
-		Name:  "clone-ct",
-		Full:  true,
+		NewID:    300,
+		Name:     "clone-ct",
+		Full:     true,
+		SnapName: "snap1",
 	})
 	if err != nil {
 		t.Fatalf("CloneCT: %v", err)

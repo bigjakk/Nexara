@@ -202,7 +202,7 @@ A VM's tabs are **Overview**, **Hardware**, **Snapshots**, **Cloud-init**, **Gue
 |--------|-------|-------|
 | **Start**, **Shutdown**, **Reboot**, **Stop**, **Reset** (VMs), **Suspend**, **Resume** | `execute:vm` / `execute:container` | Shutdown, Stop and Reset ask first |
 | **Snapshot** (**Take snapshot** in the right-click menu) | `execute:vm` / `execute:container` | |
-| **Clone**, **Clone to template**, **Deploy from template** (on a template) | `manage:vm` / `manage:container` | Asks for the new VMID (the first free one from 100), name, target node and storage. **Full clone** is on by default |
+| **Clone**, **Clone to template**, **Deploy from template** (on a template) | `manage:vm` / `manage:container` | Asks for the new VMID (the first free one from 100), name, target node and storage. **Full clone** is on by default. A container also asks for a **Snapshot**: a running one can be cloned only from a snapshot, and its storage list shows the storages that hold container disks |
 | **Convert to template** | `manage:vm` / `manage:container` | Stopped guests only. Irreversible, so you type the name |
 | **Migrate** | `manage:migration` | See [Migration](#migration) |
 | **Destroy** | `delete:vm` / `delete:container` | Disabled while the guest runs. Irreversible, so you type the name. Two unticked boxes, **Purge from job configurations** (needed for an HA-managed or replicated guest) and **Destroy unreferenced disks owned by guest**, are the same as in Proxmox. A failed destroy stays on its banner, which gives Proxmox's reason |

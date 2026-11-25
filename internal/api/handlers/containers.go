@@ -48,12 +48,14 @@ var ContainerStatusActions = []string{"start", "stop", "shutdown", "reboot", "su
 
 // ctCloneParams reads the body shared by clone and clone-to-template.
 func ctCloneParams(p *apischema.Params) proxmox.CloneParams {
+	snapName, _ := p.OptString("snapname")
 	return proxmox.CloneParams{
-		NewID:   int(p.Int("new_id")),
-		Name:    p.String("name"),
-		Target:  p.String("target"),
-		Full:    p.Bool("full"),
-		Storage: p.String("storage"),
+		NewID:    int(p.Int("new_id")),
+		Name:     p.String("name"),
+		Target:   p.String("target"),
+		Full:     p.Bool("full"),
+		Storage:  p.String("storage"),
+		SnapName: snapName,
 	}
 }
 

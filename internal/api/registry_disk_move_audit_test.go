@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -134,5 +135,40 @@ func TestDestroyAuditRecordsTheVolumesItFrees(t *testing.T) {
 				t.Errorf("audit row = %s, want volumes [%s]", row.details, tt.want)
 			}
 		})
+	}
+}
+
+// A container clone forwards the snapshot the dialog picked: Proxmox clones a
+// running container only from one.
+func TestCloneContainerForwardsTheSnapshot(t *testing.T) {
+	t.Parallel()
+	const guestPath = "/api2/json/nodes/pve-01/lxc/101/"
+	pve := &accessUpdatePVE{}
+	pve.reply(guestPath+"clone", `{"data":"UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:vzclone:101:user@pam!test:"}`)
+	store := newClusterStore(t, pve.serve(t), "", "")
+	nodeID, guestID := uuid.New(), uuid.New()
+	d := blockJobsDB{
+		accessUpdateDB: store,
+		vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Name: "linux01", Type: "lxc"},
+		node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+	}
+	e := declaredEndpoint(t, fiber.MethodPost, containerScope+"/:ct_id/clone")
+	e.Handler = handlers.NewContainerHandler(db.New(d), accessUpdateEncKey, nil).CloneContainer
+	e.Permissions = Permissions{SelfService: "route fixture; authorization is exercised separately"}
+	app := newRegistryApp(t, noAuth(), e)
+
+	target := strings.NewReplacer(":cluster_id", testClusterID, ":ct_id", guestID.String()).Replace(containerScope + "/:ct_id/clone")
+	body := `{"new_id":102,"name":"","target":"","full":true,"storage":"","snapname":"snap1"}`
+	if status, out := sendBody(t, app, jsonRequest(http.MethodPost, target, body)); status != fiber.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", status, out)
+	}
+	var sent url.Values
+	for _, r := range pve.requests() {
+		if r.method == http.MethodPost {
+			sent = r.form
+		}
+	}
+	if sent.Get("snapname") != "snap1" {
+		t.Errorf("Proxmox got snapname %q, want snap1", sent.Get("snapname"))
 	}
 }

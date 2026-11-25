@@ -10,16 +10,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CheckField, Field, NativeSelect } from "@/components/page/Field";
-import {
-  useClusterNodes,
-  useClusterStorage,
-} from "@/features/clusters/api/cluster-queries";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import {
   useCloneVM,
   useClusterVMIDs,
   useSuggestedVMID,
 } from "../api/vm-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { CloneSnapshotField } from "./CloneSnapshotField";
+import { useCloneSource } from "../lib/useCloneSource";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import type { ResourceKind } from "../types/vm";
 import { useTranslation } from "react-i18next";
@@ -31,6 +30,8 @@ interface CloneDialogProps {
   resourceId: string;
   kind: ResourceKind;
   sourceName: string;
+  /** The guest's power state. A running container clones only from a snapshot. */
+  status?: string;
 }
 
 export function CloneDialog({
@@ -40,26 +41,15 @@ export function CloneDialog({
   resourceId,
   kind,
   sourceName,
+  status,
 }: CloneDialogProps) {
   const { t } = useTranslation("vms");
   const { data: nodes } = useClusterNodes(clusterId);
-  const { data: storageList } = useClusterStorage(clusterId);
   const { data: usedVMIDs } = useClusterVMIDs(clusterId);
+  const source = useCloneSource(clusterId, resourceId, kind, open, status);
+  const { isCT, snapname, storageOptions } = source;
   const cloneMutation = useCloneVM();
   const settle = useSaveOutcome(open ? resourceId : null);
-
-  // Deduplicate storage names (same pool may appear on multiple nodes)
-  const storageOptions = storageList
-    ? [
-        ...new Set(
-          storageList
-            .filter(
-              (s) => s.active && s.enabled && s.content.includes("images"),
-            )
-            .map((s) => s.storage),
-        ),
-      ].sort()
-    : [];
 
   const suggestedVMID = useSuggestedVMID(clusterId, open, usedVMIDs);
 
@@ -94,6 +84,7 @@ export function CloneDialog({
           target,
           full,
           storage: full ? storage : "",
+          ...(isCT && snapname !== "" ? { snapname } : {}),
         },
       }),
       {
@@ -113,6 +104,7 @@ export function CloneDialog({
     setTarget("");
     setFull(true);
     setStorage("");
+    source.setSnapChoice(null);
     cloneMutation.reset();
     onOpenChange(false);
   }
@@ -187,6 +179,11 @@ export function CloneDialog({
                 ))}
               </NativeSelect>
             </Field>
+            <CloneSnapshotField
+              id="clone-snapshot"
+              source={source}
+              full={full}
+            />
             <CheckField
               id="clone-full"
               label="Full clone"

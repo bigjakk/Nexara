@@ -166,6 +166,14 @@ func (c *Client) CloneCT(ctx context.Context, node string, vmid int, params Clon
 	if params.Storage != "" {
 		form.Set("storage", params.Storage)
 	}
+	if params.SnapName != "" {
+		// Addressing, not minting: the path-segment rule and deliberately NOT
+		// ValidateSnapshotName — see "Addressing an existing snapshot" above.
+		if err := validatePathSegment("snapshot name", params.SnapName); err != nil {
+			return "", err
+		}
+		form.Set("snapname", params.SnapName)
+	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/clone"
 	var upid string
