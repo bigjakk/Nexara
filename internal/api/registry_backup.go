@@ -931,7 +931,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Path:   clusterScope + "/backup-archives/config",
 		Description: "Read the guest configuration a backup holds, live from Proxmox (vzdump extractconfig), " +
 			"answered as {\"config\": \"...\"}. Requires view:backup on the cluster, and view on the backup's " +
-			"guest kind (vm or container; both for a backup of no known kind).",
+			"guest kind (vm or container; both for a backup of no known kind). A cloud-init password reads as " +
+			"**********, and so does a container's env without manage:container.",
 		Group:       "Backup",
 		Permissions: clusterCheck("view", "backup"),
 		Parameters:  clusterParams(backupArchiveRefParams(apischema.SourceAuto)),

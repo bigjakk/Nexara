@@ -161,7 +161,9 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        containerScope + "/:ct_id/config",
-		Description: "Read a container's live Proxmox configuration.",
+		Description: "Read a container's live Proxmox configuration. Its env (an OCI application container's " +
+			"environment) reads as ********** without manage:container, as Proxmox withholds it without " +
+			"VM.Config.Options.",
 		Group:       "Containers",
 		Permissions: clusterCheck("view", "container"),
 		Parameters:  ctParams(nil),

@@ -615,12 +615,10 @@ func (h *BackupHandler) GetBackupArchiveConfig(c fiber.Ctx, p *apischema.Params)
 		return mapArchiveVolumeError(archive.Storage, err)
 	}
 	// Proxmox masks cipassword in every config read: a Windows guest keeps it
-	// in plain text, any other as a hash that can be cracked offline. It
-	// withholds a container's env (an OCI application container's
-	// environment, where secrets go) from a caller without VM.Config.Options,
-	// which manage:container stands for here. A backup carries both as stored.
+	// in plain text, any other as a hash that can be cracked offline. A backup
+	// carries it as stored, and a container's env too (mayReadContainerEnv).
 	masked := []string{"cipassword"}
-	canEnv, err := hasClusterPerm(c, "manage", "container", clusterID)
+	canEnv, err := mayReadContainerEnv(c, clusterID)
 	if err != nil {
 		return err
 	}
@@ -636,7 +634,7 @@ func maskArchiveConfig(config string, keys []string) string {
 	for i, line := range lines {
 		key, _, ok := strings.Cut(line, ":")
 		if key = strings.TrimSpace(key); ok && slices.Contains(keys, key) {
-			lines[i] = key + ": **********"
+			lines[i] = key + ": " + maskedConfigValue
 		}
 	}
 	return strings.Join(lines, "\n")

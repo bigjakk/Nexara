@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -94,6 +95,50 @@ func TestGuestConfigAuditRow(t *testing.T) {
 				audit: auditRow(resourceType, guestID.String(), "config_update", tt.details),
 				never: []string{probe},
 			})
+		})
+	}
+}
+
+// A container's env (an OCI application container's environment, where its
+// secrets go) reaches only a caller who may change its configuration, as
+// Proxmox shows it only to VM.Config.Options: Nexara's token reads it either
+// way, and the live read gave it to every view:container holder.
+func TestContainerConfigReadMasksEnv(t *testing.T) {
+	t.Parallel()
+	const probe = "PROBE-ENV-SECRET-NOT-A-REAL-VALUE"
+	route := clusterScope + "/containers/:ct_id/config"
+	for _, tt := range []struct {
+		name   string
+		grants []string
+		env    string
+	}{
+		{"a viewer", []string{"view:container"}, "**********"},
+		{"whoever may change it", []string{"view:container", "manage:container"}, "API_TOKEN=" + probe},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.replyEach(http.MethodGet+" /api2/json/nodes/pve-01/lxc/101/config",
+				`{"data":{"hostname":"linux01","env":"API_TOKEN=`+probe+`","digest":"d1"}}`)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			nodeID, ctID := uuid.New(), uuid.New()
+			queries := db.New(blockJobsDB{
+				accessUpdateDB: store,
+				vm:             db.Vm{ID: ctID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "lxc"},
+				node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+			})
+			app := mountReal(t, stubAuth(grantsOf(tt.grants...)), realRoute{fiber.MethodGet, route,
+				handlers.NewContainerHandler(queries, accessUpdateEncKey, nil).GetContainerConfig})
+
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":ct_id", ctID.String()).Replace(route)
+			status, _, answer := sendFull(t, app, authedRequest(http.MethodGet, target))
+			var got map[string]any
+			if status != fiber.StatusOK || json.Unmarshal(answer, &got) != nil {
+				t.Fatalf("status %d, answer %s", status, answer)
+			}
+			if got["env"] != tt.env || got["hostname"] != "linux01" {
+				t.Errorf("answer %s, want env %q beside the rest", answer, tt.env)
+			}
 		})
 	}
 }

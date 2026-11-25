@@ -764,8 +764,30 @@ func (h *ContainerHandler) GetContainerConfig(c fiber.Ctx, p *apischema.Params) 
 	if err != nil {
 		return mapProxmoxError(err)
 	}
+	if _, ok := config["env"]; ok {
+		canEnv, err := mayReadContainerEnv(c, clusterID)
+		if err != nil {
+			return err
+		}
+		if !canEnv {
+			config["env"] = maskedConfigValue
+		}
+	}
 
 	return c.JSON(config)
+}
+
+// maskedConfigValue stands in for a configuration value the caller may not
+// read, as Proxmox writes a cloud-init password in its own config reads.
+const maskedConfigValue = "**********"
+
+// mayReadContainerEnv reports whether the caller may see a container's env:
+// an OCI application container's environment, where its secrets go. Proxmox
+// shows it only to a caller with VM.Config.Options, which manage:container
+// stands for here; Nexara's token reads it either way, so every answer that
+// carries a container's configuration masks it for anyone else.
+func mayReadContainerEnv(c fiber.Ctx, clusterID uuid.UUID) (bool, error) {
+	return hasClusterPerm(c, "manage", "container", clusterID)
 }
 
 // ResizeDisk handles POST /api/v1/clusters/:cluster_id/containers/:ct_id/disks/resize.
