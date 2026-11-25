@@ -196,7 +196,13 @@ export function PVEArchivePanel({
               <Stat label="Archives" value={String(items.length)} />
               <Stat
                 label="Latest"
-                value={<DateTime value={latest.ctime * 1000} auto="relative" />}
+                value={
+                  <DateTime
+                    value={latest.ctime * 1000}
+                    auto="relative"
+                    compact
+                  />
+                }
               />
               <Stat
                 label="Latest size"

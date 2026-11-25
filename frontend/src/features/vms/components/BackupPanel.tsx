@@ -19,6 +19,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DateTime } from "@/components/DateTime";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
 import { ShowMoreToggle } from "@/components/page/ShowMoreToggle";
@@ -38,16 +39,9 @@ import type { PBSSnapshot } from "@/features/backup/types/backup";
 import { Lock, Trash2 } from "lucide-react";
 import { formatBytes, formatExactDateTime } from "@/lib/format";
 
-// The exact time: the Latest stat already gives its age (timeAgo).
+// The exact time, which names the backup a delete is for.
 function formatUnixTime(ts: number): string {
   return formatExactDateTime(ts * 1000);
-}
-
-function timeAgo(ts: number): string {
-  const diff = Math.floor(Date.now() / 1000 - ts);
-  if (diff < 3600) return `${String(Math.floor(diff / 60))}m ago`;
-  if (diff < 86400) return `${String(Math.floor(diff / 3600))}h ago`;
-  return `${String(Math.floor(diff / 86400))}d ago`;
 }
 
 interface BackupPanelProps {
@@ -177,8 +171,13 @@ export function BackupPanel({
                 <Stat label="Backups" value={String(sorted.length)} />
                 <Stat
                   label="Latest"
-                  value={timeAgo(latest.backup_time)}
-                  sub={formatUnixTime(latest.backup_time)}
+                  value={
+                    <DateTime
+                      value={latest.backup_time * 1000}
+                      auto="relative"
+                      compact
+                    />
+                  }
                 />
                 <Stat
                   label="Latest size"

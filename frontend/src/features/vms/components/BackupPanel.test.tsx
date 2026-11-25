@@ -5,7 +5,9 @@ import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { grantPermissions } from "@/test/permissions";
 import { useAuthStore } from "@/stores/auth-store";
+import { usePreferencesStore } from "@/stores/preferences-store";
 import { SHOW_MORE_FIRST } from "@/hooks/useShowMore";
+import { formatExactDate } from "@/lib/format";
 import { BackupPanel } from "./BackupPanel";
 
 vi.mock("@/lib/api-client", async () =>
@@ -32,6 +34,26 @@ const SNAPSHOT = {
 describe("BackupPanel", () => {
   beforeEach(() => {
     grantPermissions("manage:backup", "delete:backup");
+    usePreferencesStore.getState().setPreferences({ dateDisplay: "auto" });
+  });
+
+  // The Latest stat writes its time in the Date format, as the rows do (its
+  // own "Nd ago" once ignored the setting), and in a stat's width: a date.
+  it("writes the Latest stat in the Date format", async () => {
+    usePreferencesStore.getState().setPreferences({ dateDisplay: "iso" });
+    vi.mocked(apiClient.get).mockResolvedValue({
+      items: [SNAPSHOT],
+      total: 1,
+      storage_unread: false,
+    });
+    vi.mocked(apiClient.list).mockResolvedValue([]);
+    renderWithProviders(
+      <BackupPanel vmid={101} clusterId="c1" nodeName="pve-01" kind="vm" />,
+    );
+    const label = await screen.findByText("Latest");
+    expect(label.nextElementSibling).toHaveTextContent(
+      new RegExp(`^${formatExactDate(SNAPSHOT.backup_time * 1000)} \\(`),
+    );
   });
 
   // The tab offered Restore and Delete backup whatever the role.
