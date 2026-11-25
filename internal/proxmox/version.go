@@ -26,6 +26,20 @@ const (
 	CapNodeMaintenanceAPI = "9.3"
 )
 
+// NodeCapGuestIdentity is the first pve-manager release whose qemu-server and
+// pve-container check a restore over a guest against the backup's uid and
+// take allow-identity-mismatch (pve-guest-common GuestIdentity.pm
+// MIN_PVE_MANAGER_VERSION). An older node refuses the key. It is a NODE's full
+// version, compared with NodeVersionAtLeast, not a cluster's release.
+const NodeCapGuestIdentity = "9.2.33"
+
+// NodeVersionAtLeast is VersionAtLeast for a node's stored version, the
+// pve-manager package string "pve-manager/9.2.33/<build hash>". An empty or
+// unparseable one returns false.
+func NodeVersionAtLeast(nodeVersion, minVer string) bool {
+	return VersionAtLeast(strings.TrimPrefix(strings.TrimSpace(nodeVersion), "pve-manager/"), minVer)
+}
+
 var versionRe = regexp.MustCompile(`^(\d+)(?:\.(\d+))?(?:\.(\d+))?`)
 
 // ParseVersion extracts major.minor.patch from a Proxmox version string such as

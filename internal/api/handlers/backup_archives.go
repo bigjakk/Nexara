@@ -451,6 +451,13 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 	if _, err := client.GetStorageVolume(c.Context(), targetNode, archive.Storage, archive.Volid); err != nil {
 		return mapArchiveVolumeError(archive.Storage, err)
 	}
+	allowMismatch, err := h.identityOverride(c, p, clusterID, targetNode)
+	if err != nil {
+		return err
+	}
+	if err := h.identityRefusal(c, p, client, clusterID, overwrite, archive.Volid); err != nil {
+		return err
+	}
 	if err := h.stopForRestore(c, client, clusterID, overwrite); err != nil {
 		return err
 	}
@@ -458,6 +465,7 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 	params := proxmox.RestoreParams{
 		VMID: vmid, Archive: archive.Volid, Storage: targetStorage,
 		Force: p.Bool("force"), Unique: p.Bool("unique"), Start: p.Bool("start_after_restore"),
+		AllowIdentityMismatch: allowMismatch,
 	}
 	var upid string
 	if container {
@@ -477,15 +485,16 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 		UPID:         upid,
 		Description:  "Restore " + archive.Volid + " → VMID " + strconv.Itoa(vmid) + " on " + targetNode,
 		Extra: map[string]any{
-			"backup_type":         p.String("backup_type"),
-			"target_node":         targetNode,
-			"vmid":                vmid,
-			"storage":             targetStorage,
-			"from_storage":        archive.Storage,
-			"archive":             archive.Volid,
-			"force":               p.Bool("force"),
-			"unique":              p.Bool("unique"),
-			"start_after_restore": p.Bool("start_after_restore"),
+			"backup_type":             p.String("backup_type"),
+			"target_node":             targetNode,
+			"vmid":                    vmid,
+			"storage":                 targetStorage,
+			"from_storage":            archive.Storage,
+			"archive":                 archive.Volid,
+			"force":                   p.Bool("force"),
+			"unique":                  p.Bool("unique"),
+			"start_after_restore":     p.Bool("start_after_restore"),
+			"allow_identity_mismatch": allowMismatch,
 		},
 	})
 	return c.JSON(fiber.Map{"upid": upid, "status": "restoring"})
@@ -627,6 +636,62 @@ func (h *BackupHandler) GetBackupArchiveConfig(c fiber.Ctx, p *apischema.Params)
 		masked = append(masked, containerEnvKeys...)
 	}
 	return c.JSON(fiber.Map{"config": maskArchiveConfig(config, masked)})
+}
+
+// GetClusterSnapshotIdentity handles GET /api/v1/clusters/:cluster_id/pbs-snapshots/identity:
+// the uid of the guest a PBS snapshot is a backup of, from the meta of the
+// configuration it holds, read live through the storage a restore on
+// target_node reads it through (Proxmox's extractconfig). Only the uid: the
+// configuration is the guest's, and a datastore can be another cluster's too.
+// view:backup is declared; then view on the snapshot's kind, and view:backup on
+// the PBS server, as the restore asks.
+func (h *BackupHandler) GetClusterSnapshotIdentity(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	if err := requireGuestActionPerm(c, "view", guestResource(p.String("backup_type") == "ct"), clusterID,
+		"Reading a backup's configuration"); err != nil {
+		return err
+	}
+	pbsID, err := parseParamUUID(p.String("pbs_server_id"))
+	if err != nil {
+		return err
+	}
+	if err := h.requirePBSServerVisible(c, pbsID); err != nil {
+		return err
+	}
+	server, err := h.queries.GetPBSServer(c.Context(), pbsID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return fiber.NewError(fiber.StatusNotFound, "PBS server not found")
+		}
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get PBS server")
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	node := p.String("target_node")
+	storage, _, err := h.snapshotStorage(c, client, server, p.String("datastore"), node,
+		"Proxmox did not list its storages in time.")
+	if err != nil {
+		return err
+	}
+	volume := snapshotVolume(storage, p.String("backup_type"), p.String("backup_id"), p.Int("backup_time"))
+	config, err := client.ExtractBackupConfig(c.Context(), node, volume)
+	if err != nil {
+		// Logged, not answered: Proxmox's text can name PBS's host, a mount
+		// path or an auth-id.
+		slog.Warn("pbs snapshot identity: Proxmox could not read the snapshot's configuration",
+			"cluster_id", clusterID, "node", node, "volume", volume, "error", err)
+		return fiber.NewError(fiber.StatusBadGateway, "Proxmox could not read this snapshot's configuration.")
+	}
+	var uid *string
+	if u := proxmox.BackupGuestUID(config); u != "" {
+		uid = &u
+	}
+	return c.JSON(fiber.Map{"uid": uid})
 }
 
 // rawLXCKeyLine is how pve-container's config parser reads a raw LXC key:

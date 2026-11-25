@@ -21,7 +21,7 @@ import (
 // backupRouteCount is how many endpoints registerBackupEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const backupRouteCount = 43
+const backupRouteCount = 44
 
 const testPBSStore = "datastore01"
 
@@ -134,10 +134,11 @@ var backupLegacyPermissions = map[string]struct {
 	"GET /api/v1/backup-coverage": {"view:backup", "Advisory", 2},
 
 	// Added after the migration, declared from the start.
-	"GET /api/v1/clusters/:cluster_id/pbs-snapshots":   {"view:backup", "Check", 1},
-	"GET /api/v1/clusters/:cluster_id/backup-archives": {"view:backup", "Check", 1},
-	"GET /api/v1/backup-archives":                      {"view:backup", "Advisory", 1},
-	"GET /api/v1/backup-storages":                      {"view:backup", "Advisory", 1},
+	"GET /api/v1/clusters/:cluster_id/pbs-snapshots":          {"view:backup", "Check", 1},
+	"GET /api/v1/clusters/:cluster_id/pbs-snapshots/identity": {"view:backup", "Check", 1},
+	"GET /api/v1/clusters/:cluster_id/backup-archives":        {"view:backup", "Check", 1},
+	"GET /api/v1/backup-archives":                             {"view:backup", "Advisory", 1},
+	"GET /api/v1/backup-storages":                             {"view:backup", "Advisory", 1},
 
 	"POST /api/v1/clusters/:cluster_id/backup-archives/restore":  {"manage:backup", "Check", 1},
 	"DELETE /api/v1/clusters/:cluster_id/backup-archives":        {"delete:backup", "Check", 1},
@@ -243,9 +244,10 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// The notes read added since keeps two more. A guest's Proxmox VE archives are the eighth
 	// declared, and the two listings of every cluster's keep one each. The six actions on an
 	// archive are declared too, the ninth to the fourteenth, reading one's configuration the
-	// fifteenth, and a prune's preview and the prune the sixteenth and seventeenth.
-	if hoisted != 17 || kept != 49 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 17 / 49",
+	// fifteenth, and a prune's preview and the prune the sixteenth and seventeenth. Reading a PBS
+	// snapshot's guest uid is the eighteenth.
+	if hoisted != 18 || kept != 49 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 18 / 49",
 			hoisted, kept)
 	}
 

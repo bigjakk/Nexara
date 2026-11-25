@@ -555,6 +555,9 @@ func (c *Client) RestoreVM(ctx context.Context, node string, params RestoreParam
 	if params.Start {
 		form.Set("start", "1")
 	}
+	if params.AllowIdentityMismatch {
+		form.Set("allow-identity-mismatch", "1")
+	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/qemu"
 	var upid string
@@ -589,6 +592,9 @@ func (c *Client) RestoreCT(ctx context.Context, node string, params RestoreParam
 	}
 	if params.Start {
 		form.Set("start", "1")
+	}
+	if params.AllowIdentityMismatch {
+		form.Set("allow-identity-mismatch", "1")
 	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/lxc"

@@ -56,3 +56,22 @@ func TestVersionAtLeast(t *testing.T) {
 		})
 	}
 }
+
+// A node's stored version is the pve-manager package string, which
+// VersionAtLeast alone cannot parse.
+func TestNodeVersionAtLeast(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		version string
+		want    bool
+	}{
+		{"pve-manager/9.2.33/1a2b3c4d", true},
+		{"pve-manager/9.2.32/1a2b3c4d", false},
+		{"9.3.1", true},
+		{"", false},
+	} {
+		if got := NodeVersionAtLeast(tt.version, NodeCapGuestIdentity); got != tt.want {
+			t.Errorf("NodeVersionAtLeast(%q, %q) = %v, want %v", tt.version, NodeCapGuestIdentity, got, tt.want)
+		}
+	}
+}

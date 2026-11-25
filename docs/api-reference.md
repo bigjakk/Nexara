@@ -1840,6 +1840,7 @@ true` when the deleted one had a comment — never the comment's text.
 |--------|------|-------------|
 | GET | `/pbs-snapshots` | List snapshots by backup ID |
 | GET | `/clusters/:id/pbs-snapshots` | List a guest's snapshots by backup ID, only from datastores one of the cluster's PBS storages reads (two clusters writing to one datastore are both listed). When the cluster's storages cannot be read from Proxmox it filters by the last storage list it read from that cluster since it started (nothing when there is none) and sets `storage_unread: true` beside `items` and `total`; the SPA then offers no restore or delete on those rows |
+| GET | `/clusters/:id/pbs-snapshots/identity` | The uid of the guest a snapshot is a backup of, from its configuration's `meta`, read through the storage a restore on `target_node` reads it through, as `{"uid": "..."}` (`null` when it has none). Needs `view:backup`, view on the backup's kind, and `view:backup` on the PBS server (`404` without it). A read Proxmox fails answers `502` without Proxmox's text |
 | GET | `/backup-coverage` | Get backup coverage report |
 | POST | `/clusters/:id/restore` | Restore a backup (`force`, over an existing guest, also needs `delete:vm` / `delete:container`) |
 | POST | `/clusters/:id/backup` | Trigger an ad-hoc backup |
@@ -1878,6 +1879,17 @@ guest at that VMID. It is checked from the request, right after `manage:backup`
 and before the PBS server or the node is looked at, so the `403` naming it says
 nothing about whether a guest holds the VMID. Without `force` no `delete` is
 needed: Proxmox refuses a restore onto a VMID in use.
+
+From pve-manager 9.2.33, Proxmox refuses inside the restore task to overwrite a
+guest whose uid (in its `meta`) differs from the backup's, as when a VMID was
+reused. `allow_identity_mismatch: true` with `force`, on this restore and on
+`POST /clusters/:id/backup-archives/restore`, overwrites it anyway, and the
+guest keeps its own uid. It is sent to Proxmox only when the node the restore
+runs on is on 9.2.33 or later: an older node has no such check and refuses the
+option. The audit entry records whether it was sent. Without it, a restore that
+would stop a running guest first reads both uids, and when they differ it
+answers `409` before anything is stopped; a read that fails leaves the check to
+Proxmox.
 
 A backup job carries exactly one guest selection, set on create and update:
 

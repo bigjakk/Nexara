@@ -103,4 +103,10 @@ export const PVE_NODE_FEATURES = {
    * notification-mode none"): 9.2.27, with libpve-guest-common-perl 6.0.8.
    */
   BACKUP_NOTIFY_NONE: "9.2.27",
+  /**
+   * Guest identity: a restore over a guest whose uid differs from the
+   * backup's needs allow-identity-mismatch, which older nodes refuse
+   * (pve-guest-common GuestIdentity.pm MIN_PVE_MANAGER_VERSION): 9.2.33.
+   */
+  GUEST_IDENTITY: "9.2.33",
 } as const;

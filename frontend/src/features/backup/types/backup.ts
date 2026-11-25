@@ -128,6 +128,19 @@ export interface RestoreRequest {
   force?: boolean;
   unique?: boolean;
   start_after_restore?: boolean;
+  /** Overwrite a guest whose uid differs from the backup's. Sent only when set. */
+  allow_identity_mismatch?: boolean;
+}
+
+/** A PBS snapshot, and the node to read its guest's uid through. */
+export interface SnapshotIdentityRef {
+  clusterId: string;
+  pbsServerId: string;
+  datastore: string;
+  backupType: string;
+  backupId: string;
+  backupTime: number;
+  targetNode: string;
 }
 
 export interface DeleteSnapshotRequest {
@@ -484,6 +497,8 @@ export interface RestoreArchiveRequest {
   force: boolean;
   unique: boolean;
   start_after_restore: boolean;
+  /** Overwrite a guest whose uid differs from the backup's. Sent only when set. */
+  allow_identity_mismatch?: boolean;
 }
 
 /** An archive on the Backup page's list, with its cluster and guest. */

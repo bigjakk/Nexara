@@ -784,6 +784,20 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
+		Path:   clusterScope + "/pbs-snapshots/identity",
+		Description: "Read the uid of the guest a PBS snapshot is a backup of, from the meta of the configuration " +
+			"it holds, read live from Proxmox (vzdump extractconfig) through the cluster's storage for its server " +
+			"and datastore on target_node, as a restore there reads it; answered as {\"uid\": \"...\"}, null when " +
+			"it has none. Requires view:backup on the cluster, view on the backup's guest kind (vm or container), " +
+			"and view:backup on the PBS server, which answers 404 to a caller who may not view it. A read Proxmox " +
+			"fails answers 502 without Proxmox's own text.",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "backup"),
+		Parameters:  clusterParams(snapshotIdentityParams()),
+		Handler:     h.GetClusterSnapshotIdentity,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
 		Path:   pathPrefix + "backup-coverage",
 		Description: "Report which guests are covered by a backup and which are not, across every " +
 			"cluster the caller can see. Filtered rather than gated: view:backup decides which clusters' " +
@@ -1048,6 +1062,20 @@ func backupPruneParams(source apischema.Source) apischema.Properties {
 	return props
 }
 
+// snapshotIdentityParams names a PBS snapshot as the restore's body does, and
+// the node to read it through.
+func snapshotIdentityParams() apischema.Properties {
+	pbs := restoreBackupParams()
+	return apischema.Properties{
+		"pbs_server_id": pbs["pbs_server_id"],
+		"datastore":     pbs["datastore"],
+		"backup_type":   pbs["backup_type"],
+		"backup_id":     pbs["backup_id"],
+		"backup_time":   pbs["backup_time"],
+		"target_node":   requiredNode("Node to read the snapshot through: the one a restore would run on."),
+	}
+}
+
 // backupArchiveRestoreParams is the rest of an archive restore's body.
 func backupArchiveRestoreParams() apischema.Properties {
 	pbs := restoreBackupParams()
@@ -1061,9 +1089,10 @@ func backupArchiveRestoreParams() apischema.Properties {
 		"target_storage": optString(100, "<storage>",
 			"Storage to restore the disks onto. Required for a container (backup_type ct), since Proxmox would "+
 				"otherwise use 'local'; for a VM, omitted lets Proxmox use the archive's own storages."),
-		"force":               pbs["force"],
-		"unique":              pbs["unique"],
-		"start_after_restore": pbs["start_after_restore"],
+		"force":                   pbs["force"],
+		"unique":                  pbs["unique"],
+		"start_after_restore":     pbs["start_after_restore"],
+		"allow_identity_mismatch": pbs["allow_identity_mismatch"],
 	}
 }
 
@@ -1204,6 +1233,10 @@ func restoreBackupParams() apischema.Properties {
 		"start_after_restore": optFlag(
 			"Start the guest once the restore finishes. Proxmox starts it at the end of the restore task " +
 				"(its \"start\" option), which then needs VM.PowerMgmt on the guest as well."),
+		"allow_identity_mismatch": optFlag(
+			"Overwrite the guest even though the backup is of another guest, by a different uid in its meta: " +
+				"Proxmox's allow-identity-mismatch. The guest keeps its own uid. Sent only to a node on pve-manager " +
+				"9.2.33 or later; an older one has no such check and does not know the option."),
 	}
 }
 

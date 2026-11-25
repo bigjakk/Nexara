@@ -231,4 +231,8 @@ type RestoreParams struct {
 	// Start has Proxmox start the guest at the end of the restore task, as
 	// create_vm's "start" does for qemu and lxc alike.
 	Start bool `json:"start,omitempty"`
+	// AllowIdentityMismatch overwrites a guest whose uid differs from the
+	// backup's, which then keeps its own (allow-identity-mismatch). Only a node
+	// at NodeCapGuestIdentity or later knows the key: set it only for one.
+	AllowIdentityMismatch bool `json:"allow_identity_mismatch,omitempty"`
 }

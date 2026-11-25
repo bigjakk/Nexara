@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -284,6 +285,11 @@ type restorePVE struct {
 	restoreForm url.Values
 	volumeForm  url.Values // the last change sent to an archive
 	listings    int        // the node's guests listed so far
+	extracted   string     // the volume of the last configuration read
+	// guestMeta and backupMeta are the meta of the guest's config and of the
+	// backup's, for a guest identity check; extractFails fails the backup's read.
+	guestMeta, backupMeta string
+	extractFails          bool
 }
 
 func (p *restorePVE) requests() []string {
@@ -323,9 +329,27 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 			{"volid":"store01:backup/vzdump-qemu-107-2026_11_24-01_00_04.vma.zst","ctime":1795482004,"mark":"keep","type":"qemu","vmid":107}]`)
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/vzdump/extractconfig"):
 		record()
+		p.mu.Lock()
+		p.extracted = r.URL.Query().Get("volume")
+		p.mu.Unlock()
+		if p.extractFails {
+			http.Error(w, "command '/usr/bin/proxmox-backup-client restore' failed: nexara@pve!token on "+
+				"pbs01.example.com: unable to open /mnt/datastore/datastore01/vm/101", http.StatusInternalServerError)
+			return true
+		}
 		// The backup's config file as stored: a container's env is one
 		// lxc.environment.runtime line per variable there, never an env line.
-		reply(`"cipassword: Passw0rd\nlxc.environment.runtime: DB_PASSWORD=Passw0rd\nname: linux07\n"`)
+		config := "cipassword: Passw0rd\nlxc.environment.runtime: DB_PASSWORD=Passw0rd\nname: linux07\n"
+		if p.backupMeta != "" {
+			config = "meta: " + p.backupMeta + "\n" + config
+		}
+		raw, _ := json.Marshal(config)
+		reply(string(raw))
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/config") &&
+		(strings.Contains(path, "/qemu/") || strings.Contains(path, "/lxc/")):
+		record()
+		raw, _ := json.Marshal(map[string]string{"name": "linux01", "meta": p.guestMeta})
+		reply(string(raw))
 	case strings.Contains(path, "/content/"):
 		record()
 		switch r.Method {
@@ -595,6 +619,160 @@ func TestRestoreFromABackupArchive(t *testing.T) {
 			if last.action != "backup_restored" || last.details["archive"] != volid || last.details["from_storage"] != "store01" ||
 				last.details["target_node"] != tt.restored {
 				t.Errorf("restore audit row = %s, want backup_restored of %s from store01 on %s", last.raw, volid, tt.restored)
+			}
+		})
+	}
+}
+
+// allow-identity-mismatch reaches Proxmox only on an overwrite that asks for
+// it, and only on a node whose pve-manager checks a restore's guest identity
+// (9.2.33): an older one refuses the key. The node is the one the restore runs
+// on, the overwritten guest's own. Over a running guest whose uid is known to
+// differ, a restore that does not ask is refused before the guest is stopped.
+func TestRestoreSendsAllowIdentityMismatchOnlyToANodeThatKnowsIt(t *testing.T) {
+	t.Parallel()
+	const ctVolid = "store01:backup/vzdump-lxc-101-2026_11_24-01_00_04.tar.zst"
+	newer, older := "pve-manager/9.3.1/1a2b3c4d", "pve-manager/9.2.32/1a2b3c4d"
+	for _, tt := range []struct {
+		name    string
+		archive bool   // a container's restore from an archive; else a VM's from PBS
+		force   bool   // an overwrite
+		allow   bool   // allow_identity_mismatch as asked
+		running bool   // the guest is running, so the restore stops it first
+		version string // pve_version of the node the restore runs on
+		status  int
+		want    string // allow-identity-mismatch as Proxmox got it
+	}{
+		{"from PBS, asked, onto a 9.3 node", false, true, true, false, newer, 200, "1"},
+		{"from PBS, asked, onto a 9.2.32 node", false, true, true, false, older, 200, ""},
+		{"from PBS, not asked", false, true, false, false, newer, 200, ""},
+		{"from PBS, asked without an overwrite", false, false, true, false, newer, 200, ""},
+		{"from PBS over a running guest, not asked: refused before the stop", false, true, false, true, newer, 409, ""},
+		{"from an archive, asked, onto a 9.3 node", true, true, true, false, newer, 200, "1"},
+		{"from an archive, asked, onto a 9.2.32 node", true, true, true, false, older, 200, ""},
+		{"from an archive over a running guest, not asked: refused before the stop", true, true, false, true, newer, 409, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The guest's uid and the backup's differ in every row.
+			pve := &restorePVE{storage: restoreStorages, guestMeta: "ctime=1700000000,uid=bbbbbbbbbbbbbbbbbbbb",
+				backupMeta: "ctime=1700000000,uid=aaaaaaaaaaaaaaaaaaaa"}
+			path, handler := clusterScope+"/restore", (*handlers.BackupHandler).RestoreBackup
+			grants, kind := grantsOf("manage:backup", "view:backup", "delete:vm", "execute:vm"), "qemu"
+			body := map[string]any{"pbs_server_id": testPBSServerID, "backup_type": "vm", "backup_id": "101",
+				"backup_time": 1700000000, "datastore": "datastore01"}
+			if tt.archive {
+				path, handler = clusterScope+"/backup-archives/restore", (*handlers.BackupHandler).RestoreBackupArchive
+				grants, kind = grantsOf("manage:backup", "delete:container", "execute:container"), "lxc"
+				body = map[string]any{"volid": ctVolid, "node": "", "backup_type": "ct", "target_storage": "store02"}
+			}
+			vmid := map[bool]int{true: 101, false: 102}[tt.force]
+			maps.Copy(body, map[string]any{"target_node": "pve-01", "vmid": vmid, "force": tt.force, "allow_identity_mismatch": tt.allow})
+			app, dbtx := newBackupAppAs(t, &backupRunPVE{handle: pve.handle}, grants, fiber.MethodPost, path, handler)
+			clusterID := uuid.MustParse(testClusterID)
+			pve01, pve02 := uuid.MustParse("5c4b3a29-1817-4615-9413-000000000004"), uuid.MustParse("5c4b3a29-1817-4615-9413-000000000002")
+			pbs01 := db.PbsServer{ID: uuid.MustParse(testPBSServerID), Name: "pbs01", ApiUrl: "https://pbs01.example.com:8007"}
+			dbtx.lookups = map[string]any{
+				"GetPBSServer": pbs01,
+				"GetCluster":   db.Cluster{ID: clusterID},
+				"GetPVEBackupArchive": db.GetPVEBackupArchiveRow{ClusterID: clusterID, Storage: "store01", Volid: ctVolid,
+					GuestType: "lxc", ListingState: "listed", ListingReadNode: "pve-01"},
+				// A guest on pve-02 holds the VMID, so an overwrite runs there.
+				"GetVMByClusterAndVmid": db.Vm{ID: uuid.New(), ClusterID: clusterID, NodeID: pve02, Vmid: 101,
+					Name: "linux01", Type: kind, Status: map[bool]string{true: "running", false: "stopped"}[tt.running]},
+				"GetNode":                 db.Node{ID: pve02, ClusterID: clusterID, Name: "pve-02"},
+				"GetNodeByClusterAndName": db.Node{ID: pve02, ClusterID: clusterID, Name: "pve-02", PveVersion: tt.version},
+			}
+			dbtx.lists = map[string][]any{
+				"ListPBSServers":     {pbs01},
+				"ListNodesByCluster": {db.Node{ID: pve01, Name: "pve-01", Status: "online"}, db.Node{ID: pve02, Name: "pve-02", Status: "online"}},
+				"ListStoragePoolsByCluster": {db.StoragePool{Storage: "store01", NodeID: pve01, Active: true},
+					db.StoragePool{Storage: "store01", NodeID: pve02, Active: true}},
+			}
+			raw, _ := json.Marshal(body)
+			req := httptest.NewRequest(http.MethodPost, backupRoute(path), bytes.NewReader(raw))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			answer, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.status {
+				t.Fatalf("status %d (%s), want %d", resp.StatusCode, answer, tt.status)
+			}
+			if tt.status != http.StatusOK {
+				sent := slices.ContainsFunc(pve.requests(), func(r string) bool { return strings.HasPrefix(r, "POST ") })
+				if sent || !strings.Contains(string(answer), "allow_identity_mismatch overwrites it anyway") {
+					t.Errorf("answer %s after %q, want the refusal and no stop or restore sent", answer, pve.requests())
+				}
+				return
+			}
+			if got := pve.restoreForm.Get("allow-identity-mismatch"); got != tt.want {
+				t.Errorf("allow-identity-mismatch = %q, want %q", got, tt.want)
+			}
+			if asked := dbtx.askedWith["GetNodeByClusterAndName"]; tt.want == "1" && !slices.Contains(asked, any("pve-02")) {
+				t.Errorf("the version read was of %v, want pve-02's, the node the restore runs on", asked)
+			}
+			audits := dbtx.decodedAudits(t)
+			if last := audits[len(audits)-1]; last.details["allow_identity_mismatch"] != (tt.want == "1") {
+				t.Errorf("restore audit row = %s, want allow_identity_mismatch %v", last.raw, tt.want == "1")
+			}
+		})
+	}
+}
+
+// A PBS snapshot's guest uid is read as a restore on target_node reads the
+// snapshot, through the storage for its server and datastore there, and it is
+// all that is answered. It takes view on the snapshot's kind and view:backup on
+// the PBS server, checked before Proxmox is asked; a read Proxmox fails is a
+// 502 that carries none of Proxmox's text.
+func TestClusterSnapshotIdentity(t *testing.T) {
+	t.Parallel()
+	read := []string{"GET /api2/json/storage", "GET /api2/json/nodes/pve-01/vzdump/extractconfig"}
+	for _, tt := range []struct {
+		name   string
+		grants map[string]bool
+		fails  bool // Proxmox fails the read
+		status int
+		calls  []string
+		answer string
+	}{
+		{"with view:vm", grantsOf("view:backup", "view:vm"), false, 200, read, `{"uid":"aaaaaaaaaaaaaaaaaaaa"}`},
+		{"without view:vm", grantsOf("view:backup"), false, 403, nil, ""},
+		// The server is standalone: viewing it takes view:backup instance-wide.
+		{"a PBS server the caller may not view", grantsOf("view:backup@"+testClusterID, "view:vm"), false, 404, nil, ""},
+		{"a read Proxmox fails", grantsOf("view:backup", "view:vm"), true, 502, read,
+			`"Proxmox could not read this snapshot's configuration."`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &restorePVE{storage: restoreStorages, backupMeta: "ctime=1700000000,uid=aaaaaaaaaaaaaaaaaaaa",
+				extractFails: tt.fails}
+			app, dbtx := newBackupAppAs(t, &backupRunPVE{handle: pve.handle}, tt.grants, fiber.MethodGet,
+				clusterScope+"/pbs-snapshots/identity", (*handlers.BackupHandler).GetClusterSnapshotIdentity)
+			pbs01 := db.PbsServer{ID: uuid.MustParse(testPBSServerID), Name: "pbs01", ApiUrl: "https://pbs01.example.com:8007"}
+			dbtx.lookups = map[string]any{"GetPBSServer": pbs01}
+			dbtx.lists = map[string][]any{"ListPBSServers": {pbs01}}
+			q := url.Values{"pbs_server_id": {testPBSServerID}, "datastore": {"datastore01"}, "backup_type": {"vm"},
+				"backup_id": {"101"}, "backup_time": {"1700000000"}, "target_node": {"pve-01"}}
+			req := httptest.NewRequest(http.MethodGet, backupRoute(clusterScope+"/pbs-snapshots/identity")+"?"+q.Encode(), nil)
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			answer, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.status || !slices.Equal(pve.requests(), tt.calls) {
+				t.Fatalf("status %d (%s), requests %q; want %d, %q", resp.StatusCode, answer, pve.requests(), tt.status, tt.calls)
+			}
+			if !strings.Contains(string(answer), tt.answer) || strings.Contains(string(answer), "example.com") {
+				t.Errorf("answer %s, want %s and nothing of Proxmox's text", answer, tt.answer)
+			}
+			if want := "store04:backup/vm/101/2023-11-14T22:13:20Z"; tt.calls != nil && pve.extracted != want {
+				t.Errorf("read %q, want %q", pve.extracted, want)
 			}
 		})
 	}

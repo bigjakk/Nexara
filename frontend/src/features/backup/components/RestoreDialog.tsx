@@ -15,12 +15,22 @@ import { Label } from "@/components/ui/label";
 
 import { RotateCcw, AlertTriangle, Loader2 } from "lucide-react";
 import {
+  useBackupArchiveConfig,
   useRestoreBackup,
   useRestoreBackupArchive,
+  useSnapshotIdentity,
 } from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
+import {
+  isNodePVEAtLeast,
+  isPVEVersionKnown,
+  nodePVEVersion,
+  PVE_NODE_FEATURES,
+} from "@/lib/pve-version";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
+import { useContainerConfig, useVMConfig } from "@/features/vms/api/vm-queries";
+import { useTaskStatus } from "@/features/tasks/api/tasks-queries";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -31,6 +41,23 @@ import {
 import { filterStorageByContent } from "@/features/vms/lib/storage-filter";
 import type { PBSSnapshot, PVEBackupArchive } from "../types/backup";
 import { archivePlace } from "../lib/backup-places";
+import {
+  failedOnIdentity,
+  identityOffer,
+  uidOfConfig,
+  uidOfMeta,
+  type UidRead,
+} from "../lib/guest-identity";
+
+/** A query's answer as the uid it holds, for identityOffer. */
+function uidRead<T>(
+  query: { isError: boolean; data: T | undefined },
+  uidOf: (data: T) => string | null,
+): UidRead {
+  if (query.isError) return { state: "unreadable" };
+  if (query.data === undefined) return { state: "reading" };
+  return { state: "read", uid: uidOf(query.data) };
+}
 
 /**
  * Where the restore goes unless the user picks elsewhere: the guest's own
@@ -82,6 +109,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
   const [uniqueChoice, setUniqueChoice] = useState<boolean | null>(null);
   const unique = uniqueChoice ?? vmid.trim() !== sourceVmid;
   const [startAfter, setStartAfter] = useState(false);
+  const [allowMismatch, setAllowMismatch] = useState(false);
   // The server holds a start after restore to what the guest's power route
   // needs (execute on its kind), so the tick is offered only to a holder.
   const { canExecute, canDelete, canManage } = usePermissions();
@@ -185,6 +213,81 @@ export function RestoreDialog(props: RestoreDialogProps) {
     !!fixedNode &&
     existingVMNode.name !== fixedNode;
 
+  // From pve-manager 9.2.33 a restore over a guest whose uid is not the
+  // backup's fails in its task unless it allows the mismatch, which an older
+  // node refuses. As in Proxmox's Restore window, the opt-in is offered,
+  // unticked, when the two uids differ or cannot be read, and Restore waits
+  // until that is known. The restore runs on the overwritten guest's node.
+  const overwritten =
+    overwrite &&
+    !nodeConflict &&
+    existingVM !== undefined &&
+    (existingVM.type === "lxc") === isCT
+      ? existingVM
+      : undefined;
+  const identityNode =
+    overwritten &&
+    existingVMNode &&
+    isNodePVEAtLeast(
+      existingVMNode.pve_version,
+      PVE_NODE_FEATURES.GUEST_IDENTITY,
+    )
+      ? existingVMNode.name
+      : "";
+  // A node whose version Nexara does not know is offered nothing.
+  const nodeVersionUnknown =
+    overwritten !== undefined &&
+    existingVMNode !== undefined &&
+    !isPVEVersionKnown(nodePVEVersion(existingVMNode.pve_version));
+  const checksIdentity = open && identityNode !== "";
+  const snapshotIdentity = useSnapshotIdentity(
+    {
+      clusterId: targetClusterId,
+      pbsServerId: pbsId ?? "",
+      datastore: snapshot?.datastore ?? "",
+      backupType: snapshot?.backup_type ?? "",
+      backupId: snapshot?.backup_id ?? "",
+      backupTime: snapshot?.backup_time ?? 0,
+      targetNode: identityNode,
+    },
+    checksIdentity && snapshot !== undefined,
+  );
+  const archiveConfig = useBackupArchiveConfig(
+    {
+      clusterId: targetClusterId,
+      volid: archive?.volid ?? "",
+      node: archive?.node ?? "",
+    },
+    checksIdentity && archive !== undefined,
+  );
+  const guestID = checksIdentity ? (overwritten?.id ?? "") : "";
+  const vmConfig = useVMConfig(targetClusterId, isCT ? "" : guestID);
+  const ctConfig = useContainerConfig(targetClusterId, isCT ? guestID : "");
+  const offer = checksIdentity
+    ? identityOffer(
+        snapshot
+          ? uidRead(snapshotIdentity, (d) => d.uid)
+          : uidRead(archiveConfig, (d) => uidOfConfig(d.config)),
+        uidRead(isCT ? ctConfig : vmConfig, (d) =>
+          uidOfMeta(typeof d["meta"] === "string" ? d["meta"] : undefined),
+        ),
+      )
+    : "none";
+  const offered = offer === "mismatch" || offer === "unknown";
+  const allowIdentityMismatch = offered && allowMismatch;
+  const mismatchOption = tb("restoreAllowIdentityMismatch");
+  // A restore that still fails on the identity check, in its task or refused
+  // before the guest was stopped, says what would let it through.
+  const identityHelp = offered
+    ? tb("restoreIdentityMismatchFailed", { option: mismatchOption })
+    : nodeVersionUnknown
+      ? tb("restoreIdentityVersionUnknown")
+      : null;
+  const restoreTask = useTaskStatus(targetClusterId, restoreUpid);
+  const refusedOnIdentity =
+    restoreTask.data?.status === "stopped" &&
+    failedOnIdentity(restoreTask.data.exit_status);
+
   const restoreMutation = useRestoreBackup();
   const restoreArchiveMutation = useRestoreBackupArchive();
   const pending = restoreMutation.isPending || restoreArchiveMutation.isPending;
@@ -216,6 +319,9 @@ export function RestoreDialog(props: RestoreDialogProps) {
               force: overwrite,
               unique,
               start_after_restore: startAfter && canStart,
+              ...(allowIdentityMismatch
+                ? { allow_identity_mismatch: true }
+                : {}),
             },
           })
         : restoreArchiveMutation.mutateAsync({
@@ -230,6 +336,9 @@ export function RestoreDialog(props: RestoreDialogProps) {
               force: overwrite,
               unique,
               start_after_restore: startAfter && canStart,
+              ...(allowIdentityMismatch
+                ? { allow_identity_mismatch: true }
+                : {}),
             },
           }),
       {
@@ -239,7 +348,10 @@ export function RestoreDialog(props: RestoreDialogProps) {
           setRestoreUpid(data.upid);
         },
         onError: (err) => {
-          setError(describeError(err) || "Restore failed");
+          const message = describeError(err) || "Restore failed";
+          setError(
+            identityHelp && failedOnIdentity(message) ? identityHelp : message,
+          );
         },
       },
     );
@@ -256,6 +368,8 @@ export function RestoreDialog(props: RestoreDialogProps) {
       setError(null);
       setTargetNode("");
       setRestoreUpid(null);
+      // Each opening starts unticked, as Proxmox's window does.
+      setAllowMismatch(false);
     }
   };
 
@@ -281,12 +395,15 @@ export function RestoreDialog(props: RestoreDialogProps) {
 
         {restoreUpid ? (
           <>
-            <div className="py-2">
+            <div className="space-y-2 py-2">
               <TaskProgressBanner
                 clusterId={targetClusterId}
                 upid={restoreUpid}
                 description={`Restoring ${label}`}
               />
+              {refusedOnIdentity && identityHelp && (
+                <p className="text-sm text-destructive">{identityHelp}</p>
+              )}
             </div>
             <DialogFooter>
               <Button
@@ -331,6 +448,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
                     setTargetClusterId(e.target.value);
                     setTargetNode("");
                     setStorage("");
+                    setAllowMismatch(false);
                   }}
                 >
                   <option value="">Select cluster...</option>
@@ -393,6 +511,8 @@ export function RestoreDialog(props: RestoreDialogProps) {
                   value={vmid}
                   onChange={(e) => {
                     setVmid(e.target.value);
+                    // The tick was for the guest at the VMID it was given for.
+                    setAllowMismatch(false);
                   }}
                   placeholder="e.g., 100"
                 />
@@ -484,6 +604,32 @@ export function RestoreDialog(props: RestoreDialogProps) {
                 )}
               </div>
 
+              {offered && (
+                <div className="space-y-1">
+                  <label
+                    className="flex items-center gap-2 text-sm"
+                    title={tb("restoreAllowIdentityMismatchTip")}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={allowMismatch}
+                      onChange={(e) => {
+                        setAllowMismatch(e.target.checked);
+                      }}
+                      className="rounded"
+                    />
+                    {mismatchOption}
+                  </label>
+                  {offer === "mismatch" && (
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      {tb("restoreIdentityMismatchHint", {
+                        option: mismatchOption,
+                      })}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {overwrite && (
                 <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -515,7 +661,8 @@ export function RestoreDialog(props: RestoreDialogProps) {
                   !vmid ||
                   (isCT && !effectiveStorage) ||
                   noPBSStorage ||
-                  nodeConflict
+                  nodeConflict ||
+                  offer === "pending"
                 }
               >
                 {pending ? (

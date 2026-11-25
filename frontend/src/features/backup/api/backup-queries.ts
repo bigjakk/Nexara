@@ -45,6 +45,7 @@ import type {
   PruneRequest,
   RestoreArchiveRequest,
   RestoreRequest,
+  SnapshotIdentityRef,
   TriggerBackupRequest,
   UpdateSnapshotNotesRequest,
   UpdateVeeamServerRequest,
@@ -933,13 +934,44 @@ export function usePruneBackups() {
 }
 
 /** The guest configuration a backup holds, read from Proxmox each time it opens. */
-export function useBackupArchiveConfig(ref: BackupArchiveRef) {
+export function useBackupArchiveConfig(ref: BackupArchiveRef, enabled = true) {
   return useQuery({
     queryKey: ["backup-archive-config", ref.clusterId, ref.node, ref.volid],
     queryFn: () =>
       apiClient.get<{ config: string }>(
         apiPath`/api/v1/clusters/${ref.clusterId}/backup-archives/config?${queryParams({ volid: ref.volid, node: ref.node })}`,
       ),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+/**
+ * The uid of the guest a PBS snapshot is a backup of (null when it has none),
+ * read from Proxmox through the storage a restore on ref.targetNode reads it
+ * through.
+ */
+export function useSnapshotIdentity(
+  ref: SnapshotIdentityRef,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["pbs-snapshot-identity", ref],
+    queryFn: () =>
+      apiClient.get<{ uid: string | null }>(
+        apiPath`/api/v1/clusters/${ref.clusterId}/pbs-snapshots/identity?${queryParams(
+          {
+            pbs_server_id: ref.pbsServerId,
+            datastore: ref.datastore,
+            backup_type: ref.backupType,
+            backup_id: ref.backupId,
+            backup_time: ref.backupTime,
+            target_node: ref.targetNode,
+          },
+        )}`,
+      ),
+    enabled,
     staleTime: 0,
     gcTime: 0,
   });

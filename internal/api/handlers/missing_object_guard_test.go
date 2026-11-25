@@ -69,6 +69,15 @@ var dieStringMappers = map[string]string{
 	"PruneStorageBackups":        "mapPruneError",
 }
 
+// dieStringUnanswered call a guarded method and pass none of its die text on,
+// by design, so there is no 502 of Proxmox's to map.
+var dieStringUnanswered = map[string]string{
+	"BackupHandler.identityRefusal": "a read that fails refuses nothing: the restore goes on, and Proxmox " +
+		"checks the identity in its task",
+	"BackupHandler.GetClusterSnapshotIdentity": "logs Proxmox's text, which can name PBS's host, a path or " +
+		"an auth-id, and answers one fixed 502",
+}
+
 func TestGuard_DieStringEndpointsMapPastThe502(t *testing.T) {
 	_, files := parseGoFiles(t, ".")
 
@@ -108,7 +117,7 @@ func TestGuard_DieStringEndpointsMapPastThe502(t *testing.T) {
 			for method := range called {
 				want := dieStringMappers[method]
 				seen[method] = true
-				if !mapped[want] {
+				if _, unanswered := dieStringUnanswered[qualifiedFuncName(fn)]; !mapped[want] && !unanswered {
 					unmapped = append(unmapped, site{qualifiedFuncName(fn), method, want})
 				}
 			}

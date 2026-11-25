@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -80,6 +83,32 @@ func restoreStorage(cfgs []proxmox.StorageConfig, server db.PbsServer, others []
 }
 
 func quoted(s string) string { return `"` + s + `"` }
+
+// snapshotStorage is restoreStorage over the storage list Proxmox answers
+// within the read timeout; late is the 502's message when it does not.
+func (h *BackupHandler) snapshotStorage(c fiber.Ctx, client *proxmox.Client, server db.PbsServer, datastore, node, late string) (storage, matchedBy string, err error) {
+	ctx, cancel := h.readContext(c)
+	cfgs, err := client.ListStorageConfigs(ctx)
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	cancel()
+	if err != nil {
+		if timedOut {
+			return "", "", fiber.NewError(fiber.StatusBadGateway, late)
+		}
+		return "", "", mapProxmoxError(err)
+	}
+	servers, err := h.queries.ListPBSServers(c.Context())
+	if err != nil {
+		return "", "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
+	}
+	return restoreStorage(cfgs, server, servers, datastore, node)
+}
+
+// snapshotVolume is a PBS snapshot as Proxmox addresses it through storage:
+// <storage>:backup/<type>/<id>/<ISO-timestamp>.
+func snapshotVolume(storage, backupType, backupID string, backupTime int64) string {
+	return storage + ":backup/" + backupType + "/" + backupID + "/" + time.Unix(backupTime, 0).UTC().Format(time.RFC3339Nano)
+}
 
 // restoreCandidate is whether a pbs storage could hold the snapshot at all.
 func restoreCandidate(cfg proxmox.StorageConfig, datastore, node string) bool {

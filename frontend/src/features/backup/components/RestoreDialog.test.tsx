@@ -1,13 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
 import { fill, setupUser } from "@/test/user";
 import { useAuthStore } from "@/stores/auth-store";
 import { makeStorage } from "@/test/storage.fixtures";
-import { makeCluster, makeNode } from "@/test/cluster.fixtures";
+import { makeCluster, makeNode, makeVM } from "@/test/cluster.fixtures";
 import { RestoreDialog } from "./RestoreDialog";
-import type { PBSSnapshot, PVEBackupArchive } from "../types/backup";
+import type {
+  PBSSnapshot,
+  PVEBackupArchive,
+  RestoreArchiveRequest,
+  RestoreRequest,
+} from "../types/backup";
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
@@ -407,6 +412,225 @@ describe("RestoreDialog — a Proxmox VE archive", () => {
             start_after_restore: false,
           },
         ]);
+      } finally {
+        useAuthStore.setState({ permissions: [] });
+      }
+    },
+  );
+});
+
+// From pve-manager 9.2.33 a restore over a guest whose uid is not the backup's
+// needs Proxmox's opt-in: offered with its hint when the uids differ, sent only
+// when ticked; not offered on an older node, nor with no guest at the VMID.
+describe("RestoreDialog — a backup of another guest", () => {
+  const backupUid = "aaaaaaaaaaaaaaaaaaaa";
+  const guestUid = "bbbbbbbbbbbbbbbbbbbb";
+  const ARCHIVE: PVEBackupArchive = {
+    cluster_id: "c1",
+    storage: "store01",
+    node: "",
+    storage_type: "nfs",
+    volid: "store01:backup/vzdump-qemu-101-2026_11_20-01_00_04.vma.zst",
+    vmid: 101,
+    guest_type: "qemu",
+    format: "vma.zst",
+    size: 1024,
+    ctime: 1795482004,
+    notes: "",
+    protected: false,
+    verify_state: "",
+    encrypted: false,
+  };
+  const serve = (version: string, guest: boolean, backupAnswers = true) => {
+    vi.mocked(apiClient.list).mockImplementation((path: string) => {
+      if (path === "/api/v1/clusters")
+        return Promise.resolve([makeCluster({ id: "c1", name: "cluster01" })]);
+      if (path === "/api/v1/clusters/c1/nodes")
+        return Promise.resolve([
+          makeNode({ id: "n1", name: "pve-01", pve_version: version }),
+        ]);
+      if (path === "/api/v1/clusters/c1/storage")
+        return Promise.resolve([
+          makeStorage({ storage: "store01", type: "pbs", content: "backup" }),
+        ]);
+      if (path === "/api/v1/clusters/c1/vms" && guest)
+        return Promise.resolve([
+          makeVM({ id: "v1", vmid: 101, name: "linux01", status: "stopped" }),
+        ]);
+      return Promise.resolve([]);
+    });
+    vi.mocked(apiClient.get).mockImplementation((path: string) => {
+      if (path === "/api/v1/clusters/c1/vms/v1/config")
+        return Promise.resolve({ meta: `ctime=1700000000,uid=${guestUid}` });
+      if (!backupAnswers && /\/(identity|config)\?/.test(path))
+        return new Promise(() => undefined);
+      if (path.includes("/identity?"))
+        return Promise.resolve({ uid: backupUid });
+      if (path.includes("/config?"))
+        return Promise.resolve({
+          config: `meta: ctime=1700000000,uid=${backupUid}\nname: linux01\n`,
+        });
+      if (path.includes("/tasks/"))
+        return Promise.resolve({
+          status: "stopped",
+          exit_status: `backup belongs to another guest: its uid '${backupUid}' differs from uid '${guestUid}' of the existing VM 101 - use 'allow-identity-mismatch' to overwrite the VM anyway`,
+        });
+      return Promise.resolve([]);
+    });
+    vi.mocked(apiClient.get).mockClear();
+    vi.mocked(apiClient.post).mockClear();
+    vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:1" });
+  };
+  const dialog = (source: "snapshot" | "archive") =>
+    source === "snapshot" ? (
+      <RestoreDialog
+        snapshot={SNAPSHOT}
+        pbsId="p1"
+        defaultClusterId="c1"
+        defaultNode="pve-01"
+      />
+    ) : (
+      <RestoreDialog archive={ARCHIVE} defaultNode="pve-01" />
+    );
+  const optIn = { name: "Allow restoring a backup of another guest" };
+  const newer = "pve-manager/9.3.1/1a2b3c4d";
+  // Opens the dialog over guest 101 and answers its Restore button.
+  const openOverwrite = async (source: "snapshot" | "archive") => {
+    const user = setupUser();
+    renderWithProviders(dialog(source));
+    await user.click(screen.getByRole("button", { name: "Restore" }));
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Overwrite existing VM" }),
+    );
+    const restore = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Restore",
+    });
+    return { user, restore };
+  };
+
+  it.each([
+    {
+      why: "a PBS snapshot of another guest",
+      source: "snapshot" as const,
+      version: newer,
+      guest: true,
+      offered: true,
+    },
+    {
+      why: "an archive of another guest",
+      source: "archive" as const,
+      version: newer,
+      guest: true,
+      offered: true,
+    },
+    {
+      why: "onto a 9.2.32 node",
+      source: "snapshot" as const,
+      version: "pve-manager/9.2.32/1a2b3c4d",
+      guest: true,
+      offered: false,
+    },
+    {
+      why: "with no guest at the VMID",
+      source: "archive" as const,
+      version: newer,
+      guest: false,
+      offered: false,
+    },
+  ])("$why: offered $offered", async ({ source, version, guest, offered }) => {
+    serve(version, guest);
+    useAuthStore.setState({ permissions: ["manage:backup", "delete:vm"] });
+    try {
+      const { user, restore } = await openOverwrite(source);
+      await vi.waitFor(() => {
+        expect(restore).toBeEnabled();
+      });
+      if (offered) {
+        await user.click(await screen.findByRole("checkbox", optIn));
+        expect(screen.getByText(/different Unique IDs/)).toBeInTheDocument();
+      } else {
+        if (guest) await screen.findByText(/^Auto-selected pve-01/);
+        const reads = vi.mocked(apiClient.get).mock.calls;
+        expect(reads.filter(([p]) => /\/(identity|config)/.test(p))).toEqual(
+          [],
+        );
+        expect(screen.queryByRole("checkbox", optIn)).not.toBeInTheDocument();
+      }
+      await user.click(restore);
+      await vi.waitFor(() => {
+        expect(apiClient.post).toHaveBeenCalled();
+      });
+      expect(
+        (
+          vi.mocked(apiClient.post).mock.lastCall?.[1] as
+            RestoreRequest | RestoreArchiveRequest
+        ).allow_identity_mismatch,
+      ).toBe(offered ? true : undefined);
+    } finally {
+      useAuthStore.setState({ permissions: [] });
+    }
+  });
+
+  // Proxmox masks its window while it reads the backup's configuration.
+  it("keeps Restore disabled while the uids are read", async () => {
+    serve(newer, true, false);
+    useAuthStore.setState({ permissions: ["manage:backup", "delete:vm"] });
+    try {
+      const { restore } = await openOverwrite("snapshot");
+      await screen.findByText(/^Auto-selected pve-01/);
+      expect(restore).toBeDisabled();
+      expect(screen.queryByRole("checkbox", optIn)).not.toBeInTheDocument();
+    } finally {
+      useAuthStore.setState({ permissions: [] });
+    }
+  });
+
+  it("does not carry the tick over to another VMID", async () => {
+    serve(newer, true);
+    useAuthStore.setState({ permissions: ["manage:backup", "delete:vm"] });
+    try {
+      const { user } = await openOverwrite("archive");
+      await user.click(await screen.findByRole("checkbox", optIn));
+      fill(screen.getByLabelText("VMID"), "102");
+      fill(screen.getByLabelText("VMID"), "101");
+      expect(await screen.findByRole("checkbox", optIn)).not.toBeChecked();
+    } finally {
+      useAuthStore.setState({ permissions: [] });
+    }
+  });
+
+  // Left unticked, the restore fails, in its task or refused before the guest
+  // is stopped: the dialog says what would let it through.
+  it.each([
+    { why: "in its task", version: newer, refused: false, says: /tick “/ },
+    { why: "before the stop", version: newer, refused: true, says: /tick “/ },
+    {
+      why: "on a node of unknown version",
+      version: "",
+      refused: false,
+      says: /version is unknown/,
+    },
+  ])(
+    "names the way through when it fails $why",
+    async ({ version, refused, says }) => {
+      serve(version, true);
+      if (refused)
+        vi.mocked(apiClient.post).mockRejectedValue(
+          new ApiClientError(409, {
+            error: "conflict",
+            message: `The backup is of another guest: its uid ${backupUid} is not linux01's, ${guestUid}. Nothing was changed; allow_identity_mismatch overwrites it anyway.`,
+          }),
+        );
+      useAuthStore.setState({ permissions: ["manage:backup", "delete:vm"] });
+      try {
+        const { user, restore } = await openOverwrite("snapshot");
+        if (version) await screen.findByRole("checkbox", optIn);
+        else await screen.findByText(/^Auto-selected pve-01/);
+        await vi.waitFor(() => {
+          expect(restore).toBeEnabled();
+        });
+        await user.click(restore);
+        expect(await screen.findByText(says)).toBeInTheDocument();
       } finally {
         useAuthStore.setState({ permissions: [] });
       }

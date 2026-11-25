@@ -2076,21 +2076,8 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 
 	// The PVE storage entry the archive is read through. Chosen before the guest
 	// is stopped, so that a request no storage can serve changes nothing.
-	ctx, cancel := h.readContext(c)
-	cfgs, err := pveClient.ListStorageConfigs(ctx)
-	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
-	cancel()
-	if err != nil {
-		if timedOut {
-			return fiber.NewError(fiber.StatusBadGateway, "Proxmox did not list its storages in time. Nothing was changed; try the restore again.")
-		}
-		return mapProxmoxError(err)
-	}
-	servers, err := h.queries.ListPBSServers(c.Context())
-	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list PBS servers")
-	}
-	pveStorageName, matchedBy, err := restoreStorage(cfgs, server, servers, req.Datastore, req.TargetNode)
+	pveStorageName, matchedBy, err := h.snapshotStorage(c, pveClient, server, req.Datastore, req.TargetNode,
+		"Proxmox did not list its storages in time. Nothing was changed; try the restore again.")
 	if err != nil {
 		return err
 	}
@@ -2098,10 +2085,14 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		slog.Warn("restore: nothing but elimination ties the storage to the PBS server; used it as the only candidate",
 			"cluster_id", clusterID, "pbs_server_id", req.PBSServerID, "storage", pveStorageName, "datastore", req.Datastore)
 	}
-
-	// Build the archive path: <pve-storage>:backup/<type>/<id>/<ISO-timestamp>
-	backupTime := time.Unix(req.BackupTime, 0).UTC()
-	archive := pveStorageName + ":backup/" + req.BackupType + "/" + req.BackupID + "/" + backupTime.Format(time.RFC3339Nano)
+	archive := snapshotVolume(pveStorageName, req.BackupType, req.BackupID, req.BackupTime)
+	allowMismatch, err := h.identityOverride(c, p, clusterID, req.TargetNode)
+	if err != nil {
+		return err
+	}
+	if err := h.identityRefusal(c, p, pveClient, clusterID, overwrite, archive); err != nil {
+		return err
+	}
 
 	if err := h.stopForRestore(c, pveClient, clusterID, overwrite); err != nil {
 		return err
@@ -2116,7 +2107,8 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		// Proxmox starts the guest itself at the end of the restore task
 		// (qemu-server and pve-container create_vm, "start"), so the start is
 		// part of the task recorded below and needs no watcher of Nexara's.
-		Start: req.StartAfterRestore,
+		Start:                 req.StartAfterRestore,
+		AllowIdentityMismatch: allowMismatch,
 	}
 
 	var upid string
@@ -2144,19 +2136,20 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		UPID:         upid,
 		Description:  "Restore " + req.BackupType + "/" + req.BackupID + " → VMID " + strconv.Itoa(req.VMID) + " on " + req.TargetNode,
 		Extra: map[string]any{
-			"pbs_server_id":       req.PBSServerID,
-			"backup_type":         req.BackupType,
-			"backup_id":           req.BackupID,
-			"datastore":           req.Datastore,
-			"target_node":         req.TargetNode,
-			"vmid":                req.VMID,
-			"storage":             req.Storage,
-			"from_storage":        pveStorageName,
-			"matched_by":          matchedBy,
-			"force":               req.Force,
-			"unique":              req.Unique,
-			"start_after_restore": req.StartAfterRestore,
-			"archive":             archive,
+			"pbs_server_id":           req.PBSServerID,
+			"backup_type":             req.BackupType,
+			"backup_id":               req.BackupID,
+			"datastore":               req.Datastore,
+			"target_node":             req.TargetNode,
+			"vmid":                    req.VMID,
+			"storage":                 req.Storage,
+			"from_storage":            pveStorageName,
+			"matched_by":              matchedBy,
+			"force":                   req.Force,
+			"unique":                  req.Unique,
+			"start_after_restore":     req.StartAfterRestore,
+			"allow_identity_mismatch": allowMismatch,
+			"archive":                 archive,
 		},
 	})
 
@@ -2164,6 +2157,70 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		"upid":   upid,
 		"status": "restoring",
 	})
+}
+
+// identityOverride is allow_identity_mismatch as Proxmox may be sent it: only
+// on an overwrite (force) whose caller set it, and only for a node at
+// NodeCapGuestIdentity or later. An older node has no identity check to
+// override and refuses the key.
+func (h *BackupHandler) identityOverride(c fiber.Ctx, p *apischema.Params, clusterID uuid.UUID, node string) (bool, error) {
+	if !p.Bool("force") || !p.Bool("allow_identity_mismatch") {
+		return false, nil
+	}
+	return h.nodeKeepsIdentity(c, clusterID, node)
+}
+
+// nodeKeepsIdentity is whether the node's pve-manager checks a restore's guest
+// identity (NodeCapGuestIdentity). A node Nexara has no row of is not one.
+func (h *BackupHandler) nodeKeepsIdentity(c fiber.Ctx, clusterID uuid.UUID, node string) (bool, error) {
+	n, err := h.queries.GetNodeByClusterAndName(c.Context(), db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: node})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the target node")
+	}
+	return proxmox.NodeVersionAtLeast(n.PveVersion, proxmox.NodeCapGuestIdentity), nil
+}
+
+// identityRefusal refuses, before the guest is stopped, a force restore that
+// would stop a running guest only for Proxmox to refuse the restore in its task
+// (GuestIdentity.pm prepare_restore): the guest's uid and the backup's are both
+// valid and differ, and the caller did not allow it. A read that fails decides
+// nothing, and the restore goes on as before. A guest already stopped is not
+// looked at, which keeps out the retry over one an unfinished restore of this
+// backup left with its uid pending, which Proxmox allows.
+func (h *BackupHandler) identityRefusal(c fiber.Ctx, p *apischema.Params, client *proxmox.Client, clusterID uuid.UUID, o restoreOverwrite, volume string) error {
+	if !o.stopFirst || p.Bool("allow_identity_mismatch") {
+		return nil
+	}
+	if checks, err := h.nodeKeepsIdentity(c, clusterID, o.node); err != nil || !checks {
+		return nil
+	}
+	readConfig := client.GetVMConfig
+	if o.vm.Type == "lxc" {
+		readConfig = client.GetCTConfig
+	}
+	conf, err := readConfig(c.Context(), o.node, int(o.vm.Vmid))
+	if err != nil {
+		return nil
+	}
+	meta, _ := conf["meta"].(string)
+	guestUID := proxmox.GuestUID(meta)
+	if guestUID == "" {
+		return nil
+	}
+	backup, err := client.ExtractBackupConfig(c.Context(), o.node, volume)
+	if err != nil {
+		return nil
+	}
+	backupUID := proxmox.BackupGuestUID(backup)
+	if backupUID == "" || backupUID == guestUID {
+		return nil
+	}
+	return fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+		"The backup is of another guest: its uid %s is not %s's, %s. Nothing was changed; allow_identity_mismatch overwrites it anyway.",
+		backupUID, o.vm.Name, guestUID))
 }
 
 // restoreOverwrite is the guest a force restore would overwrite, as its vms
