@@ -8,6 +8,7 @@ import { apiClient, ApiClientError } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
 import { grantPermissions } from "@/test/permissions";
 import { AddClusterDialog } from "./AddClusterDialog";
+import { formatExactDate } from "@/lib/format";
 import type { ApiError } from "@/types/api";
 
 // ApiClientError is kept real: the dialog branches on `instanceof`, so a stub
@@ -179,6 +180,7 @@ describe("AddClusterDialog", () => {
         connectivity: { reachable: true, message: "ok" },
         bootstrap: {
           token_id: "nexara@pve!nexara",
+          token_expires_at: "2027-11-25T12:00:00Z",
           steps: [
             { step: "user", status: "created", detail: "nexara@pve" },
             { step: "acl", status: "created", detail: "Administrator on /" },
@@ -200,6 +202,11 @@ describe("AddClusterDialog", () => {
     expect(screen.getByText("nexara@pve!nexara")).toBeInTheDocument();
     expect(screen.getByText(/Administrator on \//)).toBeInTheDocument();
     expect(screen.getByText(/never sent to this browser/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `This token expires on ${formatExactDate("2027-11-25T12:00:00Z")}.`,
+      ),
+    ).toBeInTheDocument();
 
     // Deliberately NOT asserted here: "the password field is gone" and "the
     // password is absent from textContent" are both true on the summary screen

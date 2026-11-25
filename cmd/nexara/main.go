@@ -679,6 +679,27 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 			}
 		}()
 
+		// API token expiry loop: reads each cluster's own token once an hour
+		// for the token_expiry issue (see collector.TokenExpirySyncInterval).
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Error("token expiry sync loop panicked", "panic", r)
+				}
+			}()
+			syncer.SyncAllTokenExpiries(ctx)
+			tokenTicker := time.NewTicker(collector.TokenExpirySyncInterval)
+			defer tokenTicker.Stop()
+			for {
+				select {
+				case <-tokenTicker.C:
+					syncer.SyncAllTokenExpiries(ctx)
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
+
 		// Node memory DIMM loop: reads each online node's layout with dmidecode
 		// over its cluster's SSH credentials once NODE_MEMORY_READ_INTERVAL has
 		// passed. Ticks hourly so credentials added later are picked up within

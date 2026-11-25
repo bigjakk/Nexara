@@ -173,6 +173,7 @@ type SyncQueries interface {
 	DeleteStaleVMsForNodes(ctx context.Context, arg db.DeleteStaleVMsForNodesParams) (int64, error)
 	UpdateNodeAddress(ctx context.Context, arg db.UpdateNodeAddressParams) error
 	UpdateClusterQuorate(ctx context.Context, arg db.UpdateClusterQuorateParams) error
+	SetClusterTokenExpiry(ctx context.Context, arg db.SetClusterTokenExpiryParams) error
 	UpsertReplicationJob(ctx context.Context, arg db.UpsertReplicationJobParams) error
 	DeleteStaleReplicationJobs(ctx context.Context, clusterID uuid.UUID) error
 	// Audit
@@ -283,6 +284,8 @@ type ProxmoxClient interface {
 	ListStorageConfigs(ctx context.Context) ([]proxmox.StorageConfig, error)
 	GetStorageContentByType(ctx context.Context, node, storage, content string) ([]proxmox.StorageContent, error)
 	GetEffectivePermissions(ctx context.Context) (proxmox.AccessPermissions, error)
+	// The token's own expiry (token_expiry_sync.go)
+	GetOwnToken(ctx context.Context) (*proxmox.AccessToken, error)
 }
 
 // ClientFactory creates a ProxmoxClient from cluster credentials.
@@ -361,6 +364,7 @@ type Syncer struct {
 	smbiosSyncInFlight   atomic.Bool // re-entrancy guard for SyncAllGuestSmbios
 	osTypeSyncInFlight   atomic.Bool // re-entrancy guard for SyncAllGuestOSTypes
 	nodePressureInFlight atomic.Bool // re-entrancy guard for SyncAllNodePressure
+	tokenExpiryInFlight  atomic.Bool // re-entrancy guard for SyncAllTokenExpiries
 	// re-entrancy guard for SyncAllBackupArchives, the trigger a finished
 	// backup, prune or volume delete fires (noteFinishedTask; nil fires none),
 	// and the process's archive inventory (nil runs no pass)

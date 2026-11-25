@@ -352,6 +352,19 @@ func (c *Client) GetAccessUserToken(ctx context.Context, userid, tokenid string)
 	return &token, nil
 }
 
+// GetOwnToken returns the metadata of the API token this client authenticates
+// with, its expiry among them, split at the LAST "!" as validateFullTokenID
+// does. A token is never its user's "self" to Proxmox (User.pm read_token,
+// RPCEnvironment.pm userid-param), so reading its own entry takes User.Modify
+// over that user, and a narrower token gets ErrForbidden.
+func (c *Client) GetOwnToken(ctx context.Context) (*AccessToken, error) {
+	i := strings.LastIndex(c.tokenID, "!")
+	if i < 0 {
+		return nil, fmt.Errorf("%w: the client authenticates with no API token", ErrInvalidInput)
+	}
+	return c.GetAccessUserToken(ctx, c.tokenID[:i], c.tokenID[i+1:])
+}
+
 // CreateAccessUserToken mints a new API token.
 //
 // The returned Value is the token secret and Proxmox will never show it again —

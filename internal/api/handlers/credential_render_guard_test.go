@@ -213,6 +213,11 @@ var credentialRenderers = map[string]credentialRendererNote{
 			"identifier — Proxmox returns a token's value once, at creation, and this error exists " +
 			"precisely because no secret is available",
 	},
+	"internal/proxmox.MintError": {
+		renderings: []string{"Error"},
+		reason: "not a secret; RemainingToken is a bool saying the rollback could not remove the " +
+			"minted token, and Error prints only the wrapped error — the secret lives on MintResult",
+	},
 	"internal/ssh.HostKeyMismatchError": {
 		renderings: []string{"Error"},
 		reason: "not a secret; the expected and presented host key fingerprints and the presented " +

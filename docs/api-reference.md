@@ -938,6 +938,20 @@ The flow is forward-idempotent: a rerun after a partial failure adopts whatever
 already exists (`"status": "existed"`). The user is created **without a
 password**, which is what makes every half-finished state inert.
 
+Under a datacenter `token-policy` (Proxmox VE 9.3), read from
+`GET /cluster/options` before anything is created, the token is minted to pass
+it. With `require-privilege-separation` it is privilege-separated and gets its
+own `Administrator` grant on `/`, reported as a second `acl` step
+(`"Administrator on / for nexara@pve!nexara"`). With `max-lifetime` it expires
+10 minutes inside that lifetime, or Proxmox sets the full lifetime itself under
+`default-to-max-lifetime`; with `require-expiry` alone it expires in 365 days.
+The summary then carries `token_expires_at` (RFC 3339).
+
+For any cluster whose token has an expiry, onboarded or pasted, the clusters API
+reports a `token_expiry` issue (`warn` with fewer than 14 days left, `err` once
+expired). The collector reads the token's own entry at most once an hour; a
+token that may not read it reports nothing.
+
 Objects created by a run that then fails are rolled back — and only those, never
 an adopted pre-existing user or grant. Whatever the rollback cannot remove is
 recorded in a `cluster_bootstrap_failed` audit row naming it, so a failed

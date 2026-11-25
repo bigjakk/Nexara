@@ -65,8 +65,11 @@ type bootstrapRequest struct {
 // bootstrapSummary is the operator-facing report of what onboarding did.
 // It carries object names only — the minted secret is never in it.
 type bootstrapSummary struct {
-	TokenID string             `json:"token_id"`
-	Steps   []proxmox.MintStep `json:"steps"`
+	TokenID string `json:"token_id"`
+	// TokenExpiresAt is when the minted token stops working, set only when
+	// the datacenter token policy gave it an expiry.
+	TokenExpiresAt *time.Time         `json:"token_expires_at,omitempty"`
+	Steps          []proxmox.MintStep `json:"steps"`
 }
 
 // clusterCredential is the resolved credential plus its provenance, ready to
@@ -82,6 +85,9 @@ type clusterCredential struct {
 	CreatedUser bool
 	CreatedACL  bool
 	MintedAt    time.Time
+	// TokenExpiresAt is the minted token's expiry; zero when it has none or
+	// the token was pasted.
+	TokenExpiresAt time.Time
 
 	Steps []proxmox.MintStep
 }
@@ -286,8 +292,12 @@ func runClusterBootstrap(ctx context.Context, apiURL, tlsFingerprint string, req
 	if err != nil {
 		return nil, client, err
 	}
+	return mintedCredential(req, result), client, nil
+}
 
-	return &clusterCredential{
+// mintedCredential is the credential and provenance a successful mint leaves.
+func mintedCredential(req *bootstrapRequest, result *proxmox.MintResult) *clusterCredential {
+	cred := &clusterCredential{
 		TokenID:     result.TokenID,
 		Secret:      result.Secret,
 		Source:      credentialSourceBootstrap,
@@ -297,7 +307,11 @@ func runClusterBootstrap(ctx context.Context, apiURL, tlsFingerprint string, req
 		CreatedACL:  result.CreatedACL,
 		MintedAt:    time.Now().UTC(),
 		Steps:       result.Steps,
-	}, client, nil
+	}
+	if result.TokenExpire > 0 {
+		cred.TokenExpiresAt = time.Unix(result.TokenExpire, 0).UTC()
+	}
+	return cred
 }
 
 // mintedAtColumn renders the mint timestamp for the clusters row. A manually
@@ -308,6 +322,26 @@ func (c *clusterCredential) mintedAtColumn() pgtype.Timestamptz {
 		return pgtype.Timestamptz{}
 	}
 	return pgtype.Timestamptz{Time: c.MintedAt, Valid: true}
+}
+
+// tokenExpiresAtColumn renders the token's expiry for the clusters row: SQL
+// NULL when it has none, which is also what a pasted token starts with until
+// the collector reads it (collector.SyncAllTokenExpiries).
+func (c *clusterCredential) tokenExpiresAtColumn() pgtype.Timestamptz {
+	if c.TokenExpiresAt.IsZero() {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: c.TokenExpiresAt, Valid: true}
+}
+
+// summary is the onboarding report the create response carries.
+func (c *clusterCredential) summary() *bootstrapSummary {
+	s := &bootstrapSummary{TokenID: c.TokenID, Steps: c.Steps}
+	if !c.TokenExpiresAt.IsZero() {
+		expires := c.TokenExpiresAt
+		s.TokenExpiresAt = &expires
+	}
+	return s
 }
 
 // renderBootstrapError maps an onboarding failure onto a status the UI can act
@@ -636,7 +670,7 @@ func (h *ClusterHandler) auditBootstrapFailure(c fiber.Ctx, apiURL string, req *
 		if len(mintErr.Steps) > 0 {
 			fields["steps"] = mintErr.Steps
 		}
-		if mintErr.CreatedUser || mintErr.CreatedACL {
+		if mintErr.CreatedUser || mintErr.CreatedACL || mintErr.RemainingToken {
 			fields["warning"] = "onboarding failed after creating Proxmox objects that could not be removed; they are still on the cluster"
 		}
 	}

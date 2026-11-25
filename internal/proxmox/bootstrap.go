@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,6 +23,10 @@ const (
 	mintVerifyAttempts = 3
 	mintVerifyBackoff  = 500 * time.Millisecond
 
+	// mintRollbackTimeout bounds the rollback of a failed mint, which runs on
+	// a context of its own: the mint's may be the deadline that failed it.
+	mintRollbackTimeout = 15 * time.Second
+
 	// tfaTicketPrefix marks a PVE two-factor challenge ticket, which is not a
 	// usable credential.
 	tfaTicketPrefix = "PVE:!tfa!"
@@ -30,7 +35,55 @@ const (
 	// PVE's own pve-user-password format tops out at 64 characters, so
 	// anything longer cannot be a real password and should not be relayed.
 	maxBootstrapPasswordLen = 128
+
+	// tokenExpirySkewMargin (seconds) keeps a token inside the policy's
+	// max-lifetime when this host's clock runs ahead of the cluster's, which
+	// is what assert_token_policy measures against.
+	tokenExpirySkewMargin = 600
+
+	// tokenRequiredLifetime is the expiry given when the policy requires one
+	// and sets no maximum lifetime.
+	tokenRequiredLifetime = 365 * 24 * time.Hour
 )
+
+// tokenPolicy is the datacenter token-policy option, as GET /cluster/options
+// returns it to any caller (pve-manager API2/Cluster.pm get_options): an
+// object whose booleans are 1/0 and whose max-lifetime (seconds) may arrive as
+// a string. Only the keys a token create answers to are read; the extension
+// keys govern updates (pve-cluster DataCenterConfig.pm $token_policy_format).
+// Absent before pve-cluster 9.1.11.
+type tokenPolicy struct {
+	RequireExpiry              FlexBool `json:"require-expiry"`
+	MaxLifetime                FlexInt  `json:"max-lifetime"`
+	DefaultToMaxLifetime       FlexBool `json:"default-to-max-lifetime"`
+	RequirePrivilegeSeparation FlexBool `json:"require-privilege-separation"`
+}
+
+// tokenSettings is the privsep and expire (seconds since the epoch, 0 for
+// none) a token created at now needs to pass policy, after pve-access-control
+// AccessControl.pm assert_token_policy and token_policy_default_expire: a
+// max-lifetime implies require-expiry, and with default-to-max-lifetime as
+// well Proxmox fills in now + max-lifetime itself, so none is sent.
+func tokenSettings(policy *tokenPolicy, now time.Time) (privsep bool, expire int64) {
+	if policy == nil {
+		return false, 0
+	}
+	maxLifetime := int64(policy.MaxLifetime)
+	switch {
+	case maxLifetime > 0 && bool(policy.DefaultToMaxLifetime):
+	case maxLifetime > 0:
+		lifetime := maxLifetime - tokenExpirySkewMargin
+		if lifetime <= 0 {
+			// A maximum too short for the margin is sent whole rather than
+			// as a date already past.
+			lifetime = maxLifetime
+		}
+		expire = now.Unix() + lifetime
+	case bool(policy.RequireExpiry):
+		expire = now.Add(tokenRequiredLifetime).Unix()
+	}
+	return bool(policy.RequirePrivilegeSeparation), expire
+}
 
 // BootstrapConfig configures a short-lived onboarding client.
 //
@@ -205,6 +258,11 @@ type MintResult struct {
 	CreatedUser bool `json:"created_user"`
 	CreatedACL  bool `json:"created_acl"`
 
+	// TokenExpire is when the token stops working, in seconds since the
+	// epoch, or 0 when it never does. Only a datacenter token policy gives it
+	// one.
+	TokenExpire int64 `json:"token_expire,omitempty"`
+
 	Steps []MintStep `json:"steps"`
 }
 
@@ -223,6 +281,8 @@ type MintError struct {
 	// existence before it failed — the same meaning they have on MintResult.
 	CreatedUser bool
 	CreatedACL  bool
+	// RemainingToken is a minted token the rollback could not remove.
+	RemainingToken bool
 
 	Steps []MintStep
 }
@@ -231,7 +291,9 @@ func (e *MintError) Error() string { return e.Err.Error() }
 func (e *MintError) Unwrap() error { return e.Err }
 
 // Mint creates the dedicated user, grants it Administrator on /, and issues a
-// privsep=0 API token, then proves the token works.
+// privsep=0 API token, then proves the token works. Under a datacenter token
+// policy the token gets the expiry the policy needs, and when the policy
+// requires privilege separation it is separated and granted the same role.
 //
 // The sequence is forward-idempotent rather than transactional: every step
 // either creates its object or accepts that it already exists, and nothing is
@@ -239,9 +301,9 @@ func (e *MintError) Unwrap() error { return e.Err }
 // created WITHOUT a password, so the worst a half-finished onboarding can
 // leave behind is an account nobody can log in as.
 //
-// The single exception is post-mint verification: if the token cannot be used
-// after it is issued, the token is deleted, because an unverified
-// privsep=0 Administrator credential that nobody holds is exactly the artefact
+// The single exception is what follows the mint: if the token cannot be granted
+// its role or used after it is issued, the token is deleted, because an
+// unverified Administrator credential that nobody holds is exactly the artefact
 // this whole design exists to avoid.
 func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintResult, error) {
 	if err := validateUserID(params.UserID); err != nil {
@@ -250,6 +312,14 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 	if err := validateTokenID(params.TokenName); err != nil {
 		return nil, err
 	}
+
+	// 0. The datacenter token policy, read before anything exists: Proxmox
+	//    refuses a token that breaks it only after the user and grant are made.
+	policy, err := b.readTokenPolicy(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the datacenter token policy: %w", err)
+	}
+	privsep, expire := tokenSettings(policy, time.Now())
 
 	result := &MintResult{TokenID: params.UserID + "!" + params.TokenName}
 	comment := params.Comment
@@ -260,13 +330,15 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 	// Every failure from here on may leave objects behind, so it reports what
 	// it got as far as creating. Validation failures above cannot, and stay
 	// plain; errors.Is/As still see through MintError either way via Unwrap.
-	fail := func(err error) (*MintResult, error) {
-		return nil, &MintError{
-			Err:         err,
-			UserID:      params.UserID,
-			CreatedUser: result.CreatedUser,
-			CreatedACL:  result.CreatedACL,
-			Steps:       result.Steps,
+	var tokenLeft bool // set by the rollback below
+	fail := func(err error) error {
+		return &MintError{
+			Err:            err,
+			UserID:         params.UserID,
+			CreatedUser:    result.CreatedUser,
+			CreatedACL:     result.CreatedACL,
+			RemainingToken: tokenLeft,
+			Steps:          result.Steps,
 		}
 	}
 
@@ -279,7 +351,7 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 	case IsAlreadyExistsError(createErr):
 		result.Steps = append(result.Steps, MintStep{Step: "user", Status: "existed", Detail: params.UserID})
 	default:
-		return fail(fmt.Errorf("create bootstrap user %s: %w", params.UserID, createErr))
+		return nil, fail(fmt.Errorf("create bootstrap user %s: %w", params.UserID, createErr))
 	}
 
 	// 2. Administrator on /. Checked before granting so that deletion can
@@ -287,13 +359,13 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 	//    it" and revoke only the former.
 	held, err := b.holdsAdministratorOnRoot(ctx, params.UserID)
 	if err != nil {
-		return fail(fmt.Errorf("read acl before granting %s: %w", params.UserID, err))
+		return nil, fail(fmt.Errorf("read acl before granting %s: %w", params.UserID, err))
 	}
 	if held {
 		result.Steps = append(result.Steps, MintStep{Step: "acl", Status: "existed", Detail: "Administrator on /"})
 	} else {
-		if err := b.grantAdministratorOnRoot(ctx, params.UserID); err != nil {
-			return fail(fmt.Errorf("grant Administrator on / to %s: %w", params.UserID, err))
+		if err := b.grantAdministratorOnRoot(ctx, "users", params.UserID); err != nil {
+			return nil, fail(fmt.Errorf("grant Administrator on / to %s: %w", params.UserID, err))
 		}
 		result.CreatedACL = true
 		result.Steps = append(result.Steps, MintStep{Step: "acl", Status: "created", Detail: "Administrator on /"})
@@ -302,19 +374,24 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 	// 3. The token itself. A name collision is a hard 409 and never
 	//    auto-suffixed: silently minting "nexara-2" every retry accumulates
 	//    live privsep=0 Administrator credentials that nobody holds.
-	created, err := b.mintToken(ctx, params, comment)
+	created, err := b.mintToken(ctx, params, comment, privsep, expire)
 	if err != nil {
-		return fail(err)
+		return nil, fail(err)
 	}
 	result.Secret = created.Value
+	// What Proxmox stored: under default-to-max-lifetime it chose the date.
+	result.TokenExpire = int64(created.Info.Expire)
+	if result.TokenExpire <= 0 {
+		result.TokenExpire = expire
+	}
 	// Adopt the id Proxmox echoes back, but re-validate it first: it becomes an
 	// Authorization header, a stored column and an audit value, and nothing
 	// else re-checks a field that arrives from the network.
 	//
 	// A malformed echo is IGNORED rather than fatal. Failing here would return
-	// before step 4, stranding the token that was just minted — a live
-	// privsep=0 Administrator credential whose secret has been discarded, which
-	// is the exact artefact the verification rollback exists to prevent. The
+	// before the rollback below, stranding the token that was just minted — a
+	// live Administrator credential whose secret has been discarded, which is
+	// the exact artefact the verification rollback exists to prevent. The
 	// locally built id is the one we asked for and is already validated, so
 	// falling back to it is both safe and correct.
 	if created.FullTokenID != "" {
@@ -329,14 +406,35 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 	}
 	result.Steps = append(result.Steps, MintStep{Step: "token", Status: "created", Detail: result.TokenID})
 
-	// 4. Prove it works before anyone stores it.
-	if err := b.verifyMintedToken(ctx, result.TokenID, result.Secret); err != nil {
-		rb := b.RollbackMint(ctx, params, result.CreatedUser, result.CreatedACL)
+	// A token that cannot be made to work is removed with what this call
+	// created, before the error is returned.
+	rollback := func(err error) error {
+		// Not on ctx: a step that ran into its deadline would fail every
+		// DELETE here too, leaving the token and its grant behind.
+		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mintRollbackTimeout)
+		defer cancel()
+		rb := b.RollbackMint(rbCtx, params, result.CreatedUser, result.CreatedACL)
 		result.Steps = append(result.Steps, rb.Steps...)
 		// Report as residue only what the rollback could not remove, so the
 		// audit row names objects that are genuinely still on the cluster.
 		result.CreatedUser, result.CreatedACL = rb.RemainingUser, rb.RemainingACL
-		return fail(fmt.Errorf("verify minted token: %w", err))
+		tokenLeft = rb.RemainingToken
+		return fail(err)
+	}
+
+	// 4. A separated token holds only what both it and its user are granted,
+	//    so it gets the user's grant too. A token minted a moment ago has no
+	//    entries to check for, and deleting it takes this one with it.
+	if privsep {
+		if err := b.grantAdministratorOnRoot(ctx, "tokens", result.TokenID); err != nil {
+			return nil, rollback(fmt.Errorf("grant Administrator on / to %s: %w", result.TokenID, err))
+		}
+		result.Steps = append(result.Steps, MintStep{Step: "acl", Status: "created", Detail: "Administrator on / for " + result.TokenID})
+	}
+
+	// 5. Prove it works before anyone stores it.
+	if err := b.verifyMintedToken(ctx, result.TokenID, result.Secret); err != nil {
+		return nil, rollback(fmt.Errorf("verify minted token: %w", err))
 	}
 	result.Steps = append(result.Steps, MintStep{Step: "verify", Status: "verified", Detail: "authenticated with the new token"})
 
@@ -367,26 +465,42 @@ func (b *BootstrapClient) holdsAdministratorOnRoot(ctx context.Context, userid s
 	return false, nil
 }
 
-// grantAdministratorOnRoot gives userid full control of the cluster, with
-// propagate set so the grant reaches every path below "/".
-func (b *BootstrapClient) grantAdministratorOnRoot(ctx context.Context, userid string) error {
+// readTokenPolicy returns the datacenter token policy, or nil when none is
+// set (and on a Proxmox too old to have one).
+func (b *BootstrapClient) readTokenPolicy(ctx context.Context) (*tokenPolicy, error) {
+	var opts struct {
+		TokenPolicy *tokenPolicy `json:"token-policy"`
+	}
+	if err := b.do(ctx, "/cluster/options", &opts); err != nil {
+		return nil, err
+	}
+	return opts.TokenPolicy, nil
+}
+
+// grantAdministratorOnRoot gives a user (kind "users") or an API token (kind
+// "tokens") full control of the cluster, with propagate set so the grant
+// reaches every path below "/".
+func (b *BootstrapClient) grantAdministratorOnRoot(ctx context.Context, kind, subject string) error {
 	form := url.Values{}
 	form.Set("path", "/")
 	form.Set("roles", RoleAdministrator)
-	form.Set("users", userid)
+	form.Set(kind, subject)
 	form.Set("propagate", boolToPVE(true))
 	return b.doPut(ctx, "/access/acl", form, nil)
 }
 
 // mintToken issues the API token, translating a name collision into a typed
-// conflict the handler renders as 409.
-func (b *BootstrapClient) mintToken(ctx context.Context, params MintParams, comment string) (*AccessTokenCreated, error) {
+// conflict the handler renders as 409. expire is sent only when non-zero.
+func (b *BootstrapClient) mintToken(ctx context.Context, params MintParams, comment string, privsep bool, expire int64) (*AccessTokenCreated, error) {
 	form := url.Values{}
 	form.Set("comment", comment)
-	// privsep=0: the token carries its owner's privileges rather than needing
-	// a second ACL of its own. That is the whole point of granting the user
-	// Administrator on "/".
-	form.Set("privsep", boolToPVE(false))
+	// privsep=0 unless the token policy requires separation: the token then
+	// carries its owner's privileges rather than needing a second ACL of its
+	// own. That is the whole point of granting the user Administrator on "/".
+	form.Set("privsep", boolToPVE(privsep))
+	if expire > 0 {
+		form.Set("expire", strconv.FormatInt(expire, 10))
+	}
 
 	var created AccessTokenCreated
 	path := "/access/users/" + url.PathEscape(params.UserID) + "/token/" + url.PathEscape(params.TokenName)
@@ -453,11 +567,12 @@ func (b *BootstrapClient) verifyMintedToken(ctx context.Context, tokenID, secret
 type MintRollback struct {
 	Steps []MintStep
 
-	// RemainingUser and RemainingACL are true when the object was created by
-	// this request but could NOT be removed, so it is still on the cluster.
-	// The caller records these; they are the only genuine residue.
-	RemainingUser bool
-	RemainingACL  bool
+	// RemainingUser, RemainingACL and RemainingToken are true when the object
+	// was created by this request but could NOT be removed, so it is still on
+	// the cluster. The caller records these; they are the only genuine residue.
+	RemainingUser  bool
+	RemainingACL   bool
+	RemainingToken bool
 }
 
 // RollbackMint removes what a single failed Mint call created — and nothing
@@ -476,6 +591,7 @@ func (b *BootstrapClient) RollbackMint(ctx context.Context, params MintParams, c
 
 	// The token first: it is the only object here that is a usable credential.
 	if err := b.DeleteAccessUserTokenForCleanup(ctx, params.UserID, params.TokenName); err != nil {
+		rb.RemainingToken = true
 		rb.Steps = append(rb.Steps, MintStep{
 			Step: "token", Status: "orphaned",
 			Detail: params.UserID + "!" + params.TokenName + ": " + err.Error(),
@@ -492,6 +608,8 @@ func (b *BootstrapClient) RollbackMint(ctx context.Context, params MintParams, c
 			rb.RemainingACL = createdACL
 			rb.Steps = append(rb.Steps, MintStep{Step: "user", Status: "orphaned", Detail: params.UserID + ": " + err.Error()})
 		} else {
+			// The user took the token with it.
+			rb.RemainingToken = false
 			rb.Steps = append(rb.Steps, MintStep{Step: "user", Status: "removed", Detail: params.UserID})
 		}
 		return rb

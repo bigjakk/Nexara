@@ -205,6 +205,8 @@ type Cluster struct {
 	CorosyncNameReported string `json:"corosync_name_reported"`
 	// An operator accepted corosync_name; node rows it does not list go without an established member, until none is left
 	CorosyncNameAccepted bool `json:"corosync_name_accepted"`
+	// When the API token expires, as Proxmox reports it; NULL when it never expires or is not known
+	TokenExpiresAt pgtype.Timestamptz `json:"token_expires_at"`
 }
 
 type ClusterObjectBaseline struct {

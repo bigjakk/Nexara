@@ -1901,6 +1901,9 @@ type Querier interface {
 	// stays silent, rather than reporting a mismatch against a certificate the
 	// endpoint never presents.
 	ListClusterPinnedFingerprints(ctx context.Context) ([]ListClusterPinnedFingerprintsRow, error)
+	// Feeds the "API token expiring" issue: every active cluster whose API token
+	// has an expiration date (000163). Whether it is near is decided in Go.
+	ListClusterTokenExpiries(ctx context.Context) ([]ListClusterTokenExpiriesRow, error)
 	ListClusters(ctx context.Context) ([]Cluster, error)
 	// ListClustersWithVeeamPlatform returns the clusters an operator has mapped a
 	// Veeam platform to. The per-guest config fetch that fills guest_smbios runs
@@ -3364,6 +3367,11 @@ type Querier interface {
 	// checked by another request, while this check ran keeps what it became (a
 	// check once wrote pending over a migrating job, which a cancel then took).
 	SaveMigrationJobChecks(ctx context.Context, arg SaveMigrationJobChecksParams) (int64, error)
+	// Records when the cluster's API token expires, as the token read its own
+	// entry (NULL: it never expires). Only onto the row that still names that
+	// token at that address, so a read racing an edit of the credential writes
+	// nothing; and only on a change, as the updated_at trigger fires on any write.
+	SetClusterTokenExpiry(ctx context.Context, arg SetClusterTokenExpiryParams) error
 	SetDRSEnabled(ctx context.Context, arg SetDRSEnabledParams) error
 	// SetGuestToolsStage moves the staging state machine and records what the
 	// guest's CD-ROM looked like before we borrowed it.
@@ -3550,6 +3558,9 @@ type Querier interface {
 	UpdateCVEScanNode(ctx context.Context, arg UpdateCVEScanNodeParams) error
 	UpdateCVEScanStatus(ctx context.Context, arg UpdateCVEScanStatusParams) error
 	UpdateCVEScanTotalNodes(ctx context.Context, arg UpdateCVEScanTotalNodesParams) error
+	// token_expires_at describes the token the row named before: a new token id,
+	// secret or address forgets it (the old row's values are what the CASE reads),
+	// and the collector reads the new token's within the hour.
 	UpdateCluster(ctx context.Context, arg UpdateClusterParams) (Cluster, error)
 	UpdateClusterPVEVersion(ctx context.Context, arg UpdateClusterPVEVersionParams) error
 	UpdateClusterQuorate(ctx context.Context, arg UpdateClusterQuorateParams) error

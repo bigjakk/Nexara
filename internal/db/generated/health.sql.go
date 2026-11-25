@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const listClusterPinnedFingerprints = `-- name: ListClusterPinnedFingerprints :many
@@ -68,6 +69,39 @@ func (q *Queries) ListClusterPinnedFingerprints(ctx context.Context) ([]ListClus
 			&i.NodeAddress,
 			&i.SslFingerprint,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listClusterTokenExpiries = `-- name: ListClusterTokenExpiries :many
+SELECT id, token_id, token_expires_at FROM clusters
+WHERE is_active AND token_expires_at IS NOT NULL
+`
+
+type ListClusterTokenExpiriesRow struct {
+	ID             uuid.UUID          `json:"id"`
+	TokenID        string             `json:"token_id"`
+	TokenExpiresAt pgtype.Timestamptz `json:"token_expires_at"`
+}
+
+// Feeds the "API token expiring" issue: every active cluster whose API token
+// has an expiration date (000163). Whether it is near is decided in Go.
+func (q *Queries) ListClusterTokenExpiries(ctx context.Context) ([]ListClusterTokenExpiriesRow, error) {
+	rows, err := q.db.Query(ctx, listClusterTokenExpiries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListClusterTokenExpiriesRow{}
+	for rows.Next() {
+		var i ListClusterTokenExpiriesRow
+		if err := rows.Scan(&i.ID, &i.TokenID, &i.TokenExpiresAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

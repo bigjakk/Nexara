@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -102,5 +103,33 @@ func TestClusterNameChangedIssueNamesBothNames(t *testing.T) {
 	}
 	if other, _ := json.Marshal(healthIssueResponse{Type: "node_offline"}); strings.Contains(string(other), "_name") {
 		t.Errorf("another issue type carries the name fields: %s", other)
+	}
+}
+
+// A cluster's API token warns in fewer than 14 days and is an error once
+// Proxmox would call it expired (verify_token: expire < now, whole seconds).
+func TestTokenExpiryIssue(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name    string
+		expires time.Time
+		want    string // the severity, "" for no issue
+	}{
+		{"14 days left", now.Add(tokenExpiryWarning), ""},
+		{"a second fewer", now.Add(tokenExpiryWarning - time.Second), healthSevWarn},
+		{"its last second", now, healthSevWarn},
+		{"a second past", now.Add(-time.Second), healthSevErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			iss, ok := tokenExpiryIssue("nexara@pve!nexara", tc.expires, now)
+			if got := map[bool]string{true: iss.Severity}[ok]; got != tc.want {
+				t.Fatalf("severity %q (issue %+v), want %q", got, iss, tc.want)
+			}
+			if ok && (iss.Type != "token_expiry" || !strings.Contains(iss.Detail, "nexara@pve!nexara")) {
+				t.Errorf("issue %+v, want a token_expiry issue naming the token", iss)
+			}
+		})
 	}
 }

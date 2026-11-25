@@ -339,6 +339,7 @@ func (h *ClusterHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		BootstrapCreatedUser: cred.CreatedUser,
 		BootstrapCreatedAcl:  cred.CreatedACL,
 		BootstrapCreatedAt:   cred.mintedAtColumn(),
+		TokenExpiresAt:       cred.tokenExpiresAtColumn(),
 	})
 	if err != nil {
 		// A minted token with no cluster row to hold its secret is an orphaned
@@ -353,17 +354,19 @@ func (h *ClusterHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 			}, cred.CreatedUser, cred.CreatedACL)
 
 			h.auditBootstrapFailure(c, req.APIURL, req.Bootstrap, &proxmox.MintError{
-				Err:         errors.New("cluster row could not be written after the credential was minted"),
-				UserID:      cred.UserID,
-				CreatedUser: rb.RemainingUser,
-				CreatedACL:  rb.RemainingACL,
-				Steps:       rb.Steps,
+				Err:            errors.New("cluster row could not be written after the credential was minted"),
+				UserID:         cred.UserID,
+				CreatedUser:    rb.RemainingUser,
+				CreatedACL:     rb.RemainingACL,
+				RemainingToken: rb.RemainingToken,
+				Steps:          rb.Steps,
 			})
 
-			if rb.RemainingUser || rb.RemainingACL {
+			if rb.RemainingUser || rb.RemainingACL || rb.RemainingToken {
 				slog.Error("cluster insert failed after minting a credential, and rolling it back left objects behind",
 					"token_id", cred.TokenID, "user_id", cred.UserID,
-					"remaining_user", rb.RemainingUser, "remaining_acl", rb.RemainingACL)
+					"remaining_user", rb.RemainingUser, "remaining_acl", rb.RemainingACL,
+					"remaining_token", rb.RemainingToken)
 				return fiber.NewError(fiber.StatusInternalServerError, fmt.Sprintf(
 					"Failed to create the cluster, and the Proxmox objects created for it could not all be removed. Check %s in Proxmox before retrying.",
 					cred.UserID))
@@ -420,7 +423,7 @@ func (h *ClusterHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		Connectivity: testResult.Result,
 	}
 	if cred.Source == credentialSourceBootstrap {
-		resp.Bootstrap = &bootstrapSummary{TokenID: cred.TokenID, Steps: cred.Steps}
+		resp.Bootstrap = cred.summary()
 	}
 	return c.Status(fiber.StatusCreated).JSON(resp)
 }

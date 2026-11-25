@@ -142,6 +142,10 @@ type mockQueries struct {
 	classifyErrs      []error                    // the next ClassifyObservedChanges calls' errors, in turn
 	classifyGlobalObs int
 	pbsJobBaselines   []db.MarkPBSJobBaselineParams
+
+	// The token expiries written; its clusters read in parallel.
+	tokenExpiryMu sync.Mutex
+	tokenExpiries []db.SetClusterTokenExpiryParams
 }
 
 func newMockQueries() *mockQueries {
@@ -518,6 +522,13 @@ func (m *mockQueries) UpdateNodeAddress(_ context.Context, _ db.UpdateNodeAddres
 }
 
 func (m *mockQueries) UpdateClusterQuorate(_ context.Context, _ db.UpdateClusterQuorateParams) error {
+	return nil
+}
+
+func (m *mockQueries) SetClusterTokenExpiry(_ context.Context, arg db.SetClusterTokenExpiryParams) error {
+	m.tokenExpiryMu.Lock()
+	defer m.tokenExpiryMu.Unlock()
+	m.tokenExpiries = append(m.tokenExpiries, arg)
 	return nil
 }
 

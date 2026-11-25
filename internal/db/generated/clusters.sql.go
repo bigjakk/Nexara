@@ -115,10 +115,11 @@ INSERT INTO clusters (
     name, api_url, token_id, token_secret_encrypted, tls_fingerprint,
     sync_interval_seconds, is_active,
     credential_source, bootstrap_user_id, bootstrap_token_name,
-    bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at
+    bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at,
+    token_expires_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at
 `
 
 type CreateClusterParams struct {
@@ -135,6 +136,7 @@ type CreateClusterParams struct {
 	BootstrapCreatedUser bool               `json:"bootstrap_created_user"`
 	BootstrapCreatedAcl  bool               `json:"bootstrap_created_acl"`
 	BootstrapCreatedAt   pgtype.Timestamptz `json:"bootstrap_created_at"`
+	TokenExpiresAt       pgtype.Timestamptz `json:"token_expires_at"`
 }
 
 func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (Cluster, error) {
@@ -152,6 +154,7 @@ func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (C
 		arg.BootstrapCreatedUser,
 		arg.BootstrapCreatedAcl,
 		arg.BootstrapCreatedAt,
+		arg.TokenExpiresAt,
 	)
 	var i Cluster
 	err := row.Scan(
@@ -176,6 +179,7 @@ func (q *Queries) CreateCluster(ctx context.Context, arg CreateClusterParams) (C
 		&i.CorosyncName,
 		&i.CorosyncNameReported,
 		&i.CorosyncNameAccepted,
+		&i.TokenExpiresAt,
 	)
 	return i, err
 }
@@ -218,7 +222,7 @@ func (q *Queries) DeleteClusterAndScopedRoles(ctx context.Context, id uuid.UUID)
 }
 
 const getCluster = `-- name: GetCluster :one
-SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted FROM clusters WHERE id = $1
+SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at FROM clusters WHERE id = $1
 `
 
 func (q *Queries) GetCluster(ctx context.Context, id uuid.UUID) (Cluster, error) {
@@ -246,6 +250,7 @@ func (q *Queries) GetCluster(ctx context.Context, id uuid.UUID) (Cluster, error)
 		&i.CorosyncName,
 		&i.CorosyncNameReported,
 		&i.CorosyncNameAccepted,
+		&i.TokenExpiresAt,
 	)
 	return i, err
 }
@@ -271,7 +276,7 @@ func (q *Queries) GetClusterCorosyncName(ctx context.Context, id uuid.UUID) (Get
 }
 
 const listActiveClusters = `-- name: ListActiveClusters :many
-SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted FROM clusters WHERE is_active = true ORDER BY created_at
+SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at FROM clusters WHERE is_active = true ORDER BY created_at
 `
 
 func (q *Queries) ListActiveClusters(ctx context.Context) ([]Cluster, error) {
@@ -305,6 +310,7 @@ func (q *Queries) ListActiveClusters(ctx context.Context) ([]Cluster, error) {
 			&i.CorosyncName,
 			&i.CorosyncNameReported,
 			&i.CorosyncNameAccepted,
+			&i.TokenExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -350,7 +356,7 @@ func (q *Queries) ListClusterCorosyncNameMismatches(ctx context.Context) ([]List
 }
 
 const listClusters = `-- name: ListClusters :many
-SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted FROM clusters ORDER BY created_at DESC
+SELECT id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at FROM clusters ORDER BY created_at DESC
 `
 
 func (q *Queries) ListClusters(ctx context.Context) ([]Cluster, error) {
@@ -384,6 +390,7 @@ func (q *Queries) ListClusters(ctx context.Context) ([]Cluster, error) {
 			&i.CorosyncName,
 			&i.CorosyncNameReported,
 			&i.CorosyncNameAccepted,
+			&i.TokenExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -446,6 +453,35 @@ func (q *Queries) ReportClusterCorosyncNameMismatch(ctx context.Context, arg Rep
 	return result.RowsAffected(), nil
 }
 
+const setClusterTokenExpiry = `-- name: SetClusterTokenExpiry :exec
+UPDATE clusters SET token_expires_at = $1
+WHERE id = $2
+  AND api_url = $3
+  AND token_id = $4
+  AND token_expires_at IS DISTINCT FROM $1
+`
+
+type SetClusterTokenExpiryParams struct {
+	TokenExpiresAt pgtype.Timestamptz `json:"token_expires_at"`
+	ID             uuid.UUID          `json:"id"`
+	ApiUrl         string             `json:"api_url"`
+	TokenID        string             `json:"token_id"`
+}
+
+// Records when the cluster's API token expires, as the token read its own
+// entry (NULL: it never expires). Only onto the row that still names that
+// token at that address, so a read racing an edit of the credential writes
+// nothing; and only on a change, as the updated_at trigger fires on any write.
+func (q *Queries) SetClusterTokenExpiry(ctx context.Context, arg SetClusterTokenExpiryParams) error {
+	_, err := q.db.Exec(ctx, setClusterTokenExpiry,
+		arg.TokenExpiresAt,
+		arg.ID,
+		arg.ApiUrl,
+		arg.TokenID,
+	)
+	return err
+}
+
 const updateCluster = `-- name: UpdateCluster :one
 UPDATE clusters
 SET name = $2,
@@ -454,9 +490,12 @@ SET name = $2,
     token_secret_encrypted = $5,
     tls_fingerprint = $6,
     sync_interval_seconds = $7,
-    is_active = $8
+    is_active = $8,
+    token_expires_at = CASE
+        WHEN api_url = $3 AND token_id = $4 AND token_secret_encrypted = $5 THEN token_expires_at
+    END
 WHERE id = $1
-RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted
+RETURNING id, name, api_url, token_id, token_secret_encrypted, tls_fingerprint, sync_interval_seconds, is_active, created_at, updated_at, pve_version, quorate, credential_source, bootstrap_user_id, bootstrap_token_name, bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at, corosync_name, corosync_name_reported, corosync_name_accepted, token_expires_at
 `
 
 type UpdateClusterParams struct {
@@ -470,6 +509,9 @@ type UpdateClusterParams struct {
 	IsActive             bool      `json:"is_active"`
 }
 
+// token_expires_at describes the token the row named before: a new token id,
+// secret or address forgets it (the old row's values are what the CASE reads),
+// and the collector reads the new token's within the hour.
 func (q *Queries) UpdateCluster(ctx context.Context, arg UpdateClusterParams) (Cluster, error) {
 	row := q.db.QueryRow(ctx, updateCluster,
 		arg.ID,
@@ -504,6 +546,7 @@ func (q *Queries) UpdateCluster(ctx context.Context, arg UpdateClusterParams) (C
 		&i.CorosyncName,
 		&i.CorosyncNameReported,
 		&i.CorosyncNameAccepted,
+		&i.TokenExpiresAt,
 	)
 	return i, err
 }

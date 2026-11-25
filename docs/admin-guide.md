@@ -74,6 +74,8 @@ Layouts and presets are stored per user on the server, so they follow you betwee
 
    **Create a token for me** (the default tab). Supply a privileged Proxmox login once — typically `root@pam` and its password; a **One-time code** field appears only if Proxmox asks for one. Nexara logs in, creates a dedicated `nexara@pve` user, grants it an ACL, mints an API token and verifies it works before saving anything. It retries the verification to ride out ACL replication across the cluster.
 
+   A datacenter **API Token Policy** (Proxmox VE 9.3) is followed: when it requires privilege separation, the token is separated and granted `Administrator` on `/` as well; when it requires an expiry, the token gets one, and the summary says when. The health pill warns from 14 days before a cluster's token expires, a pasted token's too when it may read its own entry (User.Modify, which Administrator includes).
+
    The password is used for that single request: it is never persisted, never logged and never written to the audit log. Only the minted token's ciphertext is stored, and the dialog's summary reports object names only — never the secret. The `pve` realm is deliberate: a PVE-realm account has no shell, no home directory and no `/etc/passwd` entry, so it cannot be used to log into a node. You can override the **Token name** (`nexara`) if you have a naming convention; the created user id (`nexara@pve`) is overridable only through the API's `bootstrap.user_id` field, not the dialog.
 
    Over plain HTTP the dialog warns before accepting a password — it belongs to a privileged human account that is very likely reused elsewhere. It warns rather than hides the option, because a lab reached over a trusted LAN is a legitimate setup.
@@ -118,7 +120,7 @@ The check applies only when the API URL names a node on port 8006. A VIP, a load
 
 ### API Token Requirements
 
-A token Nexara minted itself already holds everything it needs — onboarding grants its user the `Administrator` role on `/` — so this section only applies to tokens you create by hand. The cluster row records which route its token came from, so you can tell later which clusters Nexara onboarded itself.
+A token Nexara minted itself already holds everything it needs — onboarding grants its user the `Administrator` role on `/`, and a privilege-separated token the same — so this section only applies to tokens you create by hand. The cluster row records which route its token came from, so you can tell later which clusters Nexara onboarded itself.
 
 For full functionality, the token needs `Administrator` on `/`: grant the role to the token's user and create the token with privilege separation off (`--privsep 0`, or **Privilege Separation** unchecked), as in [Creating a Proxmox API Token](installation.md#creating-a-proxmox-api-token). A privilege-separated token holds only what both it and its user are granted, so it would need the grant twice. For read-only monitoring, `PVEAuditor` is sufficient.
 

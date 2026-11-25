@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -240,6 +241,21 @@ func buildAllClusterIssues(ctx context.Context, q *db.Queries) map[uuid.UUID][]h
 		}
 	}
 
+	// API token — expiring within tokenExpiryWarning, or expired. The expiry
+	// is what onboarding minted or the collector last read off the token
+	// (collector.SyncAllTokenExpiries); a token with none is never listed.
+	if rows, err := q.ListClusterTokenExpiries(ctx); err == nil {
+		now := time.Now()
+		for _, r := range rows {
+			if !r.TokenExpiresAt.Valid {
+				continue
+			}
+			if iss, ok := tokenExpiryIssue(r.TokenID, r.TokenExpiresAt.Time, now); ok {
+				add(r.ID, iss)
+			}
+		}
+	}
+
 	// Nodes — root filesystem near full.
 	if rows, err := q.ListRootfsFullNodes(ctx); err == nil {
 		for _, r := range rows {
@@ -360,6 +376,34 @@ func cephStatusLabel(status string) string {
 	default:
 		return status
 	}
+}
+
+// tokenExpiryWarning is how far ahead a cluster's API token expiry is reported.
+const tokenExpiryWarning = 14 * 24 * time.Hour
+
+// tokenExpiryIssue is the issue of a cluster whose API token expires in fewer
+// than tokenExpiryWarning (warn) or has expired (err); ok is false otherwise.
+// Expired is Proxmox's test (AccessControl.pm verify_token: expire < now, in
+// whole seconds), so the token still works in its last second.
+func tokenExpiryIssue(tokenID string, expires, now time.Time) (healthIssueResponse, bool) {
+	when := expires.UTC().Format("2006-01-02 15:04 UTC")
+	switch {
+	case expires.Unix() < now.Unix():
+		return healthIssueResponse{
+			Type: "token_expiry", Severity: healthSevErr, Scope: "cluster",
+			Summary: "API token expired",
+			Detail: fmt.Sprintf("The API token %s expired on %s, so Nexara cannot reach this cluster. "+
+				"Create a new token and enter it with Edit on the cluster's page.", tokenID, when),
+		}, true
+	case expires.Sub(now) < tokenExpiryWarning:
+		return healthIssueResponse{
+			Type: "token_expiry", Severity: healthSevWarn, Scope: "cluster",
+			Summary: "API token expiring",
+			Detail: fmt.Sprintf("The API token %s expires on %s, after which Nexara cannot reach this cluster. "+
+				"Create a new token and enter it with Edit on the cluster's page.", tokenID, when),
+		}, true
+	}
+	return healthIssueResponse{}, false
 }
 
 // clusterNameChangedIssue is the issue of a cluster whose API URL answers with

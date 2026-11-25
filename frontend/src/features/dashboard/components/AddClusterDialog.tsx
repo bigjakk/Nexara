@@ -25,6 +25,7 @@ import {
 import { PrivateAddressWarning } from "@/components/PrivateAddressWarning";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useCanAddCluster } from "@/hooks/useCanAddCluster";
+import { formatExactDate } from "@/lib/format";
 import type {
   BootstrapSummary,
   ConnectivityResult,
@@ -347,6 +348,13 @@ export function AddClusterDialog({ trigger }: AddClusterDialogProps) {
                 The secret is stored encrypted and was never sent to this
                 browser.
               </p>
+              {summary.token_expires_at != null && (
+                <p className="text-sm text-muted-foreground">
+                  {t("tokenExpiresOn", {
+                    date: formatExactDate(summary.token_expires_at),
+                  })}
+                </p>
+              )}
               <ul className="space-y-1">
                 {summary.steps.map((step) => (
                   <li

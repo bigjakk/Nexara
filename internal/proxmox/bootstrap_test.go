@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,16 +33,24 @@ type fakePVE struct {
 	// cannot be trusted.
 	malformedTokenEcho bool
 	verifyForbids      int // fail this many /cluster/status calls with 403 first
+	// onVerify runs when the token is verified; the answer then waits for
+	// the caller to give up on the request.
+	onVerify func()
+	// tokenPolicy is the token-policy object /cluster/options returns, as
+	// pve-cluster parses it: booleans 1/0, max-lifetime often a string.
+	tokenPolicy string
 
 	// Recorded traffic.
-	calls        []string
-	sawCSRF      map[string]string
-	verifyAuth   string
-	deletedToken bool
-	deletedUser  bool
-	revokedACL   bool
-	grantedACL   bool
-	createdUser  bool
+	calls           []string
+	sawCSRF         map[string]string
+	verifyAuth      string
+	deletedToken    bool
+	deletedUser     bool
+	revokedACL      bool
+	grantedACL      bool
+	grantedTokenACL string // the tokens= of a role grant
+	createdUser     bool
+	mintForm        url.Values
 
 	// extraTokens are returned by the token index in addition to "nexara",
 	// standing in for credentials Nexara did not mint.
@@ -105,12 +115,22 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, []AccessACLEntry{})
 
 	case r.Method == http.MethodPut && path == "/access/acl":
-		if r.FormValue("delete") == "1" {
+		switch {
+		case r.FormValue("delete") == "1":
 			f.revokedACL = true
-		} else {
+		case r.FormValue("tokens") != "":
+			f.grantedTokenACL = r.FormValue("tokens")
+		default:
 			f.grantedACL = true
 		}
 		jsonResponse(w, nil)
+
+	case r.Method == http.MethodGet && path == "/cluster/options":
+		opts := map[string]any{"allowed-tags": []string{}}
+		if f.tokenPolicy != "" {
+			opts["token-policy"] = json.RawMessage(f.tokenPolicy)
+		}
+		jsonResponse(w, opts)
 
 	case r.Method == http.MethodPost && strings.Contains(path, "/token/"):
 		if f.tokenExists {
@@ -121,7 +141,9 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.malformedTokenEcho {
 			full = "../../etc/passwd"
 		}
-		jsonResponse(w, AccessTokenCreated{FullTokenID: full, Value: "s3cr3t-value"})
+		_ = r.ParseForm()
+		f.mintForm = r.PostForm
+		jsonResponse(w, map[string]any{"full-tokenid": full, "value": "s3cr3t-value", "info": f.mintInfo(r.PostForm)})
 
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/token"):
 		tokens := []AccessToken{{TokenID: "nexara"}}
@@ -148,6 +170,11 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	case r.Method == http.MethodGet && path == "/cluster/status":
 		f.verifyAuth = r.Header.Get("Authorization")
+		if f.onVerify != nil {
+			f.onVerify()
+			<-r.Context().Done()
+			return
+		}
 		if f.verifyForbids > 0 {
 			f.verifyForbids--
 			f.fail(w, http.StatusForbidden, "permission check failed")
@@ -159,6 +186,25 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 		f.fail(w, http.StatusNotFound, "no such endpoint")
 	}
+}
+
+// mintInfo is the info block User.pm generate_token answers with: the form's
+// privsep and expire as sent (strings), or the number token_policy_default_expire
+// fills in under default-to-max-lifetime.
+func (f *fakePVE) mintInfo(form url.Values) map[string]any {
+	info := map[string]any{"privsep": form.Get("privsep"), "comment": form.Get("comment")}
+	if form.Has("expire") {
+		info["expire"] = form.Get("expire")
+		return info
+	}
+	var policy struct {
+		MaxLifetime FlexInt  `json:"max-lifetime"`
+		Default     FlexBool `json:"default-to-max-lifetime"`
+	}
+	if f.tokenPolicy != "" && json.Unmarshal([]byte(f.tokenPolicy), &policy) == nil && policy.Default && policy.MaxLifetime > 0 {
+		info["expire"] = time.Now().Unix() + int64(policy.MaxLifetime)
+	}
+	return info
 }
 
 func newFakePVE(t *testing.T, f *fakePVE) *BootstrapClient {
@@ -334,6 +380,64 @@ func passwordSentOnUserCreate(t *testing.T) string {
 	return got
 }
 
+// TestMintFollowsTokenPolicy pins the token a datacenter token-policy lets
+// Proxmox create (AccessControl.pm assert_token_policy): an expiry when one is
+// required, inside max-lifetime by the clock-skew margin, none where Proxmox
+// fills the maximum in itself, and privilege separation with the token's own
+// Administrator grant. lifetime is the expire sent less the time sent, 0 none.
+func TestMintFollowsTokenPolicy(t *testing.T) {
+	t.Parallel()
+	const day = 86400
+	for _, tc := range []struct {
+		name, policy, privsep string
+		lifetime              int64
+		expires               bool
+	}{
+		{"no policy", "", "0", 0, false},
+		{"require-expiry", `{"require-expiry":1}`, "0", 365 * day, true},
+		{"max-lifetime implies an expiry", `{"max-lifetime":"86400"}`, "0", day - 600, true},
+		{"a max-lifetime shorter than the margin", `{"max-lifetime":300}`, "0", 300, true},
+		{"default-to-max-lifetime", `{"max-lifetime":"86400","default-to-max-lifetime":1}`, "0", 0, true},
+		{"default-to-max-lifetime alone does nothing", `{"default-to-max-lifetime":1,"require-expiry":1}`, "0", 365 * day, true},
+		{"require-privilege-separation", `{"require-privilege-separation":1}`, "1", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakePVE{tokenPolicy: tc.policy}
+			c := newFakePVE(t, fake)
+			if err := c.Login(context.Background(), "root@pam", "hunter2", ""); err != nil {
+				t.Fatalf("Login: %v", err)
+			}
+			before := time.Now().Unix()
+			res, err := c.Mint(context.Background(), MintParams{UserID: "nexara@pve", TokenName: "nexara"})
+			after := time.Now().Unix()
+			if err != nil {
+				t.Fatalf("Mint: %v", err)
+			}
+			if got := fake.mintForm.Get("privsep"); got != tc.privsep {
+				t.Errorf("privsep = %q, want %q", got, tc.privsep)
+			}
+			sent, _ := strconv.ParseInt(fake.mintForm.Get("expire"), 10, 64)
+			if tc.lifetime == 0 && fake.mintForm.Has("expire") {
+				t.Errorf("expire = %d sent, want none", sent)
+			}
+			if tc.lifetime > 0 && (sent < before+tc.lifetime || sent > after+tc.lifetime) {
+				t.Errorf("expire = %d, want %d s after the mint", sent, tc.lifetime)
+			}
+			if (res.TokenExpire > 0) != tc.expires || (sent > 0 && res.TokenExpire != sent) {
+				t.Errorf("TokenExpire = %d (sent %d), want an expiry: %v", res.TokenExpire, sent, tc.expires)
+			}
+			wantGrant := ""
+			if tc.privsep == "1" {
+				wantGrant = "nexara@pve!nexara"
+			}
+			if fake.grantedTokenACL != wantGrant {
+				t.Errorf("token ACL granted to %q, want %q", fake.grantedTokenACL, wantGrant)
+			}
+		})
+	}
+}
+
 // TestMintAdoptsExistingUserAndACL is the forward-idempotent case: a rerun
 // after a partial failure must succeed, and must NOT claim it created objects
 // that were already there — cluster deletion revokes based on those flags.
@@ -417,6 +521,29 @@ func TestMintRollsBackWhatItCreatedWhenVerificationFails(t *testing.T) {
 	if mintErr.CreatedUser || mintErr.CreatedACL {
 		t.Errorf("MintError reports residue (user=%v acl=%v) after a clean rollback",
 			mintErr.CreatedUser, mintErr.CreatedACL)
+	}
+}
+
+// A mint whose own context ends during the verify (its 45 s deadline) still
+// removes the token: the rollback runs on a context of its own, or every
+// DELETE would fail with the step and leave the credential behind.
+func TestMintRollsBackAfterItsContextEnds(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fake := &fakePVE{onVerify: cancel}
+	c := newFakePVE(t, fake)
+	if err := c.Login(ctx, "root@pam", "hunter2", ""); err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+
+	_, err := c.Mint(ctx, MintParams{UserID: "nexara@pve", TokenName: "nexara"})
+	var mintErr *MintError
+	if !errors.As(err, &mintErr) {
+		t.Fatalf("Mint error = %v, want a MintError", err)
+	}
+	if !fake.deletedToken || mintErr.RemainingToken {
+		t.Errorf("token deleted %v, reported remaining %v; calls %v", fake.deletedToken, mintErr.RemainingToken, fake.calls)
 	}
 }
 

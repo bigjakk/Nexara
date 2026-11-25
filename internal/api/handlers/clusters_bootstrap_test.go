@@ -131,6 +131,36 @@ func TestClusterCredentialMintedAtColumn(t *testing.T) {
 	}
 }
 
+// Onboarding reports and stores the expiry a token policy gave the minted
+// token, and neither for a token that has none (MintResult.TokenExpire 0).
+func TestMintedCredentialCarriesTheTokenExpiry(t *testing.T) {
+	t.Parallel()
+	expires := time.Date(2027, 11, 25, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name   string
+		expire int64
+		want   string // the summary's token_expires_at, "" for absent
+	}{
+		{"an expiring token", expires.Unix(), "2027-11-25T12:00:00Z"},
+		{"one that never expires", 0, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cred := mintedCredential(&bootstrapRequest{UserID: "nexara@pve", TokenName: "nexara"},
+				&proxmox.MintResult{TokenID: "nexara@pve!nexara", TokenExpire: tc.expire})
+			raw, _ := json.Marshal(cred.summary())
+			var got map[string]any
+			_ = json.Unmarshal(raw, &got)
+			if s, _ := got["token_expires_at"].(string); s != tc.want {
+				t.Errorf("summary %s, want token_expires_at %q", raw, tc.want)
+			}
+			if col := cred.tokenExpiresAtColumn(); col.Valid != (tc.want != "") || (col.Valid && !col.Time.Equal(expires)) {
+				t.Errorf("stored expiry %+v, want %q", col, tc.want)
+			}
+		})
+	}
+}
+
 // TestRevokeSkipsCredentialsNexaraDidNotCreate is the core safety property of
 // the delete-time cleanup: a pasted-in operator token is never touched, and no
 // request is made at all.

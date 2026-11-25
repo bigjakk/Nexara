@@ -694,6 +694,8 @@ export interface BootstrapStep {
 /** Names only — the minted secret never crosses the wire. */
 export interface BootstrapSummary {
   token_id: string;
+  /** When the token stops working; set only when a token policy gave it an expiry. */
+  token_expires_at?: string;
   steps: BootstrapStep[];
 }
 

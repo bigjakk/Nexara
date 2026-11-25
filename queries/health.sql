@@ -48,6 +48,12 @@ WHERE ha_state = 'error';
 -- Active clusters that have lost quorum.
 SELECT id FROM clusters WHERE is_active AND NOT quorate;
 
+-- name: ListClusterTokenExpiries :many
+-- Feeds the "API token expiring" issue: every active cluster whose API token
+-- has an expiration date (000163). Whether it is near is decided in Go.
+SELECT id, token_id, token_expires_at FROM clusters
+WHERE is_active AND token_expires_at IS NOT NULL;
+
 -- name: ListRootfsFullNodes :many
 -- Nodes whose root filesystem is at or above 85% usage.
 SELECT cluster_id, name, rootfs_used, disk_total

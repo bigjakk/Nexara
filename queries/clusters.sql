@@ -3,9 +3,10 @@ INSERT INTO clusters (
     name, api_url, token_id, token_secret_encrypted, tls_fingerprint,
     sync_interval_seconds, is_active,
     credential_source, bootstrap_user_id, bootstrap_token_name,
-    bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at
+    bootstrap_created_user, bootstrap_created_acl, bootstrap_created_at,
+    token_expires_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 RETURNING *;
 
 -- name: GetCluster :one
@@ -15,6 +16,9 @@ SELECT * FROM clusters WHERE id = $1;
 SELECT * FROM clusters ORDER BY created_at DESC;
 
 -- name: UpdateCluster :one
+-- token_expires_at describes the token the row named before: a new token id,
+-- secret or address forgets it (the old row's values are what the CASE reads),
+-- and the collector reads the new token's within the hour.
 UPDATE clusters
 SET name = $2,
     api_url = $3,
@@ -22,7 +26,10 @@ SET name = $2,
     token_secret_encrypted = $5,
     tls_fingerprint = $6,
     sync_interval_seconds = $7,
-    is_active = $8
+    is_active = $8,
+    token_expires_at = CASE
+        WHEN api_url = $3 AND token_id = $4 AND token_secret_encrypted = $5 THEN token_expires_at
+    END
 WHERE id = $1
 RETURNING *;
 
@@ -97,6 +104,17 @@ UPDATE clusters SET pve_version = $2 WHERE id = $1;
 
 -- name: UpdateClusterQuorate :exec
 UPDATE clusters SET quorate = $2 WHERE id = $1;
+
+-- name: SetClusterTokenExpiry :exec
+-- Records when the cluster's API token expires, as the token read its own
+-- entry (NULL: it never expires). Only onto the row that still names that
+-- token at that address, so a read racing an edit of the credential writes
+-- nothing; and only on a change, as the updated_at trigger fires on any write.
+UPDATE clusters SET token_expires_at = sqlc.narg('token_expires_at')
+WHERE id = sqlc.arg('id')
+  AND api_url = sqlc.arg('api_url')
+  AND token_id = sqlc.arg('token_id')
+  AND token_expires_at IS DISTINCT FROM sqlc.narg('token_expires_at');
 
 -- name: UpdateClusterTLSFingerprint :execrows
 -- Narrow on purpose. Re-pinning a rotated certificate is the one field the
