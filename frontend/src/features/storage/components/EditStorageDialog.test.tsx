@@ -739,3 +739,43 @@ describe("EditStorageDialog — iSCSI content", () => {
     expect(sentBody()).toEqual({ params: { disable: "1" } });
   });
 });
+
+describe("EditStorageDialog — a type without a form", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedList.mockResolvedValue([]);
+  });
+
+  // nvmeof (PVE 9.3) and a third-party plugin have no field map; the dialog used to throw.
+  it.each([
+    ["nvmeof", "NVMe over Fabrics"],
+    ["acme-plugin", "acme-plugin"],
+  ])(
+    "%s opens, lists its config read-only and edits nodes",
+    async (type, label) => {
+      const { user } = await openEditor(
+        {
+          storage: "store01",
+          type,
+          content: "images",
+          other: {
+            subsysnqn: "nqn.2026-01.com.example:store01",
+            "fast-io-fail-tmo": "5",
+          },
+        },
+        type,
+      );
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.getByText("subsysnqn")).toBeInTheDocument();
+      expect(
+        screen.getByText("nqn.2026-01.com.example:store01"),
+      ).toBeInTheDocument();
+      mockedPut.mockResolvedValue({ status: "updated", storage: "store01" });
+      await user.click(screen.getByRole("checkbox", { name: "Enable" }));
+      await user.click(screen.getByRole("button", { name: "Save changes" }));
+      await waitFor(() => {
+        expect(sentBody()).toEqual({ params: { disable: "1" } });
+      });
+    },
+  );
+});

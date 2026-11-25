@@ -2,10 +2,12 @@ package proxmox
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -313,4 +315,20 @@ func TestPruneStorageBackups(t *testing.T) {
 		_, err := c.PruneStorageBackupsPreview(context.Background(), "pve-01", "../store01", req)
 		return err
 	}, ErrInvalidInput)
+}
+
+// A section's keys StorageConfig has no field for come back as text, in Proxmox's shape
+// (numbers, 1/0 booleans, strings), for a type the forms do not model.
+func TestUnmodelledKeys(t *testing.T) {
+	t.Parallel()
+	raw := `{"storage":"store01","type":"nvmeof","content":"images","subsysnqn":"nqn.2026-01.com.example:store01",` +
+		`"portals":"192.0.2.10:4420","fast-io-fail-tmo":5,"skip-cert-verification":true,"nodes":null}`
+	got := unmodelledKeys(json.RawMessage(raw))
+	want := map[string]string{
+		"subsysnqn": "nqn.2026-01.com.example:store01", "portals": "192.0.2.10:4420",
+		"fast-io-fail-tmo": "5", "skip-cert-verification": "1",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("unmodelledKeys = %v, want %v", got, want)
+	}
 }

@@ -857,3 +857,21 @@ func TestStorageAuditClaimsAKeyChangeOnlyForPBS(t *testing.T) {
 		})
 	}
 }
+
+// A storage type the forms have no field map for gets its other keys read-only, minus
+// anything that may hold a credential.
+func TestNewStorageConfigResponseOther(t *testing.T) {
+	t.Parallel()
+	keys := map[string]string{
+		"subsysnqn": "nqn.2026-01.com.example:store01", "skip-cert-verification": "1",
+		"api_password": "x", "chap-secret": "x", "psk": "x", "api_keys": "x", "key_file": "x", "ticket": "x",
+	}
+	got := newStorageConfigResponse(proxmox.StorageConfig{Type: "nvmeof", Other: keys}).Other
+	want := map[string]string{"subsysnqn": "nqn.2026-01.com.example:store01", "skip-cert-verification": "1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Other = %v, want %v", got, want)
+	}
+	if got := newStorageConfigResponse(proxmox.StorageConfig{Type: "nfs", Other: keys}).Other; got != nil {
+		t.Errorf("a modelled type carries Other = %v", got)
+	}
+}

@@ -499,6 +499,39 @@ func (h *StorageHandler) DeleteContent(c fiber.Ctx) error {
 // spelled storageConfigResponse.
 type storageConfigResponse struct {
 	proxmox.StorageConfig
+	// Other is the section's keys the form has no field for, shown read-only for a
+	// storage type it has no form for. Credential-looking keys are never in it.
+	Other map[string]string `json:"other,omitempty"`
+}
+
+// credentialish are the substrings that make a json field name look like it carries something a caller
+// could authenticate with. Deliberately broad: a false positive costs one keptFields line with a
+// reason, a false negative is a published secret. It cannot catch a credential whose name says
+// nothing: proxmox.ACMEPlugin.Data (DNS provider credentials, blanked by hand in acme.go) and
+// proxmox.AccessDomain.TFA (a realm's two-factor string, Yubico API key and all; now reduced to its
+// type by the client and accessDomainForRead, and pinned by TestAccessDomainFieldSet, since
+// readStructs cannot list a struct with no credential-shaped field). Its second consumer,
+// TestGuard_CredentialBearingTypesRedactTheirRenderings, reads it too: one vocabulary, not two.
+var credentialish = []string{
+	"password", "passwd", "token", "secret", "key", "keyring", "passphrase",
+	"credential", "pubkey", "privkey", "psk", "apitoken", "ticket", "salt",
+	"auth", "cert", "fingerprint",
+}
+
+func isCredentialish(jsonName string) bool {
+	lower := strings.ToLower(jsonName)
+	for _, needle := range credentialish {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// mayHoldSecret reports whether a storage key could carry a credential: the shared
+// credentialish vocabulary, minus skip-cert-verification, a plain flag that "cert" matches.
+func mayHoldSecret(key string) bool {
+	return key != "skip-cert-verification" && isCredentialish(key)
 }
 
 // newStorageConfigResponse is the body of GET .../storage/:storage_id/config,
@@ -537,7 +570,18 @@ type storageConfigResponse struct {
 func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
 	cfg.Password = ""
 	cfg.Keyring = ""
-	return storageConfigResponse{cfg}
+	// Only a type the forms have no field map for gets its other keys; the
+	// modelled types' responses stay as they were.
+	var other map[string]string
+	if !slices.Contains(StorageTypes, cfg.Type) {
+		other = map[string]string{}
+		for k, v := range cfg.Other {
+			if !mayHoldSecret(k) {
+				other[k] = v
+			}
+		}
+	}
+	return storageConfigResponse{StorageConfig: cfg, Other: other}
 }
 
 // StorageTypes are the Proxmox storage plugin types POST

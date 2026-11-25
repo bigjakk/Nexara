@@ -24,30 +24,6 @@ import (
 // is flat and string-only: a credential-bearing struct held as a field is never opened (exporting a
 // field buys no coverage; the fix is redaction on the TYPE).
 
-// credentialish are the substrings that make a json field name look like it carries something a caller
-// could authenticate with. Deliberately broad: a false positive costs one keptFields line with a
-// reason, a false negative is a published secret. It cannot catch a credential whose name says
-// nothing: proxmox.ACMEPlugin.Data (DNS provider credentials, blanked by hand in acme.go) and
-// proxmox.AccessDomain.TFA (a realm's two-factor string, Yubico API key and all; now reduced to its
-// type by the client and accessDomainForRead, and pinned by TestAccessDomainFieldSet, since
-// readStructs cannot list a struct with no credential-shaped field). Its second consumer,
-// TestGuard_CredentialBearingTypesRedactTheirRenderings, reads it too: one vocabulary, not two.
-var credentialish = []string{
-	"password", "passwd", "token", "secret", "key", "keyring", "passphrase",
-	"credential", "pubkey", "privkey", "psk", "apitoken", "ticket", "salt",
-	"auth", "cert", "fingerprint",
-}
-
-func isCredentialish(jsonName string) bool {
-	lower := strings.ToLower(jsonName)
-	for _, needle := range credentialish {
-		if strings.Contains(lower, needle) {
-			return true
-		}
-	}
-	return false
-}
-
 // readStruct is one Proxmox struct that a GET handler in this package hands to
 // the response writer, together with the classification of every
 // credential-shaped field on it.

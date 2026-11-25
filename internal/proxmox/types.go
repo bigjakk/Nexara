@@ -828,6 +828,9 @@ type StorageConfig struct {
 	Format        string `json:"format,omitempty"`
 	MaxFiles      int    `json:"maxfiles,omitempty"`
 	PruneBackups  string `json:"prune-backups,omitempty"`
+
+	// Other holds the section's keys no field above models, set by GetStorageConfig only.
+	Other map[string]string `json:"-"`
 }
 
 // ISCSITarget is one entry from GET /nodes/{node}/scan/iscsi?portal=<portal> —

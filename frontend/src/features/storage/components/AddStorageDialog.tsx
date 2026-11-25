@@ -445,7 +445,19 @@ export function AddStorageDialog({
                   <Select
                     value={params[field.key] ?? ""}
                     onValueChange={(v) => {
-                      handleParamChange(field.key, v);
+                      // "Default" is no value: the key is left out, since Proxmox
+                      // takes an omitted one as its default and 400s on "_empty".
+                      if (v === "_empty") {
+                        setParams((prev) =>
+                          Object.fromEntries(
+                            Object.entries(prev).filter(
+                              ([k]) => k !== field.key,
+                            ),
+                          ),
+                        );
+                      } else {
+                        handleParamChange(field.key, v);
+                      }
                     }}
                   >
                     <SelectTrigger id={`field-${field.key}`}>

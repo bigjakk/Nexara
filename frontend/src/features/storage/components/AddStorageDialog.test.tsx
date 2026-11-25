@@ -499,3 +499,17 @@ describe("AddStorageDialog — a registered PBS server", () => {
     ).toBeDisabled();
   });
 });
+
+// "Default" in a select is the empty choice: the key is left out, not sent as the placeholder.
+it("leaves out a select left on Default", async () => {
+  await openAdd("Directory");
+  fill(screen.getByLabelText(/^Directory path/), "/mnt/storage");
+  await pick("Preallocation", "Off");
+  await pick("Preallocation", "Default");
+  await user.click(screen.getByRole("button", { name: "Create storage" }));
+  await waitFor(() => {
+    expect(mockedPost).toHaveBeenCalled();
+  });
+  expect(sentBody()).toMatchObject({ params: { path: "/mnt/storage" } });
+  expect(JSON.stringify(sentBody())).not.toMatch(/preallocation|_empty/);
+});

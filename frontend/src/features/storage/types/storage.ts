@@ -129,6 +129,8 @@ export interface StorageWriteResponse {
 
 /** Full storage config from Proxmox (GET /storage/{id}/config) */
 export interface StorageConfigResponse {
+  /** The section's keys the forms have no field for (read-only), as text. */
+  other?: Record<string, string>;
   storage: string;
   type: string;
   content?: string;
@@ -269,6 +271,14 @@ export const DISK_IMAGE_FORMATS = [
  */
 export function storageSupportsFormatChoice(type: string | undefined): boolean {
   return type !== undefined && FORMAT_CHOICE_STORAGE_TYPES.has(type);
+}
+
+/**
+ * Whether the forms have a field map for this type. Proxmox also reports types
+ * they do not (esxi, zfs over iSCSI, nvmeof, third-party plugins).
+ */
+export function isFormStorageType(type: string): type is StorageType {
+  return Object.hasOwn(STORAGE_TYPE_FIELDS, type);
 }
 
 /** Type-specific fields for each storage type */

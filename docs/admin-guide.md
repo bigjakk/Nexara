@@ -1005,6 +1005,7 @@ ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
 **Edit**, on a store's page, cannot change the ID, the Type or an iSCSI portal or target. It sends only
 fields you changed to a non-empty value, so blanking a text field does nothing, and
 Proxmox refuses changes to some backend fields such as an NFS export.
+A storage type Nexara has no form for (such as NVMe over Fabrics, or a plugin) opens read-only, except Nodes and Enable.
 
 **Delete**, under **More actions** (**⋯**) on the store's page (`delete:storage`), asks you to type the name. It removes the definition for
 every node; the data stays where it is.

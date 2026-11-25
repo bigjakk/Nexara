@@ -1,11 +1,13 @@
 package proxmox
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -581,11 +583,51 @@ func (c *Client) GetStorageConfig(ctx context.Context, storage string) (*Storage
 	if storage == "" {
 		return nil, fmt.Errorf("storage name is required")
 	}
-	var cfg StorageConfig
-	if err := c.do(ctx, "/storage/"+url.PathEscape(storage), &cfg); err != nil {
+	var raw json.RawMessage
+	if err := c.do(ctx, "/storage/"+url.PathEscape(storage), &raw); err != nil {
 		return nil, fmt.Errorf("get storage config %s: %w", storage, err)
 	}
+	var cfg StorageConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return nil, fmt.Errorf("decode storage config %s: %w", storage, err)
+	}
+	cfg.Other = unmodelledKeys(raw)
 	return &cfg, nil
+}
+
+// unmodelledKeys returns the keys of a storage section that StorageConfig has no field
+// for (a plugin's own keys: nvmeof's subsysnqn, esxi's skip-cert-verification, ...), as text.
+func unmodelledKeys(raw json.RawMessage) map[string]string {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var all map[string]any
+	if dec.Decode(&all) != nil {
+		return nil
+	}
+	known := map[string]bool{}
+	t := reflect.TypeOf(StorageConfig{})
+	for i := 0; i < t.NumField(); i++ {
+		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+		known[name] = true
+	}
+	out := map[string]string{}
+	for k, v := range all {
+		if known[k] || v == nil {
+			continue
+		}
+		switch x := v.(type) {
+		case string:
+			out[k] = x
+		case json.Number:
+			out[k] = x.String()
+		case bool:
+			out[k] = map[bool]string{true: "1", false: "0"}[x]
+		default:
+			b, _ := json.Marshal(x)
+			out[k] = string(b)
+		}
+	}
+	return out
 }
 func (c *Client) ListStorageConfigs(ctx context.Context) ([]StorageConfig, error) {
 	var cfgs []StorageConfig

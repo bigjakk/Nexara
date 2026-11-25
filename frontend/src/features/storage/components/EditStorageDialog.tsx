@@ -35,10 +35,11 @@ import type {
 } from "../types/storage";
 import {
   CEPH_SECRET_FIELD,
-  STORAGE_TYPE_LABELS,
+  isFormStorageType,
   STORAGE_TYPE_FIELDS,
   STORAGE_TYPE_CONTENT,
 } from "../types/storage";
+import { storageTypeLabel } from "../lib/store-rows";
 import {
   initialPBSEncryption,
   pbsEncryptionReady,
@@ -79,6 +80,29 @@ function getConfigValue(cfg: StorageConfigResponse, key: string): string {
   return "";
 }
 
+function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
+  const rows = Object.entries({
+    ...(config.content ? { content: config.content } : {}),
+    ...config.other,
+  });
+  return (
+    <div className="space-y-1.5">
+      <Label>Configuration</Label>
+      <p className="text-xs text-muted-foreground">
+        Nexara has no form for this storage type, so these are shown read-only.
+      </p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="break-all">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export function EditStorageDialog({
   clusterId,
   storageId,
@@ -116,13 +140,19 @@ export function EditStorageDialog({
   // and one that lands after it was closed is toasted instead.
   const settle = useSaveOutcome(open);
 
+  const known = isFormStorageType(storageType);
   const sType = storageType as StorageType;
   // See AddStorageDialog: PVE carries "use LUNs directly" in the content field,
   // and offers it for the kernel iSCSI plugin only.
   const isISCSI = sType === "iscsi";
-  const typeFields = useMemo(() => STORAGE_TYPE_FIELDS[sType], [sType]);
-  const availableContent = STORAGE_TYPE_CONTENT[sType];
-  const typeLabel = STORAGE_TYPE_LABELS[sType];
+  // A type without a form shows its content, nodes and enable, and the rest of
+  // its config read-only.
+  const typeFields = useMemo(
+    () => (known ? STORAGE_TYPE_FIELDS[sType] : []),
+    [known, sType],
+  );
+  const availableContent = known ? STORAGE_TYPE_CONTENT[sType] : [];
+  const typeLabel = storageTypeLabel(storageType);
   const isPBS = sType === "pbs";
   // Only an external Ceph cluster takes a credential here; see CEPH_SECRET_FIELD.
   const cephSecretDef = CEPH_SECRET_FIELD[sType];
@@ -231,7 +261,9 @@ export function EditStorageDialog({
     }
 
     const currentContent = cfg.content ?? "";
-    if (isISCSI) {
+    if (!known) {
+      // Which content a plugin takes is its own: not edited without a form.
+    } else if (isISCSI) {
       if (useLuns !== initialUseLuns) {
         submitParams["content"] = useLuns ? "images" : "none";
       }
@@ -501,8 +533,10 @@ export function EditStorageDialog({
                 />
               )}
 
+              {!known && <UnknownTypeConfig config={configQuery.data} />}
+
               {/* Content Types (iSCSI expresses its single choice as the LUNs toggle) */}
-              {isISCSI ? (
+              {!known ? null : isISCSI ? (
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
                     <Checkbox

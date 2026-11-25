@@ -84,6 +84,8 @@ export function contentBreakdown(kinds: readonly string[]): string {
 /** Types Proxmox reports that the add and edit forms do not offer. */
 const OTHER_TYPE_LABELS: Record<string, string | undefined> = {
   esxi: "ESXi",
+  zfs: "ZFS over iSCSI",
+  nvmeof: "NVMe over Fabrics",
 };
 
 /** "NFS", "LVM-Thin": the type as the forms name it, or as Proxmox does. */
