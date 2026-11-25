@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -769,17 +770,39 @@ func (h *ContainerHandler) GetContainerConfig(c fiber.Ctx, p *apischema.Params) 
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	if _, ok := config["env"]; ok {
+	_, hasEnv := config["env"]
+	envLines := rawEnvLines(config)
+	if hasEnv || len(envLines) > 0 {
 		canEnv, err := mayReadContainerEnv(c, clusterID)
 		if err != nil {
 			return err
 		}
 		if !canEnv {
-			config["env"] = maskedConfigValue
+			if hasEnv {
+				config["env"] = maskedConfigValue
+			}
+			for _, line := range envLines {
+				line[1] = maskedConfigValue
+			}
 		}
 	}
 
 	return c.JSON(config)
+}
+
+// rawEnvLines are the raw LXC lines of a container's config read that set its
+// environment, which Proxmox answers as [key, value] pairs under "lxc".
+func rawEnvLines(config proxmox.VMConfig) [][]any {
+	raw, _ := config["lxc"].([]any)
+	var lines [][]any
+	for _, entry := range raw {
+		if pair, ok := entry.([]any); ok && len(pair) == 2 {
+			if key, _ := pair[0].(string); slices.Contains(containerEnvKeys, key) {
+				lines = append(lines, pair)
+			}
+		}
+	}
+	return lines
 }
 
 // maskedConfigValue stands in for a configuration value the caller may not
@@ -795,11 +818,13 @@ func mayReadContainerEnv(c fiber.Ctx, clusterID uuid.UUID) (bool, error) {
 	return hasClusterPerm(c, "manage", "container", clusterID)
 }
 
-// containerEnvKeys are the config keys a container's env is kept under: env
-// in Proxmox's config read, which folds into it the one lxc.environment.runtime
-// line per variable the config file, and so a backup's, holds
-// (pve-container's parse_pct_config and write_pct_config).
-var containerEnvKeys = []string{"env", "lxc.environment.runtime"}
+// containerEnvKeys are the config keys a container's environment is kept
+// under: env in Proxmox's config read, which folds into it the one
+// lxc.environment.runtime line per variable the config file, and so a backup's,
+// holds (pve-container's parse_pct_config and write_pct_config); and the raw
+// lxc.environment and lxc.environment.hooks lines, often written by hand, which
+// the read answers under "lxc". Matched as whole keys.
+var containerEnvKeys = []string{"env", "lxc.environment", "lxc.environment.runtime", "lxc.environment.hooks"}
 
 // ResizeDisk handles POST /api/v1/clusters/:cluster_id/containers/:ct_id/disks/resize.
 func (h *ContainerHandler) ResizeDisk(c fiber.Ctx, p *apischema.Params) error {

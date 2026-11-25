@@ -163,7 +163,7 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Path:   containerScope + "/:ct_id/config",
 		Description: "Read a container's live Proxmox configuration. Its env (an OCI application container's " +
 			"environment) reads as ********** without manage:container, as Proxmox withholds it without " +
-			"VM.Config.Options.",
+			"VM.Config.Options, and so do its raw lxc.environment and lxc.environment.hooks lines.",
 		Group:       "Containers",
 		Permissions: clusterCheck("view", "container"),
 		Parameters:  ctParams(nil),

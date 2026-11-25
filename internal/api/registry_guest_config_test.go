@@ -111,15 +111,21 @@ func TestContainerConfigReadMasksEnv(t *testing.T) {
 		name   string
 		grants []string
 		env    string
+		raw    bool // the env is a hand-written lxc.environment line, which Proxmox lists under "lxc"
 	}{
-		{"a viewer", []string{"view:container"}, "**********"},
-		{"whoever may change it", []string{"view:container", "manage:container"}, "API_TOKEN=" + probe},
+		{"a viewer", []string{"view:container"}, "**********", false},
+		{"whoever may change it", []string{"view:container", "manage:container"}, "API_TOKEN=" + probe, false},
+		{"a viewer, of a plain lxc.environment line", []string{"view:container"}, "**********", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pve := &accessUpdatePVE{}
+			data := `"env":"API_TOKEN=` + probe + `"`
+			if tt.raw {
+				data = `"lxc":[["lxc.environment","API_TOKEN=` + probe + `"]]`
+			}
 			pve.replyEach(http.MethodGet+" /api2/json/nodes/pve-01/lxc/101/config",
-				`{"data":{"hostname":"linux01","env":"API_TOKEN=`+probe+`","digest":"d1"}}`)
+				`{"data":{"hostname":"linux01",`+data+`,"digest":"d1"}}`)
 			store := newClusterStore(t, pve.serve(t), "", "")
 			nodeID, ctID := uuid.New(), uuid.New()
 			queries := db.New(blockJobsDB{
@@ -132,11 +138,19 @@ func TestContainerConfigReadMasksEnv(t *testing.T) {
 
 			target := strings.NewReplacer(":cluster_id", testClusterID, ":ct_id", ctID.String()).Replace(route)
 			status, _, answer := sendFull(t, app, authedRequest(http.MethodGet, target))
-			var got map[string]any
+			var got struct {
+				Env      any        `json:"env"`
+				Hostname string     `json:"hostname"`
+				LXC      [][]string `json:"lxc"`
+			}
 			if status != fiber.StatusOK || json.Unmarshal(answer, &got) != nil {
 				t.Fatalf("status %d, answer %s", status, answer)
 			}
-			if got["env"] != tt.env || got["hostname"] != "linux01" {
+			env := got.Env
+			if tt.raw && len(got.LXC) == 1 && len(got.LXC[0]) == 2 {
+				env = got.LXC[0][1]
+			}
+			if env != tt.env || got.Hostname != "linux01" {
 				t.Errorf("answer %s, want env %q beside the rest", answer, tt.env)
 			}
 		})
