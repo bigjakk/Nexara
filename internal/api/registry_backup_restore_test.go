@@ -323,7 +323,9 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 			{"volid":"store01:backup/vzdump-qemu-107-2026_11_24-01_00_04.vma.zst","ctime":1795482004,"mark":"keep","type":"qemu","vmid":107}]`)
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/vzdump/extractconfig"):
 		record()
-		reply(`"cipassword: Passw0rd\nenv: DB_PASSWORD=Passw0rd\nname: linux07\n"`)
+		// The backup's config file as stored: a container's env is one
+		// lxc.environment.runtime line per variable there, never an env line.
+		reply(`"cipassword: Passw0rd\nlxc.environment.runtime: DB_PASSWORD=Passw0rd\nname: linux07\n"`)
 	case strings.Contains(path, "/content/"):
 		record()
 		switch r.Method {

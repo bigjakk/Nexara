@@ -222,13 +222,13 @@ func TestBackupArchiveConfig(t *testing.T) {
 		config     string
 	}{
 		{"a VM's backup, with view:vm", "qemu", grantsOf("view:backup", "view:vm"), 200, extract,
-			`cipassword: **********\nenv: **********\nname: linux07\n`},
+			`cipassword: **********\nlxc.environment.runtime: **********\nname: linux07\n`},
 		{"a container's backup, by one who may only view containers", "lxc",
 			grantsOf("view:backup", "view:container"), 200, extract,
-			`cipassword: **********\nenv: **********\nname: linux07\n`},
+			`cipassword: **********\nlxc.environment.runtime: **********\nname: linux07\n`},
 		{"a container's backup, by one who may manage containers", "lxc",
 			grantsOf("view:backup", "view:container", "manage:container"), 200, extract,
-			`cipassword: **********\nenv: DB_PASSWORD=Passw0rd\nname: linux07\n`},
+			`cipassword: **********\nlxc.environment.runtime: DB_PASSWORD=Passw0rd\nname: linux07\n`},
 		{"a backup of no known kind, without view:container", "", grantsOf("view:backup", "view:vm"), 403, nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

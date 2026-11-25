@@ -790,6 +790,12 @@ func mayReadContainerEnv(c fiber.Ctx, clusterID uuid.UUID) (bool, error) {
 	return hasClusterPerm(c, "manage", "container", clusterID)
 }
 
+// containerEnvKeys are the config keys a container's env is kept under: env
+// in Proxmox's config read, which folds into it the one lxc.environment.runtime
+// line per variable the config file, and so a backup's, holds
+// (pve-container's parse_pct_config and write_pct_config).
+var containerEnvKeys = []string{"env", "lxc.environment.runtime"}
+
 // ResizeDisk handles POST /api/v1/clusters/:cluster_id/containers/:ct_id/disks/resize.
 func (h *ContainerHandler) ResizeDisk(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, ctID, err := containerIDs(p)

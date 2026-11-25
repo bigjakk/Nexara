@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -623,17 +624,28 @@ func (h *BackupHandler) GetBackupArchiveConfig(c fiber.Ctx, p *apischema.Params)
 		return err
 	}
 	if !canEnv {
-		masked = append(masked, "env")
+		masked = append(masked, containerEnvKeys...)
 	}
 	return c.JSON(fiber.Map{"config": maskArchiveConfig(config, masked)})
 }
 
-// maskArchiveConfig replaces the value of each line whose key is one of keys.
+// rawLXCKeyLine is how pve-container's config parser reads a raw LXC key:
+// "lxc.<key>: value" or "lxc.<key> = value" (parse_pct_config). Perl's \s
+// takes a vertical tab, which Go's does not.
+var rawLXCKeyLine = regexp.MustCompile(`^(lxc\.[a-z0-9_.-]+)(?::|[\s\v]*=)`)
+
+// maskArchiveConfig replaces the value of each line whose key is one of keys,
+// reading a line's key as Proxmox's config parsers do: a raw LXC key before
+// ":" or "=", any other before ":".
 func maskArchiveConfig(config string, keys []string) string {
 	lines := strings.Split(config, "\n")
 	for i, line := range lines {
 		key, _, ok := strings.Cut(line, ":")
-		if key = strings.TrimSpace(key); ok && slices.Contains(keys, key) {
+		key = strings.TrimSpace(key)
+		if m := rawLXCKeyLine.FindStringSubmatch(line); m != nil {
+			key, ok = m[1], true
+		}
+		if ok && slices.Contains(keys, key) {
 			lines[i] = key + ": " + maskedConfigValue
 		}
 	}
