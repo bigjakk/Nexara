@@ -16,6 +16,10 @@ export interface PoolMember {
   name?: string;
   storage?: string;
   status?: string;
+  /** A VNet member (type "network", Proxmox VE 9.3): "vnet/<zone>/<vnet>[/<tag>]". */
+  network?: string;
+  /** A VNet member's description, e.g. "vnet01 (zone01)". */
+  text?: string;
   [key: string]: unknown;
 }
 
@@ -70,6 +74,7 @@ export function useUpdatePool(clusterId: string) {
       comment?: string;
       vms?: string;
       storage?: string;
+      network?: string;
       delete?: string;
     }) =>
       apiClient.put(

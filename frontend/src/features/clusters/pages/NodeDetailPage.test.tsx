@@ -54,6 +54,7 @@ describe("NodeDetailPage header — More actions", () => {
     renderWithProviders(
       <NodePowerActions
         clusterId={CLUSTER}
+        clusterPveVersion=""
         nodeName={NODE}
         otherNodes={[]}
         inMaintenance={false}

@@ -44,7 +44,7 @@ import {
   useSetNodeMaintenance,
   type EvacuateMigration,
 } from "../../api/cluster-queries";
-import { useSSHConfigured } from "@/features/rolling-updates/api/rolling-update-queries";
+import { useNodeMaintenanceAccess } from "../../hooks/useNodeMaintenanceAccess";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
@@ -58,6 +58,7 @@ import { useTaskLogStore } from "@/stores/task-log-store";
  */
 export function NodePowerActions({
   clusterId,
+  clusterPveVersion,
   nodeName,
   otherNodes,
   inMaintenance,
@@ -66,6 +67,8 @@ export function NodePowerActions({
   children,
 }: {
   clusterId: string;
+  /** The cluster's Proxmox VE release, which decides how maintenance is set. */
+  clusterPveVersion: string;
   nodeName: string;
   otherNodes: string[];
   inMaintenance: boolean;
@@ -96,9 +99,10 @@ export function NodePowerActions({
   const canNode = canManage("node");
   // Setting the SSH credential takes manage:ssh_credentials.
   const canSetSSH = canManage("ssh_credentials");
-  const ssh = useSSHConfigured(clusterId, canNode);
-  // Could not check: offered all the same, and the action says if it fails.
-  const hasSSH = canNode && (ssh.configured || ssh.unknown);
+  const nodeMaintenance = useNodeMaintenanceAccess(
+    clusterId,
+    clusterPveVersion,
+  );
   const setPanelOpen = useTaskLogStore((s) => s.setPanelOpen);
   const setFocusedTask = useTaskLogStore((s) => s.setFocusedTask);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -190,7 +194,7 @@ export function NodePowerActions({
     <>
       {children}
 
-      {hasSSH ? (
+      {nodeMaintenance.available ? (
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button variant="outline" size="sm" className="gap-1.5">
@@ -207,8 +211,12 @@ export function NodePowerActions({
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {inMaintenance
-                  ? "Takes the node out of HA maintenance so HA can place guests on it again. Runs ha-manager node-maintenance disable over SSH."
-                  : "Puts the node into HA maintenance: HA-managed guests are migrated away and the node will not receive new ones, while the rest of the cluster stays HA-protected. Runs ha-manager node-maintenance over SSH."}
+                  ? "Takes the node out of HA maintenance so HA can place guests on it again."
+                  : "Puts the node into HA maintenance: HA-managed guests are migrated away and the node will not receive new ones, while the rest of the cluster stays HA-protected."}
+                {!nodeMaintenance.viaAPI &&
+                  (inMaintenance
+                    ? " Runs ha-manager node-maintenance disable over SSH."
+                    : " Runs ha-manager node-maintenance over SSH.")}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

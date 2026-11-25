@@ -93,6 +93,7 @@ func (h *PoolHandler) UpdatePool(c fiber.Ctx, p *apischema.Params) error {
 	req := proxmox.UpdatePoolParams{
 		VMs:     p.String("vms"),
 		Storage: p.String("storage"),
+		Network: p.String("network"),
 		Delete:  p.String("delete"),
 	}
 	// Comment is a *string on purpose: omitting it leaves the stored comment
@@ -120,6 +121,9 @@ func (h *PoolHandler) UpdatePool(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if req.Storage != "" {
 		detailMap["storage"] = auditTruncate(req.Storage, poolAuditTextMax)
+	}
+	if req.Network != "" {
+		detailMap["network"] = auditTruncate(req.Network, poolAuditTextMax)
 	}
 	if poolRemoves(req.Delete) {
 		detailMap["delete"] = "1"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,11 @@ import {
   useClusterNodes,
   useClusterStorage,
 } from "@/features/clusters/api/cluster-queries";
-import { useCloneVM, useClusterVMIDs } from "../api/vm-queries";
+import {
+  useCloneVM,
+  useClusterVMIDs,
+  useSuggestedVMID,
+} from "../api/vm-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import type { ResourceKind } from "../types/vm";
@@ -57,13 +61,7 @@ export function CloneDialog({
       ].sort()
     : [];
 
-  // Find the first available VMID starting from 100
-  const nextAvailableId = useMemo(() => {
-    if (!usedVMIDs || usedVMIDs.size === 0) return 100;
-    let candidate = 100;
-    while (usedVMIDs.has(candidate)) candidate++;
-    return candidate;
-  }, [usedVMIDs]);
+  const suggestedVMID = useSuggestedVMID(clusterId, open, usedVMIDs);
 
   const [upid, setUpid] = useState<string | null>(null);
   const [newId, setNewId] = useState("");
@@ -74,10 +72,10 @@ export function CloneDialog({
 
   // Auto-populate VMID when dialog opens and data is available
   useEffect(() => {
-    if (open && newId === "" && usedVMIDs) {
-      setNewId(String(nextAvailableId));
+    if (open && newId === "" && suggestedVMID !== undefined) {
+      setNewId(String(suggestedVMID));
     }
-  }, [open, usedVMIDs, nextAvailableId, newId]);
+  }, [open, suggestedVMID, newId]);
 
   const numericId = Number(newId);
   const isDuplicate = usedVMIDs ? usedVMIDs.has(numericId) : false;

@@ -10,7 +10,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useCloneVM, useClusterVMIDs } from "../api/vm-queries";
+import {
+  useCloneVM,
+  useClusterVMIDs,
+  useSuggestedVMID,
+} from "../api/vm-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { useClusterStorage } from "@/features/storage/api/storage-queries";
@@ -62,25 +66,20 @@ export function DeployTemplateDialog({
   const [targetNode, setTargetNode] = useState("");
   const [upid, setUpid] = useState<string | null>(null);
 
-  const nextAvailableId = (() => {
-    if (!existingIds || existingIds.size === 0) return 100;
-    let candidate = 100;
-    while (existingIds.has(candidate)) candidate++;
-    return candidate;
-  })();
+  const suggestedVMID = useSuggestedVMID(clusterId, open, existingIds);
 
   const parsedNewId = parseInt(newId, 10);
   const isDuplicate = existingIds ? existingIds.has(parsedNewId) : false;
 
   // Auto-fill VMID and name when dialog opens or when existingIds loads
   useEffect(() => {
-    if (open && newId === "" && existingIds) {
-      setNewId(String(nextAvailableId));
+    if (open && newId === "" && suggestedVMID !== undefined) {
+      setNewId(String(suggestedVMID));
     }
     if (open && newName === "") {
       setNewName(`${templateName}-clone`);
     }
-  }, [open, existingIds, nextAvailableId, newId, newName, templateName]);
+  }, [open, suggestedVMID, newId, newName, templateName]);
 
   function handleOpen(isOpen: boolean) {
     if (!isOpen) {
@@ -143,8 +142,7 @@ export function DeployTemplateDialog({
             onComplete={(success) => {
               // A failed task stays on the banner, which gives Proxmox's reason.
               if (!success) return;
-              setUpid(null);
-              onOpenChange(false);
+              handleOpen(false);
             }}
             description="Deploying template"
           />
@@ -235,7 +233,7 @@ export function DeployTemplateDialog({
                 type="button"
                 variant="outline"
                 onClick={() => {
-                  onOpenChange(false);
+                  handleOpen(false);
                 }}
               >
                 Cancel

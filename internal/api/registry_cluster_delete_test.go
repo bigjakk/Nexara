@@ -452,7 +452,7 @@ func TestARewrittenPoolEditCannotEditTheCluster(t *testing.T) {
 		}
 	}
 	sort.Strings(keys)
-	if want := []string{"comment", "delete", "storage", "vms"}; !reflect.DeepEqual(keys, want) {
+	if want := []string{"comment", "delete", "network", "storage", "vms"}; !reflect.DeepEqual(keys, want) {
 		t.Fatalf("precondition: the pool edit's body parameters are %q, want %q — update this test with them", keys, want)
 	}
 

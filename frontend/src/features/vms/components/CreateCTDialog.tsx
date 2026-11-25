@@ -31,6 +31,7 @@ import type { NodeResponse } from "@/types/api";
 import { useStorageContent } from "@/features/storage/api/storage-queries";
 import {
   useClusterVMIDs,
+  useSuggestedVMID,
   useCreateContainer,
   useResourcePools,
 } from "../api/vm-queries";
@@ -183,12 +184,7 @@ export function CreateCTDialog({
     return best?.name ?? "";
   }, [nodes, clusterVMs]);
 
-  const nextAvailableId = useMemo(() => {
-    if (!usedVMIDs || usedVMIDs.size === 0) return 100;
-    let candidate = 100;
-    while (usedVMIDs.has(candidate)) candidate++;
-    return candidate;
-  }, [usedVMIDs]);
+  const suggestedVMID = useSuggestedVMID(clusterId, open, usedVMIDs);
 
   const [step, setStep] = useState<Step>("general");
   const [upid, setUpid] = useState<string | null>(null);
@@ -261,13 +257,13 @@ export function CreateCTDialog({
   const [sshKeys, setSshKeys] = useState("");
 
   useEffect(() => {
-    if (open && vmid === "" && usedVMIDs) {
-      setVmid(String(nextAvailableId));
+    if (open && vmid === "" && suggestedVMID !== undefined) {
+      setVmid(String(suggestedVMID));
     }
     if (open && node === "" && bestNode) {
       setNode(bestNode);
     }
-  }, [open, usedVMIDs, nextAvailableId, vmid, bestNode, node]);
+  }, [open, suggestedVMID, vmid, bestNode, node]);
 
   const isDuplicate = usedVMIDs ? usedVMIDs.has(Number(vmid)) : false;
   const stepIdx = steps.findIndex((s) => s.id === step);

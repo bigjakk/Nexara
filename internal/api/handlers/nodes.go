@@ -67,10 +67,11 @@ func nodeMaintenanceCommand(enable bool, nodeName string) string {
 }
 
 // SetNodeMaintenance handles POST /clusters/:cluster_id/nodes/:node_name/maintenance.
-// Body: {"enable": true|false}. Proxmox has no REST API for node maintenance, so
-// this runs `ha-manager crm-command node-maintenance enable|disable <node>` over
-// SSH using the cluster's stored credentials. Clusters without SSH configured can
-// use the REST "Evacuate" action instead.
+// Body: {"enable": true|false}. Proxmox VE 9.3 takes the request through its API
+// (PUT /nodes/{node}/maintenance), which runs `ha-manager crm-command
+// node-maintenance enable|disable <node>` on the node that receives it. An older
+// cluster has no such call, so Nexara runs that command over SSH with the
+// cluster's stored credentials; a cluster with neither can use "Evacuate".
 func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, nodeName, err := clusterAndNodeName(p)
 	if err != nil {
@@ -91,16 +92,25 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 	ctx, cancel := context.WithTimeout(c.Context(), 45*time.Second)
 	defer cancel()
 
-	result, err := rolling.RunNodeCommand(ctx, h.queries, h.encryptionKey, clusterID, nodeName, nodeMaintenanceCommand(enable, nodeName))
+	done, refusal, err := h.setNodeMaintenanceViaAPI(ctx, c, clusterID, nodeName, enable)
 	if err != nil {
-		return maintenanceCommandError(err, clusterID, nodeName)
+		return err
 	}
-	if result.ExitCode != 0 {
-		msg := strings.TrimSpace(result.Stderr)
-		if msg == "" {
-			msg = strings.TrimSpace(result.Stdout)
+	if !done {
+		result, err := rolling.RunNodeCommand(ctx, h.queries, h.encryptionKey, clusterID, nodeName, nodeMaintenanceCommand(enable, nodeName))
+		if refusal != nil && errors.Is(err, rolling.ErrSSHNotConfigured) {
+			return mapProxmoxError(refusal)
 		}
-		return fiber.NewError(fiber.StatusBadGateway, fmt.Sprintf("ha-manager exited %d: %s", result.ExitCode, msg))
+		if err != nil {
+			return maintenanceCommandError(err, clusterID, nodeName)
+		}
+		if result.ExitCode != 0 {
+			msg := strings.TrimSpace(result.Stderr)
+			if msg == "" {
+				msg = strings.TrimSpace(result.Stdout)
+			}
+			return fiber.NewError(fiber.StatusBadGateway, fmt.Sprintf("ha-manager exited %d: %s", result.ExitCode, msg))
+		}
 	}
 
 	action := "node_maintenance_exit"
@@ -110,6 +120,38 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 	details, _ := json.Marshal(map[string]any{"enable": enable})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "node", nodeName, action, details)
 	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// setNodeMaintenanceViaAPI sends the request through Proxmox's API when the
+// cluster has it, and reports whether that did it. A cluster known to be older
+// than CapNodeMaintenanceAPI is left to the SSH command; one whose version is
+// not known yet tries the API first, as SetVMPool does. Two answers also hand
+// over to SSH: 501, an API node without the call, and a refusal (a token without
+// Sys.Modify on /, such as a PVEAdmin one), which is returned as refusal so a
+// cluster with no SSH credential gets it back. Any other failure is the answer.
+func (h *NodeHandler) setNodeMaintenanceViaAPI(ctx context.Context, c fiber.Ctx, clusterID uuid.UUID, nodeName string, enable bool) (done bool, refusal, err error) {
+	if cluster, cerr := h.queries.GetCluster(ctx, clusterID); cerr == nil {
+		if _, _, _, known := proxmox.ParseVersion(cluster.PveVersion); known &&
+			!proxmox.VersionAtLeast(cluster.PveVersion, proxmox.CapNodeMaintenanceAPI) {
+			return false, nil, nil
+		}
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return false, nil, err
+	}
+	err = pxClient.SetNodeMaintenance(ctx, nodeName, enable)
+	var apiErr *proxmox.APIError
+	switch {
+	case err == nil:
+		return true, nil, nil
+	case errors.As(err, &apiErr) && apiErr.StatusCode == fiber.StatusNotImplemented:
+		return false, nil, nil
+	case errors.Is(err, proxmox.ErrForbidden):
+		return false, err, nil
+	default:
+		return false, nil, mapProxmoxError(err)
+	}
 }
 
 // maintenanceCommandError answers a maintenance command that never ran. A

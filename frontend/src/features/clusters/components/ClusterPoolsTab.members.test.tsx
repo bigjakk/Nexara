@@ -52,6 +52,15 @@ const POOL: ResourcePoolDetail = {
       type: "storage",
       storage: "store02",
     },
+    // A VNet (Proxmox VE 9.3) has no node or vmid; it leaves by `network`.
+    {
+      id: "network/vnet/zone01/vnet01",
+      node: "",
+      type: "network",
+      "network-type": "vnet",
+      network: "vnet/zone01/vnet01",
+      text: "vnet01 (zone01)",
+    },
   ],
 };
 
@@ -144,6 +153,13 @@ const SITES = [
     says: "The storage itself is not changed",
     sends: `PUT ${POOLS_PATH}/pool01 ${JSON.stringify({ storage: "store02", delete: "1" })}`,
   },
+  {
+    what: "a VNet",
+    button: "Remove vnet01 (zone01)",
+    title: "Remove VNet vnet01 (zone01) from pool pool01?",
+    says: "The VNet itself is not changed",
+    sends: `PUT ${POOLS_PATH}/pool01 ${JSON.stringify({ network: "vnet/zone01/vnet01", delete: "1" })}`,
+  },
 ];
 
 describe("ClusterPoolsTab — removing a pool member", () => {
@@ -229,6 +245,7 @@ describe("ClusterPoolsTab — removing a pool member", () => {
         "Remove linux02",
         "Remove store01",
         "Remove store02",
+        "Remove vnet01 (zone01)",
       ]) {
         await waitFor(() => {
           expect(screen.getByRole("button", { name })).toBeDisabled();
@@ -283,7 +300,7 @@ describe("ClusterPoolsTab — removing a pool member", () => {
               json(200, {
                 ...POOL,
                 members: (POOL.members ?? []).filter(
-                  (m) => (m.name ?? m.storage) !== gone,
+                  (m) => (m.name ?? m.storage ?? m.text) !== gone,
                 ),
               }),
             );
@@ -305,6 +322,7 @@ describe("ClusterPoolsTab — removing a pool member", () => {
         "Remove linux02",
         "Remove store01",
         "Remove store02",
+        "Remove vnet01 (zone01)",
       ].filter((n) => n !== site.button);
       for (const name of [site.button, ...others]) {
         expect(screen.getByRole("button", { name })).toBeDisabled();

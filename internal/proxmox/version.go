@@ -20,6 +20,10 @@ const (
 	CapCRSDynamic = "9.2"
 	// CapHAArmDisarm — cluster-wide Arm/Disarm HA maintenance (PVE 9.2).
 	CapHAArmDisarm = "9.2"
+	// CapNodeMaintenanceAPI — PUT /nodes/{node}/maintenance, HA node
+	// maintenance without a shell. It arrived in pve-manager 9.2.33, but a
+	// cluster's stored version is its release ("9.2"), so the gate is 9.3.
+	CapNodeMaintenanceAPI = "9.3"
 )
 
 var versionRe = regexp.MustCompile(`^(\d+)(?:\.(\d+))?(?:\.(\d+))?`)

@@ -54,6 +54,49 @@ export function useClusterVMIDs(clusterId: string) {
   });
 }
 
+/** The lowest VMID from 100 up that no guest in `used` has. */
+export function lowestUnusedVMID(used: ReadonlySet<number>): number {
+  let candidate = 100;
+  while (used.has(candidate)) candidate++;
+  return candidate;
+}
+
+/**
+ * The VMID a dialog that makes a guest fills in. Proxmox's own suggestion
+ * (GET /cluster/nextid) follows the cluster's Next Free Guest ID range and,
+ * on Proxmox VE 9.3, its Unique setting, which never offers an ID that was
+ * used before; the inventory knows neither. If Proxmox cannot be asked, the
+ * lowest unused ID from 100 up stands in.
+ *
+ * Asked afresh each time `open` turns true, and undefined until that answer
+ * (or the stand-in) is in, so a field is never filled with a stale ID.
+ */
+export function useSuggestedVMID(
+  clusterId: string,
+  open: boolean,
+  usedVMIDs: ReadonlySet<number> | undefined,
+): number | undefined {
+  const query = useQuery({
+    queryKey: ["clusters", clusterId, "next-vmid"],
+    queryFn: () =>
+      apiClient.get<{ vmid?: unknown }>(
+        apiPath`/api/v1/clusters/${clusterId}/next-vmid`,
+      ),
+    enabled: open && clusterId.length > 0,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  // Not while asking, nor while a paused ask (offline) holds the last answer.
+  if (!open || query.fetchStatus !== "idle") return undefined;
+  // A failed refetch keeps the last answer as data, so only a success counts.
+  const vmid = query.isSuccess ? query.data.vmid : undefined;
+  if (typeof vmid === "number" && Number.isInteger(vmid) && vmid > 0) {
+    return vmid;
+  }
+  return usedVMIDs ? lowestUnusedVMID(usedVMIDs) : undefined;
+}
+
 // --- Resource pools in a cluster ---
 
 export interface ResourcePool {

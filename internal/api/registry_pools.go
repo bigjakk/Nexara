@@ -141,8 +141,8 @@ func poolPathParams(extra apischema.Properties) apischema.Properties {
 //
 // Every one of them proxies to Proxmox, so the parameter schema closes the
 // request set without trying to restate Proxmox's own vocabulary: `vms`,
-// `storage` and `delete` are comma-separated member lists that Proxmox parses,
-// versions and rejects with a message of its own.
+// `storage`, `network` and `delete` are comma-separated member lists that
+// Proxmox parses, versions and rejects with a message of its own.
 func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
@@ -170,7 +170,7 @@ func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   clusterScope + "/pools/:pool_id",
-		Description: "Update a resource pool: change its comment, add guests or storages, or remove " +
+		Description: "Update a resource pool: change its comment, add guests, storages or VNets, or remove " +
 			"members with delete.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "pool"),
@@ -183,7 +183,9 @@ func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 			"comment": optString(1024, "<string>", "Replacement comment. Omitted, the stored one is left alone; sent empty, it is cleared."),
 			"vms":     optString(4096, "<vmid[,vmid...]>", "Guests to add to the pool, as Proxmox's comma-separated VMID list."),
 			"storage": optString(4096, "<storage[,storage...]>", "Storages to add to the pool, comma-separated."),
-			"delete":  optString(4096, "<member[,member...]>", "Members to REMOVE, comma-separated. Proxmox reads it alongside vms and storage."),
+			"network": optString(4096, "<vnet/zone/vnet[/tag][,...]>", "VNets to add to the pool (Proxmox VE 9.3), as "+
+				"Proxmox's comma-separated network list: vnet/<zone>/<vnet>, with /<tag> or /* for VLAN tags."),
+			"delete": optString(4096, "<boolean>", "1 removes the guests, storages and VNets named in vms, storage and network instead of adding them."),
 		}),
 		Handler: h.UpdatePool,
 	})

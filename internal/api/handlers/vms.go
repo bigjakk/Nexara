@@ -1714,6 +1714,25 @@ func (h *VMHandler) ListResourcePools(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, result)
 }
 
+// GetNextVMID answers the VMID Proxmox would give a new guest. Proxmox applies
+// the cluster's next-id range and, from 9.3, its "unique" setting, which never
+// suggests a VMID that was used before; Nexara's inventory knows neither.
+func (h *VMHandler) GetNextVMID(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	vmid, err := pxClient.GetNextVMID(c.Context())
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(fiber.Map{"vmid": vmid})
+}
+
 // --- Network bridges ---
 
 type networkBridgeResponse struct {

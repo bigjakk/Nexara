@@ -43,6 +43,8 @@ export const PVE_FEATURES = {
   CRS_DYNAMIC: "9.2",
   /** Cluster-wide Arm/Disarm HA maintenance. */
   HA_ARM_DISARM: "9.2",
+  /** HA node maintenance through the API (PUT /nodes/{node}/maintenance), no SSH. */
+  NODE_MAINTENANCE_API: "9.3",
   /** SDN zone, VNet and subnet updates that merge (partial body, `delete`). */
   SDN_PARTIAL_UPDATE: "8.1",
   /** A backup job's notification-mode. */

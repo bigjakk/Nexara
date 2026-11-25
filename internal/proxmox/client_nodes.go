@@ -381,6 +381,28 @@ func (c *Client) WipeDisk(ctx context.Context, node, disk string) (string, error
 	}
 	return upid, nil
 }
+
+// SetNodeMaintenance asks for HA node maintenance on node, or lifts it, with
+// PUT /nodes/{node}/maintenance (pve-manager 9.2.33, see CapNodeMaintenanceAPI).
+// The node that receives the call runs `ha-manager crm-command node-maintenance`
+// itself, so this only queues the request; the node's HA state changes once
+// the CRM has processed it. An older API node answers 501.
+func (c *Client) SetNodeMaintenance(ctx context.Context, node string, enable bool) error {
+	if err := validateNodeName(node); err != nil {
+		return err
+	}
+	mode := "disable"
+	if enable {
+		mode = "enable"
+	}
+	form := url.Values{}
+	form.Set("maintenance-mode", mode)
+	if err := c.doPut(ctx, "/nodes/"+url.PathEscape(node)+"/maintenance", form, nil); err != nil {
+		return fmt.Errorf("%s maintenance mode on node %s: %w", mode, node, err)
+	}
+	return nil
+}
+
 func (c *Client) MigrateAllGuests(ctx context.Context, node, targetNode string, maxWorkers int) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err

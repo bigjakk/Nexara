@@ -2777,6 +2777,11 @@ type PoolMember struct {
 	MaxMem  int64   `json:"maxmem,omitempty"`
 	Disk    int64   `json:"disk,omitempty"`
 	MaxDisk int64   `json:"maxdisk,omitempty"`
+
+	// A VNet member (type "network", PVE 9.3): its list entry, as the update's
+	// network parameter takes it, and Proxmox's description of it.
+	Network string `json:"network,omitempty"`
+	Text    string `json:"text,omitempty"`
 }
 
 // CreatePoolParams holds parameters for POST /pools.
@@ -2790,7 +2795,10 @@ type UpdatePoolParams struct {
 	Comment *string `json:"comment,omitempty"`
 	VMs     string  `json:"vms,omitempty"`
 	Storage string  `json:"storage,omitempty"`
-	Delete  string  `json:"delete,omitempty"`
+	// Network is VNets as "vnet/<zone>/<vnet>[/<tag>|/*]", comma-separated
+	// (Proxmox VE 9.3 pools; adding one needs every node on 9.2.34).
+	Network string `json:"network,omitempty"`
+	Delete  string `json:"delete,omitempty"`
 }
 
 // ReplicationJob represents a replication job from GET /cluster/replication.

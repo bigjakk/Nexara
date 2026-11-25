@@ -290,6 +290,7 @@ describe("a failed save", () => {
     renderWithProviders(
       <NodePowerActions
         clusterId="c1"
+        clusterPveVersion=""
         nodeName="pve-01"
         otherNodes={["pve-02"]}
         inMaintenance={false}

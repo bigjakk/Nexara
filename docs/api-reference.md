@@ -1090,7 +1090,7 @@ leaves provenance intact.
 | PUT | `/clusters/:id/nodes/:node/options` | Change those settings and the notes: an omitted or empty field is left alone, `delete` clears, a request that changes nothing is refused, as is a setting holding a line break, another control character or text that is not UTF-8; with `digest`, the save token a read returned, 409 and nothing written when the node config (ACME settings included) changed since or the token is not one a read returned; 413 when the request is over Proxmox's body limit (`manage:node`; the cluster's Proxmox API token needs `Sys.Modify` on `/`) |
 | POST | `/clusters/:id/nodes/:node/shutdown` | Shut down a node |
 | POST | `/clusters/:id/nodes/:node/reboot` | Reboot a node |
-| POST | `/clusters/:id/nodes/:node/maintenance` | Enter/exit HA node maintenance (needs cluster SSH credentials) |
+| POST | `/clusters/:id/nodes/:node/maintenance` | Enter/exit HA node maintenance (through Proxmox's API on PVE 9.3, where the token needs `Sys.Modify` on `/`; an older cluster, or a token without it, needs the cluster's SSH credentials) |
 | POST | `/clusters/:id/nodes/:node/evacuate` | Migrate all guests off a node |
 | GET | `/clusters/:id/nodes/:node/services` | List node services |
 | POST | `/clusters/:id/nodes/:node/services/:service/:action` | Start/stop/restart a node service |
@@ -1247,6 +1247,7 @@ permission, and nothing is asked of Proxmox.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/clusters/:id/vms` | List VMs in a cluster |
+| GET | `/clusters/:id/next-vmid` | The VMID Proxmox suggests for a new guest (`/cluster/nextid`: its Next Free Guest ID range, and Unique on PVE 9.3) |
 | POST | `/clusters/:id/vms` | Create a new VM |
 | GET | `/clusters/:id/vms/:vm_id` | Get VM details |
 | POST | `/clusters/:id/vms/:vm_id/status` | Perform action (start/stop/shutdown/reboot/reset/suspend/resume) |
@@ -1457,7 +1458,7 @@ against the generic settings endpoints, so it cannot be written unvalidated.
 | GET | `/clusters/:id/pools` | List resource pools |
 | POST | `/clusters/:id/pools` | Create pool |
 | GET | `/clusters/:id/pools/:pool_id` | Get pool details |
-| PUT | `/clusters/:id/pools/:pool_id` | Update pool. Its audit row names the guests and storages it added or removed, and carries `comment_changed: true` when it set the comment, never the text |
+| PUT | `/clusters/:id/pools/:pool_id` | Update pool. `network` adds or (with `delete`) removes VNets on PVE 9.3. Its audit row names the guests, storages and VNets it added or removed, and carries `comment_changed: true` when it set the comment, never the text |
 | DELETE | `/clusters/:id/pools/:pool_id` | Delete pool |
 
 Creating a pool whose id is exactly `.` or `..` is refused with `400`. That is

@@ -122,7 +122,7 @@ A token Nexara minted itself already holds everything it needs — onboarding gr
 
 For full functionality, the token needs `Administrator` on `/`: grant the role to the token's user and create the token with privilege separation off (`--privsep 0`, or **Privilege Separation** unchecked), as in [Creating a Proxmox API Token](installation.md#creating-a-proxmox-api-token). A privilege-separated token holds only what both it and its user are granted, so it would need the grant twice. For read-only monitoring, `PVEAuditor` is sufficient.
 
-`PVEAdmin` covers most of what Nexara does, but it lacks seven privileges that `Administrator` has — `Sys.Modify`, `Sys.PowerMgmt`, `Sys.Incoming`, `Sys.AccessNetwork`, `Realm.Allocate`, `Permissions.Modify` and `Mapping.Modify` — and whatever needs one of them either fails or, where Nexara treats the step as optional, is skipped: node power actions need `Sys.PowerMgmt`, saving a node's [options](#node-options) needs `Sys.Modify` on `/`, creating a USB or PCI mapping for [device passthrough](#device-passthrough) needs `Mapping.Modify`, a rolling update cannot pause Proxmox VE 9.2's native CRS auto-rebalance without `Sys.Modify` on `/` and drains with it still on, creating or changing a backup job needs `Sys.Modify` on `/`, and some backup jobs cannot be run on demand (see [Backup Jobs](#backup-jobs)).
+`PVEAdmin` covers most of what Nexara does, but it lacks seven privileges that `Administrator` has — `Sys.Modify`, `Sys.PowerMgmt`, `Sys.Incoming`, `Sys.AccessNetwork`, `Realm.Allocate`, `Permissions.Modify` and `Mapping.Modify` — and whatever needs one of them either fails or, where Nexara treats the step as optional, is skipped: node power actions need `Sys.PowerMgmt`, saving a node's [options](#node-options) needs `Sys.Modify` on `/`, creating a USB or PCI mapping for [device passthrough](#device-passthrough) needs `Mapping.Modify`, a rolling update cannot pause Proxmox VE 9.2's native CRS auto-rebalance without `Sys.Modify` on `/` and drains with it still on, node maintenance on Proxmox VE 9.3 needs `Sys.Modify` on `/` unless the cluster has [SSH credentials](#prerequisites), creating or changing a backup job needs `Sys.Modify` on `/`, and some backup jobs cannot be run on demand (see [Backup Jobs](#backup-jobs)).
 
 **Grant the role on `/` itself**, not only on `/nodes`, `/vms` or `/storage`. Proxmox answers some cluster-wide reads only to a holder of `Sys.Audit` on `/` — HA status, the HA resource, group and rule listings, and the backup job definitions among them — and Nexara will not act without HA state:
 
@@ -942,7 +942,7 @@ While picking resources for a rule, the search also lists guests that are not ye
 
 ### Node Maintenance
 
-To service a node without fighting HA (without the cluster's [SSH credentials](#prerequisites) a disabled **Maintenance** button says so, and you also need `manage:node`. The page asks only whether the cluster has them, which `manage:node` is enough for, so a built-in Operator sees it too):
+To service a node without fighting HA (you need `manage:node`; on Proxmox VE 9.3 Nexara sets maintenance through Proxmox's API, while an older cluster needs its [SSH credentials](#prerequisites), and without them a disabled **Maintenance** button says so. The page asks only whether the cluster has them, which `manage:node` is enough for, so a built-in Operator sees it too):
 
 1. Open the node's detail page
 2. Click **Enter maintenance** — HA-managed guests are migrated away, and the node shows a maintenance indicator in the tree and node views

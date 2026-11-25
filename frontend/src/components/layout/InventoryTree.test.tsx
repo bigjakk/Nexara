@@ -111,6 +111,30 @@ it.each([
   },
 );
 
+// A 9.3 node's menu offers maintenance with no SSH credential: Proxmox takes it
+// through its API (useNodeMaintenanceAccess).
+it("offers maintenance on a 9.3 node that has no SSH credential", async () => {
+  grantPermissions("view:cluster", "manage:node");
+  api = stubApi({
+    "/api/v1/clusters": listOf([
+      { ...cluster("c1", "cluster01"), pve_version: "9.3" },
+    ]),
+    "/api/v1/clusters/c1/nodes": listOf([
+      makeNode({ id: "n1", name: "pve-01" }),
+    ]),
+    "/api/v1/clusters/c1/vms": listOf([]),
+    "/api/v1/clusters/c1/ssh-credentials/configured": { configured: false },
+  });
+  renderWithProviders(<InventoryTree />, {
+    router: { initialEntries: ["/clusters/c1/nodes/n1"] },
+  });
+
+  fireEvent.contextMenu(await screen.findByText("pve-01"));
+  expect(
+    await screen.findByRole("menuitem", { name: "Enter maintenance" }),
+  ).toBeInTheDocument();
+});
+
 describe("InventoryTree — heading", () => {
   it("links the Datacenter heading to the Clusters page", async () => {
     api = stubApi({ "/api/v1/clusters": listOf([cluster("c1", "cluster01")]) });

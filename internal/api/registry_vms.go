@@ -1010,6 +1010,23 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Parameters:  clusterParams(nil),
 		Handler:     h.ListResourcePools,
 	})
+
+	// ── Guest ids ─────────────────────────────────────────────────────
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/next-vmid",
+		Description: "The VMID Proxmox suggests for a new guest (GET /cluster/nextid): the lowest free one in the " +
+			"cluster's Next Free Guest ID range and, on Proxmox VE 9.3 with Unique set, never one used before.",
+		Group: "Virtual Machines",
+		// Either guest permission: the create and clone dialogs of both kinds
+		// fill in their VMID from it.
+		Permissions: Permissions{Alternatives: []Check{
+			{Action: "view", Resource: "vm", Scope: ScopeCluster},
+			{Action: "view", Resource: "container", Scope: ScopeCluster},
+		}},
+		Parameters: clusterParams(nil),
+		Handler:    h.GetNextVMID,
+	})
 }
 
 // upidParam is a Proxmox task id as it arrives in a URL.

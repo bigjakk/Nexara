@@ -157,6 +157,9 @@ func (c *Client) UpdateResourcePool(ctx context.Context, poolID string, params U
 	if params.Storage != "" {
 		form.Set("storage", params.Storage)
 	}
+	if params.Network != "" {
+		form.Set("network", params.Network)
+	}
 	if params.Delete != "" {
 		form.Set("delete", params.Delete)
 	}

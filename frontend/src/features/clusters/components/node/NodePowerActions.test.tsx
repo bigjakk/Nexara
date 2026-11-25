@@ -13,10 +13,14 @@ afterEach(() => {
   useAuthStore.setState({ user: null, permissions: [] });
 });
 
-function renderActions(client = createTestQueryClient()) {
+function renderActions(
+  client = createTestQueryClient(),
+  clusterPveVersion = "",
+) {
   renderWithProviders(
     <NodePowerActions
       clusterId="c1"
+      clusterPveVersion={clusterPveVersion}
       nodeName="pve-01"
       otherNodes={["pve-02"]}
       inMaintenance={false}
@@ -38,6 +42,20 @@ describe("NodePowerActions", () => {
     expect(
       await screen.findByRole("button", { name: "Enter maintenance" }),
     ).toBeInTheDocument();
+  });
+
+  // Proxmox VE 9.3 takes maintenance through its API (useNodeMaintenanceAccess):
+  // no SSH credential is needed or asked about, and the dialog names none.
+  it("offers maintenance on 9.3 with no SSH credential, and says no SSH", async () => {
+    useAuthStore.setState({ user: null, permissions: ["manage:node"] });
+    const api = stubApi({ [CONFIGURED]: { configured: false } });
+    renderActions(createTestQueryClient(), "9.3");
+
+    await setupUser().click(
+      await screen.findByRole("button", { name: "Enter maintenance" }),
+    );
+    expect(screen.getByRole("alertdialog")).not.toHaveTextContent("SSH");
+    expect(api.sent).not.toContain(`GET ${CONFIGURED}`);
   });
 
   // A Viewer's check could only 403, which reads as "could not check": it is

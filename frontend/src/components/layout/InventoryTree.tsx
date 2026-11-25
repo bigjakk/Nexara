@@ -41,7 +41,7 @@ import {
   useClusterVMs,
   useSetNodeMaintenance,
 } from "@/features/clusters/api/cluster-queries";
-import { useSSHConfigured } from "@/features/rolling-updates/api/rolling-update-queries";
+import { useNodeMaintenanceAccess } from "@/features/clusters/hooks/useNodeMaintenanceAccess";
 import { useAuth } from "@/hooks/useAuth";
 import {
   AlertDialog,
@@ -96,11 +96,19 @@ interface NodeBranchProps {
   node: NodeResponse;
   vms: VMResponse[];
   clusterId: string;
+  /** The cluster's Proxmox VE release, which decides how maintenance is set. */
+  clusterPveVersion: string;
   /** What the filter box keeps and holds open; null when it is empty. */
   filter: TreeFilterResult | null;
 }
 
-function NodeBranch({ node, vms, clusterId, filter }: NodeBranchProps) {
+function NodeBranch({
+  node,
+  vms,
+  clusterId,
+  clusterPveVersion,
+  filter,
+}: NodeBranchProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { expandedNodes, toggleNode, expandNode } = useSidebarStore();
@@ -116,12 +124,13 @@ function NodeBranch({ node, vms, clusterId, filter }: NodeBranchProps) {
       : nodeVMs.filter((vm) => filter.visible.has(guestKeyOf(vm.id)));
   const isActive =
     location.pathname === `/clusters/${clusterId}/nodes/${node.id}`;
-  const { canManage } = useAuth();
-  const ssh = useSSHConfigured(clusterId, canManage("node"));
   const maintenance = useSetNodeMaintenance(clusterId, node.name);
   const inMaintenance = node.ha_state === "maintenance";
-  // Could not check: offered all the same, and the action says if it fails.
-  const canMaintenance = (ssh.configured || ssh.unknown) && canManage("node");
+  const nodeMaintenance = useNodeMaintenanceAccess(
+    clusterId,
+    clusterPveVersion,
+  );
+  const canMaintenance = nodeMaintenance.available;
   const [maintOpen, setMaintOpen] = useState(false);
 
   // The open guest, when it runs on this node. The node opens to show it when
@@ -235,8 +244,10 @@ function NodeBranch({ node, vms, clusterId, filter }: NodeBranchProps) {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {inMaintenance
-                ? "Takes the node out of HA maintenance so HA can place guests on it again. Runs ha-manager node-maintenance over SSH."
-                : "Puts the node into HA maintenance: HA-managed guests are migrated away and the node will not receive new ones. Runs ha-manager node-maintenance over SSH."}
+                ? "Takes the node out of HA maintenance so HA can place guests on it again."
+                : "Puts the node into HA maintenance: HA-managed guests are migrated away and the node will not receive new ones."}
+              {!nodeMaintenance.viaAPI &&
+                " Runs ha-manager node-maintenance over SSH."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -448,6 +459,7 @@ function ClusterBranch({ cluster, filter }: ClusterBranchProps) {
                       node={node}
                       vms={vms ?? []}
                       clusterId={cluster.id}
+                      clusterPveVersion={cluster.pve_version}
                       filter={filtered}
                     />
                   ))}

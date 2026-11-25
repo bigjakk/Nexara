@@ -834,16 +834,7 @@ function AddressablePoolMembers({
 
   const handleRemove = (member: PoolMember) => {
     confirmedRef.current = true;
-    const deleteField =
-      member.type === "storage"
-        ? (member.storage ?? member.id)
-        : String(member.vmid ?? member.id);
-    updatePool.mutate({
-      poolid: poolId,
-      ...(member.type === "storage"
-        ? { storage: deleteField, delete: "1" }
-        : { vms: deleteField, delete: "1" }),
-    });
+    updatePool.mutate({ poolid: poolId, ...memberRemoval(member) });
   };
 
   if (poolQuery.isLoading) return <Skeleton className="h-10 w-full" />;
@@ -899,7 +890,7 @@ function AddressablePoolMembers({
                   <TableCell>
                     <Badge variant="outline">{m.type}</Badge>
                   </TableCell>
-                  <TableCell>{m.name ?? m.storage ?? "—"}</TableCell>
+                  <TableCell>{m.name ?? m.storage ?? m.text ?? "—"}</TableCell>
                   <TableCell>{m.node}</TableCell>
                   <TableCell>
                     <Badge
@@ -916,7 +907,7 @@ function AddressablePoolMembers({
                   {canManage && (
                     <TableCell>
                       <Button
-                        aria-label={`Remove ${m.name ?? m.storage ?? m.id}`}
+                        aria-label={`Remove ${m.name ?? m.storage ?? m.text ?? m.id}`}
                         variant="ghost"
                         size="sm"
                         className="text-muted-foreground hover:text-destructive"
@@ -971,7 +962,7 @@ function AddressablePoolMembers({
         }}
         title={(m) => `Remove ${memberLabel(m)} from pool ${poolId}?`}
         description={(m) =>
-          `Proxmox takes ${memberLabel(m)} out of the pool as soon as you confirm. The ${m.type === "storage" ? "storage" : "guest"} itself is not changed, but a permission granted on pool ${poolId} no longer applies to it: a user or token that reaches it only through this pool loses that access. To undo, add it to the pool again.`
+          `Proxmox takes ${memberLabel(m)} out of the pool as soon as you confirm. The ${memberKind(m)} itself is not changed, but a permission granted on pool ${poolId} no longer applies to it: a user or token that reaches it only through this pool loses that access. To undo, add it to the pool again.`
         }
         confirmLabel="Remove"
       />
@@ -982,6 +973,32 @@ function AddressablePoolMembers({
 /** How the confirmation names a member: its name, else its id. */
 function memberLabel(m: PoolMember): string {
   if (m.type === "storage") return `storage ${m.storage ?? m.id}`;
+  if (m.type === "network") return `VNet ${m.text ?? m.network ?? m.id}`;
   const vmid = m.vmid != null ? String(m.vmid) : m.id;
   return m.name ? `${m.name} (${vmid})` : vmid;
+}
+
+function memberKind(m: PoolMember): string {
+  if (m.type === "storage") return "storage";
+  if (m.type === "network") return "VNet";
+  return "guest";
+}
+
+/**
+ * The update that takes a member out: each kind leaves by its own list, and a
+ * VNet (Proxmox VE 9.3) by `network`, as Proxmox lists it.
+ */
+function memberRemoval(m: PoolMember): {
+  vms?: string;
+  storage?: string;
+  network?: string;
+  delete: "1";
+} {
+  if (m.type === "storage") return { storage: m.storage ?? m.id, delete: "1" };
+  if (m.type === "network")
+    return {
+      network: m.network ?? m.id.replace(/^network\//, ""),
+      delete: "1",
+    };
+  return { vms: String(m.vmid ?? m.id), delete: "1" };
 }

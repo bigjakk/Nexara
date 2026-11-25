@@ -67,7 +67,8 @@ export function NodeDetailPage() {
   // The cluster's name, for the breadcrumb: the list the inventory already
   // reads, so the page asks for nothing more.
   const { data: clusters } = useClusters();
-  const clusterName = clusters?.find((c) => c.id === clusterId)?.name;
+  const cluster = clusters?.find((c) => c.id === clusterId);
+  const clusterName = cluster?.name;
 
   const clusterMetrics = useClusterMetrics(clusterId);
 
@@ -178,6 +179,7 @@ export function NodeDetailPage() {
           online ? (
             <NodePowerActions
               clusterId={clusterId}
+              clusterPveVersion={cluster?.pve_version ?? ""}
               nodeName={node.name}
               inMaintenance={node.ha_state === "maintenance"}
               otherNodes={(nodes ?? [])

@@ -327,6 +327,12 @@ var vmRoutesWithDeferredPermission = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/clone-to-template":   "clones a container with CloneCT when the row is lxc",
 }
 
+// vmRoutesOutsideTheClusterCheckShape is the VM domain's share of the table below.
+var vmRoutesOutsideTheClusterCheckShape = map[string]string{
+	"GET /api/v1/clusters/:cluster_id/next-vmid": "Alternatives: view:vm OR view:container, as the create and " +
+		"clone dialogs of both guest kinds fill in their VMID from it",
+}
+
 // routesOutsideTheClusterCheckShape names every declared route that is deliberately NOT a plain
 // cluster-scoped Check, with the reason, merged from the per-domain tables each migration writes.
 // TestVMRoutesDeclareACheck holds "a declared route is a cluster-scoped Check unless listed here" across
@@ -338,6 +344,7 @@ var vmRoutesWithDeferredPermission = map[string]string{
 var routesOutsideTheClusterCheckShape = func() map[string]string {
 	out := map[string]string{}
 	for _, m := range []map[string]string{
+		vmRoutesOutsideTheClusterCheckShape,
 		migrationRoutesOutsideTheClusterCheckShape,
 		storageRoutesOutsideTheClusterCheckShape,
 		virtioWinRoutesOutsideTheClusterCheckShape,
@@ -381,7 +388,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 // later migration adding its own routes cannot make this number drift
 // without saying so: a single total would be a number anyone could raise
 // to make the test pass again.
-const vmRouteCount = 46
+const vmRouteCount = 47
 
 // registryDomainRouteCounts names every migrated domain and how many
 // routes it declares, keyed by the function that declares them.
