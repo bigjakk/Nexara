@@ -27,11 +27,11 @@ function job(over: Partial<PBSPruneJob> = {}): PBSPruneJob {
   return { id: "j1", store: STORE, schedule: "daily", ...over };
 }
 
-describe("DatastoreConfig", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+beforeEach(() => {
+  vi.clearAllMocks();
+});
 
+describe("DatastoreConfig", () => {
   it("renders the prune job's schedule, retention and runs", async () => {
     mockedGet.mockResolvedValue(configWithoutPrune);
     mockedList.mockResolvedValue([
@@ -119,5 +119,41 @@ it("sends only the change and the digest of the read the editor opened with", as
   });
   await vi.waitFor(() => {
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+// Read only and Offline make backups to the datastore fail, so Save asks
+// first, in those words, and only Confirm sends the mode PBS's editor writes.
+it("confirms putting a datastore offline before it sends the mode", async () => {
+  const user = setupUser();
+  const digest = "d".repeat(64);
+  mockedGet.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith("/config") ? { ...configWithoutPrune, digest } : {},
+    ),
+  );
+  mockedList.mockResolvedValue([]);
+  mockedPut.mockResolvedValue({ status: "updated" });
+  renderWithProviders(
+    <DatastoreConfig pbsId="pbs-1" store={STORE} canManage />,
+  );
+
+  await user.click(
+    await screen.findByRole("button", { name: "Edit the maintenance mode" }),
+  );
+  await user.click(
+    await screen.findByRole("combobox", { name: "Maintenance type" }),
+  );
+  await user.click(await screen.findByRole("option", { name: "Offline" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  expect(
+    screen.getByText("Backups to this datastore fail while it is offline."),
+  ).toBeInTheDocument();
+  expect(mockedPut).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Confirm" }));
+  expect(mockedPut).toHaveBeenCalledWith(expect.anything(), {
+    "maintenance-mode": "type=offline",
+    digest,
   });
 });

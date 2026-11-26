@@ -56,25 +56,38 @@ func TestGetGCStatusAnswersPBSsObject(t *testing.T) {
 	}
 }
 
-// The config read answers PBS's datastore object and the digest PBS sets
-// beside it, which the change made from that read sends back.
+// The config read answers PBS's datastore object, every key the panel shows
+// (a removable or an S3 datastore's included), and the digest PBS sets beside
+// it, which the change made from that read sends back.
 func TestGetDatastoreConfigAnswersPBSsObjectAndDigest(t *testing.T) {
 	t.Parallel()
 	digest := strings.Repeat("0f", 32)
-	const pbs = `{"name":"datastore01","path":"/mnt/datastore01","gc-schedule":"daily","verify-new":true,` +
-		`"notify":"gc=error","notification-mode":"legacy-sendmail"}`
-	h := newPBSHarness(t)
-	h.mount(http.MethodGet, "/datastores/:store/config", pbsStoreMirror, h.handler.GetDatastoreConfig)
-	h.answer(http.MethodGet, "/config/datastore/datastore01", pbsData(pbs, digest))
+	for _, pbs := range []string{
+		`{"name":"datastore01","path":"/mnt/datastore01","gc-schedule":"daily","verify-new":true,` +
+			`"notify":"gc=error","notification-mode":"legacy-sendmail","tuning":"chunk-order=none,sync-level=file",` +
+			`"maintenance-mode":"type=read-only,message=\"disk swap\"","max-snapshot-time-skew":"5m"}`,
+		`{"name":"datastore02","path":"datastore02","backing-device":"00000000-0000-4000-8000-000000000002",` +
+			`"gc-on-unmount":true}`,
+		`{"name":"datastore03","path":"/mnt/cache03","backend":"type=s3,client=endpoint01,bucket=bucket01"}`,
+	} {
+		var want map[string]any
+		if err := json.Unmarshal([]byte(pbs), &want); err != nil {
+			t.Fatal(err)
+		}
+		store, _ := want["name"].(string)
+		h := newPBSHarness(t)
+		h.mount(http.MethodGet, "/datastores/:store/config", pbsStoreMirror, h.handler.GetDatastoreConfig)
+		h.answer(http.MethodGet, "/config/datastore/"+store, pbsData(pbs, digest))
 
-	status, body := h.call(t, http.MethodGet, "/datastores/datastore01/config", "")
-	var got, want map[string]any
-	if status != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || json.Unmarshal([]byte(pbs), &want) != nil {
-		t.Fatalf("status %d, body %s", status, body)
-	}
-	want["digest"] = digest
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("answered %s\nwant PBS's object and its digest %v", body, want)
+		status, body := h.call(t, http.MethodGet, "/datastores/"+store+"/config", "")
+		var got map[string]any
+		if status != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil {
+			t.Fatalf("%s: status %d, body %s", store, status, body)
+		}
+		want["digest"] = digest
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: answered %s\nwant PBS's object and its digest %v", store, body, want)
+		}
 	}
 }
 
@@ -94,8 +107,9 @@ func pbsDatastoreOptionsMirror() apischema.Properties {
 }
 
 // A change sends PBS only what the caller named and its read's digest, delete
-// as repeated keys as PBS's GUI sends a list, audited by field name. A digest
-// PBS finds stale is a 409 the dialog offers Reload on, and nothing is audited.
+// as repeated keys as PBS's GUI sends a list, audited by field name and, for a
+// maintenance, its type. A digest PBS finds stale is a 409 the dialog offers
+// Reload on, and a maintenance type PBS sets itself is refused before PBS.
 func TestUpdateDatastoreConfigSendsOnlyWhatWasNamed(t *testing.T) {
 	t.Parallel()
 	digest := strings.Repeat("0f", 32)
@@ -114,6 +128,26 @@ func TestUpdateDatastoreConfigSendsOnlyWhatWasNamed(t *testing.T) {
 				"fields": []any{"gc-schedule"}, "gc_schedule": "daily"},
 		},
 		{
+			name: "offline", body: `{"maintenance-mode":"type=offline,message=\"disk swap\"","digest":"` + digest + `"}`,
+			pbs: pbsData("null"), status: http.StatusOK,
+			form: url.Values{"maintenance-mode": {`type=offline,message="disk swap"`}, "digest": {digest}},
+			details: map[string]any{"datastore": "datastore01", "resource_name": "datastore01",
+				"fields": []any{"maintenance-mode"}, "maintenance_type": "offline"},
+		},
+		{
+			// The type is read outside quotes, as PBS reads it: here read-only.
+			name: "a type named after a message holding another",
+			body: `{"maintenance-mode":"message=\"swap, type=delete\",type=read-only","digest":"` + digest + `"}`,
+			pbs:  pbsData("null"), status: http.StatusOK,
+			form: url.Values{"maintenance-mode": {`message="swap, type=delete",type=read-only`}, "digest": {digest}},
+			details: map[string]any{"datastore": "datastore01", "resource_name": "datastore01",
+				"fields": []any{"maintenance-mode"}, "maintenance_type": "read-only"},
+		},
+		{
+			name: "a maintenance PBS sets itself", body: `{"maintenance-mode":"type=delete","digest":"` + digest + `"}`,
+			status: http.StatusBadRequest,
+		},
+		{
 			name: "a stale digest", body: `{"delete":["comment","verify-new"],"digest":"` + digest + `"}`,
 			pbs: pbsRefusal(http.StatusBadRequest,
 				"detected modified configuration - file changed by other user? Try again."),
@@ -123,15 +157,18 @@ func TestUpdateDatastoreConfigSendsOnlyWhatWasNamed(t *testing.T) {
 	} {
 		h := newPBSHarness(t)
 		h.mount(http.MethodPut, "/datastores/:store/config", pbsDatastoreOptionsMirror(), h.handler.UpdateDatastoreConfig)
-		h.answer(http.MethodPut, "/config/datastore/datastore01", tt.pbs)
+		if tt.form != nil {
+			h.answer(http.MethodPut, "/config/datastore/datastore01", tt.pbs)
+		}
 
 		if status, body := h.call(t, http.MethodPut, "/datastores/datastore01/config", tt.body); status != tt.status {
 			t.Fatalf("%s: status %d (%s), want %d", tt.name, status, body, tt.status)
 		}
 		calls := h.capture.received()
-		if len(calls) != 1 || calls[0].Method != http.MethodPut ||
-			calls[0].Target != "/api2/json/config/datastore/datastore01" || !reflect.DeepEqual(calls[0].Form, tt.form) {
-			t.Errorf("%s: PBS saw %+v, want one PUT of %v", tt.name, calls, tt.form)
+		if tt.form == nil && len(calls) != 0 || tt.form != nil && (len(calls) != 1 ||
+			calls[0].Method != http.MethodPut || calls[0].Target != "/api2/json/config/datastore/datastore01" ||
+			!reflect.DeepEqual(calls[0].Form, tt.form)) {
+			t.Errorf("%s: PBS saw %+v, want a PUT of %v", tt.name, calls, tt.form)
 		}
 		audits := h.dbtx.auditInserts(t)
 		if tt.details == nil {

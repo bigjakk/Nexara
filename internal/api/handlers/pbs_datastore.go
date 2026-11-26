@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -40,8 +41,11 @@ func (h *BackupHandler) GetDatastoreConfig(c fiber.Ctx, p *apischema.Params) err
 // options a change may set (registry_pbs_datastore.go declares them), under
 // PBS's own names.
 var (
-	pbsDatastoreTextOptions = []string{"comment", "gc-schedule", "notify", "notify-user", "notification-mode"}
-	pbsDatastoreFlagOptions = []string{"verify-new"}
+	pbsDatastoreTextOptions = []string{
+		"comment", "gc-schedule", "notify", "notify-user", "notification-mode", "maintenance-mode", "tuning",
+		"max-snapshot-time-skew",
+	}
+	pbsDatastoreFlagOptions = []string{"verify-new", "gc-on-unmount"}
 )
 
 // UpdateDatastoreConfig handles PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/config.
@@ -60,6 +64,12 @@ func (h *BackupHandler) UpdateDatastoreConfig(c fiber.Ctx, p *apischema.Params) 
 
 	store := p.String("store")
 	form := datastoreOptionsForm(p)
+	// PBS sets its other maintenance types itself (delete, unmount,
+	// s3-refresh), and refuses to clear one set any other way.
+	if mode, ok := form["maintenance-mode"]; ok && !settableMaintenance[maintenanceType(mode[0])] {
+		return fiber.NewError(fiber.StatusBadRequest,
+			"maintenance-mode: only read-only and offline can be set; delete ends a maintenance")
+	}
 
 	client, err := h.createPBSClient(c, pbsID)
 	if err != nil {
@@ -69,18 +79,61 @@ func (h *BackupHandler) UpdateDatastoreConfig(c fiber.Ctx, p *apischema.Params) 
 		return mapPBSConfigError(err)
 	}
 
-	// The names, never the comment's text; the schedule, which a History reader
-	// wants to see, by value ("" once it is cleared).
+	// The names, never the comment's text; the schedule and the maintenance
+	// type, which a History reader wants to see, by value ("" once cleared).
 	details := map[string]any{"fields": auditFieldNames(form)}
-	if schedule, ok := form["gc-schedule"]; ok {
-		details["gc_schedule"] = schedule[0]
-	} else if slices.Contains(form["delete"], "gc-schedule") {
-		details["gc_schedule"] = ""
-	}
+	auditOptionValue(details, form, "gc-schedule", "gc_schedule", func(v string) string { return v })
+	auditOptionValue(details, form, "maintenance-mode", "maintenance_type", maintenanceType)
 	h.auditPBS(c, cluster, pbsID, store, "datastore_options_updated", details)
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_options_updated")
 
 	return c.JSON(fiber.Map{"status": "updated"})
+}
+
+// auditOptionValue records under detail what the change set option key to,
+// read through value, or "" when it clears the option.
+func auditOptionValue(details map[string]any, form url.Values, key, detail string, value func(string) string) {
+	if set, ok := form[key]; ok {
+		details[detail] = value(set[0])
+	} else if slices.Contains(form["delete"], key) {
+		details[detail] = ""
+	}
+}
+
+// settableMaintenance are the maintenance types an operator sets, the ones
+// PBS's editor offers (www/window/MaintenanceOptions.js).
+var settableMaintenance = map[string]bool{"read-only": true, "offline": true}
+
+// maintenanceType is the type a maintenance-mode property string names: its
+// type key, or the default key's bare segment. It splits at the commas outside
+// quotes, as proxmox-schema's parser does, so a message holding ",type=…"
+// names no type.
+func maintenanceType(mode string) string {
+	var segment strings.Builder
+	quoted, escaped := false, false
+	for _, r := range mode + "," {
+		switch {
+		case escaped:
+			escaped = false
+		case quoted && r == '\\':
+			escaped = true
+		case r == '"':
+			quoted = !quoted
+		case r == ',' && !quoted:
+			key, value, keyed := strings.Cut(segment.String(), "=")
+			key = strings.TrimSpace(key)
+			if !keyed && key != "" {
+				return key
+			}
+			if keyed && key == "type" {
+				return strings.TrimSpace(value)
+			}
+			segment.Reset()
+			continue
+		}
+		segment.WriteRune(r)
+	}
+	return ""
 }
 
 // datastoreOptionsForm is the form a datastore options change sends PBS: each

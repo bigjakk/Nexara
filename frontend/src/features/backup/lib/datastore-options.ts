@@ -1,4 +1,10 @@
-import { joinSegments, setSegment, splitSegments } from "@/lib/property-string";
+import {
+  isDefaultKeySegment,
+  joinSegments,
+  segment,
+  setSegment,
+  splitSegments,
+} from "@/lib/property-string";
 import type {
   DatastoreOptionKey,
   DatastoreOptionsUpdate,
@@ -9,8 +15,9 @@ import { PBS_FEATURES, pbsOffers } from "./pbs-version";
 
 // What the Configuration card's editors send: only the options the operator
 // changed, under PBS's own names, as PBS's own editors do (www/datastore/
-// OptionView.js and Notes.js, www/window/GCJobEdit.js and NotifyOptions.js),
-// with a property string edited in place: the keys no field shows are kept.
+// OptionView.js and Notes.js, www/window/GCJobEdit.js, NotifyOptions.js and
+// MaintenanceOptions.js), with a property string edited in place: the keys no
+// field shows are kept.
 
 /** What one editor changes: the options it sets, and those it clears. */
 export type DatastoreOptionsChange = Omit<DatastoreOptionsUpdate, "digest">;
@@ -20,7 +27,7 @@ export type DatastoreOptionsChange = Omit<DatastoreOptionsUpdate, "digest">;
  * itself), delete when it was emptied, nothing when it stayed.
  */
 export function textOptionChange(
-  key: "comment" | "gc-schedule",
+  key: "comment" | "gc-schedule" | "max-snapshot-time-skew",
   stored: string | undefined,
   text: string,
 ): DatastoreOptionsChange {
@@ -37,7 +44,7 @@ export function textOptionChange(
  * (deleteDefaultValue): set when turned on, delete when turned off.
  */
 export function flagOptionChange(
-  key: "verify-new",
+  key: "verify-new" | "gc-on-unmount",
   stored: boolean | undefined,
   on: boolean,
 ): DatastoreOptionsChange {
@@ -46,6 +53,41 @@ export function flagOptionChange(
   if (on) change[key] = true;
   else change.delete = [key];
   return change;
+}
+
+/** Each of `keys`' values in a property string, "" for one it leaves out. */
+export function readKeys<K extends string>(
+  raw: string | undefined,
+  keys: readonly K[],
+): Record<K, string> {
+  const out = Object.fromEntries(keys.map((k) => [k, ""])) as Record<K, string>;
+  for (const seg of splitSegments(raw ?? "")) {
+    if (seg.key !== null && (keys as readonly string[]).includes(seg.key)) {
+      out[seg.key as K] = seg.value;
+    }
+  }
+  return out;
+}
+
+/**
+ * `raw` with each of `values` that moved written in place, "" removing it (its
+ * default), and every other segment kept as it was; "" when nothing is left.
+ */
+function writeKeys(
+  raw: string | undefined,
+  values: Record<string, string>,
+): string {
+  const before = readKeys(raw, Object.keys(values));
+  let segs = splitSegments(raw ?? "");
+  for (const [key, value] of Object.entries(values)) {
+    if (value === before[key]) continue;
+    segs = setSegment(
+      segs,
+      (s) => s.key === key,
+      value === "" ? null : `${key}=${value}`,
+    );
+  }
+  return joinSegments(segs);
 }
 
 /** The kinds of job a datastore's `notify` names, in PBS's editor's order. */
@@ -57,17 +99,9 @@ export type NotifyWhen = "" | "always" | "error" | "never";
 
 export type NotifyChoices = Record<NotifyKind, string>;
 
-function isNotifyKind(key: string | null): key is NotifyKind {
-  return (NOTIFY_KINDS as readonly (string | null)[]).includes(key);
-}
-
 /** Each kind's setting in a `notify` string; "" for a kind it leaves out. */
 export function parseNotify(notify: string | undefined): NotifyChoices {
-  const out: NotifyChoices = { verify: "", sync: "", prune: "", gc: "" };
-  for (const seg of splitSegments(notify ?? "")) {
-    if (isNotifyKind(seg.key)) out[seg.key] = seg.value;
-  }
-  return out;
+  return readKeys(notify, NOTIFY_KINDS);
 }
 
 /**
@@ -78,18 +112,7 @@ export function printNotify(
   stored: string | undefined,
   choices: NotifyChoices,
 ): string {
-  const before = parseNotify(stored);
-  let segs = splitSegments(stored ?? "");
-  for (const kind of NOTIFY_KINDS) {
-    const when = choices[kind];
-    if (when === before[kind]) continue;
-    segs = setSegment(
-      segs,
-      (s) => s.key === kind,
-      when === "" ? null : `${kind}=${when}`,
-    );
-  }
-  return joinSegments(segs);
+  return writeKeys(stored, choices);
 }
 
 /**
@@ -139,6 +162,145 @@ export function notificationsChange(
   }
   if (deleted.length > 0) change.delete = deleted;
   return change;
+}
+
+/** The keys of PBS's Tuning Options editor (OptionView.js). */
+export const TUNING_KEYS = [
+  "chunk-order",
+  "sync-level",
+  "gc-atime-safety-check",
+  "gc-atime-cutoff",
+  "gc-cache-capacity",
+  "default-verification-readers",
+  "default-verification-workers",
+] as const;
+export type TuningKey = (typeof TUNING_KEYS)[number];
+
+/**
+ * The Tuning editor's change: each field in place, one at its default left
+ * out, and `tuning` deleted once nothing is left, as PBS's editor deletes it.
+ */
+export function tuningChange(
+  stored: string | undefined,
+  fields: Record<TuningKey, string>,
+): DatastoreOptionsChange {
+  const next = writeKeys(stored, fields);
+  if (next === (stored ?? "")) return {};
+  return next === "" ? { delete: ["tuning"] } : { tuning: next };
+}
+
+/** A datastore's maintenance mode: PBS's type and its message. */
+export interface Maintenance {
+  type: string;
+  message: string;
+}
+
+// Split at the commas outside quotes, as proxmox-schema's parser does: a
+// quoted message may hold commas, at which lib/property-string.ts (made for
+// Proxmox VE's unquoted strings) would split it.
+function splitOutsideQuotes(raw: string): string[] {
+  const out: string[] = [];
+  let current = "";
+  let quoted = false;
+  let escaped = false;
+  for (const ch of raw) {
+    if (escaped) {
+      escaped = false;
+    } else if (quoted && ch === "\\") {
+      escaped = true;
+    } else if (ch === '"') {
+      quoted = !quoted;
+    } else if (ch === "," && !quoted) {
+      out.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  out.push(current);
+  return out;
+}
+
+/**
+ * maintenance-mode as PBS reads it: `type` is the default key, and a quoted
+ * message takes \" for a quote and \\ for a backslash. Null when unset.
+ */
+export function parseMaintenance(mode: string | undefined): Maintenance | null {
+  if (mode === undefined || mode === "") return null;
+  const found: Maintenance = { type: "", message: "" };
+  for (const seg of splitOutsideQuotes(mode).map(segment)) {
+    if (seg.key === "message") {
+      const quoted = /^"(.*)"$/s.exec(seg.value);
+      found.message =
+        quoted === null
+          ? seg.value
+          : (quoted[1] ?? "").replace(/\\(.)/gs, "$1");
+    } else if (isDefaultKeySegment(seg, "type")) {
+      found.type = seg.value;
+    }
+  }
+  return found;
+}
+
+/**
+ * maintenance-mode as PBS's editor writes it (MaintenanceOptions.js): the
+ * type, and the message quoted, its backslashes dropped and quotes escaped.
+ */
+export function printMaintenance(type: string, message: string): string {
+  if (message === "") return `type=${type}`;
+  const text = message.replaceAll("\\", "").replaceAll('"', '\\"');
+  return `type=${type},message="${text}"`;
+}
+
+/**
+ * The Maintenance editor's change; type "" is None, a delete. A type and
+ * message that read as the stored ones change nothing, however PBS quoted them.
+ */
+export function maintenanceChange(
+  stored: string | undefined,
+  type: string,
+  message: string,
+): DatastoreOptionsChange {
+  const before = parseMaintenance(stored);
+  if (type === "") {
+    return before === null ? {} : { delete: ["maintenance-mode"] };
+  }
+  if (before?.type === type && before.message === message) return {};
+  return { "maintenance-mode": printMaintenance(type, message) };
+}
+
+/**
+ * How PBS's GUI names a maintenance type (Utils.js renderMaintenance); delete,
+ * which PBS sets while it removes a datastore, it leaves unnamed.
+ */
+const MAINTENANCE_LABEL: Record<string, string> = {
+  "read-only": "Read only",
+  offline: "Offline",
+  unmount: "Unmounting",
+  "s3-refresh": "S3 refresh",
+  delete: "Being removed",
+};
+
+/** The maintenance mode in words, "Read only: <message>"; null for none. */
+export function maintenanceLabel(mode: string | undefined): string | null {
+  const found = parseMaintenance(mode);
+  if (found === null) return null;
+  const label = MAINTENANCE_LABEL[found.type] ?? found.type;
+  return found.message === "" ? label : `${label}: ${found.message}`;
+}
+
+/**
+ * An S3 datastore's backend in words, "" for one on a filesystem: `type` is
+ * the default key, as PBS's GUI reads it (OptionView.js removeDatastore).
+ */
+export function backendLabel(backend: string | undefined): string {
+  let type = "";
+  for (const seg of splitSegments(backend ?? "")) {
+    if (isDefaultKeySegment(seg, "type")) type = seg.value;
+  }
+  if (type === "" || type === "filesystem") return "";
+  const { bucket, client } = readKeys(backend, ["bucket", "client"]);
+  return type === "s3" ? `S3, bucket ${bucket} on ${client}` : type;
 }
 
 /** Whether a change sets or clears anything at all. */

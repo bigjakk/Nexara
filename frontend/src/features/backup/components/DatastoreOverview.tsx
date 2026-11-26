@@ -20,6 +20,7 @@ import {
   usePBSVerifyJobs,
 } from "../api/backup-queries";
 import { usePBSGCStatus } from "../api/pbs-datastore-queries";
+import { maintenanceLabel } from "../lib/datastore-options";
 import {
   FORECAST_HORIZON_DAYS,
   capacityForecast,
@@ -177,6 +178,8 @@ function DatastorePanel({
   const lastGC = gc === undefined ? null : lastGarbageCollection(gc);
   const verify = verifyFacts(verifyJobs ?? [], ds.store);
   const verifyNew = config?.["verify-new"] === true;
+  // "Read only: <message>", as PBS words it, not the stored property string.
+  const maintenance = maintenanceLabel(config?.["maintenance-mode"]);
   // Not known yet, or not readable: the jobs have not been read, or there are
   // none and the config that could still say "on arrival" has not been either.
   // A dash then, as the figures beside it show, never a confident "None".
@@ -208,11 +211,11 @@ function DatastorePanel({
       flush
       title={ds.store}
       aside={
-        config?.["maintenance-mode"] ? (
+        maintenance === null ? undefined : (
           <span className="text-amber-700 dark:text-amber-400">
-            Maintenance: {config["maintenance-mode"]}
+            {maintenance}
           </span>
-        ) : undefined
+        )
       }
       actions={
         <>

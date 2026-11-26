@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  TUNING_KEYS,
   flagOptionChange,
+  maintenanceChange,
+  maintenanceLabel,
   notificationsChange,
+  parseMaintenance,
   parseNotify,
+  printMaintenance,
   printNotify,
   textOptionChange,
+  tuningChange,
   type NotifyChoices,
+  type TuningKey,
 } from "./datastore-options";
 
 const DEFAULTS: NotifyChoices = { verify: "", sync: "", prune: "", gc: "" };
@@ -113,4 +120,52 @@ it.each([
   ],
 ])("%s", (_, change, expected) => {
   expect(change).toEqual(expected);
+});
+
+// maintenance-mode is PBS's quoted property string: a message is quoted with
+// its quotes escaped (MaintenanceOptions.js), and read back whole, commas and
+// all, for the panel's "Read only: <message>" (13.16).
+describe("maintenance-mode", () => {
+  it("prints a message holding a quote escaped", () => {
+    expect(printMaintenance("read-only", 'a "b"')).toBe(
+      'type=read-only,message="a \\"b\\""',
+    );
+  });
+
+  it.each([
+    ["type=offline", { type: "offline", message: "" }],
+    [
+      'type=read-only,message="disk \\"a\\", then b"',
+      { type: "read-only", message: 'disk "a", then b' },
+    ],
+    ["offline,message=swap", { type: "offline", message: "swap" }],
+  ])("reads %s", (mode, expected) => {
+    expect(parseMaintenance(mode)).toEqual(expected);
+  });
+
+  // The panel names the mode in words, not PBS's property string (13.16).
+  it.each([
+    ['type=read-only,message="disk swap"', "Read only: disk swap"],
+    ["type=delete", "Being removed"],
+  ])("labels %s", (mode, expected) => {
+    expect(maintenanceLabel(mode)).toBe(expected);
+  });
+
+  it("changes nothing for what reads as stored, however PBS quoted it", () => {
+    expect(
+      maintenanceChange("type=offline,message=swap", "offline", "swap"),
+    ).toEqual({});
+    expect(maintenanceChange("type=offline", "", "")).toEqual({
+      delete: ["maintenance-mode"],
+    });
+  });
+});
+
+it("deletes tuning when every field is back at its default", () => {
+  const defaults = Object.fromEntries(
+    TUNING_KEYS.map((k) => [k, ""]),
+  ) as Record<TuningKey, string>;
+  expect(tuningChange("chunk-order=none,sync-level=file", defaults)).toEqual({
+    delete: ["tuning"],
+  });
 });

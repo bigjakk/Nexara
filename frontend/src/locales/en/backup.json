@@ -53,6 +53,50 @@
       "description": "Whether {{store}} verifies each backup as soon as it arrives.",
       "label": "Verify new backups immediately after completion"
     },
+    "confirmTitle": "Put {{store}} in maintenance?",
+    "maintenance": {
+      "title": "Maintenance mode",
+      "description": "Whether {{store}} is in maintenance, and why.",
+      "type": "Maintenance type",
+      "message": "Description",
+      "read-only": "Read only",
+      "offline": "Offline",
+      "confirm": {
+        "read-only": "Backups to this datastore fail while it is read only.",
+        "offline": "Backups to this datastore fail while it is offline."
+      }
+    },
+    "tuning": {
+      "title": "Tuning options",
+      "description": "Advanced options of {{store}}; each left empty or at Default takes the Proxmox Backup Server's default.",
+      "chunk-order": "Chunk Iteration Order",
+      "chunk-order-default": "Default (Inode)",
+      "sync-level": "Data Sync Level",
+      "sync-level-default": "Default (Filesystem)",
+      "none": "None",
+      "inode": "Inode",
+      "file": "File",
+      "filesystem": "Filesystem",
+      "gc-atime-safety-check": "GC Access-Time Support Check",
+      "gc-atime-cutoff": "GC Access-Time Cutoff (minutes)",
+      "gc-atime-cutoff-default": "1445 (24 hours 5 minutes)",
+      "gc-cache-capacity": "GC Cache Capacity (# chunks)",
+      "gc-cache-capacity-default": "1048576 (0 disables cache)",
+      "default-verification-readers": "Default # of Verification Readers",
+      "default-verification-readers-default": "1",
+      "default-verification-workers": "Default # of Verification Workers",
+      "default-verification-workers-default": "4"
+    },
+    "gcOnUnmount": {
+      "title": "GC on unmount",
+      "description": "Whether {{store}}, a removable datastore, collects its garbage before it is unmounted.",
+      "label": "Run garbage collection before unmounting"
+    },
+    "timeSkew": {
+      "title": "Maximum snapshot time skew",
+      "description": "How far ahead of the server's clock a new snapshot's time may be on {{store}}, up to a day, e.g. 5m.",
+      "default": "Default (1 minute)"
+    },
     "notifications": {
       "title": "Notifications",
       "description": "How the Proxmox Backup Server tells of the jobs on {{store}}.",

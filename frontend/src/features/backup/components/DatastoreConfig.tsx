@@ -7,8 +7,12 @@ import { formatBytes } from "@/lib/format";
 import { useDatastoreConfig, usePruneJobs } from "../api/backup-queries";
 import { usePBSGCStatus } from "../api/pbs-datastore-queries";
 import { dedupFactor } from "../lib/datastore-facts";
-import { unsetNotificationMode } from "../lib/datastore-options";
-import { usePBSVersion } from "../lib/pbs-version";
+import {
+  backendLabel,
+  maintenanceLabel,
+  unsetNotificationMode,
+} from "../lib/datastore-options";
+import { PBS_FEATURES, pbsOffers, usePBSVersion } from "../lib/pbs-version";
 import { RETENTION_KEYS, summarizePrune } from "../lib/prune-summary";
 import type { PBSDatastoreConfig } from "../types/pbs-datastore";
 import { DateTime } from "@/components/DateTime";
@@ -84,6 +88,11 @@ export function DatastoreConfig({
       </Button>
     ) : null;
   const comment = config.comment ?? "";
+  const maintenance = maintenanceLabel(config["maintenance-mode"]);
+  const backend = backendLabel(config.backend);
+  // A field the server's version lacks shows only once something has set it.
+  const offers = (floor: string, set: unknown) =>
+    pbsOffers(version, floor) || set !== undefined;
 
   const keeps = prune.retention
     ? RETENTION_KEYS.map(([key, label]) => ({
@@ -100,6 +109,7 @@ export function DatastoreConfig({
             <span className="font-mono text-[12.5px]">{config.path}</span>
           </PropertyRow>
         )}
+        {backend !== "" && <PropertyRow label="Backend">{backend}</PropertyRow>}
         <PropertyRow label="Garbage collection">
           {config["gc-schedule"] || (
             <span className="text-muted-foreground">Not set</span>
@@ -151,9 +161,39 @@ export function DatastoreConfig({
           {notificationSummary(config, version)}
           {edit("notifications", "Edit the notifications")}
         </PropertyRow>
-        {config["maintenance-mode"] && (
+        {(maintenance !== null || canManage) && (
           <PropertyRow label="Maintenance">
-            <span className={WARN_TEXT}>{config["maintenance-mode"]}</span>
+            {maintenance === null ? (
+              <span className="text-muted-foreground">None</span>
+            ) : (
+              <span className={WARN_TEXT}>{maintenance}</span>
+            )}
+            {edit("maintenance", "Edit the maintenance mode")}
+          </PropertyRow>
+        )}
+        <PropertyRow label="Tuning">
+          {config.tuning ? (
+            <span className="font-mono text-[12.5px]">{config.tuning}</span>
+          ) : (
+            "Defaults"
+          )}
+          {edit("tuning", "Edit the tuning options")}
+        </PropertyRow>
+        {/* PBS offers it for a removable datastore only (OptionView.js). */}
+        {config["backing-device"] !== undefined &&
+          offers(PBS_FEATURES.GC_ON_UNMOUNT, config["gc-on-unmount"]) && (
+            <PropertyRow label="GC on unmount">
+              {config["gc-on-unmount"] ? "Yes" : "No"}
+              {edit("gcOnUnmount", "Edit GC on unmount")}
+            </PropertyRow>
+          )}
+        {offers(
+          PBS_FEATURES.MAX_SNAPSHOT_TIME_SKEW,
+          config["max-snapshot-time-skew"],
+        ) && (
+          <PropertyRow label="Snapshot time skew">
+            {config["max-snapshot-time-skew"] ?? "Default (1 minute)"}
+            {edit("timeSkew", "Edit the maximum snapshot time skew")}
           </PropertyRow>
         )}
         {(comment !== "" || canManage) && (

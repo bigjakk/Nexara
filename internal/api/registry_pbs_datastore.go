@@ -60,7 +60,8 @@ func registerPBSDatastoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 // the Configuration card edits. PBS's delete takes more (the prune keys it
 // moved into prune jobs, the S3 thresholds), which Nexara does not edit.
 var pbsDatastoreDeletable = []string{
-	"comment", "gc-schedule", "verify-new", "notify", "notify-user", "notification-mode",
+	"comment", "gc-schedule", "verify-new", "notify", "notify-user", "notification-mode", "maintenance-mode",
+	"tuning", "gc-on-unmount", "max-snapshot-time-skew",
 }
 
 // pbsDatastoreOptionParams are the options the Configuration card edits,
@@ -100,6 +101,29 @@ func pbsDatastoreOptionParams() apischema.Properties {
 			Type: apischema.String, Optional: true, Typetext: "[gc=<when>][,prune=<when>][,sync=<when>][,verify=<when>]",
 			Description: "When legacy-sendmail mails, for each kind of job: always, error or never. A kind left " +
 				"out mails always, a prune job on errors.",
+		},
+		"maintenance-mode": {
+			Type: apischema.String, Optional: true, Typetext: "type=<read-only|offline>[,message=\"<text>\"]",
+			Description: "Put the datastore in maintenance: read-only refuses writes, offline every access, " +
+				"each with an optional message of up to 64 characters, quoted, its quotes escaped. Name it " +
+				"in delete to end the maintenance.",
+		},
+		"tuning": {
+			Type: apischema.String, Optional: true,
+			Typetext: "[chunk-order=<none|inode>][,sync-level=<none|file|filesystem>][,...]",
+			Description: "PBS's tuning options as a property string: chunk-order, sync-level, from PBS 3.3.7 " +
+				"gc-atime-safety-check, gc-atime-cutoff and gc-cache-capacity, from 4.0.22 " +
+				"default-verification-readers and -workers. Name it in delete for PBS's defaults.",
+		},
+		"gc-on-unmount": {
+			Type: apischema.Boolean, Optional: true,
+			Description: "Collect a removable datastore's garbage before it is unmounted (PBS 4.1.8; PBS " +
+				"refuses it for any other datastore). Name it in delete to stop.",
+		},
+		"max-snapshot-time-skew": {
+			Type: apischema.String, Optional: true, Typetext: "<time span>",
+			Description: "How far ahead of the server's clock a new snapshot's time may be, e.g. \"5m\", up " +
+				"to a day (PBS 4.2.9). Name it in delete for PBS's minute.",
 		},
 		"delete": {
 			Type: apischema.Array, Optional: true,

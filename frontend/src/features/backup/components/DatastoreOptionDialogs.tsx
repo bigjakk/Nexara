@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ConfirmRequiredWarning } from "@/components/ConfirmRequiredWarning";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -29,14 +30,21 @@ import {
 } from "../api/pbs-datastore-queries";
 import {
   NOTIFY_KINDS,
+  TUNING_KEYS,
   flagOptionChange,
   isEmptyChange,
+  maintenanceChange,
+  maintenanceLabel,
   notificationsChange,
+  parseMaintenance,
   parseNotify,
+  readKeys,
   textOptionChange,
+  tuningChange,
   unsetNotificationMode,
   type DatastoreOptionsChange,
   type NotifyKind,
+  type TuningKey,
 } from "../lib/datastore-options";
 import { PBS_FEATURES, pbsOffers, usePBSVersion } from "../lib/pbs-version";
 import type {
@@ -47,7 +55,14 @@ import { ScheduleBuilder } from "./ScheduleBuilder";
 
 /** The Configuration card's editors, one for each row it edits. */
 export type DatastoreOptionEditor =
-  "comment" | "gcSchedule" | "verifyNew" | "notifications";
+  | "comment"
+  | "gcSchedule"
+  | "verifyNew"
+  | "notifications"
+  | "maintenance"
+  | "tuning"
+  | "gcOnUnmount"
+  | "timeSkew";
 
 interface DatastoreOptionDialogProps {
   pbsId: string;
@@ -98,8 +113,14 @@ export function DatastoreOptionDialog({
 interface EditorProps {
   opened: PBSDatastoreConfig;
   version: string;
-  /** Save, Cancel and what went wrong; null keeps Save shut. */
-  footer: (change: DatastoreOptionsChange | null) => ReactNode;
+  /**
+   * Save, Cancel and what went wrong; null keeps Save shut. With `confirm`,
+   * Save first asks, in those words, and Confirm sends.
+   */
+  footer: (
+    change: DatastoreOptionsChange | null,
+    confirm?: string,
+  ) => ReactNode;
 }
 
 function OptionEditor({
@@ -122,6 +143,8 @@ function OptionEditor({
   const [stale, setStale] = useState(false);
   const [error, setError] = useState("");
   const [reloading, setReloading] = useState(false);
+  // The confirmation Save is asking, until it is answered or no longer asked.
+  const [asking, setAsking] = useState<string | null>(null);
   // Set as Save is pressed, ahead of the render that shows it pending: a
   // second press would send the same digest, refused once the first is in.
   const sending = useRef(false);
@@ -213,8 +236,22 @@ function OptionEditor({
     );
   }
 
-  const footer = (change: DatastoreOptionsChange | null) => (
+  const footer = (change: DatastoreOptionsChange | null, confirm?: string) => (
     <>
+      {change !== null && confirm !== undefined && asking === confirm && (
+        <ConfirmRequiredWarning
+          title={t("datastoreOptions.confirmTitle", { store })}
+          message={confirm}
+          confirmLabel={t("common:confirm")}
+          pending={update.isPending}
+          onConfirm={() => {
+            save(change);
+          }}
+          onCancel={() => {
+            setAsking(null);
+          }}
+        />
+      )}
       {stale && (
         <p className="text-sm text-destructive">
           {t("datastoreOptions.stale")}{" "}
@@ -243,7 +280,9 @@ function OptionEditor({
             update.isPending
           }
           onClick={() => {
-            if (change !== null) save(change);
+            if (change === null) return;
+            if (confirm !== undefined) setAsking(confirm);
+            else save(change);
           }}
         >
           {update.isPending ? t("common:saving") : t("common:save")}
@@ -262,6 +301,14 @@ function OptionEditor({
       return <VerifyNewEditor key={generation} {...props} />;
     case "notifications":
       return <NotificationsEditor key={generation} {...props} />;
+    case "maintenance":
+      return <MaintenanceEditor key={generation} {...props} />;
+    case "tuning":
+      return <TuningEditor key={generation} {...props} />;
+    case "gcOnUnmount":
+      return <GCOnUnmountEditor key={generation} {...props} />;
+    case "timeSkew":
+      return <TimeSkewEditor key={generation} {...props} />;
   }
 }
 
@@ -478,6 +525,289 @@ function NotifyRow({
           )}
         </SelectContent>
       </Select>
+    </>
+  );
+}
+
+/** The maintenance types an operator sets; PBS sets the others itself. */
+const SETTABLE_MAINTENANCE = ["read-only", "offline"];
+
+/**
+ * Maintenance mode (MaintenanceOptions.js): None, Read only or Offline, and a
+ * description. A state PBS set itself (unmount, s3-refresh) shows as it is,
+ * with its description left alone, as PBS's editor shows it.
+ */
+function MaintenanceEditor({ opened, footer }: EditorProps) {
+  const { t } = useTranslation("backup");
+  const stored = parseMaintenance(opened["maintenance-mode"]);
+  const own =
+    stored !== null && !SETTABLE_MAINTENANCE.includes(stored.type)
+      ? stored.type
+      : null;
+  const [type, setType] = useState(stored?.type ?? "");
+  const [message, setMessage] = useState(stored?.message ?? "");
+  const settable = SETTABLE_MAINTENANCE.includes(type);
+  return (
+    <>
+      <div className="space-y-2">
+        <Label htmlFor="ds-maintenance-type">
+          {t("datastoreOptions.maintenance.type")}
+        </Label>
+        <Select
+          value={type === "" ? DEFAULT : type}
+          onValueChange={(v) => {
+            setType(v === DEFAULT ? "" : v);
+          }}
+        >
+          <SelectTrigger id="ds-maintenance-type">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={DEFAULT}>{t("common:none")}</SelectItem>
+            {SETTABLE_MAINTENANCE.map((m) => (
+              <SelectItem key={m} value={m}>
+                {t(`datastoreOptions.maintenance.${m}`)}
+              </SelectItem>
+            ))}
+            {own !== null && (
+              <SelectItem value={own}>
+                {maintenanceLabel(`type=${own}`)}
+              </SelectItem>
+            )}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="ds-maintenance-message">
+          {t("datastoreOptions.maintenance.message")}
+        </Label>
+        <Input
+          id="ds-maintenance-message"
+          value={message}
+          maxLength={64}
+          disabled={!settable}
+          onChange={(e) => {
+            setMessage(e.target.value);
+          }}
+        />
+      </div>
+      {footer(
+        maintenanceChange(
+          opened["maintenance-mode"],
+          type,
+          settable ? message : (stored?.message ?? ""),
+        ),
+        // Entering read-only or offline is confirmed: backups fail then.
+        settable && type !== stored?.type
+          ? t(`datastoreOptions.maintenance.confirm.${type}`)
+          : undefined,
+      )}
+    </>
+  );
+}
+
+/** The choices of the tuning selects, PBS's default first (Utils.js tuningOptions). */
+const TUNING_CHOICES = {
+  "chunk-order": ["none", "inode"],
+  "sync-level": ["none", "file", "filesystem"],
+} as const;
+
+/** A number field's floor, its bounds and what is used when it is empty. */
+const TUNING_NUMBERS: {
+  key: TuningKey;
+  floor: string;
+  min: number;
+  max?: number;
+  step?: number;
+}[] = [
+  {
+    key: "gc-atime-cutoff",
+    floor: PBS_FEATURES.GC_ATIME_TUNING,
+    min: 1,
+    max: 2880,
+  },
+  {
+    key: "gc-cache-capacity",
+    floor: PBS_FEATURES.GC_ATIME_TUNING,
+    min: 0,
+    max: 8 * 1024 * 1024,
+    step: 1024,
+  },
+  {
+    key: "default-verification-readers",
+    floor: PBS_FEATURES.VERIFY_DEFAULTS,
+    min: 1,
+    max: 32,
+  },
+  {
+    key: "default-verification-workers",
+    floor: PBS_FEATURES.VERIFY_DEFAULTS,
+    min: 1,
+    max: 32,
+  },
+];
+
+/** "0", "false", "no" and "off" are false, as PBS's parser reads a flag. */
+function isFalse(value: string): boolean {
+  return ["0", "false", "no", "off"].includes(value.toLowerCase());
+}
+
+/**
+ * Tuning Options (OptionView.js): each field empty or at Default is left out,
+ * and all of them so deletes tuning. A field the server's version lacks is
+ * offered only when the stored tuning already uses it.
+ */
+function TuningEditor({ opened, version, footer }: EditorProps) {
+  const { t } = useTranslation("backup");
+  const stored = readKeys(opened.tuning, TUNING_KEYS);
+  const [fields, setFields] = useState(stored);
+  const offers = (key: TuningKey, floor: string) =>
+    pbsOffers(version, floor) || stored[key] !== "";
+  const set = (key: TuningKey, value: string) => {
+    setFields((f) => ({ ...f, [key]: value }));
+  };
+  return (
+    <>
+      <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5">
+        {(["chunk-order", "sync-level"] as const).map((key) => (
+          <TuningSelect
+            key={key}
+            label={t(`datastoreOptions.tuning.${key}`)}
+            byDefault={t(`datastoreOptions.tuning.${key}-default`)}
+            choices={TUNING_CHOICES[key]}
+            value={fields[key]}
+            onChange={(v) => {
+              set(key, v);
+            }}
+          />
+        ))}
+        {offers("gc-atime-safety-check", PBS_FEATURES.GC_ATIME_TUNING) && (
+          <>
+            <Label htmlFor="ds-tuning-atime" className="font-normal">
+              {t("datastoreOptions.tuning.gc-atime-safety-check")}
+            </Label>
+            <Checkbox
+              id="ds-tuning-atime"
+              checked={!isFalse(fields["gc-atime-safety-check"])}
+              onCheckedChange={(checked) => {
+                // Checked is PBS's default, which the editor leaves out.
+                set("gc-atime-safety-check", checked === true ? "" : "0");
+              }}
+            />
+          </>
+        )}
+        {TUNING_NUMBERS.filter((n) => offers(n.key, n.floor)).map((n) => (
+          <Fragment key={n.key}>
+            <Label htmlFor={`ds-tuning-${n.key}`} className="font-normal">
+              {t(`datastoreOptions.tuning.${n.key}`)}
+            </Label>
+            <Input
+              id={`ds-tuning-${n.key}`}
+              type="number"
+              inputMode="numeric"
+              min={n.min}
+              max={n.max}
+              step={n.step}
+              placeholder={t(`datastoreOptions.tuning.${n.key}-default`)}
+              value={fields[n.key]}
+              onChange={(e) => {
+                set(n.key, e.target.value.trim());
+              }}
+            />
+          </Fragment>
+        ))}
+      </div>
+      {footer(tuningChange(opened.tuning, fields))}
+    </>
+  );
+}
+
+function TuningSelect({
+  label,
+  byDefault,
+  choices,
+  value,
+  onChange,
+}: {
+  label: string;
+  byDefault: string;
+  choices: readonly string[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation("backup");
+  return (
+    <>
+      <Label className="font-normal">{label}</Label>
+      <Select
+        value={value === "" ? DEFAULT : value}
+        onValueChange={(v) => {
+          onChange(v === DEFAULT ? "" : v);
+        }}
+      >
+        <SelectTrigger aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={DEFAULT}>{byDefault}</SelectItem>
+          {choices.map((c) => (
+            <SelectItem key={c} value={c}>
+              {t(`datastoreOptions.tuning.${c}`)}
+            </SelectItem>
+          ))}
+          {value !== "" && !choices.includes(value) && (
+            <SelectItem value={value}>{value}</SelectItem>
+          )}
+        </SelectContent>
+      </Select>
+    </>
+  );
+}
+
+/** GC on Unmount: a removable datastore's; off is a delete. */
+function GCOnUnmountEditor({ opened, footer }: EditorProps) {
+  const { t } = useTranslation("backup");
+  const [on, setOn] = useState(opened["gc-on-unmount"] === true);
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id="ds-gc-on-unmount"
+          checked={on}
+          onCheckedChange={(checked) => {
+            setOn(checked === true);
+          }}
+        />
+        <Label htmlFor="ds-gc-on-unmount" className="font-normal">
+          {t("datastoreOptions.gcOnUnmount.label")}
+        </Label>
+      </div>
+      {footer(flagOptionChange("gc-on-unmount", opened["gc-on-unmount"], on))}
+    </>
+  );
+}
+
+/** Max Snapshot Time Skew (MaxSnapshotTimeSkewEdit.js): empty is the default. */
+function TimeSkewEditor({ opened, footer }: EditorProps) {
+  const { t } = useTranslation("backup");
+  const [text, setText] = useState(opened["max-snapshot-time-skew"] ?? "");
+  return (
+    <>
+      <Input
+        aria-label={t("datastoreOptions.timeSkew.title")}
+        value={text}
+        placeholder={t("datastoreOptions.timeSkew.default")}
+        onChange={(e) => {
+          setText(e.target.value);
+        }}
+      />
+      {footer(
+        textOptionChange(
+          "max-snapshot-time-skew",
+          opened["max-snapshot-time-skew"],
+          text,
+        ),
+      )}
     </>
   );
 }

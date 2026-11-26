@@ -21,6 +21,20 @@ type PBSDatastoreConfig struct {
 	MaintenanceMode string `json:"maintenance-mode,omitempty"`
 	// PBS 3.x replaced the notify/notify-user pair above with a single mode.
 	NotificationMode string `json:"notification-mode,omitempty"`
+	// Tuning is a property string: chunk-order, sync-level, and from PBS
+	// 3.3.7 the gc-* keys, from 4.0.22 the default-verification-* ones.
+	Tuning string `json:"tuning,omitempty"`
+	// Backend is where an S3 datastore keeps its chunks (type=s3,client=…,
+	// bucket=…; PBS 4.0), and BackingDevice a removable datastore's
+	// filesystem UUID (PBS 3.3); both are set when the datastore is created.
+	Backend       string `json:"backend,omitempty"`
+	BackingDevice string `json:"backing-device,omitempty"`
+	// GCOnUnmount collects a removable datastore's garbage before it is
+	// unmounted (PBS 4.1.8).
+	GCOnUnmount bool `json:"gc-on-unmount,omitempty"`
+	// MaxSnapshotTimeSkew is how far ahead of the server's clock a snapshot's
+	// time may be, a time span such as "5m" (PBS 4.2.9; unset, a minute).
+	MaxSnapshotTimeSkew string `json:"max-snapshot-time-skew,omitempty"`
 	// Digest is not one of the datastore's keys: PBS answers its config file's
 	// digest beside them (response.Digest), GetDatastoreConfig sets it, and a
 	// change sends it back so that PBS refuses it if the file changed since.

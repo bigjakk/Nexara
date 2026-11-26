@@ -16,6 +16,16 @@ export interface PBSDatastoreConfig {
   "maintenance-mode"?: string;
   /** PBS 3.x replacement for the notify/notify-user pair above. */
   "notification-mode"?: NotificationMode;
+  /** A property string of PBS's tuning options; unset is every default. */
+  tuning?: string;
+  /** An S3 datastore's `type=s3,client=…,bucket=…` (PBS 4.0); set at creation. */
+  backend?: string;
+  /** A removable datastore's filesystem UUID (PBS 3.3); set at creation. */
+  "backing-device"?: string;
+  /** Collect a removable datastore's garbage before unmounting it (4.1.8). */
+  "gc-on-unmount"?: boolean;
+  /** A time span such as "5m" (PBS 4.2.9); unset is a minute. */
+  "max-snapshot-time-skew"?: string;
   /**
    * The digest of PBS's configuration file, read with it. A change sends it
    * back, and PBS refuses the change if the file has changed since.
@@ -33,7 +43,11 @@ export type DatastoreOptionKey =
   | "verify-new"
   | "notify"
   | "notify-user"
-  | "notification-mode";
+  | "notification-mode"
+  | "maintenance-mode"
+  | "tuning"
+  | "gc-on-unmount"
+  | "max-snapshot-time-skew";
 
 /**
  * PUT …/datastores/:store/config: only the options it names are sent, delete
@@ -47,6 +61,10 @@ export interface DatastoreOptionsUpdate {
   notify?: string;
   "notify-user"?: string;
   "notification-mode"?: NotificationMode;
+  "maintenance-mode"?: string;
+  tuning?: string;
+  "gc-on-unmount"?: boolean;
+  "max-snapshot-time-skew"?: string;
   delete?: DatastoreOptionKey[];
   digest?: string;
 }
