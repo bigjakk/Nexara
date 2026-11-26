@@ -20,12 +20,14 @@ import {
   usePVEBackupStorages,
   useVeeamServers,
 } from "../api/backup-queries";
+import { usePBSPruneJobs } from "../api/pbs-job-queries";
 import { useCanAddPBSServer } from "../hooks/useCanAddPBSServer";
 import { usePBSVersion } from "../lib/pbs-version";
 import { DatastoreOverview } from "../components/DatastoreOverview";
 import { SnapshotTable } from "../components/SnapshotTable";
 import { SyncJobTable } from "../components/SyncJobTable";
 import { VerifyJobTable } from "../components/VerifyJobTable";
+import { PruneJobTable } from "../components/PruneJobTable";
 import { PBSServerSummary } from "../components/PBSServerSummary";
 import { PBSTaskTable } from "../components/PBSTaskTable";
 import { PBSHistoryTabContent } from "../components/PBSHistoryTab";
@@ -124,6 +126,7 @@ export function BackupDashboardPage() {
   const snapshotsQuery = usePBSSnapshots(activeServerId);
   const syncJobsQuery = usePBSSyncJobs(activeServerId);
   const verifyJobsQuery = usePBSVerifyJobs(activeServerId);
+  const pruneJobsQuery = usePBSPruneJobs(activeServerId);
   const tasksQuery = usePBSTasks(activeServerId);
   const pbsVersion = usePBSVersion(activeServerId);
 
@@ -143,6 +146,7 @@ export function BackupDashboardPage() {
   const snapshots = snapshotsQuery.data ?? [];
   const syncJobs = syncJobsQuery.data ?? [];
   const verifyJobs = verifyJobsQuery.data ?? [];
+  const pruneJobs = pruneJobsQuery.data ?? [];
   const tasks = tasksQuery.data ?? [];
 
   const isNotFound =
@@ -362,6 +366,9 @@ export function BackupDashboardPage() {
                   <TabsTrigger value="verification">
                     Verification ({verifyJobs.length})
                   </TabsTrigger>
+                  <TabsTrigger value="prune">
+                    {t("pruneJobs.tab", { count: pruneJobs.length })}
+                  </TabsTrigger>
                   <TabsTrigger value="tasks">
                     Tasks ({tasks.length})
                   </TabsTrigger>
@@ -406,6 +413,21 @@ export function BackupDashboardPage() {
                     canRun={canManageBackups}
                     canManage={canManageBackups}
                     canDelete={canDeleteBackups}
+                  />
+                </TabsContent>
+
+                {/* Read live from PBS: Nexara keeps no copy of its prune jobs.
+                    A prune job deletes backups, so adding, editing and running
+                    one take delete:backup; stopping its task, manage:backup. */}
+                <TabsContent value="prune">
+                  <PruneJobTable
+                    jobs={pruneJobs}
+                    pbsId={activeServerId}
+                    failed={pruneJobsQuery.isError}
+                    canRun={canDeleteBackups}
+                    canManage={canDeleteBackups}
+                    canDelete={canDeleteBackups}
+                    canStop={canManageBackups}
                   />
                 </TabsContent>
 

@@ -37,3 +37,32 @@ export type VerifyJobChange = Partial<Omit<PBSVerifyJobConfig, "id">> & {
   delete?: string[];
   digest?: string;
 };
+
+/** A prune job's options, PBS's PruneJobConfig; unset ones are left out. */
+export interface PBSPruneJobConfig {
+  id: string;
+  store: string;
+  schedule: string;
+  /** PBS's own spelling: true is a job that runs only when run now. */
+  disable?: boolean;
+  ns?: string;
+  "max-depth"?: number;
+  comment?: string;
+  "keep-last"?: number;
+  "keep-hourly"?: number;
+  "keep-daily"?: number;
+  "keep-weekly"?: number;
+  "keep-monthly"?: number;
+  "keep-yearly"?: number;
+}
+
+/** What POST …/prune-jobs takes: the options, the new job's id as job_id. */
+export type PruneJobCreate = Omit<PBSPruneJobConfig, "id"> & {
+  job_id?: string;
+};
+
+/** What PUT …/prune-jobs/:job_id takes, as VerifyJobChange for a verify job. */
+export type PruneJobChange = Partial<Omit<PBSPruneJobConfig, "id">> & {
+  delete?: string[];
+  digest?: string;
+};

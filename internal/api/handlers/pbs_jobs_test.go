@@ -55,6 +55,9 @@ func pbsJobMirror(kind, route string) apischema.Properties {
 func newPBSJobHarness(t *testing.T) *pbsUPIDHarness {
 	t.Helper()
 	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/prune-jobs", apischema.Properties{
+		"store": {Type: apischema.String, Optional: true},
+	}, h.handler.ListPruneJobs)
 	for _, kind := range []string{"verify", "prune"} {
 		base := "/" + kind + "-jobs"
 		create, read, update, remove := h.handler.CreateVerifyJob, h.handler.GetVerifyJob,
@@ -221,6 +224,13 @@ func TestPBSJobConfigReachesPBS(t *testing.T) {
 			calls: []pbsCall{{Method: http.MethodGet, Target: pruneTarget},
 				{Method: http.MethodDelete, Target: pruneTarget + "?digest=" + digest}},
 			action: "prune_job_deleted", details: job(pruneID, "prune", nil),
+		},
+		{
+			// A job of one namespace alone keeps its max-depth 0, not "every level".
+			name: "prune list", method: http.MethodGet, path: "/prune-jobs",
+			pbs:    []pbsJobRoute{{http.MethodGet, "/admin/prune", []pbsAnswer{pbsData("[" + pruneJob + "]")}}},
+			status: http.StatusOK, answer: `{"items":[` + pruneJob + `],"total":1}`,
+			calls: []pbsCall{{Method: http.MethodGet, Target: "/api2/json/admin/prune"}},
 		},
 		{
 			// PBS's schema calls the answer null; run_prune_job returns the UPID.

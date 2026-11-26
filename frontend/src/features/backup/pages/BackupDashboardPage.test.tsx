@@ -60,6 +60,7 @@ const LISTS: Record<string, unknown[]> = {
   ],
   "sync-jobs": [JOB],
   "verify-jobs": [JOB],
+  "prune-jobs": [{ id: "prune01", store: "datastore01", schedule: "daily" }],
 };
 
 const reachable = () =>
@@ -142,6 +143,15 @@ describe("BackupDashboardPage", () => {
             "Remove verify job job01",
           ],
         ],
+        [
+          /^Prune \(/,
+          [
+            "Add prune job",
+            "Run prune job prune01",
+            "Edit prune job prune01",
+            "Remove prune job prune01",
+          ],
+        ],
       ];
       for (const [tab, names] of tabs) {
         if (tab !== null) {
@@ -155,6 +165,23 @@ describe("BackupDashboardPage", () => {
       }
     },
   );
+
+  // A prune job deletes backups, on its schedule or when run, so the Prune
+  // tab offers its writes to delete:backup alone, as the server holds them.
+  it("offers a manager without delete:backup no prune job writes", async () => {
+    const user = setupUser();
+    const manage = [...VIEW, "manage:pbs", "manage:backup"];
+    await mountPage([pbsServer("c1")], manage, VIEW);
+
+    await user.click(await screen.findByRole("tab", { name: /^Prune \(/ }));
+    for (const name of [
+      "Add prune job",
+      "Run prune job prune01",
+      "Edit prune job prune01",
+    ]) {
+      expect(screen.queryByRole("button", { name }), name).toBeNull();
+    }
+  });
 
   // Its settings are view:pbs's to read: Configuration opens them read-only.
   it("opens a server's settings read-only to a viewer", async () => {

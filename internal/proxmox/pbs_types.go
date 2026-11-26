@@ -216,10 +216,11 @@ type PBSPruneJob struct {
 	Comment  string `json:"comment,omitempty"`
 	// Disable is PBS's own spelling: a job is disabled when this is true.
 	Disable bool `json:"disable,omitempty"`
-	// Namespace and MaxDepth scope the job within the datastore; empty/0 mean
-	// the root namespace and PBS's default depth.
+	// Namespace and MaxDepth scope the job within the datastore: empty is the
+	// root namespace, nil every level below it. A pointer, so that a job of
+	// one namespace alone keeps its max-depth 0 in the list Nexara answers.
 	Namespace string `json:"ns,omitempty"`
-	MaxDepth  int    `json:"max-depth,omitempty"`
+	MaxDepth  *int   `json:"max-depth,omitempty"`
 
 	KeepLast    int `json:"keep-last,omitempty"`
 	KeepHourly  int `json:"keep-hourly,omitempty"`
