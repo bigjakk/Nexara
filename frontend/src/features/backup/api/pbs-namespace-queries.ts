@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 
 /** One of a datastore's namespaces; `ns` "" is the root. */
@@ -105,5 +105,148 @@ export function useMoveNamespace() {
         body,
       ),
     onSuccess,
+  });
+}
+
+/** One backup group of a namespace as PBS lists it (GET …/groups), in PBS's keys. */
+export interface PBSGroupListItem {
+  "backup-type": string;
+  "backup-id": string;
+  /** Unix seconds; 0 for a group with no snapshot. */
+  "last-backup": number;
+  "backup-count": number;
+  owner?: string;
+  /** The first line of the group's note. */
+  comment?: string;
+}
+
+/** A backup group: one guest's snapshots in one namespace ("" the root) of a datastore. */
+export interface PBSGroupTarget {
+  datastore: string;
+  ns: string;
+  backup_type: string;
+  backup_id: string;
+}
+
+/** A group as a request names it: its namespace only when it is not the root. */
+function groupBody({ ns, backup_type, backup_id }: PBSGroupTarget) {
+  return ns === ""
+    ? { backup_type, backup_id }
+    : { ns, backup_type, backup_id };
+}
+
+/**
+ * The backup groups of one namespace, read live from PBS, as its Content view
+ * lists them: each one's comment, and from PBS 4.1.9 the empty ones too.
+ * `ns` null reads nothing.
+ */
+export function usePBSGroups(pbsId: string, store: string, ns: string | null) {
+  return useQuery({
+    queryKey: ["pbs-servers", pbsId, "datastores", store, "groups", ns],
+    queryFn: () =>
+      apiClient.list<PBSGroupListItem>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/groups?${queryParams({ ns: ns === "" || ns === null ? undefined : ns })}`,
+      ),
+    enabled: pbsId.length > 0 && store.length > 0 && ns !== null,
+  });
+}
+
+/**
+ * A backup group's whole note. The list's comment is only its first line, so
+ * the editor starts from this, read fresh each time it opens.
+ */
+export function useGroupNotes(pbsId: string, group: PBSGroupTarget) {
+  return useQuery({
+    queryKey: [
+      "pbs-servers",
+      pbsId,
+      "group-notes",
+      group.datastore,
+      group.ns,
+      group.backup_type,
+      group.backup_id,
+    ],
+    queryFn: () =>
+      apiClient.get<{ comment: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${group.datastore}/groups/notes?${queryParams(groupBody(group))}`,
+      ),
+    staleTime: 0,
+    gcTime: 0,
+    enabled: pbsId.length > 0,
+  });
+}
+
+export function useUpdateGroupNotes() {
+  const onSuccess = useContentChanged();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      pbsId,
+      group,
+      comment,
+    }: {
+      pbsId: string;
+      group: PBSGroupTarget;
+      comment: string;
+    }) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${group.datastore}/groups/notes`,
+        { ...groupBody(group), comment },
+      ),
+    onSuccess: (data, { pbsId, group }) => {
+      onSuccess(data, { pbsId, store: group.datastore });
+    },
+  });
+}
+
+/**
+ * Removes a backup group, every snapshot of it; PBS keeps the protected ones
+ * and says so. Asked from a confirmation that has closed, so a failure is the
+ * app's error toast.
+ */
+export function useDeleteBackupGroup() {
+  const changed = useContentChanged();
+  return useMutation({
+    mutationFn: ({ pbsId, group }: { pbsId: string; group: PBSGroupTarget }) =>
+      apiClient.delete<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${group.datastore}/groups`,
+        groupBody(group),
+      ),
+    // PBS's refusal follows a removal of the unprotected snapshots, so a
+    // failure refreshes too.
+    onSettled: (data, _error, { pbsId, group }) => {
+      changed(data, { pbsId, store: group.datastore });
+    },
+  });
+}
+
+/** PBS's Move Group (4.1.9), a task whose UPID it answers. */
+export function useMoveBackupGroup() {
+  const onSuccess = useContentChanged();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      pbsId,
+      group,
+      targetNS,
+      mergeGroup,
+    }: {
+      pbsId: string;
+      group: PBSGroupTarget;
+      targetNS: string;
+      mergeGroup: boolean;
+    }) =>
+      apiClient.post<{ upid: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${group.datastore}/groups/move`,
+        {
+          ...groupBody(group),
+          target_ns: targetNS,
+          // Sent only off PBS's default, as its own Move Group sends it.
+          ...(mergeGroup ? {} : { merge_group: false }),
+        },
+      ),
+    onSuccess: (data, { pbsId, group }) => {
+      onSuccess(data, { pbsId, store: group.datastore });
+    },
   });
 }

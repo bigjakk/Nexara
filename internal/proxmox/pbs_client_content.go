@@ -86,3 +86,98 @@ func (c *PBSClient) MoveNamespace(ctx context.Context, store string, move PBSMov
 	}
 	return upid, nil
 }
+
+// The backup group calls of the Content view (src/api2/admin/datastore.rs):
+// a namespace's groups, and a group's removal, notes and move.
+
+// groupQuery is the query naming one backup group of namespace ns ("" the root).
+func groupQuery(ns, backupType, backupID string) url.Values {
+	q := url.Values{}
+	setNS(q, ns)
+	q.Set("backup-type", backupType)
+	q.Set("backup-id", backupID)
+	return q
+}
+
+// ListBackupGroups lists the backup groups of namespace ns ("" the root) of a
+// datastore that the token may see, with the first line of each one's notes.
+// From proxmox-backup 4.1.9 a group without snapshots is listed too.
+func (c *PBSClient) ListBackupGroups(ctx context.Context, store, ns string) ([]PBSGroup, error) {
+	if store == "" {
+		return nil, fmt.Errorf("store name is required")
+	}
+	q := url.Values{}
+	setNS(q, ns)
+	path := "/admin/datastore/" + url.PathEscape(store) + "/groups"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	var groups []PBSGroup
+	if err := c.do(ctx, path, &groups); err != nil {
+		return nil, fmt.Errorf("list backup groups on %s: %w", store, err)
+	}
+	return groups, nil
+}
+
+// DeleteBackupGroup removes a backup group of namespace ns, every snapshot of
+// it. PBS keeps the protected ones and refuses with "group only partially
+// deleted due to protected snapshots" once it has removed the rest.
+func (c *PBSClient) DeleteBackupGroup(ctx context.Context, store, ns, backupType, backupID string) error {
+	if store == "" {
+		return fmt.Errorf("store name is required")
+	}
+	path := "/admin/datastore/" + url.PathEscape(store) + "/groups?" + groupQuery(ns, backupType, backupID).Encode()
+	if err := c.doDelete(ctx, path, nil); err != nil {
+		return fmt.Errorf("delete backup group on %s: %w", store, err)
+	}
+	return nil
+}
+
+// GetGroupNotes returns a backup group's whole note; the group list carries
+// only its first line.
+func (c *PBSClient) GetGroupNotes(ctx context.Context, store, ns, backupType, backupID string) (string, error) {
+	if store == "" {
+		return "", fmt.Errorf("store name is required")
+	}
+	path := "/admin/datastore/" + url.PathEscape(store) + "/group-notes?" + groupQuery(ns, backupType, backupID).Encode()
+	var notes string
+	if err := c.do(ctx, path, &notes); err != nil {
+		return "", fmt.Errorf("get group notes on %s: %w", store, err)
+	}
+	return notes, nil
+}
+
+// UpdateGroupNotes replaces a backup group's whole note, sent in the form body
+// as PBS's own notes editor sends it.
+func (c *PBSClient) UpdateGroupNotes(ctx context.Context, store, ns, backupType, backupID, notes string) error {
+	if store == "" {
+		return fmt.Errorf("store name is required")
+	}
+	form := groupQuery(ns, backupType, backupID)
+	form.Set("notes", notes)
+	if err := c.doPut(ctx, "/admin/datastore/"+url.PathEscape(store)+"/group-notes", form, nil); err != nil {
+		return fmt.Errorf("update group notes on %s: %w", store, err)
+	}
+	return nil
+}
+
+// MoveBackupGroup starts PBS's move of a backup group to another namespace of
+// its datastore (proxmox-backup 4.1.9) and returns the task's UPID. The target
+// is sent only when it is not the root, PBS's default.
+func (c *PBSClient) MoveBackupGroup(ctx context.Context, store string, move PBSMoveGroup) (string, error) {
+	if store == "" {
+		return "", fmt.Errorf("store name is required")
+	}
+	form := groupQuery(move.NS, move.BackupType, move.BackupID)
+	if move.TargetNS != "" {
+		form.Set("target-ns", move.TargetNS)
+	}
+	if move.MergeGroup != nil {
+		form.Set("merge-group", strconv.FormatBool(*move.MergeGroup))
+	}
+	var upid string
+	if err := c.doPost(ctx, "/admin/datastore/"+url.PathEscape(store)+"/move-group", form, &upid); err != nil {
+		return "", fmt.Errorf("move backup group on %s: %w", store, err)
+	}
+	return upid, nil
+}

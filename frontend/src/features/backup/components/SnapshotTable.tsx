@@ -26,19 +26,21 @@ import { StateText } from "./StateText";
 import type { PBSSnapshot } from "../types/backup";
 import { RestoreDialog } from "./RestoreDialog";
 import { DeleteSnapshotDialog } from "./DeleteSnapshotDialog";
-import { ChangeOwnerDialog } from "./ChangeOwnerDialog";
 import { SnapshotNotesDialog } from "./SnapshotNotesDialog";
 import { SnapshotFilters } from "./SnapshotFilters";
 import { NamespaceTools } from "./NamespaceDialogs";
+import { GroupDialogs, GroupRow, type GroupAction } from "./GroupRows";
 import {
   usePBSDatastoreStatus,
   usePBSServers,
   useProtectSnapshot,
 } from "../api/backup-queries";
-import { usePBSNamespaces } from "../api/pbs-namespace-queries";
-import { nsLabel, pbsGroupKey, pbsSnapshotKey } from "../lib/pbs-namespace";
+import { usePBSGroups, usePBSNamespaces } from "../api/pbs-namespace-queries";
+import { PBS_FEATURES, pbsOffers, usePBSVersion } from "../lib/pbs-version";
+import { nsLabel, pbsSnapshotKey } from "../lib/pbs-namespace";
 import {
   ALL_CONTENT,
+  contentGroups,
   cryptLabel,
   inView,
   namespaceOptions,
@@ -80,8 +82,10 @@ export function SnapshotTable({
   const isMobile = useIsMobile();
   const [view, setView] = useState<ContentView>(ALL_CONTENT);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  // Groups start open, as the flat list did: a click folds one away.
+  const [folded, setFolded] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<PBSSnapshot | null>(null);
-  const [ownerTarget, setOwnerTarget] = useState<PBSSnapshot | null>(null);
+  const [groupAction, setGroupAction] = useState<GroupAction | null>(null);
   // What a storage made from this server with its token signs in as.
   const serverToken = usePBSServers().data?.find(
     (s) => s.id === pbsId,
@@ -115,20 +119,35 @@ export function SnapshotTable({
     view.store === null ? [] : (listedNamespaces ?? []).map((n) => n.ns),
   );
   const shown = snapshots.filter((snap) => inView(snap, view));
+  // With one datastore and one namespace shown, PBS's own list of its groups
+  // adds their comments and the groups no snapshot Nexara has read is in.
+  const liveNS = view.store === null ? null : view.ns;
+  const liveGroups = usePBSGroups(pbsId, view.store ?? "", liveNS).data;
+  const groups = contentGroups(
+    shown,
+    view.store === null || liveNS === null || liveGroups === undefined
+      ? undefined
+      : { pbsId, store: view.store, ns: liveNS, groups: liveGroups },
+  );
+  const canMove = pbsOffers(usePBSVersion(pbsId), PBS_FEATURES.MOVE);
   // The live column count: Namespace folds below md.
   const columns = isMobile ? 10 : 11;
 
-  const toggleExpand = (key: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
-  };
+  const toggle =
+    (setter: typeof setExpanded) =>
+    (key: string): void => {
+      setter((prev) => {
+        const next = new Set(prev);
+        if (next.has(key)) {
+          next.delete(key);
+        } else {
+          next.add(key);
+        }
+        return next;
+      });
+    };
+  const toggleExpand = toggle(setExpanded);
+  const toggleFolded = toggle(setFolded);
 
   const isProtected = (snap: PBSSnapshot): boolean => {
     const key = pbsSnapshotKey(snap);
@@ -199,7 +218,7 @@ export function SnapshotTable({
             )
           }
         />
-        {shown.length === 0 ? (
+        {groups.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">
             No snapshots found.
           </p>
@@ -225,183 +244,221 @@ export function SnapshotTable({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {shown.map((snap) => {
-                const key = pbsSnapshotKey(snap);
-                const isExpanded = expanded.has(key);
-                const verify = verifyLabel(snap.verify_state);
+              {groups.map((group) => (
+                <Fragment key={group.key}>
+                  <GroupRow
+                    group={group}
+                    expanded={!folded.has(group.key)}
+                    onToggle={() => {
+                      toggleFolded(group.key);
+                    }}
+                    showNamespace={!isMobile}
+                    canManage={canManage}
+                    canDelete={canDelete}
+                    canMove={canMove}
+                    onAction={setGroupAction}
+                  />
+                  {!folded.has(group.key) &&
+                    group.snapshots.map((snap) => {
+                      const key = pbsSnapshotKey(snap);
+                      const isExpanded = expanded.has(key);
+                      const verify = verifyLabel(snap.verify_state);
 
-                return (
-                  <Fragment key={key}>
-                    <TableRow
-                      className="cursor-pointer"
-                      onClick={() => {
-                        toggleExpand(key);
-                      }}
-                    >
-                      <TableCell className="pr-0 text-muted-foreground">
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4" />
-                        )}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <span className="text-muted-foreground">
-                          {snap.backup_type.toUpperCase()}
-                        </span>{" "}
-                        <span className="font-mono font-medium">
-                          {snap.backup_id}
-                        </span>
-                      </TableCell>
-                      <TableCell>{snap.datastore}</TableCell>
-                      {!isMobile && (
-                        <TableCell className="text-muted-foreground">
-                          {nsLabel(snap.ns)}
-                        </TableCell>
-                      )}
-                      <TableCell className="whitespace-nowrap">
-                        {formatUnixTime(snap.backup_time)}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right tabular-nums">
-                        {formatBytes(snap.size)}
-                      </TableCell>
-                      <TableCell>
-                        <StateText tone={verify.tone}>{verify.text}</StateText>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {cryptLabel(snap.crypt_mode)}
-                      </TableCell>
-                      <TableCell>
-                        {isProtected(snap) ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
-                            Protected
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">No</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-muted-foreground">
-                        {snap.owner || "-"}
-                      </TableCell>
-                      <TableCell>
-                        <div
-                          className="flex items-center justify-end gap-0.5"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                          }}
-                        >
-                          {canManage && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              title={
-                                isProtected(snap) ? "Unprotect" : "Protect"
-                              }
-                              onClick={() => {
-                                handleProtect(snap);
-                              }}
-                              disabled={protectingKey === key}
-                              className={
-                                protectError === key ? "text-destructive" : ""
-                              }
-                            >
-                              {protectingKey === key ? (
-                                <Loader2 className="h-4 w-4 animate-spin" />
-                              ) : isProtected(snap) ? (
-                                <ShieldOff className="h-4 w-4" />
-                              ) : (
-                                <ShieldCheck className="h-4 w-4" />
-                              )}
-                            </Button>
-                          )}
-                          {canRestore && (
-                            <RestoreDialog snapshot={snap} pbsId={pbsId} />
-                          )}
-                          {canDelete && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              title="Delete"
-                              onClick={() => {
-                                setDeleteTarget(snap);
-                              }}
-                              disabled={isProtected(snap)}
-                            >
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                    {isExpanded && (
-                      <ExpandedDetailRow colSpan={columns}>
-                        <DefGrid>
-                          <DetailField label="Namespace">
-                            {nsLabel(snap.ns)}
-                          </DetailField>
-                          <DetailField label="Backup time">
-                            {formatUnixTime(snap.backup_time)}
-                          </DetailField>
-                          <DetailField label="Last seen">
-                            <DateTime value={snap.last_seen_at} fallback="-" />
-                          </DetailField>
-                          <DetailField label="Size">
-                            {formatBytes(snap.size)}
-                          </DetailField>
-                          <DetailField label="Owner">
-                            <span className="inline-flex flex-wrap items-baseline gap-x-2">
-                              {snap.owner || "-"}
-                              {canManage && (
-                                <Button
-                                  variant="link"
-                                  size="sm"
-                                  className="h-auto p-0"
-                                  aria-label={`Change owner of ${snap.backup_type}/${snap.backup_id}`}
-                                  onClick={() => {
-                                    setOwnerTarget(snap);
-                                  }}
-                                >
-                                  Change
-                                </Button>
-                              )}
-                            </span>
-                          </DetailField>
-                          <DetailField label={t("pbsContent.verification")}>
-                            {verify.text}
-                          </DetailField>
-                          <DetailField label="Protected">
-                            {isProtected(snap) ? "Yes" : "No"}
-                          </DetailField>
-                        </DefGrid>
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="text-muted-foreground">Comment</span>
-                          <div
-                            className="flex items-center gap-1"
-                            onClick={(e) => {
-                              e.stopPropagation();
+                      return (
+                        <Fragment key={key}>
+                          <TableRow
+                            className="cursor-pointer"
+                            onClick={() => {
+                              toggleExpand(key);
                             }}
                           >
-                            <span>{snap.comment || "-"}</span>
-                            {canManage && (
-                              <Button
-                                aria-label={`Edit comment for ${snapLabel(snap)}`}
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  setNotesTarget(snap);
+                            <TableCell className="pr-0 text-muted-foreground">
+                              {isExpanded ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronRight className="h-4 w-4" />
+                              )}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap pl-6">
+                              <span className="text-muted-foreground">
+                                {snap.backup_type.toUpperCase()}
+                              </span>{" "}
+                              <span className="font-mono font-medium">
+                                {snap.backup_id}
+                              </span>
+                            </TableCell>
+                            <TableCell>{snap.datastore}</TableCell>
+                            {!isMobile && (
+                              <TableCell className="text-muted-foreground">
+                                {nsLabel(snap.ns)}
+                              </TableCell>
+                            )}
+                            <TableCell className="whitespace-nowrap">
+                              {formatUnixTime(snap.backup_time)}
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap text-right tabular-nums">
+                              {formatBytes(snap.size)}
+                            </TableCell>
+                            <TableCell>
+                              <StateText tone={verify.tone}>
+                                {verify.text}
+                              </StateText>
+                            </TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              {cryptLabel(snap.crypt_mode)}
+                            </TableCell>
+                            <TableCell>
+                              {isProtected(snap) ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <ShieldCheck className="h-3.5 w-3.5 text-muted-foreground" />
+                                  Protected
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">
+                                  No
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">
+                              {snap.owner || "-"}
+                            </TableCell>
+                            <TableCell>
+                              <div
+                                className="flex items-center justify-end gap-0.5"
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                 }}
                               >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      </ExpandedDetailRow>
-                    )}
-                  </Fragment>
-                );
-              })}
+                                {canManage && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    title={
+                                      isProtected(snap)
+                                        ? "Unprotect"
+                                        : "Protect"
+                                    }
+                                    onClick={() => {
+                                      handleProtect(snap);
+                                    }}
+                                    disabled={protectingKey === key}
+                                    className={
+                                      protectError === key
+                                        ? "text-destructive"
+                                        : ""
+                                    }
+                                  >
+                                    {protectingKey === key ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : isProtected(snap) ? (
+                                      <ShieldOff className="h-4 w-4" />
+                                    ) : (
+                                      <ShieldCheck className="h-4 w-4" />
+                                    )}
+                                  </Button>
+                                )}
+                                {canRestore && (
+                                  <RestoreDialog
+                                    snapshot={snap}
+                                    pbsId={pbsId}
+                                  />
+                                )}
+                                {canDelete && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    title="Delete"
+                                    onClick={() => {
+                                      setDeleteTarget(snap);
+                                    }}
+                                    disabled={isProtected(snap)}
+                                  >
+                                    <Trash2 className="h-4 w-4 text-destructive" />
+                                  </Button>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                          {isExpanded && (
+                            <ExpandedDetailRow colSpan={columns}>
+                              <DefGrid>
+                                <DetailField label="Namespace">
+                                  {nsLabel(snap.ns)}
+                                </DetailField>
+                                <DetailField label="Backup time">
+                                  {formatUnixTime(snap.backup_time)}
+                                </DetailField>
+                                <DetailField label="Last seen">
+                                  <DateTime
+                                    value={snap.last_seen_at}
+                                    fallback="-"
+                                  />
+                                </DetailField>
+                                <DetailField label="Size">
+                                  {formatBytes(snap.size)}
+                                </DetailField>
+                                <DetailField label="Owner">
+                                  <span className="inline-flex flex-wrap items-baseline gap-x-2">
+                                    {snap.owner || "-"}
+                                    {canManage && (
+                                      <Button
+                                        variant="link"
+                                        size="sm"
+                                        className="h-auto p-0"
+                                        aria-label={`Change owner of ${snap.backup_type}/${snap.backup_id}`}
+                                        onClick={() => {
+                                          setGroupAction({
+                                            kind: "owner",
+                                            group,
+                                          });
+                                        }}
+                                      >
+                                        Change
+                                      </Button>
+                                    )}
+                                  </span>
+                                </DetailField>
+                                <DetailField
+                                  label={t("pbsContent.verification")}
+                                >
+                                  {verify.text}
+                                </DetailField>
+                                <DetailField label="Protected">
+                                  {isProtected(snap) ? "Yes" : "No"}
+                                </DetailField>
+                              </DefGrid>
+                              <div className="flex flex-wrap items-center gap-2 text-sm">
+                                <span className="text-muted-foreground">
+                                  Comment
+                                </span>
+                                <div
+                                  className="flex items-center gap-1"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                  }}
+                                >
+                                  <span>{snap.comment || "-"}</span>
+                                  {canManage && (
+                                    <Button
+                                      aria-label={`Edit comment for ${snapLabel(snap)}`}
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => {
+                                        setNotesTarget(snap);
+                                      }}
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            </ExpandedDetailRow>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                </Fragment>
+              ))}
             </TableBody>
           </Table>
         )}
@@ -416,21 +473,16 @@ export function SnapshotTable({
           }}
         />
       )}
-      {ownerTarget && (
-        <ChangeOwnerDialog
-          pbsId={pbsId}
-          snapshot={ownerTarget}
-          groupSize={
-            snapshots.filter((s) => pbsGroupKey(s) === pbsGroupKey(ownerTarget))
-              .length
-          }
-          serverToken={serverToken}
-          suggestions={ownerSuggestions}
-          onClose={() => {
-            setOwnerTarget(null);
-          }}
-        />
-      )}
+      <GroupDialogs
+        pbsId={pbsId}
+        action={groupAction}
+        onClose={() => {
+          setGroupAction(null);
+        }}
+        serverToken={serverToken}
+        ownerSuggestions={ownerSuggestions}
+        canManage={canManage}
+      />
       {deleteTarget && (
         <DeleteSnapshotDialog
           snapshot={deleteTarget}

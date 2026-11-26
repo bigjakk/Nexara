@@ -304,3 +304,29 @@ describe("SnapshotTable — remove a namespace", () => {
     });
   });
 });
+
+// A group's Remove is held behind the group's name, and removes it in its own
+// namespace: the same group can be in the root of the shared datastore.
+describe("SnapshotTable — remove a group", () => {
+  it("sends the group and its namespace", async () => {
+    vi.mocked(apiClient.delete).mockResolvedValue({ status: "deleted" });
+    const user = setupUser();
+    renderTable([{ ...snapshot(1700000000), ns: "ns01" }], { canDelete: true });
+    await user.click(
+      screen.getByRole("button", { name: "Actions for group vm/121" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Remove group" }),
+    );
+
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.type(dialog.getByLabelText("Type vm/121 to confirm"), "vm/121");
+    await user.click(dialog.getByRole("button", { name: "Remove group" }));
+    await waitFor(() => {
+      expect(apiClient.delete).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/pbs-1/datastores/datastore01/groups",
+        { ns: "ns01", backup_type: "vm", backup_id: "121" },
+      );
+    });
+  });
+});

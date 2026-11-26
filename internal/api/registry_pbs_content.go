@@ -108,6 +108,90 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		}),
 		Handler: h.MoveNamespace,
 	})
+
+	// A backup group, the snapshots of one guest in one namespace, is named by
+	// its type and id as a snapshot is (snapshotRefParams), the time left out:
+	// in the BODY on the DELETE, for which ResolveSource would infer the query.
+	deleteGroup := snapshotRefParams(apischema.SourceBody)
+	delete(deleteGroup, "backup_time")
+	listNS := pbsNamespaceParam(apischema.SourceAuto)
+	listNS.Description = "The namespace whose backup groups to list. Empty or omitted is the root namespace."
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/datastores/:store/groups",
+		Description: "List the backup groups of one namespace of a datastore, read live from PBS and answered in " +
+			"PBS's shape: backup-type, backup-id, last-backup (0 for a group with no snapshot, which PBS lists " +
+			"from 4.1.9), backup-count, owner and comment, the first line of its note. Requires view:backup on " +
+			"the server's cluster, or the instance-wide view:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(apischema.Properties{"ns": listNS}),
+		Handler:     h.ListBackupGroups,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   pbsBackupScope + "/datastores/:store/groups",
+		Description: "Remove a backup group, every snapshot of one guest in one namespace, named in the request " +
+			"BODY. PBS keeps the protected snapshots and refuses in its own words once it has removed the rest. " +
+			"Requires delete:backup on the server's cluster, or the instance-wide delete:backup when it is " +
+			"standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(deleteGroup),
+		Handler:     h.DeleteBackupGroup,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/datastores/:store/groups/notes",
+		Description: "Read a backup group's whole free-text note, answered as {\"comment\": \"...\"}. The group " +
+			"list carries only its first line. Requires view:backup on the server's cluster, or the " +
+			"instance-wide view:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(groupRefParams()),
+		Handler:     h.GetGroupNotes,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/datastores/:store/groups/notes",
+		Description: "Replace a backup group's whole free-text note. Requires manage:backup on the server's " +
+			"cluster, or the instance-wide manage:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters: pbsStoreParams(withParams(groupRefParams(), apischema.Properties{
+			// Required, and bounded, as a snapshot's note is: a client that
+			// forgets it cannot wipe a note by omission.
+			"comment": {
+				Type:        apischema.String,
+				MaxLength:   apischema.Ptr(4096),
+				Typetext:    "<string>",
+				Description: "The whole note to store on the group, every line. Empty clears it.",
+			},
+		})),
+		Handler: h.UpdateGroupNotes,
+	})
+	targetNS := pbsNamespaceParam(apischema.SourceAuto)
+	targetNS.Description = "The namespace it goes to. Empty or omitted is the root namespace."
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/datastores/:store/groups/move",
+		Description: "Move a backup group to another namespace of its datastore (proxmox-backup 4.1.9), as a PBS " +
+			"task answered as {\"upid\"}. Requires manage:backup on the server's cluster, or the instance-wide " +
+			"manage:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters: pbsStoreParams(withParams(groupRefParams(), apischema.Properties{
+			"target_ns": targetNS,
+			"merge_group": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Typetext: "<boolean>",
+				Description: "Whether a group of the same type and id at the target takes the snapshots; PBS " +
+					"requires one owner and later snapshots. Omitted, PBS merges.",
+			},
+		})),
+		Handler: h.MoveBackupGroup,
+	})
 }
 
 // nonRootNamespaceParam is pbsNamespaceParam required and never the root, for

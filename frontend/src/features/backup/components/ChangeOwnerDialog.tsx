@@ -14,12 +14,22 @@ import { Label } from "@/components/ui/label";
 import { useChangeBackupOwner } from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { pbsGroupKey } from "../lib/pbs-namespace";
-import type { PBSSnapshot } from "../types/backup";
+
+/** A backup group and its owner: its row, or any snapshot of it. */
+interface OwnedGroup {
+  pbs_server_id: string;
+  datastore: string;
+  /** "" is the root. */
+  ns: string;
+  backup_type: string;
+  backup_id: string;
+  owner: string;
+}
 
 interface ChangeOwnerDialogProps {
   pbsId: string;
-  /** Any snapshot of the group: the owner is the group's, not one snapshot's. */
-  snapshot: PBSSnapshot;
+  /** The group: the owner is the group's, not one snapshot's. */
+  group: OwnedGroup;
   /** How many snapshots the group holds, as the list shows them. */
   groupSize: number;
   /**
@@ -43,7 +53,7 @@ const OWNER = /^\S+@\S+$/;
  */
 export function ChangeOwnerDialog({
   pbsId,
-  snapshot,
+  group: target,
   groupSize,
   serverToken,
   suggestions,
@@ -51,9 +61,9 @@ export function ChangeOwnerDialog({
 }: ChangeOwnerDialogProps) {
   const { t } = useTranslation("backup");
   const changeMutation = useChangeBackupOwner();
-  const settle = useSaveOutcome(pbsGroupKey(snapshot));
+  const settle = useSaveOutcome(pbsGroupKey(target));
   const [owner, setOwner] = useState(() =>
-    serverToken !== undefined && serverToken !== snapshot.owner
+    serverToken !== undefined && serverToken !== target.owner
       ? serverToken
       : "",
   );
@@ -65,20 +75,20 @@ export function ChangeOwnerDialog({
   ];
   const inputId = useId();
   const listId = useId();
-  const group = `${snapshot.backup_type}/${snapshot.backup_id}`;
+  const group = `${target.backup_type}/${target.backup_id}`;
   const trimmed = owner.trim();
-  const ready = OWNER.test(trimmed) && trimmed !== snapshot.owner;
+  const ready = OWNER.test(trimmed) && trimmed !== target.owner;
 
   const handleSubmit = () => {
     if (!ready) return;
     settle(
       changeMutation.mutateAsync({
         pbsId,
-        store: snapshot.datastore,
+        store: target.datastore,
         body: {
-          ns: snapshot.ns,
-          backup_type: snapshot.backup_type,
-          backup_id: snapshot.backup_id,
+          ns: target.ns,
+          backup_type: target.backup_type,
+          backup_id: target.backup_id,
           owner: trimmed,
         },
       }),
@@ -104,16 +114,16 @@ export function ChangeOwnerDialog({
             <Trans
               t={t}
               i18nKey={
-                snapshot.ns === ""
+                target.ns === ""
                   ? "changeOwnerDialog.description"
                   : "changeOwnerDialog.descriptionInNamespace"
               }
               count={groupSize}
               values={{
                 group,
-                datastore: snapshot.datastore,
-                namespace: snapshot.ns,
-                owner: snapshot.owner || t("changeOwnerDialog.noOne"),
+                datastore: target.datastore,
+                namespace: target.ns,
+                owner: target.owner || t("changeOwnerDialog.noOne"),
               }}
               components={{
                 owner: <span className="font-medium text-foreground" />,

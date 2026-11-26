@@ -50,11 +50,20 @@ func TestPBSRemovalsAreRecordedAndDropWhatIsGone(t *testing.T) {
 			body: `{"ns":"ns01","delete_groups":true}`, action: "namespace_deleted",
 			answer: pbsRefusal(http.StatusBadRequest, protectedKept), wantStatus: http.StatusBadGateway,
 			partial: protectedKept},
+		{name: "a group removed", path: "/datastores/datastore01/groups",
+			body: `{"ns":"ns01","backup_type":"vm","backup_id":"101"}`, action: "backup_group_deleted",
+			answer:     pbsData(`{"protected-snapshots":0,"removed-groups":1,"removed-snapshots":2}`),
+			wantStatus: http.StatusOK, dropped: [][]any{{"datastore01", "ns01", "vm", "101"}}},
+		{name: "a group PBS removed in part", path: "/datastores/datastore01/groups",
+			body: `{"ns":"ns01","backup_type":"vm","backup_id":"101"}`, action: "backup_group_deleted",
+			answer: pbsRefusal(http.StatusBadRequest, protectedKept), wantStatus: http.StatusBadGateway,
+			partial: protectedKept},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newPBSHarness(t)
 			h.mount(http.MethodDelete, "/datastores/:store/namespaces", mirror, h.handler.DeleteNamespace)
+			h.mount(http.MethodDelete, "/datastores/:store/groups", mirror, h.handler.DeleteBackupGroup)
 			h.answer(http.MethodDelete, "", tt.answer)
 			h.dbtx.allow("ListPBSSnapshotsByDatastore", cached...)
 			h.dbtx.allow("DeletePBSGroupSnapshots")

@@ -217,3 +217,156 @@ func (h *BackupHandler) MoveNamespace(c fiber.Ctx, p *apischema.Params) error {
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "namespace_moved")
 	return c.JSON(fiber.Map{"upid": upid})
 }
+
+// ListBackupGroups handles GET /api/v1/pbs-servers/:pbs_id/datastores/:store/groups:
+// the backup groups of one namespace (the root when ns is left out), read live,
+// with each one's note's first line, as PBS's Content view lists them.
+func (h *BackupHandler) ListBackupGroups(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	groups, err := client.ListBackupGroups(c.Context(), p.String("store"), p.String("ns"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondItems(c, groups)
+}
+
+// DeleteBackupGroup handles DELETE /api/v1/pbs-servers/:pbs_id/datastores/:store/groups:
+// every snapshot of one group, named in the body. PBS keeps the protected ones
+// and refuses in its own words once it has removed the rest.
+func (h *BackupHandler) DeleteBackupGroup(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSPerm(c, pbsID, "delete")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	store, ns := p.String("store"), p.String("ns")
+	backupType, backupID := p.String("backup_type"), p.String("backup_id")
+	err = client.DeleteBackupGroup(c.Context(), store, ns, backupType, backupID)
+	// PBS removes every unprotected snapshot before it refuses for the
+	// protected ones: recorded as a removal, with its sentence, and still
+	// answered as its refusal. What it kept is left to the next sync.
+	sentence, partial := pbsPartialRemoval(err)
+	if err != nil && !partial {
+		return mapProxmoxError(err)
+	}
+
+	details := pbsGroupAuditDetails(store, ns, backupType, backupID)
+	if partial {
+		details["partial"] = true
+		details["error"] = sentence
+	} else {
+		h.dropCachedGroup(c.Context(), db.DeletePBSGroupSnapshotsParams{PbsServerID: pbsID, Datastore: store,
+			Ns: ns, BackupType: backupType, BackupID: backupID})
+	}
+	h.auditPBS(c, cluster, pbsID, store, "backup_group_deleted", details)
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "backup_group_deleted")
+	if partial {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(fiber.Map{"status": "deleted"})
+}
+
+// GetGroupNotes handles GET /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/notes:
+// a backup group's whole note, answered as {"comment"} as a snapshot's is.
+func (h *BackupHandler) GetGroupNotes(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	notes, err := client.GetGroupNotes(c.Context(), p.String("store"), p.String("ns"),
+		p.String("backup_type"), p.String("backup_id"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(fiber.Map{"comment": notes})
+}
+
+// UpdateGroupNotes handles PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/notes:
+// a backup group's whole note replaced.
+func (h *BackupHandler) UpdateGroupNotes(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	store, ns := p.String("store"), p.String("ns")
+	backupType, backupID := p.String("backup_type"), p.String("backup_id")
+	if err := client.UpdateGroupNotes(c.Context(), store, ns, backupType, backupID, p.String("comment")); err != nil {
+		return mapProxmoxError(err)
+	}
+
+	// The comment itself is not recorded: a note is free text.
+	h.auditPBS(c, cluster, pbsID, store, "backup_group_notes_updated", pbsGroupAuditDetails(store, ns, backupType, backupID))
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "backup_group_notes_updated")
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// MoveBackupGroup handles POST /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/move,
+// PBS's Move Group (proxmox-backup 4.1.9), a task whose UPID it answers.
+func (h *BackupHandler) MoveBackupGroup(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	store := p.String("store")
+	move := proxmox.PBSMoveGroup{
+		NS:         p.String("ns"),
+		BackupType: p.String("backup_type"),
+		BackupID:   p.String("backup_id"),
+		TargetNS:   p.String("target_ns"),
+		MergeGroup: optBoolPtr(p.OptBool("merge_group")),
+	}
+	upid, err := client.MoveBackupGroup(c.Context(), store, move)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+
+	details := pbsGroupAuditDetails(store, move.NS, move.BackupType, move.BackupID)
+	details["target_ns"] = move.TargetNS
+	details["pbs_upid"] = upid
+	h.auditPBS(c, cluster, pbsID, store, "backup_group_moved", details)
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "backup_group_moved")
+	return c.JSON(fiber.Map{"upid": upid})
+}

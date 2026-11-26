@@ -54,14 +54,16 @@ func TestListNamespacesAsksPBSForWhatTheCallerNamed(t *testing.T) {
 	}
 }
 
-// pbsContentWriteCase is one write of the Content view: the request, PBS's
+// pbsContentWriteCase is one call of the Content view: the request, PBS's
 // answer (its data, in PBS's shape), what PBS must receive (one call, or none
-// when the request is refused before it), and the audit row's action and label.
+// when the request is refused before it), the answer when it matters, and the
+// audit row's action and label ("" for a read, which writes none).
 type pbsContentWriteCase struct {
 	name, method, path, body, answer string
 	wantStatus                       int
 	wantTarget                       string
 	wantForm                         url.Values
+	wantBody                         string
 	action, label                    string
 }
 
@@ -92,7 +94,20 @@ func runPBSContentWrites(t *testing.T, mount func(*pbsUPIDHarness), cases []pbsC
 			if tt.wantForm != nil && !reflect.DeepEqual(calls[0].Form, tt.wantForm) {
 				t.Errorf("PBS was sent %v, want %v", calls[0].Form, tt.wantForm)
 			}
+			if tt.wantBody != "" {
+				var got, want any
+				if json.Unmarshal([]byte(body), &got) != nil || json.Unmarshal([]byte(tt.wantBody), &want) != nil ||
+					!reflect.DeepEqual(got, want) {
+					t.Errorf("answered %s, want %s", body, tt.wantBody)
+				}
+			}
 			audits := h.dbtx.auditInserts(t)
+			if tt.action == "" {
+				if len(audits) != 0 {
+					t.Errorf("a read wrote audit rows %+v", audits)
+				}
+				return
+			}
 			if len(audits) != 1 || audits[0].Action != tt.action || audits[0].ResourceType != "pbs_server" {
 				t.Fatalf("audit rows %+v, want one %s under the server", audits, tt.action)
 			}
@@ -155,5 +170,59 @@ func TestNamespaceWritesReachPBSAsAsked(t *testing.T) {
 			wantStatus: http.StatusOK, wantTarget: base + "/move-namespace",
 			wantForm: url.Values{"ns": {"ns01"}, "target-ns": {"ns02/ns01"}, "merge-groups": {"false"}},
 			action:   "namespace_moved", label: "datastore01/ns01"},
+	})
+}
+
+// The group calls reach PBS's own group endpoints in the group's namespace, the
+// root sending none, and the reads answer what PBS gave: the live list with
+// each group's comment, and the whole note.
+func TestBackupGroupCallsReachPBSInTheirNamespace(t *testing.T) {
+	t.Parallel()
+	mirror := apischema.Properties{
+		"store":       {Type: apischema.String},
+		"ns":          {Type: apischema.String, Optional: true},
+		"backup_type": {Type: apischema.String, Optional: true},
+		"backup_id":   {Type: apischema.String, Optional: true},
+		"comment":     {Type: apischema.String, Optional: true},
+		"target_ns":   {Type: apischema.String, Optional: true},
+		"merge_group": {Type: apischema.Boolean, Optional: true},
+	}
+	mount := func(h *pbsUPIDHarness) {
+		h.mount(http.MethodGet, "/datastores/:store/groups", mirror, h.handler.ListBackupGroups)
+		h.mount(http.MethodDelete, "/datastores/:store/groups", mirror, h.handler.DeleteBackupGroup)
+		h.mount(http.MethodGet, "/datastores/:store/groups/notes", mirror, h.handler.GetGroupNotes)
+		h.mount(http.MethodPut, "/datastores/:store/groups/notes", mirror, h.handler.UpdateGroupNotes)
+		h.mount(http.MethodPost, "/datastores/:store/groups/move", mirror, h.handler.MoveBackupGroup)
+	}
+	const base = "/api2/json/admin/datastore/datastore01"
+	const group = `{"backup-type":"vm","backup-id":"101","last-backup":1700000000,"backup-count":2,` +
+		`"owner":"alice@pbs","files":["index.json.blob"],"comment":"note01"}`
+	runPBSContentWrites(t, mount, []pbsContentWriteCase{
+		{name: "list a namespace's groups", method: http.MethodGet, path: "/datastores/datastore01/groups?ns=ns01",
+			answer: "[" + group + "]", wantStatus: http.StatusOK, wantTarget: base + "/groups?ns=ns01",
+			wantBody: `{"items":[{"backup-type":"vm","backup-id":"101","last-backup":1700000000,` +
+				`"backup-count":2,"owner":"alice@pbs","comment":"note01"}],"total":1}`},
+		{name: "list the root's groups", method: http.MethodGet, path: "/datastores/datastore01/groups",
+			answer: "[]", wantStatus: http.StatusOK, wantTarget: base + "/groups"},
+		{name: "remove a group", method: http.MethodDelete, path: "/datastores/datastore01/groups",
+			body:   `{"ns":"ns01","backup_type":"vm","backup_id":"101"}`,
+			answer: `{"protected-snapshots":0,"removed-groups":1,"removed-snapshots":2}`, wantStatus: http.StatusOK,
+			wantTarget: base + "/groups?backup-id=101&backup-type=vm&ns=ns01",
+			action:     "backup_group_deleted", label: "datastore01/ns01/vm/101"},
+		{name: "read a group's note", method: http.MethodGet,
+			path:   "/datastores/datastore01/groups/notes?ns=ns01&backup_type=vm&backup_id=101",
+			answer: `"line 1\nline 2"`, wantStatus: http.StatusOK,
+			wantTarget: base + "/group-notes?backup-id=101&backup-type=vm&ns=ns01",
+			wantBody:   `{"comment":"line 1\nline 2"}`},
+		{name: "replace a group's note", method: http.MethodPut, path: "/datastores/datastore01/groups/notes",
+			body:   `{"ns":"ns01","backup_type":"vm","backup_id":"101","comment":"line 1"}`,
+			answer: "null", wantStatus: http.StatusOK, wantTarget: base + "/group-notes",
+			wantForm: url.Values{"ns": {"ns01"}, "backup-type": {"vm"}, "backup-id": {"101"}, "notes": {"line 1"}},
+			action:   "backup_group_notes_updated", label: "datastore01/ns01/vm/101"},
+		{name: "move a root group into a namespace", method: http.MethodPost, path: "/datastores/datastore01/groups/move",
+			body:   `{"backup_type":"vm","backup_id":"101","target_ns":"ns01"}`,
+			answer: `"` + pbsUPIDSample + `"`, wantStatus: http.StatusOK, wantTarget: base + "/move-group",
+			wantForm: url.Values{"backup-type": {"vm"}, "backup-id": {"101"}, "target-ns": {"ns01"}},
+			action:   "backup_group_moved", label: "datastore01/vm/101"},
 	})
 }

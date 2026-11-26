@@ -26,6 +26,13 @@ import { DateTime } from "@/components/DateTime";
 interface PruneDialogProps {
   pbsId: string;
   store: string;
+  /**
+   * The group to prune, from its row in the Snapshots tab: the dialog opens
+   * with it, offers no other, and closes through onClose. Left out, the dialog
+   * has its own Prune button and a group to pick.
+   */
+  group?: { ns: string; backup_type: string; backup_id: string } | undefined;
+  onClose?: (() => void) | undefined;
 }
 
 function formatUnixTime(ts: number) {
@@ -79,11 +86,20 @@ type PruneBody = {
   keep_yearly: number;
 };
 
-export function PruneDialog({ pbsId, store }: PruneDialogProps) {
+export function PruneDialog({
+  pbsId,
+  store,
+  group: preset,
+  onClose,
+}: PruneDialogProps) {
   const { t } = useTranslation("backup");
-  const [open, setOpen] = useState(false);
+  const presetValue =
+    preset === undefined
+      ? ""
+      : groupValue(preset.ns, preset.backup_type, preset.backup_id);
+  const [open, setOpen] = useState(preset !== undefined);
   // groupValue of the group to prune; "" until one is picked.
-  const [group, setGroup] = useState("");
+  const [group, setGroup] = useState(presetValue);
   const [keep, setKeep] = useState(NO_KEEP);
   const [preview, setPreview] = useState<{
     sent: PruneBody;
@@ -154,8 +170,13 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
 
   const resetForm = () => {
     setPreview(null);
-    setGroup("");
+    setGroup(presetValue);
     setKeep(NO_KEEP);
+  };
+  const close = () => {
+    setOpen(false);
+    resetForm();
+    onClose?.();
   };
 
   const handlePreview = () => {
@@ -177,10 +198,7 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
     pruneMutation.mutate(
       { pbsId, store, body: { ...preview.sent, dry_run: false } },
       {
-        onSuccess: () => {
-          setOpen(false);
-          resetForm();
-        },
+        onSuccess: close,
       },
     );
   };
@@ -193,16 +211,18 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
     <Dialog
       open={open}
       onOpenChange={(v) => {
-        setOpen(v);
-        if (!v) resetForm();
+        if (v) setOpen(true);
+        else close();
       }}
     >
-      <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="gap-1.5">
-          <Scissors className="h-3.5 w-3.5" />
-          {t("pruneDialog.prune")}
-        </Button>
-      </DialogTrigger>
+      {preset === undefined && (
+        <DialogTrigger asChild>
+          <Button variant="outline" size="sm" className="gap-1.5">
+            <Scissors className="h-3.5 w-3.5" />
+            {t("pruneDialog.prune")}
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("pruneDialog.title", { store })}</DialogTitle>
@@ -216,7 +236,7 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
             <NativeSelect
               id="prune-group"
               value={group}
-              disabled={pruneMutation.isPending}
+              disabled={pruneMutation.isPending || preset !== undefined}
               onChange={(e) => {
                 changeGroup(e.target.value);
               }}
@@ -325,13 +345,7 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
           )}
         </div>
         <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => {
-              setOpen(false);
-              resetForm();
-            }}
-          >
+          <Button variant="outline" onClick={close}>
             {t("common:cancel")}
           </Button>
           {!preview && (
