@@ -281,6 +281,15 @@
     "description": "This will permanently remove <name/> and all associated backup data (snapshots, sync jobs, verify jobs, metrics). Type the server name to confirm.",
     "deletingAction": "Deleting PBS server {{name}}"
   },
+  "pbsNamespace": {
+    "root": "Root namespace",
+    "listFailed": "Could not list the namespaces; type one."
+  },
+  "pbsTaskDialog": {
+    "started": "Started",
+    "ended": "Ended",
+    "statusFailed": "Could not read the task's status."
+  },
   "veeamServerDialog": {
     "addTitle": "Add Veeam server",
     "addDescription": "Connect a Veeam Backup & Replication server by its REST API address.",

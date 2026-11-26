@@ -35,6 +35,21 @@ export function pbsWorkerId(upid: string): string {
   );
 }
 
+// widget-toolkit Utils.js parse_task_upid, which reads a PBS UPID (a task id
+// before the start) and a Proxmox VE one alike.
+const UPID_PATTERN =
+  /^UPID:([^\s:]+):([0-9A-Fa-f]{8}):([0-9A-Fa-f]{8,9}):(([0-9A-Fa-f]{8,16}):)?([0-9A-Fa-f]{8}):([^:\s]+):([^:\s]*):([^:\s]+):$/;
+
+/**
+ * When a task began, in Unix seconds, read from its UPID as PBS's GUI reads it
+ * for a job's duration (www/config/SyncView.js); undefined for anything not a
+ * UPID, such as the empty last-run-upid of a job that never ran.
+ */
+export function pbsUpidStart(upid: string): number | undefined {
+  const start = UPID_PATTERN.exec(upid)?.[6];
+  return start === undefined ? undefined : parseInt(start, 16);
+}
+
 /** The PBS task an entry records Nexara starting (details.pbs_upid), or "". */
 export function entryPbsUpid(entry: HistoryEntry): string {
   const upid = parseDetails(entry.details)["pbs_upid"];

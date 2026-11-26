@@ -26,7 +26,6 @@ import type {
   DeleteSnapshotRequest,
   GuestPVEArchives,
   PBSDatastore,
-  PBSDatastoreConfig,
   PBSDatastoreMetric,
   PBSDatastoreRRDEntry,
   PBSNodeStatusResponse,
@@ -829,17 +828,7 @@ export function usePruneDatastore() {
 
 // --- Datastore Config ---
 
-export function useDatastoreConfig(pbsId: string, store: string) {
-  return useQuery({
-    queryKey: ["pbs-servers", pbsId, "datastores", store, "config"],
-    queryFn: () =>
-      apiClient.get<PBSDatastoreConfig>(
-        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/config`,
-      ),
-    enabled: pbsId.length > 0 && store.length > 0,
-    staleTime: 120_000,
-  });
-}
+export { useDatastoreConfig } from "./pbs-datastore-queries";
 
 // --- Prune Jobs ---
 

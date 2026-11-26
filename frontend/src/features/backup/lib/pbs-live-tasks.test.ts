@@ -5,6 +5,7 @@ import {
   entryPbsUpid,
   latestTasks,
   pbsTaskOutcome,
+  pbsUpidStart,
   pbsWorkerId,
   tasksSince,
 } from "./pbs-live-tasks";
@@ -33,6 +34,16 @@ describe("pbsWorkerId", () => {
     ["UPID:pbs01:1:2:3:4:logrotate::root@pam:", ""],
   ])("reads %s as %j", (upid, want) => {
     expect(pbsWorkerId(upid)).toBe(want);
+  });
+});
+
+describe("pbsUpidStart", () => {
+  it.each([
+    [task({}).upid, 0x66f1a2b3],
+    // A job that never ran has an empty last-run-upid.
+    ["", undefined],
+  ])("reads %j as %s", (upid, want) => {
+    expect(pbsUpidStart(upid)).toBe(want);
   });
 });
 

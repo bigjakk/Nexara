@@ -74,7 +74,7 @@ function formatDuration(start: number, end?: number): string {
   return `${String(m)}m ${String(s)}s`;
 }
 
-function TaskLogPanel({ pbsId, upid }: { pbsId: string; upid: string }) {
+export function TaskLogPanel({ pbsId, upid }: { pbsId: string; upid: string }) {
   const { data, isLoading } = usePBSTaskLog(pbsId, upid);
 
   if (isLoading) {

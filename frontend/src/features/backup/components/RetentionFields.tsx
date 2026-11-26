@@ -10,6 +10,8 @@ interface RetentionFieldsProps {
   /** Prefixes the control ids, so two forms on a page never share one. */
   idPrefix?: string;
   disabled?: boolean;
+  /** Leaves out "Keep all backups": PBS's own prune options have none. */
+  hideKeepAll?: boolean;
 }
 
 /** "Keep all backups" and the six keep counts, as Proxmox's retention panel has them. */
@@ -19,30 +21,34 @@ export function RetentionFields({
   errors,
   idPrefix = "backup",
   disabled = false,
+  hideKeepAll = false,
 }: RetentionFieldsProps) {
+  const keepAll = !hideKeepAll && draft.keepAll;
   return (
     <>
-      <CheckField
-        id={`${idPrefix}-keep-all`}
-        label="Keep all backups"
-        checked={draft.keepAll}
-        disabled={disabled}
-        onCheckedChange={(keepAll) => {
-          onChange({ keepAll });
-        }}
-      />
+      {!hideKeepAll && (
+        <CheckField
+          id={`${idPrefix}-keep-all`}
+          label="Keep all backups"
+          checked={draft.keepAll}
+          disabled={disabled}
+          onCheckedChange={(checked) => {
+            onChange({ keepAll: checked });
+          }}
+        />
+      )}
       <FieldGrid className="sm:grid-cols-3">
         {RETENTION_KEYS.map(([key, word]) => (
           <Field
             key={key}
             label={`Keep ${word}`}
             htmlFor={`${idPrefix}-${key}`}
-            error={draft.keepAll ? undefined : errors?.[key]}
+            error={keepAll ? undefined : errors?.[key]}
           >
             <Input
               id={`${idPrefix}-${key}`}
               inputMode="numeric"
-              disabled={disabled || draft.keepAll}
+              disabled={disabled || keepAll}
               value={draft.keep[key]}
               onChange={(e) => {
                 onChange({ keep: { ...draft.keep, [key]: e.target.value } });

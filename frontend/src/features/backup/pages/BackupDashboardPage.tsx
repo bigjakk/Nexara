@@ -15,13 +15,13 @@ import {
   usePBSSnapshots,
   usePBSSyncJobs,
   usePBSVerifyJobs,
-  usePBSNodeStatus,
   usePBSTasks,
   useBackupCoverage,
   usePVEBackupStorages,
   useVeeamServers,
 } from "../api/backup-queries";
 import { useCanAddPBSServer } from "../hooks/useCanAddPBSServer";
+import { usePBSVersion } from "../lib/pbs-version";
 import { DatastoreOverview } from "../components/DatastoreOverview";
 import { SnapshotTable } from "../components/SnapshotTable";
 import { SyncJobTable } from "../components/SyncJobTable";
@@ -125,10 +125,7 @@ export function BackupDashboardPage() {
   const syncJobsQuery = usePBSSyncJobs(activeServerId);
   const verifyJobsQuery = usePBSVerifyJobs(activeServerId);
   const tasksQuery = usePBSTasks(activeServerId);
-  const nodeStatusQuery = usePBSNodeStatus(activeServerId);
-  const pbsVersion = nodeStatusQuery.data
-    ? `${nodeStatusQuery.data.version}.${nodeStatusQuery.data.release}`
-    : "";
+  const pbsVersion = usePBSVersion(activeServerId);
 
   const { hasPermission, hasGlobalPermission } = usePermissions();
   const canAddPBS = useCanAddPBSServer();
@@ -397,6 +394,8 @@ export function BackupDashboardPage() {
                     jobs={syncJobs}
                     pbsId={activeServerId}
                     canRun={canManageBackups}
+                    canManage={canManageBackups}
+                    canDelete={canDeleteBackups}
                   />
                 </TabsContent>
 
@@ -405,6 +404,8 @@ export function BackupDashboardPage() {
                     jobs={verifyJobs}
                     pbsId={activeServerId}
                     canRun={canManageBackups}
+                    canManage={canManageBackups}
+                    canDelete={canDeleteBackups}
                   />
                 </TabsContent>
 

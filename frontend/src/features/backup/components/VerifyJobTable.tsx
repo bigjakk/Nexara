@@ -18,6 +18,10 @@ interface VerifyJobTableProps {
   pbsId: string;
   /** Running a job takes manage:backup on the server's scope. */
   canRun: boolean;
+  /** manage:backup on the server's scope: add and edit a job. */
+  canManage: boolean;
+  /** delete:backup on the server's scope: remove a job. */
+  canDelete: boolean;
 }
 
 export function VerifyJobTable({ jobs, pbsId, canRun }: VerifyJobTableProps) {
