@@ -369,7 +369,7 @@ describe("CreateVMDialog, disk formats", () => {
     await waitFor(() => {
       expect(sent.body).toBeDefined();
     });
-    expect(sent.body?.scsi0).toMatch(/^store02:32,format=qcow2,/);
+    expect(sent.body?.scsi0).toMatch(/^store02:32,format=qcow2(,|$)/);
     expect(sent.body?.efidisk0).toBe(
       "store01:1,efitype=4m,pre-enrolled-keys=1",
     );
@@ -437,7 +437,7 @@ describe("CreateVMDialog, stores left unset", () => {
     await waitFor(() => {
       expect(sent.body).toBeDefined();
     });
-    expect(sent.body?.scsi0).toMatch(/^store01:32,/);
+    expect(sent.body?.scsi0).toMatch(/^store01:32(,|$)/);
     expect(sent.body?.efidisk0).toMatch(/^store01:1,/);
   });
 
@@ -454,7 +454,24 @@ describe("CreateVMDialog, stores left unset", () => {
     await waitFor(() => {
       expect(sent.body).toBeDefined();
     });
-    expect(sent.body?.extra?.["ide0"]).toBe("store01:32,discard=on,ssd=1");
+    expect(sent.body?.extra?.["ide0"]).toBe("store01:32");
+  });
+
+  // 09.10: the wizard's disks take Proxmox's options, on its create
+  // defaults: Backup on, and IO thread on the l26 default controller.
+  it("sends a disk with Backup unticked as backup=0, with IO thread on the OS's controller", async () => {
+    const sent = captureCreate();
+    const { user, next } = await openFilledIn();
+    for (let step = 0; step < 3; step++) await next(); // OS, System, Disks
+    await user.click(screen.getByLabelText("Backup"));
+    for (let step = 0; step < 5; step++) await next();
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.scsihw).toBe("virtio-scsi-single");
+    expect(sent.body?.scsi0).toBe("store01:32,iothread=1,backup=0");
   });
 
   // A disk added back after the last was removed took SCSI whatever the OS.

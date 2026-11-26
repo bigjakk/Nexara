@@ -59,7 +59,33 @@ import {
   osDefaults,
   isWindowsOS,
 } from "../lib/vm-config-constants";
+import {
+  AIO_MODES,
+  DRIVE_LIMITS,
+  aioNativeNeedsDirectCache,
+  buildDriveOptions,
+  driveLimitProblem,
+  driveLimitProblemText,
+  newDriveOptions,
+  type DriveLimitProblem,
+  type DriveOptions,
+} from "../lib/drive-options";
 import { filterStorageByContent } from "../lib/storage-filter";
+
+/**
+ * The SCSI controller the wizard starts on: that of the OS it starts on
+ * (l26), as Proxmox's OS panel applies the OS defaults when first drawn. The
+ * disks' IO thread default follows it.
+ */
+const INITIAL_SCSIHW = osDefaults["l26"]?.scsihw ?? "virtio-scsi-single";
+
+/** A disk's limit problem, under the field it concerns. */
+function limitError(
+  problem: DriveLimitProblem | null | undefined,
+  key: string,
+): string | undefined {
+  return problem?.field === key ? driveLimitProblemText(problem) : undefined;
+}
 
 interface CreateVMDialogProps {
   open: boolean;
@@ -73,10 +99,7 @@ interface DiskEntry {
   size: string;
   storage: string;
   format: string;
-  cache: string;
-  discard: boolean;
-  ssd: boolean;
-  iothread: boolean;
+  options: DriveOptions;
 }
 
 type Step =
@@ -247,7 +270,7 @@ export function CreateVMDialog({
   // System
   const [bios, setBios] = useState("seabios");
   const [machine, setMachine] = useState("pc");
-  const [scsihw, setScsihw] = useState("virtio-scsi-pci");
+  const [scsihw, setScsihw] = useState(INITIAL_SCSIHW);
   const [agentEnabled, setAgentEnabled] = useState(true);
   const [agentFstrim, setAgentFstrim] = useState(true);
   const [efiDisk, setEfiDisk] = useState(false);
@@ -255,21 +278,43 @@ export function CreateVMDialog({
   const [tpmEnabled, setTpmEnabled] = useState(false);
   const [tpmStorage, setTpmStorage] = useState("");
 
-  // Disks — array of disk entries
-  const [disks, setDisks] = useState<DiskEntry[]>([
+  // Disks — array of disk entries, on Proxmox's create defaults
+  const [disks, setDisks] = useState<DiskEntry[]>(() => [
     {
       id: 1,
       bus: "scsi",
       size: "32",
       storage: "",
       format: "qcow2",
-      cache: "none",
-      discard: true,
-      ssd: true,
-      iothread: true,
+      options: newDriveOptions("scsi", scsihw),
     },
   ]);
+
+  /**
+   * A disk on `bus` once the SCSI controller is `nextScsihw`: IO thread back
+   * on Proxmox's default when either moved, as its editor binds it.
+   */
+  function rebound(
+    disk: DiskEntry,
+    bus: DiskEntry["bus"],
+    nextScsihw: string,
+  ): DiskEntry {
+    if (bus === disk.bus && (bus !== "scsi" || nextScsihw === scsihw)) {
+      return disk;
+    }
+    const iothread = newDriveOptions(bus, nextScsihw).iothread;
+    return { ...disk, bus, options: { ...disk.options, iothread } };
+  }
+
+  function pickScsihw(next: string) {
+    setDisks((prev) => prev.map((d) => rebound(d, d.bus, next)));
+    setScsihw(next);
+  }
   const [nextDiskId, setNextDiskId] = useState(2);
+  // What Proxmox refuses in each disk's limits, which holds Next.
+  const diskLimitProblems = disks.map((d) =>
+    driveLimitProblem(buildDriveOptions(d.options, "", d.bus)),
+  );
 
   // VirtIO drivers ISO (Windows only)
   const [virtioDrivers, setVirtioDrivers] = useState(false);
@@ -429,22 +474,20 @@ export function CreateVMDialog({
     const defaults = osDefaults[newOstype] ?? osDefaults["other"];
     if (!defaults) return;
 
-    // Disk bus — update first disk only
-    setDisks((prev) => {
-      const first = prev[0];
-      if (!first) return prev;
-      return [{ ...first, bus: defaults.diskBus }, ...prev.slice(1)];
-    });
+    // Disk bus — update first disk only — and the SCSI controller, which the
+    // disks' IO thread default follows.
+    const nextScsihw = defaults.scsihw || "virtio-scsi-pci";
+    setDisks((prev) =>
+      prev.map((d, i) =>
+        rebound(d, i === 0 ? defaults.diskBus : d.bus, nextScsihw),
+      ),
+    );
 
     // Network model
     setNetModel(defaults.netModel);
 
     // SCSI controller
-    if (defaults.scsihw) {
-      setScsihw(defaults.scsihw);
-    } else {
-      setScsihw("virtio-scsi-pci");
-    }
+    setScsihw(nextScsihw);
 
     // BIOS
     setBios(defaults.bios);
@@ -493,26 +536,26 @@ export function CreateVMDialog({
 
   // Disk management helpers
   function addDisk() {
-    setDisks((prev) => [
-      ...prev,
-      {
-        id: nextDiskId,
-        // With none left, the bus the OS defaults (or the VirtIO ISO) give a
-        // first disk: a Windows guest without VirtIO drivers sees no SCSI disk.
-        bus:
-          prev[0]?.bus ??
-          (virtioDrivers
-            ? "scsi"
-            : ((osDefaults[ostype] ?? osDefaults["other"])?.diskBus ?? "scsi")),
-        size: "32",
-        storage: prev[0]?.storage ?? "",
-        format: "qcow2",
-        cache: "none",
-        discard: true,
-        ssd: true,
-        iothread: true,
-      },
-    ]);
+    setDisks((prev) => {
+      // With none left, the bus the OS defaults (or the VirtIO ISO) give a
+      // first disk: a Windows guest without VirtIO drivers sees no SCSI disk.
+      const bus =
+        prev[0]?.bus ??
+        (virtioDrivers
+          ? "scsi"
+          : ((osDefaults[ostype] ?? osDefaults["other"])?.diskBus ?? "scsi"));
+      return [
+        ...prev,
+        {
+          id: nextDiskId,
+          bus,
+          size: "32",
+          storage: prev[0]?.storage ?? "",
+          format: "qcow2",
+          options: newDriveOptions(bus, scsihw),
+        },
+      ];
+    });
     setNextDiskId((n) => n + 1);
   }
 
@@ -526,20 +569,18 @@ export function CreateVMDialog({
     );
   }
 
+  function updateOptions(disk: DiskEntry, changes: Partial<DriveOptions>) {
+    updateDisk(disk.id, { options: { ...disk.options, ...changes } });
+  }
+
   // Build disk string for Proxmox
   function buildDiskString(disk: DiskEntry): string {
     const store = storeOf(disk.storage);
     if (!store || !disk.size) return "";
-    const parts = [`${store}:${disk.size}`];
+    let volume = `${store}:${disk.size}`;
     const format = diskFormatToSend(diskStoreType(disk), disk.format);
-    if (format) parts.push(`format=${format}`);
-    if (disk.cache !== "none") parts.push(`cache=${disk.cache}`);
-    if (disk.discard) parts.push("discard=on");
-    if (disk.ssd && busTakes(disk.bus, "ssd")) parts.push("ssd=1");
-    if (disk.iothread && busTakes(disk.bus, "iothread")) {
-      parts.push("iothread=1");
-    }
-    return parts.join(",");
+    if (format) volume += `,format=${format}`;
+    return buildDriveOptions(disk.options, volume, disk.bus);
   }
 
   // Assign device names (e.g. scsi0, scsi1, ide0) — skipping IDE slots used by ISOs
@@ -711,7 +752,7 @@ export function CreateVMDialog({
     setIsoImage("");
     setBios("seabios");
     setMachine("pc");
-    setScsihw("virtio-scsi-pci");
+    setScsihw(INITIAL_SCSIHW);
     setAgentEnabled(true);
     setAgentFstrim(true);
     setEfiDisk(false);
@@ -725,10 +766,7 @@ export function CreateVMDialog({
         size: "32",
         storage: "",
         format: "qcow2",
-        cache: "none",
-        discard: true,
-        ssd: true,
-        iothread: true,
+        options: newDriveOptions("scsi", INITIAL_SCSIHW),
       },
     ]);
     setNextDiskId(2);
@@ -776,8 +814,9 @@ export function CreateVMDialog({
           (!tpmEnabled || storeOf(tpmStorage) !== "")
         );
       case "disks":
-        return disks.every(
-          (d) => storeOf(d.storage) !== "" && Number(d.size) > 0,
+        return (
+          disks.every((d) => storeOf(d.storage) !== "" && Number(d.size) > 0) &&
+          diskLimitProblems.every((p) => p === null)
         );
       case "cpu":
         return Number(cores) > 0;
@@ -1261,7 +1300,7 @@ export function CreateVMDialog({
                       id="vm-scsihw"
                       value={scsihw}
                       onChange={(e) => {
-                        setScsihw(e.target.value);
+                        pickScsihw(e.target.value);
                       }}
                     >
                       {scsiControllers.map((sc) => (
@@ -1420,9 +1459,12 @@ export function CreateVMDialog({
                           id={`vm-disk-bus-${String(disk.id)}`}
                           value={disk.bus}
                           onChange={(e) => {
-                            updateDisk(disk.id, {
-                              bus: e.target.value as DiskEntry["bus"],
-                            });
+                            const bus = e.target.value as DiskEntry["bus"];
+                            setDisks((prev) =>
+                              prev.map((d) =>
+                                d.id === disk.id ? rebound(d, bus, scsihw) : d,
+                              ),
+                            );
                           }}
                         >
                           {diskBusTypes.map((bt) => (
@@ -1459,11 +1501,12 @@ export function CreateVMDialog({
                       >
                         <NativeSelect
                           id={`vm-disk-cache-${String(disk.id)}`}
-                          value={disk.cache}
+                          value={disk.options.cache}
                           onChange={(e) => {
-                            updateDisk(disk.id, { cache: e.target.value });
+                            updateOptions(disk, { cache: e.target.value });
                           }}
                         >
+                          <option value="">Default</option>
                           {cacheModes.map((cm) => (
                             <option key={cm.value} value={cm.value}>
                               {cm.label}
@@ -1471,39 +1514,113 @@ export function CreateVMDialog({
                           ))}
                         </NativeSelect>
                       </Field>
-                      <Field label="Options">
+                      <Field
+                        label="Async IO"
+                        htmlFor={`vm-disk-aio-${String(disk.id)}`}
+                        warning={
+                          aioNativeNeedsDirectCache(disk.options)
+                            ? "QEMU will not start the VM with native Async IO and this cache mode: pick No cache or Direct sync."
+                            : undefined
+                        }
+                      >
+                        <NativeSelect
+                          id={`vm-disk-aio-${String(disk.id)}`}
+                          value={disk.options.aio}
+                          onChange={(e) => {
+                            updateOptions(disk, { aio: e.target.value });
+                          }}
+                        >
+                          <option value="">Default (io_uring)</option>
+                          {AIO_MODES.map((mode) => (
+                            <option key={mode} value={mode}>
+                              {mode}
+                            </option>
+                          ))}
+                        </NativeSelect>
+                      </Field>
+                      <Field label="Options" className="col-span-full">
                         <div className="flex min-h-9 flex-wrap items-center gap-x-5 gap-y-2">
+                          {(
+                            [
+                              ["discard", "TRIM", true],
+                              ["ssd", "SSD", busTakes(disk.bus, "ssd")],
+                              [
+                                "iothread",
+                                "IO thread",
+                                busTakes(disk.bus, "iothread"),
+                              ],
+                              ["ro", "Read-only", busTakes(disk.bus, "ro")],
+                            ] as const
+                          ).map(([flag, label, takes]) => (
+                            <CheckField
+                              key={flag}
+                              id={`${flag}-${String(disk.id)}`}
+                              label={label}
+                              checked={disk.options[flag] && takes}
+                              disabled={!takes}
+                              onCheckedChange={(checked) => {
+                                updateOptions(disk, { [flag]: checked });
+                              }}
+                            />
+                          ))}
                           <CheckField
-                            id={`discard-${String(disk.id)}`}
-                            label="TRIM"
-                            checked={disk.discard}
+                            id={`backup-${String(disk.id)}`}
+                            label="Backup"
+                            checked={disk.options.backup}
                             onCheckedChange={(checked) => {
-                              updateDisk(disk.id, { discard: checked });
+                              updateOptions(disk, { backup: checked });
                             }}
                           />
                           <CheckField
-                            id={`ssd-${String(disk.id)}`}
-                            label="SSD"
-                            checked={disk.ssd && busTakes(disk.bus, "ssd")}
-                            disabled={!busTakes(disk.bus, "ssd")}
+                            id={`noreplicate-${String(disk.id)}`}
+                            label="Skip replication"
+                            checked={disk.options.noReplicate}
                             onCheckedChange={(checked) => {
-                              updateDisk(disk.id, { ssd: checked });
-                            }}
-                          />
-                          <CheckField
-                            id={`io-${String(disk.id)}`}
-                            label="IO thread"
-                            checked={
-                              disk.iothread && busTakes(disk.bus, "iothread")
-                            }
-                            disabled={!busTakes(disk.bus, "iothread")}
-                            onCheckedChange={(checked) => {
-                              updateDisk(disk.id, { iothread: checked });
+                              updateOptions(disk, { noReplicate: checked });
                             }}
                           />
                         </div>
                       </Field>
                     </FieldGrid>
+                    <details className="group">
+                      <summary className="cursor-pointer text-[13px] font-medium text-muted-foreground hover:text-foreground">
+                        Bandwidth limits
+                      </summary>
+                      <FieldGrid className="mt-3">
+                        {DRIVE_LIMITS.map((limit) => (
+                          <Field
+                            key={limit.key}
+                            label={limit.label}
+                            htmlFor={`vm-disk-${limit.key}-${String(disk.id)}`}
+                            error={limitError(
+                              diskLimitProblems[idx],
+                              limit.key,
+                            )}
+                          >
+                            <Input
+                              id={`vm-disk-${limit.key}-${String(disk.id)}`}
+                              type="number"
+                              min={limit.min}
+                              step={limit.step}
+                              value={disk.options.limits[limit.key]}
+                              placeholder={
+                                limit.key.endsWith("_max")
+                                  ? "default"
+                                  : "unlimited"
+                              }
+                              onChange={(e) => {
+                                updateOptions(disk, {
+                                  limits: {
+                                    ...disk.options.limits,
+                                    [limit.key]: e.target.value,
+                                  },
+                                });
+                              }}
+                            />
+                          </Field>
+                        ))}
+                      </FieldGrid>
+                    </details>
                   </FormSection>
                 ))}
                 <div className="border-t pt-4">
@@ -1909,11 +2026,18 @@ export function CreateVMDialog({
                         {disk.size} GiB
                         {` on ${storeOf(disk.storage)}`} (
                         {diskFormatSummary(diskStoreType(disk), disk.format)})
-                        {disk.discard ? ", TRIM" : ""}
-                        {disk.ssd && busTakes(disk.bus, "ssd") ? ", SSD" : ""}
-                        {disk.iothread && busTakes(disk.bus, "iothread")
+                        {disk.options.discard ? ", TRIM" : ""}
+                        {disk.options.ssd && busTakes(disk.bus, "ssd")
+                          ? ", SSD"
+                          : ""}
+                        {disk.options.iothread && busTakes(disk.bus, "iothread")
                           ? ", IO thread"
                           : ""}
+                        {disk.options.ro && busTakes(disk.bus, "ro")
+                          ? ", read-only"
+                          : ""}
+                        {disk.options.backup ? "" : ", not in backups"}
+                        {disk.options.noReplicate ? ", skips replication" : ""}
                       </PropertyRow>
                     ))}
                   </PropertyList>
