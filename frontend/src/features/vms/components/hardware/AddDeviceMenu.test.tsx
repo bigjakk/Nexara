@@ -1176,6 +1176,49 @@ describe("AddPCIDialog", () => {
     expect(ack(dialog)).not.toBeChecked();
     expect(await button(dialog, "Add")).toBeDisabled();
   });
+
+  // 09.12 (d): Add never wrote mdev. Proxmox's PCI dialog lists the mediated
+  // device types of a mapping set to provide them, and writes the one picked.
+  it("lists an mdev mapping's types and sends the one picked", async () => {
+    const vgpu = pciMapping("vgpu01", [
+      "id=1234:0004,iommugroup=7,node=pve-01,path=0000:04:00.0",
+    ]);
+    pciMappingList = [...pciMappings, { ...vgpu, mdev: true }];
+    const mdevUrl = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/hardware/pci/vgpu01/mdev`;
+    mockedList.mockImplementation((path: string) => {
+      if (path === PCI.listUrl) return Promise.resolve(pciMappingList);
+      if (path === mdevUrl) {
+        return Promise.resolve([
+          {
+            type: "nvidia-63",
+            available: 4,
+            description: "",
+            name: "GRID P4-1Q",
+          },
+        ]);
+      }
+      return Promise.reject(new Error(`unexpected list ${path}`));
+    });
+    const { user, onAdd, dialog } = await start(PCI);
+
+    await user.click(radio(dialog, /mapped device/i));
+    await user.selectOptions(
+      await within(dialog).findByLabelText("Mapping"),
+      "vgpu01",
+    );
+    const mdev = within(dialog).getByLabelText("MDev type");
+    await user.selectOptions(
+      mdev,
+      await within(mdev).findByRole("option", {
+        name: "GRID P4-1Q (nvidia-63), 4 available",
+      }),
+    );
+    await user.click(await button(dialog, "Add"));
+    expect(onAdd).toHaveBeenCalledWith(
+      "hostpci0",
+      "mapping=vgpu01,mdev=nvidia-63",
+    );
+  });
 });
 
 // 09.12: EFI Add had no Format and offered 2m; and on SeaBIOS it warns, as

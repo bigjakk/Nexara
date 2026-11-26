@@ -1100,6 +1100,20 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 			Handler:     r.handler,
 		})
 	}
+	// Beside the device list: one device's mediated device types, for the PCI
+	// dialog's MDev Type.
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/nodes/:node_name/hardware/pci/:id/mdev",
+		Description: "List the mediated device types a PCI device offers on a node, by its address or by the " +
+			"PCI mapping that passes it through, as Proxmox's PCI dialog lists them for MDev Type: type, " +
+			"available (instances still free), description and, where the driver gives one, name. For an " +
+			"address Proxmox wants Sys.Audit on / for the cluster's token, for a mapping Mapping.Use on it.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters:  nodeParams(apischema.Properties{"id": pciMdevSourceParam}),
+		Handler:     h.ListNodePCIMdevTypes,
+	})
 	registerResourceMappingEndpoints(reg, h, mappingUsageLimiter)
 
 	// ── Resource pools ────────────────────────────────────────────────
@@ -1132,6 +1146,21 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Parameters: clusterParams(nil),
 		Handler:    h.GetNextVMID,
 	})
+}
+
+// pciMdevSourceParam is what a PCI device's mdev types are listed for, as
+// Proxmox's {pci-id-or-mapping} (pve-manager API2/Hardware/PCI.pm): a PCI
+// address, its domain optional, or a mapping's id (pve-configid-existing's
+// shape). The SPA percent-encodes an address's colons, which reach the handler
+// encoded (see upidParam), so ":" is taken in either spelling; the handler
+// decodes it and proxmox.ListNodePCIMdevTypes checks the result again.
+var pciMdevSourceParam = apischema.Property{
+	Type: apischema.String,
+	Pattern: `^(?:(?:[0-9a-fA-F]{4}(?::|%3[Aa]))?[0-9a-fA-F]{2}(?::|%3[Aa])[0-9a-fA-F]{2}\.[0-9a-fA-F]` +
+		`|[A-Za-z][A-Za-z0-9_-]*)$`,
+	MaxLength:   apischema.Ptr(128),
+	Typetext:    "<PCI address>|<mapping id>",
+	Description: "A PCI address (0000:01:00.0) or the id of a PCI mapping.",
 }
 
 // upidParam is a Proxmox task id as it arrives in a URL.

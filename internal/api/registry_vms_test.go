@@ -392,7 +392,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 // later migration adding its own routes cannot make this number drift
 // without saying so: a single total would be a number anyone could raise
 // to make the test pass again.
-const vmRouteCount = 50
+const vmRouteCount = 51
 
 // registryDomainRouteCounts names every migrated domain and how many
 // routes it declares, keyed by the function that declares them.
@@ -1509,6 +1509,35 @@ func TestVMPendingAnswersProxmoxsRows(t *testing.T) {
 	status, body := sendAs(t, app, http.MethodGet, target, "")
 	if want := `{"items":[` + rows + `],"total":5}`; status != http.StatusOK || strings.TrimSpace(string(body)) != want {
 		t.Errorf("answered %d %s, want 200 %s", status, body, want)
+	}
+}
+
+// GET …/hardware/pci/:id/mdev answers Proxmox's mdevscan list for a mapping,
+// and for a PCI address whose colons the SPA percent-encodes, decoded before
+// it reaches Proxmox's path.
+func TestNodePCIMdevTypesAnswerProxmoxsList(t *testing.T) {
+	t.Parallel()
+	const types = `[{"type":"nvidia-63","available":4,"description":"num_heads=4","name":"GRID P4-1Q"}]`
+	for _, tt := range []struct{ name, id, proxmoxPath string }{
+		{"a mapping", "gpu01", "/nodes/pve-01/hardware/pci/gpu01/mdev"},
+		{"a PCI address", "0000%3A04%3A00.0", "/nodes/pve-01/hardware/pci/0000:04:00.0/mdev"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{"GET " + tt.proxmoxPath: `{"data":` + types + `}`}}
+			path := clusterScope + "/nodes/:node_name/hardware/pci/:id/mdev"
+			app, _ := newPVEAppAs(t, stub.pve(), grantsOf("view:node"), fiber.MethodGet, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewVMHandler(q, backupRunEncKey, nil).ListNodePCIMdevTypes
+				})
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":node_name", "pve-01", ":id", tt.id).
+				Replace(path)
+			status, body := sendAs(t, app, http.MethodGet, target, "")
+			if want := `{"items":` + types + `,"total":1}`; status != http.StatusOK ||
+				strings.TrimSpace(string(body)) != want {
+				t.Errorf("answered %d %s, want 200 %s", status, body, want)
+			}
+		})
 	}
 }
 

@@ -2338,6 +2338,34 @@ func (h *VMHandler) ListNodePCIDevices(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, devices)
 }
 
+// ListNodePCIMdevTypes handles GET
+// /api/v1/clusters/:cluster_id/nodes/:node_name/hardware/pci/:id/mdev: the
+// mediated device types of a PCI device or mapping on the node, for the PCI
+// dialog's MDev Type. A PCI address arrives with its colons percent-encoded
+// (the path keeps reserved escapes; see upidParam), so it is decoded first.
+func (h *VMHandler) ListNodePCIMdevTypes(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	source, err := url.PathUnescape(p.String("id"))
+	if err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, "id is not a PCI address or mapping id")
+	}
+
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+
+	types, err := pxClient.ListNodePCIMdevTypes(c.Context(), p.String("node_name"), source)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+
+	return RespondItems(c, types)
+}
+
 // SetVMPool handles PUT /api/v1/clusters/:cluster_id/vms/:vm_id/pool.
 // Moves a VM/CT into a pool (or removes from current pool if pool is empty).
 func (h *VMHandler) SetVMPool(c fiber.Ctx, p *apischema.Params) error {

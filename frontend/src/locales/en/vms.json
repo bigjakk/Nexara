@@ -602,6 +602,10 @@
     "limitBesideTotal": "Proxmox refuses {{key}} beside the disk's total limit, {{other}}."
   },
   "addDeviceMenu": {
+    "mdevType": "MDev type",
+    "mdevNone": "None",
+    "mdevTypeAvailable": "{{name}}, {{count}} available",
+    "couldNotListMdevTypes": "Could not list the MDev types: {{reason}}",
     "addDevice": "Add device",
     "apply": "Apply",
     "format": "Format",

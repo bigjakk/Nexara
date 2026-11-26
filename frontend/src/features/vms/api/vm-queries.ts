@@ -1269,6 +1269,47 @@ export function useNodePCIDevices(clusterId: string, nodeName: string) {
   });
 }
 
+/**
+ * A mediated device type a PCI device offers (GET …/hardware/pci/:id/mdev):
+ * how many instances of it are still free, the driver's description, and a
+ * name where the driver gives one.
+ */
+export interface NodePCIMdevType {
+  type: string;
+  available: number;
+  description: string;
+  name?: string;
+}
+
+/**
+ * The mdev types of `source` on the node, a PCI address or a PCI mapping's id,
+ * as Proxmox's PCI dialog lists them for MDev Type. Not asked while empty.
+ */
+export function useNodePCIMdevTypes(
+  clusterId: string,
+  nodeName: string,
+  source: string,
+) {
+  return useQuery({
+    queryKey: [
+      "clusters",
+      clusterId,
+      "nodes",
+      nodeName,
+      "hardware",
+      "pci",
+      source,
+      "mdev",
+    ],
+    queryFn: () =>
+      apiClient.list<NodePCIMdevType>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/hardware/pci/${source}/mdev`,
+      ),
+    enabled: clusterId.length > 0 && nodeName.length > 0 && source.length > 0,
+    staleTime: 30_000,
+  });
+}
+
 export function useSetVMPool(clusterId: string, vmId: string) {
   const qc = useQueryClient();
   return useMutation({

@@ -59,7 +59,12 @@ import {
   parseVirtioFS,
   rngFields,
 } from "../../lib/vm-config-parsers";
-import type { NodeUSBDevice, NodePCIDevice } from "../../api/vm-queries";
+import {
+  useNodePCIMdevTypes,
+  type NodePCIDevice,
+  type NodePCIMdevType,
+  type NodeUSBDevice,
+} from "../../api/vm-queries";
 import {
   useCreatePCIMapping,
   useCreateUSBMapping,
@@ -1249,6 +1254,31 @@ export function AddPCIDialog({
   }
 
   const selectedMapping = mappings.find((m) => m.id === mappingId);
+  // MDev Type, as Proxmox's PCI dialog offers it: for a mapping set to provide
+  // mediated devices, or a single device that can, listed by Proxmox for that
+  // mapping or address. A type is the device's: another pick starts over.
+  const mdevSource =
+    mode === "mapped"
+      ? selectedMapping?.mdev === true
+        ? selectedMapping.id
+        : ""
+      : expected?.mdev === true && /\.[0-9a-f]$/i.test(pickedPath)
+        ? pickedPath
+        : "";
+  const mdevTypes = useNodePCIMdevTypes(clusterId, nodeName, mdevSource);
+  const [mdevPick, setMdevPick] = useState({
+    source: editing?.mapping ?? "",
+    type: editing?.mdev ?? "",
+  });
+  // An edit of a mapping without the flag keeps the type it has.
+  const mdev =
+    mdevSource !== ""
+      ? mdevPick.source === mdevSource
+        ? mdevPick.type
+        : ""
+      : editing && mode === "mapped" && mappingId === editing.mapping
+        ? editing.mdev
+        : "";
   const slotsFull = !edit && idx < 0;
   const createDenied = needsCreate && !canCreateMapping;
 
@@ -1328,7 +1358,7 @@ export function AddPCIDialog({
           xvga,
           // An MDev type is the picked device's: Proxmox's editor drops it
           // with another mapping, and a stale one fails the VM's start.
-          mdev: editing && id === editing.mapping ? editing.mdev : "",
+          mdev,
           romfile: "",
           vendorId: ids["vendorId"] ?? "",
           deviceId: ids["deviceId"] ?? "",
@@ -1526,6 +1556,41 @@ export function AddPCIDialog({
               {describeError(createMapping.error) ||
                 t("addDeviceMenu.couldNotCreateTheMapping")}
             </p>
+          )}
+
+          {mdevSource !== "" && (
+            <div className="space-y-1">
+              <Label htmlFor="add-pci-mdev" className="text-xs">
+                {t("addDeviceMenu.mdevType")}
+              </Label>
+              <select
+                id="add-pci-mdev"
+                className={selectClass}
+                value={mdev}
+                disabled={busy}
+                onChange={(e) => {
+                  setMdevPick({ source: mdevSource, type: e.target.value });
+                }}
+              >
+                <option value="">{t("addDeviceMenu.mdevNone")}</option>
+                {mdev !== "" &&
+                  !(mdevTypes.data ?? []).some((m) => m.type === mdev) && (
+                    <option value={mdev}>{mdev}</option>
+                  )}
+                {(mdevTypes.data ?? []).map((m) => (
+                  <option key={m.type} value={m.type}>
+                    {mdevTypeLabel(m)}
+                  </option>
+                ))}
+              </select>
+              {mdevTypes.isError && (
+                <p className="text-xs text-destructive">
+                  {t("addDeviceMenu.couldNotListMdevTypes", {
+                    reason: describeError(mdevTypes.error),
+                  })}
+                </p>
+              )}
+            </div>
           )}
 
           <div className="flex flex-wrap items-center gap-4">
@@ -1963,6 +2028,18 @@ export function AddVirtioFSDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * An MDev type as Proxmox's selector shows it: its name and type, and how many
+ * are still free.
+ */
+function mdevTypeLabel(m: NodePCIMdevType): string {
+  const name = m.name ? `${m.name} (${m.type})` : m.type;
+  return i18n.t("vms:addDeviceMenu.mdevTypeAvailable", {
+    name,
+    count: m.available,
+  });
 }
 
 // ---------------------------------------------------------------------------

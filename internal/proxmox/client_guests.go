@@ -1829,3 +1829,38 @@ func (c *Client) SetContainerConfig(ctx context.Context, node string, vmid int, 
 	}
 	return nil
 }
+
+// NodePCIMdevType is one mediated device type a PCI device offers, from GET
+// /nodes/{node}/hardware/pci/{pci-id-or-mapping}/mdev (pve-manager
+// API2/Hardware/PCI.pm, mdevscan): the type a VM's hostpciN names in mdev=,
+// how many instances of it are still free, the driver's description, and a
+// name where the driver gives one. The VM PCI dialog's MDev Type lists them.
+type NodePCIMdevType struct {
+	Type        string  `json:"type"`
+	Available   FlexInt `json:"available"`
+	Description string  `json:"description"`
+	Name        string  `json:"name,omitempty"`
+}
+
+// pciMdevSourceRe is what mdevscan lists types for, as its handler tells the
+// two apart: a PCI address, the domain optional, or a resource mapping's id.
+var pciMdevSourceRe = regexp.MustCompile(
+	`^(?:(?:[0-9a-fA-F]{4}:)?[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]|[A-Za-z][A-Za-z0-9_-]*)$`)
+
+// ListNodePCIMdevTypes returns the mediated device types of a PCI device on
+// node, named by its address or by the PCI mapping that passes it through. A
+// mapping's are those of its devices on that node, each type once.
+func (c *Client) ListNodePCIMdevTypes(ctx context.Context, node, pciIDOrMapping string) ([]NodePCIMdevType, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	if !pciMdevSourceRe.MatchString(pciIDOrMapping) {
+		return nil, fmt.Errorf("%w: %q is neither a PCI address nor a mapping id", ErrInvalidInput, pciIDOrMapping)
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/hardware/pci/" + url.PathEscape(pciIDOrMapping) + "/mdev"
+	var types []NodePCIMdevType
+	if err := c.do(ctx, path, &types); err != nil {
+		return nil, fmt.Errorf("list mdev types of %s on %s: %w", pciIDOrMapping, node, err)
+	}
+	return types, nil
+}
