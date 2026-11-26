@@ -73,12 +73,19 @@ func (c *PBSClient) GetBackupGroups(ctx context.Context, store string) ([]PBSBac
 	return groups, nil
 }
 
-// GetSnapshots returns all snapshots for a datastore.
-func (c *PBSClient) GetSnapshots(ctx context.Context, store string) ([]PBSSnapshot, error) {
+// GetSnapshots returns the snapshots of one namespace of a datastore, ns ""
+// being the root. PBS lists one namespace per call, none below it
+// (proxmox-backup src/api2/admin/datastore.rs list_snapshots).
+func (c *PBSClient) GetSnapshots(ctx context.Context, store, ns string) ([]PBSSnapshot, error) {
 	if store == "" {
 		return nil, fmt.Errorf("store name is required")
 	}
+	q := url.Values{}
+	setNS(q, ns)
 	path := "/admin/datastore/" + url.PathEscape(store) + "/snapshots"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
 	var snaps []PBSSnapshot
 	if err := c.do(ctx, path, &snaps); err != nil {
 		return nil, fmt.Errorf("get snapshots on %s: %w", store, err)

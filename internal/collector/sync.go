@@ -303,7 +303,8 @@ type vmExtraFields struct {
 type PBSProxmoxClient interface {
 	GetDatastores(ctx context.Context) ([]proxmox.PBSDatastore, error)
 	GetDatastoreStatus(ctx context.Context) ([]proxmox.PBSDatastoreStatus, error)
-	GetSnapshots(ctx context.Context, store string) ([]proxmox.PBSSnapshot, error)
+	ListNamespaces(ctx context.Context, store, parent string, maxDepth *int) ([]proxmox.PBSNamespace, error)
+	GetSnapshots(ctx context.Context, store, ns string) ([]proxmox.PBSSnapshot, error)
 	GetSyncJobs(ctx context.Context) ([]proxmox.PBSSyncJob, error)
 	GetVerifyJobs(ctx context.Context) ([]proxmox.PBSVerifyJob, error)
 }
@@ -312,9 +313,17 @@ type PBSProxmoxClient interface {
 // prune to keep (DeleteStalePBSSnapshots).
 type pbsSnapshotKey struct {
 	Datastore  string `json:"datastore"`
+	NS         string `json:"ns"`
 	BackupType string `json:"backup_type"`
 	BackupID   string `json:"backup_id"`
 	BackupTime int64  `json:"backup_time"`
+}
+
+// pbsNamespaceKey names a namespace whose snapshots could not be listed, for
+// the prune to spare (DeleteStalePBSSnapshots).
+type pbsNamespaceKey struct {
+	Datastore string `json:"datastore"`
+	NS        string `json:"ns"`
 }
 
 // PBSClientFactory creates a PBSProxmoxClient from server credentials.
@@ -1785,60 +1794,82 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 		}
 	}
 
-	// Sync snapshots per datastore, after the jobs: a large datastore's listing
-	// is the slow read, and one that runs into the server's deadline must not
-	// cost the jobs their sync. They are pruned below only after the
-	// datastores were listed, and only what a listing lacked: a snapshot a
-	// listing showed but failed to write is kept, and a datastore whose
-	// snapshots could not be listed keeps its rows for a day past the last
-	// listing that refreshed them (DeleteStalePBSSnapshots). Before this, a PBS
-	// unreachable for longer than the grace lost every snapshot row, and a
-	// datastore that did not answer lost its own.
+	// Sync snapshots per datastore and namespace, after the jobs: a large
+	// datastore's listing is the slow read, and one that runs into the
+	// server's deadline must not cost the jobs their sync. PBS lists one
+	// namespace a call, so a datastore's namespaces are listed first, then
+	// each one's snapshots. They are pruned below only after the datastores
+	// were listed, and only what a listing lacked: a snapshot a listing showed
+	// but failed to write is kept, and a namespace whose snapshots could not
+	// be listed keeps its rows for a day past the last listing that refreshed
+	// them (DeleteStalePBSSnapshots). A datastore whose namespaces could not
+	// be listed (a PBS before 2.2 has none) is read in its root namespace, as
+	// it was before namespaces were read, and keeps the rows of the others
+	// alike. Before this, a PBS unreachable for longer than the grace lost
+	// every snapshot row, and a datastore that did not answer lost its own.
 	datastores, err := client.GetDatastores(ctx)
 	if unreachable("failed to get PBS datastores", err) {
 		return nil, fmt.Errorf("sync PBS %s: %w", server.ID, err)
 	}
 	datastoresListed := err == nil
-	var unlistable []string
+	unlistable := []pbsNamespaceKey{}
+	var namespacesUnlisted []string
 	kept := []pbsSnapshotKey{}
 	if err == nil {
 		s.logger.Debug("PBS datastores", "pbs_id", server.ID, "count", len(datastores))
 		for _, ds := range datastores {
-			snaps, err := client.GetSnapshots(ctx, ds.Name)
-			if err != nil {
-				s.logger.Warn("failed to get PBS snapshots",
-					"pbs_id", server.ID,
-					"datastore", ds.Name,
-					"error", err,
-				)
-				unlistable = append(unlistable, ds.Name)
-				continue
-			}
-			s.logger.Debug("PBS snapshots", "pbs_id", server.ID, "datastore", ds.Name, "count", len(snaps))
-			for _, snap := range snaps {
-				verified := false
-				if snap.Verification != nil && snap.Verification.State == "ok" {
-					verified = true
+			namespaces := []string{""}
+			if listed, err := client.ListNamespaces(ctx, ds.Name, "", nil); err != nil {
+				level := slog.LevelWarn
+				if errors.Is(err, proxmox.ErrNotFound) { // a PBS before 2.2
+					level = slog.LevelDebug
 				}
-				_, uErr := s.queries.UpsertPBSSnapshot(ctx, db.UpsertPBSSnapshotParams{
-					PbsServerID: server.ID,
-					Datastore:   ds.Name,
-					BackupType:  snap.BackupType,
-					BackupID:    snap.BackupID,
-					BackupTime:  snap.BackupTime,
-					Size:        snap.Size,
-					Verified:    verified,
-					Protected:   snap.Protected,
-					Comment:     snap.Comment,
-					Owner:       snap.Owner,
-				})
-				if uErr != nil {
-					s.logger.Warn("failed to upsert PBS snapshot",
+				s.logger.Log(ctx, level, "failed to list PBS namespaces; reading the root namespace only",
+					"pbs_id", server.ID, "datastore", ds.Name, "error", err)
+				namespacesUnlisted = append(namespacesUnlisted, ds.Name)
+			} else {
+				namespaces = namespaces[:0]
+				for _, n := range listed {
+					namespaces = append(namespaces, n.NS)
+				}
+			}
+			for _, ns := range namespaces {
+				snaps, err := client.GetSnapshots(ctx, ds.Name, ns)
+				if err != nil {
+					s.logger.Warn("failed to get PBS snapshots",
 						"pbs_id", server.ID,
-						"error", uErr,
+						"datastore", ds.Name,
+						"ns", ns,
+						"error", err,
 					)
-					kept = append(kept, pbsSnapshotKey{Datastore: ds.Name, BackupType: snap.BackupType,
-						BackupID: snap.BackupID, BackupTime: snap.BackupTime})
+					unlistable = append(unlistable, pbsNamespaceKey{Datastore: ds.Name, NS: ns})
+					continue
+				}
+				s.logger.Debug("PBS snapshots", "pbs_id", server.ID, "datastore", ds.Name, "ns", ns, "count", len(snaps))
+				for _, snap := range snaps {
+					_, uErr := s.queries.UpsertPBSSnapshot(ctx, db.UpsertPBSSnapshotParams{
+						PbsServerID: server.ID,
+						Datastore:   ds.Name,
+						Ns:          ns,
+						BackupType:  snap.BackupType,
+						BackupID:    snap.BackupID,
+						BackupTime:  snap.BackupTime,
+						Size:        snap.Size,
+						Verified:    snap.VerifyState() == "ok",
+						VerifyState: snap.VerifyState(),
+						CryptMode:   snap.CryptMode(),
+						Protected:   snap.Protected,
+						Comment:     snap.Comment,
+						Owner:       snap.Owner,
+					})
+					if uErr != nil {
+						s.logger.Warn("failed to upsert PBS snapshot",
+							"pbs_id", server.ID,
+							"error", uErr,
+						)
+						kept = append(kept, pbsSnapshotKey{Datastore: ds.Name, NS: ns, BackupType: snap.BackupType,
+							BackupID: snap.BackupID, BackupTime: snap.BackupTime})
+					}
 				}
 			}
 		}
@@ -1857,11 +1888,13 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 	// Prune stale inventory.
 	if datastoresListed {
 		keptJSON, _ := json.Marshal(kept)
+		unlistableJSON, _ := json.Marshal(unlistable)
 		if err := s.queries.DeleteStalePBSSnapshots(ctx, db.DeleteStalePBSSnapshotsParams{
-			PbsServerID:  server.ID,
-			GraceSeconds: int32(staleInventoryGrace.Seconds()),
-			Kept:         keptJSON,
-			Unlistable:   unlistable,
+			PbsServerID:        server.ID,
+			GraceSeconds:       int32(staleInventoryGrace.Seconds()),
+			Kept:               keptJSON,
+			Unlistable:         unlistableJSON,
+			NamespacesUnlisted: namespacesUnlisted,
 		}); err != nil {
 			s.logger.Warn("failed to prune stale PBS snapshots", "pbs_id", server.ID, "error", err)
 		}

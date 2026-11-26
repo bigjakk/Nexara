@@ -17,6 +17,7 @@ const deletePBSSnapshot = `-- name: DeletePBSSnapshot :exec
 DELETE FROM pbs_snapshots
 WHERE pbs_server_id = $1
   AND datastore = $2
+  AND ns = ''
   AND backup_type = $3
   AND backup_id = $4
   AND backup_time = $5
@@ -32,7 +33,8 @@ type DeletePBSSnapshotParams struct {
 
 // A snapshot a delete just removed on the PBS, taken out of what the last sync
 // stored too, so the lists stop offering it before the next sync prunes it (a
-// second delete of it fails on the PBS).
+// second delete of it fails on the PBS). The delete names no namespace yet, so
+// it removed the root namespace's.
 func (q *Queries) DeletePBSSnapshot(ctx context.Context, arg DeletePBSSnapshotParams) error {
 	_, err := q.db.Exec(ctx, deletePBSSnapshot,
 		arg.PbsServerID,
@@ -51,36 +53,45 @@ WHERE s.pbs_server_id = $1
   AND NOT EXISTS (
       SELECT 1
       FROM jsonb_to_recordset(COALESCE($3::jsonb, '[]'))
-           AS k(datastore text, backup_type text, backup_id text, backup_time bigint)
-      WHERE k.datastore = s.datastore AND k.backup_type = s.backup_type
+           AS k(datastore text, ns text, backup_type text, backup_id text, backup_time bigint)
+      WHERE k.datastore = s.datastore AND k.ns = s.ns AND k.backup_type = s.backup_type
         AND k.backup_id = s.backup_id AND k.backup_time = s.backup_time)
-  AND (s.datastore <> ALL(COALESCE($4::text[], '{}'))
-       OR s.last_seen_at < now() - interval '24 hours')
+  AND (s.last_seen_at < now() - interval '24 hours'
+       OR NOT (EXISTS (SELECT 1
+                       FROM jsonb_to_recordset(COALESCE($4::jsonb, '[]'))
+                            AS u(datastore text, ns text)
+                       WHERE u.datastore = s.datastore AND u.ns = s.ns)
+               OR (s.ns <> '' AND s.datastore = ANY(COALESCE($5::text[], '{}')))))
 `
 
 type DeleteStalePBSSnapshotsParams struct {
-	PbsServerID  uuid.UUID       `json:"pbs_server_id"`
-	GraceSeconds int32           `json:"grace_seconds"`
-	Kept         json.RawMessage `json:"kept"`
-	Unlistable   []string        `json:"unlistable"`
+	PbsServerID        uuid.UUID       `json:"pbs_server_id"`
+	GraceSeconds       int32           `json:"grace_seconds"`
+	Kept               json.RawMessage `json:"kept"`
+	Unlistable         json.RawMessage `json:"unlistable"`
+	NamespacesUnlisted []string        `json:"namespaces_unlisted"`
 }
 
 // Grace-windowed, DB-clock prune (mirrors DeleteStaleVMsForNodes in vms.sql):
 // a momentary non-observation no longer churns PBS inventory rows, and the
 // cutoff is driven from now() so the app and DB clocks aren't mixed. The
 // caller runs it only after the server's datastores were listed. A snapshot
-// a listing showed but failed to write is kept (kept: its datastore, type, id
-// and time), so in a datastore that was listed only what the listing lacked
-// goes, whatever failed to write; a datastore whose snapshots could not be
-// listed (unlistable) keeps its rows, which nothing refreshed, for a day past
-// the last listing that refreshed them, not for ever. A datastore the PBS no
-// longer lists loses its snapshots. NULL lists spare nothing.
+// a listing showed but failed to write is kept (kept: its datastore, ns, type,
+// id and time), so in a namespace that was listed only what the listing
+// lacked goes, whatever failed to write. A namespace whose snapshots could
+// not be listed (unlistable: its datastore and ns), and every namespace below
+// the root of a datastore whose namespaces could not be listed
+// (namespaces_unlisted: the datastores), keeps its rows, which nothing
+// refreshed, for a day past the last listing that refreshed them, not for
+// ever. A datastore or namespace the PBS no longer lists loses its snapshots.
+// NULL lists spare nothing.
 func (q *Queries) DeleteStalePBSSnapshots(ctx context.Context, arg DeleteStalePBSSnapshotsParams) error {
 	_, err := q.db.Exec(ctx, deleteStalePBSSnapshots,
 		arg.PbsServerID,
 		arg.GraceSeconds,
 		arg.Kept,
 		arg.Unlistable,
+		arg.NamespacesUnlisted,
 	)
 	return err
 }
@@ -243,7 +254,7 @@ func (q *Queries) GetPBSDatastoreMetricsHistory(ctx context.Context, arg GetPBSD
 }
 
 const listPBSSnapshotsByBackupID = `-- name: ListPBSSnapshotsByBackupID :many
-SELECT id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at FROM pbs_snapshots
+SELECT id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at, ns, verify_state, crypt_mode FROM pbs_snapshots
 WHERE backup_id = $1
 ORDER BY backup_time DESC
 `
@@ -272,6 +283,9 @@ func (q *Queries) ListPBSSnapshotsByBackupID(ctx context.Context, backupID strin
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Ns,
+			&i.VerifyState,
+			&i.CryptMode,
 		); err != nil {
 			return nil, err
 		}
@@ -284,7 +298,7 @@ func (q *Queries) ListPBSSnapshotsByBackupID(ctx context.Context, backupID strin
 }
 
 const listPBSSnapshotsByDatastore = `-- name: ListPBSSnapshotsByDatastore :many
-SELECT id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at FROM pbs_snapshots
+SELECT id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at, ns, verify_state, crypt_mode FROM pbs_snapshots
 WHERE pbs_server_id = $1 AND datastore = $2
 ORDER BY backup_time DESC
 `
@@ -318,6 +332,9 @@ func (q *Queries) ListPBSSnapshotsByDatastore(ctx context.Context, arg ListPBSSn
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Ns,
+			&i.VerifyState,
+			&i.CryptMode,
 		); err != nil {
 			return nil, err
 		}
@@ -330,7 +347,7 @@ func (q *Queries) ListPBSSnapshotsByDatastore(ctx context.Context, arg ListPBSSn
 }
 
 const listPBSSnapshotsByServer = `-- name: ListPBSSnapshotsByServer :many
-SELECT id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at FROM pbs_snapshots
+SELECT id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at, ns, verify_state, crypt_mode FROM pbs_snapshots
 WHERE pbs_server_id = $1
 ORDER BY backup_time DESC
 `
@@ -359,6 +376,9 @@ func (q *Queries) ListPBSSnapshotsByServer(ctx context.Context, pbsServerID uuid
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Ns,
+			&i.VerifyState,
+			&i.CryptMode,
 		); err != nil {
 			return nil, err
 		}
@@ -371,7 +391,7 @@ func (q *Queries) ListPBSSnapshotsByServer(ctx context.Context, pbsServerID uuid
 }
 
 const listPBSSyncJobsByServer = `-- name: ListPBSSyncJobsByServer :many
-SELECT id, pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run, comment, last_seen_at, created_at, updated_at FROM pbs_sync_jobs
+SELECT id, pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run, comment, last_seen_at, created_at, updated_at, config, last_run_endtime, last_run_upid FROM pbs_sync_jobs
 WHERE pbs_server_id = $1
 ORDER BY job_id
 `
@@ -399,6 +419,9 @@ func (q *Queries) ListPBSSyncJobsByServer(ctx context.Context, pbsServerID uuid.
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Config,
+			&i.LastRunEndtime,
+			&i.LastRunUpid,
 		); err != nil {
 			return nil, err
 		}
@@ -411,7 +434,7 @@ func (q *Queries) ListPBSSyncJobsByServer(ctx context.Context, pbsServerID uuid.
 }
 
 const listPBSVerifyJobsByServer = `-- name: ListPBSVerifyJobsByServer :many
-SELECT id, pbs_server_id, job_id, store, schedule, last_run_state, comment, last_seen_at, created_at, updated_at FROM pbs_verify_jobs
+SELECT id, pbs_server_id, job_id, store, schedule, last_run_state, comment, last_seen_at, created_at, updated_at, config, last_run_endtime, last_run_upid, next_run FROM pbs_verify_jobs
 WHERE pbs_server_id = $1
 ORDER BY job_id
 `
@@ -436,6 +459,10 @@ func (q *Queries) ListPBSVerifyJobsByServer(ctx context.Context, pbsServerID uui
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Config,
+			&i.LastRunEndtime,
+			&i.LastRunUpid,
+			&i.NextRun,
 		); err != nil {
 			return nil, err
 		}
@@ -472,6 +499,7 @@ UPDATE pbs_snapshots
 SET owner = $1
 WHERE pbs_server_id = $2
   AND datastore = $3
+  AND ns = ''
   AND backup_type = $4
   AND backup_id = $5
 `
@@ -485,7 +513,8 @@ type SetPBSGroupOwnerParams struct {
 }
 
 // A backup group's new owner, written onto the snapshots the last sync stored
-// so the list shows it before the next sync does.
+// so the list shows it before the next sync does. The change names no
+// namespace yet, so it was the root namespace's group.
 func (q *Queries) SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerParams) error {
 	_, err := q.db.Exec(ctx, setPBSGroupOwner,
 		arg.Owner,
@@ -498,41 +527,53 @@ func (q *Queries) SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerPara
 }
 
 const upsertPBSSnapshot = `-- name: UpsertPBSSnapshot :one
-INSERT INTO pbs_snapshots (pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
-ON CONFLICT (pbs_server_id, datastore, backup_type, backup_id, backup_time)
+INSERT INTO pbs_snapshots (pbs_server_id, datastore, ns, backup_type, backup_id, backup_time, size, verified,
+                           verify_state, crypt_mode, protected, comment, owner, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+ON CONFLICT (pbs_server_id, datastore, ns, backup_type, backup_id, backup_time)
 DO UPDATE SET
     size = EXCLUDED.size,
     verified = EXCLUDED.verified,
+    verify_state = EXCLUDED.verify_state,
+    crypt_mode = EXCLUDED.crypt_mode,
     protected = EXCLUDED.protected,
     comment = EXCLUDED.comment,
     owner = EXCLUDED.owner,
     last_seen_at = now()
-RETURNING id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at
+RETURNING id, pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at, created_at, updated_at, ns, verify_state, crypt_mode
 `
 
 type UpsertPBSSnapshotParams struct {
 	PbsServerID uuid.UUID `json:"pbs_server_id"`
 	Datastore   string    `json:"datastore"`
+	Ns          string    `json:"ns"`
 	BackupType  string    `json:"backup_type"`
 	BackupID    string    `json:"backup_id"`
 	BackupTime  int64     `json:"backup_time"`
 	Size        int64     `json:"size"`
 	Verified    bool      `json:"verified"`
+	VerifyState string    `json:"verify_state"`
+	CryptMode   string    `json:"crypt_mode"`
 	Protected   bool      `json:"protected"`
 	Comment     string    `json:"comment"`
 	Owner       string    `json:"owner"`
 }
 
+// One snapshot of one namespace (ns, ” for the root): a sync between two
+// namespaces of a datastore makes two snapshots with the same type, id and
+// time (migrations/000165).
 func (q *Queries) UpsertPBSSnapshot(ctx context.Context, arg UpsertPBSSnapshotParams) (PbsSnapshot, error) {
 	row := q.db.QueryRow(ctx, upsertPBSSnapshot,
 		arg.PbsServerID,
 		arg.Datastore,
+		arg.Ns,
 		arg.BackupType,
 		arg.BackupID,
 		arg.BackupTime,
 		arg.Size,
 		arg.Verified,
+		arg.VerifyState,
+		arg.CryptMode,
 		arg.Protected,
 		arg.Comment,
 		arg.Owner,
@@ -553,6 +594,9 @@ func (q *Queries) UpsertPBSSnapshot(ctx context.Context, arg UpsertPBSSnapshotPa
 		&i.LastSeenAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Ns,
+		&i.VerifyState,
+		&i.CryptMode,
 	)
 	return i, err
 }
@@ -570,7 +614,7 @@ DO UPDATE SET
     next_run = EXCLUDED.next_run,
     comment = EXCLUDED.comment,
     last_seen_at = now()
-RETURNING id, pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run, comment, last_seen_at, created_at, updated_at
+RETURNING id, pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run, comment, last_seen_at, created_at, updated_at, config, last_run_endtime, last_run_upid
 `
 
 type UpsertPBSSyncJobParams struct {
@@ -612,6 +656,9 @@ func (q *Queries) UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobPara
 		&i.LastSeenAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Config,
+		&i.LastRunEndtime,
+		&i.LastRunUpid,
 	)
 	return i, err
 }
@@ -626,7 +673,7 @@ DO UPDATE SET
     last_run_state = EXCLUDED.last_run_state,
     comment = EXCLUDED.comment,
     last_seen_at = now()
-RETURNING id, pbs_server_id, job_id, store, schedule, last_run_state, comment, last_seen_at, created_at, updated_at
+RETURNING id, pbs_server_id, job_id, store, schedule, last_run_state, comment, last_seen_at, created_at, updated_at, config, last_run_endtime, last_run_upid, next_run
 `
 
 type UpsertPBSVerifyJobParams struct {
@@ -659,6 +706,10 @@ func (q *Queries) UpsertPBSVerifyJob(ctx context.Context, arg UpsertPBSVerifyJob
 		&i.LastSeenAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Config,
+		&i.LastRunEndtime,
+		&i.LastRunUpid,
+		&i.NextRun,
 	)
 	return i, err
 }

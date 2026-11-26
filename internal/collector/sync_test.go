@@ -130,7 +130,8 @@ type mockQueries struct {
 	pbsSyncJobUpsertErr     error
 	pbsSyncJobPrunes        int
 	pbsVerifyJobPrunes      int
-	pbsSnapshotUpsertErrFor string   // the datastore whose snapshots fail to write
+	pbsSnapshotUpsertErrFor string // the datastore whose snapshots fail to write
+	pbsSnapshots            []db.UpsertPBSSnapshotParams
 	pbsSnapshotPrunes       []string // what each snapshot prune spared
 	pbsSyncJobKept          []string // the jobs the sync job prune kept
 
@@ -551,6 +552,9 @@ func (m *mockQueries) UpsertPBSSnapshot(_ context.Context, arg db.UpsertPBSSnaps
 	if m.pbsSnapshotUpsertErrFor != "" && arg.Datastore == m.pbsSnapshotUpsertErrFor {
 		return db.PbsSnapshot{}, errors.New("snapshot not written")
 	}
+	m.pbsMu.Lock()
+	defer m.pbsMu.Unlock()
+	m.pbsSnapshots = append(m.pbsSnapshots, arg)
 	return db.PbsSnapshot{}, nil
 }
 
@@ -568,7 +572,8 @@ func (m *mockQueries) UpsertPBSVerifyJob(_ context.Context, _ db.UpsertPBSVerify
 func (m *mockQueries) DeleteStalePBSSnapshots(_ context.Context, arg db.DeleteStalePBSSnapshotsParams) error {
 	m.pbsMu.Lock()
 	defer m.pbsMu.Unlock()
-	m.pbsSnapshotPrunes = append(m.pbsSnapshotPrunes, fmt.Sprintf("unlistable %v kept %s", arg.Unlistable, arg.Kept))
+	m.pbsSnapshotPrunes = append(m.pbsSnapshotPrunes, fmt.Sprintf("unlistable %s namespaces %v kept %s",
+		arg.Unlistable, arg.NamespacesUnlisted, arg.Kept))
 	return nil
 }
 

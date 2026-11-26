@@ -326,7 +326,7 @@ func (q *Queries) ListGuestBackupRuns(ctx context.Context, arg ListGuestBackupRu
 }
 
 const listPBSSnapshotDatastores = `-- name: ListPBSSnapshotDatastores :many
-SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots
+SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots WHERE ns = ''
 `
 
 type ListPBSSnapshotDatastoresRow struct {
@@ -336,7 +336,8 @@ type ListPBSSnapshotDatastoresRow struct {
 
 // ListPBSSnapshotDatastores is every datastore Nexara holds PBS snapshots of,
 // per registered server: the collector leaves a pbs storage to pbs_snapshots
-// only when its datastore is among them.
+// only when its datastore is among them. Root-namespace snapshots only, the
+// one namespace a storage it leaves there reads.
 func (q *Queries) ListPBSSnapshotDatastores(ctx context.Context) ([]ListPBSSnapshotDatastoresRow, error) {
 	rows, err := q.db.Query(ctx, listPBSSnapshotDatastores)
 	if err != nil {
@@ -524,7 +525,7 @@ func (q *Queries) ListPVEBackupArchivesForListing(ctx context.Context, arg ListP
 }
 
 const listPVEBackupListingsByCluster = `-- name: ListPVEBackupListingsByCluster :many
-SELECT cluster_id, storage, node, storage_type, datastore, state, visibility, read_node, error, listed_at, checked_at FROM pve_backup_listings
+SELECT cluster_id, storage, node, storage_type, datastore, state, visibility, read_node, error, listed_at, checked_at, namespace FROM pve_backup_listings
 WHERE cluster_id = $1
 ORDER BY storage, node
 `
@@ -550,6 +551,7 @@ func (q *Queries) ListPVEBackupListingsByCluster(ctx context.Context, clusterID 
 			&i.Error,
 			&i.ListedAt,
 			&i.CheckedAt,
+			&i.Namespace,
 		); err != nil {
 			return nil, err
 		}

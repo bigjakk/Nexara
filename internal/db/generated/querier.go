@@ -772,7 +772,8 @@ type Querier interface {
 	DeletePBSServer(ctx context.Context, id uuid.UUID) error
 	// A snapshot a delete just removed on the PBS, taken out of what the last sync
 	// stored too, so the lists stop offering it before the next sync prunes it (a
-	// second delete of it fails on the PBS).
+	// second delete of it fails on the PBS). The delete names no namespace yet, so
+	// it removed the root namespace's.
 	DeletePBSSnapshot(ctx context.Context, arg DeletePBSSnapshotParams) error
 	// DeletePVEBackupArchivesNotInSet removes the archives of one listing that the
 	// listing no longer names. Call it only after that listing SUCCEEDED: a failed
@@ -811,12 +812,15 @@ type Querier interface {
 	// a momentary non-observation no longer churns PBS inventory rows, and the
 	// cutoff is driven from now() so the app and DB clocks aren't mixed. The
 	// caller runs it only after the server's datastores were listed. A snapshot
-	// a listing showed but failed to write is kept (kept: its datastore, type, id
-	// and time), so in a datastore that was listed only what the listing lacked
-	// goes, whatever failed to write; a datastore whose snapshots could not be
-	// listed (unlistable) keeps its rows, which nothing refreshed, for a day past
-	// the last listing that refreshed them, not for ever. A datastore the PBS no
-	// longer lists loses its snapshots. NULL lists spare nothing.
+	// a listing showed but failed to write is kept (kept: its datastore, ns, type,
+	// id and time), so in a namespace that was listed only what the listing
+	// lacked goes, whatever failed to write. A namespace whose snapshots could
+	// not be listed (unlistable: its datastore and ns), and every namespace below
+	// the root of a datastore whose namespaces could not be listed
+	// (namespaces_unlisted: the datastores), keeps its rows, which nothing
+	// refreshed, for a day past the last listing that refreshed them, not for
+	// ever. A datastore or namespace the PBS no longer lists loses its snapshots.
+	// NULL lists spare nothing.
 	DeleteStalePBSSnapshots(ctx context.Context, arg DeleteStalePBSSnapshotsParams) error
 	// Grace-windowed, DB-clock prune (mirrors DeleteStaleVMsForNodes in vms.sql),
 	// run after a listing that succeeded: the jobs it showed but failed to write
@@ -2520,7 +2524,8 @@ type Querier interface {
 	ListPBSServersByCluster(ctx context.Context, clusterID pgtype.UUID) ([]PbsServer, error)
 	// ListPBSSnapshotDatastores is every datastore Nexara holds PBS snapshots of,
 	// per registered server: the collector leaves a pbs storage to pbs_snapshots
-	// only when its datastore is among them.
+	// only when its datastore is among them. Root-namespace snapshots only, the
+	// one namespace a storage it leaves there reads.
 	ListPBSSnapshotDatastores(ctx context.Context) ([]ListPBSSnapshotDatastoresRow, error)
 	ListPBSSnapshotsByBackupID(ctx context.Context, backupID string) ([]PbsSnapshot, error)
 	ListPBSSnapshotsByDatastore(ctx context.Context, arg ListPBSSnapshotsByDatastoreParams) ([]PbsSnapshot, error)
@@ -3457,7 +3462,8 @@ type Querier interface {
 	SetNutServerPollError(ctx context.Context, arg SetNutServerPollErrorParams) error
 	SetNutServerPolled(ctx context.Context, arg SetNutServerPolledParams) error
 	// A backup group's new owner, written onto the snapshots the last sync stored
-	// so the list shows it before the next sync does.
+	// so the list shows it before the next sync does. The change names no
+	// namespace yet, so it was the root namespace's group.
 	SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerParams) error
 	SetRolePermissions(ctx context.Context, roleID uuid.UUID) error
 	SetTOTPSecret(ctx context.Context, arg SetTOTPSecretParams) error
@@ -3798,6 +3804,9 @@ type Querier interface {
 	// The batch arrives as one jsonb array rather than N parallel text[]/int[]
 	// parameters because sqlc cannot parse multi-argument unnest(...).
 	UpsertNodePCIDevices(ctx context.Context, arg UpsertNodePCIDevicesParams) error
+	// One snapshot of one namespace (ns, '' for the root): a sync between two
+	// namespaces of a datastore makes two snapshots with the same type, id and
+	// time (migrations/000165).
 	UpsertPBSSnapshot(ctx context.Context, arg UpsertPBSSnapshotParams) (PbsSnapshot, error)
 	UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobParams) (PbsSyncJob, error)
 	UpsertPBSVerifyJob(ctx context.Context, arg UpsertPBSVerifyJobParams) (PbsVerifyJob, error)

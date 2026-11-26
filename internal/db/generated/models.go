@@ -951,35 +951,46 @@ type PbsSnapshot struct {
 	LastSeenAt  time.Time `json:"last_seen_at"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// The PBS namespace the snapshot is in, its levels joined by /; empty for the root
+	Ns          string `json:"ns"`
+	VerifyState string `json:"verify_state"`
+	CryptMode   string `json:"crypt_mode"`
 }
 
 type PbsSyncJob struct {
-	ID           uuid.UUID `json:"id"`
-	PbsServerID  uuid.UUID `json:"pbs_server_id"`
-	JobID        string    `json:"job_id"`
-	Store        string    `json:"store"`
-	Remote       string    `json:"remote"`
-	RemoteStore  string    `json:"remote_store"`
-	Schedule     string    `json:"schedule"`
-	LastRunState string    `json:"last_run_state"`
-	NextRun      int64     `json:"next_run"`
-	Comment      string    `json:"comment"`
-	LastSeenAt   time.Time `json:"last_seen_at"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID             uuid.UUID       `json:"id"`
+	PbsServerID    uuid.UUID       `json:"pbs_server_id"`
+	JobID          string          `json:"job_id"`
+	Store          string          `json:"store"`
+	Remote         string          `json:"remote"`
+	RemoteStore    string          `json:"remote_store"`
+	Schedule       string          `json:"schedule"`
+	LastRunState   string          `json:"last_run_state"`
+	NextRun        int64           `json:"next_run"`
+	Comment        string          `json:"comment"`
+	LastSeenAt     time.Time       `json:"last_seen_at"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+	Config         json.RawMessage `json:"config"`
+	LastRunEndtime int64           `json:"last_run_endtime"`
+	LastRunUpid    string          `json:"last_run_upid"`
 }
 
 type PbsVerifyJob struct {
-	ID           uuid.UUID `json:"id"`
-	PbsServerID  uuid.UUID `json:"pbs_server_id"`
-	JobID        string    `json:"job_id"`
-	Store        string    `json:"store"`
-	Schedule     string    `json:"schedule"`
-	LastRunState string    `json:"last_run_state"`
-	Comment      string    `json:"comment"`
-	LastSeenAt   time.Time `json:"last_seen_at"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ID             uuid.UUID       `json:"id"`
+	PbsServerID    uuid.UUID       `json:"pbs_server_id"`
+	JobID          string          `json:"job_id"`
+	Store          string          `json:"store"`
+	Schedule       string          `json:"schedule"`
+	LastRunState   string          `json:"last_run_state"`
+	Comment        string          `json:"comment"`
+	LastSeenAt     time.Time       `json:"last_seen_at"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+	Config         json.RawMessage `json:"config"`
+	LastRunEndtime int64           `json:"last_run_endtime"`
+	LastRunUpid    string          `json:"last_run_upid"`
+	NextRun        int64           `json:"next_run"`
 }
 
 type Permission struct {
@@ -1026,6 +1037,7 @@ type PveBackupListing struct {
 	Error       string             `json:"error"`
 	ListedAt    pgtype.Timestamptz `json:"listed_at"`
 	CheckedAt   time.Time          `json:"checked_at"`
+	Namespace   string             `json:"namespace"`
 }
 
 type RemovedCluster struct {

@@ -118,14 +118,19 @@ func TestPBSClient_GetDatastoreStatus(t *testing.T) {
 	}
 }
 
+// PBS lists one namespace a call, the one ns names (none: the root).
 func TestPBSClient_GetSnapshots(t *testing.T) {
 	data := []PBSSnapshot{
 		{BackupType: "vm", BackupID: "100", BackupTime: 1700000000, Size: 1024},
 		{BackupType: "ct", BackupID: "200", BackupTime: 1700000001, Size: 2048},
 	}
 
+	var asked []string
 	srv := pbsTestServer(t, map[string]interface{}{
-		"/admin/datastore/store1/snapshots": data,
+		"/admin/datastore/store1/snapshots": pbsReply(func(r *http.Request) (any, *int) {
+			asked = append(asked, r.URL.RawQuery)
+			return data, nil
+		}),
 	})
 	defer srv.Close()
 
@@ -135,15 +140,43 @@ func TestPBSClient_GetSnapshots(t *testing.T) {
 		authHeader: "PBSAPIToken=test@pam!token:secret",
 	}}
 
-	snaps, err := client.GetSnapshots(context.Background(), "store1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	for _, ns := range []string{"", "ns01/ns02"} {
+		snaps, err := client.GetSnapshots(context.Background(), "store1", ns)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(snaps) != 2 || snaps[0].BackupType != "vm" {
+			t.Fatalf("got %+v, want the two snapshots", snaps)
+		}
 	}
-	if len(snaps) != 2 {
-		t.Fatalf("got %d snapshots, want 2", len(snaps))
+	if want := []string{"", "ns=ns01%2Fns02"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %q, want %q", asked, want)
 	}
-	if snaps[0].BackupType != "vm" {
-		t.Errorf("got type %q, want %q", snaps[0].BackupType, "vm")
+}
+
+// The crypt mode is PBS's Content view's sum of the archives, index.json.blob
+// left out; verify_state is the verification's state. PBS sends file objects,
+// though its schema calls them names, so a bare name is read as one too.
+func TestPBSSnapshotCryptModeAndVerifyState(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		snapshot, crypt, verify string
+	}{
+		{`{"files":[{"filename":"index.json.blob","crypt-mode":"none"},{"filename":"drive-scsi0.img.fidx","crypt-mode":"encrypt"}],
+			"verification":{"state":"failed","upid":"x"}}`, "encrypt", "failed"},
+		{`{"files":[{"filename":"index.json.blob","crypt-mode":"sign-only"},{"filename":"root.pxar.didx","crypt-mode":"sign-only"}],
+			"verification":{"state":"ok"}}`, "sign-only", "ok"},
+		{`{"files":[{"filename":"a.fidx","crypt-mode":"encrypt"},{"filename":"b.fidx","crypt-mode":"none"}]}`, "mixed", ""},
+		{`{"files":[{"filename":"a.fidx","crypt-mode":"none"},{"filename":"client.log.blob"}]}`, "none", ""},
+		{`{"files":["index.json.blob","a.fidx"]}`, "none", ""},
+	} {
+		var snap PBSSnapshot
+		if err := json.Unmarshal([]byte(tc.snapshot), &snap); err != nil {
+			t.Fatalf("%s: %v", tc.snapshot, err)
+		}
+		if got, state := snap.CryptMode(), snap.VerifyState(); got != tc.crypt || state != tc.verify {
+			t.Errorf("%s: crypt mode %q, verify state %q; want %q, %q", tc.snapshot, got, state, tc.crypt, tc.verify)
+		}
 	}
 }
 
@@ -295,7 +328,7 @@ func TestPBSClient_EmptyStoreName(t *testing.T) {
 		authHeader: "PBSAPIToken=test@pam!token:secret",
 	}}
 
-	_, err := client.GetSnapshots(context.Background(), "")
+	_, err := client.GetSnapshots(context.Background(), "", "")
 	if err == nil {
 		t.Error("expected error for empty store name")
 	}

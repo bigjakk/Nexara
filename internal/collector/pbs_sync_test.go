@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -18,13 +19,16 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// pbsFakeClient answers the reads syncPBSServer makes: two datastores of one
-// snapshot each and one job of each type, or the listing's error.
+// pbsFakeClient answers the reads syncPBSServer makes: two datastores, each a
+// root namespace of one snapshot unless namespaces says otherwise, and one job
+// of each type, or the listing's error.
 type pbsFakeClient struct {
 	PBSProxmoxClient
 	statusErr, datastoresErr, syncErr, verifyErr error
 	status                                       []proxmox.PBSDatastoreStatus
-	snapshotsErrFor                              string        // the datastore whose snapshots cannot be listed
+	namespaces                                   []string      // datastore01's namespaces, as PBS lists them (the root first)
+	namespacesErr                                bool          // datastore01's namespaces cannot be listed
+	snapshotsErrFor                              string        // the datastore/ns whose snapshots cannot be listed
 	hang                                         chan struct{} // when set, a snapshot listing answers once it is closed, or fails when its context ends
 }
 
@@ -36,7 +40,23 @@ func (c *pbsFakeClient) GetDatastores(context.Context) ([]proxmox.PBSDatastore, 
 	return []proxmox.PBSDatastore{{Name: "datastore01"}, {Name: "datastore02"}}, c.datastoresErr
 }
 
-func (c *pbsFakeClient) GetSnapshots(ctx context.Context, store string) ([]proxmox.PBSSnapshot, error) {
+func (c *pbsFakeClient) ListNamespaces(_ context.Context, store, _ string, _ *int) ([]proxmox.PBSNamespace, error) {
+	if store != "datastore01" || c.namespaces == nil {
+		return []proxmox.PBSNamespace{{NS: ""}}, nil
+	}
+	if c.namespacesErr {
+		return nil, errors.New("no answer")
+	}
+	var out []proxmox.PBSNamespace
+	for _, ns := range c.namespaces {
+		out = append(out, proxmox.PBSNamespace{NS: ns})
+	}
+	return out, nil
+}
+
+// GetSnapshots answers each namespace one snapshot, whose verification failed
+// and whose archives are all encrypted.
+func (c *pbsFakeClient) GetSnapshots(ctx context.Context, store, ns string) ([]proxmox.PBSSnapshot, error) {
 	if c.hang != nil {
 		select {
 		case <-c.hang:
@@ -44,10 +64,13 @@ func (c *pbsFakeClient) GetSnapshots(ctx context.Context, store string) ([]proxm
 			return nil, ctx.Err()
 		}
 	}
-	if store == c.snapshotsErrFor {
+	if path.Join(store, ns) == c.snapshotsErrFor {
 		return nil, errors.New("no answer")
 	}
-	return []proxmox.PBSSnapshot{{BackupType: "vm", BackupID: "100", BackupTime: 1}}, nil
+	return []proxmox.PBSSnapshot{{BackupType: "vm", BackupID: "100", BackupTime: 1,
+		Verification: &proxmox.PBSVerificationStatus{State: "failed"},
+		Files: []proxmox.PBSSnapshotFile{{Filename: "index.json.blob", CryptMode: "none"},
+			{Filename: "drive-scsi0.img.fidx", CryptMode: "encrypt"}}}}, nil
 }
 
 func (c *pbsFakeClient) GetSyncJobs(ctx context.Context) ([]proxmox.PBSSyncJob, error) {
@@ -65,7 +88,8 @@ func (c *pbsFakeClient) GetVerifyJobs(context.Context) ([]proxmox.PBSVerifyJob, 
 // and only of what it lacked: a listing that failed refreshed no row, so
 // pruning then deleted every row of a PBS unreachable for longer than the
 // grace, and a row a listing showed but failed to write would be pruned while
-// the PBS still has it. A datastore that did not answer is spared on its own;
+// the PBS still has it. A namespace that did not answer is spared on its own,
+// and a datastore whose namespaces could not be listed spares all but its root;
 // the jobs are marked read whole only when every one was written.
 func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 	t.Parallel()
@@ -74,25 +98,41 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	every := []string{"", "ns01", "ns01/ns02"}
 	cases := []struct {
 		name                              string
 		datastoresErr, syncErr, verifyErr error
+		namespaces                        []string
+		namespacesErr                     bool
 		snapshotsErrFor, snapshotNotFor   string
 		upsertErr                         error
 		wantSyncs, wantVerifys            int
 		wantMarks                         string // the job types marked read whole (migrations/000126)
+		wantWritten                       string // the namespaces whose snapshot was written, datastore/ns
 		wantSnapshotPrunes                string // what each snapshot prune spared
 		wantSyncKept                      string // the sync jobs the prune kept
 	}{
 		{name: "everything listed and written", wantSyncs: 1, wantVerifys: 1, wantMarks: "sync verify",
-			wantSnapshotPrunes: "[unlistable [] kept []]", wantSyncKept: "[]"},
+			wantWritten: "[datastore01 datastore02]", wantSnapshotPrunes: "[unlistable [] namespaces [] kept []]",
+			wantSyncKept: "[]"},
 		{name: "every listing failed", datastoresErr: failed, syncErr: failed, verifyErr: failed,
-			wantSnapshotPrunes: "[]", wantSyncKept: "[]"},
+			wantWritten: "[]", wantSnapshotPrunes: "[]", wantSyncKept: "[]"},
 		{name: "a sync job and a snapshot not written", upsertErr: failed, snapshotNotFor: "datastore02",
-			wantSyncs: 1, wantVerifys: 1, wantMarks: "verify", wantSyncKept: "[s-01]",
-			wantSnapshotPrunes: `[unlistable [] kept [{"datastore":"datastore02","backup_type":"vm","backup_id":"100","backup_time":1}]]`},
+			wantSyncs: 1, wantVerifys: 1, wantMarks: "verify", wantSyncKept: "[s-01]", wantWritten: "[datastore01]",
+			wantSnapshotPrunes: `[unlistable [] namespaces [] kept [{"datastore":"datastore02","ns":"","backup_type":"vm","backup_id":"100","backup_time":1}]]`},
 		{name: "a datastore that did not answer", snapshotsErrFor: "datastore01", wantSyncs: 1, wantVerifys: 1,
-			wantMarks: "sync verify", wantSnapshotPrunes: "[unlistable [datastore01] kept []]", wantSyncKept: "[]"},
+			wantMarks: "sync verify", wantWritten: "[datastore02]", wantSyncKept: "[]",
+			wantSnapshotPrunes: `[unlistable [{"datastore":"datastore01","ns":""}] namespaces [] kept []]`},
+		{name: "every namespace", namespaces: every, wantSyncs: 1, wantVerifys: 1, wantMarks: "sync verify",
+			wantWritten:        "[datastore01 datastore01/ns01 datastore01/ns01/ns02 datastore02]",
+			wantSnapshotPrunes: "[unlistable [] namespaces [] kept []]", wantSyncKept: "[]"},
+		{name: "a namespace that did not answer", namespaces: every, snapshotsErrFor: "datastore01/ns01",
+			wantSyncs: 1, wantVerifys: 1, wantMarks: "sync verify", wantSyncKept: "[]",
+			wantWritten:        "[datastore01 datastore01/ns01/ns02 datastore02]",
+			wantSnapshotPrunes: `[unlistable [{"datastore":"datastore01","ns":"ns01"}] namespaces [] kept []]`},
+		{name: "namespaces that could not be listed", namespaces: every, namespacesErr: true,
+			wantSyncs: 1, wantVerifys: 1, wantMarks: "sync verify", wantSyncKept: "[]",
+			wantWritten: "[datastore01 datastore02]", wantSnapshotPrunes: "[unlistable [] namespaces [datastore01] kept []]"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,7 +143,7 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 				encryptionKey: testEncryptionKey,
 				pbsClientFactory: func(string, string, string, string) (PBSProxmoxClient, error) {
 					return &pbsFakeClient{datastoresErr: tc.datastoresErr, syncErr: tc.syncErr, verifyErr: tc.verifyErr,
-						snapshotsErrFor: tc.snapshotsErrFor}, nil
+						namespaces: tc.namespaces, namespacesErr: tc.namespacesErr, snapshotsErrFor: tc.snapshotsErrFor}, nil
 				},
 				logger: testLogger(),
 			}
@@ -124,6 +164,18 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 			}
 			if got := fmt.Sprint(mq.pbsSnapshotPrunes); got != tc.wantSnapshotPrunes {
 				t.Fatalf("snapshot prunes sparing %s, want %s", got, tc.wantSnapshotPrunes)
+			}
+			written := []string{}
+			for _, w := range mq.pbsSnapshots {
+				written = append(written, path.Join(w.Datastore, w.Ns))
+				// PBS's failed verification and encrypted archives (13.11).
+				if w.Verified || w.VerifyState != "failed" || w.CryptMode != "encrypt" {
+					t.Errorf("%s written verified %v, state %q, crypt mode %q; want a failed, encrypted snapshot",
+						path.Join(w.Datastore, w.Ns), w.Verified, w.VerifyState, w.CryptMode)
+				}
+			}
+			if got := fmt.Sprint(written); got != tc.wantWritten {
+				t.Fatalf("snapshots written in %s, want %s", got, tc.wantWritten)
 			}
 			if got := fmt.Sprint(mq.pbsSyncJobKept); got != tc.wantSyncKept {
 				t.Fatalf("sync job prune kept %s, want %s", got, tc.wantSyncKept)

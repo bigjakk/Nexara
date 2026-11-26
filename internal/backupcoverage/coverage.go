@@ -396,6 +396,12 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 	backupMap := make(map[string]*backupInfo)
 	addSnaps := func(snaps []db.PbsSnapshot) {
 		for _, snap := range snaps {
+			// A cluster's pbs storages are matched by datastore alone, which
+			// names the root namespace: another namespace's snapshot of the
+			// same VMID may be another cluster's guest.
+			if snap.Ns != "" {
+				continue
+			}
 			key := snap.Datastore + ":" + snap.BackupID
 			info, ok := backupMap[key]
 			if !ok {

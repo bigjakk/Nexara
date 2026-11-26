@@ -56,6 +56,70 @@ type PBSSnapshot struct {
 	Protected    bool                   `json:"protected,omitempty"`
 	Comment      string                 `json:"comment,omitempty"`
 	Owner        string                 `json:"owner,omitempty"`
+	Files        []PBSSnapshotFile      `json:"files,omitempty"`
+}
+
+// PBSSnapshotFile is one archive of a snapshot (pbs-api-types BackupContent).
+// PBS's schema calls the items plain names while it sends objects, so a bare
+// name is read as one without a crypt mode rather than failing the listing.
+type PBSSnapshotFile struct {
+	Filename  string `json:"filename"`
+	CryptMode string `json:"crypt-mode,omitempty"`
+}
+
+// UnmarshalJSON takes the object PBS sends, or a bare file name.
+func (f *PBSSnapshotFile) UnmarshalJSON(b []byte) error {
+	if len(b) > 0 && b[0] == '"' {
+		return json.Unmarshal(b, &f.Filename)
+	}
+	type plain PBSSnapshotFile
+	return json.Unmarshal(b, (*plain)(f))
+}
+
+// VerifyState is the snapshot's last verification, ok or failed, and "" when
+// it was never verified.
+func (s PBSSnapshot) VerifyState() string {
+	if s.Verification == nil {
+		return ""
+	}
+	return s.Verification.State
+}
+
+// CryptMode is the snapshot's crypt mode as PBS's Content view sums its files
+// (www/datastore/Content.js, PBS.Utils.calculateCryptMode): index.json.blob is
+// never encrypted and not counted; any mixed file is mixed; every file
+// encrypted is encrypt, every one signed sign-only; neither signed nor
+// encrypted is none; anything else mixed.
+func (s PBSSnapshot) CryptMode() string {
+	var count, encrypted, signed, mixed int
+	for _, f := range s.Files {
+		if f.Filename == "index.json.blob" {
+			continue
+		}
+		switch f.CryptMode {
+		case "none":
+		case "encrypt":
+			encrypted++
+		case "sign-only":
+			signed++
+		case "mixed":
+			mixed++
+		default:
+			continue
+		}
+		count++
+	}
+	switch {
+	case mixed > 0:
+		return "mixed"
+	case encrypted > 0 && encrypted == count:
+		return "encrypt"
+	case signed > 0 && signed == count:
+		return "sign-only"
+	case signed+encrypted == 0:
+		return "none"
+	}
+	return "mixed"
 }
 
 // PBSVerificationStatus represents snapshot verification info.

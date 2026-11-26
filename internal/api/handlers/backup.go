@@ -920,7 +920,7 @@ func (h *BackupHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 		if err != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
 		}
-		return RespondItems(c, snaps)
+		return RespondItems(c, rootNamespaceOnly(snaps))
 	}
 
 	snaps, err := h.queries.ListPBSSnapshotsByServer(c.Context(), pbsID)
@@ -928,7 +928,14 @@ func (h *BackupHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
 	}
 
-	return RespondItems(c, snaps)
+	return RespondItems(c, rootNamespaceOnly(snaps))
+}
+
+// rootNamespaceOnly is the snapshots of the root namespace: the collector
+// stores every namespace's, while the snapshot actions and restore name none
+// yet, so one offered from another namespace would act on the root's.
+func rootNamespaceOnly(snaps []db.PbsSnapshot) []db.PbsSnapshot {
+	return slices.DeleteFunc(snaps, func(sn db.PbsSnapshot) bool { return sn.Ns != "" })
 }
 
 // ListSyncJobs handles GET /api/v1/pbs-servers/:pbs_id/sync-jobs
@@ -1170,7 +1177,7 @@ func (h *BackupHandler) ListSnapshotsByBackupID(c fiber.Ctx, p *apischema.Params
 		}
 	}
 
-	return RespondItems(c, filtered)
+	return RespondItems(c, rootNamespaceOnly(filtered))
 }
 
 // visiblePBSServers is the PBS servers the caller may see backups on: a
@@ -1239,7 +1246,7 @@ func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
 	}
 	filtered := make([]db.PbsSnapshot, 0, len(snaps))
-	for _, sn := range snaps {
+	for _, sn := range rootNamespaceOnly(snaps) {
 		server, ok := allowedPBS[sn.PbsServerID]
 		if ok && pbstie.ClusterReadsDatastore(cfgs, clusterID, server, servers, sn.Datastore) {
 			filtered = append(filtered, sn)

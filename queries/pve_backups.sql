@@ -173,9 +173,10 @@ ORDER BY a.vmid;
 
 -- ListPBSSnapshotDatastores is every datastore Nexara holds PBS snapshots of,
 -- per registered server: the collector leaves a pbs storage to pbs_snapshots
--- only when its datastore is among them.
+-- only when its datastore is among them. Root-namespace snapshots only, the
+-- one namespace a storage it leaves there reads.
 -- name: ListPBSSnapshotDatastores :many
-SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots;
+SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots WHERE ns = '';
 
 -- ListGuestBackupRuns is each guest's newest backup runs that ended, newest
 -- first, at most 10 a guest and none older than @since. A run is a vzdump task

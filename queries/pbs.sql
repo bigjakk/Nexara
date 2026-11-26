@@ -1,10 +1,16 @@
 -- name: UpsertPBSSnapshot :one
-INSERT INTO pbs_snapshots (pbs_server_id, datastore, backup_type, backup_id, backup_time, size, verified, protected, comment, owner, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
-ON CONFLICT (pbs_server_id, datastore, backup_type, backup_id, backup_time)
+-- One snapshot of one namespace (ns, '' for the root): a sync between two
+-- namespaces of a datastore makes two snapshots with the same type, id and
+-- time (migrations/000165).
+INSERT INTO pbs_snapshots (pbs_server_id, datastore, ns, backup_type, backup_id, backup_time, size, verified,
+                           verify_state, crypt_mode, protected, comment, owner, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
+ON CONFLICT (pbs_server_id, datastore, ns, backup_type, backup_id, backup_time)
 DO UPDATE SET
     size = EXCLUDED.size,
     verified = EXCLUDED.verified,
+    verify_state = EXCLUDED.verify_state,
+    crypt_mode = EXCLUDED.crypt_mode,
     protected = EXCLUDED.protected,
     comment = EXCLUDED.comment,
     owner = EXCLUDED.owner,
@@ -63,23 +69,30 @@ ORDER BY job_id;
 -- a momentary non-observation no longer churns PBS inventory rows, and the
 -- cutoff is driven from now() so the app and DB clocks aren't mixed. The
 -- caller runs it only after the server's datastores were listed. A snapshot
--- a listing showed but failed to write is kept (kept: its datastore, type, id
--- and time), so in a datastore that was listed only what the listing lacked
--- goes, whatever failed to write; a datastore whose snapshots could not be
--- listed (unlistable) keeps its rows, which nothing refreshed, for a day past
--- the last listing that refreshed them, not for ever. A datastore the PBS no
--- longer lists loses its snapshots. NULL lists spare nothing.
+-- a listing showed but failed to write is kept (kept: its datastore, ns, type,
+-- id and time), so in a namespace that was listed only what the listing
+-- lacked goes, whatever failed to write. A namespace whose snapshots could
+-- not be listed (unlistable: its datastore and ns), and every namespace below
+-- the root of a datastore whose namespaces could not be listed
+-- (namespaces_unlisted: the datastores), keeps its rows, which nothing
+-- refreshed, for a day past the last listing that refreshed them, not for
+-- ever. A datastore or namespace the PBS no longer lists loses its snapshots.
+-- NULL lists spare nothing.
 DELETE FROM pbs_snapshots s
 WHERE s.pbs_server_id = $1
   AND s.last_seen_at < now() - make_interval(secs => @grace_seconds::int)
   AND NOT EXISTS (
       SELECT 1
       FROM jsonb_to_recordset(COALESCE(sqlc.arg('kept')::jsonb, '[]'))
-           AS k(datastore text, backup_type text, backup_id text, backup_time bigint)
-      WHERE k.datastore = s.datastore AND k.backup_type = s.backup_type
+           AS k(datastore text, ns text, backup_type text, backup_id text, backup_time bigint)
+      WHERE k.datastore = s.datastore AND k.ns = s.ns AND k.backup_type = s.backup_type
         AND k.backup_id = s.backup_id AND k.backup_time = s.backup_time)
-  AND (s.datastore <> ALL(COALESCE(sqlc.arg('unlistable')::text[], '{}'))
-       OR s.last_seen_at < now() - interval '24 hours');
+  AND (s.last_seen_at < now() - interval '24 hours'
+       OR NOT (EXISTS (SELECT 1
+                       FROM jsonb_to_recordset(COALESCE(sqlc.arg('unlistable')::jsonb, '[]'))
+                            AS u(datastore text, ns text)
+                       WHERE u.datastore = s.datastore AND u.ns = s.ns)
+               OR (s.ns <> '' AND s.datastore = ANY(COALESCE(sqlc.arg('namespaces_unlisted')::text[], '{}')))));
 
 -- name: DeleteStalePBSSyncJobs :exec
 -- Grace-windowed, DB-clock prune (mirrors DeleteStaleVMsForNodes in vms.sql),
@@ -154,20 +167,24 @@ ON CONFLICT (pbs_server_id, job_type) DO UPDATE SET last_read_at = now();
 -- name: DeletePBSSnapshot :exec
 -- A snapshot a delete just removed on the PBS, taken out of what the last sync
 -- stored too, so the lists stop offering it before the next sync prunes it (a
--- second delete of it fails on the PBS).
+-- second delete of it fails on the PBS). The delete names no namespace yet, so
+-- it removed the root namespace's.
 DELETE FROM pbs_snapshots
 WHERE pbs_server_id = sqlc.arg(pbs_server_id)
   AND datastore = sqlc.arg(datastore)
+  AND ns = ''
   AND backup_type = sqlc.arg(backup_type)
   AND backup_id = sqlc.arg(backup_id)
   AND backup_time = sqlc.arg(backup_time);
 
 -- name: SetPBSGroupOwner :exec
 -- A backup group's new owner, written onto the snapshots the last sync stored
--- so the list shows it before the next sync does.
+-- so the list shows it before the next sync does. The change names no
+-- namespace yet, so it was the root namespace's group.
 UPDATE pbs_snapshots
 SET owner = sqlc.arg(owner)
 WHERE pbs_server_id = sqlc.arg(pbs_server_id)
   AND datastore = sqlc.arg(datastore)
+  AND ns = ''
   AND backup_type = sqlc.arg(backup_type)
   AND backup_id = sqlc.arg(backup_id);
