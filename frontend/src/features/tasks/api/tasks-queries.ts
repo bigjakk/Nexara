@@ -1,8 +1,16 @@
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import type { SortDirection } from "@/hooks/useTableSort";
-import type { TaskStatusResponse } from "@/features/vms/types/vm";
+import type {
+  TaskStatusResponse,
+  VMActionResponse,
+} from "@/features/vms/types/vm";
 import type { TaskSortKey } from "../lib/task-columns";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
@@ -145,5 +153,27 @@ export function useTaskLog(
     },
     enabled: enabled && !!clusterId && !!upid,
     staleTime: 60_000,
+  });
+}
+
+/**
+ * Stops a running task, as Proxmox's task viewer does. A failure is the
+ * mutation cache's one toast: Proxmox refuses a task its token did not start,
+ * and the server says so.
+ */
+export function useStopTask() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ clusterId, upid }: { clusterId: string; upid: string }) =>
+      apiClient.post<VMActionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/tasks/${upid}/stop`,
+      ),
+    onSuccess: (_data, { clusterId, upid }) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["clusters", clusterId, "tasks", upid],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["recent-activity"] });
+    },
   });
 }

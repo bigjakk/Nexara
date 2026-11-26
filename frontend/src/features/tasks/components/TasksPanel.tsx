@@ -8,6 +8,7 @@ import { DataTableHeadCells } from "@/components/DataTableHeadCells";
 import { DataTableCells } from "@/components/DataTableCells";
 import { ResetColumnsButton } from "@/components/ResetColumnsButton";
 import { TaskLogSection } from "@/components/TaskLogSection";
+import { StopTaskButton } from "@/components/StopTaskButton";
 import { useColumnLayout, type ColumnLayout } from "@/hooks/useColumnLayout";
 import type { SortDirection } from "@/hooks/useTableSort";
 import { displayProgress } from "@/components/layout/task-status";
@@ -172,7 +173,7 @@ function TaskRow({
               </span>
             </div>
 
-            <div className="mt-2">
+            <div className="mt-2 flex gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -188,6 +189,11 @@ function TaskRow({
                 <Activity className="mr-1 h-3 w-3" />
                 Live view
               </Button>
+              <StopTaskButton
+                clusterId={task.cluster_id}
+                upid={task.upid}
+                running={display === "running"}
+              />
             </div>
 
             <TaskLogSection lines={logLines} isLoading={logLoading} />

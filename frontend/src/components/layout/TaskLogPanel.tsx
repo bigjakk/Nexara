@@ -13,6 +13,7 @@ import { DataTableCells } from "@/components/DataTableCells";
 import { DetailField } from "@/components/DetailField";
 import { ResetColumnsButton } from "@/components/ResetColumnsButton";
 import { TaskLogSection } from "@/components/TaskLogSection";
+import { StopTaskButton } from "@/components/StopTaskButton";
 import { TaskProgressCell } from "@/components/TaskProgressCell";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
 import { useDataTable } from "@/hooks/useDataTable";
@@ -206,6 +207,14 @@ function ActivityRow({
                   </div>
                 )}
               </dl>
+
+              <div className="mt-2.5 empty:hidden">
+                <StopTaskButton
+                  clusterId={clusterId}
+                  upid={upid ?? ""}
+                  running={status === "running"}
+                />
+              </div>
 
               {/* Task Log Output (for UPID-bearing entries) */}
               {hasUpid && (

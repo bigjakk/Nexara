@@ -12,8 +12,11 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/recover"
+	"github.com/google/uuid"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -388,7 +391,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 // later migration adding its own routes cannot make this number drift
 // without saying so: a single total would be a number anyone could raise
 // to make the test pass again.
-const vmRouteCount = 48
+const vmRouteCount = 49
 
 // registryDomainRouteCounts names every migrated domain and how many
 // routes it declares, keyed by the function that declares them.
@@ -1423,6 +1426,58 @@ func TestSnapshotNameParamRefusesTraversal(t *testing.T) {
 			}
 			if !cap.called {
 				t.Error("a legitimate snapshot name did not reach the handler")
+			}
+		})
+	}
+}
+
+// The task viewer's Stop: the SPA's encoded UPID reaches Proxmox's DELETE on the
+// task's node and is audited once. Proxmox refuses a task its token did not start
+// (Tasks.pm stop_task); that 403 says why, and nothing is audited.
+func TestStopTaskRoute(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-01:00001A2B:00003344:5F2E1A00:qmshutdown:101:user@pam!test:"
+	for _, tt := range []struct {
+		name, answer, wantMessage string
+		proxmoxStatus, wantStatus int
+		wantAudit                 string
+	}{
+		{"its own task", `{"data":null}`, "", 0, http.StatusOK, `{"node":"pve-01","type":"qmshutdown","vmid":101}`},
+		{"another user's task", `{"data":null,"message":"Permission check failed (/nodes/pve-01, Sys.Modify)\n"}`,
+			"can stop only the tasks it started", http.StatusForbidden, http.StatusForbidden, ""},
+		{"a token Proxmox does not accept", "", "Proxmox API: stop task on pve-01: forbidden",
+			http.StatusUnauthorized, http.StatusForbidden, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{status: tt.proxmoxStatus, answers: map[string]string{"DELETE /nodes/pve-01/tasks/" + upid: tt.answer}}
+			path := clusterScope + "/tasks/:upid/stop"
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("manage:task"), fiber.MethodPost, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewVMHandler(q, backupRunEncKey, nil).StopTask
+				})
+			cluster := uuid.MustParse(testClusterID)
+			dbtx.lookups = map[string]any{
+				"GetNodeByClusterAndName": db.Node{ClusterID: cluster, Name: "pve-01"},
+				"GetCluster":              db.Cluster{ID: cluster},
+			}
+			spa := strings.NewReplacer(":", "%3A", "@", "%40")
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":upid", spa.Replace(upid)).Replace(path)
+			status, body := sendAs(t, app, http.MethodPost, target, "")
+			if status != tt.wantStatus || len(stub.sent()) != 1 || !strings.Contains(string(body), tt.wantMessage) {
+				t.Fatalf("answered %d %s after %d requests; want %d naming %q after one DELETE",
+					status, body, len(stub.sent()), tt.wantStatus, tt.wantMessage)
+			}
+			audits := dbtx.decodedAudits(t)
+			if tt.wantAudit == "" {
+				if len(audits) != 0 {
+					t.Errorf("audited %+v for a stop Proxmox refused", audits)
+				}
+				return
+			}
+			if len(audits) != 1 || audits[0].resourceType != "task" || audits[0].resourceID != upid ||
+				audits[0].action != "stop" || !maps.Equal(audits[0].details, decodeBackupRunDetails(t, []byte(tt.wantAudit))) {
+				t.Errorf("audited %+v, want one task/stop row for %s with %s", audits, upid, tt.wantAudit)
 			}
 		})
 	}

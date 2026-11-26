@@ -704,6 +704,56 @@ func (h *VMHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, result)
 }
 
+// StopTask handles POST /api/v1/clusters/:cluster_id/tasks/:upid/stop, Proxmox's
+// task viewer Stop. Proxmox lets a token stop its own tasks, and any other only
+// with Sys.Modify on the node (pve-manager Tasks.pm stop_task), so a task Nexara
+// did not start is refused there unless its token holds that.
+func (h *VMHandler) StopTask(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	upid, nodeName, err := h.taskUPID(c, p)
+	if err != nil {
+		return err
+	}
+
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+
+	if err := pxClient.StopNodeTask(c.Context(), nodeName, upid); err != nil {
+		if taskStopRefused(err, nodeName) {
+			return fiber.NewError(fiber.StatusForbidden, "Proxmox refused to stop this task: Nexara's API token "+
+				"can stop only the tasks it started, and any other needs Sys.Modify on /nodes/"+nodeName+".")
+		}
+		return mapProxmoxError(err)
+	}
+
+	details := map[string]any{"node": nodeName, "type": taskTypeFromUPID(upid)}
+	if vmid := vmidFromUPID(upid); vmid != 0 {
+		details["vmid"] = vmid
+	}
+	// Nexara's own words for a task it tracks; one it never saw has none.
+	if row, rowErr := h.queries.GetTaskByUpid(c.Context(), upid); rowErr == nil &&
+		row.ClusterID == clusterID && row.Description != "" {
+		details["description"] = row.Description
+	}
+	raw, _ := json.Marshal(details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "task", upid, "stop", raw)
+
+	return c.JSON(vmActionResponse{UPID: upid, Status: "stopped"})
+}
+
+// taskStopRefused reports Proxmox's refusal of a stop of another user's task:
+// the Sys.Modify check on the node, a 403 (Tasks.pm stop_task, raise_perm_exc's
+// text). The client folds a 401 into the same error, so the text tells them apart.
+func taskStopRefused(err error, node string) bool {
+	return errors.Is(err, proxmox.ErrForbidden) &&
+		strings.Contains(err.Error(), "Permission check failed (/nodes/"+node+", Sys.Modify)")
+}
+
 // ResizeDisk handles POST /api/v1/clusters/:cluster_id/vms/:vm_id/disks/resize.
 func (h *VMHandler) ResizeDisk(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, vmID, err := guestIDs(p)

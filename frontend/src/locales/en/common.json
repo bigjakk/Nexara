@@ -89,6 +89,11 @@
   "taskFailed": "Task failed",
   "waitingForTaskLog": "Waiting for task log...",
   "closeTaskBackground": "Close (task continues in background)",
+  "stopTask": {
+    "stop": "Stop",
+    "title": "Stop this task?",
+    "description": "Proxmox aborts it where it is. What it has done is not undone."
+  },
   "datacenter": "Datacenter",
   "allClusters": "All clusters",
   "viewMigrations": "View migrations",

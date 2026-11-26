@@ -17,6 +17,7 @@ import {
   type TaskLogLine,
 } from "@/features/tasks/api/tasks-queries";
 import { useTaskLogStore } from "@/stores/task-log-store";
+import { StopTaskButton } from "@/components/StopTaskButton";
 
 /**
  * Global task progress dialog driven by `focusedTask` in the task-log store.
@@ -115,18 +116,25 @@ export function TaskProgressDialog() {
           {/* Status */}
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">{t("status")}</span>
-            <Badge
-              variant="outline"
-              className={
-                isActive
-                  ? "bg-blue-100 text-blue-700"
-                  : isOk
-                    ? "bg-emerald-100 text-emerald-700"
-                    : "bg-red-100 text-red-700"
-              }
-            >
-              {isActive ? t("running") : isOk ? t("completed") : t("failed")}
-            </Badge>
+            <div className="flex items-center gap-2">
+              <StopTaskButton
+                clusterId={clusterId}
+                upid={upid}
+                running={task?.status === "running"}
+              />
+              <Badge
+                variant="outline"
+                className={
+                  isActive
+                    ? "bg-blue-100 text-blue-700"
+                    : isOk
+                      ? "bg-emerald-100 text-emerald-700"
+                      : "bg-red-100 text-red-700"
+                }
+              >
+                {isActive ? t("running") : isOk ? t("completed") : t("failed")}
+              </Badge>
+            </div>
           </div>
 
           {/* Progress bar — show when active or has progress data */}

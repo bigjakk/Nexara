@@ -2300,6 +2300,7 @@ Every schedule carries `run_as`: the user whose grants its runs read under, stam
 | DELETE | `/tasks` | Clear completed tasks |
 | GET | `/clusters/:id/tasks/:upid` | Get Proxmox task status; 404 when the UPID's node is not one of the cluster's (see [Nodes](#nodes)) |
 | GET | `/clusters/:id/tasks/:upid/log` | Get Proxmox task log; 404 when the UPID's node is not one of the cluster's |
+| POST | `/clusters/:id/tasks/:upid/stop` | Stop a running Proxmox task, as Proxmox's task viewer does (`manage:task`); the stop is audited. Proxmox lets Nexara's API token stop only the tasks it started: any other needs `Sys.Modify` on the task's node for the token, else `403`. 404 when the UPID's node is not one of the cluster's |
 
 ### Audit Log
 

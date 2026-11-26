@@ -1006,6 +1006,20 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		}),
 		Handler: h.GetTaskLog,
 	})
+	// A POST, not Proxmox's DELETE, because DELETE /api/v1/tasks clears Nexara's
+	// task history.
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/tasks/:upid/stop",
+		Description: "Stop a running Proxmox task, as Proxmox's task viewer does: manage:task stops any task " +
+			"running on the cluster, another user's backup and a node's package or Ceph task included. Proxmox " +
+			"lets Nexara's API token stop the tasks it started; any other task needs Sys.Modify on its node for " +
+			"the token, and Proxmox's refusal is answered 403.",
+		Group:       "Tasks",
+		Permissions: clusterCheck("manage", "task"),
+		Parameters:  clusterParams(apischema.Properties{"upid": upidParam}),
+		Handler:     h.StopTask,
+	})
 
 	// ── Node hardware and inventory, for the VM dialogs ───────────────
 	for _, r := range []struct {
@@ -1072,7 +1086,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 // they arrive as "%3A", and a pattern
 // written against the decoded form would reject every real request while
 // one written against the encoded form would depend on which client did
-// the encoding. On the two /clusters/:cluster_id/tasks/:upid routes the
+// the encoding. On the /clusters/:cluster_id/tasks/:upid routes the
 // handler unescapes it and requires extractNodeFromUPID to find a node in
 // it, and the traversal guard is at the client: the decoded UPID goes
 // through proxmox.validateTaskUPID (client_tasks.go) and its node through

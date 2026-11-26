@@ -386,8 +386,9 @@ func TestGuard_EveryRouteTakingAUPIDIsAccountedFor(t *testing.T) {
 	known := map[string]string{
 		// VMHandler.taskUPID checks the node the UPID names; see
 		// TestTaskRoutesRefuseAUPIDNamingANodeTheClusterDoesNotHold.
-		"GET " + clusterScope + "/tasks/:upid":     ".(*VMHandler).GetTaskStatus-fm",
-		"GET " + clusterScope + "/tasks/:upid/log": ".(*VMHandler).GetTaskLog-fm",
+		"GET " + clusterScope + "/tasks/:upid":       ".(*VMHandler).GetTaskStatus-fm",
+		"GET " + clusterScope + "/tasks/:upid/log":   ".(*VMHandler).GetTaskLog-fm",
+		"POST " + clusterScope + "/tasks/:upid/stop": ".(*VMHandler).StopTask-fm",
 		// Looks the task up in the database; nothing reaches Proxmox.
 		"PUT " + taskHistoryScope + "/:upid": ".(*TaskHandler).",
 		// A PBS task: the PBS client always asks /nodes/localhost.
@@ -429,11 +430,12 @@ func TestTaskRoutesRefuseAUPIDNamingANodeTheClusterDoesNotHold(t *testing.T) {
 	// unencoded, a handler that stopped decoding the UPID would still find its node.
 	spa := strings.NewReplacer(":", "%3A", "@", "%40")
 	for _, route := range []struct {
-		path    string
-		handler func(*handlers.VMHandler) Handler
+		method, path, grant string
+		handler             func(*handlers.VMHandler) Handler
 	}{
-		{clusterScope + "/tasks/:upid", func(h *handlers.VMHandler) Handler { return h.GetTaskStatus }},
-		{clusterScope + "/tasks/:upid/log", func(h *handlers.VMHandler) Handler { return h.GetTaskLog }},
+		{fiber.MethodGet, clusterScope + "/tasks/:upid", "view:task", func(h *handlers.VMHandler) Handler { return h.GetTaskStatus }},
+		{fiber.MethodGet, clusterScope + "/tasks/:upid/log", "view:task", func(h *handlers.VMHandler) Handler { return h.GetTaskLog }},
+		{fiber.MethodPost, clusterScope + "/tasks/:upid/stop", "manage:task", func(h *handlers.VMHandler) Handler { return h.StopTask }},
 	} {
 		for _, tc := range []struct {
 			name, node    string
@@ -455,13 +457,13 @@ func TestTaskRoutesRefuseAUPIDNamingANodeTheClusterDoesNotHold(t *testing.T) {
 			t.Run(route.path+" "+tc.name, func(t *testing.T) {
 				fake := &handlerNodeDB{t: t, members: map[uuid.UUID]string{uuid.MustParse(testClusterID): memberNode},
 					errs: map[string]error{"GetCluster": pgx.ErrNoRows}}
-				e := declaredEndpoint(t, fiber.MethodGet, route.path)
+				e := declaredEndpoint(t, route.method, route.path)
 				e.Handler = route.handler(handlers.NewVMHandler(db.New(fake), "", nil))
-				app := newRegistryApp(t, stubAuth(grantsOf("view:task")), e)
+				app := newRegistryApp(t, stubAuth(grantsOf(route.grant)), e)
 
 				upid := spa.Replace("UPID:") + tc.node + spa.Replace(":00001A2B:00003344:5F2E1A00:qmstart:100:test-user@pve:")
 				target := strings.NewReplacer(":cluster_id", testClusterID, ":upid", upid).Replace(route.path)
-				status, env := send(t, app, authedRequest(http.MethodGet, target))
+				status, env := send(t, app, authedRequest(route.method, target))
 				if status != tc.status || env.Message != tc.message {
 					t.Fatalf("status = %d (%q), want %d (%q)", status, env.Message, tc.status, tc.message)
 				}
