@@ -252,6 +252,8 @@
     "cdDvdDrive": "CD/DVD drive",
     "saved": "Saved.",
     "savedSomeChangesNeedARestart": "Saved. Some changes need a restart.",
+    "reload": "Reload",
+    "reloadAndSaveAgain": "Reload and save again.",
     "zeroNone": "0 (none)",
     "cpuUnitsDefault": "1000 (default)",
     "migrateDowntimeDefault": "0.1 (default)",

@@ -1,5 +1,6 @@
 import { use, useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useTranslation, Trans } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ChevronDown,
@@ -307,6 +308,15 @@ function bool01(val: unknown): boolean {
 }
 
 /**
+ * Proxmox's refusal of a write whose digest is not the config's: "checksum
+ * mismatch (file change by other user?)" ($update_vm_api,
+ * src/PVE/API2/Qemu.pm). The config changed since the panel read it.
+ */
+function isStaleDigest(message: string): boolean {
+  return /checksum mismatch/i.test(message);
+}
+
+/**
  * One NIC's state: every field parseNet reads, queues= included though it
  * has no control here. Save rebuilds each NIC on its stored value (buildNet):
  * an untouched NIC is not sent, and an edited one keeps every option this
@@ -464,7 +474,20 @@ function HardwarePanelBody({
   // Save can resize several disks over one mutation, so their failures are
   // kept here rather than read from its state, which holds only the last.
   const settle = useSaveOutcome();
+  // A resize follows the config write, from its onSuccess or onLateSuccess,
+  // so it has an instance of its own.
+  const settleResize = useSaveOutcome();
   const [resizeErrors, setResizeErrors] = useState<string[]>([]);
+  // A stale digest is answered by reading the config again, when the
+  // operator asks: the query is kept 5 minutes, and nothing refreshes it
+  // after a refused Save.
+  const queryClient = useQueryClient();
+  const reloadConfig = () => {
+    setConfigMutation.reset();
+    void queryClient.invalidateQueries({
+      queryKey: ["clusters", clusterId, "vms", vmId, "config"],
+    });
+  };
 
   // Removing an unusedN key DESTROYS the volume it holds, if this VM owns it:
   // Proxmox frees it on the spot, where removing a live drive only parks its
@@ -1419,11 +1442,14 @@ function HardwarePanelBody({
     // is detaching, which Proxmox cannot shrink back ("shrinking disks is not
     // supported"); once the delete has taken it out, it fails ("disk 'scsi0'
     // does not exist", resize_vm in src/PVE/API2/Qemu.pm) beside a Save that
-    // succeeded.
-    for (const [key, edit] of Object.entries(diskEdits)) {
-      if (disksToRemove.has(key)) continue;
-      if (edit.newSize) {
-        settle(
+    // succeeded. They go once the config write has succeeded: a resize
+    // changes the digest that write is checked against.
+    const resizes = Object.entries(diskEdits).filter(
+      ([key, edit]) => edit.newSize !== "" && !disksToRemove.has(key),
+    );
+    const sendResizes = () => {
+      for (const [key, edit] of resizes) {
+        settleResize(
           resizeMutation.mutateAsync({
             clusterId,
             vmId,
@@ -1440,14 +1466,28 @@ function HardwarePanelBody({
           },
         );
       }
+    };
+
+    if (Object.keys(fields).length === 0) {
+      sendResizes();
+      return;
     }
 
-    if (Object.keys(fields).length === 0) return;
+    // The digest of the config every value above was read from, as Proxmox's
+    // own editors send it: a config changed since is refused ("checksum
+    // mismatch") rather than overwritten with this copy.
+    const digest = str(original["digest"]);
+    if (digest) fields["digest"] = digest;
 
     settle(setConfigMutation.mutateAsync({ clusterId, vmId, fields }), {
       action: t("hardwarePanel.savingTheHardwareSettings"),
       // Clear pending state after successful save
-      onSuccess: clearStagedChanges,
+      onSuccess: () => {
+        clearStagedChanges();
+        sendResizes();
+      },
+      // Asked for all the same: a tab switch unmounts the panel.
+      onLateSuccess: sendResizes,
       onError: () => undefined, // shown in the save bar from the mutation's state
     });
   }
@@ -4266,6 +4306,19 @@ function HardwarePanelBody({
         {setConfigMutation.isError && (
           <span className="text-destructive">
             {setConfigMutation.error.message}
+            {isStaleDigest(setConfigMutation.error.message) && (
+              <>
+                {` ${t("hardwarePanel.reloadAndSaveAgain")} `}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="ml-1 h-7 px-2"
+                  onClick={reloadConfig}
+                >
+                  {t("hardwarePanel.reload")}
+                </Button>
+              </>
+            )}
           </span>
         )}
         {setConfigMutation.isSuccess && (

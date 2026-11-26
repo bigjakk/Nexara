@@ -38,6 +38,9 @@ const RESIZE_URL = `/api/v1/clusters/${CLUSTER}/vms/${VM}/disks/resize`;
 const STORAGE_URL = `/api/v1/clusters/${CLUSTER}/storage`;
 const BRIDGES_URL = `/api/v1/clusters/${CLUSTER}/nodes/pve-01/bridges`;
 
+// The digest of every fixture config: each Save sends it back.
+const DIGEST = "aabbccddeeff00112233445566778899aabbccdd";
+
 // The live disk and the unused one sit on DIFFERENT storages, so an assertion
 // naming the unused volume cannot be satisfied by the live disk's.
 const UNUSED_VOLUME = "store02:vm-101-disk-1";
@@ -47,7 +50,7 @@ const UNUSED_VOLUME = "store02:vm-101-disk-1";
 // clean without one (the "HardwarePanel dirty check" tests below pin that).
 function vmConfig(): Record<string, unknown> {
   return {
-    digest: "aabbccddeeff00112233445566778899aabbccdd",
+    digest: DIGEST,
     cores: 2,
     memory: 2048,
     scsi0: "store01:vm-101-disk-0,size=32G",
@@ -473,6 +476,7 @@ describe("HardwarePanel unused disk removal", () => {
         CONFIG_URL,
         {
           fields: {
+            digest: DIGEST,
             delete: "efidisk0,scsi0",
             scsi1: "store01:32", // thin LVM: no format, so its own raw
             serial0: "socket",
@@ -503,7 +507,7 @@ const NET1 = "e1000=02:00:00:00:00:02,bridge=vmbr2,firewall=on,queues=2";
 
 function nicVM(extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    digest: "aabbccddeeff00112233445566778899aabbccdd",
+    digest: DIGEST,
     cores: 2,
     memory: 2048,
     net0: NET0,
@@ -591,7 +595,10 @@ describe("HardwarePanel dirty check", () => {
     expect(screen.getAllByText("Edited")).toHaveLength(1);
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { net0: NET0_ON_VMBR1, vga: "qxl" } }],
+      [
+        CONFIG_URL,
+        { fields: { digest: DIGEST, net0: NET0_ON_VMBR1, vga: "qxl" } },
+      ],
     ]);
   });
 
@@ -602,7 +609,7 @@ describe("HardwarePanel dirty check", () => {
     fill(control(document.body, "Graphics card"), "qxl");
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { vga: "qxl,clipboard=vnc" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, vga: "qxl,clipboard=vnc" } }],
     ]);
   });
 
@@ -635,6 +642,7 @@ describe("HardwarePanel dirty check", () => {
         CONFIG_URL,
         {
           fields: {
+            digest: DIGEST,
             agent: "1,type=isa",
             ide2: "none,media=cdrom,size=600M",
             machine: "q35,viommu=virtio",
@@ -671,7 +679,7 @@ describe("HardwarePanel dirty check", () => {
     expect(screen.getByText(note)).toBeInTheDocument();
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { machine: "pc" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, machine: "pc" } }],
     ]);
   });
 
@@ -685,7 +693,7 @@ describe("HardwarePanel dirty check", () => {
     fill(control(document.body, "Up delay (s)"), "45");
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { startup: "1,up=45" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, startup: "1,up=45" } }],
     ]);
   });
 
@@ -697,7 +705,7 @@ describe("HardwarePanel dirty check", () => {
     fill(vga, "");
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { delete: "vga" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, delete: "vga" } }],
     ]);
   });
 
@@ -719,7 +727,7 @@ describe("HardwarePanel dirty check", () => {
     fill(control(document.body, "Sockets"), "");
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { delete: "cores,sockets" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, delete: "cores,sockets" } }],
     ]);
   });
 
@@ -758,6 +766,7 @@ describe("HardwarePanel dirty check", () => {
         CONFIG_URL,
         {
           fields: {
+            digest: DIGEST,
             scsi0: "store01:vm-101-disk-0,ssd=on,size=32G,cache=writeback",
           },
         },
@@ -953,6 +962,7 @@ describe("HardwarePanel dirty check", () => {
         CONFIG_URL,
         {
           fields: {
+            digest: DIGEST,
             net0: NET0_ON_VMBR1,
             audio0: "device=AC97,driver=none",
           },
@@ -967,8 +977,8 @@ describe("HardwarePanel dirty check", () => {
   // and a disk, with a resize on it, edited and then removed are sent as the
   // removal alone, in one Save beside the same edits on ones that are kept, so
   // that the edits really are sent when nothing removes them. A resize is a
-  // request of its own, sent before the config write, and for a disk the same
-  // Save removes it would race the delete.
+  // request of its own, sent once the config write succeeds, and for a disk
+  // the same Save removes it would race the delete.
   it("sends only the removal for a NIC, CD/DVD drive or disk edited and then removed, and the edit for one that is kept", async () => {
     const save = await renderPanel(
       nicVM({
@@ -1001,6 +1011,7 @@ describe("HardwarePanel dirty check", () => {
         CONFIG_URL,
         {
           fields: {
+            digest: DIGEST,
             net1: "e1000=02:00:00:00:00:02,bridge=vmbr3,firewall=on,queues=2",
             scsi0: "store01:vm-101-disk-0,size=32G,cache=writeback",
             delete: "net0,ide2,scsi1",
@@ -1008,8 +1019,8 @@ describe("HardwarePanel dirty check", () => {
         },
       ],
     ]);
-    // Save issues a resize before the config write, so by the time that write
-    // has been answered, one would have been sent.
+    // Save issues a resize as the config write succeeds, so by the time
+    // "Saved." shows, one would have been sent.
     expect(mockedPost).not.toHaveBeenCalled();
   });
 
@@ -1034,6 +1045,69 @@ describe("HardwarePanel dirty check", () => {
     ).toBeInTheDocument();
     // A resize alone changes nothing the config write carries.
     expect(mockedPut).not.toHaveBeenCalled();
+  });
+
+  // 09.19: a config changed since the panel read it was overwritten. The
+  // write carries the loaded digest, and a resize, which changes the digest,
+  // waits for a write that succeeds.
+  it("sends the loaded digest, says to reload when Proxmox refuses it, and resizes only after a write that succeeds", async () => {
+    mockedPut.mockRejectedValueOnce(
+      new ApiClientError(502, {
+        error: "Bad Gateway",
+        message: "checksum mismatch (file change by other user?)",
+      }),
+    );
+    mockedPost.mockResolvedValue({ upid: "", status: "completed" });
+    const save = await renderPanel(
+      nicVM({ scsi0: "store01:vm-101-disk-0,size=32G" }),
+    );
+    fill(control(document.body, "Cores"), "4");
+    fill(control(diskCard("scsi0"), "Resize to"), "40G");
+    await user.click(save);
+
+    expect(
+      await screen.findByText(
+        "checksum mismatch (file change by other user?) Reload and save again.",
+      ),
+    ).toBeInTheDocument();
+    expect(mockedPut.mock.calls).toEqual([
+      [CONFIG_URL, { fields: { cores: "4", digest: DIGEST } }],
+    ]);
+    expect(mockedPost).not.toHaveBeenCalled();
+
+    await user.click(save);
+    await waitFor(() => {
+      expect(mockedPost.mock.calls).toEqual([
+        [RESIZE_URL, { disk: "scsi0", size: "40G" }],
+      ]);
+    });
+    expect(mockedPost.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mockedPut.mock.invocationCallOrder[1] ?? Infinity,
+    );
+  });
+
+  // Reload reads the config again, which the query would keep for 5
+  // minutes: the form then shows the change the Save was refused over.
+  it("reloads the configuration from the refusal's Reload button", async () => {
+    mockedPut.mockRejectedValueOnce(
+      new ApiClientError(502, {
+        error: "Bad Gateway",
+        message: "checksum mismatch (file change by other user?)",
+      }),
+    );
+    const save = await renderPanel(nicVM());
+    fill(control(document.body, "Cores"), "4");
+    await user.click(save);
+    serverConfig = {
+      ...serverConfig,
+      cores: 6,
+      digest: "bbccddeeff00112233445566778899aabbccddee",
+    };
+    await user.click(await screen.findByRole("button", { name: "Reload" }));
+
+    await waitFor(() => {
+      expect(control(document.body, "Cores")).toHaveValue(6);
+    });
   });
 
   // One Save resizes each disk with a request of its own over one mutation,
@@ -1119,7 +1193,10 @@ describe("HardwarePanel dirty check", () => {
     await moveEarlierInBoot(NET0_BOOT);
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { boot: "order=scsi1;net0;ide2;net1" } }],
+      [
+        CONFIG_URL,
+        { fields: { digest: DIGEST, boot: "order=scsi1;net0;ide2;net1" } },
+      ],
     ]);
   });
 
@@ -1129,7 +1206,10 @@ describe("HardwarePanel dirty check", () => {
     await moveEarlierInBoot(SCSI1_BOOT);
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { boot: "order=scsi1;scsi0;net0" } }],
+      [
+        CONFIG_URL,
+        { fields: { digest: DIGEST, boot: "order=scsi1;scsi0;net0" } },
+      ],
     ]);
   });
 
@@ -1140,7 +1220,7 @@ describe("HardwarePanel dirty check", () => {
     await removeScsi0();
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { delete: "scsi0" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, delete: "scsi0" } }],
     ]);
   });
 
@@ -1152,7 +1232,12 @@ describe("HardwarePanel dirty check", () => {
     await removeScsi0();
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { boot: "order=net0;scsi1", delete: "scsi0" } }],
+      [
+        CONFIG_URL,
+        {
+          fields: { digest: DIGEST, boot: "order=net0;scsi1", delete: "scsi0" },
+        },
+      ],
     ]);
   });
 
@@ -1165,7 +1250,12 @@ describe("HardwarePanel dirty check", () => {
     );
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { boot: "order=scsi1;scsi0", delete: "net0" } }],
+      [
+        CONFIG_URL,
+        {
+          fields: { digest: DIGEST, boot: "order=scsi1;scsi0", delete: "net0" },
+        },
+      ],
     ]);
   });
 
@@ -1187,7 +1277,10 @@ describe("HardwarePanel dirty check", () => {
     await moveEarlierInBoot(SCSI1_BOOT);
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { boot: "order=scsi1;scsi0;net0" } }],
+      [
+        CONFIG_URL,
+        { fields: { digest: DIGEST, boot: "order=scsi1;scsi0;net0" } },
+      ],
     ]);
   });
 
@@ -1200,7 +1293,7 @@ describe("HardwarePanel dirty check", () => {
     expect(document.getElementById("boot-scsi0")).toBeChecked();
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { delete: "scsi0" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, delete: "scsi0" } }],
     ]);
   });
 
@@ -1250,7 +1343,7 @@ describe("HardwarePanel dirty check", () => {
     );
 
     expect(await saveAndGetFields(save)).toEqual([
-      [CONFIG_URL, { fields: { delete: "ide2" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, delete: "ide2" } }],
     ]);
   });
 
@@ -1291,7 +1384,7 @@ describe("HardwarePanel USB devices", () => {
     // A raw port passthrough, set in Proxmox by root; a mapped device; and a
     // SPICE port.
     serverConfig = {
-      digest: "aabbccddeeff00112233445566778899aabbccdd",
+      digest: DIGEST,
       cores: 2,
       memory: 2048,
       scsi0: "store01:vm-101-disk-0,size=32G",
@@ -1368,7 +1461,7 @@ describe("HardwarePanel USB devices", () => {
     await user.click(screen.getByText("Save changes", { selector: "button" }));
 
     expect(mockedPut.mock.calls).toEqual([
-      [CONFIG_URL, { fields: { delete: "usb1" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, delete: "usb1" } }],
     ]);
   });
 
@@ -1411,6 +1504,7 @@ describe("HardwarePanel USB devices", () => {
         CONFIG_URL,
         {
           fields: {
+            digest: DIGEST,
             usb3: "mapping=usbdev01,usb3=1",
             usb4: "spice,usb3=1",
             ide0: "none,media=cdrom",
@@ -1429,7 +1523,7 @@ describe("HardwarePanel PCI devices", () => {
     // A raw passthrough, set in Proxmox by root; a mapped device; and a
     // mapped device with a ROM file, which only root may set or remove.
     serverConfig = {
-      digest: "aabbccddeeff00112233445566778899aabbccdd",
+      digest: DIGEST,
       cores: 2,
       memory: 2048,
       scsi0: "store01:vm-101-disk-0,size=32G",
@@ -1503,7 +1597,7 @@ describe("HardwarePanel PCI devices", () => {
     await user.click(screen.getByText("Save changes", { selector: "button" }));
 
     expect(mockedPut.mock.calls).toEqual([
-      [CONFIG_URL, { fields: { delete: "hostpci1" } }],
+      [CONFIG_URL, { fields: { digest: DIGEST, delete: "hostpci1" } }],
     ]);
 
     // The machine type is saved in the same write as a device added now, so
@@ -1553,7 +1647,9 @@ describe("HardwarePanel Proxmox defaults on save", () => {
   ])("$name", async ({ config, edit, fields }) => {
     const save = await renderPanel(config);
     await edit();
-    expect(await saveAndGetFields(save)).toEqual([[CONFIG_URL, { fields }]]);
+    expect(await saveAndGetFields(save)).toEqual([
+      [CONFIG_URL, { fields: { ...fields, digest: DIGEST } }],
+    ]);
   });
 
   // A disk staged through the Add disk form shares one fields map with a
