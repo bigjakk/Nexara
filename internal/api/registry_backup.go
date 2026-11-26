@@ -631,9 +631,11 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		},
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        clusterScope + "/backup",
-		Description: "Run a one-off vzdump backup of a single guest on a node. Runs as a background task.",
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/backup",
+		Description: "Run a one-off vzdump backup of a single guest on a node. Runs as a background task. " +
+			"notification-mode on a node older than Proxmox VE 8.1.0, its none on one older than 9.2.27, and " +
+			"pbs-change-detection-mode on one older than 8.2.4 are refused before Proxmox is asked.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
 		Parameters: clusterParams(apischema.Properties{
@@ -654,8 +656,61 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"remove": optTristateBool("Prune the guest's older backups by the storage's retention policy (or vzdump.conf's) once this one finishes. " +
 				"Omitted leaves vzdump's default, which prunes; false keeps them, and Proxmox then refuses the backup " +
 				"once the keep limit is reached."),
+			// The five below are Proxmox's own options under Proxmox's names
+			// (pve-guest-common VZDump/Common.pm), each sent only when given.
+			"protected": {
+				Type:        apischema.Boolean,
+				Optional:    true,
+				Requires:    []string{"storage"},
+				Typetext:    "<boolean>",
+				Description: "Keep the backup from pruning and deletion until it is released. Omitted leaves vzdump.conf's setting.",
+			},
+			"notes-template": {
+				Type:      apischema.String,
+				Optional:  true,
+				MinLength: apischema.Ptr(1),
+				MaxLength: apischema.Ptr(1024),
+				Requires:  []string{"storage"},
+				Typetext:  "<string>",
+				Description: "Notes for the backup; Proxmox fills in {{cluster}}, {{guestname}}, {{node}} and {{vmid}}. " +
+					"One line: a line break is written \\n and a backslash \\\\.",
+			},
+			"notification-mode": {
+				Type:     apischema.String,
+				Optional: true,
+				Enum:     []string{"auto", "legacy-sendmail", "notification-system", "none"},
+				Typetext: "<auto|legacy-sendmail|notification-system|none>",
+				Description: "How Proxmox tells about the backup: notification-system through its notification targets " +
+					"and matchers, legacy-sendmail by email to mailto, none not at all, and auto as legacy-sendmail when " +
+					"mailto is set and notification-system when it is not.",
+			},
+			"mailto": optString(512, "<address>[,<address>...]", "Addresses or Proxmox users that legacy-sendmail emails."),
+			"pbs-change-detection-mode": {
+				Type:        apischema.String,
+				Optional:    true,
+				Enum:        []string{"legacy", "data", "metadata"},
+				Typetext:    "<legacy|data|metadata>",
+				Description: "How a container backup to Proxmox Backup Server detects changed files.",
+			},
 		}),
 		Handler: h.TriggerBackup,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/backup/defaults",
+		Description: "Read what vzdump on a node would use for a backup to a storage, live from Proxmox " +
+			"(GET /nodes/{node}/vzdump/defaults), as Proxmox's Back up now window reads it: storage, mode, " +
+			"notification-mode, mailto, notes-template and prune-backups, each only when Proxmox sends it. " +
+			"Proxmox needs Datastore.Audit or Datastore.AllocateSpace on the storage from Nexara's API token, " +
+			"and sends mailto only with Sys.Audit on the node.",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "backup"),
+		Parameters: clusterParams(apischema.Properties{
+			"node": requiredNode("Node whose vzdump settings to read: the one the backup runs on."),
+			"storage": requiredStorage("Storage the backup would write to. Omitted, Proxmox reads the node's " +
+				"default storage.").AsOptional(),
+		}),
+		Handler: h.GetBackupDefaults,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,

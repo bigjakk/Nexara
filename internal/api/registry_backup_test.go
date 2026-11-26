@@ -21,7 +21,7 @@ import (
 // backupRouteCount is how many endpoints registerBackupEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const backupRouteCount = 44
+const backupRouteCount = 45
 
 const testPBSStore = "datastore01"
 
@@ -124,6 +124,7 @@ var backupLegacyPermissions = map[string]struct {
 
 	"POST /api/v1/clusters/:cluster_id/restore":                 {"manage:backup", "Deferred", 2},
 	"POST /api/v1/clusters/:cluster_id/backup":                  {"manage:backup", "Check", 1},
+	"GET /api/v1/clusters/:cluster_id/backup/defaults":          {"view:backup", "Check", 1},
 	"GET /api/v1/clusters/:cluster_id/backup-jobs":              {"view:backup", "Check", 1},
 	"POST /api/v1/clusters/:cluster_id/backup-jobs":             {"manage:backup", "Check", 1},
 	"PUT /api/v1/clusters/:cluster_id/backup-jobs/:job_id":      {"manage:backup", "Check", 1},
@@ -245,9 +246,9 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// declared, and the two listings of every cluster's keep one each. The six actions on an
 	// archive are declared too, the ninth to the fourteenth, reading one's configuration the
 	// fifteenth, and a prune's preview and the prune the sixteenth and seventeenth. Reading a PBS
-	// snapshot's guest uid is the eighteenth.
-	if hoisted != 18 || kept != 49 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 18 / 49",
+	// snapshot's guest uid is the eighteenth, and a node's vzdump defaults the nineteenth.
+	if hoisted != 19 || kept != 49 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 19 / 49",
 			hoisted, kept)
 	}
 

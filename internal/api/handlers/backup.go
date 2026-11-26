@@ -1217,6 +1217,75 @@ type triggerBackupRequest struct {
 	Mode     string
 	Compress string
 	Remove   *bool
+
+	Protected              *bool
+	NotesTemplate          string
+	NotificationMode       string
+	MailTo                 string
+	PBSChangeDetectionMode string
+}
+
+// auditExtra is what the backup's audit row records of the request. The notes
+// and the recipients are the operator's own text: only that they were set.
+func (r triggerBackupRequest) auditExtra() map[string]any {
+	extra := map[string]any{"vmid": r.VMID, "storage": r.Storage, "mode": r.Mode}
+	if r.Remove != nil {
+		extra["remove"] = *r.Remove
+	}
+	if r.Protected != nil {
+		extra["protected"] = *r.Protected
+	}
+	if r.NotificationMode != "" {
+		extra["notification_mode"] = r.NotificationMode
+	}
+	if r.PBSChangeDetectionMode != "" {
+		extra["pbs_change_detection_mode"] = r.PBSChangeDetectionMode
+	}
+	if r.NotesTemplate != "" {
+		extra["notes_template_set"] = true
+	}
+	if r.MailTo != "" {
+		extra["mailto_set"] = true
+	}
+	return extra
+}
+
+// vzdumpVersionRefusal refuses, before Proxmox is asked, an option the backup's
+// node is known to be too old for: a node refuses a parameter it does not know.
+// A node of no known version is asked, and judges for itself.
+func (h *BackupHandler) vzdumpVersionRefusal(c fiber.Ctx, clusterID uuid.UUID, req triggerBackupRequest) error {
+	type floor struct{ option, version string }
+	var floors []floor
+	if req.NotificationMode == "none" {
+		floors = append(floors, floor{"notification-mode none", proxmox.CapNodeBackupNotifyNone})
+	}
+	if req.NotificationMode != "" {
+		floors = append(floors, floor{"notification-mode", proxmox.CapNodeBackupNotificationMode})
+	}
+	if req.PBSChangeDetectionMode != "" {
+		floors = append(floors, floor{"pbs-change-detection-mode", proxmox.CapNodeBackupChangeDetection})
+	}
+	if len(floors) == 0 {
+		return nil
+	}
+	node, err := h.queries.GetNodeByClusterAndName(c.Context(), db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: req.Node})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+	}
+	version := proxmox.NodeVersion(node.PveVersion)
+	if _, _, _, known := proxmox.ParseVersion(version); !known {
+		return nil
+	}
+	for _, f := range floors {
+		if !proxmox.VersionAtLeast(version, f.version) {
+			return fiber.NewError(fiber.StatusBadRequest,
+				f.option+" requires Proxmox VE "+f.version+" or newer on "+req.Node)
+		}
+	}
+	return nil
 }
 
 // TriggerBackup handles POST /api/v1/clusters/:cluster_id/backup
@@ -1233,6 +1302,15 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		Mode:     p.String("mode"),
 		Compress: p.String("compress"),
 		Remove:   optBoolPtr(p.OptBool("remove")),
+
+		Protected:              optBoolPtr(p.OptBool("protected")),
+		NotesTemplate:          p.String("notes-template"),
+		NotificationMode:       p.String("notification-mode"),
+		MailTo:                 p.String("mailto"),
+		PBSChangeDetectionMode: p.String("pbs-change-detection-mode"),
+	}
+	if err := h.vzdumpVersionRefusal(c, clusterID, req); err != nil {
+		return err
 	}
 
 	client, err := h.createPVEClient(c, clusterID)
@@ -1246,6 +1324,12 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		Mode:     req.Mode,
 		Compress: req.Compress,
 		Remove:   req.Remove,
+
+		Protected:              req.Protected,
+		NotesTemplate:          req.NotesTemplate,
+		NotificationMode:       req.NotificationMode,
+		MailTo:                 req.MailTo,
+		PBSChangeDetectionMode: req.PBSChangeDetectionMode,
 	})
 	if err != nil {
 		return mapProxmoxError(err)
@@ -1260,10 +1344,10 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		if upid == "OK" {
 			outcome = "nothing_to_back_up"
 		}
-		// Marshalling a string map cannot fail.
-		details, _ := json.Marshal(map[string]string{
-			"vmid": req.VMID, "node": req.Node, "storage": req.Storage, "mode": req.Mode, "outcome": outcome,
-		})
+		fields := req.auditExtra()
+		fields["node"], fields["outcome"] = req.Node, outcome
+		// Marshalling a map of strings and booleans cannot fail.
+		details, _ := json.Marshal(fields)
 		AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "backup", req.VMID, "backup_triggered", details)
 		if upid == "OK" {
 			return fiber.NewError(fiber.StatusConflict,
@@ -1273,10 +1357,6 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 			"Proxmox answered the backup of VMID "+req.VMID+" on "+req.Node+" without a task id, so whether it started cannot be told. Check the node's task list before backing up again.")
 	}
 
-	extra := map[string]any{"vmid": req.VMID, "storage": req.Storage, "mode": req.Mode}
-	if req.Remove != nil {
-		extra["remove"] = *req.Remove
-	}
 	description := "Backup VMID " + req.VMID + " on " + req.Node
 	if req.Storage != "" {
 		description += " → " + req.Storage
@@ -1290,10 +1370,29 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		UPID:         upid,
 		TaskType:     "vzdump",
 		Description:  description,
-		Extra:        extra,
+		Extra:        req.auditExtra(),
 	})
 
 	return c.JSON(fiber.Map{"upid": upid})
+}
+
+// GetBackupDefaults handles GET /api/v1/clusters/:cluster_id/backup/defaults:
+// the node's vzdump settings for a backup to the storage, read live, as
+// Proxmox's Back up now window reads them.
+func (h *BackupHandler) GetBackupDefaults(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	defaults, err := client.GetBackupDefaults(c.Context(), p.String("node"), p.String("storage"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(defaults)
 }
 
 // ListBackupJobs handles GET /api/v1/clusters/:cluster_id/backup-jobs

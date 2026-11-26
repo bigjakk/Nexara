@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1068,23 +1069,42 @@ func TestTriggerBackupTracksOnlyATaskID(t *testing.T) {
 	}
 }
 
-// A one-off backup sends remove only when the caller chose it: omitted, vzdump
-// prunes by the storage's retention policy, so the UI always sends it.
-func TestTriggerBackupForwardsRemoveOnlyWhenSet(t *testing.T) {
+// A one-off backup sends each vzdump option only when the caller gave it (an
+// omitted remove prunes, so the UI always sends it). Protected needs a storage,
+// and an option the node is known to be too old for is refused before Proxmox
+// is asked; a node of no known version is asked. The audit row keeps no notes
+// or recipients, only that they were set.
+func TestTriggerBackupForwardsEachOptionOnlyWhenSet(t *testing.T) {
 	t.Parallel()
+	const all = `,"storage":"store01","protected":true,"notes-template":"{{guestname}} before the upgrade",` +
+		`"notification-mode":"legacy-sendmail","mailto":"alice@example.com","pbs-change-detection-mode":"metadata"`
 	tests := []struct {
-		name, body, want string
-		sent             bool
+		name, body, version string
+		want                url.Values // the form beyond vmid; nil when nothing may be sent
+		audit               map[string]any
 	}{
-		{"false sends remove=0", `,"remove":false`, "0", true},
-		{"true sends remove=1", `,"remove":true`, "1", true},
-		{"omitted sends no remove", ``, "", false},
+		{"remove false", `,"remove":false`, "", url.Values{"remove": {"0"}}, nil},
+		{"remove true", `,"remove":true`, "", url.Values{"remove": {"1"}}, nil},
+		{"nothing given", ``, "", url.Values{}, nil},
+		{"every option, onto a 9.3 node", all, "pve-manager/9.3.1/1a2b3c4d", url.Values{"storage": {"store01"},
+			"protected": {"1"}, "notes-template": {"{{guestname}} before the upgrade"}, "notification-mode": {"legacy-sendmail"},
+			"mailto": {"alice@example.com"}, "pbs-change-detection-mode": {"metadata"}},
+			map[string]any{"protected": true, "notification_mode": "legacy-sendmail", "pbs_change_detection_mode": "metadata",
+				"notes_template_set": true, "mailto_set": true}},
+		{"none onto a 9.2.27 node", `,"notification-mode":"none"`, "pve-manager/9.2.27/1a2b3c4d", url.Values{"notification-mode": {"none"}}, nil},
+		{"none onto a node of no known version", `,"notification-mode":"none"`, "", url.Values{"notification-mode": {"none"}}, nil},
+		{"protected without a storage", `,"protected":true`, "", nil, nil},
+		{"none onto a 9.2.26 node", `,"notification-mode":"none"`, "pve-manager/9.2.26/1a2b3c4d", nil, nil},
+		{"notification-mode onto an 8.0 node", `,"notification-mode":"auto"`, "pve-manager/8.0.4/1a2b3c4d", nil, nil},
+		{"change detection onto an 8.2.3 node", `,"pbs-change-detection-mode":"data"`, "pve-manager/8.2.3/1a2b3c4d", nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pve := &backupRunPVE{replies: map[string]string{"pve-01": `"` + backupRunUPID01 + `"`}}
-			app, _ := newBackupJobApp(t, pve, fiber.MethodPost, clusterScope+"/backup", (*handlers.BackupHandler).TriggerBackup)
+			app, dbtx := newBackupJobApp(t, pve, fiber.MethodPost, clusterScope+"/backup", (*handlers.BackupHandler).TriggerBackup)
+			dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{ClusterID: uuid.MustParse(testClusterID),
+				Name: "pve-01", PveVersion: tt.version}}
 			req := httptest.NewRequest(http.MethodPost, backupRoute(clusterScope+"/backup"),
 				strings.NewReader(`{"vmid":"101","node":"pve-01"`+tt.body+`}`))
 			req.Header.Set("Content-Type", "application/json")
@@ -1093,15 +1113,88 @@ func TestTriggerBackupForwardsRemoveOnlyWhenSet(t *testing.T) {
 			if err != nil {
 				t.Fatalf("app.Test: %v", err)
 			}
+			answer, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 			pve.mu.Lock()
 			forms := slices.Clone(pve.vzdumpForms)
 			pve.mu.Unlock()
-			if len(forms) != 1 {
-				t.Fatalf("vzdump forms = %v, want one", forms)
+			if tt.want == nil {
+				if resp.StatusCode != fiber.StatusBadRequest || len(forms) != 0 {
+					t.Fatalf("status %d (%s), forms %v; want 400 and nothing sent", resp.StatusCode, answer, forms)
+				}
+				return
 			}
-			if _, got := forms[0]["remove"]; got != tt.sent || forms[0].Get("remove") != tt.want {
-				t.Errorf("form = %v, want remove=%q sent=%v", forms[0], tt.want, tt.sent)
+			if len(forms) != 1 {
+				t.Fatalf("status %d (%s), vzdump forms = %v, want one", resp.StatusCode, answer, forms)
+			}
+			got := maps.Clone(forms[0])
+			delete(got, "vmid")
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("form = %v, want %v", got, tt.want)
+			}
+			audits := dbtx.decodedAudits(t)
+			if len(audits) != 1 || strings.Contains(audits[0].raw, "upgrade") || strings.Contains(audits[0].raw, "alice") {
+				t.Fatalf("audit rows = %+v, want one that keeps neither the notes nor the recipients", audits)
+			}
+			for key, want := range tt.audit {
+				if audits[0].details[key] != want {
+					t.Errorf("audit %s = %v, want %v (%s)", key, audits[0].details[key], want, audits[0].raw)
+				}
+			}
+		})
+	}
+}
+
+// The defaults route answers the keys Back up now reads, as Proxmox sent them,
+// and nothing else of vzdump.conf (its tmpdir, script, ionice and the rest). A
+// storage is asked for only when given.
+func TestBackupDefaultsAnswerWhatBackUpNowReads(t *testing.T) {
+	t.Parallel()
+	// The node's answer as PVE/API2/VZDump.pm defaults gives it: read_vzdump_defaults,
+	// mailto joined, prune-backups printed as a property string.
+	const answer = `{"data":{"storage":"store01","mode":"stop","notification-mode":"auto","mailto":"alice@example.com",` +
+		`"notes-template":"{{guestname}}","prune-backups":"keep-daily=7,keep-last=3","remove":1,"compress":"0",` +
+		`"tmpdir":"/var/tmp","script":"/usr/local/bin/hook.pl","ionice":7,"bwlimit":0,"lockwait":180,"stopwait":10,` +
+		`"performance":{"max-workers":16},"fleecing":{"enabled":0}}}`
+	want := map[string]any{"storage": "store01", "mode": "stop", "notification-mode": "auto", "mailto": "alice@example.com",
+		"notes-template": "{{guestname}}", "prune-backups": "keep-daily=7,keep-last=3"}
+	for _, tt := range []struct{ name, query, asked string }{
+		{"for a storage", "?node=pve-01&storage=store01", "storage=store01"},
+		{"for the node's default storage", "?node=pve-01", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			asked := []string{}
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodGet || r.URL.Path != "/api2/json/nodes/pve-01/vzdump/defaults" {
+					return false
+				}
+				mu.Lock()
+				asked = append(asked, r.URL.RawQuery)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(answer))
+				return true
+			}}
+			app, _ := newBackupAppAs(t, pve, grantsOf("view:backup"), fiber.MethodGet, clusterScope+"/backup/defaults",
+				(*handlers.BackupHandler).GetBackupDefaults)
+			req := httptest.NewRequest(http.MethodGet, backupRoute(clusterScope+"/backup/defaults")+tt.query, nil)
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			var got map[string]any
+			err = json.NewDecoder(resp.Body).Decode(&got)
+			_ = resp.Body.Close()
+			if err != nil || resp.StatusCode != http.StatusOK || !reflect.DeepEqual(got, want) {
+				t.Fatalf("status %d, answer %v (%v); want 200 and %v", resp.StatusCode, got, err, want)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(asked, []string{tt.asked}) {
+				t.Errorf("Proxmox was asked %q, want %q", asked, tt.asked)
 			}
 		})
 	}

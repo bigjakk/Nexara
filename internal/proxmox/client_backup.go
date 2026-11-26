@@ -41,12 +41,44 @@ func (c *Client) TriggerBackup(ctx context.Context, node string, params BackupPa
 			form.Set("remove", "0")
 		}
 	}
+	if params.Protected != nil {
+		form.Set("protected", boolToPVE(*params.Protected))
+	}
+	for key, value := range map[string]string{
+		"notes-template":            params.NotesTemplate,
+		"notification-mode":         params.NotificationMode,
+		"mailto":                    params.MailTo,
+		"pbs-change-detection-mode": params.PBSChangeDetectionMode,
+	} {
+		if value != "" {
+			form.Set(key, value)
+		}
+	}
 	path := "/nodes/" + url.PathEscape(node) + "/vzdump"
 	var upid string
 	if err := c.doPost(ctx, path, form, &upid); err != nil {
 		return "", fmt.Errorf("trigger backup on %s: %w", node, err)
 	}
 	return upid, nil
+}
+
+// GetBackupDefaults reads what vzdump on the node would use for a backup to
+// storage, or to its default storage when storage is "" (GET
+// /nodes/{node}/vzdump/defaults). Proxmox needs Datastore.Audit or
+// Datastore.AllocateSpace on that storage.
+func (c *Client) GetBackupDefaults(ctx context.Context, node, storage string) (BackupDefaults, error) {
+	if err := validateNodeName(node); err != nil {
+		return BackupDefaults{}, err
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/vzdump/defaults"
+	if storage != "" {
+		path += "?" + url.Values{"storage": {storage}}.Encode()
+	}
+	var defaults BackupDefaults
+	if err := c.do(ctx, path, &defaults); err != nil {
+		return BackupDefaults{}, fmt.Errorf("read the backup defaults on %s: %w", node, err)
+	}
+	return defaults, nil
 }
 
 // ExtractBackupConfig reads the guest configuration a backup holds

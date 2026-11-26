@@ -2525,6 +2525,29 @@ type BackupParams struct {
 	// Remove, when set, is sent as remove=0|1; nil sends nothing, which leaves
 	// vzdump's default (1: prune by the storage's retention policy).
 	Remove *bool `json:"remove,omitempty"`
+	// Protected, when set, is sent as protected=0|1: the backup is kept from
+	// pruning and deletion until released. Proxmox requires a storage with it.
+	Protected *bool `json:"protected,omitempty"`
+	// NotesTemplate is the backup's notes on one line (\n and \\ escaped), with
+	// {{guestname}} and the other variables filled in by vzdump; it requires a
+	// storage. The rest are vzdump's own options. Each "" sends nothing.
+	NotesTemplate          string `json:"notes-template,omitempty"`
+	NotificationMode       string `json:"notification-mode,omitempty"`
+	MailTo                 string `json:"mailto,omitempty"`
+	PBSChangeDetectionMode string `json:"pbs-change-detection-mode,omitempty"`
+}
+
+// BackupDefaults is what vzdump on a node would use for a backup to a storage
+// (GET /nodes/{node}/vzdump/defaults): the keys Proxmox's Back up now window
+// reads, each nil when Proxmox sent none. mailto comes only to a token holding
+// Sys.Audit on the node.
+type BackupDefaults struct {
+	Storage          *string `json:"storage,omitempty"`
+	Mode             *string `json:"mode,omitempty"`
+	NotificationMode *string `json:"notification-mode,omitempty"`
+	MailTo           *string `json:"mailto,omitempty"`
+	NotesTemplate    *string `json:"notes-template,omitempty"`
+	PruneBackups     *string `json:"prune-backups,omitempty"`
 }
 
 // BackupJob represents a cluster-level vzdump backup job schedule.
