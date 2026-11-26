@@ -282,6 +282,26 @@ export interface TriggerBackupRequest {
   /** false keeps the guest's older backups; omitted leaves vzdump's default, which prunes. */
   remove?: boolean;
   node: string;
+  /** Proxmox's own options, by Proxmox's names; each sent only when set. */
+  protected?: boolean;
+  /** Escaped onto one line (escapeNotesTemplate). */
+  "notes-template"?: string;
+  "notification-mode"?: "notification-system" | "legacy-sendmail" | "none";
+  mailto?: string;
+  "pbs-change-detection-mode"?: "legacy" | "data" | "metadata";
+}
+
+/**
+ * What vzdump on a node would use for a backup to a storage, from
+ * GET /clusters/{id}/backup/defaults; a key Proxmox did not send is absent.
+ */
+export interface BackupDefaults {
+  storage?: string;
+  mode?: string;
+  "notification-mode"?: string;
+  mailto?: string;
+  "notes-template"?: string;
+  "prune-backups"?: string;
 }
 
 /**

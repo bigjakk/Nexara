@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -9,18 +9,49 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useTriggerBackup } from "@/features/backup/api/backup-queries";
-import { useClusterStorage } from "@/features/clusters/api/cluster-queries";
+import {
+  useBackupDefaults,
+  useTriggerBackup,
+} from "@/features/backup/api/backup-queries";
+import {
+  backupJobOptionSupport,
+  escapeNotesTemplate,
+  notifyModeOf,
+  unescapeNotesTemplate,
+  NOTES_TEMPLATE_VARIABLES,
+  type ChangeDetection,
+  type NotifyMode,
+} from "@/features/backup/lib/backup-job-options";
+import { RETENTION_KEYS } from "@/features/backup/lib/prune-summary";
+import type {
+  BackupDefaults,
+  TriggerBackupRequest,
+} from "@/features/backup/types/backup";
+import {
+  useClusterNodes,
+  useClusterStorage,
+} from "@/features/clusters/api/cluster-queries";
+import { parsePropString } from "@/features/clusters/lib/prop-string";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
+import { nodePVEVersion } from "@/lib/pve-version";
+import { filterStorageByContent } from "../lib/storage-filter";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import { Loader2 } from "lucide-react";
 
+/** vzdump's API cap on the notes, counted once line breaks are escaped. */
+const NOTES_MAX_ESCAPED = 1024;
+
+const SELECT =
+  "w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60";
+
 /**
- * A vzdump backup of one guest to any storage that holds backups, PBS or not.
- * Opened from the guest's Backups tab, above the providers' panels, because it
- * writes to whichever the operator picks.
+ * A vzdump backup of one guest to any storage that holds backups, PBS or not,
+ * with Proxmox's own Back up now options (window/Backup.js). Opened from the
+ * guest's Backups tab, above the providers' panels, because it writes to
+ * whichever the operator picks.
  */
 interface BackupNowDialogProps {
   open: boolean;
@@ -41,46 +72,80 @@ export function BackupNowDialog({
 }: BackupNowDialogProps) {
   const { t } = useTranslation("backup");
   const [storage, setStorage] = useState("");
-  const [mode, setMode] = useState("snapshot");
   const [compress, setCompress] = useState("zstd");
   const [prune, setPrune] = useState(false);
+  const [isProtected, setIsProtected] = useState(false);
+  const [changeDetection, setChangeDetection] = useState<ChangeDetection>("");
+  // Until the user sets one, these follow the node's vzdump defaults.
+  const [modeChoice, setModeChoice] = useState<string | null>(null);
+  const [notifyChoice, setNotifyChoice] = useState<NotifyMode | null>(null);
+  const [mailtoChoice, setMailtoChoice] = useState<string | null>(null);
+  const [notesChoice, setNotesChoice] = useState<string | null>(null);
+  const [seed, setSeed] = useState<BackupDefaults | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [backupUpid, setBackupUpid] = useState<string | null>(null);
 
-  const storageQuery = useClusterStorage(clusterId);
-  const allStorage = useMemo(
-    () => storageQuery.data ?? [],
-    [storageQuery.data],
+  const readCluster = open ? clusterId : "";
+  const storageQuery = useClusterStorage(readCluster);
+  const nodesQuery = useClusterNodes(readCluster);
+  const node = nodesQuery.data?.find((n) => n.name === nodeName);
+
+  // The node's own backup storages; PBS first (recommended), then the others.
+  const backupStorage = useMemo(
+    () =>
+      filterStorageByContent(
+        storageQuery.data,
+        "backup",
+        nodesQuery.data,
+        nodeName,
+      ).sort((a, b) => Number(b.type === "pbs") - Number(a.type === "pbs")),
+    [storageQuery.data, nodesQuery.data, nodeName],
   );
+  const selected =
+    backupStorage.find((s) => s.storage === storage) ?? backupStorage[0];
+  const effectiveStorage = selected?.storage ?? "";
+  const isPBS = selected?.type === "pbs";
 
-  // Deduplicate shared storage, only show backup-capable storage
-  // Sort: PBS first (recommended), then others
-  const backupStorage = useMemo(() => {
-    const seen = new Set<string>();
-    const filtered = allStorage.filter((s) => {
-      if (!s.active || !s.enabled) return false;
-      if (!s.content.includes("backup")) return false;
-      if (seen.has(s.storage)) return false;
-      seen.add(s.storage);
-      return true;
-    });
-    // PBS storage first
-    return filtered.sort((a, b) => {
-      if (a.type === "pbs" && b.type !== "pbs") return -1;
-      if (a.type !== "pbs" && b.type === "pbs") return 1;
-      return a.storage.localeCompare(b.storage);
-    });
-  }, [allStorage]);
+  // Read for each storage picked, as Proxmox's window does. Its retention is
+  // the storage's; the rest is the node's vzdump.conf, taken from the first answer.
+  const defaultsQuery = useBackupDefaults(
+    readCluster,
+    nodeName,
+    effectiveStorage,
+  );
+  useEffect(() => {
+    if (seed === null && defaultsQuery.data) setSeed(defaultsQuery.data);
+  }, [seed, defaultsQuery.data]);
+  const seedNotify = seed ? notifyModeOf(seed) : "notification-system";
+  const mode = modeChoice ?? seed?.mode ?? "snapshot";
+  const notify = notifyChoice ?? seedNotify;
+  const mailto = mailtoChoice ?? seed?.mailto ?? "";
+  const seedNotes = seed?.["notes-template"];
+  const notes =
+    notesChoice ??
+    (seedNotes ? unescapeNotesTemplate(seedNotes) : "{{guestname}}");
 
-  // Auto-select first PBS storage, or first backup storage
-  const defaultStorage = useMemo(() => {
-    const pbs = backupStorage.find((s) => s.type === "pbs");
-    if (pbs) return pbs.storage;
-    return backupStorage[0]?.storage ?? "";
-  }, [backupStorage]);
+  const support = backupJobOptionSupport(
+    nodePVEVersion(node?.pve_version ?? ""),
+    undefined,
+    node ? [node.pve_version] : [],
+  );
+  const offerNone = support.notifyNone || seedNotify === "none";
+  // Before Proxmox VE 8.1 recipients were the only setting.
+  const showMail = notify === "legacy-sendmail" || !support.notificationMode;
+  const showChangeDetection = kind === "ct" && isPBS && support.changeDetection;
 
-  // Set storage to default when dialog opens
-  const effectiveStorage = storage || defaultStorage;
+  // Prune is offered only for a storage that keeps some backups and not all.
+  const storedRetention = defaultsQuery.data?.["prune-backups"];
+  const retention = parsePropString(storedRetention);
+  const pruneOffered =
+    storedRetention !== undefined && retention["keep-all"] !== "1";
+  const keepCounts = RETENTION_KEYS.flatMap(([key, word]) =>
+    retention[key] ? [`${word} ${retention[key]}`] : [],
+  ).join(", ");
+
+  const escapedNotes = escapeNotesTemplate(notes);
+  const notesTooLong = escapedNotes.length > NOTES_MAX_ESCAPED;
 
   const triggerBackup = useTriggerBackup();
   // The dialog shows a failure itself (the hook opts out of the app's toast),
@@ -88,35 +153,38 @@ export function BackupNowDialog({
   const settle = useSaveOutcome(open);
 
   const handleBackup = () => {
-    if (!effectiveStorage || !nodeName) return;
+    if (!effectiveStorage || !nodeName || notesTooLong) return;
     setError(null);
-    settle(
-      triggerBackup.mutateAsync({
-        clusterId,
-        body: {
-          vmid: String(vmid),
-          node: nodeName,
-          storage: effectiveStorage,
-          mode,
-          compress,
-          // Always sent: omitted, vzdump prunes by the storage's retention policy.
-          remove: prune,
-        },
+    const body: TriggerBackupRequest = {
+      vmid: String(vmid),
+      node: nodeName,
+      storage: effectiveStorage,
+      mode,
+      // Always sent: omitted, vzdump prunes by the storage's retention policy.
+      remove: prune && pruneOffered,
+      // A PBS storage compresses with zstd itself.
+      ...(isPBS ? {} : { compress }),
+      ...(isProtected ? { protected: true } : {}),
+      ...(support.notificationMode ? { "notification-mode": notify } : {}),
+      ...(showMail && mailto.trim() !== "" ? { mailto: mailto.trim() } : {}),
+      ...(notes !== "" ? { "notes-template": escapedNotes } : {}),
+      ...(showChangeDetection && changeDetection !== ""
+        ? { "pbs-change-detection-mode": changeDetection }
+        : {}),
+    };
+    settle(triggerBackup.mutateAsync({ clusterId, body }), {
+      action: t("guestBackupNowAction", {
+        vmid: String(vmid),
+        storage: effectiveStorage,
       }),
-      {
-        action: t("guestBackupNowAction", {
-          vmid: String(vmid),
-          storage: effectiveStorage,
-        }),
-        onSuccess: (data) => {
-          setError(null);
-          setBackupUpid(data.upid);
-        },
-        onError: (err) => {
-          setError(describeError(err) || "Backup failed");
-        },
+      onSuccess: (data) => {
+        setError(null);
+        setBackupUpid(data.upid);
       },
-    );
+      onError: (err) => {
+        setError(describeError(err) || "Backup failed");
+      },
+    });
   };
 
   const handleClose = (v: boolean) => {
@@ -126,6 +194,13 @@ export function BackupNowDialog({
       setBackupUpid(null);
       setStorage("");
       setPrune(false);
+      setIsProtected(false);
+      setChangeDetection("");
+      setModeChoice(null);
+      setNotifyChoice(null);
+      setMailtoChoice(null);
+      setNotesChoice(null);
+      setSeed(null);
     }
   };
 
@@ -162,14 +237,16 @@ export function BackupNowDialog({
           </>
         ) : (
           <>
-            <div className="space-y-4 py-2">
+            <div className="max-h-[65vh] space-y-4 overflow-y-auto py-2">
               <div className="space-y-2">
-                <Label>Storage</Label>
+                <Label htmlFor="backup-now-storage">Storage</Label>
                 <select
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  id="backup-now-storage"
+                  className={SELECT}
                   value={effectiveStorage}
                   onChange={(e) => {
                     setStorage(e.target.value);
+                    setPrune(false);
                   }}
                 >
                   {backupStorage.length === 0 && (
@@ -183,75 +260,194 @@ export function BackupNowDialog({
                   ))}
                 </select>
                 {backupStorage.some((s) => s.type === "pbs") &&
-                  effectiveStorage &&
-                  (() => {
-                    const selected = backupStorage.find(
-                      (s) => s.storage === effectiveStorage,
-                    );
-                    if (selected?.type === "pbs") {
-                      return (
-                        <p className="text-xs text-muted-foreground">
-                          PBS storage provides deduplication and incremental
-                          backups.
-                        </p>
-                      );
-                    }
-                    return (
-                      <p className="text-xs text-muted-foreground">
-                        A PBS storage is available. Consider using it for
-                        deduplication and incremental backups.
-                      </p>
-                    );
-                  })()}
+                  effectiveStorage && (
+                    <p className="text-xs text-muted-foreground">
+                      {isPBS
+                        ? "PBS storage provides deduplication and incremental backups."
+                        : "A PBS storage is available. Consider using it for deduplication and incremental backups."}
+                    </p>
+                  )}
+                {defaultsQuery.isError && (
+                  <p className="text-xs text-muted-foreground">
+                    {t("guestBackupNowDefaultsUnread", {
+                      error: describeError(defaultsQuery.error),
+                    })}
+                  </p>
+                )}
               </div>
 
-              <div className="space-y-2">
-                <Label>Mode</Label>
-                <select
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                  value={mode}
-                  onChange={(e) => {
-                    setMode(e.target.value);
-                  }}
-                >
-                  <option value="snapshot">Snapshot</option>
-                  <option value="suspend">Suspend</option>
-                  <option value="stop">Stop</option>
-                </select>
-              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="backup-now-mode">Mode</Label>
+                  <select
+                    id="backup-now-mode"
+                    className={SELECT}
+                    value={mode}
+                    onChange={(e) => {
+                      setModeChoice(e.target.value);
+                    }}
+                  >
+                    <option value="snapshot">Snapshot</option>
+                    <option value="suspend">Suspend</option>
+                    <option value="stop">Stop</option>
+                  </select>
+                </div>
 
-              <div className="space-y-2">
-                <Label>Compression</Label>
-                <select
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                  value={compress}
-                  onChange={(e) => {
-                    setCompress(e.target.value);
-                  }}
-                >
-                  <option value="zstd">ZSTD (recommended)</option>
-                  <option value="lzo">LZO</option>
-                  <option value="gzip">GZIP</option>
-                  <option value="0">None</option>
-                </select>
+                <div className="space-y-2">
+                  <Label htmlFor="backup-now-compress">Compression</Label>
+                  <select
+                    id="backup-now-compress"
+                    className={SELECT}
+                    value={isPBS ? "zstd" : compress}
+                    disabled={isPBS}
+                    onChange={(e) => {
+                      setCompress(e.target.value);
+                    }}
+                  >
+                    <option value="zstd">ZSTD (recommended)</option>
+                    <option value="lzo">LZO</option>
+                    <option value="gzip">GZIP</option>
+                    <option value="0">None</option>
+                  </select>
+                </div>
               </div>
 
               <div className="space-y-1">
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={prune}
+                    checked={isProtected}
                     onChange={(e) => {
-                      setPrune(e.target.checked);
+                      setIsProtected(e.target.checked);
                     }}
                     className="rounded"
                   />
-                  {t("guestBackupNowPrune")}
+                  {t("guestBackupNowProtected")}
                 </label>
                 <p className="text-xs text-muted-foreground">
-                  {t("guestBackupNowPruneHint")}
+                  {t("guestBackupNowProtectedHint")}
                 </p>
               </div>
+
+              {support.notificationMode && (
+                <div className="space-y-2">
+                  <Label htmlFor="backup-now-notify">
+                    {t("guestBackupNowNotification")}
+                  </Label>
+                  <select
+                    id="backup-now-notify"
+                    className={SELECT}
+                    value={notify}
+                    onChange={(e) => {
+                      setNotifyChoice(e.target.value as NotifyMode);
+                    }}
+                  >
+                    <option value="notification-system">
+                      {t("guestBackupNowNotifySystem")}
+                    </option>
+                    <option value="legacy-sendmail">
+                      {t("guestBackupNowNotifySendmail")}
+                    </option>
+                    {offerNone && (
+                      <option value="none">{t("common:none")}</option>
+                    )}
+                  </select>
+                </div>
+              )}
+              {showMail && (
+                <div className="space-y-2">
+                  <Label htmlFor="backup-now-mailto">
+                    {t("guestBackupNowRecipients")}
+                  </Label>
+                  <Input
+                    id="backup-now-mailto"
+                    value={mailto}
+                    maxLength={512}
+                    onChange={(e) => {
+                      setMailtoChoice(e.target.value);
+                    }}
+                    placeholder="admin@example.com"
+                  />
+                </div>
+              )}
+
+              {showChangeDetection && (
+                <div className="space-y-2">
+                  <Label htmlFor="backup-now-detection">
+                    {t("guestBackupNowChangeDetection")}
+                  </Label>
+                  <select
+                    id="backup-now-detection"
+                    className={SELECT}
+                    value={changeDetection}
+                    onChange={(e) => {
+                      setChangeDetection(e.target.value as ChangeDetection);
+                    }}
+                  >
+                    <option value="">{t("guestBackupNowDetectDefault")}</option>
+                    <option value="data">Data</option>
+                    <option value="metadata">Metadata</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <Label htmlFor="backup-now-notes">
+                  {t("guestBackupNowNotes")}
+                </Label>
+                <textarea
+                  id="backup-now-notes"
+                  rows={2}
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  value={notes}
+                  onChange={(e) => {
+                    setNotesChoice(e.target.value);
+                  }}
+                />
+                <p
+                  className={
+                    notesTooLong
+                      ? "text-xs text-destructive"
+                      : "text-xs text-muted-foreground"
+                  }
+                >
+                  {notesTooLong
+                    ? t("guestBackupNowNotesTooLong", {
+                        max: NOTES_MAX_ESCAPED,
+                      })
+                    : t("guestBackupNowNotesHint", {
+                        variables: NOTES_TEMPLATE_VARIABLES.map(
+                          (v) => `{{${v}}}`,
+                        ).join(", "),
+                      })}
+                </p>
+              </div>
+
+              {pruneOffered && (
+                <div className="space-y-1">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={prune}
+                      onChange={(e) => {
+                        setPrune(e.target.checked);
+                      }}
+                      className="rounded"
+                    />
+                    {t("guestBackupNowPrune")}
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    {keepCounts && (
+                      <>
+                        {t("guestBackupNowRetention", {
+                          counts: keepCounts,
+                        })}{" "}
+                      </>
+                    )}
+                    {t("guestBackupNowPruneHint")}
+                  </p>
+                </div>
+              )}
 
               {error && <p className="text-sm text-destructive">{error}</p>}
             </div>
@@ -268,7 +464,11 @@ export function BackupNowDialog({
               <Button
                 onClick={handleBackup}
                 disabled={
-                  triggerBackup.isPending || !effectiveStorage || !nodeName
+                  triggerBackup.isPending ||
+                  !effectiveStorage ||
+                  !nodeName ||
+                  notesTooLong ||
+                  defaultsQuery.isLoading
                 }
               >
                 {triggerBackup.isPending ? (

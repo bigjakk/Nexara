@@ -16,6 +16,7 @@ import {
 import type {
   BackupArchiveRef,
   BackupCoverageEntry,
+  BackupDefaults,
   BackupJob,
   BackupJobParams,
   BackupJobRunResult,
@@ -536,6 +537,27 @@ export function useTriggerBackup() {
         apiPath`/api/v1/clusters/${clusterId}/backup`,
         body,
       ),
+  });
+}
+
+/**
+ * What vzdump on the node would use for a backup to the storage, read from
+ * Proxmox for each storage a Back up now dialog picks, as Proxmox's own does.
+ */
+export function useBackupDefaults(
+  clusterId: string,
+  node: string,
+  storage: string,
+) {
+  return useQuery({
+    queryKey: ["backup-defaults", clusterId, node, storage],
+    queryFn: () =>
+      apiClient.get<BackupDefaults>(
+        apiPath`/api/v1/clusters/${clusterId}/backup/defaults?${queryParams({ node, storage })}`,
+      ),
+    enabled: clusterId !== "" && node !== "" && storage !== "",
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

@@ -6,6 +6,7 @@ import { setupUser } from "@/test/user";
 import { grantPermissions } from "@/test/permissions";
 import type {
   BackupCoverageEntry,
+  BackupDefaults,
   GuestPVEArchives,
 } from "@/features/backup/types/backup";
 import { GuestBackupVerdict } from "./GuestBackupVerdict";
@@ -71,6 +72,7 @@ function serve(
   storages: object[] = [],
   entry: BackupCoverageEntry = ENTRY,
   jobs: object[] = [],
+  defaults: BackupDefaults = {},
 ) {
   vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
     const p = String(path);
@@ -80,11 +82,45 @@ function serve(
     if (p.endsWith("/storage")) return Promise.resolve(storages);
     return Promise.resolve([]);
   });
-  vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
-    String(path).includes("/backup-archives")
-      ? Promise.resolve(ARCHIVES)
-      : Promise.reject(new Error(`unexpected GET ${String(path)}`)),
+  vi.mocked(apiClient.get).mockImplementation((path: unknown) => {
+    const p = String(path);
+    if (p.includes("/backup-archives")) return Promise.resolve(ARCHIVES);
+    if (p.includes("/backup/defaults?")) return Promise.resolve(defaults);
+    return Promise.reject(new Error(`unexpected GET ${p}`));
+  });
+}
+
+// Opens Back up now on the guest's verdict panel and returns its Start button.
+async function openBackupNow(kind: "vm" | "ct") {
+  const user = setupUser();
+  renderWithProviders(
+    <GuestBackupVerdict
+      clusterId="c1"
+      vmid={101}
+      nodeName="pve-01"
+      kind={kind}
+    />,
   );
+  await user.click(await screen.findByRole("button", { name: "Back up now" }));
+  const start = screen.getByRole("button", { name: "Start backup" });
+  return { user, start };
+}
+
+// The body of the Back up now that Start sends.
+async function sentBackup(
+  user: ReturnType<typeof setupUser>,
+  start: HTMLElement,
+) {
+  await vi.waitFor(() => {
+    expect(start).toBeEnabled();
+  });
+  vi.mocked(apiClient.post).mockClear();
+  vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:1" });
+  await user.click(start);
+  await vi.waitFor(() => {
+    expect(apiClient.post).toHaveBeenCalled();
+  });
+  return vi.mocked(apiClient.post).mock.lastCall?.[1];
 }
 
 describe("GuestBackupVerdict", () => {
@@ -139,54 +175,81 @@ describe("GuestBackupVerdict", () => {
   });
 
   // Omitted, vzdump prunes by the storage's retention policy: the dialog always
-  // says which, and prunes only when asked.
+  // sends remove, and offers Prune, with the counts, only for a storage that
+  // keeps some backups and not all, as Proxmox's window does.
   it.each([
-    [false, false],
-    [true, true],
+    { retention: "keep-last=3,keep-daily=7", tick: false, remove: false },
+    { retention: "keep-last=3,keep-daily=7", tick: true, remove: true },
+    { retention: "keep-all=1", tick: false, remove: false },
   ])(
-    "Back up now with Prune ticked: %s sends remove=%s",
-    async (ticked, remove) => {
-      serve([
-        {
-          storage: "store01",
-          type: "dir",
-          content: "backup",
-          active: true,
-          enabled: true,
-        },
-      ]);
-      vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:1" });
-      const user = setupUser();
-      renderWithProviders(
-        <GuestBackupVerdict
-          clusterId="c1"
-          vmid={101}
-          nodeName="pve-01"
-          kind="vm"
-        />,
+    "a storage keeping $retention, Prune ticked $tick: remove=$remove",
+    async ({ retention, tick, remove }) => {
+      serve(
+        [
+          {
+            storage: "store01",
+            type: "dir",
+            content: "backup",
+            active: true,
+            enabled: true,
+          },
+        ],
+        ENTRY,
+        [],
+        { "prune-backups": retention },
       );
-      await user.click(
-        await screen.findByRole("button", { name: "Back up now" }),
-      );
-      const prune = await screen.findByRole("checkbox", {
-        name: "Prune older backups",
-      });
-      expect(prune).not.toBeChecked();
-      if (ticked) await user.click(prune);
-      const start = screen.getByRole("button", { name: "Start backup" });
+      const { user, start } = await openBackupNow("vm");
       await vi.waitFor(() => {
         expect(start).toBeEnabled();
       });
-      await user.click(start);
-      await vi.waitFor(() => {
-        expect(apiClient.post).toHaveBeenCalled();
+      const prune = screen.queryByRole("checkbox", {
+        name: "Prune older backups",
       });
-      expect(vi.mocked(apiClient.post).mock.lastCall?.[1]).toMatchObject({
+      if (retention === "keep-all=1") {
+        expect(prune).not.toBeInTheDocument();
+      } else {
+        expect(prune).not.toBeChecked();
+        expect(
+          screen.getByText(/The storage keeps last 3, daily 7\./),
+        ).toBeInTheDocument();
+        if (tick && prune) await user.click(prune);
+      }
+      expect(await sentBackup(user, start)).toMatchObject({
         storage: "store01",
         remove,
       });
     },
   );
+
+  // A container going to PBS gets Proxmox's own options: Protected, change
+  // detection (a container to PBS only) and the {{guestname}} notes default,
+  // and no compression, which PBS does itself.
+  it("sends a container's Protected, change detection and notes to PBS", async () => {
+    serve([
+      {
+        storage: "store02",
+        type: "pbs",
+        content: "backup",
+        active: true,
+        enabled: true,
+      },
+    ]);
+    const { user, start } = await openBackupNow("ct");
+    await user.click(screen.getByRole("checkbox", { name: "Protected" }));
+    await user.selectOptions(
+      await screen.findByLabelText("PBS change detection"),
+      "metadata",
+    );
+    const body = await sentBackup(user, start);
+    expect(body).toMatchObject({
+      storage: "store02",
+      protected: true,
+      "pbs-change-detection-mode": "metadata",
+      "notes-template": "{{guestname}}",
+      "notification-mode": "notification-system",
+    });
+    expect(body).not.toHaveProperty("compress");
+  });
 
   // The jobs that cover the guest are Proxmox's answer for it; the line names
   // the ones that run, says when only a disabled one or none does, and how its

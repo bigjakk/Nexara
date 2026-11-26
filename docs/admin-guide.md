@@ -1380,6 +1380,19 @@ The restore reads the snapshot through the Proxmox storage on the target cluster
 
 **A backup of another guest.** From Proxmox VE 9.2.33 every guest has a Unique ID, and Proxmox refuses to overwrite a guest with a backup whose Unique ID is another's, as when its VMID was reused. When you overwrite a guest on such a node, from a PBS snapshot or a Proxmox VE archive alike, the dialog reads both IDs. If they differ, or cannot be read, it offers **Allow restoring a backup of another guest**, unticked, and says when they differ; tick it to overwrite the guest anyway, which then keeps its own Unique ID. Nodes before 9.2.33 have no such check, and the dialog does not offer it there.
 
+### Backing Up a Guest Now
+
+**Back up now** on a guest's **Backups** tab starts a vzdump backup of that guest at once, with the options of Proxmox's own window. The storages are those of the guest's node that hold backups. **Mode**, **Notification** and **Notes** start from the node's `vzdump.conf`, read for the chosen storage; the notes are otherwise `{{guestname}}`.
+
+- **Compression** is fixed for a Proxmox Backup Server storage, which compresses with zstd itself
+- **Protected** keeps the backup from pruning and deletion until it is released. A storage limits how many of a guest's backups are protected (5 for a token without `Datastore.Allocate` there, unless the storage sets its own)
+- **Notification** is Proxmox's notification system, email through the node's sendmail to **Recipients**, or none (pve-manager 9.2.27 and later)
+- **PBS change detection** is offered for a container going to Proxmox Backup Server
+- **Notes** fill in `{{cluster}}`, `{{guestname}}`, `{{node}}` and `{{vmid}}`, up to 1024 characters with a line break or backslash counting as two
+- **Prune older backups** is offered when the storage's retention keeps some backups and not all, and says what it keeps. Left off, Proxmox keeps the older backups and refuses the backup once the keep limit is reached
+
+An option the guest's node is too old for is refused before the backup starts. Reading the node's settings needs `view:backup`, and the cluster's API token needs `Datastore.Audit` or `Datastore.AllocateSpace` on the storage; recipients set in `vzdump.conf` are read only with `Sys.Audit` on the node.
+
 ---
 
 ## Veeam Backup & Replication
