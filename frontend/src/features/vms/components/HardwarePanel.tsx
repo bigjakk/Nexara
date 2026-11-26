@@ -114,14 +114,18 @@ import {
 } from "../lib/drive-options";
 import {
   useCluster,
+  useClusterNodes,
   useCPUModels,
   useCPUFlags,
   useMachineTypes,
 } from "@/features/clusters/api/cluster-queries";
 import {
+  isNodePVEAtLeast,
   isPVEAtLeast,
   isPVEVersionKnown,
+  nodePVEVersion,
   PVE_FEATURES,
+  PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
 import {
   parseNet,
@@ -151,6 +155,8 @@ import {
   rngUnlimited,
   parseVirtioFS,
   parseEFIDisk,
+  suggestsCertEnroll,
+  withCert2023,
   parseTPMState,
   parseCPU,
   buildCPU,
@@ -584,6 +590,15 @@ function HardwarePanelBody({
     !isPVEVersionKnown(pveRelease) || isPVEAtLeast(pveRelease, min);
   const offersRng = offersFrom(PVE_FEATURES.RNG_FOR_TOKENS);
   const offersVirtiofs = offersFrom(PVE_FEATURES.VIRTIOFS);
+  // Enroll Updated Certificates is the node's: pve-manager 9.1.7 offers it.
+  const { data: clusterNodes } = useClusterNodes(clusterId);
+  const nodeVersion =
+    clusterNodes?.find((n) => n.name === nodeName)?.pve_version ?? "";
+  const offersCertEnroll =
+    !isPVEVersionKnown(nodePVEVersion(nodeVersion)) ||
+    isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.EFI_MS_CERT_2023);
+  // Asked first: it is staged once the BitLocker warning is read.
+  const [certEnrollAsked, setCertEnrollAsked] = useState(false);
 
   // USB/PCI device listing from node
   const { data: usbDevices } = useNodeUSBDevices(clusterId, nodeName);
@@ -1440,10 +1455,6 @@ function HardwarePanelBody({
     // Generic device additions
     for (const [key, val] of Object.entries(pendingDeviceAdds)) {
       fields[key] = val;
-      // If adding an EFI disk, auto-set BIOS to OVMF
-      if (key === "efidisk0" && bios !== "ovmf") {
-        fields["bios"] = "ovmf";
-      }
     }
 
     // Generic device removals
@@ -2012,6 +2023,7 @@ function HardwarePanelBody({
               ...pendingDeviceAdds,
               ...cdromEdits,
               machine,
+              bios,
             }}
             clusterId={clusterId}
             nodeName={nodeName}
@@ -2785,13 +2797,18 @@ function HardwarePanelBody({
                   );
                 }
                 if (key.startsWith("efidisk")) {
-                  const efi = parseEFIDisk(str(config[key]));
+                  const efi = parseEFIDisk(deviceValue(key));
+                  const enrollOffered =
+                    offersCertEnroll &&
+                    deviceEdits[key] === undefined &&
+                    suggestsCertEnroll(parseEFIDisk(str(config[key])));
                   return (
                     <DeviceRow
                       key={key}
                       name={key}
                       icon={Key}
                       title={t("hardwarePanel.efiDisk")}
+                      marker={editedMarker(key)}
                       summary={
                         <>
                           <span>
@@ -2805,17 +2822,38 @@ function HardwarePanelBody({
                               {t("hardwarePanel.secureBootKeysEnrolled")}
                             </span>
                           )}
+                          {efi.msCert === "2023k" && (
+                            <span>{t("hardwarePanel.certificates2023")}</span>
+                          )}
                         </>
                       }
                       actions={
-                        <IconAction
-                          label={t("hardwarePanel.removeKey", { key })}
-                          icon={Trash2}
-                          destructive
-                          onClick={() => {
-                            handleRemoveDevice(key);
-                          }}
-                        />
+                        <>
+                          {deviceEdits[key] !== undefined &&
+                            undoButton(() => {
+                              stageDeviceEdit(key, str(config[key]));
+                            })}
+                          {enrollOffered && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2"
+                              onClick={() => {
+                                setCertEnrollAsked(true);
+                              }}
+                            >
+                              {t("hardwarePanel.enrollUpdatedCertificates")}
+                            </Button>
+                          )}
+                          <IconAction
+                            label={t("hardwarePanel.removeKey", { key })}
+                            icon={Trash2}
+                            destructive
+                            onClick={() => {
+                              handleRemoveDevice(key);
+                            }}
+                          />
+                        </>
                       }
                     />
                   );
@@ -4299,6 +4337,36 @@ function HardwarePanelBody({
             />
           );
         })()}
+
+      <AlertDialog open={certEnrollAsked} onOpenChange={setCertEnrollAsked}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("hardwarePanel.enrollUpdatedCertificatesTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <Trans
+                t={t}
+                i18nKey="hardwarePanel.enrollUpdatedCertificatesBody"
+                components={{ code: <code className="font-mono" /> }}
+              />
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("hardwarePanel.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                stageDeviceEdit(
+                  "efidisk0",
+                  withCert2023(str(config["efidisk0"])),
+                );
+              }}
+            >
+              {t("hardwarePanel.enroll")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Held open while the delete is in flight: Cancel cannot un-send it,
           and closing would hide whether it worked. That also keeps one

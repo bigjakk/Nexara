@@ -1285,19 +1285,33 @@ export interface ParsedEFIDisk {
   storage: string;
   efitype: string;
   preEnrolledKeys: boolean;
+  /**
+   * ms-cert (Drive.pm %efitype_fmt): the latest Microsoft UEFI certificates
+   * Proxmox has enrolled, 2011 when absent; 2023k has all three of 2023.
+   */
+  msCert: string;
 }
 
+// efitype is 2m when absent, %efitype_fmt's default (Drive.pm): an EFI disk
+// made before 4m existed, or by the API without one, is still 2m.
 export function parseEFIDisk(raw: string): ParsedEFIDisk {
   if (!raw)
-    return { volume: "", storage: "", efitype: "4m", preEnrolledKeys: false };
+    return {
+      volume: "",
+      storage: "",
+      efitype: "2m",
+      preEnrolledKeys: false,
+      msCert: "",
+    };
   const segments = raw.split(",");
   const first = segments[0] ?? "";
   const colonIdx = first.indexOf(":");
   const result: ParsedEFIDisk = {
     volume: first,
     storage: colonIdx !== -1 ? first.slice(0, colonIdx) : "",
-    efitype: "4m",
+    efitype: "2m",
     preEnrolledKeys: false,
+    msCert: "",
   };
   for (let i = 1; i < segments.length; i++) {
     const seg = segments[i] ?? "";
@@ -1312,9 +1326,32 @@ export function parseEFIDisk(raw: string): ParsedEFIDisk {
       case "pre-enrolled-keys":
         result.preEnrolledKeys = pveBoolean(val);
         break;
+      case "ms-cert":
+        result.msCert = val;
+        break;
     }
   }
   return result;
+}
+
+/**
+ * Whether Proxmox's Hardware view offers Enroll Updated Certificates for an
+ * EFI disk (HardwareView.js): its keys are pre-enrolled, and the 2023
+ * certificates are not all in yet.
+ */
+export function suggestsCertEnroll(parsed: ParsedEFIDisk): boolean {
+  return parsed.preEnrolledKeys && parsed.msCert !== "2023k";
+}
+
+/**
+ * efidisk0 with ms-cert=2023k, in place: a change to 2023k makes Proxmox
+ * enroll the certificates into the EFI vars (drive_change,
+ * src/PVE/QemuServer/OVMF.pm). Every other key keeps its bytes.
+ */
+export function withCert2023(raw: string): string {
+  return joinSegments(
+    setSegment(splitSegments(raw), (s) => s.key === "ms-cert", "ms-cert=2023k"),
+  );
 }
 
 export function buildEFIDisk(parsed: ParsedEFIDisk): string {

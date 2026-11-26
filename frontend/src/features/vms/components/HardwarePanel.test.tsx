@@ -798,6 +798,27 @@ describe("HardwarePanel dirty check", () => {
     ]);
   });
 
+  // 09.13: the EFI row had Remove only. Enroll asks first, for BitLocker,
+  // then stages ms-cert=2023k on the stored value for Save.
+  it("enrolls the 2023 certificates on an EFI disk, keeping its other keys", async () => {
+    const efi = "store01:vm-101-disk-2,efitype=4m,pre-enrolled-keys=1,size=4M";
+    const save = await renderPanel(nicVM({ efidisk0: efi }));
+
+    await user.click(
+      screen.getByRole("button", { name: "Enroll updated certificates" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/BitLocker/);
+    await user.click(within(dialog).getByRole("button", { name: "Enroll" }));
+
+    expect(await saveAndGetFields(save)).toEqual([
+      [
+        CONFIG_URL,
+        { fields: { digest: DIGEST, efidisk0: `${efi},ms-cert=2023k` } },
+      ],
+    ]);
+  });
+
   // 09.10: the disk editor takes Proxmox's options through lib/drive-options,
   // so a key it has no control for (serial=) is kept as stored.
   it("sends a read limit on a disk, keeping its serial", async () => {

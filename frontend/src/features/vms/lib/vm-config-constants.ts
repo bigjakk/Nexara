@@ -851,21 +851,6 @@ export const virtiofsCacheModes = [
   },
 ] as const;
 
-export const efiTypes = [
-  {
-    value: "4m",
-    get label() {
-      return i18n.t("vms:vmConfigConstants.n4mSecureBootCapable");
-    },
-  },
-  {
-    value: "2m",
-    get label() {
-      return i18n.t("vms:vmConfigConstants.n2MLegacy");
-    },
-  },
-] as const;
-
 export const tpmVersions = [
   { value: "v2.0", label: "TPM 2.0" },
   { value: "v1.2", label: "TPM 1.2" },

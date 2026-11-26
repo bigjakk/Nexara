@@ -1178,6 +1178,26 @@ describe("AddPCIDialog", () => {
   });
 });
 
+// 09.12: EFI Add had no Format and offered 2m; and on SeaBIOS it warns, as
+// Proxmox does, where the Save once switched the BIOS to OVMF.
+describe("AddEFIDialog", () => {
+  it("adds a 4m EFI disk in the format picked, warning that the BIOS is not OVMF", async () => {
+    const user = userEvent.setup();
+    const { onAdd } = mount({
+      diskStorages: [{ storage: "store02", type: "dir", id: "store02" }],
+    });
+    const dialog = await openDialog(user, /efi disk/i);
+
+    expect(dialog).toHaveTextContent(/does not use OVMF/);
+    await user.selectOptions(within(dialog).getByLabelText("Format"), "raw");
+    await user.click(await button(dialog, "Add"));
+    expect(onAdd).toHaveBeenCalledWith(
+      "efidisk0",
+      "store02:1,format=raw,efitype=4m,pre-enrolled-keys=1",
+    );
+  });
+});
+
 // 09.11: Add NIC had no MAC, Multiqueue or Disconnect.
 describe("AddNICDialog", () => {
   it("adds a NIC with its MAC, Multiqueue and Disconnect", async () => {

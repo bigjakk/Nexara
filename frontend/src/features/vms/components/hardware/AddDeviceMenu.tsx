@@ -36,10 +36,12 @@ import {
   rngSources,
   serialOptions,
   virtiofsCacheModes,
-  efiTypes,
   tpmVersions,
   netModels,
   isWindowsOS,
+  diskFormatFor,
+  diskFormatOptions,
+  diskFormatToSend,
 } from "../../lib/vm-config-constants";
 import {
   buildUSB,
@@ -364,6 +366,7 @@ export function AddDeviceMenu({
       )}
       {dialog === "efi" && (
         <AddEFIDialog
+          config={config}
           diskStorages={diskStorages}
           onAdd={onAddDevice}
           onClose={() => {
@@ -1966,29 +1969,42 @@ export function AddVirtioFSDialog({
 // EFI Disk Dialog
 // ---------------------------------------------------------------------------
 
+/**
+ * Adds efidisk0 as Proxmox's editor does (www/manager6/qemu/HDEfi.js):
+ * always 4m, the Secure Boot capable type, in the format picked where the
+ * store offers one, and with a warning, not a change, when the BIOS is not
+ * OVMF.
+ */
 function AddEFIDialog({
+  config,
   diskStorages,
   onAdd,
   onClose,
 }: {
+  config: VMConfig;
   diskStorages: Array<{ storage: string; type: string }>;
   onAdd: (key: string, value: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("vms");
   const [storage, setStorage] = useState(diskStorages[0]?.storage ?? "");
-  const [efitype, setEfitype] = useState("4m");
+  const [format, setFormat] = useState("qcow2");
   const [preEnrolledKeys, setPreEnrolledKeys] = useState(true);
+  const storeType = diskStorages.find((s) => s.storage === storage)?.type;
+  const formats = diskFormatOptions(storeType);
+  const usesOvmf = config["bios"] === "ovmf";
 
   function handleAdd() {
     if (!storage) return;
+    const sent = diskFormatToSend(storeType, format);
     onAdd(
       "efidisk0",
       buildEFIDisk({
-        volume: `${storage}:1`,
+        volume: sent ? `${storage}:1,format=${sent}` : `${storage}:1`,
         storage,
-        efitype,
+        efitype: "4m",
         preEnrolledKeys,
+        msCert: "",
       }),
     );
     onClose();
@@ -2002,8 +2018,11 @@ function AddEFIDialog({
         </DialogHeader>
         <div className="grid gap-3">
           <div className="space-y-1">
-            <Label className="text-xs">{t("addDeviceMenu.storage")}</Label>
+            <Label htmlFor="add-efi-storage" className="text-xs">
+              {t("addDeviceMenu.storage")}
+            </Label>
             <select
+              id="add-efi-storage"
               className={selectClass}
               value={storage}
               onChange={(e) => {
@@ -2019,17 +2038,21 @@ function AddEFIDialog({
             </select>
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">{t("addDeviceMenu.efiType")}</Label>
+            <Label htmlFor="add-efi-format" className="text-xs">
+              {t("addDeviceMenu.format")}
+            </Label>
             <select
+              id="add-efi-format"
               className={selectClass}
-              value={efitype}
+              value={diskFormatFor(storeType, format)}
+              disabled={formats.length === 1}
               onChange={(e) => {
-                setEfitype(e.target.value);
+                setFormat(e.target.value);
               }}
             >
-              {efiTypes.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
+              {formats.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
                 </option>
               ))}
             </select>
@@ -2046,9 +2069,11 @@ function AddEFIDialog({
               {t("addDeviceMenu.preEnrolledKeysSecureBoot")}
             </Label>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {t("addDeviceMenu.biosWillBeSetTo")}
-          </p>
+          {!usesOvmf && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              {t("addDeviceMenu.biosNotOvmf")}
+            </p>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
