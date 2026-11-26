@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import {
   Dialog,
@@ -23,6 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCreateStorage } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
+  CephPickField,
   CephSecretField,
   FieldNotes,
   ISCSITargetField,
@@ -130,6 +131,9 @@ export function AddStorageDialog({
     initialPBSEncryption(false),
   );
   const [cephSecret, setCephSecret] = useState("");
+  // The fields whose value was picked from this cluster's Ceph list rather
+  // than typed: only those are dropped once Monitor hosts names another one.
+  const pickedKeys = useRef(new Set<string>());
   const [tab, setTab] = useState<"settings" | "retention">("settings");
   // A new storage keeps every backup, as Proxmox's Add window starts.
   const [retention, setRetention] =
@@ -172,6 +176,10 @@ export function AddStorageDialog({
   const cephSecretDef = CEPH_SECRET_FIELD[storageType];
   const showCephSecret =
     cephSecretDef !== undefined && (params["monhost"] ?? "").trim() !== "";
+  // Without Monitor hosts the storage is this cluster's own Ceph, whose pools
+  // and file systems can be picked from, given the right to read them.
+  const pickFromCeph =
+    (params["monhost"] ?? "").trim() === "" && hasPermission("view", "ceph");
 
   const hasAllRequired = useMemo(() => {
     if (!storageName.trim()) return false;
@@ -199,6 +207,7 @@ export function AddStorageDialog({
   function resetForm() {
     setStorageName("");
     setParams({});
+    pickedKeys.current.clear();
     setSelectedContent(new Set());
     setNodes("");
     setEnabled(true);
@@ -235,6 +244,7 @@ export function AddStorageDialog({
   function handleTypeChange(newType: StorageType) {
     setStorageType(newType);
     setParams({});
+    pickedKeys.current.clear();
     // Pre-select all available content types for new storage
     setSelectedContent(new Set(STORAGE_TYPE_CONTENT[newType]));
     setUseLuns(true);
@@ -244,7 +254,15 @@ export function AddStorageDialog({
     setPbsSource(null);
   }
 
-  function handleParamChange(key: string, value: string) {
+  function handleParamChange(key: string, value: string, picked = false) {
+    const dropped = new Set(pickedKeys.current);
+    if (key === "monhost") {
+      if (value.trim() !== "") pickedKeys.current.clear();
+    } else if (picked) {
+      pickedKeys.current.add(key);
+    } else {
+      pickedKeys.current.delete(key);
+    }
     setParams((prev) => {
       const next = { ...prev, [key]: value };
       // Proxmox ticks Shared once an LVM base volume is chosen.
@@ -255,6 +273,18 @@ export function AddStorageDialog({
         (prev["base"] ?? "").trim() === ""
       ) {
         next["shared"] = "1";
+      }
+      // A pool or file system picked from this cluster's Ceph is not another
+      // cluster's: once Monitor hosts names one, a picked field starts empty,
+      // which leaves Proxmox's own default. A typed one is the operator's.
+      if (
+        key === "monhost" &&
+        value.trim() !== "" &&
+        (prev["monhost"] ?? "").trim() === ""
+      ) {
+        return Object.fromEntries(
+          Object.entries(next).filter(([k]) => !dropped.has(k)),
+        );
       }
       return next;
     });
@@ -512,6 +542,17 @@ export function AddStorageDialog({
                       onChange={(v) => {
                         handleParamChange(field.key, v);
                       }}
+                    />
+                  ) : field.pick !== undefined && pickFromCeph ? (
+                    <CephPickField
+                      id={`field-${field.key}`}
+                      clusterId={clusterId}
+                      kind={field.pick}
+                      value={params[field.key] ?? ""}
+                      onChange={(v, picked) => {
+                        handleParamChange(field.key, v, picked);
+                      }}
+                      placeholder={field.placeholder}
                     />
                   ) : field.scan === "iscsi" ? (
                     <ISCSITargetField

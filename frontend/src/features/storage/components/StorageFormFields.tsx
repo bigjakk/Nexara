@@ -19,7 +19,16 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
+import { useCephFS, useCephPools } from "@/features/ceph/api/ceph-queries";
+import type { CephPool } from "@/features/ceph/types/ceph";
 import { useISCSITargets } from "../api/storage-queries";
 import type { CephSecretFieldDef, StorageFieldDef } from "../types/storage";
 import { nodeSupport } from "../lib/storage-edit";
@@ -515,5 +524,125 @@ export function FieldNotes({
         </p>
       )}
     </>
+  );
+}
+
+interface CephPickFieldProps {
+  id: string;
+  clusterId: string;
+  kind: "ceph-pool" | "cephfs";
+  value: string;
+  /** picked: the value came from the cluster's list, not from typing. */
+  onChange: (value: string, picked: boolean) => void;
+  placeholder?: string | undefined;
+}
+
+/**
+ * The pool, or CephFS file system, of this cluster's own Ceph, picked from its
+ * list as Proxmox's RBD and CephFS windows do, the first one chosen. A list
+ * that cannot be read, or is empty, leaves a text field.
+ */
+export function CephPickField(props: CephPickFieldProps) {
+  return props.kind === "ceph-pool" ? (
+    <CephPoolPicker {...props} />
+  ) : (
+    <CephFSPicker {...props} />
+  );
+}
+
+/**
+ * Proxmox's pveCephPoolSelector offers a pool with the rbd application, or one
+ * with no application map at all: `!application_metadata ||
+ * !!application_metadata.rbd` (form/CephPoolSelector.js).
+ */
+function rbdPool(pool: CephPool): boolean {
+  const apps = pool.application_metadata;
+  return !apps || Boolean(apps["rbd"]);
+}
+
+function CephPoolPicker(props: CephPickFieldProps) {
+  const pools = useCephPools(props.clusterId);
+  const names = useMemo(
+    () => (pools.data ?? []).filter(rbdPool).map((p) => p.pool_name),
+    [pools.data],
+  );
+  return (
+    <NameSelect
+      {...props}
+      names={names}
+      loading={pools.isPending}
+      failed={pools.isError}
+    />
+  );
+}
+
+function CephFSPicker(props: CephPickFieldProps) {
+  const filesystems = useCephFS(props.clusterId);
+  const names = useMemo(
+    () => (filesystems.data ?? []).map((f) => f.name),
+    [filesystems.data],
+  );
+  return (
+    <NameSelect
+      {...props}
+      names={names}
+      loading={filesystems.isPending}
+      failed={filesystems.isError}
+    />
+  );
+}
+
+function NameSelect({
+  id,
+  value,
+  onChange,
+  placeholder,
+  names,
+  loading,
+  failed,
+}: CephPickFieldProps & {
+  names: readonly string[];
+  loading: boolean;
+  failed: boolean;
+}) {
+  const first = names[0];
+  useEffect(() => {
+    // Also the loop guard: only an empty field takes the first name.
+    if (value === "" && first !== undefined) onChange(first, true);
+  }, [value, first, onChange]);
+
+  if (failed || (!loading && names.length === 0)) {
+    return (
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value, false);
+        }}
+        placeholder={placeholder}
+      />
+    );
+  }
+  const choices =
+    value === "" || names.includes(value) ? names : [value, ...names];
+  return (
+    <Select
+      value={value}
+      onValueChange={(v) => {
+        onChange(v, true);
+      }}
+      disabled={loading}
+    >
+      <SelectTrigger id={id}>
+        <SelectValue placeholder={loading ? "Loading..." : "Select..."} />
+      </SelectTrigger>
+      <SelectContent>
+        {choices.map((name) => (
+          <SelectItem key={name} value={name}>
+            {name}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

@@ -205,6 +205,12 @@ export interface StorageFieldDef {
   /** Key of the field whose value drives `scan` (e.g. the portal address). */
   scanFrom?: string;
   /**
+   * With Monitor hosts empty, the storage is on this cluster's own Ceph, and
+   * Add offers its RBD pools ("ceph-pool") or CephFS file systems ("cephfs")
+   * to pick from, as the PVE GUI does; text otherwise.
+   */
+  pick?: "ceph-pool" | "cephfs";
+  /**
    * Set at creation only. Proxmox marks the backend-identifying options of some
    * plugins `fixed => 1` and rejects a PUT that carries them, so the edit form
    * shows them read-only rather than offering an edit that cannot succeed.
@@ -536,7 +542,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Monitor hosts",
       placeholder: "10.0.0.1,10.0.0.2",
     },
-    { key: "pool", label: "Ceph pool", placeholder: "rbd" },
+    { key: "pool", label: "Ceph pool", placeholder: "rbd", pick: "ceph-pool" },
     { key: "username", label: "Ceph user", placeholder: "admin" },
     { key: "krbd", label: "Use kernel RBD", type: "checkbox" },
     { key: "namespace", label: "Namespace" },
@@ -556,7 +562,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
     { key: "username", label: "Ceph user", placeholder: "admin" },
     { key: "fuse", label: "Use FUSE", type: "checkbox" },
     { key: "subdir", label: "Subdirectory" },
-    { key: "fs-name", label: "FS name" },
+    { key: "fs-name", label: "FS name", pick: "cephfs" },
   ],
   glusterfs: [
     {

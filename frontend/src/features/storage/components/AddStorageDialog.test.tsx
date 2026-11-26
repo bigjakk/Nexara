@@ -560,3 +560,92 @@ describe("AddStorageDialog — Backup Retention", () => {
     expect(body.params["prune-backups"]).toBe("keep-all=1");
   });
 });
+
+describe("AddStorageDialog — this cluster's Ceph", () => {
+  beforeEach(() => {
+    useAuthStore.setState({ permissions: ["manage:storage", "view:ceph"] });
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/api/v1/clusters/c1/ceph/pools"
+          ? [
+              { pool_name: "store01", application_metadata: { rbd: {} } },
+              {
+                pool_name: "cephfs_data",
+                application_metadata: { cephfs: {} },
+              },
+              { pool_name: ".mgr", application_metadata: { mgr: {} } },
+              { pool_name: "store02" },
+            ]
+          : [],
+      ),
+    );
+  });
+
+  // Proxmox's RBD window picks the pool from its own Ceph's list, offering a
+  // pool with the rbd application or none (pveCephPoolSelector), the first
+  // chosen; with Monitor hosts typed it is another cluster's, and text.
+  it("offers only the cluster's RBD pools, and sends the one chosen", async () => {
+    await openAdd("RBD (Ceph)");
+
+    const picker = await screen.findByRole("combobox", { name: "Ceph pool" });
+    await waitFor(() => {
+      expect(picker).toHaveTextContent("store01");
+    });
+    await user.click(picker);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "store01",
+      "store02",
+    ]);
+    await user.click(screen.getByRole("option", { name: "store02" }));
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    expect(sentBody()).toEqual({
+      storage: "store01",
+      type: "rbd",
+      params: { pool: "store02", content: "images,rootdir" },
+    });
+  });
+
+  // Proxmox keeps a text field of its own for another cluster's pool: the one
+  // picked from this cluster's list must not go to the other cluster, while
+  // one typed by hand (no view:ceph, so no list) is the operator's to keep.
+  it.each([
+    { name: "drops a pool picked from the list", typed: undefined },
+    { name: "keeps a pool typed by hand", typed: "store03" },
+  ])("$name once Monitor hosts names another cluster", async ({ typed }) => {
+    if (typed !== undefined) {
+      useAuthStore.setState({ permissions: ["manage:storage"] });
+    }
+    await openAdd("RBD (Ceph)");
+    if (typed === undefined) {
+      const picker = await screen.findByRole("combobox", { name: "Ceph pool" });
+      await waitFor(() => {
+        expect(picker).toHaveTextContent("store01");
+      });
+    } else {
+      fill(screen.getByLabelText("Ceph pool"), typed);
+    }
+
+    fill(screen.getByLabelText("Monitor hosts"), "192.0.2.11");
+    expect(screen.getByLabelText("Ceph pool")).toHaveValue(typed ?? "");
+    fill(screen.getByLabelText(/^Keyring/), "[client.admin]\n\tkey = x\n");
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    expect(sentBody()).toEqual({
+      storage: "store01",
+      type: "rbd",
+      params: {
+        ...(typed === undefined ? {} : { pool: typed }),
+        monhost: "192.0.2.11",
+        keyring: "[client.admin]\n\tkey = x\n",
+        content: "images,rootdir",
+      },
+    });
+  });
+});

@@ -1006,7 +1006,11 @@ ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
   scans it and preselects the first target. **Rescan portal** repeats that, and you can
   type an IQN yourself; a failed scan warns and does not block the form.
 - **RBD and CephFS.** Filling **Monitor hosts** makes the storage external, so
-  **Keyring** or **Secret key** becomes required.
+  **Keyring** or **Secret key** becomes required. Left empty, the storage is on this
+  cluster's own Ceph: **Ceph pool** lists its pools for RBD (those with the `rbd`
+  application, or none) and **FS name** its CephFS file systems, the first one chosen,
+  as Proxmox's windows do. Without `view:ceph`, or when the list cannot be read, they
+  are text.
 - **Proxmox Backup Server.** A generated encryption key is shown once and Nexara keeps
   no copy. **PBS server** offers the servers registered under [Backup](#pbs-server-setup)
   that you can see (`view:pbs`): pick one and Proxmox connects to its address, port and
