@@ -39,6 +39,7 @@ const JOB = {
   job_id: "job01",
   store: "datastore01",
   last_run_state: "ok",
+  config: {},
 };
 // One of each row the server's tabs list.
 const LISTS: Record<string, unknown[]> = {
@@ -132,7 +133,15 @@ describe("BackupDashboardPage", () => {
         [null, ["Edit", "More actions for pbs01", "Run GC", "Prune"]],
         [/^Snapshots/, ["Protect", "Delete"]],
         [/^Replication/, ["Run sync job job01"]],
-        [/^Verification/, ["Run verify job job01"]],
+        [
+          /^Verification/,
+          [
+            "Add verify job",
+            "Run verify job job01",
+            "Edit verify job job01",
+            "Remove verify job job01",
+          ],
+        ],
       ];
       for (const [tab, names] of tabs) {
         if (tab !== null) {
