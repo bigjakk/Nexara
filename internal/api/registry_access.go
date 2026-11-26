@@ -235,9 +235,9 @@ func accessExpireParam(description string) apischema.Property {
 	}
 }
 
-// registerAccessEndpoints declares all 25 of AccessHandler's routes.
+// registerAccessEndpoints declares all 26 of AccessHandler's routes.
 //
-// Every one of them is a plain cluster-scoped Check — 12 view:access and 13
+// Every one of them is a plain cluster-scoped Check — 13 view:access and 13
 // manage:access — and none is Deferred, Advisory or global. That uniformity is
 // the domain's own shape rather than a simplification: each route acts on ONE
 // cluster's Proxmox access model, reached through that cluster's own API token,
@@ -371,6 +371,18 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 		Permissions: accessManage(),
 		Parameters:  accessTokenParams(apischema.Properties{"force": accessForceParam("the token")}),
 		Handler:     h.DeleteToken,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   accessScope + "/token-policy",
+		Description: "The datacenter token policy the token dialogs follow (Proxmox VE 9.3): token_policy holds " +
+			"its six keys, or is null when none is set and on an older Proxmox, and now is Nexara's clock in " +
+			"seconds since the epoch, by which the dialogs bound and prefill an expiry. Proxmox gives the " +
+			"policy to any caller.",
+		Group:       "Proxmox Access Control",
+		Permissions: accessView(),
+		Parameters:  clusterParams(nil),
+		Handler:     h.GetTokenPolicy,
 	})
 
 	// ── Groups ────────────────────────────────────────────────────────

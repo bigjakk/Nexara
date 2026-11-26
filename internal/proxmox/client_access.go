@@ -782,6 +782,18 @@ func realmTFAKnown(s string) string {
 	return ""
 }
 
+// GetTokenPolicy returns the datacenter token policy, or nil when none is set
+// (and on a Proxmox before pve-cluster 9.1.11, which has none). Proxmox returns
+// the option to any caller, whatever it may otherwise read (API2/Cluster.pm
+// get_options).
+func (c *Client) GetTokenPolicy(ctx context.Context) (*TokenPolicy, error) {
+	policy, err := getTokenPolicy(ctx, c.apiClient)
+	if err != nil {
+		return nil, fmt.Errorf("get token policy: %w", err)
+	}
+	return policy, nil
+}
+
 // GetEffectivePermissions returns the privilege map for the credential this
 // client authenticates with: path -> privilege -> propagate.
 //

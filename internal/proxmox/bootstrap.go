@@ -46,16 +46,19 @@ const (
 	tokenRequiredLifetime = 365 * 24 * time.Hour
 )
 
-// tokenPolicy is the datacenter token-policy option, as GET /cluster/options
+// TokenPolicy is the datacenter token-policy option, as GET /cluster/options
 // returns it to any caller (pve-manager API2/Cluster.pm get_options): an
 // object whose booleans are 1/0 and whose max-lifetime (seconds) may arrive as
-// a string. Only the keys a token create answers to are read; the extension
-// keys govern updates (pve-cluster DataCenterConfig.pm $token_policy_format).
-// Absent before pve-cluster 9.1.11.
-type tokenPolicy struct {
+// a string, with the six keys of pve-cluster DataCenterConfig.pm
+// $token_policy_format. A create answers to four; disallow-expiry-extension and
+// allow-extension-on-regenerate govern updates. Absent before pve-cluster
+// 9.1.11.
+type TokenPolicy struct {
 	RequireExpiry              FlexBool `json:"require-expiry"`
 	MaxLifetime                FlexInt  `json:"max-lifetime"`
 	DefaultToMaxLifetime       FlexBool `json:"default-to-max-lifetime"`
+	DisallowExpiryExtension    FlexBool `json:"disallow-expiry-extension"`
+	AllowExtensionOnRegenerate FlexBool `json:"allow-extension-on-regenerate"`
 	RequirePrivilegeSeparation FlexBool `json:"require-privilege-separation"`
 }
 
@@ -64,7 +67,7 @@ type tokenPolicy struct {
 // AccessControl.pm assert_token_policy and token_policy_default_expire: a
 // max-lifetime implies require-expiry, and with default-to-max-lifetime as
 // well Proxmox fills in now + max-lifetime itself, so none is sent.
-func tokenSettings(policy *tokenPolicy, now time.Time) (privsep bool, expire int64) {
+func tokenSettings(policy *TokenPolicy, now time.Time) (privsep bool, expire int64) {
 	if policy == nil {
 		return false, 0
 	}
@@ -315,7 +318,7 @@ func (b *BootstrapClient) Mint(ctx context.Context, params MintParams) (*MintRes
 
 	// 0. The datacenter token policy, read before anything exists: Proxmox
 	//    refuses a token that breaks it only after the user and grant are made.
-	policy, err := b.readTokenPolicy(ctx)
+	policy, err := getTokenPolicy(ctx, b.apiClient)
 	if err != nil {
 		return nil, fmt.Errorf("read the datacenter token policy: %w", err)
 	}
@@ -465,13 +468,14 @@ func (b *BootstrapClient) holdsAdministratorOnRoot(ctx context.Context, userid s
 	return false, nil
 }
 
-// readTokenPolicy returns the datacenter token policy, or nil when none is
-// set (and on a Proxmox too old to have one).
-func (b *BootstrapClient) readTokenPolicy(ctx context.Context) (*tokenPolicy, error) {
+// getTokenPolicy returns the datacenter token policy, or nil when none is set
+// (and on a Proxmox too old to have one): the one read of it, for onboarding
+// and Client.GetTokenPolicy alike.
+func getTokenPolicy(ctx context.Context, api *apiClient) (*TokenPolicy, error) {
 	var opts struct {
-		TokenPolicy *tokenPolicy `json:"token-policy"`
+		TokenPolicy *TokenPolicy `json:"token-policy"`
 	}
-	if err := b.do(ctx, "/cluster/options", &opts); err != nil {
+	if err := api.do(ctx, "/cluster/options", &opts); err != nil {
 		return nil, err
 	}
 	return opts.TokenPolicy, nil

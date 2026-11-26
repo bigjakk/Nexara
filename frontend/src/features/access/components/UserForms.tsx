@@ -64,7 +64,10 @@ export function GroupsPicker({
   );
 }
 
-/** An expiry picked by day, as Proxmox's own field picks it; empty is never. */
+/**
+ * An expiry picked by day, as Proxmox's own field picks it; empty is never,
+ * unless `hint` says otherwise.
+ */
 export function ExpireField({
   id,
   label,
@@ -72,6 +75,8 @@ export function ExpireField({
   onChange,
   max,
   required = false,
+  disabled = false,
+  hint,
 }: {
   id: string;
   label: string;
@@ -79,6 +84,8 @@ export function ExpireField({
   onChange: (value: string) => void;
   max?: string | undefined;
   required?: boolean;
+  disabled?: boolean;
+  hint?: string | undefined;
 }) {
   const { t } = useTranslation("access");
   return (
@@ -90,12 +97,15 @@ export function ExpireField({
         value={value}
         max={max}
         required={required}
+        disabled={disabled}
         onChange={(e) => {
           onChange(e.target.value);
         }}
       />
-      {!required && (
-        <p className="text-xs text-muted-foreground">{t("users.expireHint")}</p>
+      {!required && !disabled && (
+        <p className="text-xs text-muted-foreground">
+          {hint ?? t("users.expireHint")}
+        </p>
       )}
     </div>
   );

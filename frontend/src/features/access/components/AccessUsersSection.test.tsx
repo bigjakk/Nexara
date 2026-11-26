@@ -1630,3 +1630,57 @@ describe("an API token's Edit and Regenerate", () => {
     );
   });
 });
+
+// The token dialog follows the datacenter token policy, read when it opens
+// (lib/token-policy.test.ts has the rules): one Add under two of its keys.
+describe("an API token's Create under a datacenter token policy", () => {
+  it("locks privilege separation on and starts on the day the maximum lifetime ends", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    mockedGet.mockImplementation((path: string) =>
+      path === `/api/v1/clusters/${CLUSTER}/access/token-policy`
+        ? Promise.resolve({
+            token_policy: {
+              "require-expiry": false,
+              "max-lifetime": 172_800,
+              "default-to-max-lifetime": false,
+              "disallow-expiry-extension": false,
+              "allow-extension-on-regenerate": false,
+              "require-privilege-separation": true,
+            },
+            now,
+          })
+        : Promise.reject(new Error(`unexpected GET ${path}`)),
+    );
+    const mockedPost = vi
+      .mocked(apiClient.post)
+      .mockResolvedValue({ "full-tokenid": `${OWN}!token02`, value: "" });
+    renderSection();
+    await user.click(await screen.findByText(OWN));
+
+    await user.click(
+      await screen.findByRole("button", { name: "Create token" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: `Create API token for ${OWN}`,
+    });
+    const privsep = await within(dialog).findByRole("checkbox", {
+      name: "Privilege separation",
+    });
+    expect(privsep).toBeChecked();
+    expect(privsep).toBeDisabled();
+    fill(within(dialog).getByLabelText("Token ID"), "token02");
+    await user.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledTimes(1);
+    });
+    const body = mockedPost.mock.calls[0]?.[1] as {
+      privsep: boolean;
+      expire: number;
+    };
+    expect(body.privsep).toBe(true);
+    // The day of now + the maximum, at its start.
+    expect(body.expire).toBeGreaterThan(now + 172_800 - 86_400);
+    expect(body.expire).toBeLessThanOrEqual(now + 172_800);
+  });
+});

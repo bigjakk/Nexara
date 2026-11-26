@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -26,7 +27,7 @@ import (
 // Everything here is a synchronous proxy — no /access/* endpoint returns a
 // UPID — so these handlers use AuditLog and never TrackTask.
 //
-// All 25 routes are declared in internal/api/registry_access.go, which states
+// All 26 routes are declared in internal/api/registry_access.go, which states
 // their permission and their parameters; nothing below re-checks either. What
 // stays here is what the declaration cannot see.
 //
@@ -1337,6 +1338,37 @@ func accessDomainsForRead(domains []proxmox.AccessDomain) []proxmox.AccessDomain
 		out[i] = d
 	}
 	return out
+}
+
+// accessTokenPolicyResponse is the body of GET .../access/token-policy.
+type accessTokenPolicyResponse struct {
+	// TokenPolicy is null when none is set, and on a Proxmox before
+	// pve-cluster 9.1.11, which has none.
+	TokenPolicy *proxmox.TokenPolicy `json:"token_policy"`
+	// Now is this server's clock, in seconds since the epoch: the dialogs bound
+	// and prefill an expiry by it, a lifetime in seconds ten minutes inside the
+	// maximum for a clock that differs from the cluster's, by which Proxmox
+	// measures it.
+	Now int64 `json:"now"`
+}
+
+// GetTokenPolicy handles GET /clusters/:cluster_id/access/token-policy: the
+// datacenter token policy the token dialogs follow, read on each open as
+// Proxmox's own dialog reads it.
+func (h *AccessHandler) GetTokenPolicy(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	policy, err := pxClient.GetTokenPolicy(c.Context())
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(accessTokenPolicyResponse{TokenPolicy: policy, Now: time.Now().Unix()})
 }
 
 // GetPermissions handles GET /clusters/:cluster_id/access/permissions.

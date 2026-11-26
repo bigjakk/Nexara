@@ -426,6 +426,7 @@ export function TokenList({
           userid={editing.token?.userid ?? owner}
           token={editing.token}
           privileges={ownerPrivileges}
+          canRegenerate={canRegenerate}
           onClose={() => {
             setEditing(null);
           }}

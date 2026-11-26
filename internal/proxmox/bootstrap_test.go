@@ -400,6 +400,7 @@ func TestMintFollowsTokenPolicy(t *testing.T) {
 		{"default-to-max-lifetime", `{"max-lifetime":"86400","default-to-max-lifetime":1}`, "0", 0, true},
 		{"default-to-max-lifetime alone does nothing", `{"default-to-max-lifetime":1,"require-expiry":1}`, "0", 365 * day, true},
 		{"require-privilege-separation", `{"require-privilege-separation":1}`, "1", 0, false},
+		{"the extension keys govern updates alone", `{"disallow-expiry-extension":1,"allow-extension-on-regenerate":1}`, "0", 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

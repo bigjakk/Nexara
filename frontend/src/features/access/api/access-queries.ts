@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
 
+import type { TokenPolicyRead } from "../lib/token-policy";
+
 /**
  * Proxmox access control for a single cluster: PVE users, API tokens, groups,
  * roles and ACLs.
@@ -313,6 +315,26 @@ export function useUpdateAccessToken(clusterId: string) {
     onSuccess: () => {
       invalidateAccess(qc, clusterId);
     },
+  });
+}
+
+/**
+ * The datacenter token policy the token dialog follows, read again each time a
+ * dialog opens, as Proxmox's own reads it: it can change while Nexara is open.
+ * Not retried: the dialog waits for it, and without it Proxmox still enforces
+ * the policy when the token is saved.
+ */
+export function useTokenPolicy(clusterId: string) {
+  return useQuery({
+    queryKey: key(clusterId, "token-policy"),
+    queryFn: () =>
+      apiClient.get<TokenPolicyRead>(
+        apiPath`/api/v1/clusters/${clusterId}/access/token-policy`,
+      ),
+    enabled: clusterId.length > 0,
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
   });
 }
 

@@ -1510,6 +1510,7 @@ with are never returned.
 | POST | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Mint an API token — returns the secret **once** |
 | PUT | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Update a token, or regenerate its secret. Answers in the create's shape: `info` holds the token as stored, and `value` and `full-tokenid` are set only when it was regenerated. An empty `comment` clears the stored one from Proxmox VE 9.0.4 (pve-access-control 9.0.4); before it Proxmox keeps it |
 | DELETE | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Revoke an API token |
+| GET | `/clusters/:id/access/token-policy` | The datacenter token policy (Proxmox VE 9.3): `{"token_policy": {…} \| null, "now": <seconds>}`. `token_policy` carries `require-expiry`, `max-lifetime`, `default-to-max-lifetime`, `disallow-expiry-extension`, `allow-extension-on-regenerate` and `require-privilege-separation`, and is `null` when none is set and on an older Proxmox; `now` is Nexara's clock |
 | GET | `/clusters/:id/access/groups` | List groups |
 | POST | `/clusters/:id/access/groups` | Create a group |
 | GET | `/clusters/:id/access/groups/:groupid` | Get a group and its members |
