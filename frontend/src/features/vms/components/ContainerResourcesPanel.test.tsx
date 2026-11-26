@@ -574,6 +574,26 @@ describe("ContainerResourcesPanel change tracking", () => {
     ).toBeVisible();
   });
 
+  // Within the NIC string, in place: hwaddr replaced, link_down=1 appended.
+  it("sends a MAC address typed in, and Disconnect, within the NIC", async () => {
+    state.config = {
+      ...state.config,
+      net0: "name=eth0,bridge=vmbr0,hwaddr=02:00:00:00:00:01,ip=dhcp,type=veth",
+    };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await user.click(screen.getByRole("button", { name: "Edit net0" }));
+    fill(
+      screen.getByRole("textbox", { name: "MAC address" }),
+      "02:00:00:00:00:92",
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Disconnect" }));
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual({
+      net0: "name=eth0,bridge=vmbr0,hwaddr=02:00:00:00:00:92,ip=dhcp,type=veth,link_down=1",
+    });
+  });
+
   it("keeps unmodelled NIC keys when saving an unrelated edit", async () => {
     const user = userEvent.setup();
     renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);

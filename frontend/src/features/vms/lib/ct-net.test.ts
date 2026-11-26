@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { parseCTNet, buildCTNet, emptyCTNet } from "./ct-net";
+import {
+  parseCTNet,
+  buildCTNet,
+  emptyCTNet,
+  nicProblem,
+  offersHostManaged,
+} from "./ct-net";
 
 describe("CT NIC round-trip", () => {
   // The panel diffs buildCTNet(parseCTNet(raw)) against raw to decide whether
@@ -89,4 +95,48 @@ describe("CT NIC round-trip", () => {
   it("round-trips an empty string", () => {
     expect(buildCTNet(parseCTNet(""))).toBe("");
   });
+
+  // Proxmox's editor (lxc/Network.js) writes Disconnect and Host-managed as
+  // =1 and drops either unticked; a stored spelling stays while its value does.
+  it.each([
+    [
+      "name=eth0,bridge=vmbr0,type=veth",
+      { linkDown: true },
+      "name=eth0,bridge=vmbr0,type=veth,link_down=1",
+    ],
+    [
+      "name=eth0,bridge=vmbr0,type=veth,link_down=on",
+      { hostManaged: true },
+      "name=eth0,bridge=vmbr0,type=veth,link_down=on,host-managed=1",
+    ],
+    [
+      "name=eth0,bridge=vmbr0,link_down=1,host-managed=1,type=veth",
+      { linkDown: false, hostManaged: false },
+      "name=eth0,bridge=vmbr0,type=veth",
+    ],
+  ])("rebuilds %j with %j as %j", (raw, change, want) => {
+    expect(buildCTNet({ ...parseCTNet(raw), ...change })).toBe(want);
+  });
+});
+
+// pve_verify_mac_addr, and Host-managed with SLAAC on a connected link, which
+// queue_pct_config_changes refuses.
+it.each([
+  ["hwaddr=02:00:00:00:00:01,ip6=auto", null],
+  ["hwaddr=03:00:00:00:00:01", "mac"],
+  ["host-managed=1,ip6=auto", "slaac"],
+  ["host-managed=1,ip6=auto,link_down=1", null],
+])("nicProblem(%j) is %s", (raw, want) => {
+  expect(nicProblem(parseCTNet(`name=eth0,bridge=vmbr0,${raw}`))).toBe(want);
+});
+
+// From pve-manager 9.0.16, an unknown version, or a NIC that has it already.
+it.each([
+  ["pve-manager/9.0.15/0123abcd", "", false],
+  ["pve-manager/9.0.16/0123abcd", "", true],
+  ["", "", true],
+  ["pve-manager/9.0.15/0123abcd", ",host-managed=0", true],
+])("offers Host-managed on %j with %j: %s", (version, extra, want) => {
+  const nic = parseCTNet(`name=eth0,bridge=vmbr0${extra}`);
+  expect(offersHostManaged(version, nic)).toBe(want);
 });

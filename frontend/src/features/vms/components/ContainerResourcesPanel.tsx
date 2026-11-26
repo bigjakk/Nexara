@@ -89,8 +89,11 @@ import {
   buildCTNet,
   emptyCTNet,
   liveAddresses,
+  nicProblem,
+  offersHostManaged,
   type LiveAddress,
 } from "../lib/ct-net";
+import { checkMacAddress } from "@/lib/field-checks";
 import { useContainerInterfaces } from "../api/container-interfaces-queries";
 import type { CTNetEdit } from "../lib/ct-net";
 import { parseFeatures, buildFeatures } from "../lib/ct-features";
@@ -823,10 +826,13 @@ function NICFields({
   onChange,
   bridges,
   macPending = false,
+  hostManagedOffered,
 }: {
   nic: CTNetEdit;
   onChange: (updated: CTNetEdit) => void;
   bridges: string[];
+  /** Whether to show Host-managed (offersHostManaged). */
+  hostManagedOffered: boolean;
   /**
    * A NIC that a Save just created, or rewrote, without a MAC, shown from
    * what that Save sent until Proxmox's own copy arrives with the MAC it gave
@@ -837,6 +843,9 @@ function NICFields({
   macPending?: boolean;
 }) {
   const { t } = useTranslation("vms");
+  const mac = checkMacAddress(nic.hwaddr);
+  // Saved without one, a NIC gets a new random MAC (parse_lxc_network).
+  const macCleared = nic.order.includes("hwaddr") && nic.hwaddr === "";
   return (
     <fieldset disabled={macPending} className="min-w-0 space-y-3">
       <FieldGrid>
@@ -847,6 +856,29 @@ function NICFields({
               onChange({ ...nic, name: e.target.value });
             }}
             placeholder="eth0"
+            className={fieldInputClass}
+          />
+        </Field>
+        <Field
+          label={t("containerResourcesPanel.macAddress")}
+          note={
+            !mac.ok ? (
+              <p className="mt-1 text-[12.5px] text-destructive">{mac.error}</p>
+            ) : (
+              macCleared && (
+                <p className="mt-1 text-[12.5px] text-amber-700 dark:text-amber-400">
+                  {t("containerResourcesPanel.proxmoxAssignsANewMAC")}
+                </p>
+              )
+            )
+          }
+        >
+          <Input
+            value={nic.hwaddr}
+            onChange={(e) => {
+              onChange({ ...nic, hwaddr: e.target.value.trim() });
+            }}
+            placeholder="auto"
             className={fieldInputClass}
           />
         </Field>
@@ -953,7 +985,28 @@ function NICFields({
             onChange({ ...nic, firewall: v === true });
           }}
         />
+        <Check
+          label={t("containerResourcesPanel.disconnect")}
+          checked={nic.linkDown}
+          onCheckedChange={(v) => {
+            onChange({ ...nic, linkDown: v === true });
+          }}
+        />
+        {hostManagedOffered && (
+          <Check
+            label={t("containerResourcesPanel.hostManaged")}
+            checked={nic.hostManaged}
+            onCheckedChange={(v) => {
+              onChange({ ...nic, hostManaged: v === true });
+            }}
+          />
+        )}
       </Checks>
+      {nicProblem(nic) === "slaac" && (
+        <p className="text-[12.5px] text-destructive">
+          {t("containerResourcesPanel.hostManagedSlaacRefused")}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -1476,7 +1529,12 @@ function ContainerResourcesPanelBody({
         "storage" in from &&
         (from.storage === "" || newVolumeSizeRefused(from.size)),
     );
-  const saveHeld = memoryMissing || mountHeld;
+  // A NIC the Save writes with a value Proxmox refuses (nicProblem).
+  const nicHeld = Object.entries(changedFields).some(
+    ([key, value]) =>
+      NET_KEY_RE.test(key) && nicProblem(parseCTNet(value)) !== null,
+  );
+  const saveHeld = memoryMissing || mountHeld || nicHeld;
   const isRunning = ctStatus.toLowerCase() === "running";
 
   // Mount points (read-only display + resize)
@@ -2429,6 +2487,10 @@ function ContainerResourcesPanelBody({
                           }}
                           bridges={bridgeList}
                           macPending={macPending}
+                          hostManagedOffered={offersHostManaged(
+                            nodeVersion,
+                            nic,
+                          )}
                         />
                       }
                     />
@@ -2477,6 +2539,7 @@ function ContainerResourcesPanelBody({
                           });
                         }}
                         bridges={bridgeList}
+                        hostManagedOffered={offersHostManaged(nodeVersion, nic)}
                       />
                     }
                   />
@@ -2749,6 +2812,11 @@ function ContainerResourcesPanelBody({
         {mountHeld && (
           <span className="text-destructive">
             {t("containerResourcesPanel.mountHeld")}
+          </span>
+        )}
+        {nicHeld && (
+          <span className="text-destructive">
+            {t("containerResourcesPanel.nicHeld")}
           </span>
         )}
       </SaveBar>

@@ -472,7 +472,13 @@
     "diskSizeGiB": "Disk size (GiB)",
     "diskSizeRefused": "Enter a size from 0.001 to 131072 GiB.",
     "addressDynamic": "{{address}} (dynamic)",
-    "couldNotReadTheAddresses": "Could not read the addresses: {{message}}"
+    "couldNotReadTheAddresses": "Could not read the addresses: {{message}}",
+    "macAddress": "MAC address",
+    "disconnect": "Disconnect",
+    "hostManaged": "Host-managed",
+    "proxmoxAssignsANewMAC": "Proxmox assigns a new MAC.",
+    "hostManagedSlaacRefused": "Proxmox refuses Host-managed with IPv6 SLAAC (auto) unless the interface is disconnected.",
+    "nicHeld": "A network interface has a value Proxmox refuses, so Save is held."
   },
   "vmConfigConstants": {
     "linux26": "Linux 2.6+",
