@@ -57,6 +57,16 @@ import type {
   ACMEChallengeSchema,
   NodeACMEConfig,
 } from "@/features/acme/api/acme-queries";
+import {
+  ACME_DOMAIN_KEYS,
+  type NodeACMEDomain,
+  accountWrite,
+  buildDomainEntry,
+  nodeACMEAccount,
+  nodeACMEDomains,
+  parseDomainEntry,
+  removeDomainWrite,
+} from "@/features/acme/lib/node-acme";
 import { useClusterNodes } from "../api/cluster-queries";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
@@ -583,38 +593,6 @@ function CreatePluginForm({
 
 // --- Certificates Tab ---
 
-function parseDomainEntry(val: string): {
-  domain: string;
-  plugin: string;
-  alias: string;
-} {
-  const parts: Record<string, string> = {};
-  for (const seg of val.split(",")) {
-    const idx = seg.indexOf("=");
-    if (idx > 0) {
-      parts[seg.substring(0, idx)] = seg.substring(idx + 1);
-    } else if (!parts["domain"]) {
-      parts["domain"] = seg;
-    }
-  }
-  return {
-    domain: parts["domain"] ?? "",
-    plugin: parts["plugin"] ?? "",
-    alias: parts["alias"] ?? "",
-  };
-}
-
-function buildDomainEntry(
-  domain: string,
-  plugin: string,
-  alias: string,
-): string {
-  let entry = `domain=${domain}`;
-  if (plugin) entry += `,plugin=${plugin}`;
-  if (alias) entry += `,alias=${alias}`;
-  return entry;
-}
-
 /**
  * What a save that never got an answer reads as. describeError returns "" for
  * a TypeError, which is how a dropped connection rejects fetch, and the hook
@@ -658,20 +636,39 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
   const [domainError, setDomainError] = useState("");
 
   const acmeConfig = acmeConfigQuery.data;
-  const domainKeys = [
-    "acmedomain0",
-    "acmedomain1",
-    "acmedomain2",
-    "acmedomain3",
-    "acmedomain4",
-    "acmedomain5",
-  ] as const;
+  const domainKeys = ACME_DOMAIN_KEYS;
+  // The slots taken, which an add picks a free one of.
   const configuredDomains = domainKeys
     .map((k, i) => ({ index: i, key: k, value: acmeConfig?.[k] ?? "" }))
     .filter((d) => d.value.length > 0);
+  // Every domain the node orders for: the slots and `acme`'s own list, which
+  // Proxmox reads as well (NodeConfig.pm get_acme_conf).
+  const domains = nodeACMEDomains(acmeConfig, pluginsQuery.data);
+  const account = nodeACMEAccount(acmeConfig);
 
-  const hasDomains = configuredDomains.length > 0;
+  const hasDomains = domains.length > 0;
   const addingDomain = editIndex === null;
+
+  // A domain's Remove and an account change wait on a confirmation, holding
+  // the node and the read they are based on: the write carries that read's
+  // digest, so a config that moved since answers 409 instead of being
+  // overwritten. Each has its own instance of the hook, whose failure it
+  // reports itself (the hook opts out of the app's toast).
+  const [pendingRemove, setPendingRemove] = useState<{
+    node: string;
+    domain: NodeACMEDomain;
+    config: NodeACMEConfig;
+  } | null>(null);
+  const removeWrite = useSetNodeACMEConfig(clusterId);
+  const settleRemove = useSaveOutcome();
+  const [accountDialog, setAccountDialog] = useState<{
+    node: string;
+    config: NodeACMEConfig;
+  } | null>(null);
+  const [chosenAccount, setChosenAccount] = useState("");
+  const [accountError, setAccountError] = useState("");
+  const accountSave = useSetNodeACMEConfig(clusterId);
+  const settleAccount = useSaveOutcome(accountDialog?.node ?? null);
 
   // Bumped on every open, and whenever the node the tab shows changes — chosen
   // in the selector, or followed from the node list (see shownNode; a change
@@ -838,7 +835,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
     const index = editIndex ?? domainKeys.findIndex((k) => !acmeConfig?.[k]);
     if (index < 0) {
       setDomainError(
-        "All six ACME domain slots are in use. Remove one in Proxmox before adding another.",
+        "All six ACME domain slots are in use. Remove one before adding another.",
       );
       return;
     }
@@ -947,6 +944,85 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
         });
       },
     );
+  };
+
+  // Change account rewrites `acme` from the read its dialog opened on, the
+  // domains kept, and with that read's digest.
+  const openAccountDialog = () => {
+    if (acmeConfig === undefined) return;
+    setChosenAccount(account);
+    setAccountError("");
+    setAccountDialog({ node: certNode, config: acmeConfig });
+  };
+
+  // A write refused as stale: the node's config moved since the read it was
+  // based on. Read it again, so the rows show it and a retry carries its
+  // digest; an open account dialog rewrites that read from now on, while the
+  // tab still shows its node (the refetch reads the node on show).
+  const rereadAfterConflict = (err: unknown, node: string) => {
+    if (!(err instanceof ApiClientError) || err.status !== 409) return;
+    const ended = sessionScope();
+    void acmeConfigQuery.refetch().then((res) => {
+      if (ended() || !res.isSuccess || shownNode.current !== node) return;
+      setAccountDialog((open) =>
+        open?.node === node ? { node, config: res.data } : open,
+      );
+    });
+  };
+
+  const saveAccount = () => {
+    if (accountDialog === null || accountSave.isPending) return;
+    const { node, config: read } = accountDialog;
+    const write = accountWrite(read, chosenAccount);
+    if (write === null) {
+      setAccountError(
+        `The ACME setting of ${node} could not be read, so it is not rewritten. Change the account in Proxmox.`,
+      );
+      return;
+    }
+    setAccountError("");
+    const config: NodeACMEConfig = {
+      ...write,
+      ...(read.digest ? { digest: read.digest } : {}),
+    };
+    settleAccount(accountSave.mutateAsync({ node, config }), {
+      action: `Changing the ACME account of ${node}`,
+      onSuccess: () => {
+        setAccountDialog(null);
+      },
+      onError: (err) => {
+        setAccountError(describeError(err) || CONNECTION_FAILED);
+        rereadAfterConflict(err, node);
+      },
+    });
+  };
+
+  // A domain's Remove, from the read its row showed, with that read's digest.
+  const removeDomain = (p: {
+    node: string;
+    domain: NodeACMEDomain;
+    config: NodeACMEConfig;
+  }) => {
+    const action = `Removing the ACME domain ${p.domain.domain} from ${p.node}`;
+    const write = removeDomainWrite(p.config, p.domain);
+    if (write === null) {
+      toast.error(`${action} failed: its ACME setting could not be read.`);
+      return;
+    }
+    const config: NodeACMEConfig = {
+      ...write,
+      ...(p.config.digest ? { digest: p.config.digest } : {}),
+    };
+    settleRemove(removeWrite.mutateAsync({ node: p.node, config }), {
+      action,
+      // A row action has nothing open to show its failure in.
+      onError: (err) => {
+        toast.error(
+          `${action} failed: ${describeError(err) || CONNECTION_FAILED}`,
+        );
+        rereadAfterConflict(err, p.node);
+      },
+    });
   };
 
   // Rendered in the dialog while it is open and in the card once it closes —
@@ -1132,18 +1208,30 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
         flush
         title="ACME domains"
         aside={
-          certNode === ""
+          certNode === "" || acmeConfig === undefined
             ? undefined
-            : `${String(configuredDomains.length)} of 6 on ${certNode}${acmeConfig?.acme ? `, account ${acmeConfig.acme.replace("account=", "")}` : ""}`
+            : `${countLabel(domains.length, "domain", "domains")} on ${certNode}, using account ${account}`
         }
         actions={
-          canManageCerts &&
-          certNode.length > 0 &&
-          configuredDomains.length < 6 ? (
-            <Button size="sm" variant="outline" onClick={openAddDomain}>
-              <Plus className="h-4 w-4" />
-              Add domain
-            </Button>
+          canManageCerts && certNode.length > 0 ? (
+            <>
+              {(accountsQuery.data?.length ?? 0) > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={acmeConfig === undefined}
+                  onClick={openAccountDialog}
+                >
+                  Change account
+                </Button>
+              )}
+              {configuredDomains.length < 6 && (
+                <Button size="sm" variant="outline" onClick={openAddDomain}>
+                  <Plus className="h-4 w-4" />
+                  Add domain
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       >
@@ -1155,7 +1243,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
           <div className="px-[18px] pb-1">
             <Skeleton className="h-16 w-full" />
           </div>
-        ) : configuredDomains.length === 0 ? (
+        ) : domains.length === 0 ? (
           // Adding a domain takes manage:certificate: only then is it suggested.
           <p className={FLUSH_NOTE}>
             No ACME domains configured.
@@ -1166,6 +1254,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Domain</TableHead>
+                <TableHead>Type</TableHead>
                 <TableHead>Plugin</TableHead>
                 <TableHead>Alias</TableHead>
                 {canManageCerts && (
@@ -1176,27 +1265,50 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {configuredDomains.map((d) => {
-                const parsed = parseDomainEntry(d.value);
+              {domains.map((d, i) => {
+                const slot = d.configKey === "acme" ? null : d.configKey;
                 return (
-                  <TableRow key={d.key}>
-                    <TableCell className="font-medium">
-                      {parsed.domain}
-                    </TableCell>
-                    <TableCell>{parsed.plugin || "standalone"}</TableCell>
+                  <TableRow key={`${d.configKey}:${String(i)}`}>
+                    <TableCell className="font-medium">{d.domain}</TableCell>
+                    <TableCell>{d.type}</TableCell>
+                    <TableCell>{d.plugin || "standalone"}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {parsed.alias || "—"}
+                      {d.alias || "—"}
                     </TableCell>
                     {canManageCerts && (
-                      <TableCell className="py-1 text-right">
+                      <TableCell className="whitespace-nowrap py-1 text-right">
+                        {/* A domain of `acme`'s list is removed and added again
+                            rather than edited. */}
+                        {slot !== null && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              openEditDomain(
+                                domainKeys.indexOf(slot),
+                                acmeConfig?.[slot] ?? "",
+                              );
+                            }}
+                          >
+                            Edit
+                          </Button>
+                        )}
                         <Button
+                          aria-label={`Remove ${d.domain}`}
                           variant="ghost"
-                          size="sm"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          disabled={acmeConfig === undefined}
                           onClick={() => {
-                            openEditDomain(d.index, d.value);
+                            if (acmeConfig === undefined) return;
+                            setPendingRemove({
+                              node: certNode,
+                              domain: d,
+                              config: acmeConfig,
+                            });
                           }}
                         >
-                          Edit
+                          <Trash2 className="h-4 w-4" />
                         </Button>
                       </TableCell>
                     )}
@@ -1281,9 +1393,9 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
             <div className="space-y-2">
               <Label>ACME account</Label>
               <Select
-                value={acmeConfig?.acme?.replace("account=", "") ?? "default"}
+                value={account}
                 onValueChange={() => {
-                  // Read-only: shown for context, changed in the Proxmox UI.
+                  // Read-only: shown for context, changed with Change account.
                   // Domain saves leave the `acme` key alone — see saveDomain.
                 }}
                 disabled
@@ -1331,6 +1443,78 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
               }
             >
               {setAcmeConfig.isPending ? "Saving..." : "Save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDeleteDialog
+        target={pendingRemove}
+        onClose={() => {
+          setPendingRemove(null);
+        }}
+        onConfirm={removeDomain}
+        title={(p) => `Remove ${p.domain.domain} from ${p.node}?`}
+        description={(p) =>
+          `The next certificate ordered or renewed for ${p.node} leaves ${p.domain.domain} out. The certificate installed now keeps it.`
+        }
+        confirmLabel="Remove"
+      />
+
+      {/* The account the node orders and renews with (`acme: account=`). */}
+      <Dialog
+        open={accountDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setAccountDialog(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>ACME account of {accountDialog?.node}</DialogTitle>
+            <DialogDescription>
+              Proxmox orders and renews this node's certificate with the account
+              chosen here.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="acme-account">Using account</Label>
+            <Select value={chosenAccount} onValueChange={setChosenAccount}>
+              <SelectTrigger id="acme-account">
+                <SelectValue placeholder="Select an account..." />
+              </SelectTrigger>
+              <SelectContent>
+                {(accountsQuery.data ?? []).map((a) => (
+                  <SelectItem
+                    key={a.name ?? "default"}
+                    value={a.name ?? "default"}
+                  >
+                    {a.name ?? "default"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          {accountError && (
+            <p className="text-sm text-destructive">{accountError}</p>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setAccountDialog(null);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={saveAccount}
+              disabled={
+                accountSave.isPending ||
+                chosenAccount === "" ||
+                chosenAccount === nodeACMEAccount(accountDialog?.config)
+              }
+            >
+              {accountSave.isPending ? "Saving..." : "Use account"}
             </Button>
           </DialogFooter>
         </DialogContent>

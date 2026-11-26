@@ -1376,3 +1376,155 @@ describe("ClusterACMETab Order Certificate and Renew", () => {
     },
   );
 });
+
+describe("ClusterACMETab ACME domains from both sources", () => {
+  const ACCOUNTS_PATH = `/api/v1/clusters/${CLUSTER}/acme/accounts`;
+  /** serve(), with the cluster's ACME accounts listed too. */
+  function serveWithAccounts(reads: NodeACMEConfig[], accounts: string[]) {
+    serve(reads);
+    listMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === NODES_PATH
+          ? [{ name: NODE, node_name: NODE }]
+          : path === ACCOUNTS_PATH
+            ? accounts.map((name) => ({ name }))
+            : [],
+      ),
+    );
+  }
+
+  // Proxmox reads `acme`'s own domain list too (NodeConfig.pm get_acme_conf),
+  // and orders for a node that has only that.
+  it("lists a domain of `acme`'s list, and it enables Order", async () => {
+    const user = userEvent.setup();
+    serve([
+      { acme: "account=default,domains=pve-01.example.com", digest: "d1" },
+    ]);
+    renderTab();
+    await openCertificatesTab(user);
+
+    const domain = await screen.findByRole("cell", {
+      name: "pve-01.example.com",
+    });
+    expect(domain.closest("tr")).toHaveTextContent("HTTP");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Order certificate" }),
+      ).toBeEnabled();
+    });
+  });
+
+  // A refusal as stale reads the node again, and the retry carries the new
+  // read's digest instead of the one refused, which would be refused forever.
+  const REMOVE = async (user: UserEvent) => {
+    await user.click(
+      await screen.findByRole("button", { name: "Remove x.example.com" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+  };
+  const USE_ACCOUNT = async (user: UserEvent) => {
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Use account",
+      }),
+    );
+  };
+  it.each([
+    ["a Remove", REMOVE, REMOVE, "account=a,domains=y.example.com"],
+    [
+      "an account change",
+      async (user: UserEvent) => {
+        await user.click(
+          await screen.findByRole("button", { name: "Change account" }),
+        );
+        await user.click(
+          within(await screen.findByRole("dialog")).getByRole("combobox"),
+        );
+        await user.click(await screen.findByRole("option", { name: "b" }));
+        await USE_ACCOUNT(user);
+      },
+      USE_ACCOUNT,
+      "account=b,domains=x.example.com;y.example.com",
+    ],
+  ])(
+    "retries %s refused as stale with the digest read after it",
+    async (_, start, retry, acme) => {
+      const user = userEvent.setup();
+      const read = {
+        acme: "account=a,domains=x.example.com;y.example.com",
+        digest: "d1",
+      };
+      serveWithAccounts([read, { ...read, digest: "d2" }], ["a", "b"]);
+      putMock.mockRejectedValueOnce(conflict());
+      renderTab();
+      await openCertificatesTab(user);
+
+      await start(user);
+      await waitFor(() => {
+        expect(configGets()).toHaveLength(2);
+      });
+      await flush();
+      await retry(user);
+
+      await waitFor(() => {
+        expect(putMock).toHaveBeenCalledTimes(2);
+      });
+      expect(sentBody(1)).toEqual({ acme, digest: "d2" });
+    },
+  );
+
+  // Each rewrite of `acme` keeps the rest of it and carries the digest of the
+  // read it was based on (node-acme.ts holds the rules).
+  it("Remove asks first, then cuts the domain from `acme`, with the read's digest", async () => {
+    const user = userEvent.setup();
+    serve([
+      { acme: "account=a,domains=x.example.com;y.example.com", digest: "d1" },
+    ]);
+    renderTab();
+    await openCertificatesTab(user);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Remove x.example.com" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(putMock).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => {
+      expect(putMock).toHaveBeenCalledTimes(1);
+    });
+    expect(putMock.mock.calls[0]).toEqual([
+      CONFIG_PATH,
+      { acme: "account=a,domains=y.example.com", digest: "d1" },
+    ]);
+  });
+
+  it("Change account rewrites the account and keeps the domains", async () => {
+    const user = userEvent.setup();
+    serveWithAccounts(
+      [{ acme: "account=a,domains=x.example.com", digest: "d1" }],
+      ["a", "b"],
+    );
+    renderTab();
+    await openCertificatesTab(user);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Change account" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "b" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Use account" }),
+    );
+
+    await waitFor(() => {
+      expect(putMock).toHaveBeenCalledTimes(1);
+    });
+    expect(putMock.mock.calls[0]).toEqual([
+      CONFIG_PATH,
+      { acme: "account=b,domains=x.example.com", digest: "d1" },
+    ]);
+  });
+});
