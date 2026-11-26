@@ -326,17 +326,35 @@ func validatePBSTaskUPID(upid string) error {
 	return nil
 }
 
-// GetTaskLog returns log lines for a PBS task.
-func (c *PBSClient) GetTaskLog(ctx context.Context, upid string) ([]PBSTaskLogEntry, error) {
+// pbsTaskLogPageLines is how many lines of a task log one read takes.
+const pbsTaskLogPageLines = 5000
+
+// GetTaskLog returns a PBS task's log lines and the log's exact line count. A
+// log longer than one page is returned from its tail, because the line that
+// says how the task ended is the last one: PBS counts start from 1 and answers
+// total as the whole count (proxmox-backup src/api2/node/tasks.rs read_task_log),
+// so the first read tells how far to skip. The entries keep their own line
+// numbers (n).
+func (c *PBSClient) GetTaskLog(ctx context.Context, upid string) ([]PBSTaskLogEntry, int, error) {
 	if err := validatePBSTaskUPID(upid); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	path := "/nodes/localhost/tasks/" + url.PathEscape(upid) + "/log?start=0&limit=5000"
+	page := func(start int) string {
+		return "/nodes/localhost/tasks/" + url.PathEscape(upid) + "/log?start=" + strconv.Itoa(start) +
+			"&limit=" + strconv.Itoa(pbsTaskLogPageLines)
+	}
 	var entries []PBSTaskLogEntry
-	if err := c.do(ctx, path, &entries); err != nil {
-		return nil, fmt.Errorf("get PBS task log: %w", err)
+	total, err := c.doWithTotal(ctx, page(0), &entries)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get PBS task log: %w", err)
 	}
-	return entries, nil
+	if total > pbsTaskLogPageLines {
+		entries = nil
+		if _, err := c.doWithTotal(ctx, page(total-pbsTaskLogPageLines+1), &entries); err != nil {
+			return nil, 0, fmt.Errorf("get PBS task log tail: %w", err)
+		}
+	}
+	return entries, total, nil
 }
 
 // PruneDatastore runs or dry-runs a prune of ONE backup group in a datastore.

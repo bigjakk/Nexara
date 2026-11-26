@@ -86,3 +86,25 @@ it("says why a list can be thin when PBS returns no tasks", async () => {
     await screen.findByText(/Sys\.Audit on \/system\/tasks/),
   ).toBeInTheDocument();
 });
+
+it("says when a long task log was cut to its last lines", async () => {
+  const user = userEvent.setup();
+  vi.mocked(apiClient.page).mockImplementation((path) =>
+    Promise.resolve(
+      String(path).includes("/log")
+        ? {
+            items: [
+              { n: 1001, t: "TASK OK" },
+              { n: 1002, t: "end" },
+            ],
+            total: 6000,
+          }
+        : { items: tasks(1), total: 1 },
+    ),
+  );
+  render();
+  await user.click(await screen.findByText("root@pam"));
+  expect(
+    await screen.findByText("Showing the last 2 of 6,000 lines."),
+  ).toBeInTheDocument();
+});

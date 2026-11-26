@@ -573,11 +573,13 @@ export function useUpdateSnapshotNotes() {
   });
 }
 
+/** A task's log lines; `total` is the log's whole line count, above the lines
+ *  when the log was cut to its last page. */
 export function usePBSTaskLog(pbsId: string, upid: string) {
   return useQuery({
     queryKey: ["pbs-servers", pbsId, "tasks", upid, "log"],
     queryFn: () =>
-      apiClient.list<PBSTaskLogEntry>(
+      apiClient.page<PBSTaskLogEntry>(
         apiPath`/api/v1/pbs-servers/${pbsId}/tasks/${upid}/log`,
       ),
     enabled: pbsId.length > 0 && upid.length > 0,

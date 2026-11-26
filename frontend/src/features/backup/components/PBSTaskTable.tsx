@@ -74,20 +74,30 @@ function formatDuration(start: number, end?: number): string {
 }
 
 function TaskLogPanel({ pbsId, upid }: { pbsId: string; upid: string }) {
-  const { data: entries, isLoading } = usePBSTaskLog(pbsId, upid);
+  const { data, isLoading } = usePBSTaskLog(pbsId, upid);
 
   if (isLoading) {
     return <p className="py-2 text-xs text-muted-foreground">Loading log...</p>;
   }
 
-  if (!entries || entries.length === 0) {
+  const entries = data?.items ?? [];
+  if (entries.length === 0) {
     return <p className="py-2 text-xs text-muted-foreground">No log data.</p>;
   }
+  const total = data?.total ?? entries.length;
 
   return (
-    <pre className="max-h-64 overflow-auto rounded-[7px] bg-foreground/[0.05] p-3 font-mono text-xs leading-relaxed">
-      {entries.map((e) => e.t).join("\n")}
-    </pre>
+    <>
+      {total > entries.length && (
+        <p className="py-1 text-xs text-muted-foreground">
+          Showing the last {entries.length.toLocaleString()} of{" "}
+          {total.toLocaleString()} lines.
+        </p>
+      )}
+      <pre className="max-h-64 overflow-auto rounded-[7px] bg-foreground/[0.05] p-3 font-mono text-xs leading-relaxed">
+        {entries.map((e) => e.t).join("\n")}
+      </pre>
+    </>
   );
 }
 

@@ -590,12 +590,14 @@ func (h *BackupHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	entries, err := client.GetTaskLog(c.Context(), upid)
+	entries, total, err := client.GetTaskLog(c.Context(), upid)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 
-	return RespondItems(c, entries)
+	// total is the log's whole line count, which is more than the entries when
+	// the log was cut to its last page.
+	return RespondList(c, entries, int64(total))
 }
 
 type pruneDatastoreRequest struct {

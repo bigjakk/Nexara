@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -239,6 +240,52 @@ func TestPBSClient_GetTasks(t *testing.T) {
 	}
 	if len(gotQuery) != 0 {
 		t.Fatalf("an empty query sent %v, want nothing", gotQuery)
+	}
+}
+
+// PBS counts a log's lines from 1 and answers total as the whole count. A log
+// longer than one page loses its last line, which says how the task ended,
+// unless the tail is read too.
+func TestPBSClient_GetTaskLogReadsTheTailOfALongLog(t *testing.T) {
+	const upid = "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:verify:datastore01:alice@pve:"
+	tests := []struct {
+		name       string
+		lines      int
+		wantStarts []string
+		wantFirstN int
+	}{
+		{"short log is one read", 3, []string{"0"}, 1},
+		{"long log adds the tail", 6000, []string{"0", "1001"}, 1001},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var starts []string
+			srv := pbsTestServer(t, map[string]interface{}{
+				"/nodes/localhost/tasks/" + upid + "/log": pbsReply(func(r *http.Request) (any, *int) {
+					q := r.URL.Query()
+					starts = append(starts, q.Get("start"))
+					start, _ := strconv.Atoi(q.Get("start"))
+					limit, _ := strconv.Atoi(q.Get("limit"))
+					var out []PBSTaskLogEntry
+					for n := max(start, 1); n <= tt.lines && len(out) < limit; n++ {
+						out = append(out, PBSTaskLogEntry{N: n, T: "line"})
+					}
+					return out, &tt.lines
+				}),
+			})
+			defer srv.Close()
+
+			entries, total, err := pbsTestClient(srv).GetTaskLog(context.Background(), upid)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if total != tt.lines || !slices.Equal(starts, tt.wantStarts) {
+				t.Fatalf("total %d from reads at %v, want %d from %v", total, starts, tt.lines, tt.wantStarts)
+			}
+			if entries[0].N != tt.wantFirstN || entries[len(entries)-1].N != tt.lines {
+				t.Fatalf("log runs %d to %d, want %d to %d", entries[0].N, entries[len(entries)-1].N, tt.wantFirstN, tt.lines)
+			}
+		})
 	}
 }
 

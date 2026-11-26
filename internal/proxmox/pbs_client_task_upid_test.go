@@ -107,7 +107,7 @@ func TestPBSClientTaskReadsSendTheUPIDTheCallerGave(t *testing.T) {
 
 		t.Run(name+"/log", func(t *testing.T) {
 			client, wire := newPBSUPIDWireServer(t)
-			if _, err := client.GetTaskLog(context.Background(), upid); err != nil {
+			if _, _, err := client.GetTaskLog(context.Background(), upid); err != nil {
 				t.Fatalf("GetTaskLog(%q): %v — a UPID PBS minted must be sendable", upid, err)
 			}
 			want := "/api2/json/nodes/localhost/tasks/" + escaped + "/log?start=0&limit=5000"
@@ -184,7 +184,7 @@ func TestPBSClientTaskReadsRefuseAPathThatIsNotOneSegment(t *testing.T) {
 		})
 		t.Run(name+"/log", func(t *testing.T) {
 			client, wire := newPBSUPIDWireServer(t)
-			_, err := client.GetTaskLog(context.Background(), value)
+			_, _, err := client.GetTaskLog(context.Background(), value)
 			assertPBSUPIDRefused(t, err, wire)
 		})
 	}
