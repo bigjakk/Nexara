@@ -105,7 +105,10 @@ func toVMResponse(v db.Vm) vmResponse {
 // list that validates the request and the list the switch in
 // PerformAction covers are then the same list, and a new action cannot be
 // accepted by one and dropped by the other.
-var VMStatusActions = []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "resume"}
+//
+// "hibernate" is Proxmox's Hibernate: a suspend to disk (qemu-server's suspend
+// with todisk), which saves the VM's state and stops it until a start resumes it.
+var VMStatusActions = []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "hibernate", "resume"}
 
 // vmPowerOptionActions names each optional parameter of the VM power route and
 // the actions Proxmox takes it on (qemu-server's status routes). One given with
@@ -117,6 +120,7 @@ var vmPowerOptionActions = []struct {
 	{"overrule_shutdown", []string{"stop"}},
 	{"force_stop", []string{"shutdown"}},
 	{"timeout", []string{"shutdown", "reboot"}},
+	{"state_storage", []string{"hibernate"}},
 }
 
 // vmPowerParams reads the power route's options for action: a 400 for one the
@@ -134,6 +138,10 @@ func vmPowerParams(p *apischema.Params, action string) (proxmox.VMPowerParams, e
 	if timeout, ok := p.OptInt("timeout"); ok {
 		seconds := int(timeout)
 		power.Timeout = &seconds
+	}
+	if action == "hibernate" {
+		power.ToDisk = true
+		power.StateStorage, _ = p.OptString("state_storage")
 	}
 	return power, nil
 }
@@ -243,8 +251,8 @@ func (h *VMHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	// The schema's enum is VMStatusActions, each of which is a qemu-server
-	// status route, so an unknown action never reaches here.
+	// The schema's enum is VMStatusActions: each is a qemu-server status route,
+	// hibernate a suspend to disk, so an unknown action never reaches here.
 	action := p.String("action")
 	power, err := vmPowerParams(p, action)
 	if err != nil {
@@ -262,7 +270,11 @@ func (h *VMHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error {
 			"overrule_shutdown requires Proxmox VE "+proxmox.CapNodeStopOverruleShutdown+" or newer on "+node.Name)
 	}
 
-	upid, err := pxClient.VMPowerAction(c.Context(), node.Name, int(vm.Vmid), action, power)
+	route := action
+	if action == "hibernate" {
+		route = "suspend" // with todisk
+	}
+	upid, err := pxClient.VMPowerAction(c.Context(), node.Name, int(vm.Vmid), route, power)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

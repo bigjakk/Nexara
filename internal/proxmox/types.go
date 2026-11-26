@@ -709,7 +709,8 @@ type CloneParams struct {
 
 // VMPowerParams are the optional parameters of a VM power action, each sent
 // only when set: overrule-shutdown on a stop, forceStop and timeout on a
-// shutdown, and timeout on a reboot (qemu-server's status routes).
+// shutdown, timeout on a reboot, and todisk and statestorage on a suspend
+// (qemu-server's status routes).
 type VMPowerParams struct {
 	// OverruleShutdown aborts the guest's running qmshutdown tasks first
 	// (qemu-server 8.1.2).
@@ -718,6 +719,11 @@ type VMPowerParams struct {
 	ForceStop bool
 	// Timeout is how long Proxmox waits, in seconds.
 	Timeout *int
+	// ToDisk suspends to disk: Proxmox's Hibernate. The VM's state is saved
+	// to a vmstate volume and it stops; a start resumes it.
+	ToDisk bool
+	// StateStorage is the storage for that state; Proxmox picks one without it.
+	StateStorage string
 }
 
 // form is the request's form, or nil when nothing is set, so a plain action
@@ -732,6 +738,12 @@ func (p VMPowerParams) form() url.Values {
 	}
 	if p.Timeout != nil {
 		form.Set("timeout", strconv.Itoa(*p.Timeout))
+	}
+	if p.ToDisk {
+		form.Set("todisk", "1")
+	}
+	if p.StateStorage != "" {
+		form.Set("statestorage", p.StateStorage)
 	}
 	if len(form) == 0 {
 		return nil

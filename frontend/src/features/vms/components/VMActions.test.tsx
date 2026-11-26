@@ -68,7 +68,7 @@ describe("VMActions", () => {
       name: "a running VM leads with Shutdown",
       props: { status: "running" },
       button: "Shutdown",
-      others: ["Reboot", "Stop", "Reset", "Suspend"],
+      others: ["Reboot", "Stop", "Reset", "Suspend", "Hibernate"],
     },
     {
       name: "a running container has no Reset",
@@ -106,6 +106,7 @@ describe("VMActions", () => {
   it.each([
     { action: "Stop", inMenu: true, title: "Stop test-vm?" },
     { action: "Shutdown", inMenu: false, title: "Shut down test-vm?" },
+    { action: "Hibernate", inMenu: true, title: "Hibernate test-vm?" },
   ])(
     "asks before $action, naming the guest",
     async ({ action, inMenu, title }) => {

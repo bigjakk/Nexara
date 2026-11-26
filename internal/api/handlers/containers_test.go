@@ -42,7 +42,7 @@ func TestContainerStatusActions(t *testing.T) {
 
 // TestContainerStatusActionsAreDistinctFromVMs states the relationship
 // between the two lists rather than leaving it to a reader to notice: the
-// container set is the VM set minus reset.
+// container set is the VM set minus reset and hibernate.
 func TestContainerStatusActionsAreDistinctFromVMs(t *testing.T) {
 	for _, action := range ContainerStatusActions {
 		if !slices.Contains(VMStatusActions, action) {
@@ -56,7 +56,7 @@ func TestContainerStatusActionsAreDistinctFromVMs(t *testing.T) {
 			onlyVM = append(onlyVM, action)
 		}
 	}
-	if len(onlyVM) != 1 || onlyVM[0] != "reset" {
-		t.Errorf("VM-only actions = %v, want exactly [reset]", onlyVM)
+	if !slices.Equal(onlyVM, []string{"reset", "hibernate"}) {
+		t.Errorf("VM-only actions = %v, want exactly [reset hibernate]", onlyVM)
 	}
 }

@@ -244,7 +244,7 @@ func TestVMStatusActions(t *testing.T) {
 		valid[action] = true
 	}
 
-	for _, action := range []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "resume"} {
+	for _, action := range []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "hibernate", "resume"} {
 		if !valid[action] {
 			t.Errorf("expected %q to be a valid status action", action)
 		}
@@ -254,7 +254,7 @@ func TestVMStatusActions(t *testing.T) {
 			t.Errorf("expected %q not to be a valid status action", action)
 		}
 	}
-	if len(VMStatusActions) != 7 {
-		t.Errorf("VMStatusActions has %d entries, want 7 — add the switch case in PerformAction too", len(VMStatusActions))
+	if len(VMStatusActions) != 8 {
+		t.Errorf("VMStatusActions has %d entries, want 8", len(VMStatusActions))
 	}
 }

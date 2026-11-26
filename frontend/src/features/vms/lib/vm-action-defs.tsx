@@ -12,6 +12,7 @@ import {
   Trash2,
   FileBox,
   Rocket,
+  HardDriveDownload,
 } from "lucide-react";
 import { useCallback } from "react";
 import type { VMAction, ResourceKind } from "../types/vm";
@@ -26,6 +27,8 @@ export interface ActionConfig {
   icon: React.ReactNode;
   variant: "outline" | "destructive";
   needsConfirm: boolean;
+  /** What the action does, for its confirmation, where the general warning would mislead. */
+  consequence?: string;
   /** `state` is guestState(): the halted QEMU state of a running VM, else its status. */
   showWhen: (state: string, kind: ResourceKind) => boolean;
 }
@@ -162,6 +165,16 @@ export const lifecycleActions: ActionConfig[] = [
     variant: "outline",
     needsConfirm: false,
     showWhen: (s) => s === "running",
+  },
+  {
+    // Proxmox's Hibernate: a suspend to disk (qemu/Config.js).
+    action: "hibernate",
+    label: "Hibernate",
+    icon: <HardDriveDownload className="h-4 w-4" />,
+    variant: "outline",
+    needsConfirm: true,
+    consequence: "Its memory is saved to disk and it stops. Start resumes it.",
+    showWhen: (s, k) => s === "running" && k === "vm",
   },
   {
     action: "resume",

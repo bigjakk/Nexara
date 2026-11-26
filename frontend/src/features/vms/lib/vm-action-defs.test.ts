@@ -10,7 +10,10 @@ const offered = (state: string, kind: ResourceKind = "vm") =>
 // shutdown and reboot are refused for a paused or sleeping VM.
 describe("lifecycleActions per guest state", () => {
   it.each([
-    ["running", ["shutdown", "reboot", "stop", "reset", "suspend"]],
+    [
+      "running",
+      ["shutdown", "reboot", "stop", "reset", "suspend", "hibernate"],
+    ],
     ["stopped", ["start"]],
     ["suspended", ["stop", "reset", "resume"]],
     ["asleep", ["stop", "reset", "resume"]],
@@ -27,6 +30,16 @@ describe("lifecycleActions per guest state", () => {
   // Its checkpoint comes back only by resume; a start would boot it afresh.
   it("offers a suspended container Resume, not Start", () => {
     expect(offered("suspended", "ct")).toEqual(["resume"]);
+  });
+
+  // Hibernate is QEMU's suspend to disk; a container has none.
+  it("offers a running container no Hibernate", () => {
+    expect(offered("running", "ct")).toEqual([
+      "shutdown",
+      "reboot",
+      "stop",
+      "suspend",
+    ]);
   });
 });
 

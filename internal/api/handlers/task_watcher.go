@@ -36,7 +36,7 @@ func expectedStatusAfterAction(action string) string {
 	switch action {
 	case "start", "reboot", "resume":
 		return "running"
-	case "stop", "shutdown":
+	case "stop", "shutdown", "hibernate":
 		return "stopped"
 	case "suspend":
 		return "suspended"

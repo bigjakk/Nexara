@@ -1264,7 +1264,7 @@ permission, and nothing is asked of Proxmox.
 | GET | `/clusters/:id/next-vmid` | The VMID Proxmox suggests for a new guest (`/cluster/nextid`: its Next Free Guest ID range, and Unique on PVE 9.3) |
 | POST | `/clusters/:id/vms` | Create a new VM |
 | GET | `/clusters/:id/vms/:vm_id` | Get VM details |
-| POST | `/clusters/:id/vms/:vm_id/status` | Perform action (start/stop/shutdown/reboot/reset/suspend/resume). Optional, each sent only when set: `overrule_shutdown` (stop: abort the VM's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown) and `timeout` (seconds; shutdown and reboot). One given with another action is `400` |
+| POST | `/clusters/:id/vms/:vm_id/status` | Perform action (start/stop/shutdown/reboot/reset/suspend/hibernate/resume). `hibernate` suspends the VM to disk, as Proxmox's Hibernate does, with optional `state_storage` for its saved state. Optional, each sent only when set: `overrule_shutdown` (stop: abort the VM's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown) and `timeout` (seconds; shutdown and reboot). One given with another action is `400` |
 | POST | `/clusters/:id/vms/:vm_id/clone` | Clone a VM |
 | POST | `/clusters/:id/vms/:vm_id/convert-to-template` | Convert VM to template |
 | POST | `/clusters/:id/vms/:vm_id/clone-to-template` | Clone VM as template |

@@ -1503,6 +1503,10 @@ func TestVMPowerRouteOptions(t *testing.T) {
 			"shutdown", http.StatusBadRequest, nil},
 		{"shutdown with force_stop and timeout", `{"action":"shutdown","force_stop":true,"timeout":30}`,
 			"pve-manager/8.1.10/0123abcd", "shutdown", http.StatusOK, []string{"forceStop=1&timeout=30"}},
+		{"hibernate", `{"action":"hibernate"}`, "pve-manager/9.3.1/0123abcd", "suspend",
+			http.StatusOK, []string{"todisk=1"}},
+		{"hibernate to a storage", `{"action":"hibernate","state_storage":"store01"}`, "pve-manager/9.3.1/0123abcd",
+			"suspend", http.StatusOK, []string{"statestorage=store01&todisk=1"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

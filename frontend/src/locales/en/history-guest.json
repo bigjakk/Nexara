@@ -27,7 +27,7 @@
     "qmreboot": "Reboot",
     "vzreboot": "Reboot",
     "qmreset": "Reset",
-    "qmsuspend": "Suspend",
+    "qmsuspend": "Hibernate",
     "vzsuspend": "Suspend",
     "qmpause": "Pause",
     "qmresume": "Resume",

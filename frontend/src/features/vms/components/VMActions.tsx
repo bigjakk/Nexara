@@ -50,6 +50,7 @@ function expectedStatus(action: VMAction): string | null {
       return "running";
     case "stop":
     case "shutdown":
+    case "hibernate":
       return "stopped";
     case "suspend":
       return "suspended";
@@ -377,9 +378,13 @@ export function VMActions({
               {confirmAction && actionVerb(confirmAction)} {name}?
             </DialogTitle>
             <DialogDescription>
-              Are you sure you want to{" "}
-              {confirmAction && actionVerb(confirmAction).toLowerCase()}{" "}
-              <strong>{name}</strong>? This action may cause data loss.
+              {confirmAction?.consequence ?? (
+                <>
+                  Are you sure you want to{" "}
+                  {confirmAction && actionVerb(confirmAction).toLowerCase()}{" "}
+                  <strong>{name}</strong>? This action may cause data loss.
+                </>
+              )}
             </DialogDescription>
           </DialogHeader>
           {confirmAction?.action === "stop" && overrule.shown && (

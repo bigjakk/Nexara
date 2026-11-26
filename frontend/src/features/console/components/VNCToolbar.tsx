@@ -624,13 +624,15 @@ export function VNCToolbar({
             </DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            {vmKind === "ct"
-              ? t("vncToolbar.confirmActionContainer", {
-                  label: confirmAction?.label.toLowerCase(),
-                })
-              : t("vncToolbar.confirmActionVm", {
-                  label: confirmAction?.label.toLowerCase(),
-                })}
+            {lifecycleActions.find((a) => a.action === confirmAction?.action)
+              ?.consequence ??
+              (vmKind === "ct"
+                ? t("vncToolbar.confirmActionContainer", {
+                    label: confirmAction?.label.toLowerCase(),
+                  })
+                : t("vncToolbar.confirmActionVm", {
+                    label: confirmAction?.label.toLowerCase(),
+                  }))}
           </p>
           {confirmAction?.action === "stop" && overrule.shown && (
             <CheckField {...overrule.field} />

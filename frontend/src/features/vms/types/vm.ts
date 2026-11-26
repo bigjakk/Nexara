@@ -5,6 +5,7 @@ export type VMAction =
   | "reboot"
   | "reset"
   | "suspend"
+  | "hibernate"
   | "resume";
 
 export interface VMActionRequest {

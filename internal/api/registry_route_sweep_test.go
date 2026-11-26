@@ -689,7 +689,7 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	// rule), so no one request can carry all of them: shutdown takes the most.
 	"POST " + clusterScope + "/vms/:vm_id/status": {
 		values:              map[string]any{"action": "shutdown"},
-		excludeFromOptional: []string{"overrule_shutdown"},
+		excludeFromOptional: []string{"overrule_shutdown", "state_storage"},
 	},
 	// Not a handler rule either, like "device_id" in sweepValueOverrides:
 	// the PCI address pattern (registry_mappings.go), which nothing in

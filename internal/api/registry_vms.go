@@ -550,9 +550,10 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				// deep-copied on the StdOption path, so sharing the
 				// package-level slice would give every Server's schema the
 				// same backing array.
-				Enum:        slices.Clone(handlers.VMStatusActions),
-				Typetext:    "<start|stop|shutdown|reboot|reset|suspend|resume>",
-				Description: "Power action to dispatch.",
+				Enum:     slices.Clone(handlers.VMStatusActions),
+				Typetext: "<start|stop|shutdown|reboot|reset|suspend|hibernate|resume>",
+				Description: "Power action to dispatch. hibernate suspends the VM to disk, as Proxmox's " +
+					"Hibernate does: its memory is saved and it stops, and a start resumes it.",
 			},
 			// Each is for the actions handlers' vmPowerOptionActions names; given
 			// with another, the request is refused.
@@ -567,6 +568,11 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				Typetext:    "<integer> (seconds)",
 				Description: "Shutdown and reboot only: how long Proxmox waits for the guest to shut down.",
 			},
+			"state_storage": func() apischema.Property {
+				p := apischema.StdOption("storage-id").AsOptional()
+				p.Description = "Hibernate only: the storage for the VM's saved state. Proxmox picks one when omitted."
+				return p
+			}(),
 		}),
 		Handler: h.PerformAction,
 	})

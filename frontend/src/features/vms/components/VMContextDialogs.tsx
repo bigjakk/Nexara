@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { VMAction } from "../types/vm";
+import { lifecycleActions } from "../lib/vm-action-defs";
 
 /**
  * What each confirmed power action costs, in a sentence. An action that is not
@@ -157,7 +158,8 @@ export function VMContextDialogs() {
             </DialogTitle>
             <DialogDescription>
               {(confirmAction !== null
-                ? POWER_CONSEQUENCE[confirmAction]
+                ? (lifecycleActions.find((a) => a.action === confirmAction)
+                    ?.consequence ?? POWER_CONSEQUENCE[confirmAction])
                 : undefined) ?? "This may cause data loss in the guest."}
             </DialogDescription>
           </DialogHeader>
