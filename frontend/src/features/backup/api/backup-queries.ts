@@ -1075,6 +1075,7 @@ export function useSnapshotIdentity(
           {
             pbs_server_id: ref.pbsServerId,
             datastore: ref.datastore,
+            ns: ref.ns === "" ? undefined : ref.ns,
             backup_type: ref.backupType,
             backup_id: ref.backupId,
             backup_time: ref.backupTime,

@@ -910,9 +910,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   clusterScope + "/pbs-snapshots",
-		Description: "Find a guest's PBS snapshots by its VMID, keeping only those on a datastore one of this " +
-			"cluster's PBS storages reads (its root namespace), so another cluster's guest with the same VMID is " +
-			"left out unless both clusters write to the same datastore, which PBS cannot tell apart. Reads the " +
+		Description: "Find a guest's PBS snapshots by its VMID, keeping only those in a datastore and namespace one " +
+			"of this cluster's PBS storages reads, so another cluster's guest with the same VMID is left out " +
+			"unless both clusters write to the same datastore and namespace, which PBS cannot tell apart. Reads the " +
 			"cluster's storage configuration from Proxmox. Snapshots on a PBS server the caller may not view are " +
 			"left out as on /pbs-snapshots.",
 		Group:       "Backup",
@@ -1217,6 +1217,7 @@ func snapshotIdentityParams() apischema.Properties {
 	return apischema.Properties{
 		"pbs_server_id": pbs["pbs_server_id"],
 		"datastore":     pbs["datastore"],
+		"ns":            pbs["ns"],
 		"backup_type":   pbs["backup_type"],
 		"backup_id":     pbs["backup_id"],
 		"backup_time":   pbs["backup_time"],
@@ -1335,6 +1336,9 @@ func restoreBackupParams() apischema.Properties {
 	datastore := pbsDatastoreParam
 	datastore.Description = "PBS datastore the snapshot lives in. With the PBS server it picks the cluster's " +
 		"Proxmox storage the archive is read through."
+	restoreNS := pbsNamespaceParam(apischema.SourceAuto)
+	restoreNS.Description = "PBS namespace the snapshot lives in, empty or omitted for the root. The storage " +
+		"the archive is read through is one with this namespace: a pbs storage reads its own namespace alone."
 	bwlimit := apischema.StdOption("bwlimit")
 	bwlimit.Description = "I/O limit for the restore in KiB/s; 0 lifts every limit. Omitted, the restore limit of " +
 		"the datacenter or the target storage applies. Proxmox applies none to a restore from Proxmox Backup Server."
@@ -1386,6 +1390,7 @@ func restoreBackupParams() apischema.Properties {
 			Description: "VMID to restore the guest as.",
 		},
 		"datastore": datastore,
+		"ns":        restoreNS,
 		// A storage id's shape, so that a value Proxmox would refuse is refused
 		// before a force restore stops the guest it overwrites; "" has always
 		// meant "left out", so it keeps the sentinel rule (emptyOrStorageID).

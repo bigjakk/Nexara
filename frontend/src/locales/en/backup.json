@@ -166,7 +166,7 @@
     "changingAction": "Changing the owner of {{group}}"
   },
   "guestBackupsStorageUnread": "Proxmox could not be asked which datastores this cluster backs up to, so this list goes by what it said when last asked, and is read-only until it answers: no restore or delete from here.",
-  "guestSnapshotsSharedDatastore": "Matched by VMID on the datastores this cluster backs up to. A guest with the same VMID on another cluster that backs up to the same datastore shows here too: PBS cannot tell them apart.",
+  "guestSnapshotsSharedDatastore": "Matched by VMID in the datastores and namespaces this cluster backs up to. A guest with the same VMID on another cluster that backs up to the same datastore and namespace shows here too: PBS cannot tell them apart.",
   "guestBackupDeleteAction": "Deleting the backup of {{backup}} from {{time}}",
   "guestBackupNowPrune": "Prune older backups",
   "guestBackupNowPruneHint": "Left off, Proxmox keeps the older backups and refuses this one once the storage's retention policy (or vzdump.conf's) keep limit is reached.",
@@ -238,7 +238,6 @@
   "pveNotesNameAnotherHint": "Proxmox's default note is the guest's name, so this may be a backup of an earlier guest with this VMID, or of this guest before a rename.",
   "pveRestoreDescription": "Restore {{file}} from {{place}}.",
   "pveRestoreNodeConflict": "Guest {{vmid}} is on {{guestNode}}, and only {{node}} can read this archive. Restore it under another VMID.",
-  "restoreNamespaceUnsupported": "Restoring a snapshot from a PBS namespace is not offered yet.",
   "restoreAllowIdentityMismatch": "Allow restoring a backup of another guest",
   "restoreAllowIdentityMismatchTip": "The backup may be of another guest, such as an earlier one with this VMID. The guest keeps its own Unique ID.",
   "restoreIdentityMismatchHint": "The backup and the existing guest have different Unique IDs. Restoring the backup requires “{{option}}”.",

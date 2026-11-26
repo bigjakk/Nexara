@@ -778,6 +778,54 @@ func TestClusterSnapshotIdentity(t *testing.T) {
 	}
 }
 
+// A snapshot in a namespace is read through the storage of that namespace, by
+// the restore and by the identity read alike: through the datastore's root
+// storage the root's snapshot of the same type, id and time would be restored.
+func TestRestoreReadsThroughTheSnapshotsNamespace(t *testing.T) {
+	t.Parallel()
+	const storages = `[{"storage":"store04","type":"pbs","server":"pbs01.example.com","datastore":"datastore01","nodes":"pve-01"},` +
+		`{"storage":"store07","type":"pbs","server":"pbs01.example.com","datastore":"datastore01","namespace":"ns01","nodes":"pve-01"}]`
+	const want = "store07:backup/vm/101/2023-11-14T22:13:20Z"
+	pbs01 := db.PbsServer{ID: uuid.MustParse(testPBSServerID), Name: "pbs01", ApiUrl: "https://pbs01.example.com:8007"}
+	for _, restore := range []bool{true, false} {
+		pve := &restorePVE{storage: storages, backupMeta: "ctime=1700000000,uid=aaaaaaaaaaaaaaaaaaaa"}
+		var req *http.Request
+		var dbtx *backupRunDBTX
+		var app *fiber.App
+		if restore {
+			app, dbtx = newBackupAppAs(t, &backupRunPVE{handle: pve.handle}, grantsOf("manage:backup", "view:backup"),
+				fiber.MethodPost, clusterScope+"/restore", (*handlers.BackupHandler).RestoreBackup)
+			req = httptest.NewRequest(http.MethodPost, backupRoute(clusterScope+"/restore"), strings.NewReader(`{"pbs_server_id":"`+
+				testPBSServerID+`","ns":"ns01","backup_type":"vm","backup_id":"101","backup_time":1700000000,`+
+				`"target_node":"pve-01","vmid":101,"datastore":"datastore01"}`))
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			app, dbtx = newBackupAppAs(t, &backupRunPVE{handle: pve.handle}, grantsOf("view:backup", "view:vm"),
+				fiber.MethodGet, clusterScope+"/pbs-snapshots/identity", (*handlers.BackupHandler).GetClusterSnapshotIdentity)
+			q := url.Values{"pbs_server_id": {testPBSServerID}, "datastore": {"datastore01"}, "ns": {"ns01"},
+				"backup_type": {"vm"}, "backup_id": {"101"}, "backup_time": {"1700000000"}, "target_node": {"pve-01"}}
+			req = httptest.NewRequest(http.MethodGet, backupRoute(clusterScope+"/pbs-snapshots/identity")+"?"+q.Encode(), nil)
+		}
+		dbtx.lists = map[string][]any{"ListPBSServers": {pbs01}}
+		dbtx.lookups = map[string]any{"GetPBSServer": pbs01, "GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID)},
+			"GetNodeByClusterAndName": db.Node{ID: uuid.New(), ClusterID: uuid.MustParse(testClusterID), Name: "pve-01"}}
+		req.Header.Set("X-Test-User", "yes")
+		resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
+		if err != nil {
+			t.Fatalf("app.Test: %v", err)
+		}
+		answer, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		got := pve.extracted
+		if restore {
+			got = pve.restoreForm.Get("archive")
+		}
+		if resp.StatusCode != http.StatusOK || got != want {
+			t.Errorf("restore %v: status %d (%s), read %q; want 200 and %q", restore, resp.StatusCode, answer, got, want)
+		}
+	}
+}
+
 // Each restore option reaches Proxmox under Proxmox's own name: a container's
 // name as its hostname, and a live restore with no start, which Proxmox's window
 // never sends with it. Every refusal answers before anything is sent, so the

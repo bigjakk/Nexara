@@ -681,7 +681,7 @@ func (h *BackupHandler) GetClusterSnapshotIdentity(c fiber.Ctx, p *apischema.Par
 		return err
 	}
 	node := p.String("target_node")
-	storage, _, err := h.snapshotStorage(c, client, server, p.String("datastore"), node,
+	storage, _, err := h.snapshotStorage(c, client, server, p.String("datastore"), p.String("ns"), node,
 		"Proxmox did not list its storages in time.")
 	if err != nil {
 		return err

@@ -188,6 +188,8 @@ export interface RestoreOptions {
 
 export interface RestoreRequest extends RestoreOptions {
   pbs_server_id: string;
+  /** The snapshot's namespace; sent only when it is not the root. */
+  ns?: string;
   backup_type: string;
   backup_id: string;
   backup_time: number;
@@ -207,6 +209,8 @@ export interface SnapshotIdentityRef {
   clusterId: string;
   pbsServerId: string;
   datastore: string;
+  /** "" for the root namespace. */
+  ns: string;
   backupType: string;
   backupId: string;
   backupTime: number;

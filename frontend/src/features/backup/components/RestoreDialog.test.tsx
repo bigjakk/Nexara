@@ -679,6 +679,21 @@ describe("RestoreDialog — Proxmox's restore options", () => {
       live: true,
       privilege: false,
     },
+    // The server reads it through a storage of the snapshot's namespace.
+    {
+      source: "a VM snapshot in a PBS namespace",
+      dialog: (
+        <RestoreDialog
+          snapshot={{ ...SNAPSHOT, ns: "ns01" }}
+          pbsId="p1"
+          defaultClusterId="c1"
+          defaultNode="pve-01"
+        />
+      ),
+      live: true,
+      privilege: false,
+      ns: "ns01",
+    },
     {
       source: "a VM archive on NFS",
       dialog: <RestoreDialog archive={NFS_ARCHIVE} defaultNode="pve-01" />,
@@ -700,7 +715,7 @@ describe("RestoreDialog — Proxmox's restore options", () => {
     },
   ])(
     "$source: Live restore $live, Privilege level $privilege",
-    async ({ dialog, live, privilege }) => {
+    async ({ dialog, live, privilege, ns }) => {
       vi.mocked(apiClient.list).mockImplementation((path: string) => {
         if (path === "/api/v1/clusters")
           return Promise.resolve([
@@ -765,6 +780,7 @@ describe("RestoreDialog — Proxmox's restore options", () => {
         const body = vi.mocked(apiClient.post).mock.lastCall?.[1] as
           RestoreRequest | RestoreArchiveRequest;
         expect(body).toMatchObject({ start_after_restore: !live });
+        expect((body as RestoreRequest).ns).toBe(ns);
         expect(body.live_restore).toBe(live ? true : undefined);
         expect([body.unprivileged, body.name]).toEqual(
           privilege ? [true, "linux09"] : [undefined, undefined],

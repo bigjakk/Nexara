@@ -42,6 +42,7 @@ func TestRestoreStorage(t *testing.T) {
 		server db.PbsServer // zero: the server above
 		others []db.PbsServer
 		cfgs   []proxmox.StorageConfig
+		ns     string // the snapshot's namespace; "" the root
 		want   string // the storage chosen, with how it was tied
 		by     string
 		status int // the refusal, when there is one
@@ -73,7 +74,7 @@ func TestRestoreStorage(t *testing.T) {
 			cfgs:   []proxmox.StorageConfig{pbs("store02", "2001:db8::10", "datastore01")}, want: "store02", by: "address"},
 		{name: "different fingerprints exclude a storage whose host matches",
 			cfgs:   []proxmox.StorageConfig{pbs("store02", host, "datastore01", with(func(c *proxmox.StorageConfig) { c.FingerprintPBS = fp2 }))},
-			status: fiber.StatusBadRequest, msg: []string{`datastore "datastore01" of PBS server "pbs01"`, "store02"}},
+			status: fiber.StatusBadRequest, msg: []string{`datastore "datastore01" (its root namespace) of PBS server "pbs01"`, "store02"}},
 		{name: "the same host on another port is another server",
 			server: db.PbsServer{Name: "pbs01", ApiUrl: "https://" + host + ":8007"},
 			cfgs:   []proxmox.StorageConfig{pbs("store02", host, "datastore01", with(func(c *proxmox.StorageConfig) { c.Port = 8008 }))},
@@ -110,6 +111,14 @@ func TestRestoreStorage(t *testing.T) {
 		{name: "a namespaced storage cannot hold a root-namespace snapshot",
 			cfgs:   []proxmox.StorageConfig{pbs("store02", host, "datastore01", with(func(c *proxmox.StorageConfig) { c.Namespace = "tenant" }))},
 			status: fiber.StatusBadRequest, msg: []string{"root namespace"}},
+		// A pbs storage reads its own namespace alone, and the volume names none.
+		{name: "a namespaced snapshot is read through the storage of its namespace",
+			cfgs: []proxmox.StorageConfig{pbs("store02", host, "datastore01"),
+				pbs("store03", host, "datastore01", with(func(c *proxmox.StorageConfig) { c.Namespace = "ns01" }))},
+			ns: "ns01", want: "store03", by: "address"},
+		{name: "a namespaced snapshot is not read through a root-namespace storage",
+			cfgs: []proxmox.StorageConfig{pbs("store02", host, "datastore01")}, ns: "ns01",
+			status: fiber.StatusBadRequest, msg: []string{`datastore "datastore01" (namespace "ns01") of PBS server "pbs01"`}},
 		{name: "a disabled storage is skipped",
 			cfgs:   []proxmox.StorageConfig{pbs("store02", host, "datastore01", with(func(c *proxmox.StorageConfig) { c.Disable = 1 }))},
 			status: fiber.StatusBadRequest},
@@ -132,7 +141,7 @@ func TestRestoreStorage(t *testing.T) {
 			if len(tt.others) == 0 {
 				tt.others = []db.PbsServer{other("192.0.2.99")}
 			}
-			got, by, err := restoreStorage(tt.cfgs, srv, tt.others, "datastore01", "pve-01")
+			got, by, err := restoreStorage(tt.cfgs, srv, tt.others, "datastore01", tt.ns, "pve-01")
 			if tt.status == 0 {
 				if err != nil || got != tt.want || by != tt.by {
 					t.Fatalf("restoreStorage = %q by %q, %v; want %q by %q", got, by, err, tt.want, tt.by)

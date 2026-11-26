@@ -54,18 +54,19 @@ func StoragesOf(cfgs []proxmox.StorageConfig) []Storage {
 }
 
 // ClusterReadsDatastore reports whether any of a cluster's pbs storages reads a
-// PBS server's datastore, in its root namespace — the only one Nexara lists.
-// It takes the ties a restore takes: a storage tied to the server, or one that
-// nothing contradicts and no other Nexara PBS server claims, which is how a PBS
+// PBS server's datastore in namespace ns ("" the root): a pbs storage reads
+// exactly its own namespace, none below it (pve-storage PBSPlugin). It takes
+// the ties a restore takes: a storage tied to the server, or one that nothing
+// contradicts and no other Nexara PBS server claims, which is how a PBS
 // reached by an address in Nexara and a name in Proxmox still counts — except
 // for a server attached to another cluster, whose datastore a storage on an
 // unregistered PBS may merely share the name of. A disabled storage or one
 // limited to some nodes counts too: the backups it wrote are this cluster's all
 // the same.
-func ClusterReadsDatastore(cfgs []Storage, clusterID uuid.UUID, server db.PbsServer, others []db.PbsServer, datastore string) bool {
+func ClusterReadsDatastore(cfgs []Storage, clusterID uuid.UUID, server db.PbsServer, others []db.PbsServer, datastore, ns string) bool {
 	elsewhere := server.ClusterID.Valid && uuid.UUID(server.ClusterID.Bytes) != clusterID
 	for _, cfg := range cfgs {
-		if cfg.Type != "pbs" || cfg.Namespace != "" || cfg.Datastore != datastore {
+		if cfg.Type != "pbs" || cfg.Namespace != ns || cfg.Datastore != datastore {
 			continue
 		}
 		switch StorageTie(cfg, server) {

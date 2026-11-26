@@ -236,6 +236,9 @@ export function BackupPanel({
                       </TableCell>
                       <TableCell>
                         {snap.datastore}
+                        {snap.ns !== "" && (
+                          <span className="text-muted-foreground">{` / ${snap.ns}`}</span>
+                        )}
                         {snap.verified && (
                           <div className="mt-1 md:hidden">
                             <Badge variant="healthy">Verified</Badge>

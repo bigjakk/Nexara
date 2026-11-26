@@ -960,13 +960,6 @@ func (h *BackupHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, snaps)
 }
 
-// rootNamespaceOnly is the snapshots of the root namespace: the collector
-// stores every namespace's, while a guest's restore names none yet, so one
-// offered from another namespace would restore the root's.
-func rootNamespaceOnly(snaps []db.PbsSnapshot) []db.PbsSnapshot {
-	return slices.DeleteFunc(snaps, func(sn db.PbsSnapshot) bool { return sn.Ns != "" })
-}
-
 // ListSyncJobs handles GET /api/v1/pbs-servers/:pbs_id/sync-jobs
 func (h *BackupHandler) ListSyncJobs(c fiber.Ctx, p *apischema.Params) error {
 	pbsID, err := pbsIDFromParams(p)
@@ -1228,9 +1221,9 @@ func visiblePBSServers(access clusterAccess, servers []db.PbsServer) map[uuid.UU
 // ListClusterSnapshotsByBackupID handles GET /api/v1/clusters/:cluster_id/pbs-snapshots
 //
 // A guest's backups, which PBS groups by VMID alone: a snapshot is this
-// cluster's only when it lies on a datastore one of the cluster's pbs storages
-// reads (pbstie.ClusterReadsDatastore), so another cluster's guest with the same VMID
-// on another datastore is not offered here. Two clusters writing to one
+// cluster's only when it lies in a datastore and namespace one of the cluster's
+// pbs storages reads (pbstie.ClusterReadsDatastore), so another cluster's guest
+// with the same VMID elsewhere is not offered here. Two clusters writing to one
 // datastore and namespace cannot be told apart, and both are listed.
 func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
@@ -1275,9 +1268,9 @@ func (h *BackupHandler) ListClusterSnapshotsByBackupID(c fiber.Ctx, p *apischema
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
 	}
 	filtered := make([]db.PbsSnapshot, 0, len(snaps))
-	for _, sn := range rootNamespaceOnly(snaps) {
+	for _, sn := range snaps {
 		server, ok := allowedPBS[sn.PbsServerID]
-		if ok && pbstie.ClusterReadsDatastore(cfgs, clusterID, server, servers, sn.Datastore) {
+		if ok && pbstie.ClusterReadsDatastore(cfgs, clusterID, server, servers, sn.Datastore, sn.Ns) {
 			filtered = append(filtered, sn)
 		}
 	}
@@ -2169,6 +2162,7 @@ func backupJobRunNoTaskMessage(jobID string, resp backupJobRunResponse) string {
 
 type restoreBackupRequest struct {
 	PBSServerID       string
+	NS                string
 	BackupType        string
 	BackupID          string
 	BackupTime        int64
@@ -2257,6 +2251,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 
 	req := restoreBackupRequest{
 		PBSServerID:       p.String("pbs_server_id"),
+		NS:                p.String("ns"),
 		BackupType:        p.String("backup_type"),
 		BackupID:          p.String("backup_id"),
 		BackupTime:        p.Int("backup_time"),
@@ -2307,7 +2302,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 
 	// The PVE storage entry the archive is read through. Chosen before the guest
 	// is stopped, so that a request no storage can serve changes nothing.
-	pveStorageName, matchedBy, err := h.snapshotStorage(c, pveClient, server, req.Datastore, req.TargetNode,
+	pveStorageName, matchedBy, err := h.snapshotStorage(c, pveClient, server, req.Datastore, req.NS, req.TargetNode,
 		"Proxmox did not list its storages in time. Nothing was changed; try the restore again.")
 	if err != nil {
 		return err
@@ -2373,6 +2368,9 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		"start_after_restore":     req.StartAfterRestore,
 		"allow_identity_mismatch": allowMismatch,
 		"archive":                 archive,
+	}
+	if req.NS != "" {
+		extra["ns"] = req.NS
 	}
 	maps.Copy(extra, restoreOptionDetails(params))
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{

@@ -1882,10 +1882,10 @@ true` when the deleted one had a comment — never the comment's text.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/pbs-snapshots` | List snapshots by backup ID |
-| GET | `/clusters/:id/pbs-snapshots` | List a guest's snapshots by backup ID, only from datastores one of the cluster's PBS storages reads (two clusters writing to one datastore are both listed). When the cluster's storages cannot be read from Proxmox it filters by the last storage list it read from that cluster since it started (nothing when there is none) and sets `storage_unread: true` beside `items` and `total`; the SPA then offers no restore or delete on those rows |
-| GET | `/clusters/:id/pbs-snapshots/identity` | The uid of the guest a snapshot is a backup of, from its configuration's `meta`, read through the storage a restore on `target_node` reads it through, as `{"uid": "..."}` (`null` when it has none). Needs `view:backup`, view on the backup's kind, and `view:backup` on the PBS server (`404` without it). A read Proxmox fails answers `502` without Proxmox's text |
+| GET | `/clusters/:id/pbs-snapshots` | List a guest's snapshots by backup ID, only from a datastore and namespace one of the cluster's PBS storages reads (two clusters writing to one datastore and namespace are both listed). When the cluster's storages cannot be read from Proxmox it filters by the last storage list it read from that cluster since it started (nothing when there is none) and sets `storage_unread: true` beside `items` and `total`; the SPA then offers no restore or delete on those rows |
+| GET | `/clusters/:id/pbs-snapshots/identity` | The uid of the guest a snapshot is a backup of, from its configuration's `meta`, read through the storage a restore on `target_node` reads it through (`ns` names the snapshot's namespace, empty or omitted for the root), as `{"uid": "..."}` (`null` when it has none). Needs `view:backup`, view on the backup's kind, and `view:backup` on the PBS server (`404` without it). A read Proxmox fails answers `502` without Proxmox's text |
 | GET | `/backup-coverage` | Get backup coverage report |
-| POST | `/clusters/:id/restore` | Restore a backup (`force`, over an existing guest, also needs `delete:vm` / `delete:container`). Also takes `bwlimit`, `live_restore`, `unprivileged`, `name`, `memory`, `cores` and `sockets`, as `POST /clusters/:id/backup-archives/restore` does (below) |
+| POST | `/clusters/:id/restore` | Restore a backup (`force`, over an existing guest, also needs `delete:vm` / `delete:container`; `ns` names the snapshot's namespace, empty or omitted for the root). Also takes `bwlimit`, `live_restore`, `unprivileged`, `name`, `memory`, `cores` and `sockets`, as `POST /clusters/:id/backup-archives/restore` does (below) |
 | POST | `/clusters/:id/backup` | Trigger an ad-hoc backup (`vmid`, `node`; optional `storage`, `mode`, `compress`, `remove`). Also takes Proxmox's own `protected` and `notes-template` (both need `storage`), `notification-mode`, `mailto` and `pbs-change-detection-mode`, each sent only when given. A node known to be older than Proxmox VE 8.1.0 is refused `notification-mode` (`none` below 9.2.27), and one older than 8.2.4 `pbs-change-detection-mode`, with a `400` naming the version, before Proxmox is asked. The audit entry records `protected` and both modes, and of the notes and recipients only that they were set |
 | GET | `/clusters/:id/backup/defaults` | What vzdump on `node` would use for a backup to `storage` (optional; without it, the node's default storage), read live from Proxmox: `storage`, `mode`, `notification-mode`, `mailto`, `notes-template` and `prune-backups`, each only when Proxmox sends it. Needs `view:backup`. Proxmox needs `Datastore.Audit` or `Datastore.AllocateSpace` on the storage from the cluster's token, and sends `mailto` only with `Sys.Audit` on the node |
 | GET | `/clusters/:id/backup-jobs` | List backup jobs |
@@ -1895,8 +1895,9 @@ true` when the deleted one had a comment — never the comment's text.
 | POST | `/clusters/:id/backup-jobs/:job_id/run` | Run backup job |
 
 A restore reads the snapshot through the cluster's Proxmox storage for the
-requested PBS server and `datastore` (required): an enabled `pbs` storage, with
-no namespace, usable on the target node and naming that datastore. It is tied to
+requested PBS server, `datastore` (required) and `ns`: an enabled `pbs` storage
+usable on the target node, naming that datastore and the snapshot's namespace (a
+pbs storage reads its own namespace alone; none is the root). It is tied to
 the server by certificate fingerprint when both carry one (different
 fingerprints rule it out), otherwise by host and port, 8007 where the storage
 sets none: the port the server's API URL names, or, for a URL naming none,
