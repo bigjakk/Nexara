@@ -589,24 +589,7 @@ func (c *Client) RestoreVM(ctx context.Context, node string, params RestoreParam
 		return "", fmt.Errorf("restore requires an archive path")
 	}
 
-	form := url.Values{}
-	form.Set("vmid", strconv.Itoa(params.VMID))
-	form.Set("archive", params.Archive)
-	if params.Storage != "" {
-		form.Set("storage", params.Storage)
-	}
-	if params.Unique {
-		form.Set("unique", "1")
-	}
-	if params.Force {
-		form.Set("force", "1")
-	}
-	if params.Start {
-		form.Set("start", "1")
-	}
-	if params.AllowIdentityMismatch {
-		form.Set("allow-identity-mismatch", "1")
-	}
+	form := params.vmForm()
 
 	path := "/nodes/" + url.PathEscape(node) + "/qemu"
 	var upid string
@@ -626,25 +609,7 @@ func (c *Client) RestoreCT(ctx context.Context, node string, params RestoreParam
 		return "", fmt.Errorf("restore requires an archive path")
 	}
 
-	form := url.Values{}
-	form.Set("vmid", strconv.Itoa(params.VMID))
-	form.Set("ostemplate", params.Archive)
-	form.Set("restore", "1")
-	if params.Storage != "" {
-		form.Set("storage", params.Storage)
-	}
-	if params.Unique {
-		form.Set("unique", "1")
-	}
-	if params.Force {
-		form.Set("force", "1")
-	}
-	if params.Start {
-		form.Set("start", "1")
-	}
-	if params.AllowIdentityMismatch {
-		form.Set("allow-identity-mismatch", "1")
-	}
+	form := params.ctForm()
 
 	path := "/nodes/" + url.PathEscape(node) + "/lxc"
 	var upid string

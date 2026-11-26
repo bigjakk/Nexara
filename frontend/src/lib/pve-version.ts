@@ -54,6 +54,14 @@ export const PVE_FEATURES = {
   BACKUP_PERFORMANCE: "8.2",
   /** A backup job's change-detection mode for containers sent to PBS. */
   BACKUP_CHANGE_DETECTION: "8.3",
+  /** The firewall's forward direction for rules (pve-manager 8.2.10, released with 8.3). */
+  FIREWALL_FORWARD: "8.3",
+  /** Virtiofs devices on a VM (pve-manager 8.3.6 and qemu-server 8.3.x, released as 8.4). */
+  VIRTIOFS: "8.4",
+  /** A user without broad admin privileges may add a VM's RNG device (qemu-server 8.3.10, released as 8.4). */
+  RNG_FOR_TOKENS: "8.4",
+  /** A storage's snapshot-as-volume-chain (libpve-storage-perl 9.0.5, released as 9.0). */
+  STORAGE_VOLUME_CHAIN: "9.0",
 } as const;
 
 /**
@@ -110,6 +118,22 @@ export const PVE_NODE_FEATURES = {
    * guest with a uid cannot migrate to an older node.
    */
   GUEST_IDENTITY: "9.2.33",
+  /** A running shutdown overruled by Stop ("fix #4474"): 8.2.0. */
+  STOP_OVERRULE_SHUTDOWN: "8.2.0",
+  /** "ui: qemu: hardware: efi: suggest enrolling UEFI 2023 certificates": 9.1.7. */
+  EFI_MS_CERT_2023: "9.1.7",
+  /** "ui: lxc: add the \"discard\" mount option": 8.2.9. */
+  CT_MOUNT_DISCARD: "8.2.9",
+  /** "ui: lxc/MPEdit: add \"keepattrs\" flag": 9.1.6. */
+  CT_MOUNT_KEEPATTRS: "9.1.6",
+  /** "ui: lxc: mountpoint edit: expose the new `idmap` option": 9.1.12. */
+  CT_MOUNT_IDMAP: "9.1.12",
+  /** "ui: lxc network: support advanced host-managed option": 9.0.16. */
+  CT_NET_HOST_MANAGED: "9.0.16",
+  /** "fix #7339: ui: storage: LVM: add the 'Discard Removed Volumes' option": 9.2.29. */
+  STORAGE_ON_VOLUME_REMOVE: "9.2.29",
+  /** The managed multipath layer of the storage stack: 9.2.34. */
+  STORAGE_MANAGED_MULTIPATH: "9.2.34",
 } as const;
 
 /**

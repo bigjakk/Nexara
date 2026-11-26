@@ -44,6 +44,19 @@ const (
 	// qemu-server and pve-container check a restore over a guest against the
 	// backup's uid and take allow-identity-mismatch, which an older node refuses.
 	CapNodeGuestIdentity = "9.2.33"
+	// CapNodeStopOverruleShutdown — overrule-shutdown on a VM or container stop
+	// (qemu-server 8.1.2; pve-manager 8.2.0 added the UI for it).
+	CapNodeStopOverruleShutdown = "8.2.0"
+	// CapNodeBackupNotificationMode — notification-mode on a vzdump (pve-manager
+	// 8.1.0, libpve-guest-common-perl 5.0.6).
+	CapNodeBackupNotificationMode = "8.1.0"
+	// CapNodeBackupNotifyNone — notification-mode "none" (pve-manager 9.2.27,
+	// libpve-guest-common-perl 6.0.8).
+	CapNodeBackupNotifyNone = "9.2.27"
+	// CapNodeBackupChangeDetection — pbs-change-detection-mode on a vzdump
+	// (libpve-guest-common-perl 5.1.3, pve-manager 8.2.4 added it to the vzdump
+	// config template the same day).
+	CapNodeBackupChangeDetection = "8.2.4"
 )
 
 // IdentityRefusesTarget is the migration rule that needs no uid, as Proxmox's

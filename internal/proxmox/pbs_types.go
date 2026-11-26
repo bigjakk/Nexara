@@ -1,6 +1,10 @@
 package proxmox
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/url"
+	"strconv"
+)
 
 // PBSDatastore represents a datastore from GET /api2/json/admin/datastore.
 type PBSDatastore struct {
@@ -235,4 +239,42 @@ type RestoreParams struct {
 	// backup's, which then keeps its own (allow-identity-mismatch). Only a node
 	// at CapNodeGuestIdentity or later knows the key: set it only for one.
 	AllowIdentityMismatch bool `json:"allow_identity_mismatch,omitempty"`
+}
+
+// vmForm is the body of RestoreVM's POST /nodes/{node}/qemu.
+func (p RestoreParams) vmForm() url.Values {
+	form := url.Values{}
+	form.Set("vmid", strconv.Itoa(p.VMID))
+	form.Set("archive", p.Archive)
+	p.setCommon(form)
+	return form
+}
+
+// ctForm is the body of RestoreCT's POST /nodes/{node}/lxc.
+func (p RestoreParams) ctForm() url.Values {
+	form := url.Values{}
+	form.Set("vmid", strconv.Itoa(p.VMID))
+	form.Set("ostemplate", p.Archive)
+	form.Set("restore", "1")
+	p.setCommon(form)
+	return form
+}
+
+// setCommon sets what qemu and lxc restores share.
+func (p RestoreParams) setCommon(form url.Values) {
+	if p.Storage != "" {
+		form.Set("storage", p.Storage)
+	}
+	if p.Unique {
+		form.Set("unique", "1")
+	}
+	if p.Force {
+		form.Set("force", "1")
+	}
+	if p.Start {
+		form.Set("start", "1")
+	}
+	if p.AllowIdentityMismatch {
+		form.Set("allow-identity-mismatch", "1")
+	}
 }

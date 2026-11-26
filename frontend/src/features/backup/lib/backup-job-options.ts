@@ -80,7 +80,9 @@ export function unescapeNotesTemplate(stored: string): string {
  * names recipients and the notification system when it does not — the mapping
  * Proxmox's own editor makes (panel/BackupNotificationOptions.js).
  */
-function notifyModeOf(job: BackupJob): NotifyMode {
+export function notifyModeOf(
+  job: Pick<BackupJob, "notification-mode" | "mailto">,
+): NotifyMode {
   switch (job["notification-mode"]) {
     case "notification-system":
     case "legacy-sendmail":
