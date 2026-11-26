@@ -1669,13 +1669,13 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | DELETE | `/clusters/:id/firewall/aliases/:name` | Delete alias |
 | GET | `/clusters/:id/firewall/ipset` | List IP sets |
 | POST | `/clusters/:id/firewall/ipset` | Create IP set |
-| DELETE | `/clusters/:id/firewall/ipset/:name` | Delete IP set |
+| DELETE | `/clusters/:id/firewall/ipset/:name` | Delete an empty IP set (Proxmox refuses one with entries) |
 | GET | `/clusters/:id/firewall/ipset/:name/entries` | List IP set entries |
 | POST | `/clusters/:id/firewall/ipset/:name/entries` | Add IP set entry |
 | DELETE | `/clusters/:id/firewall/ipset/:name/entries/:cidr` | Delete IP set entry |
 | GET | `/clusters/:id/firewall/groups` | List security groups |
 | POST | `/clusters/:id/firewall/groups` | Create security group |
-| DELETE | `/clusters/:id/firewall/groups/:group` | Delete security group |
+| DELETE | `/clusters/:id/firewall/groups/:group` | Delete an empty security group (Proxmox refuses one with rules) |
 | GET | `/clusters/:id/firewall/groups/:group/rules` | List group rules |
 | POST | `/clusters/:id/firewall/groups/:group/rules` | Create group rule |
 | PUT | `/clusters/:id/firewall/groups/:group/rules/:pos` | Update group rule |

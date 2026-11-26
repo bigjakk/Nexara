@@ -28,6 +28,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FirewallStatusStrip } from "@/features/networks/components/FirewallStatusStrip";
 import { FirewallRulesTable } from "@/features/networks/components/FirewallRulesTable";
+import { FirewallRulesGrid } from "@/features/networks/components/FirewallRulesGrid";
 import { FirewallOptionsCard } from "@/features/networks/components/FirewallOptionsCard";
 import { FirewallTemplatesTable } from "@/features/networks/components/FirewallTemplatesTable";
 import {
@@ -711,6 +712,14 @@ function FirewallSecurityGroupsSection({
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState("");
   const [comment, setComment] = useState("");
+  // The group whose rules show below the list, as in Proxmox's Security
+  // Group panel; none once it is gone from the list.
+  const [selectedGroup, setSelectedGroup] = useState("");
+  const shownGroup = (groupsQuery.data ?? []).some(
+    (g) => g.group === selectedGroup,
+  )
+    ? selectedGroup
+    : "";
 
   const handleCreate = () => {
     const data: { group: string; comment?: string } = { group };
@@ -725,136 +734,157 @@ function FirewallSecurityGroupsSection({
   };
 
   return (
-    <Panel
-      flush
-      title="Security groups"
-      aside={countLabel(groupsQuery.data?.length, "group", "groups")}
-      actions={
-        canManage ? (
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm">
-                <Plus className="h-4 w-4" />
-                Add group
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Add security group</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="fw-group-name">Name</Label>
-                  <Input
-                    id="fw-group-name"
-                    value={group}
-                    onChange={(e) => {
-                      setGroup(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="fw-group-comment">Comment</Label>
-                  <Input
-                    id="fw-group-comment"
-                    value={comment}
-                    onChange={(e) => {
-                      setComment(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button
-                  onClick={handleCreate}
-                  disabled={!group || createGroup.isPending}
-                >
-                  {createGroup.isPending ? "Creating..." : "Create"}
+    <div className="space-y-4">
+      <Panel
+        flush
+        title="Security groups"
+        aside={
+          groupsQuery.data && groupsQuery.data.length > 0
+            ? `${countLabel(groupsQuery.data.length, "group", "groups") ?? ""}. Select one to see its rules.`
+            : undefined
+        }
+        actions={
+          canManage ? (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm">
+                  <Plus className="h-4 w-4" />
+                  Add group
                 </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-        ) : undefined
-      }
-    >
-      <>
-        {groupsQuery.isLoading ? (
-          <div className="px-[18px] pb-1">
-            <Skeleton className="h-20 w-full" />
-          </div>
-        ) : groupsQuery.data && groupsQuery.data.length > 0 ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Group</TableHead>
-                <TableHead>Comment</TableHead>
-                <TableHead className="w-0">
-                  <span className="sr-only">Actions</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {groupsQuery.data.map((g) => (
-                <TableRow key={g.group}>
-                  <TableCell className="font-medium">
-                    {g.group}
-                    <ClusterHistoryButton
-                      history={clusterHistories.firewallGroup(
-                        clusterId,
-                        g.group,
-                      )}
-                      title={g.group}
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Add security group</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="fw-group-name">Name</Label>
+                    <Input
+                      id="fw-group-name"
+                      value={group}
+                      onChange={(e) => {
+                        setGroup(e.target.value);
+                      }}
                     />
-                  </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {g.comment}
-                  </TableCell>
-                  <TableCell className="py-1 text-right">
-                    {canRemove && (
-                      <Button
-                        aria-label={`Delete security group ${g.group}`}
-                        variant="ghost"
-                        size="icon"
-                        className={ROW_DELETE_CLASS}
-                        onClick={() => {
-                          setPendingDelete(g);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </TableCell>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="fw-group-comment">Comment</Label>
+                    <Input
+                      id="fw-group-comment"
+                      value={comment}
+                      onChange={(e) => {
+                        setComment(e.target.value);
+                      }}
+                    />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button
+                    onClick={handleCreate}
+                    disabled={!group || createGroup.isPending}
+                  >
+                    {createGroup.isPending ? "Creating..." : "Create"}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          ) : undefined
+        }
+      >
+        <>
+          {groupsQuery.isLoading ? (
+            <div className="px-[18px] pb-1">
+              <Skeleton className="h-20 w-full" />
+            </div>
+          ) : groupsQuery.data && groupsQuery.data.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Group</TableHead>
+                  <TableHead>Comment</TableHead>
+                  <TableHead className="w-0">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        ) : (
-          <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-            No security groups defined.
-          </p>
-        )}
-        {/* Proxmox's delete_security_group (pve-firewall
+              </TableHeader>
+              <TableBody>
+                {groupsQuery.data.map((g) => (
+                  <TableRow
+                    key={g.group}
+                    className="cursor-pointer"
+                    data-state={shownGroup === g.group ? "selected" : undefined}
+                    onClick={() => {
+                      setSelectedGroup(shownGroup === g.group ? "" : g.group);
+                    }}
+                  >
+                    <TableCell className="font-medium">
+                      {g.group}
+                      <ClusterHistoryButton
+                        history={clusterHistories.firewallGroup(
+                          clusterId,
+                          g.group,
+                        )}
+                        title={g.group}
+                      />
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {g.comment}
+                    </TableCell>
+                    <TableCell className="py-1 text-right">
+                      {canRemove && (
+                        <Button
+                          aria-label={`Delete security group ${g.group}`}
+                          variant="ghost"
+                          size="icon"
+                          className={ROW_DELETE_CLASS}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDelete(g);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <p className="px-[18px] pb-1 text-sm text-muted-foreground">
+              No security groups defined.
+            </p>
+          )}
+          {/* Proxmox's delete_security_group (pve-firewall
             src/PVE/API2/Firewall/Rules.pm) dies "Security group '<group>' is
             not empty" while the group has rules, and checks nothing else —
             not the cluster, node, guest or VNet rules that can refer to a
             group (src/PVE/Firewall.pm refuses a group rule only inside a
             group: $allow_groups). */}
-        <ConfirmDeleteDialog
-          target={pendingDelete}
-          onClose={() => {
-            setPendingDelete(null);
-          }}
-          onConfirm={(g) => {
-            deleteGroup.mutate(g.group);
-          }}
-          title={(g) => `Delete security group ${g.group}?`}
-          description={(g) =>
-            `Proxmox deletes the security group ${g.group} only if it has no rules left — delete its rules first. It does not check whether any rule still refers to the group. It cannot be undone: to get it back, create it again.`
-          }
-          confirmLabel="Delete group"
+          <ConfirmDeleteDialog
+            target={pendingDelete}
+            onClose={() => {
+              setPendingDelete(null);
+            }}
+            onConfirm={(g) => {
+              deleteGroup.mutate(g.group);
+            }}
+            title={(g) => `Delete security group ${g.group}?`}
+            description={(g) =>
+              `Proxmox deletes the security group ${g.group} only if it has no rules left — delete its rules first. It does not check whether any rule still refers to the group. It cannot be undone: to get it back, create it again.`
+            }
+            confirmLabel="Delete group"
+          />
+        </>
+      </Panel>
+      {shownGroup !== "" && (
+        <FirewallRulesGrid
+          target={{ ruleSet: "group", clusterId, id: shownGroup }}
+          title={<>Rules in &ldquo;{shownGroup}&rdquo;</>}
+          subject={`the rules of security group ${shownGroup}`}
         />
-      </>
-    </Panel>
+      )}
+    </div>
   );
 }
 

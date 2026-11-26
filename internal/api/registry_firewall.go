@@ -557,9 +557,10 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Handler: h.CreateFirewallIPSet,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodDelete,
-		Path:        firewallScope + "/ipset/:name",
-		Description: "Delete a firewall IP set and every entry in it. Requires delete:network.",
+		Method: fiber.MethodDelete,
+		Path:   firewallScope + "/ipset/:name",
+		Description: "Delete an empty firewall IP set: Proxmox refuses one that still has entries, and this " +
+			"route sends no force. Requires delete:network.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("delete", "network"),
 		Parameters:  clusterParams(apischema.Properties{"name": pveObjectNameParam("IP set to delete.")}),
@@ -646,7 +647,7 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodDelete,
 		Path:        firewallScope + "/groups/:group",
-		Description: "Delete a security group and every rule in it. Requires delete:network.",
+		Description: "Delete an empty security group: Proxmox refuses one that still has rules. Requires delete:network.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("delete", "network"),
 		Parameters:  clusterParams(apischema.Properties{"group": pveObjectNameParam("Security group to delete.")}),

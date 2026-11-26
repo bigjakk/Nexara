@@ -28,6 +28,7 @@ const LISTS = {
     { group: "grp01", comment: "" },
     { group: "grp02", comment: "" },
   ]),
+  [`${FW}/groups/grp02/rules`]: listOf([]),
 };
 
 let api: ReturnType<typeof stubApi>;
@@ -87,6 +88,25 @@ describe("ClusterFirewallTab — what a role is offered", () => {
       );
     },
   );
+});
+
+// Selecting a group shows its rules below the list, as in Proxmox's Security
+// Group panel, with the group editor's fields: a group's rules take no
+// interface and no nested group (SecurityGroups.js, pve-firewall verify_rule).
+it("lists a selected security group's rules, and Add rule there offers no interface or group", async () => {
+  const user = await renderOnTab("Security groups");
+  await user.click(await screen.findByText("grp02"));
+
+  await waitFor(() => {
+    expect(api.sent).toContain(`GET ${FW}/groups/grp02/rules`);
+  });
+  expect(
+    screen.queryByRole("button", { name: "Insert security group" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add rule" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByLabelText("Source")).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Interface")).not.toBeInTheDocument();
 });
 
 async function renderOnTab(tab: string) {
