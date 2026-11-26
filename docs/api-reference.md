@@ -1844,7 +1844,7 @@ true` when the deleted one had a comment — never the comment's text.
 | GET | `/clusters/:id/pbs-snapshots` | List a guest's snapshots by backup ID, only from datastores one of the cluster's PBS storages reads (two clusters writing to one datastore are both listed). When the cluster's storages cannot be read from Proxmox it filters by the last storage list it read from that cluster since it started (nothing when there is none) and sets `storage_unread: true` beside `items` and `total`; the SPA then offers no restore or delete on those rows |
 | GET | `/clusters/:id/pbs-snapshots/identity` | The uid of the guest a snapshot is a backup of, from its configuration's `meta`, read through the storage a restore on `target_node` reads it through, as `{"uid": "..."}` (`null` when it has none). Needs `view:backup`, view on the backup's kind, and `view:backup` on the PBS server (`404` without it). A read Proxmox fails answers `502` without Proxmox's text |
 | GET | `/backup-coverage` | Get backup coverage report |
-| POST | `/clusters/:id/restore` | Restore a backup (`force`, over an existing guest, also needs `delete:vm` / `delete:container`) |
+| POST | `/clusters/:id/restore` | Restore a backup (`force`, over an existing guest, also needs `delete:vm` / `delete:container`). Also takes `bwlimit`, `live_restore`, `unprivileged`, `name`, `memory`, `cores` and `sockets`, as `POST /clusters/:id/backup-archives/restore` does (below) |
 | POST | `/clusters/:id/backup` | Trigger an ad-hoc backup (`vmid`, `node`; optional `storage`, `mode`, `compress`, `remove`). Also takes Proxmox's own `protected` and `notes-template` (both need `storage`), `notification-mode`, `mailto` and `pbs-change-detection-mode`, each sent only when given. A node known to be older than Proxmox VE 8.1.0 is refused `notification-mode` (`none` below 9.2.27), and one older than 8.2.4 `pbs-change-detection-mode`, with a `400` naming the version, before Proxmox is asked. The audit entry records `protected` and both modes, and of the notes and recipients only that they were set |
 | GET | `/clusters/:id/backup/defaults` | What vzdump on `node` would use for a backup to `storage` (optional; without it, the node's default storage), read live from Proxmox: `storage`, `mode`, `notification-mode`, `mailto`, `notes-template` and `prune-backups`, each only when Proxmox sends it. Needs `view:backup`. Proxmox needs `Datastore.Audit` or `Datastore.AllocateSpace` on the storage from the cluster's token, and sends `mailto` only with `Sys.Audit` on the node |
 | GET | `/clusters/:id/backup-jobs` | List backup jobs |
@@ -1893,6 +1893,21 @@ option. The audit entry records whether it was sent. Without it, a restore that
 would stop a running guest first reads both uids, and when they differ it
 answers `409` before anything is stopped; a read that fails leaves the check to
 Proxmox.
+
+Both restores take the options of Proxmox's Restore window, each sent only when
+given: `bwlimit` in KiB/s (0 lifts every limit; Proxmox applies none to a
+restore from Proxmox Backup Server), `live_restore` (a VM backup on Proxmox
+Backup Server only: the VM starts at once while its disks are restored, and
+`start` is not sent with it), `unprivileged` (a container only: `true` or
+`false`; omitted keeps the backup's), and `name` (a DNS name; a container's
+hostname), `memory` (MiB, 16 or more), `cores` and `sockets` (a VM only)
+instead of the backup's. `live_restore` needs `execute:vm`, and the privilege
+level and the overrides `manage:vm` (`manage:container` for a `ct`), checked from
+the request before anything is looked up. A `live_restore` of any other archive,
+`sockets` for a container, `unprivileged` for a VM and a `storage` (or
+`target_storage`) that is not a storage id are refused with a `400` before any
+guest is stopped; an empty one is the same as leaving it out. The audit
+entry records each option sent.
 
 A backup job carries exactly one guest selection, set on create and update:
 

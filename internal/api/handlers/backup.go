@@ -2103,6 +2103,9 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 			return err
 		}
 	}
+	if err := requireRestoreOptionPerms(c, p, clusterID, p.String("backup_type") == "ct"); err != nil {
+		return err
+	}
 	// The uuid format on the declaration has already refused anything unparseable.
 	pbsID, err := parseParamUUID(p.String("pbs_server_id"))
 	if err != nil {
@@ -2121,6 +2124,10 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 	if p.String("backup_type") == "ct" && p.String("storage") == "" {
 		return fiber.NewError(fiber.StatusBadRequest,
 			"A container restore needs a storage for its disks: Proxmox would otherwise put them on 'local'.")
+	}
+	// A PBS snapshot of a VM is a pbs-vm archive, of a container a pbs-ct one.
+	if err := restoreOptionRefusal(p, p.String("backup_type") == "ct", "pbs-"+p.String("backup_type")); err != nil {
+		return err
 	}
 
 	req := restoreBackupRequest{
@@ -2197,7 +2204,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	params := proxmox.RestoreParams{
+	params := withRestoreOptions(p, proxmox.RestoreParams{
 		VMID:    req.VMID,
 		Archive: archive,
 		Storage: req.Storage,
@@ -2208,7 +2215,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		// part of the task recorded below and needs no watcher of Nexara's.
 		Start:                 req.StartAfterRestore,
 		AllowIdentityMismatch: allowMismatch,
-	}
+	})
 
 	var upid string
 	switch req.BackupType {
@@ -2226,6 +2233,23 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 
 	// storage is where the restored disks went and from_storage the PVE storage
 	// the archive was read from, so each storage's History can show the restore.
+	extra := map[string]any{
+		"pbs_server_id":           req.PBSServerID,
+		"backup_type":             req.BackupType,
+		"backup_id":               req.BackupID,
+		"datastore":               req.Datastore,
+		"target_node":             req.TargetNode,
+		"vmid":                    req.VMID,
+		"storage":                 req.Storage,
+		"from_storage":            pveStorageName,
+		"matched_by":              matchedBy,
+		"force":                   req.Force,
+		"unique":                  req.Unique,
+		"start_after_restore":     req.StartAfterRestore,
+		"allow_identity_mismatch": allowMismatch,
+		"archive":                 archive,
+	}
+	maps.Copy(extra, restoreOptionDetails(params))
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 		ClusterID:    clusterID,
 		Node:         req.TargetNode,
@@ -2234,22 +2258,7 @@ func (h *BackupHandler) RestoreBackup(c fiber.Ctx, p *apischema.Params) error {
 		Action:       "backup_restored",
 		UPID:         upid,
 		Description:  "Restore " + req.BackupType + "/" + req.BackupID + " → VMID " + strconv.Itoa(req.VMID) + " on " + req.TargetNode,
-		Extra: map[string]any{
-			"pbs_server_id":           req.PBSServerID,
-			"backup_type":             req.BackupType,
-			"backup_id":               req.BackupID,
-			"datastore":               req.Datastore,
-			"target_node":             req.TargetNode,
-			"vmid":                    req.VMID,
-			"storage":                 req.Storage,
-			"from_storage":            pveStorageName,
-			"matched_by":              matchedBy,
-			"force":                   req.Force,
-			"unique":                  req.Unique,
-			"start_after_restore":     req.StartAfterRestore,
-			"allow_identity_mismatch": allowMismatch,
-			"archive":                 archive,
-		},
+		Extra:        extra,
 	})
 
 	return c.JSON(fiber.Map{
@@ -2498,6 +2507,79 @@ func guestResource(container bool) string {
 // the permission.
 func requireGuestPowerPerm(c fiber.Ctx, resource string, clusterID uuid.UUID, what string) error {
 	return requireGuestActionPerm(c, "execute", resource, clusterID, what)
+}
+
+// requireRestoreOptionPerms holds a restore's options to what their own routes
+// ask, from the request alone, before anything is read: a live restore starts
+// the VM (execute:vm), and replacing the backup's name, memory, cores, sockets
+// or privilege level edits the guest (manage on its kind, the operator's
+// decision; Proxmox asks VM.Config.* and, for a privileged container, Sys.Modify).
+func requireRestoreOptionPerms(c fiber.Ctx, p *apischema.Params, clusterID uuid.UUID, container bool) error {
+	if p.Bool("live_restore") {
+		if err := requireGuestPowerPerm(c, "vm", clusterID, "A live restore starts the VM, which"); err != nil {
+			return err
+		}
+	}
+	if p.Has("name") || p.Has("memory") || p.Has("cores") || p.Has("sockets") || p.Has("unprivileged") {
+		return requireGuestActionPerm(c, "manage", guestResource(container), clusterID, "Overriding the backup's settings")
+	}
+	return nil
+}
+
+// restoreOptionRefusal refuses, before any guest is read or stopped, an option
+// the backup cannot take, which Proxmox refuses only in the restore task, once
+// the guest was stopped, or drops: live_restore for anything but a VM backup on
+// Proxmox Backup Server (qemu-server: "live-restore is only compatible with
+// backup images from a Proxmox Backup Server"), sockets for a container, which
+// has none, and unprivileged for a VM. format is the archive's.
+func restoreOptionRefusal(p *apischema.Params, container bool, format string) error {
+	switch {
+	case p.Bool("live_restore") && (container || format != "pbs-vm"):
+		return fiber.NewError(fiber.StatusBadRequest,
+			"live_restore is only for a VM backup on Proxmox Backup Server, as Proxmox allows. Nothing was changed.")
+	case p.Has("sockets") && container:
+		return fiber.NewError(fiber.StatusBadRequest, "sockets is only for a VM: a container has none.")
+	case p.Has("unprivileged") && !container:
+		return fiber.NewError(fiber.StatusBadRequest, "unprivileged is only for a container.")
+	}
+	return nil
+}
+
+// withRestoreOptions is params with the options both restore routes take beyond
+// what they restore, each set only when given.
+func withRestoreOptions(p *apischema.Params, params proxmox.RestoreParams) proxmox.RestoreParams {
+	params.BWLimit = optIntPtr(p.OptInt("bwlimit"))
+	params.LiveRestore = p.Bool("live_restore")
+	params.Unprivileged = optBoolPtr(p.OptBool("unprivileged"))
+	params.Name = p.String("name")
+	params.Memory = int(p.Int("memory"))
+	params.Cores = int(p.Int("cores"))
+	params.Sockets = int(p.Int("sockets"))
+	return params
+}
+
+// restoreOptionDetails is what a restore's audit row records of those options:
+// each one that was sent.
+func restoreOptionDetails(params proxmox.RestoreParams) map[string]any {
+	d := map[string]any{}
+	if params.BWLimit != nil {
+		d["bwlimit"] = *params.BWLimit
+	}
+	if params.LiveRestore {
+		d["live_restore"] = true
+	}
+	if params.Unprivileged != nil {
+		d["unprivileged"] = *params.Unprivileged
+	}
+	for key, value := range map[string]int{"memory": params.Memory, "cores": params.Cores, "sockets": params.Sockets} {
+		if value > 0 {
+			d[key] = value
+		}
+	}
+	if params.Name != "" {
+		d["name"] = params.Name
+	}
+	return d
 }
 
 // vmCreateRestoreKeys and ctCreateRestoreKeys are the create-call options

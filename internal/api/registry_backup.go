@@ -621,7 +621,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"not stopped, on that guest's kind, since it stops it first. force also requires delete:vm " +
 			"(delete:container for a ct) on this cluster, checked from the request before anything is " +
 			"looked up, because overwriting a guest replaces it as deleting it would; Proxmox itself would " +
-			"accept VM.Backup. Runs as a background task.",
+			"accept VM.Backup. live_restore requires execute:vm, and name, memory, cores, sockets and " +
+			"unprivileged manage:vm (manage:container for a ct), from the request as well. Runs as a background task.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: restoreDeferredReason},
 		Parameters:  clusterParams(restoreBackupParams()),
@@ -933,8 +934,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Method: fiber.MethodPost,
 		Path:   clusterScope + "/backup-archives/restore",
 		Description: "Restore a guest from a backup Proxmox VE lists on one of this cluster's backup storages. " +
-			"Requires manage:backup on the cluster; force also needs delete:vm (delete:container for a ct), and " +
-			"start_after_restore execute:vm (execute:container). An archive on a node's local storage restores on " +
+			"Requires manage:backup on the cluster; force also needs delete:vm (delete:container for a ct), " +
+			"start_after_restore execute:vm (execute:container), live_restore execute:vm, and name, memory, cores, " +
+			"sockets and unprivileged manage:vm (manage:container). An archive on a node's local storage restores on " +
 			"that node only. The archive is read on the node that will restore it before any guest is stopped.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
@@ -1141,14 +1143,19 @@ func backupArchiveRestoreParams() apischema.Properties {
 		"target_node": requiredNode(
 			"Node to restore onto: the archive's own for a local one. A force restore over an existing guest " +
 				"runs on the node that guest lives on, because Proxmox requires it."),
-		"vmid": pbs["vmid"],
-		"target_storage": optString(100, "<storage>",
-			"Storage to restore the disks onto. Required for a container (backup_type ct), since Proxmox would "+
-				"otherwise use 'local'; for a VM, omitted lets Proxmox use the archive's own storages."),
+		"vmid":                    pbs["vmid"],
+		"target_storage":          pbs["storage"],
 		"force":                   pbs["force"],
 		"unique":                  pbs["unique"],
 		"start_after_restore":     pbs["start_after_restore"],
 		"allow_identity_mismatch": pbs["allow_identity_mismatch"],
+		"bwlimit":                 pbs["bwlimit"],
+		"live_restore":            pbs["live_restore"],
+		"unprivileged":            pbs["unprivileged"],
+		"name":                    pbs["name"],
+		"memory":                  pbs["memory"],
+		"cores":                   pbs["cores"],
+		"sockets":                 pbs["sockets"],
 	}
 }
 
@@ -1237,6 +1244,16 @@ func restoreBackupParams() apischema.Properties {
 	datastore := pbsDatastoreParam
 	datastore.Description = "PBS datastore the snapshot lives in. With the PBS server it picks the cluster's " +
 		"Proxmox storage the archive is read through."
+	bwlimit := apischema.StdOption("bwlimit")
+	bwlimit.Description = "I/O limit for the restore in KiB/s; 0 lifts every limit. Omitted, the restore limit of " +
+		"the datacenter or the target storage applies. Proxmox applies none to a restore from Proxmox Backup Server."
+	// The backup's settings a restore may replace, as Proxmox's Restore window
+	// does: each needs manage on the guest's kind (the operator's decision),
+	// within Proxmox's minimum and the create routes' maximum.
+	override := func(minimum, maximum float64, description string) apischema.Property {
+		return apischema.Property{Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(minimum),
+			Maximum: apischema.Ptr(maximum), Typetext: "<integer>", Description: description}
+	}
 	return apischema.Properties{
 		"pbs_server_id": {
 			Type:        apischema.String,
@@ -1278,9 +1295,18 @@ func restoreBackupParams() apischema.Properties {
 			Description: "VMID to restore the guest as.",
 		},
 		"datastore": datastore,
-		"storage": optString(100, "<storage>",
-			"Storage to restore the disks onto. Required for a container (backup_type ct), since Proxmox would otherwise use 'local'; "+
-				"for a VM, omitted lets Proxmox use the archive's own storages."),
+		// A storage id's shape, so that a value Proxmox would refuse is refused
+		// before a force restore stops the guest it overwrites; "" has always
+		// meant "left out", so it keeps the sentinel rule (emptyOrStorageID).
+		"storage": {
+			Type:      apischema.String,
+			Optional:  true,
+			Pattern:   emptyOrStorageID,
+			MaxLength: apischema.Ptr(100),
+			Typetext:  "<storage>",
+			Description: "Storage to restore the disks onto. Required for a container (backup_type ct), since Proxmox " +
+				"would otherwise use 'local'; for a VM, empty or omitted lets Proxmox use the archive's own storages.",
+		},
 		"force": optFlag("Overwrite an existing guest with this VMID. Requires delete:vm (delete:container for a ct) " +
 			"on this cluster, whether or not a guest holds the VMID. The guest is stopped first, as a task of its own, " +
 			"once the storage the archive is read through has been found."),
@@ -1293,6 +1319,26 @@ func restoreBackupParams() apischema.Properties {
 			"Overwrite the guest even though the backup is of another guest, by a different uid in its meta: " +
 				"Proxmox's allow-identity-mismatch. The guest keeps its own uid. Sent only to a node on pve-manager " +
 				"9.2.33 or later; an older one has no such check and does not know the option."),
+		"bwlimit": bwlimit,
+		"live_restore": optFlag("Start the VM at once and restore its disks in the background (Proxmox's " +
+			"live-restore): a VM backup on Proxmox Backup Server only. Needs execute:vm, and takes the place of " +
+			"start_after_restore. If anything goes wrong during it, data the VM wrote meanwhile may be lost."),
+		"unprivileged": optTristateBool("A container only: true restores it unprivileged, false privileged; " +
+			"omitted keeps the backup's. Needs manage:container."),
+		// pve-common JSONSchema.pm pve_verify_dns_name: qemu-server's name and
+		// pve-container's hostname are both this format.
+		"name": {
+			Type:      apischema.String,
+			Optional:  true,
+			Pattern:   `^(([a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?)\.)*([a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?)$`,
+			MaxLength: apischema.Ptr(255),
+			Typetext:  "<dns name>",
+			Description: "A name for the restored guest instead of the backup's: a VM's name, a container's " +
+				"hostname. Needs manage:vm (manage:container for a ct).",
+		},
+		"memory":  override(16, 4194304, "Memory in MiB instead of the backup's. Needs manage:vm (manage:container for a ct)."),
+		"cores":   override(1, 1024, "Cores instead of the backup's. Needs manage:vm (manage:container for a ct)."),
+		"sockets": override(1, 16, "A VM only: CPU sockets instead of the backup's. Needs manage:vm."),
 	}
 }
 

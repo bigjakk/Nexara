@@ -394,6 +394,9 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 			return err
 		}
 	}
+	if err := requireRestoreOptionPerms(c, p, clusterID, container); err != nil {
+		return err
+	}
 	ref, err := archiveRefOf(p)
 	if err != nil {
 		return err
@@ -415,6 +418,9 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 	if container && targetStorage == "" {
 		return fiber.NewError(fiber.StatusBadRequest,
 			"A container restore needs a storage for its disks: Proxmox would otherwise put them on 'local'.")
+	}
+	if err := restoreOptionRefusal(p, container, archive.Format); err != nil {
+		return err
 	}
 	vmid := int(p.Int("vmid"))
 	targetNode := p.String("target_node")
@@ -462,11 +468,11 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 		return err
 	}
 
-	params := proxmox.RestoreParams{
+	params := withRestoreOptions(p, proxmox.RestoreParams{
 		VMID: vmid, Archive: archive.Volid, Storage: targetStorage,
 		Force: p.Bool("force"), Unique: p.Bool("unique"), Start: p.Bool("start_after_restore"),
 		AllowIdentityMismatch: allowMismatch,
-	}
+	})
 	var upid string
 	if container {
 		upid, err = client.RestoreCT(c.Context(), targetNode, params)
@@ -476,6 +482,19 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 	if err != nil {
 		return mapProxmoxError(err)
 	}
+	extra := map[string]any{
+		"backup_type":             p.String("backup_type"),
+		"target_node":             targetNode,
+		"vmid":                    vmid,
+		"storage":                 targetStorage,
+		"from_storage":            archive.Storage,
+		"archive":                 archive.Volid,
+		"force":                   p.Bool("force"),
+		"unique":                  p.Bool("unique"),
+		"start_after_restore":     p.Bool("start_after_restore"),
+		"allow_identity_mismatch": allowMismatch,
+	}
+	maps.Copy(extra, restoreOptionDetails(params))
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 		ClusterID:    clusterID,
 		Node:         targetNode,
@@ -484,18 +503,7 @@ func (h *BackupHandler) RestoreBackupArchive(c fiber.Ctx, p *apischema.Params) e
 		Action:       "backup_restored",
 		UPID:         upid,
 		Description:  "Restore " + archive.Volid + " → VMID " + strconv.Itoa(vmid) + " on " + targetNode,
-		Extra: map[string]any{
-			"backup_type":             p.String("backup_type"),
-			"target_node":             targetNode,
-			"vmid":                    vmid,
-			"storage":                 targetStorage,
-			"from_storage":            archive.Storage,
-			"archive":                 archive.Volid,
-			"force":                   p.Bool("force"),
-			"unique":                  p.Bool("unique"),
-			"start_after_restore":     p.Bool("start_after_restore"),
-			"allow_identity_mismatch": allowMismatch,
-		},
+		Extra:        extra,
 	})
 	return c.JSON(fiber.Map{"upid": upid, "status": "restoring"})
 }

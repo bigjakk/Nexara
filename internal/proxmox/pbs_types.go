@@ -239,6 +239,22 @@ type RestoreParams struct {
 	// backup's, which then keeps its own (allow-identity-mismatch). Only a node
 	// at CapNodeGuestIdentity or later knows the key: set it only for one.
 	AllowIdentityMismatch bool `json:"allow_identity_mismatch,omitempty"`
+	// BWLimit, when set, is the restore's I/O limit in KiB/s; 0 lifts every
+	// limit. Proxmox applies none to a restore from Proxmox Backup Server.
+	BWLimit *int `json:"bwlimit,omitempty"`
+	// LiveRestore starts a VM at once while its disks are restored from PBS in
+	// the background (live-restore), which takes the place of Start.
+	LiveRestore bool `json:"live_restore,omitempty"`
+	// Unprivileged, when set, restores a container unprivileged or privileged;
+	// nil keeps the backup's.
+	Unprivileged *bool `json:"unprivileged,omitempty"`
+	// Name, Memory (MiB), Cores and Sockets override the backup's when set, as
+	// Proxmox's Restore window sends them: a container's Name is its hostname,
+	// and a container has no sockets.
+	Name    string `json:"name,omitempty"`
+	Memory  int    `json:"memory,omitempty"`
+	Cores   int    `json:"cores,omitempty"`
+	Sockets int    `json:"sockets,omitempty"`
 }
 
 // vmForm is the body of RestoreVM's POST /nodes/{node}/qemu.
@@ -247,6 +263,15 @@ func (p RestoreParams) vmForm() url.Values {
 	form.Set("vmid", strconv.Itoa(p.VMID))
 	form.Set("archive", p.Archive)
 	p.setCommon(form)
+	if p.Name != "" {
+		form.Set("name", p.Name)
+	}
+	if p.Sockets > 0 {
+		form.Set("sockets", strconv.Itoa(p.Sockets))
+	}
+	if p.LiveRestore {
+		form.Set("live-restore", "1")
+	}
 	return form
 }
 
@@ -257,6 +282,12 @@ func (p RestoreParams) ctForm() url.Values {
 	form.Set("ostemplate", p.Archive)
 	form.Set("restore", "1")
 	p.setCommon(form)
+	if p.Name != "" {
+		form.Set("hostname", p.Name)
+	}
+	if p.Unprivileged != nil {
+		form.Set("unprivileged", boolToPVE(*p.Unprivileged))
+	}
 	return form
 }
 
@@ -271,10 +302,20 @@ func (p RestoreParams) setCommon(form url.Values) {
 	if p.Force {
 		form.Set("force", "1")
 	}
-	if p.Start {
+	// A live restore starts the VM itself; Proxmox's window never sends both.
+	if p.Start && !p.LiveRestore {
 		form.Set("start", "1")
 	}
 	if p.AllowIdentityMismatch {
 		form.Set("allow-identity-mismatch", "1")
+	}
+	if p.BWLimit != nil {
+		form.Set("bwlimit", strconv.Itoa(*p.BWLimit))
+	}
+	if p.Memory > 0 {
+		form.Set("memory", strconv.Itoa(p.Memory))
+	}
+	if p.Cores > 0 {
+		form.Set("cores", strconv.Itoa(p.Cores))
 	}
 }

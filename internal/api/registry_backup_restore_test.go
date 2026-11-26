@@ -777,3 +777,131 @@ func TestClusterSnapshotIdentity(t *testing.T) {
 		})
 	}
 }
+
+// Each restore option reaches Proxmox under Proxmox's own name: a container's
+// name as its hostname, and a live restore with no start, which Proxmox's window
+// never sends with it. Every refusal answers before anything is sent, so the
+// running guest a force restore would overwrite is never stopped for it.
+func TestRestoreForwardsItsOptionsByProxmoxName(t *testing.T) {
+	t.Parallel()
+	const (
+		vmaVolid = "store01:backup/vzdump-qemu-101-2026_11_24-01_00_04.vma.zst"
+		pbsVolid = "store01:backup/vm/101/2026-11-24T01:00:04Z"
+		ctVolid  = "store01:backup/vzdump-lxc-101-2026_11_24-01_00_04.tar.zst"
+	)
+	formats := map[string]string{vmaVolid: "vma.zst", pbsVolid: "pbs-vm", ctVolid: "tar.zst"}
+	all := []string{"manage:backup", "view:backup", "delete:vm", "execute:vm", "manage:vm",
+		"delete:container", "execute:container", "manage:container"}
+	without := func(perm string) map[string]bool {
+		grants := grantsOf(all...)
+		delete(grants, perm)
+		return grants
+	}
+	tests := []struct {
+		name   string
+		volid  string // the archive restored; "" for a PBS snapshot
+		ct     bool
+		body   map[string]any
+		grants map[string]bool
+		status int
+		says   string            // what a refusal names
+		want   map[string]string // the restore form; "" for a key it must not carry
+		audit  map[string]any
+	}{
+		{"a VM from PBS, live, with its overrides", "", false, map[string]any{"live_restore": true,
+			"start_after_restore": true, "bwlimit": 10240, "name": "linux09", "memory": 2048, "cores": 2, "sockets": 2},
+			grantsOf(all...), 200, "", map[string]string{"live-restore": "1", "start": "", "bwlimit": "10240",
+				"name": "linux09", "memory": "2048", "cores": "2", "sockets": "2"},
+			map[string]any{"live_restore": true, "bwlimit": json.Number("10240"), "name": "linux09", "sockets": json.Number("2")}},
+		{"a container archive, named and privileged", ctVolid, true, map[string]any{"target_storage": "store02",
+			"name": "linux09", "unprivileged": false, "cores": 1}, grantsOf(all...), 200, "",
+			map[string]string{"hostname": "linux09", "name": "", "unprivileged": "0", "cores": "1"}, nil},
+		{"a VM archive on a PBS storage, live", pbsVolid, false, map[string]any{"live_restore": true},
+			grantsOf(all...), 200, "", map[string]string{"live-restore": "1"}, nil},
+		// "" has always meant the archive's own storages, as an omitted storage does.
+		{"an empty storage, as if left out", "", false, map[string]any{"storage": ""},
+			grantsOf(all...), 200, "", map[string]string{"storage": ""}, nil},
+		{"live restore of a vma archive", vmaVolid, false, map[string]any{"live_restore": true, "force": true},
+			grantsOf(all...), 400, "live_restore", nil, nil},
+		{"live restore of a container", "", true, map[string]any{"live_restore": true, "storage": "store02", "force": true},
+			grantsOf(all...), 400, "live_restore", nil, nil},
+		{"sockets for a container", ctVolid, true, map[string]any{"sockets": 2, "target_storage": "store02", "force": true},
+			grantsOf(all...), 400, "sockets", nil, nil},
+		{"the privilege level of a VM", "", false, map[string]any{"unprivileged": true, "force": true},
+			grantsOf(all...), 400, "unprivileged", nil, nil},
+		{"a storage that is no storage id", "", false, map[string]any{"storage": "store/01", "force": true},
+			grantsOf(all...), 400, "storage", nil, nil},
+		{"live restore without execute:vm", "", false, map[string]any{"live_restore": true},
+			without("execute:vm"), 403, "execute:vm", nil, nil},
+		{"an override without manage:container", ctVolid, true, map[string]any{"memory": 512, "target_storage": "store02"},
+			without("manage:container"), 403, "manage:container", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &restorePVE{storage: restoreStorages}
+			kind, backupType := map[bool]string{true: "lxc", false: "qemu"}[tt.ct], map[bool]string{true: "ct", false: "vm"}[tt.ct]
+			path, handler := clusterScope+"/restore", (*handlers.BackupHandler).RestoreBackup
+			body := map[string]any{"pbs_server_id": testPBSServerID, "backup_type": backupType, "backup_id": "101",
+				"backup_time": 1700000000, "datastore": "datastore01", "target_node": "pve-01", "vmid": 101}
+			if tt.volid != "" {
+				path, handler = clusterScope+"/backup-archives/restore", (*handlers.BackupHandler).RestoreBackupArchive
+				body = map[string]any{"volid": tt.volid, "node": "", "backup_type": backupType, "target_node": "pve-01", "vmid": 101}
+			}
+			maps.Copy(body, tt.body)
+			app, dbtx := newBackupAppAs(t, &backupRunPVE{handle: pve.handle, stopPoll: time.Millisecond}, tt.grants,
+				fiber.MethodPost, path, handler)
+			clusterID := uuid.MustParse(testClusterID)
+			pve01, pve02 := uuid.MustParse("5c4b3a29-1817-4615-9413-000000000004"), uuid.MustParse("5c4b3a29-1817-4615-9413-000000000002")
+			pbs01 := db.PbsServer{ID: uuid.MustParse(testPBSServerID), Name: "pbs01", ApiUrl: "https://pbs01.example.com:8007"}
+			dbtx.lookups = map[string]any{
+				"GetPBSServer": pbs01,
+				"GetCluster":   db.Cluster{ID: clusterID},
+				"GetPVEBackupArchive": db.GetPVEBackupArchiveRow{ClusterID: clusterID, Storage: "store01", Volid: tt.volid,
+					GuestType: kind, Format: formats[tt.volid], ListingState: "listed", ListingReadNode: "pve-01"},
+				// A running guest of the backup's kind holds the VMID on pve-02.
+				"GetVMByClusterAndVmid": db.Vm{ID: uuid.New(), ClusterID: clusterID, NodeID: pve02, Vmid: 101,
+					Name: "linux01", Type: kind, Status: "running"},
+				"GetNode":                 db.Node{ID: pve02, ClusterID: clusterID, Name: "pve-02"},
+				"GetNodeByClusterAndName": db.Node{ID: pve01, ClusterID: clusterID, Name: "pve-01"},
+			}
+			dbtx.lists = map[string][]any{
+				"ListPBSServers":     {pbs01},
+				"ListNodesByCluster": {db.Node{ID: pve01, Name: "pve-01", Status: "online"}, db.Node{ID: pve02, Name: "pve-02", Status: "online"}},
+				"ListStoragePoolsByCluster": {db.StoragePool{Storage: "store01", NodeID: pve01, Active: true},
+					db.StoragePool{Storage: "store01", NodeID: pve02, Active: true}},
+			}
+			raw, _ := json.Marshal(body)
+			req := httptest.NewRequest(http.MethodPost, backupRoute(path), bytes.NewReader(raw))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			answer, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.status {
+				t.Fatalf("status %d (%s) after %q, want %d", resp.StatusCode, answer, pve.requests(), tt.status)
+			}
+			if tt.want == nil {
+				sent := slices.ContainsFunc(pve.requests(), func(r string) bool { return strings.HasPrefix(r, "POST ") })
+				if sent || !strings.Contains(string(answer), tt.says) {
+					t.Errorf("answer %s after %q, want one naming %s and nothing stopped or restored", answer, pve.requests(), tt.says)
+				}
+				return
+			}
+			for key, want := range tt.want {
+				if got, sent := pve.restoreForm[key]; (want == "" && sent) || (want != "" && pve.restoreForm.Get(key) != want) {
+					t.Errorf("%s = %q, want %q (form %v)", key, got, want, pve.restoreForm)
+				}
+			}
+			audits := dbtx.decodedAudits(t)
+			for key, want := range tt.audit {
+				if got := audits[len(audits)-1].details[key]; got != want {
+					t.Errorf("audit %s = %v, want %v", key, got, want)
+				}
+			}
+		})
+	}
+}
