@@ -341,23 +341,42 @@ describe("parseNet / buildNet", () => {
 });
 
 describe("parseAgent / buildAgent", () => {
+  const off = {
+    enabled: false,
+    fstrimClonedDisks: false,
+    freezeFs: true,
+    syncTimeOnResume: false,
+    type: "",
+  };
   // enabled is $agent_fmt's default_key, so a bare segment is enabled, beside
-  // other options too; a value with none of it is enabled=0.
+  // other options too; a value with none of it is enabled=0. freeze-fs is on
+  // unless set off, under its own name or either alias.
   it.each([
-    ["", false, false],
-    ["0", false, false],
-    ["1", true, false],
-    ["1,fstrim_cloned_disks=1", true, true],
-    ["enabled=on,fstrim_cloned_disks=yes,type=isa", true, true],
-    ["fstrim_cloned_disks=1", false, true],
-  ])("reads %j as enabled %s, fstrim %s", (raw, enabled, fstrim) => {
-    expect(parseAgent(raw)).toEqual({ enabled, fstrimClonedDisks: fstrim });
+    ["", off],
+    ["0", off],
+    ["1", { ...off, enabled: true }],
+    [
+      "1,fstrim_cloned_disks=1",
+      { ...off, enabled: true, fstrimClonedDisks: true },
+    ],
+    [
+      "enabled=on,fstrim_cloned_disks=yes,type=isa",
+      { ...off, enabled: true, fstrimClonedDisks: true, type: "isa" },
+    ],
+    ["fstrim_cloned_disks=1", { ...off, fstrimClonedDisks: true }],
+    ["1,freeze-fs=0", { ...off, enabled: true, freezeFs: false }],
+    ["1,freeze-fs-on-backup=0", { ...off, enabled: true, freezeFs: false }],
+    [
+      "1,sync-time-on-resume=1",
+      { ...off, enabled: true, syncTimeOnResume: true },
+    ],
+  ])("reads %j", (raw, want) => {
+    expect(parseAgent(raw)).toEqual(want);
   });
 
-  // freeze-fs-on-backup and type have no field, and must survive any edit.
   const STORED = "1,fstrim_cloned_disks=1,freeze-fs-on-backup=0,type=isa";
 
-  it.each(["", STORED])(
+  it.each(["", STORED, "1,guest-fsfreeze=1"])(
     "rebuilds an untouched agent %j to exactly what is stored",
     (raw) => {
       expect(buildAgent(parseAgent(raw), raw)).toBe(raw);
@@ -368,66 +387,115 @@ describe("parseAgent / buildAgent", () => {
     [
       "turns it off where it stands, keeping the rest",
       STORED,
-      { enabled: false, fstrimClonedDisks: true },
+      { enabled: false },
+      "freeze-fs",
       "0,fstrim_cloned_disks=1,freeze-fs-on-backup=0,type=isa",
     ],
     [
       "clears fstrim and nothing else",
       STORED,
-      { enabled: true, fstrimClonedDisks: false },
+      { fstrimClonedDisks: false },
+      "freeze-fs",
       "1,freeze-fs-on-backup=0,type=isa",
     ],
     [
       "keeps the enabled= spelling",
       "enabled=0,type=isa",
       { enabled: true, fstrimClonedDisks: true },
+      "freeze-fs",
       "enabled=1,type=isa,fstrim_cloned_disks=1",
     ],
     [
       "writes a new agent as it always has",
       "",
       { enabled: true, fstrimClonedDisks: true },
+      "freeze-fs",
       "enabled=1,fstrim_cloned_disks=1",
     ],
-  ])("%s", (_name, raw, parsed, want) => {
-    expect(buildAgent(parsed, raw)).toBe(want);
+    // Proxmox's editor writes freeze-fs only when off, and drops it when on.
+    [
+      "turns freeze-fs back on by removing it, under whichever name",
+      STORED,
+      { freezeFs: true },
+      "freeze-fs",
+      "1,fstrim_cloned_disks=1,type=isa",
+    ],
+    [
+      "turns freeze-fs off under its name on a node that has it",
+      "1",
+      { freezeFs: false },
+      "freeze-fs",
+      "1,freeze-fs=0",
+    ],
+    [
+      "turns freeze-fs off under the older name every node reads",
+      "1",
+      { freezeFs: false },
+      "freeze-fs-on-backup",
+      "1,freeze-fs-on-backup=0",
+    ],
+    [
+      "turns freeze-fs off where an alias stands",
+      "1,guest-fsfreeze=1,type=isa",
+      { freezeFs: false },
+      "freeze-fs",
+      "1,guest-fsfreeze=0,type=isa",
+    ],
+    [
+      "writes sync-time-on-resume only when on",
+      "1",
+      { syncTimeOnResume: true },
+      "freeze-fs",
+      "1,sync-time-on-resume=1",
+    ],
+    [
+      "drops sync-time-on-resume when off",
+      "1,sync-time-on-resume=1,type=isa",
+      { syncTimeOnResume: false },
+      "freeze-fs",
+      "1,type=isa",
+    ],
+    [
+      "drops the type for Default",
+      STORED,
+      { type: "" },
+      "freeze-fs",
+      "1,fstrim_cloned_disks=1,freeze-fs-on-backup=0",
+    ],
+    ["sets the type", "1", { type: "isa" }, "freeze-fs", "1,type=isa"],
+  ])("%s", (_name, raw, edit, freezeFsKey, want) => {
+    expect(buildAgent({ ...parseAgent(raw), ...edit }, raw, freezeFsKey)).toBe(
+      want,
+    );
   });
 });
 
 describe("parseVGA / buildVGA", () => {
-  it("parses simple type", () => {
-    expect(parseVGA("std")).toEqual({ type: "std", memory: "" });
-  });
-
-  it("parses type with memory", () => {
-    expect(parseVGA("qxl,memory=64")).toEqual({ type: "qxl", memory: "64" });
-  });
-
-  it("reads no vga line as no type — Proxmox's default, which is not always std", () => {
-    expect(parseVGA("")).toEqual({ type: "", memory: "" });
-  });
-
-  it("reads a value with no type as no type", () => {
-    expect(parseVGA("memory=32")).toEqual({ type: "", memory: "32" });
-  });
-
-  it("reads the type= spelling", () => {
-    expect(parseVGA("type=qxl,memory=64")).toEqual({
-      type: "qxl",
-      memory: "64",
-    });
-  });
-
-  it("skips blank segments in vga, as parse_property_string does", () => {
-    expect(parseVGA(",qxl,memory=64,")).toEqual({ type: "qxl", memory: "64" });
+  // No vga line is no type: Proxmox's default, which is not always std. A
+  // value may name none, spell it type=, or carry blank segments, which
+  // parse_property_string skips.
+  it.each([
+    ["std", { type: "std", memory: "", clipboard: "" }],
+    ["qxl,memory=64", { type: "qxl", memory: "64", clipboard: "" }],
+    ["", { type: "", memory: "", clipboard: "" }],
+    ["memory=32", { type: "", memory: "32", clipboard: "" }],
+    ["type=qxl,memory=64", { type: "qxl", memory: "64", clipboard: "" }],
+    [",qxl,memory=64,", { type: "qxl", memory: "64", clipboard: "" }],
+    ["std,clipboard=vnc", { type: "std", memory: "", clipboard: "vnc" }],
+  ])("reads %j", (raw, want) => {
+    expect(parseVGA(raw)).toEqual(want);
   });
 
   it("builds simple type", () => {
-    expect(buildVGA({ type: "virtio", memory: "" })).toBe("virtio");
+    expect(buildVGA({ type: "virtio", memory: "", clipboard: "" })).toBe(
+      "virtio",
+    );
   });
 
   it("builds type with memory", () => {
-    expect(buildVGA({ type: "qxl", memory: "64" })).toBe("qxl,memory=64");
+    expect(buildVGA({ type: "qxl", memory: "64", clipboard: "" })).toBe(
+      "qxl,memory=64",
+    );
   });
 
   it.each([
@@ -451,6 +519,13 @@ describe("parseVGA / buildVGA", () => {
       "qxl,clipboard=vnc",
     ],
     ["sets a type where there was no vga line", "", "qxl", "", "qxl"],
+    [
+      "drops the clipboard on a switch to a serial terminal",
+      "std,clipboard=vnc",
+      "serial0",
+      "",
+      "serial0",
+    ],
     ["puts a new type first", "memory=32", "std", "32", "std,memory=32"],
     ["removes the line when set back to the default", "qxl", "", "", ""],
     [
@@ -486,7 +561,24 @@ describe("parseVGA / buildVGA", () => {
       ",qxl,memory=16",
     ],
   ])("%s", (_name, raw, type, memory, want) => {
-    expect(buildVGA({ type, memory }, raw)).toBe(want);
+    expect(buildVGA({ ...parseVGA(raw), type, memory }, raw)).toBe(want);
+  });
+
+  it.each([
+    [
+      "sets the VNC clipboard",
+      "std,memory=16",
+      "vnc",
+      "std,memory=16,clipboard=vnc",
+    ],
+    [
+      "drops it for Default",
+      "std,clipboard=vnc,memory=16",
+      "",
+      "std,memory=16",
+    ],
+  ])("%s", (_name, raw, clipboard, want) => {
+    expect(buildVGA({ ...parseVGA(raw), clipboard }, raw)).toBe(want);
   });
 });
 
@@ -714,6 +806,23 @@ describe("parseMachine / buildMachine", () => {
     ],
   ])("%s", (_name, raw, type, want) => {
     expect(buildMachine(type, raw)).toBe(want);
+  });
+
+  // Proxmox's Machine editor sets the vIOMMU; Default (None) drops it with
+  // its aw-bits, and an Intel one needs q35.
+  it.each([
+    ["sets a vIOMMU", "q35", "q35", "virtio", "q35,viommu=virtio"],
+    ["on a value naming no type", "", "", "virtio", "viommu=virtio"],
+    [
+      "drops it and its aw-bits for Default",
+      "q35,viommu=intel,aw-bits=48,enable-s3=1",
+      "q35",
+      "",
+      "q35,enable-s3=1",
+    ],
+    ["refuses an Intel one beside i440fx", "pc", "pc", "intel", "pc"],
+  ])("%s", (_name, raw, type, viommu, want) => {
+    expect(buildMachine(type, raw, viommu)).toBe(want);
   });
 });
 

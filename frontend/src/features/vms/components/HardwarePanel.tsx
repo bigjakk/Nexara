@@ -272,12 +272,14 @@ const DEFAULT_SCSIHW = "lsi";
 const DEFAULT_OSTYPE = "other";
 
 /**
- * The machine value Save sends for the type picked: the stored value itself
- * while the type picked is the one it runs, the default for a value naming
- * none included, or else that value with only its type replaced.
+ * The machine value Save sends for the type and vIOMMU picked: the stored
+ * value itself while both are what it runs, the default for a value naming
+ * none included, or else that value with only what changed replaced.
  */
-function machineFor(type: string, stored: string): string {
-  return type === machineTypeOf(stored) ? stored : buildMachine(type, stored);
+function machineFor(type: string, viommu: string, stored: string): string {
+  const kept =
+    type === machineTypeOf(stored) ? parseMachine(stored).type : type;
+  return buildMachine(kept, stored, viommu);
 }
 
 /** All smbios1 text fields blank — the shape parseSMBIOS/buildSMBIOS expect. */
@@ -693,6 +695,18 @@ function HardwarePanelBody({
   const offersCertEnroll =
     !isPVEVersionKnown(nodePVEVersion(nodeVersion)) ||
     isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.EFI_MS_CERT_2023);
+  // The agent's freeze-fs goes under that name only to a node known to have
+  // it (qemu-server's rename, pve-manager 9.1.7); every node reads its older
+  // name, freeze-fs-on-backup. Sync time on resume is the node's from 9.2.33.
+  const nodeVersionKnown = isPVEVersionKnown(nodePVEVersion(nodeVersion));
+  const freezeFsKey =
+    nodeVersionKnown &&
+    isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.AGENT_FREEZE_FS)
+      ? "freeze-fs"
+      : "freeze-fs-on-backup";
+  const nodeOffersSyncTime =
+    !nodeVersionKnown ||
+    isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.AGENT_SYNC_TIME_ON_RESUME);
   // Asked first: it is staged once the BitLocker warning is read.
   const [certEnrollAsked, setCertEnrollAsked] = useState(false);
 
@@ -833,9 +847,13 @@ function HardwarePanelBody({
   // --- System ---
   const [bios, setBios] = useState("seabios");
   const [machine, setMachine] = useState(DEFAULT_MACHINE);
+  const [viommu, setViommu] = useState("");
   const [scsihw, setScsihw] = useState(DEFAULT_SCSIHW);
   const [agentEnabled, setAgentEnabled] = useState(false);
   const [agentFstrim, setAgentFstrim] = useState(false);
+  const [agentFreezeFs, setAgentFreezeFs] = useState(true);
+  const [agentSyncTime, setAgentSyncTime] = useState(false);
+  const [agentType, setAgentType] = useState("");
   const [kvmEnabled, setKvmEnabled] = useState(true);
   const [acpi, setAcpi] = useState(true);
 
@@ -873,7 +891,9 @@ function HardwarePanelBody({
   // (memory=32, clipboard=vnc). Proxmox picks the type; shown as "Default".
   const [vgaType, setVgaType] = useState("");
   const [vgaMemory, setVgaMemory] = useState("");
+  const [vgaClipboard, setVgaClipboard] = useState("");
   const [audioDevice, setAudioDevice] = useState("");
+  const [audioDriver, setAudioDriver] = useState("spice");
 
   // The values as STORED behind every select's "(current)" option. Taken
   // from the loaded config, not the edit state, as cpuFlagRows is: picking
@@ -898,10 +918,15 @@ function HardwarePanelBody({
         !checkQueues(nic.multiqueue).ok)
     );
   });
-  const storedVgaType = useMemo(
-    () => parseVGA(str(original?.["vga"] ?? "")).type,
+  const storedVga = useMemo(
+    () => parseVGA(str(original?.["vga"] ?? "")),
     [original],
   );
+  const storedVgaType = storedVga.type;
+  // A display memory Proxmox refuses ($vga_fmt: an integer from 4 to 512)
+  // holds Save, as Proxmox would refuse the whole write.
+  const vgaMemoryInvalid =
+    vgaMemory !== storedVga.memory && !checkInteger(vgaMemory, 4, 512).ok;
   const storedSelects = useMemo(() => {
     const wd = parseWatchdog(str(original?.["watchdog"] ?? ""));
     return {
@@ -937,6 +962,13 @@ function HardwarePanelBody({
   const [addDiskSize, setAddDiskSize] = useState("32");
   const [addDiskFormat, setAddDiskFormat] = useState("qcow2");
   const [addDiskOptions, setAddDiskOptions] = useState<DriveOptions>(() =>
+    newDriveOptions("scsi", DEFAULT_SCSIHW),
+  );
+  // An unused disk's Attach, one at a time: a bus and the options a new disk
+  // starts from, as Proxmox's disk editor attaches one (HDEdit.js).
+  const [attachOpen, setAttachOpen] = useState<string | null>(null);
+  const [attachBus, setAttachBus] = useState("scsi");
+  const [attachOptions, setAttachOptions] = useState<DriveOptions>(() =>
     newDriveOptions("scsi", DEFAULT_SCSIHW),
   );
   // --- Pending new disks to add on save ---
@@ -1094,6 +1126,35 @@ function HardwarePanelBody({
     setAddDiskFormat("qcow2");
   }
 
+  function toggleAttach(key: string) {
+    if (attachOpen === key) {
+      setAttachOpen(null);
+      return;
+    }
+    setAttachBus("scsi");
+    setAttachOptions(newDriveOptions("scsi", scsihw));
+    setAttachOpen(key);
+  }
+
+  function pickAttachBus(bus: string) {
+    setAttachBus(bus);
+    setAttachOptions((prev) => ({
+      ...prev,
+      iothread: newDriveOptions(bus, scsihw).iothread,
+    }));
+  }
+
+  // Staged as a drive on the bus's next free slot; Save writes it, and
+  // Proxmox takes the unusedN off once its volume is a drive's.
+  function handleAttach(volume: string) {
+    const key = `${attachBus}${String(findNextDiskIndex(attachBus))}`;
+    setPendingDeviceAdds((prev) => ({
+      ...prev,
+      [key]: buildDriveOptions(attachOptions, volume, attachBus),
+    }));
+    setAttachOpen(null);
+  }
+
   function handleRemoveDisk(key: string) {
     setDisksToRemove((prev) => new Set(prev).add(key));
   }
@@ -1136,6 +1197,7 @@ function HardwarePanelBody({
     setDeviceEdits({});
     // A dialog open on the config that went would build on the wrong value.
     setEditingDevice(null);
+    setAttachOpen(null);
   }, []);
 
   // Populate fields from config, and drop what was staged on the last one
@@ -1168,10 +1230,14 @@ function HardwarePanelBody({
     setBios(str(config["bios"] ?? "seabios"));
     // The type alone: viommu= and the rest are kept from the stored value.
     setMachine(machineTypeOf(str(config["machine"] ?? "")));
+    setViommu(parseMachine(str(config["machine"] ?? "")).viommu);
     setScsihw(str(config["scsihw"] ?? DEFAULT_SCSIHW));
     const agent = parseAgent(str(config["agent"] ?? ""));
     setAgentEnabled(agent.enabled);
     setAgentFstrim(agent.fstrimClonedDisks);
+    setAgentFreezeFs(agent.freezeFs);
+    setAgentSyncTime(agent.syncTimeOnResume);
+    setAgentType(agent.type);
     setKvmEnabled(config["kvm"] != null ? bool01(config["kvm"]) : true);
     setAcpi(config["acpi"] != null ? bool01(config["acpi"]) : true);
 
@@ -1255,8 +1321,10 @@ function HardwarePanelBody({
     const vga = parseVGA(str(config["vga"] ?? ""));
     setVgaType(vga.type);
     setVgaMemory(vga.memory);
+    setVgaClipboard(vga.clipboard);
     const audio = parseAudio(str(config["audio0"] ?? ""));
     setAudioDevice(audio.device);
+    setAudioDriver(audio.driver);
 
     // CD/DVD — scan all config keys for media=cdrom (ide*, sata*, etc.),
     // each by the volume it holds ("none" for no media).
@@ -1419,7 +1487,14 @@ function HardwarePanelBody({
   }
 
   function handleSave() {
-    if (!original || memoryMissing || nicInvalid || limitsInvalid) return;
+    if (
+      !original ||
+      memoryMissing ||
+      nicInvalid ||
+      limitsInvalid ||
+      vgaMemoryInvalid
+    )
+      return;
     setResizeErrors([]);
     const fields: Record<string, string> = {};
     const deleteFields: string[] = [];
@@ -1570,7 +1645,10 @@ function HardwarePanelBody({
     // nothing is written until a type is picked. Default drops the type, and
     // the whole line when nothing else is left on it.
     const origVga = str(original["vga"] ?? "");
-    const newVga = buildVGA({ type: vgaType, memory: vgaMemory }, origVga);
+    const newVga = buildVGA(
+      { type: vgaType, memory: vgaMemory, clipboard: vgaClipboard },
+      origVga,
+    );
     if (newVga !== origVga) {
       if (newVga) {
         fields["vga"] = newVga;
@@ -1578,10 +1656,9 @@ function HardwarePanelBody({
         deleteFields.push("vga");
       }
     }
-    // The driver has no control here; it is carried from the stored value.
     const origAudio = str(original["audio0"] ?? "");
     const newAudio = buildAudio(
-      { ...parseAudio(origAudio), device: audioDevice },
+      { device: audioDevice, driver: audioDriver },
       origAudio,
     );
     if (newAudio !== origAudio) {
@@ -1726,21 +1803,25 @@ function HardwarePanelBody({
       // panel has no control for, and are never empty once changed.
       {
         key: "machine",
-        value: machineFor(machine, o("machine")),
+        value: machineFor(machine, viommu, o("machine")),
         was: o("machine"),
       },
       {
         key: "agent",
+        // The agent's options are edits only while it is on: their controls
+        // are shown only then, and Proxmox ignores them otherwise.
         value: buildAgent(
-          {
-            enabled: agentEnabled,
-            // FSTRIM is an edit only while the agent is on: its control is
-            // shown only then, and Proxmox ignores it otherwise.
-            fstrimClonedDisks: agentEnabled
-              ? agentFstrim
-              : parseAgent(o("agent")).fstrimClonedDisks,
-          },
+          agentEnabled
+            ? {
+                enabled: true,
+                fstrimClonedDisks: agentFstrim,
+                freezeFs: agentFreezeFs,
+                syncTimeOnResume: agentSyncTime,
+                type: agentType,
+              }
+            : { ...parseAgent(o("agent")), enabled: false },
           o("agent"),
+          freezeFsKey,
         ),
         was: o("agent"),
       },
@@ -1758,8 +1839,13 @@ function HardwarePanelBody({
     smbiosUuid,
     smbios,
     machine,
+    viommu,
     agentEnabled,
     agentFstrim,
+    agentFreezeFs,
+    agentSyncTime,
+    agentType,
+    freezeFsKey,
   ]);
 
   /**
@@ -1907,14 +1993,17 @@ function HardwarePanelBody({
     if (deviceRemovals.size > 0) return true;
     if (Object.keys(deviceEdits).length > 0) return true;
     const origVga = str(original["vga"] ?? "");
-    if (buildVGA({ type: vgaType, memory: vgaMemory }, origVga) !== origVga)
+    if (
+      buildVGA(
+        { type: vgaType, memory: vgaMemory, clipboard: vgaClipboard },
+        origVga,
+      ) !== origVga
+    )
       return true;
     const origAudio = str(original["audio0"] ?? "");
     if (
-      buildAudio(
-        { ...parseAudio(origAudio), device: audioDevice },
-        origAudio,
-      ) !== origAudio
+      buildAudio({ device: audioDevice, driver: audioDriver }, origAudio) !==
+      origAudio
     )
       return true;
     // CD/DVD drives, compared as handleSave compares them
@@ -1966,7 +2055,9 @@ function HardwarePanelBody({
     nicEdits,
     vgaType,
     vgaMemory,
+    vgaClipboard,
     audioDevice,
+    audioDriver,
     cdromEdits,
     description,
     tags,
@@ -2041,10 +2132,24 @@ function HardwarePanelBody({
   );
   const pendingOf = (re: RegExp) =>
     Object.entries(pendingDeviceAdds).filter(([k]) => re.test(k));
+  /** The drive a staged add attaches `volume` as: an unused disk's Attach. */
+  const attachedDriveOf = (volume: string) =>
+    Object.entries(pendingDeviceAdds).find(
+      ([k, v]) => BOOT_DISK_KEY_RE.test(k) && parseDisk(v).volume === volume,
+    )?.[0];
+  const unusedVolumes = new Set(
+    diskEntries
+      .filter(({ key }) => key.startsWith("unused"))
+      .map(({ key, parsed }) => parsed.volume || str(config[key] ?? "")),
+  );
   // Staged adds with no list of their own kind: an EFI disk, a TPM state, a
-  // cloud-init drive. All are drives, so they wait among the disks.
+  // cloud-init drive. All are drives, so they wait among the disks; a staged
+  // Attach shows on its unused disk's row instead.
   const pendingDrives = Object.entries(pendingDeviceAdds).filter(
-    ([k]) => !/^(net|usb|hostpci|serial|virtiofs)\d+$/.test(k) && k !== "rng0",
+    ([k, v]) =>
+      !/^(net|usb|hostpci|serial|virtiofs)\d+$/.test(k) &&
+      k !== "rng0" &&
+      !unusedVolumes.has(parseDisk(v).volume),
   );
   const hasOtherDevices =
     usbKeys.length > 0 ||
@@ -3143,6 +3248,33 @@ function HardwarePanelBody({
                 // Never staged, so never "marked for removal": the Remove
                 // button asks first and then deletes (see unusedToDelete).
                 const volume = parsed.volume || str(config[key] ?? "");
+                const attachedAs = attachedDriveOf(volume);
+                if (attachedAs !== undefined) {
+                  return (
+                    <DeviceRow
+                      key={key}
+                      name={key}
+                      icon={HardDrive}
+                      title={t("hardwarePanel.detachedDisk")}
+                      marker={
+                        <PendingBadge>
+                          {t("hardwarePanel.attachedOnSaveAs", {
+                            drive: attachedAs,
+                          })}
+                        </PendingBadge>
+                      }
+                      summary={
+                        <span className="break-all font-mono">{volume}</span>
+                      }
+                      actions={cancelButton(() => {
+                        handleCancelPendingDevice(attachedAs);
+                      })}
+                    />
+                  );
+                }
+                const attachProblem = driveLimitProblem(
+                  buildDriveOptions(attachOptions, "", attachBus),
+                );
                 return (
                   <DeviceRow
                     key={key}
@@ -3158,6 +3290,51 @@ function HardwarePanelBody({
                       <>
                         <span className="break-all font-mono">{volume}</span>
                         <span>{t("hardwarePanel.stillTakesSpaceOnIts")}</span>
+                      </>
+                    }
+                    open={attachOpen === key}
+                    onToggle={() => {
+                      toggleAttach(key);
+                    }}
+                    editLabel={t("hardwarePanel.attachKey", { key })}
+                    editor={
+                      <>
+                        <DriveOptionsFields
+                          idPrefix={`hw-attach-${key}`}
+                          bus={attachBus}
+                          value={attachOptions}
+                          problem={attachProblem}
+                          onChange={setAttachOptions}
+                          lead={
+                            <Field label={t("hardwarePanel.bus")}>
+                              <select
+                                className={fieldSelectClass}
+                                value={attachBus}
+                                onChange={(e) => {
+                                  pickAttachBus(e.target.value);
+                                }}
+                              >
+                                {diskBusTypes.map((b) => (
+                                  <option key={b.value} value={b.value}>
+                                    {b.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </Field>
+                          }
+                        />
+                        <div className="flex justify-end">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={attachProblem !== null}
+                            onClick={() => {
+                              handleAttach(volume);
+                            }}
+                          >
+                            {t("hardwarePanel.attach")}
+                          </Button>
+                        </div>
                       </>
                     }
                     actions={
@@ -3957,6 +4134,29 @@ function HardwarePanelBody({
                       }}
                     />
                   )}
+                  {agentEnabled && (
+                    <Check
+                      id="hw-agent-freeze-fs"
+                      label={t("hardwarePanel.agentFreezeFs")}
+                      checked={agentFreezeFs}
+                      onCheckedChange={(v) => {
+                        setAgentFreezeFs(v === true);
+                      }}
+                    />
+                  )}
+                  {agentEnabled &&
+                    (nodeOffersSyncTime ||
+                      parseAgent(str(original?.["agent"] ?? ""))
+                        .syncTimeOnResume) && (
+                      <Check
+                        id="hw-agent-sync-time"
+                        label={t("hardwarePanel.agentSyncTime")}
+                        checked={agentSyncTime}
+                        onCheckedChange={(v) => {
+                          setAgentSyncTime(v === true);
+                        }}
+                      />
+                    )}
                   <Check
                     id="hw-tablet"
                     label={t("hardwarePanel.tablet")}
@@ -3974,6 +4174,30 @@ function HardwarePanelBody({
                     }}
                   />
                 </Checks>
+                {agentEnabled && !agentFreezeFs && (
+                  <p className="text-[12.5px] text-amber-700 dark:text-amber-400">
+                    {t("hardwarePanel.agentFreezeFsOff")}
+                  </p>
+                )}
+                {agentEnabled && (
+                  <FieldGrid>
+                    <Field label={t("hardwarePanel.agentType")}>
+                      <select
+                        className={fieldSelectClass}
+                        value={agentType}
+                        onChange={(e) => {
+                          setAgentType(e.target.value);
+                        }}
+                      >
+                        <option value="">
+                          {t("hardwarePanel.agentTypeDefault")}
+                        </option>
+                        <option value="virtio">VirtIO</option>
+                        <option value="isa">ISA</option>
+                      </select>
+                    </Field>
+                  </FieldGrid>
+                )}
               </Group>
 
               <Group title={t("hardwarePanel.virtualization")}>
@@ -4362,11 +4586,24 @@ function HardwarePanelBody({
                       ))}
                     </select>
                   </Field>
-                  {vgaType === "qxl" && (
-                    <Field label={t("hardwarePanel.qxlMemoryMiB")}>
+                  {/* Proxmox's Display editor: memory and clipboard for any
+                      type with a screen, not a serial terminal or none. */}
+                  {!/^(serial\d|none)$/.test(vgaType) && (
+                    <Field
+                      label={t("hardwarePanel.displayMemoryMiB")}
+                      note={
+                        vgaMemoryInvalid && (
+                          <p className="mt-1 text-[12.5px] text-destructive">
+                            {t("hardwarePanel.displayMemoryRange")}
+                          </p>
+                        )
+                      }
+                    >
                       <Input
                         type="number"
-                        min={0}
+                        min={4}
+                        max={512}
+                        step={4}
                         value={vgaMemory}
                         onChange={(e) => {
                           setVgaMemory(e.target.value);
@@ -4376,6 +4613,31 @@ function HardwarePanelBody({
                       />
                     </Field>
                   )}
+                  {!/^(serial\d|none)$/.test(vgaType) &&
+                    (offersFrom(PVE_FEATURES.VGA_CLIPBOARD) ||
+                      storedVga.clipboard !== "") && (
+                      <Field
+                        label={t("hardwarePanel.clipboard")}
+                        note={
+                          vgaClipboard === "vnc" && (
+                            <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
+                              {t("hardwarePanel.vncClipboardHint")}
+                            </p>
+                          )
+                        }
+                      >
+                        <select
+                          className={fieldSelectClass}
+                          value={vgaClipboard}
+                          onChange={(e) => {
+                            setVgaClipboard(e.target.value);
+                          }}
+                        >
+                          <option value="">{t("hardwarePanel.default")}</option>
+                          <option value="vnc">VNC</option>
+                        </select>
+                      </Field>
+                    )}
                   <Field label={t("hardwarePanel.audio")}>
                     <select
                       className={fieldSelectClass}
@@ -4395,6 +4657,22 @@ function HardwarePanelBody({
                       ))}
                     </select>
                   </Field>
+                  {audioDevice !== "" && (
+                    <Field label={t("hardwarePanel.audioDriver")}>
+                      <select
+                        className={fieldSelectClass}
+                        value={audioDriver}
+                        onChange={(e) => {
+                          setAudioDriver(e.target.value);
+                        }}
+                      >
+                        <option value="spice">SPICE</option>
+                        <option value="none">
+                          {t("hardwarePanel.audioDriverNone")}
+                        </option>
+                      </select>
+                    </Field>
+                  )}
                 </FieldGrid>
               </Group>
 
@@ -4425,10 +4703,7 @@ function HardwarePanelBody({
                     note={
                       /* Saved, buildMachine takes it off: Proxmox refuses an
                          Intel vIOMMU beside a type without q35 in it. */
-                      dropsIntelViommu(
-                        machine,
-                        str(original?.["machine"] ?? ""),
-                      ) && (
+                      dropsIntelViommu(machine, viommu) && (
                         <p className="mt-1.5 text-[12.5px] leading-snug text-amber-700 dark:text-amber-400">
                           {t("hardwarePanel.thisVMSIntelVIOMMU")}
                         </p>
@@ -4453,6 +4728,33 @@ function HardwarePanelBody({
                       ))}
                     </select>
                   </Field>
+                  {/* Proxmox's Machine editor: Intel on q35 only. */}
+                  {(offersFrom(PVE_FEATURES.MACHINE_VIOMMU) ||
+                    parseMachine(str(original?.["machine"] ?? "")).viommu !==
+                      "") && (
+                    <Field label={t("hardwarePanel.viommu")}>
+                      <select
+                        className={fieldSelectClass}
+                        value={viommu}
+                        onChange={(e) => {
+                          setViommu(e.target.value);
+                        }}
+                      >
+                        <option value="">
+                          {t("hardwarePanel.viommuNone")}
+                        </option>
+                        <option
+                          value="intel"
+                          disabled={
+                            !machine.includes("q35") && viommu !== "intel"
+                          }
+                        >
+                          {t("hardwarePanel.viommuIntel")}
+                        </option>
+                        <option value="virtio">VirtIO</option>
+                      </select>
+                    </Field>
+                  )}
                   <Field
                     label={t("hardwarePanel.scsiController")}
                     className="col-span-full"
@@ -4875,6 +5177,7 @@ function HardwarePanelBody({
           memoryMissing ||
           nicInvalid ||
           limitsInvalid ||
+          vgaMemoryInvalid ||
           setConfigMutation.isPending
         }
         onSave={handleSave}
@@ -4942,6 +5245,11 @@ function HardwarePanelBody({
         {nicInvalid && (
           <span className="text-destructive">
             {t("hardwarePanel.nicInvalidSoSave")}
+          </span>
+        )}
+        {vgaMemoryInvalid && (
+          <span className="text-destructive">
+            {t("hardwarePanel.displayMemoryInvalidSoSave")}
           </span>
         )}
       </SaveBar>

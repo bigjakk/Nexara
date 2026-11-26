@@ -282,8 +282,10 @@ export function buildNet(parsed: ParsedNet, base = ""): string {
  *   enabled              boolean, default 0, and the default_key: "1" alone
  *                        is enabled=1, and so is "1,fstrim_cloned_disks=1".
  *   fstrim_cloned_disks  boolean, default 0.
- *   freeze-fs            boolean, default 1. freeze-fs-on-backup, its older
- *                        name, and guest-fsfreeze are aliases of it.
+ *   freeze-fs            boolean, default 1. freeze-fs-on-backup, its name
+ *                        before qemu-server 9.1.5, and guest-fsfreeze are
+ *                        aliases of it.
+ *   sync-time-on-resume  boolean, default 0 (qemu-server 9.2.19).
  *   type                 virtio (the default) or isa.
  *
  * Booleans read as pveBoolean reads them. parse_guest_agent ignores every
@@ -294,6 +296,18 @@ export function buildNet(parsed: ParsedNet, base = ""): string {
 export interface ParsedAgent {
   enabled: boolean;
   fstrimClonedDisks: boolean;
+  /** freeze-fs under any of its names: on unless set off. */
+  freezeFs: boolean;
+  syncTimeOnResume: boolean;
+  /** The type as stored, "" for none (Proxmox's default, VirtIO). */
+  type: string;
+}
+
+/** freeze-fs's names: its own, the one it had before 9.1.5, and an alias. */
+const FREEZE_FS_KEYS = ["freeze-fs", "freeze-fs-on-backup", "guest-fsfreeze"];
+
+function isFreezeFsSegment(seg: Segment): boolean {
+  return seg.key !== null && FREEZE_FS_KEYS.includes(seg.key);
 }
 
 /** The segment holding enabled: bare ($agent_fmt's default_key) or enabled=. */
@@ -303,15 +317,24 @@ function isAgentEnabledSegment(seg: Segment): boolean {
 
 /**
  * Parse agent, e.g. "1", "0", "1,fstrim_cloned_disks=1", "enabled=1,type=isa".
- * No agent line is enabled=0. Options with no field here (type, freeze-fs
- * and its aliases) are not read; buildAgent keeps them.
+ * No agent line is enabled=0.
  */
 export function parseAgent(raw: string): ParsedAgent {
-  const result: ParsedAgent = { enabled: false, fstrimClonedDisks: false };
+  const result: ParsedAgent = {
+    enabled: false,
+    fstrimClonedDisks: false,
+    freezeFs: true,
+    syncTimeOnResume: false,
+    type: "",
+  };
   for (const seg of splitSegments(raw)) {
     if (isAgentEnabledSegment(seg)) result.enabled = pveBoolean(seg.value);
     else if (seg.key === "fstrim_cloned_disks")
       result.fstrimClonedDisks = pveBoolean(seg.value);
+    else if (isFreezeFsSegment(seg)) result.freezeFs = pveBoolean(seg.value);
+    else if (seg.key === "sync-time-on-resume")
+      result.syncTimeOnResume = pveBoolean(seg.value);
+    else if (seg.key === "type") result.type = seg.value;
   }
   return result;
 }
@@ -322,8 +345,17 @@ export function parseAgent(raw: string): ParsedAgent {
  * included, rebuilds to exactly `base`. enabled keeps the form it is stored
  * in, bare or enabled=; where there is none it goes first as enabled=, as a
  * new agent always has been written.
+ *
+ * As Proxmox's editor writes them: freeze-fs only when off, under the name it
+ * is stored under, or `freezeFsKey` where it has none (freeze-fs-on-backup
+ * for a node that may predate the rename, which later ones read as an
+ * alias); sync-time-on-resume only when on; type gone for Default.
  */
-export function buildAgent(parsed: ParsedAgent, base = ""): string {
+export function buildAgent(
+  parsed: ParsedAgent,
+  base = "",
+  freezeFsKey = "freeze-fs",
+): string {
   const was = parseAgent(base);
   let segs = splitSegments(base);
   if (parsed.enabled !== was.enabled) {
@@ -343,6 +375,28 @@ export function buildAgent(parsed: ParsedAgent, base = ""): string {
       parsed.fstrimClonedDisks ? "fstrim_cloned_disks=1" : null,
     );
   }
+  if (parsed.freezeFs !== was.freezeFs) {
+    const key = segs.find(isFreezeFsSegment)?.key ?? freezeFsKey;
+    segs = setSegment(
+      segs,
+      isFreezeFsSegment,
+      parsed.freezeFs ? null : `${key}=0`,
+    );
+  }
+  if (parsed.syncTimeOnResume !== was.syncTimeOnResume) {
+    segs = setSegment(
+      segs,
+      (s) => s.key === "sync-time-on-resume",
+      parsed.syncTimeOnResume ? "sync-time-on-resume=1" : null,
+    );
+  }
+  if (parsed.type !== was.type) {
+    segs = setSegment(
+      segs,
+      (s) => s.key === "type",
+      parsed.type ? `type=${parsed.type}` : null,
+    );
+  }
   return joinSegments(segs);
 }
 
@@ -357,6 +411,8 @@ export interface ParsedVGA {
    */
   type: string;
   memory: string;
+  /** clipboard=, "vnc" or "" (Proxmox picks by the display type). */
+  clipboard: string;
 }
 
 /** The segment naming the type: bare ($vga_fmt's default_key) or type=. */
@@ -368,13 +424,14 @@ function isVgaTypeSegment(seg: Segment): boolean {
  * Parse vga against qemu-server's $vga_fmt (src/PVE/QemuServer.pm), e.g.
  * "std", "qxl,memory=64", "std,clipboard=vnc". `type` is an optional
  * default_key, so "memory=32" alone is a valid value with no type. `memory`
- * is in MiB. `clipboard` has no field here, and buildVGA keeps it.
+ * is in MiB, 4 to 512; `clipboard` is vnc or absent (qemu-server 8.0.9).
  */
 export function parseVGA(raw: string): ParsedVGA {
-  const result: ParsedVGA = { type: "", memory: "" };
+  const result: ParsedVGA = { type: "", memory: "", clipboard: "" };
   for (const seg of splitSegments(raw)) {
     if (isVgaTypeSegment(seg)) result.type = seg.value;
     else if (seg.key === "memory") result.memory = seg.value;
+    else if (seg.key === "clipboard") result.clipboard = seg.value;
   }
   return result;
 }
@@ -382,10 +439,16 @@ export function parseVGA(raw: string): ParsedVGA {
 /**
  * Build vga on `base` the way buildNet builds a NIC: only a changed option
  * is rewritten, so an untouched value, no vga line included, rebuilds to
- * exactly `base`. "" means no vga line at all.
+ * exactly `base`. "" means no vga line at all. A switch to a serial terminal
+ * or none drops the VNC clipboard: qemu-server refuses it there
+ * (assert_clipboard_config), and Proxmox's Display editor disables the field.
  */
 export function buildVGA(parsed: ParsedVGA, base = ""): string {
   const was = parseVGA(base);
+  const clipboard =
+    parsed.type !== was.type && /^(serial\d|none)$/.test(parsed.type)
+      ? ""
+      : parsed.clipboard;
   let segs = splitSegments(base);
   if (parsed.type !== was.type) {
     let text: string | null = null;
@@ -402,6 +465,13 @@ export function buildVGA(parsed: ParsedVGA, base = ""): string {
       segs,
       (s) => s.key === "memory",
       parsed.memory ? `memory=${parsed.memory}` : null,
+    );
+  }
+  if (clipboard !== was.clipboard) {
+    segs = setSegment(
+      segs,
+      (s) => s.key === "clipboard",
+      clipboard ? `clipboard=${clipboard}` : null,
     );
   }
   return joinSegments(segs);
@@ -526,9 +596,9 @@ export function buildBootOrder(devices: string[]): string {
  * `type` is an optional default_key, so a bare segment is the machine type
  * ("q35", "pc-i440fx-9.2+pve1") and "viommu=virtio" alone is a valid value
  * naming none, which is the architecture's default machine (pc on x86_64,
- * default_machine_for_arch). viommu is intel or virtio; aw-bits, enable-s3
- * and enable-s4 have no field here. buildMachine keeps all three, and
- * viommu, but for one rule that spans them: assert_valid_machine_property
+ * default_machine_for_arch). viommu is intel or virtio (qemu-server 8.1.2);
+ * aw-bits, enable-s3 and enable-s4 have no field here. buildMachine keeps all
+ * three, but for one rule that spans them: assert_valid_machine_property
  * refuses an Intel vIOMMU on a type without q35 in it, and aw-bits with no
  * vIOMMU.
  */
@@ -555,36 +625,48 @@ export function parseMachine(raw: string): ParsedMachine {
 }
 
 /**
- * Build machine on `base` with `type` in place of the type it names, the way
- * buildVGA changes a vga type: every other option keeps its bytes and its
- * position, so the same type rebuilds to exactly `base`. The type keeps the
- * form it is stored in, bare or type=; added to a value naming none, it goes
- * first. A type without q35 drops an Intel vIOMMU and its aw-bits, which
- * Proxmox refuses beside it (see dropsIntelViommu).
+ * Build machine on `base` with `type` and `viommu` in place of what it names,
+ * the way buildVGA changes a vga type: every other option keeps its bytes and
+ * its position, so the same values rebuild to exactly `base`. The type keeps
+ * the form it is stored in, bare or type=; added to a value naming none, it
+ * goes first. An Intel vIOMMU is dropped beside a type without q35, which
+ * Proxmox refuses (see dropsIntelViommu), and aw-bits with the vIOMMU.
  */
-export function buildMachine(type: string, base = ""): string {
-  if (type === parseMachine(base).type) return base;
+export function buildMachine(
+  type: string,
+  base = "",
+  viommu = parseMachine(base).viommu,
+): string {
+  const was = parseMachine(base);
+  const next = dropsIntelViommu(type, viommu) ? "" : viommu;
+  if (type === was.type && next === was.viommu) return base;
   let segs = splitSegments(base);
-  let text: string | null = null;
-  if (type) {
-    text =
-      segs.find(isMachineTypeSegment)?.key === "type" ? `type=${type}` : type;
+  if (type !== was.type) {
+    let text: string | null = null;
+    if (type) {
+      text =
+        segs.find(isMachineTypeSegment)?.key === "type" ? `type=${type}` : type;
+    }
+    segs = setSegment(segs, isMachineTypeSegment, text, "prepend");
   }
-  segs = setSegment(segs, isMachineTypeSegment, text, "prepend");
-  if (dropsIntelViommu(type, base)) {
-    segs = setSegment(segs, (s) => s.key === "viommu", null);
-    segs = setSegment(segs, (s) => s.key === "aw-bits", null);
+  if (next !== was.viommu) {
+    segs = setSegment(
+      segs,
+      (s) => s.key === "viommu",
+      next ? `viommu=${next}` : null,
+    );
+    if (!next) segs = setSegment(segs, (s) => s.key === "aw-bits", null);
   }
   return joinSegments(segs);
 }
 
 /**
- * Whether `type` takes the Intel vIOMMU off a stored machine value:
- * assert_valid_machine_property wants q35 in the type of any value with
- * viommu=intel, and aw-bits only beside a vIOMMU.
+ * Whether `viommu` cannot stay beside `type`: assert_valid_machine_property
+ * wants q35 in the type of any value with viommu=intel, and aw-bits only
+ * beside a vIOMMU.
  */
-export function dropsIntelViommu(type: string, base: string): boolean {
-  return parseMachine(base).viommu === "intel" && !type.includes("q35");
+export function dropsIntelViommu(type: string, viommu: string): boolean {
+  return viommu === "intel" && !type.includes("q35");
 }
 
 // ---------------------------------------------------------------------------

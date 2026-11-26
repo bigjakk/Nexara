@@ -1060,7 +1060,8 @@ describe("HardwarePanel dirty check", () => {
         },
       ],
     ]);
-  });
+    // 9-10 s alone on a loaded box: 45 s keeps a 4x margin (Testing budget rule 6).
+  }, 45_000);
 
   // Proxmox refuses a key that is both set and deleted ("you can't use
   // '-net1' and -delete net1' at the same time", $update_vm_api in
@@ -1985,5 +1986,26 @@ describe("HardwarePanel pending changes", () => {
     expect(
       within(diskRow("scsi1")).getByRole("button", { name: "Move" }),
     ).toBeEnabled();
+  });
+});
+
+// An unused disk could only be deleted; Proxmox's Hardware tab attaches it
+// again on a bus, with the options a new disk starts from.
+describe("HardwarePanel unused disk attach", () => {
+  it("attaches an unused disk on the next free SCSI slot on Save", async () => {
+    mockedPut.mockResolvedValue({ status: "ok" });
+    renderWithProviders(<HardwarePanel {...props} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Attach unused0" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Attach" }));
+    expect(screen.getByText("Attached as scsi1 on save")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(mockedPut.mock.calls).toEqual([
+        [CONFIG_URL, { fields: { scsi1: UNUSED_VOLUME, digest: DIGEST } }],
+      ]);
+    });
   });
 });
