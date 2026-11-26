@@ -183,14 +183,14 @@ func TestSyncJobWritesSendPBSOnlyWhatWasNamed(t *testing.T) {
 		}
 		// The row is the job as PBS answered it after the write.
 		if len(rows) != 1 || !reflect.DeepEqual(rows[0][:7], []any{h.pbsID, "s-0000000a-0001", "datastore01",
-			"remote01", "datastore02", "hourly", "copy again"}) || !jsonEqual(t, rows[0][7], syncJobAfter) {
+			"remote01", "datastore02", "hourly", "copy again"}) || !rawJSONEquals(t, rows[0][7], syncJobAfter) {
 			t.Errorf("%s: job rows %v, want the job read back", tt.name, rows)
 		}
 	}
 }
 
-// jsonEqual reports whether raw, a json.RawMessage, holds the document want.
-func jsonEqual(t *testing.T, raw any, want string) bool {
+// rawJSONEquals reports whether raw, a json.RawMessage, holds the document want.
+func rawJSONEquals(t *testing.T, raw any, want string) bool {
 	t.Helper()
 	b, ok := raw.(json.RawMessage)
 	var got, exp any
