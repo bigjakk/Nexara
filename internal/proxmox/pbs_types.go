@@ -352,6 +352,7 @@ type PBSBootInfo struct {
 
 // PBSPruneParams holds parameters for a prune operation.
 type PBSPruneParams struct {
+	NS          string `json:"ns"` // the group's namespace, "" the root
 	BackupType  string `json:"backup_type"`
 	BackupID    string `json:"backup_id"`
 	DryRun      bool   `json:"dry_run"`

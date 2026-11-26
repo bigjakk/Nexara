@@ -353,13 +353,14 @@ func (h *BackupHandler) TriggerGC(c fiber.Ctx, p *apischema.Params) error {
 	return c.JSON(fiber.Map{"upid": upid})
 }
 
-// snapshotRef is the (type, id, time) triple that names one PBS snapshot.
-// All three snapshot routes take it, and all three refused an empty type,
-// an empty id or a zero time with one combined message. The declarations
-// state the same rule a field at a time — MinLength on the two strings, a
-// Minimum of 1 on the timestamp — so the rejection now names which of the
-// three is wrong.
+// snapshotRef is the (type, id, time) triple that names one PBS snapshot,
+// in its namespace NS ("" the root). All three snapshot routes take it, and
+// all three refused an empty type, an empty id or a zero time with one
+// combined message. The declarations state the same rule a field at a time —
+// MinLength on the two strings, a Minimum of 1 on the timestamp — so the
+// rejection now names which of the three is wrong.
 type snapshotRef struct {
+	NS         string
 	BackupType string
 	BackupID   string
 	BackupTime int64
@@ -368,16 +369,29 @@ type snapshotRef struct {
 // auditDetails is what a snapshot's audit rows record about it, labelled the
 // way the Backup page names a snapshot's group.
 func (r snapshotRef) auditDetails(store string) map[string]any {
-	return map[string]any{
-		"resource_name": store + "/" + r.BackupType + "/" + r.BackupID,
-		"backup_type":   r.BackupType,
-		"backup_id":     r.BackupID,
-		"backup_time":   r.BackupTime,
+	details := pbsGroupAuditDetails(store, r.NS, r.BackupType, r.BackupID)
+	details["backup_time"] = r.BackupTime
+	return details
+}
+
+// pbsGroupAuditDetails labels a backup group's audit row <store>/<ns>/<type>/<id>,
+// or <store>/<type>/<id> in the root namespace, which a row records no ns for.
+func pbsGroupAuditDetails(store, ns, backupType, backupID string) map[string]any {
+	details := map[string]any{
+		"resource_name": store + "/" + backupType + "/" + backupID,
+		"backup_type":   backupType,
+		"backup_id":     backupID,
 	}
+	if ns != "" {
+		details["resource_name"] = store + "/" + ns + "/" + backupType + "/" + backupID
+		details["ns"] = ns
+	}
+	return details
 }
 
 func snapshotRefFromParams(p *apischema.Params) snapshotRef {
 	return snapshotRef{
+		NS:         p.String("ns"),
 		BackupType: p.String("backup_type"),
 		BackupID:   p.String("backup_id"),
 		BackupTime: p.Int("backup_time"),
@@ -403,7 +417,7 @@ func (h *BackupHandler) DeleteSnapshot(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	if err := client.DeleteSnapshot(c.Context(), store, req.BackupType, req.BackupID, req.BackupTime); err != nil {
+	if err := client.DeleteSnapshot(c.Context(), store, req.NS, req.BackupType, req.BackupID, req.BackupTime); err != nil {
 		return mapProxmoxError(err)
 	}
 
@@ -413,6 +427,7 @@ func (h *BackupHandler) DeleteSnapshot(c fiber.Ctx, p *apischema.Params) error {
 	if err := h.queries.DeletePBSSnapshot(c.Context(), db.DeletePBSSnapshotParams{
 		PbsServerID: pbsID,
 		Datastore:   store,
+		Ns:          req.NS,
 		BackupType:  req.BackupType,
 		BackupID:    req.BackupID,
 		BackupTime:  req.BackupTime,
@@ -450,7 +465,7 @@ func (h *BackupHandler) ProtectSnapshot(c fiber.Ctx, p *apischema.Params) error 
 		return err
 	}
 
-	if err := client.ProtectSnapshot(c.Context(), store, req.BackupType, req.BackupID, req.BackupTime, req.Protected); err != nil {
+	if err := client.ProtectSnapshot(c.Context(), store, req.NS, req.BackupType, req.BackupID, req.BackupTime, req.Protected); err != nil {
 		return mapProxmoxError(err)
 	}
 
@@ -487,7 +502,7 @@ func (h *BackupHandler) GetSnapshotNotes(c fiber.Ctx, p *apischema.Params) error
 	if err != nil {
 		return err
 	}
-	notes, err := client.GetSnapshotNotes(c.Context(), p.String("store"), ref.BackupType, ref.BackupID, ref.BackupTime)
+	notes, err := client.GetSnapshotNotes(c.Context(), p.String("store"), ref.NS, ref.BackupType, ref.BackupID, ref.BackupTime)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -513,7 +528,7 @@ func (h *BackupHandler) UpdateSnapshotNotes(c fiber.Ctx, p *apischema.Params) er
 		return err
 	}
 
-	if err := client.UpdateSnapshotNotes(c.Context(), store, req.BackupType, req.BackupID, req.BackupTime, req.Comment); err != nil {
+	if err := client.UpdateSnapshotNotes(c.Context(), store, req.NS, req.BackupType, req.BackupID, req.BackupTime, req.Comment); err != nil {
 		return mapProxmoxError(err)
 	}
 
@@ -537,13 +552,14 @@ func (h *BackupHandler) ChangeBackupGroupOwner(c fiber.Ctx, p *apischema.Params)
 		return err
 	}
 
-	store, backupType, backupID, owner := p.String("store"), p.String("backup_type"), p.String("backup_id"), p.String("owner")
+	store, ns := p.String("store"), p.String("ns")
+	backupType, backupID, owner := p.String("backup_type"), p.String("backup_id"), p.String("owner")
 
 	client, err := h.createPBSClient(c, pbsID)
 	if err != nil {
 		return err
 	}
-	if err := client.ChangeBackupOwner(c.Context(), store, backupType, backupID, owner); err != nil {
+	if err := client.ChangeBackupOwner(c.Context(), store, ns, backupType, backupID, owner); err != nil {
 		return mapProxmoxError(err)
 	}
 
@@ -553,18 +569,16 @@ func (h *BackupHandler) ChangeBackupGroupOwner(c fiber.Ctx, p *apischema.Params)
 		Owner:       owner,
 		PbsServerID: pbsID,
 		Datastore:   store,
+		Ns:          ns,
 		BackupType:  backupType,
 		BackupID:    backupID,
 	}); err != nil {
 		slog.Warn("record a backup group's new owner", "pbs_id", pbsID, "error", err)
 	}
 
-	h.auditPBS(c, cluster, pbsID, store, "backup_group_owner_changed", map[string]any{
-		"resource_name": store + "/" + backupType + "/" + backupID,
-		"backup_type":   backupType,
-		"backup_id":     backupID,
-		"owner":         owner,
-	})
+	details := pbsGroupAuditDetails(store, ns, backupType, backupID)
+	details["owner"] = owner
+	h.auditPBS(c, cluster, pbsID, store, "backup_group_owner_changed", details)
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "backup_group_owner_changed")
 
 	return c.JSON(fiber.Map{"status": "ok"})
@@ -655,6 +669,7 @@ func (h *BackupHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 }
 
 type pruneDatastoreRequest struct {
+	NS          string
 	BackupType  string
 	BackupID    string
 	DryRun      bool
@@ -672,13 +687,22 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	cluster, err := h.requirePBSPerm(c, pbsID, "manage")
+	// A real prune removes snapshots, so it takes delete:backup, as deleting
+	// one does; a dry run only reports, and takes manage:backup (operator
+	// decision 4, 2026-11-26).
+	var cluster pgtype.UUID
+	if p.Bool("dry_run") {
+		cluster, err = h.requirePBSPerm(c, pbsID, "manage")
+	} else {
+		cluster, err = h.requirePBSPerm(c, pbsID, "delete")
+	}
 	if err != nil {
 		return err
 	}
 
 	store := p.String("store")
 	req := pruneDatastoreRequest{
+		NS:          p.String("ns"),
 		BackupType:  p.String("backup_type"),
 		BackupID:    p.String("backup_id"),
 		DryRun:      p.Bool("dry_run"),
@@ -696,6 +720,7 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	results, err := client.PruneDatastore(c.Context(), store, proxmox.PBSPruneParams{
+		NS:          req.NS,
 		BackupType:  req.BackupType,
 		BackupID:    req.BackupID,
 		DryRun:      req.DryRun,
@@ -711,7 +736,7 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if !req.DryRun {
-		h.auditPBS(c, cluster, pbsID, store, "datastore_pruned", map[string]any{
+		details := map[string]any{
 			"backup_type":  req.BackupType,
 			"backup_id":    req.BackupID,
 			"keep_last":    req.KeepLast,
@@ -720,7 +745,11 @@ func (h *BackupHandler) PruneDatastore(c fiber.Ctx, p *apischema.Params) error {
 			"keep_weekly":  req.KeepWeekly,
 			"keep_monthly": req.KeepMonthly,
 			"keep_yearly":  req.KeepYearly,
-		})
+		}
+		if req.NS != "" {
+			details["ns"] = req.NS
+		}
+		h.auditPBS(c, cluster, pbsID, store, "datastore_pruned", details)
 		h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_pruned")
 	}
 
@@ -920,7 +949,7 @@ func (h *BackupHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 		if err != nil {
 			return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
 		}
-		return RespondItems(c, rootNamespaceOnly(snaps))
+		return RespondItems(c, snaps)
 	}
 
 	snaps, err := h.queries.ListPBSSnapshotsByServer(c.Context(), pbsID)
@@ -928,12 +957,12 @@ func (h *BackupHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list snapshots")
 	}
 
-	return RespondItems(c, rootNamespaceOnly(snaps))
+	return RespondItems(c, snaps)
 }
 
 // rootNamespaceOnly is the snapshots of the root namespace: the collector
-// stores every namespace's, while the snapshot actions and restore name none
-// yet, so one offered from another namespace would act on the root's.
+// stores every namespace's, while a guest's restore names none yet, so one
+// offered from another namespace would restore the root's.
 func rootNamespaceOnly(snaps []db.PbsSnapshot) []db.PbsSnapshot {
 	return slices.DeleteFunc(snaps, func(sn db.PbsSnapshot) bool { return sn.Ns != "" })
 }
@@ -1177,7 +1206,7 @@ func (h *BackupHandler) ListSnapshotsByBackupID(c fiber.Ctx, p *apischema.Params
 		}
 	}
 
-	return RespondItems(c, rootNamespaceOnly(filtered))
+	return RespondItems(c, filtered)
 }
 
 // visiblePBSServers is the PBS servers the caller may see backups on: a

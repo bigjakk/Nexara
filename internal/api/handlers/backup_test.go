@@ -1,12 +1,20 @@
 package handlers
 
 import (
+	"cmp"
 	"encoding/json"
+	"maps"
+	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -453,6 +461,130 @@ func TestRefuseForeignVolumesReadsEverySpelling(t *testing.T) {
 		}
 		if (tt.want == "") != (err == nil) || !strings.Contains(got, tt.want) {
 			t.Errorf("%s=%q: got %q, want %q", tt.key, tt.value, got, tt.want)
+		}
+	}
+}
+
+// Every snapshot and group action works in the namespace it names: ns reaches
+// PBS (a root one sends none, which a PBS before 2.2 refuses), the audit row
+// names it, and the cache write is that namespace's alone, as another may hold
+// a snapshot of the same type, id and time.
+func TestPBSSnapshotActionsNameTheirNamespace(t *testing.T) {
+	t.Parallel()
+	count := apischema.Property{Type: apischema.Integer, Optional: true}
+	ref := apischema.Properties{
+		"store":       {Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(64)},
+		"ns":          {Type: apischema.String, Optional: true, Pattern: apischema.Rule("pbs-backup-ns"), MaxLength: apischema.Ptr(256)},
+		"backup_type": {Type: apischema.String},
+		"backup_id":   {Type: apischema.String},
+		"backup_time": {Type: apischema.Integer, Optional: true},
+	}
+	with := func(extra apischema.Properties) apischema.Properties {
+		props := maps.Clone(ref)
+		maps.Copy(props, extra)
+		return props
+	}
+	const snap = `"backup_type":"vm","backup_id":"101","backup_time":1700000000`
+	for _, tt := range []struct {
+		name, method, path, body string
+		props                    apischema.Properties
+		fn                       func(*BackupHandler) func(fiber.Ctx, *apischema.Params) error
+		pbsMethod, pbsAnswer     string
+		cache                    string // the cache query the action writes, if any
+	}{
+		{"delete", http.MethodDelete, "/datastores/datastore01/snapshots", `{` + snap + `}`, ref,
+			func(h *BackupHandler) func(fiber.Ctx, *apischema.Params) error { return h.DeleteSnapshot },
+			http.MethodDelete, "null", "DeletePBSSnapshot"},
+		{"protect", http.MethodPut, "/datastores/datastore01/snapshots/protect", `{` + snap + `,"protected":true}`,
+			with(apischema.Properties{"protected": {Type: apischema.Boolean}}),
+			func(h *BackupHandler) func(fiber.Ctx, *apischema.Params) error { return h.ProtectSnapshot },
+			http.MethodPut, "null", ""},
+		{"read notes", http.MethodGet, "/datastores/datastore01/snapshots/notes?backup_type=vm&backup_id=101&backup_time=1700000000", "", ref,
+			func(h *BackupHandler) func(fiber.Ctx, *apischema.Params) error { return h.GetSnapshotNotes },
+			http.MethodGet, `"note"`, ""},
+		{"write notes", http.MethodPut, "/datastores/datastore01/snapshots/notes", `{` + snap + `,"comment":"note"}`,
+			with(apischema.Properties{"comment": {Type: apischema.String}}),
+			func(h *BackupHandler) func(fiber.Ctx, *apischema.Params) error { return h.UpdateSnapshotNotes },
+			http.MethodPut, "null", ""},
+		{"change owner", http.MethodPut, "/datastores/datastore01/groups/owner", `{"backup_type":"vm","backup_id":"101","owner":"alice@pbs"}`,
+			with(apischema.Properties{"owner": {Type: apischema.String}}),
+			func(h *BackupHandler) func(fiber.Ctx, *apischema.Params) error { return h.ChangeBackupGroupOwner },
+			http.MethodPost, "null", "SetPBSGroupOwner"},
+		{"prune", http.MethodPost, "/datastores/datastore01/prune", `{"backup_type":"vm","backup_id":"101","keep_last":1}`,
+			with(apischema.Properties{"dry_run": {Type: apischema.Boolean, Optional: true}, "keep_last": count,
+				"keep_hourly": count, "keep_daily": count, "keep_weekly": count, "keep_monthly": count, "keep_yearly": count}),
+			func(h *BackupHandler) func(fiber.Ctx, *apischema.Params) error { return h.PruneDatastore },
+			http.MethodPost, "[]", ""},
+	} {
+		for _, ns := range []string{"ns01/ns02", ""} {
+			t.Run(tt.name+" in "+cmp.Or(ns, "the root"), func(t *testing.T) {
+				t.Parallel()
+				h := newPBSHarness(t)
+				route, _, _ := strings.Cut(tt.path, "?")
+				route = strings.Replace(route, "datastore01", ":store", 1)
+				h.mount(tt.method, route, tt.props, tt.fn(h.handler))
+				h.answer(tt.pbsMethod, "", pbsData(tt.pbsAnswer))
+				h.dbtx.allow("DeletePBSSnapshot")
+				h.dbtx.allow("SetPBSGroupOwner")
+				path, body := tt.path, tt.body
+				if ns != "" && body == "" {
+					path += "&ns=" + url.QueryEscape(ns)
+				} else if ns != "" {
+					body = `{"ns":"` + ns + `",` + body[1:]
+				}
+				if status, out := h.call(t, tt.method, path, body); status != http.StatusOK {
+					t.Fatalf("status %d: %s", status, out)
+				}
+				var sent url.Values
+				for _, c := range h.capture.received() {
+					if c.Method == tt.pbsMethod && strings.Contains(c.Target, "/admin/datastore/") {
+						_, query, _ := strings.Cut(c.Target, "?")
+						sent, _ = url.ParseQuery(query)
+						maps.Copy(sent, c.Form)
+					}
+				}
+				if got, has := sent["ns"]; ns == "" && has || ns != "" && !slices.Equal(got, []string{ns}) {
+					t.Errorf("PBS was sent ns %q (%v), want %q", got, sent, ns)
+				}
+				if tt.cache != "" {
+					if args := h.dbtx.queried(tt.cache); len(args) != 1 || !slices.Contains(args[0], any(ns)) {
+						t.Errorf("%s written with %v, want the namespace %q", tt.cache, args, ns)
+					}
+				}
+				for _, row := range h.dbtx.auditInserts(t) {
+					var details map[string]any
+					_ = json.Unmarshal(row.Details, &details)
+					if got, _ := details["ns"].(string); got != ns {
+						t.Errorf("%s audited with ns %q, want %q", row.Action, got, ns)
+					}
+				}
+			})
+		}
+	}
+}
+
+// A real prune removes snapshots, so it takes delete:backup as a delete does; a
+// dry run only reports and keeps manage:backup (operator decision 4).
+func TestPBSPruneTakesDeleteForARealRun(t *testing.T) {
+	t.Parallel()
+	count := apischema.Property{Type: apischema.Integer, Optional: true}
+	mirror := apischema.Properties{
+		"store": {Type: apischema.String}, "ns": {Type: apischema.String, Optional: true},
+		"backup_type": {Type: apischema.String}, "backup_id": {Type: apischema.String},
+		"dry_run": {Type: apischema.Boolean, Optional: true}, "keep_last": count, "keep_hourly": count,
+		"keep_daily": count, "keep_weekly": count, "keep_monthly": count, "keep_yearly": count,
+	}
+	for _, tc := range []struct {
+		dryRun bool
+		want   int
+	}{{true, http.StatusOK}, {false, http.StatusForbidden}} {
+		h := newPBSHarness(t)
+		h.engine = newGrantEngine("manage:backup")
+		h.mount(http.MethodPost, "/datastores/:store/prune", mirror, h.handler.PruneDatastore)
+		h.answer(http.MethodPost, "/prune", pbsData("[]"))
+		body := `{"backup_type":"vm","backup_id":"101","keep_last":1,"dry_run":` + strconv.FormatBool(tc.dryRun) + `}`
+		if status, out := h.call(t, http.MethodPost, "/datastores/datastore01/prune", body); status != tc.want {
+			t.Errorf("dry_run %v with manage:backup alone: status %d (%s), want %d", tc.dryRun, status, out, tc.want)
 		}
 	}
 }

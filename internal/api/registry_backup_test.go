@@ -111,7 +111,7 @@ var backupLegacyPermissions = map[string]struct {
 	"GET /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes":   {"view:backup", "Deferred", 2},
 	"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/snapshots/notes":   {"manage:backup", "Deferred", 2},
 	"PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/owner":      {"manage:backup", "Deferred", 2},
-	"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/prune":            {"manage:backup", "Deferred", 2},
+	"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/prune":            {"manage:backup", "Deferred", 4},
 	"GET /api/v1/pbs-servers/:pbs_id/datastores/:store/rrd":               {"view:backup", "Deferred", 2},
 	"GET /api/v1/pbs-servers/:pbs_id/datastores/:store/config":            {"view:backup", "Deferred", 2},
 	"GET /api/v1/pbs-servers/:pbs_id/snapshots":                           {"view:backup", "Deferred", 2},
@@ -252,9 +252,10 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// archive are declared too, the ninth to the fourteenth, reading one's configuration the
 	// fifteenth, and a prune's preview and the prune the sixteenth and seventeenth. Reading a PBS
 	// snapshot's guest uid is the eighteenth, and a node's vzdump defaults the nineteenth.
-	// A PBS server's node status keeps two more, and stopping one of its tasks two more.
-	if hoisted != 19 || kept != 53 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 19 / 53",
+	// A PBS server's node status keeps two more, and stopping one of its tasks two more. A real
+	// per-group prune takes delete:backup, its dry run manage:backup: two more (operator decision 4).
+	if hoisted != 19 || kept != 55 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 19 / 55",
 			hoisted, kept)
 	}
 
@@ -382,10 +383,11 @@ func probeBackupEndpoint(t *testing.T, method, path string, cap *capture) Endpoi
 }
 
 // TestSnapshotRoutesRequireTheSnapshotTriple pins the required SET of the
-// three snapshot bodies against what each handler refused before the
+// snapshot and group bodies against what each handler refused before the
 // migration, derived from `git show HEAD:internal/api/handlers/backup.go` —
-// one combined check for backup_type, backup_id and backup_time, and
-// nothing else.
+// one combined check for backup_type, backup_id and backup_time — and what
+// PBS requires: protected, which omitted once unprotected the snapshot. Each
+// takes PBS's optional namespace, ns, which a PBS before 2.2 does not know.
 func TestSnapshotRoutesRequireTheSnapshotTriple(t *testing.T) {
 	for _, tt := range []struct {
 		method string
@@ -393,9 +395,10 @@ func TestSnapshotRoutesRequireTheSnapshotTriple(t *testing.T) {
 		want   []string
 	}{
 		{fiber.MethodDelete, pbsBackupScope + "/datastores/:store/snapshots", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "store"}},
-		{fiber.MethodPut, pbsBackupScope + "/datastores/:store/snapshots/protect", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "store"}},
+		{fiber.MethodPut, pbsBackupScope + "/datastores/:store/snapshots/protect", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "protected", "store"}},
 		{fiber.MethodGet, pbsBackupScope + "/datastores/:store/snapshots/notes", []string{"backup_id", "backup_time", "backup_type", "pbs_id", "store"}},
 		{fiber.MethodPut, pbsBackupScope + "/datastores/:store/snapshots/notes", []string{"backup_id", "backup_time", "backup_type", "comment", "pbs_id", "store"}},
+		{fiber.MethodPut, pbsBackupScope + "/datastores/:store/groups/owner", []string{"backup_id", "backup_type", "owner", "pbs_id", "store"}},
 		{fiber.MethodPost, pbsBackupScope + "/datastores/:store/prune", []string{"backup_id", "backup_type", "pbs_id", "store"}},
 	} {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
@@ -409,6 +412,9 @@ func TestSnapshotRoutesRequireTheSnapshotTriple(t *testing.T) {
 			sort.Strings(got)
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("required parameters = %v, want %v", got, tt.want)
+			}
+			if ns, ok := e.Parameters["ns"]; !ok || ns.Pattern != pbsNamespaceParam(ns.Source).Pattern {
+				t.Errorf("ns declared %v (%+v), want PBS's namespace", ok, ns)
 			}
 			// The zero timestamp was refused by name before the migration and
 			// apischema would otherwise take an explicit 0 as supplied.

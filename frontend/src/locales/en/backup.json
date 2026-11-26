@@ -121,6 +121,7 @@
     "group": "Backup group",
     "pickGroup": "Choose a group",
     "groupOption": "{{type}}/{{id}} ({{count}})",
+    "groupOptionInNamespace": "{{type}}/{{id}} in {{ns}} ({{count}})",
     "noGroups": "This datastore has no backup groups.",
     "keep": "Keep",
     "keepLast": "Last",
@@ -135,7 +136,8 @@
     "removeStatus": "remove",
     "preview": "Preview",
     "pruning": "Pruning...",
-    "removeSnapshots": "Remove {{n}} snapshots"
+    "removeSnapshots": "Remove {{n}} snapshots",
+    "removeNeedsDelete": "Removing snapshots needs the delete:backup permission."
   },
   "snapshotNotesDialog": {
     "title": "Note for {{group}}",
@@ -236,6 +238,7 @@
   "pveNotesNameAnotherHint": "Proxmox's default note is the guest's name, so this may be a backup of an earlier guest with this VMID, or of this guest before a rename.",
   "pveRestoreDescription": "Restore {{file}} from {{place}}.",
   "pveRestoreNodeConflict": "Guest {{vmid}} is on {{guestNode}}, and only {{node}} can read this archive. Restore it under another VMID.",
+  "restoreNamespaceUnsupported": "Restoring a snapshot from a PBS namespace is not offered yet.",
   "restoreAllowIdentityMismatch": "Allow restoring a backup of another guest",
   "restoreAllowIdentityMismatchTip": "The backup may be of another guest, such as an earlier one with this VMID. The guest keeps its own Unique ID.",
   "restoreIdentityMismatchHint": "The backup and the existing guest have different Unique IDs. Restoring the backup requires “{{option}}”.",

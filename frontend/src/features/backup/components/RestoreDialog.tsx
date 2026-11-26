@@ -502,7 +502,18 @@ export function RestoreDialog(props: RestoreDialogProps) {
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" title="Restore">
+        {/* A restore reads through a storage of the root namespace only,
+            which would restore the root's snapshot of the same name. */}
+        <Button
+          variant="ghost"
+          size="sm"
+          title={
+            snapshot !== undefined && snapshot.ns !== ""
+              ? tb("restoreNamespaceUnsupported")
+              : "Restore"
+          }
+          disabled={snapshot !== undefined && snapshot.ns !== ""}
+        >
           <RotateCcw className="h-4 w-4" />
         </Button>
       </DialogTrigger>

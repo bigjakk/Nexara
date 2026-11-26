@@ -5,6 +5,7 @@ import {
   useSnapshotNotes,
   useUpdateSnapshotNotes,
 } from "../api/backup-queries";
+import { pbsSnapshotKey } from "../lib/pbs-namespace";
 import type { PBSSnapshot } from "../types/backup";
 import { NotesDialog } from "./NotesDialog";
 
@@ -24,9 +25,7 @@ export function SnapshotNotesDialog({
   const group = `${snapshot.backup_type}/${snapshot.backup_id}`;
   const notes = useSnapshotNotes(pbsId, snapshot.datastore, snapshot);
   const saveMutation = useUpdateSnapshotNotes();
-  const settle = useSaveOutcome(
-    `${snapshot.datastore}/${group}/${String(snapshot.backup_time)}`,
-  );
+  const settle = useSaveOutcome(pbsSnapshotKey(snapshot));
   // An answer without a string comment is not a note: saving over it would
   // write "" and erase whatever PBS holds.
   const comment =
@@ -51,6 +50,7 @@ export function SnapshotNotesDialog({
             pbsId,
             store: snapshot.datastore,
             body: {
+              ns: snapshot.ns,
               backup_type: snapshot.backup_type,
               backup_id: snapshot.backup_id,
               backup_time: snapshot.backup_time,

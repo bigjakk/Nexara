@@ -27,6 +27,7 @@ import { DeleteSnapshotDialog } from "./DeleteSnapshotDialog";
 import { ChangeOwnerDialog } from "./ChangeOwnerDialog";
 import { SnapshotNotesDialog } from "./SnapshotNotesDialog";
 import { usePBSServers, useProtectSnapshot } from "../api/backup-queries";
+import { nsLabel, pbsGroupKey, pbsSnapshotKey } from "../lib/pbs-namespace";
 import { formatBytes } from "@/lib/format";
 import { DateTime } from "@/components/DateTime";
 
@@ -34,8 +35,10 @@ function formatUnixTime(ts: number) {
   return <DateTime value={ts * 1000} />;
 }
 
-function snapKey(snap: PBSSnapshot): string {
-  return `${snap.backup_type}-${snap.backup_id}-${String(snap.backup_time)}`;
+/** A snapshot as a control's label names it, its namespace first unless root. */
+function snapLabel(snap: PBSSnapshot): string {
+  const name = `${snap.backup_type}-${snap.backup_id}-${String(snap.backup_time)}`;
+  return snap.ns === "" ? name : `${snap.ns}/${name}`;
 }
 
 interface SnapshotTableProps {
@@ -99,13 +102,13 @@ export function SnapshotTable({
   };
 
   const isProtected = (snap: PBSSnapshot): boolean => {
-    const key = snapKey(snap);
+    const key = pbsSnapshotKey(snap);
     if (key in protectOverrides) return protectOverrides[key] ?? false;
     return snap.protected;
   };
 
   const handleProtect = (snap: PBSSnapshot) => {
-    const key = snapKey(snap);
+    const key = pbsSnapshotKey(snap);
     const newProtected = !isProtected(snap);
     setProtectingKey(key);
     setProtectError(null);
@@ -119,6 +122,7 @@ export function SnapshotTable({
         pbsId,
         store: snap.datastore,
         body: {
+          ns: snap.ns,
           backup_type: snap.backup_type,
           backup_id: snap.backup_id,
           backup_time: snap.backup_time,
@@ -164,7 +168,7 @@ export function SnapshotTable({
           </TableHeader>
           <TableBody>
             {snapshots.map((snap) => {
-              const key = snapKey(snap);
+              const key = pbsSnapshotKey(snap);
               const isExpanded = expanded.has(key);
 
               return (
@@ -268,6 +272,9 @@ export function SnapshotTable({
                   {isExpanded && (
                     <ExpandedDetailRow colSpan={9}>
                       <DefGrid>
+                        <DetailField label="Namespace">
+                          {nsLabel(snap.ns)}
+                        </DetailField>
                         <DetailField label="Backup time">
                           {formatUnixTime(snap.backup_time)}
                         </DetailField>
@@ -313,7 +320,7 @@ export function SnapshotTable({
                           <span>{snap.comment || "-"}</span>
                           {canManage && (
                             <Button
-                              aria-label={`Edit comment for ${snapKey(snap)}`}
+                              aria-label={`Edit comment for ${snapLabel(snap)}`}
                               variant="ghost"
                               size="sm"
                               onClick={() => {
@@ -335,7 +342,7 @@ export function SnapshotTable({
       </Panel>
       {notesTarget && (
         <SnapshotNotesDialog
-          key={snapKey(notesTarget)}
+          key={pbsSnapshotKey(notesTarget)}
           pbsId={pbsId}
           snapshot={notesTarget}
           onClose={() => {
@@ -348,12 +355,8 @@ export function SnapshotTable({
           pbsId={pbsId}
           snapshot={ownerTarget}
           groupSize={
-            snapshots.filter(
-              (s) =>
-                s.datastore === ownerTarget.datastore &&
-                s.backup_type === ownerTarget.backup_type &&
-                s.backup_id === ownerTarget.backup_id,
-            ).length
+            snapshots.filter((s) => pbsGroupKey(s) === pbsGroupKey(ownerTarget))
+              .length
           }
           serverToken={serverToken}
           suggestions={ownerSuggestions}

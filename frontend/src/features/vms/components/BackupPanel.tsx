@@ -35,6 +35,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { describeError } from "@/lib/api-error";
 import { RestoreDialog } from "@/features/backup/components/RestoreDialog";
 import { BackupTime } from "@/features/backup/components/BackupTime";
+import { pbsSnapshotKey } from "@/features/backup/lib/pbs-namespace";
 import type { PBSSnapshot } from "@/features/backup/types/backup";
 import { Lock, Trash2 } from "lucide-react";
 import { formatBytes, formatExactDateTime } from "@/lib/format";
@@ -86,9 +87,7 @@ export function BackupPanel({
   // The dialog shows a failed delete itself, and one that lands after it was
   // closed is toasted instead. Told apart by the snapshot it is for.
   const settleDelete = useSaveOutcome(
-    deleteTarget
-      ? `${deleteTarget.pbs_server_id}/${deleteTarget.datastore}/${deleteTarget.backup_type}/${deleteTarget.backup_id}/${String(deleteTarget.backup_time)}`
-      : null,
+    deleteTarget ? pbsSnapshotKey(deleteTarget) : null,
   );
 
   const handleDelete = () => {
@@ -99,6 +98,7 @@ export function BackupPanel({
         pbsId: deleteTarget.pbs_server_id,
         store: deleteTarget.datastore,
         body: {
+          ns: deleteTarget.ns,
           backup_type: deleteTarget.backup_type,
           backup_id: deleteTarget.backup_id,
           backup_time: deleteTarget.backup_time,
@@ -215,7 +215,7 @@ export function BackupPanel({
                 <TableBody>
                   {sorted.map((snap, i) => (
                     <TableRow
-                      key={`${snap.backup_type}-${snap.backup_id}-${String(snap.backup_time)}`}
+                      key={pbsSnapshotKey(snap)}
                       hidden={list.isHidden(i)}
                     >
                       <TableCell>

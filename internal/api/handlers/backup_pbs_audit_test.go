@@ -23,8 +23,10 @@ import (
 // pbsTaskUPIDMirror gives.
 func mountPBSAuditRoutes(h *pbsUPIDHarness) {
 	name := apischema.Property{Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(64)}
+	ns := apischema.Property{Type: apischema.String, Optional: true}
 	snapshot := apischema.Properties{
 		"store":       name,
+		"ns":          ns,
 		"backup_type": {Type: apischema.String},
 		"backup_id":   {Type: apischema.String},
 		"backup_time": {Type: apischema.Integer},
@@ -39,7 +41,7 @@ func mountPBSAuditRoutes(h *pbsUPIDHarness) {
 	h.mount(http.MethodPut, "/datastores/:store/snapshots/protect", protect, h.handler.ProtectSnapshot)
 	h.mount(http.MethodDelete, "/datastores/:store/snapshots", snapshot, h.handler.DeleteSnapshot)
 	h.mount(http.MethodPut, "/datastores/:store/groups/owner", apischema.Properties{
-		"store": name, "backup_type": {Type: apischema.String},
+		"store": name, "ns": ns, "backup_type": {Type: apischema.String},
 		"backup_id": {Type: apischema.String}, "owner": {Type: apischema.String},
 	}, h.handler.ChangeBackupGroupOwner)
 }
@@ -148,7 +150,7 @@ func TestPBSDatastoreActionsAreAuditedUnderTheirServer(t *testing.T) {
 				t.Errorf("details = %s\nwant %v", got.Details, tt.details)
 			}
 			if tt.owner {
-				want := [][]any{{"backup@pbs!test", h.pbsID, "datastore01", "vm", "101"}}
+				want := [][]any{{"backup@pbs!test", h.pbsID, "datastore01", "", "vm", "101"}}
 				if got := h.dbtx.queried("SetPBSGroupOwner"); !reflect.DeepEqual(got, want) {
 					t.Errorf("synced snapshots given owner %v, want %v", got, want)
 				}
@@ -156,7 +158,7 @@ func TestPBSDatastoreActionsAreAuditedUnderTheirServer(t *testing.T) {
 			// Left in the cache, a deleted snapshot stayed listed for minutes
 			// and a second delete of it failed on the PBS.
 			if tt.deleted {
-				want := [][]any{{h.pbsID, "datastore01", "vm", "101", int64(1700000000)}}
+				want := [][]any{{h.pbsID, "datastore01", "", "vm", "101", int64(1700000000)}}
 				if got := h.dbtx.queried("DeletePBSSnapshot"); !reflect.DeepEqual(got, want) {
 					t.Errorf("synced snapshots deleted %v, want %v", got, want)
 				}

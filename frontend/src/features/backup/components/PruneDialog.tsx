@@ -13,7 +13,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Scissors } from "lucide-react";
-import { usePBSSnapshots, usePruneDatastore } from "../api/backup-queries";
+import { usePermissions } from "@/hooks/usePermissions";
+import {
+  usePBSServers,
+  usePBSSnapshots,
+  usePruneDatastore,
+} from "../api/backup-queries";
 import { NativeSelect } from "@/components/page/Field";
 import type { PBSPruneResult } from "../types/backup";
 import { DateTime } from "@/components/DateTime";
@@ -51,8 +56,18 @@ const NO_KEEP: Record<KeepId, string> = {
 
 const GROUP_SEPARATOR = "/";
 
+/**
+ * A group's option value: "<type>/<id>", after its namespace unless that is the
+ * root. A group is one guest's snapshots in one namespace.
+ */
+function groupValue(ns: string, type: string, id: string): string {
+  const group = `${type}${GROUP_SEPARATOR}${id}`;
+  return ns === "" ? group : `${ns}${GROUP_SEPARATOR}${group}`;
+}
+
 /** What a preview was asked with; Remove sends this, never the live form. */
 type PruneBody = {
+  ns: string;
   backup_type: string;
   backup_id: string;
   dry_run: boolean;
@@ -67,7 +82,7 @@ type PruneBody = {
 export function PruneDialog({ pbsId, store }: PruneDialogProps) {
   const { t } = useTranslation("backup");
   const [open, setOpen] = useState(false);
-  // "<type>/<id>" of the group to prune; "" until one is picked.
+  // groupValue of the group to prune; "" until one is picked.
   const [group, setGroup] = useState("");
   const [keep, setKeep] = useState(NO_KEEP);
   const [preview, setPreview] = useState<{
@@ -77,11 +92,24 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
 
   const pruneMutation = usePruneDatastore();
   const { data: snapshots } = usePBSSnapshots(pbsId, store, open);
+  // A real prune takes delete:backup, a preview manage:backup (operator
+  // decision 4), on the server's cluster or, for a standalone server,
+  // install-wide (requirePBSPerm).
+  const { hasPermission, hasGlobalPermission } = usePermissions();
+  const server = usePBSServers(open).data?.find((s) => s.id === pbsId);
+  const canRemove = (server?.cluster_id ? hasPermission : hasGlobalPermission)(
+    "delete",
+    "backup",
+  );
   const groups = useMemo(() => {
-    const counts = new Map<string, { type: string; id: string; n: number }>();
+    const counts = new Map<
+      string,
+      { ns: string; type: string; id: string; n: number }
+    >();
     for (const snap of snapshots ?? []) {
-      const key = `${snap.backup_type}${GROUP_SEPARATOR}${snap.backup_id}`;
+      const key = groupValue(snap.ns, snap.backup_type, snap.backup_id);
       const entry = counts.get(key) ?? {
+        ns: snap.ns,
         type: snap.backup_type,
         id: snap.backup_id,
         n: 0,
@@ -107,6 +135,7 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
 
   const count = (id: KeepId) => Number(keep[id] === "" ? 0 : keep[id]);
   const body = (dryRun: boolean): PruneBody => ({
+    ns: selected?.ns ?? "",
     backup_type: selected?.type ?? "",
     backup_id: selected?.id ?? "",
     dry_run: dryRun,
@@ -199,11 +228,18 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
               </option>
               {groups.map(([key, g]) => (
                 <option key={key} value={key}>
-                  {t("pruneDialog.groupOption", {
-                    type: g.type,
-                    id: g.id,
-                    count: g.n,
-                  })}
+                  {g.ns === ""
+                    ? t("pruneDialog.groupOption", {
+                        type: g.type,
+                        id: g.id,
+                        count: g.n,
+                      })
+                    : t("pruneDialog.groupOptionInNamespace", {
+                        type: g.type,
+                        id: g.id,
+                        ns: g.ns,
+                        count: g.n,
+                      })}
                 </option>
               ))}
             </NativeSelect>
@@ -279,6 +315,11 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
                   </li>
                 ))}
               </ul>
+              {!canRemove && (
+                <p className="text-sm text-muted-foreground">
+                  {t("pruneDialog.removeNeedsDelete")}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -306,7 +347,9 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
             <Button
               variant="destructive"
               onClick={handleExecute}
-              disabled={pruneMutation.isPending || toRemove.length === 0}
+              disabled={
+                pruneMutation.isPending || toRemove.length === 0 || !canRemove
+              }
             >
               {pruneMutation.isPending
                 ? t("pruneDialog.pruning")

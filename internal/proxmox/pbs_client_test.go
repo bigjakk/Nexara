@@ -505,7 +505,7 @@ func TestPBSClient_ChangeBackupOwnerPostsTheGroupAndOwner(t *testing.T) {
 		authHeader: "PBSAPIToken=test@pam!token:secret",
 	}}
 
-	if err := client.ChangeBackupOwner(context.Background(), "datastore01", "vm", "121", "backup@pbs!test"); err != nil {
+	if err := client.ChangeBackupOwner(context.Background(), "datastore01", "", "vm", "121", "backup@pbs!test"); err != nil {
 		t.Fatalf("ChangeBackupOwner: %v", err)
 	}
 	want := url.Values{"backup-type": {"vm"}, "backup-id": {"121"}, "new-owner": {"backup@pbs!test"}}
@@ -530,7 +530,7 @@ func TestPBSClient_NotesBodyAndGroupPrune(t *testing.T) {
 	c := &PBSClient{apiClient: &apiClient{httpClient: srv.Client(), baseURL: srv.URL}}
 	ctx := context.Background()
 
-	if err := c.UpdateSnapshotNotes(ctx, "datastore01", "vm", "100", 1700000000, "line 1\nline 2"); err != nil {
+	if err := c.UpdateSnapshotNotes(ctx, "datastore01", "", "vm", "100", 1700000000, "line 1\nline 2"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.PruneDatastore(ctx, "datastore01", PBSPruneParams{BackupType: "vm", BackupID: "100", KeepHourly: 3, DryRun: true}); err != nil {

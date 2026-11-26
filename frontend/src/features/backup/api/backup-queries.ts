@@ -308,6 +308,17 @@ export function usePBSDatastoreRRD(
 
 // --- Mutations ---
 
+/**
+ * A snapshot or group action's request names its namespace only when it is not
+ * the root, the namespace PBS takes when none is named.
+ */
+function namingNamespace<T extends { ns?: string }>(body: T): T {
+  if (body.ns !== undefined && body.ns !== "") return body;
+  const rest = { ...body };
+  delete rest.ns;
+  return rest;
+}
+
 export function useTriggerGC() {
   const queryClient = useQueryClient();
 
@@ -345,7 +356,7 @@ export function useDeleteSnapshot(errorsShownByCaller = false) {
     }) =>
       apiClient.delete<{ status: string }>(
         apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/snapshots`,
-        body,
+        namingNamespace(body),
       ),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({
@@ -498,7 +509,7 @@ export function useChangeBackupOwner() {
     }) =>
       apiClient.put<{ status: string }>(
         apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/groups/owner`,
-        body,
+        namingNamespace(body),
       ),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({
@@ -524,7 +535,7 @@ export function useProtectSnapshot() {
     }) =>
       apiClient.put<{ status: string }>(
         apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/snapshots/protect`,
-        body,
+        namingNamespace(body),
       ),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({
@@ -541,21 +552,28 @@ export function useProtectSnapshot() {
 export function useSnapshotNotes(
   pbsId: string,
   store: string,
-  snap: { backup_type: string; backup_id: string; backup_time: number },
+  snap: {
+    ns?: string;
+    backup_type: string;
+    backup_id: string;
+    backup_time: number;
+  },
 ) {
+  const ns = snap.ns ?? "";
   return useQuery({
     queryKey: [
       "pbs-servers",
       pbsId,
       "snapshot-notes",
       store,
+      ns,
       snap.backup_type,
       snap.backup_id,
       snap.backup_time,
     ],
     queryFn: () =>
       apiClient.get<{ comment: string }>(
-        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/snapshots/notes?${queryParams({ backup_type: snap.backup_type, backup_id: snap.backup_id, backup_time: String(snap.backup_time) })}`,
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/snapshots/notes?${queryParams({ ns: ns === "" ? undefined : ns, backup_type: snap.backup_type, backup_id: snap.backup_id, backup_time: String(snap.backup_time) })}`,
       ),
     staleTime: 0,
     gcTime: 0,
@@ -579,7 +597,7 @@ export function useUpdateSnapshotNotes() {
     }) =>
       apiClient.put<{ status: string }>(
         apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/snapshots/notes`,
-        body,
+        namingNamespace(body),
       ),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({
@@ -810,7 +828,7 @@ export function usePruneDatastore() {
       apiClient
         .post<ListResponse<PBSPruneResult>>(
           apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/prune`,
-          body,
+          namingNamespace(body),
         )
         .then((res) => res.items),
     onSuccess: (_data, variables) => {

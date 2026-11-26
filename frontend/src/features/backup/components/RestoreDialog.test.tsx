@@ -33,6 +33,9 @@ const SNAPSHOT: PBSSnapshot = {
   last_seen_at: "",
   created_at: "",
   updated_at: "",
+  ns: "",
+  verify_state: "ok",
+  crypt_mode: "none",
 };
 
 // Unique gives the guest new MAC addresses: off for the original guest coming

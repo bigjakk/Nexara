@@ -27,6 +27,9 @@ function snapshot(backupTime: number): PBSSnapshot {
     last_seen_at: "",
     created_at: "",
     updated_at: "",
+    ns: "",
+    verify_state: "",
+    crypt_mode: "",
   };
 }
 

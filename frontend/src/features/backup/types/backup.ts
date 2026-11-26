@@ -44,6 +44,12 @@ export interface PBSSnapshot {
   last_seen_at: string;
   created_at: string;
   updated_at: string;
+  /** The PBS namespace, its levels joined by "/"; "" is the root. */
+  ns: string;
+  /** PBS's last verification, "ok" or "failed"; "" when never verified. */
+  verify_state: string;
+  /** none, mixed, sign-only or encrypt, as PBS's Content view sums the archives; "" until read. */
+  crypt_mode: string;
 }
 
 export interface PBSSyncJob {
@@ -207,7 +213,12 @@ export interface SnapshotIdentityRef {
   targetNode: string;
 }
 
+/*
+ * The snapshot and group actions name the snapshot's namespace in ns; "" or
+ * none is the root, which the hooks leave out of the request.
+ */
 export interface DeleteSnapshotRequest {
+  ns?: string;
   backup_type: string;
   backup_id: string;
   backup_time: number;
@@ -215,6 +226,7 @@ export interface DeleteSnapshotRequest {
 
 /** Body of PUT /pbs-servers/:id/datastores/:store/groups/owner. */
 export interface ChangeBackupOwnerRequest {
+  ns?: string;
   backup_type: string;
   backup_id: string;
   /** A PBS user (user@realm) or API token (user@realm!token). */
@@ -222,6 +234,7 @@ export interface ChangeBackupOwnerRequest {
 }
 
 export interface ProtectSnapshotRequest {
+  ns?: string;
   backup_type: string;
   backup_id: string;
   backup_time: number;
@@ -229,6 +242,7 @@ export interface ProtectSnapshotRequest {
 }
 
 export interface UpdateSnapshotNotesRequest {
+  ns?: string;
   backup_type: string;
   backup_id: string;
   backup_time: number;
@@ -241,6 +255,7 @@ export interface PBSTaskLogEntry {
 }
 
 export interface PBSPruneRequest {
+  ns?: string;
   backup_type: string;
   backup_id: string;
   dry_run: boolean;

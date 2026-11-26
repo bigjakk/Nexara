@@ -222,24 +222,24 @@ ON CONFLICT (pbs_server_id, job_type) DO UPDATE SET last_read_at = now();
 -- name: DeletePBSSnapshot :exec
 -- A snapshot a delete just removed on the PBS, taken out of what the last sync
 -- stored too, so the lists stop offering it before the next sync prunes it (a
--- second delete of it fails on the PBS). The delete names no namespace yet, so
--- it removed the root namespace's.
+-- second delete of it fails on the PBS). Only the namespace it was deleted
+-- from: another namespace may hold a snapshot of the same type, id and time.
 DELETE FROM pbs_snapshots
 WHERE pbs_server_id = sqlc.arg(pbs_server_id)
   AND datastore = sqlc.arg(datastore)
-  AND ns = ''
+  AND ns = sqlc.arg(ns)
   AND backup_type = sqlc.arg(backup_type)
   AND backup_id = sqlc.arg(backup_id)
   AND backup_time = sqlc.arg(backup_time);
 
 -- name: SetPBSGroupOwner :exec
 -- A backup group's new owner, written onto the snapshots the last sync stored
--- so the list shows it before the next sync does. The change names no
--- namespace yet, so it was the root namespace's group.
+-- so the list shows it before the next sync does: the group of one
+-- namespace, as a group is one guest's snapshots in one namespace.
 UPDATE pbs_snapshots
 SET owner = sqlc.arg(owner)
 WHERE pbs_server_id = sqlc.arg(pbs_server_id)
   AND datastore = sqlc.arg(datastore)
-  AND ns = ''
+  AND ns = sqlc.arg(ns)
   AND backup_type = sqlc.arg(backup_type)
   AND backup_id = sqlc.arg(backup_id);

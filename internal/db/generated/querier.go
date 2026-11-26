@@ -775,8 +775,8 @@ type Querier interface {
 	DeletePBSServer(ctx context.Context, id uuid.UUID) error
 	// A snapshot a delete just removed on the PBS, taken out of what the last sync
 	// stored too, so the lists stop offering it before the next sync prunes it (a
-	// second delete of it fails on the PBS). The delete names no namespace yet, so
-	// it removed the root namespace's.
+	// second delete of it fails on the PBS). Only the namespace it was deleted
+	// from: another namespace may hold a snapshot of the same type, id and time.
 	DeletePBSSnapshot(ctx context.Context, arg DeletePBSSnapshotParams) error
 	// A sync job Nexara just removed on the PBS, taken out of what the last pass
 	// stored so its table stops listing it; the "removed" trigger records it.
@@ -3470,8 +3470,8 @@ type Querier interface {
 	SetNutServerPollError(ctx context.Context, arg SetNutServerPollErrorParams) error
 	SetNutServerPolled(ctx context.Context, arg SetNutServerPolledParams) error
 	// A backup group's new owner, written onto the snapshots the last sync stored
-	// so the list shows it before the next sync does. The change names no
-	// namespace yet, so it was the root namespace's group.
+	// so the list shows it before the next sync does: the group of one
+	// namespace, as a group is one guest's snapshots in one namespace.
 	SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerParams) error
 	// A sync job Nexara just created or changed on the PBS, written as the next
 	// PBS pass will read it (config: the job as PBS answers it, read back after

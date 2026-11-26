@@ -33,6 +33,7 @@ export function DeleteSnapshotDialog({
         pbsId,
         store: snapshot.datastore,
         body: {
+          ns: snapshot.ns,
           backup_type: snapshot.backup_type,
           backup_id: snapshot.backup_id,
           backup_time: snapshot.backup_time,

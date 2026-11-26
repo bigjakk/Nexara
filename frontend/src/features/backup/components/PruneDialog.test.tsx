@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
+import { grantPermissions } from "@/test/permissions";
 import { fill, setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
 import { PruneDialog } from "./PruneDialog";
@@ -11,6 +12,7 @@ vi.mock("@/lib/api-client", async () =>
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
 
 const snap = (id: string, time: number) => ({
+  ns: "",
   backup_type: "vm",
   backup_id: id,
   backup_time: time,
@@ -18,6 +20,7 @@ const snap = (id: string, time: number) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  grantPermissions("manage:backup", "delete:backup");
   vi.mocked(apiClient.list).mockResolvedValue([
     snap("100", 1),
     snap("100", 2),
@@ -70,6 +73,25 @@ describe("PruneDialog", () => {
     expect(
       screen.queryByRole("button", { name: /^Remove/ }),
     ).not.toBeInTheDocument();
+  });
+
+  // A real prune takes delete:backup, a preview manage:backup (operator decision 4).
+  it("previews but offers no Remove without delete:backup", async () => {
+    grantPermissions("manage:backup");
+    const user = setupUser();
+    renderWithProviders(<PruneDialog pbsId="pbs-1" store="datastore01" />);
+    await user.click(screen.getByRole("button", { name: "Prune" }));
+    await screen.findByRole("option", { name: "vm/100 (2)" });
+    fill(screen.getByLabelText("Backup group"), "vm/100");
+    fill(screen.getByLabelText("Last"), "1");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Remove 1 snapshots" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText(/needs the delete:backup permission/),
+    ).toBeVisible();
   });
 
   // A preview answered after the group changed must not offer Remove: Remove

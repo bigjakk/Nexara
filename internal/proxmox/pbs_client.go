@@ -93,12 +93,13 @@ func (c *PBSClient) GetSnapshots(ctx context.Context, store, ns string) ([]PBSSn
 	return snaps, nil
 }
 
-// DeleteSnapshot deletes a specific snapshot.
-func (c *PBSClient) DeleteSnapshot(ctx context.Context, store, backupType, backupID string, backupTime int64) error {
+// DeleteSnapshot deletes a specific snapshot of namespace ns ("" the root).
+func (c *PBSClient) DeleteSnapshot(ctx context.Context, store, ns, backupType, backupID string, backupTime int64) error {
 	if store == "" {
 		return fmt.Errorf("store name is required")
 	}
 	params := url.Values{}
+	setNS(params, ns)
 	params.Set("backup-type", backupType)
 	params.Set("backup-id", backupID)
 	params.Set("backup-time", strconv.FormatInt(backupTime, 10))
@@ -182,12 +183,14 @@ func (c *PBSClient) RunVerifyJob(ctx context.Context, jobID string) (string, err
 	return upid, nil
 }
 
-// ProtectSnapshot sets or clears the protected flag on a snapshot.
-func (c *PBSClient) ProtectSnapshot(ctx context.Context, store, backupType, backupID string, backupTime int64, protect bool) error {
+// ProtectSnapshot sets or clears the protected flag on a snapshot of namespace
+// ns ("" the root).
+func (c *PBSClient) ProtectSnapshot(ctx context.Context, store, ns, backupType, backupID string, backupTime int64, protect bool) error {
 	if store == "" {
 		return fmt.Errorf("store name is required")
 	}
 	qp := url.Values{}
+	setNS(qp, ns)
 	qp.Set("backup-type", backupType)
 	qp.Set("backup-id", backupID)
 	qp.Set("backup-time", strconv.FormatInt(backupTime, 10))
@@ -203,15 +206,17 @@ func (c *PBSClient) ProtectSnapshot(ctx context.Context, store, backupType, back
 	return nil
 }
 
-// ChangeBackupOwner gives a backup group, every snapshot of one guest, to
-// another user or API token. PBS adds a snapshot to a group only for its owner,
-// or for the owner's user when the owner is a token, so a storage that signs in
-// as anyone else fails with "backup owner check failed".
-func (c *PBSClient) ChangeBackupOwner(ctx context.Context, store, backupType, backupID, newOwner string) error {
+// ChangeBackupOwner gives a backup group of namespace ns ("" the root), every
+// snapshot of one guest there, to another user or API token. PBS adds a
+// snapshot to a group only for its owner, or for the owner's user when the
+// owner is a token, so a storage that signs in as anyone else fails with
+// "backup owner check failed".
+func (c *PBSClient) ChangeBackupOwner(ctx context.Context, store, ns, backupType, backupID, newOwner string) error {
 	if store == "" {
 		return fmt.Errorf("store name is required")
 	}
 	params := url.Values{}
+	setNS(params, ns)
 	params.Set("backup-type", backupType)
 	params.Set("backup-id", backupID)
 	params.Set("new-owner", newOwner)
@@ -222,14 +227,15 @@ func (c *PBSClient) ChangeBackupOwner(ctx context.Context, store, backupType, ba
 	return nil
 }
 
-// GetSnapshotNotes returns a snapshot's whole note. The snapshot list's
-// comment field is only the note's first line, so anything that edits a note
-// must start from this.
-func (c *PBSClient) GetSnapshotNotes(ctx context.Context, store, backupType, backupID string, backupTime int64) (string, error) {
+// GetSnapshotNotes returns a snapshot's whole note, of namespace ns ("" the
+// root). The snapshot list's comment field is only the note's first line, so
+// anything that edits a note must start from this.
+func (c *PBSClient) GetSnapshotNotes(ctx context.Context, store, ns, backupType, backupID string, backupTime int64) (string, error) {
 	if store == "" {
 		return "", fmt.Errorf("store name is required")
 	}
 	qp := url.Values{}
+	setNS(qp, ns)
 	qp.Set("backup-type", backupType)
 	qp.Set("backup-id", backupID)
 	qp.Set("backup-time", strconv.FormatInt(backupTime, 10))
@@ -241,13 +247,15 @@ func (c *PBSClient) GetSnapshotNotes(ctx context.Context, store, backupType, bac
 	return notes, nil
 }
 
-// UpdateSnapshotNotes replaces a snapshot's whole note. The snapshot id and
-// the note travel in the form body, as PBS's own notes editor sends them.
-func (c *PBSClient) UpdateSnapshotNotes(ctx context.Context, store, backupType, backupID string, backupTime int64, comment string) error {
+// UpdateSnapshotNotes replaces a snapshot's whole note, of namespace ns (""
+// the root). The snapshot id and the note travel in the form body, as PBS's
+// own notes editor sends them.
+func (c *PBSClient) UpdateSnapshotNotes(ctx context.Context, store, ns, backupType, backupID string, backupTime int64, comment string) error {
 	if store == "" {
 		return fmt.Errorf("store name is required")
 	}
 	form := url.Values{}
+	setNS(form, ns)
 	form.Set("backup-type", backupType)
 	form.Set("backup-id", backupID)
 	form.Set("backup-time", strconv.FormatInt(backupTime, 10))
@@ -364,7 +372,8 @@ func (c *PBSClient) GetTaskLog(ctx context.Context, upid string) ([]PBSTaskLogEn
 	return entries, total, nil
 }
 
-// PruneDatastore runs or dry-runs a prune of ONE backup group in a datastore.
+// PruneDatastore runs or dry-runs a prune of ONE backup group in a datastore,
+// in namespace params.NS ("" the root).
 func (c *PBSClient) PruneDatastore(ctx context.Context, store string, params PBSPruneParams) ([]PBSPruneResult, error) {
 	if store == "" {
 		return nil, fmt.Errorf("store name is required")
@@ -375,6 +384,7 @@ func (c *PBSClient) PruneDatastore(ctx context.Context, store string, params PBS
 		return nil, fmt.Errorf("backup type and id are required")
 	}
 	form := url.Values{}
+	setNS(form, params.NS)
 	form.Set("backup-type", params.BackupType)
 	form.Set("backup-id", params.BackupID)
 	if params.DryRun {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
@@ -26,6 +26,7 @@ const SNAPSHOT = {
   protected: false,
   comment: "",
   owner: "",
+  ns: "",
 };
 
 // PBS groups snapshots by VMID alone: the panel asks for its own cluster's,
@@ -164,6 +165,40 @@ describe("BackupPanel", () => {
         name: "Delete backup",
       }),
     ).toBeNull();
+  });
+
+  // PBS deletes from the root namespace unless told another: a snapshot of
+  // the same name there would go instead.
+  it("deletes a snapshot in a namespace from that namespace", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      items: [{ ...SNAPSHOT, ns: "ns01" }],
+      total: 1,
+      storage_unread: false,
+    });
+    vi.mocked(apiClient.list).mockResolvedValue([]);
+    vi.mocked(apiClient.delete).mockResolvedValue({ status: "deleted" });
+    renderWithProviders(
+      <BackupPanel vmid={101} clusterId="c1" nodeName="pve-01" kind="vm" />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete backup" }),
+    );
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    await waitFor(() => {
+      expect(vi.mocked(apiClient.delete)).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/p1/datastores/datastore01/snapshots",
+        {
+          ns: "ns01",
+          backup_type: "vm",
+          backup_id: "101",
+          backup_time: 1700000000,
+        },
+      );
+    });
   });
 
   // With the cluster's storages unread, the server filters by its last reading

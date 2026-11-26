@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useChangeBackupOwner } from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { pbsGroupKey } from "../lib/pbs-namespace";
 import type { PBSSnapshot } from "../types/backup";
 
 interface ChangeOwnerDialogProps {
@@ -50,9 +51,7 @@ export function ChangeOwnerDialog({
 }: ChangeOwnerDialogProps) {
   const { t } = useTranslation("backup");
   const changeMutation = useChangeBackupOwner();
-  const settle = useSaveOutcome(
-    `${snapshot.datastore}/${snapshot.backup_type}/${snapshot.backup_id}`,
-  );
+  const settle = useSaveOutcome(pbsGroupKey(snapshot));
   const [owner, setOwner] = useState(() =>
     serverToken !== undefined && serverToken !== snapshot.owner
       ? serverToken
@@ -77,6 +76,7 @@ export function ChangeOwnerDialog({
         pbsId,
         store: snapshot.datastore,
         body: {
+          ns: snapshot.ns,
           backup_type: snapshot.backup_type,
           backup_id: snapshot.backup_id,
           owner: trimmed,

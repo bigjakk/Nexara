@@ -186,8 +186,8 @@ const restoreDeferredReason = "two checks, the second on something only the body
 	"alone: force also needs delete on the archive's guest kind (delete:vm, delete:container for a ct), " +
 	"and start_after_restore execute on it"
 
-// groupRefParams is the (type, id) pair that names one backup group, the
-// snapshots of one guest: snapshotRefParams without the time.
+// groupRefParams is the (type, id) pair, in its namespace, that names one
+// backup group, the snapshots of one guest: snapshotRefParams without the time.
 func groupRefParams() apischema.Properties {
 	props := snapshotRefParams(apischema.SourceAuto)
 	delete(props, "backup_time")
@@ -211,8 +211,12 @@ func groupRefParams() apischema.Properties {
 // source is SourceBody on every one of them, and on the DELETE route that is
 // load-bearing: ResolveSource infers QUERY for DELETE, while the handler has
 // always read these from the body — which is what the delete dialog sends.
+//
+// ns, the snapshot's namespace, is optional: omitted or empty is the root,
+// and PBS is sent it only when it names another (proxmox.setNS).
 func snapshotRefParams(source apischema.Source) apischema.Properties {
 	return apischema.Properties{
+		"ns": pbsNamespaceParam(source),
 		"backup_type": {
 			Type:        apischema.String,
 			Source:      source,
@@ -320,11 +324,14 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(withParams(snapshotRefParams(apischema.SourceAuto), apischema.Properties{
-			// optFlag, i.e. Optional with Default false — NOT optTristateBool,
-			// which has no Default: the handler sends protected=true/false
-			// either way, so omitting it has always meant "unprotect", and the
-			// Default states that rather than leaving a reader to infer it.
-			"protected": optFlag("true protects the snapshot, false releases it. Omitted releases it."),
+			// Required, as PBS requires it (admin/datastore.rs set_protection):
+			// optional with a false default, a caller that left it out
+			// unprotected the snapshot.
+			"protected": {
+				Type:        apischema.Boolean,
+				Typetext:    "<boolean>",
+				Description: "true protects the snapshot, false releases it.",
+			},
 		})),
 		Handler: h.ProtectSnapshot,
 	})
@@ -391,8 +398,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Path:   pbsBackupScope + "/datastores/:store/prune",
 		Description: "Apply a retention policy to ONE backup group of a datastore, optionally as a dry run " +
 			"that only reports what it would remove. Every keep-* count is optional and 0 means \"do not " +
-			"send this rule\"; with none sent nothing is removed. Requires manage:backup on the server's " +
-			"cluster, or the instance-wide manage:backup when it is standalone.",
+			"send this rule\"; with none sent nothing is removed. A dry run requires manage:backup on the " +
+			"server's cluster, or the instance-wide manage:backup when it is standalone; a real prune removes " +
+			"snapshots and requires delete:backup there instead, as deleting a snapshot does.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsStoreParams(pruneDatastoreParams()),
@@ -1277,6 +1285,7 @@ func pruneDatastoreParams() apischema.Properties {
 		return p
 	}
 	return apischema.Properties{
+		"ns": pbsNamespaceParam(apischema.SourceAuto),
 		"backup_type": {
 			Type:        apischema.String,
 			MinLength:   apischema.Ptr(1),
