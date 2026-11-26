@@ -1482,3 +1482,95 @@ describe("the Delete button", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+// Proxmox's own user dialogs (UserEdit.js) and list (UserView.js): an edit sends
+// groups as the whole membership, the password is the pve realm's alone, and an
+// account whose expiry has passed is not shown as enabled.
+describe("Proxmox's user dialogs and list", () => {
+  it("adds a group by sending the whole membership and nothing else", async () => {
+    mockedGet.mockResolvedValue({
+      userid: OWN,
+      enable: true,
+      groups: ["group01"],
+    });
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === USERS_URL
+          ? [{ userid: OWN, enable: true }]
+          : path === `/api/v1/clusters/${CLUSTER}/access/groups`
+            ? [{ groupid: "group01" }, { groupid: "group02" }]
+            : [],
+      ),
+    );
+    renderSection();
+
+    const edit = await openEdit();
+    await user.click(
+      await within(edit).findByRole("checkbox", { name: "group02" }),
+    );
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mockedPut.mock.calls).toStrictEqual([
+        [OWN_URL, { groups: "group01,group02" }],
+      ]);
+    });
+  });
+
+  it("offers no password for a pam account, and creates it without one", async () => {
+    const mockedPost = vi.mocked(apiClient.post).mockResolvedValue({});
+    renderSection();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Create user" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Create Proxmox user",
+    });
+    expect(within(dialog).getByLabelText("Realm")).toHaveValue("pam");
+    expect(within(dialog).queryByLabelText("Password")).toBeNull();
+    fill(within(dialog).getByLabelText("User name"), "alice");
+    await user.click(within(dialog).getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(mockedPost.mock.calls).toStrictEqual([
+        [USERS_URL, { userid: "alice@pam" }],
+      ]);
+    });
+    // The pve realm is the one whose passwords Proxmox keeps.
+    await user.click(screen.getByRole("button", { name: "Create user" }));
+    const again = await screen.findByRole("dialog", {
+      name: "Create Proxmox user",
+    });
+    fill(within(again).getByLabelText("Realm"), "pve");
+    expect(within(again).getByLabelText("Password")).toBeInTheDocument();
+  });
+
+  it("shows an account's realm, name and TFA, and one past its expiry as Expired", async () => {
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === USERS_URL
+          ? [
+              {
+                userid: OTHER,
+                enable: true,
+                expire: 1_700_000_000,
+                firstname: "Alice",
+                lastname: "Example",
+                has_keys: true,
+                "totp-locked": true,
+              },
+            ]
+          : [],
+      ),
+    );
+    renderSection();
+
+    const row = (await screen.findByText(OTHER)).closest("tr");
+    if (!row) throw new Error("the account has no row");
+    for (const cell of ["pve", "Expired", "Alice Example", "TOTP locked"]) {
+      expect(within(row).getByText(cell)).toBeInTheDocument();
+    }
+    expect(within(row).queryByText("Enabled")).toBeNull();
+  });
+});

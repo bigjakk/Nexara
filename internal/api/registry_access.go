@@ -591,7 +591,8 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	})
 }
 
-// accessCommentParam is the free-text note on a user, group, role or token.
+// accessCommentParam is the free-text note on a group or token (a user's
+// is Proxmox's own 2048, in accessUserFieldParams).
 //
 // Every one of them is a TRISTATE on the wire: the Proxmox parameter structs
 // carry *string, so omitting the key leaves the stored comment alone and sending
@@ -679,8 +680,11 @@ func updateAccessUserParams() apischema.Properties {
 			Optional: true,
 			Default:  false,
 			Typetext: "<boolean>",
+			// Proxmox declares append `requires => 'groups'` (User.pm update_user)
+			// and answers 400 without it.
+			Requires: []string{"groups"},
 			Description: "Add the listed groups to the account's membership instead of replacing it. " +
-				"Ignored when groups is omitted.",
+				"Requires groups.",
 		},
 	})
 }
@@ -701,12 +705,15 @@ func updateAccessUserParams() apischema.Properties {
 // refuses the empty string, which is the only way to clear a stored address.
 func accessUserFieldParams() apischema.Properties {
 	return apischema.Properties{
-		"comment": accessCommentParam("Free-text note. Sent empty, it clears the stored one."),
+		// User.pm's user-comment, user-firstname and user-lastname standard
+		// options: 2048 and 1024 characters, where the group and token
+		// comments carry Nexara's own 1024 (accessCommentParam).
+		"comment": optString(2048, "<string>", "Free-text note. Sent empty, it clears the stored one."),
 		"email": optString(255, "<string>",
 			"Contact address. Sent empty, it clears the stored one — which is why this is not "+
 				"validated as an e-mail address here; Proxmox rejects a malformed one."),
-		"firstname": optString(255, "<string>", "Given name. Sent empty, it clears the stored one."),
-		"lastname":  optString(255, "<string>", "Family name. Sent empty, it clears the stored one."),
+		"firstname": optString(1024, "<string>", "Given name. Sent empty, it clears the stored one."),
+		"lastname":  optString(1024, "<string>", "Family name. Sent empty, it clears the stored one."),
 		"groups": optString(4096, "<group[,group...]>",
 			"Comma-separated group membership. Replaces the stored list unless append is set; sent "+
 				"empty, it removes the account from every group."),

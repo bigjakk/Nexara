@@ -9,7 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 
@@ -54,6 +54,7 @@ import {
   type AccessCapabilities,
   type AccessTokenCreated,
   type AccessUser,
+  type CreateAccessUserInput,
   type UpdateAccessUserInput,
   useAccessTokens,
   useAccessUser,
@@ -70,7 +71,9 @@ import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
 import { isOverridable, refusedBeyondOverride } from "./selfCredentialRefusal";
 import { useInCluster, useSingleFlight } from "./accessSaves";
 import { holdFocusInDialog } from "./holdFocusInDialog";
+import { CreateUserForm, ExpireField, GroupsPicker } from "./UserForms";
 import { DateTime } from "@/components/DateTime";
+import { dateInputToEpoch, epochToDateInput } from "@/lib/format";
 
 interface Props {
   clusterId: string;
@@ -86,6 +89,32 @@ function expiryLabel(expire: number | undefined, never: string) {
       fallback={never}
     />
   );
+}
+
+/** The realm of a user id: what follows its last "@". */
+function realmOf(userid: string): string {
+  const at = userid.lastIndexOf("@");
+  return at < 0 ? "" : userid.slice(at + 1);
+}
+
+/** Whether an account has passed its expiry, as Proxmox judges it: 0 < expire < now. */
+function isExpired(user: AccessUser, nowSeconds: number): boolean {
+  return (user.expire ?? 0) > 0 && (user.expire ?? 0) < nowSeconds;
+}
+
+/**
+ * The TFA column of Proxmox's user list (Utils.js render_tfa), from what Nexara
+ * may show of it: whether the keys field is set, and the lock state.
+ */
+function tfaLabel(
+  user: AccessUser,
+  nowSeconds: number,
+  t: (key: string) => string,
+): string {
+  if (user.has_keys !== true) return t("common:no");
+  if ((user["tfa-locked-until"] ?? 0) > nowSeconds) return t("users.tfaLocked");
+  if (user["totp-locked"] === true) return t("users.tfaTotpLocked");
+  return t("common:yes");
 }
 
 function errorMessage(err: unknown, fallback: string): string {
@@ -159,9 +188,6 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
 
   const [expanded, setExpanded] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [userid, setUserid] = useState("");
-  const [comment, setComment] = useState("");
-  const [password, setPassword] = useState("");
   const [createError, setCreateError] = useState("");
 
   // Rendered in the card body — see ErrorBanner.
@@ -177,7 +203,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
   } | null>(null);
 
   const manageable = canManage("access") && capabilities.canModifyUsers;
-  const columns = manageable ? 6 : 5;
+  const columns = manageable ? 10 : 9;
 
   // Both hooks opt out of the global error toast, because what sent a save
   // shows its failure itself; these settle each save through its promise, so
@@ -189,22 +215,12 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
   const settleCreate = useSaveOutcome(createOpen);
   const settleDelete = useSaveOutcome();
 
-  const resetCreate = () => {
-    setUserid("");
-    setComment("");
-    setPassword("");
+  // The form's fields live in CreateUserForm, which the dialog mounts only
+  // while it is open, so a dismissal clears them.
+  const handleCreate = (input: CreateAccessUserInput) => {
     setCreateError("");
-  };
-
-  const handleCreate = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    setCreateError("");
-    const id = userid.trim();
-    const sent = createUserOnce({
-      userid: id,
-      ...(comment ? { comment } : {}),
-      ...(password ? { password } : {}),
-    });
+    const id = input.userid;
+    const sent = createUserOnce(input);
     if (sent === null) return;
     settleCreate(sent, {
       action: inCluster(t("users.creatingAction", { name: id })),
@@ -212,7 +228,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
       // whichever one has been opened in its place.
       onSuccess: () => {
         setCreateOpen(false);
-        resetCreate();
+        setCreateError("");
       },
       onError: (err) => {
         setCreateError(errorMessage(err, t("users.createFailed")));
@@ -250,6 +266,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
 
   const users = usersQuery.data ?? [];
   const disabledUsers = users.filter((u) => u.enable === false).length;
+  const nowSeconds = Math.floor(Date.now() / 1000);
 
   return (
     <Panel
@@ -271,7 +288,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
             open={createOpen}
             onOpenChange={(open) => {
               setCreateOpen(open);
-              if (!open) resetCreate();
+              if (!open) setCreateError("");
             }}
           >
             <DialogTrigger asChild>
@@ -280,72 +297,19 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                 {t("users.createUser")}
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-sm">
+            <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>{t("users.createTitle")}</DialogTitle>
                 <DialogDescription>
                   {t("users.createDescription")}
                 </DialogDescription>
               </DialogHeader>
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="access-userid">{t("users.userId")}</Label>
-                  <Input
-                    id="access-userid"
-                    value={userid}
-                    onChange={(e) => {
-                      setUserid(e.target.value);
-                    }}
-                    placeholder="automation@pve"
-                    required
-                  />
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    <Trans
-                      t={t}
-                      i18nKey="users.userIdHint"
-                      components={{ code: <code className="font-mono" /> }}
-                    />
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="access-comment">{t("users.comment")}</Label>
-                  <Input
-                    id="access-comment"
-                    value={comment}
-                    onChange={(e) => {
-                      setComment(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="access-password">{t("users.password")}</Label>
-                  <Input
-                    id="access-password"
-                    type="password"
-                    value={password}
-                    onChange={(e) => {
-                      setPassword(e.target.value);
-                    }}
-                    autoComplete="new-password"
-                  />
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {t("users.passwordHint")}
-                  </p>
-                </div>
-                {createError && (
-                  <p className="text-sm text-destructive">{createError}</p>
-                )}
-                <DialogFooter>
-                  <Button
-                    type="submit"
-                    disabled={!userid.trim() || createUser.isPending}
-                  >
-                    {createUser.isPending
-                      ? t("common:creating")
-                      : t("common:create")}
-                  </Button>
-                </DialogFooter>
-              </form>
+              <CreateUserForm
+                clusterId={clusterId}
+                pending={createUser.isPending}
+                error={createError}
+                onSubmit={handleCreate}
+              />
             </DialogContent>
           </Dialog>
         ) : undefined
@@ -377,7 +341,19 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
               <TableRow>
                 <TableHead className="w-8" />
                 <TableHead>{t("users.userId")}</TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {t("users.realm")}
+                </TableHead>
                 <TableHead>{t("users.state")}</TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {t("users.expire")}
+                </TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {t("users.name")}
+                </TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {t("users.tfa")}
+                </TableHead>
                 <TableHead>{t("users.groups")}</TableHead>
                 <TableHead>{t("users.comment")}</TableHead>
                 {manageable && (
@@ -415,16 +391,29 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                           title={user.userid}
                         />
                       </TableCell>
+                      <TableCell className="hidden font-mono text-[12.5px] text-muted-foreground md:table-cell">
+                        {realmOf(user.userid)}
+                      </TableCell>
                       <TableCell>
-                        <Badge
-                          variant={
-                            user.enable === false ? "secondary" : "healthy"
-                          }
-                        >
-                          {user.enable === false
-                            ? t("common:disabled")
-                            : t("common:enabled")}
-                        </Badge>
+                        {user.enable === false ? (
+                          <Badge variant="secondary">
+                            {t("common:disabled")}
+                          </Badge>
+                        ) : isExpired(user, nowSeconds) ? (
+                          <Badge variant="warning">{t("users.expired")}</Badge>
+                        ) : (
+                          <Badge variant="healthy">{t("common:enabled")}</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground md:table-cell">
+                        {expiryLabel(user.expire, t("tokens.never"))}
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground md:table-cell">
+                        {`${user.firstname ?? ""} ${user.lastname ?? ""}`.trim() ||
+                          "—"}
+                      </TableCell>
+                      <TableCell className="hidden text-muted-foreground md:table-cell">
+                        {tfaLabel(user, nowSeconds, t)}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
                         {user.groups || "—"}
@@ -1061,6 +1050,10 @@ function EditUserDialog({
   const [comment, setComment] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [enable, setEnable] = useState<boolean | null>(null);
+  const [firstname, setFirstname] = useState<string | null>(null);
+  const [lastname, setLastname] = useState<string | null>(null);
+  const [groups, setGroups] = useState<string[] | null>(null);
+  const [expire, setExpire] = useState<string | null>(null);
   const [error, setError] = useState("");
   // The edit as it was refused, so the override confirms exactly that one.
   const [conflict, setConflict] = useState<{
@@ -1071,13 +1064,27 @@ function EditUserDialog({
   const currentComment = comment ?? userQuery.data?.comment ?? "";
   const currentEmail = email ?? userQuery.data?.email ?? "";
   const currentEnable = enable ?? userQuery.data?.enable ?? true;
+  const currentFirstname = firstname ?? userQuery.data?.firstname ?? "";
+  const currentLastname = lastname ?? userQuery.data?.lastname ?? "";
+  const currentGroups = groups ?? userQuery.data?.groups ?? [];
+  // The field holds a day, so a day left as it was is not sent: that would
+  // move a stored expiry to the start of its day (as TokenEdit.js does).
+  const storedExpire = epochToDateInput(userQuery.data?.expire);
+  const currentExpire = expire ?? storedExpire;
 
   // What the PUT carries: the touched fields and nothing else. Save is held
-  // until there is at least one, so an edit is never empty.
+  // until there is at least one, so an edit is never empty. Groups go as the
+  // whole membership, as Proxmox's dialog sends them, never with append.
   const changes = {
     ...(comment !== null ? { comment } : {}),
     ...(email !== null ? { email } : {}),
     ...(enable !== null ? { enable } : {}),
+    ...(firstname !== null ? { firstname } : {}),
+    ...(lastname !== null ? { lastname } : {}),
+    ...(groups !== null ? { groups: groups.join(",") } : {}),
+    ...(expire !== null && expire !== storedExpire
+      ? { expire: dateInputToEpoch(expire) }
+      : {}),
   };
   const touched = Object.keys(changes).length > 0;
 
@@ -1136,7 +1143,7 @@ function EditUserDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("editTitle", { name: userid })}</DialogTitle>
         </DialogHeader>
@@ -1156,15 +1163,48 @@ function EditUserDialog({
                 })}
               </p>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="edit-comment">{t("users.comment")}</Label>
-              <Input
-                id="edit-comment"
-                value={currentComment}
+            <GroupsPicker
+              clusterId={clusterId}
+              value={currentGroups}
+              onChange={setGroups}
+            />
+            <ExpireField
+              id="edit-expire"
+              label={t("users.expire")}
+              value={currentExpire}
+              onChange={setExpire}
+            />
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={currentEnable}
                 onChange={(e) => {
-                  setComment(e.target.value);
+                  setEnable(e.target.checked);
                 }}
               />
+              {t("users.accountEnabled")}
+            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="edit-firstname">{t("users.firstName")}</Label>
+                <Input
+                  id="edit-firstname"
+                  value={currentFirstname}
+                  onChange={(e) => {
+                    setFirstname(e.target.value);
+                  }}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-lastname">{t("users.lastName")}</Label>
+                <Input
+                  id="edit-lastname"
+                  value={currentLastname}
+                  onChange={(e) => {
+                    setLastname(e.target.value);
+                  }}
+                />
+              </div>
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-email">{t("users.email")}</Label>
@@ -1177,23 +1217,16 @@ function EditUserDialog({
                 }}
               />
             </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={currentEnable}
+            <div className="space-y-2">
+              <Label htmlFor="edit-comment">{t("users.comment")}</Label>
+              <Input
+                id="edit-comment"
+                value={currentComment}
                 onChange={(e) => {
-                  setEnable(e.target.checked);
+                  setComment(e.target.value);
                 }}
               />
-              {t("users.accountEnabled")}
-            </label>
-            {(userQuery.data.groups?.length ?? 0) > 0 && (
-              <p className="text-xs text-muted-foreground">
-                {t("users.groupsHint", {
-                  groups: userQuery.data.groups?.join(", "),
-                })}
-              </p>
-            )}
+            </div>
             {error && <p className="text-sm text-destructive">{error}</p>}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>

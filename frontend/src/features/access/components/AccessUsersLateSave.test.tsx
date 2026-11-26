@@ -150,13 +150,15 @@ async function openCreateUser(user: UserEvent): Promise<HTMLElement> {
   return screen.findByRole("dialog", { name: "Create Proxmox user" });
 }
 
-/** The id is typed with a space either side, as a pasted one is: the request and the toast carry it trimmed. */
+/** The name is typed with a space either side, as a pasted one is: the request and the toast carry it trimmed. */
 async function createUserNamed(
   user: UserEvent,
   userid: string,
 ): Promise<HTMLElement> {
   const dialog = await openCreateUser(user);
-  await user.type(within(dialog).getByLabelText("User ID"), ` ${userid} `);
+  const [name, realm] = userid.split("@") as [string, string];
+  await user.type(within(dialog).getByLabelText("User name"), ` ${name} `);
+  await user.selectOptions(within(dialog).getByLabelText("Realm"), realm);
   await user.click(within(dialog).getByRole("button", { name: "Create" }));
   expect(
     await within(dialog).findByRole("button", { name: "Creating..." }),
@@ -178,11 +180,11 @@ describeDialogSaves([
     reopen: openCreateUser,
     draft: {
       values: (dialog) => [
-        within(dialog).getByLabelText<HTMLInputElement>("User ID").value,
+        within(dialog).getByLabelText<HTMLInputElement>("User name").value,
       ],
       left: [""],
       append: (user, dialog) =>
-        user.type(within(dialog).getByLabelText("User ID"), "x"),
+        user.type(within(dialog).getByLabelText("User name"), "x"),
     },
     silentAfter: SIGN_OUT,
   } satisfies DialogSave,

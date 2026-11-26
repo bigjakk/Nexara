@@ -582,7 +582,7 @@ an action fails with a Proxmox-side error rather than a Nexara 403.
 
 ### What You Can Manage
 
-- **Users** — `name@realm`. Deleting a user takes **every API token it owns** with it; that is Proxmox behaviour, not Nexara's
+- **Users** — `name@realm`. **Create user** follows Proxmox's Add User dialog: a user name and a **Realm**, a password (with confirmation) for the `pve` realm only, from Proxmox VE 8.3 of 8 characters at least, **Groups**, **Expire** (empty never expires), **Account enabled**, first and last name, e-mail and comment. **Edit** changes the same fields except the name and password; it sends only what you change, groups as the whole membership. The list shows each account's realm, expiry, name and TFA, and an account past its expiry as **Expired**. Deleting a user takes **every API token it owns** with it; that is Proxmox behaviour, not Nexara's
 - **API tokens** — create, regenerate and revoke; editing one is API only
 - **Groups** — so an ACL can name a set of users rather than one
 - **Roles** — built-in roles are read-only; custom ones can be created and edited

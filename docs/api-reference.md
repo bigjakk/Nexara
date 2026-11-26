@@ -1501,9 +1501,9 @@ with are never returned.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/clusters/:id/access/users` | List Proxmox users |
-| POST | `/clusters/:id/access/users` | Create a Proxmox user |
+| POST | `/clusters/:id/access/users` | Create a Proxmox user. `comment` takes up to 2048 characters and `firstname` and `lastname` up to 1024, as in Proxmox |
 | GET | `/clusters/:id/access/users/:userid` | Get a Proxmox user |
-| PUT | `/clusters/:id/access/users/:userid` | Update a Proxmox user |
+| PUT | `/clusters/:id/access/users/:userid` | Update a Proxmox user, with the create's limits. `append` requires `groups`, as Proxmox does (400 without it) |
 | DELETE | `/clusters/:id/access/users/:userid` | Delete a user with its tokens, second factors, group memberships and ACL entries. `root@pam` is refused with **409** whatever `force` says, as Proxmox's own console refuses it |
 | GET | `/clusters/:id/access/users/:userid/tokens` | List a user's API tokens |
 | GET | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Get token metadata (never the secret) |

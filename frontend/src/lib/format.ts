@@ -302,6 +302,27 @@ export function formatExactDateTime(
   return formatDateValue(value, { fallback, exact: true, auto });
 }
 
+/**
+ * A Proxmox expiry (seconds since the epoch, 0 or absent for never) as the
+ * value of an <input type="date">: the local calendar day, "" for never.
+ */
+export function epochToDateInput(epochSeconds: number | undefined): string {
+  if (epochSeconds === undefined || epochSeconds <= 0) return "";
+  return isoDate(new Date(epochSeconds * 1000));
+}
+
+/**
+ * An <input type="date"> value as a Proxmox expiry: the start of that local day
+ * in seconds since the epoch, as Proxmox's own date field submits it, and 0
+ * (never) for "" or a value that is not a day.
+ */
+export function dateInputToEpoch(value: string): number {
+  const day = DATE_ONLY.exec(value);
+  if (!day) return 0;
+  const d = new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3]));
+  return Number.isNaN(d.getTime()) ? 0 : Math.floor(d.getTime() / 1000);
+}
+
 /** The date alone under the preference ("today", "2026-03-08", "3/8/2026"). */
 export function formatDate(value: DateInput, fallback = "—"): string {
   return formatDateValue(value, { kind: "date", fallback });

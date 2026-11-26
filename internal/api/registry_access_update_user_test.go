@@ -124,6 +124,24 @@ func TestAccessUpdateUserAuditRow(t *testing.T) {
 			},
 		},
 		{
+			// Proxmox declares append `requires => 'groups'` and answers 400 without it.
+			name: "append without groups is refused before Proxmox",
+			user: "alice%40pve", body: `{"append":true,"comment":"sentinel-comment"}`,
+			want: auditWant{status: fiber.StatusBadRequest, message: []string{"append", "groups"}},
+		},
+		{
+			// Proxmox's own caps (User.pm): a comment of 2048, names of 1024.
+			name: "a comment and names as long as Proxmox takes them",
+			user: "alice%40pve", body: `{"comment":"` + strings.Repeat("c", 2048) + `","firstname":"` +
+				strings.Repeat("f", 1024) + `","lastname":"` + strings.Repeat("l", 1024) + `"}`,
+			want: auditWant{
+				status: fiber.StatusOK, method: http.MethodPut, path: pveUserPath(alice),
+				form: url.Values{"comment": {strings.Repeat("c", 2048)}, "firstname": {strings.Repeat("f", 1024)},
+					"lastname": {strings.Repeat("l", 1024)}},
+				audit: auditRow("pve_user", alice, "updated", `{"forced":false,"userid":"alice@pve"}`),
+			},
+		},
+		{
 			name: "an edit Proxmox refuses answers with an error and writes no audit row",
 			user: "alice%40pve", body: `{"comment":"sentinel-comment"}`,
 			pveStatus: http.StatusInternalServerError, pveBody: `{"data":null,"message":"no such user ('alice@pve')\n"}`,
