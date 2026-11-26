@@ -199,6 +199,18 @@ export interface CreatePoolRequest {
   application?: string;
   crush_rule_name?: string;
   pg_autoscale_mode?: string;
+  /** Also add an RBD storage of the pool's name. */
+  add_storages?: boolean;
+  pg_num_min?: number;
+  /** Bytes, or with a K/M/G/T unit. */
+  target_size?: string;
+  target_size_ratio?: number;
+}
+
+/** The cluster's default pool size and min. size; null where none is set. */
+export interface CephPoolDefaults {
+  size: number | null;
+  min_size: number | null;
 }
 
 export interface CephClusterMetric {

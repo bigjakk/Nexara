@@ -1460,6 +1460,12 @@ type CephPoolCreateParams struct {
 	Application string `json:"application,omitempty"`
 	CrushRule   string `json:"crush_rule,omitempty"`
 	PGAutoScale string `json:"pg_autoscale_mode,omitempty"`
+	// Sent only when set, as Proxmox's Create window has them: Add as Storage
+	// (an RBD storage of the pool's name), the PG minimum and the targets.
+	AddStorages     *bool    `json:"add_storages,omitempty"`
+	PGNumMin        *int     `json:"pg_num_min,omitempty"`
+	TargetSize      string   `json:"target_size,omitempty"`
+	TargetSizeRatio *float64 `json:"target_size_ratio,omitempty"`
 }
 
 // CephFS represents a CephFS filesystem from GET /nodes/{node}/ceph/fs.

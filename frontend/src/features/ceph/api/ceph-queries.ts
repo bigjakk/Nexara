@@ -12,6 +12,7 @@ import type {
   CephOSDPreflight,
   CephPool,
   CephPoolActionResponse,
+  CephPoolDefaults,
   CephPoolStatus,
   CephMon,
   CephFS,
@@ -83,6 +84,24 @@ export function useCephPoolStatus(clusterId: string, poolName: string) {
     enabled: clusterId.length > 0,
     staleTime: 0,
     gcTime: 0,
+  });
+}
+
+/**
+ * The cluster's default pool size and min. size, read as the Create dialog
+ * opens, as Proxmox's does; not retried, since the dialog has its own fallback.
+ */
+export function useCephPoolDefaults(clusterId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "pool-defaults"],
+    queryFn: () =>
+      apiClient.get<CephPoolDefaults>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/pool-defaults`,
+      ),
+    enabled: enabled && clusterId.length > 0,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
   });
 }
 

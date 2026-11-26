@@ -228,6 +228,7 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	app.Get(base+"/status", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.GetStatus))
 	app.Get(base+"/osds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListOSDs))
 	app.Get(base+"/pools", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListPools))
+	app.Get(base+"/pool-defaults", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.GetPoolDefaults))
 	app.Get(base+"/pools/:pool_name/status", withRequestParams(t, cephPoolNameMirror(t),
 		[]string{"cluster_id", "pool_name"}, h.GetPoolStatus))
 	app.Delete(base+"/pools/:pool_name", withRequestParams(t, cephPoolNameMirror(t),
@@ -558,8 +559,9 @@ func TestOSDOverrideWithFailedDispatchIsAuditedAsFailed(t *testing.T) {
 }
 
 // The pool list dropped what Proxmox's Pools grid shows besides size and PGs, the
-// type among it, and there was no read of one pool, whose status names its rule.
-// Proxmox sends an unset option as null (Pool.pm lspools, getpool).
+// type among it, and there was no read of one pool, whose status names its rule,
+// or of the cluster's pool defaults (strings, from cfg/value). Proxmox sends an
+// unset option as null (Pool.pm lspools, getpool).
 func TestCephPoolReadsPassOnWhatProxmoxSends(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewUnstartedServer(nil)
@@ -574,30 +576,32 @@ func TestCephPoolReadsPassOnWhatProxmoxSends(t *testing.T) {
 		"/api2/json/nodes/pve-01/ceph/pool/store01/status": `{"id":2,"name":"store01","size":3,"min_size":2,` +
 			`"pg_num":32,"pg_num_min":null,"pgp_num":32,"crush_rule":"replicated_rule","pg_autoscale_mode":"on",` +
 			`"target_size":null,"target_size_ratio":0.1,"noscrub":false,"nodelete":false,"fast_read":false}`,
+		"/api2/json/nodes/pve-01/ceph/cfg/value": `{"global":{"osd-pool-default-size":"3"}}`,
 	})
 	srv.Start()
 	app, clusterID := cephReadApp(t, srv.URL, []db.Node{{Name: "pve-01", Status: "online"}}, nil)
-	base := "/api/v1/clusters/" + clusterID.String() + "/ceph/pools"
+	base := "/api/v1/clusters/" + clusterID.String() + "/ceph"
 
 	for _, tt := range []struct {
 		route string
 		want  []string
 	}{
-		{"", []string{
+		{"/pools", []string{
 			`"pg_num_final":64,"crush_rule_name":"replicated_rule","target_size_ratio":0.1,` +
 				`"application_metadata":{"rbd":{}}`,
 			`"type":"erasure","crush_rule_name":"store02-data","application_metadata":{"rbd":{}}}`,
 		}},
-		{"/store01/status", []string{`{"name":"store01","id":2,"size":3,"min_size":2,"pg_num":32,` +
+		{"/pools/store01/status", []string{`{"name":"store01","id":2,"size":3,"min_size":2,"pg_num":32,` +
 			`"pgp_num":32,"crush_rule_name":"replicated_rule","pg_autoscale_mode":"on","target_size_ratio":0.1}`}},
+		{"/pool-defaults", []string{`{"size":3,"min_size":null}`}},
 	} {
 		status, body := cephCall(t, app, http.MethodGet, base+tt.route)
 		if status != http.StatusOK {
-			t.Errorf("GET pools%s = %d %s, want 200", tt.route, status, body)
+			t.Errorf("GET %s = %d %s, want 200", tt.route, status, body)
 		}
 		for _, want := range tt.want {
 			if !strings.Contains(body, want) {
-				t.Errorf("GET pools%s answered %s, want it to hold %s", tt.route, body, want)
+				t.Errorf("GET %s answered %s, want it to hold %s", tt.route, body, want)
 			}
 		}
 	}

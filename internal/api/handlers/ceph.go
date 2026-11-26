@@ -395,6 +395,26 @@ func (h *CephHandler) ListCrushRules(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, resp)
 }
 
+// cephPoolDefaultsResponse is the cluster's default pool size and min_size,
+// null where none is set.
+type cephPoolDefaultsResponse struct {
+	Size    *int `json:"size"`
+	MinSize *int `json:"min_size"`
+}
+
+// GetPoolDefaults handles GET /api/v1/clusters/:cluster_id/ceph/pool-defaults
+func (h *CephHandler) GetPoolDefaults(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	defaults, err := cephRead(h, c, clusterID, (*proxmox.Client).GetCephPoolDefaults)
+	if err != nil {
+		return err
+	}
+	return c.JSON(cephPoolDefaultsResponse{Size: defaults.Size, MinSize: defaults.MinSize})
+}
+
 // CreatePool handles POST /api/v1/clusters/:cluster_id/ceph/pools
 func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
@@ -403,6 +423,12 @@ func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	poolName := p.String("name")
+
+	var targetRatio *float64
+	if ratio, supplied := p.OptFloat("target_size_ratio"); supplied {
+		targetRatio = &ratio
+	}
+	addStorages := optBoolPtr(p.OptBool("add_storages"))
 
 	pxClient, nodeName, err := h.resolveClusterNode(c, clusterID)
 	if err != nil {
@@ -418,14 +444,27 @@ func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 		// differs from PVE's, which is crush_rule. Do not "align" it — the
 		// client translates, and the comment on that translation in
 		// client_storage.go explains why sending PVE's spelling was the bug.
-		Application: p.String("application"),
-		CrushRule:   p.String("crush_rule_name"),
-		PGAutoScale: p.String("pg_autoscale_mode"),
+		Application:     p.String("application"),
+		CrushRule:       p.String("crush_rule_name"),
+		PGAutoScale:     p.String("pg_autoscale_mode"),
+		AddStorages:     addStorages,
+		PGNumMin:        optIntPtr(p.OptInt("pg_num_min")),
+		TargetSize:      p.String("target_size"),
+		TargetSizeRatio: targetRatio,
 	})
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 
+	extra := map[string]any{
+		"size":   p.Int("size"),
+		"pg_num": p.Int("pg_num"),
+	}
+	// The pool's storage, which the dialog asks for by default, is a change to
+	// the storage configuration too.
+	if addStorages != nil {
+		extra["add_storages"] = *addStorages
+	}
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 		ClusterID:    clusterID,
 		Node:         nodeName,
@@ -435,10 +474,7 @@ func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 		Action:       "create",
 		UPID:         upid,
 		Description:  fmt.Sprintf("Create Ceph pool %s on %s", poolName, nodeName),
-		Extra: map[string]any{
-			"size":   p.Int("size"),
-			"pg_num": p.Int("pg_num"),
-		},
+		Extra:        extra,
 	})
 
 	// 202, not 201: PVE creates the pool in a background worker, so nothing is

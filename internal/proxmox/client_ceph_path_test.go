@@ -156,14 +156,19 @@ func TestCreateCephPoolSendsThePVEParameterNames(t *testing.T) {
 	})
 	defer srv.Close()
 
+	addStorages, pgNumMin, ratio := true, 8, 0.25
 	_, err := newTestClient(t, srv.URL).CreateCephPool(context.Background(), node, CephPoolCreateParams{
-		Name:        "testpool",
-		Size:        3,
-		MinSize:     2,
-		PGNum:       128,
-		Application: "rbd",
-		CrushRule:   "replicated_rule",
-		PGAutoScale: "on",
+		Name:            "testpool",
+		Size:            3,
+		MinSize:         2,
+		PGNum:           128,
+		Application:     "rbd",
+		CrushRule:       "replicated_rule",
+		PGAutoScale:     "on",
+		AddStorages:     &addStorages,
+		PGNumMin:        &pgNumMin,
+		TargetSize:      "100G",
+		TargetSizeRatio: &ratio,
 	})
 	if err != nil {
 		t.Fatalf("CreateCephPool: %v", err)
@@ -177,6 +182,10 @@ func TestCreateCephPoolSendsThePVEParameterNames(t *testing.T) {
 		"application":       "rbd",
 		"crush_rule":        "replicated_rule",
 		"pg_autoscale_mode": "on",
+		"add_storages":      "1",
+		"pg_num_min":        "8",
+		"target_size":       "100G",
+		"target_size_ratio": "0.25",
 	}
 	for k, v := range want {
 		if got := form.Get(k); got != v {

@@ -1023,6 +1023,18 @@ func (c *Client) CreateCephPool(ctx context.Context, node string, params CephPoo
 	if params.PGAutoScale != "" {
 		form.Set("pg_autoscale_mode", params.PGAutoScale)
 	}
+	if params.AddStorages != nil {
+		form.Set("add_storages", boolToPVE(*params.AddStorages))
+	}
+	if params.PGNumMin != nil {
+		form.Set("pg_num_min", strconv.Itoa(*params.PGNumMin))
+	}
+	if params.TargetSize != "" {
+		form.Set("target_size", params.TargetSize)
+	}
+	if params.TargetSizeRatio != nil {
+		form.Set("target_size_ratio", strconv.FormatFloat(*params.TargetSizeRatio, 'f', -1, 64))
+	}
 	var upid string
 	path := "/nodes/" + url.PathEscape(node) + "/ceph/pool"
 	if err := c.doPost(ctx, path, form, &upid); err != nil {

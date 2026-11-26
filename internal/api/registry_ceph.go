@@ -113,9 +113,9 @@ const cephPoolNameMaxRunes = 128
 // encoded: four UTF-8 bytes, each written as "%XX".
 const maxPercentEncodedRuneLen = 12
 
-// registerCephEndpoints declares the 19 Ceph routes served by CephHandler.
+// registerCephEndpoints declares the 20 Ceph routes served by CephHandler.
 //
-// All 19 declare a plain Check, and none is Deferred or Advisory. Two of
+// All 20 declare a plain Check, and none is Deferred or Advisory. Two of
 // them are worth saying out loud, because the hand-placed check they
 // replace did not live in the handler the route names: the five OSD
 // lifecycle routes funnel through osdMembershipAction and osdDaemonAction
@@ -144,6 +144,9 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		{"/monitors", "List the cluster's Ceph monitors.", h.ListMonitors},
 		{"/fs", "List the cluster's CephFS filesystems and the pools backing them.", h.ListFS},
 		{"/rules", "List the cluster's CRUSH rules.", h.ListCrushRules},
+		{"/pool-defaults", "Read the cluster's default pool size and min_size (osd_pool_default_size and " +
+			"osd_pool_default_min_size), null where none is set, as Proxmox's pool Create window does. The token " +
+			"needs Sys.Audit on /; Proxmox VE 8.0 has no such read.", h.GetPoolDefaults},
 	} {
 		reg.Register(Endpoint{
 			Method:      fiber.MethodGet,
@@ -303,16 +306,17 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 // createCephPoolParams is the body of POST /clusters/:cluster_id/ceph/pools.
 //
 // Three parameters are required, matching what the handler and the client
-// have always enforced: name, size and pg_num. The other four are dropped
-// by CreateCephPool when they are empty or non-positive (see
-// client_storage.go), so "" and "absent" mean the same thing to Proxmox —
-// which is why none of them carries a format that would reject "".
+// have always enforced: name, size and pg_num. The bounds are Proxmox's
+// (pve-manager PVE/API2/Ceph/Pool.pm): size 1-7, pg_num 1-32768. The rest are
+// optional, and the client sends one only when it is set; min_size and the
+// strings keep their old meaning, where 0 or "" is the same as absent.
 //
 // crush_rule_name is Nexara's own wire name and is NOT PVE's, which is
 // crush_rule; the client translates, and the comment on that translation
 // explains why sending PVE's own spelling was the bug. Renaming it here
 // to "align" would break every existing caller for no gain.
 func createCephPoolParams() apischema.Properties {
+	update := updateCephPoolParams()
 	return apischema.Properties{
 		"name": {
 			Type: apischema.String,
@@ -327,29 +331,34 @@ func createCephPoolParams() apischema.Properties {
 			Description: "Name for the new pool.",
 		},
 		"size": {
-			Type:    apischema.Integer,
-			Minimum: apischema.Ptr(1.0),
-			// Ceph's own ceiling on replicas per pool.
-			Maximum:     apischema.Ptr(255.0),
+			Type:        apischema.Integer,
+			Minimum:     apischema.Ptr(1.0),
+			Maximum:     apischema.Ptr(7.0),
 			Typetext:    "<integer>",
 			Description: "Replica count. Ceph keeps this many copies of every object.",
 		},
 		"pg_num": {
 			Type:        apischema.Integer,
 			Minimum:     apischema.Ptr(1.0),
-			Maximum:     apischema.Ptr(1048576.0),
+			Maximum:     apischema.Ptr(32768.0),
 			Typetext:    "<integer>",
 			Description: "Placement group count for the pool.",
 		},
 
-		"min_size": optCount(255,
-			"Minimum replicas that must be available for I/O to continue. Omitted or 0 leaves Ceph's default."),
+		"min_size": optCount(7,
+			"Minimum replicas that must be available for I/O to continue. Omitted or 0 leaves Proxmox's 2."),
 		"application": optString(64, "<rbd|cephfs|rgw>",
 			"Application tag for the pool. Omitted lets Proxmox choose, which is rbd for a Proxmox storage pool."),
 		"crush_rule_name": optString(128, "<rule>",
 			"CRUSH rule to place the pool's data with. Omitted uses the cluster's default rule."),
 		"pg_autoscale_mode": optString(16, "<on|off|warn>",
-			"PG autoscaler mode for the pool. Omitted leaves Ceph's default."),
+			"PG autoscaler mode for the pool. Omitted leaves Proxmox's warn; Proxmox's own dialog sends on."),
+		"add_storages": optTristateBool("Also add the pool as an RBD storage of the same name, for disk images " +
+			"and container volumes, as Proxmox's Add as Storage does. The name must then be a storage ID, and " +
+			"the token needs Datastore.Allocate on /storage."),
+		"pg_num_min":        update["pg_num_min"],
+		"target_size":       update["target_size"],
+		"target_size_ratio": update["target_size_ratio"],
 	}
 }
 

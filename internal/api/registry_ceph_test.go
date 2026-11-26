@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 19
+const cephRouteCount = 20
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -49,6 +49,7 @@ var cephLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/ceph/monitors":                "view:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/fs":                      "view:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/rules":                   "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pool-defaults":           "view:ceph",
 	"POST /api/v1/clusters/:cluster_id/ceph/pools":                  "manage:ceph",
 	"DELETE /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":     "manage:ceph",
 	"PUT /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":        "manage:ceph",
@@ -336,10 +337,9 @@ func TestCephMetricsTimeframeEnumMatchesTheTable(t *testing.T) {
 // and its three "x is required" checks used to do, plus the parameter set
 // they never closed.
 //
-// The pool dialog sends exactly three keys (name, size, pg_num) and omits
-// the other four entirely rather than sending them empty, so — unlike the
-// container create body — there is no empty-string sentinel here to
-// preserve. That is worth pinning: it is why `name` can carry a real
+// The pool dialog leaves an optional key out rather than sending it empty,
+// so — unlike the container create body — there is no empty-string sentinel
+// here to preserve. That is worth pinning: it is why `name` can carry a real
 // pattern.
 func TestCreateCephPoolBody(t *testing.T) {
 	const path = cephScope + "/pools"
@@ -352,9 +352,9 @@ func TestCreateCephPoolBody(t *testing.T) {
 		if status, env := send(t, app, jsonRequest(http.MethodPost, target, body)); status != fiber.StatusNoContent {
 			t.Fatalf("status = %d (%q), want 204", status, env.Message)
 		}
-		// The four keys the dialog omits carry no default, so the handler
-		// forwards their zero values and CreateCephPool drops them — the
-		// behaviour "" and "absent" have always shared.
+		// The optional keys carry no default, so the handler forwards their
+		// zero values and CreateCephPool drops them — the behaviour "" and
+		// "absent" have always shared.
 		for _, key := range []string{"application", "crush_rule_name", "pg_autoscale_mode"} {
 			if cap.params.Has(key) {
 				t.Errorf("%s reads as supplied, but the request did not send it", key)

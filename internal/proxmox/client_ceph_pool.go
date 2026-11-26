@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // CephPoolStatus is GET /nodes/{node}/ceph/pool/{name}/status: one pool's
@@ -98,4 +99,42 @@ func (c *Client) SetCephPool(ctx context.Context, node, pool string, params Ceph
 		return "", fmt.Errorf("set ceph pool %s on %s: %w", pool, node, err)
 	}
 	return upid, nil
+}
+
+// CephPoolDefaults is the cluster's default pool size and min_size, the two
+// keys Proxmox's pool Create window reads (ceph/Pool.js); nil where neither
+// ceph.conf nor the mon config DB sets one.
+type CephPoolDefaults struct {
+	Size    *int
+	MinSize *int
+}
+
+// GetCephPoolDefaults reads them from GET /nodes/{node}/ceph/cfg/value (PVE 8.1
+// and later; Sys.Audit on /), which answers section -> key -> value with every
+// value a string and "_" in a name read as "-" (pve-manager PVE/API2/Ceph/Cfg.pm).
+func (c *Client) GetCephPoolDefaults(ctx context.Context, node string) (CephPoolDefaults, error) {
+	if err := validateNodeName(node); err != nil {
+		return CephPoolDefaults{}, err
+	}
+	q := url.Values{}
+	q.Set("config-keys", "global:osd-pool-default-size;global:osd-pool-default-min-size")
+	var values map[string]map[string]FlexString
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/ceph/cfg/value?"+q.Encode(), &values); err != nil {
+		return CephPoolDefaults{}, fmt.Errorf("get ceph pool defaults on %s: %w", node, err)
+	}
+	global := values["global"]
+	return CephPoolDefaults{
+		Size:    configCount(global["osd-pool-default-size"]),
+		MinSize: configCount(global["osd-pool-default-min-size"]),
+	}, nil
+}
+
+// configCount is a config value as a count, or nil when it is absent or no
+// whole number.
+func configCount(v FlexString) *int {
+	n, err := strconv.Atoi(strings.TrimSpace(v.String()))
+	if err != nil {
+		return nil
+	}
+	return &n
 }
