@@ -1,14 +1,5 @@
 import { Fragment, useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  CircleAlert,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
-import { toast } from "sonner";
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
@@ -46,55 +37,33 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ApiClientError } from "@/lib/api-client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 
 import {
   type AccessCapabilities,
-  type AccessTokenCreated,
   type AccessUser,
   type CreateAccessUserInput,
   type UpdateAccessUserInput,
-  useAccessTokens,
   useAccessUser,
   useAccessUsers,
-  useCreateAccessToken,
   useCreateAccessUser,
-  useDeleteAccessToken,
   useDeleteAccessUser,
-  useUpdateAccessToken,
   useUpdateAccessUser,
 } from "../api/access-queries";
-import { TokenSecretDialog } from "./TokenSecretDialog";
+import { realmOf } from "../lib/tokens";
 import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
 import { isOverridable, refusedBeyondOverride } from "./selfCredentialRefusal";
-import { useInCluster, useSingleFlight } from "./accessSaves";
+import { errorMessage, useInCluster, useSingleFlight } from "./accessSaves";
+import { ErrorBanner } from "./ErrorBanner";
 import { holdFocusInDialog } from "./holdFocusInDialog";
+import { ExpiryLabel, UserTokens } from "./TokenList";
 import { CreateUserForm, ExpireField, GroupsPicker } from "./UserForms";
-import { DateTime } from "@/components/DateTime";
 import { dateInputToEpoch, epochToDateInput } from "@/lib/format";
 
 interface Props {
   clusterId: string;
   capabilities: AccessCapabilities;
-}
-
-/** Renders a PVE expiry timestamp; 0 or absent means "never". */
-function expiryLabel(expire: number | undefined, never: string) {
-  return (
-    <DateTime
-      value={expire === undefined ? null : expire * 1000}
-      kind="date"
-      fallback={never}
-    />
-  );
-}
-
-/** The realm of a user id: what follows its last "@". */
-function realmOf(userid: string): string {
-  const at = userid.lastIndexOf("@");
-  return at < 0 ? "" : userid.slice(at + 1);
 }
 
 /** Whether an account has passed its expiry, as Proxmox judges it: 0 < expire < now. */
@@ -115,65 +84,6 @@ function tfaLabel(
   if ((user["tfa-locked-until"] ?? 0) > nowSeconds) return t("users.tfaLocked");
   if (user["totp-locked"] === true) return t("users.tfaTotpLocked");
   return t("common:yes");
-}
-
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof ApiClientError ? err.message : fallback;
-}
-
-/**
- * How long a notice that a token's secret could not be shown stays up. Long,
- * because it is the one thing such a toast has to be read for: Proxmox shows a
- * secret once, so the operator has to regenerate the token, and after a
- * regenerate the old secret is already dead. The default of a few seconds is
- * easily missed by someone who has just navigated away from the page that would
- * have shown it. (sonner pauses a toast under the pointer, and the Toaster has
- * a close button.)
- *
- * Finite, all the same. It is about a moment: once the operator has
- * regenerated the token, or given up on it, a notice that is still there
- * misleads, and nothing takes it down but them. And it does not have to outlive
- * its session to be wrong. A sign-out and a change of user dismiss every toast
- * (stores/session-reset.ts, auth-store), and useSaveOutcome raises none for a
- * session that has ended, so this one cannot reach the next user's Toaster. But
- * that dismissal only reports a failure of sonner's and carries on, and a bound
- * keeps a notice that it did not reach from lasting for ever.
- */
-const SECRET_NOTICE_MS = 30_000;
-
-/**
- * A failure banner rendered in the section body rather than inside a dialog.
- *
- * These mutations opt out of the global error toast, so wherever their errors
- * are shown has to be visible at the moment they happen. An earlier version
- * wrote delete failures into the create-user dialog's error slot, which meant a
- * failed delete showed nothing at all — and then surfaced, misattributed, the
- * next time the operator opened the create form.
- */
-function ErrorBanner({
-  message,
-  onDismiss,
-}: {
-  message: string;
-  onDismiss: () => void;
-}) {
-  const { t } = useTranslation("access");
-  return (
-    <div className="mb-3 flex items-start justify-between gap-2 rounded-[8px] bg-destructive/[0.08] px-3.5 py-2.5">
-      <div className="flex min-w-0 items-start gap-2.5">
-        <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-        <p className="min-w-0 text-sm [overflow-wrap:anywhere]">{message}</p>
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 shrink-0"
-        onClick={onDismiss}
-      >
-        {t("users.dismiss")}
-      </Button>
-    </div>
-  );
 }
 
 export function AccessUsersSection({ clusterId, capabilities }: Props) {
@@ -406,7 +316,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                         )}
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground md:table-cell">
-                        {expiryLabel(user.expire, t("tokens.never"))}
+                        <ExpiryLabel expire={user.expire} />
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground md:table-cell">
                         {`${user.firstname ?? ""} ${user.lastname ?? ""}`.trim() ||
@@ -465,6 +375,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                             clusterId={clusterId}
                             userid={user.userid}
                             manageable={manageable}
+                            privileges={capabilities.privileges}
                           />
                         </TableCell>
                       </TableRow>
@@ -558,450 +469,6 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
         )}
       </>
     </Panel>
-  );
-}
-
-/**
- * What each token override says. Its title names the action it confirms and its
- * button is that action's verb; kept as pairs so a title and its button cannot
- * be crossed. Which request the button sends is chosen in onConfirm.
- */
-const TOKEN_OVERRIDE = {
-  revoke: {
-    title: "tokens.revokeConflictTitle",
-    actionLabel: "tokens.revokeToken",
-  },
-  regenerate: {
-    title: "tokens.regenerateConflictTitle",
-    actionLabel: "tokens.regenerateToken",
-  },
-} as const;
-
-/**
- * The API tokens belonging to one user, rendered inside its expanded row.
- *
- * Tokens are fetched lazily on expand rather than prefetched for every user:
- * each is a separate upstream call, and a cluster can have many users.
- */
-function UserTokens({
-  clusterId,
-  userid,
-  manageable,
-}: {
-  clusterId: string;
-  userid: string;
-  manageable: boolean;
-}) {
-  const { t } = useTranslation("access");
-  const tokensQuery = useAccessTokens(clusterId, userid);
-  const createToken = useCreateAccessToken(clusterId);
-  const updateToken = useUpdateAccessToken(clusterId);
-  const deleteToken = useDeleteAccessToken(clusterId);
-  const createTokenOnce = useSingleFlight(createToken.mutateAsync);
-  const updateTokenOnce = useSingleFlight(updateToken.mutateAsync);
-  const deleteTokenOnce = useSingleFlight(deleteToken.mutateAsync);
-  const inCluster = useInCluster(clusterId);
-
-  const [tokenName, setTokenName] = useState("");
-  const [tokenComment, setTokenComment] = useState("");
-  const [privsep, setPrivsep] = useState(true);
-  const [error, setError] = useState("");
-  const [minted, setMinted] = useState<AccessTokenCreated | null>(null);
-  const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
-  const [regenTarget, setRegenTarget] = useState<string | null>(null);
-  // Carries the full "user@realm!name" so the confirm matches what is shown.
-  const [selfConflict, setSelfConflict] = useState<{
-    message: string;
-    tokenid: string;
-    action: "revoke" | "regenerate";
-  } | null>(null);
-
-  // These three hooks opt out of the global error toast, so each save settles
-  // through its promise (see useSaveOutcome): a failure that comes after this
-  // row has gone — collapsed, or the page left — is toasted instead of lost.
-  // The row is the whole of what sent them, and the confirmations are held
-  // while their request is out, so there is no dialog to tell apart.
-  const settle = useSaveOutcome();
-
-  const fullTokenId = (tokenid: string) => `${userid}!${tokenid}`;
-
-  // A secret is shown once, by the dialog this row raises when the answer
-  // arrives, and Proxmox keeps no copy to show again. An answer that arrives
-  // after the row has gone has nowhere to show it, so the operator is told what
-  // became of the token instead — never the secret itself, which a toast would
-  // leave on screen for anyone who looks. (And not at all once the session has
-  // ended: useSaveOutcome stays silent then, so a secret never reaches the next
-  // user's screen.)
-  const secretNotShown = (tokenid: string, regenerated: boolean) => {
-    const token = inCluster(fullTokenId(tokenid));
-    toast.error(
-      regenerated
-        ? t("tokens.regeneratedSecretNotShown", { token })
-        : t("tokens.createdSecretNotShown", { token }),
-      { duration: SECRET_NOTICE_MS },
-    );
-  };
-
-  const handleCreate = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    setError("");
-    const name = tokenName.trim();
-    const sent = createTokenOnce({
-      userid,
-      tokenid: name,
-      privsep,
-      ...(tokenComment ? { comment: tokenComment } : {}),
-    });
-    if (sent === null) return;
-    settle(sent, {
-      action: inCluster(
-        t("tokens.creatingAction", { token: fullTokenId(name) }),
-      ),
-      onSuccess: (created) => {
-        setMinted(created);
-        setTokenName("");
-        setTokenComment("");
-        setPrivsep(true);
-      },
-      onError: (err) => {
-        setError(errorMessage(err, t("tokens.createFailed")));
-      },
-      onLateSuccess: () => {
-        secretNotShown(name, false);
-      },
-    });
-  };
-
-  const handleRevoke = (tokenid: string, force: boolean) => {
-    setError("");
-    const action = inCluster(
-      t("tokens.revokingAction", { token: fullTokenId(tokenid) }),
-    );
-    const sent = deleteTokenOnce({ userid, tokenid, force });
-    if (sent === null) return;
-    settle(sent, {
-      action,
-      lateFailure: (err) =>
-        isOverridable(err) ? refusedBeyondOverride(action) : undefined,
-      onSuccess: () => {
-        setSelfConflict(null);
-        setRevokeTarget(null);
-      },
-      onError: (err) => {
-        setRevokeTarget(null);
-        if (isOverridable(err)) {
-          setSelfConflict({
-            message: err.message,
-            tokenid,
-            action: "revoke",
-          });
-          return;
-        }
-        setSelfConflict(null);
-        setError(errorMessage(err, t("tokens.revokeFailed")));
-      },
-    });
-  };
-
-  const handleRegenerate = (tokenid: string, force: boolean) => {
-    setError("");
-    const action = inCluster(
-      t("tokens.regeneratingAction", { token: fullTokenId(tokenid) }),
-    );
-    const sent = updateTokenOnce({ userid, tokenid, regenerate: true, force });
-    if (sent === null) return;
-    settle(sent, {
-      action,
-      lateFailure: (err) =>
-        isOverridable(err) ? refusedBeyondOverride(action) : undefined,
-      onSuccess: (updated) => {
-        setSelfConflict(null);
-        setRegenTarget(null);
-        setMinted(updated);
-      },
-      onError: (err) => {
-        setRegenTarget(null);
-        if (isOverridable(err)) {
-          setSelfConflict({
-            message: err.message,
-            tokenid,
-            action: "regenerate",
-          });
-          return;
-        }
-        setSelfConflict(null);
-        setError(errorMessage(err, t("tokens.regenerateFailed")));
-      },
-      // The old secret stopped working when the new one was issued.
-      onLateSuccess: () => {
-        secretNotShown(tokenid, true);
-      },
-    });
-  };
-
-  return (
-    <div className="space-y-3">
-      <div className="text-sm font-semibold">{t("tokens.title")}</div>
-
-      {tokensQuery.isLoading ? (
-        <Skeleton className="h-12 w-full" />
-      ) : !tokensQuery.data || tokensQuery.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("tokens.none")}</p>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="pl-0">{t("tokens.token")}</TableHead>
-              <TableHead>{t("tokens.privileges")}</TableHead>
-              <TableHead>{t("tokens.expires")}</TableHead>
-              <TableHead>{t("users.comment")}</TableHead>
-              {manageable && (
-                <TableHead className="w-0 pr-0">
-                  <span className="sr-only">{t("common:actions")}</span>
-                </TableHead>
-              )}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {tokensQuery.data.map((token) => (
-              <TableRow key={token.tokenid}>
-                <TableCell className="pl-0 font-mono text-[12.5px]">
-                  {fullTokenId(token.tokenid)}
-                </TableCell>
-                <TableCell>
-                  {/* A token that carries all of its user's privileges is the
-                      one worth a second look; a separated one is the norm. */}
-                  {token.privsep ? (
-                    t("tokens.separated")
-                  ) : (
-                    <Badge variant="warning">
-                      {t("tokens.fullUserPrivileges")}
-                    </Badge>
-                  )}
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {expiryLabel(token.expire, t("tokens.never"))}
-                </TableCell>
-                <TableCell className="text-muted-foreground">
-                  {token.comment || "—"}
-                </TableCell>
-                {manageable && (
-                  <TableCell className="whitespace-nowrap py-1 pr-0 text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground"
-                      aria-label={t("tokens.regenerateLabel", {
-                        name: token.tokenid,
-                      })}
-                      onClick={() => {
-                        setRegenTarget(token.tokenid);
-                      }}
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                      aria-label={t("tokens.revokeLabel", {
-                        name: token.tokenid,
-                      })}
-                      onClick={() => {
-                        setRevokeTarget(token.tokenid);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-
-      {manageable && (
-        <form
-          onSubmit={handleCreate}
-          className="flex flex-wrap items-end gap-2 pt-1"
-        >
-          <div className="min-w-40">
-            <Label htmlFor={`token-name-${userid}`} className="text-xs">
-              {t("tokens.newTokenName")}
-            </Label>
-            <Input
-              id={`token-name-${userid}`}
-              value={tokenName}
-              onChange={(e) => {
-                setTokenName(e.target.value);
-              }}
-              placeholder="automation"
-              className="h-8"
-            />
-          </div>
-          <div className="min-w-40">
-            <Label htmlFor={`token-comment-${userid}`} className="text-xs">
-              {t("users.comment")}
-            </Label>
-            <Input
-              id={`token-comment-${userid}`}
-              value={tokenComment}
-              onChange={(e) => {
-                setTokenComment(e.target.value);
-              }}
-              className="h-8"
-            />
-          </div>
-          <label className="flex items-center gap-2 pb-1 text-xs text-muted-foreground">
-            <input
-              type="checkbox"
-              checked={privsep}
-              onChange={(e) => {
-                setPrivsep(e.target.checked);
-              }}
-            />
-            {t("tokens.privilegeSeparation")}
-          </label>
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            disabled={!tokenName.trim() || createToken.isPending}
-          >
-            {createToken.isPending
-              ? t("common:creating")
-              : t("tokens.createToken")}
-          </Button>
-        </form>
-      )}
-
-      {error && (
-        <ErrorBanner
-          message={error}
-          onDismiss={() => {
-            setError("");
-          }}
-        />
-      )}
-
-      {/* The revoke and regenerate confirmations are held open while their
-          request is in flight, for the reason the user delete's is (see
-          AccessUsersSection). */}
-      <AlertDialog
-        open={revokeTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !deleteToken.isPending) setRevokeTarget(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("tokens.revokeTitle", {
-                token: revokeTarget ? fullTokenId(revokeTarget) : "",
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("tokens.revokeDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleteToken.isPending}>
-              {t("common:cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={deleteToken.isPending}
-              onClick={(e: React.MouseEvent) => {
-                e.preventDefault();
-                if (revokeTarget) {
-                  handleRevoke(revokeTarget, false);
-                  holdFocusInDialog(e);
-                }
-              }}
-            >
-              {deleteToken.isPending
-                ? t("tokens.revoking")
-                : t("tokens.revokeToken")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog
-        open={regenTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !updateToken.isPending) setRegenTarget(null);
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t("tokens.regenerateTitle", {
-                token: regenTarget ? fullTokenId(regenTarget) : "",
-              })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("tokens.regenerateDescription")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={updateToken.isPending}>
-              {t("common:cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={updateToken.isPending}
-              onClick={(e: React.MouseEvent) => {
-                e.preventDefault();
-                if (regenTarget) {
-                  handleRegenerate(regenTarget, false);
-                  holdFocusInDialog(e);
-                }
-              }}
-            >
-              {updateToken.isPending
-                ? t("tokens.regenerating")
-                : t("tokens.regenerate")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {minted && (
-        <TokenSecretDialog
-          fullTokenId={minted["full-tokenid"]}
-          secret={minted.value}
-          onClose={() => {
-            setMinted(null);
-          }}
-        />
-      )}
-
-      {selfConflict && (
-        <SelfCredentialConfirm
-          // Likewise for another action or token: nothing typed carries over.
-          key={`${selfConflict.action}:${selfConflict.tokenid}`}
-          title={t(TOKEN_OVERRIDE[selfConflict.action].title)}
-          message={selfConflict.message}
-          // The full "user@realm!name": the dialog body names the token that
-          // way, so asking for the bare suffix would both mismatch what is on
-          // screen and reduce the confirmation to a few characters.
-          confirmValue={fullTokenId(selfConflict.tokenid)}
-          actionLabel={t(TOKEN_OVERRIDE[selfConflict.action].actionLabel)}
-          // Held while either token request is out, not only the one this
-          // override sends: the cautious hold, since either action can raise it.
-          pending={deleteToken.isPending || updateToken.isPending}
-          onCancel={() => {
-            setSelfConflict(null);
-          }}
-          onConfirm={() => {
-            if (selfConflict.action === "revoke")
-              handleRevoke(selfConflict.tokenid, true);
-            else handleRegenerate(selfConflict.tokenid, true);
-          }}
-        />
-      )}
-    </div>
   );
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 
@@ -201,10 +201,14 @@ async function expandAlice(user: UserEvent): Promise<void> {
 /** The name is typed with a space either side: the request and the toast carry it trimmed. */
 async function createNewToken(user: UserEvent): Promise<void> {
   await expandAlice(user);
-  await user.type(screen.getByLabelText("New token name"), ` ${NEW_TOKEN} `);
   await user.click(screen.getByRole("button", { name: "Create token" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: `Create API token for ${ALICE}`,
+  });
+  await user.type(within(dialog).getByLabelText("Token ID"), ` ${NEW_TOKEN} `);
+  await user.click(within(dialog).getByRole("button", { name: "Create" }));
   expect(
-    await screen.findByRole("button", { name: "Creating..." }),
+    await within(dialog).findByRole("button", { name: "Creating..." }),
   ).toBeDisabled();
 }
 
@@ -222,11 +226,12 @@ function expectSecretInNoToast(): void {
 
 const SECRET_DIALOG = { name: "API token created" };
 
-// The secret dialog is drawn from state of the row that asked for it: with the
-// row collapsed or the page left there is nothing to draw it, so what is told
-// of a secret that came too late is a toast, never the secret itself.
+// The secret dialog is drawn from state of the list that asked for it: with
+// the page left there is nothing to draw it, so what is told of a secret that
+// came too late is a toast, never the secret itself. The create dialog is held
+// open while its request is out, so the row cannot be collapsed under it.
 describe("a token create that settles", () => {
-  it("shows a failure in the row while the row is there, with no toast", async () => {
+  it("shows a failure in its dialog while the dialog is there, with no toast", async () => {
     const user = userEvent.setup();
     const held = heldOnce(mockedPost);
     renderSection();
@@ -253,20 +258,17 @@ describe("a token create that settles", () => {
     expect(mockedPost.mock.calls).toEqual([[NEW_TOKEN_URL, { privsep: true }]]);
   });
 
-  /** Sends the create, then collapses the row: its tokens, and what asked for the secret, are gone. */
-  async function createThenCollapse(user: UserEvent) {
+  /** Sends the create, then leaves the page: its tokens, and what asked for the secret, are gone. */
+  async function createThenLeave(user: UserEvent) {
     const held = heldOnce(mockedPost);
     renderSection();
     await createNewToken(user);
-    await user.click(screen.getByText(ALICE));
-    await waitFor(() => {
-      expect(screen.queryByText(FULL_TOKEN)).toBeNull();
-    });
+    cleanup();
     return held;
   }
 
-  it("tells the operator the secret could not be shown, naming the token and never giving the secret, when it succeeds after the row was collapsed", async () => {
-    const held = await createThenCollapse(userEvent.setup());
+  it("tells the operator the secret could not be shown, naming the token and never giving the secret, when it succeeds after the page was left", async () => {
+    const held = await createThenLeave(userEvent.setup());
     held.resolve(minted(FULL_NEW_TOKEN));
 
     await expectOneNotice(
@@ -275,15 +277,15 @@ describe("a token create that settles", () => {
     expectSecretInNoToast();
   });
 
-  it("toasts a failure once, naming the token, when it comes after the row was collapsed", async () => {
-    const held = await createThenCollapse(userEvent.setup());
+  it("toasts a failure once, naming the token, when it comes after the page was left", async () => {
+    const held = await createThenLeave(userEvent.setup());
     held.reject(denied());
 
     await expectOneToast(failedToast(`Creating token ${FULL_NEW_TOKEN}`));
   });
 
-  it("shows nothing, and never the secret, when it succeeds after a sign-out, with the row collapsed", async () => {
-    const held = await createThenCollapse(userEvent.setup());
+  it("shows nothing, and never the secret, when it succeeds after a sign-out, with the page left", async () => {
+    const held = await createThenLeave(userEvent.setup());
     SIGN_OUT[1]();
     held.resolve(minted(FULL_NEW_TOKEN));
 

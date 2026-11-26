@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { apiClient } from "@/lib/api-client";
+import { ApiClientError, apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import type { ClusterResponse } from "@/types/api";
 
@@ -55,4 +55,9 @@ export function useSingleFlight<V, T>(
     },
     [send],
   );
+}
+
+/** The server's words for a failure, or `fallback` for one it did not word. */
+export function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof ApiClientError ? err.message : fallback;
 }

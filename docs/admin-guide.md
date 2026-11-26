@@ -583,7 +583,7 @@ an action fails with a Proxmox-side error rather than a Nexara 403.
 ### What You Can Manage
 
 - **Users** — `name@realm`. **Create user** follows Proxmox's Add User dialog: a user name and a **Realm**, a password (with confirmation) for the `pve` realm only, from Proxmox VE 8.3 of 8 characters at least, **Groups**, **Expire** (empty never expires), **Account enabled**, first and last name, e-mail and comment. **Edit** changes the same fields except the name and password; it sends only what you change, groups as the whole membership. The list shows each account's realm, expiry, name and TFA, and an account past its expiry as **Expired**. Deleting a user takes **every API token it owns** with it; that is Proxmox behaviour, not Nexara's
-- **API tokens** — create, regenerate and revoke; editing one is API only
+- **API tokens** — **Create token** and **Edit** follow Proxmox's token dialog: Token ID, **Privilege separation** (ticked), **Expire** (empty never expires) and comment; Edit sends only what you change, and an emptied comment is kept by Proxmox VE before 9.1. **Regenerate** needs pve-manager 9.1.10 or later on every node and is disabled otherwise; delete the token and create it again instead, then grant its permissions again. From pve-access-control 9.2.1, regenerating a token, or creating or saving one without privilege separation, needs `Permissions.Modify` on `/` and `Realm.AllocateUser` on the owner's realm for Nexara's token, its own user's tokens included; the dialogs warn when it lacks them. Revoke deletes the token
 - **Groups** — so an ACL can name a set of users rather than one
 - **Roles** — built-in roles are read-only; custom ones can be created and edited
 - **ACL entries** — grant a role to a user, token or group on a path (`/vms/101`, `/storage/local`, `/` for the whole cluster), with optional propagation
@@ -606,9 +606,9 @@ user that owns it, which takes its tokens along — returns **409** with an
 explanation rather than proceeding. So does editing that user so as to
 **disable** it, give it an **expiry**, or **change its groups**: Proxmox checks
 the owning user whenever it verifies a token, and a token's permissions can come
-through that user's groups. So does editing that token (an API call; the UI
-only regenerates tokens) to give it an **expiry** (any value but 0, which means
-never) or to turn its **privilege separation on**: an expired token is refused,
+through that user's groups. So does editing that token to give it an
+**expiry** (any value but 0, which means never) or to turn its **privilege
+separation on**: an expired token is refused,
 and a separated token holds only the permissions granted to the token itself, and
 never more than its user holds, so turning separation on can only take
 permissions away.
@@ -641,12 +641,14 @@ what it confirms — "Deleting this user can cut off Nexara's access" (button
 **Delete user**), "Revoking this token can cut off Nexara's access" (**Revoke
 token**), "Regenerating this token can cut off Nexara's access" (**Regenerate
 token**) and, for an edit, "Saving this edit can cut off Nexara's access"
-(**Save anyway**). Type the user id — the full `user@realm!token` id for a
+or, of a token, "Saving this token can cut off Nexara's access" (**Save
+anyway**). Type the user id — the full `user@realm!token` id for a
 token — to enable the button. An edit sends only the fields you changed, and
 **Save anyway** re-sends exactly the edit that was refused, with
 `?force=true`; Cancel or Escape on that dialog goes back to the form with the
-edit intact. While a delete, revoke, regenerate or forced save is being sent,
-its dialog stays open and cannot be dismissed until the request settles.
+edit intact. While a delete, revoke, regenerate, token save or forced save is
+being sent, its dialog stays open and cannot be dismissed until the request
+settles.
 
 The guard is narrow on purpose — it fires only for the specific credential this
 cluster authenticates with, and only for changes that could actually break it.

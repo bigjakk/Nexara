@@ -565,6 +565,11 @@ export function useAccessPermissions(clusterId: string) {
 
 export interface AccessCapabilities {
   loading: boolean;
+  /**
+   * Nexara's own privilege map, once the probe has answered: for the warnings
+   * that name a privilege a single action needs (holdsPrivilege).
+   */
+  privileges?: AccessPermissions | undefined;
   /** Manage PVE users, groups and API tokens. */
   canModifyUsers: boolean;
   /** Create, edit and delete custom roles. */
@@ -573,6 +578,36 @@ export interface AccessCapabilities {
   canModifyACL: boolean;
   /** Manage authentication realms. Nothing but Administrator carries this. */
   canModifyRealms: boolean;
+}
+
+/**
+ * Whether a privilege map holds `priv` on `path`.
+ *
+ * The response shape is `path -> privilege -> propagate`. Key PRESENCE means
+ * the privilege is held on that path; the VALUE is only whether it also
+ * applies to child paths.
+ *
+ * So the two checks are deliberately different: on the exact path we ask
+ * whether the key exists, while on an ancestor we require the propagate flag
+ * to be true. Treating the value as "held" everywhere reported a grant made
+ * directly on /access with propagate unticked — the natural way to scope
+ * one — as absent, and disabled a section that would have worked fine.
+ */
+export function holdsPrivilege(
+  data: AccessPermissions,
+  path: string,
+  priv: string,
+): boolean {
+  if (data[path] && priv in data[path]) return true;
+
+  // Walk the ancestors, nearest first; a propagating grant covers this path.
+  const parts = path.split("/").filter(Boolean);
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const ancestor = "/" + parts.slice(0, i).join("/");
+    const normalised = ancestor === "/" ? "/" : ancestor;
+    if (data[normalised]?.[priv]) return true;
+  }
+  return Boolean(data["/"]?.[priv]);
 }
 
 /**
@@ -589,33 +624,12 @@ export interface AccessCapabilities {
 export function useAccessCapabilities(clusterId: string): AccessCapabilities {
   const { data, isLoading } = useAccessPermissions(clusterId);
 
-  /**
-   * The response shape is `path -> privilege -> propagate`. Key PRESENCE means
-   * the privilege is held on that path; the VALUE is only whether it also
-   * applies to child paths.
-   *
-   * So the two checks are deliberately different: on the exact path we ask
-   * whether the key exists, while on an ancestor we require the propagate flag
-   * to be true. Treating the value as "held" everywhere reported a grant made
-   * directly on /access with propagate unticked — the natural way to scope
-   * one — as absent, and disabled a section that would have worked fine.
-   */
-  const has = (path: string, priv: string): boolean => {
-    if (!data) return false;
-    if (data[path] && priv in data[path]) return true;
-
-    // Walk the ancestors, nearest first; a propagating grant covers this path.
-    const parts = path.split("/").filter(Boolean);
-    for (let i = parts.length - 1; i >= 0; i--) {
-      const ancestor = "/" + parts.slice(0, i).join("/");
-      const normalised = ancestor === "/" ? "/" : ancestor;
-      if (data[normalised]?.[priv]) return true;
-    }
-    return Boolean(data["/"]?.[priv]);
-  };
+  const has = (path: string, priv: string): boolean =>
+    data !== undefined && holdsPrivilege(data, path, priv);
 
   return {
     loading: isLoading,
+    privileges: data,
     canModifyUsers: has("/access", "User.Modify"),
     canModifyRoles: has("/access", "Sys.Modify"),
     canModifyACL: has("/access", "Permissions.Modify"),

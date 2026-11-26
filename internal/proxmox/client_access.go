@@ -403,6 +403,12 @@ func (c *Client) CreateAccessUserToken(ctx context.Context, userid, tokenid stri
 // UpdateAccessUserToken updates a token's metadata. When params.Regenerate is
 // set, the response carries a fresh secret and the previous one stops working
 // immediately — same one-shot handling as CreateAccessUserToken.
+//
+// Proxmox answers with the token as stored, FLAT (User.pm update_token_info
+// returns {%$token}), and adds value and full-tokenid only when it regenerated
+// the secret; the create answer nests the same fields under info. It is
+// returned in the create's shape, so a caller reads both the same way, and
+// Value is empty unless the secret was regenerated.
 func (c *Client) UpdateAccessUserToken(ctx context.Context, userid, tokenid string, params UpdateAccessTokenParams) (*AccessTokenCreated, error) {
 	if err := validateUserID(userid); err != nil {
 		return nil, err
@@ -424,12 +430,22 @@ func (c *Client) UpdateAccessUserToken(ctx context.Context, userid, tokenid stri
 		form.Set("regenerate", "1")
 	}
 
-	var updated AccessTokenCreated
+	var flat struct {
+		FullTokenID string   `json:"full-tokenid"`
+		Value       string   `json:"value"`
+		Comment     string   `json:"comment"`
+		Expire      FlexInt  `json:"expire"`
+		PrivSep     FlexBool `json:"privsep"`
+	}
 	path := "/access/users/" + url.PathEscape(userid) + "/token/" + url.PathEscape(tokenid)
-	if err := c.doPut(ctx, path, form, &updated); err != nil {
+	if err := c.doPut(ctx, path, form, &flat); err != nil {
 		return nil, fmt.Errorf("update token %s!%s: %w", userid, tokenid, err)
 	}
-	return &updated, nil
+	return &AccessTokenCreated{
+		FullTokenID: flat.FullTokenID,
+		Value:       flat.Value,
+		Info:        AccessTokenInfo{Comment: flat.Comment, Expire: flat.Expire, PrivSep: flat.PrivSep},
+	}, nil
 }
 
 // DeleteAccessUserToken revokes an API token.

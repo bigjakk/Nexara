@@ -72,6 +72,8 @@ export const PVE_FEATURES = {
   MACHINE_VIOMMU: "8.2",
   /** The vga option's clipboard (qemu-server 8.0.9, released as 8.1). */
   VGA_CLIPBOARD: "8.1",
+  /** An emptied token comment clears the stored one (libpve-access-control 9.0.4 "fix #6890", released as 9.1). */
+  TOKEN_COMMENT_CLEAR: "9.1",
 } as const;
 
 /**
@@ -154,6 +156,8 @@ export const PVE_NODE_FEATURES = {
   AGENT_SYNC_TIME_ON_RESUME: "9.2.33",
   /** "ui: qemu: tpm drive: non-raw image formats are now supported for TPM state" (qemu-server 9.0.26): 9.0.13. */
   TPM_FORMAT: "9.0.13",
+  /** A token owner's privileges, asked by libpve-access-control 9.2.1 ("api server: drop the remaining support for legacy TFA tickets, which libpve-access-control 9.2.1 no longer accepts"): 9.2.28. */
+  TOKEN_OWNER_PRIVILEGES: "9.2.28",
 } as const;
 
 /**

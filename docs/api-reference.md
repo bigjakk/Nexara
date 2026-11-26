@@ -1508,7 +1508,7 @@ with are never returned.
 | GET | `/clusters/:id/access/users/:userid/tokens` | List a user's API tokens |
 | GET | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Get token metadata (never the secret) |
 | POST | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Mint an API token — returns the secret **once** |
-| PUT | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Update a token, or regenerate its secret |
+| PUT | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Update a token, or regenerate its secret. Answers in the create's shape: `info` holds the token as stored, and `value` and `full-tokenid` are set only when it was regenerated. An empty `comment` clears the stored one from Proxmox VE 9.0.4 (pve-access-control 9.0.4); before it Proxmox keeps it |
 | DELETE | `/clusters/:id/access/users/:userid/tokens/:tokenid` | Revoke an API token |
 | GET | `/clusters/:id/access/groups` | List groups |
 | POST | `/clusters/:id/access/groups` | Create a group |

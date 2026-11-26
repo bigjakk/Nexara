@@ -772,10 +772,14 @@ func createAccessTokenParams() apischema.Properties {
 }
 
 // updateAccessTokenParams is the body of PUT .../users/:userid/tokens/:tokenid.
+//
+// An empty comment clears the stored one from pve-access-control 9.0.4 (User.pm
+// deletes an empty comment); before it, Proxmox ignored one (`if $param->{comment}`).
 func updateAccessTokenParams() apischema.Properties {
 	return apischema.Properties{
-		"comment": accessCommentParam("New note. Sent empty, it clears the stored one."),
-		"expire":  accessExpireParam("New expiry, as a Unix timestamp."),
+		"comment": accessCommentParam("New note. Sent empty, it clears the stored one from Proxmox VE 9.0.4 " +
+			"(pve-access-control 9.0.4); an older Proxmox keeps the stored note."),
+		"expire": accessExpireParam("New expiry, as a Unix timestamp."),
 		"privsep": {
 			Type:        apischema.Boolean,
 			Optional:    true,

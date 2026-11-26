@@ -185,9 +185,11 @@
     "fullUserPrivileges": "Full user privileges",
     "regenerateLabel": "Regenerate {{name}}",
     "revokeLabel": "Revoke {{name}}",
-    "newTokenName": "New token name",
     "privilegeSeparation": "Privilege separation",
     "createToken": "Create token",
+    "createTitle": "Create API token for {{user}}",
+    "tokenId": "Token ID",
+    "tokenIdInvalid": "A letter first, then at least one more letter, digit, dot, dash or underscore.",
     "revokeTitle": "Revoke {{token}}?",
     "revokeDescription": "Anything authenticating with this token loses access immediately. The secret cannot be recovered — a replacement has to be created and distributed.",
     "revokeToken": "Revoke token",
@@ -197,6 +199,10 @@
     "regenerate": "Regenerate",
     "regenerating": "Regenerating...",
     "regenerateToken": "Regenerate token",
+    "regenerateUnsupported": "Needs Proxmox VE 9.1.10 or later. Delete the token and create it again, then grant its permissions again.",
+    "ownerPrivilegesWarning": "Nexara's token needs Permissions.Modify on / and Realm.AllocateUser on {{realm}} for this.",
+    "commentKeptWarning": "Proxmox VE before 9.1 keeps the old comment.",
+    "saveConflictTitle": "Saving this token can cut off Nexara's access",
     "revokeConflictTitle": "Revoking this token can cut off Nexara's access",
     "regenerateConflictTitle": "Regenerating this token can cut off Nexara's access",
     "regeneratedSecretNotShown": "Regenerated the API token {{token}}, but its new secret could not be shown because this view was closed. The old secret no longer works, and Proxmox shows a secret only once: regenerate the token again to get a new one.",
@@ -204,8 +210,10 @@
     "creatingAction": "Creating token {{token}}",
     "revokingAction": "Revoking token {{token}}",
     "regeneratingAction": "Regenerating token {{token}}",
+    "savingAction": "Saving token {{token}}",
     "createFailed": "Failed to create token",
     "revokeFailed": "Failed to revoke token",
-    "regenerateFailed": "Failed to regenerate token"
+    "regenerateFailed": "Failed to regenerate token",
+    "saveFailed": "Failed to save token"
   }
 }

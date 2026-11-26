@@ -1574,3 +1574,59 @@ describe("Proxmox's user dialogs and list", () => {
     expect(within(row).queryByText("Enabled")).toBeNull();
   });
 });
+
+// Proxmox's token dialog (TokenEdit.js): an Edit sends what was changed and
+// nothing else, and shows no secret unless the answer carries one. Regenerate
+// needs pve-manager 9.1.10 on every node (lib/tokens.test.ts has the rule).
+describe("an API token's Edit and Regenerate", () => {
+  it("sends only a changed comment, and shows no secret for an answer without one", async () => {
+    renderSection();
+    await user.click(await screen.findByText(OWN));
+
+    await user.click(
+      await screen.findByRole("button", { name: `Edit ${TOKEN}` }),
+    );
+    const edit = await screen.findByRole("dialog", {
+      name: `Edit ${FULL_TOKEN}`,
+    });
+    fill(within(edit).getByRole("textbox", { name: "Comment" }), "edited");
+    await user.click(within(edit).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(edit).not.toBeInTheDocument();
+    });
+    expect(mockedPut.mock.calls).toStrictEqual([
+      [TOKEN_URL, { comment: "edited" }],
+    ]);
+    expect(
+      screen.queryByRole("dialog", { name: "API token created" }),
+    ).toBeNull();
+  });
+
+  it("is not offered to regenerate on a node older than 9.1.10, and says what to do", async () => {
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === USERS_URL
+          ? [{ userid: OWN, enable: true }]
+          : path === TOKENS_URL
+            ? [{ userid: OWN, tokenid: TOKEN, privsep: true }]
+            : path === `/api/v1/clusters/${CLUSTER}/nodes`
+              ? [{ name: "pve-01", pve_version: "pve-manager/9.1.9/0123" }]
+              : [],
+      ),
+    );
+    renderSection();
+    await user.click(await screen.findByText(OWN));
+
+    const regenerate = await screen.findByRole("button", {
+      name: `Regenerate ${TOKEN}`,
+    });
+    await waitFor(() => {
+      expect(regenerate).toBeDisabled();
+    });
+    expect(regenerate.parentElement).toHaveAttribute(
+      "title",
+      "Needs Proxmox VE 9.1.10 or later. Delete the token and create it again, then grant its permissions again.",
+    );
+  });
+});

@@ -308,6 +308,39 @@ func TestCreateAccessUserTokenReturnsSecretOnce(t *testing.T) {
 	}
 }
 
+// TestUpdateAccessUserTokenDecodesTheFlatAnswer: Proxmox answers a token update
+// with the token flat (User.pm update_token_info), plus value and full-tokenid
+// only on a regenerate, where the create answer nests it under info.
+func TestUpdateAccessUserTokenDecodesTheFlatAnswer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, answer, value string
+	}{
+		{"an edit", `{"comment":"ci","expire":1767225600,"privsep":1}`, ""},
+		{"a regenerate", `{"comment":"ci","expire":1767225600,"privsep":"1",` +
+			`"full-tokenid":"alice@pve!token01","value":"00000000-0000-0000-0000-000000000000"}`,
+			"00000000-0000-0000-0000-000000000000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := newTestServer(t, map[string]http.HandlerFunc{
+				"/api2/json/access/users/alice@pve/token/token01": func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"data":` + tc.answer + `}`))
+				},
+			})
+			got, err := newTestClient(t, srv.URL).UpdateAccessUserToken(context.Background(), "alice@pve", "token01",
+				UpdateAccessTokenParams{Regenerate: tc.value != ""})
+			if err != nil {
+				t.Fatalf("UpdateAccessUserToken: %v", err)
+			}
+			if got.Value != tc.value || got.Info.Comment != "ci" || int64(got.Info.Expire) != 1767225600 || !bool(got.Info.PrivSep) {
+				t.Errorf("decoded value %q, info %+v; want value %q and the token's comment, expiry and privsep", got.Value, got.Info, tc.value)
+			}
+		})
+	}
+}
+
 func TestUpdateAccessACLSendsDeleteFlag(t *testing.T) {
 	var gotForm string
 	srv := newTestServer(t, map[string]http.HandlerFunc{
