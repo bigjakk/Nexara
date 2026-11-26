@@ -4,7 +4,11 @@ import userEvent from "@testing-library/user-event";
 
 import { ClusterHATab } from "./ClusterHATab";
 import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
-import type { HAGroup, HAResource } from "@/features/ha/api/ha-queries";
+import type {
+  HAGroup,
+  HAResource,
+  HAStatusEntry,
+} from "@/features/ha/api/ha-queries";
 
 const CLUSTER = "cccccccc-0000-0000-0000-000000000003";
 
@@ -84,10 +88,17 @@ const UNMANAGED_VM = {
   template: false,
 };
 
-function serve(resources: HAResource[], groups: HAGroup[] = []) {
+function serve(
+  resources: HAResource[],
+  groups: HAGroup[] = [],
+  status: HAStatusEntry[] = [],
+) {
   listMock.mockImplementation((path: string) => {
     if (path === `/api/v1/clusters/${CLUSTER}/ha/resources`) {
       return Promise.resolve(resources);
+    }
+    if (path === `/api/v1/clusters/${CLUSTER}/ha/status`) {
+      return Promise.resolve(status);
     }
     if (path === `/api/v1/clusters/${CLUSTER}/ha/groups`) {
       return Promise.resolve(groups);
@@ -106,8 +117,9 @@ async function openResources(
   pveVersion: string,
   resources: HAResource[],
   groups: HAGroup[] = [],
+  status: HAStatusEntry[] = [],
 ) {
-  serve(resources, groups);
+  serve(resources, groups, status);
   const user = userEvent.setup();
   renderWithProviders(
     <ClusterHATab clusterId={CLUSTER} pveVersion={pveVersion} />,
@@ -123,9 +135,9 @@ function settingsCells(sid: string) {
   const row = screen.getByText(sid).closest("tr");
   if (!(row instanceof HTMLElement)) throw new Error(`no row for ${sid}`);
   const cells = within(row).getAllByRole("cell");
-  // Resource, State, Status, Group, Restart / Relocate, Failback, ...
-  const counts = cells[4];
-  const failback = cells[5];
+  // Resource, State, Node, Request state, Group, Restart / Relocate, Failback, ...
+  const counts = cells[5];
+  const failback = cells[6];
   if (!counts || !failback) throw new Error(`row for ${sid} is too short`);
   return { counts, failback };
 }
@@ -200,9 +212,56 @@ describe("ClusterHATab — HA resource settings", () => {
     await openResources(PVE9, RESOURCES);
     const row = screen.getByText("vm:104").closest("tr");
     if (!(row instanceof HTMLElement)) throw new Error("no row for vm:104");
-    // Resource, State, ... — and no select for a viewer, only the badge.
+    // Resource, State, Node, Request state, ... — and no select for a viewer,
+    // only the badge.
     expect(within(row).queryByRole("combobox")).not.toBeInTheDocument();
-    expect(within(row).getAllByRole("cell")[1]).toHaveTextContent(/^started$/);
+    expect(within(row).getAllByRole("cell")[3]).toHaveTextContent(/^started$/);
+  });
+
+  // The resources route is the raw config: the node and live state are
+  // status/current's service rows, joined by sid, with the CRM's state beside
+  // a verbose one that differs, and a dash for a resource with no row.
+  it("shows each resource's node and live state from the HA status", async () => {
+    await openResources(
+      PVE9,
+      RESOURCES,
+      [],
+      [
+        {
+          id: "service:vm:101",
+          type: "service",
+          sid: "vm:101",
+          node: "pve-02",
+          state: "migrate",
+          crm_state: "migrate",
+          status: "vm:101 (pve-02, migrate)",
+        },
+        {
+          id: "service:vm:102",
+          type: "service",
+          sid: "vm:102",
+          node: "pve-01",
+          state: "starting",
+          crm_state: "stopped",
+          status: "vm:102 (pve-01, starting)",
+        },
+      ],
+    );
+    const cells = (sid: string) => {
+      const row = screen.getByText(sid).closest("tr");
+      if (!(row instanceof HTMLElement)) throw new Error(`no row for ${sid}`);
+      return within(row).getAllByRole("cell");
+    };
+    await waitFor(() => {
+      expect(cells("vm:101")[2]).toHaveTextContent(/^pve-02$/);
+    });
+    expect(cells("vm:101")[1]).toHaveTextContent(/^migrate$/);
+    expect(cells("vm:102")[1]).toHaveTextContent(/^startingstopped$/);
+    expect(cells("vm:104")[1]).toHaveTextContent(/^—$/);
+    expect(cells("vm:104")[2]).toHaveTextContent(/^—$/);
+    expect(
+      screen.queryByRole("columnheader", { name: "Status" }),
+    ).not.toBeInTheDocument();
   });
 
   it("has no failback column or switch on PVE 8, and an edit there never sends failback", async () => {
@@ -217,8 +276,8 @@ describe("ClusterHATab — HA resource settings", () => {
     const row = screen.getByText("vm:102").closest("tr");
     if (!(row instanceof HTMLElement)) throw new Error("no row for vm:102");
     const cells = within(row).getAllByRole("cell");
-    expect(cells[4]).toHaveTextContent(/^0 \/ 1 \(default\)$/);
-    expect(cells[5]).toHaveTextContent(/^—$/);
+    expect(cells[5]).toHaveTextContent(/^0 \/ 1 \(default\)$/);
+    expect(cells[6]).toHaveTextContent(/^—$/);
 
     await user.click(
       screen.getByRole("button", { name: "Edit resource vm:102" }),

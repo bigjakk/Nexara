@@ -945,7 +945,7 @@ Proxmox VE 9.2 added a native dynamic load balancer to its Cluster Resource Sche
 
 Nexara manages Proxmox HA from each cluster's **Configure** → **High availability**.
 
-On its **Resources** sub-tab, a resource's **State** sets the HA request state. `started` and `ignored` apply at once; `stopped` and `disabled`, which shut the guest down, ask first. HA still moves a `stopped` resource to another node when its node fails, and not a `disabled` one.
+On its **Resources** sub-tab, each resource shows its live **State** and **Node** as Proxmox's HA status reports them, with the HA manager's own state beside the State when the two differ. Its **Request state** sets the HA request state. `started` and `ignored` apply at once; `stopped` and `disabled`, which shut the guest down, ask first. HA still moves a `stopped` resource to another node when its node fails, and not a `disabled` one.
 
 ### HA Rules
 

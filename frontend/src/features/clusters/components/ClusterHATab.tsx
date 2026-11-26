@@ -79,7 +79,14 @@ interface ClusterHATabProps {
   pveVersion: string;
 }
 
-function ErrorBanner({ error }: { error: Error }) {
+function ErrorBanner({
+  error,
+  prefix,
+}: {
+  error: Error;
+  /** What the failed read leaves out, said ahead of the reason. */
+  prefix?: string;
+}) {
   const message = error.message || "Failed to load data";
   const isForbidden =
     message.includes("403") ||
@@ -89,6 +96,7 @@ function ErrorBanner({ error }: { error: Error }) {
     <p className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
       <span>
+        {prefix !== undefined && `${prefix} `}
         {isForbidden
           ? "Permission denied. You may need to log out and back in for new RBAC permissions to take effect."
           : message}
@@ -392,6 +400,10 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     services: serviceEntries,
   } = categorizeStatus(statusQuery.data ?? []);
   const statusEntries = statusQuery.data ?? [];
+  // The resources route is the raw config, with no node or live state; as in
+  // Proxmox's grid, those come from status/current's service rows.
+  const serviceBySID = new Map<string, HAStatusEntry>();
+  for (const s of serviceEntries) if (s.sid) serviceBySID.set(s.sid, s);
 
   const hasRules = (rulesQuery.data ?? []).length > 0;
   // HA rules arrived with PVE 9.0 (pve-ha-manager 5.0.2; 4.0.x has no
@@ -616,6 +628,16 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
               <ErrorBanner error={resourcesQuery.error} />
             </div>
           )}
+          {/* The grid's State and Node come from the status read; a failed
+              one is said here, not left as dashes. */}
+          {statusQuery.isError && !resourcesQuery.isError && (
+            <div className="px-[18px] pb-3">
+              <ErrorBanner
+                error={statusQuery.error}
+                prefix="Couldn't read the HA status, so State and Node are unknown:"
+              />
+            </div>
+          )}
           {!resourcesQuery.isLoading &&
             !resourcesQuery.isError &&
             (resourcesQuery.data && resourcesQuery.data.length > 0 ? (
@@ -624,7 +646,8 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                   <TableRow>
                     <TableHead>Resource</TableHead>
                     <TableHead>State</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>Node</TableHead>
+                    <TableHead>Request state</TableHead>
                     <TableHead>Group</TableHead>
                     <TableHead>Restart / relocate</TableHead>
                     {resourceFailback && <TableHead>Failback</TableHead>}
@@ -655,6 +678,12 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                         />
                       </TableCell>
                       <TableCell>
+                        <LiveState service={serviceBySID.get(res.sid)} />
+                      </TableCell>
+                      <TableCell>
+                        {serviceBySID.get(res.sid)?.node ?? "—"}
+                      </TableCell>
+                      <TableCell>
                         {canManage("ha") ? (
                           <Select
                             value={res.state || HA_RESOURCE_DEFAULTS.state}
@@ -676,9 +705,6 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                         ) : (
                           statusBadge(res.state || HA_RESOURCE_DEFAULTS.state)
                         )}
-                      </TableCell>
-                      <TableCell>
-                        {res.status ? statusBadge(res.status) : "—"}
                       </TableCell>
                       <TableCell>{res.group || "—"}</TableCell>
                       <TableCell className="text-xs">
@@ -1322,6 +1348,30 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
 }
 
 // --- Resource settings ---
+
+/**
+ * A resource's live state, from its status/current service row: Proxmox's
+ * verbose state, with the CRM's own state beside it, muted, when the two
+ * differ (a "starting" the CRM still calls "stopped"). No row, as before the
+ * status loads or for a resource the CRM has not seen, is a dash.
+ */
+function LiveState({ service }: { service: HAStatusEntry | undefined }) {
+  if (!service?.state) return <>—</>;
+  const crm = service.crm_state;
+  return (
+    <>
+      {statusBadge(service.state)}
+      {crm !== undefined && crm !== "" && crm !== service.state && (
+        <span
+          className="ml-1.5 text-xs text-muted-foreground"
+          title="CRM state"
+        >
+          {crm}
+        </span>
+      )}
+    </>
+  );
+}
 
 /**
  * Marks a value as Proxmox's default rather than one the resource sets, so a
