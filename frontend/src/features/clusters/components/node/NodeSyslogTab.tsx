@@ -12,7 +12,14 @@ import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import {
+  isNodePVEAtLeast,
+  isPVEVersionKnown,
+  nodePVEVersion,
+  PVE_NODE_FEATURES,
+} from "@/lib/pve-version";
 import { useNodeSyslog } from "../../api/cluster-queries";
+import { JournalView } from "./JournalView";
 
 // Sent to the API as relative offsets (`24h`), which it resolves server-side.
 //
@@ -37,7 +44,32 @@ type SyslogTimespan = (typeof SYSLOG_TIMESPANS)[number]["value"];
 
 const SYSLOG_PAGE_SIZE = 500;
 
+/**
+ * A node's system log: Proxmox's journal view from pve-manager 9.2.4, which
+ * brought its filters (and on a node whose version is not known yet); an
+ * older node keeps the syslog reader.
+ */
 export function SyslogTab({
+  clusterId,
+  nodeName,
+  pveVersion,
+}: {
+  clusterId: string;
+  nodeName: string;
+  /** The node's own pve-manager version, as the node list carries it. */
+  pveVersion: string;
+}) {
+  const journal =
+    !isPVEVersionKnown(nodePVEVersion(pveVersion)) ||
+    isNodePVEAtLeast(pveVersion, PVE_NODE_FEATURES.JOURNAL_FILTERS);
+  return journal ? (
+    <JournalView clusterId={clusterId} nodeName={nodeName} />
+  ) : (
+    <SyslogReader clusterId={clusterId} nodeName={nodeName} />
+  );
+}
+
+function SyslogReader({
   clusterId,
   nodeName,
 }: {

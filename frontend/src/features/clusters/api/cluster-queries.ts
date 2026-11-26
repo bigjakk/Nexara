@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiFetch } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
@@ -12,6 +13,7 @@ import type {
   VMResponse,
 } from "@/types/api";
 import { useRefreshInterval } from "@/lib/refresh-interval";
+import type { JournalRecords } from "../lib/journal";
 
 export function useCluster(id: string) {
   return useQuery({
@@ -641,6 +643,58 @@ export function useServiceAction(clusterId: string, nodeName: string) {
 export interface SyslogEntryResponse {
   n: number;
   t: string;
+}
+
+/**
+ * One structured read of a node's journal (pve-manager 9.2.4), as `query` asks.
+ * Keyed outside ["clusters", …], which inventory events invalidate: a read is
+ * a page the view builds on, and is read again only when `key` changes.
+ */
+export function useNodeJournal(
+  clusterId: string,
+  nodeName: string,
+  key: readonly unknown[],
+  query: () => URLSearchParams,
+) {
+  return useQuery({
+    queryKey: ["node-journal", clusterId, nodeName, ...key],
+    queryFn: () =>
+      apiClient.get<JournalRecords>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/journal?${query()}`,
+      ),
+    enabled: clusterId.length > 0 && nodeName.length > 0,
+    // A read is a page the view keeps: it follows and pages on from it itself.
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * The further reads the journal view makes as it follows the newest lines and
+ * pages back, one at a time.
+ */
+export function useNodeJournalReader(clusterId: string, nodeName: string) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (query: URLSearchParams) =>
+      queryClient.query({
+        queryKey: [
+          "node-journal",
+          clusterId,
+          nodeName,
+          "read",
+          query.toString(),
+        ],
+        queryFn: () =>
+          apiClient.get<JournalRecords>(
+            apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/journal?${query}`,
+          ),
+        staleTime: 0,
+        gcTime: 0,
+      }),
+    [queryClient, clusterId, nodeName],
+  );
 }
 
 export function useNodeSyslog(

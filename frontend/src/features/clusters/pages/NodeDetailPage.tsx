@@ -346,7 +346,11 @@ export function NodeDetailPage() {
         {/* Syslog Tab */}
         <TabsContent value="syslog" className="mt-4">
           {online ? (
-            <SyslogTab clusterId={clusterId} nodeName={node.name} />
+            <SyslogTab
+              clusterId={clusterId}
+              nodeName={node.name}
+              pveVersion={node.pve_version}
+            />
           ) : (
             <OfflineNote>
               The system log can be read only while the node is online.

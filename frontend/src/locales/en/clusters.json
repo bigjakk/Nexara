@@ -261,6 +261,38 @@
     "zfsRules": "A name starts with a letter, and not with mirror, raidz, draid or spare, nor is it log. Disks: Mirror 2, RAID10 an even 4 or more, RAIDZ 3, RAIDZ2 4, RAIDZ3 5, dRAID its parity plus the data devices and spares.",
     "destroyDirectory": "Proxmox unmounts {{path}} and removes its mount unit. With Clean up disks it also wipes {{device}}, or its whole disk when it is that disk's only partition, and everything on it is lost."
   },
+  "journalView": {
+    "title": "System log",
+    "loading": "Loading logs…",
+    "mode": "Mode",
+    "live": "Live",
+    "span": "Time span",
+    "since": "Since",
+    "until": "Until",
+    "update": "Update",
+    "priority": "Minimum priority",
+    "priorities": {
+      "all": "All",
+      "0": "Emergency",
+      "1": "Alert",
+      "2": "Critical",
+      "3": "Error",
+      "4": "Warning",
+      "5": "Notice",
+      "6": "Informational"
+    },
+    "unit": "Unit",
+    "all": "All",
+    "identifier": "Identifier",
+    "identifierHint": "e.g. pve* or postfix/*",
+    "kernel": "Kernel only",
+    "reset": "Reset",
+    "older": "Load older entries",
+    "olderFailed": "Could not read the older entries.",
+    "trimmed": "Only the newest {{max}} lines are kept.",
+    "subject": "this node's system log",
+    "empty": "Nothing logged."
+  },
   "clusterOptionsTabActions": {
     "savingTheDatacenterOptions": "Saving the datacenter options"
   },
