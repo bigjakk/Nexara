@@ -1133,6 +1133,28 @@ describe("AddPCIDialog", () => {
   });
 });
 
+// 09.11: Add NIC had no MAC, Multiqueue or Disconnect.
+describe("AddNICDialog", () => {
+  it("adds a NIC with its MAC, Multiqueue and Disconnect", async () => {
+    const user = userEvent.setup();
+    const { onAdd } = mount({});
+    const dialog = await openDialog(user, /network device/i);
+
+    await user.type(
+      within(dialog).getByLabelText("MAC address"),
+      "02:00:00:00:00:92",
+    );
+    await user.type(within(dialog).getByLabelText("Multiqueue"), "4");
+    await user.click(within(dialog).getByLabelText("Disconnect"));
+    await user.click(await button(dialog, "Add"));
+
+    expect(onAdd).toHaveBeenCalledWith(
+      "net0",
+      "virtio=02:00:00:00:00:92,bridge=vmbr0,firewall=1,queues=4,link_down=1",
+    );
+  });
+});
+
 describe("AddCloudInitDialog", () => {
   it("refuses to overwrite a used slot when IDE 2, IDE 0, SCSI 1 and SATA 0 are all taken", async () => {
     const { user } = {

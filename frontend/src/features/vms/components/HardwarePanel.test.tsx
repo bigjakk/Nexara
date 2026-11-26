@@ -774,6 +774,30 @@ describe("HardwarePanel dirty check", () => {
     ]);
   });
 
+  // 09.11: the MAC was read-only. An edit rewrites it where it is stored,
+  // keeping trunks and the rest; one Proxmox refuses (multicast) holds Save.
+  it("replaces a NIC's MAC in place, keeping its trunks, and holds Save on a multicast one", async () => {
+    const save = await renderPanel(nicVM());
+    const mac = control(nicCard("net0"), "MAC address");
+
+    fill(mac, "03:00:00:00:00:91");
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/Save is held/)).toBeInTheDocument();
+
+    fill(mac, "02:00:00:00:00:91");
+    expect(await saveAndGetFields(save)).toEqual([
+      [
+        CONFIG_URL,
+        {
+          fields: {
+            digest: DIGEST,
+            net0: NET0.replace(MAC0, "02:00:00:00:00:91"),
+          },
+        },
+      ],
+    ]);
+  });
+
   // 09.10: the disk editor takes Proxmox's options through lib/drive-options,
   // so a key it has no control for (serial=) is kept as stored.
   it("sends a read limit on a disk, keeping its serial", async () => {

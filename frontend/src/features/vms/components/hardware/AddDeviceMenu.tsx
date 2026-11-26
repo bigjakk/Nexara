@@ -88,6 +88,7 @@ import type { VMConfig } from "../../types/vm";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
+import { checkInteger, checkMacAddress } from "@/lib/field-checks";
 import { useTranslation } from "react-i18next";
 import i18n from "@/lib/i18n";
 
@@ -384,22 +385,29 @@ function AddNICDialog({
   const [vlan, setVlan] = useState("");
   const [rate, setRate] = useState("");
   const [mtu, setMtu] = useState("");
+  // Empty is auto: Proxmox generates one (parse_net).
+  const [mac, setMac] = useState("");
+  const [queues, setQueues] = useState("");
+  const [linkDown, setLinkDown] = useState(false);
 
   const idx = findNextIndex(config, "net", 31);
-  const canAdd = idx >= 0 && bridge.length > 0;
+  const macCheck = checkMacAddress(mac);
+  // queues, as $net_fmt takes it: an integer from 0 to 64.
+  const queuesCheck = checkInteger(queues, 0, 64);
+  const canAdd = idx >= 0 && bridge.length > 0 && macCheck.ok && queuesCheck.ok;
 
   function handleAdd() {
     if (!canAdd) return;
     const val = buildNet({
       model,
-      mac: "",
+      mac: macCheck.value,
       bridge,
       firewall,
       vlanTag: vlan,
       rateLimit: rate,
       mtu,
-      multiqueue: "",
-      linkDown: false,
+      multiqueue: queues.trim(),
+      linkDown,
     });
     onAdd(`net${String(idx)}`, val);
     onClose();
@@ -494,6 +502,43 @@ function AddNICDialog({
                 placeholder={t("addDeviceMenu.default")}
               />
             </div>
+            <div className="space-y-1">
+              <Label htmlFor="add-nic-queues" className="text-xs">
+                {t("addDeviceMenu.multiqueue")}
+              </Label>
+              <Input
+                id="add-nic-queues"
+                type="number"
+                min={0}
+                max={64}
+                value={queues}
+                onChange={(e) => {
+                  setQueues(e.target.value);
+                }}
+                aria-invalid={!queuesCheck.ok}
+              />
+              {!queuesCheck.ok && (
+                <p className="text-xs text-destructive">{queuesCheck.error}</p>
+              )}
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor="add-nic-mac" className="text-xs">
+                {t("addDeviceMenu.macAddress")}
+              </Label>
+              <Input
+                id="add-nic-mac"
+                className="font-mono"
+                value={mac}
+                onChange={(e) => {
+                  setMac(e.target.value);
+                }}
+                placeholder="auto"
+                aria-invalid={!macCheck.ok}
+              />
+              {!macCheck.ok && (
+                <p className="text-xs text-destructive">{macCheck.error}</p>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-1.5">
@@ -506,6 +551,21 @@ function AddNICDialog({
               />
               <Label htmlFor="add-nic-fw" className="cursor-pointer text-xs">
                 {t("addDeviceMenu.firewall")}
+              </Label>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Checkbox
+                id="add-nic-linkdown"
+                checked={linkDown}
+                onCheckedChange={(v) => {
+                  setLinkDown(v === true);
+                }}
+              />
+              <Label
+                htmlFor="add-nic-linkdown"
+                className="cursor-pointer text-xs"
+              >
+                {t("addDeviceMenu.disconnect")}
               </Label>
             </div>
           </div>

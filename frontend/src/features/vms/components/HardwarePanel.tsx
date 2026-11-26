@@ -160,6 +160,7 @@ import type {
 import type { VMConfig } from "../types/vm";
 import { describeError } from "@/lib/api-error";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { checkInteger, checkMacAddress } from "@/lib/field-checks";
 import i18n from "@/lib/i18n";
 
 const DISK_KEY_RE = /^(scsi|ide|sata|virtio|efidisk|tpmstate|unused)\d+$/;
@@ -325,12 +326,26 @@ function isStaleDigest(message: string): boolean {
 }
 
 /**
- * One NIC's state: every field parseNet reads, queues= included though it
- * has no control here. Save rebuilds each NIC on its stored value (buildNet):
- * an untouched NIC is not sent, and an edited one keeps every option this
- * panel does not edit exactly as stored.
+ * One NIC's state: every field parseNet reads. Save rebuilds each NIC on its
+ * stored value (buildNet): an untouched NIC is not sent, and an edited one
+ * keeps every option this panel does not edit exactly as stored.
  */
 type NICEdit = ParsedNet;
+
+/** Multiqueue as $net_fmt takes it: queues, an integer from 0 to 64. */
+function checkQueues(text: string) {
+  return checkInteger(text, 0, 64);
+}
+
+/** A NIC as Save writes it: the MAC as its check reads it, trimmed. */
+function savedNic(nic: NICEdit): NICEdit {
+  const mac = checkMacAddress(nic.mac);
+  return {
+    ...nic,
+    mac: mac.ok ? mac.value : nic.mac,
+    multiqueue: nic.multiqueue.trim(),
+  };
+}
 
 /**
  * A <select> whose configured value may not be in the option list — an
@@ -733,6 +748,18 @@ function HardwarePanelBody({
     }
     return nics;
   }, [original]);
+  // A MAC or Multiqueue typed that Proxmox refuses (pve_verify_mac_addr:
+  // unicast, with colons; queues 0-64) holds Save, as Proxmox would refuse
+  // the whole write.
+  const nicInvalid = Object.entries(nicEdits).some(([key, nic]) => {
+    if (deviceRemovals.has(key)) return false;
+    const stored = storedNics[key];
+    return (
+      (nic.mac !== (stored?.mac ?? "") && !checkMacAddress(nic.mac).ok) ||
+      (nic.multiqueue !== (stored?.multiqueue ?? "") &&
+        !checkQueues(nic.multiqueue).ok)
+    );
+  });
   const storedVgaType = useMemo(
     () => parseVGA(str(original?.["vga"] ?? "")).type,
     [original],
@@ -1164,6 +1191,28 @@ function HardwarePanelBody({
 
   const isRunning = vmStatus.toLowerCase() === "running";
 
+  /** Under a NIC's MAC: why Proxmox refuses it, or what changing it does. */
+  function macNote(key: string, nic: NICEdit) {
+    if (nic.mac === (storedNics[key]?.mac ?? "")) return null;
+    const check = checkMacAddress(nic.mac);
+    return check.ok ? (
+      <p className="mt-1 text-[12.5px] text-amber-700 dark:text-amber-400">
+        {t("hardwarePanel.macChanged")}
+      </p>
+    ) : (
+      <p className="mt-1 text-[12.5px] text-destructive">{check.error}</p>
+    );
+  }
+
+  /** Under a NIC's Multiqueue: why Proxmox refuses it. */
+  function queuesNote(key: string, nic: NICEdit) {
+    if (nic.multiqueue === (storedNics[key]?.multiqueue ?? "")) return null;
+    const check = checkQueues(nic.multiqueue);
+    return check.ok ? null : (
+      <p className="mt-1 text-[12.5px] text-destructive">{check.error}</p>
+    );
+  }
+
   function updateNicEdit(key: string, partial: Partial<NICEdit>) {
     setNicEdits((prev) => ({
       ...prev,
@@ -1215,7 +1264,7 @@ function HardwarePanelBody({
   }
 
   function handleSave() {
-    if (!original || memoryMissing || limitsInvalid) return;
+    if (!original || memoryMissing || nicInvalid || limitsInvalid) return;
     setResizeErrors([]);
     const fields: Record<string, string> = {};
     const deleteFields: string[] = [];
@@ -1342,7 +1391,7 @@ function HardwarePanelBody({
     for (const [nicKey, nic] of Object.entries(nicEdits)) {
       if (deviceRemovals.has(nicKey)) continue;
       const origVal = str(original[nicKey] ?? "");
-      const newVal = buildNet(nic, origVal);
+      const newVal = buildNet(savedNic(nic), origVal);
       if (newVal !== origVal) fields[nicKey] = newVal;
     }
 
@@ -1694,7 +1743,7 @@ function HardwarePanelBody({
     // Multi-NIC changes, compared as handleSave compares them
     for (const [nicKey, nic] of Object.entries(nicEdits)) {
       const origNic = str(original[nicKey] ?? "");
-      if (buildNet(nic, origNic) !== origNic) return true;
+      if (buildNet(savedNic(nic), origNic) !== origNic) return true;
     }
     // Generic device changes
     if (Object.keys(pendingDeviceAdds).length > 0) return true;
@@ -2828,7 +2877,7 @@ function HardwarePanelBody({
                   );
                 }
                 const stored = str(original?.[nicKey] ?? "");
-                const edited = buildNet(nic, stored) !== stored;
+                const edited = buildNet(savedNic(nic), stored) !== stored;
                 return (
                   <DeviceRow
                     key={nicKey}
@@ -2909,6 +2958,20 @@ function HardwarePanelBody({
                               ))}
                             </select>
                           </Field>
+                          <Field
+                            label={t("hardwarePanel.macAddress")}
+                            className="col-span-2"
+                            note={macNote(nicKey, nic)}
+                          >
+                            <Input
+                              value={nic.mac}
+                              onChange={(e) => {
+                                updateNicEdit(nicKey, { mac: e.target.value });
+                              }}
+                              placeholder="auto"
+                              className={cn(fieldInputClass, "font-mono")}
+                            />
+                          </Field>
                           <Field label={t("hardwarePanel.bridge")}>
                             {bridgeNames.length > 0 ? (
                               <select
@@ -2985,6 +3048,23 @@ function HardwarePanelBody({
                                 });
                               }}
                               placeholder={t("hardwarePanel.unlimited")}
+                              className={fieldInputClass}
+                            />
+                          </Field>
+                          <Field
+                            label={t("hardwarePanel.multiqueue")}
+                            note={queuesNote(nicKey, nic)}
+                          >
+                            <Input
+                              type="number"
+                              min={0}
+                              max={64}
+                              value={nic.multiqueue}
+                              onChange={(e) => {
+                                updateNicEdit(nicKey, {
+                                  multiqueue: e.target.value,
+                                });
+                              }}
                               className={fieldInputClass}
                             />
                           </Field>
@@ -4195,6 +4275,7 @@ function HardwarePanelBody({
         disabled={
           !hasChanges ||
           memoryMissing ||
+          nicInvalid ||
           limitsInvalid ||
           setConfigMutation.isPending
         }
@@ -4250,6 +4331,11 @@ function HardwarePanelBody({
         {memoryMissing && (
           <span className="text-destructive">
             {t("hardwarePanel.memoryIsEmptySoSave")}
+          </span>
+        )}
+        {nicInvalid && (
+          <span className="text-destructive">
+            {t("hardwarePanel.nicInvalidSoSave")}
           </span>
         )}
       </SaveBar>

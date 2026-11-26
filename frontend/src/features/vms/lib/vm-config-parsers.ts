@@ -123,7 +123,7 @@ export interface ParsedNet {
   vlanTag: string;
   rateLimit: string;
   mtu: string;
-  /** queues=. The Hardware panel has no control for it. */
+  /** queues=: virtio-net multiqueue, 1-64 in Proxmox's editor. */
   multiqueue: string;
   linkDown: boolean;
 }
