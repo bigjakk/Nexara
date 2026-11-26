@@ -394,7 +394,7 @@ All four are under the cluster's **Configure** tab.
 
 **Options** (`manage:cluster`). **Notes**; **General**, whose **Datacenter options** include the migration network, fencing, the HA **Shutdown policy**, [CRS](#native-crs-coexistence-proxmox-ve-92), **Bandwidth limits** and the **Next VMID range**, saved with **Save changes**; **Tags**; and **Cluster info**.
 
-**Metric servers** (`manage:cluster`). **Add server** points Proxmox at an external metrics server by ID, Type, Server and Port. There is no edit, and an InfluxDB v2 server, which needs a token and a bucket, can be added only through the API.
+**Metric servers** (`manage:cluster`). **Add server** points Proxmox at an external metrics server, with the fields of Proxmox's own editor: InfluxDB over UDP, or over HTTP or HTTPS with InfluxDB 2's organization, bucket and token; Graphite over UDP or TCP. A row's **Edit** changes everything but the name and type. The token is never shown, and left blank the stored one stays. The **Enabled** box in a row turns sending on and off. Proxmox tests the connection to an enabled server when it is saved, and saves nothing if that fails: save it disabled to keep the settings.
 
 ---
 

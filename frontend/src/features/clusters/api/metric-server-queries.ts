@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
+import { defaultMetricServerPort } from "../lib/metric-server-form";
 
 export interface MetricServerConfig {
   id: string;
@@ -9,9 +11,15 @@ export interface MetricServerConfig {
   port: number;
   disable?: number;
   proto?: string;
+  path?: string;
+  mtu?: number;
+  timeout?: number;
   influxdbproto?: string;
   organization?: string;
   bucket?: string;
+  "api-path-prefix"?: string;
+  "max-body-size"?: number;
+  "verify-certificate"?: number;
   [key: string]: unknown;
 }
 
@@ -26,16 +34,30 @@ export function useMetricServers(clusterId: string) {
   });
 }
 
+/**
+ * One server's whole configuration, the token blanked, for its Edit dialog.
+ * Read afresh on every open (staleTime 0): every save sends server and port,
+ * so a copy kept from an earlier open would write back a host changed since.
+ */
+export function useMetricServer(clusterId: string, id: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "metric-servers", id],
+    queryFn: () =>
+      apiClient.get<MetricServerConfig>(
+        apiPath`/api/v1/clusters/${clusterId}/metric-servers/${id}`,
+      ),
+    enabled: clusterId.length > 0 && id.length > 0,
+    staleTime: 0,
+  });
+}
+
+// The metric server dialog shows a failure itself, and settles each save
+// through useSaveOutcome, which toasts one that lands after it closed.
 export function useCreateMetricServer(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: {
-      id: string;
-      type: string;
-      server: string;
-      port: number;
-      [key: string]: unknown;
-    }) =>
+    ...errorsHandledLocally,
+    mutationFn: (data: Record<string, string | number>) =>
       apiClient.post(
         apiPath`/api/v1/clusters/${clusterId}/metric-servers`,
         data,
@@ -51,12 +73,45 @@ export function useCreateMetricServer(clusterId: string) {
 export function useUpdateMetricServer(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...data }: { id: string; [key: string]: unknown }) =>
+    ...errorsHandledLocally,
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: string;
+      body: Record<string, string | number>;
+    }) =>
       apiClient.put(
         apiPath`/api/v1/clusters/${clusterId}/metric-servers/${id}`,
-        data,
+        body,
       ),
     onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: ["clusters", clusterId, "metric-servers"],
+      });
+    },
+  });
+}
+
+/**
+ * The Enabled toggle of a row. Proxmox requires server and port on every
+ * update, so they are read again just before it, rather than taken from a list
+ * that may be older than an edit made since. A failure is the app's toast: the
+ * row has nothing open to show it in.
+ */
+export function useSetMetricServerEnabled(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
+      const path = apiPath`/api/v1/clusters/${clusterId}/metric-servers/${id}`;
+      const now = await apiClient.get<MetricServerConfig>(path);
+      return apiClient.put(path, {
+        server: now.server,
+        port: now.port || defaultMetricServerPort(now.type),
+        ...(enabled ? { delete: "disable" } : { disable: 1 }),
+      });
+    },
+    onSettled: () => {
       void qc.invalidateQueries({
         queryKey: ["clusters", clusterId, "metric-servers"],
       });

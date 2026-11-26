@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ClusterMetricServersTab } from "./ClusterMetricServersTab";
+import { createAppQueryClient } from "@/test/app-query-client";
 import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
 import type { MetricServerConfig } from "../api/metric-server-queries";
 
@@ -27,6 +28,28 @@ const SERVERS: MetricServerConfig[] = [
 
 /** Every request other than a GET, as "METHOD path". */
 let writes: string[] = [];
+/** The body of each of those, in the same order. */
+let bodies: unknown[] = [];
+/** One server's read, by its path, as the API answers it. */
+const READS: Record<string, MetricServerConfig> = {
+  [`${SERVERS_PATH}/influx01`]: {
+    id: "",
+    type: "influxdb",
+    server: "192.0.2.10",
+    port: 8089,
+    influxdbproto: "https",
+    bucket: "bucket01",
+  },
+  // Moved since the list was read.
+  [`${SERVERS_PATH}/graphite01`]: {
+    id: "",
+    type: "graphite",
+    server: "192.0.2.21",
+    port: 2003,
+  },
+};
+/** What a write is answered with, when not a success. */
+let refusal: Response | null = null;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -37,6 +60,8 @@ function json(status: number, body: unknown): Response {
 
 beforeEach(() => {
   writes = [];
+  bodies = [];
+  refusal = null;
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -52,8 +77,13 @@ beforeEach(() => {
       const method = init?.method ?? "GET";
       if (method !== "GET") {
         writes.push(`${method} ${url}`);
-        return Promise.resolve(json(200, { status: "ok" }));
+        bodies.push(
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        );
+        return Promise.resolve(refusal ?? json(200, { status: "ok" }));
       }
+      const read = READS[url];
+      if (read) return Promise.resolve(json(200, read));
       const items = url === SERVERS_PATH ? SERVERS : [];
       return Promise.resolve(json(200, { items, total: items.length }));
     }),
@@ -124,5 +154,103 @@ describe("ClusterMetricServersTab — deleting a server", () => {
     );
     expect(dialog).not.toHaveTextContent("stops sending");
     expect(writes).toEqual([]);
+  });
+});
+
+describe("ClusterMetricServersTab — editing a server", () => {
+  function renderTab() {
+    renderWithProviders(<ClusterMetricServersTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    return userEvent.setup();
+  }
+
+  // On the app's own cache times: a reopened Edit reads the server again, or
+  // its save, which always sends the host, writes back one changed since.
+  it("reads the server afresh when Edit is opened again", async () => {
+    const path = `${SERVERS_PATH}/influx01`;
+    const first = READS[path] as MetricServerConfig;
+    renderWithProviders(<ClusterMetricServersTab clusterId={CLUSTER} />, {
+      client: createAppQueryClient(),
+      router: false,
+    });
+    const user = userEvent.setup();
+    try {
+      const edit = await screen.findByRole("button", { name: "Edit influx01" });
+      await user.click(edit);
+      expect(await screen.findByLabelText("Server")).toHaveValue("192.0.2.10");
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      READS[path] = { ...first, server: "192.0.2.40" };
+      await user.click(edit);
+      await waitFor(() => {
+        expect(screen.getByLabelText("Server")).toHaveValue("192.0.2.40");
+      });
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => {
+        expect(writes).toEqual([`PUT ${path}`]);
+      });
+      expect(bodies[0]).toMatchObject({ server: "192.0.2.40" });
+    } finally {
+      READS[path] = first;
+    }
+  });
+
+  // The token is write-only: blank, it stays; server and port always go,
+  // which Proxmox requires (metricServerUpdateBody holds the rest).
+  it("loads the server, shows no token, and sends server, port and what changed", async () => {
+    const user = renderTab();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit influx01" }),
+    );
+    const bucket = await screen.findByLabelText("Bucket");
+    expect(screen.getByLabelText("Token")).toHaveValue("");
+    expect(screen.getByLabelText("Token")).toHaveAttribute(
+      "placeholder",
+      "unchanged",
+    );
+
+    await user.clear(bucket);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(writes).toEqual([`PUT ${SERVERS_PATH}/influx01`]);
+    });
+    expect(bodies[0]).toEqual({
+      server: "192.0.2.10",
+      port: 8089,
+      delete: "bucket",
+    });
+  });
+
+  it("adds Proxmox's way out to a refused save of an enabled server", async () => {
+    refusal = json(502, {
+      error: "bad_gateway",
+      message: "Connection test failed",
+    });
+    const user = renderTab();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit influx01" }),
+    );
+    await screen.findByLabelText("Bucket");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Connection test failed Save it disabled to keep the settings.",
+    );
+  });
+
+  // Proxmox requires server and port on every update: the row reads them
+  // again, so a list older than an edit made since cannot write them back.
+  it("the Enabled toggle sends the server's own server and port", async () => {
+    const user = renderTab();
+    await user.click(
+      await screen.findByRole("checkbox", { name: "graphite01 enabled" }),
+    );
+
+    await waitFor(() => {
+      expect(writes).toEqual([`PUT ${SERVERS_PATH}/graphite01`]);
+    });
+    expect(bodies[0]).toEqual({ server: "192.0.2.21", port: 2003, disable: 1 });
   });
 });

@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Panel } from "@/components/page/Panel";
 import {
   Table,
@@ -10,17 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
@@ -29,9 +19,14 @@ import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import {
   type MetricServerConfig,
   useMetricServers,
-  useCreateMetricServer,
   useDeleteMetricServer,
+  useSetMetricServerEnabled,
 } from "../api/metric-server-queries";
+import { METRIC_SERVER_TYPES } from "../lib/metric-server-form";
+import {
+  MetricServerDialog,
+  type MetricServerTarget,
+} from "./MetricServerDialog";
 
 interface ClusterMetricServersTabProps {
   clusterId: string;
@@ -42,34 +37,22 @@ export function ClusterMetricServersTab({
 }: ClusterMetricServersTabProps) {
   const { canManage } = useAuth();
   const serversQuery = useMetricServers(clusterId);
-  const createServer = useCreateMetricServer(clusterId);
   const deleteServer = useDeleteMetricServer(clusterId);
+  const setEnabled = useSetMetricServerEnabled(clusterId);
 
-  const [open, setOpen] = useState(false);
+  const [editor, setEditor] = useState<MetricServerTarget | null>(null);
   const [pendingDelete, setPendingDelete] = useState<MetricServerConfig | null>(
     null,
   );
-  const [id, setId] = useState("");
-  const [type, setType] = useState("influxdb");
-  const [server, setServer] = useState("");
-  const [port, setPort] = useState("8089");
-
-  const handleCreate = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    createServer.mutate(
-      { id, type, server, port: parseInt(port, 10) },
-      {
-        onSuccess: () => {
-          setOpen(false);
-          setId("");
-          setServer("");
-        },
-      },
-    );
-  };
 
   const servers = serversQuery.data ?? [];
   const disabledCount = servers.filter((sv) => sv.disable).length;
+  const typeLabel = (type: string) =>
+    METRIC_SERVER_TYPES.find((t) => t.value === type)?.label ?? type;
+  // The types the dialog has a form for; another can be enabled, disabled and
+  // deleted here, and edited in Proxmox.
+  const editable = (type: string) =>
+    METRIC_SERVER_TYPES.some((t) => t.value === type);
 
   return (
     <Panel
@@ -88,74 +71,15 @@ export function ClusterMetricServersTab({
       }
       actions={
         canManage("cluster") ? (
-          <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm">
-                <Plus className="h-4 w-4" />
-                Add server
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-sm">
-              <DialogHeader>
-                <DialogTitle>Add metric server</DialogTitle>
-              </DialogHeader>
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="metric-server-id">ID</Label>
-                  <Input
-                    id="metric-server-id"
-                    value={id}
-                    onChange={(e) => {
-                      setId(e.target.value);
-                    }}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="metric-server-type">Type</Label>
-                  <select
-                    id="metric-server-type"
-                    className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
-                    value={type}
-                    onChange={(e) => {
-                      setType(e.target.value);
-                    }}
-                  >
-                    <option value="influxdb">InfluxDB</option>
-                    <option value="graphite">Graphite</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="metric-server-host">Server</Label>
-                  <Input
-                    id="metric-server-host"
-                    value={server}
-                    onChange={(e) => {
-                      setServer(e.target.value);
-                    }}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="metric-server-port">Port</Label>
-                  <Input
-                    id="metric-server-port"
-                    value={port}
-                    onChange={(e) => {
-                      setPort(e.target.value);
-                    }}
-                    type="number"
-                    required
-                  />
-                </div>
-                <DialogFooter>
-                  <Button type="submit" disabled={createServer.isPending}>
-                    {createServer.isPending ? "Creating..." : "Create"}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditor({ mode: "create" });
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Add server
+          </Button>
         ) : undefined
       }
     >
@@ -173,11 +97,11 @@ export function ClusterMetricServersTab({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>ID</TableHead>
+              <TableHead>Name</TableHead>
               <TableHead>Type</TableHead>
+              <TableHead>Enabled</TableHead>
               <TableHead>Server</TableHead>
               <TableHead>Port</TableHead>
-              <TableHead>State</TableHead>
               {canManage("cluster") && (
                 <TableHead className="w-0">
                   <span className="sr-only">Actions</span>
@@ -195,20 +119,39 @@ export function ClusterMetricServersTab({
                     title={s.id}
                   />
                 </TableCell>
-                <TableCell>{s.type}</TableCell>
+                <TableCell>{typeLabel(s.type)}</TableCell>
+                <TableCell>
+                  {/* Proxmox tests the connection of a server it enables. */}
+                  <Checkbox
+                    aria-label={`${s.id} enabled`}
+                    checked={!s.disable}
+                    disabled={!canManage("cluster") || setEnabled.isPending}
+                    onCheckedChange={(v) => {
+                      setEnabled.mutate({ id: s.id, enabled: v === true });
+                    }}
+                  />
+                </TableCell>
                 <TableCell className="font-mono text-[12.5px]">
                   {s.server}
                 </TableCell>
                 <TableCell className="font-mono text-[12.5px] tabular-nums">
                   {s.port}
                 </TableCell>
-                <TableCell>
-                  <Badge variant={s.disable ? "secondary" : "healthy"}>
-                    {s.disable ? "Disabled" : "Active"}
-                  </Badge>
-                </TableCell>
                 {canManage("cluster") && (
-                  <TableCell className="py-1 text-right">
+                  <TableCell className="whitespace-nowrap py-1 text-right">
+                    {editable(s.type) && (
+                      <Button
+                        aria-label={`Edit ${s.id}`}
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                        onClick={() => {
+                          setEditor({ mode: "edit", id: s.id, type: s.type });
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
                     <Button
                       aria-label={`Delete ${s.id}`}
                       variant="ghost"
@@ -233,6 +176,16 @@ export function ClusterMetricServersTab({
         (PVE/Status/InfluxDB.pm) unlinks the token file stored for it. Nothing
         is sent to the metric server itself.
       */}
+      {editor !== null && (
+        <MetricServerDialog
+          key={editor.mode === "edit" ? `edit:${editor.id}` : "create"}
+          clusterId={clusterId}
+          target={editor}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
       <ConfirmDeleteDialog
         target={pendingDelete}
         onClose={() => {

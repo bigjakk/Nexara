@@ -263,6 +263,32 @@
   "clusterACMETabActions": {
     "creatingACMEPluginId": "Creating ACME plugin {{id}}"
   },
+  "metricServerDialog": {
+    "addTitle": "Add metric server",
+    "editTitle": "Edit {{id}}",
+    "testsWhenEnabled": "Proxmox tests the connection when you save an enabled server.",
+    "server": "Server",
+    "port": "Port",
+    "protocol": "Protocol",
+    "organization": "Organization",
+    "bucket": "Bucket",
+    "token": "Token",
+    "apiPathPrefix": "API path prefix",
+    "timeout": "Timeout (s)",
+    "batchSize": "Batch size (bytes)",
+    "mtu": "MTU",
+    "verifyCertificate": "Verify certificate",
+    "path": "Path",
+    "tcpTimeout": "TCP timeout",
+    "unchanged": "unchanged",
+    "saveDisabledHint": "Save it disabled to keep the settings.",
+    "requestFailed": "The request failed — check your connection and try again.",
+    "enterName": "Enter a name.",
+    "enterServer": "Enter the server's name or address.",
+    "enterPort": "Enter a port.",
+    "savingAction": "Saving metric server {{id}}",
+    "addingAction": "Adding metric server {{id}}"
+  },
   "clusterReplicationTabActions": {
     "creatingReplicationJobJobId": "Creating replication job {{jobId}}",
     "savingReplicationJobId": "Saving replication job {{id}}"
