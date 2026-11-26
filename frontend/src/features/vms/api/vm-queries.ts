@@ -24,6 +24,7 @@ import type {
   VMConfig,
 } from "../types/vm";
 import { anyRunInFlight, type InFlightSightings } from "../lib/schedule-status";
+import type { PendingConfigRow } from "../lib/pending-config";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
 // --- Shared invalidation helper ---
@@ -618,6 +619,24 @@ export function useVMConfig(clusterId: string, vmId: string) {
         apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/config`,
       ),
     enabled: clusterId.length > 0 && vmId.length > 0,
+  });
+}
+
+/**
+ * The VM's pending changes (GET …/pending), for the config read whose digest
+ * is `digest`. Both describe one file, so keyed by it: a config read again
+ * that has changed (a start applies the queue) has its pending rows read
+ * again, and a config write, which invalidates the config's key, takes these
+ * with it.
+ */
+export function useVMPending(clusterId: string, vmId: string, digest: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "vms", vmId, "config", "pending", digest],
+    queryFn: () =>
+      apiClient.list<PendingConfigRow>(
+        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/pending`,
+      ),
+    enabled: clusterId.length > 0 && vmId.length > 0 && digest.length > 0,
   });
 }
 

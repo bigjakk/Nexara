@@ -1908,3 +1908,82 @@ describe("HardwarePanel Proxmox defaults on save", () => {
     expect(screen.getByText("scsi2")).toBeInTheDocument();
   });
 });
+
+// A change Proxmox cannot make on a running VM waits for its next start, and
+// the config read shows it as made: nothing said which values ran, and a
+// queued removal vanished. Revert sends the group's queued keys alone.
+describe("HardwarePanel pending changes", () => {
+  it("shows a queued cores change now and next, a queued removal struck, and reverts cores alone", async () => {
+    const pendingURL = `/api/v1/clusters/${CLUSTER}/vms/${VM}/pending`;
+    serverConfig = { ...vmConfig(), cores: 4 };
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === STORAGE_URL
+          ? [imageStorage]
+          : path === pendingURL
+            ? [
+                { key: "cores", value: "2", pending: "4" },
+                { key: "memory", value: "2048" },
+                { key: "net1", value: "virtio,bridge=vmbr0", delete: 1 },
+              ]
+            : [],
+      ),
+    );
+    mockedPut.mockResolvedValue({ status: "ok" });
+    renderWithProviders(<HardwarePanel {...props} vmStatus="running" />);
+
+    expect(await screen.findByText("cores: 2 → 4")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "Cores" })).toHaveValue(4);
+    expect(
+      within(
+        screen.getByText("net1", { exact: true }).parentElement ??
+          document.body,
+      ).getByText("Removal pending"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Revert cores" }));
+    await waitFor(() => {
+      expect(mockedPut.mock.calls).toEqual([
+        [CONFIG_URL, { fields: { revert: "cores" } }],
+      ]);
+    });
+  });
+
+  // A move rewrites only the current drive, so the queued value would bring the
+  // old volume back at the next start: Proxmox holds Move and Resize there.
+  it("holds Move and Resize on a disk with a queued change, and on no other", async () => {
+    const pendingURL = `/api/v1/clusters/${CLUSTER}/vms/${VM}/pending`;
+    const next = "store01:vm-101-disk-0,cache=writeback,size=32G";
+    serverConfig = {
+      ...vmConfig(),
+      scsi0: next,
+      scsi1: "store01:vm-101-disk-1,size=8G",
+    };
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === STORAGE_URL
+          ? [imageStorage]
+          : path === pendingURL
+            ? [
+                {
+                  key: "scsi0",
+                  value: "store01:vm-101-disk-0,size=32G",
+                  pending: next,
+                },
+              ]
+            : [],
+      ),
+    );
+    renderWithProviders(<HardwarePanel {...props} vmStatus="running" />);
+
+    expect(
+      await screen.findByText("Applies at next start"),
+    ).toBeInTheDocument();
+    expect(
+      within(diskRow("scsi0")).getByRole("button", { name: "Move" }),
+    ).toBeDisabled();
+    expect(control(diskCard("scsi0"), "Resize to")).toBeDisabled();
+    expect(
+      within(diskRow("scsi1")).getByRole("button", { name: "Move" }),
+    ).toBeEnabled();
+  });
+});

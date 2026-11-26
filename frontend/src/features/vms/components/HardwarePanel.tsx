@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   useVMConfig,
+  useVMPending,
   useSetVMConfig,
   useResizeDisk,
   useDetachDisk,
@@ -65,6 +66,11 @@ import {
   AddVirtioFSDialog,
 } from "./hardware/AddDeviceMenu";
 import { DriveOptionsFields } from "./hardware/DriveOptionsFields";
+import {
+  PendingMarker,
+  PendingNote,
+  RevertButton,
+} from "./hardware/PendingChange";
 import { RowsReadOnlyContext } from "./hardware/read-only";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -171,6 +177,12 @@ import {
   buildSMBIOS,
   SMBIOS_TEXT_FIELDS,
 } from "../lib/vm-config-parsers";
+import {
+  changesAmong,
+  pendingChanges,
+  revertFields,
+  type PendingChange,
+} from "../lib/pending-config";
 import { cleanDeviceText } from "@/features/mappings/lib/usb-mapping";
 import { pciDeviceLabel } from "@/features/mappings/lib/pci-mapping";
 import type {
@@ -192,6 +204,43 @@ const DISK_KEY_RE = /^(scsi|ide|sata|virtio|efidisk|tpmstate|unused)\d+$/;
  * which the boot list does not offer.
  */
 const BOOT_DISK_KEY_RE = /^(scsi|ide|sata|virtio)\d+$/;
+
+/**
+ * The keys each group of the tab shows, for the changes Proxmox has queued
+ * until the VM next starts. Memory and Processor are Proxmox's own multiKey
+ * rows (www/manager6/qemu/HardwareView.js); a device row has its one key.
+ */
+const PENDING_GROUP_KEYS = {
+  processor: [
+    "sockets",
+    "cores",
+    "cpu",
+    "numa",
+    "vcpus",
+    "cpulimit",
+    "cpuunits",
+    "affinity",
+  ],
+  memory: ["memory", "balloon", "shares", "allow-ksm"],
+  guest: ["ostype", "agent", "tablet", "localtime"],
+  virtualization: ["kvm", "acpi", "hotplug"],
+  startup: ["onboot", "protection", "startup"],
+  clock: ["startdate", "keyboard", "tdf"],
+  migration: ["vmstatestorage", "migrate_downtime", "migrate_speed"],
+  power: ["reboot", "freeze", "watchdog"],
+  smbios: ["smbios1"],
+  display: ["vga", "audio0"],
+  firmware: ["bios", "machine", "scsihw"],
+  boot: ["boot"],
+  meta: ["description", "tags"],
+} as const;
+
+/** The device keys each list of the tab holds, for a removal Proxmox has queued. */
+const PENDING_DEVICE_RE = {
+  firmware: /^(efidisk|tpmstate)\d+$/,
+  net: /^net\d+$/,
+  other: /^((usb|hostpci|serial|virtiofs)\d+|rng0)$/,
+};
 
 /**
  * The memory a config without a memory line runs with: $memory_fmt's
@@ -480,6 +529,30 @@ function bootDeviceLabel(
   return { label: key, type: "other" };
 }
 
+/** The icon and name of the device a key holds, its value now telling a drive's kind. */
+function deviceLook(
+  key: string,
+  current: string,
+): { icon: LucideIcon; title: string } {
+  const named = (icon: LucideIcon, name: string) => ({
+    icon,
+    title: i18n.t(`vms:hardwarePanel.${name}`),
+  });
+  if (/^net\d+$/.test(key)) return named(Network, "networkDevice");
+  if (/^usb\d+$/.test(key)) return named(Usb, "usbDevice");
+  if (/^hostpci\d+$/.test(key)) return named(Cpu, "pciDevice");
+  if (/^serial\d+$/.test(key)) return named(Terminal, "serialPort");
+  if (key === "rng0") return named(Dice1, "virtIORNG");
+  if (/^virtiofs\d+$/.test(key)) return named(FolderOpen, "virtioFSShare");
+  if (key.startsWith("efidisk")) return named(Key, "efiDisk");
+  if (key.startsWith("tpmstate")) return named(Shield, "tpmState");
+  const drive = parseDriveMedia(current);
+  if (drive.cdrom && isCloudInitVolume(drive.file))
+    return named(Monitor, "cloudInitDrive");
+  if (drive.cdrom) return named(Disc, "cdDvdDrive");
+  return named(HardDrive, "hardDisk");
+}
+
 /** Per-disk editable options tracked in local state. */
 interface DiskEdit {
   options: DriveOptions;
@@ -553,6 +626,28 @@ function HardwarePanelBody({
       queryKey: ["clusters", clusterId, "vms", vmId, "config"],
     });
   };
+
+  // What Proxmox has queued for the VM's next start. The config read above,
+  // with the queue applied, stays what the fields edit; these mark it. Revert
+  // drops a queued change, its own write, and the config read again after it
+  // re-reads every field, so it asks first while there are unsaved edits.
+  const { data: queuedRows } = useVMPending(
+    clusterId,
+    vmId,
+    str(config?.["digest"]),
+  );
+  const queued = useMemo(() => pendingChanges(queuedRows), [queuedRows]);
+  // A device whose removal is queued holds its slot until then: Proxmox's
+  // Add menu counts it, so an add here must not take it either.
+  const queuedRemovalKeys = useMemo(
+    () => [...queued.values()].filter((c) => c.removal).map((c) => c.key),
+    [queued],
+  );
+  const revertMutation = useSetVMConfig();
+  const settleRevert = useSaveOutcome();
+  const [revertAsked, setRevertAsked] = useState<
+    readonly PendingChange[] | null
+  >(null);
 
   // Removing an unusedN key DESTROYS the volume it holds, if this VM owns it:
   // Proxmox frees it on the spot, where removing a live drive only parks its
@@ -959,11 +1054,13 @@ function HardwarePanelBody({
         }
       }
     }
-    // From everything staged: all three land in one fields map on Save.
+    // From everything staged: all three land in one fields map on Save. And
+    // a drive whose removal Proxmox has queued, which still holds its slot.
     const stagedKeys = [
       ...pendingNewDisks.map((d) => d.key),
       ...Object.keys(pendingDeviceAdds),
       ...Object.keys(cdromEdits),
+      ...queuedRemovalKeys,
     ];
     for (const key of stagedKeys) {
       if (key.startsWith(bus)) {
@@ -1881,6 +1978,31 @@ function HardwarePanelBody({
     deviceEdits,
   ]);
 
+  // Revert as Proxmox's sends it: the keys alone. Held while a Save or another
+  // Revert is out, which it would race.
+  const revertBusy = setConfigMutation.isPending || revertMutation.isPending;
+  function sendRevert(changes: readonly PendingChange[]) {
+    setRevertAsked(null);
+    settleRevert(
+      revertMutation.mutateAsync({
+        clusterId,
+        vmId,
+        fields: revertFields(changes),
+      }),
+      {
+        action: t("pendingChange.revertingKeys", {
+          keys: changes.map((c) => c.key).join(", "),
+        }),
+        onError: () => undefined, // shown in the save bar from the mutation's state
+      },
+    );
+  }
+  function askRevert(changes: readonly PendingChange[]) {
+    revertMutation.reset();
+    if (hasChanges) setRevertAsked(changes);
+    else sendRevert(changes);
+  }
+
   if (isLoading) {
     return <Skeleton className="h-96 w-full" />;
   }
@@ -1931,7 +2053,10 @@ function HardwarePanelBody({
     virtiofsKeys.length > 0 ||
     config["rng0"] != null ||
     pendingDeviceAdds["rng0"] != null ||
-    pendingOf(/^(usb|hostpci|serial|virtiofs)\d+$/).length > 0;
+    pendingOf(/^(usb|hostpci|serial|virtiofs)\d+$/).length > 0 ||
+    queuedRemovalKeys.some(
+      (k) => PENDING_DEVICE_RE.other.test(k) && config[k] == null,
+    );
   const otherDeviceCount =
     usbKeys.length +
     pciKeys.length +
@@ -1993,6 +2118,72 @@ function HardwarePanelBody({
         })}
       />
     ));
+  /** A group's queued changes, with their values now and next, and Revert. */
+  const queuedNote = (keys: readonly string[]) => (
+    <PendingNote
+      changes={changesAmong(queued, keys)}
+      disabled={revertBusy}
+      onRevert={askRevert}
+    />
+  );
+  /** A device row's marker for its queued change, if it has one. */
+  const queuedMarker = (key: string) => (
+    <PendingMarker change={queued.get(key)} />
+  );
+  /** Revert for a device row's queued change, if it has one. */
+  const revertAction = (key: string) => {
+    const change = queued.get(key);
+    return change ? (
+      <RevertButton
+        label={t("pendingChange.revertKeys", { keys: key })}
+        disabled={revertBusy}
+        onRevert={() => {
+          askRevert([change]);
+        }}
+      />
+    ) : null;
+  };
+  /**
+   * The devices of one list whose removal Proxmox has queued: gone from the
+   * config read with the queue applied, so drawn here, struck, from their
+   * values now.
+   */
+  const queuedRemovals = (match: (key: string, current: string) => boolean) =>
+    [...queued.values()]
+      .filter(
+        (c) =>
+          c.removal && config[c.key] == null && match(c.key, c.current ?? ""),
+      )
+      .sort((a, b) => a.key.localeCompare(b.key));
+  const queuedRemovalRows = (
+    match: (key: string, current: string) => boolean,
+  ) =>
+    queuedRemovals(match).map((c) => {
+      const { icon, title } = deviceLook(c.key, c.current ?? "");
+      return (
+        <DeviceRow
+          key={c.key}
+          name={c.key}
+          icon={icon}
+          title={title}
+          struck
+          marker={<PendingMarker change={c} />}
+          summary={
+            c.current ? (
+              <span className="break-all font-mono">{c.current}</span>
+            ) : undefined
+          }
+          actions={revertAction(c.key)}
+        />
+      );
+    });
+  const isDiskDrive = (key: string, current: string) =>
+    BOOT_DISK_KEY_RE.test(key) && !parseDriveMedia(current).cdrom;
+  const isCDDrive = (key: string, current: string) =>
+    BOOT_DISK_KEY_RE.test(key) && parseDriveMedia(current).cdrom;
+  const isFirmwareDisk = (key: string) => PENDING_DEVICE_RE.firmware.test(key);
+  const isNIC = (key: string) => PENDING_DEVICE_RE.net.test(key);
+  const isOtherDevice = (key: string) => PENDING_DEVICE_RE.other.test(key);
 
   return (
     <div className={cn("space-y-4", clearSaveBarClass)}>
@@ -2017,8 +2208,15 @@ function HardwarePanelBody({
             // staged separately — so two added before a Save land in two slots
             // rather than the second replacing the first. The machine type is the
             // staged one too: it is saved in the same write as a device added
-            // now, and PCIe is offered by it.
+            // now, and PCIe is offered by it. A device whose removal Proxmox has
+            // queued counts too: it holds its slot until the VM next starts.
             config={{
+              ...Object.fromEntries(
+                queuedRemovalKeys.map((k) => [
+                  k,
+                  queued.get(k)?.current ?? true,
+                ]),
+              ),
               ...config,
               ...Object.fromEntries(pendingNewDisks.map((d) => [d.key, true])),
               ...pendingDeviceAdds,
@@ -2065,6 +2263,7 @@ function HardwarePanelBody({
                   cores: plural(num(cores), "core"),
                 })}
               >
+                {queuedNote(PENDING_GROUP_KEYS.processor)}
                 <FieldGrid>
                   <Field label={t("hardwarePanel.sockets")}>
                     <Input
@@ -2279,6 +2478,7 @@ function HardwarePanelBody({
                 title={t("hardwarePanel.memory")}
                 summary={formatBytes(num(memory) * 1024 * 1024)}
               >
+                {queuedNote(PENDING_GROUP_KEYS.memory)}
                 <FieldGrid>
                   <Field
                     label={t("hardwarePanel.memoryMiB")}
@@ -2362,11 +2562,13 @@ function HardwarePanelBody({
               )
             }
           >
-            {diskEntries.length === 0 && pendingNewDisks.length === 0 && (
-              <p className="border-t px-[18px] py-3 text-sm text-muted-foreground">
-                {t("hardwarePanel.noDisksConfigured")}
-              </p>
-            )}
+            {diskEntries.length === 0 &&
+              pendingNewDisks.length === 0 &&
+              queuedRemovals(isDiskDrive).length === 0 && (
+                <p className="border-t px-[18px] py-3 text-sm text-muted-foreground">
+                  {t("hardwarePanel.noDisksConfigured")}
+                </p>
+              )}
             <DeviceList>
               {hardDisks.map(({ key, parsed }) => {
                 if (disksToRemove.has(key)) {
@@ -2405,6 +2607,11 @@ function HardwarePanelBody({
                 const bus = busOf(key);
                 const built = buildDriveOptions(edit.options, storedRaw, bus);
                 const edited = edit.newSize !== "" || built !== storedRaw;
+                // Proxmox's Hardware tab holds Move and Resize on a disk with a
+                // queued change (HardwareView.js): a move rewrites only the
+                // current drive, and the queued value would bring the old
+                // volume back at the next start.
+                const held = queued.has(key);
                 return (
                   <DeviceRow
                     key={key}
@@ -2412,9 +2619,14 @@ function HardwarePanelBody({
                     icon={HardDrive}
                     title={t("hardwarePanel.hardDisk")}
                     marker={
-                      edited ? (
-                        <PendingBadge>{t("hardwarePanel.edited")}</PendingBadge>
-                      ) : null
+                      <>
+                        {edited && (
+                          <PendingBadge>
+                            {t("hardwarePanel.edited")}
+                          </PendingBadge>
+                        )}
+                        {queuedMarker(key)}
+                      </>
                     }
                     summary={
                       <>
@@ -2445,17 +2657,26 @@ function HardwarePanelBody({
                     }}
                     actions={
                       <>
-                        <MoveDiskDialog
-                          clusterId={clusterId}
-                          vmId={vmId}
-                          diskName={key}
-                          storageOptions={diskStorages.map((s) => ({
-                            storage: s.storage,
-                            type: s.type,
-                          }))}
-                          currentStorage={parsed.storage}
-                          currentFormat={parsed.format}
-                        />
+                        {revertAction(key)}
+                        <fieldset
+                          disabled={held}
+                          title={
+                            held ? t("pendingChange.moveResizeWait") : undefined
+                          }
+                          className="min-w-0"
+                        >
+                          <MoveDiskDialog
+                            clusterId={clusterId}
+                            vmId={vmId}
+                            diskName={key}
+                            storageOptions={diskStorages.map((s) => ({
+                              storage: s.storage,
+                              type: s.type,
+                            }))}
+                            currentStorage={parsed.storage}
+                            currentFormat={parsed.format}
+                          />
+                        </fieldset>
                         <IconAction
                           label={t("hardwarePanel.removeKey", { key })}
                           icon={Trash2}
@@ -2478,9 +2699,19 @@ function HardwarePanelBody({
                           updateDiskEdit(key, { options });
                         }}
                         lead={
-                          <Field label={t("hardwarePanel.resizeTo")}>
+                          <Field
+                            label={t("hardwarePanel.resizeTo")}
+                            note={
+                              held && (
+                                <p className="mt-1 text-[12.5px] leading-snug text-muted-foreground">
+                                  {t("pendingChange.moveResizeWait")}
+                                </p>
+                              )
+                            }
+                          >
                             <Input
                               type="text"
+                              disabled={held}
                               value={edit.newSize}
                               onChange={(e) => {
                                 updateDiskEdit(key, {
@@ -2525,6 +2756,7 @@ function HardwarePanelBody({
                   })}
                 />
               ))}
+              {queuedRemovalRows(isDiskDrive)}
             </DeviceList>
 
             {showAddDisk && (
@@ -2676,15 +2908,18 @@ function HardwarePanelBody({
                       icon={icon}
                       title={title}
                       marker={
-                        stored == null ? (
-                          <PendingBadge>
-                            {t("hardwarePanel.addedOnSave")}
-                          </PendingBadge>
-                        ) : edited ? (
-                          <PendingBadge>
-                            {t("hardwarePanel.edited")}
-                          </PendingBadge>
-                        ) : null
+                        <>
+                          {stored == null ? (
+                            <PendingBadge>
+                              {t("hardwarePanel.addedOnSave")}
+                            </PendingBadge>
+                          ) : edited ? (
+                            <PendingBadge>
+                              {t("hardwarePanel.edited")}
+                            </PendingBadge>
+                          ) : null}
+                          {queuedMarker(key)}
+                        </>
                       }
                       // A read-only tab has no media picker to show it in.
                       summary={
@@ -2698,6 +2933,7 @@ function HardwarePanelBody({
                       }
                       actions={
                         <>
+                          {revertAction(key)}
                           {!cloudInit && (
                             <select
                               className={cn(
@@ -2752,6 +2988,7 @@ function HardwarePanelBody({
                     />
                   );
                 })}
+                {queuedRemovalRows(isCDDrive)}
               </DeviceList>
               {!readOnly &&
                 isoStorages.length > 1 &&
@@ -2799,9 +3036,12 @@ function HardwarePanelBody({
                 }
                 if (key.startsWith("efidisk")) {
                   const efi = parseEFIDisk(deviceValue(key));
+                  // Not while a change of it waits, here or in Proxmox's
+                  // queue, as Proxmox's Hardware tab offers it.
                   const enrollOffered =
                     offersCertEnroll &&
                     deviceEdits[key] === undefined &&
+                    !queued.has(key) &&
                     suggestsCertEnroll(parseEFIDisk(str(config[key])));
                   return (
                     <DeviceRow
@@ -2809,7 +3049,12 @@ function HardwarePanelBody({
                       name={key}
                       icon={Key}
                       title={t("hardwarePanel.efiDisk")}
-                      marker={editedMarker(key)}
+                      marker={
+                        <>
+                          {editedMarker(key)}
+                          {queuedMarker(key)}
+                        </>
+                      }
                       summary={
                         <>
                           <span>
@@ -2830,6 +3075,7 @@ function HardwarePanelBody({
                       }
                       actions={
                         <>
+                          {revertAction(key)}
                           {deviceEdits[key] !== undefined &&
                             undoButton(() => {
                               stageDeviceEdit(key, str(config[key]));
@@ -2866,6 +3112,7 @@ function HardwarePanelBody({
                     name={key}
                     icon={Shield}
                     title={t("hardwarePanel.tpmState")}
+                    marker={queuedMarker(key)}
                     summary={
                       <>
                         <span>
@@ -2877,14 +3124,17 @@ function HardwarePanelBody({
                       </>
                     }
                     actions={
-                      <IconAction
-                        label={t("hardwarePanel.removeKey", { key })}
-                        icon={Trash2}
-                        destructive
-                        onClick={() => {
-                          handleRemoveDevice(key);
-                        }}
-                      />
+                      <>
+                        {revertAction(key)}
+                        <IconAction
+                          label={t("hardwarePanel.removeKey", { key })}
+                          icon={Trash2}
+                          destructive
+                          onClick={() => {
+                            handleRemoveDevice(key);
+                          }}
+                        />
+                      </>
                     }
                   />
                 );
@@ -2947,6 +3197,7 @@ function HardwarePanelBody({
                   }
                 />
               )}
+              {queuedRemovalRows(isFirmwareDisk)}
               {pendingDrives.map(([key, val]) => (
                 <DeviceRow
                   key={key}
@@ -2988,7 +3239,7 @@ function HardwarePanelBody({
             title={t("hardwarePanel.network")}
             aside={plural(nicKeys.length, "device")}
           >
-            {nicKeys.length === 0 && (
+            {nicKeys.length === 0 && queuedRemovals(isNIC).length === 0 && (
               <p className="border-t px-[18px] py-3 text-sm text-muted-foreground">
                 {t("hardwarePanel.noNetworkDevicesConfigured")}
               </p>
@@ -3021,9 +3272,14 @@ function HardwarePanelBody({
                     icon={Network}
                     title={t("hardwarePanel.networkDevice")}
                     marker={
-                      edited ? (
-                        <PendingBadge>{t("hardwarePanel.edited")}</PendingBadge>
-                      ) : null
+                      <>
+                        {edited && (
+                          <PendingBadge>
+                            {t("hardwarePanel.edited")}
+                          </PendingBadge>
+                        )}
+                        {queuedMarker(nicKey)}
+                      </>
                     }
                     summary={
                       <>
@@ -3061,14 +3317,17 @@ function HardwarePanelBody({
                       toggleRow(nicKey);
                     }}
                     actions={
-                      <IconAction
-                        label={t("hardwarePanel.removeNicKey", { nicKey })}
-                        icon={Trash2}
-                        destructive
-                        onClick={() => {
-                          handleRemoveDevice(nicKey);
-                        }}
-                      />
+                      <>
+                        {revertAction(nicKey)}
+                        <IconAction
+                          label={t("hardwarePanel.removeNicKey", { nicKey })}
+                          icon={Trash2}
+                          destructive
+                          onClick={() => {
+                            handleRemoveDevice(nicKey);
+                          }}
+                        />
+                      </>
                     }
                     editor={
                       <>
@@ -3245,6 +3504,7 @@ function HardwarePanelBody({
                 Network,
                 t("hardwarePanel.networkDevice"),
               )}
+              {queuedRemovalRows(isNIC)}
             </DeviceList>
           </Panel>
 
@@ -3287,7 +3547,12 @@ function HardwarePanelBody({
                       name={key}
                       icon={Usb}
                       title={t("hardwarePanel.usbDevice")}
-                      marker={editedMarker(key)}
+                      marker={
+                        <>
+                          {editedMarker(key)}
+                          {queuedMarker(key)}
+                        </>
+                      }
                       summary={
                         <>
                           {parsed.spice ? (
@@ -3313,8 +3578,11 @@ function HardwarePanelBody({
                         </>
                       }
                       actions={
-                        rootOnly ? undefined : (
+                        rootOnly ? (
+                          (revertAction(key) ?? undefined)
+                        ) : (
                           <>
+                            {revertAction(key)}
                             {editActions(key)}
                             <IconAction
                               label={t("hardwarePanel.removeKey", { key })}
@@ -3359,7 +3627,12 @@ function HardwarePanelBody({
                       name={key}
                       icon={Cpu}
                       title={t("hardwarePanel.pciDevice")}
-                      marker={editedMarker(key)}
+                      marker={
+                        <>
+                          {editedMarker(key)}
+                          {queuedMarker(key)}
+                        </>
+                      }
                       summary={
                         <>
                           {parsed.mapping ? (
@@ -3388,8 +3661,11 @@ function HardwarePanelBody({
                         </>
                       }
                       actions={
-                        rootOnly ? undefined : (
+                        rootOnly ? (
+                          (revertAction(key) ?? undefined)
+                        ) : (
                           <>
+                            {revertAction(key)}
                             {editActions(key)}
                             <IconAction
                               label={t("hardwarePanel.removeKey", { key })}
@@ -3434,6 +3710,7 @@ function HardwarePanelBody({
                       name={key}
                       icon={Terminal}
                       title={t("hardwarePanel.serialPort")}
+                      marker={queuedMarker(key)}
                       summary={
                         <>
                           <span className="font-mono">{val}</span>
@@ -3445,15 +3722,20 @@ function HardwarePanelBody({
                         </>
                       }
                       actions={
-                        rootOnly ? undefined : (
-                          <IconAction
-                            label={t("hardwarePanel.removeKey", { key })}
-                            icon={Trash2}
-                            destructive
-                            onClick={() => {
-                              handleRemoveDevice(key);
-                            }}
-                          />
+                        rootOnly ? (
+                          (revertAction(key) ?? undefined)
+                        ) : (
+                          <>
+                            {revertAction(key)}
+                            <IconAction
+                              label={t("hardwarePanel.removeKey", { key })}
+                              icon={Trash2}
+                              destructive
+                              onClick={() => {
+                                handleRemoveDevice(key);
+                              }}
+                            />
+                          </>
                         )
                       }
                     />
@@ -3473,7 +3755,12 @@ function HardwarePanelBody({
                         name="rng0"
                         icon={Dice1}
                         title={t("hardwarePanel.virtIORNG")}
-                        marker={editedMarker("rng0")}
+                        marker={
+                          <>
+                            {editedMarker("rng0")}
+                            {queuedMarker("rng0")}
+                          </>
+                        }
                         summary={
                           <>
                             <span className="font-mono">{rng.source}</span>
@@ -3498,6 +3785,7 @@ function HardwarePanelBody({
                         }
                         actions={
                           <>
+                            {revertAction("rng0")}
                             {offersRng && editActions("rng0")}
                             <IconAction
                               label={t("hardwarePanel.removeRng0")}
@@ -3567,7 +3855,12 @@ function HardwarePanelBody({
                       name={key}
                       icon={FolderOpen}
                       title={t("hardwarePanel.virtioFSShare")}
-                      marker={editedMarker(key)}
+                      marker={
+                        <>
+                          {editedMarker(key)}
+                          {queuedMarker(key)}
+                        </>
+                      }
                       summary={
                         <>
                           <span className="font-mono">{parsed.dirid}</span>
@@ -3592,6 +3885,7 @@ function HardwarePanelBody({
                       }
                       actions={
                         <>
+                          {revertAction(key)}
                           {offersVirtiofs && editActions(key)}
                           <IconAction
                             label={t("hardwarePanel.removeKey", { key })}
@@ -3611,6 +3905,7 @@ function HardwarePanelBody({
                   FolderOpen,
                   t("hardwarePanel.virtiofsShare"),
                 )}
+                {queuedRemovalRows(isOtherDevice)}
               </DeviceList>
             </Panel>
           )}
@@ -3618,6 +3913,7 @@ function HardwarePanelBody({
           <Panel flush title={t("hardwarePanel.options")}>
             <GroupList>
               <Group title={t("hardwarePanel.guest")}>
+                {queuedNote(PENDING_GROUP_KEYS.guest)}
                 <FieldGrid>
                   <Field
                     label={t("hardwarePanel.osType")}
@@ -3681,6 +3977,7 @@ function HardwarePanelBody({
               </Group>
 
               <Group title={t("hardwarePanel.virtualization")}>
+                {queuedNote(PENDING_GROUP_KEYS.virtualization)}
                 <Checks>
                   <Check
                     id="hw-kvm"
@@ -3737,6 +4034,7 @@ function HardwarePanelBody({
                     : t("hardwarePanel.startedByHand")
                 }
               >
+                {queuedNote(PENDING_GROUP_KEYS.startup)}
                 <Checks>
                   <Check
                     id="hw-onboot"
@@ -3807,6 +4105,7 @@ function HardwarePanelBody({
             {advancedOpen && (
               <GroupList>
                 <Group title={t("hardwarePanel.clockAndKeyboard")}>
+                  {queuedNote(PENDING_GROUP_KEYS.clock)}
                   <FieldGrid>
                     <Field label={t("hardwarePanel.rtcStartDate")}>
                       <Input
@@ -3854,6 +4153,7 @@ function HardwarePanelBody({
                 </Group>
 
                 <Group title={t("hardwarePanel.migrationAndSavedState")}>
+                  {queuedNote(PENDING_GROUP_KEYS.migration)}
                   <FieldGrid>
                     <Field
                       label={t("hardwarePanel.vmStateStorage")}
@@ -3907,6 +4207,7 @@ function HardwarePanelBody({
                 </Group>
 
                 <Group title={t("hardwarePanel.powerAndWatchdog")}>
+                  {queuedNote(PENDING_GROUP_KEYS.power)}
                   <Checks>
                     <Check
                       id="hw-reboot"
@@ -3975,6 +4276,7 @@ function HardwarePanelBody({
                   title={t("hardwarePanel.smbios")}
                   summary={t("hardwarePanel.type1WhatTheGuest")}
                 >
+                  {queuedNote(PENDING_GROUP_KEYS.smbios)}
                   <Field
                     label={t("hardwarePanel.uuid")}
                     note={
@@ -4029,6 +4331,7 @@ function HardwarePanelBody({
           <Panel flush title={t("hardwarePanel.displayAndBoot")}>
             <GroupList>
               <Group title={t("hardwarePanel.display")}>
+                {queuedNote(PENDING_GROUP_KEYS.display)}
                 <FieldGrid>
                   <Field label={t("hardwarePanel.graphicsCard")}>
                     <select
@@ -4096,6 +4399,7 @@ function HardwarePanelBody({
               </Group>
 
               <Group title={t("hardwarePanel.firmwareAndChipset")}>
+                {queuedNote(PENDING_GROUP_KEYS.firmware)}
                 <FieldGrid>
                   <Field label={t("hardwarePanel.bios")}>
                     <select
@@ -4185,6 +4489,7 @@ function HardwarePanelBody({
                       })
                 }
               >
+                {queuedNote(PENDING_GROUP_KEYS.boot)}
                 {bootOrder.length === 0 && (
                   <p className="text-sm text-muted-foreground">
                     {t("hardwarePanel.noBootableDevices")}
@@ -4283,6 +4588,7 @@ function HardwarePanelBody({
 
           <Panel title={t("hardwarePanel.descriptionAndTags")}>
             <div className="space-y-3">
+              {queuedNote(PENDING_GROUP_KEYS.meta)}
               <Field label={t("hardwarePanel.description")}>
                 <textarea
                   value={description}
@@ -4362,6 +4668,36 @@ function HardwarePanelBody({
             />
           );
         })()}
+
+      <AlertDialog
+        open={revertAsked !== null}
+        onOpenChange={(open) => {
+          if (!open) setRevertAsked(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("pendingChange.revertTitle", {
+                keys: (revertAsked ?? []).map((c) => c.key).join(", "),
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("pendingChange.unsavedEditsAreLost")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("hardwarePanel.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (revertAsked) sendRevert(revertAsked);
+              }}
+            >
+              {t("pendingChange.revert")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={certEnrollAsked} onOpenChange={setCertEnrollAsked}>
         <AlertDialogContent>
@@ -4545,10 +4881,18 @@ function HardwarePanelBody({
         hideIdle={
           setConfigMutation.isError ||
           setConfigMutation.isSuccess ||
+          revertMutation.isError ||
           resizeErrors.length > 0 ||
           resizeMutation.isSuccess
         }
       >
+        {revertMutation.isError && (
+          <span className="text-destructive">
+            {t("pendingChange.revertFailed", {
+              message: revertMutation.error.message,
+            })}
+          </span>
+        )}
         {setConfigMutation.isError && (
           <span className="text-destructive">
             {setConfigMutation.error.message}

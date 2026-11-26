@@ -714,6 +714,23 @@
     "tpmState": "TPM state",
     "tpmStateExists": "TPM state (exists)"
   },
+  "pendingChange": {
+    "appliesAtNextStart": "Applies at next start",
+    "appliesAtNextStartLong": "Proxmox applies these when the VM next starts.",
+    "addedAtNextStart": "Added at next start",
+    "removalPending": "Removal pending",
+    "nowValue": "Now: {{value}}",
+    "line": "{{key}}: {{current}} → {{next}}",
+    "none": "none",
+    "removed": "removed",
+    "revert": "Revert",
+    "revertKeys": "Revert {{keys}}",
+    "revertingKeys": "Reverting {{keys}}",
+    "revertTitle": "Revert {{keys}}?",
+    "unsavedEditsAreLost": "Unsaved edits are lost.",
+    "revertFailed": "Revert failed: {{message}}",
+    "moveResizeWait": "Move and resize wait until this disk's queued change applies at the VM's next start, or is reverted."
+  },
   "hardwareRows": {
     "editName": "Edit {{name}}",
     "showName": "Show {{name}}",
