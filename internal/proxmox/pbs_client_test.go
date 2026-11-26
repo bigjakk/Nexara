@@ -3,12 +3,17 @@ package proxmox
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"testing"
 )
+
+// pbsReply is a route value that answers from the request itself: it picks the
+// data and, for the paged lists, the envelope's total.
+type pbsReply func(r *http.Request) (data any, total *int)
 
 // pbsTestServer creates an httptest server that responds with the given data for the given path.
 func pbsTestServer(t *testing.T, routes map[string]interface{}) *httptest.Server {
@@ -27,9 +32,22 @@ func pbsTestServer(t *testing.T, routes map[string]interface{}) *httptest.Server
 			return
 		}
 
+		var total *int
+		if reply, ok := data.(pbsReply); ok {
+			data, total = reply(r)
+		}
 		raw, _ := json.Marshal(data)
-		_ = json.NewEncoder(w).Encode(response{Data: raw})
+		_ = json.NewEncoder(w).Encode(response{Data: raw, Total: total})
 	}))
+}
+
+// pbsTestClient is a PBSClient aimed at a pbsTestServer.
+func pbsTestClient(srv *httptest.Server) *PBSClient {
+	return &PBSClient{apiClient: &apiClient{
+		httpClient: srv.Client(),
+		baseURL:    srv.URL,
+		authHeader: "PBSAPIToken=test@pam!token:secret",
+	}}
 }
 
 func TestPBSClient_GetDatastores(t *testing.T) {
@@ -181,28 +199,46 @@ func TestPBSClient_GetVerifyJobs(t *testing.T) {
 	}
 }
 
+// A task list is filtered and paged on PBS: statusfilter is an array PBS reads
+// from a repeated key, and total (start + rows, +1 while the page was full) is
+// the only way to know more exist.
 func TestPBSClient_GetTasks(t *testing.T) {
-	data := []PBSTask{
-		{UPID: "UPID:node:001", Type: "garbage_collection"},
-	}
-
+	var gotQuery url.Values
+	total := 51
 	srv := pbsTestServer(t, map[string]interface{}{
-		"/nodes/localhost/tasks": data,
+		"/nodes/localhost/tasks": pbsReply(func(r *http.Request) (any, *int) {
+			gotQuery = r.URL.Query()
+			return []PBSTask{{UPID: "UPID:node:001", Type: "garbage_collection"}}, &total
+		}),
 	})
 	defer srv.Close()
 
-	client := &PBSClient{apiClient: &apiClient{
-		httpClient: srv.Client(),
-		baseURL:    srv.URL,
-		authHeader: "PBSAPIToken=test@pam!token:secret",
-	}}
-
-	tasks, err := client.GetTasks(context.Background(), 0)
+	since := int64(1700000000)
+	tasks, gotTotal, err := pbsTestClient(srv).GetTasks(context.Background(), PBSTaskQuery{
+		Start: 50, Limit: 50, Since: &since, Store: "datastore01", TypeFilter: "gc",
+		UserFilter: "alice@pve", StatusFilter: []string{"ok", "error"}, Running: true, Errors: true,
+	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(tasks) != 1 {
-		t.Fatalf("got %d tasks, want 1", len(tasks))
+	if len(tasks) != 1 || gotTotal != 51 {
+		t.Fatalf("got %d tasks and total %d, want 1 and 51", len(tasks), gotTotal)
+	}
+	want := url.Values{
+		"start": {"50"}, "limit": {"50"}, "since": {"1700000000"}, "store": {"datastore01"},
+		"typefilter": {"gc"}, "userfilter": {"alice@pve"}, "statusfilter": {"ok", "error"},
+		"running": {"1"}, "errors": {"1"},
+	}
+	if !maps.EqualFunc(gotQuery, want, slices.Equal[[]string]) {
+		t.Fatalf("PBS was asked %v, want %v", gotQuery, want)
+	}
+
+	// An empty query sends nothing, so PBS applies its own defaults.
+	if _, _, err := pbsTestClient(srv).GetTasks(context.Background(), PBSTaskQuery{}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(gotQuery) != 0 {
+		t.Fatalf("an empty query sent %v, want nothing", gotQuery)
 	}
 }
 

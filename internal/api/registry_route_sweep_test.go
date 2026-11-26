@@ -682,6 +682,12 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	// A handler rule: the node must be the one the UPID names (the collector
 	// polls the task there), and sweepValueOverrides' upid names pve-01.
 	"POST " + taskHistoryScope: {values: map[string]any{"node": "pve-01"}},
+	// PBS's task list takes since and until as Unix seconds, where the global
+	// override above spells the journal's relative time, and an array in the
+	// query is a lone value here (the sweep spells a list "[ok]").
+	"GET " + pbsBackupScope + "/tasks": {values: map[string]any{
+		"since": int64(1700000000), "until": int64(1700003600), "statusfilter": "ok",
+	}},
 	// The media route's volid pattern: an ISO or "none", which nothing in
 	// stringCandidatePool is.
 	"POST " + clusterScope + "/vms/:vm_id/media": {values: map[string]any{"volid": "none"}},

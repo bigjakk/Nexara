@@ -71,6 +71,15 @@ var pbsDatastoreParam = apischema.Property{
 	Description: "PBS datastore name, as GET /pbs-servers/{pbs_id}/datastores reports it.",
 }
 
+// pbsTaskStoreFilterParam is pbsDatastoreParam as the task list's optional
+// ?store= filter.
+var pbsTaskStoreFilterParam = func() apischema.Property {
+	p := pbsDatastoreParam
+	p.Optional = true
+	p.Description = "Only tasks of this datastore."
+	return p
+}()
+
 // pbsJobIDParam is a PBS sync or verify job id as a PATH parameter. Same
 // shape and same reason as pbsDatastoreParam; PBS assigns these ids from
 // the same format.
@@ -532,11 +541,21 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/tasks",
-		Description: "List a PBS server's recent tasks. Requires view:backup on the server's cluster, or " +
-			"the instance-wide view:backup when it is standalone.",
+		Description: "List a PBS server's tasks, newest first, filtered and paged on the server. The answer's " +
+			"total is PBS's paging contract: the offset plus the rows returned, and one more while the page " +
+			"was full, so more rows exist while total is above start plus the items. PBS shows a token only " +
+			"its own tasks and the jobs it may run, unless it holds Sys.Audit on /system/tasks. Requires " +
+			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsParams(apischema.Properties{
+			"start": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(0.0),
+				Typetext:    "<integer>",
+				Description: "List tasks beginning from this offset.",
+			},
 			"limit": {
 				Type:     apischema.Integer,
 				Optional: true,
@@ -554,6 +573,55 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 				Maximum:     apischema.Ptr(500.0),
 				Typetext:    "<integer>",
 				Description: "Maximum tasks to return.",
+			},
+			"since": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Typetext:    "<epoch>",
+				Description: "Only tasks since this Unix time (seconds).",
+			},
+			"until": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Typetext:    "<epoch>",
+				Description: "Only tasks until this Unix time (seconds).",
+			},
+			"typefilter": {
+				Type:        apischema.String,
+				Optional:    true,
+				MaxLength:   apischema.Ptr(64),
+				Typetext:    "<string>",
+				Description: "Only tasks whose type contains this.",
+			},
+			"userfilter": {
+				Type:        apischema.String,
+				Optional:    true,
+				MaxLength:   apischema.Ptr(128),
+				Typetext:    "<string>",
+				Description: "Only tasks whose user contains this.",
+			},
+			"statusfilter": {
+				Type:     apischema.Array,
+				Optional: true,
+				Items: &apischema.Property{
+					Type:     apischema.String,
+					Enum:     []string{"ok", "warning", "error", "unknown"},
+					Typetext: "<ok|warning|error|unknown>",
+				},
+				MaxLength:   apischema.Ptr(4),
+				Typetext:    "<status>[,<status>…]",
+				Description: "Only tasks that ended with any one of these. Send the key once per status.",
+			},
+			"store": pbsTaskStoreFilterParam,
+			"running": {
+				Type:        apischema.Boolean,
+				Optional:    true,
+				Description: "Only running tasks.",
+			},
+			"errors": {
+				Type:        apischema.Boolean,
+				Optional:    true,
+				Description: "Only tasks that did not end OK: errors, warnings and unknown. From proxmox-backup 4.2.8 running tasks are left out; an older PBS lists them too.",
 			},
 		}),
 		Handler: h.ListTasks,

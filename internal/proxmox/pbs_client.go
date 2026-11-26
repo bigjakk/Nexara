@@ -431,17 +431,75 @@ func (c *PBSClient) GetDatastoreRRD(ctx context.Context, store, timeframe, cf st
 	return entries, nil
 }
 
-// GetTasks returns recent tasks from the PBS node.
-func (c *PBSClient) GetTasks(ctx context.Context, limit int) ([]PBSTask, error) {
+// PBSTaskQuery is what GET /nodes/localhost/tasks filters and pages by. Each
+// field is sent only when it is set; the zero value asks for PBS's own defaults
+// (the newest 50).
+type PBSTaskQuery struct {
+	Start int
+	Limit int
+	// Since and Until are Unix epoch seconds.
+	Since, Until *int64
+	// TypeFilter and UserFilter are substring matches on PBS's side.
+	TypeFilter, UserFilter string
+	// StatusFilter lists ok, warning, error and unknown; a task matches any one.
+	StatusFilter []string
+	Store        string
+	Running      bool
+	Errors       bool
+}
+
+// values spells the query in PBS's vocabulary. statusfilter is an array, which
+// PBS reads from a repeated key.
+func (q PBSTaskQuery) values() url.Values {
+	v := url.Values{}
+	if q.Start > 0 {
+		v.Set("start", strconv.Itoa(q.Start))
+	}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	if q.Since != nil {
+		v.Set("since", strconv.FormatInt(*q.Since, 10))
+	}
+	if q.Until != nil {
+		v.Set("until", strconv.FormatInt(*q.Until, 10))
+	}
+	if q.TypeFilter != "" {
+		v.Set("typefilter", q.TypeFilter)
+	}
+	if q.UserFilter != "" {
+		v.Set("userfilter", q.UserFilter)
+	}
+	for _, s := range q.StatusFilter {
+		v.Add("statusfilter", s)
+	}
+	if q.Store != "" {
+		v.Set("store", q.Store)
+	}
+	if q.Running {
+		v.Set("running", "1")
+	}
+	if q.Errors {
+		v.Set("errors", "1")
+	}
+	return v
+}
+
+// GetTasks returns one page of the PBS node's tasks and PBS's total. The total
+// is the paging contract, not a count: it is start plus the rows returned, and
+// one more while the page was full, so that "more exist" reads total > start +
+// rows (proxmox-backup src/api2/node/tasks.rs, list_tasks).
+func (c *PBSClient) GetTasks(ctx context.Context, q PBSTaskQuery) ([]PBSTask, int, error) {
 	path := "/nodes/localhost/tasks"
-	if limit > 0 {
-		path += "?limit=" + strconv.Itoa(limit)
+	if enc := q.values().Encode(); enc != "" {
+		path += "?" + enc
 	}
 	var tasks []PBSTask
-	if err := c.do(ctx, path, &tasks); err != nil {
-		return nil, fmt.Errorf("get PBS tasks: %w", err)
+	total, err := c.doWithTotal(ctx, path, &tasks)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get PBS tasks: %w", err)
 	}
-	return tasks, nil
+	return tasks, total, nil
 }
 
 // GetTaskStatus returns the status of a specific task.

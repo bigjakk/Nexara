@@ -766,20 +766,36 @@ func (h *BackupHandler) ListTasks(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	limit := int(p.Int("limit"))
+	start, _ := p.OptInt("start")
+	query := proxmox.PBSTaskQuery{
+		Start:        int(start),
+		Limit:        int(p.Int("limit")),
+		TypeFilter:   p.String("typefilter"),
+		UserFilter:   p.String("userfilter"),
+		StatusFilter: p.Strings("statusfilter"),
+		Store:        p.String("store"),
+		Running:      p.Bool("running"),
+		Errors:       p.Bool("errors"),
+	}
+	if v, ok := p.OptInt("since"); ok {
+		query.Since = &v
+	}
+	if v, ok := p.OptInt("until"); ok {
+		query.Until = &v
+	}
 
 	client, err := h.createPBSClient(c, pbsID)
 	if err != nil {
 		return err
 	}
 
-	tasks, err := client.GetTasks(c.Context(), limit)
+	tasks, total, err := client.GetTasks(c.Context(), query)
 	if err != nil {
 		slog.Warn("PBS GetTasks failed", "pbs_id", pbsID, "error", err)
 		return mapProxmoxError(err)
 	}
 
-	return RespondItems(c, tasks)
+	return RespondList(c, tasks, int64(total))
 }
 
 // GetTaskStatus handles GET /api/v1/pbs-servers/:pbs_id/tasks/:upid
