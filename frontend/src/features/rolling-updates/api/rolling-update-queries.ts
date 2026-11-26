@@ -7,6 +7,7 @@ import type {
   RollingUpdateJob,
   RollingUpdateNode,
   AptPackage,
+  AptPackageVersion,
   CreateRollingUpdateRequest,
   HAPreFlightReport,
   SSHCredential,
@@ -284,6 +285,59 @@ export function useNodePackagePreview(clusterId: string, nodeName: string) {
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages`,
       ),
     enabled: !!clusterId && !!nodeName,
+  });
+}
+
+/** Proxmox's Refresh: apt-get update on the node, a task. */
+export function useRefreshNodePackages(clusterId: string, nodeName: string) {
+  return useMutation({
+    mutationFn: () =>
+      apiClient.post<{ status: string; upid: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/refresh`,
+      ),
+  });
+}
+
+/** A pending package's changelog, read while `pkg` is set. */
+export function useNodePackageChangelog(
+  clusterId: string,
+  nodeName: string,
+  pkg: AptPackage | null,
+) {
+  const query = new URLSearchParams({
+    name: pkg?.Package ?? "",
+    version: pkg?.Version ?? "",
+  });
+  return useQuery({
+    queryKey: [
+      "node-packages",
+      clusterId,
+      nodeName,
+      "changelog",
+      query.toString(),
+    ],
+    queryFn: () =>
+      apiClient.get<{ changelog: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/changelog?${query}`,
+      ),
+    enabled: pkg !== null,
+    staleTime: Infinity,
+  });
+}
+
+/** Proxmox's Package versions of the node, read while `enabled`. */
+export function useNodePackageVersions(
+  clusterId: string,
+  nodeName: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["node-packages", clusterId, nodeName, "versions"],
+    queryFn: () =>
+      apiClient.list<AptPackageVersion>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/versions`,
+      ),
+    enabled,
   });
 }
 

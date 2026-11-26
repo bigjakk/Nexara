@@ -7,17 +7,21 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import type { AptPackage } from "@/types/api";
 
 interface PackagePreviewTableProps {
   packages: AptPackage[];
   /** Packages the job holds back (its package_excludes), marked as such. */
   heldBack?: readonly string[] | undefined;
+  /** Offers each row's Changelog; omitted, there is none. */
+  onChangelog?: ((pkg: AptPackage) => void) | undefined;
 }
 
 export function PackagePreviewTable({
   packages,
   heldBack = [],
+  onChangelog,
 }: PackagePreviewTableProps) {
   const { t } = useTranslation("security");
   if (packages.length === 0) {
@@ -37,6 +41,11 @@ export function PackagePreviewTable({
             <TableHead>Current</TableHead>
             <TableHead>Available</TableHead>
             <TableHead>Priority</TableHead>
+            {onChangelog && (
+              <TableHead className="w-0">
+                <span className="sr-only">{t("nodeUpdatePanel.actions")}</span>
+              </TableHead>
+            )}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -57,6 +66,23 @@ export function PackagePreviewTable({
               <TableCell className="py-1.5 text-xs text-muted-foreground">
                 {pkg.Priority}
               </TableCell>
+              {onChangelog && (
+                <TableCell className="py-1 text-right">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-7"
+                    aria-label={t("nodeUpdatePanel.changelogOf", {
+                      name: pkg.Package,
+                    })}
+                    onClick={() => {
+                      onChangelog(pkg);
+                    }}
+                  >
+                    {t("nodeUpdatePanel.changelog")}
+                  </Button>
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>

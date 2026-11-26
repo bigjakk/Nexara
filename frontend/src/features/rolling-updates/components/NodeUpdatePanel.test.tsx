@@ -41,7 +41,7 @@ function pkg(name: string, overrides: Partial<AptPackage> = {}): AptPackage {
     Origin: "Debian",
     Arch: "amd64",
     ...overrides,
-  } as AptPackage;
+  };
 }
 
 function renderPanel() {
@@ -265,6 +265,50 @@ describe("NodeUpdatePanel", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Up to date/)).not.toBeInTheDocument();
   });
+
+  // Proxmox's Updates has Refresh (apt-get update, a task) and a Changelog per
+  // package for whoever holds Sys.Modify on the node: manage:rolling_update.
+  it.each([
+    { roles: ["rolling_update"], offered: true },
+    { roles: [], offered: false },
+  ])(
+    "with $roles offers Refresh and Changelog: $offered",
+    async ({ roles, offered }) => {
+      granted = new Set(roles);
+      serveReady();
+      getMock.mockImplementation((path: string) =>
+        Promise.resolve(
+          path === SSH_PATH
+            ? { configured: true }
+            : path.startsWith(`${PACKAGES_PATH}/changelog?`)
+              ? { changelog: "pve-manager (2.0) trixie; urgency=medium" }
+              : null,
+        ),
+      );
+      postMock.mockResolvedValue({ status: "ok", upid: "UPID:x" });
+      renderPanel();
+      await screen.findByText("pve-manager");
+
+      const refresh = screen.queryByRole("button", { name: "Refresh" });
+      const changelog = screen.queryByRole("button", {
+        name: "Changelog of pve-manager",
+      });
+      expect([refresh !== null, changelog !== null]).toEqual([
+        offered,
+        offered,
+      ]);
+      if (!refresh || !changelog) return;
+      await userEvent.click(refresh);
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `${PACKAGES_PATH}/refresh`,
+          undefined,
+        );
+      });
+      await userEvent.click(changelog);
+      expect(await screen.findByText(/urgency=medium/)).toBeInTheDocument();
+    },
+  );
 
   // Without manage:rolling_update the credentials are never read, so the
   // panel cannot say they are missing, even where they are stored.

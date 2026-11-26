@@ -777,15 +777,50 @@ func (c *Client) GetNodeAptChangelog(ctx context.Context, node, pkg, version str
 	}
 	return changelog, nil
 }
-func (c *Client) RefreshNodeAptIndex(ctx context.Context, node string) (string, error) {
+
+// AptUpdateOptions are POST /nodes/{node}/apt/update's two flags, each sent
+// only when set.
+type AptUpdateOptions struct {
+	Notify bool // send a notification about new packages
+	Quiet  bool // log output only, without progress indicators
+}
+
+// RefreshNodeAptIndex runs apt-get update on the node (the aptupdate task),
+// with opts when given.
+func (c *Client) RefreshNodeAptIndex(ctx context.Context, node string, opts ...AptUpdateOptions) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
+	var form url.Values
+	for _, o := range opts {
+		for key, on := range map[string]bool{"notify": o.Notify, "quiet": o.Quiet} {
+			if on {
+				if form == nil {
+					form = url.Values{}
+				}
+				form.Set(key, "1")
+			}
+		}
+	}
 	var upid string
-	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/apt/update", nil, &upid); err != nil {
+	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/apt/update", form, &upid); err != nil {
 		return "", fmt.Errorf("refresh apt index on %s: %w", node, err)
 	}
 	return upid, nil
+}
+
+// GetNodeAptVersions reads GET /nodes/{node}/apt/versions: the installed
+// versions of Proxmox's important packages, with the running kernel and
+// manager.
+func (c *Client) GetNodeAptVersions(ctx context.Context, node string) ([]AptPackageVersion, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	var versions []AptPackageVersion
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/apt/versions", &versions); err != nil {
+		return nil, fmt.Errorf("get package versions on %s: %w", node, err)
+	}
+	return versions, nil
 }
 func (c *Client) GetNodeAptRepositories(ctx context.Context, node string) (*AptRepositoryResponse, error) {
 	if err := validateNodeName(node); err != nil {

@@ -1087,7 +1087,10 @@ leaves provenance intact.
 | GET | `/clusters/:id/nodes/:node/cpu-models` | List available CPU models |
 | GET | `/clusters/:id/nodes/:node/cpu-flags` | List available VM CPU flags, with the nodes supporting each |
 | GET | `/clusters/:id/nodes/:node/isos` | List ISO images |
-| GET | `/clusters/:id/nodes/:node/packages` | Preview available package updates |
+| GET | `/clusters/:id/nodes/:node/packages` | Preview available package updates: Proxmox's fields, `Arch` and `NotifyStatus` (the version Proxmox already sent a notification for) included |
+| POST | `/clusters/:id/nodes/:node/packages/refresh` | Refresh the node's package lists (`apt-get update`), a task (`aptupdate`). `notify` sends Proxmox's notification about new packages, `quiet` omits progress output. Its audit entry is routine: the Activity feed shows a refresh only once it fails (`manage:rolling_update`; Proxmox needs `Sys.Modify` on the node) |
+| GET | `/clusters/:id/nodes/:node/packages/changelog` | A package's changelog, `{changelog}`, as the node's `apt-get changelog` prints it for `name` and `version` (the candidate's when omitted); Proxmox downloads it from the repositories (`manage:rolling_update`; `Sys.Modify` on the node) |
+| GET | `/clusters/:id/nodes/:node/packages/versions` | The installed versions of Proxmox's important packages (`OldVersion` installed, `CurrentState`), with `RunningKernel` on `proxmox-ve` and `ManagerVersion` on `pve-manager` (`view:rolling_update`; `Sys.Audit` on the node) |
 | GET | `/clusters/:id/nodes/:node_id/disks` | List node disks (model, size, health, wearout) |
 | GET | `/clusters/:id/nodes/:node_id/network-interfaces` | List node network interfaces |
 | GET | `/clusters/:id/nodes/:node_id/pci-devices` | List node PCI devices |

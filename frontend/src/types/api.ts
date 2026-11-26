@@ -1002,7 +1002,20 @@ export interface AptPackage {
   Origin: string;
   Priority: string;
   Section: string;
-  ChangeLogUrl: string;
+  Arch: string;
+  /** The version Proxmox has already sent a notification for. */
+  NotifyStatus?: string;
+}
+
+/**
+ * One package of Proxmox's Package versions: OldVersion is what is installed
+ * (absent when it is not), with what is running on proxmox-ve and pve-manager.
+ */
+export interface AptPackageVersion extends Omit<AptPackage, "OldVersion"> {
+  OldVersion?: string;
+  CurrentState: string;
+  RunningKernel?: string;
+  ManagerVersion?: string;
 }
 
 export interface GuestSnapshot {

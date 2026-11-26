@@ -5,11 +5,14 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
 // These tests drive the REAL declarations — the ones setupRoutes mounts — rather
@@ -17,10 +20,11 @@ import (
 // that quietly loosened a parameter would show up here.
 
 // rollingRouteCount is how many endpoints registerRollingUpdateEndpoints
-// declares: the 19 migrated routes and the credential-exists answer added
-// after them. See vmRouteCount in registry_vms_test.go for why the registry
-// total is a sum of per-domain constants.
-const rollingRouteCount = 20
+// declares: the 19 migrated routes, the credential-exists answer added after
+// them, and the package refresh, changelog and versions. See vmRouteCount in
+// registry_vms_test.go for why the registry total is a sum of per-domain
+// constants.
+const rollingRouteCount = 23
 
 // rollingRoutesOutsideTheClusterCheckShape is the one route here that is not a
 // single Check; it is also the one rollingLegacyPermissions does not hold.
@@ -66,6 +70,9 @@ var rollingLegacyPermissions = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/rolling-updates/:id/nodes/:node_id/confirm-upgrade": "manage:rolling_update",
 	"POST /api/v1/clusters/:cluster_id/rolling-updates/:id/nodes/:node_id/skip":            "manage:rolling_update",
 	"GET /api/v1/clusters/:cluster_id/nodes/:node/packages":                                "view:rolling_update",
+	"POST /api/v1/clusters/:cluster_id/nodes/:node/packages/refresh":                       "manage:rolling_update",
+	"GET /api/v1/clusters/:cluster_id/nodes/:node/packages/changelog":                      "manage:rolling_update",
+	"GET /api/v1/clusters/:cluster_id/nodes/:node/packages/versions":                       "view:rolling_update",
 
 	"GET /api/v1/clusters/:cluster_id/ssh-credentials":        "manage:ssh_credentials",
 	"PUT /api/v1/clusters/:cluster_id/ssh-credentials":        "manage:ssh_credentials",
@@ -134,8 +141,8 @@ func TestRollingUpdateRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 		permission string
 		count      int
 	}{
-		{"view:rolling_update", 5},
-		{"manage:rolling_update", 7},
+		{"view:rolling_update", 6},
+		{"manage:rolling_update", 9},
 		{"manage:ssh_credentials", 7},
 	} {
 		if byPermission[want.permission] != want.count {
@@ -755,5 +762,46 @@ func TestEveryRollingUpdateEndpointIsDocumented(t *testing.T) {
 		if e.Group != "Rolling Updates" {
 			t.Errorf("%s declares group %q, want %q", key, e.Group, "Rolling Updates")
 		}
+	}
+}
+
+// A Refresh is Proxmox's apt-get update task, recorded as the node's task with
+// a routine audit entry, which the Activity feed leaves out unless the task
+// fails (the collector's finalizeTask puts it back).
+func TestPackageRefreshIsARoutineTask(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-02:0000A1B2:00C0FFEE:66F1A2B3:aptupdate::nexara@pve!api:"
+	var mu sync.Mutex
+	var forms []string
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPost || r.URL.Path != "/api2/json/nodes/pve-02/apt/update" {
+			return false
+		}
+		_ = r.ParseForm()
+		mu.Lock()
+		forms = append(forms, r.PostForm.Encode())
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":"` + upid + `"}`))
+		return true
+	}}
+	path := rollingNodeScope + "/packages/refresh"
+	app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:rolling_update"), fiber.MethodPost, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewRollingUpdateHandler(q, backupRunEncKey, nil, nil).RefreshPackages
+		})
+	if status, body := sendAs(t, app, http.MethodPost, rollingRoute(path), ""); status != http.StatusOK {
+		t.Fatalf("answered %d %s, want 200", status, body)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	dbtx.mu.Lock()
+	defer dbtx.mu.Unlock()
+	if !slices.Equal(forms, []string{""}) || len(dbtx.tasks) != 1 || len(dbtx.audits) != 1 {
+		t.Fatalf("sent %q, wrote %d task rows and %d audit rows; want one bare POST, one of each",
+			forms, len(dbtx.tasks), len(dbtx.audits))
+	}
+	if args := dbtx.audits[0]; args[4] != "apt_update" || args[6] != true {
+		t.Errorf("the audit row is %v %v, want apt_update filed routine", args[4], args[6])
 	}
 }

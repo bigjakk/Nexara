@@ -329,6 +329,54 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		}),
 		Handler: h.PreviewPackages,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   rollingNodeScope + "/packages/refresh",
+		Description: "Refresh one node's package lists (apt-get update), Proxmox's Updates › Refresh: a task. " +
+			"Its audit entry is routine, so the Activity feed shows a refresh only when it fails.",
+		Group:       "Rolling Updates",
+		Permissions: rollingManage(),
+		Parameters: clusterParams(apischema.Properties{
+			"node":   rollingNodeNameParam,
+			"notify": optFlag("Send Proxmox's notification about new packages."),
+			"quiet":  optFlag("Log output only, without progress indicators."),
+		}),
+		Handler: h.RefreshPackages,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   rollingNodeScope + "/packages/changelog",
+		Description: "A package's changelog as the node's apt-get changelog prints it, as {changelog}. Proxmox " +
+			"downloads it from the repositories, so it is gated like a refresh (Sys.Modify on the node there).",
+		Group:       "Rolling Updates",
+		Permissions: rollingManage(),
+		Parameters: clusterParams(apischema.Properties{
+			"node": rollingNodeNameParam,
+			// Proxmox's pattern (pve-manager PVE/API2/APT.pm, changelog).
+			"name": {
+				Type:        apischema.String,
+				Pattern:     `^[a-z0-9][-+.a-z0-9:]+$`,
+				MaxLength:   apischema.Ptr(256),
+				Typetext:    "<package>",
+				Description: "Package name.",
+			},
+			"version": optString(256, "<version>",
+				"Package version; omitted, the candidate's."),
+		}),
+		Handler: h.PackageChangelog,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   rollingNodeScope + "/packages/versions",
+		Description: "The installed versions of Proxmox's important packages on one node, with the running " +
+			"kernel (on proxmox-ve) and manager (on pve-manager): Proxmox's Package versions.",
+		Group:       "Rolling Updates",
+		Permissions: rollingView(),
+		Parameters: clusterParams(apischema.Properties{
+			"node": rollingNodeNameParam,
+		}),
+		Handler: h.PackageVersions,
+	})
 
 	// ── SSH credentials ───────────────────────────────────────────────
 	//

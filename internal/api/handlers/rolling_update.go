@@ -19,6 +19,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/nodemember"
+	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/rolling"
 	"github.com/bigjakk/nexara/internal/safeconv"
 	sshpkg "github.com/bigjakk/nexara/internal/ssh"
@@ -783,6 +784,74 @@ func (h *RollingUpdateHandler) PreviewPackages(c fiber.Ctx, p *apischema.Params)
 	}
 
 	return RespondItems(c, updates)
+}
+
+// RefreshPackages handles POST /api/v1/clusters/:cluster_id/nodes/:node/packages/refresh:
+// apt-get update on the node, Proxmox's Updates › Refresh. Its entry is
+// routine: a refresh reaches the Activity feed only when it fails.
+func (h *RollingUpdateHandler) RefreshPackages(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	node := p.String("node")
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	upid, err := client.RefreshNodeAptIndex(c.Context(), node, proxmox.AptUpdateOptions{
+		Notify: p.Bool("notify"),
+		Quiet:  p.Bool("quiet"),
+	})
+	if err != nil {
+		return mapNamedOpError("refresh the package lists", err)
+	}
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         node,
+		ResourceType: "node",
+		ResourceID:   node,
+		Action:       "apt_update",
+		UPID:         upid,
+		Description:  "Refresh package lists on " + node,
+		Routine:      true,
+	})
+	return c.JSON(fiber.Map{"status": "ok", "upid": upid})
+}
+
+// PackageChangelog handles GET /api/v1/clusters/:cluster_id/nodes/:node/packages/changelog:
+// a package's changelog as apt-get changelog prints it on the node.
+func (h *RollingUpdateHandler) PackageChangelog(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	text, err := client.GetNodeAptChangelog(c.Context(), p.String("node"), p.String("name"), p.String("version"))
+	if err != nil {
+		return mapNamedOpError("read the changelog", err)
+	}
+	return c.JSON(fiber.Map{"changelog": text})
+}
+
+// PackageVersions handles GET /api/v1/clusters/:cluster_id/nodes/:node/packages/versions.
+func (h *RollingUpdateHandler) PackageVersions(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	versions, err := client.GetNodeAptVersions(c.Context(), p.String("node"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondItems(c, versions)
 }
 
 // PreflightHA analyzes HA/DRS constraints and capacity feasibility for a proposed set of nodes.

@@ -83,6 +83,12 @@ func AuditLog(c fiber.Ctx, queries *db.Queries, eventPub *events.Publisher, clus
 // reached the forwarder, so the events a SIEM most wants were the ones it never
 // received. TestGuard_NoHandlerAuditLogWrappers enforces this.
 func AuditLogAs(c fiber.Ctx, queries *db.Queries, eventPub *events.Publisher, actor uuid.UUID, clusterID pgtype.UUID, resourceType, resourceID, action string, details json.RawMessage) {
+	writeAudit(c, queries, eventPub, actor, clusterID, resourceType, resourceID, action, details, false)
+}
+
+// writeAudit is AuditLogAs with the entry's routine flag (audit_log.routine):
+// TrackTask files a routine task's entry through it.
+func writeAudit(c fiber.Ctx, queries *db.Queries, eventPub *events.Publisher, actor uuid.UUID, clusterID pgtype.UUID, resourceType, resourceID, action string, details json.RawMessage, routine bool) {
 	uid := actor
 	// Redaction, the api_key_id enrichment, the row, the audit_entry event and
 	// the syslog forward are audit.WriteForKey's, the path background writers
@@ -120,6 +126,7 @@ func AuditLogAs(c fiber.Ctx, queries *db.Queries, eventPub *events.Publisher, ac
 		ResourceID:   resourceID,
 		Action:       action,
 		Details:      details,
+		Routine:      routine,
 	}, apiKeyID); err != nil {
 		var cidStr string
 		if clusterID.Valid {
@@ -168,6 +175,11 @@ type TrackTaskParams struct {
 	TaskType     string         // Proxmox task type; if empty, derived from the UPID
 	Description  string         // human-readable, shown in the activity / task list
 	Extra        map[string]any // optional extra detail fields merged into the audit JSON
+	// Routine files the audit entry routine (audit_log.routine, 000158): kept in
+	// the audit log, left out of the Activity feed while the task runs and once it
+	// succeeded. The collector's finalizeTask puts a task that failed back
+	// (ShowFailedRoutineTask), as for the package-list refreshes it files itself.
+	Routine bool
 }
 
 // TrackTask is the single entry point for recording a dispatched Proxmox task.
@@ -234,8 +246,11 @@ func TrackTask(c fiber.Ctx, queries *db.Queries, eventPub *events.Publisher, p T
 		}
 	}
 
-	// Audit log + audit_entry event + syslog (AuditLog self-guards on user_id).
-	AuditLog(c, queries, eventPub, ClusterUUID(p.ClusterID), p.ResourceType, p.ResourceID, p.Action, raw)
+	// Audit log + audit_entry event + syslog, as AuditLog writes them (it, too,
+	// writes nothing without a user).
+	if hasUser {
+		writeAudit(c, queries, eventPub, uid, ClusterUUID(p.ClusterID), p.ResourceType, p.ResourceID, p.Action, raw, p.Routine)
+	}
 
 	if p.UPID == "" || !hasUser {
 		return

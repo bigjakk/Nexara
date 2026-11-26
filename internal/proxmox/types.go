@@ -2604,15 +2604,28 @@ type NodeTask struct {
 
 // AptUpdate represents a pending package update from GET /nodes/{node}/apt/update.
 type AptUpdate struct {
-	Package      string `json:"Package"`
-	Title        string `json:"Title"`
-	Description  string `json:"Description"`
-	Origin       string `json:"Origin"`
-	Priority     string `json:"Priority"`
-	OldVersion   string `json:"OldVersion"`
-	NewVersion   string `json:"Version"`
-	Section      string `json:"Section"`
-	ChangeLogURL string `json:"ChangeLogUrl"`
+	Package     string `json:"Package"`
+	Title       string `json:"Title"`
+	Description string `json:"Description"`
+	Origin      string `json:"Origin"`
+	Priority    string `json:"Priority"`
+	OldVersion  string `json:"OldVersion"`
+	NewVersion  string `json:"Version"`
+	Section     string `json:"Section"`
+	Arch        string `json:"Arch"`
+	// NotifyStatus is the version Proxmox has already sent a notification
+	// for; absent until it has.
+	NotifyStatus string `json:"NotifyStatus,omitempty"`
+}
+
+// AptPackageVersion is one package of GET /nodes/{node}/apt/versions: an
+// apt/update entry's fields, where OldVersion is the installed version, with
+// its state and, on proxmox-ve and pve-manager, what is running.
+type AptPackageVersion struct {
+	AptUpdate
+	CurrentState   string `json:"CurrentState"`
+	RunningKernel  string `json:"RunningKernel,omitempty"`
+	ManagerVersion string `json:"ManagerVersion,omitempty"`
 }
 
 // AptRepositoryResponse is the full response from GET /nodes/{node}/apt/repositories.
