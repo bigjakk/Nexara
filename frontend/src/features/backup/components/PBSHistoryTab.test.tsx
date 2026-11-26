@@ -149,6 +149,31 @@ describe("a PBS server's History tab", () => {
     expect(screen.getByText("60 entries")).toBeInTheDocument();
   });
 
+  // A stop records the task it stopped as stopped_upid, which is not the task
+  // the entry started: its row stays, and the task is not "started in Nexara".
+  it("lists a task_stopped entry and does not mark its task as started in Nexara", async () => {
+    vi.mocked(apiClient.page).mockResolvedValue({
+      items: [
+        makeHistoryEntry({
+          id: "audit:9",
+          resource_type: "pbs_server",
+          action: "task_stopped",
+          category: "other",
+          user_display_name: "Bob",
+          details: JSON.stringify({ stopped_upid: BACKUP_UPID }),
+        }),
+      ],
+      total: 1,
+    });
+    mount();
+
+    const live = await screen.findAllByTestId("pbs-live-task");
+    expect(screen.getByText("Task stopped")).toBeInTheDocument();
+    for (const row of live) {
+      expect(within(row).queryByText(/Started in Nexara/)).toBeNull();
+    }
+  });
+
   // The live rows are held to the time filter as the entries are, and an entry
   // is left out only for a task that is shown: the garbage collection began
   // before the last 24 hours, so its row goes and its entry comes back.

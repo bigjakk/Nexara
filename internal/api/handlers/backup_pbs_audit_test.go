@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -236,5 +237,63 @@ func TestGetNodeStatusKeepsTheVersionWhenPBSRefusesTheStatus(t *testing.T) {
 		if out.StatusRefused != refused || (out.Status == nil) != refused {
 			t.Errorf("refused=%v: status_refused=%v, status null=%v", refused, out.StatusRefused, out.Status == nil)
 		}
+	}
+}
+
+// Stopping a PBS task sends DELETE to the task's own path on PBS and writes ONE
+// audit row under the server, with the PBS UPID as stopped_upid (pbs_upid would mark it as started by Nexara) and its worker type
+// (PBS's UPID has a task id before the start time, so it is field 6, not 5).
+func TestStopPBSTaskDeletesTheTaskAndAuditsOnce(t *testing.T) {
+	t.Parallel()
+	h := newPBSUPIDHarness(t)
+
+	resp, err := h.app.Test(httptest.NewRequest(http.MethodPost,
+		"/api/v1/pbs-servers/"+h.pbsID.String()+"/tasks/"+browserEncodeURIComponent(pbsUPIDSample)+"/stop", nil))
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	if got := h.capture.methods; len(got) != 1 || got[0] != http.MethodDelete {
+		t.Fatalf("PBS saw methods %v, want one DELETE", got)
+	}
+	if got, want := h.capture.only(t), "/api2/json/nodes/localhost/tasks/"+url.PathEscape(pbsUPIDSample); got != want {
+		t.Errorf("PBS was asked for %q, want %q", got, want)
+	}
+	audits := h.dbtx.auditInserts(t)
+	if len(audits) != 1 {
+		t.Fatalf("the stop wrote %d audit rows, want 1", len(audits))
+	}
+	var details map[string]any
+	if err := json.Unmarshal(audits[0].Details, &details); err != nil {
+		t.Fatal(err)
+	}
+	if audits[0].ResourceType != "pbs_server" || audits[0].Action != "task_stopped" ||
+		details["stopped_upid"] != pbsUPIDSample || details["task_type"] != "garbage_collection" {
+		t.Errorf("row is (%s, %s) %v", audits[0].ResourceType, audits[0].Action, details)
+	}
+}
+
+// PBS refuses another token's task with a plain bail! (a 400 with its own
+// words), which would otherwise read as a gateway failure.
+func TestStopPBSTaskAnswers403WhenPBSRefusesAnotherTokensTask(t *testing.T) {
+	t.Parallel()
+	h := newPBSUPIDHarness(t)
+	h.capture.refuseStop.Store(true)
+
+	resp, err := h.app.Test(httptest.NewRequest(http.MethodPost,
+		"/api/v1/pbs-servers/"+h.pbsID.String()+"/tasks/"+browserEncodeURIComponent(pbsUPIDSample)+"/stop", nil))
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", resp.StatusCode)
+	}
+	if n := len(h.dbtx.auditInserts(t)); n != 0 {
+		t.Errorf("a refused stop wrote %d audit rows, want none", n)
 	}
 }

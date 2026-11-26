@@ -48,6 +48,9 @@ type pbsUPIDCapture struct {
 	// refuseStatus makes the node status answer 403, as PBS does for a token
 	// without Sys.Audit on /system/status.
 	refuseStatus atomic.Bool
+	// refuseStop makes a task stop answer as PBS does for another token's task:
+	// a plain bail!, which proxmox-rest-server sends as a 400.
+	refuseStop atomic.Bool
 }
 
 func (p *pbsUPIDCapture) record(method, target string) {
@@ -101,6 +104,11 @@ func newPBSUPIDCaptureServer(t *testing.T) (string, *pbsUPIDCapture) {
 		// Split on "?" rather than reading r.URL.Path: the log call carries a
 		// query string, and Path is the decoded form this suite never trusts.
 		target, _, _ := strings.Cut(r.RequestURI, "?")
+		if r.Method == http.MethodDelete && capture.refuseStop.Load() {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"data":null,"message":"missing permissions 'Sys.Modify' on '/system/tasks'"}`))
+			return
+		}
 		switch target {
 		case "/api2/json/version":
 			_, _ = w.Write([]byte(`{"data":{"version":"4.2","release":"14","repoid":"0123abcd"}}`))
@@ -304,6 +312,8 @@ func newPBSUPIDHarness(t *testing.T) *pbsUPIDHarness {
 		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.GetTaskStatus))
 	app.Get("/api/v1/pbs-servers/:pbs_id/tasks/:upid/log",
 		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.GetTaskLog))
+	app.Post("/api/v1/pbs-servers/:pbs_id/tasks/:upid/stop",
+		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.StopTask))
 	app.Get("/api/v1/pbs-servers/:pbs_id/node-status",
 		withRequestParams(t, apischema.Properties{"pbs_id": apischema.StdOption("pbs-id")},
 			[]string{"pbs_id"}, handler.GetNodeStatus))
@@ -345,6 +355,10 @@ func (h *pbsUPIDHarness) send(t *testing.T, target string) string {
 
 func pbsTaskStatusTarget(pbsID, segment string) string {
 	return "/api/v1/pbs-servers/" + pbsID + "/tasks/" + segment
+}
+
+func pbsTaskStopTarget(pbsID, segment string) string {
+	return "/api/v1/pbs-servers/" + pbsID + "/tasks/" + segment + "/stop"
 }
 
 func pbsTaskLogTarget(pbsID, segment string) string {
@@ -466,6 +480,7 @@ func TestPBSTaskUPIDDecodeRefusesWhatItNowMakesReachable(t *testing.T) {
 		}{
 			{"status", pbsTaskStatusTarget},
 			{"log", pbsTaskLogTarget},
+			{"stop", pbsTaskStopTarget},
 		} {
 			t.Run(tt.name+"/"+route.kind, func(t *testing.T) {
 				h.capture.reset()
@@ -513,8 +528,12 @@ func TestPBSTaskUPIDDecodeRefusesWhatItNowMakesReachable(t *testing.T) {
 // send such a target and fasthttp accepts it, so the case has to be reachable
 // here too.
 func pbsUPIDRawRequest(target string) *http.Request {
+	method := http.MethodGet
+	if strings.HasSuffix(target, "/stop") {
+		method = http.MethodPost
+	}
 	return &http.Request{
-		Method:     http.MethodGet,
+		Method:     method,
 		URL:        &url.URL{Opaque: target},
 		Proto:      "HTTP/1.1",
 		ProtoMajor: 1,

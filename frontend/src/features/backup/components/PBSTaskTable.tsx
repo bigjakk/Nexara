@@ -22,6 +22,7 @@ import {
 import { pbsTaskOutcome, pbsWorkerId } from "../lib/pbs-live-tasks";
 import { StateText } from "./StateText";
 import { DateTime } from "@/components/DateTime";
+import { StopTaskButton } from "@/components/StopTaskButton";
 
 /** The task types PBS lists, as the substring its type filter matches. */
 const TASK_TYPES = [
@@ -105,11 +106,17 @@ interface PBSTaskTableProps {
   pbsId: string;
   /** The server's datastores, for the Datastore filter. */
   datastores: readonly string[];
+  /** Whether the caller may stop a task (manage:backup on the server). */
+  canManage: boolean;
 }
 
 const NO_FILTERS: PBSTaskFilters = {};
 
-export function PBSTaskTable({ pbsId, datastores }: PBSTaskTableProps) {
+export function PBSTaskTable({
+  pbsId,
+  datastores,
+  canManage,
+}: PBSTaskTableProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // The offset is part of the same state as the filters, so a change of filter
   // starts again at the first page in the one update.
@@ -366,6 +373,12 @@ export function PBSTaskTable({ pbsId, datastores }: PBSTaskTableProps) {
                         {task.upid}
                       </dd>
                     </dl>
+                    <StopTaskButton
+                      pbsId={pbsId}
+                      canStop={canManage}
+                      upid={task.upid}
+                      running={outcome === "running"}
+                    />
                     <TaskLogPanel pbsId={pbsId} upid={task.upid} />
                   </ExpandedDetailRow>
                 )}

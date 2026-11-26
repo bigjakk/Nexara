@@ -570,6 +570,60 @@ func (h *BackupHandler) ChangeBackupGroupOwner(c fiber.Ctx, p *apischema.Params)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
+const pbsStopRefusedMessage = "PBS refused to stop this task: Nexara's API token can stop only the tasks it " +
+	"started, and any other needs Sys.Modify on /system/tasks."
+
+var pbsStopRefusedPhrases = []string{"missing permissions 'sys.modify' on '/system/tasks'"}
+
+// pbsTaskTypeFromUPID is the worker type of a PBS UPID,
+// UPID:node:pid:pstart:taskid:starttime:type:id:user:. It sits one field later
+// than a PVE UPID's, which has no task id, so taskTypeFromUPID cannot read it.
+func pbsTaskTypeFromUPID(upid string) string {
+	parts := strings.Split(upid, ":")
+	if len(parts) >= 7 {
+		return parts[6]
+	}
+	return ""
+}
+
+// StopTask handles POST /api/v1/pbs-servers/:pbs_id/tasks/:upid/stop, the Stop
+// of PBS's task viewer. PBS lets a token stop its own tasks and any other only
+// with Sys.Modify on /system/tasks, and refuses the rest with a 403. A PBS UPID
+// is not a PVE task, so the row is audited under the server, as its other
+// actions are.
+func (h *BackupHandler) StopTask(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	upid, err := pbsTaskUPIDFromParams(p)
+	if err != nil {
+		return err
+	}
+
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	if err := client.StopTask(c.Context(), upid); err != nil {
+		// PBS refuses another token's task with a plain bail!, which it answers
+		// as a 400 that would read as a gateway failure (cached_user_info.rs
+		// check_privs); its own words tell it from one.
+		return mapProxmoxDieError(fiber.StatusForbidden, pbsStopRefusedMessage, pbsStopRefusedPhrases, err)
+	}
+
+	taskType := pbsTaskTypeFromUPID(upid)
+	h.auditPBS(c, cluster, pbsID, "", "task_stopped",
+		// stopped_upid, not pbs_upid: pbs_upid marks the task an entry STARTED,
+		// and the History folds that entry into the task's live row.
+		map[string]any{"stopped_upid": upid, "task_type": taskType, "resource_name": taskType})
+	return c.JSON(fiber.Map{"upid": upid, "status": "stopped"})
+}
+
 // GetTaskLog handles GET /api/v1/pbs-servers/:pbs_id/tasks/:upid/log
 func (h *BackupHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	pbsID, err := pbsIDFromParams(p)

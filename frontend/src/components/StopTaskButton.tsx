@@ -5,16 +5,22 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useStopTask } from "@/features/tasks/api/tasks-queries";
+import { useStopPBSTask } from "@/features/backup/api/backup-queries";
 
-interface StopTaskButtonProps {
-  clusterId: string;
+type StopTaskButtonProps = {
   upid: string;
   /** Whether the task runs now: Stop is offered only then. */
   running: boolean;
-}
+} & (
+  | { clusterId: string; pbsId?: undefined; canStop?: undefined }
+  // A Proxmox Backup Server's task: stopped through the server, and offered to
+  // whoever may manage its backups (canStop) rather than manage:task.
+  | { pbsId: string; canStop: boolean; clusterId?: undefined }
+);
 
 interface StopTarget {
   clusterId: string;
+  pbsId: string;
   upid: string;
 }
 
@@ -25,15 +31,23 @@ interface StopTarget {
  */
 export function StopTaskButton({
   clusterId,
+  pbsId,
+  canStop,
   upid,
   running,
 }: StopTaskButtonProps) {
   const { t } = useTranslation("common");
   const { hasPermission } = usePermissions();
   const stopTask = useStopTask();
+  const stopPBSTask = useStopPBSTask();
+  const pending = stopTask.isPending || stopPBSTask.isPending;
   const [target, setTarget] = useState<StopTarget | null>(null);
 
-  if (!running || !hasPermission("manage", "task") || !clusterId || !upid) {
+  const allowed =
+    pbsId !== undefined
+      ? canStop && pbsId !== ""
+      : hasPermission("manage", "task") && !!clusterId;
+  if (!running || !allowed || !upid) {
     return null;
   }
   return (
@@ -41,10 +55,10 @@ export function StopTaskButton({
       <Button
         variant="outline"
         size="sm"
-        disabled={stopTask.isPending}
+        disabled={pending}
         onClick={(e) => {
           e.stopPropagation();
-          setTarget({ clusterId, upid });
+          setTarget({ clusterId: clusterId ?? "", pbsId: pbsId ?? "", upid });
         }}
       >
         <Square className="mr-1 h-3 w-3" />
@@ -56,7 +70,11 @@ export function StopTaskButton({
           setTarget(null);
         }}
         onConfirm={(task) => {
-          stopTask.mutate(task);
+          if (task.pbsId !== "") {
+            stopPBSTask.mutate({ pbsId: task.pbsId, upid: task.upid });
+          } else {
+            stopTask.mutate({ clusterId: task.clusterId, upid: task.upid });
+          }
         }}
         title={() => t("stopTask.title")}
         description={() => t("stopTask.description")}

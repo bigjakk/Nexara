@@ -392,8 +392,9 @@ func TestGuard_EveryRouteTakingAUPIDIsAccountedFor(t *testing.T) {
 		// Looks the task up in the database; nothing reaches Proxmox.
 		"PUT " + taskHistoryScope + "/:upid": ".(*TaskHandler).",
 		// A PBS task: the PBS client always asks /nodes/localhost.
-		"GET " + pbsBackupScope + "/tasks/:upid":     ".(*BackupHandler).GetTaskStatus-fm",
-		"GET " + pbsBackupScope + "/tasks/:upid/log": ".(*BackupHandler).GetTaskLog-fm",
+		"GET " + pbsBackupScope + "/tasks/:upid":       ".(*BackupHandler).GetTaskStatus-fm",
+		"GET " + pbsBackupScope + "/tasks/:upid/log":   ".(*BackupHandler).GetTaskLog-fm",
+		"POST " + pbsBackupScope + "/tasks/:upid/stop": ".(*BackupHandler).StopTask-fm",
 	}
 	seen := map[string]bool{}
 	for _, e := range sharedEndpoints(t) {

@@ -660,6 +660,18 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Handler:     h.GetTaskLog,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/tasks/:upid/stop",
+		Description: "Stop a running PBS task. PBS aborts it without waiting. PBS lets Nexara's token stop " +
+			"only its own tasks unless it holds Sys.Modify on /system/tasks, and answers 403 for the rest. " +
+			"Requires manage:backup on the server's cluster, or the instance-wide manage:backup when it " +
+			"is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsParams(apischema.Properties{"upid": pbsTaskUPIDParam}),
+		Handler:     h.StopTask,
+	})
+	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/metrics",
 		Description: "Read the collected per-datastore metrics for a PBS server — the latest sample per " +

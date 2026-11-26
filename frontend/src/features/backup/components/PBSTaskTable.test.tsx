@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
@@ -32,7 +32,11 @@ const lastRequest = () =>
   String(vi.mocked(apiClient.page).mock.calls.at(-1)?.[0]);
 const render = () =>
   renderWithProviders(
-    <PBSTaskTable pbsId="pbs-1" datastores={["datastore01", "datastore02"]} />,
+    <PBSTaskTable
+      pbsId="pbs-1"
+      datastores={["datastore01", "datastore02"]}
+      canManage
+    />,
   );
 
 beforeEach(() => {
@@ -107,4 +111,36 @@ it("says when a long task log was cut to its last lines", async () => {
   expect(
     await screen.findByText("Showing the last 2 of 6,000 lines."),
   ).toBeInTheDocument();
+});
+
+it("stops a running task through the PBS route once confirmed", async () => {
+  const user = userEvent.setup();
+  const running: PBSTask = {
+    upid: "UPID:pbs:00000000::backup::",
+    node: "pbs",
+    pid: 1,
+    starttime: 1_780_000_000,
+    worker_type: "backup",
+    user: "root@pam",
+  };
+  vi.mocked(apiClient.page).mockImplementation((path) =>
+    Promise.resolve(
+      String(path).includes("/log")
+        ? { items: [], total: 0 }
+        : { items: [running], total: 1 },
+    ),
+  );
+  vi.mocked(apiClient.post).mockResolvedValue({ upid: "", status: "stopped" });
+  render();
+  await user.click(await screen.findByText("root@pam"));
+  await user.click(await screen.findByRole("button", { name: "Stop" }));
+  const dialog = screen.getByRole("alertdialog", { name: "Stop this task?" });
+  expect(apiClient.post).not.toHaveBeenCalled();
+
+  await user.click(within(dialog).getByRole("button", { name: "Stop" }));
+  await waitFor(() => {
+    expect(apiClient.post).toHaveBeenCalledWith(
+      `/api/v1/pbs-servers/pbs-1/tasks/${encodeURIComponent(running.upid)}/stop`,
+    );
+  });
 });

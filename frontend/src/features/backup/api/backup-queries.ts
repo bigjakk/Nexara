@@ -238,6 +238,23 @@ export function usePBSTaskPage(
   });
 }
 
+/** Stop a running PBS task. PBS lets the token stop only its own tasks unless
+ *  it holds Sys.Modify on /system/tasks, and the failure toast says so. */
+export function useStopPBSTask() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ pbsId, upid }: { pbsId: string; upid: string }) =>
+      apiClient.post<{ upid: string; status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/tasks/${upid}/stop`,
+      ),
+    onSuccess: (_data, { pbsId }) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["pbs-servers", pbsId, "tasks"],
+      });
+    },
+  });
+}
+
 /** The PBS server's version and, when its token may see it, its host status. */
 export function usePBSNodeStatus(pbsId: string) {
   const refetchInterval = useRefreshInterval(30_000);

@@ -413,6 +413,7 @@ export function BackupDashboardPage() {
                     key={activeServerId}
                     pbsId={activeServerId}
                     datastores={datastores.map((ds) => ds.store)}
+                    canManage={canManageBackups}
                   />
                 </TabsContent>
 

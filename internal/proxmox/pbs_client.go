@@ -535,6 +535,20 @@ func (c *PBSClient) GetNodeStatus(ctx context.Context) (*PBSNodeStatus, error) {
 	return &status, nil
 }
 
+// StopTask asks PBS to abort a task (DELETE /nodes/localhost/tasks/{upid}). PBS
+// aborts without waiting, so the task ends a moment later. A token may stop its
+// own tasks; any other needs Sys.Modify on /system/tasks, and PBS refuses it
+// (proxmox-backup src/api2/node/tasks.rs stop_task).
+func (c *PBSClient) StopTask(ctx context.Context, upid string) error {
+	if err := validatePBSTaskUPID(upid); err != nil {
+		return err
+	}
+	if err := c.doDelete(ctx, "/nodes/localhost/tasks/"+url.PathEscape(upid), nil); err != nil {
+		return fmt.Errorf("stop PBS task: %w", err)
+	}
+	return nil
+}
+
 // GetTaskStatus returns the status of a specific task.
 func (c *PBSClient) GetTaskStatus(ctx context.Context, upid string) (*PBSTaskStatus, error) {
 	if err := validatePBSTaskUPID(upid); err != nil {

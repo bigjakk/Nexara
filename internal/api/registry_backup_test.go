@@ -21,7 +21,7 @@ import (
 // backupRouteCount is how many endpoints registerBackupEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const backupRouteCount = 46
+const backupRouteCount = 47
 
 const testPBSStore = "datastore01"
 
@@ -80,6 +80,7 @@ var backupRoutesOutsideTheClusterCheckShape = func() map[string]string {
 		"GET /api/v1/pbs-servers/:pbs_id/tasks",
 		"GET /api/v1/pbs-servers/:pbs_id/tasks/:upid",
 		"GET /api/v1/pbs-servers/:pbs_id/tasks/:upid/log",
+		"POST /api/v1/pbs-servers/:pbs_id/tasks/:upid/stop",
 		"GET /api/v1/pbs-servers/:pbs_id/metrics",
 	} {
 		out[r] = deferred
@@ -122,6 +123,7 @@ var backupLegacyPermissions = map[string]struct {
 	"GET /api/v1/pbs-servers/:pbs_id/tasks":                               {"view:backup", "Deferred", 2},
 	"GET /api/v1/pbs-servers/:pbs_id/tasks/:upid":                         {"view:backup", "Deferred", 2},
 	"GET /api/v1/pbs-servers/:pbs_id/tasks/:upid/log":                     {"view:backup", "Deferred", 2},
+	"POST /api/v1/pbs-servers/:pbs_id/tasks/:upid/stop":                   {"manage:backup", "Deferred", 2},
 	"GET /api/v1/pbs-servers/:pbs_id/metrics":                             {"view:backup", "Deferred", 2},
 
 	"POST /api/v1/clusters/:cluster_id/restore":                 {"manage:backup", "Deferred", 2},
@@ -249,9 +251,9 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// archive are declared too, the ninth to the fourteenth, reading one's configuration the
 	// fifteenth, and a prune's preview and the prune the sixteenth and seventeenth. Reading a PBS
 	// snapshot's guest uid is the eighteenth, and a node's vzdump defaults the nineteenth.
-	// A PBS server's node status keeps two more.
-	if hoisted != 19 || kept != 51 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 19 / 51",
+	// A PBS server's node status keeps two more, and stopping one of its tasks two more.
+	if hoisted != 19 || kept != 53 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 19 / 53",
 			hoisted, kept)
 	}
 
