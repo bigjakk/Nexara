@@ -3,57 +3,45 @@ package handlers
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
-	"github.com/gofiber/fiber/v3"
-
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/events"
 )
 
 // mountPBSAuditRoutes mounts the PBS datastore actions whose audit rows
 // TestPBSDatastoreActionsAreAuditedUnderTheirServer reads, with the parameters
 // registry_backup.go declares for them, mirrored for the reason
 // pbsTaskUPIDMirror gives.
-func mountPBSAuditRoutes(t *testing.T, app *fiber.App, h *BackupHandler) {
-	t.Helper()
-	pbsID := apischema.StdOption("pbs-id")
+func mountPBSAuditRoutes(h *pbsUPIDHarness) {
 	name := apischema.Property{Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(64)}
 	snapshot := apischema.Properties{
-		"pbs_id":      pbsID,
 		"store":       name,
 		"backup_type": {Type: apischema.String},
 		"backup_id":   {Type: apischema.String},
 		"backup_time": {Type: apischema.Integer},
-		"protected":   {Type: apischema.Boolean},
 	}
+	protect := maps.Clone(snapshot)
+	protect["protected"] = apischema.Property{Type: apischema.Boolean}
 
-	const base = "/api/v1/pbs-servers/:pbs_id"
-	app.Post(base+"/datastores/:store/gc", withRequestParams(t,
-		apischema.Properties{"pbs_id": pbsID, "store": name}, []string{"pbs_id", "store"}, h.TriggerGC))
-	app.Post(base+"/sync-jobs/:job_id/run", withRequestParams(t,
-		apischema.Properties{"pbs_id": pbsID, "job_id": name}, []string{"pbs_id", "job_id"}, h.RunSyncJob))
-	app.Post(base+"/verify-jobs/:job_id/run", withRequestParams(t,
-		apischema.Properties{"pbs_id": pbsID, "job_id": name}, []string{"pbs_id", "job_id"}, h.RunVerifyJob))
-	app.Get(base+"/datastores/:store/snapshots/notes", withRequestParams(t, apischema.Properties{
-		"pbs_id": pbsID, "store": name, "backup_type": {Type: apischema.String},
-		"backup_id": {Type: apischema.String}, "backup_time": {Type: apischema.Integer},
-	}, []string{"pbs_id", "store"}, h.GetSnapshotNotes))
-	app.Put(base+"/datastores/:store/snapshots/protect", withRequestParams(t,
-		snapshot, []string{"pbs_id", "store"}, h.ProtectSnapshot))
-	app.Delete(base+"/datastores/:store/snapshots", withRequestParams(t, apischema.Properties{
-		"pbs_id": pbsID, "store": name, "backup_type": {Type: apischema.String},
-		"backup_id": {Type: apischema.String}, "backup_time": {Type: apischema.Integer},
-	}, []string{"pbs_id", "store"}, h.DeleteSnapshot))
-	app.Put(base+"/datastores/:store/groups/owner", withRequestParams(t, apischema.Properties{
-		"pbs_id": pbsID, "store": name, "backup_type": {Type: apischema.String},
+	h.mount(http.MethodPost, "/datastores/:store/gc", apischema.Properties{"store": name}, h.handler.TriggerGC)
+	h.mount(http.MethodPost, "/sync-jobs/:job_id/run", apischema.Properties{"job_id": name}, h.handler.RunSyncJob)
+	h.mount(http.MethodPost, "/verify-jobs/:job_id/run", apischema.Properties{"job_id": name}, h.handler.RunVerifyJob)
+	h.mount(http.MethodGet, "/datastores/:store/snapshots/notes", snapshot, h.handler.GetSnapshotNotes)
+	h.mount(http.MethodPut, "/datastores/:store/snapshots/protect", protect, h.handler.ProtectSnapshot)
+	h.mount(http.MethodDelete, "/datastores/:store/snapshots", snapshot, h.handler.DeleteSnapshot)
+	h.mount(http.MethodPut, "/datastores/:store/groups/owner", apischema.Properties{
+		"store": name, "backup_type": {Type: apischema.String},
 		"backup_id": {Type: apischema.String}, "owner": {Type: apischema.String},
-	}, []string{"pbs_id", "store"}, h.ChangeBackupGroupOwner))
+	}, h.handler.ChangeBackupGroupOwner)
 }
 
 // A datastore action is audited under its SERVER: pbs_server, the server's id,
@@ -125,10 +113,10 @@ func TestPBSDatastoreActionsAreAuditedUnderTheirServer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newPBSUPIDHarness(t)
-			h.dbtx.jobs = map[string][]any{
-				"ListPBSSyncJobsByServer":   {db.PbsSyncJob{PbsServerID: h.pbsID, JobID: "sync01", Store: "datastore01"}},
-				"ListPBSVerifyJobsByServer": {db.PbsVerifyJob{PbsServerID: h.pbsID, JobID: "verify01", Store: "datastore02"}},
-			}
+			h.dbtx.allow("ListPBSSyncJobsByServer", db.PbsSyncJob{PbsServerID: h.pbsID, JobID: "sync01", Store: "datastore01"})
+			h.dbtx.allow("ListPBSVerifyJobsByServer", db.PbsVerifyJob{PbsServerID: h.pbsID, JobID: "verify01", Store: "datastore02"})
+			h.dbtx.allow("SetPBSGroupOwner")
+			h.dbtx.allow("DeletePBSSnapshot")
 
 			req := httptest.NewRequest(tt.method, "/api/v1/pbs-servers/"+h.pbsID.String()+tt.path, strings.NewReader(tt.body))
 			if tt.body != "" {
@@ -161,17 +149,23 @@ func TestPBSDatastoreActionsAreAuditedUnderTheirServer(t *testing.T) {
 			}
 			if tt.owner {
 				want := [][]any{{"backup@pbs!test", h.pbsID, "datastore01", "vm", "101"}}
-				if !reflect.DeepEqual(h.dbtx.owners, want) {
-					t.Errorf("synced snapshots given owner %v, want %v", h.dbtx.owners, want)
+				if got := h.dbtx.queried("SetPBSGroupOwner"); !reflect.DeepEqual(got, want) {
+					t.Errorf("synced snapshots given owner %v, want %v", got, want)
 				}
 			}
 			// Left in the cache, a deleted snapshot stayed listed for minutes
 			// and a second delete of it failed on the PBS.
 			if tt.deleted {
 				want := [][]any{{h.pbsID, "datastore01", "vm", "101", int64(1700000000)}}
-				if !reflect.DeepEqual(h.dbtx.deleted, want) {
-					t.Errorf("synced snapshots deleted %v, want %v", h.dbtx.deleted, want)
+				if got := h.dbtx.queried("DeletePBSSnapshot"); !reflect.DeepEqual(got, want) {
+					t.Errorf("synced snapshots deleted %v, want %v", got, want)
 				}
+			}
+			// The open Backup pages refetch on the pbs_change that names it.
+			if !slices.ContainsFunc(h.published(t), func(ev events.Event) bool {
+				return ev.Kind == events.KindPBSChange && ev.Action == tt.action
+			}) {
+				t.Errorf("no %s event names %s", events.KindPBSChange, tt.action)
 			}
 		})
 	}
@@ -213,7 +207,9 @@ func TestGetNodeStatusKeepsTheVersionWhenPBSRefusesTheStatus(t *testing.T) {
 	t.Parallel()
 	for _, refused := range []bool{false, true} {
 		h := newPBSUPIDHarness(t)
-		h.capture.refuseStatus.Store(refused)
+		if refused {
+			h.answer(http.MethodGet, "/nodes/localhost/status", pbsRefusal(http.StatusForbidden, "permission check failed"))
+		}
 
 		resp, err := h.app.Test(httptest.NewRequest(http.MethodGet,
 			"/api/v1/pbs-servers/"+h.pbsID.String()+"/node-status", nil))
@@ -257,8 +253,8 @@ func TestStopPBSTaskDeletesTheTaskAndAuditsOnce(t *testing.T) {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 
-	if got := h.capture.methods; len(got) != 1 || got[0] != http.MethodDelete {
-		t.Fatalf("PBS saw methods %v, want one DELETE", got)
+	if got := h.capture.received(); len(got) != 1 || got[0].Method != http.MethodDelete {
+		t.Fatalf("PBS saw %v, want one DELETE", got)
 	}
 	if got, want := h.capture.only(t), "/api2/json/nodes/localhost/tasks/"+url.PathEscape(pbsUPIDSample); got != want {
 		t.Errorf("PBS was asked for %q, want %q", got, want)
@@ -282,7 +278,8 @@ func TestStopPBSTaskDeletesTheTaskAndAuditsOnce(t *testing.T) {
 func TestStopPBSTaskAnswers403WhenPBSRefusesAnotherTokensTask(t *testing.T) {
 	t.Parallel()
 	h := newPBSUPIDHarness(t)
-	h.capture.refuseStop.Store(true)
+	// A plain bail!, which proxmox-rest-server sends as a 400.
+	h.answer(http.MethodDelete, "", pbsRefusal(http.StatusBadRequest, "missing permissions 'Sys.Modify' on '/system/tasks'"))
 
 	resp, err := h.app.Test(httptest.NewRequest(http.MethodPost,
 		"/api/v1/pbs-servers/"+h.pbsID.String()+"/tasks/"+browserEncodeURIComponent(pbsUPIDSample)+"/stop", nil))

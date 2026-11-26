@@ -8,7 +8,7 @@
     "other": "Other"
   },
   "categoryNotes": {
-    "jobs": "Sync and verify jobs run from Nexara, and, once Nexara has seen them, jobs edited in the Proxmox Backup Server itself."
+    "jobs": "Jobs created, changed, run or removed in Nexara, and, once Nexara has seen them, jobs edited in the Proxmox Backup Server itself."
   },
   "empty": "Nothing has been recorded for this Proxmox Backup Server yet.",
   "actions": {
@@ -18,13 +18,32 @@
     "pbs_credential_redirect_refused": "Address change refused",
     "gc_triggered": "Garbage collection started",
     "datastore_pruned": "Datastore pruned",
+    "datastore_verify_started": "Verification started",
+    "datastore_prune_started": "Prune started",
+    "datastore_options_updated": "Datastore options changed",
     "snapshot_deleted": "Snapshot deleted",
     "snapshot_protected": "Snapshot protected",
     "snapshot_unprotected": "Snapshot unprotected",
     "snapshot_notes_updated": "Snapshot notes changed",
     "backup_group_owner_changed": "Backup group owner changed",
+    "backup_group_notes_updated": "Backup group notes changed",
+    "backup_group_moved": "Backup group moved",
+    "backup_group_deleted": "Backup group removed",
+    "namespace_created": "Namespace added",
+    "namespace_moved": "Namespace moved",
+    "namespace_deleted": "Namespace removed",
+    "sync_job_created": "Sync job added",
+    "sync_job_updated": "Sync job changed",
+    "sync_job_deleted": "Sync job removed",
     "sync_job_triggered": "Sync job run",
+    "verify_job_created": "Verify job added",
+    "verify_job_updated": "Verify job changed",
+    "verify_job_deleted": "Verify job removed",
     "verify_job_triggered": "Verify job run",
+    "prune_job_created": "Prune job added",
+    "prune_job_updated": "Prune job changed",
+    "prune_job_deleted": "Prune job removed",
+    "prune_job_triggered": "Prune job run",
     "task_stopped": "Task stopped",
     "backup_restored": "Restore"
   },

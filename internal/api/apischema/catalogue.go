@@ -576,6 +576,23 @@ func patternRules() []RuleDoc {
 			Rejects: []string{"", ".", "..", ".hidden", "-store", "a/b"},
 		},
 		{
+			Name: "pbs-backup-ns",
+			Kind: KindPattern,
+			Permits: "a Proxmox Backup Server namespace: one to eight PBS ids joined by \"/\", or the empty " +
+				"string, which is the root namespace. Each site holds it to 256 characters; PBS itself refuses " +
+				"a namespace more than 7 levels below the root.",
+			Rule:         `^(?:(?:(?:[A-Za-z0-9_][A-Za-z0-9._\-]*)/){0,7}(?:[A-Za-z0-9_][A-Za-z0-9._\-]*))?$`,
+			RuleIsRegex:  true,
+			Origin:       OriginProxmox,
+			Upstream:     "proxmox pbs-api-types BACKUP_NAMESPACE_SCHEMA, as the PBS API viewer publishes it for ns and parent",
+			UpstreamRule: `^(?:(?:(?:[A-Za-z0-9_][A-Za-z0-9._\-]*)/){0,7}(?:[A-Za-z0-9_][A-Za-z0-9._\-]*))?$ and maxLength 256`,
+			// Character for character the schema's pattern, so a namespace PBS
+			// made can always be named. Each level starts with what a PBS id
+			// starts with, which keeps "." and ".." out as a whole level.
+			Accepts: []string{"", "ns01", "ns01/ns02", "a.b-c_d/0", "a/b/c/d/e/f/g/h"},
+			Rejects: []string{"/ns01", "ns01/", "ns01//x", "../x", "ns01/..", ".", "a b", "a/b/c/d/e/f/g/h/i"},
+		},
+		{
 			Name:         "disk-resize",
 			Kind:         KindPattern,
 			Permits:      `a resize target: an optional leading "+" meaning "grow BY", then a decimal number with an optional K, M, G or T unit.`,

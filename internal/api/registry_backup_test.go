@@ -18,9 +18,10 @@ import (
 // rather than a fixture shaped like them, so a change to registry_backup.go
 // that quietly loosened a parameter would show up here.
 
-// backupRouteCount is how many endpoints registerBackupEndpoints declares.
-// See vmRouteCount in registry_vms_test.go for why the registry total is a
-// sum of per-domain constants rather than one number.
+// backupRouteCount is how many routes backupLegacyPermissions tallies: those
+// registerBackupEndpoints declares, and the backupRoutesMovedToPBSAreas a PBS
+// area registrar declares now. See vmRouteCount in registry_vms_test.go for why
+// the registry total is a sum of per-domain constants rather than one number.
 const backupRouteCount = 47
 
 const testPBSStore = "datastore01"

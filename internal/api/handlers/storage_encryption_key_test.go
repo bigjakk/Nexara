@@ -422,28 +422,30 @@ func (h *storageKeyHarness) do(t *testing.T, method, body string) storageKeyExch
 	}
 	ex.queries = h.dbtx.since(dbBefore)
 	ex.audits = (&captureDBTX{calls: ex.queries}).auditInserts(t)
-	ex.events = h.drainEvents(t)
+	ex.events = drainPublished(t, h.rdb, h.pubsub)
 	ex.log = h.logs.String()[logBefore:]
 	return ex
 }
 
-// drainEvents returns every event published since the last drain.
+// drainPublished returns every event pubsub received since the last drain, for
+// the harnesses that publish through a real Publisher over miniredis (this
+// file's, and pbsUPIDHarness's).
 //
 // It publishes a sentinel of its own and reads up to it. Redis hands a
 // subscriber its messages in publish order, and everything the request
 // published went out before its response did — so reaching the sentinel means
 // every one of those has been read, with no sleep to guess how long that takes.
-func (h *storageKeyHarness) drainEvents(t *testing.T) []string {
+func drainPublished(t *testing.T, rdb *redis.Client, pubsub *redis.PubSub) []string {
 	t.Helper()
 	sentinel := "sentinel-" + uuid.NewString()
-	if err := h.rdb.Publish(context.Background(), "nexara:test-sentinel", sentinel).Err(); err != nil {
+	if err := rdb.Publish(context.Background(), "nexara:test-sentinel", sentinel).Err(); err != nil {
 		t.Fatalf("publish sentinel: %v", err)
 	}
 	var got []string
 	deadline := time.After(5 * time.Second)
 	for {
 		select {
-		case msg, ok := <-h.pubsub.Channel():
+		case msg, ok := <-pubsub.Channel():
 			if !ok {
 				t.Fatal("the event channel closed before the sentinel arrived")
 			}

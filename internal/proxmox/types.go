@@ -21,6 +21,10 @@ type response struct {
 	// Changes is the attribute some answers carry beside data: on a node's
 	// network index, the diff of its staged interfaces.new.
 	Changes string `json:"changes,omitempty"`
+	// Digest is the one a PBS config read sets beside data (rpcenv["digest"],
+	// proxmox-backup src/api2/config/sync.rs read_sync_job): the config file's
+	// SHA-256, which a write sends back to be refused if the file has changed.
+	Digest string `json:"digest,omitempty"`
 }
 
 // Resource type constants for GET /cluster/resources filtering.

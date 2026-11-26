@@ -33,10 +33,12 @@ func PBSHistory() HistoryKind {
 var pbsHistoryRules = []HistoryRule{
 	{Category: "jobs", Field: HistoryFieldEntry, Equals: []string{"observed"}},
 	{Category: "server", Field: HistoryFieldAction, Like: []string{`pbs\_%`}},
-	{Category: "snapshots", Field: HistoryFieldAction, Like: []string{`snapshot\_%`}},
-	{Category: "snapshots", Field: HistoryFieldAction, Equals: []string{"backup_group_owner_changed"}},
-	{Category: "maintenance", Field: HistoryFieldAction, Equals: []string{"gc_triggered", "datastore_pruned"}},
-	{Category: "jobs", Field: HistoryFieldAction, Like: []string{`%\_job\_triggered`}},
+	{Category: "snapshots", Field: HistoryFieldAction, Like: []string{`snapshot\_%`, `namespace\_%`, `backup\_group\_%`}},
+	{Category: "maintenance", Field: HistoryFieldAction, Equals: []string{
+		"gc_triggered", "datastore_pruned", "datastore_verify_started", "datastore_prune_started",
+		"datastore_options_updated",
+	}},
+	{Category: "jobs", Field: HistoryFieldAction, Like: []string{`sync\_job\_%`, `verify\_job\_%`, `prune\_job\_%`}},
 	{Category: "restore", Field: HistoryFieldAction, Equals: []string{"backup_restored"}},
 }
 

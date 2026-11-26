@@ -439,17 +439,6 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		}),
 		Handler: h.GetDatastoreRRD,
 	})
-	reg.Register(Endpoint{
-		Method: fiber.MethodGet,
-		Path:   pbsBackupScope + "/datastores/:store/config",
-		Description: "Read a datastore's PBS configuration — its backing path, notification settings and " +
-			"tuning. Requires view:backup on the server's cluster, or the instance-wide view:backup when " +
-			"it is standalone.",
-		Group:       "Backup",
-		Permissions: Permissions{Deferred: backupDeferredReason},
-		Parameters:  pbsStoreParams(nil),
-		Handler:     h.GetDatastoreConfig,
-	})
 
 	// ── Snapshots, jobs and tasks ─────────────────────────────────────
 	reg.Register(Endpoint{

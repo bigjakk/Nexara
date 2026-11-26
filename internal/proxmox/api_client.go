@@ -173,6 +173,17 @@ func (a *apiClient) doEnvelope(ctx context.Context, path string, dst interface{}
 	return unmarshalEnvelope(body, dst)
 }
 
+// doWithDigest is do for a PBS config read, which answers the config file's
+// digest beside "data" rather than inside it (response.Digest). A write that
+// sends it back is refused if the file has changed since.
+func (a *apiClient) doWithDigest(ctx context.Context, path string, dst interface{}) (string, error) {
+	envelope, err := a.doEnvelope(ctx, path, dst)
+	if err != nil {
+		return "", err
+	}
+	return envelope.Digest, nil
+}
+
 // doPostRaw performs an authenticated POST request with a pre-encoded form body.
 // Use this instead of doPost when url.Values.Encode() over-encodes characters
 // that the target API requires unescaped (e.g. colons in Proxmox HA SIDs).

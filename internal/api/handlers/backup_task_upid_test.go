@@ -2,27 +2,39 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/events"
 )
+
+// The PBS handler harness: the real BackupHandler on a Fiber app, a real
+// proxmox.PBSClient built as production builds it, and on the far end a
+// stand-in PBS that answers each test in PBS's own shape and records what it was
+// asked. newPBSHarness is the bare pipeline every new PBS handler test starts
+// from; newPBSUPIDHarness adds the routes of this file's and
+// backup_pbs_audit_test.go's tests.
 
 // The PBS task routes (GET /pbs-servers/:pbs_id/tasks/:upid and its /log) must decode the
 // UPID once: its colons arrive as %3A, Fiber passes them on undecoded, and escaping them
@@ -39,161 +51,206 @@ const pbsUPIDEncKey = "0123456789abcdef0123456789abcdef0123456789abcdef012345678
 // one of which encodeURIComponent percent-encodes.
 const pbsUPIDSample = "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:garbage_collection:datastore01:root@pam:"
 
-// pbsUPIDCapture records the raw request target of every call the handler makes
-// to the stand-in PBS server.
-type pbsUPIDCapture struct {
-	mu      sync.Mutex
-	targets []string
-	methods []string
-	// refuseStatus makes the node status answer 403, as PBS does for a token
-	// without Sys.Audit on /system/status.
-	refuseStatus atomic.Bool
-	// refuseStop makes a task stop answer as PBS does for another token's task:
-	// a plain bail!, which proxmox-rest-server sends as a 400.
-	refuseStop atomic.Bool
+// pbsAnswer is one answer of the stand-in PBS, in the shape proxmox-rest-server
+// gives it: a success is {"data": …}, and a refusal is its status with the
+// error's text as the whole body, which is how PBS's own client reads it
+// (pbs-client src/http_client.rs api_response).
+type pbsAnswer struct {
+	status int
+	body   string
 }
 
-func (p *pbsUPIDCapture) record(method, target string) {
+// pbsData is a success carrying data, a JSON document. A config read also
+// answers its file's digest, BESIDE data (rpcenv["digest"]): pass it as digest.
+func pbsData(data string, digest ...string) pbsAnswer {
+	body := `{"data":` + data
+	for _, d := range digest {
+		body += `,"digest":"` + d + `"`
+	}
+	return pbsAnswer{status: http.StatusOK, body: body + "}"}
+}
+
+// pbsRefusal is PBS refusing: a bail! is a 400, an http_bail! its own status.
+func pbsRefusal(status int, message string) pbsAnswer {
+	return pbsAnswer{status: status, body: message}
+}
+
+// pbsCall is one request the stand-in PBS received: Target is the raw request
+// target, query included, and Form the form body the client sends on a write.
+type pbsCall struct {
+	Method, Target string
+	Form           url.Values
+}
+
+// pbsRoute is what a test told the stand-in PBS to answer.
+type pbsRoute struct {
+	method, suffix string
+	answers        []pbsAnswer
+	served         int
+}
+
+// pbsUPIDCapture is the stand-in PBS's state: the answers tests set and the
+// calls it received.
+type pbsUPIDCapture struct {
+	mu     sync.Mutex
+	calls  []pbsCall
+	routes []*pbsRoute
+}
+
+func (p *pbsUPIDCapture) record(call pbsCall) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.targets = append(p.targets, target)
-	p.methods = append(p.methods, method)
+	p.calls = append(p.calls, call)
+}
+
+// answerFor picks the route answering method whose suffix is the longest that
+// ends path, the later of two alike, and its next answer, the last repeating.
+// With none it is PBS's own 404 (proxmox-rest-server, a path it does not serve).
+func (p *pbsUPIDCapture) answerFor(method, path string) pbsAnswer {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var best *pbsRoute
+	for _, r := range p.routes {
+		if r.method == method && strings.HasSuffix(path, r.suffix) && (best == nil || len(r.suffix) >= len(best.suffix)) {
+			best = r
+		}
+	}
+	if best == nil {
+		return pbsRefusal(http.StatusNotFound, "Path '"+path+"' not found.")
+	}
+	answer := best.answers[min(best.served, len(best.answers)-1)]
+	best.served++
+	return answer
 }
 
 func (p *pbsUPIDCapture) reset() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.targets = nil
-	p.methods = nil
+	p.calls = nil
 }
 
 // only returns the single target the request produced, failing if the handler
 // made no PBS call or more than one.
 func (p *pbsUPIDCapture) only(t *testing.T) string {
 	t.Helper()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if len(p.targets) != 1 {
-		t.Fatalf("the handler made %d PBS calls, want exactly 1: %q", len(p.targets), p.targets)
+	calls := p.received()
+	if len(calls) != 1 {
+		t.Fatalf("the handler made %d PBS calls, want exactly 1: %v", len(calls), calls)
 	}
-	return p.targets[0]
+	return calls[0].Target
 }
 
 // seen returns the targets recorded since the last reset.
 func (p *pbsUPIDCapture) seen() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return append([]string(nil), p.targets...)
+	calls := p.received()
+	targets := make([]string, 0, len(calls))
+	for _, c := range calls {
+		targets = append(targets, c.Target)
+	}
+	return targets
 }
 
-// newPBSUPIDCaptureServer stands up a server that answers both task endpoints
-// with a PBS-shaped envelope and records what it was asked for.
+// received returns the calls recorded since the last reset.
+func (p *pbsUPIDCapture) received() []pbsCall {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.calls)
+}
+
+// newPBSUPIDCaptureServer stands up the stand-in PBS: it records every request
+// and answers it from the routes tests set (pbsUPIDHarness.answer).
 //
 // http.HandlerFunc rather than http.ServeMux, for the reason the sibling suite
 // records: ServeMux cleans and redirects paths, so a target carrying an encoded
 // slash would come back as a 301 to the cleaned form — normalising away the
-// very thing under test.
+// very thing under test. Routes match the target before its "?", never
+// r.URL.Path, which is the decoded form this suite never trusts.
 func newPBSUPIDCaptureServer(t *testing.T) (string, *pbsUPIDCapture) {
 	t.Helper()
 	capture := &pbsUPIDCapture{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capture.record(r.Method, r.RequestURI)
-		w.Header().Set("Content-Type", "application/json")
-		// The shape has to match what the client decodes into, or a passing
-		// wire assertion would be followed by a decode failure and a 500.
-		// Split on "?" rather than reading r.URL.Path: the log call carries a
-		// query string, and Path is the decoded form this suite never trusts.
+		body, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(body))
+		capture.record(pbsCall{Method: r.Method, Target: r.RequestURI, Form: form})
 		target, _, _ := strings.Cut(r.RequestURI, "?")
-		if r.Method == http.MethodDelete && capture.refuseStop.Load() {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"data":null,"message":"missing permissions 'Sys.Modify' on '/system/tasks'"}`))
-			return
-		}
-		switch target {
-		case "/api2/json/version":
-			_, _ = w.Write([]byte(`{"data":{"version":"4.2","release":"14","repoid":"0123abcd"}}`))
-			return
-		case "/api2/json/nodes/localhost/status":
-			if capture.refuseStatus.Load() {
-				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(`{"data":null,"message":"permission check failed"}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"data":{"cpu":0.05,"wait":0,"uptime":3600,"loadavg":[0.1,0.2,0.3],` +
-				`"kversion":"Linux 6.8","memory":{"total":8,"used":4,"free":4},"swap":{"total":0,"used":0,"free":0},` +
-				`"root":{"total":100,"used":50,"avail":50},"cpuinfo":{"model":"cpu01","sockets":1,"cpus":4},` +
-				`"info":{"fingerprint":"AA:BB"},"boot-info":{"mode":"efi","secureboot":false}}}`))
-			return
-		}
-		if r.Method == http.MethodPost {
-			// A job or a garbage collection answers with the task it started.
-			_, _ = w.Write([]byte(`{"data":"` + pbsUPIDSample + `"}`))
-			return
-		}
-		if strings.HasSuffix(target, "/notes") {
-			_, _ = w.Write([]byte(`{"data":"first line\nsecond line"}`))
-			return
-		}
-		if strings.HasSuffix(target, "/log") {
-			_, _ = w.Write([]byte(`{"data":[{"n":1,"t":"starting garbage collection"}]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"data":{"upid":"","status":"stopped","exitstatus":"OK"}}`))
+		answer := capture.answerFor(r.Method, target)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(answer.status)
+		_, _ = w.Write([]byte(answer.body))
 	}))
 	t.Cleanup(srv.Close)
 	return srv.URL, capture
 }
 
-// errPBSUPIDUnexpectedQuery is what the stand-in DBTX answers for anything
-// other than the PBS server read, a job list and the audit insert. Nothing else
-// should run: the task routes are reads, so neither audits nor publishes, and a
-// datastore action writes its audit row and nothing more.
+// errPBSUPIDUnexpectedQuery is what the stand-in DBTX answers for a query no
+// test allowed. A handler that starts reading something else fails loudly here
+// rather than being handed a row that happens to satisfy it.
 var errPBSUPIDUnexpectedQuery = errors.New("unexpected query")
 
-// pbsUPIDDBTX answers GetPBSServer with one standalone server row, replays the
-// job lists a test gives it, records the audit inserts, and fails everything
-// else, so a handler that starts reading something else fails loudly here
-// rather than being handed a row that happens to satisfy it.
-// The field name differs from pbsServerRow's deliberately: with both
-// spelled "server" the two structs are convertible, and staticcheck reads
-// the literal below as a conversion waiting to happen (S1016).
+// pbsUPIDDBTX answers GetPBSServer with one standalone server row and records
+// the audit inserts. Every other query fails unless a test allowed it by its
+// sqlc name (allow), which records each call's arguments (queried).
 type pbsUPIDDBTX struct {
-	row db.PbsServer
-	// jobs answers a :many query by its sqlc name with the rows to replay; set
-	// before the first request.
-	jobs   map[string][]any
-	mu     sync.Mutex
-	audits []capturedQuery
-	// owners is every SetPBSGroupOwner's arguments: a group's new owner,
-	// written onto the synced snapshots.
-	owners [][]any
-	// deleted is every DeletePBSSnapshot's arguments: a deleted snapshot,
-	// dropped from the synced ones.
-	deleted [][]any
+	row     db.PbsServer
+	mu      sync.Mutex
+	audits  []capturedQuery
+	allowed map[string][]any
+	calls   map[string][][]any
+}
+
+// allow lets the sqlc query name run: a :one answers rows[0] (pgx.ErrNoRows
+// when there is none), a :many rows, and an :exec one row affected. A row is
+// the struct the query selects into, a single column a one-field struct
+// (replayRow and structRows replay them).
+func (d *pbsUPIDDBTX) allow(name string, rows ...any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.allowed == nil {
+		d.allowed = map[string][]any{}
+	}
+	d.allowed[name] = rows
+}
+
+// queried returns the arguments of every call of the allowed query name.
+func (d *pbsUPIDDBTX) queried(name string) [][]any {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.calls[name])
+}
+
+// take records a call of an allowed query and returns its rows; ok is false
+// for a query no test allowed. sqlc heads each query "-- name: <Name> :<kind>".
+func (d *pbsUPIDDBTX) take(sql string, args []any) (rows []any, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for name, rows := range d.allowed {
+		if strings.Contains(sql, "-- name: "+name+" ") {
+			if d.calls == nil {
+				d.calls = map[string][][]any{}
+			}
+			d.calls[name] = append(d.calls[name], args)
+			return rows, true
+		}
+	}
+	return nil, false
 }
 
 func (d *pbsUPIDDBTX) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	switch {
-	case strings.Contains(sql, "INSERT INTO audit_log"):
+	if strings.Contains(sql, "INSERT INTO audit_log") {
+		d.mu.Lock()
+		defer d.mu.Unlock()
 		d.audits = append(d.audits, capturedQuery{sql: sql, args: args})
 		return pgconn.NewCommandTag("INSERT 0 1"), nil
-	case strings.Contains(sql, "-- name: SetPBSGroupOwner :exec"):
-		d.owners = append(d.owners, args)
-		return pgconn.NewCommandTag("UPDATE 2"), nil
-	case strings.Contains(sql, "-- name: DeletePBSSnapshot :exec"):
-		d.deleted = append(d.deleted, args)
-		return pgconn.NewCommandTag("DELETE 1"), nil
+	}
+	if _, ok := d.take(sql, args); ok {
+		return pgconn.NewCommandTag("UPDATE 1"), nil
 	}
 	return pgconn.CommandTag{}, errPBSUPIDUnexpectedQuery
 }
 
-func (d *pbsUPIDDBTX) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
-	for name, rows := range d.jobs {
-		if strings.Contains(sql, "-- name: "+name+" :many") {
-			return &structRows{rows: rows}, nil
-		}
+func (d *pbsUPIDDBTX) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if rows, ok := d.take(sql, args); ok {
+		return &structRows{rows: rows}, nil
 	}
 	return nil, errPBSUPIDUnexpectedQuery
 }
@@ -206,46 +263,33 @@ func (d *pbsUPIDDBTX) auditInserts(t *testing.T) []db.InsertAuditLogParams {
 	return (&captureDBTX{calls: d.audits}).auditInserts(t)
 }
 
-func (d *pbsUPIDDBTX) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+func (d *pbsUPIDDBTX) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
+	if rows, ok := d.take(sql, args); ok {
+		if len(rows) == 0 {
+			return failRow{err: pgx.ErrNoRows}
+		}
+		return replayRow{row: rows[0]}
+	}
 	if !strings.Contains(sql, "FROM pbs_servers") {
 		return failRow{err: errPBSUPIDUnexpectedQuery}
 	}
-	return pbsServerRow{server: d.row}
+	return replayRow{row: d.row}
 }
 
-// pbsServerRow replays a db.PbsServer through pgx.Row, assigning positionally
-// in the generated struct's field order — which is the order the generated
-// query selects. A column added in the middle makes this report a type mismatch
-// rather than silently shifting a value into the wrong field.
-type pbsServerRow struct{ server db.PbsServer }
-
-func (r pbsServerRow) Scan(dest ...any) error {
-	row := reflect.ValueOf(r.server)
-	if len(dest) != row.NumField() {
-		return fmt.Errorf("scan got %d destinations, want %d", len(dest), row.NumField())
-	}
-	for i, d := range dest {
-		ptr := reflect.ValueOf(d)
-		if ptr.Kind() != reflect.Pointer {
-			return fmt.Errorf("scan destination %d is %T, not a pointer", i, d)
-		}
-		if ptr.Elem().Type() != row.Field(i).Type() {
-			return fmt.Errorf("scan destination %d is *%s, want *%s — the select column order changed",
-				i, ptr.Elem().Type(), row.Field(i).Type())
-		}
-		ptr.Elem().Set(row.Field(i))
-	}
-	return nil
-}
-
-// pbsUPIDHarness is one wired-up request pipeline: a real Fiber app carrying the
-// real BackupHandler, a real proxmox.PBSClient built the way production builds
-// it, and a capture server on the far end.
+// pbsUPIDHarness is one wired-up request pipeline. engine is the caller's
+// permissions, every one by default: a test may set it to newGrantEngine(...).
 type pbsUPIDHarness struct {
+	t       *testing.T
 	app     *fiber.App
 	pbsID   uuid.UUID
 	capture *pbsUPIDCapture
 	dbtx    *pbsUPIDDBTX
+	handler *BackupHandler
+	engine  permissionEngine
+	mounted map[string]bool
+	// rdb and pubsub carry what the handler publishes (published).
+	rdb    *redis.Client
+	pubsub *redis.PubSub
 }
 
 // pbsTaskUPIDMirror mirrors the :pbs_id and :upid parameters the two task
@@ -270,57 +314,161 @@ func pbsTaskUPIDMirror(t *testing.T) apischema.Properties {
 	})
 }
 
-// newPBSUPIDHarness builds the pipeline and mounts both task routes on it.
-func newPBSUPIDHarness(t *testing.T) *pbsUPIDHarness {
+// newPBSHarness builds the pipeline with no route on it and PBS answering only
+// GET /version, as 4.2.14. A test mounts the routes it drives (mount), says
+// what PBS answers (answer) and which queries may run (dbtx.allow), and reads
+// back what was published (published).
+func newPBSHarness(t *testing.T) *pbsUPIDHarness {
 	t.Helper()
 
 	baseURL, capture := newPBSUPIDCaptureServer(t)
-	pbsID := uuid.New()
-
 	encrypted, err := crypto.Encrypt("token-secret-value", pbsUPIDEncKey)
 	if err != nil {
 		t.Fatalf("Encrypt: %v", err)
 	}
 
+	h := &pbsUPIDHarness{
+		t: t, pbsID: uuid.New(), capture: capture,
+		// requirePBSPerm runs on every route; an admin holds every permission,
+		// which keeps a test about its route rather than about RBAC.
+		engine:  &stubEngine{role: "admin"},
+		mounted: map[string]bool{},
+	}
+	// ClusterID left invalid on purpose: a standalone PBS server takes
+	// requirePBSPerm's instance-wide branch, so the harness needs no cluster row.
+	h.dbtx = &pbsUPIDDBTX{row: db.PbsServer{
+		ID:                   h.pbsID,
+		Name:                 "pbs01",
+		ApiUrl:               baseURL,
+		TokenID:              "nexara@pbs!token01",
+		TokenSecretEncrypted: encrypted,
+	}}
+	// A real Publisher over miniredis, as the ACME and storage harnesses use: a
+	// nil one publishes nothing, so no test could see an event go missing.
+	h.rdb = redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = h.rdb.Close() })
+	h.pubsub = h.rdb.PSubscribe(context.Background(), "nexara:*")
+	t.Cleanup(func() { _ = h.pubsub.Close() })
+	if _, err := h.pubsub.Receive(context.Background()); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	h.handler = NewBackupHandler(db.New(h.dbtx), pbsUPIDEncKey,
+		events.NewPublisher(h.rdb, slog.New(slog.DiscardHandler)))
+
 	// fiber.New() with no Config is exactly production's UnescapePath: the
 	// server never sets it (see buildFiberConfig in internal/api/server.go), so
 	// the default of false is what runs here and there alike.
-	app := fiber.New()
-	app.Use(func(c fiber.Ctx) error {
+	h.app = fiber.New()
+	h.app.Use(func(c fiber.Ctx) error {
 		c.Locals("user_id", uuid.New())
-		c.Locals("role", "admin")
+		c.Locals("rbac_engine", h.engine)
 		return c.Next()
 	})
-	// requirePBSPerm runs on both routes and needs an engine on the request;
-	// the stub grants everything to an admin, which keeps these cases about the
-	// encoding rather than about RBAC.
-	installStubEngineMiddleware(app)
+	h.answer(http.MethodGet, "/version", pbsData(`{"version":"4.2","release":"14","repoid":"0123abcd"}`))
+	return h
+}
 
-	// ClusterID left invalid on purpose: a standalone PBS server takes
-	// requirePBSPerm's instance-wide branch, so the harness needs no cluster row.
-	dbtx := &pbsUPIDDBTX{row: db.PbsServer{
-		ID:                   pbsID,
-		Name:                 "pbs01",
-		ApiUrl:               baseURL,
-		TokenID:              "user@pam!test",
-		TokenSecretEncrypted: encrypted,
-	}}
-	handler := NewBackupHandler(db.New(dbtx), pbsUPIDEncKey, nil)
+// newPBSUPIDHarness is newPBSHarness with the task routes, the node status and
+// the datastore actions mounted, and PBS answering them.
+func newPBSUPIDHarness(t *testing.T) *pbsUPIDHarness {
+	t.Helper()
+	h := newPBSHarness(t)
+
+	h.answer(http.MethodGet, "/status", pbsData(`{"upid":"","status":"stopped","exitstatus":"OK"}`))
+	h.answer(http.MethodGet, "/log", pbsData(`[{"n":1,"t":"starting garbage collection"}]`))
+	h.answer(http.MethodGet, "/notes", pbsData(`"first line\nsecond line"`))
+	h.answer(http.MethodGet, "/nodes/localhost/status", pbsData(`{"cpu":0.05,"wait":0,"uptime":3600,`+
+		`"loadavg":[0.1,0.2,0.3],"kversion":"Linux 6.8","memory":{"total":8,"used":4,"free":4},`+
+		`"swap":{"total":0,"used":0,"free":0},"root":{"total":100,"used":50,"avail":50},`+
+		`"cpuinfo":{"model":"cpu01","sockets":1,"cpus":4},"info":{"fingerprint":"AA:BB"},`+
+		`"boot-info":{"mode":"efi","secureboot":false}}`))
+	// A job or a garbage collection answers with the task it started.
+	h.answer(http.MethodPost, "", pbsData(`"`+pbsUPIDSample+`"`))
+	h.answer(http.MethodPut, "", pbsData("null"))
+	h.answer(http.MethodDelete, "", pbsData("null"))
 
 	mirror := pbsTaskUPIDMirror(t)
-	app.Get("/api/v1/pbs-servers/:pbs_id/tasks/:upid",
-		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.GetTaskStatus))
-	app.Get("/api/v1/pbs-servers/:pbs_id/tasks/:upid/log",
-		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.GetTaskLog))
-	app.Post("/api/v1/pbs-servers/:pbs_id/tasks/:upid/stop",
-		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.StopTask))
-	app.Get("/api/v1/pbs-servers/:pbs_id/node-status",
-		withRequestParams(t, apischema.Properties{"pbs_id": apischema.StdOption("pbs-id")},
-			[]string{"pbs_id"}, handler.GetNodeStatus))
+	h.mount(http.MethodGet, "/tasks/:upid", mirror, h.handler.GetTaskStatus)
+	h.mount(http.MethodGet, "/tasks/:upid/log", mirror, h.handler.GetTaskLog)
+	h.mount(http.MethodPost, "/tasks/:upid/stop", mirror, h.handler.StopTask)
+	h.mount(http.MethodGet, "/node-status", nil, h.handler.GetNodeStatus)
+	mountPBSAuditRoutes(h)
+	return h
+}
 
-	mountPBSAuditRoutes(t, app, handler)
+// answer makes PBS answer method requests whose path ends in suffix ("" ends
+// every path) with answers in turn, the last repeating; see answerFor.
+func (h *pbsUPIDHarness) answer(method, suffix string, answers ...pbsAnswer) {
+	h.t.Helper()
+	if len(answers) == 0 {
+		h.t.Fatalf("answer %s %q with nothing", method, suffix)
+	}
+	h.capture.mu.Lock()
+	defer h.capture.mu.Unlock()
+	h.capture.routes = append(h.capture.routes, &pbsRoute{method: method, suffix: suffix, answers: answers})
+}
 
-	return &pbsUPIDHarness{app: app, pbsID: pbsID, capture: capture, dbtx: dbtx}
+// mount serves fn at method and path, relative to /api/v1/pbs-servers/:pbs_id,
+// validating the request as the route's declaration does: props mirrors its
+// parameters, for the reason pbsTaskUPIDMirror gives, pbs_id added when left
+// out. A route mounted twice fails the test, since Fiber would serve only the
+// first: build on newPBSHarness to mount one of newPBSUPIDHarness's anew.
+func (h *pbsUPIDHarness) mount(method, path string, props apischema.Properties,
+	fn func(fiber.Ctx, *apischema.Params) error) {
+	h.t.Helper()
+	full := "/api/v1/pbs-servers/:pbs_id" + path
+	if h.mounted[method+" "+full] {
+		h.t.Fatalf("%s %s is mounted twice", method, full)
+	}
+	h.mounted[method+" "+full] = true
+
+	props = maps.Clone(props)
+	if props == nil {
+		props = apischema.Properties{}
+	}
+	if _, ok := props["pbs_id"]; !ok {
+		props["pbs_id"] = apischema.StdOption("pbs-id")
+	}
+	var names []string
+	for _, segment := range strings.Split(full, "/") {
+		if name, ok := strings.CutPrefix(segment, ":"); ok {
+			names = append(names, name)
+		}
+	}
+	h.app.Add([]string{method}, full, withRequestParams(h.t, props, names, fn))
+}
+
+// published returns the events published since the last call, in order, the
+// audit rows' audit_entry among them.
+func (h *pbsUPIDHarness) published(t *testing.T) []events.Event {
+	t.Helper()
+	payloads := drainPublished(t, h.rdb, h.pubsub)
+	out := make([]events.Event, 0, len(payloads))
+	for _, payload := range payloads {
+		var ev events.Event
+		if err := json.Unmarshal([]byte(payload), &ev); err != nil {
+			t.Fatalf("a published payload is not an events.Event: %v (%s)", err, payload)
+		}
+		out = append(out, ev)
+	}
+	return out
+}
+
+// call sends one request, path relative to the server's own scope and body a
+// JSON document or "", and returns the status and body of the answer.
+func (h *pbsUPIDHarness) call(t *testing.T, method, path, body string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(method, "/api/v1/pbs-servers/"+h.pbsID.String()+path, strings.NewReader(body))
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := h.app.Test(req)
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	out, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(out)
 }
 
 // send drives one request and returns the raw target the PBS side saw.

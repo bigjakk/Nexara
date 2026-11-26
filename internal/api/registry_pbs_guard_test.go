@@ -1,0 +1,157 @@
+package api
+
+import (
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
+)
+
+// Every route under /pbs-servers/:pbs_id acts on a server whose row decides its
+// scope, so each is Deferred to requirePBSPerm. The guard here holds all of them
+// to that shape, the one the backup tally holds its routes to by name, so the
+// PBS area registrars (registry_pbs_{content,sync,jobs,datastore}.go) keep a
+// route count each and nothing per route.
+
+// pbsContentRouteCount is how many endpoints registerPBSContentEndpoints declares.
+const pbsContentRouteCount = 1
+
+// pbsSyncRouteCount is how many endpoints registerPBSSyncEndpoints declares.
+const pbsSyncRouteCount = 0
+
+// pbsJobRouteCount is how many endpoints registerPBSJobEndpoints declares.
+const pbsJobRouteCount = 0
+
+// pbsDatastoreRouteCount is how many endpoints registerPBSDatastoreEndpoints declares.
+const pbsDatastoreRouteCount = 1
+
+// backupRoutesMovedToPBSAreas is how many of the backup tally's routes
+// (backupRouteCount) a PBS area registrar declares now: the datastore config read.
+const backupRoutesMovedToPBSAreas = 1
+
+// pbsServerRoutesExempt are the routes under /pbs-servers/:pbs_id that are not
+// the server's own actions, with why.
+var pbsServerRoutesExempt = map[string]string{
+	"GET " + pbsBackupScope + "/history": "a History route (registry_pbs_history.go): a Check on global " +
+		"view:audit, view:pbs and view:backup",
+}
+
+// pbsAreaRoutesOutsideTheClusterCheckShape is the PBS area registrars' part of
+// routesOutsideTheClusterCheckShape, built from their declarations, because the
+// guard below holds each to what a reason written here would say. Only routes
+// under /pbs-servers/:pbs_id are taken, and none the backup tally lists already.
+var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
+	reg := NewRegistry()
+	h := &handlers.BackupHandler{}
+	registerPBSContentEndpoints(reg, h)
+	registerPBSSyncEndpoints(reg, h)
+	registerPBSJobEndpoints(reg, h)
+	registerPBSDatastoreEndpoints(reg, h)
+	out := map[string]string{}
+	for _, e := range reg.Endpoints() {
+		key := e.Method + " " + e.Path
+		if _, listed := backupRoutesOutsideTheClusterCheckShape[key]; listed || !strings.HasPrefix(e.Path, pbsBackupScope+"/") {
+			continue
+		}
+		out[key] = "Deferred: requirePBSPerm loads the PBS server row and gates on its cluster, or instance-wide " +
+			"when the server is standalone (TestGuard_PBSServerRoutesGateThroughRequirePBSPerm)"
+	}
+	return out
+}()
+
+// TestGuard_PBSServerRoutesGateThroughRequirePBSPerm: Deferred, with a reason
+// naming requirePBSPerm and "standalone", which the handler keeps by reaching
+// requirePBSPerm with only the actions the Description names (Deferred renders
+// as a bare word); and every path parameter but upid (validatePBSTaskUPID's, in
+// the client) refusing a dot segment, which a normalising proxy resolves.
+func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
+	t.Parallel()
+	graph := buildCallGraph(t)
+	routes := declaredEndpointsWhere(t, underPath(pbsBackupScope+"/"))
+	for key := range pbsServerRoutesExempt {
+		if _, ok := routes[key]; !ok {
+			t.Errorf("pbsServerRoutesExempt lists %s, which is not declared: drop the entry", key)
+		}
+		delete(routes, key)
+	}
+	// The 23 backup routes under the scope before the PBS area registrars, and
+	// the namespace list: fewer means the walk is not seeing the registry.
+	if len(routes) < 24 {
+		t.Fatalf("the guard sees %d routes under %s, want at least 24", len(routes), pbsBackupScope)
+	}
+
+	permission := regexp.MustCompile(`\b(view|manage|delete|execute):backup\b`)
+	for _, key := range slices.Sorted(maps.Keys(routes)) {
+		e := routes[key]
+		if e.Permissions.Deferred == "" {
+			t.Errorf("%s declares %q, want Deferred: requirePBSPerm reads the scope from the server's row",
+				key, e.Permissions.Describe())
+			continue
+		}
+		for _, phrase := range []string{"requirePBSPerm", "standalone"} {
+			if !strings.Contains(e.Permissions.Deferred, phrase) {
+				t.Errorf("%s: the Deferred reason does not name %q: %q", key, phrase, e.Permissions.Deferred)
+			}
+		}
+		described := map[string]bool{}
+		for _, m := range permission.FindAllStringSubmatch(e.Description, -1) {
+			described[m[1]] = true
+		}
+		if len(described) == 0 {
+			t.Errorf("%s: the Description names no backup permission, so the docs tell an operator building "+
+				"a role nothing: %q", key, e.Description)
+		}
+		handler := routeHandlerKey(e.Handler)
+		if !reachesFunc(graph, handler, "BackupHandler.requirePBSPerm") {
+			t.Errorf("%s: %s never reaches requirePBSPerm, which its Deferred reason promises", key, handler)
+		}
+		actions := graph.literalActionsFor(handler)
+		if len(actions) == 0 {
+			t.Errorf("%s: %s passes no action literal to requirePBSPerm, so its permission cannot be checked "+
+				"against its Description", key, handler)
+		}
+		for action := range actions {
+			if !described[action] {
+				t.Errorf("%s: %s gates on %q, which its Description does not name", key, handler, action)
+			}
+		}
+		for _, name := range pathParamNames(e.Path) {
+			if name == "upid" {
+				continue
+			}
+			props := apischema.Properties{name: e.Parameters[name]}
+			if err := props.Compile(); err != nil {
+				t.Fatalf("%s: parameter %s does not compile: %v", key, name, err)
+			}
+			for _, dots := range []string{".", ".."} {
+				if _, err := props.Validate(map[string]any{name: dots}); err == nil {
+					t.Errorf("%s: path parameter %s accepts %q", key, name, dots)
+				}
+			}
+		}
+	}
+}
+
+// reachesFunc reports whether fn calls target, itself or through the helpers it
+// calls, in the handlers call graph (buildCallGraph).
+func reachesFunc(g *callGraph, fn, target string) bool {
+	seen := map[string]bool{}
+	var walk func(string) bool
+	walk = func(key string) bool {
+		if seen[key] {
+			return false
+		}
+		seen[key] = true
+		for callee := range g.calls[key] {
+			if callee == target || walk(callee) {
+				return true
+			}
+		}
+		return false
+	}
+	return walk(fn)
+}

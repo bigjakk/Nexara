@@ -1859,6 +1859,7 @@ true` when the deleted one had a comment — never the comment's text.
 | PUT | `/pbs-servers/:id/datastores/:store/snapshots/notes` | Replace a snapshot's whole note (`backup_type`, `backup_id`, `backup_time`, `comment`, all required; an empty `comment` clears it) |
 | PUT | `/pbs-servers/:id/datastores/:store/groups/owner` | Change a backup group's owner (`backup_type`, `backup_id`, `owner`) |
 | POST | `/pbs-servers/:id/datastores/:store/prune` | Prune one backup group (`backup_type`, `backup_id` required; optional `dry_run` and `keep_last`, `keep_hourly`, `keep_daily`, `keep_weekly`, `keep_monthly`, `keep_yearly`; with no keep count nothing is removed) |
+| GET | `/pbs-servers/:id/datastores/:store/namespaces` | List a datastore's namespaces, read live from PBS: `parent` (empty or omitted, the root namespace) first, then those below it `max_depth` levels deep (0-7; omitted, every level), each one the server's token may see. Each is `{"ns"}`, its levels joined by `/`. A PBS before 2.2 has no namespaces and answers `404` |
 | GET | `/pbs-servers/:id/datastores/:store/rrd` | Get datastore RRD data |
 | GET | `/pbs-servers/:id/datastores/:store/config` | Get datastore config |
 | GET | `/pbs-servers/:id/snapshots` | List all snapshots |

@@ -355,6 +355,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 		pbsRoutesOutsideTheClusterCheckShape,
 		firewallTemplateRoutesOutsideTheClusterCheckShape,
 		backupRoutesOutsideTheClusterCheckShape,
+		pbsAreaRoutesOutsideTheClusterCheckShape,
 		reportRoutesOutsideTheClusterCheckShape,
 		veeamRoutesOutsideTheClusterCheckShape,
 		upsRoutesOutsideTheClusterCheckShape,
@@ -416,7 +417,11 @@ var registryDomainRouteCounts = map[string]int{
 	"registerGuestToolsEndpoints":     guestToolsRouteCount,
 	"registerVirtioWinEndpoints":      virtioWinRouteCount,
 	"registerPBSEndpoints":            pbsRouteCount,
-	"registerBackupEndpoints":         backupRouteCount,
+	"registerBackupEndpoints":         backupRouteCount - backupRoutesMovedToPBSAreas,
+	"registerPBSContentEndpoints":     pbsContentRouteCount,
+	"registerPBSSyncEndpoints":        pbsSyncRouteCount,
+	"registerPBSJobEndpoints":         pbsJobRouteCount,
+	"registerPBSDatastoreEndpoints":   pbsDatastoreRouteCount,
 	"registerVMImportEndpoints":       vmImportRouteCount,
 	"registerReportEndpoints":         reportRouteCount,
 	"registerVeeamEndpoints":          veeamRouteCount,
@@ -490,6 +495,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerVirtioWinEndpoints":      0,
 		"registerPBSEndpoints":            0,
 		"registerBackupEndpoints":         0,
+		"registerPBSContentEndpoints":     0,
+		"registerPBSSyncEndpoints":        0,
+		"registerPBSJobEndpoints":         0,
+		"registerPBSDatastoreEndpoints":   0,
 		"registerVMImportEndpoints":       0,
 		"registerReportEndpoints":         0,
 		"registerVeeamEndpoints":          0,
@@ -590,6 +599,22 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerBackupEndpoints(reg, s.backupHandler, nil)
 	declared["registerBackupEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPBSContentEndpoints(reg, s.backupHandler)
+	declared["registerPBSContentEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPBSSyncEndpoints(reg, s.backupHandler)
+	declared["registerPBSSyncEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPBSJobEndpoints(reg, s.backupHandler)
+	declared["registerPBSJobEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPBSDatastoreEndpoints(reg, s.backupHandler)
+	declared["registerPBSDatastoreEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerVMImportEndpoints(reg, s.vmImportHandler)
