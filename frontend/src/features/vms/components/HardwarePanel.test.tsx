@@ -798,6 +798,31 @@ describe("HardwarePanel dirty check", () => {
     ]);
   });
 
+  // 09.15: a hibernated VM's saved state had no row. Remove asks, then
+  // deletes it through the detach route at once, as an unused disk.
+  it("shows a hibernation VM state, and deletes it on a confirmed Remove", async () => {
+    mockedPost.mockResolvedValue({ upid: "", status: "completed" });
+    await renderPanel(nicVM({ vmstate: "store01:vm-101-state-suspend" }));
+    const row = screen.getByText("vmstate", { exact: true }).parentElement;
+    if (!row) throw new Error("no row for vmstate");
+    expect(within(row).getByText("Hibernation VM state")).toBeInTheDocument();
+
+    await user.click(
+      within(row).getByRole("button", { name: "Remove vmstate" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/permanently lost/);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Remove state" }),
+    );
+
+    await waitFor(() => {
+      expect(mockedPost.mock.calls).toEqual([
+        [DETACH_URL, { disk: "vmstate" }],
+      ]);
+    });
+  });
+
   // 09.13: the EFI row had Remove only. Enroll asks first, for BitLocker,
   // then stages ms-cert=2023k on the stored value for Save.
   it("enrolls the 2023 certificates on an EFI disk, keeping its other keys", async () => {

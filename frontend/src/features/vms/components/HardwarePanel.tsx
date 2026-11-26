@@ -11,6 +11,7 @@ import {
   HardDrive,
   Network,
   Disc,
+  Download,
   Usb,
   Cpu,
   Terminal,
@@ -2922,6 +2923,30 @@ function HardwarePanelBody({
                   />
                 );
               })}
+              {config["vmstate"] != null && (
+                // A hibernated VM's saved RAM: like an unusedN, Remove frees
+                // the volume, so it asks first and is sent at once.
+                <DeviceRow
+                  name="vmstate"
+                  icon={Download}
+                  title={t("hardwarePanel.hibernationVMState")}
+                  summary={
+                    <span className="break-all font-mono">
+                      {str(config["vmstate"])}
+                    </span>
+                  }
+                  actions={
+                    <IconAction
+                      label={t("hardwarePanel.removeKey", { key: "vmstate" })}
+                      icon={Trash2}
+                      destructive
+                      onClick={() => {
+                        openUnusedDelete("vmstate", str(config["vmstate"]));
+                      }}
+                    />
+                  }
+                />
+              )}
               {pendingDrives.map(([key, val]) => (
                 <DeviceRow
                   key={key}
@@ -4381,14 +4406,20 @@ function HardwarePanelBody({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t("hardwarePanel.deleteUnusedDiskKey", {
-                key: unusedToDelete?.key,
-              })}
+              {unusedToDelete?.key === "vmstate"
+                ? t("hardwarePanel.removeVMStateTitle")
+                : t("hardwarePanel.deleteUnusedDiskKey", {
+                    key: unusedToDelete?.key,
+                  })}
             </AlertDialogTitle>
             <AlertDialogDescription>
               <Trans
                 t={t}
-                i18nKey="hardwarePanel.thisWillPermanentlyDeleteSpan"
+                i18nKey={
+                  unusedToDelete?.key === "vmstate"
+                    ? "hardwarePanel.vmStateLost"
+                    : "hardwarePanel.thisWillPermanentlyDeleteSpan"
+                }
                 components={{
                   volume: (
                     <span className="font-mono font-semibold">
@@ -4429,9 +4460,12 @@ function HardwarePanelBody({
                     disk: unusedToDelete.key,
                   }),
                   {
-                    action: t("hardwarePanel.deletingUnusedDiskKey", {
-                      key: unusedToDelete.key,
-                    }),
+                    action:
+                      unusedToDelete.key === "vmstate"
+                        ? t("hardwarePanel.removingVMState")
+                        : t("hardwarePanel.deletingUnusedDiskKey", {
+                            key: unusedToDelete.key,
+                          }),
                     onSuccess: () => {
                       // The delete changed the config, so the refetch
                       // re-populates every field and the unsaved edits are
@@ -4448,7 +4482,9 @@ function HardwarePanelBody({
             >
               {detachDisk.isPending
                 ? t("hardwarePanel.deleting")
-                : t("hardwarePanel.deleteDisk")}
+                : unusedToDelete?.key === "vmstate"
+                  ? t("hardwarePanel.removeVMState")
+                  : t("hardwarePanel.deleteDisk")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
