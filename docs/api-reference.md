@@ -1658,6 +1658,9 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | POST | `/clusters/:id/vms/:vm_id/firewall/rules` | Create guest (VM or container) firewall rule |
 | PUT | `/clusters/:id/vms/:vm_id/firewall/rules/:pos` | Update guest (VM or container) firewall rule |
 | DELETE | `/clusters/:id/vms/:vm_id/firewall/rules/:pos` | Delete guest (VM or container) firewall rule |
+| GET | `/clusters/:id/vms/:vm_id/firewall/options` | Get a guest's firewall options and their `digest` (`enable`, `dhcp`, `ndp`, `radv`, `macfilter`, `ipfilter` as booleans; `policy_in`, `policy_out`, `log_level_in`, `log_level_out`) |
+| PUT | `/clusters/:id/vms/:vm_id/firewall/options` | Set a guest's firewall options: the flags as `0`/`1`, the policies and log levels, `delete` (options to reset) and `digest` (`409` if the options changed); each only when given |
+| GET | `/clusters/:id/vms/:vm_id/firewall/refs` | List the aliases and IP sets a guest's rules may name, the cluster's and its own (`type=alias` or `ipset`) |
 | GET | `/clusters/:id/nodes/:node/firewall/rules` | List node firewall rules |
 | POST | `/clusters/:id/nodes/:node/firewall/rules` | Create node firewall rule |
 | PUT | `/clusters/:id/nodes/:node/firewall/rules/:pos` | Update node firewall rule |

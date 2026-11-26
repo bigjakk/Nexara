@@ -15,7 +15,7 @@ import (
 // firewallRouteCount is how many endpoints registerFirewallEndpoints
 // declares. See vmRouteCount in registry_vms_test.go for why the registry
 // total is a sum of per-domain constants rather than one number.
-const firewallRouteCount = 30
+const firewallRouteCount = 33
 
 // firewallLegacyPermissions is what each handler checked with a hand-placed call BEFORE Phase 6e,
 // transcribed from `git show HEAD:internal/api/handlers/networks.go` at eb888b6: one requireClusterPerm per
@@ -43,6 +43,11 @@ var firewallLegacyPermissions = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/firewall/rules":        "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/vms/:vm_id/firewall/rules/:pos":    "manage:network",
 	"DELETE /api/v1/clusters/:cluster_id/vms/:vm_id/firewall/rules/:pos": "delete:network",
+
+	// Per-guest options and refs (added 2026-11, no legacy handler).
+	"GET /api/v1/clusters/:cluster_id/vms/:vm_id/firewall/options": "view:network",
+	"PUT /api/v1/clusters/:cluster_id/vms/:vm_id/firewall/options": "manage:network",
+	"GET /api/v1/clusters/:cluster_id/vms/:vm_id/firewall/refs":    "view:network",
 
 	// Aliases.
 	"GET /api/v1/clusters/:cluster_id/firewall/aliases":          "view:network",
@@ -73,8 +78,8 @@ var firewallLegacyPermissions = map[string]string{
 
 func TestFirewallRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	assertNetworkTally(t, firewallLegacyPermissions, firewallRouteCount, ScopeCluster, map[string]int{
-		"view:network":   11,
-		"manage:network": 12,
+		"view:network":   13,
+		"manage:network": 13,
 		"delete:network": 7,
 	})
 }

@@ -53,6 +53,9 @@ type fwRulePVE struct {
 	// interface update); readFails makes that GET a 500. Neither is a write.
 	iface     string
 	readFails bool
+	// reply, when set, is the data a recorded GET answers with (a guest's
+	// options, read in the shape GET …/firewall/options returns them).
+	reply string
 }
 
 // fwRuleWrite is one write the stand-in received: where it went, and the
@@ -104,6 +107,10 @@ func (p *fwRulePVE) serve(t *testing.T) string {
 		if sent != "" && sent != fwCurrentDigest {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"data":null,"message":"detected modified configuration - file changed by other user? Try again.\n"}`))
+			return
+		}
+		if r.Method == http.MethodGet && p.reply != "" {
+			_, _ = w.Write([]byte(`{"data":` + p.reply + `}`))
 			return
 		}
 		_, _ = w.Write([]byte(`{"data":null}`))

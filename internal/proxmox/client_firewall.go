@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // Firewall rules are addressed BY POSITION, so a write aimed at position N of
@@ -132,6 +133,12 @@ var ErrUnknownGuestType = errors.New("unknown guest type")
 // rather than defaulted to qemu, so a row this code does not understand never
 // silently lands on the VM tree.
 func guestFirewallRulesPath(node, guestType string, vmid int) (string, error) {
+	return guestFirewallPath(node, guestType, vmid, "rules")
+}
+
+// guestFirewallPath is a part of one guest's firewall tree, rules, options or
+// refs, checked as guestFirewallRulesPath says.
+func guestFirewallPath(node, guestType string, vmid int, part string) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -143,7 +150,7 @@ func guestFirewallRulesPath(node, guestType string, vmid int) (string, error) {
 	default:
 		return "", fmt.Errorf("%w %q for guest %d", ErrUnknownGuestType, guestType, vmid)
 	}
-	return "/nodes/" + url.PathEscape(node) + "/" + guestType + "/" + strconv.Itoa(vmid) + "/firewall/rules", nil
+	return "/nodes/" + url.PathEscape(node) + "/" + guestType + "/" + strconv.Itoa(vmid) + "/firewall/" + part, nil
 }
 
 // GetVMFirewallRules lists one guest's firewall rules. guestType is the
@@ -200,6 +207,64 @@ func (c *Client) DeleteVMFirewallRule(ctx context.Context, node, guestType strin
 	}
 	return nil
 }
+
+// GetGuestFirewallOptions reads one guest's firewall options, with the
+// digest of those options.
+func (c *Client) GetGuestFirewallOptions(ctx context.Context, node, guestType string, vmid int) (*GuestFirewallOptions, error) {
+	path, err := guestFirewallPath(node, guestType, vmid, "options")
+	if err != nil {
+		return nil, err
+	}
+	var opts GuestFirewallOptions
+	if err := c.do(ctx, path, &opts); err != nil {
+		return nil, fmt.Errorf("get firewall options for %s %d on %s: %w", guestType, vmid, node, err)
+	}
+	return &opts, nil
+}
+
+// SetGuestFirewallOptions changes one guest's firewall options. Only the
+// fields given are sent: pve-firewall's update_options merges, and resets the
+// options named in delete.
+func (c *Client) SetGuestFirewallOptions(ctx context.Context, node, guestType string, vmid int, opts GuestFirewallOptionsUpdate) error {
+	path, err := guestFirewallPath(node, guestType, vmid, "options")
+	if err != nil {
+		return err
+	}
+	form := url.Values{}
+	for _, f := range []struct {
+		key string
+		v   *int
+	}{
+		{"enable", opts.Enable}, {"dhcp", opts.DHCP}, {"ndp", opts.NDP}, {"radv", opts.RAdv},
+		{"macfilter", opts.MACFilter}, {"ipfilter", opts.IPFilter},
+	} {
+		if f.v != nil {
+			form.Set(f.key, strconv.Itoa(*f.v))
+		}
+	}
+	for _, f := range []struct {
+		key string
+		v   *string
+	}{
+		{"policy_in", opts.PolicyIn}, {"policy_out", opts.PolicyOut},
+		{"log_level_in", opts.LogLevelIn}, {"log_level_out", opts.LogLevelOut},
+	} {
+		if f.v != nil {
+			form.Set(f.key, *f.v)
+		}
+	}
+	if len(opts.Delete) > 0 {
+		form.Set("delete", strings.Join(opts.Delete, ","))
+	}
+	if opts.Digest != "" {
+		form.Set("digest", opts.Digest)
+	}
+	if err := c.doPut(ctx, path, form, nil); err != nil {
+		return fmt.Errorf("set firewall options for %s %d on %s: %w", guestType, vmid, node, err)
+	}
+	return nil
+}
+
 func (c *Client) GetClusterFirewallOptions(ctx context.Context) (*FirewallOptions, error) {
 	var opts FirewallOptions
 	if err := c.do(ctx, "/cluster/firewall/options", &opts); err != nil {

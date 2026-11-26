@@ -1,0 +1,104 @@
+import { useTranslation } from "react-i18next";
+import { CircleAlert } from "lucide-react";
+import { Panel } from "@/components/page/Panel";
+import { useFirewallOptions } from "@/features/networks/api/network-queries";
+import { useGuestFirewallOptions } from "@/features/networks/api/firewall-extra-queries";
+import { FirewallRulesGrid } from "@/features/networks/components/FirewallRulesGrid";
+import { useContainerConfig, useVMConfig } from "../api/vm-queries";
+import { parseNet } from "../lib/vm-config-parsers";
+import { parseCTNet } from "../lib/ct-net";
+import type { ResourceKind } from "../types/vm";
+import { GuestFirewallOptionsCard } from "./GuestFirewallOptionsCard";
+
+interface GuestFirewallTabProps {
+  clusterId: string;
+  /** Nexara's id of the guest, for its config. */
+  vmId: string;
+  /** The guest's Proxmox VMID, which the firewall routes take. */
+  vmid: number;
+  kind: ResourceKind;
+}
+
+/** What keeps a guest's rules from applying, as far as was read. */
+type Gap = "cluster" | "guest" | "nic";
+
+/**
+ * Proxmox enforces a guest's rules only while the cluster firewall and the
+ * guest's own are on, and only on a network device with firewall=1
+ * (pve-firewall). Unread state names nothing.
+ */
+function firewallGaps(
+  clusterEnable: number | undefined,
+  guestEnable: boolean | undefined,
+  config: Record<string, unknown> | undefined,
+  kind: ResourceKind,
+): Gap[] {
+  const gaps: Gap[] = [];
+  if (clusterEnable === 0) gaps.push("cluster");
+  if (guestEnable === false) gaps.push("guest");
+  if (config !== undefined) {
+    const nics = Object.entries(config).filter(
+      ([key, value]) => /^net\d+$/.test(key) && typeof value === "string",
+    ) as [string, string][];
+    const ticked = nics.some(([, value]) =>
+      kind === "ct" ? parseCTNet(value).firewall : parseNet(value).firewall,
+    );
+    if (!ticked) gaps.push("nic");
+  }
+  return gaps;
+}
+
+export function GuestFirewallTab({
+  clusterId,
+  vmId,
+  vmid,
+  kind,
+}: GuestFirewallTabProps) {
+  const { t } = useTranslation("networks");
+  const id = String(vmid);
+  const cluster = useFirewallOptions(clusterId).data;
+  const guest = useGuestFirewallOptions(clusterId, id).data;
+  const vmConfig = useVMConfig(kind === "vm" ? clusterId : "", vmId).data;
+  const ctConfig = useContainerConfig(
+    kind === "ct" ? clusterId : "",
+    vmId,
+  ).data;
+  const gaps = firewallGaps(
+    cluster === undefined ? undefined : (cluster.enable ?? 0),
+    guest === undefined ? undefined : (guest.enable ?? false),
+    kind === "ct" ? ctConfig : vmConfig,
+    kind,
+  );
+
+  return (
+    <div className="space-y-4">
+      <Panel>
+        <p className="text-sm text-muted-foreground">
+          {t("guestFirewall.status")}
+        </p>
+        {gaps.map((gap) => (
+          <p
+            key={gap}
+            className="mt-2 flex items-center gap-2 text-sm text-amber-700 dark:text-amber-400"
+          >
+            <CircleAlert className="h-4 w-4 shrink-0" />
+            {t(`guestFirewall.gap.${gap}`)}
+          </p>
+        ))}
+      </Panel>
+      <FirewallRulesGrid
+        target={{ ruleSet: kind, clusterId, id }}
+        title={t("guestFirewall.rules")}
+        subject={t("guestFirewall.rulesSubject")}
+      />
+      <GuestFirewallOptionsCard
+        clusterId={clusterId}
+        vmid={id}
+        kind={kind}
+        clusterEnabled={
+          cluster === undefined ? undefined : (cluster.enable ?? 0) !== 0
+        }
+      />
+    </div>
+  );
+}

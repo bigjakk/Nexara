@@ -1,10 +1,14 @@
 package api
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary lives in registry_vms.go; the four-file
@@ -252,6 +256,51 @@ func firewallOptionsParams() apischema.Properties {
 	}
 }
 
+// guestFirewallOptionsParams is the PUT body of a guest's firewall options,
+// transcribed from pve-firewall's API2/Firewall/VM.pm: each optional, sent
+// only when given (update_options merges), with Proxmox's own enums.
+func guestFirewallOptionsParams() apischema.Properties {
+	flag := func(description string) apischema.Property {
+		return apischema.Property{
+			Type: apischema.Integer, Optional: true,
+			Minimum: apischema.Ptr(0.0), Maximum: apischema.Ptr(1.0),
+			Typetext: "<0|1>", Description: description,
+		}
+	}
+	choice := func(values []string, description string) apischema.Property {
+		return apischema.Property{
+			Type: apischema.String, Optional: true, Enum: slices.Clone(values),
+			Typetext: "<" + strings.Join(values, "|") + ">", Description: description,
+		}
+	}
+	policies := []string{"ACCEPT", "REJECT", "DROP"}
+	levels := []string{"emerg", "alert", "crit", "err", "warning", "notice", "info", "debug", "nolog"}
+	return apischema.Properties{
+		"enable":        flag("1 turns the guest's firewall on: its rules and options apply only then. 0 turns it off."),
+		"dhcp":          flag("1 allows DHCP, 0 blocks it."),
+		"ndp":           flag("1 allows NDP (IPv6 neighbour discovery), 0 blocks it."),
+		"radv":          flag("1 lets the guest send router advertisements, 0 does not."),
+		"macfilter":     flag("1 drops traffic whose source MAC is not the network device's, 0 does not."),
+		"ipfilter":      flag("1 lets each network device use only the addresses in its ipfilter-net<N> IP set, 0 does not."),
+		"policy_in":     choice(policies, "What happens to inbound traffic no rule matches."),
+		"policy_out":    choice(policies, "What happens to outbound traffic no rule matches."),
+		"log_level_in":  choice(levels, "Log level for inbound traffic the policy handles."),
+		"log_level_out": choice(levels, "Log level for outbound traffic the policy handles."),
+		"delete": {
+			Type:     apischema.Array,
+			Optional: true,
+			Items:    &apischema.Property{Type: apischema.String, Enum: slices.Clone(proxmox.GuestFirewallOptionKeys)},
+			// One entry per option; a longer list can only repeat itself.
+			MaxLength:   apischema.Ptr(len(proxmox.GuestFirewallOptionKeys)),
+			Typetext:    "<option>[,<option>...]",
+			Description: "Options to reset to Proxmox's own value: " + strings.Join(proxmox.GuestFirewallOptionKeys, ", ") + ".",
+		},
+		"digest": optString(64, "<digest>",
+			"Digest of the options as read; the write is refused with 409 if the options changed since. "+
+				"Omitted or empty, the write is unconditional."),
+	}
+}
+
 // firewallRefTypeParam is the refs filter, with pve-firewall's own enum
 // (API2/Firewall/Cluster.pm and VM.pm get_refs): omitted lists both kinds.
 var firewallRefTypeParam = apischema.Property{
@@ -302,11 +351,11 @@ var firewallIPSetEntryCIDRParam = apischema.Property{
 	Description: "Entry to remove, exactly as the entry listing reports it. Percent-encode the slash of a CIDR.",
 }
 
-// registerFirewallEndpoints declares the 30 firewall routes served by
+// registerFirewallEndpoints declares the 33 firewall routes served by
 // NetworkHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 30 declare a plain
+// then one static requireClusterPerm. So all 33 declare a plain
 // cluster-scoped Check — nothing here is Deferred, Advisory, Public,
 // SelfService or global.
 //
@@ -461,6 +510,41 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"digest": firewallRuleDigestParam,
 		}),
 		Handler: h.DeleteVMFirewallRule,
+	})
+
+	// ── Per-guest firewall options and refs ───────────────────────────
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   guestFirewallScope + "/options",
+		Description: "Read one guest's (VM or container) firewall options, with the digest of those " +
+			"options. vm_id is the Proxmox VMID.",
+		Group:       "Firewall",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  clusterParams(apischema.Properties{"vm_id": firewallVMIDParam}),
+		Handler:     h.GetGuestFirewallOptions,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   guestFirewallScope + "/options",
+		Description: "Change one guest's (VM or container) firewall options. A field left out is not sent, " +
+			"and delete resets the options it names.",
+		Group:       "Firewall",
+		Permissions: clusterCheck("manage", "network"),
+		Parameters: clusterParams(withParams(guestFirewallOptionsParams(),
+			apischema.Properties{"vm_id": firewallVMIDParam})),
+		Handler: h.SetGuestFirewallOptions,
+	})
+	reg.Register(Endpoint{
+		Method:      fiber.MethodGet,
+		Path:        guestFirewallScope + "/refs",
+		Description: "List the aliases and IP sets one guest's (VM or container) rules may name: the cluster's and the guest's own.",
+		Group:       "Firewall",
+		Permissions: clusterCheck("view", "network"),
+		Parameters: clusterParams(apischema.Properties{
+			"vm_id": firewallVMIDParam,
+			"type":  firewallRefTypeParam,
+		}),
+		Handler: h.ListGuestFirewallRefs,
 	})
 
 	// ── Aliases ───────────────────────────────────────────────────────

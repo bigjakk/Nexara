@@ -3,6 +3,8 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -16,6 +18,14 @@ import (
 // and /nodes/{node}/lxc/{vmid}/firewall — so the request Proxmox receives
 // must follow the row's type. Driven through the REAL declarations and
 // handlers with the same stand-ins as registry_firewall_digest_test.go.
+
+// The guest options write is one of the cluster page's object mutations
+// (clusterObjectAudits, registry_history_guard_test.go), filed under
+// firewall_options as a guest's rules are under firewall_rule. Added here, as
+// the catch-all rule for shared tables asks.
+func init() {
+	clusterObjectAudits["NetworkHandler.SetGuestFirewallOptions"] = []string{"firewall_options"}
+}
 
 // guestFWRoute is one guest-firewall route, with the part of the Proxmox path
 // after /nodes/pve-01/{type}/101/firewall/rules.
@@ -107,5 +117,47 @@ func TestGuestFirewallRoutesRefuseAnUnknownGuestType(t *testing.T) {
 				t.Errorf("recorded %d audit rows, want 0", a)
 			}
 		})
+	}
+}
+
+// A guest's options are read and written on its own qemu or lxc tree, as its
+// row says, and a write sends only the keys given: pve-firewall's
+// update_options merges. The read answers in GET …/firewall/options's shape.
+func TestGuestFirewallOptionsReachTheGuestsTree(t *testing.T) {
+	t.Parallel()
+	target := "/api/v1/clusters/" + testClusterID + "/vms/101/firewall/options"
+	read := func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.GetGuestFirewallOptions }
+	write := func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.SetGuestFirewallOptions }
+	for _, guestType := range []string{"qemu", "lxc"} {
+		for _, tt := range []struct {
+			name, method, body string
+			pick               func(*handlers.NetworkHandler, *handlers.NodeHandler) Handler
+			want               url.Values
+		}{
+			{"read", fiber.MethodGet, "", read, url.Values{}},
+			{"write", fiber.MethodPut, `{"policy_in":"ACCEPT"}`, write, url.Values{"policy_in": {"ACCEPT"}}},
+		} {
+			t.Run(guestType+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+				r := fwRuleRoute{method: tt.method, path: guestFirewallScope + "/options", target: target, pick: tt.pick}
+				pve := &fwRulePVE{reply: `{"enable":1,"policy_in":"DROP","digest":"` + fwCurrentDigest + `"}`}
+				app, _ := newFWRuleAppForGuest(t, r, pve, guestType)
+				req := httptest.NewRequest(tt.method, target, nil)
+				if tt.body != "" {
+					req = jsonRequest(tt.method, target, tt.body)
+				}
+				req.Header.Set("X-Test-User", "yes")
+				if status, env := send(t, app, req); status != fiber.StatusOK {
+					t.Fatalf("status = %d (%s: %q), want 200", status, env.Error, env.Message)
+				}
+				w := pve.only(t)
+				if want := "/api2/json/nodes/pve-01/" + guestType + "/101/firewall/options"; w.method != tt.method || w.path != want {
+					t.Fatalf("Proxmox received %s %s, want %s %s", w.method, w.path, tt.method, want)
+				}
+				if got := w.form; !reflect.DeepEqual(got, tt.want) {
+					t.Errorf("Proxmox received form %v, want %v", got, tt.want)
+				}
+			})
+		}
 	}
 }

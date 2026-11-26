@@ -230,13 +230,19 @@ export function useDeleteFirewallRule(ref: RuleSetRef) {
  * ago is one to offer.
  */
 export function useFirewallRefs(ref: RuleSetRef, enabled: boolean) {
+  // A guest's rules may name its own aliases and IP sets as well.
+  const guest = ref.ruleSet === "vm" || ref.ruleSet === "ct";
   return useQuery({
-    queryKey: ["clusters", ref.clusterId, "firewall", "refs"],
+    queryKey: guest
+      ? ["firewall", "vm-refs", ref.clusterId, ref.id]
+      : ["clusters", ref.clusterId, "firewall", "refs"],
     queryFn: () =>
       apiClient.list<FirewallRef>(
-        apiPath`/api/v1/clusters/${ref.clusterId}/firewall/refs`,
+        guest
+          ? apiPath`/api/v1/clusters/${ref.clusterId}/vms/${ref.id}/firewall/refs`
+          : apiPath`/api/v1/clusters/${ref.clusterId}/firewall/refs`,
       ),
-    enabled: enabled && ref.clusterId.length > 0,
+    enabled: enabled && named(ref),
     staleTime: 0,
   });
 }

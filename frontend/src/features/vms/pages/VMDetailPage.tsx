@@ -73,6 +73,7 @@ import { GuestBackupVerdict } from "../components/GuestBackupVerdict";
 import { PVEArchivePanel } from "../components/PVEArchivePanel";
 import { VeeamProtectionCard } from "../components/VeeamProtectionCard";
 import { GuestHistoryTab } from "../components/GuestHistoryTab";
+import { GuestFirewallTab } from "../components/GuestFirewallTab";
 import { LiveBlockJobsCard } from "../components/LiveBlockJobRows";
 import { GuestRecentPanel } from "../components/GuestRecentPanel";
 import type { ResourceKind } from "../types/vm";
@@ -105,6 +106,8 @@ export function VMDetailPage() {
     hasPermission("view", "audit") && hasPermission("view", "task");
   // A rename goes through the config route.
   const canRename = hasPermission("manage", kind === "ct" ? "container" : "vm");
+  // The guest firewall routes take view:network, as the cluster's do.
+  const canFirewall = hasPermission("view", "network");
   const validTabs = [
     ...(kind === "vm"
       ? [
@@ -116,6 +119,7 @@ export function VMDetailPage() {
           "schedules",
         ]
       : ["overview", "resources", "snapshots", "backups", "schedules"]),
+    ...(canFirewall ? ["firewall"] : []),
     ...(canHistory ? ["history"] : []),
   ];
   const initialTab =
@@ -426,6 +430,7 @@ export function VMDetailPage() {
           )}
           <TabsTrigger value="backups">Backups</TabsTrigger>
           <TabsTrigger value="schedules">Schedules</TabsTrigger>
+          {canFirewall && <TabsTrigger value="firewall">Firewall</TabsTrigger>}
           {canHistory && (
             <TabsTrigger ref={historyTabRef} value="history">
               History
@@ -604,6 +609,17 @@ export function VMDetailPage() {
             node={nodeName}
           />
         </TabsContent>
+
+        {canFirewall && (
+          <TabsContent value="firewall" className="mt-4">
+            <GuestFirewallTab
+              clusterId={clusterId}
+              vmId={vmId}
+              vmid={vm.vmid}
+              kind={kind}
+            />
+          </TabsContent>
+        )}
 
         {canHistory && (
           <TabsContent value="history" className="mt-4">

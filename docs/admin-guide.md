@@ -1154,7 +1154,9 @@ A node's **Firewall** tab lists the node's rules with the cluster's editor and a
 
 > **A change that can lock the hosts out asks first.** An enabled inbound DROP or REJECT that names no address, port, protocol or macro (an interface alone still counts) drops every packet no rule ahead of it accepts: on a node, or in the cluster's rules, which Proxmox applies to every node, it can cut off access — the web UI and API, SSH, and Nexara's own connection. Adding, editing, turning on or moving such a rule up, and turning off, moving or deleting an ACCEPT or a security group rule ahead of it, asks first. The node's tab does not look at the cluster's rules, which come after the node's.
 
-A guest's own firewall is API only (`/clusters/:id/vms/:vmid/firewall/…`, where the id is the VMID).
+### Guest Firewall
+
+A VM's or container's **Firewall** tab (`view:network`) says what keeps its rules from applying: they apply only while the cluster firewall and the guest's own firewall are on, and only on network devices with **Firewall** ticked. Below are the guest's rules, with the cluster's editor and actions, and its options as Proxmox has them (**Firewall**, DHCP, NDP, router advertisement, MAC and IP filter, the inbound and outbound policies and log levels), each saved as it changes (`manage:network`). Turning the guest's firewall on or off asks first, naming an inbound policy that drops or rejects and a cluster firewall that is off. Turning on **IP filter** asks first too: a network device may then send only from the addresses in its `ipfilter-net<N>` IP set, which Nexara cannot edit yet, and with none a VM's device keeps only its link-local IPv6 address.
 
 ### Firewall Templates
 

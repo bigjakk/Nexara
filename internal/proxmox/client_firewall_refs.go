@@ -36,3 +36,17 @@ func (c *Client) GetFirewallMacros(ctx context.Context) ([]FirewallMacro, error)
 	}
 	return macros, nil
 }
+
+// GetGuestFirewallRefs lists the aliases and IP sets one guest's rules may
+// name: the cluster's and the guest's own (guestType "qemu" or "lxc").
+func (c *Client) GetGuestFirewallRefs(ctx context.Context, node, guestType string, vmid int, refType string) ([]FirewallRef, error) {
+	path, err := guestFirewallPath(node, guestType, vmid, "refs")
+	if err != nil {
+		return nil, err
+	}
+	var refs []FirewallRef
+	if err := c.do(ctx, refsQuery(path, refType), &refs); err != nil {
+		return nil, fmt.Errorf("get firewall refs for %s %d on %s: %w", guestType, vmid, node, err)
+	}
+	return refs, nil
+}

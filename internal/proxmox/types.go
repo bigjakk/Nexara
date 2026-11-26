@@ -2164,6 +2164,47 @@ type FirewallMacro struct {
 	Descr string `json:"descr"`
 }
 
+// GuestFirewallOptions are one guest's firewall options, from GET
+// /nodes/{node}/{qemu|lxc}/{vmid}/firewall/options. A flag Proxmox leaves out
+// is at its default; the flags may come as 0/1 or as JSON booleans.
+type GuestFirewallOptions struct {
+	Enable      *FlexBool `json:"enable,omitempty"`
+	DHCP        *FlexBool `json:"dhcp,omitempty"`
+	NDP         *FlexBool `json:"ndp,omitempty"`
+	RAdv        *FlexBool `json:"radv,omitempty"`
+	MACFilter   *FlexBool `json:"macfilter,omitempty"`
+	IPFilter    *FlexBool `json:"ipfilter,omitempty"`
+	PolicyIn    string    `json:"policy_in,omitempty"`
+	PolicyOut   string    `json:"policy_out,omitempty"`
+	LogLevelIn  string    `json:"log_level_in,omitempty"`
+	LogLevelOut string    `json:"log_level_out,omitempty"`
+	Digest      string    `json:"digest,omitempty"`
+}
+
+// GuestFirewallOptionKeys are the options a guest's options PUT sets and may
+// reset with delete (pve-firewall API2/Firewall/VM.pm).
+var GuestFirewallOptionKeys = []string{
+	"enable", "dhcp", "ndp", "radv", "macfilter", "ipfilter",
+	"policy_in", "policy_out", "log_level_in", "log_level_out",
+}
+
+// GuestFirewallOptionsUpdate is a guest options PUT: a nil field is not sent
+// (Proxmox's update_options merges), Delete resets the options it names.
+type GuestFirewallOptionsUpdate struct {
+	Enable      *int     `json:"enable,omitempty"`
+	DHCP        *int     `json:"dhcp,omitempty"`
+	NDP         *int     `json:"ndp,omitempty"`
+	RAdv        *int     `json:"radv,omitempty"`
+	MACFilter   *int     `json:"macfilter,omitempty"`
+	IPFilter    *int     `json:"ipfilter,omitempty"`
+	PolicyIn    *string  `json:"policy_in,omitempty"`
+	PolicyOut   *string  `json:"policy_out,omitempty"`
+	LogLevelIn  *string  `json:"log_level_in,omitempty"`
+	LogLevelOut *string  `json:"log_level_out,omitempty"`
+	Delete      []string `json:"delete,omitempty"`
+	Digest      string   `json:"digest,omitempty"`
+}
+
 // SDNZone represents an SDN zone from GET /cluster/sdn/zones.
 type SDNZone struct {
 	Zone                     string `json:"zone"`
