@@ -731,6 +731,17 @@
     "revertFailed": "Revert failed: {{message}}",
     "moveResizeWait": "Move and resize wait until this disk's queued change applies at the VM's next start, or is reverted."
   },
+  "guestInterfaces": {
+    "network": "Network",
+    "networkInterfaces": "Network interfaces",
+    "interface": "Interface",
+    "macAddress": "MAC address",
+    "addresses": "Addresses",
+    "andMore": "and {{count}} more",
+    "reading": "Reading the addresses...",
+    "couldNotRead": "Could not read the addresses: {{message}}",
+    "noNetworkInformation": "No network information."
+  },
   "hardwareRows": {
     "editName": "Edit {{name}}",
     "showName": "Show {{name}}",

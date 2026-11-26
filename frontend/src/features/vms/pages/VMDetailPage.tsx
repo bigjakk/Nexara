@@ -76,6 +76,10 @@ import { GuestHistoryTab } from "../components/GuestHistoryTab";
 import { GuestFirewallTab } from "../components/GuestFirewallTab";
 import { LiveBlockJobsCard } from "../components/LiveBlockJobRows";
 import { GuestRecentPanel } from "../components/GuestRecentPanel";
+import {
+  ContainerNetworkPanel,
+  GuestInterfacesTable,
+} from "../components/GuestInterfacesTable";
 import type { ResourceKind } from "../types/vm";
 import type { ResourceStatus } from "@/features/inventory/types/inventory";
 import type { TimeRange } from "@/types/api";
@@ -460,6 +464,11 @@ export function VMDetailPage() {
                   ostype={vm.ostype}
                 />
               )}
+              {/* A running container's live addresses, as Proxmox's Summary
+                  shows them. */}
+              {kind === "ct" && normalizedStatus === "running" && (
+                <ContainerNetworkPanel clusterId={clusterId} ctId={vmId} />
+              )}
               {/* Without the History tab, where the live block jobs sit,
                   they are shown here instead. */}
               {!canHistory &&
@@ -738,9 +747,6 @@ function ConsolePanel({
   );
 }
 
-/** How many interfaces the Overview lists before it says how many more. */
-const AGENT_INTERFACE_LIMIT = 3;
-
 function GuestAgentSection({
   clusterId,
   vmId,
@@ -755,10 +761,6 @@ function GuestAgentSection({
   ostype: string;
 }) {
   const { data, isLoading } = useGuestAgentInfo(clusterId, vmId, true);
-  const interfaces = (data?.network_interfaces ?? []).filter(
-    (iface) => iface.name !== "lo",
-  );
-  const shown = interfaces.slice(0, AGENT_INTERFACE_LIMIT);
 
   return (
     <Panel
@@ -817,57 +819,7 @@ function GuestAgentSection({
               ostype={ostype}
             />
           </DefGrid>
-          {shown.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[26rem] text-left text-sm">
-                <caption className="pb-1.5 text-left font-semibold">
-                  Network interfaces
-                </caption>
-                <thead>
-                  <tr className="border-b">
-                    <th scope="col" className="py-1.5 pr-4 font-normal">
-                      Interface
-                    </th>
-                    <th scope="col" className="py-1.5 pr-4 font-normal">
-                      MAC address
-                    </th>
-                    <th scope="col" className="py-1.5 font-normal">
-                      Addresses
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((iface) => (
-                    <tr key={iface.name} className="border-b last:border-0">
-                      <td className="py-2 pr-4 align-top">{iface.name}</td>
-                      <td className="py-2 pr-4 align-top font-mono text-[12.5px] text-muted-foreground">
-                        {iface["hardware-address"] !== ""
-                          ? iface["hardware-address"]
-                          : "—"}
-                      </td>
-                      <td className="py-2 align-top">
-                        <div className="flex flex-wrap gap-1.5 font-mono text-[12.5px]">
-                          {(iface["ip-addresses"] ?? []).map((ip) => (
-                            <span
-                              key={`${ip["ip-address"]}/${String(ip.prefix)}`}
-                              className="rounded-[5px] bg-foreground/[0.07] px-1.5 py-0.5"
-                            >
-                              {ip["ip-address"]}/{String(ip.prefix)}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {interfaces.length > shown.length && (
-                <p className="pt-2 text-[12.5px] text-muted-foreground">
-                  and {String(interfaces.length - shown.length)} more
-                </p>
-              )}
-            </div>
-          )}
+          <GuestInterfacesTable interfaces={data.network_interfaces ?? []} />
         </div>
       )}
     </Panel>

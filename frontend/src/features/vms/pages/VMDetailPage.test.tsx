@@ -194,6 +194,31 @@ vi.mock("../api/vm-queries", () => ({
   }),
 }));
 
+// A running container's interfaces as GET …/interfaces answers them, lo first.
+vi.mock("../api/container-interfaces-queries", () => ({
+  useContainerInterfaces: () => ({
+    data: [
+      {
+        name: "lo",
+        "hardware-address": "00:00:00:00:00:00",
+        "ip-addresses": [
+          { "ip-address": "127.0.0.1", "ip-address-type": "ipv4", prefix: 8 },
+        ],
+      },
+      {
+        name: "eth0",
+        "hardware-address": "02:00:00:00:00:01",
+        "ip-addresses": [
+          { "ip-address": "192.0.2.10", "ip-address-type": "ipv4", prefix: 24 },
+        ],
+      },
+    ],
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
+}));
+
 vi.mock("@/features/clusters/api/cluster-queries", () => ({
   useCluster: () => ({
     data: { name: "cluster01" },
@@ -249,6 +274,18 @@ describe("VMDetailPage", () => {
     vi.clearAllMocks();
     mockCurrentVM = mockVM;
     grantPermissions(...GUEST_ACTION_PERMISSIONS);
+  });
+
+  // Proxmox shows a running container's addresses on its Summary; the
+  // Overview showed none, so a DHCP container's address was nowhere there.
+  it("lists a running container's interfaces on its Overview, without lo", () => {
+    renderPage("ct", { type: "lxc" });
+    expect(
+      screen.getByRole("table", { name: "Network interfaces" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "eth0" })).toBeInTheDocument();
+    expect(screen.getByText("192.0.2.10/24")).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "lo" })).toBeNull();
   });
 
   // The collector can drop a destroyed guest's row before the destroy dialog
