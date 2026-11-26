@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
-import { apiClient } from "@/lib/api-client";
+import { setupUser } from "@/test/user";
+import { ApiClientError, apiClient } from "@/lib/api-client";
 import { DatastoreConfig } from "./DatastoreConfig";
 import type { PBSPruneJob } from "../types/backup";
 
@@ -11,6 +12,7 @@ vi.mock("@/lib/api-client", async () =>
 
 const mockedGet = vi.mocked(apiClient.get);
 const mockedList = vi.mocked(apiClient.list);
+const mockedPut = vi.mocked(apiClient.put);
 
 const STORE = "datastore01";
 
@@ -41,7 +43,9 @@ describe("DatastoreConfig", () => {
       }),
     ]);
 
-    renderWithProviders(<DatastoreConfig pbsId="pbs-1" store={STORE} />);
+    renderWithProviders(
+      <DatastoreConfig pbsId="pbs-1" store={STORE} canManage={false} />,
+    );
 
     expect(await screen.findByText(/daily \(prune job\)/i)).toBeInTheDocument();
     expect(screen.getByText("daily 14")).toBeInTheDocument();
@@ -54,7 +58,66 @@ describe("DatastoreConfig", () => {
     mockedGet.mockResolvedValue(configWithoutPrune);
     mockedList.mockResolvedValue([job({ store: "Other-Datastore" })]);
 
-    renderWithProviders(<DatastoreConfig pbsId="pbs-1" store={STORE} />);
+    renderWithProviders(
+      <DatastoreConfig pbsId="pbs-1" store={STORE} canManage={false} />,
+    );
     expect(await screen.findByText(/not configured/i)).toBeInTheDocument();
+  });
+});
+
+// An editor starts from a read of its own, not the card's minutes-old copy,
+// and sends only what changed with THAT read's digest; a stale digest (409)
+// offers Reload, which starts the form over from a new read and its digest.
+it("sends only the change and the digest of the read the editor opened with", async () => {
+  const user = setupUser();
+  const digests = ["a", "b", "c"].map((d) => d.repeat(64));
+  let reads = 0;
+  mockedGet.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith("/config")
+        ? {
+            ...configWithoutPrune,
+            comment: "old",
+            digest: digests[Math.min(reads++, 2)],
+          }
+        : {},
+    ),
+  );
+  mockedList.mockResolvedValue([]);
+  mockedPut
+    .mockRejectedValueOnce(
+      new ApiClientError(409, { error: "conflict", message: "changed" }),
+    )
+    .mockResolvedValueOnce({ status: "updated" });
+  renderWithProviders(
+    <DatastoreConfig pbsId="pbs-1" store={STORE} canManage />,
+  );
+
+  const rewrite = async () => {
+    const box = await screen.findByRole("textbox", { name: "Comment" });
+    await user.clear(box);
+    await user.type(box, "new");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+  };
+  await user.click(
+    await screen.findByRole("button", { name: "Edit the comment" }),
+  );
+  await rewrite();
+  expect(mockedPut).toHaveBeenLastCalledWith(expect.anything(), {
+    comment: "new",
+    digest: digests[1],
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Reload" }));
+  expect(await screen.findByRole("textbox", { name: "Comment" })).toHaveValue(
+    "old",
+  );
+  await rewrite();
+  expect(mockedPut).toHaveBeenLastCalledWith(expect.anything(), {
+    comment: "new",
+    digest: digests[2],
+  });
+  await vi.waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

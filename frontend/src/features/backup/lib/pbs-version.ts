@@ -48,6 +48,13 @@ export const PBS_FEATURES = {
   MOVE: "4.1.9",
   /** A datastore's max-snapshot-time-skew. */
   MAX_SNAPSHOT_TIME_SKEW: "4.2.9",
+  /**
+   * An unset datastore notification-mode means notification-system; before,
+   * it meant legacy-sendmail, which 4.0.2's postinst wrote into every
+   * datastore lacking one (migrate_config.rs
+   * migrate_datastore_notification_mode_default).
+   */
+  NOTIFY_SYSTEM_DEFAULT: "4.0.2",
 } as const;
 
 /**

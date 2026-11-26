@@ -367,7 +367,11 @@ function DatastorePanel({
           </div>
           <div className="min-w-0 flex-[1_1_280px] border-l border-t px-[18px] pb-2 pt-4">
             <h3 className="pb-3 text-[13.5px] font-semibold">Configuration</h3>
-            <DatastoreConfig pbsId={pbsId} store={ds.store} />
+            <DatastoreConfig
+              pbsId={pbsId}
+              store={ds.store}
+              canManage={canManage}
+            />
           </div>
         </div>
       </div>

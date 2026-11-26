@@ -32,6 +32,44 @@
     "description": "This will start garbage collection on datastore <strong>{{store}}</strong>. This removes unreferenced chunks and reclaims disk space.",
     "taskTitle": "Garbage collection on {{store}}"
   },
+  "datastoreOptions": {
+    "saving": "Saving the options of {{store}}",
+    "saveFailed": "The options could not be saved.",
+    "readFailed": "Could not read the datastore's configuration.",
+    "stale": "The configuration changed since this opened.",
+    "reload": "Reload",
+    "comment": {
+      "title": "Comment",
+      "description": "One line about {{store}}, which the Proxmox Backup Server shows in its Summary."
+    },
+    "gcSchedule": {
+      "title": "Garbage collection schedule",
+      "description": "When the Proxmox Backup Server runs garbage collection on {{store}}.",
+      "scheduled": "Run on a schedule",
+      "none": "None (disabled): it runs only when started."
+    },
+    "verifyNew": {
+      "title": "Verify new snapshots",
+      "description": "Whether {{store}} verifies each backup as soon as it arrives.",
+      "label": "Verify new backups immediately after completion"
+    },
+    "notifications": {
+      "title": "Notifications",
+      "description": "How the Proxmox Backup Server tells of the jobs on {{store}}.",
+      "notification-system": "Use global notification settings",
+      "legacy-sendmail": "Use sendmail to send an email (legacy)",
+      "recipient": "Recipient",
+      "verify": "Verification jobs",
+      "sync": "Sync jobs",
+      "prune": "Prune jobs",
+      "gc": "Garbage collection",
+      "defaultAlways": "Default (Always)",
+      "defaultErrors": "Default (Errors)",
+      "always": "Always",
+      "error": "Errors",
+      "never": "Never"
+    }
+  },
   "pruneDialog": {
     "prune": "Prune",
     "title": "Prune {{store}}",

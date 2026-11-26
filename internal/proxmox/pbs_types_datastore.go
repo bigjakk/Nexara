@@ -21,6 +21,10 @@ type PBSDatastoreConfig struct {
 	MaintenanceMode string `json:"maintenance-mode,omitempty"`
 	// PBS 3.x replaced the notify/notify-user pair above with a single mode.
 	NotificationMode string `json:"notification-mode,omitempty"`
+	// Digest is not one of the datastore's keys: PBS answers its config file's
+	// digest beside them (response.Digest), GetDatastoreConfig sets it, and a
+	// change sends it back so that PBS refuses it if the file changed since.
+	Digest string `json:"digest,omitempty"`
 }
 
 // PBSGarbageCollectionStatus is a datastore's garbage collection status, GET

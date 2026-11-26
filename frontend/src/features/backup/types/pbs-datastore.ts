@@ -15,7 +15,40 @@ export interface PBSDatastoreConfig {
   "verify-new"?: boolean;
   "maintenance-mode"?: string;
   /** PBS 3.x replacement for the notify/notify-user pair above. */
-  "notification-mode"?: string;
+  "notification-mode"?: NotificationMode;
+  /**
+   * The digest of PBS's configuration file, read with it. A change sends it
+   * back, and PBS refuses the change if the file has changed since.
+   */
+  digest?: string;
+}
+
+/** How PBS tells of a datastore's jobs; unset is notification-system. */
+export type NotificationMode = "legacy-sendmail" | "notification-system";
+
+/** The datastore options the Configuration card edits, in PBS's spelling. */
+export type DatastoreOptionKey =
+  | "comment"
+  | "gc-schedule"
+  | "verify-new"
+  | "notify"
+  | "notify-user"
+  | "notification-mode";
+
+/**
+ * PUT …/datastores/:store/config: only the options it names are sent, delete
+ * clears some, and digest is the read's, so PBS refuses a change made from a
+ * read that is no longer current (409).
+ */
+export interface DatastoreOptionsUpdate {
+  comment?: string;
+  "gc-schedule"?: string;
+  "verify-new"?: boolean;
+  notify?: string;
+  "notify-user"?: string;
+  "notification-mode"?: NotificationMode;
+  delete?: DatastoreOptionKey[];
+  digest?: string;
 }
 
 /**

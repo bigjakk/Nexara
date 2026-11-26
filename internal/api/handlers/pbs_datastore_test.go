@@ -2,11 +2,16 @@ package handlers
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
+	"net/url"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/events"
 )
 
 // pbsStoreMirror mirrors pbsStoreParams' store, for the reason
@@ -47,6 +52,103 @@ func TestGetGCStatusAnswersPBSsObject(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: answered %s\nwant PBS's %s", name, body, pbs)
+		}
+	}
+}
+
+// The config read answers PBS's datastore object and the digest PBS sets
+// beside it, which the change made from that read sends back.
+func TestGetDatastoreConfigAnswersPBSsObjectAndDigest(t *testing.T) {
+	t.Parallel()
+	digest := strings.Repeat("0f", 32)
+	const pbs = `{"name":"datastore01","path":"/mnt/datastore01","gc-schedule":"daily","verify-new":true,` +
+		`"notify":"gc=error","notification-mode":"legacy-sendmail"}`
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/datastores/:store/config", pbsStoreMirror, h.handler.GetDatastoreConfig)
+	h.answer(http.MethodGet, "/config/datastore/datastore01", pbsData(pbs, digest))
+
+	status, body := h.call(t, http.MethodGet, "/datastores/datastore01/config", "")
+	var got, want map[string]any
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || json.Unmarshal([]byte(pbs), &want) != nil {
+		t.Fatalf("status %d, body %s", status, body)
+	}
+	want["digest"] = digest
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("answered %s\nwant PBS's object and its digest %v", body, want)
+	}
+}
+
+// pbsDatastoreOptionsMirror mirrors the change's parameters
+// (pbsDatastoreOptionParams), for the reason pbsTaskUPIDMirror gives.
+func pbsDatastoreOptionsMirror() apischema.Properties {
+	props := maps.Clone(pbsStoreMirror)
+	for _, key := range pbsDatastoreTextOptions {
+		props[key] = apischema.Property{Type: apischema.String, Optional: true}
+	}
+	for _, key := range pbsDatastoreFlagOptions {
+		props[key] = apischema.Property{Type: apischema.Boolean, Optional: true}
+	}
+	props["delete"] = apischema.Property{Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String}}
+	props["digest"] = apischema.Property{Type: apischema.String, Optional: true, Pattern: `^[a-f0-9]{64}$`}
+	return props
+}
+
+// A change sends PBS only what the caller named and its read's digest, delete
+// as repeated keys as PBS's GUI sends a list, audited by field name. A digest
+// PBS finds stale is a 409 the dialog offers Reload on, and nothing is audited.
+func TestUpdateDatastoreConfigSendsOnlyWhatWasNamed(t *testing.T) {
+	t.Parallel()
+	digest := strings.Repeat("0f", 32)
+	for _, tt := range []struct {
+		name, body string
+		pbs        pbsAnswer
+		status     int
+		form       url.Values
+		details    map[string]any
+	}{
+		{
+			name: "a schedule", body: `{"gc-schedule":"daily","digest":"` + digest + `"}`,
+			pbs: pbsData("null"), status: http.StatusOK,
+			form: url.Values{"gc-schedule": {"daily"}, "digest": {digest}},
+			details: map[string]any{"datastore": "datastore01", "resource_name": "datastore01",
+				"fields": []any{"gc-schedule"}, "gc_schedule": "daily"},
+		},
+		{
+			name: "a stale digest", body: `{"delete":["comment","verify-new"],"digest":"` + digest + `"}`,
+			pbs: pbsRefusal(http.StatusBadRequest,
+				"detected modified configuration - file changed by other user? Try again."),
+			status: http.StatusConflict,
+			form:   url.Values{"delete": {"comment", "verify-new"}, "digest": {digest}},
+		},
+	} {
+		h := newPBSHarness(t)
+		h.mount(http.MethodPut, "/datastores/:store/config", pbsDatastoreOptionsMirror(), h.handler.UpdateDatastoreConfig)
+		h.answer(http.MethodPut, "/config/datastore/datastore01", tt.pbs)
+
+		if status, body := h.call(t, http.MethodPut, "/datastores/datastore01/config", tt.body); status != tt.status {
+			t.Fatalf("%s: status %d (%s), want %d", tt.name, status, body, tt.status)
+		}
+		calls := h.capture.received()
+		if len(calls) != 1 || calls[0].Method != http.MethodPut ||
+			calls[0].Target != "/api2/json/config/datastore/datastore01" || !reflect.DeepEqual(calls[0].Form, tt.form) {
+			t.Errorf("%s: PBS saw %+v, want one PUT of %v", tt.name, calls, tt.form)
+		}
+		audits := h.dbtx.auditInserts(t)
+		if tt.details == nil {
+			if len(audits) != 0 {
+				t.Errorf("%s: a refused change wrote %d audit rows", tt.name, len(audits))
+			}
+			continue
+		}
+		var details map[string]any
+		if len(audits) != 1 || audits[0].Action != "datastore_options_updated" ||
+			json.Unmarshal(audits[0].Details, &details) != nil || !reflect.DeepEqual(details, tt.details) {
+			t.Errorf("%s: audit rows %+v, want one datastore_options_updated with %v", tt.name, audits, tt.details)
+		}
+		if !slices.ContainsFunc(h.published(t), func(ev events.Event) bool {
+			return ev.Kind == events.KindPBSChange && ev.Action == "datastore_options_updated"
+		}) {
+			t.Errorf("%s: no %s event names the change", tt.name, events.KindPBSChange)
 		}
 	}
 }

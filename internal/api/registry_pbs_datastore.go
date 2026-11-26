@@ -1,8 +1,12 @@
 package api
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
 )
 
@@ -16,12 +20,26 @@ func registerPBSDatastoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/datastores/:store/config",
 		Description: "Read a datastore's PBS configuration — its backing path, notification settings and " +
-			"tuning. Requires view:backup on the server's cluster, or the instance-wide view:backup when " +
-			"it is standalone.",
+			"tuning — with the digest of PBS's configuration file, which a change sends back. Requires " +
+			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsStoreParams(nil),
 		Handler:     h.GetDatastoreConfig,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/datastores/:store/config",
+		Description: "Change a datastore's options, under PBS's own names, as PBS's Options do: only what the " +
+			"body names is sent, delete clears the options it names, and digest, the one the config read " +
+			"answered, makes PBS refuse the change (409) when its configuration has changed since. PBS refuses " +
+			"an option it does not know and changes nothing. Requires manage:backup on the server's cluster, " +
+			"or the instance-wide manage:backup when it is standalone; PBS asks Nexara's token for " +
+			"Datastore.Modify on the datastore.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(pbsDatastoreOptionParams()),
+		Handler:     h.UpdateDatastoreConfig,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
@@ -36,4 +54,60 @@ func registerPBSDatastoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters:  pbsStoreParams(nil),
 		Handler:     h.GetGCStatus,
 	})
+}
+
+// pbsDatastoreDeletable are the datastore options a change may clear: those
+// the Configuration card edits. PBS's delete takes more (the prune keys it
+// moved into prune jobs, the S3 thresholds), which Nexara does not edit.
+var pbsDatastoreDeletable = []string{
+	"comment", "gc-schedule", "verify-new", "notify", "notify-user", "notification-mode",
+}
+
+// pbsDatastoreOptionParams are the options the Configuration card edits,
+// under PBS's own names (pbs-api-types DataStoreConfigUpdater), so a value
+// the config read answers can be sent back as it was. PBS judges each one
+// itself: the calendar event, the property strings, the user.
+func pbsDatastoreOptionParams() apischema.Properties {
+	return apischema.Properties{
+		// SINGLE_LINE_COMMENT_SCHEMA, as PBS's API viewer publishes it.
+		"comment": {
+			Type: apischema.String, Optional: true, Typetext: "<string>",
+			Pattern: `^[[:^cntrl:]]*$`, MaxLength: apischema.Ptr(128),
+			Description: "The datastore's comment, which PBS shows on its Summary: one line of up to 128 " +
+				"characters. Empty clears it.",
+		},
+		"gc-schedule": {
+			Type: apischema.String, Optional: true, Typetext: "<calendar-event>",
+			Description: "When PBS runs garbage collection on the datastore, as a calendar event, e.g. " +
+				"\"daily\". Name it in delete to run it only on demand.",
+		},
+		"verify-new": {
+			Type: apischema.Boolean, Optional: true,
+			Description: "Verify each new snapshot as soon as its backup completes. Name it in delete to stop.",
+		},
+		"notification-mode": {
+			Type: apischema.String, Optional: true, Enum: []string{"legacy-sendmail", "notification-system"},
+			Typetext: "<legacy-sendmail|notification-system>",
+			Description: "How PBS tells of the datastore's jobs: notification-system through its notification " +
+				"targets and matchers, or legacy-sendmail, mail to notify-user as notify says when. No mode " +
+				"is notification-system from PBS 4.0.2 and legacy-sendmail before. PBS 3.2 and later.",
+		},
+		"notify-user": {
+			Type: apischema.String, Optional: true, Typetext: "<userid>",
+			Description: "The PBS user legacy-sendmail mails, at the address PBS holds for them; none is root@pam.",
+		},
+		"notify": {
+			Type: apischema.String, Optional: true, Typetext: "[gc=<when>][,prune=<when>][,sync=<when>][,verify=<when>]",
+			Description: "When legacy-sendmail mails, for each kind of job: always, error or never. A kind left " +
+				"out mails always, a prune job on errors.",
+		},
+		"delete": {
+			Type: apischema.Array, Optional: true,
+			Items:       &apischema.Property{Type: apischema.String, Enum: slices.Clone(pbsDatastoreDeletable)},
+			MaxLength:   apischema.Ptr(len(pbsDatastoreDeletable)),
+			Typetext:    "<option>[,<option>...]",
+			Description: "Options to clear: " + strings.Join(pbsDatastoreDeletable, ", ") + ".",
+		},
+		"digest": pbsDigestParam,
+	}
 }

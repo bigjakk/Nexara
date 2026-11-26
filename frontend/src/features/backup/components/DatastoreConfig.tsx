@@ -1,15 +1,27 @@
+import { useState, type ReactNode } from "react";
+import { Pencil } from "lucide-react";
 import { PropertyList, PropertyRow } from "@/components/page/Panel";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes } from "@/lib/format";
 import { useDatastoreConfig, usePruneJobs } from "../api/backup-queries";
 import { usePBSGCStatus } from "../api/pbs-datastore-queries";
 import { dedupFactor } from "../lib/datastore-facts";
+import { unsetNotificationMode } from "../lib/datastore-options";
+import { usePBSVersion } from "../lib/pbs-version";
 import { RETENTION_KEYS, summarizePrune } from "../lib/prune-summary";
+import type { PBSDatastoreConfig } from "../types/pbs-datastore";
 import { DateTime } from "@/components/DateTime";
+import {
+  DatastoreOptionDialog,
+  type DatastoreOptionEditor,
+} from "./DatastoreOptionDialogs";
 
 interface DatastoreConfigProps {
   pbsId: string;
   store: string;
+  /** manage:backup on the server's scope, which the editors take. */
+  canManage: boolean;
 }
 
 const WARN_TEXT = "text-amber-700 dark:text-amber-400";
@@ -18,9 +30,15 @@ const WARN_TEXT = "text-amber-700 dark:text-amber-400";
  * How a datastore is set up on the server: where it lives and what runs on
  * it. A list of facts for the side of its panel, not a block of its own.
  */
-export function DatastoreConfig({ pbsId, store }: DatastoreConfigProps) {
+export function DatastoreConfig({
+  pbsId,
+  store,
+  canManage,
+}: DatastoreConfigProps) {
   const { data: config, isLoading } = useDatastoreConfig(pbsId, store);
   const { data: gc } = usePBSGCStatus(pbsId, store);
+  const version = usePBSVersion(pbsId);
+  const [editing, setEditing] = useState<DatastoreOptionEditor | null>(null);
   // Prune lives outside datastore.cfg on PBS >= 2.2, so the datastore's own
   // config cannot answer "is this pruned?" on its own.
   const {
@@ -50,6 +68,22 @@ export function DatastoreConfig({ pbsId, store }: DatastoreConfigProps) {
   // a first run.
   const nextGC = gc?.["next-run"];
   const factor = gc === undefined ? null : dedupFactor(gc);
+  // One editor per row, for a role that may change the datastore.
+  const edit = (editor: DatastoreOptionEditor, label: string) =>
+    canManage ? (
+      <Button
+        aria-label={label}
+        variant="ghost"
+        size="icon"
+        className="-my-1 ml-1 h-6 w-6 text-muted-foreground"
+        onClick={() => {
+          setEditing(editor);
+        }}
+      >
+        <Pencil className="h-3.5 w-3.5" />
+      </Button>
+    ) : null;
+  const comment = config.comment ?? "";
 
   const keeps = prune.retention
     ? RETENTION_KEYS.map(([key, label]) => ({
@@ -59,65 +93,106 @@ export function DatastoreConfig({ pbsId, store }: DatastoreConfigProps) {
     : [];
 
   return (
-    <PropertyList>
-      {config.path && (
-        <PropertyRow label="Path">
-          <span className="font-mono text-[12.5px]">{config.path}</span>
-        </PropertyRow>
-      )}
-      <PropertyRow label="Garbage collection">
-        {config["gc-schedule"] || (
-          <span className="text-muted-foreground">Not set</span>
+    <>
+      <PropertyList>
+        {config.path && (
+          <PropertyRow label="Path">
+            <span className="font-mono text-[12.5px]">{config.path}</span>
+          </PropertyRow>
         )}
-      </PropertyRow>
-      <PropertyRow label="Next GC">
-        {nextGC === undefined ? "—" : <DateTime value={nextGC * 1000} />}
-      </PropertyRow>
-      <PropertyRow label="GC removed / pending">
-        {gc === undefined || gc.upid === null
-          ? "—"
-          : `${formatBytes(gc["removed-bytes"])} / ${formatBytes(gc["pending-bytes"])}`}
-      </PropertyRow>
-      <PropertyRow label="Deduplication factor">
-        {factor === null ? "—" : factor.toFixed(2)}
-      </PropertyRow>
-      <PropertyRow label="Prune">{prune.scheduleLabel}</PropertyRow>
-      {keeps.length > 0 && (
-        <PropertyRow label="Keeps">
-          {keeps.map((d) => `${d.label} ${String(d.value)}`).join(", ")}
+        <PropertyRow label="Garbage collection">
+          {config["gc-schedule"] || (
+            <span className="text-muted-foreground">Not set</span>
+          )}
+          {edit("gcSchedule", "Edit the garbage collection schedule")}
         </PropertyRow>
-      )}
-      {prune.retentionNote && (
-        <PropertyRow label="Keeps">{prune.retentionNote}</PropertyRow>
-      )}
-      {prune.lastRun && (
-        <PropertyRow label="Last prune">
-          <DateTime value={prune.lastRun.at * 1000} />
+        <PropertyRow label="Next GC">
+          {nextGC === undefined ? "—" : <DateTime value={nextGC * 1000} />}
         </PropertyRow>
-      )}
-      {prune.nextRun != null && (
-        <PropertyRow label="Next prune">
-          <DateTime value={prune.nextRun * 1000} />
+        <PropertyRow label="GC removed / pending">
+          {gc === undefined || gc.upid === null
+            ? "—"
+            : `${formatBytes(gc["removed-bytes"])} / ${formatBytes(gc["pending-bytes"])}`}
         </PropertyRow>
-      )}
-      {prune.failedJob && (
-        <PropertyRow label="Prune job">
-          <span className={WARN_TEXT}>
-            {prune.failedJob.id} last ended {prune.failedJob.state}
-          </span>
+        <PropertyRow label="Deduplication factor">
+          {factor === null ? "—" : factor.toFixed(2)}
         </PropertyRow>
-      )}
-      <PropertyRow label="Verify new backups">
-        {config["verify-new"] ? "Yes" : "No"}
-      </PropertyRow>
-      {config["maintenance-mode"] && (
-        <PropertyRow label="Maintenance">
-          <span className={WARN_TEXT}>{config["maintenance-mode"]}</span>
+        <PropertyRow label="Prune">{prune.scheduleLabel}</PropertyRow>
+        {keeps.length > 0 && (
+          <PropertyRow label="Keeps">
+            {keeps.map((d) => `${d.label} ${String(d.value)}`).join(", ")}
+          </PropertyRow>
+        )}
+        {prune.retentionNote && (
+          <PropertyRow label="Keeps">{prune.retentionNote}</PropertyRow>
+        )}
+        {prune.lastRun && (
+          <PropertyRow label="Last prune">
+            <DateTime value={prune.lastRun.at * 1000} />
+          </PropertyRow>
+        )}
+        {prune.nextRun != null && (
+          <PropertyRow label="Next prune">
+            <DateTime value={prune.nextRun * 1000} />
+          </PropertyRow>
+        )}
+        {prune.failedJob && (
+          <PropertyRow label="Prune job">
+            <span className={WARN_TEXT}>
+              {prune.failedJob.id} last ended {prune.failedJob.state}
+            </span>
+          </PropertyRow>
+        )}
+        <PropertyRow label="Verify new backups">
+          {config["verify-new"] ? "Yes" : "No"}
+          {edit("verifyNew", "Edit whether new backups are verified")}
         </PropertyRow>
+        <PropertyRow label="Notifications">
+          {notificationSummary(config, version)}
+          {edit("notifications", "Edit the notifications")}
+        </PropertyRow>
+        {config["maintenance-mode"] && (
+          <PropertyRow label="Maintenance">
+            <span className={WARN_TEXT}>{config["maintenance-mode"]}</span>
+          </PropertyRow>
+        )}
+        {(comment !== "" || canManage) && (
+          <PropertyRow label="Comment">
+            {comment === "" ? (
+              <span className="text-muted-foreground">None</span>
+            ) : (
+              comment
+            )}
+            {edit("comment", "Edit the comment")}
+          </PropertyRow>
+        )}
+      </PropertyList>
+      {editing !== null && (
+        <DatastoreOptionDialog
+          // One instance per opening: several rows open this component, and a
+          // save settling late must not reach the editor opened after it.
+          key={editing}
+          pbsId={pbsId}
+          store={store}
+          editor={editing}
+          onClose={() => {
+            setEditing(null);
+          }}
+        />
       )}
-      {config.comment && (
-        <PropertyRow label="Comment">{config.comment}</PropertyRow>
-      )}
-    </PropertyList>
+    </>
   );
+}
+
+/**
+ * The Notifications row, as PBS's Options grid words it: global settings, or
+ * legacy mail, which an unset mode is before PBS 4.0.2.
+ */
+function notificationSummary(
+  config: PBSDatastoreConfig,
+  version: string,
+): ReactNode {
+  const mode = config["notification-mode"] ?? unsetNotificationMode(version);
+  if (mode === "notification-system") return "Global settings";
+  return `Sendmail to ${config["notify-user"] ?? "root@pam"}`;
 }
