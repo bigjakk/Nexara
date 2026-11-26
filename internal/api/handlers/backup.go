@@ -773,6 +773,14 @@ func (h *BackupHandler) RunSyncJob(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	// A run of a job with remove-vanished deletes backups, so it needs
+	// delete:backup too: read from PBS, else from the collected configuration,
+	// and one neither tells of is held to it.
+	job, _ := h.readSyncJob(c, client, jobID)
+	removes, known := h.syncJobRemovesVanished(c.Context(), pbsID, jobID, job)
+	if err := h.requireVanishedPerm(c, pbsID, removes || !known); err != nil {
+		return err
+	}
 
 	upid, err := client.RunSyncJob(c.Context(), jobID)
 	if err != nil {

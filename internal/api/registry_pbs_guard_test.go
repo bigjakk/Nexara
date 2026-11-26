@@ -21,7 +21,7 @@ import (
 const pbsContentRouteCount = 1
 
 // pbsSyncRouteCount is how many endpoints registerPBSSyncEndpoints declares.
-const pbsSyncRouteCount = 0
+const pbsSyncRouteCount = 8
 
 // pbsJobRouteCount is how many endpoints registerPBSJobEndpoints declares.
 const pbsJobRouteCount = 9

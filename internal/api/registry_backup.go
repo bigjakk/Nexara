@@ -487,7 +487,10 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Method: fiber.MethodPost,
 		Path:   pbsBackupScope + "/sync-jobs/:job_id/run",
 		Description: "Run a PBS sync job now. Runs as a background PBS task. Requires manage:backup on " +
-			"the server's cluster, or the instance-wide manage:backup when it is standalone.",
+			"the server's cluster, or the instance-wide manage:backup when it is standalone, and delete:backup " +
+			"there too for a job with remove-vanished, whose run deletes the target's backups the source no " +
+			"longer has. Nexara reads the job from PBS, or else from what it last collected; a job neither " +
+			"tells of counts as having it.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(apischema.Properties{"job_id": pbsJobIDParam}),
