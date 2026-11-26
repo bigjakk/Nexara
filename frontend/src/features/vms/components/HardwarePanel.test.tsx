@@ -774,6 +774,27 @@ describe("HardwarePanel dirty check", () => {
     ]);
   });
 
+  // 09.10: the disk editor takes Proxmox's options through lib/drive-options,
+  // so a key it has no control for (serial=) is kept as stored.
+  it("sends a read limit on a disk, keeping its serial", async () => {
+    const save = await renderPanel(
+      nicVM({ scsi0: "store01:vm-101-disk-0,serial=disk01,size=32G" }),
+    );
+    fill(control(diskCard("scsi0"), "Read limit (MB/s)"), "50");
+
+    expect(await saveAndGetFields(save)).toEqual([
+      [
+        CONFIG_URL,
+        {
+          fields: {
+            digest: DIGEST,
+            scsi0: "store01:vm-101-disk-0,serial=disk01,size=32G,mbps_rd=50",
+          },
+        },
+      ],
+    ]);
+  });
+
   // No memory line runs at $memory_fmt's default of 512 MiB (Memory.pm), so
   // that is what the field shows, and the panel opens clean on it.
   it("shows an absent memory as Proxmox's default of 512", async () => {

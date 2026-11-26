@@ -63,16 +63,17 @@ describe("diskFormatOptions and diskFormatSummary", () => {
   );
 });
 
-// qemu-server's drive formats: IDE and SATA take no iothread, VirtIO Block no
-// ssd, and a flag the bus lacks fails the whole create.
+// qemu-server's drive formats: IDE and SATA take no iothread and no ro,
+// VirtIO Block no ssd, and a flag the bus lacks fails the whole create.
 describe("busTakes", () => {
   it.each([
     ["scsi", true, true],
     ["ide", true, false],
     ["sata", true, false],
     ["virtio", false, true],
-  ])("a %s disk takes ssd: %s, iothread: %s", (bus, ssd, iothread) => {
+  ])("a %s disk takes ssd: %s, iothread and ro: %s", (bus, ssd, iothread) => {
     expect(busTakes(bus, "ssd")).toBe(ssd);
     expect(busTakes(bus, "iothread")).toBe(iothread);
+    expect(busTakes(bus, "ro")).toBe(iothread);
   });
 });

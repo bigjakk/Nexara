@@ -516,12 +516,16 @@ export function diskFormatToSend(
 }
 
 /**
- * Whether a disk on `bus` takes the ssd or iothread flag, as qemu-server's drive
- * formats define them: IDE and SATA have no iothread, VirtIO Block no ssd. One
- * the bus lacks fails the whole create ("property is not defined in schema"),
- * which every Windows VM made without the VirtIO ISO hit (IDE, both flags on).
+ * Whether a disk on `bus` takes the ssd, iothread or ro flag, as qemu-server's
+ * drive formats define them: IDE and SATA have no iothread and no ro, VirtIO
+ * Block no ssd. One the bus lacks fails the whole create ("property is not
+ * defined in schema"), which every Windows VM made without the VirtIO ISO hit
+ * (IDE, both flags on).
  */
-export function busTakes(bus: string, flag: "ssd" | "iothread"): boolean {
+export function busTakes(
+  bus: string,
+  flag: "ssd" | "iothread" | "ro",
+): boolean {
   return flag === "ssd" ? bus !== "virtio" : bus === "scsi" || bus === "virtio";
 }
 

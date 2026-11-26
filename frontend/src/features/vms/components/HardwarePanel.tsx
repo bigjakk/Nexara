@@ -56,6 +56,7 @@ import {
 import { useNodeBridges } from "@/features/clusters/api/cluster-queries";
 import { MoveDiskDialog } from "@/features/storage/components/DiskActions";
 import { AddDeviceMenu } from "./hardware/AddDeviceMenu";
+import { DriveOptionsFields } from "./hardware/DriveOptionsFields";
 import { RowsReadOnlyContext } from "./hardware/read-only";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -89,7 +90,6 @@ import {
   biosOptions,
   machineTypes as fallbackMachineTypes,
   busTakes,
-  cacheModes,
   diskFormatFor,
   diskFormatOptions,
   diskFormatToSend,
@@ -97,6 +97,14 @@ import {
   osTypes,
   audioDevices,
 } from "../lib/vm-config-constants";
+import {
+  DRIVE_LIMITS,
+  buildDriveOptions,
+  driveLimitProblem,
+  newDriveOptions,
+  parseDriveOptions,
+  type DriveOptions,
+} from "../lib/drive-options";
 import {
   useCPUModels,
   useCPUFlags,
@@ -438,11 +446,32 @@ function bootDeviceLabel(
 
 /** Per-disk editable options tracked in local state. */
 interface DiskEdit {
-  cache: string;
-  discard: boolean;
-  ssd: boolean;
-  iothread: boolean;
+  options: DriveOptions;
   newSize: string;
+}
+
+/** The bus a drive key is on: scsi0 is on scsi. */
+function busOf(key: string): string {
+  return key.replace(/\d+$/, "");
+}
+
+/** A disk's options as its row sums them up: what differs from a bare disk. */
+function driveOptionChips(o: DriveOptions, bus: string): string[] {
+  const chips: string[] = [];
+  const say = (key: string, values: Record<string, string> = {}) =>
+    chips.push(i18n.t(`vms:hardwarePanel.${key}`, values));
+  if (o.cache) say("cacheCache", { cache: o.cache });
+  if (o.aio) say("aioMode", { aio: o.aio });
+  if (o.discard) say("discard");
+  if (o.ssd && busTakes(bus, "ssd")) say("ssdEmulation");
+  if (o.iothread && busTakes(bus, "iothread")) say("ioThread");
+  if (o.ro && busTakes(bus, "ro")) say("readOnlyChip");
+  if (!o.backup) say("notInBackups");
+  if (o.noReplicate) say("skipsReplication");
+  if (DRIVE_LIMITS.some((l) => o.limits[l.key].trim() !== "")) {
+    say("ioLimited");
+  }
+  return chips;
 }
 
 /**
@@ -742,10 +771,9 @@ function HardwarePanelBody({
   const [addDiskStorage, setAddDiskStorage] = useState("");
   const [addDiskSize, setAddDiskSize] = useState("32");
   const [addDiskFormat, setAddDiskFormat] = useState("qcow2");
-  const [addDiskCache, setAddDiskCache] = useState("");
-  const [addDiskDiscard, setAddDiskDiscard] = useState(false);
-  const [addDiskSsd, setAddDiskSsd] = useState(false);
-  const [addDiskIothread, setAddDiskIothread] = useState(false);
+  const [addDiskOptions, setAddDiskOptions] = useState<DriveOptions>(() =>
+    newDriveOptions("scsi", DEFAULT_SCSIHW),
+  );
   // --- Pending new disks to add on save ---
   const [pendingNewDisks, setPendingNewDisks] = useState<
     Array<{
@@ -753,10 +781,8 @@ function HardwarePanelBody({
       storage: string;
       size: string;
       format: string;
-      cache: string;
-      discard: boolean;
-      ssd: boolean;
-      iothread: boolean;
+      bus: string;
+      options: DriveOptions;
     }>
   >([]);
 
@@ -780,6 +806,9 @@ function HardwarePanelBody({
     (s) => s.storage === addDiskStorage,
   )?.type;
   const addDiskFormats = diskFormatsForStorageType(addDiskType);
+  const addDiskProblem = driveLimitProblem(
+    buildDriveOptions(addDiskOptions, "", addDiskBus),
+  );
 
   // Filter storages that support ISO content, deduplicated by storage name
   const isoStorages = useMemo(() => {
@@ -824,14 +853,26 @@ function HardwarePanelBody({
       ...prev,
       [key]: {
         ...(prev[key] ?? {
-          cache: "",
-          discard: false,
-          ssd: false,
-          iothread: false,
+          options: parseDriveOptions(str(original?.[key] ?? "")),
           newSize: "",
         }),
         ...partial,
       },
+    }));
+  }
+
+  /** Opens Add disk on Proxmox's create defaults for the bus picked. */
+  function openAddDisk() {
+    setAddDiskOptions(newDriveOptions(addDiskBus, scsihw));
+    setShowAddDisk(true);
+  }
+
+  // The IO thread default follows the bus, as Proxmox's editor binds it.
+  function pickAddDiskBus(bus: string) {
+    setAddDiskBus(bus);
+    setAddDiskOptions((prev) => ({
+      ...prev,
+      iothread: newDriveOptions(bus, scsihw).iothread,
     }));
   }
 
@@ -877,19 +918,13 @@ function HardwarePanelBody({
         storage: addDiskStorage,
         size: addDiskSize,
         format: diskFormatToSend(addDiskType, addDiskFormat) ?? "",
-        cache: addDiskCache,
-        discard: addDiskDiscard,
-        ssd: addDiskSsd && busTakes(addDiskBus, "ssd"),
-        iothread: addDiskIothread && busTakes(addDiskBus, "iothread"),
+        bus: addDiskBus,
+        options: addDiskOptions,
       },
     ]);
     setShowAddDisk(false);
     setAddDiskSize("32");
     setAddDiskFormat("qcow2");
-    setAddDiskCache("");
-    setAddDiskDiscard(false);
-    setAddDiskSsd(false);
-    setAddDiskIothread(false);
   }
 
   function handleRemoveDisk(key: string) {
@@ -979,14 +1014,7 @@ function HardwarePanelBody({
         !key.startsWith("tpmstate") &&
         !key.startsWith("unused")
       ) {
-        const d = parseDisk(str(val));
-        edits[key] = {
-          cache: d.cache,
-          discard: d.discard,
-          ssd: d.ssd,
-          iothread: d.iothread,
-          newSize: "",
-        };
+        edits[key] = { options: parseDriveOptions(str(val)), newSize: "" };
       }
     }
     setDiskEdits(edits);
@@ -1187,7 +1215,7 @@ function HardwarePanelBody({
   }
 
   function handleSave() {
-    if (!original || memoryMissing) return;
+    if (!original || memoryMissing || limitsInvalid) return;
     setResizeErrors([]);
     const fields: Record<string, string> = {};
     const deleteFields: string[] = [];
@@ -1254,7 +1282,8 @@ function HardwarePanelBody({
     const origAcpi = original["acpi"] != null ? bool01(original["acpi"]) : true;
     if (acpi !== origAcpi) fields["acpi"] = acpi ? "1" : "0";
 
-    // Disk config changes (cache, discard, ssd, iothread) via SetVMConfig.
+    // Disk options via SetVMConfig, rebuilt in place on the stored drive
+    // (lib/drive-options): only what was edited is rewritten.
     // A disk marked for removal is only deleted, never also set: Proxmox
     // refuses a key that is both ("you can't use '-scsi0' and -delete scsi0'
     // at the same time", $update_vm_api in src/PVE/API2/Qemu.pm), and the
@@ -1262,48 +1291,8 @@ function HardwarePanelBody({
     for (const [key, edit] of Object.entries(diskEdits)) {
       if (disksToRemove.has(key)) continue;
       const origRaw = str(original[key] ?? "");
-      const origDisk = parseDisk(origRaw);
-      if (
-        edit.cache !== origDisk.cache ||
-        edit.discard !== origDisk.discard ||
-        edit.ssd !== origDisk.ssd ||
-        edit.iothread !== origDisk.iothread
-      ) {
-        const segments = origRaw.split(",");
-        const base = segments[0] ?? "";
-        const kv = new Map<string, string>();
-        for (let i = 1; i < segments.length; i++) {
-          const seg = segments[i] ?? "";
-          const eqIdx = seg.indexOf("=");
-          if (eqIdx !== -1) {
-            kv.set(seg.slice(0, eqIdx).trim(), seg.slice(eqIdx + 1).trim());
-          }
-        }
-        // Only what was edited is rewritten: a flag left alone keeps its
-        // spelling (ssd=on is as true to Proxmox as ssd=1).
-        if (edit.cache !== origDisk.cache) {
-          if (edit.cache) kv.set("cache", edit.cache);
-          else kv.delete("cache");
-        }
-        if (edit.discard !== origDisk.discard) {
-          if (edit.discard) kv.set("discard", "on");
-          else kv.delete("discard");
-        }
-        if (edit.ssd !== origDisk.ssd) {
-          if (edit.ssd) kv.set("ssd", "1");
-          else kv.delete("ssd");
-        }
-        if (edit.iothread !== origDisk.iothread) {
-          if (edit.iothread) kv.set("iothread", "1");
-          else kv.delete("iothread");
-        }
-        const optParts: string[] = [];
-        for (const [k, v] of kv) {
-          optParts.push(`${k}=${v}`);
-        }
-        fields[key] =
-          optParts.length > 0 ? `${base},${optParts.join(",")}` : base;
-      }
+      const newVal = buildDriveOptions(edit.options, origRaw, busOf(key));
+      if (newVal !== origRaw) fields[key] = newVal;
     }
 
     // Boot / Options
@@ -1418,13 +1407,13 @@ function HardwarePanelBody({
 
     // New disks
     for (const newDisk of pendingNewDisks) {
-      let val = `${newDisk.storage}:${newDisk.size}`;
-      if (newDisk.format) val += `,format=${newDisk.format}`;
-      if (newDisk.cache) val += `,cache=${newDisk.cache}`;
-      if (newDisk.discard) val += ",discard=on";
-      if (newDisk.ssd) val += ",ssd=1";
-      if (newDisk.iothread) val += ",iothread=1";
-      fields[newDisk.key] = val;
+      let volume = `${newDisk.storage}:${newDisk.size}`;
+      if (newDisk.format) volume += `,format=${newDisk.format}`;
+      fields[newDisk.key] = buildDriveOptions(
+        newDisk.options,
+        volume,
+        newDisk.bus,
+      );
     }
 
     // Combine delete fields
@@ -1635,6 +1624,16 @@ function HardwarePanelBody({
       : buildBootOrder(enabled);
   }, [original, bootOrder, disksToRemove, deviceRemovals]);
 
+  // A disk whose limits Proxmox refuses (driveLimitProblem) holds Save: the
+  // whole write would fail on a drive it cannot parse.
+  const limitsInvalid = Object.entries(diskEdits).some(
+    ([key, edit]) =>
+      !disksToRemove.has(key) &&
+      driveLimitProblem(
+        buildDriveOptions(edit.options, str(original?.[key] ?? ""), busOf(key)),
+      ) !== null,
+  );
+
   const hasChanges = useMemo(() => {
     if (!original) return false;
     if (cores !== str(original["cores"] ?? 1)) return true;
@@ -1721,13 +1720,8 @@ function HardwarePanelBody({
     if (tags !== str(original["tags"] ?? "")) return true;
     for (const [key, edit] of Object.entries(diskEdits)) {
       if (edit.newSize) return true;
-      const origDisk = parseDisk(str(original[key] ?? ""));
-      if (
-        edit.cache !== origDisk.cache ||
-        edit.discard !== origDisk.discard ||
-        edit.ssd !== origDisk.ssd ||
-        edit.iothread !== origDisk.iothread
-      )
+      const origRaw = str(original[key] ?? "");
+      if (buildDriveOptions(edit.options, origRaw, busOf(key)) !== origRaw)
         return true;
     }
     if (disksToRemove.size > 0) return true;
@@ -1911,9 +1905,7 @@ function HardwarePanelBody({
             isoFiles={isoFiles}
             onAddDevice={handleAddDevice}
             onAddCDROM={handleAddCDROM}
-            onAddDisk={() => {
-              setShowAddDisk(true);
-            }}
+            onAddDisk={openAddDisk}
           />
         )}
       </div>
@@ -2228,9 +2220,7 @@ function HardwarePanelBody({
                   variant="outline"
                   size="sm"
                   className="gap-1.5"
-                  onClick={() => {
-                    setShowAddDisk(true);
-                  }}
+                  onClick={openAddDisk}
                 >
                   <Plus className="h-3.5 w-3.5" /> {t("hardwarePanel.addDisk")}
                 </Button>
@@ -2271,19 +2261,15 @@ function HardwarePanelBody({
                     />
                   );
                 }
+                const storedRaw = str(config[key]);
+                const storedOptions = parseDriveOptions(storedRaw);
                 const edit = diskEdits[key] ?? {
-                  cache: parsed.cache,
-                  discard: parsed.discard,
-                  ssd: parsed.ssd,
-                  iothread: parsed.iothread,
+                  options: storedOptions,
                   newSize: "",
                 };
-                const edited =
-                  edit.newSize !== "" ||
-                  edit.cache !== parsed.cache ||
-                  edit.discard !== parsed.discard ||
-                  edit.ssd !== parsed.ssd ||
-                  edit.iothread !== parsed.iothread;
+                const bus = busOf(key);
+                const built = buildDriveOptions(edit.options, storedRaw, bus);
+                const edited = edit.newSize !== "" || built !== storedRaw;
                 return (
                   <DeviceRow
                     key={key}
@@ -2313,22 +2299,9 @@ function HardwarePanelBody({
                             })}
                           </span>
                         )}
-                        {edit.cache && (
-                          <span>
-                            {t("hardwarePanel.cacheCache", {
-                              cache: edit.cache,
-                            })}
-                          </span>
-                        )}
-                        {edit.discard && (
-                          <span>{t("hardwarePanel.discard")}</span>
-                        )}
-                        {edit.ssd && (
-                          <span>{t("hardwarePanel.ssdEmulation")}</span>
-                        )}
-                        {edit.iothread && (
-                          <span>{t("hardwarePanel.ioThread")}</span>
-                        )}
+                        {driveOptionChips(edit.options, bus).map((chip) => (
+                          <span key={chip}>{chip}</span>
+                        ))}
                       </>
                     }
                     open={openRows.has(key)}
@@ -2359,8 +2332,17 @@ function HardwarePanelBody({
                       </>
                     }
                     editor={
-                      <>
-                        <FieldGrid>
+                      <DriveOptionsFields
+                        idPrefix={`hw-disk-${key}`}
+                        bus={bus}
+                        value={edit.options}
+                        stored={storedOptions}
+                        running={isRunning}
+                        problem={driveLimitProblem(built)}
+                        onChange={(options) => {
+                          updateDiskEdit(key, { options });
+                        }}
+                        lead={
                           <Field label={t("hardwarePanel.resizeTo")}>
                             <Input
                               type="text"
@@ -2374,60 +2356,8 @@ function HardwarePanelBody({
                               className={fieldInputClass}
                             />
                           </Field>
-                          <Field label={t("hardwarePanel.cache")}>
-                            <select
-                              className={fieldSelectClass}
-                              value={edit.cache}
-                              onChange={(e) => {
-                                updateDiskEdit(key, { cache: e.target.value });
-                              }}
-                            >
-                              <CurrentValueOption
-                                value={parsed.cache}
-                                known={cacheModes.map((c) => c.value)}
-                              />
-                              <option value="">
-                                {t("hardwarePanel.default")}
-                              </option>
-                              {cacheModes.map((c) => (
-                                <option key={c.value} value={c.value}>
-                                  {c.label}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                        </FieldGrid>
-                        <Checks>
-                          <Check
-                            id={`hw-disk-${key}-discard`}
-                            label={t("hardwarePanel.discard2")}
-                            checked={edit.discard}
-                            onCheckedChange={(v) => {
-                              updateDiskEdit(key, { discard: v === true });
-                            }}
-                          />
-                          <Check
-                            id={`hw-disk-${key}-ssd`}
-                            label={t("hardwarePanel.ssdEmulation")}
-                            checked={edit.ssd}
-                            disabled={!busTakes(key.replace(/\d+$/, ""), "ssd")}
-                            onCheckedChange={(v) => {
-                              updateDiskEdit(key, { ssd: v === true });
-                            }}
-                          />
-                          <Check
-                            id={`hw-disk-${key}-iothread`}
-                            label={t("hardwarePanel.ioThread")}
-                            checked={edit.iothread}
-                            disabled={
-                              !busTakes(key.replace(/\d+$/, ""), "iothread")
-                            }
-                            onCheckedChange={(v) => {
-                              updateDiskEdit(key, { iothread: v === true });
-                            }}
-                          />
-                        </Checks>
-                      </>
+                        }
+                      />
                     }
                   />
                 );
@@ -2450,14 +2380,9 @@ function HardwarePanelBody({
                       <span>
                         {t("hardwarePanel.onStorage", { storage: d.storage })}
                       </span>
-                      {d.cache && (
-                        <span>
-                          {t("hardwarePanel.cacheCache", { cache: d.cache })}
-                        </span>
-                      )}
-                      {d.discard && <span>{t("hardwarePanel.discard")}</span>}
-                      {d.ssd && <span>{t("hardwarePanel.ssdEmulation")}</span>}
-                      {d.iothread && <span>{t("hardwarePanel.ioThread")}</span>}
+                      {driveOptionChips(d.options, d.bus).map((chip) => (
+                        <span key={chip}>{chip}</span>
+                      ))}
                     </>
                   }
                   actions={cancelButton(() => {
@@ -2472,111 +2397,80 @@ function HardwarePanelBody({
                 <p className="mb-3 text-sm font-medium">
                   {t("hardwarePanel.newHardDisk")}
                 </p>
-                <FieldGrid>
-                  <Field label={t("hardwarePanel.bus")}>
-                    <select
-                      className={fieldSelectClass}
-                      value={addDiskBus}
-                      onChange={(e) => {
-                        setAddDiskBus(e.target.value);
-                      }}
-                    >
-                      {diskBusTypes.map((b) => (
-                        <option key={b.value} value={b.value}>
-                          {b.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label={t("hardwarePanel.storage")}>
-                    <select
-                      className={fieldSelectClass}
-                      value={addDiskStorage}
-                      onChange={(e) => {
-                        setAddDiskStorage(e.target.value);
-                      }}
-                    >
-                      <option value="">{t("hardwarePanel.select")}</option>
-                      {diskStorages.map((s) => (
-                        <option key={s.id} value={s.storage}>
-                          {s.storage} ({s.type})
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label={t("hardwarePanel.sizeGiB")}>
-                    <Input
-                      type="number"
-                      min={1}
-                      className={fieldInputClass}
-                      value={addDiskSize}
-                      onChange={(e) => {
-                        setAddDiskSize(e.target.value);
-                      }}
-                    />
-                  </Field>
-                  <Field label={t("hardwarePanel.format")}>
-                    <select
-                      className={fieldSelectClass}
-                      value={diskFormatFor(addDiskType, addDiskFormat)}
-                      disabled={addDiskFormats.length === 1}
-                      onChange={(e) => {
-                        setAddDiskFormat(e.target.value);
-                      }}
-                    >
-                      {diskFormatOptions(addDiskType).map((f) => (
-                        <option key={f.value} value={f.value}>
-                          {f.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label={t("hardwarePanel.cache")}>
-                    <select
-                      className={fieldSelectClass}
-                      value={addDiskCache}
-                      onChange={(e) => {
-                        setAddDiskCache(e.target.value);
-                      }}
-                    >
-                      <option value="">{t("hardwarePanel.default")}</option>
-                      {cacheModes.map((c) => (
-                        <option key={c.value} value={c.value}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </FieldGrid>
-                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-                  <Check
-                    id="hw-add-disk-discard"
-                    label={t("hardwarePanel.discard2")}
-                    checked={addDiskDiscard}
-                    onCheckedChange={(v) => {
-                      setAddDiskDiscard(v === true);
-                    }}
-                  />
-                  <Check
-                    id="hw-add-disk-ssd"
-                    label={t("hardwarePanel.ssdEmulation")}
-                    checked={addDiskSsd && busTakes(addDiskBus, "ssd")}
-                    disabled={!busTakes(addDiskBus, "ssd")}
-                    onCheckedChange={(v) => {
-                      setAddDiskSsd(v === true);
-                    }}
-                  />
-                  <Check
-                    id="hw-add-disk-iothread"
-                    label={t("hardwarePanel.ioThread")}
-                    checked={
-                      addDiskIothread && busTakes(addDiskBus, "iothread")
+                <div className="space-y-3">
+                  <DriveOptionsFields
+                    idPrefix="hw-add-disk"
+                    bus={addDiskBus}
+                    value={addDiskOptions}
+                    problem={addDiskProblem}
+                    onChange={setAddDiskOptions}
+                    lead={
+                      <>
+                        <Field label={t("hardwarePanel.bus")}>
+                          <select
+                            className={fieldSelectClass}
+                            value={addDiskBus}
+                            onChange={(e) => {
+                              pickAddDiskBus(e.target.value);
+                            }}
+                          >
+                            {diskBusTypes.map((b) => (
+                              <option key={b.value} value={b.value}>
+                                {b.label}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label={t("hardwarePanel.storage")}>
+                          <select
+                            className={fieldSelectClass}
+                            value={addDiskStorage}
+                            onChange={(e) => {
+                              setAddDiskStorage(e.target.value);
+                            }}
+                          >
+                            <option value="">
+                              {t("hardwarePanel.select")}
+                            </option>
+                            {diskStorages.map((s) => (
+                              <option key={s.id} value={s.storage}>
+                                {s.storage} ({s.type})
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                        <Field label={t("hardwarePanel.sizeGiB")}>
+                          <Input
+                            type="number"
+                            min={1}
+                            className={fieldInputClass}
+                            value={addDiskSize}
+                            onChange={(e) => {
+                              setAddDiskSize(e.target.value);
+                            }}
+                          />
+                        </Field>
+                        <Field label={t("hardwarePanel.format")}>
+                          <select
+                            className={fieldSelectClass}
+                            value={diskFormatFor(addDiskType, addDiskFormat)}
+                            disabled={addDiskFormats.length === 1}
+                            onChange={(e) => {
+                              setAddDiskFormat(e.target.value);
+                            }}
+                          >
+                            {diskFormatOptions(addDiskType).map((f) => (
+                              <option key={f.value} value={f.value}>
+                                {f.label}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      </>
                     }
-                    disabled={!busTakes(addDiskBus, "iothread")}
-                    onCheckedChange={(v) => {
-                      setAddDiskIothread(v === true);
-                    }}
                   />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
                   <div className="ml-auto flex gap-2">
                     <Button
                       variant="ghost"
@@ -2592,7 +2486,11 @@ function HardwarePanelBody({
                       size="sm"
                       className="gap-1.5"
                       onClick={handleAddDisk}
-                      disabled={!addDiskStorage || !addDiskSize}
+                      disabled={
+                        !addDiskStorage ||
+                        !addDiskSize ||
+                        addDiskProblem !== null
+                      }
                     >
                       <Plus className="h-3.5 w-3.5" /> {t("hardwarePanel.add")}
                     </Button>
@@ -4294,7 +4192,12 @@ function HardwarePanelBody({
       <SaveBar
         dirty={hasChanges}
         saving={setConfigMutation.isPending}
-        disabled={!hasChanges || memoryMissing || setConfigMutation.isPending}
+        disabled={
+          !hasChanges ||
+          memoryMissing ||
+          limitsInvalid ||
+          setConfigMutation.isPending
+        }
         onSave={handleSave}
         hideIdle={
           setConfigMutation.isError ||
@@ -4336,6 +4239,11 @@ function HardwarePanelBody({
         {resizeMutation.isSuccess && (
           <span className="text-muted-foreground">
             {t("hardwarePanel.diskResizedSuccessfully")}
+          </span>
+        )}
+        {limitsInvalid && (
+          <span className="text-destructive">
+            {t("hardwarePanel.limitsInvalidSoSave")}
           </span>
         )}
         {/* Said here too: the Memory field may be a screen away from Save. */}
