@@ -1500,7 +1500,7 @@ with are never returned.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/access/users` | List Proxmox users |
+| GET | `/clusters/:id/access/users` | List Proxmox users, each with its groups and its API tokens' metadata (`tokens`: `userid`, `tokenid`, `comment`, `expire`, `privsep`; never a secret) |
 | POST | `/clusters/:id/access/users` | Create a Proxmox user. `comment` takes up to 2048 characters and `firstname` and `lastname` up to 1024, as in Proxmox |
 | GET | `/clusters/:id/access/users/:userid` | Get a Proxmox user |
 | PUT | `/clusters/:id/access/users/:userid` | Update a Proxmox user, with the create's limits. `append` requires `groups`, as Proxmox does (400 without it) |

@@ -1098,6 +1098,8 @@ func accessFilled[T any](t *testing.T) T {
 			slot.SetInt(7)
 		case slot.Kind() == reflect.Slice && slot.Type().Elem().Kind() == reflect.String:
 			slot.Set(reflect.ValueOf([]string{"group-a", "group-b"}))
+		case slot.Type() == reflect.TypeFor[[]proxmox.AccessToken]():
+			slot.Set(reflect.ValueOf([]proxmox.AccessToken{{UserID: "alice@pve", TokenID: "token01", Comment: "probe", PrivSep: true}}))
 		default:
 			t.Fatalf("%s.%s is a %s; teach this test to fill it", v.Type().Name(), field.Name, slot.Type())
 		}

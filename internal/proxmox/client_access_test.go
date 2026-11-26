@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -443,7 +444,8 @@ func TestGetAccessUsersDecodesStringGroups(t *testing.T) {
 				return
 			}
 			jsonResponse(w, []map[string]interface{}{
-				{"userid": "alice@pve", "groups": "admins,oncall", "totp-locked": 0, "tfa-locked-until": 1767225600},
+				{"userid": "alice@pve", "groups": "admins,oncall", "totp-locked": 0, "tfa-locked-until": 1767225600,
+					"tokens": []map[string]interface{}{{"tokenid": "token01", "comment": "ci", "expire": 0, "privsep": 1}}},
 			})
 		},
 	})
@@ -463,6 +465,11 @@ func TestGetAccessUsersDecodesStringGroups(t *testing.T) {
 	// report "locked" for any account that has ever been locked.
 	if int64(users[0].TFALockedUntil) != 1767225600 {
 		t.Errorf("TFALockedUntil = %d, want the raw timestamp", int64(users[0].TFALockedUntil))
+	}
+	// full=1 also lists the user's tokens, which name no user of their own.
+	want := []AccessToken{{UserID: "alice@pve", TokenID: "token01", Comment: "ci", PrivSep: true}}
+	if !reflect.DeepEqual(users[0].Tokens, want) {
+		t.Errorf("Tokens = %+v, want %+v", users[0].Tokens, want)
 	}
 }
 

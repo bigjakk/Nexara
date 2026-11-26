@@ -201,11 +201,16 @@ func sortAccessList[T any](items []T, keyOf func(T) string) {
 // ---------------------------------------------------------------------------
 
 // GetAccessUsers lists the cluster's PVE users. full=1 is what makes PVE
-// include each user's groups; without it the field is absent.
+// include each user's groups and tokens; without it both are absent.
 func (c *Client) GetAccessUsers(ctx context.Context) ([]AccessUser, error) {
 	var users []AccessUser
 	if err := c.do(ctx, "/access/users?full=1", &users); err != nil {
 		return nil, fmt.Errorf("get access users: %w", err)
+	}
+	for i := range users {
+		for j := range users[i].Tokens {
+			users[i].Tokens[j].UserID = users[i].UserID
+		}
 	}
 	sortAccessList(users, func(u AccessUser) string { return u.UserID })
 	return users, nil

@@ -145,8 +145,8 @@ export function UserTokens({
 }
 
 /**
- * A table of API tokens with their actions: Edit, Regenerate and Revoke, and
- * Create for `owner` when one is given.
+ * A table of API tokens with their actions: Permissions, Edit, Regenerate and
+ * Revoke, and Create, for `owner` or, without one, for any of `users`.
  *
  * Regenerate needs every node at pve-manager 9.1.10 or later (a node whose
  * version is not known does not hold it back); otherwise it is disabled, with
@@ -160,6 +160,7 @@ export function TokenList({
   privileges,
   ownTokenId,
   owner,
+  users = [],
 }: {
   clusterId: string;
   tokens: AccessToken[] | undefined;
@@ -168,8 +169,12 @@ export function TokenList({
   privileges: AccessPermissions | undefined;
   /** The full token id Nexara reaches the cluster with, when known. */
   ownTokenId: string | undefined;
-  /** The user whose tokens these are, whom Create adds one to. */
-  owner: string;
+  /**
+   * The user whose tokens these are, whom Create adds one to; null for every
+   * user's, which then shows a User column and lets Create pick from `users`.
+   */
+  owner: string | null;
+  users?: readonly string[];
 }) {
   const { t } = useTranslation("access");
   const updateToken = useUpdateAccessToken(clusterId);
@@ -188,6 +193,10 @@ export function TokenList({
   )
     ? privileges
     : undefined;
+
+  // A row's buttons are named for the token; across users, by its full id.
+  const label = (token: AccessToken) =>
+    owner === null ? fullTokenId(token) : token.tokenid;
 
   const [error, setError] = useState("");
   const [minted, setMinted] = useState<AccessTokenCreated | null>(null);
@@ -309,12 +318,19 @@ export function TokenList({
       {loading ? (
         <Skeleton className="h-12 w-full" />
       ) : !tokens || tokens.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("tokens.none")}</p>
+        <p className="text-sm text-muted-foreground">
+          {owner === null ? t("tokens.noneAll") : t("tokens.none")}
+        </p>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="pl-0">{t("tokens.token")}</TableHead>
+              {owner === null && (
+                <TableHead className="pl-0">{t("tokens.user")}</TableHead>
+              )}
+              <TableHead className={owner === null ? undefined : "pl-0"}>
+                {t("tokens.token")}
+              </TableHead>
               <TableHead>{t("tokens.privileges")}</TableHead>
               <TableHead>{t("tokens.expires")}</TableHead>
               <TableHead>{t("users.comment")}</TableHead>
@@ -326,9 +342,20 @@ export function TokenList({
           <TableBody>
             {tokens.map((token) => (
               <TableRow key={fullTokenId(token)}>
-                <TableCell className="pl-0 font-mono text-[12.5px]">
-                  {fullTokenId(token)}
-                </TableCell>
+                {owner === null ? (
+                  <>
+                    <TableCell className="pl-0 font-mono text-[12.5px]">
+                      {token.userid}
+                    </TableCell>
+                    <TableCell className="font-mono text-[12.5px]">
+                      {token.tokenid}
+                    </TableCell>
+                  </>
+                ) : (
+                  <TableCell className="pl-0 font-mono text-[12.5px]">
+                    {fullTokenId(token)}
+                  </TableCell>
+                )}
                 <TableCell>
                   {/* A token that carries all of its user's privileges is the
                       one worth a second look; a separated one is the norm. */}
@@ -348,7 +375,7 @@ export function TokenList({
                 </TableCell>
                 <TableCell className="whitespace-nowrap py-1 pr-0 text-right">
                   <PermissionsButton
-                    name={token.tokenid}
+                    name={label(token)}
                     allowed={mayReadPermissionsOf(
                       privileges,
                       fullTokenId(token),
@@ -364,7 +391,7 @@ export function TokenList({
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-muted-foreground"
-                        aria-label={t("editLabel", { name: token.tokenid })}
+                        aria-label={t("editLabel", { name: label(token) })}
                         onClick={() => {
                           setEditing({ token });
                         }}
@@ -385,7 +412,7 @@ export function TokenList({
                           size="icon"
                           className="h-8 w-8 text-muted-foreground"
                           aria-label={t("tokens.regenerateLabel", {
-                            name: token.tokenid,
+                            name: label(token),
                           })}
                           disabled={!canRegenerate}
                           onClick={() => {
@@ -400,7 +427,7 @@ export function TokenList({
                         size="icon"
                         className="h-8 w-8 text-muted-foreground hover:text-destructive"
                         aria-label={t("tokens.revokeLabel", {
-                          name: token.tokenid,
+                          name: label(token),
                         })}
                         onClick={() => {
                           setRevokeTarget(token);
@@ -454,7 +481,8 @@ export function TokenList({
         <TokenEditDialog
           key={editing.token ? fullTokenId(editing.token) : "create"}
           clusterId={clusterId}
-          userid={editing.token?.userid ?? owner}
+          userid={editing.token?.userid ?? owner ?? ""}
+          users={owner === null ? users : undefined}
           token={editing.token}
           privileges={ownerPrivileges}
           canRegenerate={canRegenerate}
@@ -462,15 +490,7 @@ export function TokenList({
             setEditing(null);
           }}
           onSecret={setMinted}
-          onLateSecret={(tokenid, regenerated) => {
-            secretNotShown(
-              fullTokenId({
-                userid: editing.token?.userid ?? owner,
-                tokenid,
-              }),
-              regenerated,
-            );
-          }}
+          onLateSecret={secretNotShown}
         />
       )}
 

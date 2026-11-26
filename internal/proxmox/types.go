@@ -3517,6 +3517,10 @@ type AccessUser struct {
 	RealmType      string   `json:"realm-type"`
 	TOTPLocked     FlexBool `json:"totp-locked"`
 	TFALockedUntil FlexInt  `json:"tfa-locked-until"`
+	// Tokens is the user's API tokens with full=1: their metadata as user.cfg
+	// holds it (User.pm index), never a secret, which Proxmox keeps in
+	// priv/token.cfg. GetAccessUsers fills in each one's UserID.
+	Tokens []AccessToken `json:"tokens"`
 }
 
 // AccessUserDetail is a PVE user as returned by GET /access/users/{userid}.

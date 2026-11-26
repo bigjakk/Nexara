@@ -10,6 +10,7 @@ import { AccessACLSection } from "@/features/access/components/AccessACLSection"
 import { AccessGroupsSection } from "@/features/access/components/AccessGroupsSection";
 import { AccessRealmsSection } from "@/features/access/components/AccessRealmsSection";
 import { AccessRolesSection } from "@/features/access/components/AccessRolesSection";
+import { AccessTokensSection } from "@/features/access/components/AccessTokensSection";
 import { AccessUsersSection } from "@/features/access/components/AccessUsersSection";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
 import { useCanViewHistory } from "@/features/history/hooks/useCanViewHistory";
@@ -68,6 +69,7 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
         onValueChange={setView}
         options={[
           { value: "users", label: "Users and tokens" },
+          { value: "tokens", label: "API tokens" },
           { value: "groups", label: "Groups" },
           { value: "roles", label: "Roles" },
           { value: "permissions", label: "Permissions" },
@@ -82,6 +84,16 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
         aria-labelledby={undefined}
       >
         <AccessUsersSection clusterId={clusterId} capabilities={capabilities} />
+      </TabsContent>
+      <TabsContent
+        value="tokens"
+        aria-label="API tokens"
+        aria-labelledby={undefined}
+      >
+        <AccessTokensSection
+          clusterId={clusterId}
+          capabilities={capabilities}
+        />
       </TabsContent>
       <TabsContent
         value="groups"

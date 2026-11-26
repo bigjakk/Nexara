@@ -58,8 +58,14 @@ interface TokenEdit {
 
 interface TokenEditDialogProps {
   clusterId: string;
-  /** The user who owns the token. */
+  /** The user who owns the token, or whom Add starts at. */
   userid: string;
+  /**
+   * Add picks the owner from these, as Proxmox's dialog does from its User
+   * field; none is picked to start with, so a token is never made for an
+   * account nobody chose.
+   */
+  users?: readonly string[] | undefined;
   /** The token to edit; null adds one. */
   token: AccessToken | null;
   /** Nexara's own privilege map, for the warning below. */
@@ -69,8 +75,8 @@ interface TokenEditDialogProps {
   onClose: () => void;
   /** A save answered with a secret while this dialog was open. */
   onSecret: (result: AccessTokenCreated) => void;
-  /** A save answered with a secret once nothing was left to show it. */
-  onLateSecret: (tokenid: string, regenerated: boolean) => void;
+  /** A save answered with a secret once nothing was left to show it: the full token id. */
+  onLateSecret: (fullTokenId: string, regenerated: boolean) => void;
 }
 
 /**
@@ -87,7 +93,8 @@ interface TokenEditDialogProps {
  */
 export function TokenEditDialog({
   clusterId,
-  userid,
+  userid: initialUser,
+  users,
   token,
   privileges,
   canRegenerate,
@@ -107,6 +114,7 @@ export function TokenEditDialog({
 
   const isAdd = token === null;
   // null is "untouched": the stored value, or what the policy starts an Add at.
+  const [userid, setUserid] = useState(initialUser);
   const [tokenid, setTokenid] = useState("");
   const [privsep, setPrivsep] = useState<boolean | null>(null);
   const [expire, setExpire] = useState<string | null>(null);
@@ -242,7 +250,9 @@ export function TokenEditDialog({
   };
   const ready =
     problem === "" &&
-    (isAdd ? TOKEN_ID.test(name) : Object.keys(editChanges()).length > 0);
+    (isAdd
+      ? userid !== "" && TOKEN_ID.test(name)
+      : Object.keys(editChanges()).length > 0);
 
   const create = () => {
     setError("");
@@ -265,7 +275,7 @@ export function TokenEditDialog({
         setError(errorMessage(err, t("tokens.createFailed")));
       },
       onLateSuccess: () => {
-        onLateSecret(name, false);
+        onLateSecret(full, false);
       },
     });
   };
@@ -295,7 +305,7 @@ export function TokenEditDialog({
         setError(errorMessage(err, t("tokens.saveFailed")));
       },
       onLateSuccess: (updated) => {
-        if (updated.value) onLateSecret(name, true);
+        if (updated.value) onLateSecret(full, true);
       },
     });
   };
@@ -330,15 +340,39 @@ export function TokenEditDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {isAdd
-              ? t("tokens.createTitle", { user: userid })
-              : t("editTitle", { name: full })}
+            {!isAdd
+              ? t("editTitle", { name: full })
+              : userid === ""
+                ? t("tokens.createTitleAny")
+                : t("tokens.createTitle", { user: userid })}
           </DialogTitle>
         </DialogHeader>
         {waiting ? (
           <Skeleton className="h-48 w-full" />
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
+            {isAdd && users !== undefined && (
+              <div className="space-y-2">
+                <Label htmlFor="token-user">{t("tokens.user")}</Label>
+                <select
+                  id="token-user"
+                  className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring"
+                  value={userid}
+                  onChange={(e) => {
+                    setUserid(e.target.value);
+                  }}
+                >
+                  <option value="" disabled>
+                    {t("tokens.pickUser")}
+                  </option>
+                  {users.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
             {isAdd && (
               <div className="space-y-2">
                 <Label htmlFor="token-id">{t("tokens.tokenId")}</Label>

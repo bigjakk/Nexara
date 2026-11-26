@@ -43,6 +43,10 @@ type readStruct struct {
 	// stripping it would be noise, and silently dropping it would break the
 	// editor that reads it.
 	keptFields map[string]string
+	// keptNonString are the keptFields that are not strings, which the probe
+	// cannot write: an explicit opt-in per field, so a kept string retyped
+	// later fails instead of passing unprobed.
+	keptNonString []string
 }
 
 // readStructs lists the five response structs. Every other internal/proxmox struct with a
@@ -111,8 +115,13 @@ func readStructs() []readStruct {
 				}
 				return accessUsersForRead([]proxmox.AccessUser{user})
 			},
-			stripped:   []string{"keys"},
-			keptFields: map[string]string{},
+			stripped: []string{"keys"},
+			keptFields: map[string]string{
+				"tokens": "token METADATA from user.cfg (tokenid, comment, expire, privsep): Proxmox keeps token " +
+					"secrets in /etc/pve/priv/token.cfg and returns a value only once, from create or regenerate " +
+					"(AccessTokenCreated), never in /access/users?full=1",
+			},
+			keptNonString: []string{"tokens"},
 		},
 		{
 			name: "proxmox.AccessUserDetail",
@@ -181,6 +190,9 @@ func TestReadStructsStripCredentials(t *testing.T) {
 			// "keyring" in stripped would keep passing: the probe is never
 			// written, so its absence from the body proves nothing.
 			probed := map[string]bool{}
+			// keptUnprobed are the keptNonString fields met: neither probed nor
+			// looked for in the body.
+			keptUnprobed := map[string]bool{}
 
 			for i := range rs.typ.NumField() {
 				field := rs.typ.Field(i)
@@ -210,7 +222,9 @@ func TestReadStructsStripCredentials(t *testing.T) {
 				if field.Type.Kind() != reflect.String {
 					// A credential the probe cannot write is a credential this
 					// test cannot check — say so rather than pass vacuously.
-					if credential {
+					if _, kept := rs.keptFields[name]; credential && kept && slices.Contains(rs.keptNonString, name) {
+						keptUnprobed[name] = true
+					} else if credential {
 						t.Errorf("%s.%s (json %q) is credential-shaped but a %s, which this probe cannot fill. "+
 							"Extend probeValue/this loop to cover that kind before relying on this test.",
 							rs.name, field.Name, name, field.Type.Kind())
@@ -226,6 +240,11 @@ func TestReadStructsStripCredentials(t *testing.T) {
 				}
 			}
 
+			for _, name := range rs.keptNonString {
+				if !keptUnprobed[name] {
+					t.Errorf("%s: keptNonString names %q, which is no kept non-string field", rs.name, name)
+				}
+			}
 			if credentialFields == 0 {
 				t.Fatalf("%s: examined 0 credential-shaped fields. Either the struct lost them all "+
 					"(then delete this entry) or credentialish/jsonName stopped matching (then this "+
@@ -280,6 +299,9 @@ func TestReadStructsStripCredentials(t *testing.T) {
 			}
 
 			for name, reason := range rs.keptFields {
+				if keptUnprobed[name] {
+					continue
+				}
 				value := probeValue(rs.typ.Name(), name)
 				if !strings.Contains(body, value) {
 					t.Errorf("%s: %q was dropped from the response but is not a secret (%s). "+

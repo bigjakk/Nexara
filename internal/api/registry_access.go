@@ -263,6 +263,8 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 		Path:   accessScope + "/users",
 		Description: "List the cluster's Proxmox users. Sorted by user id, because PVE builds several " +
 			"of these responses from an unsorted Perl hash and the order changes between requests. " +
+			"Each user carries its groups and its API tokens' metadata (tokens: userid, tokenid, comment, " +
+			"expire, privsep; never a secret, which Proxmox keeps apart). " +
 			"A user's keys field (legacy two-factor entries) can hold TOTP secrets, so it is never " +
 			"returned: has_keys says whether the field is set.",
 		Group:       "Proxmox Access Control",

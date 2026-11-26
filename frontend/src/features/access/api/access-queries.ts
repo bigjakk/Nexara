@@ -34,6 +34,8 @@ export interface AccessUser {
   "realm-type"?: string;
   "totp-locked"?: boolean;
   "tfa-locked-until"?: number;
+  /** The user's API tokens, metadata only (never a secret). */
+  tokens?: AccessToken[] | null;
   [key: string]: unknown;
 }
 
