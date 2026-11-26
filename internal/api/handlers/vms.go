@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -105,6 +106,37 @@ func toVMResponse(v db.Vm) vmResponse {
 // PerformAction covers are then the same list, and a new action cannot be
 // accepted by one and dropped by the other.
 var VMStatusActions = []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "resume"}
+
+// vmPowerOptionActions names each optional parameter of the VM power route and
+// the actions Proxmox takes it on (qemu-server's status routes). One given with
+// another action is refused before anything is looked up.
+var vmPowerOptionActions = []struct {
+	Param   string
+	Actions []string
+}{
+	{"overrule_shutdown", []string{"stop"}},
+	{"force_stop", []string{"shutdown"}},
+	{"timeout", []string{"shutdown", "reboot"}},
+}
+
+// vmPowerParams reads the power route's options for action: a 400 for one the
+// action does not take, else what to send.
+func vmPowerParams(p *apischema.Params, action string) (proxmox.VMPowerParams, error) {
+	for _, o := range vmPowerOptionActions {
+		if p.Has(o.Param) && !slices.Contains(o.Actions, action) {
+			return proxmox.VMPowerParams{}, fiber.NewError(fiber.StatusBadRequest,
+				o.Param+" applies only to "+strings.Join(o.Actions, " and ")+", not to "+action)
+		}
+	}
+	var power proxmox.VMPowerParams
+	power.OverruleShutdown, _ = p.OptBool("overrule_shutdown")
+	power.ForceStop, _ = p.OptBool("force_stop")
+	if timeout, ok := p.OptInt("timeout"); ok {
+		seconds := int(timeout)
+		power.Timeout = &seconds
+	}
+	return power, nil
+}
 
 // vmCloneParams reads the body shared by clone and clone-to-template.
 func vmCloneParams(p *apischema.Params) proxmox.CloneParams {
@@ -211,32 +243,26 @@ func (h *VMHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	// The schema's enum is VMStatusActions, the same list the switch below
-	// covers, so an unknown action never reaches here.
+	// The schema's enum is VMStatusActions, each of which is a qemu-server
+	// status route, so an unknown action never reaches here.
 	action := p.String("action")
+	power, err := vmPowerParams(p, action)
+	if err != nil {
+		return err
+	}
 
 	vm, node, cluster, pxClient, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
 		return err
 	}
-
-	var upid string
-	switch action {
-	case "start":
-		upid, err = pxClient.StartVM(c.Context(), node.Name, int(vm.Vmid))
-	case "stop":
-		upid, err = pxClient.StopVM(c.Context(), node.Name, int(vm.Vmid))
-	case "shutdown":
-		upid, err = pxClient.ShutdownVM(c.Context(), node.Name, int(vm.Vmid))
-	case "reboot":
-		upid, err = pxClient.RebootVM(c.Context(), node.Name, int(vm.Vmid))
-	case "reset":
-		upid, err = pxClient.ResetVM(c.Context(), node.Name, int(vm.Vmid))
-	case "suspend":
-		upid, err = pxClient.SuspendVM(c.Context(), node.Name, int(vm.Vmid))
-	case "resume":
-		upid, err = pxClient.ResumeVM(c.Context(), node.Name, int(vm.Vmid))
+	// Proxmox refuses a parameter its node does not know; a node whose version
+	// is not known yet is asked anyway.
+	if power.OverruleShutdown && nodeKnownOlder(node.PveVersion, proxmox.CapNodeStopOverruleShutdown) {
+		return fiber.NewError(fiber.StatusBadRequest,
+			"overrule_shutdown requires Proxmox VE "+proxmox.CapNodeStopOverruleShutdown+" or newer on "+node.Name)
 	}
+
+	upid, err := pxClient.VMPowerAction(c.Context(), node.Name, int(vm.Vmid), action, power)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -262,6 +288,15 @@ func (h *VMHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error {
 		UPID:   upid,
 		Status: "dispatched",
 	})
+}
+
+// nodeKnownOlder reports whether a node's stored version is known and older
+// than minVer. An empty or unreadable one is not known to be older.
+func nodeKnownOlder(pveVersion, minVer string) bool {
+	if _, _, _, ok := proxmox.ParseVersion(proxmox.NodeVersion(pveVersion)); !ok {
+		return false
+	}
+	return !proxmox.NodeVersionAtLeast(pveVersion, minVer)
 }
 
 // requireGuestKindPerm re-checks the permission for what the guest

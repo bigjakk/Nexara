@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
@@ -169,4 +169,83 @@ describe("VMActions", () => {
       expect(onClone).toHaveBeenCalledOnce();
     },
   );
+
+  // A hung shutdown held the guest: every power action stayed disabled while
+  // it ran, so it could not be stopped. Stop now stays, and overrules it.
+  it("offers Stop during its own shutdown, overruling it", async () => {
+    const post = vi
+      .spyOn(apiClient, "post")
+      .mockResolvedValue({ upid: "UPID:pve-01:1:2:3:qmshutdown:101:x:" });
+    vi.spyOn(apiClient, "get").mockImplementation((path) =>
+      Promise.resolve(
+        String(path).endsWith("/vms/vm-1")
+          ? { id: "vm-1", vmid: 101, node_id: "n1", ha_state: "" }
+          : { status: "running", exit_status: "" },
+      ),
+    );
+    vi.spyOn(apiClient, "list").mockResolvedValue([
+      { id: "n1", name: "pve-01", pve_version: "pve-manager/8.2.0/abc" },
+    ]);
+    vi.spyOn(apiClient, "page").mockResolvedValue({ items: [], total: 0 });
+    const user = userEvent.setup();
+    renderWithProviders(<VMActions {...defaultProps} />);
+
+    await user.click(screen.getByRole("button", { name: "Shutdown" }));
+    const shutdown = await screen.findByRole("dialog");
+    await user.click(
+      within(shutdown).getByRole("button", { name: "Shut down" }),
+    );
+    await screen.findByRole("status");
+    await user.click(
+      screen.getByRole("button", { name: "More power actions" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Reboot" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    // jsdom ignores pointer-events, so a disabled item would still take the click.
+    expect(screen.getByRole("menuitem", { name: "Stop" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await user.click(screen.getByRole("menuitem", { name: "Stop" }));
+
+    const stop = await screen.findByRole("dialog", { name: "Stop test-vm?" });
+    expect(
+      within(stop).getByRole("checkbox", {
+        name: "Overrule active shutdown tasks",
+      }),
+    ).toBeChecked();
+    await user.click(within(stop).getByRole("button", { name: "Stop" }));
+    await waitFor(() => {
+      expect(post).toHaveBeenLastCalledWith(
+        "/api/v1/clusters/c1/vms/vm-1/status",
+        { action: "stop", overrule_shutdown: true },
+      );
+    });
+  });
+
+  // A container's route takes no overrule yet: its Stop stays shut while its
+  // own shutdown runs, as every power action did.
+  it("keeps a container's Stop shut during its own shutdown", async () => {
+    vi.spyOn(apiClient, "post").mockResolvedValue({
+      upid: "UPID:pve-01:1:2:3:vzshutdown:101:x:",
+    });
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      status: "running",
+      exit_status: "",
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<VMActions {...defaultProps} kind="ct" />);
+
+    await user.click(screen.getByRole("button", { name: "Shutdown" }));
+    const shutdown = await screen.findByRole("dialog");
+    await user.click(
+      within(shutdown).getByRole("button", { name: "Shut down" }),
+    );
+    await screen.findByRole("status");
+    expect(
+      screen.getByRole("button", { name: "More power actions" }),
+    ).toBeDisabled();
+  });
 });

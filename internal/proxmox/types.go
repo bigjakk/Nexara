@@ -707,6 +707,38 @@ type CloneParams struct {
 	SnapName string `json:"snapname,omitempty"`
 }
 
+// VMPowerParams are the optional parameters of a VM power action, each sent
+// only when set: overrule-shutdown on a stop, forceStop and timeout on a
+// shutdown, and timeout on a reboot (qemu-server's status routes).
+type VMPowerParams struct {
+	// OverruleShutdown aborts the guest's running qmshutdown tasks first
+	// (qemu-server 8.1.2).
+	OverruleShutdown bool
+	// ForceStop stops the VM if the shutdown times out.
+	ForceStop bool
+	// Timeout is how long Proxmox waits, in seconds.
+	Timeout *int
+}
+
+// form is the request's form, or nil when nothing is set, so a plain action
+// is the same request as before.
+func (p VMPowerParams) form() url.Values {
+	form := url.Values{}
+	if p.OverruleShutdown {
+		form.Set("overrule-shutdown", "1")
+	}
+	if p.ForceStop {
+		form.Set("forceStop", "1")
+	}
+	if p.Timeout != nil {
+		form.Set("timeout", strconv.Itoa(*p.Timeout))
+	}
+	if len(form) == 0 {
+		return nil
+	}
+	return form
+}
+
 // DestroyParams holds the optional flags of a VM or CT destroy, the two the
 // Proxmox GUI's remove window offers. Both default to off.
 type DestroyParams struct {

@@ -33,12 +33,14 @@ import { cn } from "@/lib/utils";
 import type { ConsoleTab } from "../types/console";
 import { useConsoleSession } from "@/stores/console-store";
 import { useVM, useVMAction, useVMConfig } from "@/features/vms/api/vm-queries";
+import { useStopOverrule } from "@/features/vms/lib/useStopOverrule";
+import { CheckField } from "@/components/page/Field";
 import {
   actionVerb,
   lifecycleActions,
   useGuestActionAllowed,
 } from "@/features/vms/lib/vm-action-defs";
-import type { VMAction } from "@/features/vms/types/vm";
+import type { VMAction, VMActionOptions } from "@/features/vms/types/vm";
 import { useTaskLogStore } from "@/stores/task-log-store";
 import {
   isCloudInitVolume,
@@ -172,13 +174,23 @@ export function VNCToolbar({
   const setFocusedTask = useTaskLogStore((s) => s.setFocusedTask);
 
   const allowed = useGuestActionAllowed();
+  const overrule = useStopOverrule(
+    tab.clusterID,
+    tab.resourceId ?? "",
+    vmKind,
+    confirmAction?.action === "stop",
+  );
   const visibleActions = hasResource
     ? lifecycleActions.filter(
         (a) => a.showWhen(vmStatus, vmKind) && allowed(a.action, vmKind),
       )
     : [];
 
-  function executeAction(action: VMAction, label: string) {
+  function executeAction(
+    action: VMAction,
+    label: string,
+    options?: VMActionOptions,
+  ) {
     if (!tab.resourceId || !tab.kind) return;
     const vmName = tab.label.split(": ")[1] ?? "";
     const description = `${label} ${vmName}`.trim();
@@ -188,6 +200,7 @@ export function VNCToolbar({
         resourceId: tab.resourceId,
         kind: tab.kind,
         action,
+        options,
       },
       {
         onSuccess: (data) => {
@@ -619,6 +632,9 @@ export function VNCToolbar({
                   label: confirmAction?.label.toLowerCase(),
                 })}
           </p>
+          {confirmAction?.action === "stop" && overrule.shown && (
+            <CheckField {...overrule.field} />
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button
               variant="ghost"
@@ -633,8 +649,14 @@ export function VNCToolbar({
               variant="destructive"
               size="sm"
               onClick={() => {
-                if (confirmAction)
-                  executeAction(confirmAction.action, confirmAction.label);
+                if (!confirmAction) return;
+                executeAction(
+                  confirmAction.action,
+                  confirmAction.label,
+                  confirmAction.action === "stop"
+                    ? overrule.options
+                    : undefined,
+                );
               }}
             >
               {confirmAction?.label}

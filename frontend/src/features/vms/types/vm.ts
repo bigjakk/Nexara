@@ -11,6 +11,12 @@ export interface VMActionRequest {
   action: VMAction;
 }
 
+/** Optional parameters of the VM power route, each for the actions that take it. */
+export interface VMActionOptions {
+  /** Stop: abort the guest's running shutdown first (Proxmox VE 8.2). */
+  overrule_shutdown?: boolean;
+}
+
 export interface VMActionResponse {
   upid: string;
   status: string;

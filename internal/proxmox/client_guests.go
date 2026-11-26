@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func (c *Client) vmStatusAction(ctx context.Context, node string, vmid int, action string) (string, error) {
+func (c *Client) vmStatusAction(ctx context.Context, node string, vmid int, action string, form url.Values) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -22,31 +22,43 @@ func (c *Client) vmStatusAction(ctx context.Context, node string, vmid int, acti
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/status/" + action
 	var upid string
-	if err := c.doPost(ctx, path, nil, &upid); err != nil {
+	if err := c.doPost(ctx, path, form, &upid); err != nil {
 		return "", fmt.Errorf("%s VM %d on %s: %w", action, vmid, node, err)
 	}
 	return upid, nil
 }
 func (c *Client) StartVM(ctx context.Context, node string, vmid int) (string, error) {
-	return c.vmStatusAction(ctx, node, vmid, "start")
+	return c.vmStatusAction(ctx, node, vmid, "start", nil)
 }
 func (c *Client) StopVM(ctx context.Context, node string, vmid int) (string, error) {
-	return c.vmStatusAction(ctx, node, vmid, "stop")
+	return c.vmStatusAction(ctx, node, vmid, "stop", nil)
 }
 func (c *Client) ShutdownVM(ctx context.Context, node string, vmid int) (string, error) {
-	return c.vmStatusAction(ctx, node, vmid, "shutdown")
+	return c.vmStatusAction(ctx, node, vmid, "shutdown", nil)
 }
 func (c *Client) RebootVM(ctx context.Context, node string, vmid int) (string, error) {
-	return c.vmStatusAction(ctx, node, vmid, "reboot")
+	return c.vmStatusAction(ctx, node, vmid, "reboot", nil)
 }
 func (c *Client) ResetVM(ctx context.Context, node string, vmid int) (string, error) {
-	return c.vmStatusAction(ctx, node, vmid, "reset")
+	return c.vmStatusAction(ctx, node, vmid, "reset", nil)
 }
 func (c *Client) SuspendVM(ctx context.Context, node string, vmid int) (string, error) {
-	return c.vmStatusAction(ctx, node, vmid, "suspend")
+	return c.vmStatusAction(ctx, node, vmid, "suspend", nil)
 }
 func (c *Client) ResumeVM(ctx context.Context, node string, vmid int) (string, error) {
-	return c.vmStatusAction(ctx, node, vmid, "resume")
+	return c.vmStatusAction(ctx, node, vmid, "resume", nil)
+}
+
+// vmPowerActions are the qemu-server status routes VMPowerAction may post to.
+var vmPowerActions = []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "resume"}
+
+// VMPowerAction posts one of a VM's status routes with its optional
+// parameters, each only when set (VMPowerParams).
+func (c *Client) VMPowerAction(ctx context.Context, node string, vmid int, action string, params VMPowerParams) (string, error) {
+	if !slices.Contains(vmPowerActions, action) {
+		return "", fmt.Errorf("%w: %q is not a VM power action", ErrInvalidInput, action)
+	}
+	return c.vmStatusAction(ctx, node, vmid, action, params.form())
 }
 func (c *Client) CloneVM(ctx context.Context, node string, vmid int, params CloneParams) (string, error) {
 	if err := validateNodeName(node); err != nil {

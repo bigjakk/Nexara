@@ -12,6 +12,7 @@ import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type { VMResponse } from "@/types/api";
 import type {
   VMAction,
+  VMActionOptions,
   VMActionResponse,
   CloneRequest,
   MigrateRequest,
@@ -148,16 +149,23 @@ interface ActionParams {
   resourceId: string;
   kind: ResourceKind;
   action: VMAction;
+  options?: VMActionOptions | undefined;
 }
 
 export function useVMAction() {
   return useMutation({
-    mutationFn: ({ clusterId, resourceId, kind, action }: ActionParams) => {
+    mutationFn: ({
+      clusterId,
+      resourceId,
+      kind,
+      action,
+      options,
+    }: ActionParams) => {
       const base =
         kind === "ct"
           ? apiPath`/api/v1/clusters/${clusterId}/containers/${resourceId}/status`
           : apiPath`/api/v1/clusters/${clusterId}/vms/${resourceId}/status`;
-      return apiClient.post<VMActionResponse>(base, { action });
+      return apiClient.post<VMActionResponse>(base, { action, ...options });
     },
     // No onSuccess invalidation here — the backend publishes a vm_state_change
     // event when the Proxmox task completes and the DB is updated, which

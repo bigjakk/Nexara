@@ -554,6 +554,19 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				Typetext:    "<start|stop|shutdown|reboot|reset|suspend|resume>",
 				Description: "Power action to dispatch.",
 			},
+			// Each is for the actions handlers' vmPowerOptionActions names; given
+			// with another, the request is refused.
+			"overrule_shutdown": optTristateBool("Stop only: abort the VM's running shutdown tasks first. Needs " +
+				"Proxmox VE " + proxmox.CapNodeStopOverruleShutdown + " or newer on the VM's node; 400 otherwise. " +
+				"Proxmox refuses it for an HA-managed VM."),
+			"force_stop": optTristateBool("Shutdown only: stop the VM if it has not shut down when the timeout ends."),
+			"timeout": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(0.0),
+				Typetext:    "<integer> (seconds)",
+				Description: "Shutdown and reboot only: how long Proxmox waits for the guest to shut down.",
+			},
 		}),
 		Handler: h.PerformAction,
 	})

@@ -28,6 +28,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useVMAction } from "../api/vm-queries";
+import { useStopOverrule } from "../lib/useStopOverrule";
+import { CheckField } from "@/components/page/Field";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import {
   actionVerb,
@@ -35,7 +37,7 @@ import {
   useGuestActionAllowed,
   type ActionConfig,
 } from "../lib/vm-action-defs";
-import type { VMAction, ResourceKind } from "../types/vm";
+import type { VMAction, VMActionOptions, ResourceKind } from "../types/vm";
 import { cn } from "@/lib/utils";
 import { guestState } from "@/lib/guest-state";
 
@@ -111,12 +113,26 @@ export function VMActions({
 
   const normalizedStatus = status.toLowerCase();
   const isPending = actionMutation.isPending || activeUpid !== null;
+  // A shutdown that hangs holds the guest: Stop stays offered while this page's
+  // own shutdown runs, to overrule it. VMs only: the container route takes no
+  // overrule yet, so a container's Stop would wait on the shutdown's lock.
+  const ownShutdown =
+    kind === "vm" && activeUpid !== null && lastAction === "shutdown";
+  const blocked = (config: ActionConfig) =>
+    isPending && !(ownShutdown && config.action === "stop");
+  const overrule = useStopOverrule(
+    clusterId,
+    resourceId,
+    kind,
+    confirmAction?.action === "stop",
+    ownShutdown,
+  );
 
-  function dispatchAction(action: VMAction) {
+  function dispatchAction(action: VMAction, options?: VMActionOptions) {
     setLastAction(action);
     setFailedUpid(null);
     actionMutation.mutate(
-      { clusterId, resourceId, kind, action },
+      { clusterId, resourceId, kind, action, options },
       {
         onSuccess: (data) => {
           setActiveUpid(data.upid);
@@ -211,7 +227,7 @@ export function VMActions({
                 "gap-1.5",
                 otherPower.length > 0 && "rounded-r-none",
               )}
-              disabled={isPending}
+              disabled={blocked(primaryPower)}
               onClick={() => {
                 handleClick(primaryPower);
               }}
@@ -227,7 +243,7 @@ export function VMActions({
                     size="sm"
                     className="rounded-l-none border-l-0 px-2"
                     aria-label="More power actions"
-                    disabled={isPending}
+                    disabled={otherPower.every(blocked)}
                   >
                     <ChevronDown />
                   </Button>
@@ -237,6 +253,7 @@ export function VMActions({
                     <DropdownMenuItem
                       key={config.action}
                       className="gap-2"
+                      disabled={blocked(config)}
                       onClick={() => {
                         handleClick(config);
                       }}
@@ -365,6 +382,9 @@ export function VMActions({
               <strong>{name}</strong>? This action may cause data loss.
             </DialogDescription>
           </DialogHeader>
+          {confirmAction?.action === "stop" && overrule.shown && (
+            <CheckField {...overrule.field} />
+          )}
           <DialogFooter>
             <Button
               variant="outline"
@@ -378,7 +398,13 @@ export function VMActions({
               variant="destructive"
               disabled={actionMutation.isPending}
               onClick={() => {
-                if (confirmAction) dispatchAction(confirmAction.action);
+                if (!confirmAction) return;
+                dispatchAction(
+                  confirmAction.action,
+                  confirmAction.action === "stop"
+                    ? overrule.options
+                    : undefined,
+                );
               }}
             >
               {confirmAction && actionVerb(confirmAction)}

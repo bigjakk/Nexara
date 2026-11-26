@@ -1,6 +1,8 @@
 import { useVMContextMenuStore } from "@/stores/vm-context-menu-store";
 import { useTaskLogStore } from "@/stores/task-log-store";
 import { useVMAction } from "../api/vm-queries";
+import { useStopOverrule } from "../lib/useStopOverrule";
+import { CheckField } from "@/components/page/Field";
 import { CreateSnapshotDialog } from "./CreateSnapshotDialog";
 import { CloneDialog } from "./CloneDialog";
 import { CloneToTemplateDialog } from "./CloneToTemplateDialog";
@@ -38,6 +40,13 @@ export function VMContextDialogs() {
   const setPanelOpen = useTaskLogStore((s) => s.setPanelOpen);
   const setFocusedTask = useTaskLogStore((s) => s.setFocusedTask);
   const actionMutation = useVMAction();
+  const stopping = openDialog === "confirm-action" && confirmAction === "stop";
+  const overrule = useStopOverrule(
+    target?.clusterId ?? "",
+    target?.resourceId ?? "",
+    target?.kind ?? "vm",
+    stopping,
+  );
 
   if (!target) return null;
 
@@ -152,6 +161,7 @@ export function VMContextDialogs() {
                 : undefined) ?? "This may cause data loss in the guest."}
             </DialogDescription>
           </DialogHeader>
+          {stopping && overrule.shown && <CheckField {...overrule.field} />}
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={closeDialog}>
               Cancel
@@ -167,6 +177,7 @@ export function VMContextDialogs() {
                       resourceId: target.resourceId,
                       kind: target.kind,
                       action: confirmAction as VMAction,
+                      options: stopping ? overrule.options : undefined,
                     },
                     {
                       onSuccess: (data) => {

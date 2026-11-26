@@ -685,6 +685,12 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	// The media route's volid pattern: an ISO or "none", which nothing in
 	// stringCandidatePool is.
 	"POST " + clusterScope + "/vms/:vm_id/media": {values: map[string]any{"volid": "none"}},
+	// The power route's options each apply to their own actions (a handler
+	// rule), so no one request can carry all of them: shutdown takes the most.
+	"POST " + clusterScope + "/vms/:vm_id/status": {
+		values:              map[string]any{"action": "shutdown"},
+		excludeFromOptional: []string{"overrule_shutdown"},
+	},
 	// Not a handler rule either, like "device_id" in sweepValueOverrides:
 	// the PCI address pattern (registry_mappings.go), which nothing in
 	// stringCandidatePool satisfies. Scoped to the route because "path" is

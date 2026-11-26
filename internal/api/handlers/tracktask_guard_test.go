@@ -42,6 +42,7 @@ var upidMethods = map[string]bool{
 	"CreateCTSnapshot": true, "DeleteCTSnapshot": true, "RollbackCTSnapshot": true,
 	"CreateVM": true, "CreateCT": true,
 	"RemoteMigrateVM": true, "RemoteMigrateCT": true,
+	"VMPowerAction": true,
 
 	// Nodes (internal/proxmox/client_nodes.go)
 	"CreateNodeZFSPool": true, "DeleteNodeZFSPool": true,

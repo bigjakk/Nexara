@@ -645,6 +645,10 @@
   "cloneToTemplateDialogActions": {
     "action": "Cloning {{sourceName}} to a template"
   },
+  "stopOverrule": {
+    "label": "Overrule active shutdown tasks",
+    "haManaged": "Not available for HA-managed guests."
+  },
   "convertToTemplateDialogActions": {
     "action": "Converting {{resourceName}} to a template"
   },

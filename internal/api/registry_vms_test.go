@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1478,6 +1479,54 @@ func TestStopTaskRoute(t *testing.T) {
 			if len(audits) != 1 || audits[0].resourceType != "task" || audits[0].resourceID != upid ||
 				audits[0].action != "stop" || !maps.Equal(audits[0].details, decodeBackupRunDetails(t, []byte(tt.wantAudit))) {
 				t.Errorf("audited %+v, want one task/stop row for %s with %s", audits, upid, tt.wantAudit)
+			}
+		})
+	}
+}
+
+// The VM power route's options reach Proxmox's form only when set, and only for
+// an action that takes them. overrule_shutdown needs pve-manager 8.2.0 on the
+// node: an older one is refused before anything is sent.
+func TestVMPowerRouteOptions(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-01:00001234:0001ABCD:65000000:qmstop:101:user@pam!test:"
+	for _, tt := range []struct {
+		name, body, version, route string
+		wantStatus                 int
+		want                       []string
+	}{
+		{"overrule on 8.2.0", `{"action":"stop","overrule_shutdown":true}`, "pve-manager/8.2.0/0123abcd", "stop",
+			http.StatusOK, []string{"overrule-shutdown=1"}},
+		{"overrule on 8.1.10", `{"action":"stop","overrule_shutdown":true}`, "pve-manager/8.1.10/0123abcd", "stop",
+			http.StatusBadRequest, nil},
+		{"overrule with a shutdown", `{"action":"shutdown","overrule_shutdown":true}`, "pve-manager/9.3.1/0123abcd",
+			"shutdown", http.StatusBadRequest, nil},
+		{"shutdown with force_stop and timeout", `{"action":"shutdown","force_stop":true,"timeout":30}`,
+			"pve-manager/8.1.10/0123abcd", "shutdown", http.StatusOK, []string{"forceStop=1&timeout=30"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{
+				"POST /nodes/pve-01/qemu/101/status/" + tt.route: `{"data":"` + upid + `"}`,
+				// The task watcher's poll: done at once.
+				"GET /nodes/pve-01/tasks/" + upid + "/status": `{"data":{"status":"stopped","exitstatus":"OK","upid":"` +
+					upid + `","node":"pve-01","type":"qmstop"}}`,
+			}}
+			path := clusterScope + "/vms/:vm_id/status"
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("execute:vm"), fiber.MethodPost, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewVMHandler(q, backupRunEncKey, nil).PerformAction
+				})
+			cluster, node := uuid.MustParse(testClusterID), uuid.New()
+			dbtx.lookups = map[string]any{
+				"GetVM":      db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101},
+				"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01", PveVersion: tt.version},
+				"GetCluster": db.Cluster{ID: cluster},
+			}
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", testVMID).Replace(path)
+			status, body := sendAs(t, app, http.MethodPost, target, tt.body)
+			if status != tt.wantStatus || !slices.Equal(stub.sent(), tt.want) {
+				t.Errorf("answered %d %s after sending %v; want %d after %v", status, body, stub.sent(), tt.wantStatus, tt.want)
 			}
 		})
 	}
