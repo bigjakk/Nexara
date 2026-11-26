@@ -554,21 +554,21 @@ type JournalOptions struct {
 	Since       int64  // unix seconds, inclusive
 	Until       int64  // unix seconds, inclusive
 	LastEntries int    // return only the newest N lines
-	StartCursor string // opaque journal cursor, exclusive
-	EndCursor   string // opaque journal cursor, exclusive
+	StartCursor string // opaque journal cursor, exclusive: the entries after it
+	EndCursor   string // opaque journal cursor, exclusive: the entries before it
+
+	// The filters of pve-manager 9.2.4 (CapNodeJournalFilters), which an
+	// older node refuses as unknown parameters.
+	Priority    string // "N" (that level and more severe) or "LOW..HIGH"
+	Service     string // a syslog-identifier glob, e.g. pve* or postfix/*
+	Unit        string // a systemd unit; the .service suffix is implied
+	Kernel      bool   // kernel messages only
+	Identifiers bool   // also list the identifiers present (structured only)
+	Units       bool   // also list the units present (structured only)
 }
 
-// GetNodeJournal reads GET /nodes/{node}/journal, which returns raw journal
-// lines as a flat array of strings.
-//
-// Distinct from GetNodeSyslog in two ways that matter to callers: it takes
-// `since`/`until` as unix timestamps rather than a wall-clock string the node
-// parses in its own local timezone, and it supports `lastentries` — "the last
-// N lines", which the syslog endpoint cannot express at all.
-func (c *Client) GetNodeJournal(ctx context.Context, node string, opts JournalOptions) ([]string, error) {
-	if err := validateNodeName(node); err != nil {
-		return nil, err
-	}
+// query is the request's parameters, each sent only when set.
+func (opts JournalOptions) query(structured bool) url.Values {
 	q := url.Values{}
 	if opts.Since > 0 {
 		q.Set("since", strconv.FormatInt(opts.Since, 10))
@@ -579,21 +579,122 @@ func (c *Client) GetNodeJournal(ctx context.Context, node string, opts JournalOp
 	if opts.LastEntries > 0 {
 		q.Set("lastentries", strconv.Itoa(opts.LastEntries))
 	}
-	if opts.StartCursor != "" {
-		q.Set("startcursor", opts.StartCursor)
+	for key, value := range map[string]string{
+		"startcursor": opts.StartCursor, "endcursor": opts.EndCursor,
+		"priority": opts.Priority, "service": opts.Service, "unit": opts.Unit,
+	} {
+		if value != "" {
+			q.Set(key, value)
+		}
 	}
-	if opts.EndCursor != "" {
-		q.Set("endcursor", opts.EndCursor)
+	for key, on := range map[string]bool{
+		"structured": structured, "kernel": opts.Kernel, "identifiers": opts.Identifiers, "units": opts.Units,
+	} {
+		if on {
+			q.Set(key, "1")
+		}
+	}
+	return q
+}
+
+// readJournal reads GET /nodes/{node}/journal into dst.
+func (c *Client) readJournal(ctx context.Context, node string, q url.Values, dst any) error {
+	if err := validateNodeName(node); err != nil {
+		return err
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/journal"
 	if qs := q.Encode(); qs != "" {
 		path += "?" + qs
 	}
+	if err := c.do(ctx, path, dst); err != nil {
+		return fmt.Errorf("get node %s journal: %w", node, err)
+	}
+	return nil
+}
+
+// GetNodeJournal reads GET /nodes/{node}/journal, which returns raw journal
+// lines as a flat array of strings.
+//
+// Distinct from GetNodeSyslog in two ways that matter to callers: it takes
+// `since`/`until` as unix timestamps rather than a wall-clock string the node
+// parses in its own local timezone, and it supports `lastentries` — "the last
+// N lines", which the syslog endpoint cannot express at all.
+func (c *Client) GetNodeJournal(ctx context.Context, node string, opts JournalOptions) ([]string, error) {
 	var lines []string
-	if err := c.do(ctx, path, &lines); err != nil {
-		return nil, fmt.Errorf("get node %s journal: %w", node, err)
+	if err := c.readJournal(ctx, node, opts.query(false), &lines); err != nil {
+		return nil, err
 	}
 	return lines, nil
+}
+
+// JournalRecords is a structured journal read (structured=1, pve-manager
+// 9.2.4): mini-journalreader -J answers one object per record, which
+// widget-toolkit's JournalView reads by its "ty" (cursor, host, identifiers,
+// units, reboot; anything else is an entry).
+type JournalRecords struct {
+	// FirstCursor is the read's first cursor: an endcursor for the entries
+	// before it. LastCursor is its last: a startcursor for those after.
+	FirstCursor string         `json:"first_cursor"`
+	LastCursor  string         `json:"last_cursor"`
+	Host        string         `json:"host,omitempty"`
+	Identifiers []string       `json:"identifiers,omitempty"`
+	Units       []string       `json:"units,omitempty"`
+	Entries     []JournalEntry `json:"entries"`
+}
+
+// JournalEntry is one journal line, or a reboot marker (Reboot, with its
+// time only). The numbers are FlexInt: they may arrive as strings.
+type JournalEntry struct {
+	Reboot     bool     `json:"reboot,omitempty"`
+	TimeUS     FlexInt  `json:"time_us"` // microseconds since the epoch
+	Identifier string   `json:"identifier,omitempty"`
+	PID        *FlexInt `json:"pid,omitempty"`
+	Message    string   `json:"message,omitempty"`
+	Priority   *FlexInt `json:"priority,omitempty"` // 0 (emerg) to 7 (debug)
+}
+
+// journalRecord is one record as mini-journalreader -J writes it.
+type journalRecord struct {
+	Type        string   `json:"ty"`
+	Cursor      string   `json:"c"`
+	Host        string   `json:"h"`
+	Identifiers []string `json:"ids"`
+	Units       []string `json:"names"`
+	Time        FlexInt  `json:"t"`
+	Identifier  string   `json:"id"`
+	PID         *FlexInt `json:"pid"`
+	Message     string   `json:"msg"`
+	Priority    *FlexInt `json:"p"`
+}
+
+// GetNodeJournalRecords is GetNodeJournal with structured=1, decoded.
+func (c *Client) GetNodeJournalRecords(ctx context.Context, node string, opts JournalOptions) (*JournalRecords, error) {
+	var raw []journalRecord
+	if err := c.readJournal(ctx, node, opts.query(true), &raw); err != nil {
+		return nil, err
+	}
+	out := &JournalRecords{Entries: []JournalEntry{}}
+	for _, r := range raw {
+		switch r.Type {
+		case "cursor":
+			if out.FirstCursor == "" {
+				out.FirstCursor = r.Cursor
+			}
+			out.LastCursor = r.Cursor
+		case "host":
+			out.Host = r.Host
+		case "identifiers":
+			out.Identifiers = r.Identifiers
+		case "units":
+			out.Units = r.Units
+		case "reboot":
+			out.Entries = append(out.Entries, JournalEntry{Reboot: true, TimeUS: r.Time})
+		default:
+			out.Entries = append(out.Entries, JournalEntry{TimeUS: r.Time, Identifier: r.Identifier,
+				PID: r.PID, Message: r.Message, Priority: r.Priority})
+		}
+	}
+	return out, nil
 }
 
 func (c *Client) GetNodePCIDevices(ctx context.Context, node string) ([]NodePCIDevice, error) {

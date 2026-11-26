@@ -2,15 +2,20 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -404,17 +409,69 @@ func (h *NodeHandler) GetNodeJournal(c fiber.Ctx, p *apischema.Params) error {
 		// bound is a line count.
 		opts.LastEntries = defaultJournalEntries
 	}
+	opts.Priority, opts.Service, opts.Unit = p.String("priority"), p.String("service"), p.String("unit")
+	opts.Kernel, opts.Identifiers, opts.Units = p.Bool("kernel"), p.Bool("identifiers"), p.Bool("units")
+	structured := p.Bool("structured")
+	if err := h.journalFilterRefusal(c, clusterID, nodeName, journalFiltersSent(opts, structured)); err != nil {
+		return err
+	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
+	if structured {
+		records, err := pxClient.GetNodeJournalRecords(c.Context(), nodeName, opts)
+		if err != nil {
+			slog.Error("node journal read failed", "cluster_id", clusterID, "node", nodeName, "error", err)
+			return mapProxmoxError(err)
+		}
+		return c.JSON(records)
+	}
 	lines, err := pxClient.GetNodeJournal(c.Context(), nodeName, opts)
 	if err != nil {
 		slog.Error("node journal read failed", "cluster_id", clusterID, "node", nodeName, "error", err)
-		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node journal")
+		return mapProxmoxError(err)
 	}
 	return RespondItems(c, lines)
+}
+
+// journalFiltersSent names the pve-manager 9.2.4 parameters a read sends.
+func journalFiltersSent(opts proxmox.JournalOptions, structured bool) []string {
+	var sent []string
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"structured", structured}, {"priority", opts.Priority != ""}, {"service", opts.Service != ""},
+		{"unit", opts.Unit != ""}, {"kernel", opts.Kernel}, {"identifiers", opts.Identifiers}, {"units", opts.Units},
+	} {
+		if f.set {
+			sent = append(sent, f.name)
+		}
+	}
+	return sent
+}
+
+// journalFilterRefusal refuses, before Proxmox is asked, filters the node is
+// known to be too old for: a node refuses a parameter it does not know. A node
+// of no known version is asked, and judges for itself.
+func (h *NodeHandler) journalFilterRefusal(c fiber.Ctx, clusterID uuid.UUID, nodeName string, sent []string) error {
+	if len(sent) == 0 {
+		return nil
+	}
+	node, err := h.queries.GetNodeByClusterAndName(c.Context(), db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: nodeName})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+	}
+	if nodeKnownOlder(node.PveVersion, proxmox.CapNodeJournalFilters) {
+		return fiber.NewError(fiber.StatusBadRequest, strings.Join(sent, ", ")+
+			" requires Proxmox VE "+proxmox.CapNodeJournalFilters+" or newer on "+nodeName)
+	}
+	return nil
 }
 
 // The line-count bounds the syslog and journal routes carry.

@@ -2,16 +2,20 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
@@ -622,6 +626,68 @@ func TestNodeDirectoryDestroySendsItsCleanups(t *testing.T) {
 	}
 	if row := oneAccessAuditRow(t, store.auditRows()); row.resourceType != "node" || row.action != "delete_directory" {
 		t.Errorf("audit row = %+v, want the node's delete_directory", row)
+	}
+}
+
+// The journal's filters reach Proxmox as it spells them, and a structured read
+// decodes though its numbers come as strings; a node known to be older than
+// 9.2.4, which refuses them, is not asked.
+func TestNodeJournalFiltersReachProxmox(t *testing.T) {
+	t.Parallel()
+	const records = `{"data":[{"ty":"cursor","c":"s=01;i=1"},{"ty":"host","h":"pve-01"},` +
+		`{"t":1764100000000000,"id":"pveproxy","pid":"1234","msg":"worker started","p":"6"},` +
+		`{"ty":"reboot","t":1764100001000000},{"ty":"cursor","c":"s=01;i=2"}]}`
+	pid, prio := proxmox.FlexInt(1234), proxmox.FlexInt(6)
+	want := proxmox.JournalRecords{FirstCursor: "s=01;i=1", LastCursor: "s=01;i=2", Host: "pve-01",
+		Entries: []proxmox.JournalEntry{
+			{TimeUS: 1764100000000000, Identifier: "pveproxy", PID: &pid, Message: "worker started", Priority: &prio},
+			{Reboot: true, TimeUS: 1764100001000000},
+		}}
+	for _, tt := range []struct {
+		name, version string
+		wantStatus    int
+		wantQueries   []string
+	}{
+		{"a 9.3 node", "pve-manager/9.3.1/0123abcd", http.StatusOK,
+			[]string{"lastentries=500&priority=3&structured=1&unit=pveproxy"}},
+		{"a 9.2.3 node", "pve-manager/9.2.3/0123abcd", http.StatusBadRequest, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var queries []string
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api2/json/nodes/pve-01/journal" {
+					return false
+				}
+				mu.Lock()
+				queries = append(queries, r.URL.RawQuery)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(records))
+				return true
+			}}
+			path := nodeScope + "/:node_name/journal"
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("view:node"), fiber.MethodGet, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewNodeHandler(q, backupRunEncKey, nil).GetNodeJournal
+				})
+			dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{
+				ClusterID: uuid.MustParse(testClusterID), Name: "pve-01", PveVersion: tt.version}}
+			status, body := sendAs(t, app, http.MethodGet, nodeRoute(path)+"?structured=1&priority=3&unit=pveproxy", "")
+			mu.Lock()
+			defer mu.Unlock()
+			if status != tt.wantStatus || !slices.Equal(queries, tt.wantQueries) {
+				t.Fatalf("answered %d %s after asking %q; want %d after %q", status, body, queries, tt.wantStatus, tt.wantQueries)
+			}
+			if status != http.StatusOK {
+				return
+			}
+			var got proxmox.JournalRecords
+			if err := json.Unmarshal(body, &got); err != nil || !reflect.DeepEqual(got, want) {
+				t.Errorf("answered %s (%v), want %+v", body, err, want)
+			}
+		})
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary — clusterScope, clusterCheck,
@@ -741,7 +742,11 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Path:   nodeScope + "/:node_name/journal",
 		Description: "Read a node's systemd journal by line count or cursor. The counterpart to syslog for " +
 			"\"just show me the last N lines\"; its since and until go out as unix timestamps, so unlike " +
-			"syslog they do not depend on the node's timezone.",
+			"syslog they do not depend on the node's timezone. The filters, structured, identifiers and " +
+			"units need Proxmox VE " + proxmox.CapNodeJournalFilters + " on the node, and are refused with a 400 " +
+			"on a node known to be older. With structured the answer is an object: first_cursor, " +
+			"last_cursor, host, identifiers, units and entries (time_us, identifier, pid, message, " +
+			"priority, or reboot); without it, the journal's text lines.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters: nodeParams(apischema.Properties{
@@ -766,9 +771,41 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 				Description: "Return the newest N lines. Omitted with no window and no cursor reads the last 500.",
 			},
 			"startcursor": optString(1024, "<cursor>",
-				"Journald cursor to page forward from, as a previous page's first entry reports it."),
+				"Read the entries after this journald cursor, as the last cursor of a previous read reports "+
+					"it (a structured read's last_cursor). Conflicts with since."),
 			"endcursor": optString(1024, "<cursor>",
-				"Journald cursor to page backward from, as a previous page's last entry reports it."),
+				"Read the entries before this journald cursor, as the first cursor of a previous read "+
+					"reports it (a structured read's first_cursor). Conflicts with until."),
+			// Proxmox's own patterns (pve-manager PVE/API2/Nodes.pm, journal).
+			"priority": {
+				Type:     apischema.String,
+				Optional: true,
+				Pattern:  `^([0-7](\.\.[0-7])?)?$`,
+				Typetext: "<N|LOW..HIGH>",
+				Description: "Only entries of this syslog priority: a level from 0 (emerg) to 7 (debug), with " +
+					"every more severe one, or a LOW..HIGH range. Empty means no priority filter.",
+			},
+			"service": {
+				Type:        apischema.String,
+				Optional:    true,
+				Pattern:     `^[A-Za-z0-9_.@:*?!\[\]\/-]+$`,
+				MaxLength:   apischema.Ptr(128),
+				Typetext:    "<glob>",
+				Description: "Only entries whose syslog identifier matches this glob, e.g. pve* or postfix/*.",
+			},
+			"unit": {
+				Type:        apischema.String,
+				Optional:    true,
+				Pattern:     `^[A-Za-z0-9_.@:-]+$`,
+				MaxLength:   apischema.Ptr(256),
+				Typetext:    "<unit>",
+				Description: "Only entries of this systemd unit; the .service suffix is implied.",
+			},
+			"kernel":     optFlag("Only kernel messages."),
+			"structured": optFlag("Answer one record per entry instead of text lines."),
+			"identifiers": optFlag("With structured, also list the syslog identifiers present, for a filter's " +
+				"choices."),
+			"units": optFlag("With structured, also list the systemd units present, for a filter's choices."),
 		}),
 		Handler: h.GetNodeJournal,
 	})

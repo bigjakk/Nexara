@@ -1109,7 +1109,7 @@ leaves provenance intact.
 | GET | `/clusters/:id/nodes/:node/services` | List node services |
 | POST | `/clusters/:id/nodes/:node/services/:service/:action` | Start/stop/restart a node service |
 | GET | `/clusters/:id/nodes/:node/syslog` | Read node syslog over a time window |
-| GET | `/clusters/:id/nodes/:node/journal` | Read the node's systemd journal by line count or cursor |
+| GET | `/clusters/:id/nodes/:node/journal` | Read the node's systemd journal by line count or cursor, with Proxmox's priority, identifier, unit and kernel filters (see below) |
 | GET | `/clusters/:id/nodes/:node/history` | A node's History: its own and its parts' actions (network, repositories, OSDs, storage, firewall rules, certificates), the tasks it ran, its status changes and the guests that arrived on it or left it, newest first. A guest's task, and any other entry naming a guest but a move, only with `include_guests=true`. Without `start_time` the last 7 days, or the whole History with `all_time=true`. Each source is read up to its newest 20,000 entries, all time too. A read in which a source reaches its cap lists only what it is whole for: `searched_from` gives that point, `total` counts the entries at or after it, and the same read with `end_time` set to `searched_from` lists the stretch before it. Changes seen in Proxmox that nothing on record explains are entries of kind `observed`, each listed only to a caller holding its own type's view permission in the cluster; on an audit entry, `also_changed` lists by object what the changes it explained changed beyond the fields it names, under the same permissions. Needs `view:audit` and `view:node`; a guest's entries `view:vm` or `view:container`, tasks with no audit entry `view:task` |
 
 #### The node config save token
@@ -1175,10 +1175,24 @@ other's common case.
 |-----------|-------------|
 | `lastentries` | The newest N lines, 1 to 5000. The common case, and the one `syslog` cannot express. A value above 5000 is a 400, not clamped; defaults to 500 when no other bound is given. |
 | `since`, `until` | Same accepted forms as above, but sent to Proxmox as **unix timestamps**, so no wall clock — and no node timezone — is involved at any point. A wall-clock string given here is read as UTC. |
-| `startcursor`, `endcursor` | Opaque journal cursors, for resuming a read. |
+| `startcursor`, `endcursor` | Opaque journal cursors, for resuming a read: `startcursor` reads the entries after the last cursor of a previous read, `endcursor` those before its first. |
+| `priority` | A syslog level, `0` (emerg) to `7` (debug), with every more severe one, or a `LOW..HIGH` range. Empty is no filter. |
+| `service` | A syslog-identifier glob, such as `pve*` or `postfix/*`. |
+| `unit` | A systemd unit; the `.service` suffix is implied. |
+| `kernel` | Kernel messages only. |
+| `structured` | One record per entry instead of text lines (below). `identifiers` and `units` add the identifiers and units present, for a filter's choices. |
 
-`items` is a flat array of raw journal lines (strings), unlike `syslog`'s
-`{n, t}` objects.
+`priority`, `service`, `unit`, `kernel`, `structured`, `identifiers` and `units`
+need pve-manager 9.2.4 on the node; a node known to be older is refused with a
+`400` naming it, and one whose version is not known is asked. A refusal by
+Proxmox itself passes through as its status: a bad filter is a `400`.
+
+Without `structured`, `items` is a flat array of raw journal lines (strings),
+unlike `syslog`'s `{n, t}` objects; the first and last lines are cursors. With
+it the answer is one object: `first_cursor` and `last_cursor` (for `endcursor`
+and `startcursor`), `host`, `identifiers` and `units` when asked, and `entries`,
+each `{time_us, identifier, pid, message, priority}` (microseconds since the
+epoch, priority 0 to 7), or `{reboot: true, time_us}` where the node rebooted.
 
 A node's firewall rule routes are listed with the other rule sets under [Firewall](#firewall); a rule `PUT` or `DELETE` there takes the rule list's `digest` — see the note below that table.
 
