@@ -1684,3 +1684,26 @@ describe("an API token's Create under a datacenter token policy", () => {
     expect(body.expire).toBeLessThanOrEqual(now + 172_800);
   });
 });
+
+// Proxmox's Permissions window (PermissionView.js), per user and per token:
+// what the id may do, read live for it.
+describe("an account's Permissions", () => {
+  it("shows what the account may do, path by path", async () => {
+    const PERMS_URL = `/api/v1/clusters/${CLUSTER}/access/permissions?userid=nexara%40pve`;
+    mockedGet.mockImplementation((path: string) =>
+      path === PERMS_URL
+        ? Promise.resolve({ "/vms": { "VM.Audit": true } })
+        : Promise.reject(new Error(`unexpected GET ${path}`)),
+    );
+    renderSection();
+
+    await user.click(
+      await screen.findByRole("button", { name: `Permissions of ${OWN}` }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: `${OWN} – granted permissions`,
+    });
+    expect(await within(dialog).findByText("VM.Audit")).toBeInTheDocument();
+    expect(within(dialog).getByText("/vms")).toBeInTheDocument();
+  });
+});

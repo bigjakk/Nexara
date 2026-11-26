@@ -592,14 +592,36 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   accessScope + "/permissions",
-		Description: "Report what NEXARA's own cluster credential is permitted to do, as path -> privilege " +
-			"-> propagate. Proxmox declares the underlying endpoint `user => 'all'`, so it answers even for " +
-			"a token that can do nothing else — which makes it a dependable capability probe: the UI can " +
-			"disable what will not work instead of surfacing a 403 after a form submit.",
+		Description: "Report a credential's effective permissions, as path -> privilege -> propagate. Without " +
+			"userid it is NEXARA's own cluster credential: Proxmox declares the underlying endpoint " +
+			"`user => 'all'`, so it answers even for a token that can do nothing else — which makes it a " +
+			"dependable capability probe: the UI can disable what will not work instead of surfacing a 403 " +
+			"after a form submit. With userid, a user or a full token id, it is that one's, which Proxmox " +
+			"answers only with Sys.Audit on /access, unless the id is Nexara's own token. path narrows " +
+			"either to one ACL path.",
 		Group:       "Proxmox Access Control",
 		Permissions: accessView(),
-		Parameters:  clusterParams(nil),
-		Handler:     h.GetPermissions,
+		Parameters: clusterParams(apischema.Properties{
+			"userid": {
+				Type:     apischema.String,
+				Optional: true,
+				// Proxmox's userid_or_token_regex (AccessControl.pm), with \s as
+				// the ASCII whitespace pve-userid leaves out; a query value, so no
+				// path-segment anchor. 129 is a 64-character user id and a token name.
+				Pattern:     `^[^\t\n\v\f\r :/]+@[A-Za-z][A-Za-z0-9._-]+(?:![A-Za-z][A-Za-z0-9._-]+)?$`,
+				MaxLength:   apischema.Ptr(129),
+				Typetext:    "<user@realm[!token]>",
+				Description: "The user or full API token id to report on. Omitted, Nexara's own credential.",
+			},
+			"path": {
+				Type:        apischema.String,
+				Optional:    true,
+				MaxLength:   apischema.Ptr(256),
+				Typetext:    "<path>",
+				Description: "Only this ACL path (absolute, such as \"/vms/100\"), not the whole tree.",
+			},
+		}),
+		Handler: h.GetPermissions,
 	})
 }
 

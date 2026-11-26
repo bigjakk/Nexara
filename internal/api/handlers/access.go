@@ -1373,13 +1373,16 @@ func (h *AccessHandler) GetTokenPolicy(c fiber.Ctx, p *apischema.Params) error {
 
 // GetPermissions handles GET /clusters/:cluster_id/access/permissions.
 //
-// Reports what Nexara's own cluster credential is allowed to do. Proxmox
-// declares this endpoint `user => 'all'`, so it answers even for a token that
-// can do nothing else, which makes it a dependable capability probe: the UI
-// can disable what will not work instead of surfacing a 403 after a form
+// Without userid it reports what Nexara's own cluster credential is allowed to
+// do. Proxmox declares this endpoint `user => 'all'`, so it answers even for a
+// token that can do nothing else, which makes it a dependable capability probe:
+// the UI can disable what will not work instead of surfacing a 403 after a form
 // submit. That matters here because two common setups fall short —
 // a privilege-separated token has no User.Modify unless explicitly granted,
 // and PVEAdmin lacks both Sys.Modify (role management) and Realm.Allocate.
+//
+// With userid, a user or a full token id, it reports that one's, as Proxmox's
+// own Permissions window does, and path narrows either to one ACL path.
 func (h *AccessHandler) GetPermissions(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
@@ -1389,7 +1392,9 @@ func (h *AccessHandler) GetPermissions(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	perms, err := pxClient.GetEffectivePermissions(c.Context())
+	userid, _ := p.OptString("userid")
+	path, _ := p.OptString("path")
+	perms, err := pxClient.GetPermissionsOf(c.Context(), userid, path)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

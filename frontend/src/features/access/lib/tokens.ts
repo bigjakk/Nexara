@@ -80,3 +80,21 @@ export function keepsClearedTokenComment(release: string): boolean {
     !isPVEAtLeast(release, PVE_FEATURES.TOKEN_COMMENT_CLEAR)
   );
 }
+
+/**
+ * Whether Nexara's token may read the permissions of `id`, a user or a full
+ * token id: Proxmox asks for Sys.Audit on /access, except of the caller's own
+ * id (API2/AccessControl.pm permissions; a token is never its user there). A
+ * privilege map not read yet does not hold it back.
+ */
+export function mayReadPermissionsOf(
+  privileges: AccessPermissions | undefined,
+  id: string,
+  ownTokenId: string | undefined,
+): boolean {
+  if (id === ownTokenId) return true;
+  return (
+    privileges === undefined ||
+    holdsPrivilege(privileges, "/access", "Sys.Audit")
+  );
+}

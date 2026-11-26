@@ -802,9 +802,45 @@ func (c *Client) GetTokenPolicy(ctx context.Context) (*TokenPolicy, error) {
 // That makes it a reliable capability probe: the UI can disable what Nexara's
 // token cannot perform instead of surfacing a bare 403 after a form submit.
 func (c *Client) GetEffectivePermissions(ctx context.Context) (AccessPermissions, error) {
+	return c.GetPermissionsOf(ctx, "", "")
+}
+
+// GetPermissionsOf returns the effective permissions of userid, a user id or a
+// full token id, or of this client's own credential when it is empty, and only
+// those on path when that is set (API2/AccessControl.pm permissions). Proxmox
+// answers for any other id only to a caller with Sys.Audit on /access.
+func (c *Client) GetPermissionsOf(ctx context.Context, userid, path string) (AccessPermissions, error) {
+	query := url.Values{}
+	if userid != "" {
+		if err := validateUserOrTokenID(userid); err != nil {
+			return nil, err
+		}
+		query.Set("userid", userid)
+	}
+	if path != "" {
+		if err := validateACLPath(path); err != nil {
+			return nil, err
+		}
+		query.Set("path", path)
+	}
+	target := "/access/permissions"
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
 	perms := AccessPermissions{}
-	if err := c.do(ctx, "/access/permissions", &perms); err != nil {
+	if err := c.do(ctx, target, &perms); err != nil {
 		return nil, fmt.Errorf("get effective permissions: %w", err)
 	}
 	return perms, nil
+}
+
+// validateUserOrTokenID guards a user id or a full token id
+// ("user@realm!tokenname"), as Proxmox's userid_or_token_regex takes either: a
+// token id when what follows the last "!" is a token name, and a user id
+// otherwise, since a user name may hold a "!" itself.
+func validateUserOrTokenID(id string) error {
+	if validateFullTokenID(id) == nil {
+		return nil
+	}
+	return validateUserID(id)
 }

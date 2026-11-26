@@ -2,6 +2,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
 
+import type { ClusterResponse } from "@/types/api";
+
 import type { TokenPolicyRead } from "../lib/token-policy";
 
 /**
@@ -583,6 +585,34 @@ export function useAccessPermissions(clusterId: string) {
     enabled: clusterId.length > 0,
     staleTime: 5 * 60_000,
   });
+}
+
+/**
+ * The effective permissions of a user or a full token id, as Proxmox's
+ * Permissions window reads them (PermissionView.js).
+ */
+export function useAccessPermissionsOf(clusterId: string, userid: string) {
+  return useQuery({
+    queryKey: key(clusterId, "permissions", userid),
+    queryFn: () =>
+      apiClient.get<AccessPermissions>(
+        apiPath`/api/v1/clusters/${clusterId}/access/permissions?${queryParams({ userid })}`,
+      ),
+    enabled: clusterId.length > 0 && userid.length > 0,
+  });
+}
+
+/**
+ * The full token id this cluster's row authenticates with, as the cluster page
+ * has read it (useCluster's entry, never fetched from here), or undefined.
+ */
+export function useClusterTokenId(clusterId: string): string | undefined {
+  return useQuery({
+    queryKey: ["clusters", clusterId],
+    queryFn: () =>
+      apiClient.get<ClusterResponse>(apiPath`/api/v1/clusters/${clusterId}`),
+    enabled: false,
+  }).data?.token_id;
 }
 
 export interface AccessCapabilities {

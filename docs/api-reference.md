@@ -1525,7 +1525,7 @@ with are never returned.
 | PUT | `/clusters/:id/access/acl` | Grant, or revoke with `"delete": true` |
 | GET | `/clusters/:id/access/domains` | List authentication realms (read-only) |
 | GET | `/clusters/:id/access/domains/:realm` | Get one realm (read-only) |
-| GET | `/clusters/:id/access/permissions` | Report what Nexara's own cluster token may do |
+| GET | `/clusters/:id/access/permissions` | Report what a credential may do, as path → privilege → propagate: Nexara's own cluster token, or with `userid` (a user or a full token id, 129 characters at most) that one, which Proxmox answers only with `Sys.Audit` on `/access` unless it is Nexara's own token. `path` (absolute, 256 at most) narrows it to one ACL path |
 
 **Token secrets are returned exactly once.** Proxmox has no read-back endpoint,
 so the `value` field in the create/regenerate response is the only copy that

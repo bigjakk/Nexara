@@ -47,16 +47,19 @@ import {
   type UpdateAccessUserInput,
   useAccessUser,
   useAccessUsers,
+  useClusterTokenId,
   useCreateAccessUser,
   useDeleteAccessUser,
   useUpdateAccessUser,
 } from "../api/access-queries";
-import { realmOf } from "../lib/tokens";
+import { mayReadPermissionsOf, realmOf } from "../lib/tokens";
 import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
 import { isOverridable, refusedBeyondOverride } from "./selfCredentialRefusal";
 import { errorMessage, useInCluster, useSingleFlight } from "./accessSaves";
 import { ErrorBanner } from "./ErrorBanner";
 import { holdFocusInDialog } from "./holdFocusInDialog";
+import { PermissionsButton } from "./PermissionsButton";
+import { PermissionsDialog } from "./PermissionsDialog";
 import { ExpiryLabel, UserTokens } from "./TokenList";
 import { CreateUserForm, ExpireField, GroupsPicker } from "./UserForms";
 import { dateInputToEpoch, epochToDateInput } from "@/lib/format";
@@ -113,7 +116,10 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
   } | null>(null);
 
   const manageable = canManage("access") && capabilities.canModifyUsers;
-  const columns = manageable ? 10 : 9;
+  const columns = 10;
+  const ownTokenId = useClusterTokenId(clusterId);
+  // The account whose Permissions are open.
+  const [permissionsOf, setPermissionsOf] = useState<string | null>(null);
 
   // Both hooks opt out of the global error toast, because what sent a save
   // shows its failure itself; these settle each save through its promise, so
@@ -266,11 +272,9 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                 </TableHead>
                 <TableHead>{t("users.groups")}</TableHead>
                 <TableHead>{t("users.comment")}</TableHead>
-                {manageable && (
-                  <TableHead className="w-0">
-                    <span className="sr-only">{t("common:actions")}</span>
-                  </TableHead>
-                )}
+                <TableHead className="w-0">
+                  <span className="sr-only">{t("common:actions")}</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -331,8 +335,19 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                       <TableCell className="text-muted-foreground">
                         {user.comment || "—"}
                       </TableCell>
-                      {manageable && (
-                        <TableCell className="whitespace-nowrap py-1 text-right">
+                      <TableCell className="whitespace-nowrap py-1 text-right">
+                        <PermissionsButton
+                          name={user.userid}
+                          allowed={mayReadPermissionsOf(
+                            capabilities.privileges,
+                            user.userid,
+                            ownTokenId,
+                          )}
+                          onOpen={() => {
+                            setPermissionsOf(user.userid);
+                          }}
+                        />
+                        {manageable && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -345,25 +360,25 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                           >
                             <Pencil className="h-4 w-4" />
                           </Button>
-                          {/* Proxmox's own console offers no Remove for root@pam; the API refuses it too. */}
-                          {user.userid !== "root@pam" && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                              aria-label={t("deleteLabel", {
-                                name: user.userid,
-                              })}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDeleteTarget(user);
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </TableCell>
-                      )}
+                        )}
+                        {/* Proxmox's own console offers no Remove for root@pam; the API refuses it too. */}
+                        {manageable && user.userid !== "root@pam" && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            aria-label={t("deleteLabel", {
+                              name: user.userid,
+                            })}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTarget(user);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
+                      </TableCell>
                     </TableRow>
                     {isOpen && (
                       <TableRow className="hover:bg-transparent">
@@ -376,6 +391,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                             userid={user.userid}
                             manageable={manageable}
                             privileges={capabilities.privileges}
+                            ownTokenId={ownTokenId}
                           />
                         </TableCell>
                       </TableRow>
@@ -445,6 +461,16 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
             userid={editTarget}
             onClose={() => {
               setEditTarget(null);
+            }}
+          />
+        )}
+
+        {permissionsOf !== null && (
+          <PermissionsDialog
+            clusterId={clusterId}
+            id={permissionsOf}
+            onClose={() => {
+              setPermissionsOf(null);
             }}
           />
         )}

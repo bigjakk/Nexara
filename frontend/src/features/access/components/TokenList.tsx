@@ -39,6 +39,7 @@ import {
 } from "../api/access-queries";
 import {
   lacksTokenOwnerPrivileges,
+  mayReadPermissionsOf,
   realmOf,
   tokenOwnerPrivilegesChecked,
   tokenRegenerateSupported,
@@ -46,6 +47,8 @@ import {
 import { errorMessage, useInCluster, useSingleFlight } from "./accessSaves";
 import { ErrorBanner } from "./ErrorBanner";
 import { holdFocusInDialog } from "./holdFocusInDialog";
+import { PermissionsButton } from "./PermissionsButton";
+import { PermissionsDialog } from "./PermissionsDialog";
 import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
 import { isOverridable, refusedBeyondOverride } from "./selfCredentialRefusal";
 import { TokenEditDialog } from "./TokenEditDialog";
@@ -115,11 +118,13 @@ export function UserTokens({
   userid,
   manageable,
   privileges,
+  ownTokenId,
 }: {
   clusterId: string;
   userid: string;
   manageable: boolean;
   privileges: AccessPermissions | undefined;
+  ownTokenId: string | undefined;
 }) {
   const { t } = useTranslation("access");
   const tokensQuery = useAccessTokens(clusterId, userid);
@@ -132,6 +137,7 @@ export function UserTokens({
         loading={tokensQuery.isLoading}
         manageable={manageable}
         privileges={privileges}
+        ownTokenId={ownTokenId}
         owner={userid}
       />
     </div>
@@ -152,6 +158,7 @@ export function TokenList({
   loading,
   manageable,
   privileges,
+  ownTokenId,
   owner,
 }: {
   clusterId: string;
@@ -159,6 +166,8 @@ export function TokenList({
   loading: boolean;
   manageable: boolean;
   privileges: AccessPermissions | undefined;
+  /** The full token id Nexara reaches the cluster with, when known. */
+  ownTokenId: string | undefined;
   /** The user whose tokens these are, whom Create adds one to. */
   owner: string;
 }) {
@@ -188,6 +197,7 @@ export function TokenList({
   );
   const [revokeTarget, setRevokeTarget] = useState<AccessToken | null>(null);
   const [regenTarget, setRegenTarget] = useState<AccessToken | null>(null);
+  const [permissionsOf, setPermissionsOf] = useState<string | null>(null);
   const [selfConflict, setSelfConflict] = useState<{
     message: string;
     token: AccessToken;
@@ -308,11 +318,9 @@ export function TokenList({
               <TableHead>{t("tokens.privileges")}</TableHead>
               <TableHead>{t("tokens.expires")}</TableHead>
               <TableHead>{t("users.comment")}</TableHead>
-              {manageable && (
-                <TableHead className="w-0 pr-0">
-                  <span className="sr-only">{t("common:actions")}</span>
-                </TableHead>
-              )}
+              <TableHead className="w-0 pr-0">
+                <span className="sr-only">{t("common:actions")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -338,58 +346,71 @@ export function TokenList({
                 <TableCell className="text-muted-foreground">
                   {token.comment || "—"}
                 </TableCell>
-                {manageable && (
-                  <TableCell className="whitespace-nowrap py-1 pr-0 text-right">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground"
-                      aria-label={t("editLabel", { name: token.tokenid })}
-                      onClick={() => {
-                        setEditing({ token });
-                      }}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    {/* A disabled button takes no pointer, so the reason is
-                        on the span around it. */}
-                    <span
-                      title={
-                        canRegenerate
-                          ? undefined
-                          : t("tokens.regenerateUnsupported")
-                      }
-                    >
+                <TableCell className="whitespace-nowrap py-1 pr-0 text-right">
+                  <PermissionsButton
+                    name={token.tokenid}
+                    allowed={mayReadPermissionsOf(
+                      privileges,
+                      fullTokenId(token),
+                      ownTokenId,
+                    )}
+                    onOpen={() => {
+                      setPermissionsOf(fullTokenId(token));
+                    }}
+                  />
+                  {manageable && (
+                    <>
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-muted-foreground"
-                        aria-label={t("tokens.regenerateLabel", {
-                          name: token.tokenid,
-                        })}
-                        disabled={!canRegenerate}
+                        aria-label={t("editLabel", { name: token.tokenid })}
                         onClick={() => {
-                          setRegenTarget(token);
+                          setEditing({ token });
                         }}
                       >
-                        <RefreshCw className="h-4 w-4" />
+                        <Pencil className="h-4 w-4" />
                       </Button>
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                      aria-label={t("tokens.revokeLabel", {
-                        name: token.tokenid,
-                      })}
-                      onClick={() => {
-                        setRevokeTarget(token);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                )}
+                      {/* A disabled button takes no pointer, so the reason is
+                        on the span around it. */}
+                      <span
+                        title={
+                          canRegenerate
+                            ? undefined
+                            : t("tokens.regenerateUnsupported")
+                        }
+                      >
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground"
+                          aria-label={t("tokens.regenerateLabel", {
+                            name: token.tokenid,
+                          })}
+                          disabled={!canRegenerate}
+                          onClick={() => {
+                            setRegenTarget(token);
+                          }}
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                        </Button>
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                        aria-label={t("tokens.revokeLabel", {
+                          name: token.tokenid,
+                        })}
+                        onClick={() => {
+                          setRevokeTarget(token);
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </>
+                  )}
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -414,6 +435,16 @@ export function TokenList({
           message={error}
           onDismiss={() => {
             setError("");
+          }}
+        />
+      )}
+
+      {permissionsOf !== null && (
+        <PermissionsDialog
+          clusterId={clusterId}
+          id={permissionsOf}
+          onClose={() => {
+            setPermissionsOf(null);
           }}
         />
       )}
