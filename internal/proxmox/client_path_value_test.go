@@ -178,7 +178,7 @@ func TestPathSegmentRefusesControlCharacters(t *testing.T) {
 			// nothing may be sent.
 			srv, seen := newCaptureServer(t, `{"data":"UPID:pve-01:0:0:0:cephdestroypool::root@pam:"}`)
 			c := newTestClient(t, srv.URL)
-			if _, err := c.DeleteCephPool(context.Background(), "pve-01", value); err == nil {
+			if _, err := c.DeleteCephPool(context.Background(), "pve-01", value, CephPoolDestroyParams{}); err == nil {
 				t.Errorf("DeleteCephPool(%q) succeeded, want rejection", value)
 			}
 			if len(*seen) != 0 {
@@ -208,7 +208,7 @@ func TestCephPoolNamePathEscapesTheNameExactlyOnce(t *testing.T) {
 			srv, seen := newCaptureServer(t, `{"data":"UPID:pve-01:0:0:0:cephdestroypool::root@pam:"}`)
 			c := newTestClient(t, srv.URL)
 
-			if _, err := c.DeleteCephPool(context.Background(), node, pool); err != nil {
+			if _, err := c.DeleteCephPool(context.Background(), node, pool, CephPoolDestroyParams{}); err != nil {
 				t.Fatalf("DeleteCephPool(%q): %v", pool, err)
 			}
 			if len(*seen) != 1 || (*seen)[0] != want {

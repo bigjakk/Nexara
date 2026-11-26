@@ -1043,18 +1043,32 @@ func (c *Client) CreateCephPool(ctx context.Context, node string, params CephPoo
 	return upid, nil
 }
 
+// CephPoolDestroyParams are destroypool's options (Pool.pm). RemoveStorages,
+// which Proxmox's own Destroy always sends, also removes the pveceph-managed
+// storages that use the pool (an external one, with monhost, is kept); nil
+// sends nothing and leaves Proxmox's 0.
+type CephPoolDestroyParams struct {
+	RemoveStorages *bool
+}
+
+func (p CephPoolDestroyParams) query() string {
+	if p.RemoveStorages == nil {
+		return ""
+	}
+	return "?remove_storages=" + boolToPVE(*p.RemoveStorages)
+}
+
 // DeleteCephPool destroys a Ceph pool and its contents via
 // DELETE /nodes/{node}/ceph/pool/{name}, returning the UPID of the resulting
 // task. Singular for the same reason as CreateCephPool; PVE's destroypool runs
 // in a fork_worker('cephdestroypool').
 //
-// Not unconditional: PVE checks the pool for volumes before forking the worker
-// and refuses — synchronously, as an error from this call rather than a failed
-// task — when a storage still references it and holds disks. force and
-// remove_storages, which override that, are deliberately not sent; PVE's
-// defaults are the safe ones, and CreateCephPool likewise omits add_storages,
-// so a pool Nexara created has no storage entry to strand.
-func (c *Client) DeleteCephPool(ctx context.Context, node, poolName string) (string, error) {
+// The in-use check runs inside that worker (Pool.pm destroypool): while a
+// storage that uses the pool holds disks, the task fails, after this call has
+// returned its UPID. force, which skips the check, is not sent. Without
+// remove_storages a pveceph-managed storage of the pool is left behind,
+// pointing at nothing.
+func (c *Client) DeleteCephPool(ctx context.Context, node, poolName string, params CephPoolDestroyParams) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -1062,7 +1076,7 @@ func (c *Client) DeleteCephPool(ctx context.Context, node, poolName string) (str
 		return "", err
 	}
 	var upid string
-	path := "/nodes/" + url.PathEscape(node) + "/ceph/pool/" + url.PathEscape(poolName)
+	path := "/nodes/" + url.PathEscape(node) + "/ceph/pool/" + url.PathEscape(poolName) + params.query()
 	if err := c.doDelete(ctx, path, &upid); err != nil {
 		return "", fmt.Errorf("delete ceph pool %s on %s: %w", poolName, node, err)
 	}

@@ -51,5 +51,8 @@
   },
   "poolEditDialogActions": {
     "savingPoolName": "Saving pool {{name}}"
+  },
+  "poolDeleteDialogActions": {
+    "destroyingPoolName": "Destroying pool {{name}}"
   }
 }

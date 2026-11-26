@@ -514,11 +514,17 @@ func (h *CephHandler) DeletePool(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	upid, err := pxClient.DeleteCephPool(c.Context(), nodeName, poolName)
+	removeStorages := optBoolPtr(p.OptBool("remove_storages"))
+	upid, err := pxClient.DeleteCephPool(c.Context(), nodeName, poolName,
+		proxmox.CephPoolDestroyParams{RemoveStorages: removeStorages})
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 
+	var extra map[string]any
+	if removeStorages != nil {
+		extra = map[string]any{"remove_storages": *removeStorages}
+	}
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 		ClusterID:    clusterID,
 		Node:         nodeName,
@@ -528,6 +534,7 @@ func (h *CephHandler) DeletePool(c fiber.Ctx, p *apischema.Params) error {
 		Action:       "delete",
 		UPID:         upid,
 		Description:  fmt.Sprintf("Destroy Ceph pool %s on %s", poolName, nodeName),
+		Extra:        extra,
 	})
 
 	// Accepted rather than "deleted" — see CreatePool. The pool and its data are

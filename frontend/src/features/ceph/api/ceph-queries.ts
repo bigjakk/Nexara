@@ -2,7 +2,7 @@ import { reportsNoCeph } from "@/features/clusters/lib/ceph-absent";
 import { retryUnlessClientError } from "@/lib/query-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
   CephStatus,
@@ -320,16 +320,24 @@ const DAEMON_SETTLE_MS = 5000;
 interface DeletePoolParams {
   clusterId: string;
   poolName: string;
+  /** Also remove the storages Proxmox manages for the pool, as its Destroy does. */
+  removeStorages: boolean;
 }
 
 export function useDeleteCephPool() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ clusterId, poolName }: DeletePoolParams) =>
-      apiClient.delete<CephPoolActionResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/ceph/pools/${poolName}`,
-      ),
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, poolName, removeStorages }: DeletePoolParams) => {
+      // Sent only when ticked; Proxmox's own default is 0.
+      const flags = queryParams({
+        remove_storages: removeStorages ? 1 : undefined,
+      });
+      return apiClient.delete<CephPoolActionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/pools/${poolName}?${flags}`,
+      );
+    },
     onSuccess: (_data, variables) => {
       invalidatePoolsAfterSettle(queryClient, variables.clusterId);
     },

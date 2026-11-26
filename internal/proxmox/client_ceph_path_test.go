@@ -32,7 +32,7 @@ func TestCephEndpointRequestPaths(t *testing.T) {
 			return err
 		}},
 		{"DeleteCephPool", http.MethodDelete, base + "pool/testpool", nil, func(c *Client) error {
-			_, err := c.DeleteCephPool(context.Background(), node, "testpool")
+			_, err := c.DeleteCephPool(context.Background(), node, "testpool", CephPoolDestroyParams{})
 			return err
 		}},
 		{"SetCephOSDIn", http.MethodPost, base + "osd/3/in", nil, func(c *Client) error {
@@ -220,7 +220,7 @@ func TestCephPoolOperationsReturnTheUPID(t *testing.T) {
 		t.Errorf("CreateCephPool upid = %q, want %q", got, upid)
 	}
 
-	got, err = client.DeleteCephPool(context.Background(), node, "testpool")
+	got, err = client.DeleteCephPool(context.Background(), node, "testpool", CephPoolDestroyParams{})
 	if err != nil {
 		t.Fatalf("DeleteCephPool: %v", err)
 	}
@@ -251,7 +251,7 @@ func TestDeleteCephPoolRejectsPathTraversal(t *testing.T) {
 			})
 			defer srv.Close()
 
-			_, err := newTestClient(t, srv.URL).DeleteCephPool(context.Background(), node, name)
+			_, err := newTestClient(t, srv.URL).DeleteCephPool(context.Background(), node, name, CephPoolDestroyParams{})
 			if !errors.Is(err, ErrInvalidInput) {
 				t.Errorf("err = %v, want ErrInvalidInput", err)
 			}

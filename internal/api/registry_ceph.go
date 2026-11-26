@@ -171,13 +171,19 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Handler:     h.CreatePool,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodDelete,
-		Path:        cephScope + "/pools/:pool_name",
-		Description: "Destroy a Ceph pool and everything stored in it. Irreversible.",
+		Method: fiber.MethodDelete,
+		Path:   cephScope + "/pools/:pool_name",
+		Description: "Destroy a Ceph pool and everything stored in it. Irreversible. Proxmox does the work in a " +
+			"background task, which fails while a storage that uses the pool holds disks.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("manage", "ceph"),
-		Parameters:  clusterParams(apischema.Properties{"pool_name": cephPoolNameParam}),
-		Handler:     h.DeletePool,
+		Parameters: clusterParams(apischema.Properties{
+			"pool_name": cephPoolNameParam,
+			"remove_storages": optTristateBool("Also remove the storages Proxmox manages for this pool, as " +
+				"Proxmox's own Destroy always does; an external one (with monitor hosts) is kept. The token " +
+				"needs Datastore.Allocate on /storage."),
+		}),
+		Handler: h.DeletePool,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,

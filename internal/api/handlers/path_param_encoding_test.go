@@ -336,7 +336,7 @@ func TestCephPoolDeleteReachesProxmoxAsTheNameTheCallerMeant(t *testing.T) {
 	h := newPathParamHarness(t, func(app *fiber.App, queries *db.Queries) {
 		handler := NewCephHandler(queries, pathParamEncKey, nil)
 		app.Delete("/api/v1/clusters/:cluster_id/ceph/pools/:pool_name",
-			withRequestParams(t, cephPoolNameMirror(t), []string{"cluster_id", "pool_name"}, handler.DeletePool))
+			withRequestParams(t, cephPoolDeleteMirror(t), []string{"cluster_id", "pool_name"}, handler.DeletePool))
 	})
 
 	for _, poolName := range []string{
@@ -395,7 +395,7 @@ func TestPathParamDecodeRefusesWhatItNowMakesReachable(t *testing.T) {
 	ceph := newPathParamHarness(t, func(app *fiber.App, queries *db.Queries) {
 		handler := NewCephHandler(queries, pathParamEncKey, nil)
 		app.Delete("/api/v1/clusters/:cluster_id/ceph/pools/:pool_name",
-			withRequestParams(t, cephPoolNameMirror(t), []string{"cluster_id", "pool_name"}, handler.DeletePool))
+			withRequestParams(t, cephPoolDeleteMirror(t), []string{"cluster_id", "pool_name"}, handler.DeletePool))
 	})
 	ipset := newPathParamHarness(t, func(app *fiber.App, queries *db.Queries) {
 		handler := NewNetworkHandler(queries, pathParamEncKey, nil)

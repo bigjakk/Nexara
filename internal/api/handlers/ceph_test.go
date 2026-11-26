@@ -151,6 +151,15 @@ func TestCephOSDActionsCoverTheDisruptiveSet(t *testing.T) {
 	}
 }
 
+// cephPoolDeleteMirror is the pool delete route's parameters: the pool name,
+// as cephPoolNameMirror has it, and remove_storages.
+func cephPoolDeleteMirror(t *testing.T) apischema.Properties {
+	t.Helper()
+	props := cephPoolNameMirror(t)
+	props["remove_storages"] = apischema.Property{Type: apischema.Boolean, Optional: true}
+	return props
+}
+
 // cephNodesDBTX is pathParamDBTX with a node list of its own.
 type cephNodesDBTX struct {
 	pathParamDBTX
@@ -231,7 +240,7 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	app.Get(base+"/pool-defaults", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.GetPoolDefaults))
 	app.Get(base+"/pools/:pool_name/status", withRequestParams(t, cephPoolNameMirror(t),
 		[]string{"cluster_id", "pool_name"}, h.GetPoolStatus))
-	app.Delete(base+"/pools/:pool_name", withRequestParams(t, cephPoolNameMirror(t),
+	app.Delete(base+"/pools/:pool_name", withRequestParams(t, cephPoolDeleteMirror(t),
 		[]string{"cluster_id", "pool_name"}, h.DeletePool))
 	poolUpdate := cephPoolNameMirror(t) // a fresh map, so it can take the body's keys
 	for _, key := range []string{"size", "min_size", "pg_num", "pg_num_min"} {
@@ -648,5 +657,33 @@ func TestUpdatePoolSendsOnlyWhatWasAsked(t *testing.T) {
 	if audits := captured.auditInserts(t); len(audits) != 1 || audits[0].Action != "update" ||
 		!strings.Contains(string(audits[0].Details), upid) {
 		t.Errorf("audit rows %v; want one update row naming the task", audits)
+	}
+}
+
+// Proxmox's Destroy always sends remove_storages=1; without it a pool's
+// pveceph-managed storage is left behind, pointing at nothing.
+func TestDeletePoolForwardsRemoveStorages(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-01:00001234:00000000:68000000:cephdestroypool:store01:root@pam:"
+	for _, tt := range []struct{ query, want string }{
+		{"?remove_storages=1", "remove_storages=1"},
+		{"", ""},
+	} {
+		var got string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got = r.URL.RawQuery
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":"` + upid + `"}`))
+		}))
+		t.Cleanup(srv.Close)
+		nodes := []db.Node{{Name: "pve-01", Status: "online"}}
+		app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+			h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, &captureDBTX{}})
+		})
+		status, body := cephCall(t, app, http.MethodDelete,
+			"/api/v1/clusters/"+clusterID.String()+"/ceph/pools/store01"+tt.query)
+		if status != http.StatusAccepted || got != tt.want {
+			t.Errorf("DELETE %q = %d %s, Proxmox asked %q; want 202 and %q", tt.query, status, body, got, tt.want)
+		}
 	}
 }
