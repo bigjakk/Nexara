@@ -330,3 +330,72 @@ describe("SnapshotTable — remove a group", () => {
     });
   });
 });
+
+// PBS's Verify All sends the namespace, the depth and Skip Verified with its
+// days, as its dialog holds them (window/VerifyAll.js).
+describe("SnapshotTable — verify all", () => {
+  it("sends ns, max_depth, ignore_verified and outdated_after", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({
+      upid: "UPID:pbs-01:00000001:00000001:00000000:66F00000:verify:datastore01:nexara@pbs!token01:",
+    });
+    const user = setupUser();
+    renderTable([{ ...snapshot(1700000000), ns: "ns01" }], { canManage: true });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Datastore" }),
+      "datastore01",
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Namespace" }),
+      "ns01",
+    );
+    await user.click(screen.getByRole("button", { name: "Verify all" }));
+
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(dialog.getByLabelText("Max. depth"), "0");
+    await user.click(dialog.getByRole("button", { name: "Verify" }));
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/pbs-1/datastores/datastore01/verify",
+        { ns: "ns01", max_depth: 0, ignore_verified: true, outdated_after: 30 },
+      );
+    });
+  });
+});
+
+// A PBS is never sent a parameter it lacks: prune-datastore's max-depth came
+// in 2.2.2, verify's ns and max-depth with namespaces in 2.2.
+describe("SnapshotTable — the PBS's version", () => {
+  it.each([
+    ["Prune all", "2.2", "1", "Recursive"],
+    ["Verify all", "2.1", "10", "Max. depth"],
+  ])(
+    "%s on PBS %s.%s offers no %s",
+    async (button, version, release, field) => {
+      vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
+        Promise.resolve(
+          String(path).endsWith("/node-status")
+            ? {
+                version,
+                release,
+                repoid: "",
+                status: null,
+                status_refused: true,
+              }
+            : undefined,
+        ),
+      );
+      const user = setupUser();
+      renderTable([snapshot(1700000000)], { canManage: true });
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Datastore" }),
+        "datastore01",
+      );
+      await user.click(screen.getByRole("button", { name: button }));
+
+      const dialog = within(await screen.findByRole("dialog"));
+      await waitFor(() => {
+        expect(dialog.queryByLabelText(field)).not.toBeInTheDocument();
+      });
+    },
+  );
+});

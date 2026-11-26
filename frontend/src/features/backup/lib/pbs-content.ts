@@ -3,6 +3,8 @@ import type { PBSGroupListItem } from "../api/pbs-namespace-queries";
 import type { StateTone } from "../components/StateText";
 import type { PBSSnapshot } from "../types/backup";
 import { pbsGroupKey } from "./pbs-namespace";
+import { RETENTION_KEYS } from "./prune-summary";
+import type { RetentionDraft } from "./retention";
 
 /*
  * The Snapshots tab as PBS's Content view (www/datastore/Content.js): one
@@ -167,3 +169,11 @@ function addLiveGroups(groups: Map<string, ContentGroup>, live: LiveGroups) {
     });
   }
 }
+
+/** No keep count set: PBS's prune default, which keeps everything (PrunePanel.js). */
+export const NO_KEEPS: RetentionDraft = {
+  keepAll: false,
+  keep: Object.fromEntries(
+    RETENTION_KEYS.map(([key]) => [key, ""]),
+  ) as RetentionDraft["keep"],
+};

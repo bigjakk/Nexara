@@ -17,6 +17,7 @@ import {
   ShieldOff,
   Pencil,
   Loader2,
+  BadgeCheck,
 } from "lucide-react";
 import { DetailField } from "@/components/DetailField";
 import { ExpandedDetailRow } from "@/components/ExpandedDetailRow";
@@ -29,13 +30,21 @@ import { DeleteSnapshotDialog } from "./DeleteSnapshotDialog";
 import { SnapshotNotesDialog } from "./SnapshotNotesDialog";
 import { SnapshotFilters } from "./SnapshotFilters";
 import { NamespaceTools } from "./NamespaceDialogs";
+import { VerifyAllButton } from "./VerifyDialog";
+import { PruneAllButton } from "./PruneAllDialog";
+import { PBSTaskDialog } from "./PBSTaskDialog";
 import { GroupDialogs, GroupRow, type GroupAction } from "./GroupRows";
 import {
   usePBSDatastoreStatus,
   usePBSServers,
   useProtectSnapshot,
 } from "../api/backup-queries";
-import { usePBSGroups, usePBSNamespaces } from "../api/pbs-namespace-queries";
+import {
+  usePBSGroups,
+  usePBSNamespaces,
+  useStartVerify,
+  type VerifyRequest,
+} from "../api/pbs-namespace-queries";
 import { PBS_FEATURES, pbsOffers, usePBSVersion } from "../lib/pbs-version";
 import { nsLabel, pbsSnapshotKey } from "../lib/pbs-namespace";
 import {
@@ -102,6 +111,56 @@ export function SnapshotTable({
   const [protectError, setProtectError] = useState<string | null>(null);
 
   const protectMutation = useProtectSnapshot();
+  // A row's Verify starts at once, as PBS's does, and shows its task; a
+  // refusal is the app's error toast.
+  const verifyMutation = useStartVerify();
+  const [task, setTask] = useState<{ upid: string; title: string } | null>(
+    null,
+  );
+  const startVerify = (store: string, body: VerifyRequest, title: string) => {
+    verifyMutation.mutate(
+      { pbsId, store, body },
+      {
+        onSuccess: (result) => {
+          setTask({ upid: result.upid, title });
+        },
+      },
+    );
+  };
+  // PBS re-verifies a snapshot whatever its last verification, and a group's
+  // snapshots verified more than 29 days ago (Content.js onVerify).
+  const verifySnapshot = (snap: PBSSnapshot) => {
+    startVerify(
+      snap.datastore,
+      {
+        ...(snap.ns === "" ? {} : { ns: snap.ns }),
+        backup_type: snap.backup_type,
+        backup_id: snap.backup_id,
+        backup_time: snap.backup_time,
+        ignore_verified: false,
+      },
+      t("verifyDialog.snapshotTask", { snapshot: snapLabel(snap) }),
+    );
+  };
+  const onGroupAction = (action: GroupAction) => {
+    if (action.kind !== "verify") {
+      setGroupAction(action);
+      return;
+    }
+    const { group } = action;
+    startVerify(
+      group.datastore,
+      {
+        ...(group.ns === "" ? {} : { ns: group.ns }),
+        backup_type: group.backup_type,
+        backup_id: group.backup_id,
+        outdated_after: 29,
+      },
+      t("verifyDialog.groupTask", {
+        group: `${group.backup_type}/${group.backup_id}`,
+      }),
+    );
+  };
   // The page has read the datastores already; a datastore with no snapshot
   // is still one to pick.
   const datastoreStatus = usePBSDatastoreStatus(pbsId).data;
@@ -205,16 +264,35 @@ export function SnapshotTable({
           onChange={setView}
           actions={
             view.store === null ? undefined : (
-              <NamespaceTools
-                pbsId={pbsId}
-                store={view.store}
-                ns={view.ns}
-                canManage={canManage}
-                canDelete={canDelete}
-                onShowNamespace={(ns) => {
-                  setView({ store: view.store, ns });
-                }}
-              />
+              <>
+                {canManage && (
+                  <>
+                    <VerifyAllButton
+                      pbsId={pbsId}
+                      store={view.store}
+                      ns={view.ns}
+                      canManage={canManage}
+                    />
+                    <PruneAllButton
+                      pbsId={pbsId}
+                      store={view.store}
+                      ns={view.ns}
+                      canManage={canManage}
+                      canDelete={canDelete}
+                    />
+                  </>
+                )}
+                <NamespaceTools
+                  pbsId={pbsId}
+                  store={view.store}
+                  ns={view.ns}
+                  canManage={canManage}
+                  canDelete={canDelete}
+                  onShowNamespace={(ns) => {
+                    setView({ store: view.store, ns });
+                  }}
+                />
+              </>
             )
           }
         />
@@ -256,7 +334,7 @@ export function SnapshotTable({
                     canManage={canManage}
                     canDelete={canDelete}
                     canMove={canMove}
-                    onAction={setGroupAction}
+                    onAction={onGroupAction}
                   />
                   {!folded.has(group.key) &&
                     group.snapshots.map((snap) => {
@@ -355,6 +433,18 @@ export function SnapshotTable({
                                     ) : (
                                       <ShieldCheck className="h-4 w-4" />
                                     )}
+                                  </Button>
+                                )}
+                                {canManage && (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    title={t("verifyDialog.verify")}
+                                    onClick={() => {
+                                      verifySnapshot(snap);
+                                    }}
+                                  >
+                                    <BadgeCheck className="h-4 w-4" />
                                   </Button>
                                 )}
                                 {canRestore && (
@@ -473,6 +563,15 @@ export function SnapshotTable({
           }}
         />
       )}
+      <PBSTaskDialog
+        pbsId={pbsId}
+        upid={task?.upid ?? null}
+        title={task?.title ?? ""}
+        canStop={canManage}
+        onClose={() => {
+          setTask(null);
+        }}
+      />
       <GroupDialogs
         pbsId={pbsId}
         action={groupAction}

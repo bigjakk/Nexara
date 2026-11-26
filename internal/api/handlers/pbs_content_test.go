@@ -65,6 +65,8 @@ type pbsContentWriteCase struct {
 	wantForm                         url.Values
 	wantBody                         string
 	action, label                    string
+	// grants, when set, are the caller's permissions; otherwise every one.
+	grants []string
 }
 
 // runPBSContentWrites drives each case through a fresh harness with routes
@@ -75,6 +77,9 @@ func runPBSContentWrites(t *testing.T, mount func(*pbsUPIDHarness), cases []pbsC
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			h := newPBSHarness(t)
+			if tt.grants != nil {
+				h.engine = newGrantEngine(tt.grants...)
+			}
 			mount(h)
 			h.answer(tt.method, "", pbsData(tt.answer))
 			status, body := h.call(t, tt.method, tt.path, tt.body)
@@ -224,5 +229,62 @@ func TestBackupGroupCallsReachPBSInTheirNamespace(t *testing.T) {
 			answer: `"` + pbsUPIDSample + `"`, wantStatus: http.StatusOK, wantTarget: base + "/move-group",
 			wantForm: url.Values{"backup-type": {"vm"}, "backup-id": {"101"}, "target-ns": {"ns01"}},
 			action:   "backup_group_moved", label: "datastore01/vm/101"},
+	})
+}
+
+// Verify and Prune all reach PBS's own calls with what PBS's GUI sends: a
+// snapshot's verify re-verifies it, an unticked Recursive is max-depth 0, and a
+// dry run says so. A real prune takes delete:backup (operator decision 4).
+func TestVerifyAndPruneAllReachPBSAsAsked(t *testing.T) {
+	t.Parallel()
+	count := apischema.Property{Type: apischema.Integer, Optional: true}
+	mirror := apischema.Properties{
+		"store":           {Type: apischema.String},
+		"ns":              {Type: apischema.String, Optional: true},
+		"backup_type":     {Type: apischema.String, Optional: true},
+		"backup_id":       {Type: apischema.String, Optional: true},
+		"backup_time":     count,
+		"ignore_verified": {Type: apischema.Boolean, Optional: true},
+		"outdated_after":  count,
+		"max_depth":       count,
+		"read_threads":    count,
+		"verify_threads":  count,
+		"dry_run":         {Type: apischema.Boolean, Optional: true},
+		"keep_last":       count,
+		"keep_hourly":     count,
+		"keep_daily":      count,
+		"keep_weekly":     count,
+		"keep_monthly":    count,
+		"keep_yearly":     count,
+	}
+	mount := func(h *pbsUPIDHarness) {
+		h.mount(http.MethodPost, "/datastores/:store/verify", mirror, h.handler.VerifyDatastore)
+		h.mount(http.MethodPost, "/datastores/:store/prune-datastore", mirror, h.handler.PruneAll)
+	}
+	const base = "/api2/json/admin/datastore/datastore01"
+	upid := `"` + pbsUPIDSample + `"`
+	runPBSContentWrites(t, mount, []pbsContentWriteCase{
+		{name: "verify a namespace", method: http.MethodPost, path: "/datastores/datastore01/verify",
+			body:   `{"ns":"ns01","max_depth":0,"ignore_verified":true,"outdated_after":30}`,
+			answer: upid, wantStatus: http.StatusOK, wantTarget: base + "/verify",
+			wantForm: url.Values{"ns": {"ns01"}, "max-depth": {"0"}, "ignore-verified": {"true"}, "outdated-after": {"30"}},
+			action:   "datastore_verify_started", label: "datastore01/ns01"},
+		{name: "verify one snapshot again", method: http.MethodPost, path: "/datastores/datastore01/verify",
+			body:   `{"backup_type":"vm","backup_id":"101","backup_time":1700000000,"ignore_verified":false}`,
+			answer: upid, wantStatus: http.StatusOK, wantTarget: base + "/verify",
+			wantForm: url.Values{"backup-type": {"vm"}, "backup-id": {"101"}, "backup-time": {"1700000000"},
+				"ignore-verified": {"false"}},
+			action: "datastore_verify_started", label: "datastore01/vm/101"},
+		{name: "prune all, not recursive, dry run", method: http.MethodPost, path: "/datastores/datastore01/prune-datastore",
+			body:   `{"ns":"ns01","max_depth":0,"keep_last":1,"dry_run":true}`,
+			answer: upid, wantStatus: http.StatusOK, wantTarget: base + "/prune-datastore",
+			wantForm: url.Values{"ns": {"ns01"}, "max-depth": {"0"}, "keep-last": {"1"}, "dry-run": {"true"}}},
+		{name: "prune all for real", method: http.MethodPost, path: "/datastores/datastore01/prune-datastore",
+			body:   `{"keep_daily":7}`,
+			answer: upid, wantStatus: http.StatusOK, wantTarget: base + "/prune-datastore",
+			wantForm: url.Values{"keep-daily": {"7"}}, action: "datastore_prune_started", label: "datastore01"},
+		{name: "a real prune needs delete:backup", method: http.MethodPost,
+			path: "/datastores/datastore01/prune-datastore", body: `{"keep_daily":7}`, answer: upid,
+			grants: []string{"manage:backup"}, wantStatus: http.StatusForbidden},
 	})
 }

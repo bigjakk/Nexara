@@ -34,9 +34,12 @@ import { PBSNamespaceSelect } from "./PBSNamespaceSelect";
 import { PBSTaskDialog } from "./PBSTaskDialog";
 import { PruneDialog } from "./PruneDialog";
 
-/** What a group's row asks for, as PBS's group menu offers it (Content.js GroupCmdMenu). */
+/**
+ * What a group's row asks for, as PBS's group menu offers it (Content.js
+ * GroupCmdMenu). A verify starts at once; the others open a dialog.
+ */
 export interface GroupAction {
-  kind: "notes" | "owner" | "prune" | "move" | "remove";
+  kind: "notes" | "verify" | "owner" | "prune" | "move" | "remove";
   group: ContentGroup;
 }
 
@@ -51,7 +54,7 @@ interface GroupRowProps {
   onToggle: () => void;
   /** Whether the table shows its Namespace column (it folds below md). */
   showNamespace: boolean;
-  /** manage:backup on the server's scope: notes, owner, prune and move. */
+  /** manage:backup on the server's scope: notes, verify, owner, prune and move. */
   canManage: boolean;
   /** delete:backup on the server's scope: remove. */
   canDelete: boolean;
@@ -148,6 +151,11 @@ export function GroupRow({
                 {canManage && (
                   <DropdownMenuItem onSelect={act("notes")}>
                     {t("groupRows.notes")}
+                  </DropdownMenuItem>
+                )}
+                {canManage && group.count > 0 && (
+                  <DropdownMenuItem onSelect={act("verify")}>
+                    {t("groupRows.verify")}
                   </DropdownMenuItem>
                 )}
                 {canManage && (

@@ -250,3 +250,80 @@ export function useMoveBackupGroup() {
     },
   });
 }
+
+/** What PBS's Verify takes: a namespace, a group of it or one snapshot, and its options. */
+export interface VerifyRequest {
+  ns?: string;
+  backup_type?: string;
+  backup_id?: string;
+  backup_time?: number;
+  ignore_verified?: boolean;
+  outdated_after?: number;
+  max_depth?: number;
+  read_threads?: number;
+  verify_threads?: number;
+}
+
+/** After a task starts, the server's task list. */
+function useTaskStarted() {
+  const queryClient = useQueryClient();
+  return (_data: unknown, { pbsId }: DatastoreRef) => {
+    void queryClient.invalidateQueries({
+      queryKey: ["pbs-servers", pbsId, "tasks"],
+    });
+  };
+}
+
+/**
+ * PBS's verify of a namespace, a group or one snapshot, a task whose UPID it
+ * answers. `errorsShownByCaller`: Verify all's dialog shows a failure and
+ * settles it through useSaveOutcome; a row's Verify leaves it to the app's
+ * error toast.
+ */
+export function useStartVerify(errorsShownByCaller = false) {
+  const onSuccess = useTaskStarted();
+  return useMutation({
+    ...(errorsShownByCaller ? errorsHandledLocally : {}),
+    mutationFn: ({
+      pbsId,
+      store,
+      body,
+    }: DatastoreRef & { body: VerifyRequest }) =>
+      apiClient.post<{ upid: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/verify`,
+        body,
+      ),
+    onSuccess,
+  });
+}
+
+/** What PBS's Prune All takes; a keep left out is no rule, and none keeps everything. */
+export interface PruneAllRequest {
+  ns?: string;
+  max_depth?: number;
+  keep_last?: number;
+  keep_hourly?: number;
+  keep_daily?: number;
+  keep_weekly?: number;
+  keep_monthly?: number;
+  keep_yearly?: number;
+  dry_run?: boolean;
+}
+
+/** PBS's Prune All of a namespace, a task whose log is its result. */
+export function usePruneAll() {
+  const onSuccess = useTaskStarted();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      pbsId,
+      store,
+      body,
+    }: DatastoreRef & { body: PruneAllRequest }) =>
+      apiClient.post<{ upid: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/datastores/${store}/prune-datastore`,
+        body,
+      ),
+    onSuccess,
+  });
+}

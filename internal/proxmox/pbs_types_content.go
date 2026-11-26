@@ -33,3 +33,35 @@ type PBSMoveGroup struct {
 	TargetNS   string
 	MergeGroup *bool
 }
+
+// PBSVerify is what POST /admin/datastore/{store}/verify takes: namespace NS
+// ("" the root), or a group of it (BackupType and BackupID), or one snapshot
+// (BackupTime too, 0 for none). The rest are PBS's options, its default when
+// nil: IgnoreVerified true, every level of MaxDepth, and ReadThreads and
+// VerifyThreads from the datastore's tuning.
+type PBSVerify struct {
+	NS             string
+	BackupType     string
+	BackupID       string
+	BackupTime     int64
+	IgnoreVerified *bool
+	OutdatedAfter  *int
+	MaxDepth       *int
+	ReadThreads    *int
+	VerifyThreads  *int
+}
+
+// PBSPruneDatastore is what POST /admin/datastore/{store}/prune-datastore
+// takes (pbs-api-types PruneJobOptions): namespace NS ("" the root), MaxDepth
+// levels below it (nil: all), the keeps, each sent when set, and DryRun.
+type PBSPruneDatastore struct {
+	NS          string
+	MaxDepth    *int
+	KeepLast    *int
+	KeepHourly  *int
+	KeepDaily   *int
+	KeepWeekly  *int
+	KeepMonthly *int
+	KeepYearly  *int
+	DryRun      bool
+}

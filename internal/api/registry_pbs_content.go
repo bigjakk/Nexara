@@ -192,6 +192,85 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		})),
 		Handler: h.MoveBackupGroup,
 	})
+
+	// What a verify names: a namespace, a group of it (type and id) or one
+	// snapshot (its time too), as snapshotRefParams declares the three, each
+	// optional here: PBS refuses a time without its group in its own words.
+	verifyTarget := snapshotRefParams(apischema.SourceAuto)
+	for key, prop := range verifyTarget {
+		prop.Optional = true
+		verifyTarget[key] = prop
+	}
+	threads := func(description string) apischema.Property {
+		return apischema.Property{
+			Type:        apischema.Integer,
+			Optional:    true,
+			Minimum:     apischema.Ptr(1.0),
+			Maximum:     apischema.Ptr(32.0),
+			Typetext:    "<1-32>",
+			Description: description,
+		}
+	}
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/datastores/:store/verify",
+		Description: "Verify a namespace of a datastore (ns; empty or omitted, the root) and those max_depth levels " +
+			"below it, or one backup group of it (backup_type and backup_id), or one snapshot (backup_time too), " +
+			"as PBS's Verify All and a row's Verify do: a PBS task, answered as {\"upid\"}. Requires manage:backup " +
+			"on the server's cluster, or the instance-wide manage:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters: pbsStoreParams(withParams(verifyTarget, apischema.Properties{
+			"ignore_verified": optTristateBool("Whether a snapshot already verified is left out, unless its " +
+				"verification is older than outdated_after. Omitted, PBS leaves them out."),
+			"outdated_after": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(0.0),
+				Typetext:    "<days>",
+				Description: "The days after which a snapshot's verification is redone. Omitted, never.",
+			},
+			"max_depth":      pbsMaxDepthParam,
+			"read_threads":   threads("Threads reading chunks (PBS 4.0.20). Omitted, the datastore's tuning."),
+			"verify_threads": threads("Threads verifying chunks (PBS 4.0.20). Omitted, the datastore's tuning."),
+		})),
+		Handler: h.VerifyDatastore,
+	})
+
+	keep := func(description string) apischema.Property {
+		return apischema.Property{
+			Type:        apischema.Integer,
+			Optional:    true,
+			Minimum:     apischema.Ptr(1.0),
+			Typetext:    "<count>",
+			Description: description,
+		}
+	}
+	pruneNS := pbsNamespaceParam(apischema.SourceAuto)
+	pruneNS.Description = "The namespace whose groups are pruned. Empty or omitted is the root namespace."
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/datastores/:store/prune-datastore",
+		Description: "Prune every backup group of a namespace, and of those max_depth levels below it, by the keep " +
+			"counts, as PBS's Prune All does: a PBS task, answered as {\"upid\"}, whose log is the result. With no " +
+			"keep count PBS keeps everything. A dry run removes nothing and requires manage:backup on the " +
+			"server's cluster, or the instance-wide manage:backup when it is standalone; a real prune requires " +
+			"delete:backup there instead, as deleting a snapshot does.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters: pbsStoreParams(apischema.Properties{
+			"ns":           pruneNS,
+			"max_depth":    pbsMaxDepthParam,
+			"dry_run":      optFlag("Report in the task's log what would be removed, removing nothing. A dry run writes no audit row."),
+			"keep_last":    keep("Keep this many of each group's most recent snapshots."),
+			"keep_hourly":  keep("Keep one snapshot per hour for this many hours."),
+			"keep_daily":   keep("Keep one snapshot per day for this many days."),
+			"keep_weekly":  keep("Keep one snapshot per week for this many weeks."),
+			"keep_monthly": keep("Keep one snapshot per month for this many months."),
+			"keep_yearly":  keep("Keep one snapshot per year for this many years."),
+		}),
+		Handler: h.PruneAll,
+	})
 }
 
 // nonRootNamespaceParam is pbsNamespaceParam required and never the root, for

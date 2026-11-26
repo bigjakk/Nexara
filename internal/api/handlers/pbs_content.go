@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -368,5 +369,131 @@ func (h *BackupHandler) MoveBackupGroup(c fiber.Ctx, p *apischema.Params) error 
 	details["pbs_upid"] = upid
 	h.auditPBS(c, cluster, pbsID, store, "backup_group_moved", details)
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "backup_group_moved")
+	return c.JSON(fiber.Map{"upid": upid})
+}
+
+// pbsVerifyAuditDetails labels a verify's audit row by what it verifies: the
+// namespace (<store>/<ns>; the datastore at the root), a group of it, or one
+// snapshot.
+func pbsVerifyAuditDetails(store string, verify proxmox.PBSVerify) map[string]any {
+	if verify.BackupType == "" && verify.BackupID == "" {
+		if verify.NS == "" {
+			return map[string]any{}
+		}
+		return pbsNamespaceAuditDetails(store, verify.NS)
+	}
+	details := pbsGroupAuditDetails(store, verify.NS, verify.BackupType, verify.BackupID)
+	if verify.BackupTime != 0 {
+		details["backup_time"] = verify.BackupTime
+	}
+	return details
+}
+
+// VerifyDatastore handles POST /api/v1/pbs-servers/:pbs_id/datastores/:store/verify:
+// PBS's Verify All of a namespace, and a group's or a snapshot's Verify, as a
+// task whose UPID it answers. Each option is sent only when the caller named it.
+func (h *BackupHandler) VerifyDatastore(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	store := p.String("store")
+	backupTime, _ := p.OptInt("backup_time")
+	verify := proxmox.PBSVerify{
+		NS:             p.String("ns"),
+		BackupType:     p.String("backup_type"),
+		BackupID:       p.String("backup_id"),
+		BackupTime:     backupTime,
+		IgnoreVerified: optBoolPtr(p.OptBool("ignore_verified")),
+		OutdatedAfter:  optIntPtr(p.OptInt("outdated_after")),
+		MaxDepth:       optIntPtr(p.OptInt("max_depth")),
+		ReadThreads:    optIntPtr(p.OptInt("read_threads")),
+		VerifyThreads:  optIntPtr(p.OptInt("verify_threads")),
+	}
+	upid, err := client.StartVerify(c.Context(), store, verify)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+
+	details := pbsVerifyAuditDetails(store, verify)
+	details["pbs_upid"] = upid
+	h.auditPBS(c, cluster, pbsID, store, "datastore_verify_started", details)
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_verify_started")
+	return c.JSON(fiber.Map{"upid": upid})
+}
+
+// PruneAll handles POST /api/v1/pbs-servers/:pbs_id/datastores/:store/prune-datastore,
+// PBS's Prune All: every group of ns and of the namespaces max_depth levels
+// below it, as a task whose UPID it answers. A real prune removes snapshots and
+// takes delete:backup, as deleting one does; a dry run only reports, in its
+// task's log, and takes manage:backup (operator decision 4, 2026-11-26).
+func (h *BackupHandler) PruneAll(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	dryRun := p.Bool("dry_run")
+	var cluster pgtype.UUID
+	if dryRun {
+		cluster, err = h.requirePBSPerm(c, pbsID, "manage")
+	} else {
+		cluster, err = h.requirePBSPerm(c, pbsID, "delete")
+	}
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	store := p.String("store")
+	keeps := map[string]*int{}
+	for _, key := range []string{"keep_last", "keep_hourly", "keep_daily", "keep_weekly", "keep_monthly", "keep_yearly"} {
+		keeps[key] = optIntPtr(p.OptInt(key))
+	}
+	prune := proxmox.PBSPruneDatastore{
+		NS:          p.String("ns"),
+		MaxDepth:    optIntPtr(p.OptInt("max_depth")),
+		KeepLast:    keeps["keep_last"],
+		KeepHourly:  keeps["keep_hourly"],
+		KeepDaily:   keeps["keep_daily"],
+		KeepWeekly:  keeps["keep_weekly"],
+		KeepMonthly: keeps["keep_monthly"],
+		KeepYearly:  keeps["keep_yearly"],
+		DryRun:      dryRun,
+	}
+	upid, err := client.StartPruneDatastore(c.Context(), store, prune)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+
+	// A dry run changes nothing, and writes no row, as the per-group one.
+	if !dryRun {
+		details := map[string]any{"pbs_upid": upid}
+		if prune.NS != "" {
+			details = pbsNamespaceAuditDetails(store, prune.NS)
+			details["pbs_upid"] = upid
+		}
+		if prune.MaxDepth != nil {
+			details["max_depth"] = *prune.MaxDepth
+		}
+		for key, keep := range keeps {
+			if keep != nil {
+				details[key] = *keep
+			}
+		}
+		h.auditPBS(c, cluster, pbsID, store, "datastore_prune_started", details)
+		h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_prune_started")
+	}
 	return c.JSON(fiber.Map{"upid": upid})
 }

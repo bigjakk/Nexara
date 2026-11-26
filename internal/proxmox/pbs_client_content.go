@@ -181,3 +181,72 @@ func (c *PBSClient) MoveBackupGroup(ctx context.Context, store string, move PBSM
 	}
 	return upid, nil
 }
+
+// The datastore-wide tasks of the Content view's toolbar and rows
+// (src/api2/admin/datastore.rs verify and prune_datastore).
+
+// setOptInt sets key when the caller named a value.
+func setOptInt(form url.Values, key string, value *int) {
+	if value != nil {
+		form.Set(key, strconv.Itoa(*value))
+	}
+}
+
+// StartVerify starts PBS's verification of a datastore's namespace, of one
+// backup group in it or of one snapshot, and returns the task's UPID. Each
+// option is sent only when set; PBS refuses a group without its id, or a time
+// without its group, in its own words.
+func (c *PBSClient) StartVerify(ctx context.Context, store string, verify PBSVerify) (string, error) {
+	if store == "" {
+		return "", fmt.Errorf("store name is required")
+	}
+	form := url.Values{}
+	setNS(form, verify.NS)
+	if verify.BackupType != "" {
+		form.Set("backup-type", verify.BackupType)
+	}
+	if verify.BackupID != "" {
+		form.Set("backup-id", verify.BackupID)
+	}
+	if verify.BackupTime != 0 {
+		form.Set("backup-time", strconv.FormatInt(verify.BackupTime, 10))
+	}
+	if verify.IgnoreVerified != nil {
+		form.Set("ignore-verified", strconv.FormatBool(*verify.IgnoreVerified))
+	}
+	setOptInt(form, "outdated-after", verify.OutdatedAfter)
+	setOptInt(form, "max-depth", verify.MaxDepth)
+	setOptInt(form, "read-threads", verify.ReadThreads)
+	setOptInt(form, "verify-threads", verify.VerifyThreads)
+	var upid string
+	if err := c.doPost(ctx, "/admin/datastore/"+url.PathEscape(store)+"/verify", form, &upid); err != nil {
+		return "", fmt.Errorf("verify on %s: %w", store, err)
+	}
+	return upid, nil
+}
+
+// StartPruneDatastore starts PBS's prune of every backup group of a namespace,
+// and of the namespaces MaxDepth levels below it, and returns the task's UPID.
+// A dry run removes nothing and reports in the task's log only.
+func (c *PBSClient) StartPruneDatastore(ctx context.Context, store string, prune PBSPruneDatastore) (string, error) {
+	if store == "" {
+		return "", fmt.Errorf("store name is required")
+	}
+	form := url.Values{}
+	setNS(form, prune.NS)
+	setOptInt(form, "max-depth", prune.MaxDepth)
+	setOptInt(form, "keep-last", prune.KeepLast)
+	setOptInt(form, "keep-hourly", prune.KeepHourly)
+	setOptInt(form, "keep-daily", prune.KeepDaily)
+	setOptInt(form, "keep-weekly", prune.KeepWeekly)
+	setOptInt(form, "keep-monthly", prune.KeepMonthly)
+	setOptInt(form, "keep-yearly", prune.KeepYearly)
+	if prune.DryRun {
+		form.Set("dry-run", "true")
+	}
+	var upid string
+	if err := c.doPost(ctx, "/admin/datastore/"+url.PathEscape(store)+"/prune-datastore", form, &upid); err != nil {
+		return "", fmt.Errorf("prune datastore %s: %w", store, err)
+	}
+	return upid, nil
+}

@@ -10,7 +10,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Scissors } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -22,6 +21,13 @@ import {
 import { NativeSelect } from "@/components/page/Field";
 import type { PBSPruneResult } from "../types/backup";
 import { DateTime } from "@/components/DateTime";
+import { NO_KEEPS } from "../lib/pbs-content";
+import {
+  checkRetention,
+  type RetentionDraft,
+  type RetentionKey,
+} from "../lib/retention";
+import { RetentionFields } from "./RetentionFields";
 
 interface PruneDialogProps {
   pbsId: string;
@@ -38,28 +44,6 @@ interface PruneDialogProps {
 function formatUnixTime(ts: number) {
   return <DateTime value={ts * 1000} />;
 }
-
-/** The six retention counts, in the order PBS applies them. */
-const KEEP_FIELDS = [
-  { id: "last", labelKey: "pruneDialog.keepLast" },
-  { id: "hourly", labelKey: "pruneDialog.keepHourly" },
-  { id: "daily", labelKey: "pruneDialog.keepDaily" },
-  { id: "weekly", labelKey: "pruneDialog.keepWeekly" },
-  { id: "monthly", labelKey: "pruneDialog.keepMonthly" },
-  { id: "yearly", labelKey: "pruneDialog.keepYearly" },
-] as const;
-
-type KeepId = (typeof KEEP_FIELDS)[number]["id"];
-
-/** Every count empty: PBS's default, which keeps everything. */
-const NO_KEEP: Record<KeepId, string> = {
-  last: "",
-  hourly: "",
-  daily: "",
-  weekly: "",
-  monthly: "",
-  yearly: "",
-};
 
 const GROUP_SEPARATOR = "/";
 
@@ -100,7 +84,8 @@ export function PruneDialog({
   const [open, setOpen] = useState(preset !== undefined);
   // groupValue of the group to prune; "" until one is picked.
   const [group, setGroup] = useState(presetValue);
-  const [keep, setKeep] = useState(NO_KEEP);
+  const [keep, setKeep] = useState(NO_KEEPS);
+  const keepErrors = checkRetention(keep);
   const [preview, setPreview] = useState<{
     sent: PruneBody;
     results: PBSPruneResult[];
@@ -144,23 +129,27 @@ export function PruneDialog({
     setGroup(value);
     setPreview(null);
   };
-  const changeKeep = (id: KeepId, value: string) => {
-    setKeep((prev) => ({ ...prev, [id]: value }));
+  const changeKeep = (patch: Partial<RetentionDraft>) => {
+    setKeep((prev) => ({ ...prev, ...patch }));
     setPreview(null);
   };
 
-  const count = (id: KeepId) => Number(keep[id] === "" ? 0 : keep[id]);
+  // 0 sends no rule (the route's contract); RetentionFields holds the rest to PBS's 1 or more.
+  const count = (key: RetentionKey) => {
+    const text = keep.keep[key].trim();
+    return text === "" ? 0 : Number(text);
+  };
   const body = (dryRun: boolean): PruneBody => ({
     ns: selected?.ns ?? "",
     backup_type: selected?.type ?? "",
     backup_id: selected?.id ?? "",
     dry_run: dryRun,
-    keep_last: count("last"),
-    keep_hourly: count("hourly"),
-    keep_daily: count("daily"),
-    keep_weekly: count("weekly"),
-    keep_monthly: count("monthly"),
-    keep_yearly: count("yearly"),
+    keep_last: count("keep-last"),
+    keep_hourly: count("keep-hourly"),
+    keep_daily: count("keep-daily"),
+    keep_weekly: count("keep-weekly"),
+    keep_monthly: count("keep-monthly"),
+    keep_yearly: count("keep-yearly"),
   });
 
   // The form as of the latest render, to drop a preview answered after the
@@ -171,7 +160,7 @@ export function PruneDialog({
   const resetForm = () => {
     setPreview(null);
     setGroup(presetValue);
-    setKeep(NO_KEEP);
+    setKeep(NO_KEEPS);
   };
   const close = () => {
     setOpen(false);
@@ -269,30 +258,14 @@ export function PruneDialog({
             <legend className="pb-2 text-sm font-medium">
               {t("pruneDialog.keep")}
             </legend>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-3">
-              {KEEP_FIELDS.map((field) => (
-                <div key={field.id} className="space-y-1">
-                  <Label
-                    htmlFor={`prune-${field.id}`}
-                    className="text-xs text-muted-foreground"
-                  >
-                    {t(field.labelKey)}
-                  </Label>
-                  <Input
-                    id={`prune-${field.id}`}
-                    type="number"
-                    min={0}
-                    max={100000}
-                    value={keep[field.id]}
-                    disabled={pruneMutation.isPending}
-                    onChange={(e) => {
-                      changeKeep(field.id, e.target.value);
-                    }}
-                    className="h-8 text-sm"
-                  />
-                </div>
-              ))}
-            </div>
+            <RetentionFields
+              draft={keep}
+              onChange={changeKeep}
+              errors={keepErrors}
+              idPrefix="prune"
+              disabled={pruneMutation.isPending}
+              hideKeepAll
+            />
           </fieldset>
 
           {preview && (
@@ -351,7 +324,11 @@ export function PruneDialog({
           {!preview && (
             <Button
               onClick={handlePreview}
-              disabled={pruneMutation.isPending || selected === undefined}
+              disabled={
+                pruneMutation.isPending ||
+                selected === undefined ||
+                keepErrors !== undefined
+              }
             >
               {pruneMutation.isPending
                 ? t("common:loading")

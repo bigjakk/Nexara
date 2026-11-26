@@ -51,7 +51,7 @@ describe("PruneDialog", () => {
 
     await screen.findByRole("option", { name: "vm/100 (2)" });
     fill(screen.getByLabelText("Backup group"), "vm/100");
-    fill(screen.getByLabelText("Last"), "1");
+    fill(screen.getByLabelText("Keep last"), "1");
     await user.click(screen.getByRole("button", { name: "Preview" }));
 
     await waitFor(() => {
@@ -69,7 +69,7 @@ describe("PruneDialog", () => {
       await screen.findByRole("button", { name: "Remove 1 snapshots" }),
     ).toBeEnabled();
 
-    fill(screen.getByLabelText("Last"), "2");
+    fill(screen.getByLabelText("Keep last"), "2");
     expect(
       screen.queryByRole("button", { name: /^Remove/ }),
     ).not.toBeInTheDocument();
@@ -97,7 +97,7 @@ describe("PruneDialog", () => {
     await user.click(screen.getByRole("button", { name: "Prune" }));
     await screen.findByRole("option", { name: "vm/100 (2)" });
     fill(screen.getByLabelText("Backup group"), "vm/100");
-    fill(screen.getByLabelText("Last"), "1");
+    fill(screen.getByLabelText("Keep last"), "1");
     await user.click(screen.getByRole("button", { name: "Preview" }));
 
     expect(
@@ -122,7 +122,7 @@ describe("PruneDialog", () => {
     await user.click(screen.getByRole("button", { name: "Prune" }));
     await screen.findByRole("option", { name: "vm/100 (2)" });
     fill(screen.getByLabelText("Backup group"), "vm/100");
-    fill(screen.getByLabelText("Last"), "1");
+    fill(screen.getByLabelText("Keep last"), "1");
     await user.click(screen.getByRole("button", { name: "Preview" }));
 
     const select = screen.getByLabelText("Backup group");
