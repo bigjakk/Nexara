@@ -116,7 +116,26 @@ export interface PBSDatastoreRRDEntry {
   io_ticks?: number | null;
 }
 
-export interface RestoreRequest {
+/**
+ * The options of Proxmox's Restore window that both restore routes take, each
+ * sent only when set.
+ */
+export interface RestoreOptions {
+  /** KiB/s; 0 lifts every limit. */
+  bwlimit?: number;
+  /** A VM backup on PBS only; start_after_restore is not sent with it. */
+  live_restore?: boolean;
+  /** A container only; omitted keeps the backup's privilege level. */
+  unprivileged?: boolean;
+  /** A container's hostname. */
+  name?: string;
+  memory?: number;
+  cores?: number;
+  /** A VM only. */
+  sockets?: number;
+}
+
+export interface RestoreRequest extends RestoreOptions {
   pbs_server_id: string;
   backup_type: string;
   backup_id: string;
@@ -507,7 +526,7 @@ export interface BackupArchiveRef {
 }
 
 /** The body of POST /clusters/{id}/backup-archives/restore. */
-export interface RestoreArchiveRequest {
+export interface RestoreArchiveRequest extends RestoreOptions {
   volid: string;
   node: string;
   backup_type: "vm" | "ct";

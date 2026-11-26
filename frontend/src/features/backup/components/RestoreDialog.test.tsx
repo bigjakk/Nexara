@@ -550,10 +550,14 @@ describe("RestoreDialog — a backup of another guest", () => {
         expect(screen.getByText(/different Unique IDs/)).toBeInTheDocument();
       } else {
         if (guest) await screen.findByText(/^Auto-selected pve-01/);
+        // The identity check's own reads; an archive's configuration is read
+        // on every open, for the overrides' placeholders.
         const reads = vi.mocked(apiClient.get).mock.calls;
-        expect(reads.filter(([p]) => /\/(identity|config)/.test(p))).toEqual(
-          [],
-        );
+        expect(
+          reads.filter(([p]) =>
+            /\/identity\?|\/(vms|containers)\/[^/?]+\/config/.test(p),
+          ),
+        ).toEqual([]);
         expect(screen.queryByRole("checkbox", optIn)).not.toBeInTheDocument();
       }
       await user.click(restore);
@@ -631,6 +635,139 @@ describe("RestoreDialog — a backup of another guest", () => {
         });
         await user.click(restore);
         expect(await screen.findByText(says)).toBeInTheDocument();
+      } finally {
+        useAuthStore.setState({ permissions: [] });
+      }
+    },
+  );
+});
+
+// Proxmox's own restore options (window/Restore.js): Live restore only for a VM
+// backup on PBS, where it takes Start's place; the privilege level only for a
+// container; and of the overrides only what is filled in is sent.
+describe("RestoreDialog — Proxmox's restore options", () => {
+  const NFS_ARCHIVE: PVEBackupArchive = {
+    cluster_id: "c1",
+    storage: "store01",
+    node: "",
+    storage_type: "nfs",
+    volid: "store01:backup/vzdump-qemu-101-2026_11_20-01_00_04.vma.zst",
+    vmid: 101,
+    guest_type: "qemu",
+    format: "vma.zst",
+    size: 1024,
+    ctime: 1795482004,
+    notes: "",
+    protected: false,
+    verify_state: "",
+    encrypted: false,
+  };
+  it.each([
+    {
+      source: "a VM snapshot on PBS",
+      dialog: (
+        <RestoreDialog
+          snapshot={SNAPSHOT}
+          pbsId="p1"
+          defaultClusterId="c1"
+          defaultNode="pve-01"
+        />
+      ),
+      live: true,
+      privilege: false,
+    },
+    {
+      source: "a VM archive on NFS",
+      dialog: <RestoreDialog archive={NFS_ARCHIVE} defaultNode="pve-01" />,
+      live: false,
+      privilege: false,
+    },
+    {
+      source: "a container snapshot on PBS",
+      dialog: (
+        <RestoreDialog
+          snapshot={{ ...SNAPSHOT, backup_type: "ct" }}
+          pbsId="p1"
+          defaultClusterId="c1"
+          defaultNode="pve-01"
+        />
+      ),
+      live: false,
+      privilege: true,
+    },
+  ])(
+    "$source: Live restore $live, Privilege level $privilege",
+    async ({ dialog, live, privilege }) => {
+      vi.mocked(apiClient.list).mockImplementation((path: string) => {
+        if (path === "/api/v1/clusters")
+          return Promise.resolve([
+            makeCluster({ id: "c1", name: "cluster01" }),
+          ]);
+        if (path === "/api/v1/clusters/c1/nodes")
+          return Promise.resolve([
+            makeNode({ id: "n1", cluster_id: "c1", name: "pve-01" }),
+          ]);
+        if (path === "/api/v1/clusters/c1/storage")
+          return Promise.resolve([
+            makeStorage({ storage: "store01", type: "pbs", content: "backup" }),
+            makeStorage({ storage: "store02", content: "rootdir,images" }),
+          ]);
+        return Promise.resolve([]);
+      });
+      vi.mocked(apiClient.get).mockResolvedValue([]);
+      vi.mocked(apiClient.post).mockClear();
+      vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:1" });
+      useAuthStore.setState({
+        permissions: [
+          "manage:backup",
+          "execute:vm",
+          "execute:container",
+          "manage:vm",
+          "manage:container",
+        ],
+      });
+      try {
+        const user = setupUser();
+        renderWithProviders(dialog);
+        await user.click(screen.getByRole("button", { name: "Restore" }));
+        const start = await screen.findByRole("checkbox", {
+          name: "Start after restore",
+        });
+        const liveBox = screen.queryByRole("checkbox", {
+          name: "Live restore",
+        });
+        expect(liveBox !== null).toBe(live);
+        expect(
+          screen.queryByRole("group", { name: "Privilege level" }) !== null,
+        ).toBe(privilege);
+        await user.click(start);
+        if (liveBox) {
+          await user.click(liveBox);
+          expect(start).toBeDisabled();
+        }
+        if (privilege) {
+          await user.click(screen.getByRole("radio", { name: "Unprivileged" }));
+          fill(screen.getByLabelText("Hostname"), "linux09");
+        }
+        const restore = within(screen.getByRole("dialog")).getByRole("button", {
+          name: "Restore",
+        });
+        await vi.waitFor(() => {
+          expect(restore).toBeEnabled();
+        });
+        await user.click(restore);
+        await vi.waitFor(() => {
+          expect(apiClient.post).toHaveBeenCalled();
+        });
+        const body = vi.mocked(apiClient.post).mock.lastCall?.[1] as
+          RestoreRequest | RestoreArchiveRequest;
+        expect(body).toMatchObject({ start_after_restore: !live });
+        expect(body.live_restore).toBe(live ? true : undefined);
+        expect([body.unprivileged, body.name]).toEqual(
+          privilege ? [true, "linux09"] : [undefined, undefined],
+        );
+        for (const blank of ["bwlimit", "memory", "cores", "sockets"])
+          expect(body).not.toHaveProperty(blank);
       } finally {
         useAuthStore.setState({ permissions: [] });
       }

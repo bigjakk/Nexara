@@ -22,6 +22,7 @@ import {
 } from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
+import { checkInteger } from "@/lib/field-checks";
 import {
   isNodePVEAtLeast,
   isPVEVersionKnown,
@@ -39,7 +40,11 @@ import {
   useClusterVMs,
 } from "@/features/clusters/api/cluster-queries";
 import { filterStorageByContent } from "@/features/vms/lib/storage-filter";
-import type { PBSSnapshot, PVEBackupArchive } from "../types/backup";
+import type {
+  PBSSnapshot,
+  PVEBackupArchive,
+  RestoreOptions,
+} from "../types/backup";
 import { archivePlace } from "../lib/backup-places";
 import {
   failedOnIdentity,
@@ -57,6 +62,31 @@ function uidRead<T>(
   if (query.isError) return { state: "unreadable" };
   if (query.data === undefined) return { state: "reading" };
   return { state: "read", uid: uidOf(query.data) };
+}
+
+/** pve_verify_dns_name (pve-common JSONSchema.pm): a VM's name, a container's hostname. */
+const DNS_NAME =
+  /^(([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)\.)*([a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)$/;
+
+type Override = "name" | "memory" | "cores" | "sockets";
+
+/**
+ * The settings a backup's configuration holds that a restore may override,
+ * read from its main section as Proxmox's Restore window reads them for its
+ * placeholders.
+ */
+function backupSettings(config: unknown): Partial<Record<Override, string>> {
+  const out: Partial<Record<Override, string>> = {};
+  if (typeof config !== "string") return out;
+  for (const line of config.split("\n")) {
+    if (line.startsWith("[")) break;
+    const [, key, value] = /^([^:]+):\s*(\S+)\s*$/.exec(line) ?? [];
+    if (value === undefined) continue;
+    if (key === "name" || key === "hostname") out.name = value;
+    else if (key === "memory" || key === "cores" || key === "sockets")
+      out[key] = value;
+  }
+  return out;
 }
 
 /**
@@ -110,6 +140,16 @@ export function RestoreDialog(props: RestoreDialogProps) {
   const unique = uniqueChoice ?? vmid.trim() !== sourceVmid;
   const [startAfter, setStartAfter] = useState(false);
   const [allowMismatch, setAllowMismatch] = useState(false);
+  // Proxmox's Restore window: blank fields keep the backup's settings.
+  const [bwlimit, setBwlimit] = useState("");
+  const [liveRestore, setLiveRestore] = useState(false);
+  const [privilege, setPrivilege] = useState<"keep" | "1" | "0">("keep");
+  const [overrides, setOverrides] = useState<Record<Override, string>>({
+    name: "",
+    memory: "",
+    cores: "",
+    sockets: "",
+  });
   // The server holds a start after restore to what the guest's power route
   // needs (execute on its kind), so the tick is offered only to a holder.
   const { canExecute, canDelete, canManage } = usePermissions();
@@ -120,6 +160,15 @@ export function RestoreDialog(props: RestoreDialogProps) {
   // force restore to delete on the archive's kind; the tick is offered only to a holder.
   const canOverwrite = canDelete(startKind);
   const overwrite = force && canOverwrite;
+  // The server holds the overrides and the privilege level to manage on the
+  // archive's kind (the operator's decision), and a live restore, which starts
+  // the VM, to execute:vm.
+  const canOverride = canManage(startKind);
+  const offersLive =
+    backupType === "vm" &&
+    (snapshot !== undefined || archive.format === "pbs-vm");
+  const live = offersLive && liveRestore && canStart;
+  const fromPBS = snapshot !== undefined || archive.format.startsWith("pbs-");
   const [error, setError] = useState<string | null>(null);
   const [restoreUpid, setRestoreUpid] = useState<string | null>(null);
 
@@ -252,14 +301,17 @@ export function RestoreDialog(props: RestoreDialogProps) {
     },
     checksIdentity && snapshot !== undefined,
   );
+  // Read whenever an archive's dialog is open, as Proxmox's window reads the
+  // backup's configuration: the overrides show its settings as placeholders.
   const archiveConfig = useBackupArchiveConfig(
     {
       clusterId: targetClusterId,
       volid: archive?.volid ?? "",
       node: archive?.node ?? "",
     },
-    checksIdentity && archive !== undefined,
+    open && archive !== undefined,
   );
+  const fromBackup = backupSettings(archiveConfig.data?.config);
   const guestID = checksIdentity ? (overwritten?.id ?? "") : "";
   const vmConfig = useVMConfig(targetClusterId, isCT ? "" : guestID);
   const ctConfig = useContainerConfig(targetClusterId, isCT ? guestID : "");
@@ -288,6 +340,72 @@ export function RestoreDialog(props: RestoreDialogProps) {
     restoreTask.data?.status === "stopped" &&
     failedOnIdentity(restoreTask.data.exit_status);
 
+  // Within Proxmox's minimum and the create routes' maximum, as the server
+  // holds them. A blank field is not sent.
+  const checked = {
+    bwlimit: checkInteger(bwlimit, 0, Infinity),
+    memory: checkInteger(overrides.memory, 16, 4194304),
+    cores: checkInteger(overrides.cores, 1, 1024),
+    sockets: checkInteger(overrides.sockets, 1, 16),
+  };
+  const name = overrides.name.trim();
+  const nameInvalid = name !== "" && !DNS_NAME.test(name);
+  const optionsInvalid =
+    nameInvalid || Object.values(checked).some((c) => !c.ok);
+  const restoreOptions: RestoreOptions = {};
+  if (checked.bwlimit.ok && checked.bwlimit.value !== null) {
+    restoreOptions.bwlimit = checked.bwlimit.value;
+  }
+  if (live) restoreOptions.live_restore = true;
+  if (canOverride) {
+    if (isCT && privilege !== "keep") {
+      restoreOptions.unprivileged = privilege === "1";
+    }
+    if (name !== "") restoreOptions.name = name;
+    for (const key of ["memory", "cores", "sockets"] as const) {
+      const c = checked[key];
+      if (c.ok && c.value !== null && !(key === "sockets" && isCT)) {
+        restoreOptions[key] = c.value;
+      }
+    }
+  }
+  const setOverride = (key: Override, text: string) => {
+    setOverrides((was) => ({ ...was, [key]: text }));
+  };
+  const errorOf = (c: (typeof checked)[keyof typeof checked]) =>
+    c.ok ? null : c.error;
+  const overrideFields: {
+    key: Override;
+    label: string;
+    fieldError: string | null;
+  }[] = [
+    {
+      key: "name",
+      label: tb(isCT ? "restoreOverrideHostname" : "restoreOverrideName"),
+      fieldError: nameInvalid ? tb("restoreNameInvalid") : null,
+    },
+    {
+      key: "cores",
+      label: tb("restoreOverrideCores"),
+      fieldError: errorOf(checked.cores),
+    },
+    {
+      key: "memory",
+      label: tb("restoreOverrideMemory"),
+      fieldError: errorOf(checked.memory),
+    },
+    // A container has no sockets.
+    ...(isCT
+      ? []
+      : [
+          {
+            key: "sockets" as const,
+            label: tb("restoreOverrideSockets"),
+            fieldError: errorOf(checked.sockets),
+          },
+        ]),
+  ];
+
   const restoreMutation = useRestoreBackup();
   const restoreArchiveMutation = useRestoreBackupArchive();
   const pending = restoreMutation.isPending || restoreArchiveMutation.isPending;
@@ -301,6 +419,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
     const parsedVmid = parseInt(vmid, 10);
     if (isNaN(parsedVmid) || parsedVmid <= 0) return;
     if (isCT && !effectiveStorage) return;
+    if (optionsInvalid) return;
 
     setError(null);
     settle(
@@ -318,10 +437,12 @@ export function RestoreDialog(props: RestoreDialogProps) {
               ...(effectiveStorage ? { storage: effectiveStorage } : {}),
               force: overwrite,
               unique,
-              start_after_restore: startAfter && canStart,
+              // A live restore starts the VM itself.
+              start_after_restore: startAfter && canStart && !live,
               ...(allowIdentityMismatch
                 ? { allow_identity_mismatch: true }
                 : {}),
+              ...restoreOptions,
             },
           })
         : restoreArchiveMutation.mutateAsync({
@@ -335,10 +456,11 @@ export function RestoreDialog(props: RestoreDialogProps) {
               ...(effectiveStorage ? { target_storage: effectiveStorage } : {}),
               force: overwrite,
               unique,
-              start_after_restore: startAfter && canStart,
+              start_after_restore: startAfter && canStart && !live,
               ...(allowIdentityMismatch
                 ? { allow_identity_mismatch: true }
                 : {}),
+              ...restoreOptions,
             },
           }),
       {
@@ -368,8 +490,12 @@ export function RestoreDialog(props: RestoreDialogProps) {
       setError(null);
       setTargetNode("");
       setRestoreUpid(null);
-      // Each opening starts unticked, as Proxmox's window does.
+      // Each opening starts unticked and blank, as Proxmox's window does.
       setAllowMismatch(false);
+      setLiveRestore(false);
+      setBwlimit("");
+      setPrivilege("keep");
+      setOverrides({ name: "", memory: "", cores: "", sockets: "" });
     }
   };
 
@@ -436,7 +562,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
               </div>
             )}
 
-            <div className="space-y-4 py-2">
+            <div className="max-h-[65vh] space-y-4 overflow-y-auto py-2">
               <div className="space-y-2">
                 <Label htmlFor="restore-cluster">Target cluster</Label>
                 <select
@@ -579,8 +705,8 @@ export function RestoreDialog(props: RestoreDialogProps) {
                 <label className="flex items-center gap-2 text-sm">
                   <input
                     type="checkbox"
-                    checked={startAfter && canStart}
-                    disabled={!canStart}
+                    checked={startAfter && canStart && !live}
+                    disabled={!canStart || live}
                     onChange={(e) => {
                       setStartAfter(e.target.checked);
                     }}
@@ -588,6 +714,20 @@ export function RestoreDialog(props: RestoreDialogProps) {
                   />
                   Start after restore
                 </label>
+                {offersLive && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={live}
+                      disabled={!canStart}
+                      onChange={(e) => {
+                        setLiveRestore(e.target.checked);
+                      }}
+                      className="rounded"
+                    />
+                    {tb("restoreLive")}
+                  </label>
+                )}
                 {!canOverwrite && (
                   <p className="text-xs text-muted-foreground">
                     {t("overwriteNeedsDelete", {
@@ -603,6 +743,103 @@ export function RestoreDialog(props: RestoreDialogProps) {
                   </p>
                 )}
               </div>
+              {live && (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  {tb("restoreLiveWarning")}
+                </p>
+              )}
+
+              <div className="space-y-2">
+                <Label htmlFor="restore-bwlimit">
+                  {tb("restoreBandwidth")}
+                </Label>
+                <Input
+                  id="restore-bwlimit"
+                  inputMode="numeric"
+                  value={bwlimit}
+                  onChange={(e) => {
+                    setBwlimit(e.target.value);
+                  }}
+                  placeholder={tb("restoreBandwidthDefault")}
+                />
+                <p
+                  className={
+                    checked.bwlimit.ok
+                      ? "text-xs text-muted-foreground"
+                      : "text-xs text-destructive"
+                  }
+                >
+                  {checked.bwlimit.ok
+                    ? fromPBS
+                      ? `${tb("restoreBandwidthHint")} ${tb("restoreBandwidthPBS")}`
+                      : tb("restoreBandwidthHint")
+                    : checked.bwlimit.error}
+                </p>
+              </div>
+
+              {isCT && (
+                <fieldset className="space-y-2" disabled={!canOverride}>
+                  <legend className="text-sm font-medium">
+                    {tb("restorePrivilege")}
+                  </legend>
+                  <div className="flex flex-wrap gap-4">
+                    {(
+                      [
+                        ["keep", "restorePrivilegeKeep"],
+                        ["1", "restorePrivilegeUnprivileged"],
+                        ["0", "restorePrivilegePrivileged"],
+                      ] as const
+                    ).map(([level, key]) => (
+                      <label
+                        key={level}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <input
+                          type="radio"
+                          name="restore-privilege"
+                          checked={privilege === level}
+                          onChange={() => {
+                            setPrivilege(level);
+                          }}
+                        />
+                        {tb(key)}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+
+              <fieldset className="space-y-2" disabled={!canOverride}>
+                <legend className="text-sm font-medium">
+                  {tb("restoreOverrides")}
+                </legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {overrideFields.map(({ key, label, fieldError }) => (
+                    <div key={key} className="space-y-1">
+                      <Label htmlFor={`restore-override-${key}`}>{label}</Label>
+                      <Input
+                        id={`restore-override-${key}`}
+                        inputMode={key === "name" ? "text" : "numeric"}
+                        value={overrides[key]}
+                        onChange={(e) => {
+                          setOverride(key, e.target.value);
+                        }}
+                        placeholder={fromBackup[key] ?? ""}
+                      />
+                      {fieldError && (
+                        <p className="text-xs text-destructive">{fieldError}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {!canOverride && (
+                  <p className="text-xs text-muted-foreground">
+                    {tb("restoreOverrideNeedsManage", {
+                      permission: `manage:${startKind}`,
+                    })}
+                  </p>
+                )}
+              </fieldset>
 
               {offered && (
                 <div className="space-y-1">
@@ -662,7 +899,8 @@ export function RestoreDialog(props: RestoreDialogProps) {
                   (isCT && !effectiveStorage) ||
                   noPBSStorage ||
                   nodeConflict ||
-                  offer === "pending"
+                  offer === "pending" ||
+                  optionsInvalid
                 }
               >
                 {pending ? (
