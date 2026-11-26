@@ -2074,6 +2074,13 @@ type FirewallRule struct {
 	Macro   string `json:"macro,omitempty"`
 	Log     string `json:"log,omitempty"`
 	Iface   string `json:"iface,omitempty"`
+	// IcmpType narrows an icmp, icmpv6 or ipv6-icmp rule to one message type.
+	IcmpType FlexString `json:"icmp-type,omitempty"`
+	// IPVersion is 4 or 6, which pve-firewall derives from the addresses.
+	IPVersion FlexInt `json:"ipversion,omitempty"`
+	// Errors names each field pve-firewall could not parse, with its message
+	// (verify_rule). pve-firewall skips such a rule, whatever its enable says.
+	Errors map[string]FlexString `json:"errors,omitempty"`
 	// Digest is the SHA-1 of the WHOLE rule list this rule was read from, not
 	// of this rule: pve-firewall's get_rules (src/PVE/API2/Firewall/Rules.pm)
 	// runs the list through copy_list_with_digest (src/PVE/Firewall.pm), which
@@ -2091,38 +2098,40 @@ type FirewallRule struct {
 
 // FirewallRuleParams holds parameters for creating/updating a firewall rule.
 type FirewallRuleParams struct {
-	Type    string `json:"type"`
-	Action  string `json:"action"`
-	Source  string `json:"source,omitempty"`
-	Dest    string `json:"dest,omitempty"`
-	Sport   string `json:"sport,omitempty"`
-	Dport   string `json:"dport,omitempty"`
-	Proto   string `json:"proto,omitempty"`
-	Enable  int    `json:"enable"`
-	Comment string `json:"comment,omitempty"`
-	Macro   string `json:"macro,omitempty"`
-	Log     string `json:"log,omitempty"`
-	Iface   string `json:"iface,omitempty"`
+	Type     string `json:"type"`
+	Action   string `json:"action"`
+	Source   string `json:"source,omitempty"`
+	Dest     string `json:"dest,omitempty"`
+	Sport    string `json:"sport,omitempty"`
+	Dport    string `json:"dport,omitempty"`
+	Proto    string `json:"proto,omitempty"`
+	Enable   int    `json:"enable"`
+	Comment  string `json:"comment,omitempty"`
+	Macro    string `json:"macro,omitempty"`
+	Log      string `json:"log,omitempty"`
+	Iface    string `json:"iface,omitempty"`
+	IcmpType string `json:"icmp-type,omitempty"`
 }
 
 // FirewallRuleUpdate is the body of a rule update. A nil field was not sent and
 // is left as it is; a non-nil one is set, and an empty Source, Dest, Sport,
-// Dport, Proto, Macro, Log, Iface or Comment clears it (the client sends it in
-// PVE's `delete` list). Type and Action cannot be cleared, so an empty one is
-// treated as not sent.
+// Dport, Proto, Macro, Log, Iface, IcmpType or Comment clears it (the client
+// sends it in PVE's `delete` list). Type and Action cannot be cleared, so an
+// empty one is treated as not sent.
 type FirewallRuleUpdate struct {
-	Type    *string
-	Action  *string
-	Source  *string
-	Dest    *string
-	Sport   *string
-	Dport   *string
-	Proto   *string
-	Enable  *int
-	Comment *string
-	Macro   *string
-	Log     *string
-	Iface   *string
+	Type     *string
+	Action   *string
+	Source   *string
+	Dest     *string
+	Sport    *string
+	Dport    *string
+	Proto    *string
+	Enable   *int
+	Comment  *string
+	Macro    *string
+	Log      *string
+	Iface    *string
+	IcmpType *string
 }
 
 // FirewallOptions represents firewall options for cluster/node/VM.
@@ -2132,6 +2141,23 @@ type FirewallOptions struct {
 	PolicyOut   string `json:"policy_out,omitempty"`
 	LogLevelIn  string `json:"log_level_in,omitempty"`
 	LogLevelOut string `json:"log_level_out,omitempty"`
+}
+
+// FirewallRef is one alias or IP set a rule may name, from GET
+// /cluster/firewall/refs: Type is "alias" or "ipset", Scope "dc", "guest" or
+// "sdn", and Ref the name as the scope-free reference spells it.
+type FirewallRef struct {
+	Type    string `json:"type"`
+	Name    string `json:"name"`
+	Ref     string `json:"ref"`
+	Scope   string `json:"scope"`
+	Comment string `json:"comment,omitempty"`
+}
+
+// FirewallMacro is one rule macro, from GET /cluster/firewall/macros.
+type FirewallMacro struct {
+	Macro string `json:"macro"`
+	Descr string `json:"descr"`
 }
 
 // SDNZone represents an SDN zone from GET /cluster/sdn/zones.

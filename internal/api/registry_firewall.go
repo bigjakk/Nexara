@@ -144,8 +144,8 @@ func firewallRuleBody(optional bool) apischema.Properties {
 			Optional:    optional,
 			MinLength:   nonEmpty,
 			MaxLength:   apischema.Ptr(32),
-			Typetext:    "<in|out|group>",
-			Description: "Direction the rule matches, or group to include a security group.",
+			Typetext:    "<in|out|forward|group>",
+			Description: "Direction the rule matches (forward from Proxmox VE 8.3), or group to include a security group.",
 		},
 		"action": {
 			Type:      apischema.String,
@@ -165,6 +165,8 @@ func firewallRuleBody(optional bool) apischema.Properties {
 		"comment": optString(512, "<string>", "Free-text note stored with the rule."),
 		"log":     optString(32, "<nolog|emerg|alert|crit|err|warning|notice|info|debug>", "Log level for matching packets."),
 		"iface":   optString(64, "<interface>", "Network interface the rule applies to. Empty applies it to all."),
+		"icmp-type": optString(64, "<icmp-type>",
+			"ICMP type by name (e.g. echo-request), when proto is icmp, icmpv6 or ipv6-icmp. Not with dport."),
 		"enable": {
 			Type:     apischema.Integer,
 			Optional: true,
@@ -191,7 +193,7 @@ func firewallRuleBody(optional bool) apischema.Properties {
 // it used to write 0 and disable the rule — and the descriptions say so.
 func firewallRuleUpdateBody() apischema.Properties {
 	body := firewallRuleBody(true)
-	for _, key := range []string{"source", "dest", "sport", "dport", "proto", "macro", "comment", "log", "iface"} {
+	for _, key := range []string{"source", "dest", "sport", "dport", "proto", "macro", "comment", "log", "iface", "icmp-type"} {
 		prop := body[key]
 		prop.Description += " Omitted keeps the current value; an empty string clears it."
 		body[key] = prop
@@ -239,6 +241,16 @@ func firewallOptionsParams() apischema.Properties {
 	}
 }
 
+// firewallRefTypeParam is the refs filter, with pve-firewall's own enum
+// (API2/Firewall/Cluster.pm and VM.pm get_refs): omitted lists both kinds.
+var firewallRefTypeParam = apischema.Property{
+	Type:        apischema.String,
+	Optional:    true,
+	Enum:        []string{"alias", "ipset"},
+	Typetext:    "<alias|ipset>",
+	Description: "Only list references of this type. Omitted lists both.",
+}
+
 // firewallIPSetEntryCIDRParam is an IP set entry's address, as a PATH
 // parameter.
 //
@@ -279,11 +291,11 @@ var firewallIPSetEntryCIDRParam = apischema.Property{
 	Description: "Entry to remove, exactly as the entry listing reports it. Percent-encode the slash of a CIDR.",
 }
 
-// registerFirewallEndpoints declares the 28 firewall routes served by
+// registerFirewallEndpoints declares the 30 firewall routes served by
 // NetworkHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 28 declare a plain
+// then one static requireClusterPerm. So all 30 declare a plain
 // cluster-scoped Check — nothing here is Deferred, Advisory, Public,
 // SelfService or global.
 //
@@ -368,6 +380,27 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("manage", "network"),
 		Parameters:  clusterParams(firewallOptionsParams()),
 		Handler:     h.SetFirewallOptions,
+	})
+
+	// ── What a rule editor offers ─────────────────────────────────────
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   firewallScope + "/refs",
+		Description: "List the aliases and IP sets a cluster, node or security-group rule may name as its " +
+			"source or destination, with their scope.",
+		Group:       "Firewall",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  clusterParams(apischema.Properties{"type": firewallRefTypeParam}),
+		Handler:     h.ListFirewallRefs,
+	})
+	reg.Register(Endpoint{
+		Method:      fiber.MethodGet,
+		Path:        firewallScope + "/macros",
+		Description: "List the rule macros Proxmox knows, with a description of each.",
+		Group:       "Firewall",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  clusterParams(nil),
+		Handler:     h.ListFirewallMacros,
 	})
 
 	// ── Per-guest firewall rules ──────────────────────────────────────

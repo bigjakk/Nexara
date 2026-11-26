@@ -79,7 +79,7 @@ func firewallRuleDigest(p *apischema.Params) string {
 	return digest
 }
 
-// firewallRuleFromParams reads the twelve-field rule body in the shape the
+// firewallRuleFromParams reads the rule body in the shape the
 // Proxmox client takes. Four route pairs declare it — the node, cluster,
 // guest and security-group rule sets — through firewallRuleBody in
 // internal/api/registry_firewall.go.
@@ -90,18 +90,19 @@ func firewallRuleDigest(p *apischema.Params) string {
 // than keys everywhere else.
 func firewallRuleFromParams(p *apischema.Params) proxmox.FirewallRuleParams {
 	return proxmox.FirewallRuleParams{
-		Type:    p.String("type"),
-		Action:  p.String("action"),
-		Source:  p.String("source"),
-		Dest:    p.String("dest"),
-		Sport:   p.String("sport"),
-		Dport:   p.String("dport"),
-		Proto:   p.String("proto"),
-		Enable:  int(p.Int("enable")),
-		Comment: p.String("comment"),
-		Macro:   p.String("macro"),
-		Log:     p.String("log"),
-		Iface:   p.String("iface"),
+		Type:     p.String("type"),
+		Action:   p.String("action"),
+		Source:   p.String("source"),
+		Dest:     p.String("dest"),
+		Sport:    p.String("sport"),
+		Dport:    p.String("dport"),
+		Proto:    p.String("proto"),
+		Enable:   int(p.Int("enable")),
+		Comment:  p.String("comment"),
+		Macro:    p.String("macro"),
+		Log:      p.String("log"),
+		Iface:    p.String("iface"),
+		IcmpType: p.String("icmp-type"),
 	}
 }
 
@@ -110,18 +111,19 @@ func firewallRuleFromParams(p *apischema.Params) proxmox.FirewallRuleParams {
 // keeps it) and one sent as "" is non-nil (cleared). See proxmox.FirewallRuleUpdate.
 func firewallRuleUpdateFromParams(p *apischema.Params) proxmox.FirewallRuleUpdate {
 	return proxmox.FirewallRuleUpdate{
-		Type:    optStringPtr(p.OptString("type")),
-		Action:  optStringPtr(p.OptString("action")),
-		Source:  optStringPtr(p.OptString("source")),
-		Dest:    optStringPtr(p.OptString("dest")),
-		Sport:   optStringPtr(p.OptString("sport")),
-		Dport:   optStringPtr(p.OptString("dport")),
-		Proto:   optStringPtr(p.OptString("proto")),
-		Enable:  optIntPtr(p.OptInt("enable")),
-		Comment: optStringPtr(p.OptString("comment")),
-		Macro:   optStringPtr(p.OptString("macro")),
-		Log:     optStringPtr(p.OptString("log")),
-		Iface:   optStringPtr(p.OptString("iface")),
+		Type:     optStringPtr(p.OptString("type")),
+		Action:   optStringPtr(p.OptString("action")),
+		Source:   optStringPtr(p.OptString("source")),
+		Dest:     optStringPtr(p.OptString("dest")),
+		Sport:    optStringPtr(p.OptString("sport")),
+		Dport:    optStringPtr(p.OptString("dport")),
+		Proto:    optStringPtr(p.OptString("proto")),
+		Enable:   optIntPtr(p.OptInt("enable")),
+		Comment:  optStringPtr(p.OptString("comment")),
+		Macro:    optStringPtr(p.OptString("macro")),
+		Log:      optStringPtr(p.OptString("log")),
+		Iface:    optStringPtr(p.OptString("iface")),
+		IcmpType: optStringPtr(p.OptString("icmp-type")),
 	}
 }
 
@@ -134,7 +136,7 @@ func firewallRuleUpdateAudit(rule proxmox.FirewallRuleUpdate, pos int) []byte {
 	for key, v := range map[string]*string{
 		"type": rule.Type, "action": rule.Action, "source": rule.Source, "dest": rule.Dest,
 		"sport": rule.Sport, "dport": rule.Dport, "proto": rule.Proto, "macro": rule.Macro,
-		"log": rule.Log, "iface": rule.Iface,
+		"log": rule.Log, "iface": rule.Iface, "icmp-type": rule.IcmpType,
 	} {
 		switch {
 		case v == nil:
@@ -190,6 +192,9 @@ func firewallRuleAudit(rule proxmox.FirewallRuleParams, pos *int) []byte {
 		"macro":  rule.Macro,
 		"log":    rule.Log,
 		"iface":  rule.Iface,
+	}
+	if rule.IcmpType != "" {
+		fields["icmp-type"] = rule.IcmpType
 	}
 	// Whether the rule has a comment, never its text: a Viewer reads this row.
 	fields["comment_set"] = rule.Comment != ""
@@ -525,6 +530,43 @@ func (h *NetworkHandler) SetFirewallOptions(c fiber.Ctx, p *apischema.Params) er
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_options", "cluster", "firewall_options_updated", details)
 
 	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// --- What a rule editor offers ---
+
+// ListFirewallRefs handles GET /api/v1/clusters/:cluster_id/firewall/refs.
+func (h *NetworkHandler) ListFirewallRefs(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	refType, _ := p.OptString("type")
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	refs, err := pxClient.GetClusterFirewallRefs(c.Context(), refType)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondItems(c, refs)
+}
+
+// ListFirewallMacros handles GET /api/v1/clusters/:cluster_id/firewall/macros.
+func (h *NetworkHandler) ListFirewallMacros(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	macros, err := pxClient.GetFirewallMacros(c.Context())
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondItems(c, macros)
 }
 
 // --- Firewall Aliases ---

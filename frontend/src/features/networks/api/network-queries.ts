@@ -156,23 +156,6 @@ export function useClusterFirewallRules(clusterId: string) {
   });
 }
 
-export function useCreateClusterFirewallRule(clusterId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    ...errorsHandledLocally,
-    mutationFn: (rule: FirewallRuleRequest) =>
-      apiClient.post<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/rules`,
-        rule,
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["firewall", "rules", clusterId],
-      });
-    },
-  });
-}
-
 /** A positional rule write: the rule's position, and the digest of the list
  *  that position was read from (see firewall-rule-digest.ts). */
 interface RuleAt {

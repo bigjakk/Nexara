@@ -660,6 +660,9 @@ func firewallRuleToForm(rule FirewallRuleParams) url.Values {
 	if rule.Iface != "" {
 		form.Set("iface", rule.Iface)
 	}
+	if rule.IcmpType != "" {
+		form.Set("icmp-type", rule.IcmpType)
+	}
 	return form
 }
 
@@ -685,6 +688,7 @@ func firewallRuleUpdateForm(rule FirewallRuleUpdate, digest string) url.Values {
 		{"source", rule.Source}, {"dest", rule.Dest}, {"sport", rule.Sport},
 		{"dport", rule.Dport}, {"proto", rule.Proto}, {"comment", rule.Comment},
 		{"macro", rule.Macro}, {"log", rule.Log}, {"iface", rule.Iface},
+		{"icmp-type", rule.IcmpType},
 	} {
 		switch {
 		case f.v == nil:

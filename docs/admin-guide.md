@@ -1143,7 +1143,7 @@ A cluster's **Configure** → **Networks** → **Interfaces**, after picking a n
 
 A cluster's **Configure** → **Firewall** has **Rules**, **Templates**, **Aliases**, **IP sets**, **Security groups**, **Log**, **Options** and **History**.
 
-- **Add rule** inserts at the top, live within about 10 seconds. Rules cannot be edited or reordered here; deleting one needs `delete:network`
+- **Add rule** has Proxmox's fields: direction (**forward** from Proxmox VE 8.3), action, interface, source and destination (the cluster's aliases and IP sets are offered), macro, protocol, ports or ICMP type, log level and comment. A macro clears the protocol and ports. A new rule starts disabled, as in Proxmox: tick **Enable** to enforce it. **Insert security group** adds a rule that applies a group. Rules go in at the top, live within about 10 seconds. Rules cannot be edited or reordered here; deleting one needs `delete:network`
 - **Options** — **Disable firewall** asks first, since it stops every cluster, node and guest rule being enforced at once. **Enable firewall**, **Inbound policy** and **Outbound policy** take effect immediately, without asking
 - **IP sets** must be empty to delete. **Security groups** can be created and deleted, but a group's rules have no page
 - Adding an alias, IP set, entry or security group needs `manage:network`, and deleting one `delete:network`, as every firewall delete does

@@ -1652,6 +1652,8 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | DELETE | `/clusters/:id/firewall/rules/:pos` | Delete firewall rule |
 | GET | `/clusters/:id/firewall/options` | Get firewall options |
 | PUT | `/clusters/:id/firewall/options` | Set firewall options |
+| GET | `/clusters/:id/firewall/refs` | List the aliases and IP sets a rule may name (`type=alias` or `ipset` keeps one kind) |
+| GET | `/clusters/:id/firewall/macros` | List the rule macros, with their descriptions |
 | GET | `/clusters/:id/vms/:vm_id/firewall/rules` | List guest (VM or container) firewall rules — `:vm_id` is the Proxmox VMID |
 | POST | `/clusters/:id/vms/:vm_id/firewall/rules` | Create guest (VM or container) firewall rule |
 | PUT | `/clusters/:id/vms/:vm_id/firewall/rules/:pos` | Update guest (VM or container) firewall rule |
@@ -1683,7 +1685,9 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 A firewall rule create's or update's audit row records the rule it sent, with
 `comment_set` (whether the rule has a comment) in place of the comment's text.
 
-A rule `PUT` changes only the fields it carries. A field left out is unchanged (`enable` included: omitting it no longer disables the rule), and `source`, `dest`, `sport`, `dport`, `proto`, `macro`, `log`, `iface` or `comment` sent as an empty string is cleared. `type` and `action` cannot be cleared. An alias `PUT` likewise keeps an omitted `cidr` or `comment` (so a rename needs no `cidr`; Nexara reads the alias first so this holds on every Proxmox version) and clears a `comment` sent as an empty string. It takes an optional `digest`; without one, the digest of the alias list read just before the write is used, and a change in between answers `409 conflict`.
+A rule's `type` is `in`, `out`, `forward` (Proxmox VE 8.3 and later; not in a guest's rules) or `group`, and `icmp-type` narrows an `icmp`, `icmpv6` or `ipv6-icmp` rule to one message type. A rule listing also returns `icmp-type`, `ipversion` and, for a rule Proxmox could not parse, `errors` (each field's message); Proxmox skips such a rule.
+
+A rule `PUT` changes only the fields it carries. A field left out is unchanged (`enable` included: omitting it no longer disables the rule), and `source`, `dest`, `sport`, `dport`, `proto`, `macro`, `log`, `iface`, `icmp-type` or `comment` sent as an empty string is cleared. `type` and `action` cannot be cleared. An alias `PUT` likewise keeps an omitted `cidr` or `comment` (so a rename needs no `cidr`; Nexara reads the alias first so this holds on every Proxmox version) and clears a `comment` sent as an empty string. It takes an optional `digest`; without one, the digest of the alias list read just before the write is used, and a change in between answers `409 conflict`.
 
 Rules are addressed by position, so every rule listing returns a `digest` on each rule — one value for the whole list. Send it back as `digest` — in a rule `PUT`'s body, or in a rule `DELETE`'s query string — and the write is refused with `409 conflict` if the list has changed since it was read, instead of changing whichever rule now sits at that position. Omitted or empty, the write is unconditional.
 

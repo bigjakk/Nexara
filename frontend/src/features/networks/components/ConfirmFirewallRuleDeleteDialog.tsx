@@ -13,6 +13,7 @@ function ruleSummary(rule: FirewallRule): string {
   parts.push(`dest ${rule.dest || "any"}`);
   if (rule.sport) parts.push(`sport ${rule.sport}`);
   if (rule.dport) parts.push(`dport ${rule.dport}`);
+  if (rule["icmp-type"]) parts.push(`icmp-type ${rule["icmp-type"]}`);
   if (rule.iface) parts.push(`iface ${rule.iface}`);
   if (rule.log) parts.push(`log ${rule.log}`);
   if (!rule.enable) parts.push("disabled");
@@ -22,13 +23,14 @@ function ruleSummary(rule: FirewallRule): string {
 
 /** Every field of the two rules is the same — including ones the summary
  *  leaves out, and the list digest, so a list that changed anywhere counts:
- *  Proxmox would refuse that delete anyway. */
+ *  Proxmox would refuse that delete anyway. `errors` is an object, compared
+ *  by value: a refetch hands back a new one for the same rule. */
 function sameRule(a: FirewallRule, b: FirewallRule): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) {
-    if (a[k as keyof FirewallRule] !== b[k as keyof FirewallRule]) {
-      return false;
-    }
+    const x = a[k as keyof FirewallRule];
+    const y = b[k as keyof FirewallRule];
+    if (x !== y && JSON.stringify(x) !== JSON.stringify(y)) return false;
   }
   return true;
 }

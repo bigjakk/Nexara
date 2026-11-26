@@ -71,6 +71,12 @@ export interface FirewallRule {
   macro?: string;
   log?: string;
   iface?: string;
+  "icmp-type"?: string;
+  /** 4 or 6, derived by Proxmox from the addresses. */
+  ipversion?: number;
+  /** Each field Proxmox could not parse, with its message. Proxmox skips
+   *  such a rule whatever its enable says. */
+  errors?: Record<string, string>;
   /** Digest of the WHOLE list this rule was read from — the same on every
    *  rule of one listing. Sent back with an update or delete of the rule so
    *  Proxmox refuses it if the list changed since (firewall-rule-digest.ts). */
@@ -90,6 +96,24 @@ export interface FirewallRuleRequest {
   macro?: string;
   log?: string;
   iface?: string;
+  "icmp-type"?: string;
+}
+
+/** An alias or IP set a rule may name (GET …/firewall/refs). */
+export interface FirewallRef {
+  /** alias or ipset. */
+  type: string;
+  name: string;
+  ref: string;
+  /** dc, guest or sdn. */
+  scope: string;
+  comment?: string;
+}
+
+/** A rule macro (GET …/firewall/macros). */
+export interface FirewallMacro {
+  macro: string;
+  descr: string;
 }
 
 export interface FirewallOptions {

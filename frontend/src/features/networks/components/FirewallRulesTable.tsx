@@ -10,12 +10,15 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/page/Panel";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import {
   useClusterFirewallRules,
   useDeleteClusterFirewallRule,
 } from "../api/network-queries";
-import { CreateFirewallRuleDialog } from "./CreateFirewallRuleDialog";
+import {
+  FirewallRuleDialog,
+  type RuleDialogState,
+} from "./FirewallRuleDialog";
 import { ConfirmFirewallRuleDeleteDialog } from "./ConfirmFirewallRuleDeleteDialog";
 import type { FirewallRule } from "../types/network";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
@@ -32,6 +35,7 @@ export function FirewallRulesTable({ clusterId }: FirewallRulesTableProps) {
   const rules = rulesQuery.data;
   const deleteRule = useDeleteClusterFirewallRule(clusterId);
   const [pendingDelete, setPendingDelete] = useState<FirewallRule | null>(null);
+  const [editor, setEditor] = useState<RuleDialogState | null>(null);
   // A rule's create route takes manage:network on the cluster, its delete
   // delete:network.
   const { canManage, canDelete } = usePermissions();
@@ -57,7 +61,26 @@ export function FirewallRulesTable({ clusterId }: FirewallRulesTableProps) {
         }
         actions={
           canAdd ? (
-            <CreateFirewallRuleDialog clusterId={clusterId} />
+            <>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditor({ mode: "create" });
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                {t("firewallRuleDialog.addRule")}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setEditor({ mode: "create", group: true });
+                }}
+              >
+                {t("firewallRuleDialog.insertGroup")}
+              </Button>
+            </>
           ) : undefined
         }
       >
@@ -150,6 +173,14 @@ export function FirewallRulesTable({ clusterId }: FirewallRulesTableProps) {
           </Table>
         )}
       </Panel>
+
+      <FirewallRuleDialog
+        target={{ ruleSet: "cluster", clusterId, id: "" }}
+        state={editor}
+        onClose={() => {
+          setEditor(null);
+        }}
+      />
 
       <ConfirmFirewallRuleDeleteDialog
         target={pendingDelete}
