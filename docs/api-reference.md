@@ -1323,6 +1323,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | PUT | `/clusters/:id/containers/:ct_id/config` | Update container config |
 | POST | `/clusters/:id/containers/:ct_id/disks/resize` | Resize a container disk |
 | POST | `/clusters/:id/containers/:ct_id/volumes/move` | Move a volume |
+| GET | `/clusters/:id/containers/:ct_id/interfaces` | The live addresses of a running container's interfaces, DHCP and SLAAC ones included, as Proxmox reads them inside it: `name`, `hardware-address` and `ip-addresses` (`ip-address`, `ip-address-type` `ipv4` or `ipv6`, `prefix`), as for a VM's guest agent. An empty list for a stopped container. Proxmox VE 8.1 or later: an older node has no such route, and this answers `502` with Proxmox's message. Before pve-container 5.2.0 (Proxmox VE 8.1 and early 8.2) Proxmox answers it on the node Nexara connects to, so a container on another node lists none |
 
 ### Guest Snapshots (central inventory)
 

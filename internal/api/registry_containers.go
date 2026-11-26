@@ -326,6 +326,21 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		}),
 		Handler: h.MoveVolume,
 	})
+
+	// ── Network ───────────────────────────────────────────────────────
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   containerScope + "/:ct_id/interfaces",
+		Description: "Read the live addresses of a running container's interfaces (DHCP and SLAAC ones " +
+			"included), as Proxmox reads them inside it, and an empty list for a stopped one. Proxmox VE " +
+			"8.1 or later: an older node has no such route, and this answers 502 with Proxmox's message. " +
+			"Before pve-container 5.2.0 (Proxmox VE 8.1 and early 8.2) Proxmox answers it on the node " +
+			"Nexara connects to, so a container on another node lists none.",
+		Group:       "Containers",
+		Permissions: clusterCheck("view", "container"),
+		Parameters:  ctParams(nil),
+		Handler:     h.GetContainerInterfaces,
+	})
 }
 
 // createCTParams is the body of POST /clusters/:cluster_id/containers.

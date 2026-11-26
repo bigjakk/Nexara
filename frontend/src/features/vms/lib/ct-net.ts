@@ -1,4 +1,5 @@
 import { parseKVString, buildKVString, pveBoolean } from "./vm-config-parsers";
+import type { GuestNetworkInterface } from "../api/vm-queries";
 
 /**
  * An LXC network interface as the Resources form edits it.
@@ -129,4 +130,33 @@ export function buildCTNet(n: CTNetEdit): string {
   for (const [key, value] of n.extra) if (!out.has(key)) out.set(key, value);
 
   return buildKVString(out);
+}
+
+/** One live address of a NIC, "192.0.2.10/24", and whether it is not the configured one. */
+export interface LiveAddress {
+  cidr: string;
+  dynamic: boolean;
+}
+
+/**
+ * The addresses a running container's NIC has, as Proxmox's Network tab
+ * finds them (lxc/Network.js): on the interface with the NIC's MAC. One that
+ * is not the configured ip or ip6 is dynamic: from DHCP or SLAAC, or set
+ * inside the container. undefined when no interface has the NIC's MAC.
+ */
+export function liveAddresses(
+  nic: CTNetEdit,
+  interfaces: readonly GuestNetworkInterface[] | undefined,
+): LiveAddress[] | undefined {
+  const mac = nic.hwaddr.toLowerCase();
+  const iface =
+    mac === ""
+      ? undefined
+      : interfaces?.find((i) => i["hardware-address"].toLowerCase() === mac);
+  if (iface === undefined) return undefined;
+  return (iface["ip-addresses"] ?? []).map((address) => {
+    const cidr = `${address["ip-address"]}/${String(address.prefix)}`;
+    const configured = address["ip-address-type"] === "ipv6" ? nic.ip6 : nic.ip;
+    return { cidr, dynamic: cidr !== configured };
+  });
 }

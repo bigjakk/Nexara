@@ -84,7 +84,14 @@ import {
   NewMountFields,
   RemoveMountButton,
 } from "./ContainerMountPointFields";
-import { parseCTNet, buildCTNet, emptyCTNet } from "../lib/ct-net";
+import {
+  parseCTNet,
+  buildCTNet,
+  emptyCTNet,
+  liveAddresses,
+  type LiveAddress,
+} from "../lib/ct-net";
+import { useContainerInterfaces } from "../api/container-interfaces-queries";
 import type { CTNetEdit } from "../lib/ct-net";
 import { parseFeatures, buildFeatures } from "../lib/ct-features";
 import type { CTFeatures } from "../lib/ct-features";
@@ -766,8 +773,18 @@ function MountPointRow({
 // NIC rows
 // ---------------------------------------------------------------------------
 
-/** A NIC in a few words, as its row reads while the fields are closed. */
-function NICSummary({ nic }: { nic: CTNetEdit }) {
+/**
+ * A NIC in a few words, as its row reads while the fields are closed. While
+ * the container runs, `live` holds the addresses it has, in place of the
+ * configured ones, as Proxmox's Network tab shows them.
+ */
+function NICSummary({
+  nic,
+  live,
+}: {
+  nic: CTNetEdit;
+  live?: LiveAddress[] | undefined;
+}) {
   const { t } = useTranslation("vms");
   return (
     <>
@@ -777,12 +794,19 @@ function NICSummary({ nic }: { nic: CTNetEdit }) {
           ? t("containerResourcesPanel.onBridge", { bridge: nic.bridge })
           : t("containerResourcesPanel.noBridge")}
       </span>
-      {nic.ip && (
+      {live?.map(({ cidr, dynamic }) => (
+        <span key={cidr} className="break-all font-mono">
+          {dynamic
+            ? t("containerResourcesPanel.addressDynamic", { address: cidr })
+            : cidr}
+        </span>
+      ))}
+      {live === undefined && nic.ip && (
         <span>
           {nic.ip === "dhcp" ? t("containerResourcesPanel.dhcp") : nic.ip}
         </span>
       )}
-      {nic.ip6 && (
+      {live === undefined && nic.ip6 && (
         <span>{t("containerResourcesPanel.iPv6Ip6", { ip6: nic.ip6 })}</span>
       )}
       {nic.tag && (
@@ -1093,6 +1117,11 @@ function ContainerResourcesPanelBody({
   // moment it checks.
   const configKey = containerConfigKey(clusterId, ctId);
   const { data: bridges } = useNodeBridges(clusterId, nodeName);
+  const interfaces = useContainerInterfaces(
+    clusterId,
+    ctId,
+    ctStatus.toLowerCase() === "running",
+  );
   const { data: storageList } = useClusterStorage(clusterId);
   const { data: nodes } = useClusterNodes(clusterId);
   // Where a container volume may go, for Move and Add mount point: a store
@@ -2286,6 +2315,13 @@ function ContainerResourcesPanelBody({
                 {t("containerResourcesPanel.noNetworkInterfacesConfigured")}
               </p>
             )}
+            {isRunning && interfaces.isError && (
+              <p className="border-t px-[18px] py-3 text-[12.5px] text-destructive">
+                {t("containerResourcesPanel.couldNotReadTheAddresses", {
+                  message: interfaces.error.message,
+                })}
+              </p>
+            )}
             <DeviceList>
               {Array.from(nics.entries())
                 .sort(([a], [b]) => a.localeCompare(b))
@@ -2347,7 +2383,14 @@ function ContainerResourcesPanelBody({
                       }
                       summary={
                         <>
-                          <NICSummary nic={nic} />
+                          <NICSummary
+                            nic={nic}
+                            live={
+                              isRunning
+                                ? liveAddresses(nic, interfaces.data)
+                                : undefined
+                            }
+                          />
                           {macPending && (
                             <span>
                               {t(

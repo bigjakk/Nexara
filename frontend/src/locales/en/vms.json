@@ -470,7 +470,9 @@
     "mountPointId": "Mount point ID",
     "storage": "Storage",
     "diskSizeGiB": "Disk size (GiB)",
-    "diskSizeRefused": "Enter a size from 0.001 to 131072 GiB."
+    "diskSizeRefused": "Enter a size from 0.001 to 131072 GiB.",
+    "addressDynamic": "{{address}} (dynamic)",
+    "couldNotReadTheAddresses": "Could not read the addresses: {{message}}"
   },
   "vmConfigConstants": {
     "linux26": "Linux 2.6+",

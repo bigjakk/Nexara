@@ -6,6 +6,7 @@ import { renderWithProviders } from "@/test/test-utils";
 import { fill } from "@/test/user";
 import { makeStorage } from "@/test/storage.fixtures";
 import type { StorageResponse } from "@/types/api";
+import type { GuestNetworkInterface } from "../api/vm-queries";
 import { ContainerResourcesPanel } from "./ContainerResourcesPanel";
 import { grantPermissions } from "@/test/permissions";
 
@@ -15,6 +16,12 @@ interface PanelState {
   /** What the mutation reports the last Save failed with. */
   saveError: Error | null;
   storage: StorageResponse[];
+  /** What useContainerInterfaces answers. */
+  interfaces: {
+    data: GuestNetworkInterface[] | undefined;
+    isError: boolean;
+    error: Error | null;
+  };
 }
 
 const state = vi.hoisted<PanelState>(() => ({
@@ -22,6 +29,7 @@ const state = vi.hoisted<PanelState>(() => ({
   saved: undefined,
   saveError: null,
   storage: [],
+  interfaces: { data: undefined, isError: false, error: null },
 }));
 
 vi.mock("../api/vm-queries", async (importOriginal) => {
@@ -50,6 +58,10 @@ vi.mock("../api/vm-queries", async (importOriginal) => {
     }),
   };
 });
+
+vi.mock("../api/container-interfaces-queries", () => ({
+  useContainerInterfaces: () => state.interfaces,
+}));
 
 vi.mock("@/features/clusters/api/cluster-queries", async (importOriginal) => {
   const actual =
@@ -83,6 +95,7 @@ beforeEach(() => {
   grantPermissions("manage:container", "execute:container");
   state.saveError = null;
   state.storage = [];
+  state.interfaces = { data: undefined, isError: false, error: null };
 });
 
 // A Viewer got every field, Add network interface, Resize and Save, each
@@ -275,6 +288,44 @@ describe("ContainerResourcesPanel mount points", () => {
         screen.getByRole("checkbox", { name: "Read-only" }),
       ).toBeDisabled();
     }
+  });
+});
+
+describe("ContainerResourcesPanel live addresses", () => {
+  const eth0: GuestNetworkInterface = {
+    name: "eth0",
+    "hardware-address": "02:00:00:00:00:01",
+    "ip-addresses": [
+      { "ip-address": "192.0.2.10", "ip-address-type": "ipv4", prefix: 24 },
+      { "ip-address": "2001:db8::10", "ip-address-type": "ipv6", prefix: 64 },
+    ],
+  };
+
+  // Matched to its NIC by MAC, as Proxmox's Network tab does: the configured
+  // address as it is, any other (DHCP, SLAAC) marked dynamic.
+  it.each([
+    [
+      "lists the addresses a running NIC has",
+      { data: [eth0], isError: false, error: null },
+      ["192.0.2.10/24", "2001:db8::10/64 (dynamic)"],
+    ],
+    [
+      "says why it could not read them",
+      { data: undefined, isError: true, error: new Error("not implemented") },
+      ["Could not read the addresses: not implemented"],
+    ],
+  ])("%s", (_name, interfaces, texts) => {
+    state.interfaces = interfaces;
+    state.config = {
+      hostname: "linux01",
+      memory: 1024,
+      rootfs: "store01:vm-9991-disk-0,size=8G",
+      net0: "name=eth0,bridge=vmbr0,hwaddr=02:00:00:00:00:01,ip=192.0.2.10/24,ip6=auto,type=veth",
+    };
+    renderWithProviders(
+      <ContainerResourcesPanel {...defaultProps} ctStatus="running" />,
+    );
+    for (const text of texts) expect(screen.getByText(text)).toBeVisible();
   });
 });
 
