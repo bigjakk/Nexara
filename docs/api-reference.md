@@ -1343,7 +1343,7 @@ row: QEMU rows require `view:vm` on the row's cluster, LXC rows
 | GET | `/clusters/:id/storage` | List storage in a cluster |
 | POST | `/clusters/:id/storage` | Create storage. With `pbs_server_id`, a pbs storage connects with that registered PBS server's address, port, fingerprint and token. The server must be attached to this cluster, whose API URL must be the one it had when the server's token was entered, and the caller needs `manage:pbs` on the server too |
 | GET | `/clusters/:id/storage/:sid/config` | Get storage configuration |
-| PUT | `/clusters/:id/storage/:sid` | Update storage |
+| PUT | `/clusters/:id/storage/:sid` | Update storage. `delete` clears settings; `digest` (from `GET .../config`) makes Proxmox refuse the write with a 409 when the configuration changed since |
 | DELETE | `/clusters/:id/storage/:sid` | Delete storage |
 | GET | `/clusters/:id/storage/:sid/content` | List storage content |
 | POST | `/clusters/:id/storage/:sid/upload` | Upload a file |

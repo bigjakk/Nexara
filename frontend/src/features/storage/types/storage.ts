@@ -113,6 +113,8 @@ export interface UpdateStorageRequest {
    * also sets.
    */
   delete?: string;
+  /** The digest of the read the change was made from; a stale one is a 409. */
+  digest?: string;
 }
 
 /** Response to a storage create or update. */
@@ -200,6 +202,7 @@ export interface StorageFieldDef {
    * Set at creation only. Proxmox marks the backend-identifying options of some
    * plugins `fixed => 1` and rejects a PUT that carries them, so the edit form
    * shows them read-only rather than offering an edit that cannot succeed.
+   * Add still offers them.
    */
   fixed?: boolean;
 }
@@ -289,6 +292,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Directory path",
       required: true,
       placeholder: "/mnt/storage",
+      fixed: true,
     },
     { key: "mkdir", label: "Create directory", type: "checkbox" },
     { key: "is_mountpoint", label: "Is mountpoint", type: "checkbox" },
@@ -311,6 +315,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Directory path",
       required: true,
       placeholder: "/mnt/btrfs",
+      fixed: true,
     },
     { key: "mkdir", label: "Create directory", type: "checkbox" },
   ],
@@ -320,12 +325,14 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Server",
       required: true,
       placeholder: "192.168.1.100",
+      fixed: true,
     },
     {
       key: "export",
       label: "Export path",
       required: true,
       placeholder: "/export/share",
+      fixed: true,
     },
     { key: "options", label: "NFS options", placeholder: "vers=4.2" },
     {
@@ -347,12 +354,14 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Server",
       required: true,
       placeholder: "192.168.1.100",
+      fixed: true,
     },
     {
       key: "share",
       label: "Share name",
       required: true,
       placeholder: "backups",
+      fixed: true,
     },
     { key: "username", label: "Username", placeholder: "admin" },
     { key: "password", label: "Password", type: "password" },
@@ -377,8 +386,9 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Volume group",
       required: true,
       placeholder: "pve",
+      fixed: true,
     },
-    { key: "base", label: "Base volume" },
+    { key: "base", label: "Base volume", fixed: true },
     { key: "saferemove", label: "Safe remove", type: "checkbox" },
   ],
   lvmthin: [
@@ -387,12 +397,14 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Volume group",
       required: true,
       placeholder: "pve",
+      fixed: true,
     },
     {
       key: "thinpool",
       label: "Thin pool",
       required: true,
       placeholder: "data",
+      fixed: true,
     },
   ],
   zfspool: [
@@ -401,6 +413,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "ZFS pool",
       required: true,
       placeholder: "rpool/data",
+      fixed: true,
     },
     { key: "blocksize", label: "Block size", placeholder: "8k" },
     { key: "sparse", label: "Sparse volumes", type: "checkbox" },
@@ -460,7 +473,12 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Monitor hosts",
       placeholder: "10.0.0.1,10.0.0.2",
     },
-    { key: "path", label: "Mount path", placeholder: "/" },
+    {
+      key: "path",
+      label: "Mount point",
+      placeholder: "/mnt/pve/<ID>",
+      fixed: true,
+    },
     { key: "username", label: "Ceph user", placeholder: "admin" },
     { key: "fuse", label: "Use FUSE", type: "checkbox" },
     { key: "subdir", label: "Subdirectory" },
@@ -493,6 +511,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Server",
       required: true,
       placeholder: "pbs.example.com",
+      fixed: true,
     },
     { key: "port", label: "Port", type: "number", placeholder: "8007" },
     {
@@ -500,6 +519,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       label: "Datastore",
       required: true,
       placeholder: "main",
+      fixed: true,
     },
     {
       key: "namespace",

@@ -570,6 +570,13 @@ func mayHoldSecret(key string) bool {
 func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
 	cfg.Password = ""
 	cfg.Keyring = ""
+	// Only a pbs storage has a key of its own on this read; a plugin that reuses
+	// the name must not hand one out.
+	if cfg.Type != "pbs" {
+		cfg.EncryptionKey = ""
+		cfg.MasterPubkey = ""
+		cfg.FingerprintPBS = ""
+	}
 	// Only a type the forms have no field map for gets its other keys; the
 	// modelled types' responses stay as they were.
 	var other map[string]string
@@ -821,6 +828,8 @@ func (h *StorageHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	})
 }
 
+const storageStaleMessage = "The storage configuration changed since it was read, so nothing was saved."
+
 // Update handles PUT /api/v1/clusters/:cluster_id/storage/:storage_id.
 func (h *StorageHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	pool, pxClient, err := h.resolveStorage(c, p)
@@ -838,10 +847,16 @@ func (h *StorageHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	// is Proxmox's call; proxmox.UpdateStorage forwards any of them.
 	deleteOptions := proxmox.SplitStorageDeleteList(p.String("delete"))
 
+	// The digest of the read the form came from. A stale one is Proxmox's own
+	// refusal, which becomes a 409 the dialog can offer a reload for.
+	if digest, ok := p.OptString("digest"); ok && digest != "" {
+		form.Set("digest", digest)
+	}
+
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectStorage(pool.Storage))
 	result, err := pxClient.UpdateStorage(c.Context(), pool.Storage, form, deleteOptions)
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapProxmoxDieError(fiber.StatusConflict, storageStaleMessage, staleDigestPhrases, err)
 	}
 
 	sent := auditSentOf(form)

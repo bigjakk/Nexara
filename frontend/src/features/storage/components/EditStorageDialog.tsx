@@ -21,6 +21,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useStorageConfig, useUpdateStorage } from "../api/storage-queries";
+import { ApiClientError } from "@/lib/api-client";
+import { storageEditRequest } from "../lib/storage-edit";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
   CephSecretField,
@@ -88,12 +90,10 @@ const SHOWN_ELSEWHERE = new Set([
   "digest",
   "other",
 ]);
-const CREDENTIALISH =
-  /pass|secret|token|key|credential|psk|ticket|salt|auth|cert|fingerprint/i;
 
 function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
-  // Every setting that carries a value, modelled or not. Credential-looking names stay
-  // out as on the server (password, keyring and encryption-key among them).
+  // Every setting that carries a value, modelled or not. The server leaves out the
+  // credential-looking ones (password, keyring and the keys among them).
   const rows = Object.entries({
     ...(config as unknown as Record<string, unknown>),
     ...config.other,
@@ -101,7 +101,6 @@ function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
     .filter(
       ([k, v]) =>
         !SHOWN_ELSEWHERE.has(k) &&
-        (k === "skip-cert-verification" || !CREDENTIALISH.test(k)) &&
         (typeof v === "string" || typeof v === "number") &&
         v !== "" &&
         v !== 0,
@@ -152,6 +151,10 @@ export function EditStorageDialog({
   const [cephSecret, setCephSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
+  // The read the form was filled from. Save diffs against it, and sends its
+  // digest, however often the query has refetched since.
+  const [opened, setOpened] = useState<StorageConfigResponse | null>(null);
+  const [stale, setStale] = useState(false);
 
   const configQuery = useStorageConfig(
     open ? clusterId : "",
@@ -180,6 +183,10 @@ export function EditStorageDialog({
   const cephSecretDef = CEPH_SECRET_FIELD[sType];
   const showCephSecret =
     cephSecretDef !== undefined && (params["monhost"] ?? "").trim() !== "";
+  const clearsMonhost =
+    cephSecretDef !== undefined &&
+    (initialParams["monhost"] ?? "") !== "" &&
+    (params["monhost"] ?? "").trim() === "";
   // A storage that loaded without monitors is the cluster's own Ceph, whose
   // credential Proxmox derived from the local admin keyring when it was
   // added. Pointing it at another cluster needs that cluster's credential, so
@@ -189,7 +196,9 @@ export function EditStorageDialog({
 
   // Initialize form from config when loaded
   useEffect(() => {
-    if (configQuery.data && !initialized) {
+    // Wait for the fresh read: a copy kept from the last open carries a
+    // digest that any other storage write has since made stale.
+    if (configQuery.data && !configQuery.isFetching && !initialized) {
       const cfg = configQuery.data;
       const p: Record<string, string> = {};
       for (const field of typeFields) {
@@ -198,6 +207,7 @@ export function EditStorageDialog({
       }
       setParams(p);
       setInitialParams(p);
+      setOpened(cfg);
 
       // Parse content types
       const content = cfg.content ?? "";
@@ -223,7 +233,7 @@ export function EditStorageDialog({
       setCephSecret("");
       setInitialized(true);
     }
-  }, [configQuery.data, initialized, typeFields]);
+  }, [configQuery.data, configQuery.isFetching, initialized, typeFields]);
 
   const hasChanges = useMemo(() => {
     if (!configQuery.data) return false;
@@ -237,6 +247,8 @@ export function EditStorageDialog({
   function closeEditor() {
     setOpen(false);
     setInitialized(false);
+    setOpened(null);
+    setStale(false);
     setError(null);
     setEncryption(initialPBSEncryption(false));
     setCephSecret("");
@@ -259,28 +271,30 @@ export function EditStorageDialog({
     });
   }
 
+  // Reads the storage again and starts the form over from it.
+  function reload() {
+    setStale(false);
+    setError(null);
+    void configQuery.refetch().then(() => {
+      setInitialized(false);
+      setOpened(null);
+    });
+  }
+
   function handleSubmit() {
-    const cfg = configQuery.data;
+    const cfg = opened;
     if (!cfg) return;
     setError(null);
 
-    const submitParams: Record<string, string> = {};
-
-    // Only include type-specific fields whose value changed from the loaded
-    // config. Proxmox's PUT /storage/{id} schema rejects backend-identifying
-    // fields like NFS `export` even when echoed back unchanged — sending them
-    // would fail validation, so only forward what the user actually edited.
-    for (const field of typeFields) {
-      if (field.fixed) continue;
-      const v = params[field.key];
-      if (
-        v !== undefined &&
-        v !== "" &&
-        v !== (initialParams[field.key] ?? "")
-      ) {
-        submitParams[field.key] = v;
-      }
-    }
+    // Only type-specific fields whose value changed from the read the form
+    // came from go out, and a cleared one goes in `delete`. Proxmox's PUT
+    // /storage/{id} schema rejects backend-identifying fields like NFS
+    // `export` even when echoed back unchanged (the fixed ones are skipped).
+    const edit = storageEditRequest(initialParams, params, typeFields);
+    const submitParams: Record<string, string> = edit.params;
+    // Params Proxmox only clears via its `delete` list — an empty value is
+    // dropped by the API layer, so "no nodes" has to be asked for explicitly.
+    const deleteKeys: string[] = [...edit.delete];
 
     const currentContent = cfg.content ?? "";
     if (!known) {
@@ -295,10 +309,6 @@ export function EditStorageDialog({
         submitParams["content"] = newContent;
       }
     }
-
-    // Params Proxmox only clears via its `delete` list — an empty value is
-    // dropped by the API layer, so "no nodes" has to be asked for explicitly.
-    const deleteKeys: string[] = [];
 
     const newNodes = nodes.trim();
     const currentNodes = cfg.nodes ?? "";
@@ -347,6 +357,7 @@ export function EditStorageDialog({
         data: {
           params: submitParams,
           ...(deleteKeys.length > 0 ? { delete: deleteKeys.join(",") } : {}),
+          ...(cfg.digest !== undefined ? { digest: cfg.digest } : {}),
         },
       }),
       {
@@ -360,6 +371,10 @@ export function EditStorageDialog({
           closeEditor();
         },
         onError: (err) => {
+          if (err instanceof ApiClientError && err.status === 409) {
+            setStale(true);
+            return;
+          }
           setError(
             err instanceof Error ? err.message : "Failed to update storage",
           );
@@ -538,6 +553,13 @@ export function EditStorageDialog({
                 </div>
               ))}
 
+              {clearsMonhost && (
+                <p className="text-xs text-muted-foreground">
+                  Without monitor hosts the storage uses this cluster&apos;s own
+                  Ceph.
+                </p>
+              )}
+
               {/* A secret is never read back, so there is nothing to show. */}
               {cephSecretDef && showCephSecret && !readOnly && (
                 <CephSecretField
@@ -653,6 +675,19 @@ export function EditStorageDialog({
               </div>
             </fieldset>
 
+            {stale && (
+              <p className="text-sm text-destructive">
+                The storage configuration changed since this opened.{" "}
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0"
+                  onClick={reload}
+                >
+                  Reload
+                </Button>
+              </p>
+            )}
             {error && <p className="text-sm text-destructive">{error}</p>}
 
             <div className="flex justify-end gap-2 pt-2">

@@ -181,6 +181,8 @@ export function useStorageConfig(clusterId: string, storageId: string) {
         apiPath`/api/v1/clusters/${clusterId}/storage/${storageId}/config`,
       ),
     enabled: clusterId.length > 0 && storageId.length > 0,
+    // The dialog pins the digest of what it read, so it reads fresh each open.
+    staleTime: 0,
   });
 }
 

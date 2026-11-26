@@ -1008,9 +1008,11 @@ ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
   written to a **Namespace** do not show in Backup, coverage or restore. Until you type
   an ID, it follows the datastore: coverage ties a PBS storage to its datastore by ID.
 
-**Edit**, on a store's page, cannot change the ID, the Type or an iSCSI portal or target. It sends only
-fields you changed to a non-empty value, so blanking a text field does nothing, and
-Proxmox refuses changes to some backend fields such as an NFS export.
+**Edit**, on a store's page, cannot change the ID, the Type or the settings that identify the backend
+(path, server, export, share, volume group, base volume, thin pool, ZFS pool, datastore, iSCSI portal and
+target), which show read-only. It sends only fields you changed. Blanking an optional field, or putting a
+select back to Default, clears the setting in Proxmox; a blank password keeps the stored one. If the storage
+was changed by someone else after you opened the dialog, Save is refused and **Reload** reads it again.
 A storage type Nexara has no form for (such as NVMe over Fabrics, or a plugin) opens read-only, except Nodes and Enable.
 
 **Delete**, under **More actions** (**⋯**) on the store's page (`delete:storage`), asks you to type the name. It removes the definition for

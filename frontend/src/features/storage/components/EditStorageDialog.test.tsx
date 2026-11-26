@@ -740,6 +740,75 @@ describe("EditStorageDialog — iSCSI content", () => {
   });
 });
 
+describe("EditStorageDialog — digest", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedList.mockResolvedValue([]);
+    mockedPut.mockResolvedValue({ status: "updated", storage: "store01" });
+  });
+
+  // The digest belongs to the read the form came from: a refetch while the
+  // dialog is open must not swap it for a newer one.
+  it("sends the digest it opened with, even after a refetch", async () => {
+    const { user, queryClient } = await openEditor(
+      { storage: "store01", type: "dir", path: "/srv/store01", digest: "d1" },
+      "dir",
+    );
+    mockedGet.mockResolvedValue({
+      storage: "store01",
+      type: "dir",
+      path: "/srv/store01",
+      digest: "d2",
+    });
+    await act(() => queryClient.refetchQueries());
+    await user.click(screen.getByRole("checkbox", { name: "Enable" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(sentBody()).toEqual({ params: { disable: "1" }, digest: "d1" });
+    });
+  });
+  it("sends the digest of a fresh read, not the previous open's cached one", async () => {
+    const dir = { storage: "store01", type: "dir", path: "/srv/store01" };
+    const { user, queryClient } = await openEditor(
+      { ...dir, digest: "d1" },
+      "dir",
+    );
+    // Keep the closed dialog's read, as the app's default cache time does.
+    const read = queryClient
+      .getQueryCache()
+      .find({ queryKey: ["clusters", "c1", "storage", "s1", "config"] });
+    read?.setOptions({ ...read.options, gcTime: 60_000 });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    mockedGet.mockResolvedValue({ ...dir, digest: "d2" });
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await screen.findByRole("button", { name: "Save changes" });
+    await user.click(screen.getByRole("checkbox", { name: "Enable" }));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(sentBody()).toMatchObject({ digest: "d2" });
+    });
+  });
+
+  it("sends delete=options when an NFS store's options are blanked", async () => {
+    const { user } = await openEditor(
+      {
+        storage: "store01",
+        type: "nfs",
+        server: "192.0.2.10",
+        export: "/export/backups",
+        options: "vers=4",
+      },
+      "nfs",
+    );
+    await user.clear(screen.getByLabelText("NFS options"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalled();
+    });
+    expect(sentBody()).toMatchObject({ delete: "options" });
+  });
+});
+
 describe("EditStorageDialog — a type without a form", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -753,7 +822,6 @@ describe("EditStorageDialog — a type without a form", () => {
         type: "esxi",
         server: "192.0.2.20",
         username: "alice@pve",
-        password: "not-a-real-password",
         other: { "skip-cert-verification": "1" },
       },
       "esxi",

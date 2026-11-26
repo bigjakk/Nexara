@@ -372,6 +372,10 @@ func updateStorageParams() apischema.Properties {
 				"fixes. encryption-key removes a pbs pool's client encryption key, so its backups from then "+
 				"on are not encrypted — and the ones already made can only be restored with a copy of the "+
 				"removed key. Clearing a setting params also sets is refused. Omitted or empty clears nothing."),
+		"digest": optString(64, "<string>",
+			"The digest of the storage configuration the change was made from (GET .../config). Proxmox "+
+				"refuses the write with a 409 when the configuration changed since, so a dialog opened "+
+				"before another edit cannot overwrite it. Omitted writes without the check."),
 	}
 }
 

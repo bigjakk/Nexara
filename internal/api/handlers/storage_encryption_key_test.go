@@ -61,6 +61,9 @@ var (
 	storageKeyRefused = storageKeyFile(storageKeyCanary + "-refused")
 )
 
+// storageStaleDigest is a digest the stand-in Proxmox treats as out of date.
+const storageStaleDigest = "0000stale"
+
 // storageKeyCall is one request the stand-in Proxmox received, with the
 // answer it gave.
 type storageKeyCall struct {
@@ -104,7 +107,11 @@ func (p *storageKeyProxmox) serve(w http.ResponseWriter, r *http.Request) {
 
 	status := http.StatusOK
 	var answer string
-	if key := form.Get("encryption-key"); key == storageKeyRefused {
+	if form.Get("digest") == storageStaleDigest {
+		// Config.pm's assert_if_modified die, verbatim.
+		status = http.StatusInternalServerError
+		answer = `{"data":null,"message":"detected modified configuration - file changed by other user? Try again.\n"}`
+	} else if key := form.Get("encryption-key"); key == storageKeyRefused {
 		// PBSPlugin's own die for a key it cannot use, verbatim. Like every
 		// refusal in its hooks it names no part of the value.
 		status = http.StatusInternalServerError
@@ -271,6 +278,7 @@ func storageUpdateMirror(t *testing.T) apischema.Properties {
 		"storage_id": {Type: apischema.String, Format: "uuid"},
 		"params":     {Type: apischema.Object, Optional: true},
 		"delete":     {Type: apischema.String, Optional: true, MaxLength: apischema.Ptr(1024)},
+		"digest":     {Type: apischema.String, Optional: true, MaxLength: apischema.Ptr(64)},
 	})
 }
 

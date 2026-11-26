@@ -63,6 +63,7 @@ func readStructs() []readStruct {
 				if !ok {
 					panic("readStructs: StorageConfig probe built the wrong type")
 				}
+				cfg.Type = "pbs" // the kept keys below are a pbs storage's; other types blank them
 				return newStorageConfigResponse(cfg)
 			},
 			stripped: []string{"password", "keyring"},
