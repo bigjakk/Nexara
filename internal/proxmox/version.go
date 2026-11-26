@@ -27,8 +27,8 @@ const (
 )
 
 // Per-node floors, at pve-manager PATCH precision, for NodeVersionAtLeast: each
-// is the first pve-manager release whose dependencies guarantee the guest
-// package that brought the parameter.
+// is the first pve-manager release whose own code, dependencies or UI bring
+// the key, as each constant's comment names.
 const (
 	// CapNodeMigrateConntrack — with-conntrack-state on a VM migration
 	// (qemu-server 9.0.10, which pve-manager 9.0's migration capabilities call
@@ -57,6 +57,10 @@ const (
 	// (libpve-guest-common-perl 5.1.3, pve-manager 8.2.4 added it to the vzdump
 	// config template the same day).
 	CapNodeBackupChangeDetection = "8.2.4"
+	// CapNodeJournalFilters — the node journal's priority, unit, identifier and
+	// kernel-only filters (pve-manager 9.2.4, "ui: node: show the system log in a
+	// structured journal view … server-side filters").
+	CapNodeJournalFilters = "9.2.4"
 )
 
 // IdentityRefusesTarget is the migration rule that needs no uid, as Proxmox's

@@ -62,6 +62,16 @@ export const PVE_FEATURES = {
   RNG_FOR_TOKENS: "8.4",
   /** A storage's snapshot-as-volume-chain (libpve-storage-perl 9.0.5, released as 9.0). */
   STORAGE_VOLUME_CHAIN: "9.0",
+  /** External metric server type opentelemetry (pve-manager 9.0.0~12). */
+  METRIC_OTEL: "9.0",
+  /** All pending updates' changelogs at once (pve-manager 9.2.31, released as 9.3). */
+  APT_UPDATE_CHANGELOGS: "9.3",
+  /** A new password has 8 characters at least (libpve-access-control 8.2.0, pve-manager 8.2.9, released as 8.3). */
+  USER_PASSWORD_MIN8: "8.3",
+  /** The machine option's vIOMMU (qemu-server 8.1.2, pve-manager 8.2.1, released as 8.2). */
+  MACHINE_VIOMMU: "8.2",
+  /** The vga option's clipboard (qemu-server 8.0.9, released as 8.1). */
+  VGA_CLIPBOARD: "8.1",
 } as const;
 
 /**
@@ -92,8 +102,8 @@ export function isNodePVEAtLeast(nodePveVersion: string, min: string): boolean {
  * /version's `release` as the cluster's pve_version, internal/collector
  * sync.go), which is too coarse for a key that arrived in 9.1.13.
  *
- * Each is the first release after the commit that added the key to
- * PVE/NodeConfig.pm in pve-manager:
+ * Each is the first pve-manager release whose own code, dependencies or UI
+ * bring the key, as each constant's comment names.
  */
 export const PVE_NODE_FEATURES = {
   /** "node: options: add config option for ballooning target": 8.3.6. */
@@ -134,6 +144,16 @@ export const PVE_NODE_FEATURES = {
   STORAGE_ON_VOLUME_REMOVE: "9.2.29",
   /** The managed multipath layer of the storage stack: 9.2.34. */
   STORAGE_MANAGED_MULTIPATH: "9.2.34",
+  /** "ui: access control: tokens: add a button to regenerate the secret": 9.1.10. */
+  TOKEN_REGENERATE: "9.1.10",
+  /** "ui: node: show the system log in a structured journal view … filters": 9.2.4. */
+  JOURNAL_FILTERS: "9.2.4",
+  /** The agent's freeze-fs (qemu-server 9.1.6 renamed it; "ui: qga: rename freeze-fs-on-backup checkbox to freeze-fs"): 9.1.7. */
+  AGENT_FREEZE_FS: "9.1.7",
+  /** The agent's sync-time-on-resume (qemu-server 9.2.19, with skip-config-check): 9.2.33, as for CapNodeMigrateSkipConfigCheck. */
+  AGENT_SYNC_TIME_ON_RESUME: "9.2.33",
+  /** "ui: qemu: tpm drive: non-raw image formats are now supported for TPM state" (qemu-server 9.0.26): 9.0.13. */
+  TPM_FORMAT: "9.0.13",
 } as const;
 
 /**
