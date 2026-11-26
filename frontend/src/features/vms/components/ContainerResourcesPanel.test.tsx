@@ -1,17 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useQuery } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/test-utils";
+import { fill } from "@/test/user";
 import { ContainerResourcesPanel } from "./ContainerResourcesPanel";
 import { grantPermissions } from "@/test/permissions";
 
 interface PanelState {
   config: Record<string, unknown>;
   saved: Record<string, unknown> | undefined;
+  /** What the mutation reports the last Save failed with. */
+  saveError: Error | null;
 }
 
-const state = vi.hoisted<PanelState>(() => ({ config: {}, saved: undefined }));
+const state = vi.hoisted<PanelState>(() => ({
+  config: {},
+  saved: undefined,
+  saveError: null,
+}));
 
 vi.mock("../api/vm-queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api/vm-queries")>();
@@ -31,8 +38,11 @@ vi.mock("../api/vm-queries", async (importOriginal) => {
         return Promise.resolve({ status: "ok" });
       },
       isPending: false,
-      isError: false,
-      error: null,
+      isError: state.saveError !== null,
+      error: state.saveError,
+      reset: () => {
+        state.saveError = null;
+      },
     }),
   };
 });
@@ -63,6 +73,7 @@ const defaultProps = {
 // The tab's edits take this; without it the tab is read-only.
 beforeEach(() => {
   grantPermissions("manage:container", "execute:container");
+  state.saveError = null;
 });
 
 // A Viewer got every field, Add network interface, Resize and Save, each
@@ -332,6 +343,40 @@ describe("ContainerResourcesPanel change tracking", () => {
     },
   );
 
+  // Proxmox refuses a write whose digest is not the file's (assert_if_modified).
+  // A Save carries the one its fields were read from; the Save after it, built
+  // on what that one sent, has none to carry rather than a stale one.
+  it("sends the digest of the config a Save was built on, and none on the next", async () => {
+    const digest = "0123456789abcdef0123456789abcdef01234567";
+    state.config = { ...state.config, digest };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    const save = screen.getByRole("button", { name: /save/i });
+
+    fill(screen.getByRole("spinbutton", { name: "Cores" }), "4");
+    await user.click(save);
+    expect(state.saved?.["fields"]).toEqual({ cores: "4", digest });
+
+    await waitFor(() => {
+      expect(save).toBeDisabled();
+    });
+    fill(screen.getByRole("spinbutton", { name: "Memory (MiB)" }), "2048");
+    await user.click(save);
+    expect(state.saved?.["fields"]).toEqual({ memory: "2048" });
+  });
+
+  it("says to reload when Proxmox refuses a Save for a changed configuration", () => {
+    state.saveError = new Error(
+      "detected modified configuration - file changed by other user? Try again.",
+    );
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    expect(
+      within(screen.getByRole("group", { name: "Changes" })).getByText(
+        /Try again\. Reload and save again\.$/,
+      ),
+    ).toBeVisible();
+  });
+
   it("keeps unmodelled NIC keys when saving an unrelated edit", async () => {
     const user = userEvent.setup();
     renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
@@ -351,5 +396,23 @@ describe("ContainerResourcesPanel change tracking", () => {
     expect(fields?.["cores"]).toBe("4");
     // Only the edited field travels — the NIC is untouched, so it is not resent.
     expect(fields).not.toHaveProperty("net0");
+  });
+
+  // Refused for a configuration that changed, a Save is built on the old copy,
+  // and nothing refetches it on a failure: Reload does.
+  it("reloads the configuration once Proxmox refuses a Save for it", async () => {
+    state.saveError = new Error(
+      "detected modified configuration - file changed by other user? Try again.",
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    state.config = { ...state.config, memory: 2048 };
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("spinbutton", { name: "Memory (MiB)" }),
+      ).toHaveValue(2048);
+    });
+    expect(screen.queryByText(/Reload and save again/)).toBeNull();
   });
 });

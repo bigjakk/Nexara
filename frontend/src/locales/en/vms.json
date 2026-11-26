@@ -411,6 +411,7 @@
     "description": "Description",
     "tags": "Tags",
     "saved": "Saved",
+    "reload": "Reload",
     "memoryIsEmptySoSave": "Memory is empty, so Save is held: enter an amount.",
     "count": {
       "core_one": "{{count}} core",
@@ -436,7 +437,8 @@
     "changesToSave": "{{changes}} to save",
     "mtu": "MTU",
     "dns": "DNS",
-    "fuse": "FUSE"
+    "fuse": "FUSE",
+    "reloadAndSaveAgain": "Reload and save again."
   },
   "vmConfigConstants": {
     "linux26": "Linux 2.6+",

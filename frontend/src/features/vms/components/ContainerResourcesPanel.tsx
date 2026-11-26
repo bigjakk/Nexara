@@ -113,20 +113,28 @@ function num(val: unknown): number {
 // until a fetch completed after the write brings Proxmox's own copy, which is
 // then shown whatever it holds: each key in the delete list gone, every other
 // field as sent. (That copy can differ from this one: Proxmox normalises some
-// values, even back to what it had, and gives a new NIC its MAC.)
+// values, even back to what it had, and gives a new NIC its MAC.) It has no
+// digest: the write changed the file, and its new digest comes with that copy,
+// so a Save built on this one is sent without a digest, not with a stale one.
 function applyConfigWrite(
   config: VMConfig,
   fields: Record<string, string>,
 ): VMConfig {
   const deleted = new Set((fields["delete"] ?? "").split(","));
   const next: VMConfig = Object.fromEntries(
-    Object.entries(config).filter(([key]) => !deleted.has(key)),
+    Object.entries(config).filter(
+      ([key]) => !deleted.has(key) && key !== "digest",
+    ),
   );
   for (const [key, value] of Object.entries(fields)) {
-    if (key !== "delete") next[key] = value;
+    if (key !== "delete" && key !== "digest") next[key] = value;
   }
   return next;
 }
+
+// Proxmox's refusal of a write whose digest no longer matches the file
+// (pve-common's assert_if_modified), as the config route passes it on.
+const STALE_DIGEST = /detected modified configuration/i;
 
 // An unused volume a Save would destroy: its config key and the volume that
 // key holds.
@@ -1341,7 +1349,11 @@ function ContainerResourcesPanelBody({
     if (confirmation.changed) {
       setConfirmation((current) => ({ ...current, changed: false }));
     }
-    const fields = changedFields;
+    // With the digest of the config the fields were read from, as Proxmox's
+    // own editors send the one they loaded: a write made since anywhere, in
+    // Proxmox too, makes Proxmox refuse this one rather than lose it.
+    const digest = str(populatedAtRender?.["digest"]);
+    const fields = digest === "" ? changedFields : { ...changedFields, digest };
     // What this Save was built from (an earlier Save's afterSave, while the
     // fetch after that one is still out), and the fetched copy under it. The
     // next afterSave is built on the first, so it keeps that Save's changes.
@@ -1385,6 +1397,19 @@ function ContainerResourcesPanelBody({
       .finally(() => {
         setSavesSettled((settled) => settled + 1);
       });
+  }
+
+  // Proxmox refused a Save because the configuration changed since it was
+  // read (STALE_DIGEST). Nothing refetches it on a failure, and a read stays
+  // fresh for minutes, so sent again it is refused again. Reload reads it
+  // again, closing the confirmation, as the populate effect waits on that.
+  const staleSave =
+    setConfigMutation.isError &&
+    STALE_DIGEST.test(setConfigMutation.error.message);
+  function reload() {
+    setConfigMutation.reset();
+    setConfirmation((current) => ({ ...current, open: false }));
+    void queryClient.invalidateQueries({ queryKey: configKey });
   }
 
   if (isLoading) {
@@ -1519,7 +1544,19 @@ function ContainerResourcesPanelBody({
           {setConfigMutation.isError && (
             <p className="text-sm text-destructive">
               {setConfigMutation.error.message}
+              {staleSave &&
+                ` ${t("containerResourcesPanel.reloadAndSaveAgain")}`}
             </p>
+          )}
+          {staleSave && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={reload}
+            >
+              {t("containerResourcesPanel.reload")}
+            </Button>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={setConfigMutation.isPending}>
@@ -2201,7 +2238,13 @@ function ContainerResourcesPanelBody({
         {setConfigMutation.isError && (
           <span className="text-destructive">
             {setConfigMutation.error.message}
+            {staleSave && ` ${t("containerResourcesPanel.reloadAndSaveAgain")}`}
           </span>
+        )}
+        {staleSave && (
+          <Button variant="outline" size="sm" className="h-7" onClick={reload}>
+            {t("containerResourcesPanel.reload")}
+          </Button>
         )}
         {saveNotice !== null && (
           <span role="status" className="text-amber-700 dark:text-amber-400">
