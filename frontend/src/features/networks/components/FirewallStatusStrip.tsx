@@ -1,9 +1,7 @@
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
-import {
-  useClusterFirewallRules,
-  useFirewallOptions,
-} from "../api/network-queries";
+import { useFirewallOptions } from "../api/network-queries";
+import { useFirewallRules } from "../api/firewall-rule-queries";
 import { useTranslation } from "react-i18next";
 
 /**
@@ -18,7 +16,11 @@ import { useTranslation } from "react-i18next";
 export function FirewallStatusStrip({ clusterId }: { clusterId: string }) {
   const { t } = useTranslation("networks");
   const opts = useFirewallOptions(clusterId).data;
-  const rules = useClusterFirewallRules(clusterId).data;
+  const rules = useFirewallRules({
+    ruleSet: "cluster",
+    clusterId,
+    id: "",
+  }).data;
   const enabled = opts === undefined ? null : opts.enable === 1;
   const disabledRules = (rules ?? []).filter((r) => !r.enable).length;
 

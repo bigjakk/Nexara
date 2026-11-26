@@ -1143,16 +1143,16 @@ A cluster's **Configure** → **Networks** → **Interfaces**, after picking a n
 
 A cluster's **Configure** → **Firewall** has **Rules**, **Templates**, **Aliases**, **IP sets**, **Security groups**, **Log**, **Options** and **History**.
 
-- **Add rule** has Proxmox's fields: direction (**forward** from Proxmox VE 8.3), action, interface, source and destination (the cluster's aliases and IP sets are offered), macro, protocol, ports or ICMP type, log level and comment. A macro clears the protocol and ports. A new rule starts disabled, as in Proxmox: tick **Enable** to enforce it. **Insert security group** adds a rule that applies a group. Rules go in at the top, live within about 10 seconds. Rules cannot be edited or reordered here; deleting one needs `delete:network`
+- **Add rule** has Proxmox's fields: direction (**forward** from Proxmox VE 8.3), action, interface, source and destination (the cluster's aliases and IP sets are offered), macro, protocol, ports or ICMP type, log level and comment. A macro clears the protocol and ports. A new rule starts disabled, as in Proxmox: tick **Enable** to enforce it. **Insert security group** adds a rule that applies a group. Rules go in at the top, live within about 10 seconds. Each rule has **On**, **Move up** and **Move down**, **Edit**, **Copy** and delete (`delete:network`); a rule Proxmox cannot parse is marked *Proxmox skips this rule*, with the field in red and Proxmox's message on it
 - **Options** — **Disable firewall** asks first, since it stops every cluster, node and guest rule being enforced at once. **Enable firewall**, **Inbound policy** and **Outbound policy** take effect immediately, without asking
 - **IP sets** must be empty to delete. **Security groups** can be created and deleted, but a group's rules have no page
 - Adding an alias, IP set, entry or security group needs `manage:network`, and deleting one `delete:network`, as every firewall delete does
 
 ### Node Firewall
 
-A node's **Firewall** tab has **Add accept rule** and **Add drop rule** (`manage:network`), the log (**Show log**), and delete (`delete:network`). Each button asks first, then adds an enabled, match-everything inbound rule at the top of the node's list, with no form.
+A node's **Firewall** tab lists the node's rules with the cluster's editor and actions (`manage:network`; deleting one `delete:network`), and its log (**Show log**).
 
-> **Both rules match everything.** On a node whose firewall is on, **Add drop rule** can cut off access to the node — its web UI and API, SSH, and Nexara's own connection to it. **Add accept rule** lets every inbound connection through, whatever the rules below it say.
+> **A change that can lock the hosts out asks first.** An enabled inbound DROP or REJECT that names no address, port, protocol or macro (an interface alone still counts) drops every packet no rule ahead of it accepts: on a node, or in the cluster's rules, which Proxmox applies to every node, it can cut off access — the web UI and API, SSH, and Nexara's own connection. Adding, editing, turning on or moving such a rule up, and turning off, moving or deleting an ACCEPT or a security group rule ahead of it, asks first. The node's tab does not look at the cluster's rules, which come after the node's.
 
 A guest's own firewall is API only (`/clusters/:id/vms/:vmid/firewall/…`, where the id is the VMID).
 

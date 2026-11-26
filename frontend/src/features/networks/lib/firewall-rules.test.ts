@@ -3,10 +3,12 @@ import {
   actionsFor,
   directionsOffered,
   icmpTypesFor,
+  lockOutRisk,
   moveTarget,
   newRuleForm,
   ruleCreateBody,
   ruleEditDiff,
+  ruleFormFrom,
   type RuleForm,
 } from "./firewall-rules";
 import type { FirewallRule } from "../types/network";
@@ -24,6 +26,24 @@ const RULE: FirewallRule = {
   source: "192.0.2.10",
   enable: 1,
   digest: "d",
+};
+
+// A host's rules: SSH accepted, then everything else dropped.
+const SSH: FirewallRule = { ...RULE, pos: 0, action: "ACCEPT", source: "" };
+const DROP: FirewallRule = {
+  pos: 1,
+  type: "in",
+  action: "DROP",
+  enable: 1,
+  digest: "d",
+};
+const HOST = [SSH, DROP];
+const DROP_ALL = form({ action: "DROP", enable: true });
+const OLD_ICMP: FirewallRule = {
+  ...RULE,
+  proto: "icmp",
+  dport: "echo-request",
+  source: "",
 };
 
 // Proxmox's rule editor (FirewallRules.js): a macro clears protocol and
@@ -164,6 +184,90 @@ describe("firewall rule editor rules", () => {
           "cluster",
         ),
       want: { enable: 0 },
+    },
+    {
+      name: "a new match-all inbound DROP on a node asks first",
+      got: () => lockOutRisk("node", [], { kind: "create", rule: DROP_ALL }),
+      want: 0,
+    },
+    {
+      name: "on the cluster too: its rules reach every node",
+      got: () =>
+        lockOutRisk("cluster", HOST, { kind: "create", rule: DROP_ALL }),
+      want: 0,
+    },
+    {
+      name: "a guest's never does",
+      got: () => lockOutRisk("vm", [], { kind: "create", rule: DROP_ALL }),
+      want: null,
+    },
+    {
+      name: "one that names a source does not",
+      got: () =>
+        lockOutRisk("node", [], {
+          kind: "create",
+          rule: { ...DROP_ALL, source: "192.0.2.10" },
+        }),
+      want: null,
+    },
+    {
+      name: "moving the DROP above the ACCEPT asks",
+      got: () => lockOutRisk("node", HOST, { kind: "move", pos: 1, moveto: 0 }),
+      want: 0,
+    },
+    {
+      name: "unticking the ACCEPT ahead of it asks",
+      got: () =>
+        lockOutRisk("node", HOST, { kind: "enable", pos: 0, on: false }),
+      want: 1,
+    },
+    {
+      name: "deleting the ACCEPT ahead of it asks",
+      got: () => lockOutRisk("cluster", HOST, { kind: "delete", pos: 0 }),
+      want: 0,
+    },
+    {
+      name: "a drop-all on one interface counts: moving it above the ACCEPT asks",
+      got: () =>
+        lockOutRisk("node", [SSH, { ...DROP, iface: "vmbr0" }], {
+          kind: "move",
+          pos: 1,
+          moveto: 0,
+        }),
+      want: 0,
+    },
+    {
+      name: "a security group rule ahead of it shields it: unticking that asks",
+      got: () =>
+        lockOutRisk(
+          "node",
+          [
+            { pos: 0, type: "group", action: "mgmt", enable: 1, digest: "d" },
+            DROP,
+          ],
+          { kind: "enable", pos: 0, on: false },
+        ),
+      want: 1,
+    },
+    {
+      name: "unticking a DROP ahead of it lets nothing more through, and asks nothing",
+      got: () =>
+        lockOutRisk("node", [{ ...DROP, pos: 0, source: "192.0.2.66" }, DROP], {
+          kind: "enable",
+          pos: 0,
+          on: false,
+        }),
+      want: null,
+    },
+    {
+      name: "a comment edit of an old rule keeps the ICMP type it kept in dport",
+      got: () =>
+        ruleEditDiff(
+          OLD_ICMP,
+          { ...ruleFormFrom(OLD_ICMP), comment: "web" },
+          "cluster",
+        ),
+      want: { dport: "", "icmp-type": "echo-request", comment: "web" },
     },
     {
       name: "moving down goes in front of the rule after the next",

@@ -2132,6 +2132,10 @@ type FirewallRuleUpdate struct {
 	Log      *string
 	Iface    *string
 	IcmpType *string
+	// MoveTo moves the rule in front of the one at this position, or to the
+	// end past the last. Proxmox then ignores every other field (Rules.pm
+	// update_rule), so the client sends none of them.
+	MoveTo *int
 }
 
 // FirewallOptions represents firewall options for cluster/node/VM.

@@ -248,7 +248,7 @@ describe("NodeDetailPage Firewall tab — deleting a rule", () => {
     });
     await user.click(
       await screen.findByRole("button", {
-        name: `Delete firewall rule ${String(pos)}`,
+        name: `Delete rule ${String(pos)}`,
       }),
     );
     return { user, dialog: await screen.findByRole("alertdialog") };
@@ -344,7 +344,7 @@ describe("NodeDetailPage Firewall tab — deleting a rule", () => {
     // Give React time to render whatever a settled mutation would render.
     await new Promise((r) => setTimeout(r, 100));
     expect(
-      screen.getByRole("button", { name: "Delete firewall rule 0" }),
+      screen.getByRole("button", { name: "Delete rule 0" }),
     ).toBeDisabled();
 
     release();
@@ -353,7 +353,7 @@ describe("NodeDetailPage Firewall tab — deleting a rule", () => {
     });
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Delete firewall rule 0" }),
+        screen.getByRole("button", { name: "Delete rule 0" }),
       ).toBeEnabled();
     });
     expect(api.writes()).toEqual([`DELETE ${RULES}/1?digest=${DIGEST}`]);
@@ -406,13 +406,13 @@ describe("NodeDetailPage Firewall tab — deleting a rule", () => {
     // settled delete would render.
     await new Promise((r) => setTimeout(r, 100));
     expect(
-      screen.getByRole("button", { name: "Delete firewall rule 0" }),
+      screen.getByRole("button", { name: "Delete rule 0" }),
     ).toBeDisabled();
 
     release();
     await waitFor(() => {
       expect(
-        screen.getByRole("button", { name: "Delete firewall rule 0" }),
+        screen.getByRole("button", { name: "Delete rule 0" }),
       ).toBeEnabled();
     });
   });
@@ -464,52 +464,44 @@ describe("NodeDetailPage Network tab — Apply Config and Revert", () => {
   );
 });
 
-describe("NodeDetailPage Firewall tab — quick-add rules", () => {
+describe("NodeDetailPage Firewall tab — a rule that drops all inbound traffic", () => {
   const RULES = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/firewall/rules`;
 
   beforeEach(() => {
     grantPermissions("manage:network");
   });
 
-  it.each([
-    {
-      button: "Add drop rule",
-      title: `Drop all inbound traffic to ${NODE}?`,
-      says: "it can cut off access to the node",
-      confirm: "Add drop rule",
-      action: "DROP",
-    },
-    {
-      button: "Add accept rule",
-      title: `Accept all inbound traffic to ${NODE}?`,
-      says: "it lets every inbound connection through",
-      confirm: "Add accept rule",
-      action: "ACCEPT",
-    },
-  ])(
-    "$button asks first, saying what the rule does, and adds it only on confirm",
-    async ({ button, title, says, confirm, action }) => {
-      api = stubApi({ [RULES]: listOf([]) });
-      const user = setupUser();
-      renderWithProviders(<FirewallTab clusterId={CLUSTER} nodeName={NODE} />);
+  // An enabled inbound DROP that names nothing matches every packet to the
+  // node: adding one asks first, and it is sent only on confirm.
+  it("asks before adding an enabled drop-all, and adds it only on confirm", async () => {
+    api = stubApi({ [RULES]: listOf([]) });
+    const user = setupUser();
+    renderWithProviders(<FirewallTab clusterId={CLUSTER} nodeName={NODE} />);
 
-      await user.click(await screen.findByRole("button", { name: button }));
-      const dialog = await screen.findByRole("alertdialog");
-      expect(
-        within(dialog).getByRole("heading", { name: title }),
-      ).toBeInTheDocument();
-      expect(dialog).toHaveTextContent(says);
-      expect(api.writes()).toEqual([]);
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
+    const editor = await screen.findByRole("dialog");
+    await user.click(within(editor).getByRole("combobox", { name: "Action" }));
+    await user.click(await screen.findByRole("option", { name: "DROP" }));
+    await user.click(within(editor).getByLabelText("Enable"));
+    await user.click(within(editor).getByRole("button", { name: "Add" }));
 
-      await user.click(within(dialog).getByRole("button", { name: confirm }));
-      await waitFor(() => {
-        expect(api.writes()).toEqual([`POST ${RULES}`]);
-      });
-      expect(bodiesOf("POST", RULES)).toEqual([
-        { type: "in", action, enable: 1 },
-      ]);
-    },
-  );
+    const confirm = await screen.findByRole("alertdialog");
+    expect(
+      within(confirm).getByRole("heading", {
+        name: `Block all inbound traffic to ${NODE}?`,
+      }),
+    ).toBeInTheDocument();
+    expect(api.writes()).toEqual([]);
+    await user.click(
+      within(confirm).getByRole("button", { name: "Add it anyway" }),
+    );
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`POST ${RULES}`]);
+    });
+    expect(bodiesOf("POST", RULES)).toEqual([
+      { type: "in", action: "DROP", enable: 1 },
+    ]);
+  });
 });
 
 describe("NodeDetailPage Services tab — Stop and Restart", () => {
@@ -661,8 +653,18 @@ describe("NodeDetailPage tabs — writes offered only with their permission", ()
       writes: ["Restart", "Stop", "Start"],
     },
     ...[
-      { permission: "manage:network", writes: ["Add accept rule", "Add drop rule"] },
-      { permission: "delete:network", writes: ["Delete firewall rule 0"] },
+      {
+        permission: "manage:network",
+        writes: [
+          "Add rule",
+          "Insert security group",
+          "Move rule 0 up",
+          "Move rule 0 down",
+          "Edit rule 0",
+          "Copy rule 0",
+        ],
+      },
+      { permission: "delete:network", writes: ["Delete rule 0"] },
     ].map(({ permission, writes }) => ({
       tab: `Firewall, ${permission}`,
       permission,

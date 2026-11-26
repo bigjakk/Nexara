@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient, sessionScope } from "@/lib/api-client";
 import { apiPath, type ApiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
-import { isStaleRuleList, requireRuleDigest } from "./firewall-rule-digest";
+import {
+  isStaleRuleList,
+  onRuleWriteError,
+  requireRuleDigest,
+} from "./firewall-rule-digest";
 import type { RuleSet } from "../lib/firewall-rules";
 import type {
   FirewallMacro,
@@ -83,6 +87,23 @@ function rulePath(ref: RuleSetRef, pos: number): ApiPath {
   }
 }
 
+/** A rule DELETE carries the list's digest in its query. */
+function ruleDeletePath(ref: RuleSetRef, pos: number, digest: string): ApiPath {
+  const c = ref.clusterId;
+  const d = requireRuleDigest(digest);
+  switch (ref.ruleSet) {
+    case "cluster":
+      return apiPath`/api/v1/clusters/${c}/firewall/rules/${pos}?digest=${d}`;
+    case "node":
+      return apiPath`/api/v1/clusters/${c}/nodes/${ref.id}/firewall/rules/${pos}?digest=${d}`;
+    case "group":
+      return apiPath`/api/v1/clusters/${c}/firewall/groups/${ref.id}/rules/${pos}?digest=${d}`;
+    case "vm":
+    case "ct":
+      return apiPath`/api/v1/clusters/${c}/vms/${ref.id}/firewall/rules/${pos}?digest=${d}`;
+  }
+}
+
 function named(ref: RuleSetRef): boolean {
   return (
     ref.clusterId.length > 0 && (ref.ruleSet === "cluster" || ref.id !== "")
@@ -146,6 +167,60 @@ export function useEditFirewallRule(ref: RuleSetRef) {
       isStaleRuleList(error)
         ? reload()
         : undefined,
+  });
+}
+
+/**
+ * A row's write — On, or a move — with the list's digest. A failure is
+ * toasted naming whose list it is, and a stale list (409) reloaded. The
+ * mutation stays pending until the list is in again: every position may
+ * have moved.
+ */
+export function useUpdateFirewallRule(ref: RuleSetRef) {
+  const qc = useQueryClient();
+  const reload = () => qc.invalidateQueries({ queryKey: rulesKey(ref) });
+  return useMutation({
+    mutationFn: ({
+      pos,
+      digest,
+      rule,
+    }: RuleAt & {
+      rule: Partial<FirewallRuleRequest> & { moveto?: number };
+    }) =>
+      apiClient.put<{ status: string }>(rulePath(ref, pos), {
+        ...rule,
+        digest: requireRuleDigest(digest),
+      }),
+    onMutate: () => sessionScope(),
+    onSuccess: reload,
+    onError: (error, _variables, ended) =>
+      onRuleWriteError(
+        error,
+        "Nothing was changed",
+        ruleSetOwner(ref),
+        reload,
+        ended,
+      ),
+  });
+}
+
+/** Deletes a rule by position, with the list's digest; see useUpdateFirewallRule. */
+export function useDeleteFirewallRule(ref: RuleSetRef) {
+  const qc = useQueryClient();
+  const reload = () => qc.invalidateQueries({ queryKey: rulesKey(ref) });
+  return useMutation({
+    mutationFn: ({ pos, digest }: RuleAt) =>
+      apiClient.delete<{ status: string }>(ruleDeletePath(ref, pos, digest)),
+    onMutate: () => sessionScope(),
+    onSuccess: reload,
+    onError: (error, _variables, ended) =>
+      onRuleWriteError(
+        error,
+        "Nothing was deleted",
+        ruleSetOwner(ref),
+        reload,
+        ended,
+      ),
   });
 }
 

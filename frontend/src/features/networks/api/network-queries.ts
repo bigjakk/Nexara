@@ -1,15 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiClient, sessionScope } from "@/lib/api-client";
+import { apiClient } from "@/lib/api-client";
 import { apiPath, keepColons } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
-import { onRuleWriteError, requireRuleDigest } from "./firewall-rule-digest";
 import type {
   NodeInterfaces,
   NetworkInterface,
   CreateNetworkInterfaceRequest,
   UpdateNetworkInterfaceRequest,
-  FirewallRule,
-  FirewallRuleRequest,
   FirewallOptions,
   SDNZone,
   SDNVNet,
@@ -140,138 +137,6 @@ export function useRevertNetworkConfig(clusterId: string, nodeName: string) {
         queryKey: ["networks", "interfaces", clusterId],
       });
     },
-  });
-}
-
-// --- Cluster Firewall Rules ---
-
-export function useClusterFirewallRules(clusterId: string) {
-  return useQuery({
-    queryKey: ["firewall", "rules", clusterId],
-    queryFn: () =>
-      apiClient.list<FirewallRule>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/rules`,
-      ),
-    enabled: clusterId.length > 0,
-  });
-}
-
-/** A positional rule write: the rule's position, and the digest of the list
- *  that position was read from (see firewall-rule-digest.ts). */
-interface RuleAt {
-  pos: number;
-  digest: string;
-}
-
-export function useUpdateClusterFirewallRule(clusterId: string) {
-  const queryClient = useQueryClient();
-  const reload = () =>
-    queryClient.invalidateQueries({
-      queryKey: ["firewall", "rules", clusterId],
-    });
-  return useMutation({
-    mutationFn: ({
-      pos,
-      digest,
-      rule,
-    }: RuleAt & { rule: FirewallRuleRequest }) =>
-      apiClient.put<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/rules/${pos}`,
-        { ...rule, digest: requireRuleDigest(digest) },
-      ),
-    onMutate: () => sessionScope(),
-    onSuccess: reload,
-    onError: (error, _variables, ended) =>
-      onRuleWriteError(
-        error,
-        "Nothing was changed",
-        "the cluster",
-        reload,
-        ended,
-      ),
-  });
-}
-
-export function useDeleteClusterFirewallRule(clusterId: string) {
-  const queryClient = useQueryClient();
-  const reload = () =>
-    queryClient.invalidateQueries({
-      queryKey: ["firewall", "rules", clusterId],
-    });
-  return useMutation({
-    mutationFn: ({ pos, digest }: RuleAt) =>
-      apiClient.delete<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/rules/${pos}?digest=${requireRuleDigest(digest)}`,
-      ),
-    onMutate: () => sessionScope(),
-    // Returned, so the mutation stays pending — and the table's Delete
-    // buttons disabled — until the list is refetched: a rule is deleted by
-    // position, and a position read from the stale list names another rule.
-    onSuccess: reload,
-    onError: (error, _variables, ended) =>
-      onRuleWriteError(
-        error,
-        "Nothing was deleted",
-        "the cluster",
-        reload,
-        ended,
-      ),
-  });
-}
-
-// --- Guest (VM or container) Firewall Rules ---
-// vmId is the guest's PROXMOX VMID, not Nexara's uuid. The URL is the same for
-// both guest kinds: the server reads the guest's type from its own row and
-// addresses Proxmox's qemu or lxc firewall tree itself.
-
-export function useVMFirewallRules(clusterId: string, vmId: string) {
-  return useQuery({
-    queryKey: ["firewall", "vm-rules", clusterId, vmId],
-    queryFn: () =>
-      apiClient.list<FirewallRule>(
-        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/firewall/rules`,
-      ),
-    enabled: clusterId.length > 0 && vmId.length > 0,
-  });
-}
-
-export function useCreateVMFirewallRule(clusterId: string, vmId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (rule: FirewallRuleRequest) =>
-      apiClient.post<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/firewall/rules`,
-        rule,
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["firewall", "vm-rules", clusterId, vmId],
-      });
-    },
-  });
-}
-
-export function useDeleteVMFirewallRule(clusterId: string, vmId: string) {
-  const queryClient = useQueryClient();
-  const reload = () =>
-    queryClient.invalidateQueries({
-      queryKey: ["firewall", "vm-rules", clusterId, vmId],
-    });
-  return useMutation({
-    mutationFn: ({ pos, digest }: RuleAt) =>
-      apiClient.delete<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/firewall/rules/${pos}?digest=${requireRuleDigest(digest)}`,
-      ),
-    onMutate: () => sessionScope(),
-    onSuccess: reload,
-    onError: (error, _variables, ended) =>
-      onRuleWriteError(
-        error,
-        "Nothing was deleted",
-        `guest ${vmId}`,
-        reload,
-        ended,
-      ),
   });
 }
 

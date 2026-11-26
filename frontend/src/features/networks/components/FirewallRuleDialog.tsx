@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useCluster } from "@/features/clusters/api/cluster-queries";
 import { useFirewallSecurityGroups } from "../api/firewall-extra-queries";
@@ -36,6 +37,8 @@ import {
   IP_PROTOCOLS,
   isICMPProto,
   LOG_LEVELS,
+  lockOutKeys,
+  lockOutRisk,
   needsProtocol,
   newRuleForm,
   RULE_LEVELS,
@@ -63,6 +66,9 @@ interface FirewallRuleDialogProps {
   /** What is open, or null while closed. */
   state: RuleDialogState | null;
   onClose: () => void;
+  /** The rule list as it is cached now, for the lock-out check; without it,
+   *  only the rule being saved is looked at. */
+  rules?: readonly FirewallRule[];
 }
 
 /**
@@ -74,6 +80,7 @@ export function FirewallRuleDialog({
   target,
   state,
   onClose,
+  rules,
 }: FirewallRuleDialogProps) {
   return (
     <Dialog
@@ -91,6 +98,7 @@ export function FirewallRuleDialog({
             target={target}
             state={state}
             onClose={onClose}
+            rules={rules ?? (state.rule !== undefined ? [state.rule] : [])}
           />
         </DialogContent>
       )}
@@ -102,10 +110,12 @@ function RuleEditor({
   target,
   state,
   onClose,
+  rules,
 }: {
   target: RuleSetRef;
   state: RuleDialogState;
   onClose: () => void;
+  rules: readonly FirewallRule[];
 }) {
   const { t } = useTranslation("networks");
   const id = useId();
@@ -116,6 +126,9 @@ function RuleEditor({
       : newRuleForm(target.ruleSet, state.group === true),
   );
   const [error, setError] = useState("");
+  // Open, at the position of the rule it is about, while a save that could
+  // lock the hosts out waits on its confirmation.
+  const [confirmBlock, setConfirmBlock] = useState<number | null>(null);
   const isGroupRule = form.type === "group";
   const editing = state.mode === "edit" ? state.rule : undefined;
 
@@ -154,6 +167,22 @@ function RuleEditor({
   const owner = ruleSetOwner(target);
   const submit = () => {
     if (blocked) return;
+    // A save that leaves a match-all inbound DROP with fewer rules ahead of
+    // it can cut a host off (lockOutRisk), so it asks first.
+    const risk = lockOutRisk(
+      target.ruleSet,
+      rules,
+      editing !== undefined
+        ? { kind: "edit", pos: editing.pos, rule: form }
+        : { kind: "create", rule: form },
+    );
+    if (risk !== null) {
+      setConfirmBlock(risk);
+      return;
+    }
+    send();
+  };
+  const send = () => {
     setError("");
     const shown = {
       onSuccess: onClose,
@@ -543,6 +572,22 @@ function RuleEditor({
             : t("firewallRuleDialog.add")}
         </Button>
       </DialogFooter>
+      <ConfirmDeleteDialog
+        target={confirmBlock}
+        onClose={() => {
+          setConfirmBlock(null);
+        }}
+        onConfirm={send}
+        title={() => t(lockOutKeys(target.ruleSet).title, { node: target.id })}
+        description={(pos) =>
+          t(lockOutKeys(target.ruleSet).description, { pos: String(pos) })
+        }
+        confirmLabel={
+          state.mode === "edit"
+            ? t("firewallRuleDialog.blockSaveConfirm")
+            : t("firewallRuleDialog.blockConfirm")
+        }
+      />
     </>
   );
 }

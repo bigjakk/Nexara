@@ -260,6 +260,7 @@ export function newRuleForm(ruleSet: RuleSet, group = false): RuleForm {
 
 /** The editor filled from a listed rule, for an edit or a copy. */
 export function ruleFormFrom(rule: FirewallRule): RuleForm {
+  const proto = rule.proto ?? "";
   return {
     type: rule.type,
     action: rule.action,
@@ -268,10 +269,13 @@ export function ruleFormFrom(rule: FirewallRule): RuleForm {
     dest: rule.dest ?? "",
     enable: rule.enable > 0,
     macro: rule.macro ?? "",
-    proto: rule.proto ?? "",
+    proto,
     sport: rule.sport ?? "",
     dport: rule.dport ?? "",
-    icmpType: rule["icmp-type"] ?? "",
+    // An older rule keeps its ICMP type in dport: shown as the ICMP type, an
+    // edit keeps it (moved to icmp-type) rather than clearing it with dport.
+    icmpType:
+      rule["icmp-type"] || (isICMPProto(proto) ? (rule.dport ?? "") : ""),
     log: rule.log ?? "nolog",
     comment: rule.comment ?? "",
   };
@@ -391,6 +395,135 @@ export function ruleEditDiff(
   }
   if (form.enable !== rule.enable > 0) diff.enable = form.enable ? 1 : 0;
   return diff;
+}
+
+/**
+ * An enabled inbound DROP or REJECT that names no address, port, protocol or
+ * macro, in a set that reaches the hosts: a node's, or the cluster's, which
+ * pve-firewall adds to every node's PVEFW-HOST-IN ahead of the management
+ * rules (Firewall.pm). It drops every packet to the host, or to one interface
+ * of it (which on a node with one bridge is all of it), that no rule ahead of
+ * it accepts.
+ */
+function blocksAllInbound(ruleSet: RuleSet, form: RuleForm): boolean {
+  if ((ruleSet !== "node" && ruleSet !== "cluster") || !form.enable) {
+    return false;
+  }
+  const r = effectiveRule(form, ruleSet);
+  const matchesAll = (
+    ["source", "dest", "macro", "proto", "sport", "dport", "icmp-type"] as const
+  ).every((k) => r[k] === "");
+  return (
+    r.type === "in" &&
+    (r.action === "DROP" || r.action === "REJECT") &&
+    matchesAll
+  );
+}
+
+/** One write to a rule set, for lockOutRisk. Positions are the list's. */
+export type RuleWrite =
+  | { kind: "create"; rule: RuleForm }
+  | { kind: "edit"; pos: number; rule: RuleForm }
+  | { kind: "enable"; pos: number; on: boolean }
+  | { kind: "move"; pos: number; moveto: number }
+  | { kind: "delete"; pos: number };
+
+interface Slot {
+  /** Its index before the write; -1 for a new rule. */
+  was: number;
+  pos: number;
+  form: RuleForm;
+}
+
+/** The list after one write, as Proxmox would hold it: a create goes in at
+ *  the top, a move in front of the rule at moveto (Rules.pm update_rule). */
+function applyWrite(before: readonly Slot[], write: RuleWrite): Slot[] {
+  if (write.kind === "create") {
+    return [{ was: -1, pos: -1, form: write.rule }, ...before];
+  }
+  const at = before.findIndex((s) => s.pos === write.pos);
+  const moved = before[at];
+  if (moved === undefined) return [...before];
+  switch (write.kind) {
+    case "edit":
+      return before.map((s, i) => (i === at ? { ...s, form: write.rule } : s));
+    case "enable":
+      return before.map((s, i) =>
+        i === at ? { ...s, form: { ...s.form, enable: write.on } } : s,
+      );
+    case "delete":
+      return before.filter((_, i) => i !== at);
+    case "move": {
+      const out: Slot[] = [];
+      before.forEach((s, i) => {
+        if (i === at) return;
+        if (i === write.moveto) out.push(moved);
+        out.push(s);
+      });
+      if (write.moveto >= before.length) out.push(moved);
+      return out;
+    }
+  }
+}
+
+/**
+ * Where a write leaves an enabled match-all inbound DROP or REJECT
+ * (blocksAllInbound) with fewer rules ahead of it that can let traffic through
+ * — enabled `in` ACCEPTs and security group rules — than before: a new one, one
+ * moved up, or such a rule ahead of it unticked, moved or deleted. The
+ * position it ends at, or null. On a node or the cluster that can cut off
+ * access to the hosts, so the write asks first; a DROP ahead of it (a
+ * blocklist entry) lets nothing through, and changing it asks nothing.
+ */
+export function lockOutRisk(
+  ruleSet: RuleSet,
+  rules: readonly FirewallRule[],
+  write: RuleWrite,
+): number | null {
+  if (ruleSet !== "node" && ruleSet !== "cluster") return null;
+  const before = rules.map((r, i) => ({
+    was: i,
+    pos: r.pos,
+    form: ruleFormFrom(r),
+  }));
+  const after = applyWrite(before, write);
+  const shieldsAhead = (list: readonly Slot[], index: number) =>
+    list
+      .slice(0, index)
+      .filter(
+        (s) =>
+          s.form.enable &&
+          ((s.form.type === "in" && s.form.action === "ACCEPT") ||
+            s.form.type === "group"),
+      ).length;
+  for (const [i, slot] of after.entries()) {
+    if (!blocksAllInbound(ruleSet, slot.form)) continue;
+    const prior = before[slot.was];
+    if (
+      prior === undefined ||
+      !blocksAllInbound(ruleSet, prior.form) ||
+      shieldsAhead(after, i) < shieldsAhead(before, slot.was)
+    ) {
+      return i;
+    }
+  }
+  return null;
+}
+
+/** The networks i18n keys of the lock-out confirm (lockOutRisk) for a set. */
+export function lockOutKeys(ruleSet: RuleSet): {
+  title: string;
+  description: string;
+} {
+  return ruleSet === "cluster"
+    ? {
+        title: "firewallRulesGrid.blockTitleCluster",
+        description: "firewallRulesGrid.blockDescriptionCluster",
+      }
+    : {
+        title: "firewallRulesGrid.blockTitleNode",
+        description: "firewallRulesGrid.blockDescriptionNode",
+      };
 }
 
 /**

@@ -17,19 +17,17 @@ import {
 } from "@/test/late-toast-sessions";
 import { DENIED, flushInAct } from "@/test/save-outcome-kit";
 import { createWrapper } from "@/test/test-utils";
-import { useDeleteNodeFirewallRule } from "@/features/clusters/api/cluster-queries";
 import { onRuleWriteError } from "./firewall-rule-digest";
 import {
-  useDeleteClusterFirewallRule,
-  useDeleteVMFirewallRule,
-  useUpdateClusterFirewallRule,
-} from "./network-queries";
+  useDeleteFirewallRule,
+  useUpdateFirewallRule,
+} from "./firewall-rule-queries";
 
 // A failed rule update or delete toasts whose rule list it was, and reloads a stale list
 // (onRuleWriteError), from the hook's own onError whenever the answer lands. Answered after
 // its session ended, it must raise no toast (the next user would see the previous one's node
-// or guest) and send no reload. Each of the four hooks is held to that, with the control
-// that the same answer is reported and reloaded while the session goes on.
+// or guest) and send no reload. The update and the deletes of three rule sets are held to
+// that, with the control that the same answer is reported and reloaded while the session goes on.
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
 
@@ -61,13 +59,18 @@ function settledAs(write: Promise<unknown>): Promise<"succeeded" | "failed"> {
 
 const CASES: Case[] = [
   {
-    hook: "useUpdateClusterFirewallRule",
+    hook: "useUpdateFirewallRule (cluster)",
     owner: "the cluster",
     outcome: "Nothing was changed",
     route: `PUT /api/v1/clusters/${CLUSTER}/firewall/rules/2`,
     mount: (qc) => {
       const { result } = renderHook(
-        () => useUpdateClusterFirewallRule(CLUSTER),
+        () =>
+          useUpdateFirewallRule({
+            ruleSet: "cluster",
+            clusterId: CLUSTER,
+            id: "",
+          }),
         { wrapper: createWrapper({ client: qc, router: false }) },
       );
       return () =>
@@ -81,13 +84,18 @@ const CASES: Case[] = [
     },
   },
   {
-    hook: "useDeleteClusterFirewallRule",
+    hook: "useDeleteFirewallRule (cluster)",
     owner: "the cluster",
     outcome: "Nothing was deleted",
     route: `DELETE /api/v1/clusters/${CLUSTER}/firewall/rules/4?digest=${DIGEST}`,
     mount: (qc) => {
       const { result } = renderHook(
-        () => useDeleteClusterFirewallRule(CLUSTER),
+        () =>
+          useDeleteFirewallRule({
+            ruleSet: "cluster",
+            clusterId: CLUSTER,
+            id: "",
+          }),
         { wrapper: createWrapper({ client: qc, router: false }) },
       );
       return () =>
@@ -95,13 +103,18 @@ const CASES: Case[] = [
     },
   },
   {
-    hook: "useDeleteVMFirewallRule",
+    hook: "useDeleteFirewallRule (guest)",
     owner: "guest 101",
     outcome: "Nothing was deleted",
     route: `DELETE /api/v1/clusters/${CLUSTER}/vms/101/firewall/rules/4?digest=${DIGEST}`,
     mount: (qc) => {
       const { result } = renderHook(
-        () => useDeleteVMFirewallRule(CLUSTER, "101"),
+        () =>
+          useDeleteFirewallRule({
+            ruleSet: "vm",
+            clusterId: CLUSTER,
+            id: "101",
+          }),
         { wrapper: createWrapper({ client: qc, router: false }) },
       );
       return () =>
@@ -109,13 +122,18 @@ const CASES: Case[] = [
     },
   },
   {
-    hook: "useDeleteNodeFirewallRule",
+    hook: "useDeleteFirewallRule (node)",
     owner: "node pve-01",
     outcome: "Nothing was deleted",
     route: `DELETE /api/v1/clusters/${CLUSTER}/nodes/pve-01/firewall/rules/4?digest=${DIGEST}`,
     mount: (qc) => {
       const { result } = renderHook(
-        () => useDeleteNodeFirewallRule(CLUSTER, "pve-01"),
+        () =>
+          useDeleteFirewallRule({
+            ruleSet: "node",
+            clusterId: CLUSTER,
+            id: "pve-01",
+          }),
         { wrapper: createWrapper({ client: qc, router: false }) },
       );
       return () =>

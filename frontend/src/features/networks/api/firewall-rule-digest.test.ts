@@ -4,16 +4,21 @@ import { toast } from "sonner";
 import { createWrapper } from "@/test/test-utils";
 import { stubApi } from "@/test/fetch-stub";
 import {
-  useDeleteVMFirewallRule,
-  useUpdateClusterFirewallRule,
-} from "./network-queries";
+  useDeleteFirewallRule,
+  useUpdateFirewallRule,
+} from "./firewall-rule-queries";
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
 
-// The two rule-write hooks no page uses yet. Whoever wires them up gets the
-// digest by construction: it is part of what they take, and they send it.
+// The grid's rule writes get the digest by construction: it is part of what
+// the hooks take, and they send it.
 
 const CLUSTER = "c1";
+const CLUSTER_RULES = {
+  ruleSet: "cluster",
+  clusterId: CLUSTER,
+  id: "",
+} as const;
 const DIGEST = "0123456789abcdef0123456789abcdef01234567";
 
 afterEach(() => {
@@ -42,10 +47,10 @@ function stubWithBodies() {
   return { api, bodies };
 }
 
-describe("useUpdateClusterFirewallRule", () => {
+describe("useUpdateFirewallRule", () => {
   it("sends the list's digest with the rule", async () => {
     const { api, bodies } = stubWithBodies();
-    const { result } = renderHook(() => useUpdateClusterFirewallRule(CLUSTER), {
+    const { result } = renderHook(() => useUpdateFirewallRule(CLUSTER_RULES), {
       wrapper: createWrapper(),
     });
 
@@ -70,7 +75,7 @@ describe("useUpdateClusterFirewallRule", () => {
 
   it("sends nothing without a digest", async () => {
     const { api } = stubWithBodies();
-    const { result } = renderHook(() => useUpdateClusterFirewallRule(CLUSTER), {
+    const { result } = renderHook(() => useUpdateFirewallRule(CLUSTER_RULES), {
       wrapper: createWrapper(),
     });
 
@@ -93,11 +98,12 @@ describe("useUpdateClusterFirewallRule", () => {
   });
 });
 
-describe("useDeleteVMFirewallRule", () => {
+describe("useDeleteFirewallRule", () => {
   it("sends the list's digest with the delete", async () => {
     const { api } = stubWithBodies();
     const { result } = renderHook(
-      () => useDeleteVMFirewallRule(CLUSTER, "101"),
+      () =>
+        useDeleteFirewallRule({ ruleSet: "vm", clusterId: CLUSTER, id: "101" }),
       {
         wrapper: createWrapper(),
       },

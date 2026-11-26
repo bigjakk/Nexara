@@ -44,6 +44,8 @@ interface ConfirmFirewallRuleDeleteDialogProps {
   /** The rule list as it is cached now, to check the dialog's rule against
    *  at confirm time. */
   current: FirewallRule[] | undefined;
+  /** Said first, when the delete could lock the hosts out (lockOutRisk). */
+  warning?: string | undefined;
 }
 
 /**
@@ -74,6 +76,7 @@ export function ConfirmFirewallRuleDeleteDialog({
   onConfirm,
   owner,
   current,
+  warning,
 }: ConfirmFirewallRuleDeleteDialogProps) {
   const { t } = useTranslation("networks");
   return (
@@ -99,6 +102,11 @@ export function ConfirmFirewallRuleDeleteDialog({
       }
       description={(rule) => (
         <>
+          {warning !== undefined && (
+            <span className="mb-2 block font-medium text-destructive">
+              {warning}
+            </span>
+          )}
           <span className="block font-mono text-xs">{ruleSummary(rule)}</span>
           <span className="mt-2 block">
             {t("confirmFirewallRuleDeleteDialog.rulesAreDeletedByPosition", {

@@ -1,11 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiClient, apiFetch, sessionScope } from "@/lib/api-client";
+import { apiClient, apiFetch } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
-import {
-  onRuleWriteError,
-  requireRuleDigest,
-} from "@/features/networks/api/firewall-rule-digest";
 import type {
   ClusterResponse,
   NodeResponse,
@@ -563,90 +559,9 @@ export function useEvacuateNode(clusterId: string, nodeName: string) {
 
 // --- Node Firewall ---
 
-export interface NodeFirewallRuleResponse {
-  pos: number;
-  type: string;
-  action: string;
-  source?: string;
-  dest?: string;
-  sport?: string;
-  dport?: string;
-  proto?: string;
-  enable: number;
-  comment?: string;
-  macro?: string;
-  log?: string;
-  iface?: string;
-  /** Digest of the whole rule list; see FirewallRule.digest. */
-  digest: string;
-}
-
 export interface FirewallLogEntryResponse {
   n: number;
   t: string;
-}
-
-export function useNodeFirewallRules(clusterId: string, nodeName: string) {
-  return useQuery({
-    queryKey: ["clusters", clusterId, "nodes", nodeName, "firewall", "rules"],
-    queryFn: () =>
-      apiClient.list<NodeFirewallRuleResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/firewall/rules`,
-      ),
-    enabled: clusterId.length > 0 && nodeName.length > 0,
-  });
-}
-
-export function useCreateNodeFirewallRule(clusterId: string, nodeName: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (rule: Omit<NodeFirewallRuleResponse, "pos" | "digest">) =>
-      apiClient.post<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/firewall/rules`,
-        rule,
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: [
-          "clusters",
-          clusterId,
-          "nodes",
-          nodeName,
-          "firewall",
-          "rules",
-        ],
-      });
-    },
-  });
-}
-
-export function useDeleteNodeFirewallRule(clusterId: string, nodeName: string) {
-  const queryClient = useQueryClient();
-  const reload = () =>
-    queryClient.invalidateQueries({
-      queryKey: ["clusters", clusterId, "nodes", nodeName, "firewall", "rules"],
-    });
-  return useMutation({
-    // digest is the rule list's, as the row was read — so Proxmox refuses the
-    // delete (409) rather than remove another rule if the list has changed.
-    mutationFn: ({ pos, digest }: { pos: number; digest: string }) =>
-      apiClient.delete<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/firewall/rules/${pos}?digest=${requireRuleDigest(digest)}`,
-      ),
-    onMutate: () => sessionScope(),
-    // Returned, so the mutation stays pending — and the table's Delete
-    // buttons disabled — until the list is refetched: a rule is deleted by
-    // position, and a position read from the stale list names another rule.
-    onSuccess: reload,
-    onError: (error, _variables, ended) =>
-      onRuleWriteError(
-        error,
-        "Nothing was deleted",
-        `node ${nodeName}`,
-        reload,
-        ended,
-      ),
-  });
 }
 
 export function useNodeFirewallLog(clusterId: string, nodeName: string) {

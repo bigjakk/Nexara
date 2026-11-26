@@ -124,14 +124,21 @@ func firewallRuleUpdateFromParams(p *apischema.Params) proxmox.FirewallRuleUpdat
 		Log:      optStringPtr(p.OptString("log")),
 		Iface:    optStringPtr(p.OptString("iface")),
 		IcmpType: optStringPtr(p.OptString("icmp-type")),
+		MoveTo:   optIntPtr(p.OptInt("moveto")),
 	}
 }
 
 // firewallRuleUpdateAudit renders an update for the audit log: the fields it
 // sent with their values, and the names it cleared. The comment, as in
 // firewallRuleAudit, is recorded only as comment_set (whether it now has one).
+// A move is {position, moveto}: Proxmox ignores the rest of such a request.
 func firewallRuleUpdateAudit(rule proxmox.FirewallRuleUpdate, pos int) []byte {
 	fields := map[string]any{"position": pos}
+	if rule.MoveTo != nil {
+		fields["moveto"] = *rule.MoveTo
+		details, _ := json.Marshal(fields)
+		return details
+	}
 	var cleared []string
 	for key, v := range map[string]*string{
 		"type": rule.Type, "action": rule.Action, "source": rule.Source, "dest": rule.Dest,
@@ -948,7 +955,11 @@ func (h *NetworkHandler) UpdateSecurityGroupRule(c fiber.Ctx, p *apischema.Param
 	if err := pxClient.UpdateSecurityGroupRule(c.Context(), group, pos, req, firewallRuleDigest(p)); err != nil {
 		return mapFirewallRuleError(err)
 	}
-	details, _ := json.Marshal(map[string]string{"group": group, "pos": strconv.Itoa(pos)})
+	detailMap := map[string]string{"group": group, "pos": strconv.Itoa(pos)}
+	if req.MoveTo != nil {
+		detailMap["moveto"] = strconv.Itoa(*req.MoveTo)
+	}
+	details, _ := json.Marshal(detailMap)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_security_group_rule", auditkey.FirewallName(group), "rule_updated", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }

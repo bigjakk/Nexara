@@ -207,6 +207,17 @@ func firewallRuleUpdateBody() apischema.Properties {
 	enable.Default = nil
 	enable.Description = "0 disables the rule; any higher value enables it. Omitted keeps the current state."
 	body["enable"] = enable
+	// pve-firewall's update_rule moves the rule and ignores the other fields
+	// (Rules.pm), so a move sends moveto alone; no default, as Proxmox has none.
+	body["moveto"] = apischema.Property{
+		Type:     apischema.Integer,
+		Optional: true,
+		Minimum:  apischema.Ptr(0.0),
+		Maximum:  apischema.Ptr(2147483647.0),
+		Typetext: "<integer>",
+		Description: "Move the rule in front of the rule at this position (past the last, to the end). " +
+			"Every other field of the request is then ignored, as Proxmox ignores it.",
+	}
 	return body
 }
 
@@ -338,8 +349,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   firewallScope + "/rules/:pos",
-		Description: "Change one cluster-wide firewall rule. A field left out keeps its current value " +
-			"(enable included); a field sent as an empty string is cleared.",
+		Description: "Change one cluster-wide firewall rule, or move it with moveto. A field left out keeps its " +
+			"current value (enable included); a field sent as an empty string is cleared.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(firewallRuleUpdateBody(), apischema.Properties{
@@ -427,8 +438,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   guestFirewallScope + "/rules/:pos",
-		Description: "Change one of a guest's (VM or container) firewall rules. A field left out keeps its current " +
-			"value (enable included); a field sent as an empty string is cleared.",
+		Description: "Change one of a guest's (VM or container) firewall rules, or move it with moveto. A field " +
+			"left out keeps its current value (enable included); a field sent as an empty string is cleared.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(firewallRuleUpdateBody(), apischema.Properties{
@@ -666,8 +677,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   firewallScope + "/groups/:group/rules/:pos",
-		Description: "Change one rule inside a security group. A field left out keeps its current value " +
-			"(enable included); a field sent as an empty string is cleared.",
+		Description: "Change one rule inside a security group, or move it with moveto. A field left out keeps its " +
+			"current value (enable included); a field sent as an empty string is cleared.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(firewallRuleUpdateBody(), apischema.Properties{

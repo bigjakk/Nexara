@@ -669,9 +669,14 @@ func firewallRuleToForm(rule FirewallRuleParams) url.Values {
 // firewallRuleUpdateForm builds a rule update's form the way pve-firewall's
 // update_rule reads it: a sent field is set, and a field the caller emptied goes
 // in `delete` (an empty value would fail the field's format check). type and
-// action are never deleted. digest is added when there is one.
+// action are never deleted. digest is added when there is one. A move sends
+// moveto alone, since Proxmox ignores the rest of a moveto request.
 func firewallRuleUpdateForm(rule FirewallRuleUpdate, digest string) url.Values {
 	form := url.Values{}
+	if rule.MoveTo != nil {
+		form.Set("moveto", strconv.Itoa(*rule.MoveTo))
+		return firewallRuleDigestForm(form, digest)
+	}
 	for _, f := range []struct {
 		key string
 		v   *string

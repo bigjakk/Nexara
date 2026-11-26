@@ -30,6 +30,7 @@ func TestFirewallRuleUpdateSendsOnlyTheFieldsGiven(t *testing.T) {
 		{"cluster update", `{"enable":0,"dport":"22"}`, url.Values{"enable": {"0"}, "dport": {"22"}}},
 		{"cluster update", `{"icmp-type":"echo-request"}`, url.Values{"icmp-type": {"echo-request"}}},
 		{"cluster update", `{"icmp-type":""}`, url.Values{"delete": {"icmp-type"}}},
+		{"cluster update", `{"moveto":3,"comment":"web"}`, url.Values{"moveto": {"3"}}},
 		{"node update", `{"comment":"web"}`, url.Values{"comment": {"web"}}},
 		{"guest update", `{"source":"","action":"DROP"}`, url.Values{"action": {"DROP"}, "delete": {"source"}}},
 		{"security group update", `{"comment":"web"}`, url.Values{"comment": {"web"}}},
