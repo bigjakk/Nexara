@@ -1541,6 +1541,61 @@ func TestNodePCIMdevTypesAnswerProxmoxsList(t *testing.T) {
 	}
 }
 
+// A config write Proxmox refuses for a stale digest is the conflict it is, 409,
+// not a gateway failure, in Proxmox's words, which the guest tabs key on:
+// qemu-server's for a VM, pve-common's assert_if_modified for a container.
+func TestGuestConfigWriteRefusedForAStaleDigestIs409(t *testing.T) {
+	t.Parallel()
+	const vmSays = "checksum mismatch (file change by other user?)"
+	const ctSays = "detected modified configuration - file changed by other user? Try again."
+	for _, tt := range []struct{ name, kind, die, want string }{
+		{"VM", "qemu", vmSays, vmSays},
+		{"VM before qemu-server 8.2.5", "qemu", "checksum missmatch (file change by other user?)", vmSays},
+		{"container", "lxc", ctSays, ctSays},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api2/json/nodes/pve-01/"+tt.kind+"/101/config" {
+					return false
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodPut {
+					w.WriteHeader(http.StatusInternalServerError)
+					_, _ = w.Write([]byte(`{"data":null,"message":` + strconv.Quote(tt.die+"\n") + `}`))
+					return true
+				}
+				_, _ = w.Write([]byte(`{"data":{"cores":2,"digest":"0123abcd"}}`))
+				return true
+			}}
+			path, grant, lookup := clusterScope+"/vms/:vm_id/config", "manage:vm", "GetVM"
+			bind := func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewVMHandler(q, backupRunEncKey, nil).SetVMConfig
+			}
+			if tt.kind == "lxc" {
+				path, grant, lookup = containerScope+"/:ct_id/config", "manage:container", "GetContainer"
+				bind = func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewContainerHandler(q, backupRunEncKey, nil).SetContainerConfig
+				}
+			}
+			app, dbtx := newPVEAppAs(t, pve, grantsOf(grant), fiber.MethodPut, path, bind)
+			cluster, node := uuid.MustParse(testClusterID), uuid.New()
+			dbtx.lookups = map[string]any{
+				lookup:       db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101, Type: tt.kind},
+				"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+				"GetCluster": db.Cluster{ID: cluster},
+			}
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", testVMID, ":ct_id", testVMID).Replace(path)
+			status, body := sendAs(t, app, http.MethodPut, target, `{"fields":{"cores":"4","digest":"0123abcd"}}`)
+			if status != http.StatusConflict || messageOf(body) != tt.want ||
+				len(dbtx.decodedAudits(t)) != 0 {
+				t.Errorf("answered %d %s with %d audit rows; want 409 in Proxmox's words, none",
+					status, body, len(dbtx.decodedAudits(t)))
+			}
+		})
+	}
+}
+
 // A guest power route's options reach Proxmox's form only when set, and only for
 // an action that takes them: qemu-server's stop takes a timeout, pve-container's
 // does not. overrule_shutdown needs pve-manager 8.2.0 on the node: an older one

@@ -1298,7 +1298,7 @@ permission, and nothing is asked of Proxmox.
 | POST | `/clusters/:id/vms/:vm_id/snapshots/:name/rollback` | Rollback to snapshot |
 | GET | `/clusters/:id/vms/:vm_id/config` | Get VM configuration |
 | GET | `/clusters/:id/vms/:vm_id/pending` | The VM's configuration keys with their pending changes, as Proxmox's Hardware tab reads them: per key `key`, its current `value`, the `pending` value it gets when the VM next starts, and `delete` `1` (`2` when forced) for a key queued for removal, each only when it applies. No `digest` row: the config read carries it. Revert a pending change with the config write's `revert` field (`{"fields":{"revert":"cores"}}`) |
-| PUT | `/clusters/:id/vms/:vm_id/config` | Update VM configuration (a drive value carrying `import-from`, or naming a volume the guest does not have, answers `400`, as above) |
+| PUT | `/clusters/:id/vms/:vm_id/config` | Update VM configuration (a drive value carrying `import-from`, or naming a volume the guest does not have, answers `400`, as above). A `digest` the configuration no longer has answers `409` and writes nothing |
 | GET | `/clusters/:id/vms/:vm_id/agent` | Get QEMU guest agent info |
 | GET | `/clusters/:id/vms/:vm_id/block-jobs` | Get a running VM's QEMU block jobs |
 | POST | `/clusters/:id/vms/:vm_id/disks/resize` | Resize a disk |
@@ -1341,7 +1341,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | DELETE | `/clusters/:id/containers/:ct_id/snapshots/:name` | Delete a snapshot |
 | POST | `/clusters/:id/containers/:ct_id/snapshots/:name/rollback` | Rollback to snapshot |
 | GET | `/clusters/:id/containers/:ct_id/config` | Get container configuration. Without `manage:container` its env (`env` and the raw `lxc.environment` lines) reads `**********`, and the `digest`, which a guess at the env could be tested against, is left out |
-| PUT | `/clusters/:id/containers/:ct_id/config` | Update container config |
+| PUT | `/clusters/:id/containers/:ct_id/config` | Update container config. A `digest` the configuration no longer has answers `409` and writes nothing |
 | POST | `/clusters/:id/containers/:ct_id/disks/resize` | Resize a container disk |
 | POST | `/clusters/:id/containers/:ct_id/volumes/move` | Move a volume |
 | GET | `/clusters/:id/containers/:ct_id/interfaces` | The live addresses of a running container's interfaces, DHCP and SLAAC ones included, as Proxmox reads them inside it: `name`, `hardware-address` and `ip-addresses` (`ip-address`, `ip-address-type` `ipv4` or `ipv6`, `prefix`), as for a VM's guest agent. An empty list for a stopped container. Proxmox VE 8.1 or later: an older node has no such route, and this answers `502` with Proxmox's message. Before pve-container 5.2.0 (Proxmox VE 8.1 and early 8.2) Proxmox answers it on the node Nexara connects to, so a container on another node lists none |

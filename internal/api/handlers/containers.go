@@ -961,7 +961,8 @@ func (h *ContainerHandler) SetContainerConfig(c fiber.Ctx, p *apischema.Params) 
 		return err
 	}
 	if err := pxClient.SetContainerConfig(c.Context(), node.Name, int(ct.Vmid), fields); err != nil {
-		return mapProxmoxError(err)
+		// A stale digest is pve-common's assert_if_modified (staleDigestPhrases).
+		return mapProxmoxDieError(fiber.StatusConflict, ctConfigStaleMessage, staleDigestPhrases, err)
 	}
 
 	after := read(proxmox.ObserveGuestConfig(node.Name, "lxc", int(ct.Vmid)))
@@ -971,6 +972,12 @@ func (h *ContainerHandler) SetContainerConfig(c fiber.Ctx, p *apischema.Params) 
 
 	return c.JSON(fiber.Map{"status": "ok"})
 }
+
+// ctConfigStaleMessage is the 409 a container config write answers when its
+// digest is not the file's any more: nothing was written. It keeps pve-common's
+// sentence (assert_if_modified), which the Resources tab answers with "Reload
+// and save again" (a 409 alone may be a lock).
+const ctConfigStaleMessage = "detected modified configuration - file changed by other user? Try again."
 
 // createProxmoxClient creates a Proxmox client for the given cluster.
 func (h *ContainerHandler) createProxmoxClient(c fiber.Ctx, clusterID uuid.UUID) (*proxmox.Client, error) {

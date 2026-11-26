@@ -1665,6 +1665,17 @@ func (h *VMHandler) GetVMPending(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, rows)
 }
 
+// vmConfigStaleMessage is qemu-server's refusal of a config write whose digest
+// is not the file's any more (update_vm_api's $load_and_check_config), which is
+// answered 409: nothing was written. It keeps Proxmox's sentence, which the
+// Hardware tab answers with "Reload and save again" (a 409 alone may be a lock).
+const vmConfigStaleMessage = "checksum mismatch (file change by other user?)"
+
+// vmConfigStalePhrases also hold the spelling qemu-server used before 8.2.5
+// ("fix typos in user-visible strings", 2024-10-24), so on Proxmox VE 7 and
+// 8.0 to 8.2. Either is answered in today's, which the Hardware tab matches.
+var vmConfigStalePhrases = []string{vmConfigStaleMessage, "checksum missmatch (file change by other user?)"}
+
 // SetVMConfig handles PUT /api/v1/clusters/:cluster_id/vms/:vm_id/config.
 func (h *VMHandler) SetVMConfig(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, vmID, err := guestIDs(p)
@@ -1698,7 +1709,7 @@ func (h *VMHandler) SetVMConfig(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := pxClient.SetVMConfig(c.Context(), node.Name, int(vm.Vmid), fields); err != nil {
-		return mapProxmoxError(err)
+		return mapProxmoxDieError(fiber.StatusConflict, vmConfigStaleMessage, vmConfigStalePhrases, err)
 	}
 
 	after := read(proxmox.ObserveGuestConfig(node.Name, "qemu", int(vm.Vmid)))
