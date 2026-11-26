@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCreateStorage } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
@@ -54,6 +55,14 @@ import {
   pbsSuppliedFields,
   type PBSSource,
 } from "../lib/pbs-source";
+import {
+  checkStorageRetention,
+  hasRetentionTab,
+  newStorageRetention,
+  storageRetentionCreate,
+  type StorageRetention,
+} from "../lib/storage-retention";
+import { StorageRetentionTab } from "./StorageRetentionTab";
 import { useTranslation } from "react-i18next";
 
 interface AddStorageDialogProps {
@@ -121,6 +130,10 @@ export function AddStorageDialog({
     initialPBSEncryption(false),
   );
   const [cephSecret, setCephSecret] = useState("");
+  const [tab, setTab] = useState<"settings" | "retention">("settings");
+  // A new storage keeps every backup, as Proxmox's Add window starts.
+  const [retention, setRetention] =
+    useState<StorageRetention>(newStorageRetention);
   const [error, setError] = useState<string | null>(null);
   // A PBS server registered under Backup, picked to fill the PBS fields in.
   const [pbsSource, setPbsSource] = useState<PBSSource | null>(null);
@@ -146,6 +159,12 @@ export function AddStorageDialog({
   );
   const availableContent = STORAGE_TYPE_CONTENT[storageType];
   const isPBS = storageType === "pbs";
+  // As Proxmox: the tab is for types that can hold backups, and masked while
+  // the content has none.
+  const tabbed = hasRetentionTab(storageType);
+  const retentionOn = tabbed && selectedContent.has("backup");
+  const shownTab = retentionOn ? tab : "settings";
+  const retentionErrors = checkStorageRetention(retention);
   const source = isPBS ? pbsSource : null;
   const supplied = useMemo(() => pbsSuppliedFields(source), [source]);
   const datastore = params["datastore"] ?? "";
@@ -186,6 +205,8 @@ export function AddStorageDialog({
     setUseLuns(true);
     setEncryption(initialPBSEncryption(false));
     setCephSecret("");
+    setTab("settings");
+    setRetention(newStorageRetention());
     setError(null);
     setPbsSource(null);
     setIdTyped(false);
@@ -257,6 +278,10 @@ export function AddStorageDialog({
   function handleSubmit() {
     if (!hasAllRequired) return;
     setError(null);
+    if (retentionOn && retentionErrors !== undefined) {
+      setError("Check the values on the Backup Retention tab.");
+      return;
+    }
 
     // A ticked-off setting of a newer plugin option is left out, not sent as 0:
     // an older node would refuse the key.
@@ -279,6 +304,10 @@ export function AddStorageDialog({
       submitParams["content"] = useLuns ? "images" : "none";
     } else if (selectedContent.size > 0) {
       submitParams["content"] = Array.from(selectedContent).join(",");
+    }
+
+    if (retentionOn) {
+      Object.assign(submitParams, storageRetentionCreate(retention));
     }
 
     // Add nodes restriction
@@ -378,291 +407,325 @@ export function AddStorageDialog({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 pt-2">
-          {/* Storage Name */}
-          <div className="space-y-1.5">
-            <Label htmlFor="storage-name">ID</Label>
-            <Input
-              id="storage-name"
-              value={storageName}
-              onChange={(e) => {
-                const id = storageID(e.target.value);
-                setStorageName(id);
-                setIdTyped(id !== "");
-              }}
-              placeholder="my-storage"
-              autoFocus
-            />
-            <p className="text-xs text-muted-foreground">
-              Letters, digits, dots, dashes and underscores.
-            </p>
-            {isPBS &&
-              datastore !== "" &&
-              storageName !== "" &&
-              storageName !== datastore && (
-                <p className="text-xs text-muted-foreground">
-                  Backup coverage ties a PBS storage to its datastore by ID:
-                  with an ID other than &ldquo;{datastore}&rdquo;, backups made
-                  to it won&apos;t count.
-                </p>
-              )}
-          </div>
-
-          {/* Storage Type */}
-          <div className="space-y-1.5">
-            <Label>Type</Label>
-            <Select
-              value={storageType}
-              onValueChange={(v) => {
-                handleTypeChange(v as StorageType);
-              }}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ALL_STORAGE_TYPES.map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {STORAGE_TYPE_LABELS[t]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {isPBS && (
-            <PBSServerSource
-              value={pbsSource}
-              onChange={(next) => {
-                // A datastore picked for one server is not another's.
-                if (next?.server.id !== pbsSource?.server.id) {
-                  handleParamChange("datastore", "");
-                }
-                setPbsSource(next);
-              }}
-              clusterId={clusterId}
-              canManagePBS={hasPermission("manage", "pbs")}
-            />
+        <Tabs
+          value={shownTab}
+          onValueChange={(v) => {
+            setTab(v === "retention" ? "retention" : "settings");
+          }}
+          className="space-y-4 pt-2"
+        >
+          {tabbed && (
+            <TabsList>
+              <TabsTrigger value="settings">General</TabsTrigger>
+              <TabsTrigger value="retention" disabled={!retentionOn}>
+                Backup Retention
+              </TabsTrigger>
+            </TabsList>
           )}
+          <TabsContent
+            value="settings"
+            forceMount
+            className="space-y-4 data-[state=inactive]:hidden"
+          >
+            {/* Storage Name */}
+            <div className="space-y-1.5">
+              <Label htmlFor="storage-name">ID</Label>
+              <Input
+                id="storage-name"
+                value={storageName}
+                onChange={(e) => {
+                  const id = storageID(e.target.value);
+                  setStorageName(id);
+                  setIdTyped(id !== "");
+                }}
+                placeholder="my-storage"
+                autoFocus
+              />
+              <p className="text-xs text-muted-foreground">
+                Letters, digits, dots, dashes and underscores.
+              </p>
+              {isPBS &&
+                datastore !== "" &&
+                storageName !== "" &&
+                storageName !== datastore && (
+                  <p className="text-xs text-muted-foreground">
+                    Backup coverage ties a PBS storage to its datastore by ID:
+                    with an ID other than &ldquo;{datastore}&rdquo;, backups
+                    made to it won&apos;t count.
+                  </p>
+                )}
+            </div>
 
-          {/* Type-specific fields */}
-          {typeFields
-            .filter((field) => !supplied.has(field.key))
-            .map((field) => (
-              <div key={field.key} className="space-y-1.5">
-                <Label htmlFor={`field-${field.key}`}>
-                  {field.label}
-                  {field.required && (
-                    <span className="ml-1 text-destructive">*</span>
-                  )}
-                </Label>
-                {source !== null && field.key === "datastore" ? (
-                  <PBSDatastoreField
-                    id={`field-${field.key}`}
-                    serverId={source.server.id}
-                    value={datastore}
-                    onChange={(v) => {
-                      handleParamChange(field.key, v);
-                    }}
-                  />
-                ) : field.scan === "iscsi" ? (
-                  <ISCSITargetField
-                    id={`field-${field.key}`}
-                    clusterId={clusterId}
-                    portal={params[field.scanFrom ?? "portal"] ?? ""}
-                    value={params[field.key] ?? ""}
-                    onChange={(v) => {
-                      handleParamChange(field.key, v);
-                    }}
-                    placeholder={field.placeholder}
-                  />
-                ) : field.type === "select" && field.options ? (
-                  <Select
-                    value={
-                      params[field.key] ||
-                      (field.options.some((o) => o.value === "")
-                        ? "_empty"
-                        : "")
-                    }
-                    onValueChange={(v) => {
-                      // "Default" is no value: the key is left out, since Proxmox
-                      // takes an omitted one as its default and 400s on "_empty".
-                      if (v === "_empty") {
-                        setParams((prev) =>
-                          Object.fromEntries(
-                            Object.entries(prev).filter(
-                              ([k]) => k !== field.key,
-                            ),
-                          ),
-                        );
-                      } else {
-                        handleParamChange(field.key, v);
-                      }
-                    }}
-                  >
-                    <SelectTrigger id={`field-${field.key}`}>
-                      <SelectValue placeholder="Select..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {field.options.map((opt) => (
-                        <SelectItem
-                          key={opt.value}
-                          value={opt.value || "_empty"}
-                        >
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : field.type === "checkbox" ? (
-                  <div className="flex items-center gap-2">
-                    <Checkbox
+            {/* Storage Type */}
+            <div className="space-y-1.5">
+              <Label>Type</Label>
+              <Select
+                value={storageType}
+                onValueChange={(v) => {
+                  handleTypeChange(v as StorageType);
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ALL_STORAGE_TYPES.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {STORAGE_TYPE_LABELS[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {isPBS && (
+              <PBSServerSource
+                value={pbsSource}
+                onChange={(next) => {
+                  // A datastore picked for one server is not another's.
+                  if (next?.server.id !== pbsSource?.server.id) {
+                    handleParamChange("datastore", "");
+                  }
+                  setPbsSource(next);
+                }}
+                clusterId={clusterId}
+                canManagePBS={hasPermission("manage", "pbs")}
+              />
+            )}
+
+            {/* Type-specific fields */}
+            {typeFields
+              .filter((field) => !supplied.has(field.key))
+              .map((field) => (
+                <div key={field.key} className="space-y-1.5">
+                  <Label htmlFor={`field-${field.key}`}>
+                    {field.label}
+                    {field.required && (
+                      <span className="ml-1 text-destructive">*</span>
+                    )}
+                  </Label>
+                  {source !== null && field.key === "datastore" ? (
+                    <PBSDatastoreField
                       id={`field-${field.key}`}
-                      checked={checkboxChecked(field, params[field.key])}
-                      onCheckedChange={(checked) => {
-                        handleParamChange(
-                          field.key,
-                          checkboxValue(field, checked === true),
-                        );
+                      serverId={source.server.id}
+                      value={datastore}
+                      onChange={(v) => {
+                        handleParamChange(field.key, v);
                       }}
                     />
-                    <Label
-                      htmlFor={`field-${field.key}`}
-                      className="text-sm font-normal"
+                  ) : field.scan === "iscsi" ? (
+                    <ISCSITargetField
+                      id={`field-${field.key}`}
+                      clusterId={clusterId}
+                      portal={params[field.scanFrom ?? "portal"] ?? ""}
+                      value={params[field.key] ?? ""}
+                      onChange={(v) => {
+                        handleParamChange(field.key, v);
+                      }}
+                      placeholder={field.placeholder}
+                    />
+                  ) : field.type === "select" && field.options ? (
+                    <Select
+                      value={
+                        params[field.key] ||
+                        (field.options.some((o) => o.value === "")
+                          ? "_empty"
+                          : "")
+                      }
+                      onValueChange={(v) => {
+                        // "Default" is no value: the key is left out, since Proxmox
+                        // takes an omitted one as its default and 400s on "_empty".
+                        if (v === "_empty") {
+                          setParams((prev) =>
+                            Object.fromEntries(
+                              Object.entries(prev).filter(
+                                ([k]) => k !== field.key,
+                              ),
+                            ),
+                          );
+                        } else {
+                          handleParamChange(field.key, v);
+                        }
+                      }}
                     >
-                      {field.help ?? "Enable"}
-                    </Label>
-                  </div>
-                ) : (
-                  <Input
-                    id={`field-${field.key}`}
-                    type={
-                      field.type === "password"
-                        ? "password"
-                        : field.type === "number"
-                          ? "number"
-                          : "text"
-                    }
-                    value={params[field.key] ?? ""}
-                    onChange={(e) => {
-                      handleParamChange(field.key, e.target.value);
-                    }}
-                    // A storage credential, never the Nexara login a browser
-                    // would otherwise offer to fill in.
-                    autoComplete={
-                      field.type === "password" ? "new-password" : undefined
-                    }
-                    placeholder={field.placeholder}
+                      <SelectTrigger id={`field-${field.key}`}>
+                        <SelectValue placeholder="Select..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {field.options.map((opt) => (
+                          <SelectItem
+                            key={opt.value}
+                            value={opt.value || "_empty"}
+                          >
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : field.type === "checkbox" ? (
+                    <div className="flex items-center gap-2">
+                      <Checkbox
+                        id={`field-${field.key}`}
+                        checked={checkboxChecked(field, params[field.key])}
+                        onCheckedChange={(checked) => {
+                          handleParamChange(
+                            field.key,
+                            checkboxValue(field, checked === true),
+                          );
+                        }}
+                      />
+                      <Label
+                        htmlFor={`field-${field.key}`}
+                        className="text-sm font-normal"
+                      >
+                        {field.help ?? "Enable"}
+                      </Label>
+                    </div>
+                  ) : (
+                    <Input
+                      id={`field-${field.key}`}
+                      type={
+                        field.type === "password"
+                          ? "password"
+                          : field.type === "number"
+                            ? "number"
+                            : "text"
+                      }
+                      value={params[field.key] ?? ""}
+                      onChange={(e) => {
+                        handleParamChange(field.key, e.target.value);
+                      }}
+                      // A storage credential, never the Nexara login a browser
+                      // would otherwise offer to fill in.
+                      autoComplete={
+                        field.type === "password" ? "new-password" : undefined
+                      }
+                      placeholder={field.placeholder}
+                    />
+                  )}
+                  {field.help !== undefined && field.type !== "checkbox" && (
+                    <p className="text-xs text-muted-foreground">
+                      {field.help}
+                    </p>
+                  )}
+                  <FieldNotes
+                    field={field}
+                    nodes={clusterNodes}
+                    editing={false}
                   />
-                )}
-                {field.help !== undefined && field.type !== "checkbox" && (
-                  <p className="text-xs text-muted-foreground">{field.help}</p>
-                )}
-                <FieldNotes
-                  field={field}
-                  nodes={clusterNodes}
-                  editing={false}
-                />
+                </div>
+              ))}
+
+            {cephSecretDef && showCephSecret && (
+              <CephSecretField
+                id="field-ceph-secret"
+                def={cephSecretDef}
+                value={cephSecret}
+                onChange={setCephSecret}
+                editing={false}
+                required
+              />
+            )}
+
+            {isPBS && (
+              <PBSEncryptionField
+                idPrefix="add"
+                storage={storageName}
+                value={encryption}
+                onChange={setEncryption}
+              />
+            )}
+
+            {/* Content Types (iSCSI expresses its single choice as the LUNs toggle) */}
+            {isISCSI ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="storage-luns"
+                    checked={useLuns}
+                    onCheckedChange={(checked) => {
+                      setUseLuns(checked === true);
+                    }}
+                  />
+                  <Label htmlFor="storage-luns" className="text-sm font-normal">
+                    Use LUNs directly
+                  </Label>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Attach the target&apos;s LUNs to guests as disks. Turn off to
+                  use the target only as a base for LVM on top of it.
+                </p>
               </div>
-            ))}
+            ) : (
+              <div className="space-y-1.5">
+                <Label>Content types</Label>
+                <div className="flex flex-wrap gap-2">
+                  {ALL_CONTENT_TYPES.filter((ct) =>
+                    availableContent.includes(ct.value),
+                  ).map((ct) => (
+                    <Badge
+                      key={ct.value}
+                      variant={
+                        selectedContent.has(ct.value) ? "default" : "outline"
+                      }
+                      className="cursor-pointer select-none"
+                      onClick={() => {
+                        toggleContent(ct.value);
+                      }}
+                    >
+                      {ct.label}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
 
-          {cephSecretDef && showCephSecret && (
-            <CephSecretField
-              id="field-ceph-secret"
-              def={cephSecretDef}
-              value={cephSecret}
-              onChange={setCephSecret}
-              editing={false}
-              required
-            />
-          )}
+            {/* Nodes restriction */}
+            <div className="space-y-1.5">
+              <Label htmlFor="storage-nodes">Nodes (optional)</Label>
+              <NodeRestrictionField
+                id="storage-nodes"
+                clusterId={clusterId}
+                value={nodes}
+                onChange={setNodes}
+              />
+              <p className="text-xs text-muted-foreground">
+                Restrict storage to specific cluster nodes.
+              </p>
+            </div>
 
-          {isPBS && (
-            <PBSEncryptionField
-              idPrefix="add"
-              storage={storageName}
-              value={encryption}
-              onChange={setEncryption}
-            />
-          )}
-
-          {/* Content Types (iSCSI expresses its single choice as the LUNs toggle) */}
-          {isISCSI ? (
+            {/* Enabled */}
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
                 <Checkbox
-                  id="storage-luns"
-                  checked={useLuns}
+                  id="storage-enabled"
+                  checked={enabled}
                   onCheckedChange={(checked) => {
-                    setUseLuns(checked === true);
+                    setEnabled(checked === true);
                   }}
                 />
-                <Label htmlFor="storage-luns" className="text-sm font-normal">
-                  Use LUNs directly
+                <Label
+                  htmlFor="storage-enabled"
+                  className="text-sm font-normal"
+                >
+                  Enable
                 </Label>
               </div>
               <p className="text-xs text-muted-foreground">
-                Attach the target&apos;s LUNs to guests as disks. Turn off to
-                use the target only as a base for LVM on top of it.
+                Disabled storage stays configured but is not mounted or used by
+                any node.
               </p>
             </div>
-          ) : (
-            <div className="space-y-1.5">
-              <Label>Content types</Label>
-              <div className="flex flex-wrap gap-2">
-                {ALL_CONTENT_TYPES.filter((ct) =>
-                  availableContent.includes(ct.value),
-                ).map((ct) => (
-                  <Badge
-                    key={ct.value}
-                    variant={
-                      selectedContent.has(ct.value) ? "default" : "outline"
-                    }
-                    className="cursor-pointer select-none"
-                    onClick={() => {
-                      toggleContent(ct.value);
-                    }}
-                  >
-                    {ct.label}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Nodes restriction */}
-          <div className="space-y-1.5">
-            <Label htmlFor="storage-nodes">Nodes (optional)</Label>
-            <NodeRestrictionField
-              id="storage-nodes"
-              clusterId={clusterId}
-              value={nodes}
-              onChange={setNodes}
+          </TabsContent>
+          <TabsContent value="retention">
+            <StorageRetentionTab
+              value={retention}
+              onChange={setRetention}
+              errors={retentionErrors}
+              idPrefix="storage-retention"
+              isPBS={isPBS}
             />
-            <p className="text-xs text-muted-foreground">
-              Restrict storage to specific cluster nodes.
-            </p>
-          </div>
-
-          {/* Enabled */}
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="storage-enabled"
-                checked={enabled}
-                onCheckedChange={(checked) => {
-                  setEnabled(checked === true);
-                }}
-              />
-              <Label htmlFor="storage-enabled" className="text-sm font-normal">
-                Enable
-              </Label>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Disabled storage stays configured but is not mounted or used by
-              any node.
-            </p>
-          </div>
+          </TabsContent>
 
           {/* Error */}
           {error && <p className="text-sm text-destructive">{error}</p>}
@@ -688,7 +751,7 @@ export function AddStorageDialog({
               {createMutation.isPending ? "Creating..." : "Create storage"}
             </Button>
           </div>
-        </div>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );

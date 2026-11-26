@@ -992,6 +992,9 @@ ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
   (nodes 9.2.29 or later), iSCSI **Multipath** (9.2.34 or later) and CIFS a **Subdirectory**. A
   setting no node supports is hidden; when only some nodes support it the form warns, because an older
   node drops it the next time it rewrites the storage configuration.
+- **Backup Retention** tab (Directory, BTRFS, NFS, CIFS, CephFS and PBS, while the storage holds
+  backups): Keep all backups or the six keep counts, and the maximum of protected backups (-1 is
+  unlimited). A new storage keeps all backups; Edit sends only what changed.
 - **iSCSI and iSCSI Direct.** Shortly after you type the **Portal (IP or host)** a node
   scans it and preselects the first target. **Rescan portal** repeats that, and you can
   type an IQN yourself; a failed scan warns and does not block the form.

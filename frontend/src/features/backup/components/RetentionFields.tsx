@@ -1,0 +1,56 @@
+import { CheckField, Field, FieldGrid } from "@/components/page/Field";
+import { Input } from "@/components/ui/input";
+import { RETENTION_KEYS } from "../lib/prune-summary";
+import type { RetentionDraft, RetentionErrors } from "../lib/retention";
+
+interface RetentionFieldsProps {
+  draft: RetentionDraft;
+  onChange: (patch: Partial<RetentionDraft>) => void;
+  errors?: RetentionErrors | undefined;
+  /** Prefixes the control ids, so two forms on a page never share one. */
+  idPrefix?: string;
+  disabled?: boolean;
+}
+
+/** "Keep all backups" and the six keep counts, as Proxmox's retention panel has them. */
+export function RetentionFields({
+  draft,
+  onChange,
+  errors,
+  idPrefix = "backup",
+  disabled = false,
+}: RetentionFieldsProps) {
+  return (
+    <>
+      <CheckField
+        id={`${idPrefix}-keep-all`}
+        label="Keep all backups"
+        checked={draft.keepAll}
+        disabled={disabled}
+        onCheckedChange={(keepAll) => {
+          onChange({ keepAll });
+        }}
+      />
+      <FieldGrid className="sm:grid-cols-3">
+        {RETENTION_KEYS.map(([key, word]) => (
+          <Field
+            key={key}
+            label={`Keep ${word}`}
+            htmlFor={`${idPrefix}-${key}`}
+            error={draft.keepAll ? undefined : errors?.[key]}
+          >
+            <Input
+              id={`${idPrefix}-${key}`}
+              inputMode="numeric"
+              disabled={disabled || draft.keepAll}
+              value={draft.keep[key]}
+              onChange={(e) => {
+                onChange({ keep: { ...draft.keep, [key]: e.target.value } });
+              }}
+            />
+          </Field>
+        ))}
+      </FieldGrid>
+    </>
+  );
+}

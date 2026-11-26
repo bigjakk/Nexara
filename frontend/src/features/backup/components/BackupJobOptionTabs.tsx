@@ -21,7 +21,7 @@ import {
   type MailWhen,
   type NotifyMode,
 } from "../lib/backup-job-options";
-import { RETENTION_KEYS } from "../lib/prune-summary";
+import { RetentionFields } from "./RetentionFields";
 
 /*
  * The job dialog's Notifications, Retention, Note Template and Advanced tabs,
@@ -124,34 +124,7 @@ export function BackupJobRetentionTab({
 }: OptionTabProps) {
   return (
     <div className="space-y-4">
-      <CheckField
-        id="backup-keep-all"
-        label="Keep all backups"
-        checked={draft.keepAll}
-        onCheckedChange={(keepAll) => {
-          onChange({ keepAll });
-        }}
-      />
-      <FieldGrid className="sm:grid-cols-3">
-        {RETENTION_KEYS.map(([key, word]) => (
-          <Field
-            key={key}
-            label={`Keep ${word}`}
-            htmlFor={`backup-${key}`}
-            error={draft.keepAll ? undefined : errors.keep?.[key]}
-          >
-            <Input
-              id={`backup-${key}`}
-              inputMode="numeric"
-              disabled={draft.keepAll}
-              value={draft.keep[key]}
-              onChange={(e) => {
-                onChange({ keep: { ...draft.keep, [key]: e.target.value } });
-              }}
-            />
-          </Field>
-        ))}
-      </FieldGrid>
+      <RetentionFields draft={draft} onChange={onChange} errors={errors.keep} />
       <p className="text-xs text-muted-foreground">
         Left empty, the storage&apos;s retention applies.
       </p>

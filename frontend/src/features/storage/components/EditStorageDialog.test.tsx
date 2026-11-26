@@ -866,3 +866,71 @@ describe("EditStorageDialog — a type without a form", () => {
     },
   );
 });
+
+describe("EditStorageDialog — Backup Retention", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedList.mockResolvedValue([]);
+    mockedPut.mockResolvedValue({ status: "updated", storage: "store01" });
+  });
+
+  const dir = {
+    storage: "store01",
+    type: "dir",
+    path: "/srv/store01",
+    content: "backup,iso",
+    "prune-backups": "keep-last=3",
+    "max-protected-backups": 5,
+  };
+
+  it("sends only the changed prune-backups string and max-protected-backups (-1 unlimited)", async () => {
+    const { user } = await openEditor(dir, "dir");
+    await user.click(screen.getByRole("tab", { name: "Backup Retention" }));
+    await user.type(screen.getByLabelText("Keep weekly"), "2");
+    await user.clear(screen.getByLabelText("Maximum protected backups"));
+    await user.type(screen.getByLabelText("Maximum protected backups"), "-1");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalled();
+    });
+    expect(sentBody()).toEqual({
+      params: {
+        "prune-backups": "keep-last=3,keep-weekly=2",
+        "max-protected-backups": "-1",
+      },
+    });
+  });
+
+  it("sends delete when every keep count is emptied", async () => {
+    const { user } = await openEditor(dir, "dir");
+    await user.click(screen.getByRole("tab", { name: "Backup Retention" }));
+    await user.clear(screen.getByLabelText("Keep last"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalled();
+    });
+    expect(sentBody()).toEqual({
+      params: {},
+      delete: "prune-backups",
+    });
+  });
+
+  it("hides the General panel while Backup Retention shows", async () => {
+    const { user } = await openEditor(
+      {
+        storage: "store01",
+        type: "dir",
+        path: "/srv/store01",
+        content: "backup",
+      },
+      "dir",
+    );
+    await user.click(screen.getByRole("tab", { name: "Backup Retention" }));
+    // jsdom has no stylesheet, so the panel's hiding class is what is checked.
+    const panel = screen
+      .getByLabelText(/^Directory path/)
+      .closest("[role=tabpanel]");
+    expect(panel).toHaveAttribute("data-state", "inactive");
+    expect(panel).toHaveClass("data-[state=inactive]:hidden");
+  });
+});

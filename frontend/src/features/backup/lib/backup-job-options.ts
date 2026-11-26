@@ -13,6 +13,13 @@ import type {
   BackupJobPropertyObject,
 } from "../types/backup";
 import { RETENTION_KEYS } from "./prune-summary";
+import {
+  checkRetention,
+  retentionFromProps,
+  retentionText,
+  type RetentionErrors,
+  type RetentionKey,
+} from "./retention";
 
 /*
  * The options of Proxmox VE's backup job editor beyond its General tab
@@ -25,7 +32,7 @@ import { RETENTION_KEYS } from "./prune-summary";
 
 export type NotifyMode = "notification-system" | "legacy-sendmail" | "none";
 export type MailWhen = "always" | "failure";
-export type RetentionKey = (typeof RETENTION_KEYS)[number][0];
+export type { RetentionKey };
 export type ChangeDetection = "" | "legacy" | "data" | "metadata";
 
 export interface BackupJobOptionsDraft {
@@ -113,16 +120,12 @@ export function draftFromJob(
   const retention = stored["prune-backups"] ?? {};
   const { "max-workers": maxWorkers = "", ...performanceOther } =
     stored.performance ?? {};
-  const keep = {} as Record<RetentionKey, string>;
-  for (const [key] of RETENTION_KEYS) {
-    const count = retention[key] ?? "";
-    keep[key] = count === "0" ? "" : count;
-  }
+  const { keepAll, keep } = retentionFromProps(retention);
   return {
     notify: notifyModeOf(stored),
     mailto: stored.mailto ?? "",
     mailWhen: stored.mailnotification === "failure" ? "failure" : "always",
-    keepAll: retention["keep-all"] === "1",
+    keepAll,
     keep,
     notes:
       job === undefined
@@ -190,7 +193,7 @@ export function backupJobOptionSupport(
 }
 
 export interface BackupJobOptionErrors {
-  keep?: Partial<Record<RetentionKey, string>>;
+  keep?: RetentionErrors;
   notes?: string;
   jobId?: string;
   bwlimit?: string;
@@ -209,14 +212,8 @@ export function checkBackupJobOptions(
     const checked = checkInteger(text, min, max);
     return checked.ok ? null : checked.error;
   };
-  if (!draft.keepAll) {
-    const keep: Partial<Record<RetentionKey, string>> = {};
-    for (const [key] of RETENTION_KEYS) {
-      const error = integer(draft.keep[key], 1, Infinity);
-      if (error !== null) keep[key] = error;
-    }
-    if (Object.keys(keep).length > 0) errors.keep = keep;
-  }
+  const keep = checkRetention(draft);
+  if (keep !== undefined) errors.keep = keep;
   if (draft.notes.length > NOTES_TEMPLATE_MAX) {
     errors.notes = `Up to ${String(NOTES_TEMPLATE_MAX)} characters.`;
   }
@@ -241,20 +238,6 @@ export function checkBackupJobOptions(
 function integerText(text: string, min: number, max: number): string {
   const checked = checkInteger(text, min, max);
   return checked.ok && checked.value !== null ? String(checked.value) : "";
-}
-
-// Each side of a comparison is printed the same way, so equal settings print
-// equal strings; an empty value is left out (serializePropString).
-function retentionText(draft: BackupJobOptionsDraft): string {
-  if (draft.keepAll) return serializePropString({ "keep-all": "1" });
-  return serializePropString(
-    Object.fromEntries(
-      RETENTION_KEYS.map(([key]) => [
-        key,
-        integerText(draft.keep[key], 1, Infinity),
-      ]),
-    ),
-  );
 }
 
 function performanceText(draft: BackupJobOptionsDraft): string {

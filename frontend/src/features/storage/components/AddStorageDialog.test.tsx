@@ -115,6 +115,7 @@ const PBS_PARAMS = {
   username: "backup@pbs",
   password: "not-a-real-password",
   content: "backup",
+  "prune-backups": "keep-all=1",
 };
 
 /** The body of the one POST the dialog sent. */
@@ -377,6 +378,7 @@ describe("AddStorageDialog — Ceph keyring", () => {
         monhost: "192.0.2.11",
         keyring: "CANARY-cephfs-secret",
         content: "images,rootdir,iso,vztmpl,backup,snippets",
+        "prune-backups": "keep-all=1",
       },
     });
   });
@@ -476,7 +478,11 @@ describe("AddStorageDialog — a registered PBS server", () => {
         reuse ? "pbs-1" : undefined,
       ]);
       if (reuse) {
-        expect(sent.params).toEqual({ datastore, content: "backup" });
+        expect(sent.params).toEqual({
+          datastore,
+          content: "backup",
+          "prune-backups": "keep-all=1",
+        });
       } else {
         expect(sent.params).toMatchObject({
           server: `${name}.example.com`,
@@ -529,5 +535,28 @@ describe("AddStorageDialog — Shared", () => {
     const body = sentBody() as { params: Record<string, string> };
     expect(body.params["shared"]).toBe("1");
     expect(body.params).not.toHaveProperty("snapshot-as-volume-chain");
+  });
+});
+
+describe("AddStorageDialog — Backup Retention", () => {
+  it("starts on Keep all and sends keep-all=1, and masks the tab without backup content", async () => {
+    await openAdd("Directory");
+    fill(screen.getByLabelText(/^Directory path/), "/srv/store01");
+    await user.click(screen.getByRole("tab", { name: "Backup Retention" }));
+    expect(
+      screen.getByRole("checkbox", { name: "Keep all backups" }),
+    ).toBeChecked();
+    await user.click(screen.getByRole("tab", { name: "General" }));
+    await user.click(screen.getByText("Backups"));
+    expect(
+      screen.getByRole("tab", { name: "Backup Retention" }),
+    ).toBeDisabled();
+    await user.click(screen.getByText("Backups"));
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    const body = sentBody() as { params: Record<string, string> };
+    expect(body.params["prune-backups"]).toBe("keep-all=1");
   });
 });

@@ -20,6 +20,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useStorageConfig, useUpdateStorage } from "../api/storage-queries";
 import { ApiClientError } from "@/lib/api-client";
 import {
@@ -56,6 +57,15 @@ import {
   pbsKeyStatus,
   type PBSEncryptionChoice,
 } from "../lib/pbs-encryption";
+import {
+  checkStorageRetention,
+  hasRetentionTab,
+  newStorageRetention,
+  storageRetentionEdit,
+  storageRetentionOf,
+  type StorageRetention,
+} from "../lib/storage-retention";
+import { StorageRetentionTab } from "./StorageRetentionTab";
 import { useTranslation } from "react-i18next";
 
 interface EditStorageDialogProps {
@@ -156,6 +166,12 @@ export function EditStorageDialog({
     initialPBSEncryption(false),
   );
   const [cephSecret, setCephSecret] = useState("");
+  const [tab, setTab] = useState<"settings" | "retention">("settings");
+  // Saved against what the form opened with, so only a change goes out.
+  const [retention, setRetention] =
+    useState<StorageRetention>(newStorageRetention);
+  const [initialRetention, setInitialRetention] =
+    useState<StorageRetention>(newStorageRetention);
   const [error, setError] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
   // The read the form was filled from. Save diffs against it, and sends its
@@ -192,6 +208,12 @@ export function EditStorageDialog({
   const availableContent = known ? STORAGE_TYPE_CONTENT[sType] : [];
   const typeLabel = storageTypeLabel(storageType);
   const isPBS = sType === "pbs";
+  // As Proxmox: the tab is for types that can hold backups, and masked while
+  // the content has none.
+  const tabbed = known && hasRetentionTab(storageType);
+  const retentionOn = tabbed && selectedContent.has("backup");
+  const shownTab = retentionOn ? tab : "settings";
+  const retentionErrors = checkStorageRetention(retention);
   // Only an external Ceph cluster takes a credential here; see CEPH_SECRET_FIELD.
   const cephSecretDef = CEPH_SECRET_FIELD[sType];
   const showCephSecret =
@@ -244,6 +266,9 @@ export function EditStorageDialog({
         initialPBSEncryption(pbsKeyStatus(cfg["encryption-key"]) !== null),
       );
       setCephSecret("");
+      setTab("settings");
+      setRetention(storageRetentionOf(cfg));
+      setInitialRetention(storageRetentionOf(cfg));
       setInitialized(true);
     }
   }, [configQuery.data, configQuery.isFetching, initialized, typeFields]);
@@ -265,6 +290,7 @@ export function EditStorageDialog({
     setError(null);
     setEncryption(initialPBSEncryption(false));
     setCephSecret("");
+    setTab("settings");
     updateMutation.reset();
   }
 
@@ -321,6 +347,16 @@ export function EditStorageDialog({
       if (newContent !== currentContent && selectedContent.size > 0) {
         submitParams["content"] = newContent;
       }
+    }
+
+    if (retentionOn) {
+      if (retentionErrors !== undefined) {
+        setError("Check the values on the Backup Retention tab.");
+        return;
+      }
+      const change = storageRetentionEdit(initialRetention, retention);
+      Object.assign(submitParams, change.params);
+      deleteKeys.push(...change.delete);
     }
 
     const newNodes = nodes.trim();
@@ -444,263 +480,298 @@ export function EditStorageDialog({
         )}
 
         {configQuery.data && (
-          <div className="space-y-4 pt-2">
-            {/* Disables every control here, the ones the shared fields render
+          <Tabs
+            value={shownTab}
+            onValueChange={(v) => {
+              setTab(v === "retention" ? "retention" : "settings");
+            }}
+            className="space-y-4 pt-2"
+          >
+            {tabbed && (
+              <TabsList>
+                <TabsTrigger value="settings">General</TabsTrigger>
+                <TabsTrigger value="retention" disabled={!retentionOn}>
+                  Backup Retention
+                </TabsTrigger>
+              </TabsList>
+            )}
+            <TabsContent
+              value="settings"
+              forceMount
+              className="space-y-4 data-[state=inactive]:hidden"
+            >
+              {/* Disables every control here, the ones the shared fields render
                 included; the buttons sit outside it. */}
-            <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-              {/* Storage name (read-only) */}
-              <div className="space-y-1.5">
-                <Label>ID</Label>
-                <Input value={storageName} disabled />
-              </div>
+              <fieldset disabled={readOnly} className="min-w-0 space-y-4">
+                {/* Storage name (read-only) */}
+                <div className="space-y-1.5">
+                  <Label>ID</Label>
+                  <Input value={storageName} disabled />
+                </div>
 
-              {/* Type (read-only) */}
-              <div className="space-y-1.5">
-                <Label>Type</Label>
-                <Input value={typeLabel} disabled />
-              </div>
+                {/* Type (read-only) */}
+                <div className="space-y-1.5">
+                  <Label>Type</Label>
+                  <Input value={typeLabel} disabled />
+                </div>
 
-              {/* Type-specific fields */}
-              {shownFields.map((field) => (
-                <div key={field.key} className="space-y-1.5">
-                  <Label htmlFor={`edit-${field.key}`}>
-                    {field.label}
-                    {field.required && (
-                      <span className="ml-1 text-destructive">*</span>
-                    )}
-                  </Label>
-                  {field.fixed ? (
-                    <>
+                {/* Type-specific fields */}
+                {shownFields.map((field) => (
+                  <div key={field.key} className="space-y-1.5">
+                    <Label htmlFor={`edit-${field.key}`}>
+                      {field.label}
+                      {field.required && (
+                        <span className="ml-1 text-destructive">*</span>
+                      )}
+                    </Label>
+                    {field.fixed ? (
+                      <>
+                        <Input
+                          id={`edit-${field.key}`}
+                          value={params[field.key] ?? ""}
+                          disabled
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Set when the storage was created — Proxmox does not
+                          allow changing it.
+                        </p>
+                      </>
+                    ) : field.scan === "iscsi" && !readOnly ? (
+                      <ISCSITargetField
+                        id={`edit-${field.key}`}
+                        clusterId={clusterId}
+                        portal={params[field.scanFrom ?? "portal"] ?? ""}
+                        value={params[field.key] ?? ""}
+                        onChange={(v) => {
+                          handleParamChange(field.key, v);
+                        }}
+                        placeholder={field.placeholder}
+                      />
+                    ) : field.type === "select" && field.options ? (
+                      <Select
+                        value={
+                          params[field.key] ||
+                          (field.options.some((o) => o.value === "")
+                            ? "_empty"
+                            : "")
+                        }
+                        onValueChange={(v) => {
+                          handleParamChange(field.key, v === "_empty" ? "" : v);
+                        }}
+                        disabled={readOnly}
+                      >
+                        <SelectTrigger id={`edit-${field.key}`}>
+                          <SelectValue placeholder="Select..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {field.options.map((opt) => (
+                            <SelectItem
+                              key={opt.value}
+                              value={opt.value || "_empty"}
+                            >
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    ) : field.type === "checkbox" ? (
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id={`edit-${field.key}`}
+                          checked={checkboxChecked(field, params[field.key])}
+                          onCheckedChange={(checked) => {
+                            handleParamChange(
+                              field.key,
+                              checkboxValue(field, checked === true),
+                            );
+                          }}
+                          disabled={readOnly || field.fixedOnEdit === true}
+                        />
+                        <Label
+                          htmlFor={`edit-${field.key}`}
+                          className="text-sm font-normal"
+                        >
+                          {field.help ?? "Enable"}
+                        </Label>
+                      </div>
+                    ) : (
                       <Input
                         id={`edit-${field.key}`}
+                        type={
+                          field.type === "password"
+                            ? "password"
+                            : field.type === "number"
+                              ? "number"
+                              : "text"
+                        }
                         value={params[field.key] ?? ""}
-                        disabled
+                        onChange={(e) => {
+                          handleParamChange(field.key, e.target.value);
+                        }}
+                        // A storage credential, never the Nexara login a browser
+                        // would otherwise offer to fill in.
+                        autoComplete={
+                          field.type === "password" ? "new-password" : undefined
+                        }
+                        placeholder={field.placeholder}
                       />
+                    )}
+                    {field.help !== undefined && field.type !== "checkbox" && (
+                      <p className="text-xs text-muted-foreground">
+                        {field.help}
+                      </p>
+                    )}
+                    {field.fixedOnEdit === true && (
                       <p className="text-xs text-muted-foreground">
                         Set when the storage was created — Proxmox does not
                         allow changing it.
                       </p>
-                    </>
-                  ) : field.scan === "iscsi" && !readOnly ? (
-                    <ISCSITargetField
-                      id={`edit-${field.key}`}
-                      clusterId={clusterId}
-                      portal={params[field.scanFrom ?? "portal"] ?? ""}
-                      value={params[field.key] ?? ""}
-                      onChange={(v) => {
-                        handleParamChange(field.key, v);
-                      }}
-                      placeholder={field.placeholder}
+                    )}
+                    <FieldNotes
+                      field={field}
+                      nodes={clusterNodes}
+                      editing={!readOnly}
                     />
-                  ) : field.type === "select" && field.options ? (
-                    <Select
-                      value={
-                        params[field.key] ||
-                        (field.options.some((o) => o.value === "")
-                          ? "_empty"
-                          : "")
-                      }
-                      onValueChange={(v) => {
-                        handleParamChange(field.key, v === "_empty" ? "" : v);
-                      }}
-                      disabled={readOnly}
-                    >
-                      <SelectTrigger id={`edit-${field.key}`}>
-                        <SelectValue placeholder="Select..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {field.options.map((opt) => (
-                          <SelectItem
-                            key={opt.value}
-                            value={opt.value || "_empty"}
-                          >
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : field.type === "checkbox" ? (
+                  </div>
+                ))}
+
+                {clearsMonhost && (
+                  <p className="text-xs text-muted-foreground">
+                    Without monitor hosts the storage uses this cluster&apos;s
+                    own Ceph.
+                  </p>
+                )}
+
+                {/* A secret is never read back, so there is nothing to show. */}
+                {cephSecretDef && showCephSecret && !readOnly && (
+                  <CephSecretField
+                    id="edit-ceph-secret"
+                    def={cephSecretDef}
+                    value={cephSecret}
+                    onChange={setCephSecret}
+                    editing={!cephSecretRequired}
+                    required={cephSecretRequired}
+                  />
+                )}
+
+                {isPBS && (
+                  <PBSEncryptionField
+                    idPrefix="edit"
+                    storage={storageName}
+                    current={configQuery.data["encryption-key"]}
+                    value={encryption}
+                    onChange={setEncryption}
+                  />
+                )}
+
+                {!known && <UnknownTypeConfig config={configQuery.data} />}
+
+                {/* Content Types (iSCSI expresses its single choice as the LUNs toggle) */}
+                {!known ? null : isISCSI ? (
+                  <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
                       <Checkbox
-                        id={`edit-${field.key}`}
-                        checked={checkboxChecked(field, params[field.key])}
+                        id="edit-storage-luns"
+                        checked={useLuns}
                         onCheckedChange={(checked) => {
-                          handleParamChange(
-                            field.key,
-                            checkboxValue(field, checked === true),
-                          );
+                          setUseLuns(checked === true);
                         }}
-                        disabled={readOnly || field.fixedOnEdit === true}
+                        disabled={readOnly}
                       />
                       <Label
-                        htmlFor={`edit-${field.key}`}
+                        htmlFor="edit-storage-luns"
                         className="text-sm font-normal"
                       >
-                        {field.help ?? "Enable"}
+                        Use LUNs directly
                       </Label>
                     </div>
-                  ) : (
-                    <Input
-                      id={`edit-${field.key}`}
-                      type={
-                        field.type === "password"
-                          ? "password"
-                          : field.type === "number"
-                            ? "number"
-                            : "text"
-                      }
-                      value={params[field.key] ?? ""}
-                      onChange={(e) => {
-                        handleParamChange(field.key, e.target.value);
-                      }}
-                      // A storage credential, never the Nexara login a browser
-                      // would otherwise offer to fill in.
-                      autoComplete={
-                        field.type === "password" ? "new-password" : undefined
-                      }
-                      placeholder={field.placeholder}
-                    />
-                  )}
-                  {field.help !== undefined && field.type !== "checkbox" && (
                     <p className="text-xs text-muted-foreground">
-                      {field.help}
+                      Attach the target&apos;s LUNs to guests as disks. Turn off
+                      to use the target only as a base for LVM on top of it.
                     </p>
-                  )}
-                  {field.fixedOnEdit === true && (
-                    <p className="text-xs text-muted-foreground">
-                      Set when the storage was created — Proxmox does not allow
-                      changing it.
-                    </p>
-                  )}
-                  <FieldNotes
-                    field={field}
-                    nodes={clusterNodes}
-                    editing={!readOnly}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <Label>Content types</Label>
+                    <div className="flex flex-wrap gap-2">
+                      {ALL_CONTENT_TYPES.filter((ct) =>
+                        availableContent.includes(ct.value),
+                      ).map((ct) => (
+                        <Badge
+                          key={ct.value}
+                          variant={
+                            selectedContent.has(ct.value)
+                              ? "default"
+                              : "outline"
+                          }
+                          className={
+                            readOnly ? "" : "cursor-pointer select-none"
+                          }
+                          onClick={
+                            readOnly
+                              ? undefined
+                              : () => {
+                                  toggleContent(ct.value);
+                                }
+                          }
+                        >
+                          {ct.label}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Nodes */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="edit-nodes">Nodes (optional)</Label>
+                  <NodeRestrictionField
+                    id="edit-nodes"
+                    clusterId={clusterId}
+                    value={nodes}
+                    onChange={setNodes}
                   />
+                  <p className="text-xs text-muted-foreground">
+                    Restrict storage to specific cluster nodes.
+                  </p>
                 </div>
-              ))}
 
-              {clearsMonhost && (
-                <p className="text-xs text-muted-foreground">
-                  Without monitor hosts the storage uses this cluster&apos;s own
-                  Ceph.
-                </p>
-              )}
-
-              {/* A secret is never read back, so there is nothing to show. */}
-              {cephSecretDef && showCephSecret && !readOnly && (
-                <CephSecretField
-                  id="edit-ceph-secret"
-                  def={cephSecretDef}
-                  value={cephSecret}
-                  onChange={setCephSecret}
-                  editing={!cephSecretRequired}
-                  required={cephSecretRequired}
-                />
-              )}
-
-              {isPBS && (
-                <PBSEncryptionField
-                  idPrefix="edit"
-                  storage={storageName}
-                  current={configQuery.data["encryption-key"]}
-                  value={encryption}
-                  onChange={setEncryption}
-                />
-              )}
-
-              {!known && <UnknownTypeConfig config={configQuery.data} />}
-
-              {/* Content Types (iSCSI expresses its single choice as the LUNs toggle) */}
-              {!known ? null : isISCSI ? (
+                {/* Enabled */}
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
                     <Checkbox
-                      id="edit-storage-luns"
-                      checked={useLuns}
+                      id="edit-storage-enabled"
+                      checked={enabled}
                       onCheckedChange={(checked) => {
-                        setUseLuns(checked === true);
+                        setEnabled(checked === true);
                       }}
                       disabled={readOnly}
                     />
                     <Label
-                      htmlFor="edit-storage-luns"
+                      htmlFor="edit-storage-enabled"
                       className="text-sm font-normal"
                     >
-                      Use LUNs directly
+                      Enable
                     </Label>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Attach the target&apos;s LUNs to guests as disks. Turn off
-                    to use the target only as a base for LVM on top of it.
+                    Disabled storage stays configured but is not mounted or used
+                    by any node.
                   </p>
                 </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <Label>Content types</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {ALL_CONTENT_TYPES.filter((ct) =>
-                      availableContent.includes(ct.value),
-                    ).map((ct) => (
-                      <Badge
-                        key={ct.value}
-                        variant={
-                          selectedContent.has(ct.value) ? "default" : "outline"
-                        }
-                        className={readOnly ? "" : "cursor-pointer select-none"}
-                        onClick={
-                          readOnly
-                            ? undefined
-                            : () => {
-                                toggleContent(ct.value);
-                              }
-                        }
-                      >
-                        {ct.label}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Nodes */}
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-nodes">Nodes (optional)</Label>
-                <NodeRestrictionField
-                  id="edit-nodes"
-                  clusterId={clusterId}
-                  value={nodes}
-                  onChange={setNodes}
+              </fieldset>
+            </TabsContent>
+            <TabsContent value="retention">
+              <fieldset disabled={readOnly} className="min-w-0">
+                <StorageRetentionTab
+                  value={retention}
+                  onChange={setRetention}
+                  errors={retentionErrors}
+                  idPrefix="edit-retention"
+                  isPBS={isPBS}
                 />
-                <p className="text-xs text-muted-foreground">
-                  Restrict storage to specific cluster nodes.
-                </p>
-              </div>
-
-              {/* Enabled */}
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="edit-storage-enabled"
-                    checked={enabled}
-                    onCheckedChange={(checked) => {
-                      setEnabled(checked === true);
-                    }}
-                    disabled={readOnly}
-                  />
-                  <Label
-                    htmlFor="edit-storage-enabled"
-                    className="text-sm font-normal"
-                  >
-                    Enable
-                  </Label>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Disabled storage stays configured but is not mounted or used
-                  by any node.
-                </p>
-              </div>
-            </fieldset>
+              </fieldset>
+            </TabsContent>
 
             {stale && (
               <p className="text-sm text-destructive">
@@ -738,7 +809,7 @@ export function EditStorageDialog({
                 </Button>
               )}
             </div>
-          </div>
+          </Tabs>
         )}
       </DialogContent>
     </Dialog>
