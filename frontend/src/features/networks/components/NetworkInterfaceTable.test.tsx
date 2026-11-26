@@ -169,7 +169,13 @@ describe("NetworkInterfaceTable — deleting an interface", () => {
 
 describe("NetworkInterfaceTable — Apply Config", () => {
   it("asks first, naming the node picked in the filter, and applies there only on confirm", async () => {
-    api = stubApi({ [NETWORKS_PATH]: listOf(NODES) });
+    api = stubApi({
+      [NETWORKS_PATH]: listOf(NODES),
+      [`${NETWORKS_PATH}/pve-02/pending`]: {
+        pending: true,
+        diff: "+auto vmbr1",
+      },
+    });
     const user = setupUser();
     renderWithProviders(<NetworkInterfaceTable clusterId={CLUSTER} />);
     fill(
@@ -177,7 +183,12 @@ describe("NetworkInterfaceTable — Apply Config", () => {
       "pve-02",
     );
 
-    await user.click(screen.getByRole("button", { name: "Apply config" }));
+    // Offered once the node has answered that it has pending changes.
+    const apply = screen.getByRole("button", { name: "Apply config" });
+    await waitFor(() => {
+      expect(apply).toBeEnabled();
+    });
+    await user.click(apply);
     const dialog = await screen.findByRole("alertdialog");
     expect(
       within(dialog).getByRole("heading", {

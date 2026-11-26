@@ -23,7 +23,7 @@ import (
 // registerNetworkInterfaceEndpoints declares. See vmRouteCount in
 // registry_vms_test.go for why the registry total is a sum of per-domain
 // constants rather than one number.
-const networkInterfaceRouteCount = 7
+const networkInterfaceRouteCount = 8
 
 const testIfaceName = "vmbr0"
 
@@ -31,12 +31,13 @@ const testIfaceName = "vmbr0"
 // transcribed from `git show HEAD:internal/api/handlers/networks.go` at eb888b6: one requireClusterPerm
 // per handler, nothing else. Every one hoists (the permission is a pair of literals and :cluster_id is
 // the first path parameter), so nothing is Deferred, Advisory, Public, SelfService or global. The entry
-// worth writing out is the DELETE, the only one of the seven on delete:network; revert is manage:network
+// worth writing out is the DELETE, the only one of the eight on delete:network; revert is manage:network
 // though it throws a pending configuration away, because what it discards is an unapplied edit rather
 // than an interface, the asymmetry a tally exists to freeze.
 var networkInterfaceLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/networks":                      "view:network",
 	"GET /api/v1/clusters/:cluster_id/networks/:node_name":           "view:network",
+	"GET /api/v1/clusters/:cluster_id/networks/:node_name/pending":   "view:network",
 	"POST /api/v1/clusters/:cluster_id/networks/:node_name":          "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/networks/:node_name/:iface":    "manage:network",
 	"DELETE /api/v1/clusters/:cluster_id/networks/:node_name/:iface": "delete:network",
@@ -113,7 +114,7 @@ func TestNetworkInterfaceRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T
 	// The per-permission breakdown, so a failure says WHICH pair drifted
 	// rather than only that the total moved.
 	assertNetworkTally(t, networkInterfaceLegacyPermissions, networkInterfaceRouteCount, ScopeCluster, map[string]int{
-		"view:network":   2,
+		"view:network":   3,
 		"manage:network": 4,
 		"delete:network": 1,
 	})

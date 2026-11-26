@@ -49,6 +49,7 @@ import { CreateSDNSubnetDialog } from "./CreateSDNSubnetDialog";
 import { CreateSDNControllerDialog } from "./CreateSDNControllerDialog";
 import { CreateSDNIPAMDialog } from "./CreateSDNIPAMDialog";
 import { CreateSDNDNSDialog } from "./CreateSDNDNSDialog";
+import { PendingNetworkDiff } from "./PendingNetworkChanges";
 import type { SDNSubnet, SDNVNet } from "../types/network";
 
 interface SDNTableProps {
@@ -818,9 +819,7 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                       {t("sdnApplyNodeUnreadable")}
                     </p>
                   ) : (
-                    <pre className="max-h-40 overflow-auto rounded bg-muted p-2 text-xs">
-                      {n.diff}
-                    </pre>
+                    <PendingNetworkDiff diff={n.diff ?? ""} />
                   )}
                 </div>
               ))}

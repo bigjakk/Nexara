@@ -55,6 +55,28 @@ export function useNodeNetworkInterfaces(clusterId: string, nodeName: string) {
   });
 }
 
+/** A node's pending network changes: Proxmox's diff of interfaces.new. */
+export interface NodeNetworkPending {
+  pending: boolean;
+  diff: string;
+}
+
+// Under the node's interfaces key, so every interface write, Apply and Revert
+// reads it again; read afresh on every mount too, since Apply and Revert are
+// off on its answer and a change staged in Proxmox or elsewhere reaches no
+// cache here.
+export function useNodeNetworkPending(clusterId: string, nodeName: string) {
+  return useQuery({
+    queryKey: ["networks", "interfaces", clusterId, nodeName, "pending"],
+    queryFn: () =>
+      apiClient.get<NodeNetworkPending>(
+        apiPath`/api/v1/clusters/${clusterId}/networks/${nodeName}/pending`,
+      ),
+    enabled: clusterId.length > 0 && nodeName.length > 0,
+    staleTime: 0,
+  });
+}
+
 export function useCreateNetworkInterface(clusterId: string, nodeName: string) {
   const queryClient = useQueryClient();
   return useMutation({

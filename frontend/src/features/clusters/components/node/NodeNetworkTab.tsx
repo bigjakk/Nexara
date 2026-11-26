@@ -20,6 +20,7 @@ import {
 import type { NetworkInterface } from "@/features/networks/types/network";
 import { CreateInterfaceDialog } from "@/features/networks/components/CreateInterfaceDialog";
 import { NetworkApplyRevertButtons } from "@/features/networks/components/NetworkApplyRevertButtons";
+import { PendingNetworkChanges } from "@/features/networks/components/PendingNetworkChanges";
 import { InterfaceFormDialog } from "@/features/networks/components/InterfaceFormDialog";
 import { ConfirmInterfaceDeleteDialog } from "@/features/networks/components/ConfirmInterfaceDeleteDialog";
 import {
@@ -72,7 +73,7 @@ export function NetworkTab({
   const count = networkInterfaces?.length ?? 0;
 
   return (
-    <>
+    <div className="space-y-4">
       <Panel
         flush
         title="Network interfaces"
@@ -193,6 +194,8 @@ export function NetworkTab({
         )}
       </Panel>
 
+      <PendingNetworkChanges clusterId={clusterId} nodeName={nodeName} />
+
       {editIface && (
         <InterfaceFormDialog
           clusterId={clusterId}
@@ -216,6 +219,6 @@ export function NetworkTab({
           deleteIface.mutate(iface.iface);
         }}
       />
-    </>
+    </div>
   );
 }

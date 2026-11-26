@@ -130,7 +130,9 @@ describe("NodeDetailPage Disks tab — Wipe disk", () => {
   it("is disabled, with the root@pam reason", async () => {
     grantPermissions("manage:node");
     api = stubApi({
-      [`/api/v1/clusters/${CLUSTER}/nodes/n1/disks`]: listOf([disk("/dev/sda")]),
+      [`/api/v1/clusters/${CLUSTER}/nodes/n1/disks`]: listOf([
+        disk("/dev/sda"),
+      ]),
     });
     const user = setupUser();
     renderWithProviders(
@@ -444,11 +446,19 @@ describe("NodeDetailPage Network tab — Apply Config and Revert", () => {
   ])(
     "$button asks first and sends only on confirm",
     async ({ button, title, says, sends }) => {
-      api = stubApi({ [NET]: listOf([]) });
+      api = stubApi({
+        [NET]: listOf([]),
+        [`${NET}/pending`]: { pending: true, diff: "+auto vmbr1" },
+      });
       const user = setupUser();
       renderWithProviders(<NetworkTab clusterId={CLUSTER} nodeName={NODE} />);
 
-      await user.click(await screen.findByRole("button", { name: button }));
+      // Offered once the node has answered that it has pending changes.
+      const control = await screen.findByRole("button", { name: button });
+      await waitFor(() => {
+        expect(control).toBeEnabled();
+      });
+      await user.click(control);
       const dialog = await screen.findByRole("alertdialog");
       expect(
         within(dialog).getByRole("heading", { name: title }),

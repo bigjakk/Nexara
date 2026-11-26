@@ -280,6 +280,12 @@
   },
   "networkInterfaces": "Network interfaces",
   "noInterfaces": "No network interfaces found.",
+  "pendingNetworkChanges": {
+    "title": "Pending changes",
+    "hint": "Apply them (needs ifupdown2) or reboot the node to make them live.",
+    "none": "No pending changes",
+    "unreadable": "Could not read the pending changes."
+  },
   "interfaceFormActions": {
     "saving": "Saving interface {{iface}}",
     "creating": "Creating interface {{iface}}"

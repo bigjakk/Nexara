@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -89,6 +91,34 @@ func (h *NetworkHandler) ListNodeNetworkInterfaces(c fiber.Ctx, p *apischema.Par
 	}
 
 	return RespondItems(c, ifaces)
+}
+
+// nodeNetworkPendingTimeout bounds the read of a node's pending network
+// changes, so a node that does not answer cannot hold the Network tab.
+const nodeNetworkPendingTimeout = 10 * time.Second
+
+// NodeNetworkPending handles GET /api/v1/clusters/:cluster_id/networks/:node_name/pending:
+// the diff of the node's staged interfaces.new, which Proxmox's Network view
+// shows under "Pending changes" and without which it offers neither Apply nor
+// Revert.
+func (h *NetworkHandler) NodeNetworkPending(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, nodeName, err := clusterAndNodeName(p)
+	if err != nil {
+		return err
+	}
+
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), nodeNetworkPendingTimeout)
+	defer cancel()
+	diff, err := pxClient.GetNodeNetworkChanges(ctx, nodeName)
+	if err != nil {
+		return mapNamedOpError("read pending network changes", err)
+	}
+	return c.JSON(fiber.Map{"pending": diff != "", "diff": diff})
 }
 
 // networkAuditSettings names the interface settings a request carries a value

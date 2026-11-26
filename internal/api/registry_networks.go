@@ -19,7 +19,7 @@ import (
 // so they are declared across four files rather than one, grouped by the
 // resource they act on:
 //
-//	registry_networks.go            7   a node's own interfaces
+//	registry_networks.go            8   a node's own interfaces
 //	registry_firewall.go           28   cluster + guest firewall, aliases,
 //	                                    IP sets, security groups, the log
 //	registry_sdn.go                25   zones, VNets, subnets, controllers,
@@ -322,11 +322,11 @@ func updateNetworkInterfaceParams() apischema.Properties {
 	})
 }
 
-// registerNetworkInterfaceEndpoints declares the 7 routes that act on a
+// registerNetworkInterfaceEndpoints declares the 8 routes that act on a
 // node's own network configuration.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 7 declare a plain
+// then one static requireClusterPerm. So all 8 declare a plain
 // cluster-scoped Check and every hand-placed call is gone from the handler
 // bodies — nothing here is Deferred, Advisory, Public, SelfService or
 // global.
@@ -334,7 +334,7 @@ func updateNetworkInterfaceParams() apischema.Properties {
 // The permission split is the one the handlers already had and is worth
 // naming because it is not uniform: reading is view:network, creating and
 // editing are manage:network, and DELETE is delete:network — the only route
-// of the seven that needs the third verb. apply and revert are manage rather
+// of the eight that needs the third verb. apply and revert are manage rather
 // than delete even though revert DISCARDS the pending configuration: what it
 // throws away is an unapplied edit, not an interface.
 func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler) {
@@ -356,6 +356,19 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  nodeParams(nil),
 		Handler:     h.ListNodeNetworkInterfaces,
+	})
+	// Declared ahead of any GET of /:node_name/:iface, which would otherwise
+	// read "pending" as an interface name.
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   networkScope + "/:node_name/pending",
+		Description: "The node's pending network changes, as Proxmox's Network view shows them: pending is " +
+			"true when the node holds a configuration not yet applied, and diff is that configuration's " +
+			"difference from the running one. The read is bounded at 10 seconds.",
+		Group:       "Networks",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  nodeParams(nil),
+		Handler:     h.NodeNetworkPending,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,

@@ -23,6 +23,7 @@ import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { CreateInterfaceDialog } from "./CreateInterfaceDialog";
 import { InterfaceFormDialog } from "./InterfaceFormDialog";
 import { NetworkApplyRevertButtons } from "./NetworkApplyRevertButtons";
+import { PendingNetworkChanges } from "./PendingNetworkChanges";
 import { ConfirmInterfaceDeleteDialog } from "./ConfirmInterfaceDeleteDialog";
 import {
   interfaceAddresses,
@@ -78,89 +79,94 @@ export function NetworkInterfaceTable({
   );
 
   return (
-    <Panel
-      flush
-      title="Interfaces"
-      aside={
-        selectedNode
-          ? `${String(shownCount)} on ${selectedNode}`
-          : `${String(shownCount)} on ${String(nodes.length)} ${nodes.length === 1 ? "node" : "nodes"}${canEdit ? ". Pick a node to add an interface or apply its pending changes." : ""}`
-      }
-      actions={
-        <>
-          <select
-            aria-label="Filter by node"
-            className={FILTER_CLASS}
-            value={selectedNode}
-            onChange={(e) => {
-              setSelectedNode(e.target.value);
-            }}
-          >
-            <option value="">All nodes</option>
-            {nodes.map((node) => (
-              <option key={node} value={node}>
-                {node}
-              </option>
-            ))}
-          </select>
-          {selectedNode && (
-            <>
-              <NetworkApplyRevertButtons
-                clusterId={clusterId}
-                nodeName={selectedNode}
-              />
-              <CreateInterfaceDialog
-                clusterId={clusterId}
-                nodeName={selectedNode}
-              />
-            </>
-          )}
-        </>
-      }
-    >
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Interface</TableHead>
-            <TableHead>Type</TableHead>
-            <TableHead>Address</TableHead>
-            <TableHead>Gateway</TableHead>
-            <TableHead>State</TableHead>
-            <TableHead>Ports</TableHead>
-            <TableHead>Comment</TableHead>
-            <TableHead className="w-0">
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {filteredInterfaces.map((ni) => (
-            <Fragment key={ni.node}>
-              {/* One band per node: the node is the group, not a column
-                  repeated on every row. */}
-              <TableRow className="bg-foreground/[0.03] hover:bg-foreground/[0.03]">
-                <TableCell colSpan={8} className="py-1.5">
-                  <span className="font-semibold">{ni.node}</span>
-                  <span className="ml-2 text-[12.5px] text-muted-foreground">
-                    {`${String(ni.interfaces.length)} ${ni.interfaces.length === 1 ? "interface" : "interfaces"}`}
-                  </span>
-                </TableCell>
-              </TableRow>
-              {ni.interfaces.map((iface: NetworkInterface) => (
-                <InterfaceRow
-                  key={`${ni.node}-${iface.iface}`}
-                  nodeName={ni.node}
-                  iface={iface}
-                  clusterId={clusterId}
-                  canEdit={canEdit}
-                  canRemove={canRemove}
-                />
+    <div className="space-y-4">
+      <Panel
+        flush
+        title="Interfaces"
+        aside={
+          selectedNode
+            ? `${String(shownCount)} on ${selectedNode}`
+            : `${String(shownCount)} on ${String(nodes.length)} ${nodes.length === 1 ? "node" : "nodes"}${canEdit ? ". Pick a node to add an interface or apply its pending changes." : ""}`
+        }
+        actions={
+          <>
+            <select
+              aria-label="Filter by node"
+              className={FILTER_CLASS}
+              value={selectedNode}
+              onChange={(e) => {
+                setSelectedNode(e.target.value);
+              }}
+            >
+              <option value="">All nodes</option>
+              {nodes.map((node) => (
+                <option key={node} value={node}>
+                  {node}
+                </option>
               ))}
-            </Fragment>
-          ))}
-        </TableBody>
-      </Table>
-    </Panel>
+            </select>
+            {selectedNode && (
+              <>
+                <NetworkApplyRevertButtons
+                  clusterId={clusterId}
+                  nodeName={selectedNode}
+                />
+                <CreateInterfaceDialog
+                  clusterId={clusterId}
+                  nodeName={selectedNode}
+                />
+              </>
+            )}
+          </>
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Interface</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Address</TableHead>
+              <TableHead>Gateway</TableHead>
+              <TableHead>State</TableHead>
+              <TableHead>Ports</TableHead>
+              <TableHead>Comment</TableHead>
+              <TableHead className="w-0">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filteredInterfaces.map((ni) => (
+              <Fragment key={ni.node}>
+                {/* One band per node: the node is the group, not a column
+                  repeated on every row. */}
+                <TableRow className="bg-foreground/[0.03] hover:bg-foreground/[0.03]">
+                  <TableCell colSpan={8} className="py-1.5">
+                    <span className="font-semibold">{ni.node}</span>
+                    <span className="ml-2 text-[12.5px] text-muted-foreground">
+                      {`${String(ni.interfaces.length)} ${ni.interfaces.length === 1 ? "interface" : "interfaces"}`}
+                    </span>
+                  </TableCell>
+                </TableRow>
+                {ni.interfaces.map((iface: NetworkInterface) => (
+                  <InterfaceRow
+                    key={`${ni.node}-${iface.iface}`}
+                    nodeName={ni.node}
+                    iface={iface}
+                    clusterId={clusterId}
+                    canEdit={canEdit}
+                    canRemove={canRemove}
+                  />
+                ))}
+              </Fragment>
+            ))}
+          </TableBody>
+        </Table>
+      </Panel>
+      {selectedNode && (
+        <PendingNetworkChanges clusterId={clusterId} nodeName={selectedNode} />
+      )}
+    </div>
   );
 }
 

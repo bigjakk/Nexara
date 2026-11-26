@@ -1146,9 +1146,9 @@ Creating or destroying an OSD and creating a CephFS are not offered.
 
 ### Network Interfaces
 
-A cluster's **Configure** → **Networks** → **Interfaces**, after picking a node in the panel's node filter (it starts at **All nodes**), or a node's **Network** tab. **Create interface** offers a Linux bridge, bond or VLAN and an OVS bridge, bond or IntPort, each with Proxmox's own options for that type. Edits stay pending, with no marker, until you apply them.
+A cluster's **Configure** → **Networks** → **Interfaces**, after picking a node in the panel's node filter (it starts at **All nodes**), or a node's **Network** tab. **Create interface** offers a Linux bridge, bond or VLAN and an OVS bridge, bond or IntPort, each with Proxmox's own options for that type. Edits stay pending until you apply them, and **Pending changes** below the interfaces shows them as Proxmox's diff of the pending configuration against the running one.
 
-**Apply config** makes every pending edit live and reloads the node's network, and **Revert** discards every pending edit. Both act on edits made outside Nexara too, and both ask first. A bad configuration can cut the node off from Nexara, and then needs fixing from its console. `view:network`, `manage:network` and `delete:network` gate reading, changing and deleting.
+**Apply config** makes every pending edit live and reloads the node's network, and **Revert** discards every pending edit. Both act on edits made outside Nexara too, and both ask first; the Apply confirmation shows the diff. With nothing pending both are off. If Nexara could not read the pending changes they stay on, and the confirmation says so. A bad configuration can cut the node off from Nexara, and then needs fixing from its console. `view:network`, `manage:network` and `delete:network` gate reading, changing and deleting.
 
 ### Cluster Firewall
 
