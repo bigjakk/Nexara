@@ -14,6 +14,7 @@ import {
   Network,
   HardDrive,
   FolderOpen,
+  Unplug,
 } from "lucide-react";
 import { formatBytes } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -45,7 +46,10 @@ import {
   useResizeContainerDisk,
   useMoveContainerVolume,
 } from "../api/vm-queries";
-import { useNodeBridges } from "@/features/clusters/api/cluster-queries";
+import {
+  useClusterNodes,
+  useNodeBridges,
+} from "@/features/clusters/api/cluster-queries";
 import { useClusterStorage } from "@/features/storage/api/storage-queries";
 import { DiskMoveOptions } from "@/features/storage/components/DiskMoveOptions";
 import { parseBwlimit } from "@/features/storage/lib/disk-move";
@@ -57,10 +61,21 @@ import {
   type ParsedStartup,
 } from "../lib/vm-config-parsers";
 import {
+  buildMountPoint,
   isBackedUp,
+  isNewVolume,
+  mountPathProblem,
+  mountPointOffers,
   parseMountPoint,
+  readMountPointEdit,
   type CTMountPoint,
+  type MountPointEdit,
+  type MountPointOffers,
 } from "../lib/ct-mountpoint";
+import {
+  ContainerMountPointFields,
+  RemoveMountButton,
+} from "./ContainerMountPointFields";
 import { parseCTNet, buildCTNet, emptyCTNet } from "../lib/ct-net";
 import type { CTNetEdit } from "../lib/ct-net";
 import { parseFeatures, buildFeatures } from "../lib/ct-features";
@@ -75,6 +90,7 @@ import {
   FieldGrid,
   Group,
   GroupList,
+  IconAction,
   PendingBadge,
   SaveBar,
 } from "./hardware/HardwareRows";
@@ -405,9 +421,15 @@ function ResizeResult({ resize }: { resize: VolumeResize }) {
 function ResizeEditor({
   resize,
   placeholder,
+  held,
 }: {
   resize: VolumeResize;
   placeholder: string;
+  /**
+   * Other changes are staged: the config read again after a resize would
+   * repopulate the tab and drop them.
+   */
+  held: boolean;
 }) {
   const { t } = useTranslation("vms");
   return (
@@ -426,12 +448,17 @@ function ResizeEditor({
         size="sm"
         variant="outline"
         className="gap-1.5"
-        disabled={!resize.size.trim() || resize.isPending}
+        disabled={held || !resize.size.trim() || resize.isPending}
         onClick={resize.send}
       >
         {resize.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
         {t("containerResourcesPanel.resize")}
       </Button>
+      {held && (
+        <p className="basis-full text-[12.5px] text-amber-700 dark:text-amber-400">
+          {t("containerResourcesPanel.saveOrUndoFirst")}
+        </p>
+      )}
       <p className="basis-full text-[12.5px] text-muted-foreground">
         {t("containerResourcesPanel.appliesAtOnceNotOn")}
       </p>
@@ -439,18 +466,61 @@ function ResizeEditor({
   );
 }
 
+/** A root disk's or mount point's Edit fields, staged in the panel. */
+interface MountRowState {
+  edit: MountPointEdit;
+  onChange: (edit: MountPointEdit) => void;
+  /** What a Save would send differs from what is stored. */
+  edited: boolean;
+  offers: MountPointOffers;
+  quotaAllowed: boolean;
+  /** Protection is on, and Proxmox refuses any change to a volume. */
+  locked: boolean;
+}
+
+function MountFields({
+  deviceKey,
+  mount,
+}: {
+  deviceKey: string;
+  mount: MountRowState;
+}) {
+  return (
+    <ContainerMountPointFields
+      deviceKey={deviceKey}
+      edit={mount.edit}
+      onChange={mount.onChange}
+      offers={mount.offers}
+      quotaAllowed={mount.quotaAllowed}
+      disabled={mount.locked}
+    />
+  );
+}
+
+function EditedBadge({ edited }: { edited: boolean }) {
+  const { t } = useTranslation("vms");
+  return edited ? (
+    <PendingBadge>{t("containerResourcesPanel.edited")}</PendingBadge>
+  ) : null;
+}
+
 function RootFSRow({
   config,
   clusterId,
   ctId,
   storageOptions,
+  mount,
+  resizeHeld,
 }: {
   config: VMConfig;
   clusterId: string;
   ctId: string;
   storageOptions: string[];
+  mount: MountRowState;
+  resizeHeld: boolean;
 }) {
   const { t } = useTranslation("vms");
+  const readOnly = use(RowsReadOnlyContext);
   const raw = str(config["rootfs"]);
   const kv = parseKVString(raw);
   const volume = raw.split(",")[0] ?? "";
@@ -465,7 +535,12 @@ function RootFSRow({
       name="rootfs"
       icon={HardDrive}
       title={t("containerResourcesPanel.rootDisk")}
-      marker={<ResizeResult resize={resize} />}
+      marker={
+        <>
+          <EditedBadge edited={mount.edited} />
+          <ResizeResult resize={resize} />
+        </>
+      }
       summary={
         <>
           <span>{currentSize || "--"}</span>
@@ -483,9 +558,9 @@ function RootFSRow({
       onToggle={() => {
         setOpen((was) => !was);
       }}
-      editLabel={t("containerResourcesPanel.resizeRootfs")}
       ownActions={
-        canMove ? (
+        // move_volume refuses a protected container's volumes.
+        canMove && !mount.locked ? (
           <MoveVolumeDialog
             clusterId={clusterId}
             ctId={ctId}
@@ -495,7 +570,18 @@ function RootFSRow({
           />
         ) : undefined
       }
-      editor={<ResizeEditor resize={resize} placeholder="e.g. 32G" />}
+      editor={
+        <>
+          <MountFields deviceKey="rootfs" mount={mount} />
+          {!readOnly && (
+            <ResizeEditor
+              resize={resize}
+              placeholder="e.g. 32G"
+              held={resizeHeld}
+            />
+          )}
+        </>
+      }
     />
   );
 }
@@ -506,27 +592,91 @@ function MountPointRow({
   clusterId,
   ctId,
   storageOptions,
+  mount,
+  detached,
+  onDetach,
+  onUndoDetach,
+  running,
+  resizeHeld,
 }: {
   deviceKey: string;
   mp: CTMountPoint;
   clusterId: string;
   ctId: string;
   storageOptions: string[];
+  mount: MountRowState;
+  /** Staged to come off on Save: a volume detached, any other removed. */
+  detached: boolean;
+  onDetach: () => void;
+  onUndoDetach: () => void;
+  running: boolean;
+  resizeHeld: boolean;
 }) {
   const { t } = useTranslation("vms");
+  const readOnly = use(RowsReadOnlyContext);
   const currentStorage = mp.volume.split(":")[0] ?? "";
   const [open, setOpen] = useState(false);
   // Only a volume with a size can be resized: a bind or device mount has none.
   const resizable = mp.size !== "";
   const resize = useVolumeResize(clusterId, ctId, deviceKey);
   const canMove = useCanMoveVolume();
+  // check_ct_modify_config_perm (src/PVE/LXC.pm) lets only root@pam set a
+  // bind or device mount, and Nexara connects with an API token.
+  const isVolume = mp.type === "volume";
+  // A new volume a Save sent, "store01:8", until Proxmox's copy names the
+  // one it allocated: sent again, it would allocate another.
+  const waiting = isVolume && isNewVolume(mp.volume);
+  const editable = isVolume && !waiting;
+
+  if (detached) {
+    return (
+      <DeviceRow
+        name={deviceKey}
+        icon={FolderOpen}
+        title={t("containerResourcesPanel.mountPoint")}
+        struck
+        marker={
+          <PendingBadge>
+            {isVolume
+              ? t("containerResourcesPanel.detachedOnSave")
+              : t("containerResourcesPanel.markedForRemoval")}
+          </PendingBadge>
+        }
+        summary={
+          isVolume ? (
+            <>
+              <span>{t("containerResourcesPanel.itsVolumeStaysUnused")}</span>
+              {running && (
+                <span>{t("containerResourcesPanel.detachesOnNextStart")}</span>
+              )}
+            </>
+          ) : undefined
+        }
+        actions={
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2"
+            onClick={onUndoDetach}
+          >
+            {t("containerResourcesPanel.undo")}
+          </Button>
+        }
+      />
+    );
+  }
 
   return (
     <DeviceRow
       name={deviceKey}
       icon={FolderOpen}
       title={t("containerResourcesPanel.mountPoint")}
-      marker={<ResizeResult resize={resize} />}
+      marker={
+        <>
+          <EditedBadge edited={mount.edited} />
+          <ResizeResult resize={resize} />
+        </>
+      }
       summary={
         <>
           <span className="break-all font-mono">{mp.path}</span>
@@ -537,19 +687,35 @@ function MountPointRow({
           )}
           {mp.ro && <span>{t("containerResourcesPanel.readOnly")}</span>}
           {mp.quota && <span>{t("containerResourcesPanel.quota")}</span>}
+          {!isVolume && (
+            <span>{t("containerResourcesPanel.onlyRootPamCanChangeIt")}</span>
+          )}
+          {waiting && (
+            <span>{t("containerResourcesPanel.waitingForTheVolume")}</span>
+          )}
         </>
       }
       open={open}
       onToggle={
-        resizable
+        editable
           ? () => {
               setOpen((was) => !was);
             }
           : undefined
       }
-      editLabel={t("containerResourcesPanel.resizeDeviceKey", { deviceKey })}
+      actions={
+        mount.locked || waiting ? undefined : isVolume ? (
+          <IconAction
+            label={t("containerResourcesPanel.detachDeviceKey", { deviceKey })}
+            icon={Unplug}
+            onClick={onDetach}
+          />
+        ) : (
+          <RemoveMountButton deviceKey={deviceKey} onRemove={onDetach} />
+        )
+      }
       ownActions={
-        canMove ? (
+        canMove && editable && !mount.locked ? (
           <MoveVolumeDialog
             clusterId={clusterId}
             ctId={ctId}
@@ -560,8 +726,17 @@ function MountPointRow({
         ) : undefined
       }
       editor={
-        resizable ? (
-          <ResizeEditor resize={resize} placeholder="e.g. 16G" />
+        editable ? (
+          <>
+            <MountFields deviceKey={deviceKey} mount={mount} />
+            {resizable && !readOnly && (
+              <ResizeEditor
+                resize={resize}
+                placeholder="e.g. 16G"
+                held={resizeHeld}
+              />
+            )}
+          </>
         ) : undefined
       }
     />
@@ -900,6 +1075,7 @@ function ContainerResourcesPanelBody({
   const configKey = containerConfigKey(clusterId, ctId);
   const { data: bridges } = useNodeBridges(clusterId, nodeName);
   const { data: storageList } = useClusterStorage(clusterId);
+  const { data: nodes } = useClusterNodes(clusterId);
   const storageOptions = useMemo(() => {
     if (!storageList) return [];
     const seen = new Set<string>();
@@ -960,6 +1136,14 @@ function ContainerResourcesPanelBody({
 
   // Unused volumes to delete
   const [deleteVolumes, setDeleteVolumes] = useState<Set<string>>(new Set());
+
+  // The root disk's and each mount point's Edit fields, and the mount points
+  // staged to come off: a volume detached (Proxmox keeps it as an unusedN),
+  // a bind or device mount removed.
+  const [mountEdits, setMountEdits] = useState<Map<string, MountPointEdit>>(
+    new Map(),
+  );
+  const [detachMounts, setDetachMounts] = useState<Set<string>>(new Set());
 
   // A Save that would delete them, waiting on its confirmation: whether that
   // is open, the volumes it lists, whether it is asking again because they
@@ -1073,6 +1257,14 @@ function ContainerResourcesPanelBody({
     setPendingNics(new Map());
     setDeleteNics(new Set());
     setDeleteVolumes(new Set());
+    const mountMap = new Map<string, MountPointEdit>();
+    for (const key of Object.keys(config)) {
+      if (key === "rootfs" || MP_KEY_RE.test(key)) {
+        mountMap.set(key, readMountPointEdit(str(config[key])));
+      }
+    }
+    setMountEdits(mountMap);
+    setDetachMounts(new Set());
 
     // Build original field snapshot
     const orig: Record<string, string> = {};
@@ -1092,7 +1284,7 @@ function ContainerResourcesPanelBody({
     orig["description"] = str(config["description"]);
     orig["tags"] = str(config["tags"]);
     for (const key of Object.keys(config)) {
-      if (NET_KEY_RE.test(key)) {
+      if (NET_KEY_RE.test(key) || key === "rootfs" || MP_KEY_RE.test(key)) {
         orig[key] = str(config[key]);
       }
     }
@@ -1129,6 +1321,13 @@ function ContainerResourcesPanelBody({
     for (const [key, nic] of pendingNics) {
       f[key] = buildCTNet(nic);
     }
+    // Rebuilt on the value it was read from: an untouched one is the stored
+    // string, and an edit changes only the keys its fields set.
+    for (const [key, edit] of mountEdits) {
+      if (!detachMounts.has(key)) {
+        f[key] = buildMountPoint(edit, origFields[key] ?? "");
+      }
+    }
     return f;
   }, [
     cores,
@@ -1150,6 +1349,8 @@ function ContainerResourcesPanelBody({
     nics,
     pendingNics,
     deleteNics,
+    mountEdits,
+    detachMounts,
   ]);
 
   // Detect changes
@@ -1165,6 +1366,9 @@ function ContainerResourcesPanelBody({
     for (const key of deleteNics) {
       deletes.push(key);
     }
+    for (const key of detachMounts) {
+      deletes.push(key);
+    }
     for (const key of deleteVolumes) {
       deletes.push(key);
     }
@@ -1172,11 +1376,18 @@ function ContainerResourcesPanelBody({
       diff["delete"] = deletes.join(",");
     }
     return diff;
-  }, [currentFields, origFields, deleteNics, deleteVolumes]);
+  }, [currentFields, origFields, deleteNics, detachMounts, deleteVolumes]);
 
   const hasChanges = Object.keys(changedFields).length > 0;
   // Proxmox can neither take an empty memory nor delete it.
   const memoryMissing = memory === "";
+  // A mount point the Save writes with a path Proxmox would refuse.
+  const mountHeld = Object.entries(changedFields).some(
+    ([key, value]) =>
+      MP_KEY_RE.test(key) &&
+      mountPathProblem(readMountPointEdit(value).path) !== null,
+  );
+  const saveHeld = memoryMissing || mountHeld;
   const isRunning = ctStatus.toLowerCase() === "running";
 
   // Mount points (read-only display + resize)
@@ -1252,7 +1463,7 @@ function ContainerResourcesPanelBody({
     if (
       savesSent.current !== savesSeenSettled.current ||
       !hasChanges ||
-      memoryMissing
+      saveHeld
     ) {
       return;
     }
@@ -1433,6 +1644,36 @@ function ContainerResourcesPanelBody({
   // check_ct_modify_config_perm (src/PVE/LXC.pm) reads this to decide who may
   // change a container's features; see the Features section.
   const unprivileged = num(config["unprivileged"]) === 1;
+  // check_protection (pve-guest-common) refuses any change to rootfs, an mpN
+  // or an unusedN while the stored config has protection on.
+  const volumesLocked = num(config["protection"]) === 1;
+  const nodeVersion =
+    nodes?.find((n) => n.name === nodeName)?.pve_version ?? "";
+  /** The staged Edit fields of `key`, and what its row needs to show them. */
+  const mountState = (key: string): MountRowState => {
+    const base = origFields[key] ?? str(config[key]);
+    const edit = mountEdits.get(key) ?? readMountPointEdit(base);
+    const mp = parseMountPoint(base);
+    const storageType =
+      storageList?.find((s) => s.storage === mp.volume.split(":")[0])?.type ??
+      "";
+    return {
+      edit,
+      onChange: (next) => {
+        setMountEdits((prev) => new Map(prev).set(key, next));
+      },
+      edited: buildMountPoint(edit, base) !== base,
+      offers: mountPointOffers(nodeVersion, base),
+      // MPEdit.js: no quota on ZFS, in an unprivileged container or on a
+      // bind mount.
+      quotaAllowed:
+        !unprivileged &&
+        mp.type !== "bind" &&
+        storageType !== "zfs" &&
+        storageType !== "zfspool",
+      locked: volumesLocked,
+    };
+  };
 
   function toggleRow(key: string) {
     setOpenRows((prev) => {
@@ -1717,6 +1958,8 @@ function ContainerResourcesPanelBody({
                 clusterId={clusterId}
                 ctId={ctId}
                 storageOptions={storageOptions}
+                mount={mountState("rootfs")}
+                resizeHeld={hasChanges}
               />
               {mountPoints.map(({ key, mp }) => (
                 <MountPointRow
@@ -1726,6 +1969,20 @@ function ContainerResourcesPanelBody({
                   clusterId={clusterId}
                   ctId={ctId}
                   storageOptions={storageOptions}
+                  mount={mountState(key)}
+                  resizeHeld={hasChanges}
+                  detached={detachMounts.has(key)}
+                  onDetach={() => {
+                    setDetachMounts((prev) => new Set(prev).add(key));
+                  }}
+                  onUndoDetach={() => {
+                    setDetachMounts((prev) => {
+                      const next = new Set(prev);
+                      next.delete(key);
+                      return next;
+                    });
+                  }}
+                  running={isRunning}
                 />
               ))}
               {unusedVolumes.map(({ key, volume }) =>
@@ -1780,6 +2037,7 @@ function ContainerResourcesPanelBody({
                         variant="ghost"
                         size="sm"
                         className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                        disabled={volumesLocked}
                         onClick={() => {
                           setDeleteVolumes((prev) => new Set(prev).add(key));
                         }}
@@ -1798,6 +2056,11 @@ function ContainerResourcesPanelBody({
             {unusedVolumes.length > 0 && (
               <p className="border-t px-[18px] pt-2.5 text-[12.5px] text-muted-foreground">
                 {t("containerResourcesPanel.anUnusedVolumeStillTakes")}
+              </p>
+            )}
+            {volumesLocked && (
+              <p className="border-t px-[18px] pt-2.5 text-[12.5px] text-muted-foreground">
+                {t("containerResourcesPanel.protectionRefusesVolumeChanges")}
               </p>
             )}
           </Panel>
@@ -2220,7 +2483,7 @@ function ContainerResourcesPanelBody({
           changes: plural(changeCount, "change"),
         })}
         saving={setConfigMutation.isPending}
-        disabled={!hasChanges || memoryMissing || setConfigMutation.isPending}
+        disabled={!hasChanges || saveHeld || setConfigMutation.isPending}
         onSave={() => {
           saveChanges({ confirmed: null });
         }}
@@ -2255,6 +2518,11 @@ function ContainerResourcesPanelBody({
         {memoryMissing && (
           <span className="text-destructive">
             {t("containerResourcesPanel.memoryIsEmptySoSave")}
+          </span>
+        )}
+        {mountHeld && (
+          <span className="text-destructive">
+            {t("containerResourcesPanel.mountHeld")}
           </span>
         )}
       </SaveBar>

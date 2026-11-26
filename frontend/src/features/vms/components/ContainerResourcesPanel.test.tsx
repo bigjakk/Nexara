@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useQuery } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/test-utils";
@@ -52,7 +52,11 @@ vi.mock("@/features/clusters/api/cluster-queries", async (importOriginal) => {
     await importOriginal<
       typeof import("@/features/clusters/api/cluster-queries")
     >();
-  return { ...actual, useNodeBridges: () => ({ data: [] }) };
+  return {
+    ...actual,
+    useNodeBridges: () => ({ data: [] }),
+    useClusterNodes: () => ({ data: [] }),
+  };
 });
 
 vi.mock("@/features/storage/api/storage-queries", async (importOriginal) => {
@@ -92,9 +96,12 @@ it.each([
   renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
 
   expect(screen.getByRole("spinbutton", { name: "Cores" })).toBeDisabled();
-  for (const name of ["Add network interface", "Resize rootfs", "Save changes"]) {
+  for (const name of ["Add network interface", "Save changes"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
+  // The root disk's options open to be read, without the resize.
+  fireEvent.click(screen.getByRole("button", { name: "Show rootfs" }));
+  expect(screen.queryByRole("button", { name: "Resize" })).toBeNull();
   expect(
     screen.queryByRole("button", { name: "Move rootfs to another storage" }) !==
       null,
@@ -129,6 +136,87 @@ describe("ContainerResourcesPanel mount points", () => {
     renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
     expect(within(deviceRow("mp0")).queryByText("in backups")).toBeNull();
     expect(within(deviceRow("mp1")).getByText("in backups")).toBeVisible();
+  });
+
+  // Built in place on the stored value, the rest of which goes back as it is.
+  it("sends Read-only and noatime within the mount point they were read from", async () => {
+    state.config = {
+      ...state.config,
+      mp0: "store01:vm-9991-disk-1,mp=/data,size=8G",
+    };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await user.click(screen.getByRole("button", { name: "Edit mp0" }));
+    await user.click(screen.getByRole("checkbox", { name: "Read-only" }));
+    await user.click(screen.getByRole("checkbox", { name: "noatime" }));
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual({
+      mp0: "store01:vm-9991-disk-1,mp=/data,size=8G,mountoptions=noatime,ro=1",
+    });
+  });
+
+  // delete=mpN, after which Proxmox keeps a volume as an unusedN. A bind
+  // mount, which only root@pam can add, is asked about first.
+  it("detaches a volume, and removes a bind mount once asked, on Save", async () => {
+    state.config = {
+      ...state.config,
+      mp0: "store01:vm-9991-disk-1,mp=/data,size=8G",
+      mp1: "/mnt/shared,mp=/shared",
+    };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await user.click(screen.getByRole("button", { name: "Detach mp0" }));
+    expect(
+      within(deviceRow("mp0")).getByText(
+        "Its volume stays as an unused volume.",
+      ),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Remove mp1" }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Only root@pam can add it back.");
+    await user.click(within(dialog).getByRole("button", { name: "Remove" }));
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual({ delete: "mp0,mp1" });
+  });
+
+  // Proxmox refuses any volume change under protection; only root@pam sets a
+  // bind mount; and a volume not yet allocated, sent again, is allocated twice.
+  it.each([
+    [
+      "protection is on",
+      { protection: 1, mp0: "store01:vm-9991-disk-1,mp=/data,size=8G" },
+      "Protection is on; Proxmox refuses volume changes.",
+      true,
+    ],
+    [
+      "it is a bind mount",
+      { mp0: "/mnt/shared,mp=/shared" },
+      "Only root@pam can change it.",
+      false,
+    ],
+    [
+      "Proxmox has yet to allocate it",
+      { mp0: "store01:8,mp=/data,backup=1" },
+      "Waiting for the volume",
+      false,
+    ],
+  ])("changes nothing on mp0 while %s", async (_name, stored, note, opens) => {
+    state.config = { ...state.config, ...stored };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    expect(screen.getByText(note)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Detach mp0" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Move mp0 to another storage" }),
+    ).toBeNull();
+    const edit = screen.queryByRole("button", { name: "Edit mp0" });
+    expect(edit !== null).toBe(opens);
+    if (edit) {
+      await user.click(edit);
+      expect(
+        screen.getByRole("checkbox", { name: "Read-only" }),
+      ).toBeDisabled();
+    }
   });
 });
 
@@ -414,5 +502,19 @@ describe("ContainerResourcesPanel change tracking", () => {
       ).toHaveValue(2048);
     });
     expect(screen.queryByText(/Reload and save again/)).toBeNull();
+  });
+
+  // The config read again after a resize task repopulates the tab, which
+  // would drop what is staged.
+  it("holds a resize while other changes are staged", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    fill(screen.getByRole("spinbutton", { name: "Cores" }), "4");
+    await user.click(screen.getByRole("button", { name: "Edit rootfs" }));
+    fill(screen.getByRole("textbox", { name: "Resize to" }), "16G");
+    expect(screen.getByRole("button", { name: "Resize" })).toBeDisabled();
+    expect(
+      screen.getByText("Save the other changes first, or undo them."),
+    ).toBeVisible();
   });
 });

@@ -1,0 +1,227 @@
+import { useId, useState } from "react";
+import { Trash2 } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  Check,
+  Checks,
+  Field,
+  FieldGrid,
+  IconAction,
+} from "./hardware/HardwareRows";
+import { fieldInputClass, fieldSelectClass } from "./hardware/field-classes";
+import {
+  mountOptionsFor,
+  mountPathProblem,
+  type MountPointEdit,
+  type MountPointOffers,
+} from "../lib/ct-mountpoint";
+
+/**
+ * A root disk's or mount point's options, as Proxmox's mount point editor
+ * has them (lxc/MPEdit.js). The root disk has no Path, Backup, Read-only or
+ * Keep attributes, nor the nodev and noexec mount options; quota is off
+ * where `quotaAllowed` says Proxmox's editor turns it off.
+ */
+export function ContainerMountPointFields({
+  deviceKey,
+  edit,
+  onChange,
+  offers,
+  quotaAllowed,
+  disabled = false,
+}: {
+  deviceKey: string;
+  edit: MountPointEdit;
+  onChange: (edit: MountPointEdit) => void;
+  offers: MountPointOffers;
+  quotaAllowed: boolean;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation("vms");
+  const optionsLabel = useId();
+  const isRoot = deviceKey === "rootfs";
+  const set = <K extends keyof MountPointEdit>(
+    key: K,
+    value: MountPointEdit[K],
+  ) => {
+    onChange({ ...edit, [key]: value });
+  };
+  const pathProblem = isRoot ? null : mountPathProblem(edit.path);
+  const options = mountOptionsFor(deviceKey).filter(
+    (o) => o !== "discard" || offers.discard,
+  );
+  return (
+    <div className="space-y-3">
+      <FieldGrid>
+        {!isRoot && (
+          <Field
+            label={t("containerResourcesPanel.path")}
+            className="col-span-2"
+            note={
+              pathProblem !== null && (
+                <p className="mt-1 text-[12.5px] text-destructive">
+                  {t(`containerResourcesPanel.mountPathProblem.${pathProblem}`)}
+                </p>
+              )
+            }
+          >
+            <Input
+              value={edit.path}
+              disabled={disabled}
+              onChange={(e) => {
+                set("path", e.target.value);
+              }}
+              placeholder="/some/path"
+              className={fieldInputClass}
+            />
+          </Field>
+        )}
+        <Field label={t("containerResourcesPanel.acls")}>
+          <select
+            className={fieldSelectClass}
+            value={edit.acl}
+            disabled={disabled}
+            onChange={(e) => {
+              const v = e.target.value;
+              set("acl", v === "1" || v === "0" ? v : "");
+            }}
+          >
+            <option value="">{t("containerResourcesPanel.default")}</option>
+            <option value="1">{t("containerResourcesPanel.enabled")}</option>
+            <option value="0">{t("containerResourcesPanel.disabled")}</option>
+          </select>
+        </Field>
+      </FieldGrid>
+      <Checks>
+        {!isRoot && (
+          <Check
+            label={t("containerResourcesPanel.backup")}
+            checked={edit.backup}
+            disabled={disabled}
+            onCheckedChange={(v) => {
+              set("backup", v === true);
+            }}
+          />
+        )}
+        <Check
+          label={t("containerResourcesPanel.enableQuota")}
+          checked={edit.quota}
+          disabled={disabled || !quotaAllowed}
+          onCheckedChange={(v) => {
+            set("quota", v === true);
+          }}
+        />
+        {!isRoot && (
+          <Check
+            label={t("containerResourcesPanel.readOnlyMount")}
+            checked={edit.ro}
+            disabled={disabled}
+            onCheckedChange={(v) => {
+              set("ro", v === true);
+            }}
+          />
+        )}
+        <Check
+          label={t("containerResourcesPanel.skipReplication")}
+          checked={edit.skipReplication}
+          disabled={disabled}
+          onCheckedChange={(v) => {
+            set("skipReplication", v === true);
+          }}
+        />
+        {!isRoot && offers.keepattrs && (
+          <Check
+            label={t("containerResourcesPanel.keepAttributes")}
+            checked={edit.keepattrs}
+            disabled={disabled}
+            onCheckedChange={(v) => {
+              set("keepattrs", v === true);
+            }}
+          />
+        )}
+      </Checks>
+      <div role="group" aria-labelledby={optionsLabel} className="space-y-1.5">
+        <span
+          id={optionsLabel}
+          className="block text-[12.5px] text-muted-foreground"
+        >
+          {t("containerResourcesPanel.mountOptions")}
+        </span>
+        <Checks>
+          {options.map((o) => (
+            <Check
+              key={o}
+              label={o}
+              checked={edit.mountoptions.includes(o)}
+              disabled={disabled}
+              onCheckedChange={(v) => {
+                set(
+                  "mountoptions",
+                  v === true
+                    ? [...edit.mountoptions, o]
+                    : edit.mountoptions.filter((x) => x !== o),
+                );
+              }}
+            />
+          ))}
+        </Checks>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Remove for a bind or device mount, which only root@pam may set: asked
+ * first, as a token cannot put it back. Confirmed, it is staged for Save.
+ */
+export function RemoveMountButton({
+  deviceKey,
+  onRemove,
+}: {
+  deviceKey: string;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation("vms");
+  const [open, setOpen] = useState(false);
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <IconAction
+        label={t("containerResourcesPanel.removeDeviceKey", { deviceKey })}
+        icon={Trash2}
+        destructive
+        onClick={() => {
+          setOpen(true);
+        }}
+      />
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {t("containerResourcesPanel.removeMountTitle", { deviceKey })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("containerResourcesPanel.onlyRootPamCanAddItBack")}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>
+            {t("containerResourcesPanel.cancel")}
+          </AlertDialogCancel>
+          <AlertDialogAction onClick={onRemove}>
+            {t("containerResourcesPanel.remove")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
