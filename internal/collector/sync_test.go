@@ -132,6 +132,8 @@ type mockQueries struct {
 	pbsVerifyJobPrunes      int
 	pbsSnapshotUpsertErrFor string // the datastore whose snapshots fail to write
 	pbsSnapshots            []db.UpsertPBSSnapshotParams
+	pbsSyncJobRows          []db.UpsertPBSSyncJobParams
+	pbsVerifyJobRows        []db.UpsertPBSVerifyJobParams
 	pbsSnapshotPrunes       []string // what each snapshot prune spared
 	pbsSyncJobKept          []string // the jobs the sync job prune kept
 
@@ -562,10 +564,14 @@ func (m *mockQueries) UpsertPBSSyncJob(_ context.Context, arg db.UpsertPBSSyncJo
 	m.pbsMu.Lock()
 	defer m.pbsMu.Unlock()
 	m.pbsSyncJobsFor = append(m.pbsSyncJobsFor, arg.PbsServerID)
+	m.pbsSyncJobRows = append(m.pbsSyncJobRows, arg)
 	return db.PbsSyncJob{}, m.pbsSyncJobUpsertErr
 }
 
-func (m *mockQueries) UpsertPBSVerifyJob(_ context.Context, _ db.UpsertPBSVerifyJobParams) (db.PbsVerifyJob, error) {
+func (m *mockQueries) UpsertPBSVerifyJob(_ context.Context, arg db.UpsertPBSVerifyJobParams) (db.PbsVerifyJob, error) {
+	m.pbsMu.Lock()
+	defer m.pbsMu.Unlock()
+	m.pbsVerifyJobRows = append(m.pbsVerifyJobRows, arg)
 	return db.PbsVerifyJob{}, nil
 }
 

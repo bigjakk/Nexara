@@ -23,7 +23,8 @@ WITH rules AS MATERIALIZED (
            e.value->>'action_re'           AS action_re,
            e.value->>'except_re'           AS except_re,
            e.value->>'worker_re'           AS worker_re,
-           e.value->>'field_re'            AS field_re
+           e.value->>'field_re'            AS field_re,
+           COALESCE(e.value->>'fields_from', '') AS fields_from
     FROM jsonb_array_elements($1::jsonb) AS e
 ), pending AS MATERIALIZED (
     SELECT c.id, c.resource_type, c.resource_id, c.change, c.fields, c.detail,
@@ -39,13 +40,20 @@ WITH rules AS MATERIALIZED (
 ), explainable AS (
     SELECT id, resource_type, resource_id, change, fields, detail, win_from, win_to FROM pending WHERE NOT (detail ? 'notice')
 ), hits AS (
-    SELECT p.id, r.field_re, a.id AS audit_id, a.created_at
+    SELECT p.id, r.field_re, r.fields_from, r.match_key = 'job' AS own,
+           CASE WHEN a.details->'fields_unverified' = 'true' THEN '{}'::text[]
+                ELSE ARRAY(SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(a.details->'fields') = 'array'
+                                                                 THEN a.details->'fields' ELSE '[]' END))
+           END AS fields_named,
+           a.id AS audit_id, a.created_at
     FROM explainable p
-    JOIN rules r ON r.kind = p.resource_type AND r.change IN ('', p.change) AND r.match_key = 'id'
+    JOIN rules r ON r.kind = p.resource_type AND r.change IN ('', p.change) AND r.match_key IN ('id', 'job')
     JOIN audit_log a ON a.resource_type = r.audit_type AND a.resource_id = p.resource_id
                     AND a.created_at BETWEEN p.win_from - interval '1 day' AND p.win_to + interval '10 minutes'
     LEFT JOIN task_history th ON th.upid = a.details->>'upid'
     WHERE (NOT r.untasked OR a.details->>'upid' IS NULL)
+      AND (r.match_key <> 'job' OR (a.details->>'job_id' = p.detail->>'job'
+                                    AND a.details->>'job_type' = p.detail->>'job_type'))
       AND (r.action_re = '' OR a.action ~ r.action_re)
       AND (r.except_re = '' OR a.action !~ r.except_re)
       AND (r.worker_re = '' OR COALESCE(split_part(a.details->>'upid', ':', 6) ~ r.worker_re, false))
@@ -57,16 +65,20 @@ WITH rules AS MATERIALIZED (
     CROSS JOIN LATERAL unnest(CASE WHEN p.change = 'changed' AND cardinality(p.fields) > 0
                                    THEN p.fields ELSE ARRAY['']::text[] END) AS f(name)
 ), covered AS (
-    -- These rules read nothing of a row's details (field_re alone), so a row
-    -- names none of what it covers.
+    -- An 'id' rule reads nothing of a row's details (field_re alone), so its
+    -- row names none of what it covers; a job's own row names the fields it
+    -- lists, the only ones it covers.
     SELECT n.id, x.audit_id, x.created_at, n.name,
-           x.audit_id IS NOT NULL AND n.name <> '' AS unnamed
+           x.audit_id IS NOT NULL AND n.name <> ''
+               AND NOT (x.own AND x.fields_from = 'fields' AND n.name = ANY(x.fields_named)) AS unnamed
     FROM needs n
     JOIN pending p ON p.id = n.id
     LEFT JOIN LATERAL (
-        SELECT h.audit_id, h.created_at
+        SELECT h.audit_id, h.created_at, h.own, h.fields_from, h.fields_named
         FROM hits h
-        WHERE h.id = n.id AND (p.change <> 'changed' OR h.field_re = '' OR n.name ~ h.field_re)
+        WHERE h.id = n.id
+          AND (p.change <> 'changed'
+               OR (h.field_re = '' OR n.name ~ h.field_re) AND (h.fields_from = '' OR n.name = ANY(h.fields_named)))
         ORDER BY h.created_at DESC, h.audit_id
         LIMIT 1
     ) x ON true
@@ -101,8 +113,11 @@ type ClassifyGlobalObjectChangesParams struct {
 // ClassifyGlobalObjectChanges is ClassifyObservedChanges for the rows of a
 // global kind — a PBS server's jobs (000126), whoever recorded them — which
 // belong to no cluster: their explaining rows are found by resource_type and
-// resource_id alone ('id' rules only, without detail_key or upid_object), and
-// there is no node list to wait for.
+// resource_id ('id' rules, without detail_key or upid_object), and there is no
+// node list to wait for. A 'job' rule asks besides that the row's
+// details.job_id and job_type be the change's job and job_type, and takes the
+// row as the job's own: with fields_from 'fields' it explains, and names, only
+// the fields the row's details.fields lists (none with fields_unverified).
 func (q *Queries) ClassifyGlobalObjectChanges(ctx context.Context, arg ClassifyGlobalObjectChangesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, classifyGlobalObjectChanges,
 		arg.Rules,

@@ -1884,7 +1884,7 @@ func TestObserveTags(t *testing.T) {
 // kind's changes are explainable (TestObserverKinds checks each kind it files).
 func TestObservedChangeRules(t *testing.T) {
 	t.Parallel()
-	keys := regexp.MustCompile(`^(id|node|vmid|sid|cluster|details:[a-z_]+)$`)
+	keys := regexp.MustCompile(`^(id|node|vmid|sid|cluster|job|details:[a-z_]+)$`)
 	checked := 0
 	var joiners []string
 	for _, r := range slices.Concat(observedChangeRules, observedGlobalRules) {

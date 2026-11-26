@@ -1752,15 +1752,18 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 		s.logger.Debug("PBS sync jobs", "pbs_id", server.ID, "count", len(syncJobs))
 		for _, job := range syncJobs {
 			_, uErr := s.queries.UpsertPBSSyncJob(ctx, db.UpsertPBSSyncJobParams{
-				PbsServerID:  server.ID,
-				JobID:        job.ID,
-				Store:        job.Store,
-				Remote:       job.Remote,
-				RemoteStore:  job.RemoteStore,
-				Schedule:     job.Schedule,
-				LastRunState: job.LastRunState,
-				NextRun:      job.NextRun,
-				Comment:      job.Comment,
+				PbsServerID:    server.ID,
+				JobID:          job.ID,
+				Store:          job.Store,
+				Remote:         job.Remote,
+				RemoteStore:    job.RemoteStore,
+				Schedule:       job.Schedule,
+				LastRunState:   job.LastRunState,
+				NextRun:        job.NextRun,
+				Comment:        job.Comment,
+				Config:         job.Config,
+				LastRunEndtime: job.LastRunEndtime,
+				LastRunUpid:    job.LastRunUpid,
 			})
 			if uErr != nil {
 				s.logger.Warn("failed to upsert PBS sync job", "pbs_id", server.ID, "error", uErr)
@@ -1780,12 +1783,16 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 		s.logger.Debug("PBS verify jobs", "pbs_id", server.ID, "count", len(verifyJobs))
 		for _, job := range verifyJobs {
 			_, uErr := s.queries.UpsertPBSVerifyJob(ctx, db.UpsertPBSVerifyJobParams{
-				PbsServerID:  server.ID,
-				JobID:        job.ID,
-				Store:        job.Store,
-				Schedule:     job.Schedule,
-				LastRunState: job.LastRunState,
-				Comment:      job.Comment,
+				PbsServerID:    server.ID,
+				JobID:          job.ID,
+				Store:          job.Store,
+				Schedule:       job.Schedule,
+				LastRunState:   job.LastRunState,
+				Comment:        job.Comment,
+				Config:         job.Config,
+				LastRunEndtime: job.LastRunEndtime,
+				LastRunUpid:    job.LastRunUpid,
+				NextRun:        job.NextRun,
 			})
 			if uErr != nil {
 				s.logger.Warn("failed to upsert PBS verify job", "pbs_id", server.ID, "error", uErr)

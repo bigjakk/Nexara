@@ -36,7 +36,7 @@ type explainRule struct {
 	Kind      string `json:"kind"`       // the change's resource_type
 	Change    string `json:"change"`     // added, removed or changed: every rule names one
 	AuditType string `json:"audit_type"` // audit_log.resource_type; "" any (vmid, sid and cluster keys only)
-	MatchKey  string `json:"match_key"`  // id, node, vmid, sid, cluster or details:<key>
+	MatchKey  string `json:"match_key"`  // id, node, vmid, sid, cluster or details:<key>; job (global kinds' jobs)
 	Untasked  bool   `json:"untasked"`   // only an audit row with no task
 	ActionRe  string `json:"action_re"`  // the row's action; "" any
 	ExceptRe  string `json:"except_re"`  // an action that never explains; "" none
@@ -756,11 +756,24 @@ var observedActionsExplainingNothing = map[string][]string{
 }
 
 // observedGlobalRules is the rules for the global kinds' rows. A PBS sync or
-// verify job is never edited by Nexara — it only runs them — so nothing on
-// record explains one edited on the PBS, and a run or a garbage collection
-// Nexara started on the same server must not hide it. Their classifier reads
-// 'id' rules only, without detail_key or upid_object.
-var observedGlobalRules = []explainRule{}
+// verify job Nexara created, changed or removed is explained by that write's
+// audit row on the server, the job's own ('job': details.job_id and job_type,
+// so a job of the other type with the same id is not), each kind of write its
+// own direction. An update explains, and names, only the options its
+// details.fields lists (PBS's names of those it set or deleted), so a field
+// edited on the PBS meanwhile still shows. A run or a garbage collection
+// Nexara started on the same server explains nothing. Their classifier reads
+// 'id' and 'job' rules only, without detail_key or upid_object; the DB test of
+// it runs testdata/observed_global_rules.json, which TestObservedGlobalRulesArePinned
+// holds to these.
+var observedGlobalRules = []explainRule{
+	{Kind: "pbs_server", Change: "added", AuditType: "pbs_server", MatchKey: "job",
+		ActionRe: `^(sync|verify)_job_created$`},
+	{Kind: "pbs_server", Change: "changed", AuditType: "pbs_server", MatchKey: "job",
+		ActionRe: `^(sync|verify)_job_updated$`, FieldsFrom: "fields"},
+	{Kind: "pbs_server", Change: "removed", AuditType: "pbs_server", MatchKey: "job",
+		ActionRe: `^(sync|verify)_job_deleted$`},
+}
 
 var (
 	observedChangeRulesJSON = mustRulesJSON(observedChangeRules)

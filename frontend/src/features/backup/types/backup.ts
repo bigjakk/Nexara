@@ -60,6 +60,11 @@ export interface PBSSyncJob {
   last_seen_at: string;
   created_at: string;
   updated_at: string;
+  /** The whole job as PBS answers it, in PBS's key names, less its run state; `{}` until a PBS pass read it. */
+  config: Record<string, unknown>;
+  /** Unix seconds; 0 when it never ran. */
+  last_run_endtime: number;
+  last_run_upid: string;
 }
 
 export interface PBSVerifyJob {
@@ -73,6 +78,11 @@ export interface PBSVerifyJob {
   last_seen_at: string;
   created_at: string;
   updated_at: string;
+  /** As on PBSSyncJob. */
+  config: Record<string, unknown>;
+  last_run_endtime: number;
+  last_run_upid: string;
+  next_run: number;
 }
 
 export interface PBSTask {

@@ -46,6 +46,39 @@ func (q *Queries) DeletePBSSnapshot(ctx context.Context, arg DeletePBSSnapshotPa
 	return err
 }
 
+const deletePBSSyncJob = `-- name: DeletePBSSyncJob :exec
+DELETE FROM pbs_sync_jobs
+WHERE pbs_server_id = $1 AND job_id = $2
+`
+
+type DeletePBSSyncJobParams struct {
+	PbsServerID uuid.UUID `json:"pbs_server_id"`
+	JobID       string    `json:"job_id"`
+}
+
+// A sync job Nexara just removed on the PBS, taken out of what the last pass
+// stored so its table stops listing it; the "removed" trigger records it.
+func (q *Queries) DeletePBSSyncJob(ctx context.Context, arg DeletePBSSyncJobParams) error {
+	_, err := q.db.Exec(ctx, deletePBSSyncJob, arg.PbsServerID, arg.JobID)
+	return err
+}
+
+const deletePBSVerifyJob = `-- name: DeletePBSVerifyJob :exec
+DELETE FROM pbs_verify_jobs
+WHERE pbs_server_id = $1 AND job_id = $2
+`
+
+type DeletePBSVerifyJobParams struct {
+	PbsServerID uuid.UUID `json:"pbs_server_id"`
+	JobID       string    `json:"job_id"`
+}
+
+// DeletePBSSyncJob for a verify job.
+func (q *Queries) DeletePBSVerifyJob(ctx context.Context, arg DeletePBSVerifyJobParams) error {
+	_, err := q.db.Exec(ctx, deletePBSVerifyJob, arg.PbsServerID, arg.JobID)
+	return err
+}
+
 const deleteStalePBSSnapshots = `-- name: DeleteStalePBSSnapshots :exec
 DELETE FROM pbs_snapshots s
 WHERE s.pbs_server_id = $1
@@ -526,6 +559,83 @@ func (q *Queries) SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerPara
 	return err
 }
 
+const setPBSSyncJobConfig = `-- name: SetPBSSyncJobConfig :exec
+INSERT INTO pbs_sync_jobs (pbs_server_id, job_id, store, remote, remote_store, schedule, comment, config, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+ON CONFLICT (pbs_server_id, job_id)
+DO UPDATE SET
+    store = EXCLUDED.store,
+    remote = EXCLUDED.remote,
+    remote_store = EXCLUDED.remote_store,
+    schedule = EXCLUDED.schedule,
+    comment = EXCLUDED.comment,
+    config = EXCLUDED.config
+`
+
+type SetPBSSyncJobConfigParams struct {
+	PbsServerID uuid.UUID       `json:"pbs_server_id"`
+	JobID       string          `json:"job_id"`
+	Store       string          `json:"store"`
+	Remote      string          `json:"remote"`
+	RemoteStore string          `json:"remote_store"`
+	Schedule    string          `json:"schedule"`
+	Comment     string          `json:"comment"`
+	Config      json.RawMessage `json:"config"`
+}
+
+// A sync job Nexara just created or changed on the PBS, written as the next
+// PBS pass will read it (config: the job as PBS answers it, read back after
+// the write), so its table shows it at once. Its run state is the pass's: a
+// new job's starts empty, an edited one's is kept. The "added" and "changed"
+// triggers record it as they record a PBS-side edit, and the write's audit row
+// explains it (observedGlobalRules).
+func (q *Queries) SetPBSSyncJobConfig(ctx context.Context, arg SetPBSSyncJobConfigParams) error {
+	_, err := q.db.Exec(ctx, setPBSSyncJobConfig,
+		arg.PbsServerID,
+		arg.JobID,
+		arg.Store,
+		arg.Remote,
+		arg.RemoteStore,
+		arg.Schedule,
+		arg.Comment,
+		arg.Config,
+	)
+	return err
+}
+
+const setPBSVerifyJobConfig = `-- name: SetPBSVerifyJobConfig :exec
+INSERT INTO pbs_verify_jobs (pbs_server_id, job_id, store, schedule, comment, config, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, now())
+ON CONFLICT (pbs_server_id, job_id)
+DO UPDATE SET
+    store = EXCLUDED.store,
+    schedule = EXCLUDED.schedule,
+    comment = EXCLUDED.comment,
+    config = EXCLUDED.config
+`
+
+type SetPBSVerifyJobConfigParams struct {
+	PbsServerID uuid.UUID       `json:"pbs_server_id"`
+	JobID       string          `json:"job_id"`
+	Store       string          `json:"store"`
+	Schedule    string          `json:"schedule"`
+	Comment     string          `json:"comment"`
+	Config      json.RawMessage `json:"config"`
+}
+
+// SetPBSSyncJobConfig for a verify job.
+func (q *Queries) SetPBSVerifyJobConfig(ctx context.Context, arg SetPBSVerifyJobConfigParams) error {
+	_, err := q.db.Exec(ctx, setPBSVerifyJobConfig,
+		arg.PbsServerID,
+		arg.JobID,
+		arg.Store,
+		arg.Schedule,
+		arg.Comment,
+		arg.Config,
+	)
+	return err
+}
+
 const upsertPBSSnapshot = `-- name: UpsertPBSSnapshot :one
 INSERT INTO pbs_snapshots (pbs_server_id, datastore, ns, backup_type, backup_id, backup_time, size, verified,
                            verify_state, crypt_mode, protected, comment, owner, last_seen_at)
@@ -602,8 +712,10 @@ func (q *Queries) UpsertPBSSnapshot(ctx context.Context, arg UpsertPBSSnapshotPa
 }
 
 const upsertPBSSyncJob = `-- name: UpsertPBSSyncJob :one
-INSERT INTO pbs_sync_jobs (pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run, comment, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+INSERT INTO pbs_sync_jobs (pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run,
+                           comment, config, last_run_endtime, last_run_upid, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+        $9, COALESCE($10::jsonb, '{}'), $11, $12, now())
 ON CONFLICT (pbs_server_id, job_id)
 DO UPDATE SET
     store = EXCLUDED.store,
@@ -613,22 +725,31 @@ DO UPDATE SET
     last_run_state = EXCLUDED.last_run_state,
     next_run = EXCLUDED.next_run,
     comment = EXCLUDED.comment,
+    config = EXCLUDED.config,
+    last_run_endtime = EXCLUDED.last_run_endtime,
+    last_run_upid = EXCLUDED.last_run_upid,
     last_seen_at = now()
 RETURNING id, pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run, comment, last_seen_at, created_at, updated_at, config, last_run_endtime, last_run_upid
 `
 
 type UpsertPBSSyncJobParams struct {
-	PbsServerID  uuid.UUID `json:"pbs_server_id"`
-	JobID        string    `json:"job_id"`
-	Store        string    `json:"store"`
-	Remote       string    `json:"remote"`
-	RemoteStore  string    `json:"remote_store"`
-	Schedule     string    `json:"schedule"`
-	LastRunState string    `json:"last_run_state"`
-	NextRun      int64     `json:"next_run"`
-	Comment      string    `json:"comment"`
+	PbsServerID    uuid.UUID `json:"pbs_server_id"`
+	JobID          string    `json:"job_id"`
+	Store          string    `json:"store"`
+	Remote         string    `json:"remote"`
+	RemoteStore    string    `json:"remote_store"`
+	Schedule       string    `json:"schedule"`
+	LastRunState   string    `json:"last_run_state"`
+	NextRun        int64     `json:"next_run"`
+	Comment        string    `json:"comment"`
+	Config         []byte    `json:"config"`
+	LastRunEndtime int64     `json:"last_run_endtime"`
+	LastRunUpid    string    `json:"last_run_upid"`
 }
 
+// One sync job as a PBS pass read it: config is the whole job less its run
+// state, in PBS's names (migrations/000165); NULL stores '{}', a config not
+// read, which the "changed" trigger compares with nothing.
 func (q *Queries) UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobParams) (PbsSyncJob, error) {
 	row := q.db.QueryRow(ctx, upsertPBSSyncJob,
 		arg.PbsServerID,
@@ -640,6 +761,9 @@ func (q *Queries) UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobPara
 		arg.LastRunState,
 		arg.NextRun,
 		arg.Comment,
+		arg.Config,
+		arg.LastRunEndtime,
+		arg.LastRunUpid,
 	)
 	var i PbsSyncJob
 	err := row.Scan(
@@ -664,27 +788,38 @@ func (q *Queries) UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobPara
 }
 
 const upsertPBSVerifyJob = `-- name: UpsertPBSVerifyJob :one
-INSERT INTO pbs_verify_jobs (pbs_server_id, job_id, store, schedule, last_run_state, comment, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, now())
+INSERT INTO pbs_verify_jobs (pbs_server_id, job_id, store, schedule, last_run_state, comment, config,
+                             last_run_endtime, last_run_upid, next_run, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6,
+        COALESCE($7::jsonb, '{}'), $8, $9, $10, now())
 ON CONFLICT (pbs_server_id, job_id)
 DO UPDATE SET
     store = EXCLUDED.store,
     schedule = EXCLUDED.schedule,
     last_run_state = EXCLUDED.last_run_state,
     comment = EXCLUDED.comment,
+    config = EXCLUDED.config,
+    last_run_endtime = EXCLUDED.last_run_endtime,
+    last_run_upid = EXCLUDED.last_run_upid,
+    next_run = EXCLUDED.next_run,
     last_seen_at = now()
 RETURNING id, pbs_server_id, job_id, store, schedule, last_run_state, comment, last_seen_at, created_at, updated_at, config, last_run_endtime, last_run_upid, next_run
 `
 
 type UpsertPBSVerifyJobParams struct {
-	PbsServerID  uuid.UUID `json:"pbs_server_id"`
-	JobID        string    `json:"job_id"`
-	Store        string    `json:"store"`
-	Schedule     string    `json:"schedule"`
-	LastRunState string    `json:"last_run_state"`
-	Comment      string    `json:"comment"`
+	PbsServerID    uuid.UUID `json:"pbs_server_id"`
+	JobID          string    `json:"job_id"`
+	Store          string    `json:"store"`
+	Schedule       string    `json:"schedule"`
+	LastRunState   string    `json:"last_run_state"`
+	Comment        string    `json:"comment"`
+	Config         []byte    `json:"config"`
+	LastRunEndtime int64     `json:"last_run_endtime"`
+	LastRunUpid    string    `json:"last_run_upid"`
+	NextRun        int64     `json:"next_run"`
 }
 
+// UpsertPBSSyncJob for a verify job.
 func (q *Queries) UpsertPBSVerifyJob(ctx context.Context, arg UpsertPBSVerifyJobParams) (PbsVerifyJob, error) {
 	row := q.db.QueryRow(ctx, upsertPBSVerifyJob,
 		arg.PbsServerID,
@@ -693,6 +828,10 @@ func (q *Queries) UpsertPBSVerifyJob(ctx context.Context, arg UpsertPBSVerifyJob
 		arg.Schedule,
 		arg.LastRunState,
 		arg.Comment,
+		arg.Config,
+		arg.LastRunEndtime,
+		arg.LastRunUpid,
+		arg.NextRun,
 	)
 	var i PbsVerifyJob
 	err := row.Scan(

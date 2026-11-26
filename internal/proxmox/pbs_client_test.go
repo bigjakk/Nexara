@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -180,56 +181,48 @@ func TestPBSSnapshotCryptModeAndVerifyState(t *testing.T) {
 	}
 }
 
-func TestPBSClient_GetSyncJobs(t *testing.T) {
-	data := []PBSSyncJob{
-		{ID: "sync-1", Store: "store1", Remote: "remote1"},
-	}
-
+// A job keeps its whole configuration: the object /admin/sync or /admin/verify
+// answers, less the run state PBS adds to it (pbs-api-types JobScheduleStatus),
+// which is read into its own fields.
+func TestPBSClient_JobsKeepTheirConfiguration(t *testing.T) {
+	t.Parallel()
+	run := `"last-run-state":"OK","last-run-upid":"UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:syncjob:x:root@pam:",` +
+		`"last-run-endtime":1700000100,"next-run":1700003600`
 	srv := pbsTestServer(t, map[string]interface{}{
-		"/admin/sync": data,
+		"/admin/sync": json.RawMessage(`[{"id":"s-0000000a-0001","store":"datastore01","remote":"remote01",` +
+			`"remote-store":"datastore02","remove-vanished":true,"group-filter":["type:ct","exclude:group:vm/100"],` + run + `}]`),
+		"/admin/verify": json.RawMessage(`[{"id":"v-0000000a-0001","store":"datastore01","ns":"ns01","max-depth":0,` +
+			`"ignore-verified":true,"outdated-after":30,` + run + `}]`),
 	})
 	defer srv.Close()
+	client := pbsTestClient(srv)
 
-	client := &PBSClient{apiClient: &apiClient{
-		httpClient: srv.Client(),
-		baseURL:    srv.URL,
-		authHeader: "PBSAPIToken=test@pam!token:secret",
-	}}
-
-	jobs, err := client.GetSyncJobs(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	syncJobs, err := client.GetSyncJobs(context.Background())
+	if err != nil || len(syncJobs) != 1 {
+		t.Fatalf("GetSyncJobs = %+v, %v", syncJobs, err)
 	}
-	if len(jobs) != 1 {
-		t.Fatalf("got %d jobs, want 1", len(jobs))
+	verifyJobs, err := client.GetVerifyJobs(context.Background())
+	if err != nil || len(verifyJobs) != 1 {
+		t.Fatalf("GetVerifyJobs = %+v, %v", verifyJobs, err)
 	}
-	if jobs[0].ID != "sync-1" {
-		t.Errorf("got ID %q, want %q", jobs[0].ID, "sync-1")
-	}
-}
-
-func TestPBSClient_GetVerifyJobs(t *testing.T) {
-	data := []PBSVerifyJob{
-		{ID: "verify-1", Store: "store1"},
-	}
-
-	srv := pbsTestServer(t, map[string]interface{}{
-		"/admin/verify": data,
-	})
-	defer srv.Close()
-
-	client := &PBSClient{apiClient: &apiClient{
-		httpClient: srv.Client(),
-		baseURL:    srv.URL,
-		authHeader: "PBSAPIToken=test@pam!token:secret",
-	}}
-
-	jobs, err := client.GetVerifyJobs(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(jobs) != 1 {
-		t.Fatalf("got %d jobs, want 1", len(jobs))
+	s, v := syncJobs[0], verifyJobs[0]
+	for _, tc := range []struct {
+		name, config, wantConfig string
+		endtime, nextRun         int64
+		upid                     string
+	}{
+		{"sync", string(s.Config), `{"group-filter":["type:ct","exclude:group:vm/100"],"id":"s-0000000a-0001",` +
+			`"remote":"remote01","remote-store":"datastore02","remove-vanished":true,"store":"datastore01"}`,
+			s.LastRunEndtime, s.NextRun, s.LastRunUpid},
+		{"verify", string(v.Config), `{"id":"v-0000000a-0001","ignore-verified":true,"max-depth":0,"ns":"ns01",` +
+			`"outdated-after":30,"store":"datastore01"}`, v.LastRunEndtime, v.NextRun, v.LastRunUpid},
+	} {
+		if tc.config != tc.wantConfig {
+			t.Errorf("%s config %s, want %s", tc.name, tc.config, tc.wantConfig)
+		}
+		if tc.endtime != 1700000100 || tc.nextRun != 1700003600 || !strings.HasPrefix(tc.upid, "UPID:pbs-01:") {
+			t.Errorf("%s run state: endtime %d, next run %d, upid %q", tc.name, tc.endtime, tc.nextRun, tc.upid)
+		}
 	}
 }
 

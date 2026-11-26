@@ -137,8 +137,23 @@ type PBSSyncJob struct {
 	Schedule       string `json:"schedule,omitempty"`
 	LastRunState   string `json:"last-run-state,omitempty"`
 	LastRunEndtime int64  `json:"last-run-endtime,omitempty"`
+	LastRunUpid    string `json:"last-run-upid,omitempty"`
 	NextRun        int64  `json:"next-run,omitempty"`
 	Comment        string `json:"comment,omitempty"`
+	// Config is the whole job as PBS answered it, less its run state
+	// (pbsJobConfig): every option, in PBS's own names.
+	Config json.RawMessage `json:"-"`
+}
+
+// UnmarshalJSON reads the job's fields and keeps its whole configuration.
+func (j *PBSSyncJob) UnmarshalJSON(b []byte) error {
+	type plain PBSSyncJob
+	if err := json.Unmarshal(b, (*plain)(j)); err != nil {
+		return err
+	}
+	cfg, err := pbsJobConfig(b)
+	j.Config = cfg
+	return err
 }
 
 // PBSVerifyJob represents a verify job from GET /api2/json/admin/verify.
@@ -148,7 +163,38 @@ type PBSVerifyJob struct {
 	Schedule       string `json:"schedule,omitempty"`
 	LastRunState   string `json:"last-run-state,omitempty"`
 	LastRunEndtime int64  `json:"last-run-endtime,omitempty"`
+	LastRunUpid    string `json:"last-run-upid,omitempty"`
+	NextRun        int64  `json:"next-run,omitempty"`
 	Comment        string `json:"comment,omitempty"`
+	// Config is PBSSyncJob's, for a verify job.
+	Config json.RawMessage `json:"-"`
+}
+
+// UnmarshalJSON reads the job's fields and keeps its whole configuration.
+func (j *PBSVerifyJob) UnmarshalJSON(b []byte) error {
+	type plain PBSVerifyJob
+	if err := json.Unmarshal(b, (*plain)(j)); err != nil {
+		return err
+	}
+	cfg, err := pbsJobConfig(b)
+	j.Config = cfg
+	return err
+}
+
+// pbsJobRunKeys are what /admin/sync and /admin/verify add to a job's
+// configuration: its last run and next (pbs-api-types JobScheduleStatus).
+var pbsJobRunKeys = []string{"last-run-state", "last-run-upid", "last-run-endtime", "next-run"}
+
+// pbsJobConfig is a job object less its run state.
+func pbsJobConfig(job []byte) (json.RawMessage, error) {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(job, &keys); err != nil {
+		return nil, err
+	}
+	for _, k := range pbsJobRunKeys {
+		delete(keys, k)
+	}
+	return json.Marshal(keys)
 }
 
 // PBSPruneJob represents a prune job from GET /api2/json/admin/prune.

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -77,11 +79,13 @@ func (c *pbsFakeClient) GetSyncJobs(ctx context.Context) ([]proxmox.PBSSyncJob, 
 	if err := ctx.Err(); err != nil { // as the real client fails a call on an ended context
 		return nil, err
 	}
-	return []proxmox.PBSSyncJob{{ID: "s-01", Store: "datastore01"}}, c.syncErr
+	return []proxmox.PBSSyncJob{{ID: "s-01", Store: "datastore01", LastRunEndtime: 2, LastRunUpid: "UPID:s-01",
+		Config: json.RawMessage(`{"id":"s-01","remove-vanished":true,"store":"datastore01"}`)}}, c.syncErr
 }
 
 func (c *pbsFakeClient) GetVerifyJobs(context.Context) ([]proxmox.PBSVerifyJob, error) {
-	return []proxmox.PBSVerifyJob{{ID: "v-01", Store: "datastore01"}}, c.verifyErr
+	return []proxmox.PBSVerifyJob{{ID: "v-01", Store: "datastore01", LastRunEndtime: 2, LastRunUpid: "UPID:v-01",
+		NextRun: 3, Config: json.RawMessage(`{"id":"v-01","ns":"ns01","store":"datastore01"}`)}}, c.verifyErr
 }
 
 // A PBS's jobs and snapshots are pruned only after a listing that succeeded,
@@ -181,6 +185,57 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 				t.Fatalf("sync job prune kept %s, want %s", got, tc.wantSyncKept)
 			}
 		})
+	}
+}
+
+// A job's whole configuration and its last run are stored: the History hears a
+// change of any field through config (migrations/000165), and the job tables
+// show the run's end and log.
+func TestSyncPBSServerStoresAJobsConfiguration(t *testing.T) {
+	t.Parallel()
+	secret, err := crypto.Encrypt("secret-token-value", testEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mq := &mockQueries{}
+	s := &Syncer{queries: mq, encryptionKey: testEncryptionKey, logger: testLogger(),
+		pbsClientFactory: func(string, string, string, string) (PBSProxmoxClient, error) { return &pbsFakeClient{}, nil }}
+	server := db.PbsServer{ID: uuid.New(), ApiUrl: "https://192.0.2.20:8007", TokenSecretEncrypted: secret}
+	if _, err := s.syncPBSServer(context.Background(), server); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if len(mq.pbsSyncJobRows) != 1 || len(mq.pbsVerifyJobRows) != 1 {
+		t.Fatalf("wrote %d sync and %d verify jobs, want one each", len(mq.pbsSyncJobRows), len(mq.pbsVerifyJobRows))
+	}
+	sj, vj := mq.pbsSyncJobRows[0], mq.pbsVerifyJobRows[0]
+	if string(sj.Config) != `{"id":"s-01","remove-vanished":true,"store":"datastore01"}` ||
+		sj.LastRunEndtime != 2 || sj.LastRunUpid != "UPID:s-01" {
+		t.Errorf("sync job written %+v", sj)
+	}
+	if string(vj.Config) != `{"id":"v-01","ns":"ns01","store":"datastore01"}` ||
+		vj.LastRunEndtime != 2 || vj.LastRunUpid != "UPID:v-01" || vj.NextRun != 3 {
+		t.Errorf("verify job written %+v", vj)
+	}
+}
+
+// The DB test of the global classification (internal/db pbs_job_config_db_test.go)
+// runs the pinned copy of these rules, as it cannot import them: an edit of the
+// rules is made in both, or this fails.
+func TestObservedGlobalRulesArePinned(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("testdata/observed_global_rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pinned, rules any
+	if err := json.Unmarshal(raw, &pinned); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(observedGlobalRulesJSON, &rules); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(pinned, rules) {
+		t.Errorf("observedGlobalRules are %s, the pinned copy %s", observedGlobalRulesJSON, raw)
 	}
 }
 

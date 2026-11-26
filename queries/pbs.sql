@@ -18,8 +18,13 @@ DO UPDATE SET
 RETURNING *;
 
 -- name: UpsertPBSSyncJob :one
-INSERT INTO pbs_sync_jobs (pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run, comment, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+-- One sync job as a PBS pass read it: config is the whole job less its run
+-- state, in PBS's names (migrations/000165); NULL stores '{}', a config not
+-- read, which the "changed" trigger compares with nothing.
+INSERT INTO pbs_sync_jobs (pbs_server_id, job_id, store, remote, remote_store, schedule, last_run_state, next_run,
+                           comment, config, last_run_endtime, last_run_upid, last_seen_at)
+VALUES (@pbs_server_id, @job_id, @store, @remote, @remote_store, @schedule, @last_run_state, @next_run,
+        @comment, COALESCE(sqlc.narg('config')::jsonb, '{}'), @last_run_endtime, @last_run_upid, now())
 ON CONFLICT (pbs_server_id, job_id)
 DO UPDATE SET
     store = EXCLUDED.store,
@@ -29,20 +34,70 @@ DO UPDATE SET
     last_run_state = EXCLUDED.last_run_state,
     next_run = EXCLUDED.next_run,
     comment = EXCLUDED.comment,
+    config = EXCLUDED.config,
+    last_run_endtime = EXCLUDED.last_run_endtime,
+    last_run_upid = EXCLUDED.last_run_upid,
     last_seen_at = now()
 RETURNING *;
 
 -- name: UpsertPBSVerifyJob :one
-INSERT INTO pbs_verify_jobs (pbs_server_id, job_id, store, schedule, last_run_state, comment, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, now())
+-- UpsertPBSSyncJob for a verify job.
+INSERT INTO pbs_verify_jobs (pbs_server_id, job_id, store, schedule, last_run_state, comment, config,
+                             last_run_endtime, last_run_upid, next_run, last_seen_at)
+VALUES (@pbs_server_id, @job_id, @store, @schedule, @last_run_state, @comment,
+        COALESCE(sqlc.narg('config')::jsonb, '{}'), @last_run_endtime, @last_run_upid, @next_run, now())
 ON CONFLICT (pbs_server_id, job_id)
 DO UPDATE SET
     store = EXCLUDED.store,
     schedule = EXCLUDED.schedule,
     last_run_state = EXCLUDED.last_run_state,
     comment = EXCLUDED.comment,
+    config = EXCLUDED.config,
+    last_run_endtime = EXCLUDED.last_run_endtime,
+    last_run_upid = EXCLUDED.last_run_upid,
+    next_run = EXCLUDED.next_run,
     last_seen_at = now()
 RETURNING *;
+
+-- name: SetPBSSyncJobConfig :exec
+-- A sync job Nexara just created or changed on the PBS, written as the next
+-- PBS pass will read it (config: the job as PBS answers it, read back after
+-- the write), so its table shows it at once. Its run state is the pass's: a
+-- new job's starts empty, an edited one's is kept. The "added" and "changed"
+-- triggers record it as they record a PBS-side edit, and the write's audit row
+-- explains it (observedGlobalRules).
+INSERT INTO pbs_sync_jobs (pbs_server_id, job_id, store, remote, remote_store, schedule, comment, config, last_seen_at)
+VALUES (@pbs_server_id, @job_id, @store, @remote, @remote_store, @schedule, @comment, @config, now())
+ON CONFLICT (pbs_server_id, job_id)
+DO UPDATE SET
+    store = EXCLUDED.store,
+    remote = EXCLUDED.remote,
+    remote_store = EXCLUDED.remote_store,
+    schedule = EXCLUDED.schedule,
+    comment = EXCLUDED.comment,
+    config = EXCLUDED.config;
+
+-- name: SetPBSVerifyJobConfig :exec
+-- SetPBSSyncJobConfig for a verify job.
+INSERT INTO pbs_verify_jobs (pbs_server_id, job_id, store, schedule, comment, config, last_seen_at)
+VALUES (@pbs_server_id, @job_id, @store, @schedule, @comment, @config, now())
+ON CONFLICT (pbs_server_id, job_id)
+DO UPDATE SET
+    store = EXCLUDED.store,
+    schedule = EXCLUDED.schedule,
+    comment = EXCLUDED.comment,
+    config = EXCLUDED.config;
+
+-- name: DeletePBSSyncJob :exec
+-- A sync job Nexara just removed on the PBS, taken out of what the last pass
+-- stored so its table stops listing it; the "removed" trigger records it.
+DELETE FROM pbs_sync_jobs
+WHERE pbs_server_id = @pbs_server_id AND job_id = @job_id;
+
+-- name: DeletePBSVerifyJob :exec
+-- DeletePBSSyncJob for a verify job.
+DELETE FROM pbs_verify_jobs
+WHERE pbs_server_id = @pbs_server_id AND job_id = @job_id;
 
 -- name: ListPBSSnapshotsByServer :many
 SELECT * FROM pbs_snapshots

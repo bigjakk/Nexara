@@ -189,8 +189,11 @@ type Querier interface {
 	// ClassifyGlobalObjectChanges is ClassifyObservedChanges for the rows of a
 	// global kind — a PBS server's jobs (000126), whoever recorded them — which
 	// belong to no cluster: their explaining rows are found by resource_type and
-	// resource_id alone ('id' rules only, without detail_key or upid_object), and
-	// there is no node list to wait for.
+	// resource_id ('id' rules, without detail_key or upid_object), and there is no
+	// node list to wait for. A 'job' rule asks besides that the row's
+	// details.job_id and job_type be the change's job and job_type, and takes the
+	// row as the job's own: with fields_from 'fields' it explains, and names, only
+	// the fields the row's details.fields lists (none with fields_unverified).
 	ClassifyGlobalObjectChanges(ctx context.Context, arg ClassifyGlobalObjectChangesParams) (int64, error)
 	// The guest kind's own SQL: what only a guest's History needs beyond the
 	// shared timeline (queries/history.sql, ListHistory) — where its timeline
@@ -775,6 +778,11 @@ type Querier interface {
 	// second delete of it fails on the PBS). The delete names no namespace yet, so
 	// it removed the root namespace's.
 	DeletePBSSnapshot(ctx context.Context, arg DeletePBSSnapshotParams) error
+	// A sync job Nexara just removed on the PBS, taken out of what the last pass
+	// stored so its table stops listing it; the "removed" trigger records it.
+	DeletePBSSyncJob(ctx context.Context, arg DeletePBSSyncJobParams) error
+	// DeletePBSSyncJob for a verify job.
+	DeletePBSVerifyJob(ctx context.Context, arg DeletePBSVerifyJobParams) error
 	// DeletePVEBackupArchivesNotInSet removes the archives of one listing that the
 	// listing no longer names. Call it only after that listing SUCCEEDED: a failed
 	// read says nothing about what is on the storage. volids must be a non-nil
@@ -3465,6 +3473,15 @@ type Querier interface {
 	// so the list shows it before the next sync does. The change names no
 	// namespace yet, so it was the root namespace's group.
 	SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerParams) error
+	// A sync job Nexara just created or changed on the PBS, written as the next
+	// PBS pass will read it (config: the job as PBS answers it, read back after
+	// the write), so its table shows it at once. Its run state is the pass's: a
+	// new job's starts empty, an edited one's is kept. The "added" and "changed"
+	// triggers record it as they record a PBS-side edit, and the write's audit row
+	// explains it (observedGlobalRules).
+	SetPBSSyncJobConfig(ctx context.Context, arg SetPBSSyncJobConfigParams) error
+	// SetPBSSyncJobConfig for a verify job.
+	SetPBSVerifyJobConfig(ctx context.Context, arg SetPBSVerifyJobConfigParams) error
 	SetRolePermissions(ctx context.Context, roleID uuid.UUID) error
 	SetTOTPSecret(ctx context.Context, arg SetTOTPSecretParams) error
 	// A listing of the UPS's logins was taken on mains, so the nodes it powers can
@@ -3808,7 +3825,11 @@ type Querier interface {
 	// namespaces of a datastore makes two snapshots with the same type, id and
 	// time (migrations/000165).
 	UpsertPBSSnapshot(ctx context.Context, arg UpsertPBSSnapshotParams) (PbsSnapshot, error)
+	// One sync job as a PBS pass read it: config is the whole job less its run
+	// state, in PBS's names (migrations/000165); NULL stores '{}', a config not
+	// read, which the "changed" trigger compares with nothing.
 	UpsertPBSSyncJob(ctx context.Context, arg UpsertPBSSyncJobParams) (PbsSyncJob, error)
+	// UpsertPBSSyncJob for a verify job.
 	UpsertPBSVerifyJob(ctx context.Context, arg UpsertPBSVerifyJobParams) (PbsVerifyJob, error)
 	// UpsertPVEBackupArchives writes the archives of one listing (one storage read
 	// through one node, see migrations/000161) that are new or changed since the
