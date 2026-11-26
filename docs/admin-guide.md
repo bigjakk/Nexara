@@ -1331,7 +1331,7 @@ guests up to it, add one of its datastores to a cluster: the cluster's **Storage
 After adding a PBS server, Nexara syncs its datastores. For each datastore you can:
 
 - View **usage statistics** and storage capacity
-- Browse **snapshots**
+- Browse **snapshots** on the **Snapshots** tab: every datastore and namespace at once, or one datastore and one namespace (the root, or one below it) with the **Datastore** and **Namespace** filters, as PBS's own Content view shows one at a time. Each snapshot shows its **Namespace**, its **Verification** (Verified, Failed, or Not verified) and whether it is **Encrypted** (Encrypted, Signed, Mixed or No), as PBS's Content columns do. A delete or owner change names the namespace it acts in
 - **Protect/unprotect** snapshots
 - **Change the owner** of a backup group, every snapshot of one guest: open a snapshot and click **Change** beside Owner (`manage:backup`). PBS adds backups to a group only for its owner, or for the owner's user when the owner is an API token, so a storage that signs in as anyone else fails with `backup owner check failed`. The dialog fills in the server's own token, unless it already owns the group. Nexara's own PBS token needs `Datastore.Modify` on the datastore for this
 - **Delete** snapshots

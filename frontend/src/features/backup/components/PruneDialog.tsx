@@ -237,7 +237,8 @@ export function PruneDialog({ pbsId, store }: PruneDialogProps) {
                     : t("pruneDialog.groupOptionInNamespace", {
                         type: g.type,
                         id: g.id,
-                        ns: g.ns,
+                        // Not `ns`: i18next reads that as the key's namespace.
+                        namespace: g.ns,
                         count: g.n,
                       })}
                 </option>

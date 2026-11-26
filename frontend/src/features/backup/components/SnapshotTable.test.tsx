@@ -75,7 +75,7 @@ describe("SnapshotTable — change owner", () => {
     );
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(
-      "All 2 snapshots of vm/121 on datastore01",
+      "All 2 snapshots of vm/121 in the root namespace of datastore01",
     );
     await waitFor(() => {
       expect(screen.getByLabelText("New owner")).toHaveValue("backup@pbs!test");
@@ -193,5 +193,83 @@ describe("SnapshotTable — actions", () => {
         grants[grant] === true,
       );
     }
+  });
+});
+
+// PBS's Content columns: a namespace picked narrows the table to it, a failed
+// verification is not "Not verified", and the crypt mode is shown as PBS words it.
+describe("SnapshotTable — namespaces, verification and encryption", () => {
+  it.each<[string, Partial<PBSSnapshot>[], string | null, string[], string[]]>([
+    [
+      "the namespace filter narrows",
+      [{ backup_id: "121" }, { backup_id: "122", ns: "ns01" }],
+      "ns01",
+      ["VM 122"],
+      ["VM 121"],
+    ],
+    [
+      "a failed verification reads Failed",
+      [{ verify_state: "failed" }],
+      null,
+      ["Failed"],
+      ["Not verified"],
+    ],
+    [
+      "crypt mode encrypt reads Encrypted",
+      [{ crypt_mode: "encrypt" }],
+      null,
+      ["Encrypted"],
+      [],
+    ],
+  ])("%s", async (_, rows, ns, present, absent) => {
+    const user = setupUser();
+    renderTable(
+      rows.map((row) => ({ ...snapshot(1700000000), ...row })),
+      {},
+    );
+    if (ns !== null) {
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Namespace" }),
+        ns,
+      );
+    }
+    for (const name of present) {
+      expect(screen.getByRole("cell", { name })).toBeInTheDocument();
+    }
+    for (const name of absent) {
+      expect(screen.queryByRole("cell", { name })).not.toBeInTheDocument();
+    }
+  });
+});
+
+// The PBS is shared and one group can be in several namespaces of a datastore,
+// so a confirmation says which namespace it acts in.
+describe("SnapshotTable — the dialogs name the namespace", () => {
+  it.each<[string, (user: ReturnType<typeof setupUser>) => Promise<void>]>([
+    [
+      "delete",
+      async (user) => {
+        await user.click(screen.getByRole("button", { name: "Delete" }));
+      },
+    ],
+    [
+      "change owner",
+      async (user) => {
+        await user.click(screen.getByText("121"));
+        await user.click(
+          screen.getByRole("button", { name: "Change owner of vm/121" }),
+        );
+      },
+    ],
+  ])("%s", async (_, open) => {
+    const user = setupUser();
+    renderTable([{ ...snapshot(1700000000), ns: "ns01" }], {
+      canManage: true,
+      canDelete: true,
+    });
+    await open(user);
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "namespace ns01 of datastore01",
+    );
   });
 });

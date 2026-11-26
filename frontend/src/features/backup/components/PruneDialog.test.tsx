@@ -75,6 +75,20 @@ describe("PruneDialog", () => {
     ).not.toBeInTheDocument();
   });
 
+  // i18next takes an `ns` option for the key's own namespace, so a group's
+  // namespace passed as one printed the key instead of the group.
+  it("names a group's namespace in its option", async () => {
+    vi.mocked(apiClient.list).mockResolvedValue([
+      { ...snap("100", 1), ns: "ns01" },
+    ]);
+    const user = setupUser();
+    renderWithProviders(<PruneDialog pbsId="pbs-1" store="datastore01" />);
+    await user.click(screen.getByRole("button", { name: "Prune" }));
+    expect(
+      await screen.findByRole("option", { name: "vm/100 in ns01 (1)" }),
+    ).toBeInTheDocument();
+  });
+
   // A real prune takes delete:backup, a preview manage:backup (operator decision 4).
   it("previews but offers no Remove without delete:backup", async () => {
     grantPermissions("manage:backup");

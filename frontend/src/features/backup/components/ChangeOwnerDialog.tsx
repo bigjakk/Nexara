@@ -103,11 +103,16 @@ export function ChangeOwnerDialog({
           <DialogDescription>
             <Trans
               t={t}
-              i18nKey="changeOwnerDialog.description"
+              i18nKey={
+                snapshot.ns === ""
+                  ? "changeOwnerDialog.description"
+                  : "changeOwnerDialog.descriptionInNamespace"
+              }
               count={groupSize}
               values={{
                 group,
                 datastore: snapshot.datastore,
+                namespace: snapshot.ns,
                 owner: snapshot.owner || t("changeOwnerDialog.noOne"),
               }}
               components={{

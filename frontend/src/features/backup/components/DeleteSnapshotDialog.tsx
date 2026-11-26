@@ -53,13 +53,20 @@ export function DeleteSnapshotDialog({
         <DialogHeader>
           <DialogTitle>{t("deleteSnapshotDialog.title")}</DialogTitle>
           <DialogDescription>
+            {/* The namespace is named, the root's too: the same group can be
+                in several namespaces of one datastore. */}
             <Trans
               t={t}
-              i18nKey="deleteSnapshotDialog.description"
+              i18nKey={
+                snapshot.ns === ""
+                  ? "deleteSnapshotDialog.description"
+                  : "deleteSnapshotDialog.descriptionInNamespace"
+              }
               values={{
                 type: snapshot.backup_type,
                 id: snapshot.backup_id,
                 datastore: snapshot.datastore,
+                namespace: snapshot.ns,
               }}
               components={{ strong: <strong /> }}
             />

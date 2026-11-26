@@ -324,7 +324,7 @@
     "group": "Backup group",
     "pickGroup": "Choose a group",
     "groupOption": "{{type}}/{{id}} ({{count}})",
-    "groupOptionInNamespace": "{{type}}/{{id}} in {{ns}} ({{count}})",
+    "groupOptionInNamespace": "{{type}}/{{id}} in {{namespace}} ({{count}})",
     "noGroups": "This datastore has no backup groups.",
     "keep": "Keep",
     "keepLast": "Last",
@@ -355,18 +355,36 @@
   "deleteSnapshotConfirm": "Are you sure you want to delete {{snapshot}} from {{datastore}}? This action cannot be undone.",
   "deleteSnapshotDialog": {
     "title": "Delete snapshot",
-    "description": "Are you sure you want to delete <strong>{{type}}/{{id}}</strong> from {{datastore}}? This action cannot be undone."
+    "description": "Are you sure you want to delete <strong>{{type}}/{{id}}</strong> from the root namespace of {{datastore}}? This action cannot be undone.",
+    "descriptionInNamespace": "Are you sure you want to delete <strong>{{type}}/{{id}}</strong> from namespace <strong>{{namespace}}</strong> of {{datastore}}? This action cannot be undone."
   },
   "changeOwnerDialog": {
     "title": "Change owner of {{group}}",
-    "description_one": "All {{count}} snapshot of {{group}} on {{datastore}}, now owned by <owner>{{owner}}</owner>.",
-    "description_other": "All {{count}} snapshots of {{group}} on {{datastore}}, now owned by <owner>{{owner}}</owner>.",
+    "description_one": "All {{count}} snapshot of {{group}} in the root namespace of {{datastore}}, now owned by <owner>{{owner}}</owner>.",
+    "description_other": "All {{count}} snapshots of {{group}} in the root namespace of {{datastore}}, now owned by <owner>{{owner}}</owner>.",
+    "descriptionInNamespace_one": "All {{count}} snapshot of {{group}} in namespace {{namespace}} of {{datastore}}, now owned by <owner>{{owner}}</owner>.",
+    "descriptionInNamespace_other": "All {{count}} snapshots of {{group}} in namespace {{namespace}} of {{datastore}}, now owned by <owner>{{owner}}</owner>.",
     "noOne": "no one",
     "explanation": "PBS adds backups to a group only for its owner, or for the owner's user when the owner is an API token. A storage that signs in as anyone else fails with “backup owner check failed”. Give the group to the user or token the storage uses.",
     "newOwner": "New owner",
     "changeOwner": "Change owner",
     "changing": "Changing...",
     "changingAction": "Changing the owner of {{group}}"
+  },
+  "pbsContent": {
+    "datastore": "Datastore",
+    "allDatastores": "All datastores",
+    "namespace": "Namespace",
+    "allNamespaces": "All namespaces",
+    "verification": "Verification",
+    "verified": "Verified",
+    "verifyFailed": "Failed",
+    "notVerified": "Not verified",
+    "encrypted": "Encrypted",
+    "cryptNone": "No",
+    "cryptMixed": "Mixed",
+    "cryptSigned": "Signed",
+    "cryptEncrypted": "Encrypted"
   },
   "guestBackupsStorageUnread": "Proxmox could not be asked which datastores this cluster backs up to, so this list goes by what it said when last asked, and is read-only until it answers: no restore or delete from here.",
   "guestSnapshotsSharedDatastore": "Matched by VMID in the datastores and namespaces this cluster backs up to. A guest with the same VMID on another cluster that backs up to the same datastore and namespace shows here too: PBS cannot tell them apart.",
