@@ -375,6 +375,42 @@ describe("CreateVMDialog, disk formats", () => {
     );
   });
 
+  // The wizard's TPM state took no format; Proxmox's takes the one picked on
+  // a file store (pve-manager 9.0.13; a node's version not known offers it).
+  it("sends the TPM state in the format picked", async () => {
+    const sent = captureCreate();
+    server.routes[STORAGE] = () =>
+      json({
+        items: [
+          THIN,
+          {
+            storage: "store02",
+            type: "nfs",
+            content: "images",
+            active: true,
+            enabled: true,
+            shared: true,
+          },
+        ],
+        total: 2,
+      });
+    const { user, next } = await openFilledIn();
+    await next(); // OS
+    await next(); // System
+    await user.click(screen.getByLabelText("Add TPM v2.0"));
+    await user.selectOptions(await screen.findByLabelText("TPM storage"), [
+      "store02",
+    ]);
+    await user.selectOptions(screen.getByLabelText("TPM format"), ["raw"]);
+    for (let step = 0; step < 6; step++) await next();
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.tpmstate0).toBe("store02:1,format=raw,version=v2.0");
+  });
+
   // A thick LVM store picks the format itself (qcow2 with a volume chain on
   // Proxmox VE 9), which the dialog showed as raw.
   it("shows a thick LVM store's format as the store's own and sends none", async () => {

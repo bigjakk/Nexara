@@ -2332,6 +2332,7 @@ function HardwarePanelBody({
             clusterId={clusterId}
             nodeName={nodeName}
             pveRelease={pveRelease}
+            nodePveVersion={nodeVersion}
             diskStorages={diskStorages.map((s) => ({
               storage: s.storage,
               type: s.type,

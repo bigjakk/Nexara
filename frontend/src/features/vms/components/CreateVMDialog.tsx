@@ -39,6 +39,12 @@ import {
   useResourcePools,
 } from "../api/vm-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import {
+  isNodePVEAtLeast,
+  isPVEVersionKnown,
+  nodePVEVersion,
+  PVE_NODE_FEATURES,
+} from "@/lib/pve-version";
 import { usePermissions } from "@/hooks/usePermissions";
 import { apiClient, sessionScope } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
@@ -188,6 +194,13 @@ export function CreateVMDialog({
     () => new Map((storageList ?? []).map((s) => [s.storage, s.type])),
     [storageList],
   );
+  // A TPM state in a format other than raw: the node's, from pve-manager
+  // 9.0.13 (qemu-server 9.0.26), as Proxmox's wizard offers it. A node not
+  // picked yet, or one whose version is not known, is offered it.
+  const nodeVersion = nodes?.find((n) => n.name === node)?.pve_version ?? "";
+  const offersTpmFormat =
+    !isPVEVersionKnown(nodePVEVersion(nodeVersion)) ||
+    isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.TPM_FORMAT);
 
   // A disk, EFI disk or TPM state left without a store was not sent at all, so
   // the VM was made without it ("Default" meant nothing to Proxmox). One left
@@ -277,6 +290,7 @@ export function CreateVMDialog({
   const [efiStorage, setEfiStorage] = useState("");
   const [tpmEnabled, setTpmEnabled] = useState(false);
   const [tpmStorage, setTpmStorage] = useState("");
+  const [tpmFormat, setTpmFormat] = useState("qcow2");
 
   // Disks — array of disk entries, on Proxmox's create defaults
   const [disks, setDisks] = useState<DiskEntry[]>(() => [
@@ -640,7 +654,10 @@ export function CreateVMDialog({
   function buildTpmState0(): string {
     const store = storeOf(tpmStorage);
     if (!tpmEnabled || !store) return "";
-    return `${store}:1,version=v2.0`;
+    const format = offersTpmFormat
+      ? diskFormatToSend(storageTypes.get(store), tpmFormat)
+      : undefined;
+    return `${store}:1${format ? `,format=${format}` : ""},version=v2.0`;
   }
 
   function handleSubmit() {
@@ -759,6 +776,7 @@ export function CreateVMDialog({
     setEfiStorage("");
     setTpmEnabled(false);
     setTpmStorage("");
+    setTpmFormat("qcow2");
     setDisks([
       {
         id: 1,
@@ -1377,6 +1395,33 @@ export function CreateVMDialog({
                         {imageStorageOptions.map((s) => (
                           <option key={s} value={s}>
                             {s}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                  {tpmEnabled && offersTpmFormat && (
+                    <Field label="TPM format" htmlFor="vm-tpm-format">
+                      <NativeSelect
+                        id="vm-tpm-format"
+                        value={diskFormatFor(
+                          storageTypes.get(storeOf(tpmStorage)),
+                          tpmFormat,
+                        )}
+                        disabled={
+                          diskFormatOptions(
+                            storageTypes.get(storeOf(tpmStorage)),
+                          ).length === 1
+                        }
+                        onChange={(e) => {
+                          setTpmFormat(e.target.value);
+                        }}
+                      >
+                        {diskFormatOptions(
+                          storageTypes.get(storeOf(tpmStorage)),
+                        ).map((f) => (
+                          <option key={f.value} value={f.value}>
+                            {f.label}
                           </option>
                         ))}
                       </NativeSelect>

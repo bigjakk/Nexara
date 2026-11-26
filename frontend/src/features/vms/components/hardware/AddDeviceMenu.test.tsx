@@ -222,6 +222,7 @@ interface MenuOptions {
   usbDevices?: NodeUSBDevice[] | "unavailable";
   pciDevices?: NodePCIDevice[] | "unavailable";
   diskStorages?: ComponentProps<typeof AddDeviceMenu>["diskStorages"];
+  nodePveVersion?: string;
 }
 
 function menuElement(
@@ -234,6 +235,7 @@ function menuElement(
       clusterId={CLUSTER}
       nodeName={NODE}
       diskStorages={options.diskStorages ?? []}
+      nodePveVersion={options.nodePveVersion ?? ""}
       usbDevices={
         options.usbDevices === "unavailable"
           ? undefined
@@ -1238,6 +1240,27 @@ describe("AddEFIDialog", () => {
       "efidisk0",
       "store02:1,format=raw,efitype=4m,pre-enrolled-keys=1",
     );
+  });
+});
+
+// Add TPM state had no Format. Proxmox's takes one on a file store from
+// pve-manager 9.0.13 (qemu-server 9.0.26), and an older node none.
+describe("AddTPMDialog", () => {
+  it.each([
+    ["pve-manager/9.0.13/abc", "store02:1,format=raw,version=v2.0"],
+    ["pve-manager/9.0.12/abc", "store02:1,version=v2.0"],
+  ])("adds a TPM state on a node on %s as %s", async (version, staged) => {
+    const user = userEvent.setup();
+    const { onAdd } = mount({
+      diskStorages: [{ storage: "store02", type: "dir", id: "store02" }],
+      nodePveVersion: version,
+    });
+    const dialog = await openDialog(user, /tpm state/i);
+
+    const format = within(dialog).queryByLabelText("Format");
+    if (format) await user.selectOptions(format, "raw");
+    await user.click(await button(dialog, "Add"));
+    expect(onAdd).toHaveBeenCalledWith("tpmstate0", staged);
   });
 });
 

@@ -106,9 +106,12 @@ import { checkInteger, checkMacAddress } from "@/lib/field-checks";
 import { useTranslation } from "react-i18next";
 import i18n from "@/lib/i18n";
 import {
+  isNodePVEAtLeast,
   isPVEAtLeast,
   isPVEVersionKnown,
+  nodePVEVersion,
   PVE_FEATURES,
+  PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
 
 const selectClass =
@@ -127,6 +130,8 @@ interface AddDeviceMenuProps {
   nodeName: string;
   /** The cluster's Proxmox VE release; "" when not known. */
   pveRelease?: string;
+  /** The VM's node's pve-manager version; "" when not known. */
+  nodePveVersion?: string;
   diskStorages: Array<{ storage: string; type: string; id: string }>;
   usbDevices: NodeUSBDevice[] | undefined;
   pciDevices: NodePCIDevice[] | undefined;
@@ -173,6 +178,7 @@ export function AddDeviceMenu({
   clusterId,
   nodeName,
   pveRelease = "",
+  nodePveVersion = "",
   diskStorages,
   usbDevices,
   pciDevices,
@@ -190,6 +196,11 @@ export function AddDeviceMenu({
     !isPVEVersionKnown(pveRelease) || isPVEAtLeast(pveRelease, min);
   const offersRng = offersFrom(PVE_FEATURES.RNG_FOR_TOKENS);
   const offersVirtiofs = offersFrom(PVE_FEATURES.VIRTIOFS);
+  // A TPM state in a format other than raw: the node's, from pve-manager
+  // 9.0.13 (qemu-server 9.0.26). A version not known is offered it.
+  const offersTpmFormat =
+    !isPVEVersionKnown(nodePVEVersion(nodePveVersion)) ||
+    isNodePVEAtLeast(nodePveVersion, PVE_NODE_FEATURES.TPM_FORMAT);
 
   const hasEfi = config["efidisk0"] != null;
   const hasTpm = config["tpmstate0"] != null;
@@ -382,6 +393,7 @@ export function AddDeviceMenu({
       {dialog === "tpm" && (
         <AddTPMDialog
           diskStorages={diskStorages}
+          offersFormat={offersTpmFormat}
           onAdd={onAddDevice}
           onClose={() => {
             setDialog(null);
@@ -2169,24 +2181,39 @@ function AddEFIDialog({
 // TPM State Dialog
 // ---------------------------------------------------------------------------
 
+/**
+ * Adds tpmstate0 as Proxmox's editor does (www/manager6/qemu/HDTPM.js): its
+ * version and, on a node that takes it, the format picked where the store
+ * offers one, as the EFI disk's.
+ */
 function AddTPMDialog({
   diskStorages,
+  offersFormat,
   onAdd,
   onClose,
 }: {
   diskStorages: Array<{ storage: string; type: string }>;
+  offersFormat: boolean;
   onAdd: (key: string, value: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("vms");
   const [storage, setStorage] = useState(diskStorages[0]?.storage ?? "");
   const [version, setVersion] = useState("v2.0");
+  const [format, setFormat] = useState("qcow2");
+  const storeType = diskStorages.find((s) => s.storage === storage)?.type;
+  const formats = diskFormatOptions(storeType);
 
   function handleAdd() {
     if (!storage) return;
+    const sent = offersFormat ? diskFormatToSend(storeType, format) : undefined;
     onAdd(
       "tpmstate0",
-      buildTPMState({ volume: `${storage}:1`, storage, version }),
+      buildTPMState({
+        volume: sent ? `${storage}:1,format=${sent}` : `${storage}:1`,
+        storage,
+        version,
+      }),
     );
     onClose();
   }
@@ -2215,6 +2242,28 @@ function AddTPMDialog({
               ))}
             </select>
           </div>
+          {offersFormat && (
+            <div className="space-y-1">
+              <Label htmlFor="add-tpm-format" className="text-xs">
+                {t("addDeviceMenu.format")}
+              </Label>
+              <select
+                id="add-tpm-format"
+                className={selectClass}
+                value={diskFormatFor(storeType, format)}
+                disabled={formats.length === 1}
+                onChange={(e) => {
+                  setFormat(e.target.value);
+                }}
+              >
+                {formats.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="space-y-1">
             <Label className="text-xs">{t("addDeviceMenu.version")}</Label>
             <select
