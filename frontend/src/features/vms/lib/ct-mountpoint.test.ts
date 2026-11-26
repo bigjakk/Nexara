@@ -1,11 +1,15 @@
 import { describe, it, expect } from "vitest";
 import {
+  buildIdMap,
   buildMountPoint,
+  idmapRefused,
   isBackedUp,
   mountPathProblem,
   mountPointOffers,
+  parseIdMap,
   parseMountPoint,
   readMountPointEdit,
+  type IdMapEntry,
   type MountPointEdit,
 } from "./ct-mountpoint";
 
@@ -82,19 +86,65 @@ it.each([
   expect(mountPathProblem(path)).toBe(want);
 });
 
-// discard from pve-manager 8.2.9 and keepattrs from 9.1.6, and either when
-// the version is not known or the stored value already uses it.
+// discard from pve-manager 8.2.9, keepattrs from 9.1.6 and idmap from
+// 9.1.12, and each when the version is not known or the stored value uses it.
 const STORED_OPTIONS =
-  "store01:vm-9991-disk-1,mp=/data,mountoptions=discard,keepattrs=0";
+  "store01:vm-9991-disk-1,mp=/data,mountoptions=discard,keepattrs=0,idmap=passthrough";
+const all = (on: boolean) => ({ discard: on, keepattrs: on, idmap: on });
 it.each([
-  ["pve-manager/8.2.8/0123abcd", "", { discard: false, keepattrs: false }],
-  ["pve-manager/9.1.6/0123abcd", "", { discard: true, keepattrs: true }],
-  ["", "", { discard: true, keepattrs: true }],
-  [
-    "pve-manager/8.2.8/0123abcd",
-    STORED_OPTIONS,
-    { discard: true, keepattrs: true },
-  ],
+  ["pve-manager/8.2.8/0123abcd", "", all(false)],
+  ["pve-manager/9.1.6/0123abcd", "", { ...all(true), idmap: false }],
+  ["pve-manager/9.1.12/0123abcd", "", all(true)],
+  ["", "", all(true)],
+  ["pve-manager/8.2.8/0123abcd", STORED_OPTIONS, all(true)],
 ])("node %j, stored %j, offers %j", (version, base, want) => {
   expect(mountPointOffers(version, base)).toEqual(want);
+});
+
+describe("ID mapping", () => {
+  const map = (type: "u" | "g", ct: string, host: string, count: string) =>
+    ({ type, ct, host, count }) satisfies IdMapEntry;
+
+  it.each([
+    ["", { passthrough: false, entries: [] }],
+    ["passthrough", { passthrough: true, entries: [] }],
+    [
+      "u:0:100000:65536;g:100:50:5",
+      {
+        passthrough: false,
+        entries: [map("u", "0", "100000", "65536"), map("g", "100", "50", "5")],
+      },
+    ],
+  ])("reads %j and writes it back", (value, idmap) => {
+    expect(parseIdMap(value)).toEqual(idmap);
+    expect(buildIdMap(idmap)).toBe(value);
+  });
+
+  // As IdMapField does: a row with an empty cell is not sent, and the rows
+  // stay under Passthrough to be put back.
+  it("leaves out a map being filled in, and keeps the maps under Passthrough", () => {
+    const entries = [map("u", "0", "1000", "1"), map("g", "", "", "")];
+    expect(buildIdMap({ passthrough: false, entries })).toBe("u:0:1000:1");
+    expect(buildIdMap({ passthrough: true, entries })).toBe("passthrough");
+  });
+
+  // Proxmox's pattern (whole numbers, a range of one or more), then
+  // validate_id_maps: no two maps of a type overlap.
+  it.each([
+    ["u:0:1000:1", false],
+    ["u:0:1000:0", true],
+    ["g:+1:1000:1", true],
+    ["u:0:1000:10;u:5:2000:1", true],
+  ])("idmapRefused(%j) is %s", (value, want) => {
+    expect(idmapRefused(parseIdMap(value))).toBe(want);
+  });
+
+  it("is written within the mount point, in place", () => {
+    const base = "store01:vm-9991-disk-1,mp=/data,size=8G";
+    const edit = {
+      ...readMountPointEdit(base),
+      idmap: parseIdMap("u:0:1000:1"),
+    };
+    expect(buildMountPoint(edit, base)).toBe(`${base},idmap=u:0:1000:1`);
+  });
 });

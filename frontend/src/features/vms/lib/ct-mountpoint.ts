@@ -27,8 +27,9 @@ import { pveBoolean } from "./vm-config-parsers";
  *   mp           the path inside the container, mpN only.
  *   mountoptions "opt;opt": discard, lazytime, noatime, nodev, noexec, nosuid.
  *   keepattrs    boolean, mpN only, off when absent.
- *   idmap, shared
- *                no field here: kept as stored.
+ *   idmap        "passthrough", or "<u|g>:<ct>:<host>:<count>" maps joined by
+ *                ";" (idmapProblem checks it as Proxmox does).
+ *   shared       no field here: kept as stored.
  */
 
 /** classify_mountpoint (src/PVE/LXC/Config.pm). */
@@ -130,6 +131,106 @@ export interface MountPointEdit {
   mountoptions: string[];
   /** mpN only. */
   keepattrs: boolean;
+  idmap: IdMap;
+}
+
+/** One ID map of a mount point: a range of container UIDs or GIDs, and the
+ *  IDs on the disk they map to. */
+export interface IdMapEntry {
+  type: "u" | "g";
+  ct: string;
+  host: string;
+  count: string;
+}
+
+/**
+ * A mount point's idmap as Proxmox's ID Mapping field holds it
+ * (lxc/IdMapField.js): Passthrough, or a row per map. The rows stay while
+ * Passthrough is ticked, as the field keeps them to put back.
+ */
+export interface IdMap {
+  passthrough: boolean;
+  entries: IdMapEntry[];
+}
+
+export function parseIdMap(value: string): IdMap {
+  if (value === "passthrough") return { passthrough: true, entries: [] };
+  return {
+    passthrough: false,
+    entries:
+      value === ""
+        ? []
+        : value.split(";").map((map) => {
+            const [type, ct = "", host = "", count = ""] = map.split(":");
+            return { type: type === "g" ? "g" : "u", ct, host, count };
+          }),
+  };
+}
+
+/** The idmap value of `idmap`, as the field builds it: a row with an empty
+ *  cell is left out, so one being filled in does not go out as "u:::". */
+export function buildIdMap(idmap: IdMap): string {
+  if (idmap.passthrough) return "passthrough";
+  return idmap.entries
+    .filter((e) => e.ct !== "" && e.host !== "" && e.count !== "")
+    .map((e) => `${e.type}:${e.ct}:${e.host}:${e.count}`)
+    .join(";");
+}
+
+/** $rootfs_desc's idmap pattern (src/PVE/LXC/Config.pm), whole numbers only. */
+const IDMAP =
+  /^(?:passthrough|[ug]:[0-9]+:[0-9]+:[1-9][0-9]*(?:;[ug]:[0-9]+:[0-9]+:[1-9][0-9]*)*)$/;
+
+/** Why Proxmox refuses an idmap: see idmapProblem. */
+export type IdMapProblem =
+  | { kind: "pattern" }
+  | {
+      kind: "overlap";
+      type: "u" | "g";
+      side: "container" | "host";
+      id: number;
+    };
+
+/**
+ * Why Proxmox refuses `idmap` as a mount point's, or null when it takes it:
+ * the pattern above, then validate_id_maps (src/PVE/LXC.pm). That sorts each
+ * type's maps by their first ID, on the container side and then on the host
+ * side, and refuses the first one that starts inside the one before it.
+ */
+export function idmapProblem(idmap: IdMap): IdMapProblem | null {
+  const value = buildIdMap(idmap);
+  if (value === "") return null;
+  if (!IDMAP.test(value)) return { kind: "pattern" };
+  const maps = value === "passthrough" ? [] : value.split(";");
+  for (const type of ["u", "g"] as const) {
+    for (const side of ["container", "host"] as const) {
+      const ranges = maps
+        .map((map) => map.split(":"))
+        .filter(([t]) => t === type)
+        .map(([, ct, host, count]) => ({
+          start: Number(side === "container" ? ct : host),
+          count: Number(count),
+        }))
+        .sort((a, b) => a.start - b.start);
+      for (let i = 1; i < ranges.length; i++) {
+        const previous = ranges[i - 1];
+        const current = ranges[i];
+        if (
+          previous &&
+          current &&
+          previous.start + previous.count > current.start
+        ) {
+          return { kind: "overlap", type, side, id: current.start };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Whether Proxmox refuses `idmap` as a mount point's: empty is none. */
+export function idmapRefused(idmap: IdMap): boolean {
+  return idmapProblem(idmap) !== null;
 }
 
 export function readMountPointEdit(raw: string): MountPointEdit {
@@ -149,6 +250,7 @@ export function readMountPointEdit(raw: string): MountPointEdit {
       .split(";")
       .filter((o) => o !== ""),
     keepattrs: on("keepattrs"),
+    idmap: parseIdMap(value("idmap") ?? ""),
   };
 }
 
@@ -164,6 +266,7 @@ export function readMountPointEdit(raw: string): MountPointEdit {
 export function buildMountPoint(edit: MountPointEdit, base: string): string {
   const was = readMountPointEdit(base);
   let segs = splitSegments(base);
+  const storedIdmap = segs.find((s) => s.key === "idmap")?.value ?? "";
   const put = (key: string, changed: boolean, text: string | null) => {
     if (changed) segs = setSegment(segs, (s) => s.key === key, text);
   };
@@ -188,6 +291,8 @@ export function buildMountPoint(edit: MountPointEdit, base: string): string {
     edit.skipReplication ? "replicate=0" : null,
   );
   flag("keepattrs");
+  const idmap = buildIdMap(edit.idmap);
+  put("idmap", idmap !== storedIdmap, idmap ? `idmap=${idmap}` : null);
   return joinSegments(segs);
 }
 
@@ -213,6 +318,7 @@ export function mountPathProblem(
 export interface MountPointOffers {
   discard: boolean;
   keepattrs: boolean;
+  idmap: boolean;
 }
 
 export function mountPointOffers(
@@ -229,6 +335,7 @@ export function mountPointOffers(
       readMountPointEdit(base).mountoptions.includes("discard"),
     keepattrs:
       has(PVE_NODE_FEATURES.CT_MOUNT_KEEPATTRS) || stored.has("keepattrs"),
+    idmap: has(PVE_NODE_FEATURES.CT_MOUNT_IDMAP) || stored.has("idmap"),
   };
 }
 

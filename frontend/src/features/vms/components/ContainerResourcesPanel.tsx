@@ -64,6 +64,7 @@ import {
 import {
   buildMountPoint,
   freeMountPointKeys,
+  idmapRefused,
   isBackedUp,
   isNewVolume,
   mountPathProblem,
@@ -505,6 +506,8 @@ interface MountRowState {
   quotaAllowed: boolean;
   /** Protection is on, and Proxmox refuses any change to a volume. */
   locked: boolean;
+  /** The container has no ID map, so Proxmox ignores a mount point's. */
+  privileged: boolean;
 }
 
 function MountFields({
@@ -521,6 +524,7 @@ function MountFields({
       onChange={mount.onChange}
       offers={mount.offers}
       quotaAllowed={mount.quotaAllowed}
+      privileged={mount.privileged}
       disabled={mount.locked}
     />
   );
@@ -1516,13 +1520,15 @@ function ContainerResourcesPanelBody({
   const hasChanges = Object.keys(changedFields).length > 0;
   // Proxmox can neither take an empty memory nor delete it.
   const memoryMissing = memory === "";
-  // A mount point the Save writes with a path Proxmox would refuse, or a
-  // new volume with no storage or a size its Add refuses.
+  // A mount point the Save writes with a path or an idmap Proxmox would
+  // refuse, or a new volume with no storage or a size its Add refuses.
   const mountHeld =
     Object.entries(changedFields).some(
       ([key, value]) =>
-        MP_KEY_RE.test(key) &&
-        mountPathProblem(readMountPointEdit(value).path) !== null,
+        (MP_KEY_RE.test(key) &&
+          mountPathProblem(readMountPointEdit(value).path) !== null) ||
+        ((key === "rootfs" || MP_KEY_RE.test(key)) &&
+          idmapRefused(readMountPointEdit(value).idmap)),
     ) ||
     newMounts.some(
       ({ from }) =>
@@ -1796,6 +1802,18 @@ function ContainerResourcesPanelBody({
   const volumesLocked = num(config["protection"]) === 1;
   const nodeVersion =
     nodes?.find((n) => n.name === nodeName)?.pve_version ?? "";
+  // parse_id_maps (src/PVE/LXC.pm): a container has an ID map when it is
+  // unprivileged or has lxc.idmap lines; without one, Proxmox ignores a mount
+  // point's idmap with a warning.
+  const lxcLines = config["lxc"];
+  const idmapIgnored =
+    !unprivileged &&
+    !(
+      Array.isArray(lxcLines) &&
+      lxcLines.some(
+        (line: unknown) => Array.isArray(line) && line[0] === "lxc.idmap",
+      )
+    );
   // MPEdit.js: no quota on ZFS, in an unprivileged container or on a bind
   // mount.
   const quotaAllowed = (volume: string) => {
@@ -1819,6 +1837,7 @@ function ContainerResourcesPanelBody({
       offers: mountPointOffers(nodeVersion, base),
       quotaAllowed: quotaAllowed(parseMountPoint(base).volume),
       locked: volumesLocked,
+      privileged: idmapIgnored,
     };
   };
   // The mpN keys a new mount point may take: none the config or another new
@@ -2218,6 +2237,7 @@ function ContainerResourcesPanelBody({
                           ? mount.from.volume
                           : `${mount.from.storage}:`,
                       )}
+                      privileged={idmapIgnored}
                     />
                   }
                 />

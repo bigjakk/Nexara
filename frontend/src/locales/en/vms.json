@@ -478,7 +478,24 @@
     "hostManaged": "Host-managed",
     "proxmoxAssignsANewMAC": "Proxmox assigns a new MAC.",
     "hostManagedSlaacRefused": "Proxmox refuses Host-managed with IPv6 SLAAC (auto) unless the interface is disconnected.",
-    "nicHeld": "A network interface has a value Proxmox refuses, so Save is held."
+    "nicHeld": "A network interface has a value Proxmox refuses, so Save is held.",
+    "idMapping": "ID mapping",
+    "passthrough": "Passthrough",
+    "idType": "ID type",
+    "idMapCell": {
+      "ct": "Container ID",
+      "host": "Host ID",
+      "count": "Range size"
+    },
+    "removeIdMap": "Remove map",
+    "addIdMap": "Add map",
+    "idMapRefused": "Proxmox takes whole numbers here, and a range size of 1 or more.",
+    "idMapOverlap": "{{side}} {{type}} {{id}} is in two maps, which Proxmox refuses.",
+    "idMapSide": {
+      "container": "Container",
+      "host": "Host"
+    },
+    "privilegedIgnoresIdMapping": "A privileged container ignores ID mapping."
   },
   "vmConfigConstants": {
     "linux26": "Linux 2.6+",

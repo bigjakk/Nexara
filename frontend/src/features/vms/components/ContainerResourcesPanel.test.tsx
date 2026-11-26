@@ -177,6 +177,25 @@ describe("ContainerResourcesPanel mount points", () => {
     });
   });
 
+  it("sends an ID map added in the mount point's ID mapping", async () => {
+    state.config = {
+      ...state.config,
+      unprivileged: 1,
+      mp0: "store01:vm-9991-disk-1,mp=/data,size=8G",
+    };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await user.click(screen.getByRole("button", { name: "Edit mp0" }));
+    await user.click(screen.getByRole("button", { name: "Add map" }));
+    fill(screen.getByRole("spinbutton", { name: "Container ID" }), "0");
+    fill(screen.getByRole("spinbutton", { name: "Host ID" }), "1000");
+    fill(screen.getByRole("spinbutton", { name: "Range size" }), "1");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual({
+      mp0: "store01:vm-9991-disk-1,mp=/data,size=8G,idmap=u:0:1000:1",
+    });
+  });
+
   // delete=mpN, after which Proxmox keeps a volume as an unusedN. A bind
   // mount, which only root@pam can add, is asked about first.
   it("detaches a volume, and removes a bind mount once asked, on Save", async () => {

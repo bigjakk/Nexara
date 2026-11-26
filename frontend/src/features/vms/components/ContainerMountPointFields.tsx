@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import {
@@ -21,9 +22,12 @@ import {
 } from "./hardware/HardwareRows";
 import { fieldInputClass, fieldSelectClass } from "./hardware/field-classes";
 import {
+  idmapProblem,
   mountOptionsFor,
   mountPathProblem,
   newVolumeSizeRefused,
+  type IdMap,
+  type IdMapEntry,
   type MountPointEdit,
   type MountPointOffers,
   type NewMount,
@@ -41,6 +45,7 @@ export function ContainerMountPointFields({
   onChange,
   offers,
   quotaAllowed,
+  privileged,
   disabled = false,
 }: {
   deviceKey: string;
@@ -48,6 +53,8 @@ export function ContainerMountPointFields({
   onChange: (edit: MountPointEdit) => void;
   offers: MountPointOffers;
   quotaAllowed: boolean;
+  /** The container has no ID map of its own, so Proxmox ignores idmap. */
+  privileged: boolean;
   disabled?: boolean;
 }) {
   const { t } = useTranslation("vms");
@@ -179,6 +186,149 @@ export function ContainerMountPointFields({
           ))}
         </Checks>
       </div>
+      {offers.idmap && (
+        <IdMapFields
+          idmap={edit.idmap}
+          onChange={(idmap) => {
+            set("idmap", idmap);
+          }}
+          privileged={privileged}
+          disabled={disabled}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * The ID Mapping field (lxc/IdMapField.js): Passthrough, or maps of container
+ * UIDs or GIDs to the IDs on the disk. A row still being filled in is not
+ * sent.
+ */
+function IdMapFields({
+  idmap,
+  onChange,
+  privileged,
+  disabled,
+}: {
+  idmap: IdMap;
+  onChange: (idmap: IdMap) => void;
+  privileged: boolean;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation("vms");
+  const label = useId();
+  const setEntry = (i: number, entry: IdMapEntry) => {
+    onChange({
+      ...idmap,
+      entries: idmap.entries.map((e, j) => (j === i ? entry : e)),
+    });
+  };
+  const used = idmap.passthrough || idmap.entries.length > 0;
+  const problem = idmapProblem(idmap);
+  return (
+    <div role="group" aria-labelledby={label} className="space-y-1.5">
+      <span id={label} className="block text-[12.5px] text-muted-foreground">
+        {t("containerResourcesPanel.idMapping")}
+      </span>
+      <Check
+        label={t("containerResourcesPanel.passthrough")}
+        checked={idmap.passthrough}
+        disabled={disabled}
+        onCheckedChange={(v) => {
+          onChange({ ...idmap, passthrough: v === true });
+        }}
+      />
+      {!idmap.passthrough && (
+        <>
+          {idmap.entries.map((entry, i) => (
+            <div
+              // The rows have no identity but their place, as in Proxmox's
+              // field, and every cell is controlled.
+              key={i}
+              className="grid grid-cols-[5.5rem_repeat(3,minmax(0,1fr))_auto] items-center gap-2"
+            >
+              <select
+                aria-label={t("containerResourcesPanel.idType")}
+                className={fieldSelectClass}
+                value={entry.type}
+                disabled={disabled}
+                onChange={(e) => {
+                  setEntry(i, {
+                    ...entry,
+                    type: e.target.value === "g" ? "g" : "u",
+                  });
+                }}
+              >
+                <option value="u">UID</option>
+                <option value="g">GID</option>
+              </select>
+              {(["ct", "host", "count"] as const).map((cell) => (
+                <Input
+                  key={cell}
+                  type="number"
+                  min={cell === "count" ? 1 : 0}
+                  aria-label={t(`containerResourcesPanel.idMapCell.${cell}`)}
+                  placeholder={t(`containerResourcesPanel.idMapCell.${cell}`)}
+                  value={entry[cell]}
+                  disabled={disabled}
+                  onChange={(e) => {
+                    setEntry(i, { ...entry, [cell]: e.target.value });
+                  }}
+                  className={fieldInputClass}
+                />
+              ))}
+              <IconAction
+                label={t("containerResourcesPanel.removeIdMap")}
+                icon={Trash2}
+                destructive
+                disabled={disabled}
+                onClick={() => {
+                  onChange({
+                    ...idmap,
+                    entries: idmap.entries.filter((_, j) => j !== i),
+                  });
+                }}
+              />
+            </div>
+          ))}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            disabled={disabled}
+            onClick={() => {
+              onChange({
+                ...idmap,
+                entries: [
+                  ...idmap.entries,
+                  { type: "u", ct: "", host: "", count: "" },
+                ],
+              });
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />{" "}
+            {t("containerResourcesPanel.addIdMap")}
+          </Button>
+        </>
+      )}
+      {problem !== null && (
+        <p className="text-[12.5px] text-destructive">
+          {problem.kind === "pattern"
+            ? t("containerResourcesPanel.idMapRefused")
+            : t("containerResourcesPanel.idMapOverlap", {
+                side: t(`containerResourcesPanel.idMapSide.${problem.side}`),
+                type: problem.type === "u" ? "UID" : "GID",
+                id: problem.id,
+              })}
+        </p>
+      )}
+      {privileged && used && (
+        <p className="text-[12.5px] text-amber-700 dark:text-amber-400">
+          {t("containerResourcesPanel.privilegedIgnoresIdMapping")}
+        </p>
+      )}
     </div>
   );
 }
@@ -240,6 +390,7 @@ export function NewMountFields({
   storages,
   offers,
   quotaAllowed,
+  privileged,
 }: {
   mount: NewMount;
   onChange: (mount: NewMount) => void;
@@ -249,6 +400,7 @@ export function NewMountFields({
   storages: string[];
   offers: MountPointOffers;
   quotaAllowed: boolean;
+  privileged: boolean;
 }) {
   const { t } = useTranslation("vms");
   const { from } = mount;
@@ -328,6 +480,7 @@ export function NewMountFields({
         }}
         offers={offers}
         quotaAllowed={quotaAllowed}
+        privileged={privileged}
       />
     </div>
   );
