@@ -63,3 +63,33 @@ it("shows a dash and the reason for a datastore PBS cannot size", async () => {
   expect(await screen.findByText("Not mounted")).toBeInTheDocument();
   expect(screen.queryByText("0 B")).toBeNull();
 });
+
+// The Garbage collection stat says how the last run went from PBS's GC
+// status, which keeps it however many tasks have run since; the server's
+// recent task list does not.
+it("reads the last garbage collection from the GC status", async () => {
+  vi.mocked(apiClient.list).mockResolvedValue([]);
+  vi.mocked(apiClient.get).mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith("/gc")
+        ? {
+            store: "datastore01",
+            upid: "UPID:pbs01:0000ABCD:00012345:00000000:66F00000:garbage_collection:datastore01:root@pam:",
+            schedule: "daily",
+            "last-run-state": "OK",
+            "last-run-endtime": Math.floor(Date.now() / 1000) - 3 * 3600,
+          }
+        : {},
+    ),
+  );
+  renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[{ store: "datastore01", total: 100, used: 10, avail: 90 }]}
+      canManage={false}
+    />,
+  );
+
+  expect(await screen.findByText(/^Last run OK/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "GC log" })).toBeInTheDocument();
+});

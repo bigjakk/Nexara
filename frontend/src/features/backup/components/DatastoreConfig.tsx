@@ -1,6 +1,9 @@
 import { PropertyList, PropertyRow } from "@/components/page/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { formatBytes } from "@/lib/format";
 import { useDatastoreConfig, usePruneJobs } from "../api/backup-queries";
+import { usePBSGCStatus } from "../api/pbs-datastore-queries";
+import { dedupFactor } from "../lib/datastore-facts";
 import { RETENTION_KEYS, summarizePrune } from "../lib/prune-summary";
 import { DateTime } from "@/components/DateTime";
 
@@ -17,6 +20,7 @@ const WARN_TEXT = "text-amber-700 dark:text-amber-400";
  */
 export function DatastoreConfig({ pbsId, store }: DatastoreConfigProps) {
   const { data: config, isLoading } = useDatastoreConfig(pbsId, store);
+  const { data: gc } = usePBSGCStatus(pbsId, store);
   // Prune lives outside datastore.cfg on PBS >= 2.2, so the datastore's own
   // config cannot answer "is this pruned?" on its own.
   const {
@@ -42,6 +46,11 @@ export function DatastoreConfig({ pbsId, store }: DatastoreConfigProps) {
     failed: pruneFailed,
   });
 
+  // The last run's figures, as PBS's Prune & GC view shows them: none before
+  // a first run.
+  const nextGC = gc?.["next-run"];
+  const factor = gc === undefined ? null : dedupFactor(gc);
+
   const keeps = prune.retention
     ? RETENTION_KEYS.map(([key, label]) => ({
         label,
@@ -60,6 +69,17 @@ export function DatastoreConfig({ pbsId, store }: DatastoreConfigProps) {
         {config["gc-schedule"] || (
           <span className="text-muted-foreground">Not set</span>
         )}
+      </PropertyRow>
+      <PropertyRow label="Next GC">
+        {nextGC === undefined ? "—" : <DateTime value={nextGC * 1000} />}
+      </PropertyRow>
+      <PropertyRow label="GC removed / pending">
+        {gc === undefined || gc.upid === null
+          ? "—"
+          : `${formatBytes(gc["removed-bytes"])} / ${formatBytes(gc["pending-bytes"])}`}
+      </PropertyRow>
+      <PropertyRow label="Deduplication factor">
+        {factor === null ? "—" : factor.toFixed(2)}
       </PropertyRow>
       <PropertyRow label="Prune">{prune.scheduleLabel}</PropertyRow>
       {keeps.length > 0 && (

@@ -1,18 +1,15 @@
 import type {
   PBSDatastoreMetric,
   PBSSnapshot,
-  PBSTask,
   PBSVerifyJob,
 } from "../types/backup";
-import {
-  pbsTaskOutcome,
-  pbsWorkerId,
-  type PBSTaskOutcome,
-} from "./pbs-live-tasks";
+import type { PBSGCStatus } from "../types/pbs-datastore";
+import { pbsUpidStart, type PBSTaskOutcome } from "./pbs-live-tasks";
+import { pbsGroupKey } from "./pbs-namespace";
 
-// What the overview says about one datastore, derived from lists the page
-// already reads: its snapshots, the server's recent tasks, its verify jobs and
-// a week of usage samples.
+// What the overview says about one datastore, derived from what the page
+// already reads: its snapshots, its garbage collection status, its verify jobs
+// and a week of usage samples.
 
 export type RunTone = "ok" | "warn" | "bad" | "idle" | "unknown";
 
@@ -39,7 +36,10 @@ const TONE_RANK: Record<RunTone, number> = {
 
 export interface SnapshotFacts {
   count: number;
-  /** Distinct backup groups (a VM or a container) the snapshots belong to. */
+  /**
+   * Distinct backup groups the snapshots belong to: a VM or a container in one
+   * namespace, as PBS keeps one group per namespace.
+   */
   guests: number;
   verified: number;
 }
@@ -51,7 +51,7 @@ export function snapshotFacts(
   const mine = snapshots.filter((s) => s.datastore === store);
   return {
     count: mine.length,
-    guests: new Set(mine.map((s) => `${s.backup_type}/${s.backup_id}`)).size,
+    guests: new Set(mine.map(pbsGroupKey)).size,
     verified: mine.filter((s) => s.verified).length,
   };
 }
@@ -62,25 +62,40 @@ export interface LastRun {
   at: number;
 }
 
+const RUN_OUTCOME: Record<RunTone, PBSTaskOutcome | null> = {
+  ok: "ok",
+  warn: "warning",
+  bad: "failed",
+  unknown: "unknown",
+  idle: null,
+};
+
 /**
- * The datastore's latest garbage collection among the server's recent tasks,
- * or null when the list no longer reaches back to one.
+ * The datastore's last garbage collection, from its GC status: how the last
+ * run ended and when, or the one running now, a task with no outcome yet. Null
+ * when none has run, and before PBS 3.2, whose status names no outcome and no
+ * store (the job status that names an outcome always names its store).
  */
-export function lastGarbageCollection(
-  tasks: readonly PBSTask[],
-  store: string,
-): LastRun | null {
-  const latest = tasks
-    .filter(
-      (t) =>
-        t.worker_type === "garbage_collection" && pbsWorkerId(t.upid) === store,
-    )
-    .sort((a, b) => b.starttime - a.starttime)[0];
-  if (latest === undefined) return null;
-  return {
-    outcome: pbsTaskOutcome(latest),
-    at: latest.endtime ?? latest.starttime,
-  };
+export function lastGarbageCollection(gc: PBSGCStatus): LastRun | null {
+  const state = gc["last-run-state"];
+  const ended = gc["last-run-endtime"];
+  if (state !== undefined && ended !== undefined) {
+    const outcome = RUN_OUTCOME[runStateTone(state)];
+    return outcome === null ? null : { outcome, at: ended };
+  }
+  const started = gc.upid === null ? undefined : pbsUpidStart(gc.upid);
+  if (gc.store === undefined || started === undefined) return null;
+  return { outcome: "running", at: started };
+}
+
+/**
+ * The deduplication factor of the last garbage collection, as PBS's Summary
+ * reckons it (Utils.js calculate_dedup_factor): the data its indexes refer to
+ * over what that takes on disk, 1 for an empty disk. Null before any run.
+ */
+export function dedupFactor(gc: PBSGCStatus): number | null {
+  if (gc.upid === null) return null;
+  return gc["disk-bytes"] > 0 ? gc["index-data-bytes"] / gc["disk-bytes"] : 1;
 }
 
 export interface VerifyFacts {

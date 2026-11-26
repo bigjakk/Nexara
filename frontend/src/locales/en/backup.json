@@ -29,7 +29,8 @@
   "gcDescription": "This will start garbage collection on datastore {{store}}. This removes unreferenced chunks and reclaims disk space.",
   "gcDialog": {
     "title": "Run garbage collection",
-    "description": "This will start garbage collection on datastore <strong>{{store}}</strong>. This removes unreferenced chunks and reclaims disk space."
+    "description": "This will start garbage collection on datastore <strong>{{store}}</strong>. This removes unreferenced chunks and reclaims disk space.",
+    "taskTitle": "Garbage collection on {{store}}"
   },
   "pruneDialog": {
     "prune": "Prune",

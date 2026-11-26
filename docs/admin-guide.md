@@ -1333,7 +1333,7 @@ After adding a PBS server, Nexara syncs its datastores. For each datastore you c
 - **Protect/unprotect** snapshots
 - **Change the owner** of a backup group, every snapshot of one guest: open a snapshot and click **Change** beside Owner (`manage:backup`). PBS adds backups to a group only for its owner, or for the owner's user when the owner is an API token, so a storage that signs in as anyone else fails with `backup owner check failed`. The dialog fills in the server's own token, unless it already owns the group. Nexara's own PBS token needs `Datastore.Modify` on the datastore for this
 - **Delete** snapshots
-- Trigger **garbage collection**
+- Trigger **garbage collection** (**Run GC**, `manage:backup`), which then shows the task it started. The **Garbage collection** figure shows the schedule and how the last run ended, read from PBS's own GC status rather than the recent tasks, and **GC log** opens the last run's log. The Configuration card adds the next run, what the last run removed and left pending, and the **deduplication factor** (the data the backups refer to over the space it takes on disk). A PBS before 3.2 reports no outcome and no next run; they show a dash
 - Edit a snapshot's **note** (`manage:backup`): the pencil beside Comment opens the whole note, every line, read from PBS when it opens
 - **Prune** one backup group by retention rules: pick the group, set the counts you want kept (empty keeps everything) and **Preview**; Remove is offered only while the preview matches what is on screen
 - A datastore PBS cannot size (an unmounted removable one, or one that is offline or unreadable) shows a dash and the reason instead of 0 B, and is left out of capacity history, the forecast and reports

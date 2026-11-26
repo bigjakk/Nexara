@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
+import { ScrollText } from "lucide-react";
 import { Panel } from "@/components/page/Panel";
+import { Button } from "@/components/ui/button";
 import { Stat, StatStrip, type StatTone } from "@/components/page/StatStrip";
 import { Segmented } from "@/components/ui/segmented";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
@@ -15,9 +17,9 @@ import {
   useDatastoreConfig,
   usePBSDatastoreMetrics,
   usePBSSnapshots,
-  usePBSTasks,
   usePBSVerifyJobs,
 } from "../api/backup-queries";
+import { usePBSGCStatus } from "../api/pbs-datastore-queries";
 import {
   FORECAST_HORIZON_DAYS,
   capacityForecast,
@@ -39,6 +41,7 @@ import {
   type UsageTimeframe,
 } from "./datastore-timeframes";
 import { GCDialog } from "./GCDialog";
+import { PBSTaskDialog } from "./PBSTaskDialog";
 import { PruneDialog } from "./PruneDialog";
 
 interface DatastoreOverviewProps {
@@ -101,13 +104,13 @@ function gcSub(last: LastRun | null): string | undefined {
     case "running":
       return "Running now";
     case "ok":
-      return `Ran ${ago(last.at)}`;
+      return `Last run OK ${ago(last.at)}`;
     case "warning":
-      return `Warnings ${ago(last.at)}`;
+      return `Last run had warnings ${ago(last.at)}`;
     case "failed":
-      return `Failed ${ago(last.at)}`;
+      return `Last run failed ${ago(last.at)}`;
     case "unknown":
-      return `Result unknown ${ago(last.at)}`;
+      return `Last result unknown ${ago(last.at)}`;
   }
 }
 
@@ -142,12 +145,13 @@ function DatastorePanel({
   const [view, setView] = useState<DatastoreView>("usage");
   const [usageWindow, setUsageWindow] = useState<UsageTimeframe>("24h");
   const [ioWindow, setIoWindow] = useState<IOTimeframe>("hour");
+  const [gcLog, setGcLog] = useState<string | null>(null);
 
   // The lists the page reads for its tabs, shared through the query cache.
   const { data: snapshots } = usePBSSnapshots(pbsId);
-  const { data: tasks } = usePBSTasks(pbsId);
   const { data: verifyJobs } = usePBSVerifyJobs(pbsId);
   const { data: config } = useDatastoreConfig(pbsId, ds.store);
+  const { data: gc } = usePBSGCStatus(pbsId, ds.store);
   const week = usePBSDatastoreMetrics(pbsId, "7d");
   const usageWeek = { isLoading: week.isLoading, isError: week.isError };
 
@@ -170,7 +174,7 @@ function DatastorePanel({
         : "Size not reported";
   const level = usageLevel(usedPct);
   const snaps = snapshotFacts(snapshots ?? [], ds.store);
-  const lastGC = lastGarbageCollection(tasks ?? [], ds.store);
+  const lastGC = gc === undefined ? null : lastGarbageCollection(gc);
   const verify = verifyFacts(verifyJobs ?? [], ds.store);
   const verifyNew = config?.["verify-new"] === true;
   // Not known yet, or not readable: the jobs have not been read, or there are
@@ -179,7 +183,9 @@ function DatastorePanel({
   const verifyUnknown =
     verifyJobs === undefined || (verify.jobs === 0 && config === undefined);
 
-  const gcSchedule = config?.["gc-schedule"] ?? "";
+  // The status repeats the configured schedule from PBS 3.2; before, only the
+  // config has it.
+  const gcSchedule = gc?.schedule ?? config?.["gc-schedule"] ?? "";
   const gcTone: StatTone =
     lastGC?.outcome === "failed"
       ? "bad"
@@ -214,6 +220,19 @@ function DatastorePanel({
             history={backupHistories.pbsServer(pbsId, ds.store)}
             title={ds.store}
           />
+          {gc?.upid && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => {
+                setGcLog(gc.upid);
+              }}
+            >
+              <ScrollText className="h-3.5 w-3.5" />
+              GC log
+            </Button>
+          )}
           {canManage && (
             <>
               <GCDialog pbsId={pbsId} store={ds.store} />
@@ -266,7 +285,7 @@ function DatastorePanel({
         <Stat
           label="Garbage collection"
           value={
-            config === undefined
+            config === undefined && gc?.schedule === undefined
               ? "—"
               : gcSchedule !== ""
                 ? gcSchedule
@@ -352,6 +371,15 @@ function DatastorePanel({
           </div>
         </div>
       </div>
+      <PBSTaskDialog
+        pbsId={pbsId}
+        upid={gcLog}
+        title={`Garbage collection on ${ds.store}`}
+        canStop={canManage}
+        onClose={() => {
+          setGcLog(null);
+        }}
+      />
     </Panel>
   );
 }

@@ -29,3 +29,16 @@ func (c *PBSClient) GetDatastoreConfig(ctx context.Context, store string) (*PBSD
 	}
 	return &config, nil
 }
+
+// GetGCStatus returns a datastore's garbage collection status, read from the
+// leaf whose POST starts one (TriggerGC).
+func (c *PBSClient) GetGCStatus(ctx context.Context, store string) (*PBSGarbageCollectionStatus, error) {
+	if store == "" {
+		return nil, fmt.Errorf("store name is required")
+	}
+	var status PBSGarbageCollectionStatus
+	if err := c.do(ctx, "/admin/datastore/"+url.PathEscape(store)+"/gc", &status); err != nil {
+		return nil, fmt.Errorf("get GC status for %s: %w", store, err)
+	}
+	return &status, nil
+}

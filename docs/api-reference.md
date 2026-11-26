@@ -1862,6 +1862,7 @@ true` when the deleted one had a comment — never the comment's text.
 | GET | `/pbs-servers/:id/datastores/:store/namespaces` | List a datastore's namespaces, read live from PBS: `parent` (empty or omitted, the root namespace) first, then those below it `max_depth` levels deep (0-7; omitted, every level), each one the server's token may see. Each is `{"ns"}`, its levels joined by `/`. A PBS before 2.2 has no namespaces and answers `404` |
 | GET | `/pbs-servers/:id/datastores/:store/rrd` | Get datastore RRD data |
 | GET | `/pbs-servers/:id/datastores/:store/config` | Get datastore config |
+| GET | `/pbs-servers/:id/datastores/:store/gc` | A datastore's garbage collection status, read live from PBS and answered as PBS gives it: the last run's `upid` (`null` before any run) and figures (`index-data-bytes`, `disk-bytes`, `removed-bytes`, `pending-bytes`, their chunk counts, `removed-bad`, `still-bad`), and from PBS 3.2 `store`, `schedule`, `next-run`, `last-run-state`, `last-run-endtime` and `duration`, each left out when there is none. The deduplication factor is `index-data-bytes` over `disk-bytes` |
 | GET | `/pbs-servers/:id/snapshots` | List all snapshots |
 | GET | `/pbs-servers/:id/sync-jobs` | List sync jobs |
 | POST | `/pbs-servers/:id/sync-jobs/:job_id/run` | Run sync job |
