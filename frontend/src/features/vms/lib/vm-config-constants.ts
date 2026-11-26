@@ -838,6 +838,12 @@ export const virtiofsCacheModes = [
     },
   },
   {
+    value: "metadata",
+    get label() {
+      return i18n.t("vms:vmConfigConstants.metadata");
+    },
+  },
+  {
     value: "never",
     get label() {
       return i18n.t("vms:vmConfigConstants.never");

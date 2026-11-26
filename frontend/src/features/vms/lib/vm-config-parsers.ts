@@ -906,18 +906,43 @@ export function parseUSB(raw: string): ParsedUSB {
   return parsed;
 }
 
+/** The segment naming what a usbN passes: its host (bare or host=) or mapping=. */
+function isUSBDeviceSegment(seg: Segment): boolean {
+  return isDefaultKeySegment(seg, "host") || seg.key === "mapping";
+}
+
 /**
  * Writes spice, a mapping or a host — in that order of precedence, since a
  * usbN holds one — with usb3=1 after it when set. usb3 is kept for spice too:
- * qemu-server puts a spice redirection on the xHCI bus when it is set.
+ * qemu-server puts a spice redirection on the xHCI bus when it is set. On
+ * `base`, the usbN as stored, only what changed is rewritten, where it stands.
  */
-export function buildUSB(parsed: ParsedUSB): string {
-  const parts: string[] = [];
-  if (parsed.spice) parts.push("spice");
-  else if (parsed.mapping) parts.push(`mapping=${parsed.mapping}`);
-  else if (parsed.host) parts.push(`host=${parsed.host}`);
-  if (parsed.usb3) parts.push("usb3=1");
-  return parts.join(",");
+export function buildUSB(parsed: ParsedUSB, base = ""): string {
+  const was = parseUSB(base);
+  let segs = splitSegments(base);
+  if (
+    segs.length === 0 ||
+    parsed.spice !== was.spice ||
+    parsed.mapping !== was.mapping ||
+    parsed.host !== was.host
+  ) {
+    const text = parsed.spice
+      ? "spice"
+      : parsed.mapping
+        ? `mapping=${parsed.mapping}`
+        : parsed.host
+          ? `host=${parsed.host}`
+          : null;
+    segs = setSegment(segs, isUSBDeviceSegment, text, "prepend");
+  }
+  if (parsed.usb3 !== was.usb3) {
+    segs = setSegment(
+      segs,
+      (s) => s.key === "usb3",
+      parsed.usb3 ? "usb3=1" : null,
+    );
+  }
+  return joinSegments(segs);
 }
 
 /** A real host device, which only root@pam may set, change or remove. */
@@ -1033,56 +1058,170 @@ export function buildSerial(value: string): string {
 // VirtIO RNG
 // ---------------------------------------------------------------------------
 
+/*
+ * qemu-server's $rng_fmt (src/PVE/QemuServer/RNG.pm): `source` is the
+ * default_key, so a bare segment is the source (/dev/urandom, /dev/random or
+ * /dev/hwrng); max_bytes per period, default 1024, where 0 is no limit;
+ * period in ms, default 1000.
+ */
 export interface ParsedRNG {
   source: string;
+  /** max_bytes as stored: "" when absent (1024), "0" for no limit. */
   maxBytes: string;
   period: string;
 }
 
+function isRNGSourceSegment(seg: Segment): boolean {
+  return isDefaultKeySegment(seg, "source");
+}
+
 export function parseRNG(raw: string): ParsedRNG {
-  if (!raw) return { source: "/dev/urandom", maxBytes: "", period: "" };
-  const kv = parseKVString(raw);
+  const parsed: ParsedRNG = {
+    source: "/dev/urandom",
+    maxBytes: "",
+    period: "",
+  };
+  for (const seg of splitSegments(raw)) {
+    if (isRNGSourceSegment(seg)) parsed.source = seg.value;
+    else if (seg.key === "max_bytes") parsed.maxBytes = seg.value;
+    else if (seg.key === "period") parsed.period = seg.value;
+  }
+  return parsed;
+}
+
+/** Whether a stored max_bytes turns the limit off: 0 does. */
+export function rngUnlimited(parsed: ParsedRNG): boolean {
+  return parsed.maxBytes !== "" && Number(parsed.maxBytes) === 0;
+}
+
+/**
+ * Proxmox's RNG editor's fields (www/manager6/qemu/RNGEdit.js): Limit shows
+ * max_bytes, 1024 when it is absent and empty for 0, as empty means no limit.
+ */
+export interface RNGFields {
+  source: string;
+  limit: string;
+  period: string;
+}
+
+export function rngFields(raw: string): RNGFields {
+  const parsed = parseRNG(raw);
   return {
-    source: kv.get("source") ?? "/dev/urandom",
-    maxBytes: kv.get("max_bytes") ?? "",
-    period: kv.get("period") ?? "",
+    source: parsed.source,
+    limit:
+      parsed.maxBytes === ""
+        ? "1024"
+        : rngUnlimited(parsed)
+          ? ""
+          : parsed.maxBytes,
+    period: parsed.period,
   };
 }
 
-export function buildRNG(parsed: ParsedRNG): string {
-  const parts: string[] = [];
-  parts.push(`source=${parsed.source || "/dev/urandom"}`);
-  if (parsed.maxBytes) parts.push(`max_bytes=${parsed.maxBytes}`);
-  if (parsed.period) parts.push(`period=${parsed.period}`);
-  return parts.join(",");
+/**
+ * rng0 from the editor's fields, on `base` as stored: only a field that
+ * changed is rewritten. An empty Limit writes max_bytes=0; 1024 with no
+ * period is the default and writes none, as the editor does.
+ */
+export function buildRNG(fields: RNGFields, base = ""): string {
+  const was = rngFields(base);
+  let segs = splitSegments(base);
+  if (segs.length === 0 || fields.source !== was.source) {
+    const bare = segs.find(isRNGSourceSegment)?.key === null;
+    const text = bare ? fields.source : `source=${fields.source}`;
+    segs = setSegment(segs, isRNGSourceSegment, text, "prepend");
+  }
+  const limit = fields.limit.trim();
+  const period = fields.period.trim();
+  if (limit !== was.limit) {
+    const text =
+      limit === ""
+        ? "max_bytes=0"
+        : limit === "1024" && period === ""
+          ? null
+          : `max_bytes=${limit}`;
+    segs = setSegment(segs, (s) => s.key === "max_bytes", text);
+  }
+  if (period !== was.period) {
+    segs = setSegment(
+      segs,
+      (s) => s.key === "period",
+      period ? `period=${period}` : null,
+    );
+  }
+  return joinSegments(segs);
 }
 
 // ---------------------------------------------------------------------------
 // VirtioFS share
 // ---------------------------------------------------------------------------
 
+/*
+ * qemu-server's $virtiofs_fmt (src/PVE/QemuServer/Virtiofs.pm): `dirid` is
+ * the default_key, so a bare segment is the directory mapping; cache is
+ * auto (the default), always, metadata or never; direct-io, expose-xattr
+ * and expose-acl are booleans, off by default. ACLs imply xattr support.
+ */
 export interface ParsedVirtioFS {
   dirid: string;
+  /** "" is Default, which Proxmox runs as auto. */
   cache: string;
   directIo: boolean;
+  xattr: boolean;
+  acl: boolean;
+}
+
+function isVirtioFSDiridSegment(seg: Segment): boolean {
+  return isDefaultKeySegment(seg, "dirid");
 }
 
 export function parseVirtioFS(raw: string): ParsedVirtioFS {
-  if (!raw) return { dirid: "", cache: "auto", directIo: false };
-  const kv = parseKVString(raw);
-  return {
-    dirid: kv.get("dirid") ?? "",
-    cache: kv.get("cache") ?? "auto",
-    directIo: pveBoolean(kv.get("direct-io") ?? ""),
+  const parsed: ParsedVirtioFS = {
+    dirid: "",
+    cache: "",
+    directIo: false,
+    xattr: false,
+    acl: false,
   };
+  for (const seg of splitSegments(raw)) {
+    if (isVirtioFSDiridSegment(seg)) parsed.dirid = seg.value;
+    else if (seg.key === "cache") parsed.cache = seg.value;
+    else if (seg.key === "direct-io") parsed.directIo = pveBoolean(seg.value);
+    else if (seg.key === "expose-xattr") parsed.xattr = pveBoolean(seg.value);
+    else if (seg.key === "expose-acl") parsed.acl = pveBoolean(seg.value);
+  }
+  return parsed;
 }
 
-export function buildVirtioFS(parsed: ParsedVirtioFS): string {
-  const parts: string[] = [];
-  if (parsed.dirid) parts.push(`dirid=${parsed.dirid}`);
-  if (parsed.cache) parts.push(`cache=${parsed.cache}`);
-  if (parsed.directIo) parts.push("direct-io=1");
-  return parts.join(",");
+/**
+ * A virtiofsN on `base` as stored, or a new one: only what changed is
+ * rewritten. With ACLs on, xattr support is implied and not written, as
+ * Proxmox's editor disables that box (www/manager6/qemu/VirtiofsEdit.js).
+ */
+export function buildVirtioFS(parsed: ParsedVirtioFS, base = ""): string {
+  const was = parseVirtioFS(base);
+  let segs = splitSegments(base);
+  const set = (key: string, text: string | null) => {
+    segs = setSegment(segs, (s) => s.key === key, text);
+  };
+  if (segs.length === 0 || parsed.dirid !== was.dirid) {
+    const bare = segs.find(isVirtioFSDiridSegment)?.key === null;
+    const text = bare ? parsed.dirid : `dirid=${parsed.dirid}`;
+    segs = setSegment(segs, isVirtioFSDiridSegment, text, "prepend");
+  }
+  if (parsed.cache !== was.cache) {
+    set("cache", parsed.cache ? `cache=${parsed.cache}` : null);
+  }
+  if (parsed.directIo !== was.directIo) {
+    set("direct-io", parsed.directIo ? "direct-io=1" : null);
+  }
+  if (parsed.acl !== was.acl) {
+    set("expose-acl", parsed.acl ? "expose-acl=1" : null);
+  }
+  if (!parsed.acl && parsed.xattr !== was.xattr) {
+    set("expose-xattr", parsed.xattr ? "expose-xattr=1" : null);
+  }
+  return joinSegments(segs);
 }
 
 // ---------------------------------------------------------------------------

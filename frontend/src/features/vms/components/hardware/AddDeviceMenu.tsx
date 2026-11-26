@@ -39,6 +39,7 @@ import {
   efiTypes,
   tpmVersions,
   netModels,
+  isWindowsOS,
 } from "../../lib/vm-config-constants";
 import {
   buildUSB,
@@ -49,6 +50,9 @@ import {
   buildEFIDisk,
   buildTPMState,
   buildNet,
+  parseUSB,
+  parseVirtioFS,
+  rngFields,
 } from "../../lib/vm-config-parsers";
 import type { NodeUSBDevice, NodePCIDevice } from "../../api/vm-queries";
 import {
@@ -91,6 +95,11 @@ import { describeError } from "@/lib/api-error";
 import { checkInteger, checkMacAddress } from "@/lib/field-checks";
 import { useTranslation } from "react-i18next";
 import i18n from "@/lib/i18n";
+import {
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  PVE_FEATURES,
+} from "@/lib/pve-version";
 
 const selectClass =
   "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
@@ -106,6 +115,8 @@ interface AddDeviceMenuProps {
   clusterId: string;
   /** The VM's node: mappings are checked, and created, for it. */
   nodeName: string;
+  /** The cluster's Proxmox VE release; "" when not known. */
+  pveRelease?: string;
   diskStorages: Array<{ storage: string; type: string; id: string }>;
   usbDevices: NodeUSBDevice[] | undefined;
   pciDevices: NodePCIDevice[] | undefined;
@@ -114,6 +125,17 @@ interface AddDeviceMenuProps {
   onAddDevice: (key: string, value: string) => void;
   onAddCDROM: (key: string, isoVolid: string) => void;
   onAddDisk: () => void;
+}
+
+/**
+ * A device a dialog edits rather than adds: its key, the value it shows (a
+ * staged edit, or what is stored) and the value as stored, which the edit is
+ * built on so that what it has no field for keeps its place.
+ */
+export interface DeviceEdit {
+  key: string;
+  value: string;
+  stored: string;
 }
 
 type DeviceDialog =
@@ -140,6 +162,7 @@ export function AddDeviceMenu({
   config,
   clusterId,
   nodeName,
+  pveRelease = "",
   diskStorages,
   usbDevices,
   pciDevices,
@@ -151,6 +174,12 @@ export function AddDeviceMenu({
 }: AddDeviceMenuProps) {
   const { t } = useTranslation("vms");
   const [dialog, setDialog] = useState<DeviceDialog>(null);
+  // An API token may add an RNG or a VirtioFS share from Proxmox VE 8.4
+  // (qemu-server 8.3.10 and 8.3.11). A release not known is offered both.
+  const offersFrom = (min: string) =>
+    !isPVEVersionKnown(pveRelease) || isPVEAtLeast(pveRelease, min);
+  const offersRng = offersFrom(PVE_FEATURES.RNG_FOR_TOKENS);
+  const offersVirtiofs = offersFrom(PVE_FEATURES.VIRTIOFS);
 
   const hasEfi = config["efidisk0"] != null;
   const hasTpm = config["tpmstate0"] != null;
@@ -220,20 +249,29 @@ export function AddDeviceMenu({
             onClick={() => {
               setDialog("rng");
             }}
-            disabled={hasRng}
+            disabled={hasRng || !offersRng}
           >
             <Dice1 className="mr-2 h-4 w-4" />{" "}
             {hasRng
               ? t("addDeviceMenu.virtioRngExists")
-              : t("addDeviceMenu.virtioRng")}
+              : offersRng
+                ? t("addDeviceMenu.virtioRng")
+                : t("addDeviceMenu.needsPve84", {
+                    label: t("addDeviceMenu.virtioRng"),
+                  })}
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => {
               setDialog("virtiofs");
             }}
+            disabled={!offersVirtiofs}
           >
             <FolderOpen className="mr-2 h-4 w-4" />{" "}
-            {t("addDeviceMenu.virtioFSShare")}
+            {offersVirtiofs
+              ? t("addDeviceMenu.virtioFSShare")
+              : t("addDeviceMenu.needsPve84", {
+                  label: t("addDeviceMenu.virtioFSShare"),
+                })}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -657,8 +695,9 @@ function mappingOptionLabel(m: USBMapping): string {
  * to finish and stage a device the operator had already walked away from,
  * into a slot another add may have taken meanwhile.
  */
-function AddUSBDialog({
+export function AddUSBDialog({
   config,
+  edit,
   clusterId,
   nodeName,
   devices,
@@ -666,6 +705,8 @@ function AddUSBDialog({
   onClose,
 }: {
   config: VMConfig;
+  /** Set to edit that usbN, a mapped or spice one, in place of adding one. */
+  edit?: DeviceEdit;
   clusterId: string;
   nodeName: string;
   devices: NodeUSBDevice[] | undefined;
@@ -676,19 +717,24 @@ function AddUSBDialog({
   const { canManage } = usePermissions();
   const canCreateMapping = canManage("cluster");
   const mappingsQuery = useNodeUSBMappings(clusterId, nodeName);
+  const editing = edit ? parseUSB(edit.value) : undefined;
   const createMapping = useCreateUSBMapping(clusterId);
   const settle = useSaveOutcome();
   const busy = createMapping.isPending;
 
-  const [mode, setMode] = useState<USBMode>("device");
-  const [mappingId, setMappingId] = useState("");
+  const [mode, setMode] = useState<USBMode>(
+    editing ? (editing.spice ? "spice" : "mapped") : "device",
+  );
+  const [mappingId, setMappingId] = useState(editing?.mapping ?? "");
   const [deviceId, setDeviceId] = useState("");
   const [port, setPort] = useState("");
   // null until the operator types, so the suggestion follows the pick.
   const [nameInput, setNameInput] = useState<string | null>(null);
-  const [usb3, setUsb3] = useState(true);
+  const [usb3, setUsb3] = useState(editing?.usb3 ?? true);
 
   const idx = findNextIndex(config, "usb", 13);
+  const key = edit?.key ?? `usb${String(idx)}`;
+  const base = edit?.stored ?? "";
   const mappings = mappingsQuery.data ?? [];
   const candidates = passthroughCandidates(devices);
   const hasDeviceList = candidates.length > 0;
@@ -730,7 +776,7 @@ function AddUSBDialog({
       : "";
 
   const selectedMapping = mappings.find((m) => m.id === mappingId);
-  const slotsFull = idx < 0;
+  const slotsFull = !edit && idx < 0;
   const createDenied = needsCreate && !canCreateMapping;
 
   const canAdd =
@@ -752,18 +798,18 @@ function AddUSBDialog({
   function handleAdd() {
     if (!canAdd) return;
     const add = (value: string) => {
-      onAdd(`usb${String(idx)}`, value);
+      onAdd(key, value);
       onClose();
     };
     if (mode === "spice") {
-      add(buildUSB({ host: "", mapping: "", usb3, spice: true }));
+      add(buildUSB({ host: "", mapping: "", usb3, spice: true }, base));
     } else if (mode === "mapped") {
-      add(buildUSB({ host: "", mapping: mappingId, usb3, spice: false }));
+      add(buildUSB({ host: "", mapping: mappingId, usb3, spice: false }, base));
     } else {
       if (!picked) return;
       const reused = reusable?.id;
       if (reused !== undefined) {
-        add(buildUSB({ host: "", mapping: reused, usb3, spice: false }));
+        add(buildUSB({ host: "", mapping: reused, usb3, spice: false }, base));
         return;
       }
       // A create that lands after the dialog has gone stages nothing, and a
@@ -780,7 +826,12 @@ function AddUSBDialog({
         {
           action: t("addDeviceMenu.creatingUSBMappingNewName", { newName }),
           onSuccess: () => {
-            add(buildUSB({ host: "", mapping: newName, usb3, spice: false }));
+            add(
+              buildUSB(
+                { host: "", mapping: newName, usb3, spice: false },
+                base,
+              ),
+            );
           },
           onError: () => undefined, // rendered below from createMapping.error
         },
@@ -806,7 +857,9 @@ function AddUSBDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {t("addDeviceMenu.addUSBDeviceUsbIdx", { idx: String(idx) })}
+            {edit
+              ? t("addDeviceMenu.editDeviceKey", { key })
+              : t("addDeviceMenu.addUSBDeviceUsbIdx", { idx: String(idx) })}
           </DialogTitle>
         </DialogHeader>
         <div className="grid gap-3">
@@ -1030,7 +1083,9 @@ function AddUSBDialog({
               ? t("addDeviceMenu.creatingMapping")
               : needsCreate
                 ? t("addDeviceMenu.createMappingAdd")
-                : t("addDeviceMenu.add")}
+                : edit
+                  ? t("addDeviceMenu.apply")
+                  : t("addDeviceMenu.add")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1592,20 +1647,27 @@ function AddSerialDialog({
 // RNG Dialog
 // ---------------------------------------------------------------------------
 
-function AddRNGDialog({
+/**
+ * Adds or edits rng0 as Proxmox's RNG editor does (www/manager6/qemu/RNGEdit.js):
+ * an empty Limit is no limit at all, which it warns about.
+ */
+export function AddRNGDialog({
+  edit,
   onAdd,
   onClose,
 }: {
+  edit?: DeviceEdit;
   onAdd: (key: string, value: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("vms");
-  const [source, setSource] = useState("/dev/urandom");
-  const [maxBytes, setMaxBytes] = useState("1024");
-  const [period, setPeriod] = useState("1000");
+  const [fields, setFields] = useState(() => rngFields(edit?.value ?? ""));
+  const update = (partial: Partial<typeof fields>) => {
+    setFields((prev) => ({ ...prev, ...partial }));
+  };
 
   function handleAdd() {
-    onAdd("rng0", buildRNG({ source, maxBytes, period }));
+    onAdd("rng0", buildRNG(fields, edit?.stored ?? ""));
     onClose();
   }
 
@@ -1613,16 +1675,23 @@ function AddRNGDialog({
     <Dialog open onOpenChange={onClose}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>{t("addDeviceMenu.addVirtIORNG")}</DialogTitle>
+          <DialogTitle>
+            {edit
+              ? t("addDeviceMenu.editDeviceKey", { key: "rng0" })
+              : t("addDeviceMenu.addVirtIORNG")}
+          </DialogTitle>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="space-y-1">
-            <Label className="text-xs">{t("addDeviceMenu.source")}</Label>
+            <Label htmlFor="rng-source" className="text-xs">
+              {t("addDeviceMenu.source")}
+            </Label>
             <select
+              id="rng-source"
               className={selectClass}
-              value={source}
+              value={fields.source}
               onChange={(e) => {
-                setSource(e.target.value);
+                update({ source: e.target.value });
               }}
             >
               {rngSources.map((s) => (
@@ -1634,34 +1703,49 @@ function AddRNGDialog({
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <Label className="text-xs">{t("addDeviceMenu.maxBytes")}</Label>
+              <Label htmlFor="rng-limit" className="text-xs">
+                {t("addDeviceMenu.maxBytes")}
+              </Label>
               <Input
+                id="rng-limit"
                 type="number"
                 min={0}
-                value={maxBytes}
+                value={fields.limit}
                 onChange={(e) => {
-                  setMaxBytes(e.target.value);
+                  update({ limit: e.target.value });
                 }}
+                placeholder={t("addDeviceMenu.unlimited")}
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">{t("addDeviceMenu.periodMs")}</Label>
+              <Label htmlFor="rng-period" className="text-xs">
+                {t("addDeviceMenu.periodMs")}
+              </Label>
               <Input
+                id="rng-period"
                 type="number"
-                min={0}
-                value={period}
+                min={1}
+                value={fields.period}
                 onChange={(e) => {
-                  setPeriod(e.target.value);
+                  update({ period: e.target.value });
                 }}
+                placeholder="1000"
               />
             </div>
           </div>
+          {fields.limit.trim() === "" && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              {t("addDeviceMenu.rngNoLimit")}
+            </p>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             {t("addDeviceMenu.cancel")}
           </Button>
-          <Button onClick={handleAdd}>{t("addDeviceMenu.add")}</Button>
+          <Button onClick={handleAdd}>
+            {edit ? t("addDeviceMenu.apply") : t("addDeviceMenu.add")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1672,26 +1756,42 @@ function AddRNGDialog({
 // VirtioFS Dialog
 // ---------------------------------------------------------------------------
 
-function AddVirtioFSDialog({
+/**
+ * Adds or edits a virtiofsN as Proxmox's editor does
+ * (www/manager6/qemu/VirtiofsEdit.js): Cache left on Default is not written,
+ * and POSIX ACLs imply xattr support.
+ */
+export function AddVirtioFSDialog({
   config,
+  edit,
   onAdd,
   onClose,
 }: {
   config: VMConfig;
+  edit?: DeviceEdit;
   onAdd: (key: string, value: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("vms");
-  const [dirid, setDirid] = useState("");
-  const [cache, setCache] = useState("auto");
-  const [directIo, setDirectIo] = useState(false);
+  const [share, setShare] = useState(() => {
+    const parsed = parseVirtioFS(edit?.value ?? "");
+    return { ...parsed, xattr: parsed.xattr || parsed.acl };
+  });
+  const update = (partial: Partial<typeof share>) => {
+    setShare((prev) => ({ ...prev, ...partial }));
+  };
 
   const idx = findNextIndex(config, "virtiofs", 9);
-  const canAdd = idx >= 0 && dirid.length > 0;
+  const key = edit?.key ?? `virtiofs${String(idx)}`;
+  const canAdd = (edit !== undefined || idx >= 0) && share.dirid.length > 0;
+  // assert_virtiofs_config (src/PVE/QemuServer/Virtiofs.pm) refuses to start
+  // a Windows VM with ACLs on a share.
+  const ostype = config["ostype"];
+  const windows = typeof ostype === "string" && isWindowsOS(ostype);
 
   function handleAdd() {
     if (!canAdd) return;
-    onAdd(`virtiofs${String(idx)}`, buildVirtioFS({ dirid, cache, directIo }));
+    onAdd(key, buildVirtioFS(share, edit?.stored ?? ""));
     onClose();
   }
 
@@ -1700,31 +1800,40 @@ function AddVirtioFSDialog({
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>
-            {t("addDeviceMenu.addVirtioFSShareVirtiofsIdx", {
-              idx: String(idx),
-            })}
+            {edit
+              ? t("addDeviceMenu.editDeviceKey", { key })
+              : t("addDeviceMenu.addVirtioFSShareVirtiofsIdx", {
+                  idx: String(idx),
+                })}
           </DialogTitle>
         </DialogHeader>
         <div className="grid gap-3">
           <div className="space-y-1">
-            <Label className="text-xs">{t("addDeviceMenu.directoryID")}</Label>
+            <Label htmlFor="vfs-dirid" className="text-xs">
+              {t("addDeviceMenu.directoryID")}
+            </Label>
             <Input
-              value={dirid}
+              id="vfs-dirid"
+              value={share.dirid}
               onChange={(e) => {
-                setDirid(e.target.value);
+                update({ dirid: e.target.value });
               }}
               placeholder="share-name"
             />
           </div>
           <div className="space-y-1">
-            <Label className="text-xs">{t("addDeviceMenu.cacheMode")}</Label>
+            <Label htmlFor="vfs-cache" className="text-xs">
+              {t("addDeviceMenu.cacheMode")}
+            </Label>
             <select
+              id="vfs-cache"
               className={selectClass}
-              value={cache}
+              value={share.cache}
               onChange={(e) => {
-                setCache(e.target.value);
+                update({ cache: e.target.value });
               }}
             >
+              <option value="">{t("addDeviceMenu.defaultAuto")}</option>
               {virtiofsCacheModes.map((c) => (
                 <option key={c.value} value={c.value}>
                   {c.label}
@@ -1732,25 +1841,58 @@ function AddVirtioFSDialog({
               ))}
             </select>
           </div>
-          <div className="flex items-center gap-1.5">
-            <Checkbox
-              id="add-vfs-dio"
-              checked={directIo}
-              onCheckedChange={(v) => {
-                setDirectIo(v === true);
-              }}
-            />
-            <Label htmlFor="add-vfs-dio" className="cursor-pointer text-xs">
-              {t("addDeviceMenu.directIO")}
-            </Label>
+          <div className="grid gap-2">
+            <div className="flex items-center gap-1.5">
+              <Checkbox
+                id="add-vfs-xattr"
+                checked={share.xattr}
+                disabled={share.acl}
+                onCheckedChange={(v) => {
+                  update({ xattr: v === true });
+                }}
+              />
+              <Label htmlFor="add-vfs-xattr" className="cursor-pointer text-xs">
+                {t("addDeviceMenu.xattrSupport")}
+              </Label>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Checkbox
+                id="add-vfs-acl"
+                checked={share.acl}
+                onCheckedChange={(v) => {
+                  // As the editor does: xattr follows, disabled while on.
+                  update({ acl: v === true, xattr: v === true });
+                }}
+              />
+              <Label htmlFor="add-vfs-acl" className="cursor-pointer text-xs">
+                {t("addDeviceMenu.posixACLs")}
+              </Label>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Checkbox
+                id="add-vfs-dio"
+                checked={share.directIo}
+                onCheckedChange={(v) => {
+                  update({ directIo: v === true });
+                }}
+              />
+              <Label htmlFor="add-vfs-dio" className="cursor-pointer text-xs">
+                {t("addDeviceMenu.directIO")}
+              </Label>
+            </div>
           </div>
+          {share.acl && windows && (
+            <p className="text-xs text-amber-700 dark:text-amber-400">
+              {t("addDeviceMenu.aclsOnWindows")}
+            </p>
+          )}
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             {t("addDeviceMenu.cancel")}
           </Button>
           <Button onClick={handleAdd} disabled={!canAdd}>
-            {t("addDeviceMenu.add")}
+            {edit ? t("addDeviceMenu.apply") : t("addDeviceMenu.add")}
           </Button>
         </DialogFooter>
       </DialogContent>

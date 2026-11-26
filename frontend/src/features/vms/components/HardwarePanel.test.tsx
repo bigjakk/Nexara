@@ -1561,6 +1561,77 @@ describe("HardwarePanel USB devices", () => {
   });
 });
 
+// 09.12: USB, RNG and VirtioFS rows offered Remove only. Each Edit opens
+// the device's dialog, stages the value built on the stored one, and Save
+// writes it.
+describe.each([
+  {
+    kind: "USB",
+    key: "usb0",
+    stored: "mapping=usbdev01",
+    edit: async (dialog: HTMLElement) => {
+      await user.click(within(dialog).getByLabelText("USB 3.0"));
+    },
+    sent: "mapping=usbdev01,usb3=1",
+  },
+  {
+    kind: "RNG",
+    key: "rng0",
+    stored: "/dev/urandom,max_bytes=2048",
+    edit: async (dialog: HTMLElement) => {
+      await user.clear(within(dialog).getByLabelText(/^Limit/));
+    },
+    sent: "/dev/urandom,max_bytes=0",
+  },
+  {
+    kind: "VirtioFS",
+    key: "virtiofs0",
+    stored: "share01,direct-io=1",
+    edit: async (dialog: HTMLElement) => {
+      await user.selectOptions(
+        within(dialog).getByLabelText(/Cache/),
+        "always",
+      );
+    },
+    sent: "share01,direct-io=1,cache=always",
+  },
+])("HardwarePanel $kind edit", ({ key, stored, edit, sent }) => {
+  it("stages the edit on the stored value, marks the row, and saves it", async () => {
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.endsWith("/usb-mappings")
+          ? [
+              {
+                id: "usbdev01",
+                description: "",
+                map: ["id=abcd:ef01,node=pve-01"],
+                errors: [],
+              },
+            ]
+          : [],
+      ),
+    );
+    mockedPut.mockResolvedValue({ status: "ok" });
+    const save = await renderPanel(nicVM({ [key]: stored }));
+
+    await user.click(screen.getByRole("button", { name: `Edit ${key}` }));
+    const dialog = await screen.findByRole("dialog");
+    await edit(dialog);
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Apply" }),
+    );
+
+    expect(
+      within(
+        screen.getByText(key, { exact: true }).parentElement ?? document.body,
+      ).getByText("Edited"),
+    ).toBeInTheDocument();
+    expect(await saveAndGetFields(save)).toEqual([
+      [CONFIG_URL, { fields: { digest: DIGEST, [key]: sent } }],
+    ]);
+  });
+});
+
 describe("HardwarePanel PCI devices", () => {
   const PCI_URL = `/api/v1/clusters/${CLUSTER}/nodes/pve-01/hardware/pci`;
 

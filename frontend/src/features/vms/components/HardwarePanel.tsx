@@ -19,6 +19,7 @@ import {
   Key,
   Shield,
   Monitor,
+  Pencil,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -55,7 +56,12 @@ import {
 } from "@/features/storage/api/storage-queries";
 import { useNodeBridges } from "@/features/clusters/api/cluster-queries";
 import { MoveDiskDialog } from "@/features/storage/components/DiskActions";
-import { AddDeviceMenu } from "./hardware/AddDeviceMenu";
+import {
+  AddDeviceMenu,
+  AddRNGDialog,
+  AddUSBDialog,
+  AddVirtioFSDialog,
+} from "./hardware/AddDeviceMenu";
 import { DriveOptionsFields } from "./hardware/DriveOptionsFields";
 import { RowsReadOnlyContext } from "./hardware/read-only";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -106,10 +112,16 @@ import {
   type DriveOptions,
 } from "../lib/drive-options";
 import {
+  useCluster,
   useCPUModels,
   useCPUFlags,
   useMachineTypes,
 } from "@/features/clusters/api/cluster-queries";
+import {
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  PVE_FEATURES,
+} from "@/lib/pve-version";
 import {
   parseNet,
   buildNet,
@@ -135,6 +147,7 @@ import {
   parsePCI,
   isRootOnlyPCI,
   parseRNG,
+  rngUnlimited,
   parseVirtioFS,
   parseEFIDisk,
   parseTPMState,
@@ -562,6 +575,15 @@ function HardwarePanelBody({
   const [openRows, setOpenRows] = useState<Set<string>>(new Set());
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
+  // What this cluster's Proxmox VE lets an API token add or change: an RNG
+  // and a VirtioFS share from 8.4. A release not known yet is offered both.
+  const { data: cluster } = useCluster(clusterId);
+  const pveRelease = cluster?.pve_version ?? "";
+  const offersFrom = (min: string) =>
+    !isPVEVersionKnown(pveRelease) || isPVEAtLeast(pveRelease, min);
+  const offersRng = offersFrom(PVE_FEATURES.RNG_FOR_TOKENS);
+  const offersVirtiofs = offersFrom(PVE_FEATURES.VIRTIOFS);
+
   // USB/PCI device listing from node
   const { data: usbDevices } = useNodeUSBDevices(clusterId, nodeName);
   const { data: pciDevices } = useNodePCIDevices(clusterId, nodeName);
@@ -642,6 +664,10 @@ function HardwarePanelBody({
     Record<string, string>
   >({});
   const [deviceRemovals, setDeviceRemovals] = useState<Set<string>>(new Set());
+  // Devices edited in their dialogs (USB, RNG, VirtioFS, ...): the new value,
+  // built on the stored one, by key. The row says Edited and offers Undo.
+  const [deviceEdits, setDeviceEdits] = useState<Record<string, string>>({});
+  const [editingDevice, setEditingDevice] = useState<string | null>(null);
 
   // --- Multi-NIC state ---
   const [nicEdits, setNicEdits] = useState<Record<string, NICEdit>>({});
@@ -993,6 +1019,9 @@ function HardwarePanelBody({
     setPendingNewDisks([]);
     setPendingDeviceAdds({});
     setDeviceRemovals(new Set());
+    setDeviceEdits({});
+    // A dialog open on the config that went would build on the wrong value.
+    setEditingDevice(null);
   }, []);
 
   // Populate fields from config, and drop what was staged on the last one
@@ -1243,6 +1272,18 @@ function HardwarePanelBody({
     });
   }
 
+  // An edit from a device's dialog: staged for Save, and dropped when it
+  // comes back to what is stored.
+  function stageDeviceEdit(key: string, value: string) {
+    setDeviceEdits((prev) => {
+      const next = Object.fromEntries(
+        Object.entries(prev).filter(([k]) => k !== key),
+      );
+      if (value !== str(original?.[key] ?? "")) next[key] = value;
+      return next;
+    });
+  }
+
   function handleRemoveDevice(key: string) {
     setDeviceRemovals((prev) => new Set(prev).add(key));
   }
@@ -1407,6 +1448,12 @@ function HardwarePanelBody({
     // Generic device removals
     for (const key of deviceRemovals) {
       deleteFields.push(key);
+    }
+
+    // Device edits, each built on its stored value. One marked for removal
+    // is only deleted, for the reason a disk is.
+    for (const [key, val] of Object.entries(deviceEdits)) {
+      if (!deviceRemovals.has(key)) fields[key] = val;
     }
 
     // Display. Rebuilt on the stored values like the NICs. With no vga line
@@ -1748,6 +1795,7 @@ function HardwarePanelBody({
     // Generic device changes
     if (Object.keys(pendingDeviceAdds).length > 0) return true;
     if (deviceRemovals.size > 0) return true;
+    if (Object.keys(deviceEdits).length > 0) return true;
     const origVga = str(original["vga"] ?? "");
     if (buildVGA({ type: vgaType, memory: vgaMemory }, origVga) !== origVga)
       return true;
@@ -1817,6 +1865,7 @@ function HardwarePanelBody({
     pendingNewDisks,
     pendingDeviceAdds,
     deviceRemovals,
+    deviceEdits,
   ]);
 
   if (isLoading) {
@@ -1894,6 +1943,28 @@ function HardwarePanelBody({
   const removedMarker = (
     <PendingBadge>{t("hardwarePanel.markedForRemoval")}</PendingBadge>
   );
+  /** A device's value with its staged edit, if it has one. */
+  const deviceValue = (key: string) => deviceEdits[key] ?? str(config[key]);
+  const editedMarker = (key: string) =>
+    deviceEdits[key] !== undefined ? (
+      <PendingBadge>{t("hardwarePanel.edited")}</PendingBadge>
+    ) : null;
+  /** Undo for a staged edit, and the pencil that opens the device's dialog. */
+  const editActions = (key: string) => (
+    <>
+      {deviceEdits[key] !== undefined &&
+        undoButton(() => {
+          stageDeviceEdit(key, str(config[key]));
+        })}
+      <IconAction
+        label={t("hardwareRows.editName", { name: key })}
+        icon={Pencil}
+        onClick={() => {
+          setEditingDevice(key);
+        }}
+      />
+    </>
+  );
   /** A staged add of one kind, as rows after the devices of that kind. */
   const pendingRows = (re: RegExp, icon: LucideIcon, title: string) =>
     pendingOf(re).map(([key, val]) => (
@@ -1943,6 +2014,7 @@ function HardwarePanelBody({
             }}
             clusterId={clusterId}
             nodeName={nodeName}
+            pveRelease={pveRelease}
             diskStorages={diskStorages.map((s) => ({
               storage: s.storage,
               type: s.type,
@@ -3120,7 +3192,7 @@ function HardwarePanelBody({
             >
               <DeviceList>
                 {usbKeys.map((key) => {
-                  const parsed = parseUSB(str(config[key]));
+                  const parsed = parseUSB(deviceValue(key));
                   if (deviceRemovals.has(key)) {
                     return (
                       <DeviceRow
@@ -3142,13 +3214,16 @@ function HardwarePanelBody({
                   // the Save down with it. The row says why in its place, as text:
                   // a disabled button's title never shows (Button takes no pointer
                   // events when disabled).
-                  const rootOnly = isRawUSBPassthrough(parsed);
+                  const rootOnly = isRawUSBPassthrough(
+                    parseUSB(str(config[key])),
+                  );
                   return (
                     <DeviceRow
                       key={key}
                       name={key}
                       icon={Usb}
                       title={t("hardwarePanel.usbDevice")}
+                      marker={editedMarker(key)}
                       summary={
                         <>
                           {parsed.spice ? (
@@ -3175,14 +3250,17 @@ function HardwarePanelBody({
                       }
                       actions={
                         rootOnly ? undefined : (
-                          <IconAction
-                            label={t("hardwarePanel.removeKey", { key })}
-                            icon={Trash2}
-                            destructive
-                            onClick={() => {
-                              handleRemoveDevice(key);
-                            }}
-                          />
+                          <>
+                            {editActions(key)}
+                            <IconAction
+                              label={t("hardwarePanel.removeKey", { key })}
+                              icon={Trash2}
+                              destructive
+                              onClick={() => {
+                                handleRemoveDevice(key);
+                              }}
+                            />
+                          </>
                         )
                       }
                     />
@@ -3321,16 +3399,20 @@ function HardwarePanelBody({
 
                 {config["rng0"] != null && !deviceRemovals.has("rng0") ? (
                   (() => {
-                    const rng = parseRNG(str(config["rng0"]));
+                    const rng = parseRNG(deviceValue("rng0"));
                     return (
                       <DeviceRow
                         name="rng0"
                         icon={Dice1}
                         title={t("hardwarePanel.virtIORNG")}
+                        marker={editedMarker("rng0")}
                         summary={
                           <>
                             <span className="font-mono">{rng.source}</span>
-                            {rng.maxBytes && (
+                            {rngUnlimited(rng) && (
+                              <span>{t("hardwarePanel.noLimit")}</span>
+                            )}
+                            {rng.maxBytes && !rngUnlimited(rng) && (
                               <span>
                                 {t("hardwarePanel.atMostMaxBytesBytes", {
                                   maxBytes: rng.maxBytes,
@@ -3347,14 +3429,17 @@ function HardwarePanelBody({
                           </>
                         }
                         actions={
-                          <IconAction
-                            label={t("hardwarePanel.removeRng0")}
-                            icon={Trash2}
-                            destructive
-                            onClick={() => {
-                              handleRemoveDevice("rng0");
-                            }}
-                          />
+                          <>
+                            {offersRng && editActions("rng0")}
+                            <IconAction
+                              label={t("hardwarePanel.removeRng0")}
+                              icon={Trash2}
+                              destructive
+                              onClick={() => {
+                                handleRemoveDevice("rng0");
+                              }}
+                            />
+                          </>
                         }
                       />
                     );
@@ -3392,7 +3477,7 @@ function HardwarePanelBody({
                 ) : null}
 
                 {virtiofsKeys.map((key) => {
-                  const parsed = parseVirtioFS(str(config[key]));
+                  const parsed = parseVirtioFS(deviceValue(key));
                   if (deviceRemovals.has(key)) {
                     return (
                       <DeviceRow
@@ -3414,28 +3499,41 @@ function HardwarePanelBody({
                       name={key}
                       icon={FolderOpen}
                       title={t("hardwarePanel.virtioFSShare")}
+                      marker={editedMarker(key)}
                       summary={
                         <>
                           <span className="font-mono">{parsed.dirid}</span>
-                          <span>
-                            {t("hardwarePanel.cacheCache", {
-                              cache: parsed.cache,
-                            })}
-                          </span>
+                          {parsed.cache && (
+                            <span>
+                              {t("hardwarePanel.cacheCache", {
+                                cache: parsed.cache,
+                              })}
+                            </span>
+                          )}
+                          {parsed.acl ? (
+                            <span>{t("hardwarePanel.posixAcls")}</span>
+                          ) : (
+                            parsed.xattr && (
+                              <span>{t("hardwarePanel.xattr")}</span>
+                            )
+                          )}
                           {parsed.directIo && (
                             <span>{t("hardwarePanel.directIO")}</span>
                           )}
                         </>
                       }
                       actions={
-                        <IconAction
-                          label={t("hardwarePanel.removeKey", { key })}
-                          icon={Trash2}
-                          destructive
-                          onClick={() => {
-                            handleRemoveDevice(key);
-                          }}
-                        />
+                        <>
+                          {offersVirtiofs && editActions(key)}
+                          <IconAction
+                            label={t("hardwarePanel.removeKey", { key })}
+                            icon={Trash2}
+                            destructive
+                            onClick={() => {
+                              handleRemoveDevice(key);
+                            }}
+                          />
+                        </>
                       }
                     />
                   );
@@ -4141,6 +4239,47 @@ function HardwarePanelBody({
           </Panel>
         </div>
       </div>
+
+      {editingDevice !== null &&
+        config[editingDevice] != null &&
+        (() => {
+          const key = editingDevice;
+          const stored = str(config[key]);
+          const edit = { key, value: deviceValue(key), stored };
+          const close = () => {
+            setEditingDevice(null);
+          };
+          if (key === "rng0") {
+            return (
+              <AddRNGDialog
+                edit={edit}
+                onAdd={stageDeviceEdit}
+                onClose={close}
+              />
+            );
+          }
+          if (/^virtiofs\d+$/.test(key)) {
+            return (
+              <AddVirtioFSDialog
+                config={config}
+                edit={edit}
+                onAdd={stageDeviceEdit}
+                onClose={close}
+              />
+            );
+          }
+          return (
+            <AddUSBDialog
+              config={config}
+              edit={edit}
+              clusterId={clusterId}
+              nodeName={nodeName}
+              devices={usbDevices}
+              onAdd={stageDeviceEdit}
+              onClose={close}
+            />
+          );
+        })()}
 
       {/* Held open while the delete is in flight: Cancel cannot un-send it,
           and closing would hide whether it worked. That also keeps one

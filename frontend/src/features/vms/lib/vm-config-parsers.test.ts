@@ -36,6 +36,12 @@ import {
   isRawUSBPassthrough,
   parsePCI,
   buildPCI,
+  parseVirtioFS,
+  buildVirtioFS,
+  parseRNG,
+  buildRNG,
+  rngFields,
+  rngUnlimited,
   isRootOnlyPCI,
 } from "./vm-config-parsers";
 
@@ -1073,6 +1079,51 @@ describe("parseUSB / buildUSB", () => {
     expect(isRawUSBPassthrough(parseUSB("mapping=usbdev01"))).toBe(false);
     expect(isRawUSBPassthrough(parseUSB("spice"))).toBe(false);
     expect(isRawUSBPassthrough(parseUSB(""))).toBe(false);
+  });
+});
+
+// 09.12: dirid and source are their formats' default keys, so a bare
+// segment holds them (Proxmox's editor writes the dirid bare); an empty RNG
+// Limit is max_bytes=0, which is no limit at all.
+describe("parseVirtioFS, parseRNG and their builds on the stored value", () => {
+  it.each([
+    [
+      "a bare dirid is read, and kept bare by an edit",
+      () => {
+        const stored = "share01,expose-acl=1";
+        expect(parseVirtioFS(stored)).toMatchObject({
+          dirid: "share01",
+          acl: true,
+          cache: "",
+        });
+        return buildVirtioFS(
+          { ...parseVirtioFS(stored), cache: "metadata" },
+          stored,
+        );
+      },
+      "share01,expose-acl=1,cache=metadata",
+    ],
+    [
+      "a bare source is read, and an emptied limit writes max_bytes=0",
+      () => {
+        const stored = "/dev/hwrng,max_bytes=2048";
+        expect(parseRNG(stored).source).toBe("/dev/hwrng");
+        return buildRNG({ ...rngFields(stored), limit: "" }, stored);
+      },
+      "/dev/hwrng,max_bytes=0",
+    ],
+    [
+      "max_bytes=0 reads as no limit and rebuilds as stored",
+      () => {
+        const stored = "source=/dev/urandom,max_bytes=0";
+        expect(rngUnlimited(parseRNG(stored))).toBe(true);
+        expect(rngFields(stored).limit).toBe("");
+        return buildRNG(rngFields(stored), stored);
+      },
+      "source=/dev/urandom,max_bytes=0",
+    ],
+  ])("%s", (_name, build, want) => {
+    expect(build()).toBe(want);
   });
 });
 
