@@ -10,8 +10,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { UsageBar } from "@/components/UsageBar";
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { PoolDeleteDialog } from "./PoolDeleteDialog";
+import { PoolEditDialog } from "./PoolEditDialog";
 import type { CephPool } from "../types/ceph";
 import { formatBytes, formatPercent } from "@/lib/format";
 import { unaddressableHint } from "@/lib/api-path";
@@ -30,8 +31,9 @@ interface PoolTableProps {
 
 export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
   const [deletePool, setDeletePool] = useState<string | null>(null);
-  // Deleting a pool takes manage:ceph on the cluster, as the OSD actions do;
-  // without it the table has no actions column.
+  const [editPool, setEditPool] = useState<CephPool | null>(null);
+  // Editing or deleting a pool takes manage:ceph on the cluster, as the OSD
+  // actions do; without it the table has no actions column.
   const canManageCeph = usePermissions().canManage("ceph");
 
   return (
@@ -124,17 +126,30 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
                           {unaddressableHint(pool.pool_name)}
                         </span>
                       ) : (
-                        <Button
-                          aria-label={`Delete pool ${pool.pool_name}`}
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                          onClick={() => {
-                            setDeletePool(pool.pool_name);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        <div className="flex justify-end">
+                          <Button
+                            aria-label={`Edit pool ${pool.pool_name}`}
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            onClick={() => {
+                              setEditPool(pool);
+                            }}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            aria-label={`Delete pool ${pool.pool_name}`}
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                            onClick={() => {
+                              setDeletePool(pool.pool_name);
+                            }}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
                       )}
                     </TableCell>
                   )}
@@ -155,6 +170,15 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
         </Table>
       </Panel>
 
+      {editPool !== null && (
+        <PoolEditDialog
+          clusterId={clusterId}
+          pool={editPool}
+          onClose={() => {
+            setEditPool(null);
+          }}
+        />
+      )}
       {deletePool !== null && (
         <PoolDeleteDialog
           clusterId={clusterId}

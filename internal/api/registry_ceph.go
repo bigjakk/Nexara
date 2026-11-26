@@ -113,9 +113,9 @@ const cephPoolNameMaxRunes = 128
 // encoded: four UTF-8 bytes, each written as "%XX".
 const maxPercentEncodedRuneLen = 12
 
-// registerCephEndpoints declares the 18 Ceph routes served by CephHandler.
+// registerCephEndpoints declares the 19 Ceph routes served by CephHandler.
 //
-// All 18 declare a plain Check, and none is Deferred or Advisory. Two of
+// All 19 declare a plain Check, and none is Deferred or Advisory. Two of
 // them are worth saying out loud, because the hand-placed check they
 // replace did not live in the handler the route names: the five OSD
 // lifecycle routes funnel through osdMembershipAction and osdDaemonAction
@@ -175,6 +175,18 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Permissions: clusterCheck("manage", "ceph"),
 		Parameters:  clusterParams(apischema.Properties{"pool_name": cephPoolNameParam}),
 		Handler:     h.DeletePool,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   cephScope + "/pools/:pool_name",
+		Description: "Change a Ceph pool's settings, only the keys sent. Proxmox sets size first and skips a value " +
+			"the pool already has, and an erasure-coded pool takes no size or CRUSH rule. Proxmox does the work in " +
+			"a background task, so the response carries a UPID.",
+		Group:       "Ceph",
+		Permissions: clusterCheck("manage", "ceph"),
+		Parameters: clusterParams(withParams(apischema.Properties{"pool_name": cephPoolNameParam},
+			updateCephPoolParams())),
+		Handler: h.UpdatePool,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
@@ -338,5 +350,65 @@ func createCephPoolParams() apischema.Properties {
 			"CRUSH rule to place the pool's data with. Omitted uses the cluster's default rule."),
 		"pg_autoscale_mode": optString(16, "<on|off|warn>",
 			"PG autoscaler mode for the pool. Omitted leaves Ceph's default."),
+	}
+}
+
+// updateCephPoolParams is the body of PUT /clusters/:cluster_id/ceph/pools/:pool_name:
+// Proxmox's setpool keys (pve-manager PVE/API2/Ceph/Pool.pm), within its bounds,
+// each optional and sent only when supplied. crush_rule_name is Nexara's name
+// for Proxmox's crush_rule, as on create.
+func updateCephPoolParams() apischema.Properties {
+	return apischema.Properties{
+		"size":     cephPoolCount(7, "Replica count."),
+		"min_size": cephPoolCount(7, "Minimum replicas for I/O to continue. Ceph refuses one above the size."),
+		"pg_num":   cephPoolCount(32768, "Placement group count. With the autoscaler on, it may change it again."),
+		"pg_num_min": {
+			Type:        apischema.Integer,
+			Optional:    true,
+			Maximum:     apischema.Ptr(32768.0),
+			Typetext:    "<integer>",
+			Description: "Minimum placement group count the autoscaler may choose.",
+		},
+		"pg_autoscale_mode": {
+			Type:        apischema.String,
+			Optional:    true,
+			Enum:        []string{"on", "off", "warn"},
+			Typetext:    "<on|off|warn>",
+			Description: "PG autoscaler mode.",
+		},
+		"crush_rule_name": optString(128, "<rule>", "CRUSH rule by name, sent to Proxmox as crush_rule."),
+		"application": {
+			Type:        apischema.String,
+			Optional:    true,
+			Enum:        []string{"rbd", "cephfs", "rgw"},
+			Typetext:    "<rbd|cephfs|rgw>",
+			Description: "Enable this application on the pool.",
+		},
+		"target_size": {
+			Type:     apischema.String,
+			Optional: true,
+			// Proxmox's own pattern; it converts the size to bytes (parse_size).
+			Pattern:     `^(\d+(\.\d+)?)([KMGT])?$`,
+			Typetext:    "<size>[K|M|G|T]",
+			Description: "Estimated target size for the PG autoscaler, in bytes or with a unit. 0 clears it.",
+		},
+		"target_size_ratio": {
+			Type:        apischema.Number,
+			Optional:    true,
+			Typetext:    "<number>",
+			Description: "Estimated target ratio for the PG autoscaler; it takes precedence over target_size. 0 clears it.",
+		},
+	}
+}
+
+// cephPoolCount is an optional pool count from 1 to max, Proxmox's bounds.
+func cephPoolCount(maxValue float64, description string) apischema.Property {
+	return apischema.Property{
+		Type:        apischema.Integer,
+		Optional:    true,
+		Minimum:     apischema.Ptr(1.0),
+		Maximum:     apischema.Ptr(maxValue),
+		Typetext:    "<integer>",
+		Description: description,
 	}
 }

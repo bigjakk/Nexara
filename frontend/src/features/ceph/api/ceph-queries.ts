@@ -12,6 +12,7 @@ import type {
   CephOSDPreflight,
   CephPool,
   CephPoolActionResponse,
+  CephPoolStatus,
   CephMon,
   CephFS,
   CephCrushRule,
@@ -19,6 +20,7 @@ import type {
   CephOSDMetric,
   CephPoolMetric,
   CreatePoolRequest,
+  UpdatePoolRequest,
 } from "../types/ceph";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
@@ -64,6 +66,23 @@ export function useCephPools(clusterId: string) {
       ),
     enabled: clusterId.length > 0,
     refetchInterval,
+  });
+}
+
+/**
+ * One pool's settings, read afresh whenever a dialog asks: the pool Edit
+ * dialog works out its change against this read, never a cached one.
+ */
+export function useCephPoolStatus(clusterId: string, poolName: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "pools", poolName, "status"],
+    queryFn: () =>
+      apiClient.get<CephPoolStatus>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/pools/${poolName}/status`,
+      ),
+    enabled: clusterId.length > 0,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 
@@ -158,6 +177,28 @@ export function useCreateCephPool() {
   });
 }
 
+interface UpdatePoolParams {
+  clusterId: string;
+  poolName: string;
+  body: UpdatePoolRequest;
+}
+
+export function useUpdateCephPool() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, poolName, body }: UpdatePoolParams) =>
+      apiClient.put<CephPoolActionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/pools/${poolName}`,
+        body,
+      ),
+    onSuccess: (_data, variables) => {
+      invalidatePoolsAfterSettle(queryClient, variables.clusterId);
+    },
+  });
+}
+
 /**
  * Refetches the pool list twice: once now, and once after the Proxmox worker
  * has had time to finish. Pool create and delete are dispatched as tasks, so
@@ -177,7 +218,7 @@ function invalidatePoolsAfterSettle(
   setTimeout(() => void invalidate(), POOL_SETTLE_MS);
 }
 
-/** Roughly how long Proxmox takes to create or destroy a Ceph pool. */
+/** Roughly how long Proxmox takes to create, change or destroy a Ceph pool. */
 const POOL_SETTLE_MS = 5000;
 
 /**

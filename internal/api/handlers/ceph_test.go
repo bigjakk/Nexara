@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -230,6 +232,16 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 		[]string{"cluster_id", "pool_name"}, h.GetPoolStatus))
 	app.Delete(base+"/pools/:pool_name", withRequestParams(t, cephPoolNameMirror(t),
 		[]string{"cluster_id", "pool_name"}, h.DeletePool))
+	poolUpdate := cephPoolNameMirror(t) // a fresh map, so it can take the body's keys
+	for _, key := range []string{"size", "min_size", "pg_num", "pg_num_min"} {
+		poolUpdate[key] = apischema.Property{Type: apischema.Integer, Optional: true}
+	}
+	for _, key := range []string{"pg_autoscale_mode", "crush_rule_name", "application", "target_size"} {
+		poolUpdate[key] = apischema.Property{Type: apischema.String, Optional: true}
+	}
+	poolUpdate["target_size_ratio"] = apischema.Property{Type: apischema.Number, Optional: true}
+	app.Put(base+"/pools/:pool_name", withRequestParams(t, poolUpdate,
+		[]string{"cluster_id", "pool_name"}, h.UpdatePool))
 	osdAction := compiledMirror(t, apischema.Properties{
 		"cluster_id":           apischema.StdOption("cluster-id"),
 		"osd_id":               {Type: apischema.Integer},
@@ -588,5 +600,49 @@ func TestCephPoolReadsPassOnWhatProxmoxSends(t *testing.T) {
 				t.Errorf("GET pools%s answered %s, want it to hold %s", tt.route, body, want)
 			}
 		}
+	}
+}
+
+// A pool edit sends Proxmox only the keys the caller sent, the rule under
+// Proxmox's name and a cleared ratio as 0, and audits the cephsetpool task.
+func TestUpdatePoolSendsOnlyWhatWasAsked(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-01:00001234:00000000:68000000:cephsetpool:store01:root@pam:"
+	var method string
+	var form url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method = r.Method
+		_ = r.ParseForm()
+		form = r.PostForm
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":"` + upid + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+	captured := &captureDBTX{}
+	nodes := []db.Node{{Name: "pve-01", Status: "online"}}
+	app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+		h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+	})
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/clusters/"+clusterID.String()+"/ceph/pools/store01",
+		strings.NewReader(`{"pg_num":64,"crush_rule_name":"replicated_rule","target_size_ratio":0}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	want := url.Values{"pg_num": {"64"}, "crush_rule": {"replicated_rule"}, "target_size_ratio": {"0"}}
+	if resp.StatusCode != http.StatusAccepted || !strings.Contains(string(body), upid) {
+		t.Errorf("PUT = %d %s, want 202 with the UPID", resp.StatusCode, body)
+	}
+	if method != http.MethodPut || !reflect.DeepEqual(form, want) {
+		t.Errorf("Proxmox got %s %v, want PUT %v", method, form, want)
+	}
+	if audits := captured.auditInserts(t); len(audits) != 1 || audits[0].Action != "update" ||
+		!strings.Contains(string(audits[0].Details), upid) {
+		t.Errorf("audit rows %v; want one update row naming the task", audits)
 	}
 }

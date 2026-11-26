@@ -504,6 +504,71 @@ func (h *CephHandler) DeletePool(c fiber.Ctx, p *apischema.Params) error {
 	})
 }
 
+// UpdatePool handles PUT /api/v1/clusters/:cluster_id/ceph/pools/:pool_name
+func (h *CephHandler) UpdatePool(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	// Decoded as DeletePool decodes it; see there.
+	poolName, err := accessParam(p.String("pool_name"), "pool name")
+	if err != nil {
+		return err
+	}
+
+	params := proxmox.CephPoolSetParams{
+		Size:        optIntPtr(p.OptInt("size")),
+		MinSize:     optIntPtr(p.OptInt("min_size")),
+		PGNum:       optIntPtr(p.OptInt("pg_num")),
+		PGNumMin:    optIntPtr(p.OptInt("pg_num_min")),
+		PGAutoScale: p.String("pg_autoscale_mode"),
+		// Nexara's crush_rule_name, which the client sends as Proxmox's crush_rule.
+		CrushRule:   p.String("crush_rule_name"),
+		Application: p.String("application"),
+		TargetSize:  p.String("target_size"),
+	}
+	if ratio, supplied := p.OptFloat("target_size_ratio"); supplied {
+		params.TargetSizeRatio = &ratio
+	}
+	// What was asked, for the audit row: none of these keys holds a secret.
+	raw, changed := p.Raw(), map[string]any{}
+	for _, key := range []string{"size", "min_size", "pg_num", "pg_num_min", "pg_autoscale_mode",
+		"crush_rule_name", "application", "target_size", "target_size_ratio"} {
+		if p.Has(key) {
+			changed[key] = raw[key]
+		}
+	}
+
+	pxClient, nodeName, err := h.resolveClusterNode(c, clusterID)
+	if err != nil {
+		return err
+	}
+	upid, err := pxClient.SetCephPool(c.Context(), nodeName, poolName, params)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         nodeName,
+		ResourceType: "ceph_pool",
+		ResourceID:   poolName,
+		ResourceName: poolName,
+		Action:       "update",
+		UPID:         upid,
+		Description:  fmt.Sprintf("Update Ceph pool %s on %s", poolName, nodeName),
+		Extra:        map[string]any{"changes": changed},
+	})
+
+	// Accepted, as for create: Proxmox applies the settings in a worker.
+	return c.Status(fiber.StatusAccepted).JSON(cephPoolActionResponse{
+		Status: "dispatched",
+		Name:   poolName,
+		Node:   nodeName,
+		UPID:   upid,
+	})
+}
+
 // --- Database metric endpoints ---
 
 // cephClusterMetricResponse mirrors a ceph_cluster_metrics sample for the

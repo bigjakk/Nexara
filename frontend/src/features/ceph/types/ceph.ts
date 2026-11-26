@@ -131,6 +131,36 @@ export interface CephPool {
   application_metadata?: Record<string, unknown>;
 }
 
+/** One pool's settings, as its status read has them (Proxmox's Edit window). */
+export interface CephPoolStatus {
+  name: string;
+  id: number;
+  size: number;
+  min_size: number;
+  pg_num: number;
+  pg_num_min?: number;
+  pgp_num: number;
+  crush_rule_name?: string;
+  pg_autoscale_mode?: string;
+  /** Bytes. */
+  target_size?: number;
+  target_size_ratio?: number;
+}
+
+/** A pool edit: only the keys to change. */
+export interface UpdatePoolRequest {
+  size?: number;
+  min_size?: number;
+  pg_num?: number;
+  pg_num_min?: number;
+  pg_autoscale_mode?: string;
+  crush_rule_name?: string;
+  /** Bytes, or with a K/M/G/T unit; "0" clears it. */
+  target_size?: string;
+  /** 0 clears it. */
+  target_size_ratio?: number;
+}
+
 export interface CephMon {
   name: string;
   addr: string;

@@ -48,5 +48,8 @@
   "crushTree": "CRUSH tree",
   "poolCreateDialogActions": {
     "creatingPoolName": "Creating pool {{name}}"
+  },
+  "poolEditDialogActions": {
+    "savingPoolName": "Saving pool {{name}}"
   }
 }
