@@ -102,7 +102,8 @@ func TestGuestConfigAuditRow(t *testing.T) {
 // A container's env (an OCI application container's environment, where its
 // secrets go) reaches only a caller who may change its configuration, as
 // Proxmox shows it only to VM.Config.Options: Nexara's token reads it either
-// way, and the live read gave it to every view:container holder.
+// way, and the live read gave it to every view:container holder. Nor does the
+// digest, a SHA1 over the whole file, env included, which would test a guess.
 func TestContainerConfigReadMasksEnv(t *testing.T) {
 	t.Parallel()
 	const probe = "PROBE-ENV-SECRET-NOT-A-REAL-VALUE"
@@ -111,11 +112,12 @@ func TestContainerConfigReadMasksEnv(t *testing.T) {
 		name   string
 		grants []string
 		env    string
-		raw    bool // the env is a hand-written lxc.environment line, which Proxmox lists under "lxc"
+		raw    bool   // the env is a hand-written lxc.environment line, which Proxmox lists under "lxc"
+		digest string // "" when withheld
 	}{
-		{"a viewer", []string{"view:container"}, "**********", false},
-		{"whoever may change it", []string{"view:container", "manage:container"}, "API_TOKEN=" + probe, false},
-		{"a viewer, of a plain lxc.environment line", []string{"view:container"}, "**********", true},
+		{"a viewer", []string{"view:container"}, "**********", false, ""},
+		{"whoever may change it", []string{"view:container", "manage:container"}, "API_TOKEN=" + probe, false, "d1"},
+		{"a viewer, of a plain lxc.environment line", []string{"view:container"}, "**********", true, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -142,6 +144,7 @@ func TestContainerConfigReadMasksEnv(t *testing.T) {
 				Env      any        `json:"env"`
 				Hostname string     `json:"hostname"`
 				LXC      [][]string `json:"lxc"`
+				Digest   string     `json:"digest"`
 			}
 			if status != fiber.StatusOK || json.Unmarshal(answer, &got) != nil {
 				t.Fatalf("status %d, answer %s", status, answer)
@@ -150,8 +153,8 @@ func TestContainerConfigReadMasksEnv(t *testing.T) {
 			if tt.raw && len(got.LXC) == 1 && len(got.LXC[0]) == 2 {
 				env = got.LXC[0][1]
 			}
-			if env != tt.env || got.Hostname != "linux01" {
-				t.Errorf("answer %s, want env %q beside the rest", answer, tt.env)
+			if env != tt.env || got.Hostname != "linux01" || got.Digest != tt.digest {
+				t.Errorf("answer %s, want env %q and digest %q beside the rest", answer, tt.env, tt.digest)
 			}
 		})
 	}

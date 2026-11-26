@@ -1319,7 +1319,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | POST | `/clusters/:id/containers/:ct_id/snapshots` | Create a snapshot |
 | DELETE | `/clusters/:id/containers/:ct_id/snapshots/:name` | Delete a snapshot |
 | POST | `/clusters/:id/containers/:ct_id/snapshots/:name/rollback` | Rollback to snapshot |
-| GET | `/clusters/:id/containers/:ct_id/config` | Get container configuration |
+| GET | `/clusters/:id/containers/:ct_id/config` | Get container configuration. Without `manage:container` its env (`env` and the raw `lxc.environment` lines) reads `**********`, and the `digest`, which a guess at the env could be tested against, is left out |
 | PUT | `/clusters/:id/containers/:ct_id/config` | Update container config |
 | POST | `/clusters/:id/containers/:ct_id/disks/resize` | Resize a container disk |
 | POST | `/clusters/:id/containers/:ct_id/volumes/move` | Move a volume |

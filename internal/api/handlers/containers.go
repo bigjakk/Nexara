@@ -795,6 +795,10 @@ func (h *ContainerHandler) GetContainerConfig(c fiber.Ctx, p *apischema.Params) 
 			for _, line := range envLines {
 				line[1] = maskedConfigValue
 			}
+			// Proxmox's digest is the SHA1 of the whole config file, env
+			// included: beside the rest of the config it would let a guess at
+			// the env be checked offline. This caller may not save the config.
+			delete(config, "digest")
 		}
 	}
 
