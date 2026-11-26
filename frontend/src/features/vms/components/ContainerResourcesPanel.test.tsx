@@ -90,6 +90,37 @@ it.each([
   ).toBe(move);
 });
 
+/** The row of the device whose config key is `key`: the key's parent. */
+function deviceRow(key: string): HTMLElement {
+  const row = screen.getByText(key, { exact: true }).parentElement;
+  if (!row) throw new Error(`no row for ${key}`);
+  return row;
+}
+
+describe("ContainerResourcesPanel mount points", () => {
+  beforeEach(() => {
+    state.saved = undefined;
+    state.config = {
+      hostname: "linux01",
+      memory: 1024,
+      rootfs: "store01:vm-9991-disk-0,size=8G",
+    };
+  });
+
+  // A missing backup= is off: Proxmox backs a volume mount point up only
+  // with backup=1.
+  it("says in backups only of a mount point Proxmox backs up", () => {
+    state.config = {
+      ...state.config,
+      mp0: "store01:vm-9991-disk-1,mp=/data,size=8G",
+      mp1: "store01:vm-9991-disk-2,mp=/srv,backup=1,size=8G",
+    };
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    expect(within(deviceRow("mp0")).queryByText("in backups")).toBeNull();
+    expect(within(deviceRow("mp1")).getByText("in backups")).toBeVisible();
+  });
+});
+
 describe("ContainerResourcesPanel unused volumes", () => {
   beforeEach(() => {
     state.saved = undefined;

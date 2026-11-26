@@ -52,11 +52,15 @@ import { parseBwlimit } from "@/features/storage/lib/disk-move";
 import { useTaskLogStore } from "@/stores/task-log-store";
 import {
   parseKVString,
-  pveBoolean,
   parseStartup,
   buildStartup,
   type ParsedStartup,
 } from "../lib/vm-config-parsers";
+import {
+  isBackedUp,
+  parseMountPoint,
+  type CTMountPoint,
+} from "../lib/ct-mountpoint";
 import { parseCTNet, buildCTNet, emptyCTNet } from "../lib/ct-net";
 import type { CTNetEdit } from "../lib/ct-net";
 import { parseFeatures, buildFeatures } from "../lib/ct-features";
@@ -148,62 +152,6 @@ function sameVolumes(
       );
     })
   );
-}
-
-// ---------------------------------------------------------------------------
-// LXC mount point parser
-// ---------------------------------------------------------------------------
-
-interface CTMountPoint {
-  volume: string;
-  path: string;
-  size: string;
-  acl: boolean;
-  backup: boolean;
-  quota: boolean;
-  ro: boolean;
-  replicate: boolean;
-}
-
-function parseMountPoint(raw: string): CTMountPoint {
-  const result: CTMountPoint = {
-    volume: "",
-    path: "",
-    size: "",
-    acl: false,
-    backup: true,
-    quota: false,
-    ro: false,
-    replicate: true,
-  };
-  if (!raw) return result;
-  const kv = parseKVString(raw);
-  // First bare value is the volume
-  const parts = raw.split(",");
-  if (parts.length > 0) {
-    const first = parts[0] ?? "";
-    if (!first.includes("=")) {
-      result.volume = first;
-    } else {
-      // volume=xxx format
-      const volMatch = raw.match(/^([^,]+)/);
-      if (volMatch) result.volume = volMatch[1] ?? "";
-    }
-  }
-  result.path = kv.get("mp") ?? "";
-  result.size = kv.get("size") ?? "";
-  // Booleans of pve-container's mount point format (src/PVE/LXC/Config.pm),
-  // read as Proxmox reads them; backup and replicate default to on.
-  const flag = (key: string, absent: boolean) => {
-    const v = kv.get(key);
-    return v === undefined ? absent : pveBoolean(v);
-  };
-  result.acl = flag("acl", false);
-  result.backup = flag("backup", true);
-  result.quota = flag("quota", false);
-  result.ro = flag("ro", false);
-  result.replicate = flag("replicate", true);
-  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -576,7 +524,9 @@ function MountPointRow({
           <span className="break-all font-mono">{mp.path}</span>
           <span>{mp.size || "--"}</span>
           <span className="break-all font-mono">{mp.volume}</span>
-          {mp.backup && <span>{t("containerResourcesPanel.inBackups")}</span>}
+          {isBackedUp(deviceKey, mp) && (
+            <span>{t("containerResourcesPanel.inBackups")}</span>
+          )}
           {mp.ro && <span>{t("containerResourcesPanel.readOnly")}</span>}
           {mp.quota && <span>{t("containerResourcesPanel.quota")}</span>}
         </>
