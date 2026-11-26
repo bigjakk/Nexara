@@ -287,7 +287,17 @@
     "enterServer": "Enter the server's name or address.",
     "enterPort": "Enter a port.",
     "savingAction": "Saving metric server {{id}}",
-    "addingAction": "Adding metric server {{id}}"
+    "addingAction": "Adding metric server {{id}}",
+    "testsAlways": "Proxmox tests the connection on every save.",
+    "maxBodySize": "Max body size (bytes)",
+    "compression": "Compression",
+    "none": "None",
+    "verifySSL": "Verify SSL",
+    "headers": "HTTP headers (JSON)",
+    "resourceAttributes": "Resource attributes (JSON)",
+    "headersHint": "Never shown once saved: left blank, the stored ones stay, and {} removes them.",
+    "invalidJSON": "Enter valid JSON.",
+    "tooLong": "Too long: Proxmox takes 1024 characters once it is base64."
   },
   "clusterReplicationTabActions": {
     "creatingReplicationJobJobId": "Creating replication job {{jobId}}",

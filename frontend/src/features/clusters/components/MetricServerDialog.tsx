@@ -13,9 +13,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
+import {
+  PVE_FEATURES,
+  isPVEAtLeast,
+  isPVEVersionKnown,
+} from "@/lib/pve-version";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { useCluster } from "../api/cluster-queries";
 import {
   useCreateMetricServer,
   useMetricServer,
@@ -31,6 +38,7 @@ import {
   metricServerUpdateBody,
   metricServerValuesOf,
   newMetricServerValues,
+  withOTelProtocol,
 } from "../lib/metric-server-form";
 
 /** What the dialog is open for: a new server, or one by its id and type. */
@@ -48,9 +56,12 @@ interface FieldDef {
   key: string;
   /** Its label, a key of the clusters namespace. */
   labelKey: string;
-  kind: "text" | "number" | "select" | "checkbox" | "secret";
+  kind: "text" | "number" | "select" | "checkbox" | "secret" | "json";
   placeholder?: string;
-  options?: readonly [string, string][];
+  /** Each option's value and label; a label to translate is a key of the clusters namespace. */
+  options?: readonly [value: string, label: string, translated?: true][];
+  /** For JSON, write-only as a secret is. */
+  secret?: true;
 }
 
 const FIELDS: Record<string, readonly FieldDef[]> = {
@@ -136,16 +147,65 @@ const FIELDS: Record<string, readonly FieldDef[]> = {
       placeholder: "1",
     },
   ],
+  opentelemetry: [
+    {
+      key: "otel-protocol",
+      labelKey: "metricServerDialog.protocol",
+      kind: "select",
+      options: [
+        ["http", "HTTP"],
+        ["https", "HTTPS"],
+      ],
+    },
+    { key: "otel-path", labelKey: "metricServerDialog.path", kind: "text" },
+    {
+      key: "otel-timeout",
+      labelKey: "metricServerDialog.timeout",
+      kind: "number",
+    },
+    {
+      key: "otel-max-body-size",
+      labelKey: "metricServerDialog.maxBodySize",
+      kind: "number",
+    },
+    {
+      key: "otel-compression",
+      labelKey: "metricServerDialog.compression",
+      kind: "select",
+      options: [
+        ["none", "metricServerDialog.none", true],
+        ["gzip", "Gzip"],
+      ],
+    },
+    {
+      key: "otel-verify-ssl",
+      labelKey: "metricServerDialog.verifySSL",
+      kind: "checkbox",
+    },
+    {
+      key: "otel-headers",
+      labelKey: "metricServerDialog.headers",
+      kind: "json",
+      secret: true,
+      placeholder: '{"Authorization": "Bearer <token>"}',
+    },
+    {
+      key: "otel-resource-attributes",
+      labelKey: "metricServerDialog.resourceAttributes",
+      kind: "json",
+      placeholder: '{"environment": "production"}',
+    },
+  ],
 };
 
 const SELECT_CLASS =
   "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
 
 /**
- * Add or edit an external metric server, as Proxmox's InfluxDB and Graphite
- * editors do. An edit sends server and port, which Proxmox requires, and what
- * changed; a token is never shown, and left blank the stored one stays.
- * Mounted only while open.
+ * Add or edit an external metric server, as Proxmox's InfluxDB, Graphite and
+ * OpenTelemetry editors do. An edit sends server and port, which Proxmox
+ * requires, and what changed; a token or OpenTelemetry headers are never
+ * shown, and left blank the stored ones stay. Mounted only while open.
  */
 export function MetricServerDialog({
   clusterId,
@@ -159,6 +219,11 @@ export function MetricServerDialog({
   const update = useUpdateMetricServer(clusterId);
   // A save that lands once the dialog has closed is toasted.
   const settle = useSaveOutcome();
+  // OpenTelemetry from Proxmox VE 9.0, or while the version is not known.
+  const version = useCluster(clusterId).data?.pve_version ?? "";
+  const otelOffered =
+    !isPVEVersionKnown(version) ||
+    isPVEAtLeast(version, PVE_FEATURES.METRIC_OTEL);
 
   const [id, setId] = useState("");
   const [type, setType] = useState(editing ? target.type : "influxdb");
@@ -184,7 +249,11 @@ export function MetricServerDialog({
   }, [editing, opened, query.data, query.isFetching]);
 
   const set = (key: string, value: string) => {
-    setValues((v) => ({ ...v, [key]: value }));
+    setValues((v) =>
+      key === "otel-protocol"
+        ? withOTelProtocol(v, value)
+        : { ...v, [key]: value },
+    );
   };
 
   // A new type starts from its own defaults; a port left at the old type's
@@ -207,6 +276,9 @@ export function MetricServerDialog({
   const pending = create.isPending || update.isPending;
   const loading = editing && opened === null;
   const enabled = values["disable"] !== "1";
+  // Proxmox tests an OpenTelemetry server's connection even when it is
+  // disabled (OpenTelemetry.pm test_connection), the others' only when not.
+  const testsAlways = type === "opentelemetry";
 
   const save = () => {
     if (loading || pending) return;
@@ -217,8 +289,8 @@ export function MetricServerDialog({
     if (Object.keys(found).length > 0) return;
     setFailure(null);
     // Proxmox's connection test refused it (Nexara answers 502 with its words):
-    // a disabled server is saved without one.
-    const testable = enabled;
+    // a disabled server is saved without one, but for OpenTelemetry.
+    const testable = enabled && !testsAlways;
     settle<unknown>(
       editing && opened !== null
         ? update.mutateAsync({
@@ -262,9 +334,28 @@ export function MetricServerDialog({
       );
     }
     return (
-      <div key={def.key} className="space-y-1.5">
+      <div
+        key={def.key}
+        className={
+          def.kind === "json" ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"
+        }
+      >
         <Label htmlFor={htmlId}>{t(def.labelKey)}</Label>
-        {def.kind === "select" ? (
+        {def.kind === "json" ? (
+          <Textarea
+            id={htmlId}
+            value={value}
+            rows={3}
+            spellCheck={false}
+            autoComplete="off"
+            className="font-mono text-xs"
+            placeholder={def.placeholder}
+            aria-invalid={error !== undefined}
+            onChange={(e) => {
+              set(def.key, e.target.value);
+            }}
+          />
+        ) : def.kind === "select" ? (
           <select
             id={htmlId}
             className={SELECT_CLASS}
@@ -273,9 +364,9 @@ export function MetricServerDialog({
               set(def.key, e.target.value);
             }}
           >
-            {(def.options ?? []).map(([v, label]) => (
+            {(def.options ?? []).map(([v, label, translated]) => (
               <option key={v} value={v}>
-                {label}
+                {translated ? t(label) : label}
               </option>
             ))}
           </select>
@@ -298,6 +389,11 @@ export function MetricServerDialog({
               set(def.key, e.target.value);
             }}
           />
+        )}
+        {def.secret && editing && (
+          <p className="text-xs text-muted-foreground">
+            {t("metricServerDialog.headersHint")}
+          </p>
         )}
         {error !== undefined && (
           <p className="text-xs text-destructive">{error}</p>
@@ -328,7 +424,9 @@ export function MetricServerDialog({
               : t("metricServerDialog.addTitle")}
           </DialogTitle>
           <DialogDescription>
-            {t("metricServerDialog.testsWhenEnabled")}
+            {testsAlways
+              ? t("metricServerDialog.testsAlways")
+              : t("metricServerDialog.testsWhenEnabled")}
           </DialogDescription>
         </DialogHeader>
         {loading ? (
@@ -383,7 +481,9 @@ export function MetricServerDialog({
                     changeType(e.target.value);
                   }}
                 >
-                  {METRIC_SERVER_TYPES.map((t) => (
+                  {METRIC_SERVER_TYPES.filter(
+                    (t) => t.value !== "opentelemetry" || otelOffered,
+                  ).map((t) => (
                     <option key={t.value} value={t.value}>
                       {t.label}
                     </option>

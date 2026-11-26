@@ -50,6 +50,8 @@ const READS: Record<string, MetricServerConfig> = {
 };
 /** What a write is answered with, when not a success. */
 let refusal: Response | null = null;
+/** The cluster's Proxmox VE release, as the cluster read reports it. */
+let release = "9.3";
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -62,6 +64,7 @@ beforeEach(() => {
   writes = [];
   bodies = [];
   refusal = null;
+  release = "9.3";
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -84,6 +87,11 @@ beforeEach(() => {
       }
       const read = READS[url];
       if (read) return Promise.resolve(json(200, read));
+      if (url === `/api/v1/clusters/${CLUSTER}`) {
+        return Promise.resolve(
+          json(200, { id: CLUSTER, pve_version: release }),
+        );
+      }
       const items = url === SERVERS_PATH ? SERVERS : [];
       return Promise.resolve(json(200, { items, total: items.length }));
     }),
@@ -252,5 +260,43 @@ describe("ClusterMetricServersTab — editing a server", () => {
       expect(writes).toEqual([`PUT ${SERVERS_PATH}/graphite01`]);
     });
     expect(bodies[0]).toEqual({ server: "192.0.2.21", port: 2003, disable: 1 });
+  });
+});
+
+describe("ClusterMetricServersTab — adding an OpenTelemetry server", () => {
+  // OpenTelemetry is pve-manager 9.0's: offered from that release, or while
+  // the release is not known, never to an older one.
+  it.each([
+    ["8.4", false],
+    ["9.0", true],
+    ["", true],
+  ])("on release %j, offers it: %s", async (version, offered) => {
+    release = version;
+    const client = createTestQueryClient({ keepCache: true });
+    renderWithProviders(<ClusterMetricServersTab clusterId={CLUSTER} />, {
+      client,
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add server" }));
+    const type = await screen.findByLabelText("Type");
+    // Judged once the release is read, not in the moment before.
+    await waitFor(() => {
+      expect(client.getQueryState(["clusters", CLUSTER])?.status).toBe(
+        "success",
+      );
+    });
+    await waitFor(() => {
+      expect(
+        within(type).queryByRole("option", { name: "OpenTelemetry" }) !== null,
+      ).toBe(offered);
+    });
+    if (!offered) return;
+
+    await user.selectOptions(type, "opentelemetry");
+    expect(screen.getByLabelText("Port")).toHaveValue("4318");
+    expect(
+      screen.getByText("Proxmox tests the connection on every save."),
+    ).toBeInTheDocument();
   });
 });

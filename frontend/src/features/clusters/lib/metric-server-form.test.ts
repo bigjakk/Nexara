@@ -7,6 +7,7 @@ import {
   metricServerUpdateBody,
   metricServerValuesOf,
   newMetricServerValues,
+  withOTelProtocol,
 } from "./metric-server-form";
 
 const HTTPS: MetricServerConfig = {
@@ -108,5 +109,93 @@ describe("checkMetricServerValues", () => {
     expect(Object.keys(checkMetricServerValues("graphite", values))).toEqual(
       keys,
     );
+  });
+});
+
+describe("an OpenTelemetry server's body", () => {
+  const b64 = (text: string) => btoa(text);
+  const OTEL: MetricServerConfig = {
+    id: "otel01",
+    type: "opentelemetry",
+    server: "192.0.2.10",
+    port: 4318,
+    "otel-timeout": 3,
+    "otel-resource-attributes": b64('{"environment":"test"}'),
+  };
+  const opened = metricServerValuesOf(OTEL);
+  const fresh = {
+    ...newMetricServerValues("opentelemetry"),
+    server: "192.0.2.10",
+  };
+
+  // Proxmox's defaults are what an option left unset reads as, so a create
+  // sends none of them; JSON goes out as base64; the headers are write-only.
+  it.each<[string, () => Record<string, string | number>, object]>([
+    [
+      "a create left at the defaults",
+      () => metricServerCreateBody("otel01", "opentelemetry", fresh),
+      { id: "otel01", type: "opentelemetry", server: "192.0.2.10", port: 4318 },
+    ],
+    [
+      "a create over HTTP, with headers",
+      () =>
+        metricServerCreateBody("otel01", "opentelemetry", {
+          ...withOTelProtocol(fresh, "http"),
+          "otel-headers": '{"Authorization":"Bearer t0ken"}',
+        }),
+      {
+        id: "otel01",
+        type: "opentelemetry",
+        server: "192.0.2.10",
+        port: 4317,
+        "otel-protocol": "http",
+        "otel-headers": b64('{"Authorization":"Bearer t0ken"}'),
+      },
+    ],
+    [
+      "an edit leaving the headers blank and the attributes as read",
+      () => metricServerUpdateBody("opentelemetry", opened, opened),
+      { server: "192.0.2.10", port: 4318 },
+    ],
+    [
+      "an edit removing the headers, the attributes and the timeout",
+      () =>
+        metricServerUpdateBody("opentelemetry", opened, {
+          ...opened,
+          "otel-headers": "{}",
+          "otel-resource-attributes": "",
+          "otel-timeout": "5",
+          "otel-verify-ssl": "0",
+        }),
+      {
+        server: "192.0.2.10",
+        port: 4318,
+        "otel-headers": b64("{}"),
+        "otel-verify-ssl": 0,
+        delete: "otel-timeout,otel-resource-attributes",
+      },
+    ],
+  ])("%s", (_, body, want) => {
+    expect(body()).toEqual(want);
+  });
+
+  it.each([
+    ["JSON that does not parse", { "otel-headers": "{" }, "Enter valid JSON."],
+    [
+      "headers over Proxmox's 1024 characters of base64",
+      { "otel-headers": JSON.stringify({ a: "x".repeat(800) }) },
+      "Too long: Proxmox takes 1024 characters once it is base64.",
+    ],
+    [
+      "a timeout over Proxmox's 10 seconds",
+      { "otel-timeout": "11" },
+      "Enter a whole number from 1 to 10.",
+    ],
+  ])("refuses %s", (_, change, message) => {
+    expect(
+      Object.values(
+        checkMetricServerValues("opentelemetry", { ...opened, ...change }),
+      ),
+    ).toEqual([message]);
   });
 });

@@ -20,6 +20,14 @@ export interface MetricServerConfig {
   "api-path-prefix"?: string;
   "max-body-size"?: number;
   "verify-certificate"?: number;
+  "otel-protocol"?: string;
+  "otel-path"?: string;
+  "otel-timeout"?: number;
+  "otel-verify-ssl"?: number;
+  "otel-max-body-size"?: number;
+  /** Base64 of JSON. The headers are never returned: they are write-only. */
+  "otel-resource-attributes"?: string;
+  "otel-compression"?: string;
   [key: string]: unknown;
 }
 
@@ -107,7 +115,8 @@ export function useSetMetricServerEnabled(clusterId: string) {
       const now = await apiClient.get<MetricServerConfig>(path);
       return apiClient.put(path, {
         server: now.server,
-        port: now.port || defaultMetricServerPort(now.type),
+        port:
+          now.port || defaultMetricServerPort(now.type, now["otel-protocol"]),
         ...(enabled ? { delete: "disable" } : { disable: 1 }),
       });
     },
