@@ -664,6 +664,9 @@ var archiveSweepOverride = sweepEndpointOverride{
 	values: map[string]any{"volid": "store01:backup/vzdump-qemu-100-2026_01_01-00_00_00.vma.zst"},
 }
 
+// pbsDigestSweepOverride is the digest of a PBS config read.
+var pbsDigestSweepOverride = sweepEndpointOverride{values: map[string]any{"digest": strings.Repeat("0f", 32)}}
+
 var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"POST " + clusterScope + "/backup-archives/restore":  archiveSweepOverride,
 	"DELETE " + clusterScope + "/backup-archives":        archiveSweepOverride,
@@ -688,6 +691,10 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"GET " + pbsBackupScope + "/tasks": {values: map[string]any{
 		"since": int64(1700000000), "until": int64(1700003600), "statusfilter": "ok",
 	}},
+	// A PBS config digest, a SHA-256 in hex, which nothing in
+	// stringCandidatePool is.
+	"PUT " + pbsBackupScope + "/verify-jobs/:job_id":    pbsDigestSweepOverride,
+	"DELETE " + pbsBackupScope + "/verify-jobs/:job_id": pbsDigestSweepOverride,
 	// The media route's volid pattern: an ISO or "none", which nothing in
 	// stringCandidatePool is.
 	"POST " + clusterScope + "/vms/:vm_id/media": {values: map[string]any{"volid": "none"}},
