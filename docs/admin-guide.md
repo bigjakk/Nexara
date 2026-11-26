@@ -1126,7 +1126,7 @@ A cluster's **Ceph** tab needs `view:ceph` to read and `manage:ceph` to change a
 
 - **Overview** — IOPS, throughput, capacity and OSD charts from an hour to 7 days, and the CRUSH topology
 - **OSDs** — each OSD's menu has **Mark out** / **Mark in**, which take effect immediately, and **Stop daemon** / **Start daemon** / **Restart daemon**, which run as a task on the OSD's host
-- **Pools** — **Create pool** takes a **Pool name**, **Replicas** (3) and **Placement groups** (128), with a **Placement group calculator**. `min_size`, the CRUSH rule and autoscaling can be set only through the API. It creates no Proxmox storage: [add one](#adding-storage) of type RBD. **Delete pool** asks once, with no typed name, and Proxmox refuses while a storage that references the pool holds disks
+- **Pools** — each pool's size and min size, placement groups, autoscaler mode and CRUSH rule, with *erasure* beside an erasure-coded pool. **Create pool** takes a **Pool name**, **Replicas** (3) and **Placement groups** (128), with a **Placement group calculator**. `min_size`, the CRUSH rule and autoscaling can be set only through the API. It creates no Proxmox storage: [add one](#adding-storage) of type RBD. **Delete pool** asks once, with no typed name, and Proxmox refuses while a storage that references the pool holds disks
 - **Monitors**, and **CephFS** when there is one — read-only
 - **History**
 

@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -87,6 +89,34 @@ type cephPoolResponse struct {
 	CrushRule   int     `json:"crush_rule"`
 	BytesUsed   int64   `json:"bytes_used"`
 	PercentUsed float64 `json:"percent_used"`
+	// The rest of what Proxmox's Pools grid shows (pve-manager Pool.pm lspools),
+	// each left out when Proxmox sends none: the type (replicated, erasure or
+	// unknown), the rule's name, the autoscaler's optimal PG count, the targets
+	// and Ceph's application map ({"rbd":{}}), kept as Ceph has it.
+	Type                string          `json:"type,omitempty"`
+	PGNumMin            int             `json:"pg_num_min,omitempty"`
+	PGNumFinal          *int            `json:"pg_num_final,omitempty"`
+	CrushRuleName       string          `json:"crush_rule_name,omitempty"`
+	TargetSize          *int            `json:"target_size,omitempty"`
+	TargetSizeRatio     *float64        `json:"target_size_ratio,omitempty"`
+	ApplicationMetadata json.RawMessage `json:"application_metadata,omitempty"`
+}
+
+// cephPoolStatusResponse is one pool's settings as its status read has them,
+// for the pool Edit dialog. The rule is named crush_rule_name, the spelling
+// the create and update bodies take, where Proxmox's status says crush_rule.
+type cephPoolStatusResponse struct {
+	Name            string   `json:"name"`
+	ID              int      `json:"id"`
+	Size            int      `json:"size"`
+	MinSize         int      `json:"min_size"`
+	PGNum           int      `json:"pg_num"`
+	PGNumMin        *int     `json:"pg_num_min,omitempty"`
+	PGPNum          int      `json:"pgp_num"`
+	CrushRuleName   string   `json:"crush_rule_name,omitempty"`
+	PGAutoScale     string   `json:"pg_autoscale_mode,omitempty"`
+	TargetSize      *int     `json:"target_size,omitempty"`
+	TargetSizeRatio *float64 `json:"target_size_ratio,omitempty"`
 }
 
 type cephMonResponse struct {
@@ -236,18 +266,67 @@ func (h *CephHandler) ListPools(c fiber.Ctx, p *apischema.Params) error {
 	resp := make([]cephPoolResponse, len(pools))
 	for i, pool := range pools {
 		resp[i] = cephPoolResponse{
-			PoolName:    pool.PoolName,
-			Pool:        int(pool.Pool),
-			Size:        int(pool.Size),
-			MinSize:     int(pool.MinSize),
-			PGNum:       int(pool.PGNum),
-			PGAutoScale: pool.PGAutoScale,
-			CrushRule:   int(pool.CrushRule),
-			BytesUsed:   pool.BytesUsed,
-			PercentUsed: pool.PercentUsed,
+			PoolName:            pool.PoolName,
+			Pool:                int(pool.Pool),
+			Size:                int(pool.Size),
+			MinSize:             int(pool.MinSize),
+			PGNum:               int(pool.PGNum),
+			PGAutoScale:         pool.PGAutoScale,
+			CrushRule:           int(pool.CrushRule),
+			BytesUsed:           pool.BytesUsed,
+			PercentUsed:         pool.PercentUsed,
+			Type:                pool.Type,
+			PGNumMin:            int(pool.PGNumMin),
+			PGNumFinal:          flexIntPtr(pool.PGNumFinal),
+			CrushRuleName:       pool.CrushRuleName,
+			TargetSize:          flexIntPtr(pool.TargetSize),
+			TargetSizeRatio:     pool.TargetSizeRatio.Ptr(),
+			ApplicationMetadata: pool.ApplicationMetadata,
 		}
 	}
 	return RespondItems(c, resp)
+}
+
+// flexIntPtr is the number, or nil when Proxmox sent none.
+func flexIntPtr(v *proxmox.FlexInt) *int {
+	if v == nil {
+		return nil
+	}
+	n := int(*v)
+	return &n
+}
+
+// GetPoolStatus handles GET /api/v1/clusters/:cluster_id/ceph/pools/:pool_name/status
+func (h *CephHandler) GetPoolStatus(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	// Decoded as DeletePool decodes it; see there.
+	poolName, err := accessParam(p.String("pool_name"), "pool name")
+	if err != nil {
+		return err
+	}
+
+	status, err := cephRead(h, c, clusterID, func(px *proxmox.Client, ctx context.Context, node string) (*proxmox.CephPoolStatus, error) {
+		return px.GetCephPoolStatus(ctx, node, poolName)
+	})
+	if err != nil {
+		return err
+	}
+	return c.JSON(cephPoolStatusResponse{
+		Name:            status.Name,
+		ID:              int(status.ID),
+		Size:            int(status.Size),
+		MinSize:         int(status.MinSize),
+		PGNum:           int(status.PGNum),
+		PGNumMin:        flexIntPtr(status.PGNumMin),
+		PGPNum:          int(status.PGPNum),
+		CrushRuleName:   status.CrushRule.String(),
+		PGAutoScale:     status.PGAutoScale,
+		TargetSize:      flexIntPtr(status.TargetSize),
+		TargetSizeRatio: status.TargetSizeRatio.Ptr(),
+	})
 }
 
 // ListMonitors handles GET /api/v1/clusters/:cluster_id/ceph/monitors

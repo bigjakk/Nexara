@@ -114,9 +114,21 @@ export interface CephPool {
   min_size: number;
   pg_num: number;
   pg_autoscale_mode: string;
+  /** The rule's id; crush_rule_name is its name. */
   crush_rule: number;
   bytes_used: number;
   percent_used: number;
+  /** "replicated", "erasure" or "unknown". */
+  type?: string;
+  crush_rule_name?: string;
+  pg_num_min?: number;
+  /** The autoscaler's optimal PG count. */
+  pg_num_final?: number;
+  /** Bytes. */
+  target_size?: number;
+  target_size_ratio?: number;
+  /** Ceph's applications on the pool, `{"rbd": {}}`. */
+  application_metadata?: Record<string, unknown>;
 }
 
 export interface CephMon {

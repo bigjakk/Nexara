@@ -113,9 +113,9 @@ const cephPoolNameMaxRunes = 128
 // encoded: four UTF-8 bytes, each written as "%XX".
 const maxPercentEncodedRuneLen = 12
 
-// registerCephEndpoints declares the 17 Ceph routes served by CephHandler.
+// registerCephEndpoints declares the 18 Ceph routes served by CephHandler.
 //
-// All 17 declare a plain Check, and none is Deferred or Advisory. Two of
+// All 18 declare a plain Check, and none is Deferred or Advisory. Two of
 // them are worth saying out loud, because the hand-placed check they
 // replace did not live in the handler the route names: the five OSD
 // lifecycle routes funnel through osdMembershipAction and osdDaemonAction
@@ -139,7 +139,8 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		{"/status", "Read the cluster's live Ceph health, PG count and PG states with their counts, " +
 			"OSD and monitor counters.", h.GetStatus},
 		{"/osds", "List the cluster's OSDs, flattened out of the CRUSH tree with each one's host.", h.ListOSDs},
-		{"/pools", "List the cluster's Ceph pools with their size and PG count.", h.ListPools},
+		{"/pools", "List the cluster's Ceph pools with their size and min_size, PG count, type, CRUSH rule, " +
+			"autoscaler mode and targets, and the applications Ceph has enabled on each.", h.ListPools},
 		{"/monitors", "List the cluster's Ceph monitors.", h.ListMonitors},
 		{"/fs", "List the cluster's CephFS filesystems and the pools backing them.", h.ListFS},
 		{"/rules", "List the cluster's CRUSH rules.", h.ListCrushRules},
@@ -174,6 +175,16 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Permissions: clusterCheck("manage", "ceph"),
 		Parameters:  clusterParams(apischema.Properties{"pool_name": cephPoolNameParam}),
 		Handler:     h.DeletePool,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   cephScope + "/pools/:pool_name/status",
+		Description: "Read one pool's settings as Proxmox's pool Edit window loads them: size, min_size, pg_num, " +
+			"pg_num_min, the CRUSH rule by name (crush_rule_name), the autoscaler mode and the two targets.",
+		Group:       "Ceph",
+		Permissions: clusterCheck("view", "ceph"),
+		Parameters:  clusterParams(apischema.Properties{"pool_name": cephPoolNameParam}),
+		Handler:     h.GetPoolStatus,
 	})
 
 	// ── OSDs ──────────────────────────────────────────────────────────

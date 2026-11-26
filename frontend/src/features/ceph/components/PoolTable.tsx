@@ -52,8 +52,10 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
-              <TableHead className="text-right">Replicas</TableHead>
+              <TableHead className="text-right">Size/min</TableHead>
               <TableHead className="text-right">PGs</TableHead>
+              <TableHead>Autoscale</TableHead>
+              <TableHead>CRUSH rule</TableHead>
               <TableHead className="text-right">Used</TableHead>
               <TableHead>% used</TableHead>
               {canManageCeph && (
@@ -78,18 +80,22 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
                         )}
                         title={pool.pool_name}
                       />
-                      {pool.pg_autoscale_mode === "on" && (
+                      {pool.type === "erasure" && (
                         <span className="text-[12.5px] text-muted-foreground">
-                          autoscale
+                          erasure
                         </span>
                       )}
                     </div>
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
-                    {pool.size}
+                    {pool.size}/{pool.min_size}
                   </TableCell>
                   <TableCell className="text-right font-mono tabular-nums">
                     {pool.pg_num}
+                  </TableCell>
+                  <TableCell>{pool.pg_autoscale_mode || "—"}</TableCell>
+                  <TableCell title={`Rule ID ${String(pool.crush_rule)}`}>
+                    {pool.crush_rule_name ?? String(pool.crush_rule)}
                   </TableCell>
                   <TableCell className="whitespace-nowrap text-right font-mono tabular-nums">
                     {formatBytes(pool.bytes_used)}
@@ -138,7 +144,7 @@ export function PoolTable({ pools, clusterId, actions }: PoolTableProps) {
             {pools.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell
-                  colSpan={canManageCeph ? 6 : 5}
+                  colSpan={canManageCeph ? 8 : 7}
                   className="py-8 text-center text-muted-foreground"
                 >
                   No pools found.

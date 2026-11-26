@@ -225,6 +225,9 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	base := "/api/v1/clusters/:cluster_id/ceph"
 	app.Get(base+"/status", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.GetStatus))
 	app.Get(base+"/osds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListOSDs))
+	app.Get(base+"/pools", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListPools))
+	app.Get(base+"/pools/:pool_name/status", withRequestParams(t, cephPoolNameMirror(t),
+		[]string{"cluster_id", "pool_name"}, h.GetPoolStatus))
 	app.Delete(base+"/pools/:pool_name", withRequestParams(t, cephPoolNameMirror(t),
 		[]string{"cluster_id", "pool_name"}, h.DeletePool))
 	osdAction := compiledMirror(t, apischema.Properties{
@@ -539,5 +542,51 @@ func TestOSDOverrideWithFailedDispatchIsAuditedAsFailed(t *testing.T) {
 	audits := captured.auditInserts(t)
 	if resp.StatusCode < 400 || len(audits) != 1 || audits[0].Action != "osd_stop_failed" {
 		t.Errorf("status %d, audits %v; want an error and exactly one osd_stop_failed row", resp.StatusCode, audits)
+	}
+}
+
+// The pool list dropped what Proxmox's Pools grid shows besides size and PGs, the
+// type among it, and there was no read of one pool, whose status names its rule.
+// Proxmox sends an unset option as null (Pool.pm lspools, getpool).
+func TestCephPoolReadsPassOnWhatProxmoxSends(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewUnstartedServer(nil)
+	cephMember(t, srv, map[string]string{
+		"/api2/json/nodes/pve-01/ceph/pool": `[{"pool":2,"pool_name":"store01","size":3,"min_size":2,` +
+			`"pg_num":32,"pg_num_min":null,"pg_num_final":64,"crush_rule":0,"crush_rule_name":"replicated_rule",` +
+			`"pg_autoscale_mode":"on","target_size":null,"target_size_ratio":0.1,"type":"replicated",` +
+			`"application_metadata":{"rbd":{}},"autoscale_status":{},"bytes_used":0,"percent_used":0},` +
+			`{"pool":3,"pool_name":"store02-data","size":3,"min_size":2,"pg_num":128,"pg_num_min":null,` +
+			`"pg_num_final":null,"crush_rule":1,"crush_rule_name":"store02-data","pg_autoscale_mode":"warn",` +
+			`"target_size":null,"target_size_ratio":null,"type":"erasure","application_metadata":{"rbd":{}}}]`,
+		"/api2/json/nodes/pve-01/ceph/pool/store01/status": `{"id":2,"name":"store01","size":3,"min_size":2,` +
+			`"pg_num":32,"pg_num_min":null,"pgp_num":32,"crush_rule":"replicated_rule","pg_autoscale_mode":"on",` +
+			`"target_size":null,"target_size_ratio":0.1,"noscrub":false,"nodelete":false,"fast_read":false}`,
+	})
+	srv.Start()
+	app, clusterID := cephReadApp(t, srv.URL, []db.Node{{Name: "pve-01", Status: "online"}}, nil)
+	base := "/api/v1/clusters/" + clusterID.String() + "/ceph/pools"
+
+	for _, tt := range []struct {
+		route string
+		want  []string
+	}{
+		{"", []string{
+			`"pg_num_final":64,"crush_rule_name":"replicated_rule","target_size_ratio":0.1,` +
+				`"application_metadata":{"rbd":{}}`,
+			`"type":"erasure","crush_rule_name":"store02-data","application_metadata":{"rbd":{}}}`,
+		}},
+		{"/store01/status", []string{`{"name":"store01","id":2,"size":3,"min_size":2,"pg_num":32,` +
+			`"pgp_num":32,"crush_rule_name":"replicated_rule","pg_autoscale_mode":"on","target_size_ratio":0.1}`}},
+	} {
+		status, body := cephCall(t, app, http.MethodGet, base+tt.route)
+		if status != http.StatusOK {
+			t.Errorf("GET pools%s = %d %s, want 200", tt.route, status, body)
+		}
+		for _, want := range tt.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("GET pools%s answered %s, want it to hold %s", tt.route, body, want)
+			}
+		}
 	}
 }

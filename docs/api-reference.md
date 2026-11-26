@@ -1614,12 +1614,13 @@ request set the comment (`""` clears it) — never the comment's text.
 |--------|------|-------------|
 | GET | `/clusters/:id/ceph/status` | Get Ceph cluster status: health and its checks, capacity and I/O (`pgmap`), OSD and monitor counts. `pgmap.pgs_by_state` lists each PG state with its count, `[{"state_name": "active+clean", "count": 97}]`, in Ceph's own state strings and order; every PG is clean when every state holds both `active` and `clean`. Read from Proxmox's node-free `/cluster/ceph/status` |
 | GET | `/clusters/:id/ceph/osds` | List OSDs |
-| GET | `/clusters/:id/ceph/pools` | List Ceph pools |
+| GET | `/clusters/:id/ceph/pools` | List Ceph pools: `size`, `min_size`, `pg_num` and `pg_autoscale_mode`, the rule as `crush_rule` (its id) and `crush_rule_name`, `type` (`replicated`, `erasure` or `unknown`), and, when Proxmox reports them, `pg_num_min`, `pg_num_final` (the autoscaler's optimal count), `target_size` (bytes), `target_size_ratio` and `application_metadata` (Ceph's applications, `{"rbd": {}}`) |
 | GET | `/clusters/:id/ceph/monitors` | List monitors |
 | GET | `/clusters/:id/ceph/fs` | List CephFS |
 | GET | `/clusters/:id/ceph/rules` | List CRUSH rules |
 | POST | `/clusters/:id/ceph/pools` | Create Ceph pool. Proxmox runs this in a background worker, so it answers `202` with the task `upid` — the pool does not exist yet |
 | DELETE | `/clusters/:id/ceph/pools/:name` | Delete Ceph pool and its data. Also a background worker: `202` with the task `upid`. Proxmox refuses outright, before dispatching, if a storage still references the pool and holds disks |
+| GET | `/clusters/:id/ceph/pools/:name/status` | One pool's settings, as Proxmox's pool Edit window reads them: `size`, `min_size`, `pg_num`, `pgp_num`, `pg_autoscale_mode`, the rule by name as `crush_rule_name`, and `pg_num_min`, `target_size` (bytes) and `target_size_ratio` when set |
 | GET | `/clusters/:id/ceph/osds/:osd_id/preflight?action=` | Redundancy verdict for a proposed OSD action (`out` by default), cross-referencing OSD counts against pool `size`/`min_size`. A pool-config read failure does not block it — the gap is flagged instead. For `stop` and `restart` the answer also carries `ceph_safety` (`asked`, `safe`, `status`, `error`): Ceph's own `cmd-safety` verdict, asked of the OSD's host (the token needs `Sys.Audit` on `/`); `asked` is false for an OSD that is already down |
 | POST | `/clusters/:id/ceph/osds/:osd_id/in` | Mark OSD in |
 | POST | `/clusters/:id/ceph/osds/:osd_id/out` | Mark OSD out |

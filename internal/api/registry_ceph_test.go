@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 17
+const cephRouteCount = 18
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -43,23 +43,24 @@ func cephRoute(path string) string {
 // into middleware; all five are manage:ceph. Both directions are compared (a table route with no
 // declaration, a declared Ceph route missing from the table) so neither list drifts from the other.
 var cephLegacyPermissions = map[string]string{
-	"GET /api/v1/clusters/:cluster_id/ceph/status":                 "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds":                   "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/pools":                  "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/monitors":               "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/fs":                     "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/rules":                  "view:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/pools":                 "manage:ceph",
-	"DELETE /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":    "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/preflight": "view:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/in":       "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/out":      "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/start":    "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/stop":     "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/restart":  "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/metrics":                "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds/metrics":           "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/pools/metrics":          "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/status":                  "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds":                    "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pools":                   "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/monitors":                "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/fs":                      "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/rules":                   "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/pools":                  "manage:ceph",
+	"DELETE /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":     "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pools/:pool_name/status": "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/preflight":  "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/in":        "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/out":       "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/start":     "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/stop":      "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/restart":   "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/metrics":                 "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/metrics":            "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pools/metrics":           "view:ceph",
 }
 
 // declaredCephEndpoints returns every declaration whose path is under the

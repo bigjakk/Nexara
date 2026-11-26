@@ -1440,6 +1440,15 @@ type CephPool struct {
 	Type        string  `json:"type,omitempty"`
 	BytesUsed   int64   `json:"bytes_used"`
 	PercentUsed float64 `json:"percent_used"`
+	// The rest of lspools (pve-manager PVE/API2/Ceph/Pool.pm). The autoscaler's
+	// figures are null when Ceph has none, and the rule's name is absent when
+	// the rule is not in the CRUSH map. ApplicationMetadata is Ceph's map of
+	// application name to its metadata ({"rbd":{}}), kept as sent.
+	PGNumFinal          *FlexInt        `json:"pg_num_final,omitempty"`
+	CrushRuleName       string          `json:"crush_rule_name,omitempty"`
+	TargetSize          *FlexInt        `json:"target_size,omitempty"`
+	TargetSizeRatio     OptFloat        `json:"target_size_ratio"`
+	ApplicationMetadata json.RawMessage `json:"application_metadata,omitempty"`
 }
 
 // CephPoolCreateParams holds parameters for creating a new Ceph pool.
