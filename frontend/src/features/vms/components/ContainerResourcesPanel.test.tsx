@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { useQuery } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/test-utils";
 import { fill } from "@/test/user";
+import { makeStorage } from "@/test/storage.fixtures";
+import type { StorageResponse } from "@/types/api";
 import { ContainerResourcesPanel } from "./ContainerResourcesPanel";
 import { grantPermissions } from "@/test/permissions";
 
@@ -12,12 +14,14 @@ interface PanelState {
   saved: Record<string, unknown> | undefined;
   /** What the mutation reports the last Save failed with. */
   saveError: Error | null;
+  storage: StorageResponse[];
 }
 
 const state = vi.hoisted<PanelState>(() => ({
   config: {},
   saved: undefined,
   saveError: null,
+  storage: [],
 }));
 
 vi.mock("../api/vm-queries", async (importOriginal) => {
@@ -64,7 +68,7 @@ vi.mock("@/features/storage/api/storage-queries", async (importOriginal) => {
     await importOriginal<
       typeof import("@/features/storage/api/storage-queries")
     >();
-  return { ...actual, useClusterStorage: () => ({ data: [] }) };
+  return { ...actual, useClusterStorage: () => ({ data: state.storage }) };
 });
 
 const defaultProps = {
@@ -78,6 +82,7 @@ const defaultProps = {
 beforeEach(() => {
   grantPermissions("manage:container", "execute:container");
   state.saveError = null;
+  state.storage = [];
 });
 
 // A Viewer got every field, Add network interface, Resize and Save, each
@@ -96,7 +101,11 @@ it.each([
   renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
 
   expect(screen.getByRole("spinbutton", { name: "Cores" })).toBeDisabled();
-  for (const name of ["Add network interface", "Save changes"]) {
+  for (const name of [
+    "Add network interface",
+    "Add mount point",
+    "Save changes",
+  ]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
   // The root disk's options open to be read, without the resize.
@@ -177,6 +186,55 @@ describe("ContainerResourcesPanel mount points", () => {
     await user.click(within(dialog).getByRole("button", { name: "Remove" }));
     await user.click(screen.getByRole("button", { name: /save/i }));
     expect(state.saved?.["fields"]).toEqual({ delete: "mp0,mp1" });
+  });
+
+  // Proxmox's Add Mount Point: the first free ID, a store that takes container
+  // volumes (Move lists the same ones), 8 GiB and Backup ticked.
+  it("adds a mount point on a store for container volumes, as Proxmox's Add does", async () => {
+    state.storage = [
+      makeStorage({
+        storage: "store01",
+        content: "rootdir,images",
+        shared: true,
+      }),
+      makeStorage({
+        id: "s2",
+        storage: "store02",
+        content: "images",
+        shared: true,
+      }),
+    ];
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await user.click(screen.getByRole("button", { name: "Add mount point" }));
+    const storage = screen.getByRole("combobox", { name: "Storage" });
+    expect(
+      within(storage)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["store01"]);
+    fill(screen.getByRole("textbox", { name: "Path" }), "/data");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual({
+      mp0: "store01:8,mp=/data,backup=1",
+    });
+  });
+
+  // write_pct_config drops an unusedN whose volume a mount point now uses, so
+  // the Save's result no longer lists it.
+  it("attaches an unused volume, which then leaves the unused list", async () => {
+    state.config = { ...state.config, unused0: "store01:vm-9991-disk-2" };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await user.click(screen.getByRole("button", { name: "Attach" }));
+    fill(screen.getByRole("textbox", { name: "Path" }), "/data");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual({
+      mp0: "store01:vm-9991-disk-2,mp=/data,backup=1",
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("unused0")).toBeNull();
+    });
   });
 
   // Proxmox refuses any volume change under protection; only root@pam sets a
@@ -516,5 +574,40 @@ describe("ContainerResourcesPanel change tracking", () => {
     expect(
       screen.getByText("Save the other changes first, or undo them."),
     ).toBeVisible();
+  });
+
+  // MPEdit.js resets a quota box it disables, which drops a quota set some
+  // other way from the mount point its editor saves, and from no other.
+  it.each([
+    [
+      "drops the quota of an unprivileged container's mount point edited",
+      {
+        unprivileged: 1,
+        mp0: "store01:vm-9991-disk-1,mp=/data,quota=1,size=8G",
+      },
+      "Read-only",
+      { mp0: "store01:vm-9991-disk-1,mp=/data,size=8G,ro=1" },
+    ],
+    [
+      "leaves a ZFS root disk's quota alone on a Save that does not touch it",
+      { rootfs: "store02:subvol-9991-disk-0,quota=1,size=8G" },
+      "Cores",
+      { cores: "4" },
+    ],
+  ])("%s", async (_name, stored, change, want) => {
+    state.config = { ...state.config, ...stored };
+    state.storage = [
+      makeStorage({ storage: "store02", type: "zfspool", content: "rootdir" }),
+    ];
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    if (change === "Cores") {
+      fill(screen.getByRole("spinbutton", { name: "Cores" }), "4");
+    } else {
+      await user.click(screen.getByRole("button", { name: "Edit mp0" }));
+      await user.click(screen.getByRole("checkbox", { name: change }));
+    }
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual(want);
   });
 });

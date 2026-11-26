@@ -231,3 +231,52 @@ export function mountPointOffers(
       has(PVE_NODE_FEATURES.CT_MOUNT_KEEPATTRS) || stored.has("keepattrs"),
   };
 }
+
+/** mp0 to mp255: pve-container's $MAX_MOUNT_POINTS. */
+const MAX_MOUNT_POINTS = 256;
+
+/** The mpN keys `taken` leaves free, lowest first. */
+export function freeMountPointKeys(taken: ReadonlySet<string>): string[] {
+  const free: string[] = [];
+  for (let i = 0; i < MAX_MOUNT_POINTS; i++) {
+    const key = `mp${String(i)}`;
+    if (!taken.has(key)) free.push(key);
+  }
+  return free;
+}
+
+/**
+ * A mount point a Save adds: a new volume of `size` GiB on `storage`, or the
+ * volume an unusedN holds, attached again. Proxmox's Add Mount Point and
+ * Attach (lxc/MPEdit.js) start it with Backup ticked.
+ */
+export interface NewMount {
+  /** Its row's identity, while its mpN may change. */
+  id: number;
+  key: string;
+  from: { storage: string; size: string } | { unused: string; volume: string };
+  edit: MountPointEdit;
+}
+
+/** The volume `mount` names: a new one, "store01:8", or the unused one. */
+export function newMountBase(mount: NewMount): string {
+  return "storage" in mount.from
+    ? `${mount.from.storage}:${mount.from.size.trim()}`
+    : mount.from.volume;
+}
+
+/** What a Save sends for `mount`: "store01:8,mp=/data,backup=1", say. */
+export function newMountValue(mount: NewMount): string {
+  return buildMountPoint(mount.edit, newMountBase(mount));
+}
+
+/**
+ * Whether a new volume of `size` GiB is one Proxmox's Add Mount Point
+ * refuses: its Disk size takes 0.001 to 131072 (DiskStorageSelector.js), as
+ * a number $NEW_DISK_RE reads.
+ */
+export function newVolumeSizeRefused(size: string): boolean {
+  const text = size.trim();
+  const gib = Number(text);
+  return !/^\d+(\.\d+)?$/.test(text) || gib < 0.001 || gib > 131072;
+}

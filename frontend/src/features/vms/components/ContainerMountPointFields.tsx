@@ -23,8 +23,10 @@ import { fieldInputClass, fieldSelectClass } from "./hardware/field-classes";
 import {
   mountOptionsFor,
   mountPathProblem,
+  newVolumeSizeRefused,
   type MountPointEdit,
   type MountPointOffers,
+  type NewMount,
 } from "../lib/ct-mountpoint";
 
 /**
@@ -223,5 +225,110 @@ export function RemoveMountButton({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/**
+ * A mount point a Save adds, as Proxmox's Add Mount Point and Attach have it
+ * (lxc/MPEdit.js): its Mount Point ID, for a new volume the storage and the
+ * size, and the options.
+ */
+export function NewMountFields({
+  mount,
+  onChange,
+  keys,
+  storages,
+  offers,
+  quotaAllowed,
+}: {
+  mount: NewMount;
+  onChange: (mount: NewMount) => void;
+  /** The mpN keys it may take, its own among them. */
+  keys: string[];
+  /** The storages a new volume may go on. */
+  storages: string[];
+  offers: MountPointOffers;
+  quotaAllowed: boolean;
+}) {
+  const { t } = useTranslation("vms");
+  const { from } = mount;
+  const ids = [...keys].sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+  return (
+    <div className="space-y-3">
+      <FieldGrid>
+        <Field label={t("containerResourcesPanel.mountPointId")}>
+          <select
+            className={fieldSelectClass}
+            value={mount.key}
+            onChange={(e) => {
+              onChange({ ...mount, key: e.target.value });
+            }}
+          >
+            {ids.map((key) => (
+              <option key={key} value={key}>
+                {key}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {"storage" in from && (
+          <>
+            <Field label={t("containerResourcesPanel.storage")}>
+              <select
+                className={fieldSelectClass}
+                value={from.storage}
+                onChange={(e) => {
+                  onChange({
+                    ...mount,
+                    from: { ...from, storage: e.target.value },
+                  });
+                }}
+              >
+                {from.storage === "" && <option value="">—</option>}
+                {storages.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label={t("containerResourcesPanel.diskSizeGiB")}
+              note={
+                newVolumeSizeRefused(from.size) && (
+                  <p className="mt-1 text-[12.5px] text-destructive">
+                    {t("containerResourcesPanel.diskSizeRefused")}
+                  </p>
+                )
+              }
+            >
+              <Input
+                type="number"
+                min={0.001}
+                max={131072}
+                step="any"
+                value={from.size}
+                onChange={(e) => {
+                  onChange({
+                    ...mount,
+                    from: { ...from, size: e.target.value },
+                  });
+                }}
+                className={fieldInputClass}
+              />
+            </Field>
+          </>
+        )}
+      </FieldGrid>
+      <ContainerMountPointFields
+        deviceKey={mount.key}
+        edit={mount.edit}
+        onChange={(edit) => {
+          onChange({ ...mount, edit });
+        }}
+        offers={offers}
+        quotaAllowed={quotaAllowed}
+      />
+    </div>
   );
 }

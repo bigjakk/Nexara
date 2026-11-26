@@ -1,5 +1,6 @@
 import {
   use,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useState,
@@ -62,18 +63,25 @@ import {
 } from "../lib/vm-config-parsers";
 import {
   buildMountPoint,
+  freeMountPointKeys,
   isBackedUp,
   isNewVolume,
   mountPathProblem,
   mountPointOffers,
+  newMountBase,
+  newMountValue,
+  newVolumeSizeRefused,
   parseMountPoint,
   readMountPointEdit,
   type CTMountPoint,
   type MountPointEdit,
   type MountPointOffers,
+  type NewMount,
 } from "../lib/ct-mountpoint";
+import { filterStorageByContent } from "../lib/storage-filter";
 import {
   ContainerMountPointFields,
+  NewMountFields,
   RemoveMountButton,
 } from "./ContainerMountPointFields";
 import { parseCTNet, buildCTNet, emptyCTNet } from "../lib/ct-net";
@@ -145,7 +153,18 @@ function applyConfigWrite(
   for (const [key, value] of Object.entries(fields)) {
     if (key !== "delete" && key !== "digest") next[key] = value;
   }
-  return next;
+  // As Proxmox does on every write (write_pct_config): an unusedN whose
+  // volume a mount point now uses, as an Attach makes it, is dropped.
+  const mounted = new Set(
+    Object.entries(next)
+      .filter(([key]) => key === "rootfs" || MP_KEY_RE.test(key))
+      .map(([, value]) => parseMountPoint(str(value)).volume),
+  );
+  return Object.fromEntries(
+    Object.entries(next).filter(
+      ([key, value]) => !(UNUSED_KEY_RE.test(key) && mounted.has(str(value))),
+    ),
+  );
 }
 
 // Proxmox's refusal of a write whose digest no longer matches the file
@@ -1076,21 +1095,16 @@ function ContainerResourcesPanelBody({
   const { data: bridges } = useNodeBridges(clusterId, nodeName);
   const { data: storageList } = useClusterStorage(clusterId);
   const { data: nodes } = useClusterNodes(clusterId);
-  const storageOptions = useMemo(() => {
-    if (!storageList) return [];
-    const seen = new Set<string>();
-    return storageList
-      .filter((s) => {
-        if (!s.enabled || !s.active) return false;
-        if (!s.content.includes("rootdir") && !s.content.includes("images"))
-          return false;
-        if (seen.has(s.storage)) return false;
-        seen.add(s.storage);
-        return true;
-      })
-      .map((s) => s.storage)
-      .sort();
-  }, [storageList]);
+  // Where a container volume may go, for Move and Add mount point: a store
+  // with rootdir content this node can use. Proxmox refuses one without it
+  // ("does not allow content type 'rootdir'").
+  const storageOptions = useMemo(
+    () =>
+      filterStorageByContent(storageList, "rootdir", nodes, nodeName).map(
+        (s) => s.storage,
+      ),
+    [storageList, nodes, nodeName],
+  );
   const bridgeList = useMemo(
     () => (bridges ?? []).map((b) => b.iface).sort(),
     [bridges],
@@ -1144,6 +1158,9 @@ function ContainerResourcesPanelBody({
     new Map(),
   );
   const [detachMounts, setDetachMounts] = useState<Set<string>>(new Set());
+  // Mount points a Save adds: new volumes, and unused volumes attached.
+  const [newMounts, setNewMounts] = useState<NewMount[]>([]);
+  const newMountId = useRef(0);
 
   // A Save that would delete them, waiting on its confirmation: whether that
   // is open, the volumes it lists, whether it is asking again because they
@@ -1265,6 +1282,7 @@ function ContainerResourcesPanelBody({
     }
     setMountEdits(mountMap);
     setDetachMounts(new Set());
+    setNewMounts([]);
 
     // Build original field snapshot
     const orig: Record<string, string> = {};
@@ -1290,6 +1308,30 @@ function ContainerResourcesPanelBody({
     }
     setOrigFields(orig);
   }, [config, confirmation.open]);
+
+  // Where Proxmox's editor turns quota off (MPEdit.js): on ZFS, in an
+  // unprivileged container and on a bind mount. The box resets there and is
+  // not sent, so the mount point that editor saves loses a quota set some
+  // other way. Only that one: one a Save leaves alone keeps what is stored.
+  const quotaOff = useCallback(
+    (volume: string) => {
+      const type =
+        storageList?.find((s) => s.storage === volume.split(":")[0])?.type ??
+        "";
+      return (
+        num(config?.["unprivileged"]) === 1 ||
+        parseMountPoint(volume).type === "bind" ||
+        type === "zfs" ||
+        type === "zfspool"
+      );
+    },
+    [config, storageList],
+  );
+  const withQuotaReset = useCallback(
+    (edit: MountPointEdit, volume: string): MountPointEdit =>
+      edit.quota && quotaOff(volume) ? { ...edit, quota: false } : edit,
+    [quotaOff],
+  );
 
   // Build current fields for diff
   const currentFields = useMemo(() => {
@@ -1325,8 +1367,17 @@ function ContainerResourcesPanelBody({
     // string, and an edit changes only the keys its fields set.
     for (const [key, edit] of mountEdits) {
       if (!detachMounts.has(key)) {
-        f[key] = buildMountPoint(edit, origFields[key] ?? "");
+        const base = origFields[key] ?? "";
+        const volume = parseMountPoint(base).volume;
+        f[key] =
+          buildMountPoint(edit, base) === base
+            ? base
+            : buildMountPoint(withQuotaReset(edit, volume), base);
       }
+    }
+    for (const mount of newMounts) {
+      const edit = withQuotaReset(mount.edit, newMountBase(mount));
+      f[mount.key] = newMountValue({ ...mount, edit });
     }
     return f;
   }, [
@@ -1351,6 +1402,8 @@ function ContainerResourcesPanelBody({
     deleteNics,
     mountEdits,
     detachMounts,
+    newMounts,
+    withQuotaReset,
   ]);
 
   // Detect changes
@@ -1381,12 +1434,19 @@ function ContainerResourcesPanelBody({
   const hasChanges = Object.keys(changedFields).length > 0;
   // Proxmox can neither take an empty memory nor delete it.
   const memoryMissing = memory === "";
-  // A mount point the Save writes with a path Proxmox would refuse.
-  const mountHeld = Object.entries(changedFields).some(
-    ([key, value]) =>
-      MP_KEY_RE.test(key) &&
-      mountPathProblem(readMountPointEdit(value).path) !== null,
-  );
+  // A mount point the Save writes with a path Proxmox would refuse, or a
+  // new volume with no storage or a size its Add refuses.
+  const mountHeld =
+    Object.entries(changedFields).some(
+      ([key, value]) =>
+        MP_KEY_RE.test(key) &&
+        mountPathProblem(readMountPointEdit(value).path) !== null,
+    ) ||
+    newMounts.some(
+      ({ from }) =>
+        "storage" in from &&
+        (from.storage === "" || newVolumeSizeRefused(from.size)),
+    );
   const saveHeld = memoryMissing || mountHeld;
   const isRunning = ctStatus.toLowerCase() === "running";
 
@@ -1649,30 +1709,53 @@ function ContainerResourcesPanelBody({
   const volumesLocked = num(config["protection"]) === 1;
   const nodeVersion =
     nodes?.find((n) => n.name === nodeName)?.pve_version ?? "";
+  // MPEdit.js: no quota on ZFS, in an unprivileged container or on a bind
+  // mount.
+  const quotaAllowed = (volume: string) => {
+    return !quotaOff(volume);
+  };
   /** The staged Edit fields of `key`, and what its row needs to show them. */
   const mountState = (key: string): MountRowState => {
     const base = origFields[key] ?? str(config[key]);
-    const edit = mountEdits.get(key) ?? readMountPointEdit(base);
-    const mp = parseMountPoint(base);
-    const storageType =
-      storageList?.find((s) => s.storage === mp.volume.split(":")[0])?.type ??
-      "";
+    const stored = mountEdits.get(key) ?? readMountPointEdit(base);
+    // The quota reset follows an edit of this mount point, as quotaOff says.
+    const edited = buildMountPoint(stored, base) !== base;
+    const edit = edited
+      ? withQuotaReset(stored, parseMountPoint(base).volume)
+      : stored;
     return {
       edit,
       onChange: (next) => {
         setMountEdits((prev) => new Map(prev).set(key, next));
       },
-      edited: buildMountPoint(edit, base) !== base,
+      edited,
       offers: mountPointOffers(nodeVersion, base),
-      // MPEdit.js: no quota on ZFS, in an unprivileged container or on a
-      // bind mount.
-      quotaAllowed:
-        !unprivileged &&
-        mp.type !== "bind" &&
-        storageType !== "zfs" &&
-        storageType !== "zfspool",
+      quotaAllowed: quotaAllowed(parseMountPoint(base).volume),
       locked: volumesLocked,
     };
+  };
+  // The mpN keys a new mount point may take: none the config or another new
+  // one holds, nor one staged to come off, which is still in the config.
+  const freeMountKeys = freeMountPointKeys(
+    new Set([
+      ...Object.keys(config).filter((key) => MP_KEY_RE.test(key)),
+      ...newMounts.map((m) => m.key),
+    ]),
+  );
+  const addMount = (from: NewMount["from"]) => {
+    const key = freeMountKeys[0];
+    if (key === undefined) return;
+    newMountId.current += 1;
+    const mount: NewMount = {
+      id: newMountId.current,
+      key,
+      from,
+      edit: { ...readMountPointEdit(""), backup: true },
+    };
+    setNewMounts((prev) => [...prev, mount]);
+  };
+  const setNewMount = (mount: NewMount) => {
+    setNewMounts((prev) => prev.map((m) => (m.id === mount.id ? mount : m)));
   };
 
   function toggleRow(key: string) {
@@ -1941,6 +2024,22 @@ function ContainerResourcesPanelBody({
           <Panel
             flush
             title={t("containerResourcesPanel.volumes")}
+            actions={
+              readOnly ? undefined : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5"
+                  disabled={volumesLocked || freeMountKeys.length === 0}
+                  onClick={() => {
+                    addMount({ storage: storageOptions[0] ?? "", size: "8" });
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />{" "}
+                  {t("containerResourcesPanel.addMountPoint")}
+                </Button>
+              )
+            }
             aside={
               unusedVolumes.length > 0
                 ? t("containerResourcesPanel.volumesMountedUnused", {
@@ -1985,8 +2084,79 @@ function ContainerResourcesPanelBody({
                   running={isRunning}
                 />
               ))}
-              {unusedVolumes.map(({ key, volume }) =>
-                deleteVolumes.has(key) ? (
+              {newMounts.map((mount) => (
+                <DeviceRow
+                  key={`new-${String(mount.id)}`}
+                  name={mount.key}
+                  icon={FolderOpen}
+                  title={t("containerResourcesPanel.mountPoint")}
+                  marker={
+                    <PendingBadge>
+                      {t("containerResourcesPanel.addedOnSave")}
+                    </PendingBadge>
+                  }
+                  summary={
+                    "volume" in mount.from ? (
+                      <span className="break-all font-mono">
+                        {mount.from.volume}
+                      </span>
+                    ) : undefined
+                  }
+                  actions={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2"
+                      onClick={() => {
+                        setNewMounts((prev) =>
+                          prev.filter((m) => m.id !== mount.id),
+                        );
+                      }}
+                    >
+                      {t("containerResourcesPanel.cancel")}
+                    </Button>
+                  }
+                  editor={
+                    <NewMountFields
+                      mount={{
+                        ...mount,
+                        edit: withQuotaReset(mount.edit, newMountBase(mount)),
+                      }}
+                      onChange={setNewMount}
+                      keys={[mount.key, ...freeMountKeys]}
+                      storages={storageOptions}
+                      offers={mountPointOffers(nodeVersion, "")}
+                      quotaAllowed={quotaAllowed(
+                        "volume" in mount.from
+                          ? mount.from.volume
+                          : `${mount.from.storage}:`,
+                      )}
+                    />
+                  }
+                />
+              ))}
+              {unusedVolumes.map(({ key, volume }) => {
+                const attaching = newMounts.find(
+                  ({ from }) => "unused" in from && from.unused === key,
+                );
+                return attaching ? (
+                  <DeviceRow
+                    key={key}
+                    name={key}
+                    icon={HardDrive}
+                    title={t("containerResourcesPanel.detachedVolume")}
+                    marker={
+                      <PendingBadge>
+                        {t("containerResourcesPanel.attachedAsKey", {
+                          key: attaching.key,
+                        })}
+                      </PendingBadge>
+                    }
+                    summary={
+                      <span className="break-all font-mono">{volume}</span>
+                    }
+                  />
+                ) : deleteVolumes.has(key) ? (
                   <DeviceRow
                     key={key}
                     name={key}
@@ -2033,25 +2203,38 @@ function ContainerResourcesPanelBody({
                       <span className="break-all font-mono">{volume}</span>
                     }
                     actions={
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                        disabled={volumesLocked}
-                        onClick={() => {
-                          setDeleteVolumes((prev) => new Set(prev).add(key));
-                        }}
-                        title={t("containerResourcesPanel.removeVolume")}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                        <span className="sr-only">
-                          {t("containerResourcesPanel.remove")}
-                        </span>
-                      </Button>
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2"
+                          disabled={volumesLocked || freeMountKeys.length === 0}
+                          onClick={() => {
+                            addMount({ unused: key, volume });
+                          }}
+                        >
+                          {t("containerResourcesPanel.attach")}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                          disabled={volumesLocked}
+                          onClick={() => {
+                            setDeleteVolumes((prev) => new Set(prev).add(key));
+                          }}
+                          title={t("containerResourcesPanel.removeVolume")}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          <span className="sr-only">
+                            {t("containerResourcesPanel.remove")}
+                          </span>
+                        </Button>
+                      </>
                     }
                   />
-                ),
-              )}
+                );
+              })}
             </DeviceList>
             {unusedVolumes.length > 0 && (
               <p className="border-t px-[18px] pt-2.5 text-[12.5px] text-muted-foreground">
