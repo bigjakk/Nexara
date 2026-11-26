@@ -69,7 +69,8 @@ func (q *fakeQueries) UpsertPVEBackupListing(_ context.Context, arg db.UpsertPVE
 	key := [2]string{arg.Storage, arg.Node}
 	old, seen := q.listings[key]
 	l := db.PveBackupListing{ClusterID: arg.ClusterID, Storage: arg.Storage, Node: arg.Node, StorageType: arg.StorageType,
-		State: arg.State, Visibility: arg.Visibility, ReadNode: arg.ReadNode, Error: arg.Error, CheckedAt: time.Now(), ListedAt: old.ListedAt}
+		Datastore: arg.Datastore, Namespace: arg.Namespace, State: arg.State, Visibility: arg.Visibility,
+		ReadNode: arg.ReadNode, Error: arg.Error, CheckedAt: time.Now(), ListedAt: old.ListedAt}
 	if seen && arg.KeepVisibility {
 		l.Visibility = old.Visibility
 	}
@@ -290,9 +291,13 @@ func TestPlanBackupListings(t *testing.T) {
 		{"PBS tied to a server Nexara holds no snapshots of that datastore from",
 			proxmox.StorageConfig{Storage: "pbs-main", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore02"}, nil,
 			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore02", ReadNode: "pve-01"}}},
-		{"PBS in a namespace Nexara's sync does not read",
+		// A pbs storage reads exactly its own namespace.
+		{"PBS in a namespace Nexara holds snapshots of",
+			proxmox.StorageConfig{Storage: "pbs-main", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore01", Namespace: "ns01"}, nil,
+			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", Namespace: "ns01", RegisteredPBS: true}}},
+		{"PBS in a namespace Nexara holds no snapshots of",
 			proxmox.StorageConfig{Storage: "pbs-main", Type: "pbs", Content: "backup", Server: "pbs01.example.com", Datastore: "datastore01", Namespace: "tenant"}, nil,
-			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", ReadNode: "pve-01"}}},
+			[]plannedListing{{Storage: "pbs-main", Type: "pbs", Datastore: "datastore01", Namespace: "tenant", ReadNode: "pve-01"}}},
 		{"no backups in its content",
 			proxmox.StorageConfig{Storage: "store03", Type: "nfs", Content: "iso,images"}, nil, nil},
 	}
@@ -300,7 +305,8 @@ func TestPlanBackupListings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			got := planBackupListings(listingInput{Configs: []proxmox.StorageConfig{tt.cfg}, Nodes: nodes, Pools: tt.pools,
-				PBSServers: []db.PbsServer{registered}, PBSDatastores: map[uuid.UUID]map[string]bool{registered.ID: {"datastore01": true}}})
+				PBSServers: []db.PbsServer{registered}, PBSDatastores: map[uuid.UUID]map[pbsPlace]bool{
+					registered.ID: {{"datastore01", ""}: true, {"datastore01", "ns01"}: true}}})
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("plan = %+v\nwant %+v", got, tt.want)
 			}
@@ -412,6 +418,21 @@ func TestSyncCluster_ListingIsTheInventory(t *testing.T) {
 	}
 	if n := pub.changes.Load(); n != 2 {
 		t.Errorf("a quiet pass published a change (%d events)", n)
+	}
+}
+
+// A pbs storage's listing records the datastore and the namespace it reads,
+// which backup coverage matches its server's snapshots by.
+func TestSyncCluster_APBSListingRecordsItsNamespace(t *testing.T) {
+	t.Parallel()
+	q, c := newFakeQueries(), newStubClient()
+	c.configs = []proxmox.StorageConfig{{Storage: "store01", Type: "pbs", Content: "backup",
+		Datastore: "datastore01", Namespace: "ns01"}}
+	if _, err := newInventory(q, &recordingPublisher{}).SyncCluster(context.Background(), c, uuid.New()); err != nil {
+		t.Fatalf("pass: %v", err)
+	}
+	if l := q.listings[[2]string{"store01", ""}]; l.Datastore != "datastore01" || l.Namespace != "ns01" {
+		t.Errorf("listing = %+v, want datastore01 in ns01", l)
 	}
 }
 

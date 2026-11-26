@@ -326,18 +326,18 @@ func (q *Queries) ListGuestBackupRuns(ctx context.Context, arg ListGuestBackupRu
 }
 
 const listPBSSnapshotDatastores = `-- name: ListPBSSnapshotDatastores :many
-SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots WHERE ns = ''
+SELECT DISTINCT pbs_server_id, datastore, ns FROM pbs_snapshots
 `
 
 type ListPBSSnapshotDatastoresRow struct {
 	PbsServerID uuid.UUID `json:"pbs_server_id"`
 	Datastore   string    `json:"datastore"`
+	Ns          string    `json:"ns"`
 }
 
-// ListPBSSnapshotDatastores is every datastore Nexara holds PBS snapshots of,
-// per registered server: the collector leaves a pbs storage to pbs_snapshots
-// only when its datastore is among them. Root-namespace snapshots only, the
-// one namespace a storage it leaves there reads.
+// ListPBSSnapshotDatastores is every datastore and namespace Nexara holds PBS
+// snapshots of, per registered server: the collector leaves a pbs storage to
+// pbs_snapshots only when its datastore and namespace are among them.
 func (q *Queries) ListPBSSnapshotDatastores(ctx context.Context) ([]ListPBSSnapshotDatastoresRow, error) {
 	rows, err := q.db.Query(ctx, listPBSSnapshotDatastores)
 	if err != nil {
@@ -347,7 +347,7 @@ func (q *Queries) ListPBSSnapshotDatastores(ctx context.Context) ([]ListPBSSnaps
 	items := []ListPBSSnapshotDatastoresRow{}
 	for rows.Next() {
 		var i ListPBSSnapshotDatastoresRow
-		if err := rows.Scan(&i.PbsServerID, &i.Datastore); err != nil {
+		if err := rows.Scan(&i.PbsServerID, &i.Datastore, &i.Ns); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -717,15 +717,16 @@ func (q *Queries) UpsertPVEBackupArchives(ctx context.Context, arg UpsertPVEBack
 }
 
 const upsertPVEBackupListing = `-- name: UpsertPVEBackupListing :exec
-INSERT INTO pve_backup_listings (cluster_id, storage, node, storage_type, datastore, state, visibility, read_node,
-                                 error, listed_at, checked_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        CASE WHEN $6::text = 'listed' THEN now() END, now())
+INSERT INTO pve_backup_listings (cluster_id, storage, node, storage_type, datastore, namespace, state, visibility,
+                                 read_node, error, listed_at, checked_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+        CASE WHEN $7::text = 'listed' THEN now() END, now())
 ON CONFLICT (cluster_id, storage, node) DO UPDATE SET
     storage_type = EXCLUDED.storage_type,
     datastore = EXCLUDED.datastore,
+    namespace = EXCLUDED.namespace,
     state = EXCLUDED.state,
-    visibility = CASE WHEN $10::boolean THEN pve_backup_listings.visibility
+    visibility = CASE WHEN $11::boolean THEN pve_backup_listings.visibility
                       ELSE EXCLUDED.visibility END,
     read_node = EXCLUDED.read_node,
     error = EXCLUDED.error,
@@ -739,6 +740,7 @@ type UpsertPVEBackupListingParams struct {
 	Node           string    `json:"node"`
 	StorageType    string    `json:"storage_type"`
 	Datastore      string    `json:"datastore"`
+	Namespace      string    `json:"namespace"`
 	State          string    `json:"state"`
 	Visibility     string    `json:"visibility"`
 	ReadNode       string    `json:"read_node"`
@@ -749,7 +751,8 @@ type UpsertPVEBackupListingParams struct {
 // UpsertPVEBackupListing records one listing's outcome. listed_at moves only
 // on a successful listing, so an unreadable storage keeps the time of the
 // list its archives come from. keep_visibility leaves the stored visibility as
-// it was, for a pass that could not read the token's permissions.
+// it was, for a pass that could not read the token's permissions. namespace is
+// a pbs storage's (migrations/000165), the one namespace it reads.
 func (q *Queries) UpsertPVEBackupListing(ctx context.Context, arg UpsertPVEBackupListingParams) error {
 	_, err := q.db.Exec(ctx, upsertPVEBackupListing,
 		arg.ClusterID,
@@ -757,6 +760,7 @@ func (q *Queries) UpsertPVEBackupListing(ctx context.Context, arg UpsertPVEBacku
 		arg.Node,
 		arg.StorageType,
 		arg.Datastore,
+		arg.Namespace,
 		arg.State,
 		arg.Visibility,
 		arg.ReadNode,

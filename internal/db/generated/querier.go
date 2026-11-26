@@ -2530,10 +2530,9 @@ type Querier interface {
 	ListOpenUpsEventsByServer(ctx context.Context, serverID uuid.UUID) ([]UpsEvent, error)
 	ListPBSServers(ctx context.Context) ([]PbsServer, error)
 	ListPBSServersByCluster(ctx context.Context, clusterID pgtype.UUID) ([]PbsServer, error)
-	// ListPBSSnapshotDatastores is every datastore Nexara holds PBS snapshots of,
-	// per registered server: the collector leaves a pbs storage to pbs_snapshots
-	// only when its datastore is among them. Root-namespace snapshots only, the
-	// one namespace a storage it leaves there reads.
+	// ListPBSSnapshotDatastores is every datastore and namespace Nexara holds PBS
+	// snapshots of, per registered server: the collector leaves a pbs storage to
+	// pbs_snapshots only when its datastore and namespace are among them.
 	ListPBSSnapshotDatastores(ctx context.Context) ([]ListPBSSnapshotDatastoresRow, error)
 	ListPBSSnapshotsByBackupID(ctx context.Context, backupID string) ([]PbsSnapshot, error)
 	ListPBSSnapshotsByDatastore(ctx context.Context, arg ListPBSSnapshotsByDatastoreParams) ([]PbsSnapshot, error)
@@ -3840,7 +3839,8 @@ type Querier interface {
 	// UpsertPVEBackupListing records one listing's outcome. listed_at moves only
 	// on a successful listing, so an unreadable storage keeps the time of the
 	// list its archives come from. keep_visibility leaves the stored visibility as
-	// it was, for a pass that could not read the token's permissions.
+	// it was, for a pass that could not read the token's permissions. namespace is
+	// a pbs storage's (migrations/000165), the one namespace it reads.
 	UpsertPVEBackupListing(ctx context.Context, arg UpsertPVEBackupListingParams) error
 	// Storage-replication job status: configuration from /cluster/replication, run state
 	// (fail_count, error) from each node's /nodes/{node}/replication, so failing jobs can surface in the health indicator.

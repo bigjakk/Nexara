@@ -37,6 +37,7 @@ import {
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { PBSEncryptionField } from "./PBSEncryptionField";
 import { PBSDatastoreField, PBSServerSource } from "./PBSServerSource";
+import { PBSNamespaceSelect } from "@/features/backup/components/PBSNamespaceSelect";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { StorageType, StorageContentType } from "../types/storage";
 import {
@@ -512,9 +513,15 @@ export function AddStorageDialog({
               <PBSServerSource
                 value={pbsSource}
                 onChange={(next) => {
-                  // A datastore picked for one server is not another's.
+                  // A datastore picked for one server is not another's,
+                  // nor its namespace.
                   if (next?.server.id !== pbsSource?.server.id) {
                     handleParamChange("datastore", "");
+                    setParams((prev) =>
+                      Object.fromEntries(
+                        Object.entries(prev).filter(([k]) => k !== "namespace"),
+                      ),
+                    );
                   }
                   setPbsSource(next);
                 }}
@@ -539,6 +546,18 @@ export function AddStorageDialog({
                       id={`field-${field.key}`}
                       serverId={source.server.id}
                       value={datastore}
+                      onChange={(v) => {
+                        handleParamChange(field.key, v);
+                      }}
+                    />
+                  ) : source !== null && field.key === "namespace" ? (
+                    // The picked datastore's namespaces, read from the server;
+                    // typed when they cannot be, as Proxmox's field always is.
+                    <PBSNamespaceSelect
+                      id={`field-${field.key}`}
+                      pbsId={source.server.id}
+                      store={datastore}
+                      value={params[field.key] ?? ""}
                       onChange={(v) => {
                         handleParamChange(field.key, v);
                       }}

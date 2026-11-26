@@ -604,10 +604,9 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
     {
       key: "namespace",
       label: "Namespace",
+      // PVE's own field is free text, empty for the root (PBSEdit.js).
       placeholder: "Root namespace",
-      // restoreStorage refuses a storage with one, and Nexara lists only a
-      // datastore's root namespace.
-      help: "Nexara reads only a datastore's root namespace, so backups written to a namespace don't show in Backup, coverage or restore.",
+      help: "Backups go to this namespace of the datastore.",
     },
     {
       key: "username",

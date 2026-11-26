@@ -85,15 +85,17 @@ WHERE l.cluster_id = @cluster_id
 -- UpsertPVEBackupListing records one listing's outcome. listed_at moves only
 -- on a successful listing, so an unreadable storage keeps the time of the
 -- list its archives come from. keep_visibility leaves the stored visibility as
--- it was, for a pass that could not read the token's permissions.
+-- it was, for a pass that could not read the token's permissions. namespace is
+-- a pbs storage's (migrations/000165), the one namespace it reads.
 -- name: UpsertPVEBackupListing :exec
-INSERT INTO pve_backup_listings (cluster_id, storage, node, storage_type, datastore, state, visibility, read_node,
-                                 error, listed_at, checked_at)
-VALUES (@cluster_id, @storage, @node, @storage_type, @datastore, @state, @visibility, @read_node, @error,
+INSERT INTO pve_backup_listings (cluster_id, storage, node, storage_type, datastore, namespace, state, visibility,
+                                 read_node, error, listed_at, checked_at)
+VALUES (@cluster_id, @storage, @node, @storage_type, @datastore, @namespace, @state, @visibility, @read_node, @error,
         CASE WHEN @state::text = 'listed' THEN now() END, now())
 ON CONFLICT (cluster_id, storage, node) DO UPDATE SET
     storage_type = EXCLUDED.storage_type,
     datastore = EXCLUDED.datastore,
+    namespace = EXCLUDED.namespace,
     state = EXCLUDED.state,
     visibility = CASE WHEN @keep_visibility::boolean THEN pve_backup_listings.visibility
                       ELSE EXCLUDED.visibility END,
@@ -171,12 +173,11 @@ WHERE a.cluster_id = $1 AND a.vmid IS NOT NULL
 GROUP BY a.vmid
 ORDER BY a.vmid;
 
--- ListPBSSnapshotDatastores is every datastore Nexara holds PBS snapshots of,
--- per registered server: the collector leaves a pbs storage to pbs_snapshots
--- only when its datastore is among them. Root-namespace snapshots only, the
--- one namespace a storage it leaves there reads.
+-- ListPBSSnapshotDatastores is every datastore and namespace Nexara holds PBS
+-- snapshots of, per registered server: the collector leaves a pbs storage to
+-- pbs_snapshots only when its datastore and namespace are among them.
 -- name: ListPBSSnapshotDatastores :many
-SELECT DISTINCT pbs_server_id, datastore FROM pbs_snapshots WHERE ns = '';
+SELECT DISTINCT pbs_server_id, datastore, ns FROM pbs_snapshots;
 
 -- ListGuestBackupRuns is each guest's newest backup runs that ended, newest
 -- first, at most 10 a guest and none older than @since. A run is a vzdump task

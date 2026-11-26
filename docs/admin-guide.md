@@ -1027,9 +1027,11 @@ ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
   guest with backups already on that datastore under another owner fails its next backup
   with `backup owner check failed` until its group is given to the storage's token (see
   [Managing Datastores](#managing-datastores)). **Port** is needed only for a PBS that does not
-  listen on 8007, and Nexara reads only a datastore's root namespace, so backups
-  written to a **Namespace** do not show in Backup, coverage or restore. Until you type
-  an ID, it follows the datastore: coverage ties a PBS storage to its datastore by ID.
+  listen on 8007. **Namespace** sends the backups to that namespace of the datastore
+  (empty for its root), and the storage reads that namespace alone: a restore of a snapshot
+  in it goes through this storage. With a registered server picked, it offers the datastore's
+  namespaces, and is typed when Nexara cannot list them. Until you type an ID, it follows the datastore: coverage
+  ties a PBS storage to its datastore by ID.
 
 **Edit**, on a store's page, cannot change the ID, the Type or the settings that identify the backend
 (path, server, export, share, volume group, base volume, thin pool, ZFS pool, datastore, iSCSI portal and
@@ -1350,7 +1352,7 @@ The Backup page's top tabs are **Proxmox Backup Server**, **Veeam** and **Covera
 - **Tasks** — the PBS server's own task log, so a stuck garbage collection or verify is visible without leaving Nexara. PBS filters and pages it, as in its own Tasks view: pick a **Since** and **Until** day, a datastore, a task type, a user, a result (OK, Unknown, Warnings, Errors) or **Running**, and step through 50 tasks at a time with the arrows. A result PBS reports as unknown reads as Unknown, not as a failure. PBS shows a token only its own tasks and the jobs it may run unless it holds `Sys.Audit` on `/system/tasks`, so a thin list can mean the token lacks it. A task's expanded log shows its last 5,000 lines when it is longer, and says how many there are, so the final result line is never cut off. A running task offers **Stop** in its expanded row to holders of `manage:backup`, after a confirmation; PBS lets Nexara's token stop only the tasks it started unless it holds `Sys.Modify` on `/system/tasks`, and the stop is in the audit log
 - **Coverage**, at the top level — the one that matters at review time. A strip of four figures counts **Backup targets**, **Protected** (backed up in the last 24 hours), **Stale** (longer ago) and **No backup**, over a searchable per-guest table showing how long ago each guest was last backed up; click a figure to list only those guests, and click it again to list them all. A guest that has never been backed up reads "Never"
 
-  Coverage spans **both providers**: freshness is taken from the newest restore point either PBS or Veeam holds, so a guest protected only by Veeam is no longer reported as unprotected. PBS counts only through a `pbs` storage in the cluster **whose ID is the same as the datastore's name**; a storage with another ID leaves its guests reading **No backup**. Each row also carries an **eligibility** verdict — Veeam's own worker appliances and the VBR server are not backup targets, and counting them as unprotected is how a coverage view teaches operators to ignore it. LXC containers are reported as backup targets but not Veeam-capable, since Veeam cannot back them up and PBS can.
+  Coverage spans **both providers**: freshness is taken from the newest restore point either PBS or Veeam holds, so a guest protected only by Veeam is no longer reported as unprotected. PBS counts only through a `pbs` storage in the cluster **whose ID is the same as the datastore's name**; a storage with another ID leaves its guests reading **No backup**. A storage set to a **Namespace** counts the snapshots of that namespace alone: the same VMID in another namespace of the datastore may be another cluster's guest. Its backups count as **PBS** once Nexara reads its server's snapshots there, and as **Proxmox VE** until then. Each row also carries an **eligibility** verdict — Veeam's own worker appliances and the VBR server are not backup targets, and counting them as unprotected is how a coverage view teaches operators to ignore it. LXC containers are reported as backup targets but not Veeam-capable, since Veeam cannot back them up and PBS can.
 
   A viewer holding `view:backup` but not `view:veeam` sees exactly the report that existed before Veeam support: no restore-point data and no eligibility refinement, rather than a partial answer
 

@@ -199,9 +199,10 @@ var sharedBackupStorageTypes = map[string]bool{
 // cluster (Node ""), a local one once per node.
 type plannedListing struct {
 	Storage, Node, Type string
-	// Datastore is a pbs storage's datastore on its server, which backup
+	// Datastore and Namespace are a pbs storage's datastore on its server and
+	// the one namespace of it the storage reads ("" the root), which backup
 	// coverage matches a registered one's PBS snapshots by; empty otherwise.
-	Datastore string
+	Datastore, Namespace string
 	// ReadNode is the node the listing is read through.
 	ReadNode string
 	// RegisteredPBS marks a pbs storage whose snapshots come from the PBS
@@ -214,15 +215,19 @@ type plannedListing struct {
 
 // listingInput is what planBackupListings decides from: the cluster's storage
 // configuration, its nodes and storage pools as the collector last read them,
-// the PBS servers registered in Nexara, and the datastores each of those has
-// snapshots in pbs_snapshots of.
+// the PBS servers registered in Nexara, and the datastores and namespaces each
+// of those has snapshots in pbs_snapshots of.
 type listingInput struct {
 	Configs       []proxmox.StorageConfig
 	Nodes         []db.Node
 	Pools         []db.StoragePool
 	PBSServers    []db.PbsServer
-	PBSDatastores map[uuid.UUID]map[string]bool
+	PBSDatastores map[uuid.UUID]map[pbsPlace]bool
 }
+
+// pbsPlace is a PBS datastore and one namespace of it ("" the root): a pbs
+// storage reads exactly one (pve-storage PBSPlugin).
+type pbsPlace struct{ Datastore, NS string }
 
 // planBackupListings decides which listings a pass makes and through which
 // node. Every storage whose content includes backups is in the plan, whether
@@ -283,21 +288,24 @@ func planBackupListings(in listingInput) []plannedListing {
 			disabled = "The storage is disabled in Proxmox"
 		}
 
-		datastore := ""
+		datastore, namespace := "", ""
 		if cfg.Type == "pbs" {
-			datastore = cfg.Datastore
+			datastore, namespace = cfg.Datastore, cfg.Namespace
 		}
 		// Left to pbs_snapshots only when Nexara holds that server's snapshots
-		// of that datastore: its own root-namespace sync is what fills it, and
-		// a datastore its token may not list would otherwise be counted nowhere.
-		if cfg.Type == "pbs" && cfg.Namespace == "" {
-			if srv, ok := pbstie.TiedServer(pbstie.StorageOf(cfg), in.PBSServers); ok && in.PBSDatastores[srv.ID][cfg.Datastore] {
-				plan = append(plan, plannedListing{Storage: cfg.Storage, Type: cfg.Type, Datastore: datastore, RegisteredPBS: true})
+		// of that datastore and namespace: its own sync is what fills it, and
+		// one its token may not list would otherwise be counted nowhere.
+		if cfg.Type == "pbs" {
+			if srv, ok := pbstie.TiedServer(pbstie.StorageOf(cfg), in.PBSServers); ok &&
+				in.PBSDatastores[srv.ID][pbsPlace{cfg.Datastore, cfg.Namespace}] {
+				plan = append(plan, plannedListing{Storage: cfg.Storage, Type: cfg.Type, Datastore: datastore,
+					Namespace: namespace, RegisteredPBS: true})
 				continue
 			}
 		}
 		if shared {
-			l := plannedListing{Storage: cfg.Storage, Type: cfg.Type, Datastore: datastore, Unreadable: disabled}
+			l := plannedListing{Storage: cfg.Storage, Type: cfg.Type, Datastore: datastore, Namespace: namespace,
+				Unreadable: disabled}
 			if l.Unreadable == "" {
 				l.ReadNode = pickReadNode(allowed, status, facts.active)
 				if l.ReadNode == "" {
@@ -308,7 +316,8 @@ func planBackupListings(in listingInput) []plannedListing {
 			continue
 		}
 		for _, n := range allowed {
-			l := plannedListing{Storage: cfg.Storage, Node: n, Type: cfg.Type, Datastore: datastore, ReadNode: n, Unreadable: disabled}
+			l := plannedListing{Storage: cfg.Storage, Node: n, Type: cfg.Type, Datastore: datastore, Namespace: namespace,
+				ReadNode: n, Unreadable: disabled}
 			if l.Unreadable == "" && status[n] != "online" {
 				l.ReadNode, l.Unreadable = "", n+" is "+cmp.Or(status[n], "unknown")
 			}
@@ -572,12 +581,12 @@ func (inv *Inventory) pass(ctx context.Context, client Client, clusterID uuid.UU
 	if err != nil {
 		return false, fmt.Errorf("list PBS snapshot datastores: %w", err)
 	}
-	pbsDatastores := make(map[uuid.UUID]map[string]bool)
+	pbsDatastores := make(map[uuid.UUID]map[pbsPlace]bool)
 	for _, h := range held {
 		if pbsDatastores[h.PbsServerID] == nil {
-			pbsDatastores[h.PbsServerID] = map[string]bool{}
+			pbsDatastores[h.PbsServerID] = map[pbsPlace]bool{}
 		}
-		pbsDatastores[h.PbsServerID][h.Datastore] = true
+		pbsDatastores[h.PbsServerID][pbsPlace{h.Datastore, h.Ns}] = true
 	}
 	prev, err := inv.queries.ListPVEBackupListingsByCluster(passCtx, clusterID)
 	if err != nil {
@@ -684,7 +693,7 @@ func (inv *Inventory) applyBackupListing(ctx context.Context, client Client, clu
 	}
 	if err := inv.queries.UpsertPVEBackupListing(ctx, db.UpsertPVEBackupListingParams{
 		ClusterID: clusterID, Storage: pl.Storage, Node: pl.Node, StorageType: pl.Type, Datastore: pl.Datastore,
-		State: state, Visibility: visibility, ReadNode: pl.ReadNode, Error: reason,
+		Namespace: pl.Namespace, State: state, Visibility: visibility, ReadNode: pl.ReadNode, Error: reason,
 		KeepVisibility: !permsRead,
 	}); err != nil {
 		return changed, fmt.Errorf("record the listing: %w", err)

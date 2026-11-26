@@ -24,6 +24,10 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
+// pbsPlace is a PBS datastore and one namespace of it ("" the root), which a
+// pbs storage reads exactly (pve-storage PBSPlugin).
+type pbsPlace struct{ datastore, ns string }
+
 // Eligibility values: why a guest is, or is not, a backup target at all.
 // Templates never reach this computation — ListAllVMs excludes them.
 const (
@@ -288,7 +292,7 @@ func Verdict(eligibility string, held Held, freshest, now, staleThreshold int64)
 // guest's backup coverage:
 //  1. PVE storage pools — which clusters have PBS-type storage and which
 //     datastore name each maps to (PVE's PBS storage name = PBS datastore name)
-//  2. PBS snapshots — keyed by (datastore, backup_id/VMID)
+//  2. PBS snapshots — keyed by (datastore, namespace, backup_id/VMID)
 //  3. Veeam backup objects and restore points, correlated to guests by SMBIOS
 //     UUID, plus Veeam's own appliances on the cluster
 //  4. The archives Proxmox VE lists on the cluster's backup storages, keyed by
@@ -331,13 +335,14 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		return nil, fmt.Errorf("list clusters: %w", err)
 	}
 
-	// Step 1: cluster → set of PBS datastore names its guests back up to.
-	// A pbs storage the archive inventory left to pbs_snapshots
-	// (registered_pbs) names its datastore, which need not be the storage's
-	// own name. One the inventory lists itself is counted as Proxmox VE's
-	// (step 2b), so its name is not matched here as well. One the inventory
-	// has not seen yet keeps the older rule: its name taken as the datastore's.
-	clusterDatastores := make(map[uuid.UUID]map[string]bool)
+	// Step 1: cluster → set of PBS datastores, and the namespace of each, its
+	// guests back up to. A pbs storage the archive inventory left to
+	// pbs_snapshots (registered_pbs) names its datastore, which need not be the
+	// storage's own name, and its namespace: a pbs storage reads exactly one.
+	// One the inventory lists itself is counted as Proxmox VE's (step 2b), so
+	// its name is not matched here as well. One the inventory has not seen yet
+	// keeps the older rule: its name taken as the datastore's, in the root.
+	clusterDatastores := make(map[uuid.UUID]map[pbsPlace]bool)
 	for _, cl := range clusters {
 		if !inScope(cl.ID) {
 			continue
@@ -350,11 +355,11 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		if lErr != nil {
 			return nil, fmt.Errorf("list backup storage listings for cluster %s: %w", cl.ID, lErr)
 		}
-		add := func(datastore string) {
+		add := func(datastore, ns string) {
 			if clusterDatastores[cl.ID] == nil {
-				clusterDatastores[cl.ID] = make(map[string]bool)
+				clusterDatastores[cl.ID] = make(map[pbsPlace]bool)
 			}
-			clusterDatastores[cl.ID][datastore] = true
+			clusterDatastores[cl.ID][pbsPlace{datastore, ns}] = true
 		}
 		inventoried := map[string]bool{}
 		for _, l := range listings {
@@ -364,7 +369,7 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 			switch {
 			case l.State == "registered_pbs":
 				inventoried[l.Storage] = true
-				add(cmp.Or(l.Datastore, l.Storage))
+				add(cmp.Or(l.Datastore, l.Storage), l.Namespace)
 			case l.ListedAt.Valid && l.Visibility != "none":
 				// Proxmox VE has listed it, and what it holds is counted as
 				// Proxmox VE's. One that never listed, or whose backups the
@@ -374,12 +379,12 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		}
 		for _, pool := range pools {
 			if pool.Type == "pbs" && !inventoried[pool.Storage] {
-				add(pool.Storage)
+				add(pool.Storage, "")
 			}
 		}
 	}
 
-	// Step 2: snapshot map keyed by "datastore:backup_id".
+	// Step 2: snapshot map keyed by datastore, namespace and backup_id.
 	//
 	// The key carries no PBS server identity, because storage_pools records
 	// only the PVE storage name, which for a PBS storage is the datastore
@@ -393,16 +398,14 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		latestTime int64
 		count      int
 	}
-	backupMap := make(map[string]*backupInfo)
+	type snapshotKey struct {
+		place    pbsPlace
+		backupID string
+	}
+	backupMap := make(map[snapshotKey]*backupInfo)
 	addSnaps := func(snaps []db.PbsSnapshot) {
 		for _, snap := range snaps {
-			// A cluster's pbs storages are matched by datastore alone, which
-			// names the root namespace: another namespace's snapshot of the
-			// same VMID may be another cluster's guest.
-			if snap.Ns != "" {
-				continue
-			}
-			key := snap.Datastore + ":" + snap.BackupID
+			key := snapshotKey{pbsPlace{snap.Datastore, snap.Ns}, snap.BackupID}
 			info, ok := backupMap[key]
 			if !ok {
 				info = &backupInfo{}
@@ -549,8 +552,8 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 		// Aggregate across datastores: a VM could be backed up to several.
 		var totalCount int
 		var latestTime int64
-		for ds := range clusterDatastores[vm.ClusterID] {
-			if info, ok := backupMap[ds+":"+vmidStr]; ok && info.count > 0 {
+		for place := range clusterDatastores[vm.ClusterID] {
+			if info, ok := backupMap[snapshotKey{place, vmidStr}]; ok && info.count > 0 {
 				totalCount += info.count
 				if info.latestTime > latestTime {
 					latestTime = info.latestTime

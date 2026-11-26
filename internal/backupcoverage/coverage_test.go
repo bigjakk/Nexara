@@ -611,3 +611,28 @@ func TestCompute_MatchesPBSThroughTheInventorysDatastore(t *testing.T) {
 		})
 	}
 }
+
+// A pbs storage reads its own namespace alone, so a snapshot of the same VMID in
+// another namespace of the datastore, perhaps another cluster's guest, covers nothing.
+func TestCompute_MatchesPBSByNamespace(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 9, 14, 6, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		ns        string // the snapshot's namespace; cluster A's storage reads ns01
+		wantCount int
+	}{{"ns01", 1}, {"ns02", 0}, {"", 0}} {
+		store := newEstate(now)
+		store.snaps[pbs01] = append(store.snaps[pbs01], db.PbsSnapshot{PbsServerID: pbs01, Datastore: "datastore07",
+			Ns: tc.ns, BackupType: "vm", BackupID: "104", BackupTime: now.Add(-time.Hour).Unix()})
+		store.listings = map[uuid.UUID][]db.PveBackupListing{
+			clusterA: {{Storage: "store01", StorageType: "pbs", State: "registered_pbs", Datastore: "datastore07", Namespace: "ns01"}},
+		}
+		entries, err := Compute(context.Background(), store, Scope{Veeam: allVeeam}, Options{Now: now})
+		if err != nil {
+			t.Fatalf("Compute: %v", err)
+		}
+		if e := mustEntry(t, byName(entries), "cluster01/win01"); e.BackupCount != tc.wantCount {
+			t.Errorf("a snapshot in %q: win01 has %d PBS snapshots credited, want %d", tc.ns, e.BackupCount, tc.wantCount)
+		}
+	}
+}

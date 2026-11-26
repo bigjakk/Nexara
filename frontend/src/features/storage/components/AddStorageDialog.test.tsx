@@ -427,6 +427,10 @@ describe("AddStorageDialog — a registered PBS server", () => {
       ],
       "/api/v1/pbs-servers/pbs-1/datastores": [{ store: "datastore01" }],
       "/api/v1/pbs-servers/pbs-2/datastores": [{ store: "datastore02" }],
+      "/api/v1/pbs-servers/pbs-1/datastores/datastore01/namespaces": [
+        { ns: "" },
+        { ns: "ns01" },
+      ],
     };
     mockedList.mockImplementation((path: string) =>
       Promise.resolve(answers[path] ?? []),
@@ -491,6 +495,20 @@ describe("AddStorageDialog — a registered PBS server", () => {
       }
     },
   );
+
+  // A pbs storage reads one namespace of its datastore: the server's own list.
+  it("offers the picked datastore's namespaces", async () => {
+    useAuthStore.setState({ permissions: ["manage:storage", "manage:pbs"] });
+    await openAdd("Proxmox Backup Server", null);
+    await pick("PBS server", "pbs01");
+    await pick(/^Datastore/, "datastore01");
+    await pick(/^Namespace/, "ns01");
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    expect(sentBody()).toMatchObject({ params: { namespace: "ns01" } });
+  });
 
   it("drops the datastore picked for one server when another is picked", async () => {
     useAuthStore.setState({ permissions: ["manage:storage", "manage:pbs"] });
