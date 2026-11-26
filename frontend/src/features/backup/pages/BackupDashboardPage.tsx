@@ -401,7 +401,11 @@ export function BackupDashboardPage() {
                 </TabsContent>
 
                 <TabsContent value="tasks">
-                  <PBSTaskTable tasks={tasks} pbsId={activeServerId} />
+                  <PBSTaskTable
+                    key={activeServerId}
+                    pbsId={activeServerId}
+                    datastores={datastores.map((ds) => ds.store)}
+                  />
                 </TabsContent>
 
                 <PBSHistoryTabContent pbsId={activeServerId} />

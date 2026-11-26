@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   useQuery,
   useMutation,
   useQueryClient,
@@ -186,6 +187,53 @@ export function usePBSTasks(pbsId: string) {
       ),
     enabled: pbsId.length > 0,
     refetchInterval, // WS pbs_change events handle real-time; this is a fallback
+  });
+}
+
+/** How many tasks one page of the Tasks screen asks PBS for. */
+export const PBS_TASK_PAGE_SIZE = 50;
+
+/** What PBS filters its task list by; every field is sent only when set. */
+export interface PBSTaskFilters {
+  /** Unix seconds. */
+  since?: number | undefined;
+  until?: number | undefined;
+  store?: string | undefined;
+  typefilter?: string | undefined;
+  userfilter?: string | undefined;
+  /** One of ok, warning, error and unknown. */
+  statusfilter?: string | undefined;
+  running?: boolean | undefined;
+}
+
+/** One page of the server's tasks, filtered and paged by PBS itself. `total`
+ *  is PBS's paging figure, so more rows exist while it is above the offset plus
+ *  the rows shown. */
+export function usePBSTaskPage(
+  pbsId: string,
+  filters: PBSTaskFilters,
+  start: number,
+) {
+  const refetchInterval = useRefreshInterval(120_000);
+  return useQuery({
+    queryKey: ["pbs-servers", pbsId, "tasks", "page", filters, start],
+    queryFn: () =>
+      apiClient.page<PBSTask>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/tasks?${queryParams({
+          limit: PBS_TASK_PAGE_SIZE,
+          start: start > 0 ? start : undefined,
+          since: filters.since,
+          until: filters.until,
+          store: filters.store,
+          typefilter: filters.typefilter,
+          userfilter: filters.userfilter,
+          statusfilter: filters.statusfilter,
+          running: filters.running ? "1" : undefined,
+        })}`,
+      ),
+    enabled: pbsId.length > 0,
+    placeholderData: keepPreviousData,
+    refetchInterval,
   });
 }
 

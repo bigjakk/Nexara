@@ -1,4 +1,4 @@
-import { Fragment, useState, useMemo } from "react";
+import { Fragment, useState } from "react";
 import {
   Table,
   TableBody,
@@ -9,29 +9,56 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronRight, ChevronDown, ChevronLeft, Search } from "lucide-react";
+import { ChevronRight, ChevronDown, ChevronLeft } from "lucide-react";
 import { DetailField } from "@/components/DetailField";
 import { ExpandedDetailRow } from "@/components/ExpandedDetailRow";
 import { DefGrid, Panel } from "@/components/page/Panel";
-import type { PBSTask } from "../types/backup";
-import { usePBSTaskLog } from "../api/backup-queries";
 import {
-  pbsTaskOutcome,
-  pbsWorkerId,
-  type PBSTaskOutcome,
-} from "../lib/pbs-live-tasks";
+  PBS_TASK_PAGE_SIZE,
+  usePBSTaskLog,
+  usePBSTaskPage,
+  type PBSTaskFilters,
+} from "../api/backup-queries";
+import { pbsTaskOutcome, pbsWorkerId } from "../lib/pbs-live-tasks";
 import { StateText } from "./StateText";
 import { DateTime } from "@/components/DateTime";
 
-const PAGE_SIZE = 25;
+/** The task types PBS lists, as the substring its type filter matches. */
+const TASK_TYPES = [
+  "backup",
+  "garbage_collection",
+  "prune",
+  "prunejob",
+  "reader",
+  "sync",
+  "syncjob",
+  "verify",
+  "verificationjob",
+  "logrotate",
+];
 
-/** The outcome each choice of the status filter lists; "all" lists them all. */
-const STATUS_FILTER_OUTCOME: Record<string, PBSTaskOutcome | undefined> = {
-  running: "running",
-  ok: "ok",
-  warning: "warning",
-  error: "failed",
-};
+/** The results PBS's own Task Result filter offers (statusfilter). */
+const RESULTS = [
+  ["ok", "OK"],
+  ["unknown", "Unknown"],
+  ["warning", "Warnings"],
+  ["error", "Errors"],
+] as const;
+
+/** A date input's value as the Unix second its day starts at (local time). */
+function dayStart(day: string): number | undefined {
+  if (day === "") return undefined;
+  return Math.floor(new Date(`${day}T00:00:00`).getTime() / 1000);
+}
+
+/** The day's end for Until, as PBS's own Tasks view takes it: the start of the next day. */
+function dayEnd(day: string): number | undefined {
+  const start = dayStart(day);
+  if (start === undefined) return undefined;
+  const next = new Date(`${day}T00:00:00`);
+  next.setDate(next.getDate() + 1);
+  return Math.floor(next.getTime() / 1000);
+}
 
 function formatTime(unix: number) {
   return <DateTime value={unix * 1000} fallback="-" />;
@@ -65,94 +92,38 @@ function TaskLogPanel({ pbsId, upid }: { pbsId: string; upid: string }) {
 }
 
 interface PBSTaskTableProps {
-  tasks: PBSTask[];
   pbsId: string;
+  /** The server's datastores, for the Datastore filter. */
+  datastores: readonly string[];
 }
 
-export function PBSTaskTable({ tasks, pbsId }: PBSTaskTableProps) {
+const NO_FILTERS: PBSTaskFilters = {};
+
+export function PBSTaskTable({ pbsId, datastores }: PBSTaskTableProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [page, setPage] = useState(0);
+  // The offset is part of the same state as the filters, so a change of filter
+  // starts again at the first page in the one update.
+  const [view, setView] = useState({ filters: NO_FILTERS, start: 0 });
+  const [since, setSince] = useState("");
+  const [until, setUntil] = useState("");
+  const [user, setUser] = useState("");
+  const { filters, start } = view;
 
-  // Extract unique task types for the filter dropdown
-  const taskTypes = useMemo(() => {
-    const types = new Set(tasks.map((t) => t.worker_type));
-    return [...types].sort();
-  }, [tasks]);
-
-  // Filter tasks
-  const filtered = useMemo(() => {
-    let result = tasks;
-    if (typeFilter !== "all") {
-      result = result.filter((t) => t.worker_type === typeFilter);
-    }
-    // By the outcome the Status cell draws, so a filter never lists a row
-    // under a word its own cell does not wear: a finish with warnings is
-    // amber, and is not an error.
-    const wanted = STATUS_FILTER_OUTCOME[statusFilter];
-    if (wanted !== undefined) {
-      result = result.filter((t) => pbsTaskOutcome(t) === wanted);
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (t) =>
-          t.worker_type.toLowerCase().includes(q) ||
-          t.user.toLowerCase().includes(q) ||
-          t.upid.toLowerCase().includes(q),
-      );
-    }
-    return result;
-  }, [tasks, typeFilter, statusFilter, search]);
-
-  // A page number only means something against the list it was chosen for:
-  // page 6 of ten pages of tasks is not page 6 of the three that survive a
-  // search. Filtering therefore sends the operator back to the first page,
-  // rather than dropping them at an arbitrary offset into the new results.
-  //
-  // The trigger is the filters, deliberately NOT `filtered` itself: that is
-  // rebuilt whenever `tasks` is refetched, so keying off it would move the
-  // operator on a background timer they cannot see — a worse version of the
-  // bug this is fixing, not a fix for it.
-  //
-  // Adjusted during render rather than from an effect. React discards this
-  // render and re-invokes the component before reconciling children, so the
-  // stale offset never reaches the DOM; an effect would commit it and need a
-  // second pass to correct it. Same shape as useExpandedRows — though there a
-  // stale value is inert and the render phase only saves a commit, whereas
-  // here it would slice the wrong rows.
-  const [pageFor, setPageFor] = useState({ typeFilter, statusFilter, search });
-  if (
-    pageFor.typeFilter !== typeFilter ||
-    pageFor.statusFilter !== statusFilter ||
-    pageFor.search !== search
-  ) {
-    setPageFor({ typeFilter, statusFilter, search });
-    setPage(0);
-  }
-
-  // Pagination. safePage covers the other way the page can fall out of range:
-  // a poll returning fewer tasks shrinks totalPages with no filter change. The
-  // pager buttons below step from safePage, not from page, so a clamped page
-  // still advances by one rather than appearing stuck.
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages - 1);
-  const paged = filtered.slice(
-    safePage * PAGE_SIZE,
-    (safePage + 1) * PAGE_SIZE,
+  const { data, isLoading, isError, isPlaceholderData } = usePBSTaskPage(
+    pbsId,
+    filters,
+    start,
   );
+  const tasks = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const hasMore = total > start + tasks.length;
 
-  if (tasks.length === 0) {
-    return (
-      <Panel>
-        <p className="py-6 text-center text-sm text-muted-foreground">
-          No recent tasks.
-        </p>
-      </Panel>
-    );
-  }
+  const filter = (patch: Partial<PBSTaskFilters>) => {
+    setView({ filters: { ...filters, ...patch }, start: 0 });
+  };
+  const filtered = Object.values(filters).some(
+    (v) => v !== undefined && v !== false && v !== "",
+  );
 
   const toggleExpand = (upid: string) => {
     setExpanded((prev) => {
@@ -172,51 +143,116 @@ export function PBSTaskTable({ tasks, pbsId }: PBSTaskTableProps) {
   return (
     <Panel
       flush
-      title="Recent tasks"
-      aside={`${String(filtered.length)} task${filtered.length !== 1 ? "s" : ""}`}
+      title="Tasks"
+      aside={
+        tasks.length > 0
+          ? `${String(start + 1)}-${String(start + tasks.length)}`
+          : undefined
+      }
       actions={
         <>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Since
             <Input
-              placeholder="Search tasks..."
-              aria-label="Search tasks"
-              value={search}
+              type="date"
+              aria-label="Since"
+              value={since}
+              max={until === "" ? undefined : until}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setSince(e.target.value);
+                filter({ since: dayStart(e.target.value) });
               }}
-              className="h-8 w-48 pl-8"
+              className="h-8 w-36"
             />
-          </div>
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Until
+            <Input
+              type="date"
+              aria-label="Until"
+              value={until}
+              min={since === "" ? undefined : since}
+              onChange={(e) => {
+                setUntil(e.target.value);
+                filter({ until: dayEnd(e.target.value) });
+              }}
+              className="h-8 w-36"
+            />
+          </label>
           <select
-            aria-label="Task type"
+            aria-label="Datastore"
             className={selectClass}
-            value={typeFilter}
+            value={filters.store ?? ""}
             onChange={(e) => {
-              setTypeFilter(e.target.value);
+              filter({ store: e.target.value || undefined });
             }}
           >
-            <option value="all">All types</option>
-            {taskTypes.map((t) => (
-              <option key={t} value={t}>
-                {t}
+            <option value="">All datastores</option>
+            {datastores.map((store) => (
+              <option key={store} value={store}>
+                {store}
               </option>
             ))}
           </select>
           <select
-            aria-label="Task status"
+            aria-label="Task type"
             className={selectClass}
-            value={statusFilter}
+            value={filters.typefilter ?? ""}
             onChange={(e) => {
-              setStatusFilter(e.target.value);
+              filter({ typefilter: e.target.value || undefined });
             }}
           >
-            <option value="all">All statuses</option>
-            <option value="running">Running</option>
-            <option value="ok">OK</option>
-            <option value="warning">Warnings</option>
-            <option value="error">Error</option>
+            <option value="">All types</option>
+            {TASK_TYPES.map((type) => (
+              <option key={type} value={type}>
+                {type}
+              </option>
+            ))}
           </select>
+          <Input
+            aria-label="User"
+            placeholder="User"
+            value={user}
+            onChange={(e) => {
+              setUser(e.target.value);
+            }}
+            onBlur={() => {
+              if (user !== (filters.userfilter ?? "")) {
+                filter({ userfilter: user || undefined });
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                filter({ userfilter: user || undefined });
+              }
+            }}
+            className="h-8 w-36"
+          />
+          <select
+            aria-label="Task result"
+            className={selectClass}
+            value={filters.statusfilter ?? ""}
+            onChange={(e) => {
+              filter({ statusfilter: e.target.value || undefined });
+            }}
+          >
+            <option value="">All results</option>
+            {RESULTS.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1.5 text-sm">
+            <input
+              type="checkbox"
+              checked={filters.running === true}
+              onChange={(e) => {
+                filter({ running: e.target.checked || undefined });
+              }}
+            />
+            Running
+          </label>
         </>
       }
     >
@@ -231,18 +267,22 @@ export function PBSTaskTable({ tasks, pbsId }: PBSTaskTableProps) {
             <TableHead>Duration</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
-          {paged.length === 0 && (
+        <TableBody className={isPlaceholderData ? "opacity-60" : undefined}>
+          {tasks.length === 0 && (
             <TableRow>
               <TableCell
                 colSpan={6}
                 className="py-8 text-center text-sm text-muted-foreground"
               >
-                No matching tasks.
+                {isLoading
+                  ? "Loading tasks..."
+                  : isError
+                    ? "Could not read the server's tasks."
+                    : `${filtered ? "No matching tasks. " : "No tasks. "}PBS shows only this token's own tasks and its jobs unless it holds Sys.Audit on /system/tasks.`}
               </TableCell>
             </TableRow>
           )}
-          {paged.map((task) => {
+          {tasks.map((task) => {
             const outcome = pbsTaskOutcome(task);
             const isExpanded = expanded.has(task.upid);
             const worker = pbsWorkerId(task.upid);
@@ -325,20 +365,23 @@ export function PBSTaskTable({ tasks, pbsId }: PBSTaskTableProps) {
         </TableBody>
       </Table>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
+      {/* PBS gives no page count, only whether more rows exist. */}
+      {(start > 0 || hasMore) && (
         <div className="flex items-center justify-between border-t px-[18px] pt-3">
           <span className="text-[12.5px] text-muted-foreground">
-            Page {safePage + 1} of {totalPages}
+            Page {Math.floor(start / PBS_TASK_PAGE_SIZE) + 1}
           </span>
           <div className="flex gap-1">
             <Button
               aria-label="Previous page"
               variant="outline"
               size="sm"
-              disabled={safePage === 0}
+              disabled={start === 0}
               onClick={() => {
-                setPage(safePage - 1);
+                setView({
+                  filters,
+                  start: Math.max(0, start - PBS_TASK_PAGE_SIZE),
+                });
               }}
             >
               <ChevronLeft className="h-4 w-4" />
@@ -347,9 +390,9 @@ export function PBSTaskTable({ tasks, pbsId }: PBSTaskTableProps) {
               aria-label="Next page"
               variant="outline"
               size="sm"
-              disabled={safePage >= totalPages - 1}
+              disabled={!hasMore}
               onClick={() => {
-                setPage(safePage + 1);
+                setView({ filters, start: start + PBS_TASK_PAGE_SIZE });
               }}
             >
               <ChevronRight className="h-4 w-4" />

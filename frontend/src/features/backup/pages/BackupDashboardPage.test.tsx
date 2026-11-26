@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
-import { renderWithProviders } from "@/test/test-utils";
+import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
@@ -76,6 +76,8 @@ async function mountPage(
   permissions: string[],
   globalPermissions: string[],
   status: () => Promise<unknown[]> = reachable,
+  // The app keeps what a query read, so a server visited before answers at once.
+  keepCache = false,
 ) {
   useAuthStore.setState({ user: null, permissions, globalPermissions });
   vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
@@ -86,7 +88,9 @@ async function mountPage(
     return Promise.resolve(LISTS[list ?? ""] ?? []);
   });
   vi.mocked(apiClient.get).mockRejectedValue(new Error("not stubbed"));
-  renderWithProviders(<BackupDashboardPage />);
+  renderWithProviders(<BackupDashboardPage />, {
+    client: createTestQueryClient({ keepCache }),
+  });
   await setupUser().click(
     screen.getByRole("tab", { name: /Proxmox Backup Server/ }),
   );
@@ -241,5 +245,37 @@ describe("BackupDashboardPage", () => {
     );
     await user.click(await screen.findByRole("tab", { name: /^Schedules/ }));
     expect(await screen.findByText("store01")).toBeInTheDocument();
+  });
+});
+
+// The Tasks screen keeps its filters and offset in its own state, so it must
+// not outlive a switch of server: one server's datastore name is not another's.
+it("starts the Tasks screen afresh when another PBS server is picked", async () => {
+  const user = setupUser();
+  await mountPage(
+    [pbsServer(null), { ...pbsServer(null), id: "p2", name: "pbs02" }],
+    MANAGE,
+    MANAGE,
+    reachable,
+    true,
+  );
+  vi.mocked(apiClient.page).mockResolvedValue({ items: [], total: 0 });
+
+  // Visit pbs02 first, so its datastore status is cached and a later switch to
+  // it does not unmount the tabs (which would hide the stale state).
+  await user.click(await screen.findByRole("button", { name: "pbs02" }));
+  await screen.findByRole("tab", { name: /^Snapshots/ });
+  await user.click(screen.getByRole("button", { name: "pbs01" }));
+  await user.click(await screen.findByRole("tab", { name: /^Tasks/ }));
+  await user.selectOptions(
+    await screen.findByLabelText("Datastore"),
+    "datastore01",
+  );
+  await user.click(screen.getByRole("button", { name: "pbs02" }));
+
+  await vi.waitFor(() => {
+    const last = String(vi.mocked(apiClient.page).mock.calls.at(-1)?.[0]);
+    expect(last).toContain("/pbs-servers/p2/tasks");
+    expect(last).not.toContain("store=");
   });
 });
