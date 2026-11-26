@@ -27,10 +27,16 @@ export interface CloneRequest {
   new_id: number;
   name: string;
   target: string;
-  full: boolean;
-  storage: string;
-  /** A container's snapshot to clone from; Proxmox clones a running one only from a snapshot. */
+  /** Left out, a template's clone is linked and any other guest's full. */
+  full?: boolean;
+  /** A full clone's storage; left out, each disk stays on its source's. */
+  storage?: string;
+  /** A VM full clone's disk format. */
+  format?: string;
+  /** The snapshot to clone from; Proxmox clones a running container only from one. */
   snapname?: string;
+  /** The resource pool to add the new guest to. */
+  pool?: string;
 }
 
 export interface ConvertToTemplateResponse {

@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CheckField, Field, NativeSelect } from "@/components/page/Field";
+import { Field, NativeSelect } from "@/components/page/Field";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import {
   useCloneToTemplate,
@@ -17,7 +17,7 @@ import {
   useSuggestedVMID,
 } from "../api/vm-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import { CloneSnapshotField } from "./CloneSnapshotField";
+import { CloneOptionFields } from "./CloneSnapshotField";
 import { useCloneSource } from "../lib/useCloneSource";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import type { ResourceKind } from "../types/vm";
@@ -46,7 +46,6 @@ export function CloneToTemplateDialog({
   const { t } = useTranslation("vms");
   const { data: nodes } = useClusterNodes(clusterId);
   const source = useCloneSource(clusterId, resourceId, kind, open, status);
-  const { snapname, storageOptions } = source;
   const { data: usedVMIDs } = useClusterVMIDs(clusterId);
   const cloneToTemplateMutation = useCloneToTemplate();
   const settle = useSaveOutcome(open ? resourceId : null);
@@ -57,8 +56,6 @@ export function CloneToTemplateDialog({
   const [newId, setNewId] = useState("");
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
-  const [full, setFull] = useState(true);
-  const [storage, setStorage] = useState("");
 
   useEffect(() => {
     if (open && newId === "" && suggestedVMID !== undefined) {
@@ -84,9 +81,7 @@ export function CloneToTemplateDialog({
           new_id: Number(newId),
           name,
           target,
-          full,
-          storage: full ? storage : "",
-          ...(source.isCT && snapname !== "" ? { snapname } : {}),
+          ...source.options,
         },
       }),
       {
@@ -106,9 +101,7 @@ export function CloneToTemplateDialog({
     setNewId("");
     setName("");
     setTarget("");
-    setFull(true);
-    setStorage("");
-    source.setSnapChoice(null);
+    source.reset();
     cloneToTemplateMutation.reset();
     onOpenChange(false);
   }
@@ -190,32 +183,7 @@ export function CloneToTemplateDialog({
                 ))}
               </NativeSelect>
             </Field>
-            <CloneSnapshotField id="ctt-snapshot" source={source} full={full} />
-            <CheckField
-              id="ctt-full"
-              label="Full clone"
-              hint="An independent copy. Unticked, the clone stays linked to its source."
-              checked={full}
-              onCheckedChange={setFull}
-            />
-            {full && (
-              <Field label="Storage" htmlFor="ctt-storage">
-                <NativeSelect
-                  id="ctt-storage"
-                  value={storage}
-                  onChange={(e) => {
-                    setStorage(e.target.value);
-                  }}
-                >
-                  <option value="">Same as source</option>
-                  {storageOptions.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </Field>
-            )}
+            <CloneOptionFields idPrefix="ctt" source={source} />
 
             {cloneToTemplateMutation.isError && (
               <p className="text-sm text-destructive">

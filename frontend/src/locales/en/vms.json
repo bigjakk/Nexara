@@ -645,6 +645,18 @@
   "cloneToTemplateDialogActions": {
     "action": "Cloning {{sourceName}} to a template"
   },
+  "cloneForm": {
+    "pool": "Resource pool",
+    "noPool": "None",
+    "mode": "Mode",
+    "linked": "Linked clone",
+    "full": "Full clone",
+    "linkedHint": "The clone shares the template's disks, so the template must stay.",
+    "fullHint": "An independent copy of the template's disks.",
+    "storage": "Target storage",
+    "sameAsSource": "Same as source",
+    "format": "Format"
+  },
   "stopOverrule": {
     "label": "Overrule active shutdown tasks",
     "haManaged": "Not available for HA-managed guests."

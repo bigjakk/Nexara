@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { CheckField, Field, NativeSelect } from "@/components/page/Field";
+import { Field, NativeSelect } from "@/components/page/Field";
 import {
   Dialog,
   DialogContent,
@@ -17,8 +17,9 @@ import {
 } from "../api/vm-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
-import { useClusterStorage } from "@/features/storage/api/storage-queries";
 import { TaskProgressBanner } from "./TaskProgressBanner";
+import { CloneOptionFields } from "./CloneSnapshotField";
+import { useCloneSource } from "../lib/useCloneSource";
 import type { ResourceKind } from "../types/vm";
 import { useTranslation } from "react-i18next";
 
@@ -44,25 +45,11 @@ export function DeployTemplateDialog({
   const settle = useSaveOutcome(open ? vmId : null);
   const { data: existingIds } = useClusterVMIDs(clusterId);
   const { data: nodes } = useClusterNodes(clusterId);
-  const { data: storages } = useClusterStorage(clusterId);
-
-  // Filter to active storages that support disk images or rootdir, deduplicate shared storage
-  const diskStorages = (() => {
-    if (!storages) return undefined;
-    const seen = new Set<string>();
-    return storages.filter((s) => {
-      if (!s.active || !s.enabled) return false;
-      if (seen.has(s.storage)) return false;
-      seen.add(s.storage);
-      const content = s.content.split(",").map((c) => c.trim());
-      return content.includes("images") || content.includes("rootdir");
-    });
-  })();
+  // Deploy is offered for a template only.
+  const source = useCloneSource(clusterId, vmId, kind, open, undefined, true);
 
   const [newId, setNewId] = useState("");
   const [newName, setNewName] = useState("");
-  const [fullClone, setFullClone] = useState(true);
-  const [storage, setStorage] = useState("");
   const [targetNode, setTargetNode] = useState("");
   const [upid, setUpid] = useState<string | null>(null);
 
@@ -86,8 +73,7 @@ export function DeployTemplateDialog({
       // Reset on close
       setNewId("");
       setNewName("");
-      setFullClone(true);
-      setStorage("");
+      source.reset();
       setTargetNode("");
       setUpid(null);
     }
@@ -108,8 +94,7 @@ export function DeployTemplateDialog({
           new_id: parsedId,
           name: newName,
           target: targetNode,
-          full: fullClone,
-          storage,
+          ...source.options,
         },
       }),
       {
@@ -197,30 +182,7 @@ export function DeployTemplateDialog({
               </Field>
             )}
 
-            <Field label="Target storage" htmlFor="deploy-storage">
-              <NativeSelect
-                id="deploy-storage"
-                value={storage}
-                onChange={(e) => {
-                  setStorage(e.target.value);
-                }}
-              >
-                <option value="">Default (same as template)</option>
-                {diskStorages?.map((s) => (
-                  <option key={s.id} value={s.storage}>
-                    {s.storage} ({s.type})
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-
-            <CheckField
-              id="deploy-full"
-              label="Full clone"
-              hint="An independent copy. Unticked, the clone stays linked to the template."
-              checked={fullClone}
-              onCheckedChange={setFullClone}
-            />
+            <CloneOptionFields idPrefix="deploy" source={source} />
 
             {cloneMutation.isError && (
               <p className="text-sm text-destructive">

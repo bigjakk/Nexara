@@ -2,16 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
-import { setupUser } from "@/test/user";
+import { fill, setupUser } from "@/test/user";
 import { CloneDialog } from "./CloneDialog";
 import { CloneToTemplateDialog } from "./CloneToTemplateDialog";
+import { DeployTemplateDialog } from "./DeployTemplateDialog";
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
 );
 
-const storage = (name: string, content: string) => ({
+const storage = (name: string, content: string, type = "dir") => ({
   storage: name,
+  type,
   content,
   active: true,
   enabled: true,
@@ -32,10 +34,11 @@ function serve() {
     if (p.endsWith("/storage")) {
       return Promise.resolve([
         storage("store01", "images"),
-        storage("store02", "rootdir,images"),
+        storage("store02", "rootdir,images", "lvmthin"),
         storage("store03", "rootdir"),
       ]);
     }
+    if (p.endsWith("/pools")) return Promise.resolve([{ poolid: "pool01" }]);
     return Promise.resolve([]);
   });
 }
@@ -99,9 +102,77 @@ describe("CloneDialog for a container", () => {
     expect(
       screen.queryByRole("option", { name: "store03" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Snapshot")).toBeNull();
   });
 });
+
+// Proxmox's Clone window: a VM, too, clones from a snapshot, and a full clone
+// onto a file store is offered its format, qcow2 first.
+it("clones a VM from a snapshot into a pool, in a file store's format", async () => {
+  serve();
+  const user = setupUser();
+  renderWithProviders(<CloneDialog {...props} kind="vm" />);
+  await screen.findByRole("option", { name: "snap1" });
+  fill(screen.getByLabelText("Snapshot"), "snap1");
+  await screen.findByRole("option", { name: "pool01" });
+  fill(screen.getByLabelText("Resource pool"), "pool01");
+  fill(screen.getByLabelText("Target storage"), "store01");
+  expect(screen.getByLabelText("Format")).toHaveValue("qcow2");
+
+  await user.click(screen.getByRole("button", { name: "Clone" }));
+  await waitFor(() => {
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/clusters/cluster01/vms/guest-01/clone",
+      expect.objectContaining({
+        full: true,
+        storage: "store01",
+        format: "qcow2",
+        snapname: "snap1",
+        pool: "pool01",
+      }),
+    );
+  });
+});
+
+// A template clones linked by default, as in Proxmox; Full was ticked, and
+// Deploy sent its storage with Full unticked, which Proxmox refuses.
+it.each([
+  ["Clone", "Clone", () => <CloneDialog {...props} kind="vm" />],
+  [
+    "Deploy",
+    "Deploy",
+    () => (
+      <DeployTemplateDialog
+        open
+        onOpenChange={() => undefined}
+        clusterId="cluster01"
+        vmId="guest-01"
+        kind="vm"
+        templateName="linux01"
+      />
+    ),
+  ],
+])(
+  "%s of a template is linked and sends neither full nor storage",
+  async (_name, button, dialog) => {
+    serve();
+    vi.mocked(apiClient.get).mockResolvedValue({ vmid: 200, template: true });
+    const user = setupUser();
+    renderWithProviders(dialog());
+    expect(await screen.findByLabelText("Mode")).toHaveValue("linked");
+    expect(screen.queryByLabelText("Target storage")).toBeNull();
+    await waitFor(() => {
+      expect(screen.getByLabelText("New VMID")).toHaveValue(200);
+    });
+
+    await user.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalled();
+    });
+    const body = vi.mocked(apiClient.post).mock.calls[0]?.[1];
+    expect(body).not.toHaveProperty("full");
+    expect(body).not.toHaveProperty("storage");
+  },
+);
 
 // Clone to template posts to the same Proxmox clone, so it picks the same way.
 it("clone to template of a running container sends the newest snapshot", async () => {
