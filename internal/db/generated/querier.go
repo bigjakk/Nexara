@@ -772,6 +772,10 @@ type Querier interface {
 	// DeleteOldVirtioWinDownloads trims finished history, keeping the table bounded
 	// without touching anything still in flight.
 	DeleteOldVirtioWinDownloads(ctx context.Context, finishedAt pgtype.Timestamptz) error
+	// Every snapshot of one backup group the last sync stored, once PBS has
+	// removed the group whole (or its namespace, with its groups), so the lists
+	// stop offering it before the next sync does. The group of one namespace only.
+	DeletePBSGroupSnapshots(ctx context.Context, arg DeletePBSGroupSnapshotsParams) error
 	DeletePBSServer(ctx context.Context, id uuid.UUID) error
 	// A snapshot a delete just removed on the PBS, taken out of what the last sync
 	// stored too, so the lists stop offering it before the next sync prunes it (a

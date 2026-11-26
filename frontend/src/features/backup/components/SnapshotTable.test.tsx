@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
@@ -271,5 +271,36 @@ describe("SnapshotTable — the dialogs name the namespace", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent(
       "namespace ns01 of datastore01",
     );
+  });
+});
+
+// Removing a namespace is held behind its name and keeps the backup groups
+// unless asked to remove them: PBS then removes only namespaces that hold none.
+describe("SnapshotTable — remove a namespace", () => {
+  it("asks for the name and sends delete_groups false", async () => {
+    vi.mocked(apiClient.delete).mockResolvedValue({ status: "deleted" });
+    const user = setupUser();
+    renderTable([{ ...snapshot(1700000000), ns: "ns01" }], { canDelete: true });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Datastore" }),
+      "datastore01",
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Namespace" }),
+      "ns01",
+    );
+    await user.click(screen.getByRole("button", { name: "Remove namespace" }));
+
+    const dialog = within(await screen.findByRole("alertdialog"));
+    const confirm = dialog.getByRole("button", { name: "Remove namespace" });
+    expect(confirm).toBeDisabled();
+    await user.type(dialog.getByLabelText("Type ns01 to confirm"), "ns01");
+    await user.click(confirm);
+    await waitFor(() => {
+      expect(apiClient.delete).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/pbs-1/datastores/datastore01/namespaces",
+        { ns: "ns01", delete_groups: false },
+      );
+    });
   });
 });

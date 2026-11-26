@@ -13,6 +13,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const deletePBSGroupSnapshots = `-- name: DeletePBSGroupSnapshots :exec
+DELETE FROM pbs_snapshots
+WHERE pbs_server_id = $1
+  AND datastore = $2
+  AND ns = $3
+  AND backup_type = $4
+  AND backup_id = $5
+`
+
+type DeletePBSGroupSnapshotsParams struct {
+	PbsServerID uuid.UUID `json:"pbs_server_id"`
+	Datastore   string    `json:"datastore"`
+	Ns          string    `json:"ns"`
+	BackupType  string    `json:"backup_type"`
+	BackupID    string    `json:"backup_id"`
+}
+
+// Every snapshot of one backup group the last sync stored, once PBS has
+// removed the group whole (or its namespace, with its groups), so the lists
+// stop offering it before the next sync does. The group of one namespace only.
+func (q *Queries) DeletePBSGroupSnapshots(ctx context.Context, arg DeletePBSGroupSnapshotsParams) error {
+	_, err := q.db.Exec(ctx, deletePBSGroupSnapshots,
+		arg.PbsServerID,
+		arg.Datastore,
+		arg.Ns,
+		arg.BackupType,
+		arg.BackupID,
+	)
+	return err
+}
+
 const deletePBSSnapshot = `-- name: DeletePBSSnapshot :exec
 DELETE FROM pbs_snapshots
 WHERE pbs_server_id = $1

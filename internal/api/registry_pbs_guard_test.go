@@ -18,7 +18,7 @@ import (
 // route count each and nothing per route.
 
 // pbsContentRouteCount is how many endpoints registerPBSContentEndpoints declares.
-const pbsContentRouteCount = 1
+const pbsContentRouteCount = 4
 
 // pbsSyncRouteCount is how many endpoints registerPBSSyncEndpoints declares.
 const pbsSyncRouteCount = 8

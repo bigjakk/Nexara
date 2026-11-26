@@ -356,15 +356,19 @@ func narrowedByPublishedFacet(prop apischema.Property, v string) bool {
 // gives, a narrowing that DISAPPEARS. Each entry stops the payload contradicting itself:
 // proxmox.ValidateSnapshotName caps snap_name at 40 where pve-configid permits 128, a backup
 // job's id is capped at 50 because Proxmox's own job routes address none longer, and deleting
-// those MaxLength lines leaves every other test green. Blind spots: a site that stops carrying
+// those MaxLength lines leaves every other test green; a namespace a PBS route removes or moves
+// is never the root, which PBS refuses (check_ns_modification_privs). Blind spots: a site that stops carrying
 // the rule at all leaves declaredRuleSites' walk (registry_rule_reference_ratchet_test.go closes
 // that by reading the source); a narrowing only the handler enforces leaves no trace, and scraping
 // Descriptions was rejected because it would demand bounds that should not exist (SDN zone's
 // 8-character cap is Proxmox's, deliberately unenforced).
 var ruleNarrowingSites = []string{
+	"DELETE /api/v1/pbs-servers/:pbs_id/datastores/:store/namespaces [ns] narrows pbs-backup-ns",
 	"POST /api/v1/clusters/:cluster_id/backup-jobs [job_id] narrows pve-configid",
 	"POST /api/v1/clusters/:cluster_id/containers/:ct_id/snapshots [snap_name] narrows pve-configid",
 	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/snapshots [snap_name] narrows pve-configid",
+	"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/namespaces/move [ns] narrows pbs-backup-ns",
+	"POST /api/v1/pbs-servers/:pbs_id/datastores/:store/namespaces/move [target_ns] narrows pbs-backup-ns",
 }
 
 // TestGuard_RuleNarrowingSitesAreDeclared is the ratchet under

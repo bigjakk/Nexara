@@ -29,6 +29,7 @@ import { DeleteSnapshotDialog } from "./DeleteSnapshotDialog";
 import { ChangeOwnerDialog } from "./ChangeOwnerDialog";
 import { SnapshotNotesDialog } from "./SnapshotNotesDialog";
 import { SnapshotFilters } from "./SnapshotFilters";
+import { NamespaceTools } from "./NamespaceDialogs";
 import {
   usePBSDatastoreStatus,
   usePBSServers,
@@ -183,6 +184,20 @@ export function SnapshotTable({
           namespaces={namespaces}
           view={view}
           onChange={setView}
+          actions={
+            view.store === null ? undefined : (
+              <NamespaceTools
+                pbsId={pbsId}
+                store={view.store}
+                ns={view.ns}
+                canManage={canManage}
+                canDelete={canDelete}
+                onShowNamespace={(ns) => {
+                  setView({ store: view.store, ns });
+                }}
+              />
+            )
+          }
         />
         {shown.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">

@@ -232,6 +232,17 @@ WHERE pbs_server_id = sqlc.arg(pbs_server_id)
   AND backup_id = sqlc.arg(backup_id)
   AND backup_time = sqlc.arg(backup_time);
 
+-- name: DeletePBSGroupSnapshots :exec
+-- Every snapshot of one backup group the last sync stored, once PBS has
+-- removed the group whole (or its namespace, with its groups), so the lists
+-- stop offering it before the next sync does. The group of one namespace only.
+DELETE FROM pbs_snapshots
+WHERE pbs_server_id = sqlc.arg(pbs_server_id)
+  AND datastore = sqlc.arg(datastore)
+  AND ns = sqlc.arg(ns)
+  AND backup_type = sqlc.arg(backup_type)
+  AND backup_id = sqlc.arg(backup_id);
+
 -- name: SetPBSGroupOwner :exec
 -- A backup group's new owner, written onto the snapshots the last sync stored
 -- so the list shows it before the next sync does: the group of one

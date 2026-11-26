@@ -77,6 +77,7 @@ var ruleReferenceSites = []string{
 	"registry_pbs.go pbsAttachedClusterParam = uuid-or-empty",
 	"registry_pbs_common.go pbsNamespaceParam = pbs-backup-ns",
 	"registry_pbs_common.go pbsRemoteParam = pbs-safe-id",
+	"registry_pbs_content.go registerPBSContentEndpoints = pbs-safe-id",
 	"registry_pbs_history.go pbsHistoryRoute [datastore] = pbs-safe-id-or-empty",
 	"registry_pbs_jobs.go pbsJobStoreParam = pbs-safe-id",
 	"registry_pbs_jobs.go pbsNewJobIDParam = pbs-safe-id",
