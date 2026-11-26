@@ -1880,6 +1880,11 @@ true` when the deleted one had a comment — never the comment's text.
 | POST | `/pbs-servers/:id/tasks/:upid/stop` | Stop a running PBS task (`manage:backup`). PBS aborts it without waiting, and refuses a task the token did not start unless it holds Sys.Modify on /system/tasks. Audited as `task_stopped` |
 | GET | `/pbs-servers/:id/metrics` | Get datastore metrics |
 | GET | `/pbs-servers/:id/prune-jobs` | List prune jobs, optionally narrowed with `?store=`. Retention is reported from prune jobs, not `datastore.cfg` alone |
+| POST | `/pbs-servers/:id/prune-jobs` | Add a prune job (`delete:backup`, as a prune job deletes backups, here and on a change or a run), under PBS's own names: `store` and `schedule` (both required), `disable`, `ns`, `max-depth` (0-7), `keep-last`, `keep-hourly`, `keep-daily`, `keep-weekly`, `keep-monthly`, `keep-yearly` (each at least 1) and `comment`. `job_id` is the new job's id; without one Nexara makes one as PBS's GUI does (`s-` and 13 characters of a UUID). Answers `{"status":"created","id":…}`. PBS asks Nexara's token for Datastore.Modify on the job's datastore and namespace, here and on a change, a removal or a run |
+| GET | `/pbs-servers/:id/prune-jobs/:job_id` | Read a prune job live from PBS as `{"config":…,"digest":…}`, as a verify job is read |
+| PUT | `/pbs-servers/:id/prune-jobs/:job_id` | Change a prune job (`delete:backup`): the options above but `job_id`, each sent only when named; `delete` clears `comment`, `disable`, `ns`, `max-depth` or a `keep-*`; an empty `ns` moves the job to the root namespace; `digest` makes PBS refuse the change with `409` when its configuration has changed since |
+| DELETE | `/pbs-servers/:id/prune-jobs/:job_id` | Remove a prune job (`delete:backup`); `?digest=` as on a change. It removes no snapshot |
+| POST | `/pbs-servers/:id/prune-jobs/:job_id/run` | Run a prune job now (`delete:backup`), a disabled one too, as PBS's Run now does: PBS prunes its datastore and namespace by its keep counts as a task. Answers `{"upid":…}`; audited as `prune_job_triggered` with `pbs_upid` |
 
 ### Backup & Restore
 

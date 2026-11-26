@@ -695,6 +695,8 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	// stringCandidatePool is.
 	"PUT " + pbsBackupScope + "/verify-jobs/:job_id":    pbsDigestSweepOverride,
 	"DELETE " + pbsBackupScope + "/verify-jobs/:job_id": pbsDigestSweepOverride,
+	"PUT " + pbsBackupScope + "/prune-jobs/:job_id":     pbsDigestSweepOverride,
+	"DELETE " + pbsBackupScope + "/prune-jobs/:job_id":  pbsDigestSweepOverride,
 	// The media route's volid pattern: an ISO or "none", which nothing in
 	// stringCandidatePool is.
 	"POST " + clusterScope + "/vms/:vm_id/media": {values: map[string]any{"volid": "none"}},

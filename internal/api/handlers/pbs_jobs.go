@@ -18,14 +18,15 @@ import (
 	"github.com/bigjakk/nexara/internal/pvefield"
 )
 
-// The configuration of a PBS server's verify jobs. A change sends PBS only
-// what the caller named, under PBS's own names, with the digest of the read it
-// was made from, so one made from a stale read is refused (409,
-// mapPBSConfigError) rather than overwriting what changed since. The job's row,
-// which the collector's next PBS pass would write, is written at once from
-// PBS's own read-back, and its audit row names the job (job_id, job_type) and
-// the options the write changed (fields, in PBS's names), by which the change
-// observer tells that change was Nexara's (observedGlobalRules).
+// The configuration of a PBS server's verify and prune jobs, and a prune job's
+// run. A change sends PBS only what the caller named, under PBS's own names,
+// with the digest of the read it was made from, so one made from a stale read
+// is refused (409, mapPBSConfigError) rather than overwriting what changed
+// since. A verify job's row, which the collector's next PBS pass would write,
+// is written at once from PBS's own read-back, and its audit row names the job
+// (job_id, job_type) and the options the write changed (fields, in PBS's
+// names), by which the change observer tells that change was Nexara's
+// (observedGlobalRules). Prune jobs are read live and have no row.
 
 // pbsJobOptions are one kind of job's options under PBS's own names, by how a
 // form carries them; registry_pbs_jobs.go declares each.
@@ -40,12 +41,20 @@ var pbsVerifyJobOptions = pbsJobOptions{
 	flags:   []string{"ignore-verified"},
 }
 
+// pbsPruneJobOptions are a prune job's (pbs-api-types PruneJobConfig).
+var pbsPruneJobOptions = pbsJobOptions{
+	text: []string{"store", "ns", "schedule", "comment"},
+	numbers: []string{"max-depth", "keep-last", "keep-hourly", "keep-daily", "keep-weekly", "keep-monthly",
+		"keep-yearly"},
+	flags: []string{"disable"},
+}
+
 // pbsJobFields is how PBS stores a job's options, as a change's audit row
 // compares them with the job read first (auditFields): serde writes a number
 // as a number and a flag as true or false, which the form sends as 1 or 0.
 var pbsJobFields = pvefield.Kind{Stored: func() map[string]pvefield.Store {
 	stored := map[string]pvefield.Store{}
-	for _, o := range []pbsJobOptions{pbsVerifyJobOptions} {
+	for _, o := range []pbsJobOptions{pbsVerifyJobOptions, pbsPruneJobOptions} {
 		for _, key := range slices.Concat(o.numbers, o.flags) {
 			stored[key] = pvefield.Number
 		}
@@ -101,7 +110,7 @@ func changeForm(p *apischema.Params, form url.Values) url.Values {
 
 // newPBSJobID is the id the caller named (job_id), or one made as PBS's GUI
 // makes a new job's: prefix and the first 13 characters of a UUID
-// (www/window/VerifyJobEdit.js).
+// (www/window/VerifyJobEdit.js "v-", PruneJobEdit.js "s-").
 func newPBSJobID(p *apischema.Params, prefix string) string {
 	if id, ok := p.OptString("job_id"); ok {
 		return id
@@ -294,4 +303,152 @@ func (h *BackupHandler) DeleteVerifyJob(c fiber.Ctx, p *apischema.Params) error 
 		map[string]any{"job_id": id, "job_type": "verify", "resource_name": id})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "verify_job_deleted")
 	return c.JSON(fiber.Map{"status": "deleted"})
+}
+
+// GetPruneJob handles GET /api/v1/pbs-servers/:pbs_id/prune-jobs/:job_id, as
+// GetVerifyJob a verify job.
+func (h *BackupHandler) GetPruneJob(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	cfg, err := client.GetPruneJobConfig(c.Context(), p.String("job_id"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(cfg)
+}
+
+// CreatePruneJob handles POST /api/v1/pbs-servers/:pbs_id/prune-jobs.
+func (h *BackupHandler) CreatePruneJob(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	// A prune job deletes backups, on its schedule or when run: delete:backup (operator decision 4, extended).
+	cluster, err := h.requirePBSPerm(c, pbsID, "delete")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	id := newPBSJobID(p, "s-")
+	form := pbsPruneJobOptions.form(p)
+	details := pbsJobDetails(id, "prune", form)
+	details["fields"] = auditFieldNames(form)
+	form.Set("id", id)
+	if err := client.CreatePruneJob(c.Context(), form); err != nil {
+		return mapProxmoxError(err)
+	}
+
+	h.auditPBS(c, cluster, pbsID, form.Get("store"), "prune_job_created", details)
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "prune_job_created")
+	return c.JSON(fiber.Map{"status": "created", "id": id})
+}
+
+// UpdatePruneJob handles PUT /api/v1/pbs-servers/:pbs_id/prune-jobs/:job_id,
+// read before the change for its audit row as UpdateVerifyJob is.
+func (h *BackupHandler) UpdatePruneJob(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	// A prune job deletes backups, on its schedule or when run: delete:backup (operator decision 4, extended).
+	cluster, err := h.requirePBSPerm(c, pbsID, "delete")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	id := p.String("job_id")
+	before := h.readPBSJob(c, func(ctx context.Context) (*proxmox.PBSJobConfig, error) {
+		return client.GetPruneJobConfig(ctx, id)
+	})
+	form := changeForm(p, pbsPruneJobOptions.form(p))
+	if err := client.UpdatePruneJob(c.Context(), id, form); err != nil {
+		return mapPBSConfigError(err)
+	}
+
+	details := auditFields(pbsJobDetails(id, "prune", form), auditSentOf(form), before, pbsJobFields)
+	h.auditPBS(c, cluster, pbsID, pbsJobStore(before), "prune_job_updated", details)
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "prune_job_updated")
+	return c.JSON(fiber.Map{"status": "updated"})
+}
+
+// DeletePruneJob handles DELETE /api/v1/pbs-servers/:pbs_id/prune-jobs/:job_id.
+// PBS checks Datastore.Modify, whatever its description says (src/api2/config/
+// prune.rs delete_prune_job).
+func (h *BackupHandler) DeletePruneJob(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSPerm(c, pbsID, "delete")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	id := p.String("job_id")
+	digest, _ := p.OptString("digest")
+	store := pbsJobStore(h.readPBSJob(c, func(ctx context.Context) (*proxmox.PBSJobConfig, error) {
+		return client.GetPruneJobConfig(ctx, id)
+	}))
+	if err := client.DeletePruneJob(c.Context(), id, digest); err != nil {
+		return mapPBSConfigError(err)
+	}
+
+	h.auditPBS(c, cluster, pbsID, store, "prune_job_deleted",
+		map[string]any{"job_id": id, "job_type": "prune", "resource_name": id})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "prune_job_deleted")
+	return c.JSON(fiber.Map{"status": "deleted"})
+}
+
+// RunPruneJob handles POST /api/v1/pbs-servers/:pbs_id/prune-jobs/:job_id/run:
+// the job runs now, a disabled one too, as PBS's Run now runs it. The job's
+// datastore, which only labels the audit row, is read after the run started.
+func (h *BackupHandler) RunPruneJob(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	// A prune job deletes backups, on its schedule or when run: delete:backup (operator decision 4, extended).
+	cluster, err := h.requirePBSPerm(c, pbsID, "delete")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	id := p.String("job_id")
+	upid, err := client.RunPruneJob(c.Context(), id)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+
+	store := pbsJobStore(h.readPBSJob(c, func(ctx context.Context) (*proxmox.PBSJobConfig, error) {
+		return client.GetPruneJobConfig(ctx, id)
+	}))
+	h.auditPBS(c, cluster, pbsID, store, "prune_job_triggered",
+		map[string]any{"job_id": id, "job_type": "prune", "resource_name": id, "pbs_upid": upid})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "prune_job_triggered")
+	return c.JSON(fiber.Map{"upid": upid})
 }

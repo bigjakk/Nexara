@@ -24,7 +24,7 @@ const pbsContentRouteCount = 1
 const pbsSyncRouteCount = 0
 
 // pbsJobRouteCount is how many endpoints registerPBSJobEndpoints declares.
-const pbsJobRouteCount = 4
+const pbsJobRouteCount = 9
 
 // pbsDatastoreRouteCount is how many endpoints registerPBSDatastoreEndpoints declares.
 const pbsDatastoreRouteCount = 3
