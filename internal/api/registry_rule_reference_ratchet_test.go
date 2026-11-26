@@ -34,8 +34,7 @@ import (
 // naming its rule leaves no evidence. The identity is the CONTAINER, not the route: pve-object-id
 // reaches 33 routes through pveObjectNameParam alone, a route count moves on every endpoint
 // change (a ratchet people learn to bump) and a tightened literal at one site cancels a new rule
-// reference at another. The list moves only when a route declares its OWN inline rule reference,
-// which 17 of the 56 entries do.
+// reference at another. The list moves only when a route declares its OWN inline rule reference.
 var ruleReferenceSites = []string{
 	"registry_access.go accessNameParam = path-safe-dotted-name",
 	"registry_access.go createAccessUserParams [userid] = pve-userid",
