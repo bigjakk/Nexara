@@ -146,15 +146,31 @@ func vmPowerParams(p *apischema.Params, action string) (proxmox.VMPowerParams, e
 	return power, nil
 }
 
-// vmCloneParams reads the body shared by clone and clone-to-template.
+// vmCloneParams reads the body shared by a VM's clone and clone-to-template.
 func vmCloneParams(p *apischema.Params) proxmox.CloneParams {
-	return proxmox.CloneParams{
+	clone := guestCloneParams(p)
+	clone.SnapName, _ = p.OptString("snapname")
+	clone.Format, _ = p.OptString("format")
+	return clone
+}
+
+// guestCloneParams reads what both guest kinds' clone routes take, each
+// optional one only when the caller sent it.
+func guestCloneParams(p *apischema.Params) proxmox.CloneParams {
+	clone := proxmox.CloneParams{
 		NewID:   int(p.Int("new_id")),
 		Name:    p.String("name"),
 		Target:  p.String("target"),
 		Full:    p.Bool("full"),
 		Storage: p.String("storage"),
 	}
+	clone.Pool, _ = p.OptString("pool")
+	clone.Description, _ = p.OptString("description")
+	if bwlimit, ok := p.OptInt("bwlimit"); ok {
+		kib := int(bwlimit)
+		clone.BWLimit = &kib
+	}
+	return clone
 }
 
 type vmActionResponse struct {

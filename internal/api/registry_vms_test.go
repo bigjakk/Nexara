@@ -966,11 +966,10 @@ func TestPoolParameterRejectsWhatProxmoxWouldBounce(t *testing.T) {
 // Proxmox path segment, but a pool id that is not a pool id is worth
 // refusing on all of them.
 //
-// SIX routes, from five declaration sites: backupJobParams serves both
-// POST /backup-jobs and PUT /backup-jobs/:job_id, which is exactly why the
-// count is asserted over the REGISTRY rather than over the source. Editing
-// the five sites and counting five would have left a route unchecked and
-// still passed.
+// TEN routes, from six declaration sites: backupJobParams serves both
+// POST /backup-jobs and PUT /backup-jobs/:job_id, and cloneParams the four
+// clone routes, which is exactly why the count is asserted over the REGISTRY
+// rather than over the source.
 func TestEveryPoolParameterCarriesThePattern(t *testing.T) {
 	var found int
 	for _, e := range sharedRouteStub(t).registry.Endpoints() {
@@ -984,8 +983,8 @@ func TestEveryPoolParameterCarriesThePattern(t *testing.T) {
 				e.Method, e.Path, prop.Pattern)
 		}
 	}
-	if found != 6 {
-		t.Errorf("found %d routes taking a `pool` body parameter, want 6 — "+
+	if found != 10 {
+		t.Errorf("found %d routes taking a `pool` body parameter, want 10 — "+
 			"a new one must carry the pattern too", found)
 	}
 }
@@ -1531,6 +1530,69 @@ func TestVMPowerRouteOptions(t *testing.T) {
 			status, body := sendAs(t, app, http.MethodPost, target, tt.body)
 			if status != tt.wantStatus || !slices.Equal(stub.sent(), tt.want) {
 				t.Errorf("answered %d %s after sending %v; want %d after %v", status, body, stub.sent(), tt.wantStatus, tt.want)
+			}
+		})
+	}
+}
+
+// The four clone routes send the new guest's pool, notes and copy limit, a VM's
+// also its snapshot and format, each only when set, as Proxmox's Clone window
+// does. The template conversions their handlers start are answered, should one
+// run before the test ends.
+func TestCloneRoutesSendTheNewGuestsOptions(t *testing.T) {
+	t.Parallel()
+	const (
+		upid    = "UPID:pve-01:00001234:0001ABCD:65000000:qmclone:101:user@pam!test:"
+		options = `"pool":"pool01","description":"linux91 notes","bwlimit":10240`
+		shared  = "bwlimit=10240&description=linux91+notes&newid=9001&pool=pool01"
+	)
+	vm := func(q *db.Queries) *handlers.VMHandler { return handlers.NewVMHandler(q, backupRunEncKey, nil) }
+	ct := func(q *db.Queries) *handlers.ContainerHandler {
+		return handlers.NewContainerHandler(q, backupRunEncKey, nil)
+	}
+	for _, tt := range []struct {
+		name, path, grant, lookup, body, want string
+		handler                               func(*db.Queries) func(fiber.Ctx, *apischema.Params) error
+	}{
+		{"VM clone", clusterScope + "/vms/:vm_id/clone", "manage:vm", "GetVM",
+			`{"new_id":9001,` + options + `,"snapname":"snap01","format":"qcow2","full":true,"storage":"store02"}`,
+			"bwlimit=10240&description=linux91+notes&format=qcow2&full=1&newid=9001&pool=pool01&snapname=snap01&storage=store02",
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return vm(q).CloneVM }},
+		{"VM clone, nothing optional", clusterScope + "/vms/:vm_id/clone", "manage:vm", "GetVM",
+			`{"new_id":9001,"pool":"","format":"","description":""}`, "newid=9001",
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return vm(q).CloneVM }},
+		{"VM clone to template", clusterScope + "/vms/:vm_id/clone-to-template", "manage:vm", "GetVM",
+			`{"new_id":9001,` + options + `}`, shared,
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return vm(q).CloneToTemplate }},
+		{"container clone", containerScope + "/:ct_id/clone", "manage:container", "GetContainer",
+			`{"new_id":9001,` + options + `}`, shared,
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return ct(q).CloneContainer }},
+		{"container clone to template", containerScope + "/:ct_id/clone-to-template", "manage:container", "GetContainer",
+			`{"new_id":9001,` + options + `}`, shared,
+			func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error { return ct(q).CloneToTemplate }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			kind := "qemu"
+			if tt.lookup == "GetContainer" {
+				kind = "lxc"
+			}
+			stub := &pve93Stub{answers: map[string]string{
+				"POST /nodes/pve-01/" + kind + "/101/clone":     `{"data":"` + upid + `"}`,
+				"GET /nodes/pve-01/" + kind:                     `{"data":[{"vmid":9001,"status":"stopped","template":0}]}`,
+				"POST /nodes/pve-01/" + kind + "/9001/template": `{"data":null}`,
+			}}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(tt.grant), fiber.MethodPost, tt.path, tt.handler)
+			cluster, node := uuid.MustParse(testClusterID), uuid.New()
+			dbtx.lookups = map[string]any{
+				tt.lookup:    db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101, Type: kind},
+				"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+				"GetCluster": db.Cluster{ID: cluster},
+			}
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", testVMID, ":ct_id", testVMID).Replace(tt.path)
+			status, body := sendAs(t, app, http.MethodPost, target, tt.body)
+			if sent := stub.sent(); status != http.StatusOK || len(sent) == 0 || sent[0] != tt.want {
+				t.Errorf("answered %d %s after sending %v; want 200 after %s", status, body, sent, tt.want)
 			}
 		})
 	}

@@ -85,6 +85,20 @@ func (c *Client) CloneVM(ctx context.Context, node string, vmid int, params Clon
 	if params.Storage != "" {
 		form.Set("storage", params.Storage)
 	}
+	if params.SnapName != "" {
+		// Addressing, not minting, as CloneCT's.
+		if err := validatePathSegment("snapshot name", params.SnapName); err != nil {
+			return "", err
+		}
+		form.Set("snapname", params.SnapName)
+	}
+	if params.Format != "" {
+		if !ValidImageFormat(params.Format) {
+			return "", fmt.Errorf("%w: disk format %q is not raw, qcow2 or vmdk", ErrInvalidInput, params.Format)
+		}
+		form.Set("format", params.Format)
+	}
+	params.setNewGuestOptions(form)
 
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/clone"
 	var upid string
@@ -186,6 +200,7 @@ func (c *Client) CloneCT(ctx context.Context, node string, vmid int, params Clon
 		}
 		form.Set("snapname", params.SnapName)
 	}
+	params.setNewGuestOptions(form)
 
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/clone"
 	var upid string

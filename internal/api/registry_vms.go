@@ -422,6 +422,29 @@ func cloneParams() apischema.Properties {
 			Typetext:    "<storage>",
 			Description: "Storage for the clone's disks. Empty or omitted lets Proxmox choose.",
 		},
+		// Proxmox checks VM.Allocate on the pool itself, so no manage:pool.
+		"pool":        optPoolID("Resource pool to add the new guest to. Empty or omitted adds it to none."),
+		"description": optString(8192, "<string>", "Notes for the new guest."),
+		"bwlimit": {
+			Type:     apischema.Integer,
+			Optional: true,
+			Minimum:  apischema.Ptr(0.0),
+			Typetext: "<integer> (KiB/s)",
+			Description: "Cap the disk copy's bandwidth in KiB/s, in place of the clone limit of the datacenter " +
+				"or storage; 0 is no limit.",
+		},
+	}
+}
+
+// vmCloneOptions are the clone parameters only a VM's routes take: a
+// container's snapname is declared with its routes (registry_containers.go).
+func vmCloneOptions() apischema.Properties {
+	snap := cloneSnapshotParam()
+	snap.Description = "Clone from this snapshot instead of the current state."
+	return apischema.Properties{
+		"snapname": snap,
+		"format": imageFormatParam("Disk format of a full clone's disks: raw, qcow2 or vmdk; empty or omitted " +
+			"lets the storage decide. Proxmox refuses it for a linked clone."),
 	}
 }
 
@@ -582,7 +605,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Clone a VM, full or linked.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "vm"),
-		Parameters:  vmParams(cloneParams()),
+		Parameters:  vmParams(withParams(cloneParams(), vmCloneOptions())),
 		Handler:     h.CloneVM,
 	})
 	reg.Register(Endpoint{
@@ -611,7 +634,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 			"Requires manage:vm, and manage:container as well when the guest is a container.",
 		Group:       "Virtual Machines",
 		Permissions: Permissions{Deferred: bothGuestKindsReason},
-		Parameters:  vmParams(cloneParams()),
+		Parameters:  vmParams(withParams(cloneParams(), vmCloneOptions())),
 		Handler:     h.CloneToTemplate,
 		NodesCheckedByHandler: map[string]string{
 			"target": "checked against the path's cluster after requireClusterPerm, since the permission is Deferred",

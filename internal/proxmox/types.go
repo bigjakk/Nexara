@@ -703,8 +703,32 @@ type CloneParams struct {
 	Full    bool   `json:"full,omitempty"`
 	Storage string `json:"storage,omitempty"`
 	// SnapName clones from that snapshot instead of the current state. Proxmox
-	// refuses a full clone of a running container without one (CT only).
+	// refuses a full clone of a running container without one.
 	SnapName string `json:"snapname,omitempty"`
+	// Pool adds the new guest to that resource pool.
+	Pool string `json:"pool,omitempty"`
+	// Description is the new guest's notes.
+	Description string `json:"description,omitempty"`
+	// BWLimit caps the disk copy in KiB/s, in place of the clone limit of the
+	// datacenter or storage; 0 is no limit.
+	BWLimit *int `json:"bwlimit,omitempty"`
+	// Format is a VM full clone's disk format (raw, qcow2, vmdk). Proxmox
+	// refuses it for a linked clone.
+	Format string `json:"format,omitempty"`
+}
+
+// setNewGuestOptions adds what both guest kinds' clones take for the new
+// guest, each only when set.
+func (p CloneParams) setNewGuestOptions(form url.Values) {
+	if p.Pool != "" {
+		form.Set("pool", p.Pool)
+	}
+	if p.Description != "" {
+		form.Set("description", p.Description)
+	}
+	if p.BWLimit != nil {
+		form.Set("bwlimit", strconv.Itoa(*p.BWLimit))
+	}
 }
 
 // VMPowerParams are the optional parameters of a VM power action, each sent

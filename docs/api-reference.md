@@ -1265,9 +1265,9 @@ permission, and nothing is asked of Proxmox.
 | POST | `/clusters/:id/vms` | Create a new VM |
 | GET | `/clusters/:id/vms/:vm_id` | Get VM details |
 | POST | `/clusters/:id/vms/:vm_id/status` | Perform action (start/stop/shutdown/reboot/reset/suspend/hibernate/resume). `hibernate` suspends the VM to disk, as Proxmox's Hibernate does, with optional `state_storage` for its saved state. Optional, each sent only when set: `overrule_shutdown` (stop: abort the VM's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown) and `timeout` (seconds; shutdown and reboot). One given with another action is `400` |
-| POST | `/clusters/:id/vms/:vm_id/clone` | Clone a VM |
+| POST | `/clusters/:id/vms/:vm_id/clone` | Clone a VM. Without `full`, a template's clone is linked and any other VM's full. Optional, each sent only when set: `pool` (the new VM's resource pool), `description` (up to 8192 characters), `bwlimit` (KiB/s, 0 for no limit), `snapname` (clone from that snapshot) and `format` (`raw`, `qcow2` or `vmdk`, for a full clone; Proxmox refuses `storage` and `format` for a linked one) |
 | POST | `/clusters/:id/vms/:vm_id/convert-to-template` | Convert VM to template |
-| POST | `/clusters/:id/vms/:vm_id/clone-to-template` | Clone VM as template |
+| POST | `/clusters/:id/vms/:vm_id/clone-to-template` | Clone VM as template. Takes the same optional parameters as a clone |
 | POST | `/clusters/:id/vms/:vm_id/migrate` | Migrate VM to another node. A running VM's local disks move with it (`with-local-disks`), to `target_storage` when given, else each to a storage of the same name. `skip_config_check` (Proxmox VE 9.2.33 or newer on the source node) and `with_conntrack_state` (9.0 or newer on both nodes) are sent only when set; on an older node they answer `400` |
 | GET | `/clusters/:id/vms/:vm_id/migrate` | What a migration of the VM would meet, from Proxmox's migration preconditions: `running`, `local_disks[]` (`volid`, `cdrom`, `unused`: its volumes on storage that is not shared), `moves_local_disks` (a migration now copies them) and `not_allowed_nodes`, per node the reasons Proxmox gives: `unavailable_storages`, `unavailable_resources`, `blocking_ha_resources[]` (`sid`, `cause`) and, on Proxmox VE 9.3, `guest_identity_unsupported` (`version`, `required_version`) |
 | DELETE | `/clusters/:id/vms/:vm_id` | Destroy a VM. Optional query flags `purge` (also remove it from replication, HA and backup jobs) and `destroy_unreferenced_disks`, both off by default. The audit row records the flags. Its audit row lists in `volumes` the storage volumes its config held that it owned, which Proxmox frees with it (read before the destroy; `volumes_unknown: true` when the config could not be read) |
@@ -1308,9 +1308,9 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | POST | `/clusters/:id/containers` | Create a new container |
 | GET | `/clusters/:id/containers/:ct_id` | Get container details |
 | POST | `/clusters/:id/containers/:ct_id/status` | Perform action (start/stop/shutdown/reboot/suspend/resume) |
-| POST | `/clusters/:id/containers/:ct_id/clone` | Clone a container. Optional `snapname` clones from that snapshot; Proxmox clones a running container in full only from one |
+| POST | `/clusters/:id/containers/:ct_id/clone` | Clone a container. Optional `snapname` clones from that snapshot; Proxmox clones a running container in full only from one. Optional `pool`, `description` and `bwlimit`, as on a VM clone |
 | POST | `/clusters/:id/containers/:ct_id/convert-to-template` | Convert to template |
-| POST | `/clusters/:id/containers/:ct_id/clone-to-template` | Clone as template. Takes the same optional `snapname` as a clone |
+| POST | `/clusters/:id/containers/:ct_id/clone-to-template` | Clone as template. Takes the same optional `snapname`, `pool`, `description` and `bwlimit` as a clone |
 | POST | `/clusters/:id/containers/:ct_id/migrate` | Migrate container |
 | GET | `/clusters/:id/containers/:ct_id/migrate` | What a migration of the container would meet, as for a VM: `running` and `not_allowed_nodes` (`blocking_ha_resources`, `guest_identity_unsupported`). Proxmox VE 9.0 or later: an older node has no such route, and this answers `502` with Proxmox's message |
 | DELETE | `/clusters/:id/containers/:ct_id` | Destroy a container; takes the same `purge` and `destroy_unreferenced_disks` flags as a VM destroy. Its audit row lists its own volumes in `volumes`, as a VM destroy does |
