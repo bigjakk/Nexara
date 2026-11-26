@@ -14,7 +14,7 @@ import {
 // already reads: its snapshots, the server's recent tasks, its verify jobs and
 // a week of usage samples.
 
-export type RunTone = "ok" | "warn" | "bad" | "idle";
+export type RunTone = "ok" | "warn" | "bad" | "idle" | "unknown";
 
 /**
  * How a PBS job's last-run-state reads. PBS words success "OK", a finish with
@@ -23,11 +23,19 @@ export type RunTone = "ok" | "warn" | "bad" | "idle";
  */
 export function runStateTone(state: string): RunTone {
   if (state === "") return "idle";
+  if (state === "unknown") return "unknown";
   if (state.toUpperCase() === "OK") return "ok";
   return state.startsWith("WARNINGS") ? "warn" : "bad";
 }
 
-const TONE_RANK: Record<RunTone, number> = { idle: 0, ok: 1, warn: 2, bad: 3 };
+// An unknown result outranks an OK one: a job that may have failed is not clean.
+const TONE_RANK: Record<RunTone, number> = {
+  idle: 0,
+  ok: 1,
+  unknown: 2,
+  warn: 3,
+  bad: 4,
+};
 
 export interface SnapshotFacts {
   count: number;

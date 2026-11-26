@@ -43,6 +43,8 @@ describe("pbsTaskOutcome", () => {
     [{ endtime: 200, status: "OK" }, "ok"],
     [{ endtime: 200, status: "WARNINGS: 2" }, "warning"],
     [{ endtime: 200, status: "unable to open chunk store" }, "failed"],
+    // PBS's own word for an end it could not read (Utils.js parse_task_status).
+    [{ endtime: 200, status: "unknown" }, "unknown"],
   ] as const)("%o is %s", (over, want) => {
     expect(pbsTaskOutcome(task(over))).toBe(want);
   });

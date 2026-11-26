@@ -286,6 +286,9 @@ export function PBSTaskTable({ tasks, pbsId }: PBSTaskTableProps) {
                         {task.status}
                       </StateText>
                     )}
+                    {outcome === "unknown" && (
+                      <span className="text-muted-foreground">Unknown</span>
+                    )}
                   </TableCell>
                   <TableCell className="whitespace-nowrap">
                     {formatTime(task.starttime)}

@@ -41,13 +41,20 @@ export function entryPbsUpid(entry: HistoryEntry): string {
   return typeof upid === "string" ? upid : "";
 }
 
-export type PBSTaskOutcome = "running" | "ok" | "warning" | "failed";
+export type PBSTaskOutcome =
+  | "running"
+  | "ok"
+  | "warning"
+  | "failed"
+  | "unknown";
 
-/** How a PBS task ended: it has no end while it runs, and PBS words a finish
- *  with warnings "WARNINGS: n" and a failure by its error. */
+/** How a PBS task ended: it has no end while it runs, PBS words a finish
+ *  with warnings "WARNINGS: n" and a failure by its error, and a task whose
+ *  end it could not read is "unknown", which is not a failure. */
 export function pbsTaskOutcome(task: PBSTask): PBSTaskOutcome {
   if (!task.endtime) return "running";
   const status = task.status ?? "";
   if (status === "" || status === "OK") return "ok";
+  if (status === "unknown") return "unknown";
   return status.startsWith("WARNINGS") ? "warning" : "failed";
 }

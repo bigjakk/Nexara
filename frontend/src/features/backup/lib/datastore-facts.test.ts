@@ -22,6 +22,7 @@ describe("runStateTone", () => {
     ["ok", "ok"],
     ["WARNINGS: 2", "warn"],
     ["connection refused", "bad"],
+    ["unknown", "unknown"],
   ])("%j reads as %s", (state, tone) => {
     expect(runStateTone(state)).toBe(tone);
   });
@@ -111,6 +112,13 @@ it("reports a datastore's verify jobs by their schedules and worst last run", ()
       STORE,
     ),
   ).toEqual({ jobs: 3, schedule: "daily, sat 02:00", tone: "bad" });
+  // An unknown result is not outranked by an OK one.
+  expect(
+    verifyFacts(
+      [job({ last_run_state: "OK" }), job({ last_run_state: "unknown" })],
+      STORE,
+    ).tone,
+  ).toBe("unknown");
 });
 
 describe("capacityForecast", () => {

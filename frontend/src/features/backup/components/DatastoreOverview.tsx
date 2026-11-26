@@ -106,6 +106,8 @@ function gcSub(last: LastRun | null): string | undefined {
       return `Warnings ${ago(last.at)}`;
     case "failed":
       return `Failed ${ago(last.at)}`;
+    case "unknown":
+      return `Result unknown ${ago(last.at)}`;
   }
 }
 
@@ -121,6 +123,8 @@ function verifySub(facts: VerifyFacts, verifyNew: boolean): string {
       return `${jobs}Last run had warnings`;
     case "bad":
       return `${jobs}Last run failed`;
+    case "unknown":
+      return `${jobs}Last result unknown`;
     case "idle":
       return `${jobs}No result yet`;
   }

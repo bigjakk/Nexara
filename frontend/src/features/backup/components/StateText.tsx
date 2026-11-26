@@ -73,6 +73,9 @@ export function StateText({
  */
 export function RunState({ state }: { state: string }) {
   const tone = runStateTone(state);
+  if (tone === "unknown") {
+    return <span className="text-muted-foreground">Unknown</span>;
+  }
   if (tone === "idle") {
     return <span className="text-muted-foreground">No result yet</span>;
   }

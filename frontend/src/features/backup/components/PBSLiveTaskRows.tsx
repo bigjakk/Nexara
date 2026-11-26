@@ -1,4 +1,10 @@
-import { AlertTriangle, CheckCircle2, Loader2, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  HelpCircle,
+  Loader2,
+  XCircle,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatAction } from "@/components/layout/activity-columns";
 import { historyActor } from "@/features/history/lib/history";
@@ -17,6 +23,7 @@ const OUTCOME_ICON: Record<PBSTaskOutcome, React.ReactNode> = {
   ok: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />,
   warning: <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />,
   failed: <XCircle className="h-3.5 w-3.5 text-red-500" />,
+  unknown: <HelpCircle className="h-3.5 w-3.5 text-muted-foreground" />,
 };
 
 /**
