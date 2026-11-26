@@ -1018,6 +1018,33 @@ export interface AptPackageVersion extends Omit<AptPackage, "OldVersion"> {
   ManagerVersion?: string;
 }
 
+/**
+ * One source package of Proxmox's All Changelogs (pve-manager 9.3): the
+ * binary packages the pending updates change, and the changelog entries
+ * between their versions, or why the changelog could not be read.
+ */
+export interface AptChangelogGroup {
+  source?: string;
+  packages: {
+    package: string;
+    action: string;
+    "old-version"?: string;
+    "new-version"?: string;
+  }[];
+  entries: {
+    package: string;
+    version: string;
+    distributions: string;
+    urgency?: string;
+    changes: string;
+    maintainer?: string;
+    date?: string;
+  }[];
+  error?: string;
+  /** The entries are only the changelog's newest one (a signed kernel). */
+  "unlisted-version"?: boolean;
+}
+
 export interface GuestSnapshot {
   vmid: number;
   name: string;

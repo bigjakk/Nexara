@@ -6,6 +6,7 @@ import { signedInUserID } from "@/stores/pbs-key-store";
 import type {
   RollingUpdateJob,
   RollingUpdateNode,
+  AptChangelogGroup,
   AptPackage,
   AptPackageVersion,
   CreateRollingUpdateRequest,
@@ -322,6 +323,22 @@ export function useNodePackageChangelog(
       ),
     enabled: pkg !== null,
     staleTime: Infinity,
+  });
+}
+
+/** Proxmox's All Changelogs of the node (pve-manager 9.3), read while `enabled`. */
+export function useNodeUpdateChangelogs(
+  clusterId: string,
+  nodeName: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["node-packages", clusterId, nodeName, "changelogs"],
+    queryFn: () =>
+      apiClient.list<AptChangelogGroup>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/changelogs`,
+      ),
+    enabled,
   });
 }
 

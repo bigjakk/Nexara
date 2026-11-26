@@ -370,7 +370,12 @@ export function NodeDetailPage() {
               {/* Above the repositories: what is pending and how to apply it is
                   the question this tab is opened with; where the packages come
                   from is the follow-up. */}
-              <NodeUpdatePanel clusterId={clusterId} nodeName={node.name} />
+              <NodeUpdatePanel
+                clusterId={clusterId}
+                nodeName={node.name}
+                clusterPveVersion={cluster?.pve_version ?? ""}
+                nodePveVersion={node.pve_version}
+              />
               <NodeAptRepositories clusterId={clusterId} nodeName={node.name} />
             </>
           ) : (

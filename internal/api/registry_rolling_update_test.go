@@ -21,10 +21,10 @@ import (
 
 // rollingRouteCount is how many endpoints registerRollingUpdateEndpoints
 // declares: the 19 migrated routes, the credential-exists answer added after
-// them, and the package refresh, changelog and versions. See vmRouteCount in
-// registry_vms_test.go for why the registry total is a sum of per-domain
-// constants.
-const rollingRouteCount = 23
+// them, and the package refresh, changelog, changelogs and versions. See
+// vmRouteCount in registry_vms_test.go for why the registry total is a sum of
+// per-domain constants.
+const rollingRouteCount = 24
 
 // rollingRoutesOutsideTheClusterCheckShape is the one route here that is not a
 // single Check; it is also the one rollingLegacyPermissions does not hold.
@@ -72,6 +72,7 @@ var rollingLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/nodes/:node/packages":                                "view:rolling_update",
 	"POST /api/v1/clusters/:cluster_id/nodes/:node/packages/refresh":                       "manage:rolling_update",
 	"GET /api/v1/clusters/:cluster_id/nodes/:node/packages/changelog":                      "manage:rolling_update",
+	"GET /api/v1/clusters/:cluster_id/nodes/:node/packages/changelogs":                     "manage:rolling_update",
 	"GET /api/v1/clusters/:cluster_id/nodes/:node/packages/versions":                       "view:rolling_update",
 
 	"GET /api/v1/clusters/:cluster_id/ssh-credentials":        "manage:ssh_credentials",
@@ -142,7 +143,7 @@ func TestRollingUpdateRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 		count      int
 	}{
 		{"view:rolling_update", 6},
-		{"manage:rolling_update", 9},
+		{"manage:rolling_update", 10},
 		{"manage:ssh_credentials", 7},
 	} {
 		if byPermission[want.permission] != want.count {
@@ -803,5 +804,33 @@ func TestPackageRefreshIsARoutineTask(t *testing.T) {
 	}
 	if args := dbtx.audits[0]; args[4] != "apt_update" || args[6] != true {
 		t.Errorf("the audit row is %v %v, want apt_update filed routine", args[4], args[6])
+	}
+}
+
+// All changelogs (pve-manager 9.3) answers Proxmox's groups, its booleans read
+// as Perl writes them (1) and answered as JSON booleans.
+func TestPackageChangelogsAnswerProxmoxsGroups(t *testing.T) {
+	t.Parallel()
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodGet || r.URL.Path != "/api2/json/nodes/pve-02/apt/update-changelogs" {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"source":"proxmox-kernel-signed","unlisted-version":1,` +
+			`"packages":[{"package":"proxmox-kernel-6.17","action":"install","new-version":"6.17.2-1","automatic":1}],` +
+			`"entries":[{"package":"proxmox-kernel-signed","version":"6.17.2-1","distributions":"trixie","changes":"  * update"}]}]}`))
+		return true
+	}}
+	path := rollingNodeScope + "/packages/changelogs"
+	app, _ := newPVEAppAs(t, pve, grantsOf("manage:rolling_update"), fiber.MethodGet, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewRollingUpdateHandler(q, backupRunEncKey, nil, nil).PackageChangelogs
+		})
+	const want = `{"items":[{"source":"proxmox-kernel-signed","packages":[{"package":"proxmox-kernel-6.17",` +
+		`"action":"install","new-version":"6.17.2-1","automatic":true}],"entries":[{"package":"proxmox-kernel-signed",` +
+		`"version":"6.17.2-1","distributions":"trixie","changes":"  * update"}],"unlisted-version":true}],"total":1}`
+	if status, body := sendAs(t, app, http.MethodGet, rollingRoute(path), ""); status != http.StatusOK ||
+		strings.TrimSpace(string(body)) != want {
+		t.Errorf("answered %d %s, want 200 %s", status, body, want)
 	}
 }

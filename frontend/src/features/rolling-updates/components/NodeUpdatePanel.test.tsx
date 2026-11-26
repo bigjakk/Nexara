@@ -44,9 +44,17 @@ function pkg(name: string, overrides: Partial<AptPackage> = {}): AptPackage {
   };
 }
 
-function renderPanel() {
+function renderPanel(
+  clusterPveVersion = "9.3",
+  nodePveVersion = "pve-manager/9.3.1/0123abcd",
+) {
   return renderWithProviders(
-    <NodeUpdatePanel clusterId={CLUSTER} nodeName={NODE} />,
+    <NodeUpdatePanel
+      clusterId={CLUSTER}
+      nodeName={NODE}
+      clusterPveVersion={clusterPveVersion}
+      nodePveVersion={nodePveVersion}
+    />,
     { client: createTestQueryClient({ keepCache: true }) },
   );
 }
@@ -307,6 +315,59 @@ describe("NodeUpdatePanel", () => {
       });
       await userEvent.click(changelog);
       expect(await screen.findByText(/urgency=medium/)).toBeInTheDocument();
+    },
+  );
+
+  // All changelogs reads apt/update-changelogs, which Proxmox VE 9.3 brought:
+  // a 9.2 node has no such call, in a 9.2 cluster or in one upgrading to 9.3.
+  it.each([
+    { release: "9.3", node: "pve-manager/9.3.1/0123abcd", offered: true },
+    { release: "9.2", node: "pve-manager/9.2.32/0123abcd", offered: false },
+    { release: "9.3", node: "pve-manager/9.2.32/0123abcd", offered: false },
+  ])(
+    "on Proxmox VE $release, node $node, offers All changelogs: $offered",
+    async ({ release, node, offered }) => {
+      serveReady();
+      listMock.mockImplementation((path: string) =>
+        Promise.resolve(
+          path === PACKAGES_PATH
+            ? [pkg("pve-manager")]
+            : path === `${PACKAGES_PATH}/changelogs`
+              ? [
+                  {
+                    source: "pve-manager",
+                    packages: [
+                      {
+                        package: "pve-manager",
+                        action: "upgrade",
+                        "old-version": "1.0",
+                        "new-version": "2.0",
+                      },
+                    ],
+                    entries: [
+                      {
+                        package: "pve-manager",
+                        version: "2.0",
+                        distributions: "trixie",
+                        urgency: "medium",
+                        changes: "  * the summary shows the node's notes",
+                      },
+                    ],
+                  },
+                ]
+              : [],
+        ),
+      );
+      renderPanel(release, node);
+      await screen.findByText("pve-manager");
+
+      const button = screen.queryByRole("button", { name: "All changelogs" });
+      expect(button !== null).toBe(offered);
+      if (!button) return;
+      await userEvent.click(button);
+      expect(
+        await screen.findByText(/the summary shows the node's notes/),
+      ).toBeInTheDocument();
     },
   );
 

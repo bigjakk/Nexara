@@ -837,6 +837,24 @@ func (h *RollingUpdateHandler) PackageChangelog(c fiber.Ctx, p *apischema.Params
 	return c.JSON(fiber.Map{"changelog": text})
 }
 
+// PackageChangelogs handles GET /api/v1/clusters/:cluster_id/nodes/:node/packages/changelogs:
+// Proxmox's All Changelogs (pve-manager 9.3), grouped by source package.
+func (h *RollingUpdateHandler) PackageChangelogs(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	client, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	groups, err := client.GetNodeAptUpdateChangelogs(c.Context(), p.String("node"))
+	if err != nil {
+		return mapNamedOpError("read the changelogs of the pending updates", err)
+	}
+	return RespondItems(c, groups)
+}
+
 // PackageVersions handles GET /api/v1/clusters/:cluster_id/nodes/:node/packages/versions.
 func (h *RollingUpdateHandler) PackageVersions(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))

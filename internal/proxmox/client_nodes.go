@@ -809,6 +809,20 @@ func (c *Client) RefreshNodeAptIndex(ctx context.Context, node string, opts ...A
 	return upid, nil
 }
 
+// GetNodeAptUpdateChangelogs reads GET /nodes/{node}/apt/update-changelogs,
+// which pve-manager 9.3 brought: the changelog entries of the pending updates,
+// grouped by source package.
+func (c *Client) GetNodeAptUpdateChangelogs(ctx context.Context, node string) ([]AptChangelogGroup, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	var groups []AptChangelogGroup
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/apt/update-changelogs", &groups); err != nil {
+		return nil, fmt.Errorf("get the changelogs of the pending updates on %s: %w", node, err)
+	}
+	return groups, nil
+}
+
 // GetNodeAptVersions reads GET /nodes/{node}/apt/versions: the installed
 // versions of Proxmox's important packages, with the running kernel and
 // manager.

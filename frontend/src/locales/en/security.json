@@ -98,7 +98,12 @@
     "runningKernel": "running kernel: {{kernel}}",
     "runningVersion": "running version: {{version}}",
     "actions": "Actions",
-    "close": "Close"
+    "close": "Close",
+    "changelogs": "All changelogs",
+    "changelogsTitle": "Changelogs of the pending updates",
+    "changelogsSubject": "the changelogs",
+    "changelogsEmpty": "No changelog entries for these versions.",
+    "unlistedVersion": "The changelog does not list the new version, so this is only its newest entry."
   },
   "cluster": "Cluster",
   "summaryPurpose": "Known vulnerabilities on each node, and rolling package updates.",

@@ -25,12 +25,24 @@ import {
 import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
 import { useAuth } from "@/hooks/useAuth";
-import type { AptPackage, AptPackageVersion } from "@/types/api";
+import {
+  isNodePVEAtLeast,
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  nodePVEVersion,
+  PVE_FEATURES,
+} from "@/lib/pve-version";
+import type {
+  AptChangelogGroup,
+  AptPackage,
+  AptPackageVersion,
+} from "@/types/api";
 import { PackagePreviewTable } from "./PackagePreviewTable";
 import {
   useNodePackageChangelog,
   useNodePackagePreview,
   useNodePackageVersions,
+  useNodeUpdateChangelogs,
   useRefreshNodePackages,
   useRollingUpdateJob,
   useRollingUpdateNodes,
@@ -102,6 +114,81 @@ function ChangelogDialog({
             query={query}
             subject={t("nodeUpdatePanel.changelogSubject")}
             empty={t("nodeUpdatePanel.changelogEmpty")}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A source package's group of All Changelogs, as a Debian changelog reads. */
+function ChangelogGroup({ group }: { group: AptChangelogGroup }) {
+  const { t } = useTranslation("security");
+  return (
+    <section className="space-y-2">
+      <h3 className="font-mono text-sm font-semibold">
+        {group.source ?? group.packages.map((p) => p.package).join(", ")}
+      </h3>
+      <p className="text-xs text-muted-foreground">
+        {group.packages
+          .map(
+            (p) =>
+              `${p.package} ${p["old-version"] ?? ""} → ${p["new-version"] ?? ""}`,
+          )
+          .join(", ")}
+      </p>
+      {group.error && <p className="text-xs text-destructive">{group.error}</p>}
+      {group["unlisted-version"] && (
+        <p className="text-xs text-muted-foreground">
+          {t("nodeUpdatePanel.unlistedVersion")}
+        </p>
+      )}
+      {group.entries.map((e) => (
+        <pre
+          key={`${e.package} ${e.version}`}
+          className="whitespace-pre-wrap font-mono text-xs"
+        >
+          {`${e.package} (${e.version}) ${e.distributions}${e.urgency ? `; urgency=${e.urgency}` : ""}\n\n${e.changes}${e.maintainer ? `\n\n -- ${e.maintainer}${e.date ? `  ${e.date}` : ""}` : ""}`}
+        </pre>
+      ))}
+    </section>
+  );
+}
+
+/** Proxmox's All Changelogs: the changelog entries of every pending update. */
+function ChangelogsDialog({
+  clusterId,
+  nodeName,
+  open,
+  onOpenChange,
+}: {
+  clusterId: string;
+  nodeName: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useTranslation("security");
+  const query = useNodeUpdateChangelogs(clusterId, nodeName, open);
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>{t("nodeUpdatePanel.changelogsTitle")}</DialogTitle>
+        </DialogHeader>
+        {query.data && query.data.length > 0 ? (
+          <div className="max-h-[65vh] space-y-5 overflow-auto">
+            {query.data.map((g) => (
+              <ChangelogGroup
+                key={g.source ?? g.packages.map((p) => p.package).join(",")}
+                group={g}
+              />
+            ))}
+          </div>
+        ) : (
+          <QueryStateNotice
+            query={query}
+            subject={t("nodeUpdatePanel.changelogsSubject")}
+            empty={t("nodeUpdatePanel.changelogsEmpty")}
           />
         )}
       </DialogContent>
@@ -184,9 +271,15 @@ function VersionsDialog({
 export function NodeUpdatePanel({
   clusterId,
   nodeName,
+  clusterPveVersion,
+  nodePveVersion,
 }: {
   clusterId: string;
   nodeName: string;
+  /** The cluster's release; with nodePveVersion it decides All changelogs. */
+  clusterPveVersion: string;
+  /** This node's own pve-manager version, as the node list carries it. */
+  nodePveVersion: string;
 }) {
   const { t } = useTranslation("security");
   const queryClient = useQueryClient();
@@ -196,6 +289,7 @@ export function NodeUpdatePanel({
   const [refreshUpid, setRefreshUpid] = useState<string | null>(null);
   const [changelogOf, setChangelogOf] = useState<AptPackage | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [changelogsOpen, setChangelogsOpen] = useState(false);
 
   const query = useNodePackagePreview(clusterId, nodeName);
   const { data: packages } = query;
@@ -228,6 +322,14 @@ export function NodeUpdatePanel({
   }
 
   const hasTable = count > 0 && packages !== undefined;
+  // All Changelogs reads apt/update-changelogs, which Proxmox VE 9.3 brought;
+  // the cluster's release is its API node's, so mid-upgrade this node's own
+  // version decides too. A version not known yet is asked anyway.
+  const changelogsKnown =
+    (!isPVEVersionKnown(clusterPveVersion) ||
+      isPVEAtLeast(clusterPveVersion, PVE_FEATURES.APT_UPDATE_CHANGELOGS)) &&
+    (!isPVEVersionKnown(nodePVEVersion(nodePveVersion)) ||
+      isNodePVEAtLeast(nodePveVersion, PVE_FEATURES.APT_UPDATE_CHANGELOGS));
 
   return (
     <Panel
@@ -276,6 +378,17 @@ export function NodeUpdatePanel({
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
               {t("nodeUpdatePanel.refresh")}
+            </Button>
+          )}
+          {count > 0 && allowed && changelogsKnown && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setChangelogsOpen(true);
+              }}
+            >
+              {t("nodeUpdatePanel.changelogs")}
             </Button>
           )}
           {count > 0 && allowed && (
@@ -390,6 +503,12 @@ export function NodeUpdatePanel({
         nodeName={nodeName}
         open={versionsOpen}
         onOpenChange={setVersionsOpen}
+      />
+      <ChangelogsDialog
+        clusterId={clusterId}
+        nodeName={nodeName}
+        open={changelogsOpen}
+        onOpenChange={setChangelogsOpen}
       />
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>

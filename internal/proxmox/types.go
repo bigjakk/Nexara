@@ -2628,6 +2628,43 @@ type AptPackageVersion struct {
 	ManagerVersion string `json:"ManagerVersion,omitempty"`
 }
 
+// AptChangelogGroup is one source package of GET
+// /nodes/{node}/apt/update-changelogs (pve-manager 9.3): the binary packages
+// the pending updates change and the changelog entries between their
+// versions, or why the changelog could not be read.
+type AptChangelogGroup struct {
+	// Source is absent when no changelog is installed for the packages or
+	// the source package is not known.
+	Source   string              `json:"source,omitempty"`
+	Packages []AptChangePackage  `json:"packages"`
+	Entries  []AptChangelogEntry `json:"entries"`
+	Error    string              `json:"error,omitempty"`
+	// UnlistedVersion: the changelog does not list the version the entries
+	// go up to (a signed kernel), so they are only its newest one.
+	UnlistedVersion FlexBool `json:"unlisted-version,omitempty"`
+}
+
+// AptChangePackage is a binary package of an AptChangelogGroup.
+type AptChangePackage struct {
+	Package    string   `json:"package"`
+	Action     string   `json:"action"` // install, reinstall, upgrade, downgrade, remove, purge, disappear
+	OldVersion string   `json:"old-version,omitempty"`
+	NewVersion string   `json:"new-version,omitempty"`
+	Arch       string   `json:"arch,omitempty"`
+	Automatic  FlexBool `json:"automatic,omitempty"`
+}
+
+// AptChangelogEntry is one entry of a source package's changelog.
+type AptChangelogEntry struct {
+	Package       string `json:"package"`
+	Version       string `json:"version"`
+	Distributions string `json:"distributions"`
+	Urgency       string `json:"urgency,omitempty"`
+	Changes       string `json:"changes"`
+	Maintainer    string `json:"maintainer,omitempty"`
+	Date          string `json:"date,omitempty"`
+}
+
 // AptRepositoryResponse is the full response from GET /nodes/{node}/apt/repositories.
 type AptRepositoryResponse struct {
 	Digest        string               `json:"digest"`

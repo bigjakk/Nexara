@@ -367,6 +367,19 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
+		Path:   rollingNodeScope + "/packages/changelogs",
+		Description: "The changelog entries of every pending update on one node, grouped by source package: " +
+			"Proxmox's All Changelogs, from Proxmox VE 9.3 (an older node has no such call). Gated like a " +
+			"package's changelog (Sys.Modify on the node there).",
+		Group:       "Rolling Updates",
+		Permissions: rollingManage(),
+		Parameters: clusterParams(apischema.Properties{
+			"node": rollingNodeNameParam,
+		}),
+		Handler: h.PackageChangelogs,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
 		Path:   rollingNodeScope + "/packages/versions",
 		Description: "The installed versions of Proxmox's important packages on one node, with the running " +
 			"kernel (on proxmox-ve) and manager (on pve-manager): Proxmox's Package versions.",
