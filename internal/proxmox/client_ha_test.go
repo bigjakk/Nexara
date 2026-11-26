@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -444,5 +445,44 @@ func TestGetHAGroups_KeepsTheComment(t *testing.T) {
 		if string(got) != tt.want {
 			t.Errorf("%s serialises as %s, want %s", tt.group.Group, got, tt.want)
 		}
+	}
+}
+
+// status/current's quorum entry says quorate, never quorum, and an lrm entry
+// carries the maintenance flags of pve-ha-manager 5.2.7; the struct dropped all
+// three. Booleans arrive as 1/0 before PVE 9.1.18 and as JSON booleans after,
+// and a quorate of false has to survive as false.
+func TestGetHAStatus_KeepsQuorateAndTheMaintenanceFlags(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, yes, no, quorate, want string }{
+		{"1/0", "1", "0", "1", "true"},
+		{"booleans", "true", "false", "false", "false"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newCaptureServer(t, `{"data":[`+
+				`{"id":"quorum","type":"quorum","node":"pve-01","status":"OK","quorate":`+tt.quorate+`},`+
+				`{"id":"lrm:pve-02","type":"lrm","node":"pve-02","status":"pve-02 (active, watchdog active)",`+
+				`"timestamp":1700000000,"maintenance-requested":`+tt.yes+`,"maintenance-request-queued":`+tt.no+`},`+
+				`{"id":"lrm:pve-03","type":"lrm","node":"pve-03","status":"pve-03 (idle, watchdog standby)",`+
+				`"timestamp":1700000000,"maintenance-requested":`+tt.no+`,"maintenance-request-queued":`+tt.yes+`}]}`)
+			entries, err := newTestClient(t, srv.URL).GetHAStatus(context.Background())
+			if err != nil {
+				t.Fatalf("GetHAStatus: %v", err)
+			}
+			got, err := json.Marshal(entries)
+			if err != nil {
+				t.Fatalf("Marshal: %v", err)
+			}
+			for _, want := range []string{
+				`"status":"OK","quorate":` + tt.want + `}`,
+				`"timestamp":1700000000,"maintenance-requested":true}`,
+				`"timestamp":1700000000,"maintenance-request-queued":true}`,
+			} {
+				if !strings.Contains(string(got), want) {
+					t.Errorf("the status serialises as %s, want it to hold %s", got, want)
+				}
+			}
+		})
 	}
 }

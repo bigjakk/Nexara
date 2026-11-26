@@ -1755,7 +1755,7 @@ Every SDN update (PUT) takes an optional `delete` list of the setting names to c
 | POST | `/clusters/:id/ha/groups` | Create HA group |
 | PUT | `/clusters/:id/ha/groups/:group` | Update HA group |
 | DELETE | `/clusters/:id/ha/groups/:group` | Delete HA group |
-| GET | `/clusters/:id/ha/status` | Get HA status |
+| GET | `/clusters/:id/ha/status` | Get HA status: Proxmox's status entries. The quorum entry carries `quorate`. A node's (`lrm`) entry carries `maintenance-requested` and `maintenance-request-queued` (a request the HA manager has not taken yet; pve-ha-manager 5.2.7), each only when true |
 | GET | `/clusters/:id/ha/rules` | List HA rules |
 | POST | `/clusters/:id/ha/rules` | Create HA rule. `400` on a cluster older than Proxmox VE 9.0, which has no HA rules |
 | PUT | `/clusters/:id/ha/rules/:rule` | Update HA rule |

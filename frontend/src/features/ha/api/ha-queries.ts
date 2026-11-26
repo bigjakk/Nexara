@@ -93,10 +93,15 @@ export interface HAStatusEntry {
   status: string;
   state?: string;
   crm_state?: string;
-  quorum?: number;
+  /** The quorum entry's verdict; absent on every other entry. */
+  quorate?: boolean;
   timestamp?: number;
   request_state?: string;
   sid?: string;
+  /** An lrm entry's node has maintenance requested (pve-ha-manager 5.2.7). */
+  "maintenance-requested"?: boolean;
+  /** A maintenance request for the node waits for the HA manager. */
+  "maintenance-request-queued"?: boolean;
   [key: string]: unknown;
 }
 

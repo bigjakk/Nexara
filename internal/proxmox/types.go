@@ -2989,16 +2989,22 @@ type UpdateHAGroupParams struct {
 
 // HAStatusEntry represents an entry from GET /cluster/ha/status/current.
 type HAStatusEntry struct {
-	ID           string `json:"id"`
-	Type         string `json:"type"`
-	Node         string `json:"node,omitempty"`
-	Status       string `json:"status"`
-	State        string `json:"state,omitempty"`
-	CRMState     string `json:"crm_state,omitempty"`
-	Quorum       int    `json:"quorum,omitempty"`
-	Timestamp    int64  `json:"timestamp,omitempty"`
-	RequestState string `json:"request_state,omitempty"`
-	SID          string `json:"sid,omitempty"`
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Node     string `json:"node,omitempty"`
+	Status   string `json:"status"`
+	State    string `json:"state,omitempty"`
+	CRMState string `json:"crm_state,omitempty"`
+	// Quorate is the quorum entry's verdict (pve-ha-manager Status.pm sends
+	// quorate, never quorum); nil on every other entry.
+	Quorate      *FlexBool `json:"quorate,omitempty"`
+	Timestamp    int64     `json:"timestamp,omitempty"`
+	RequestState string    `json:"request_state,omitempty"`
+	SID          string    `json:"sid,omitempty"`
+	// An lrm entry's maintenance flags (pve-ha-manager 5.2.7): requested for
+	// the node, and a request queued that the CRM has not processed yet.
+	MaintenanceRequested     FlexBool `json:"maintenance-requested,omitempty"`
+	MaintenanceRequestQueued FlexBool `json:"maintenance-request-queued,omitempty"`
 }
 
 // FirewallAlias represents a firewall alias from GET /cluster/firewall/aliases.

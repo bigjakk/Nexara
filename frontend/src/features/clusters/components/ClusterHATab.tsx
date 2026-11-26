@@ -32,7 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertTriangle, Pencil, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
@@ -500,6 +500,17 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                             statusBadge(
                               n.status.includes("active") ? "active" : n.status,
                             )
+                          )}
+                          {/* Proxmox's spinner on the row: an enable or
+                              disable of maintenance the CRM has yet to take. */}
+                          {n["maintenance-request-queued"] === true && (
+                            <span
+                              className="ml-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground"
+                              title="A maintenance request for this node waits for the HA manager"
+                            >
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              pending
+                            </span>
                           )}
                         </TableCell>
                         <TableCell>
@@ -1413,6 +1424,11 @@ function ResourceSetting({
 
 // --- Status strip ---
 
+/** "2 maintenance requested", or "" for none. */
+function countOf(count: number, what: string): string {
+  return count > 0 ? `${String(count)} ${what}` : "";
+}
+
 /** A yes or no in a table: said in words, the no kept quiet. */
 function YesNo({ value }: { value: boolean }) {
   return value ? <>Yes</> : <span className="text-muted-foreground">No</span>;
@@ -1437,8 +1453,21 @@ function HAStatusStrip({
     manager != null &&
     (manager.status.includes("active") || manager.state === "active");
   const hasQuorum =
-    quorum != null && (quorum.quorum === 1 || quorum.status === "OK");
+    quorum != null && (quorum.quorate ?? quorum.status === "OK");
   const nodesActive = nodes.filter((n) => n.status.includes("active")).length;
+  const nodesSub = [
+    `${String(nodesActive)} active`,
+    countOf(
+      nodes.filter((n) => n["maintenance-requested"] === true).length,
+      "maintenance requested",
+    ),
+    countOf(
+      nodes.filter((n) => n["maintenance-request-queued"] === true).length,
+      "pending",
+    ),
+  ]
+    .filter((part) => part !== "")
+    .join(" · ");
   const servicesActive = services.filter(
     (s) => s.state === "started" || s.status === "active",
   ).length;
@@ -1474,7 +1503,7 @@ function HAStatusStrip({
         label="Nodes"
         value={String(nodes.length)}
         tone={nodes.length === 0 ? "quiet" : "default"}
-        sub={nodes.length > 0 ? `${String(nodesActive)} active` : undefined}
+        sub={nodes.length > 0 ? nodesSub : undefined}
       />
       <Stat
         label="HA services"
