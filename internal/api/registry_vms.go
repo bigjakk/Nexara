@@ -752,6 +752,18 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Parameters:  vmParams(nil),
 		Handler:     h.GetVMConfig,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/vms/:vm_id/pending",
+		Description: "Read a VM's configuration keys with their pending changes, as Proxmox's Hardware tab shows " +
+			"them: each key's current value, the value queued until the VM next starts (pending), and delete 1 " +
+			"(2 when forced) for a key queued for removal. The config read carries the digest; this does not. " +
+			"A pending change is reverted through the config write's revert key.",
+		Group:       "Virtual Machines",
+		Permissions: clusterCheck("view", "vm"),
+		Parameters:  vmParams(nil),
+		Handler:     h.GetVMPending,
+	})
 	// The mapping sentence in the Description is a decision, not an oversight
 	// (operator, 2026-09-27): Proxmox gates a mapped device on Mapping.Use per
 	// mapping, but Nexara's one token holds it for every mapping, and Nexara's

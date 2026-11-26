@@ -1621,6 +1621,28 @@ func (h *VMHandler) GetVMConfig(c fiber.Ctx, p *apischema.Params) error {
 	return c.JSON(config)
 }
 
+// GetVMPending handles GET /api/v1/clusters/:cluster_id/vms/:vm_id/pending: the
+// VM's configuration keys with their pending changes, as Proxmox's Hardware tab
+// reads them, without the digest row. The config read carries the digest.
+func (h *VMHandler) GetVMPending(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, vmID, err := guestIDs(p)
+	if err != nil {
+		return err
+	}
+
+	vm, node, _, pxClient, err := h.resolveVM(c, clusterID, vmID)
+	if err != nil {
+		return err
+	}
+
+	rows, err := pxClient.GetGuestPending(c.Context(), node.Name, "qemu", int(vm.Vmid))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+
+	return RespondItems(c, rows)
+}
+
 // SetVMConfig handles PUT /api/v1/clusters/:cluster_id/vms/:vm_id/config.
 func (h *VMHandler) SetVMConfig(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, vmID, err := guestIDs(p)

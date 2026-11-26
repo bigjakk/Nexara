@@ -392,7 +392,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 // later migration adding its own routes cannot make this number drift
 // without saying so: a single total would be a number anyone could raise
 // to make the test pass again.
-const vmRouteCount = 49
+const vmRouteCount = 50
 
 // registryDomainRouteCounts names every migrated domain and how many
 // routes it declares, keyed by the function that declares them.
@@ -1480,6 +1480,35 @@ func TestStopTaskRoute(t *testing.T) {
 				t.Errorf("audited %+v, want one task/stop row for %s with %s", audits, upid, tt.wantAudit)
 			}
 		})
+	}
+}
+
+// GET …/pending answers Proxmox's rows (config_with_pending_array) as they come:
+// a changed key, one added and two whose removal is queued, one forced. The
+// digest row is left out; the config read carries the digest.
+func TestVMPendingAnswersProxmoxsRows(t *testing.T) {
+	t.Parallel()
+	const rows = `{"key":"cores","value":"2","pending":"4"},{"key":"memory","value":"2048"},` +
+		`{"key":"net1","value":"virtio=02:00:00:00:00:01,bridge=vmbr0","delete":1},` +
+		`{"key":"usb0","pending":"spice"},{"key":"serial0","delete":2}`
+	stub := &pve93Stub{answers: map[string]string{
+		"GET /nodes/pve-01/qemu/101/pending": `{"data":[{"key":"digest","value":"0123abcd"},` + rows + `]}`,
+	}}
+	path := clusterScope + "/vms/:vm_id/pending"
+	app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("view:vm"), fiber.MethodGet, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewVMHandler(q, backupRunEncKey, nil).GetVMPending
+		})
+	cluster, node := uuid.MustParse(testClusterID), uuid.New()
+	dbtx.lookups = map[string]any{
+		"GetVM":      db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101},
+		"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+		"GetCluster": db.Cluster{ID: cluster},
+	}
+	target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", testVMID).Replace(path)
+	status, body := sendAs(t, app, http.MethodGet, target, "")
+	if want := `{"items":[` + rows + `],"total":5}`; status != http.StatusOK || strings.TrimSpace(string(body)) != want {
+		t.Errorf("answered %d %s, want 200 %s", status, body, want)
 	}
 }
 

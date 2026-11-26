@@ -1296,6 +1296,7 @@ permission, and nothing is asked of Proxmox.
 | DELETE | `/clusters/:id/vms/:vm_id/snapshots/:name` | Delete a snapshot |
 | POST | `/clusters/:id/vms/:vm_id/snapshots/:name/rollback` | Rollback to snapshot |
 | GET | `/clusters/:id/vms/:vm_id/config` | Get VM configuration |
+| GET | `/clusters/:id/vms/:vm_id/pending` | The VM's configuration keys with their pending changes, as Proxmox's Hardware tab reads them: per key `key`, its current `value`, the `pending` value it gets when the VM next starts, and `delete` `1` (`2` when forced) for a key queued for removal, each only when it applies. No `digest` row: the config read carries it. Revert a pending change with the config write's `revert` field (`{"fields":{"revert":"cores"}}`) |
 | PUT | `/clusters/:id/vms/:vm_id/config` | Update VM configuration (a drive value carrying `import-from`, or naming a volume the guest does not have, answers `400`, as above) |
 | GET | `/clusters/:id/vms/:vm_id/agent` | Get QEMU guest agent info |
 | GET | `/clusters/:id/vms/:vm_id/block-jobs` | Get a running VM's QEMU block jobs |
