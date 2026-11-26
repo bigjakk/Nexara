@@ -289,6 +289,7 @@ export function SyncJobTable({
           key={editing.jobId ?? `new-${editing.direction}`}
           pbsId={pbsId}
           target={editing}
+          canDelete={canDelete}
           onClose={() => {
             setEditing(null);
           }}

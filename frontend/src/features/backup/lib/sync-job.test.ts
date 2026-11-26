@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { PBSSyncJobConfig } from "../types/pbs-sync";
 import {
   newSyncJobForm,
+  parseGroupFilter,
+  printGroupFilters,
   syncJobChange,
   syncJobCreateBody,
   syncJobForm,
+  type GroupFilterRow,
 } from "./sync-job";
 
 const TOKEN = "nexara@pbs!token01";
@@ -20,6 +23,7 @@ const opened: PBSSyncJobConfig = {
   "rate-in": "10 MiB",
   schedule: "hourly",
   comment: "copy",
+  "group-filter": ["type:vm"],
 };
 const filled = {
   ...newSyncJobForm("pull", TOKEN),
@@ -97,7 +101,43 @@ describe("syncJobChange", () => {
       { ...form, maxDepth: "", removeVanished: true },
       { "remove-vanished": true, delete: ["max-depth"] },
     ],
+    [
+      "an emptied group filter",
+      { ...form, groupFilters: [] },
+      { delete: ["group-filter"] },
+    ],
   ])("%s", (_, next, change) => {
     expect(syncJobChange(opened, next)).toEqual(change);
+  });
+});
+
+// PBS's editor reads a filter with or without "include:", and prints the
+// includes plain, then the excludes; a row with no value is left out, and a
+// filter written twice is sent once.
+describe("group filters", () => {
+  it.each<[string, GroupFilterRow | null]>([
+    ["type:vm", { behavior: "include", kind: "type", value: "vm" }],
+    [
+      "include:group:vm/101",
+      { behavior: "include", kind: "group", value: "vm/101" },
+    ],
+    [
+      "exclude:regex:^ct/1.*",
+      { behavior: "exclude", kind: "regex", value: "^ct/1.*" },
+    ],
+    ["exclude:vm/101", null],
+  ])("reads %s", (filter, row) => {
+    expect(parseGroupFilter(filter)).toEqual(row);
+  });
+
+  it("prints the includes, then the excludes, each once", () => {
+    expect(
+      printGroupFilters([
+        { behavior: "exclude", kind: "group", value: "vm/101" },
+        { behavior: "include", kind: "type", value: "vm" },
+        { behavior: "include", kind: "regex", value: "" },
+        { behavior: "include", kind: "type", value: "vm" },
+      ]),
+    ).toEqual(["type:vm", "exclude:group:vm/101"]);
   });
 });

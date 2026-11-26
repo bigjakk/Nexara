@@ -99,3 +99,12 @@ export interface PBSRemoteDatastore {
   store: string;
   comment?: string;
 }
+
+/** One of the backup groups a remote's datastore holds, as the server scans it. */
+export interface PBSRemoteGroup {
+  "backup-type": string;
+  "backup-id": string;
+  "last-backup": number;
+  "backup-count": number;
+  owner?: string;
+}

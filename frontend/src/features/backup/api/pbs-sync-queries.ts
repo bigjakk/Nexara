@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, queryParams } from "@/lib/api-path";
 import type { PBSNamespace } from "./pbs-namespace-queries";
 import type {
   PBSRemote,
   PBSRemoteDatastore,
+  PBSRemoteGroup,
   PBSSyncJobRead,
   SyncJobChange,
   SyncJobCreate,
@@ -133,6 +134,33 @@ export function useRemoteNamespaces(
     queryFn: () =>
       apiClient.list<PBSNamespace>(
         apiPath`/api/v1/pbs-servers/${pbsId}/remotes/${remote}/datastores/${store}/namespaces`,
+      ),
+    enabled: pbsId.length > 0 && remote.length > 0 && store.length > 0,
+    retry: false,
+  });
+}
+
+/** The backup groups of one namespace ("" the root) of a remote's datastore. */
+export function useRemoteGroups(
+  pbsId: string,
+  remote: string,
+  store: string,
+  ns: string,
+) {
+  return useQuery({
+    queryKey: [
+      "pbs-servers",
+      pbsId,
+      "remotes",
+      remote,
+      "datastores",
+      store,
+      "groups",
+      ns,
+    ],
+    queryFn: () =>
+      apiClient.list<PBSRemoteGroup>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/remotes/${remote}/datastores/${store}/groups?${queryParams({ ns: ns || undefined })}`,
       ),
     enabled: pbsId.length > 0 && remote.length > 0 && store.length > 0,
     retry: false,
