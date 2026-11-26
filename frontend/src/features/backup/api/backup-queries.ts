@@ -29,6 +29,7 @@ import type {
   PBSDatastoreConfig,
   PBSDatastoreMetric,
   PBSDatastoreRRDEntry,
+  PBSNodeStatusResponse,
   PBSDatastoreStatus,
   PBSPruneJob,
   PBSPruneRequest,
@@ -233,6 +234,20 @@ export function usePBSTaskPage(
       ),
     enabled: pbsId.length > 0,
     placeholderData: keepPreviousData,
+    refetchInterval,
+  });
+}
+
+/** The PBS server's version and, when its token may see it, its host status. */
+export function usePBSNodeStatus(pbsId: string) {
+  const refetchInterval = useRefreshInterval(30_000);
+  return useQuery({
+    queryKey: ["pbs-servers", pbsId, "node-status"],
+    queryFn: () =>
+      apiClient.get<PBSNodeStatusResponse>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node-status`,
+      ),
+    enabled: pbsId.length > 0,
     refetchInterval,
   });
 }

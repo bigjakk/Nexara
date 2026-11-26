@@ -1840,6 +1840,7 @@ true` when the deleted one had a comment — never the comment's text.
 | POST | `/pbs-servers/:id/sync-jobs/:job_id/run` | Run sync job |
 | GET | `/pbs-servers/:id/verify-jobs` | List verify jobs |
 | POST | `/pbs-servers/:id/verify-jobs/:job_id/run` | Run verify job |
+| GET | `/pbs-servers/:id/node-status` | A PBS server's `version`, `release` and `repoid`, and its `status` (CPU, IO delay, memory, swap, root disk, load, uptime, CPU model, kernel, boot mode, certificate fingerprint). PBS shows the status only to a token with Sys.Audit on /system/status: without it `status` is `null` and `status_refused` is `true`, and the version is still answered |
 | GET | `/pbs-servers/:id/tasks` | List PBS tasks, newest first, filtered and paged on the server: `start`, `limit` (1-500, default 50), `since`, `until` (Unix seconds), `typefilter`, `userfilter` (substring matches), `statusfilter` (`ok`, `warning`, `error`, `unknown`; repeat the key), `store`, `running`, `errors` (tasks that did not end OK; from proxmox-backup 4.2.8 running tasks are left out, an older PBS lists them too). `total` is PBS's paging figure (offset plus rows, and one more while the page was full), so more rows exist while `total` is above `start` plus the items. Without Sys.Audit on /system/tasks PBS lists only the token's own tasks and its jobs |
 | GET | `/pbs-servers/:id/tasks/:upid` | Get PBS task status |
 | GET | `/pbs-servers/:id/tasks/:upid/log` | Get PBS task log |

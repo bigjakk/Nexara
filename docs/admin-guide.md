@@ -1332,6 +1332,7 @@ After adding a PBS server, Nexara syncs its datastores. For each datastore you c
 
 The Backup page's top tabs are **Proxmox Backup Server**, **Veeam** and **Coverage**. Under a PBS server are **Overview**, **Snapshots**, **Schedules**, **Replication**, **Verification**, **Tasks** and **History**:
 
+- **Overview** also opens with a **Server** panel, as PBS's own Dashboard does: uptime, CPU usage, IO delay, RAM, load, root disk, swap, CPU model, kernel, boot mode and the certificate fingerprint, refreshed every 30 seconds, and the PBS version in the server's header. PBS shows the panel only to a token with `Sys.Audit` on `/system/status`; without it the panel says so and the version still shows
 - **Replication** — the PBS server's sync jobs, pull and push (push jobs are listed from PBS 3.3). List them, and run one on demand
 - **Verification** — the PBS server's verify jobs, which re-check stored chunks for corruption. Same list-and-run treatment
 - **Tasks** — the PBS server's own task log, so a stuck garbage collection or verify is visible without leaving Nexara. PBS filters and pages it, as in its own Tasks view: pick a **Since** and **Until** day, a datastore, a task type, a user, a result (OK, Unknown, Warnings, Errors) or **Running**, and step through 50 tasks at a time with the arrows. A result PBS reports as unknown reads as Unknown, not as a failure. PBS shows a token only its own tasks and the jobs it may run unless it holds `Sys.Audit` on `/system/tasks`, so a thin list can mean the token lacks it

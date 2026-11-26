@@ -112,14 +112,9 @@ const pbsSyncDirectionMinVersion = "3.3.0"
 // PBS knows them: without sync-direction=all the list holds pull jobs only.
 func (c *PBSClient) GetSyncJobs(ctx context.Context) ([]PBSSyncJob, error) {
 	path := "/admin/sync"
-	// /version reports major.minor as version and the patch level as release.
 	// A failed read keeps the plain request, which every PBS accepts.
-	var ver struct {
-		Version string `json:"version"`
-		Release string `json:"release"`
-	}
-	if err := c.do(ctx, "/version", &ver); err == nil &&
-		VersionAtLeast(ver.Version+"."+ver.Release, pbsSyncDirectionMinVersion) {
+	if ver, err := c.GetVersion(ctx); err == nil &&
+		VersionAtLeast(ver.Full(), pbsSyncDirectionMinVersion) {
 		path += "?sync-direction=all"
 	}
 	var jobs []PBSSyncJob
@@ -500,6 +495,26 @@ func (c *PBSClient) GetTasks(ctx context.Context, q PBSTaskQuery) ([]PBSTask, in
 		return nil, 0, fmt.Errorf("get PBS tasks: %w", err)
 	}
 	return tasks, total, nil
+}
+
+// GetVersion reads GET /version, which PBS answers to any authenticated caller.
+func (c *PBSClient) GetVersion(ctx context.Context) (*PBSVersion, error) {
+	var ver PBSVersion
+	if err := c.do(ctx, "/version", &ver); err != nil {
+		return nil, fmt.Errorf("get PBS version: %w", err)
+	}
+	return &ver, nil
+}
+
+// GetNodeStatus reads the server's CPU, memory, root disk, load and uptime. PBS
+// answers 403 unless the token holds Sys.Audit on /system/status; the error
+// then matches ErrForbidden.
+func (c *PBSClient) GetNodeStatus(ctx context.Context) (*PBSNodeStatus, error) {
+	var status PBSNodeStatus
+	if err := c.do(ctx, "/nodes/localhost/status", &status); err != nil {
+		return nil, fmt.Errorf("get PBS node status: %w", err)
+	}
+	return &status, nil
 }
 
 // GetTaskStatus returns the status of a specific task.

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -43,18 +44,24 @@ const pbsUPIDSample = "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:garbage_c
 type pbsUPIDCapture struct {
 	mu      sync.Mutex
 	targets []string
+	methods []string
+	// refuseStatus makes the node status answer 403, as PBS does for a token
+	// without Sys.Audit on /system/status.
+	refuseStatus atomic.Bool
 }
 
-func (p *pbsUPIDCapture) record(target string) {
+func (p *pbsUPIDCapture) record(method, target string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.targets = append(p.targets, target)
+	p.methods = append(p.methods, method)
 }
 
 func (p *pbsUPIDCapture) reset() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.targets = nil
+	p.methods = nil
 }
 
 // only returns the single target the request produced, failing if the handler
@@ -87,13 +94,29 @@ func newPBSUPIDCaptureServer(t *testing.T) (string, *pbsUPIDCapture) {
 	t.Helper()
 	capture := &pbsUPIDCapture{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capture.record(r.RequestURI)
+		capture.record(r.Method, r.RequestURI)
 		w.Header().Set("Content-Type", "application/json")
 		// The shape has to match what the client decodes into, or a passing
 		// wire assertion would be followed by a decode failure and a 500.
 		// Split on "?" rather than reading r.URL.Path: the log call carries a
 		// query string, and Path is the decoded form this suite never trusts.
 		target, _, _ := strings.Cut(r.RequestURI, "?")
+		switch target {
+		case "/api2/json/version":
+			_, _ = w.Write([]byte(`{"data":{"version":"4.2","release":"14","repoid":"0123abcd"}}`))
+			return
+		case "/api2/json/nodes/localhost/status":
+			if capture.refuseStatus.Load() {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"data":null,"message":"permission check failed"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"cpu":0.05,"wait":0,"uptime":3600,"loadavg":[0.1,0.2,0.3],` +
+				`"kversion":"Linux 6.8","memory":{"total":8,"used":4,"free":4},"swap":{"total":0,"used":0,"free":0},` +
+				`"root":{"total":100,"used":50,"avail":50},"cpuinfo":{"model":"cpu01","sockets":1,"cpus":4},` +
+				`"info":{"fingerprint":"AA:BB"},"boot-info":{"mode":"efi","secureboot":false}}}`))
+			return
+		}
 		if r.Method == http.MethodPost {
 			// A job or a garbage collection answers with the task it started.
 			_, _ = w.Write([]byte(`{"data":"` + pbsUPIDSample + `"}`))
@@ -281,6 +304,9 @@ func newPBSUPIDHarness(t *testing.T) *pbsUPIDHarness {
 		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.GetTaskStatus))
 	app.Get("/api/v1/pbs-servers/:pbs_id/tasks/:upid/log",
 		withRequestParams(t, mirror, []string{"pbs_id", "upid"}, handler.GetTaskLog))
+	app.Get("/api/v1/pbs-servers/:pbs_id/node-status",
+		withRequestParams(t, apischema.Properties{"pbs_id": apischema.StdOption("pbs-id")},
+			[]string{"pbs_id"}, handler.GetNodeStatus))
 
 	mountPBSAuditRoutes(t, app, handler)
 

@@ -204,3 +204,37 @@ func TestGetSnapshotNotesReturnsTheWholeNoteOfTheNamedSnapshot(t *testing.T) {
 		t.Errorf("PBS was asked for %q, want %q", got, want)
 	}
 }
+
+// PBS answers a node status only to a token with Sys.Audit on /system/status;
+// the version is open. A refused status must not fail the whole read: the
+// server's header still needs the version.
+func TestGetNodeStatusKeepsTheVersionWhenPBSRefusesTheStatus(t *testing.T) {
+	t.Parallel()
+	for _, refused := range []bool{false, true} {
+		h := newPBSUPIDHarness(t)
+		h.capture.refuseStatus.Store(refused)
+
+		resp, err := h.app.Test(httptest.NewRequest(http.MethodGet,
+			"/api/v1/pbs-servers/"+h.pbsID.String()+"/node-status", nil))
+		if err != nil {
+			t.Fatalf("app.Test: %v", err)
+		}
+		var out struct {
+			Version       string         `json:"version"`
+			Release       string         `json:"release"`
+			Status        map[string]any `json:"status"`
+			StatusRefused bool           `json:"status_refused"`
+		}
+		decodeErr := json.NewDecoder(resp.Body).Decode(&out)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || decodeErr != nil {
+			t.Fatalf("refused=%v: status = %d, decode %v, want 200", refused, resp.StatusCode, decodeErr)
+		}
+		if out.Version != "4.2" || out.Release != "14" {
+			t.Errorf("refused=%v: version %q.%q, want 4.2.14", refused, out.Version, out.Release)
+		}
+		if out.StatusRefused != refused || (out.Status == nil) != refused {
+			t.Errorf("refused=%v: status_refused=%v, status null=%v", refused, out.StatusRefused, out.Status == nil)
+		}
+	}
+}

@@ -628,6 +628,19 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/node-status",
+		Description: "Read a PBS server's version and, when its token may see it, its CPU, memory, root " +
+			"disk, load, uptime, kernel and boot mode. PBS shows the status only with Sys.Audit on " +
+			"/system/status; without it status is null and status_refused is true, and the version is " +
+			"still answered. Requires view:backup on the server's cluster, or the instance-wide " +
+			"view:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetNodeStatus,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/tasks/:upid",
 		Description: "Get one PBS task's status. Requires view:backup on the server's cluster, or the " +
 			"instance-wide view:backup when it is standalone.",

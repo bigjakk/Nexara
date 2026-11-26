@@ -86,6 +86,41 @@ export interface PBSTask {
   user: string;
 }
 
+/** A PBS server's node status, from GET /nodes/localhost/status. */
+export interface PBSNodeStatus {
+  /** CPU usage as a fraction of 1, and the share of time spent waiting on IO. */
+  cpu: number;
+  wait: number;
+  memory: { total: number; used: number; free: number };
+  swap: { total: number; used: number; free: number };
+  root: { total: number; used: number; avail: number };
+  uptime: number;
+  loadavg: number[];
+  kversion: string;
+  /** PBS 3.1 and later. */
+  "current-kernel"?: {
+    sysname: string;
+    release: string;
+    version: string;
+    machine: string;
+  };
+  cpuinfo: { model: string; sockets: number; cpus: number };
+  info: { fingerprint: string };
+  /** PBS 3.1 and later. */
+  "boot-info"?: { mode: string; secureboot: boolean };
+}
+
+/** The PBS version, which any token reads, and the status only Sys.Audit on
+ *  /system/status does. */
+export interface PBSNodeStatusResponse {
+  /** major.minor, with the patch level as `release`: 4.2 and 14 is 4.2.14. */
+  version: string;
+  release: string;
+  repoid: string;
+  status: PBSNodeStatus | null;
+  status_refused: boolean;
+}
+
 export interface PBSTaskStatus {
   upid: string;
   status: string;

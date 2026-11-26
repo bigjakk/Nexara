@@ -15,6 +15,7 @@ import {
   usePBSSnapshots,
   usePBSSyncJobs,
   usePBSVerifyJobs,
+  usePBSNodeStatus,
   usePBSTasks,
   useBackupCoverage,
   usePVEBackupStorages,
@@ -25,6 +26,7 @@ import { DatastoreOverview } from "../components/DatastoreOverview";
 import { SnapshotTable } from "../components/SnapshotTable";
 import { SyncJobTable } from "../components/SyncJobTable";
 import { VerifyJobTable } from "../components/VerifyJobTable";
+import { PBSServerSummary } from "../components/PBSServerSummary";
 import { PBSTaskTable } from "../components/PBSTaskTable";
 import { PBSHistoryTabContent } from "../components/PBSHistoryTab";
 import { HistoryTabTrigger } from "@/features/history/components/HistoryTab";
@@ -123,6 +125,10 @@ export function BackupDashboardPage() {
   const syncJobsQuery = usePBSSyncJobs(activeServerId);
   const verifyJobsQuery = usePBSVerifyJobs(activeServerId);
   const tasksQuery = usePBSTasks(activeServerId);
+  const nodeStatusQuery = usePBSNodeStatus(activeServerId);
+  const pbsVersion = nodeStatusQuery.data
+    ? `${nodeStatusQuery.data.version}.${nodeStatusQuery.data.release}`
+    : "";
 
   const { hasPermission, hasGlobalPermission } = usePermissions();
   const canAddPBS = useCanAddPBSServer();
@@ -254,6 +260,7 @@ export function BackupDashboardPage() {
                 product="Proxmox Backup Server"
                 name={activeServer.name}
                 address={activeServer.api_url}
+                facts={[pbsVersion === "" ? "" : `Version ${pbsVersion}`]}
                 status={pbsStatusBadge()}
                 switcher={
                   servers.length > 1 ? (
@@ -366,7 +373,8 @@ export function BackupDashboardPage() {
                   />
                 </TabsList>
 
-                <TabsContent value="overview">
+                <TabsContent value="overview" className="space-y-4">
+                  <PBSServerSummary pbsId={activeServerId} />
                   <DatastoreOverview
                     datastores={datastores}
                     pbsId={activeServerId}

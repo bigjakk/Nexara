@@ -169,6 +169,77 @@ type PBSTaskLogEntry struct {
 	T string `json:"t"`
 }
 
+// PBSVersion is GET /version. PBS reports major.minor as Version and the patch
+// level as Release, so 3.4.1 arrives as "3.4" and "1".
+type PBSVersion struct {
+	Version string `json:"version"`
+	Release string `json:"release"`
+	RepoID  string `json:"repoid"`
+}
+
+// Full is the whole version, "major.minor.patch".
+func (v PBSVersion) Full() string {
+	if v.Release == "" {
+		return v.Version
+	}
+	return v.Version + "." + v.Release
+}
+
+// PBSNodeStatus is GET /nodes/localhost/status (proxmox-backup
+// src/api2/node/status.rs get_status). It needs Sys.Audit on /system/status.
+// CurrentKernel and BootInfo came with PBS 3.1, so an older server sends neither.
+type PBSNodeStatus struct {
+	CPU           float64        `json:"cpu"`
+	Wait          float64        `json:"wait"`
+	Memory        PBSMemoryUsage `json:"memory"`
+	Swap          PBSMemoryUsage `json:"swap"`
+	Root          PBSRootUsage   `json:"root"`
+	Uptime        int64          `json:"uptime"`
+	LoadAvg       []float64      `json:"loadavg"`
+	KVersion      string         `json:"kversion"`
+	CurrentKernel *PBSKernel     `json:"current-kernel,omitempty"`
+	CPUInfo       PBSCPUInfo     `json:"cpuinfo"`
+	Info          struct {
+		Fingerprint string `json:"fingerprint"`
+	} `json:"info"`
+	BootInfo *PBSBootInfo `json:"boot-info,omitempty"`
+}
+
+// PBSMemoryUsage is the memory and swap counters, in bytes.
+type PBSMemoryUsage struct {
+	Total int64 `json:"total"`
+	Used  int64 `json:"used"`
+	Free  int64 `json:"free"`
+}
+
+// PBSRootUsage is the root file system, in bytes.
+type PBSRootUsage struct {
+	Total int64 `json:"total"`
+	Used  int64 `json:"used"`
+	Avail int64 `json:"avail"`
+}
+
+// PBSKernel is uname, as PBS 3.1 and later report it.
+type PBSKernel struct {
+	Sysname string `json:"sysname"`
+	Release string `json:"release"`
+	Version string `json:"version"`
+	Machine string `json:"machine"`
+}
+
+// PBSCPUInfo is the CPU model and its counts.
+type PBSCPUInfo struct {
+	Model   string `json:"model"`
+	Sockets int    `json:"sockets"`
+	CPUs    int    `json:"cpus"`
+}
+
+// PBSBootInfo is how the server booted: "efi" or "legacy-bios".
+type PBSBootInfo struct {
+	Mode       string `json:"mode"`
+	SecureBoot bool   `json:"secureboot"`
+}
+
 // PBSPruneParams holds parameters for a prune operation.
 type PBSPruneParams struct {
 	BackupType  string `json:"backup_type"`

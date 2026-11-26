@@ -798,6 +798,48 @@ func (h *BackupHandler) ListTasks(c fiber.Ctx, p *apischema.Params) error {
 	return RespondList(c, tasks, int64(total))
 }
 
+// pbsNodeStatusResponse is what GET /pbs-servers/:pbs_id/node-status answers.
+// The version is open to any authenticated caller; the node status needs
+// Sys.Audit on /system/status, so a token without it gets the version, a null
+// status and StatusRefused.
+type pbsNodeStatusResponse struct {
+	proxmox.PBSVersion
+	Status        *proxmox.PBSNodeStatus `json:"status"`
+	StatusRefused bool                   `json:"status_refused"`
+}
+
+// GetNodeStatus handles GET /api/v1/pbs-servers/:pbs_id/node-status
+func (h *BackupHandler) GetNodeStatus(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	version, err := client.GetVersion(c.Context())
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	out := pbsNodeStatusResponse{PBSVersion: *version}
+	status, err := client.GetNodeStatus(c.Context())
+	switch {
+	case errors.Is(err, proxmox.ErrForbidden):
+		out.StatusRefused = true
+	case err != nil:
+		return mapProxmoxError(err)
+	default:
+		out.Status = status
+	}
+	return c.JSON(out)
+}
+
 // GetTaskStatus handles GET /api/v1/pbs-servers/:pbs_id/tasks/:upid
 func (h *BackupHandler) GetTaskStatus(c fiber.Ctx, p *apischema.Params) error {
 	pbsID, err := pbsIDFromParams(p)
