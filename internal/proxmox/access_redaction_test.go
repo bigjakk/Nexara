@@ -47,6 +47,9 @@ func TestGuard_AccessTypesNeverPrintTheirSecrets(t *testing.T) {
 		{"MetricServerConfig", MetricServerConfig{ID: "metrics01", Token: secret}, "metrics01"},
 		{"CreateMetricServerParams", CreateMetricServerParams{ID: "metrics01", Token: secret}, "metrics01"},
 		{"UpdateMetricServerParams", UpdateMetricServerParams{Server: "192.0.2.30", Token: secret}, "192.0.2.30"},
+		{"MetricServerConfig headers", MetricServerConfig{ID: "otel01", MetricServerOTel: MetricServerOTel{OTelHeaders: secret}}, "otel01"},
+		{"CreateMetricServerParams headers", CreateMetricServerParams{ID: "otel01", MetricServerOTel: MetricServerOTel{OTelHeaders: secret}}, "otel01"},
+		{"UpdateMetricServerParams headers", UpdateMetricServerParams{Server: "192.0.2.10", MetricServerOTel: MetricServerOTel{OTelHeaders: secret}}, "192.0.2.10"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

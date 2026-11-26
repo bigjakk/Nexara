@@ -258,6 +258,10 @@ func (c *Client) CreateMetricServer(ctx context.Context, params CreateMetricServ
 	if params.VerifyCert != nil {
 		form.Set("verify-certificate", strconv.Itoa(*params.VerifyCert))
 	}
+	if params.APIPathPrefix != "" {
+		form.Set("api-path-prefix", params.APIPathPrefix)
+	}
+	setMetricServerOTel(form, params.MetricServerOTel)
 	path := "/cluster/metrics/server/" + url.PathEscape(params.ID)
 	if err := c.doPost(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("create metric server %s: %w", params.ID, err)
@@ -313,6 +317,10 @@ func (c *Client) UpdateMetricServer(ctx context.Context, id string, params Updat
 	if params.VerifyCert != nil {
 		form.Set("verify-certificate", strconv.Itoa(*params.VerifyCert))
 	}
+	if params.APIPathPrefix != "" {
+		form.Set("api-path-prefix", params.APIPathPrefix)
+	}
+	setMetricServerOTel(form, params.MetricServerOTel)
 	if params.Delete != "" {
 		form.Set("delete", params.Delete)
 	}
@@ -322,6 +330,28 @@ func (c *Client) UpdateMetricServer(ctx context.Context, id string, params Updat
 	}
 	return nil
 }
+
+// setMetricServerOTel writes the OpenTelemetry options a create or an update
+// was given, and none it was not: a Proxmox VE older than 9.0 refuses each
+// otel-* key as unknown.
+func setMetricServerOTel(form url.Values, o MetricServerOTel) {
+	for key, value := range map[string]string{
+		"otel-protocol": o.OTelProtocol, "otel-path": o.OTelPath, "otel-headers": o.OTelHeaders,
+		"otel-resource-attributes": o.OTelResourceAttributes, "otel-compression": o.OTelCompression,
+	} {
+		if value != "" {
+			form.Set(key, value)
+		}
+	}
+	for key, value := range map[string]*int{
+		"otel-timeout": o.OTelTimeout, "otel-verify-ssl": o.OTelVerifySSL, "otel-max-body-size": o.OTelMaxBodySize,
+	} {
+		if value != nil {
+			form.Set(key, strconv.Itoa(*value))
+		}
+	}
+}
+
 func (c *Client) DeleteMetricServer(ctx context.Context, id string) error {
 	path := "/cluster/metrics/server/" + url.PathEscape(id)
 	if err := c.doDelete(ctx, path, nil); err != nil {

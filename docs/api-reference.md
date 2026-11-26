@@ -1809,10 +1809,10 @@ true` when the deleted one had a comment — never the comment's text.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/metric-servers` | List external metric servers |
-| POST | `/clusters/:id/metric-servers` | Create metric server |
-| GET | `/clusters/:id/metric-servers/:sid` | Get metric server |
-| PUT | `/clusters/:id/metric-servers/:sid` | Update metric server |
+| GET | `/clusters/:id/metric-servers` | List external metric servers. The InfluxDB `token` and the OpenTelemetry `otel-headers` are never returned |
+| POST | `/clusters/:id/metric-servers` | Create metric server: `type` is `influxdb`, `graphite` or `opentelemetry` (Proxmox VE 9.0). Beside the InfluxDB and Graphite keys it takes InfluxDB's `api-path-prefix` and OpenTelemetry's `otel-protocol`, `otel-path`, `otel-timeout` (1–10), `otel-headers` (base64 of a JSON object, write-only), `otel-verify-ssl`, `otel-max-body-size` (1024 or more), `otel-resource-attributes` (base64 of a JSON object) and `otel-compression`, each sent only when given. Proxmox tests the connection to an enabled server, and to an OpenTelemetry one even when disabled, and saves nothing if that fails |
+| GET | `/clusters/:id/metric-servers/:sid` | Get metric server, every option Proxmox stores but the `token` and the `otel-headers` |
+| PUT | `/clusters/:id/metric-servers/:sid` | Update metric server: `server` and `port` are required, as Proxmox requires them; any other key left out keeps its stored value, so a blank `token` or `otel-headers` keeps the one stored; `delete` resets options; the keys are create's. Proxmox tests the connection as on create; if that fails it keeps none of the update but a new or cleared InfluxDB `token`, which it writes before the test |
 | DELETE | `/clusters/:id/metric-servers/:sid` | Delete metric server |
 
 ### PBS (Proxmox Backup Server)

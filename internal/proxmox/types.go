@@ -3406,6 +3406,8 @@ type MetricServerConfig struct {
 	Token         string `json:"token,omitempty"`
 	MaxBodySize   int    `json:"max-body-size,omitempty"`
 	VerifyCert    *int   `json:"verify-certificate,omitempty"`
+	APIPathPrefix string `json:"api-path-prefix,omitempty"`
+	MetricServerOTel
 }
 
 // CreateMetricServerParams holds parameters for POST /cluster/metrics/server/{id}.
@@ -3425,6 +3427,8 @@ type CreateMetricServerParams struct {
 	Token         string `json:"token,omitempty"`
 	MaxBodySize   int    `json:"max-body-size,omitempty"`
 	VerifyCert    *int   `json:"verify-certificate,omitempty"`
+	APIPathPrefix string `json:"api-path-prefix,omitempty"`
+	MetricServerOTel
 }
 
 // UpdateMetricServerParams holds parameters for PUT /cluster/metrics/server/{id}.
@@ -3442,7 +3446,26 @@ type UpdateMetricServerParams struct {
 	Token         string `json:"token,omitempty"`
 	MaxBodySize   int    `json:"max-body-size,omitempty"`
 	VerifyCert    *int   `json:"verify-certificate,omitempty"`
-	Delete        string `json:"delete,omitempty"`
+	APIPathPrefix string `json:"api-path-prefix,omitempty"`
+	MetricServerOTel
+	Delete string `json:"delete,omitempty"`
+}
+
+// MetricServerOTel is an OpenTelemetry server's own options (pve-manager
+// PVE/Status/OpenTelemetry.pm, PVE 9.0), read, created and updated alike; an
+// unset one is not sent. Headers and resource attributes are base64 of JSON,
+// and the headers can hold a credential, which no read of Nexara's returns.
+// No methods: embedded, a String here would replace the renderings of the
+// types that embed it (types_redaction.go).
+type MetricServerOTel struct {
+	OTelProtocol           string `json:"otel-protocol,omitempty"`
+	OTelPath               string `json:"otel-path,omitempty"`
+	OTelTimeout            *int   `json:"otel-timeout,omitempty"`
+	OTelHeaders            string `json:"otel-headers,omitempty"`
+	OTelVerifySSL          *int   `json:"otel-verify-ssl,omitempty"`
+	OTelMaxBodySize        *int   `json:"otel-max-body-size,omitempty"`
+	OTelResourceAttributes string `json:"otel-resource-attributes,omitempty"`
+	OTelCompression        string `json:"otel-compression,omitempty"`
 }
 
 // ClusterConfig represents cluster configuration from GET /cluster/config.

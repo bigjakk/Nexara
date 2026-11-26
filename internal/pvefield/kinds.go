@@ -332,9 +332,10 @@ func netNetmask(sent string, _ map[string]string) (json.RawMessage, bool) {
 // for the integers and booleans, which are numified. Their schemas are
 // pve-network's plugins (VnetPlugin, SubnetPlugin, Zones/*, Controllers/*,
 // Ipams/*, Dns/*), pve-guest-common VZDump/Common.pm and pve-manager
-// API2/Backup.pm, pve-manager Status/{Plugin,InfluxDB,Graphite}.pm, and
-// proxmox-acme ACME/{Challenge,DNSChallenge}.pm. A MAC (an EVPN zone's mac) is
-// checked, not folded (pve_verify_mac_addr), so its case is kept, and compared.
+// API2/Backup.pm, pve-manager Status/{Plugin,InfluxDB,Graphite,OpenTelemetry}.pm,
+// and proxmox-acme ACME/{Challenge,DNSChallenge}.pm. A MAC (an EVPN zone's mac)
+// is checked, not folded (pve_verify_mac_addr), so its case is kept, and
+// compared.
 func numbers(fields ...string) map[string]Store {
 	out := make(map[string]Store, len(fields))
 	for _, f := range fields {
@@ -388,8 +389,10 @@ var (
 	SDNController = Kind{Ignore: sdnIgnore, Stored: numbers("asn", "ebgp-multihop")}
 	SDNIPAM       = Kind{Ignore: sdnIgnore, Stored: numbers("section")}
 	SDNDNS        = Kind{Ignore: sdnIgnore, Stored: numbers("ttl", "reversemaskv6")}
-	// A metric server's token is kept in /etc/pve/priv, and never read.
-	MetricServer = Kind{Stored: numbers("port", "disable", "mtu", "timeout", "max-body-size", "verify-certificate")}
+	// A metric server's token is kept in /etc/pve/priv, and never read; an
+	// OpenTelemetry server's headers are kept in status.cfg, and read.
+	MetricServer = Kind{Stored: numbers("port", "disable", "mtu", "timeout", "max-body-size", "verify-certificate",
+		"otel-timeout", "otel-verify-ssl", "otel-max-body-size")}
 	// pve-manager API2/ACMEPlugin.pm: nodes is a list; data, the plugin's DNS
 	// API credentials, is a value like any other and is never stored.
 	ACMEPlugin = Kind{Sets: []string{"nodes"}, Stored: numbers("validation-delay", "disable")}

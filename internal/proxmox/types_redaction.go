@@ -161,45 +161,45 @@ func (u UpdateSDNDNSParams) GoString() string {
 
 func (u UpdateSDNDNSParams) LogValue() slog.Value { return slog.StringValue(u.String()) }
 
-// MetricServerConfig: the metric server's API token.
+// MetricServerConfig: the metric server's API token and OpenTelemetry headers.
 func (m MetricServerConfig) String() string {
-	m.Token = redactedIfSet(m.Token)
+	m.Token, m.OTelHeaders = redactedIfSet(m.Token), redactedIfSet(m.OTelHeaders)
 	type plain MetricServerConfig
 	return redactedRendering("MetricServerConfig", plain(m), false)
 }
 
 func (m MetricServerConfig) GoString() string {
-	m.Token = redactedIfSet(m.Token)
+	m.Token, m.OTelHeaders = redactedIfSet(m.Token), redactedIfSet(m.OTelHeaders)
 	type plain MetricServerConfig
 	return redactedRendering("MetricServerConfig", plain(m), true)
 }
 
 func (m MetricServerConfig) LogValue() slog.Value { return slog.StringValue(m.String()) }
 
-// CreateMetricServerParams: the metric server's API token.
+// CreateMetricServerParams: the metric server's API token and OpenTelemetry headers.
 func (c CreateMetricServerParams) String() string {
-	c.Token = redactedIfSet(c.Token)
+	c.Token, c.OTelHeaders = redactedIfSet(c.Token), redactedIfSet(c.OTelHeaders)
 	type plain CreateMetricServerParams
 	return redactedRendering("CreateMetricServerParams", plain(c), false)
 }
 
 func (c CreateMetricServerParams) GoString() string {
-	c.Token = redactedIfSet(c.Token)
+	c.Token, c.OTelHeaders = redactedIfSet(c.Token), redactedIfSet(c.OTelHeaders)
 	type plain CreateMetricServerParams
 	return redactedRendering("CreateMetricServerParams", plain(c), true)
 }
 
 func (c CreateMetricServerParams) LogValue() slog.Value { return slog.StringValue(c.String()) }
 
-// UpdateMetricServerParams: the metric server's API token.
+// UpdateMetricServerParams: the metric server's API token and OpenTelemetry headers.
 func (u UpdateMetricServerParams) String() string {
-	u.Token = redactedIfSet(u.Token)
+	u.Token, u.OTelHeaders = redactedIfSet(u.Token), redactedIfSet(u.OTelHeaders)
 	type plain UpdateMetricServerParams
 	return redactedRendering("UpdateMetricServerParams", plain(u), false)
 }
 
 func (u UpdateMetricServerParams) GoString() string {
-	u.Token = redactedIfSet(u.Token)
+	u.Token, u.OTelHeaders = redactedIfSet(u.Token), redactedIfSet(u.OTelHeaders)
 	type plain UpdateMetricServerParams
 	return redactedRendering("UpdateMetricServerParams", plain(u), true)
 }

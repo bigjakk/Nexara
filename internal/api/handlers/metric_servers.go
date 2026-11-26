@@ -19,9 +19,9 @@ import (
 // re-checks either.
 //
 // What stays here is what the declaration cannot do: blanking the write-only
-// InfluxDB token on every read, mapping PVE's several spellings of "no such
-// server" onto a 404, and recording an audit row that names the server and
-// never its credentials.
+// InfluxDB token and OpenTelemetry headers on every read, mapping PVE's several
+// spellings of "no such server" onto a 404, and recording an audit row that
+// names the server and never its credentials.
 
 // metricServerMissingPhrases are the ways PVE reports a metric server id that
 // is not in status.cfg, from pve-manager PVE/API2/Cluster/MetricServer.pm:
@@ -83,9 +83,8 @@ func (h *MetricServerHandler) ListServers(c fiber.Ctx, p *apischema.Params) erro
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	// The InfluxDB token is a write-only credential — never return it on a read.
 	for i := range servers {
-		servers[i].Token = ""
+		withholdMetricServerSecrets(&servers[i])
 	}
 	return RespondItems(c, servers)
 }
@@ -107,6 +106,7 @@ func (h *MetricServerHandler) CreateServer(c fiber.Ctx, p *apischema.Params) err
 	req.MTU, req.Timeout, req.MaxBodySize = t.MTU, t.Timeout, t.MaxBodySize
 	req.Proto, req.Path, req.InfluxDBProto = t.Proto, t.Path, t.InfluxDBProto
 	req.Organization, req.Bucket, req.Token = t.Organization, t.Bucket, t.Token
+	req.APIPathPrefix, req.MetricServerOTel = t.APIPathPrefix, t.OTel
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -115,9 +115,9 @@ func (h *MetricServerHandler) CreateServer(c fiber.Ctx, p *apischema.Params) err
 	if err := pxClient.CreateMetricServer(c.Context(), req); err != nil {
 		return mapDuplicateNameError("A metric server with that ID already exists", err)
 	}
-	// Names only. The token is write-only and view:audit is a default Viewer
-	// grant, so the details payload is picked field by field rather than taken
-	// from Params.Raw().
+	// Names only. The token and the headers are write-only and view:audit is a
+	// default Viewer grant, so the details payload is picked field by field
+	// rather than taken from Params.Raw().
 	details, _ := json.Marshal(map[string]string{"id": req.ID, "type": req.Type})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "metric_server", req.ID, "created", details)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
@@ -138,9 +138,8 @@ func (h *MetricServerHandler) GetServer(c fiber.Ctx, p *apischema.Params) error 
 	if err != nil {
 		return mapMetricServerError(err)
 	}
-	// The InfluxDB token is a write-only credential — never return it on a read.
 	if server != nil {
-		server.Token = ""
+		withholdMetricServerSecrets(server)
 	}
 	return c.JSON(server)
 }
@@ -152,11 +151,13 @@ func (h *MetricServerHandler) UpdateServer(c fiber.Ctx, p *apischema.Params) err
 		return err
 	}
 	serverID := p.String("server_id")
+	// Proxmox requires server and port on every update (the base plugin
+	// declares both, pve-common SectionConfig.pm updateSchema), and so does
+	// the declaration.
+	port := int(p.Int("port"))
 	req := proxmox.UpdateMetricServerParams{
 		Server: p.String("server"),
-		// *int rather than int: omitting the port must leave the stored one
-		// alone, which a zero value cannot say.
-		Port:   optIntPtr(p.OptInt("port")),
+		Port:   &port,
 		Delete: p.String("delete"),
 	}
 	t := readMetricServerTransport(p)
@@ -164,6 +165,7 @@ func (h *MetricServerHandler) UpdateServer(c fiber.Ctx, p *apischema.Params) err
 	req.MTU, req.Timeout, req.MaxBodySize = t.MTU, t.Timeout, t.MaxBodySize
 	req.Proto, req.Path, req.InfluxDBProto = t.Proto, t.Path, t.InfluxDBProto
 	req.Organization, req.Bucket, req.Token = t.Organization, t.Bucket, t.Token
+	req.APIPathPrefix, req.MetricServerOTel = t.APIPathPrefix, t.OTel
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -207,7 +209,9 @@ func (h *MetricServerHandler) DeleteServer(c fiber.Ctx, p *apischema.Params) err
 //
 // Disable and VerifyCert are *int because Proxmox reads "absent" as "leave the
 // stored value alone" and "0" as "turn it off"; collapsing the two would write
-// disable=0 onto every server whose editor never touched the checkbox.
+// disable=0 onto every server whose editor never touched the checkbox. The
+// OpenTelemetry options are sent only when given, for the same reason and
+// because a Proxmox VE older than 9.0 refuses each of them.
 type metricServerTransport struct {
 	Disable       *int
 	VerifyCert    *int
@@ -220,6 +224,8 @@ type metricServerTransport struct {
 	Organization  string
 	Bucket        string
 	Token         string
+	APIPathPrefix string
+	OTel          proxmox.MetricServerOTel
 }
 
 func readMetricServerTransport(p *apischema.Params) metricServerTransport {
@@ -235,5 +241,25 @@ func readMetricServerTransport(p *apischema.Params) metricServerTransport {
 		Organization:  p.String("organization"),
 		Bucket:        p.String("bucket"),
 		Token:         p.String("token"),
+		APIPathPrefix: p.String("api-path-prefix"),
+		OTel: proxmox.MetricServerOTel{
+			OTelProtocol:           p.String("otel-protocol"),
+			OTelPath:               p.String("otel-path"),
+			OTelTimeout:            optIntPtr(p.OptInt("otel-timeout")),
+			OTelHeaders:            p.String("otel-headers"),
+			OTelVerifySSL:          optIntPtr(p.OptInt("otel-verify-ssl")),
+			OTelMaxBodySize:        optIntPtr(p.OptInt("otel-max-body-size")),
+			OTelResourceAttributes: p.String("otel-resource-attributes"),
+			OTelCompression:        p.String("otel-compression"),
+		},
 	}
+}
+
+// withholdMetricServerSecrets blanks what a read must not return: the
+// InfluxDB token, which Proxmox keeps in /etc/pve/priv and never returns
+// anyway, and the OpenTelemetry headers, which it returns to any reader and
+// which can hold a bearer token. Nexara treats both as write-only: an edit
+// that leaves one blank keeps the stored value.
+func withholdMetricServerSecrets(s *proxmox.MetricServerConfig) {
+	s.Token, s.OTelHeaders = "", ""
 }

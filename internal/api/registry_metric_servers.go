@@ -54,47 +54,92 @@ var metricServerTokenParam = apischema.Property{
 	Optional:  true,
 	MaxLength: apischema.Ptr(1024),
 	Typetext:  "<token>",
-	Description: "InfluxDB v2 API token. Write-only: never returned by a read, and never recorded in an " +
-		"audit row.",
+	Description: "InfluxDB 2 API token, for the HTTP(S) transports. Write-only: never returned by a read, and " +
+		"never recorded in an audit row.",
+}
+
+// metricServerOTelHeadersParam is an OpenTelemetry server's HTTP headers,
+// write-only as the token is: Proxmox stores them in status.cfg and returns
+// them to any reader, and they can hold a bearer token, so Nexara's reads
+// blank them (the operator's decision, the one deviation from Proxmox here).
+var metricServerOTelHeadersParam = apischema.Property{
+	Type:      apischema.String,
+	Optional:  true,
+	MaxLength: apischema.Ptr(1024),
+	Typetext:  "<base64>",
+	Description: "OpenTelemetry: extra HTTP headers, a JSON object encoded as base64. Write-only: never returned " +
+		"by a read, and never recorded in an audit row; left out, the stored headers stay.",
+}
+
+// metricServerFlag is one of the PVE-style 0/1 flags, declared as an integer
+// with NO default: see metricServerTransportParams.
+func metricServerFlag(description string) apischema.Property {
+	return apischema.Property{
+		Type:        apischema.Integer,
+		Optional:    true,
+		Minimum:     apischema.Ptr(0.0),
+		Maximum:     apischema.Ptr(1.0),
+		Typetext:    "<0|1>",
+		Description: description,
+	}
 }
 
 // metricServerTransportParams are the fields create and update share.
 //
 // They are Proxmox's own status.cfg vocabulary, and the values are theirs to
 // version and reject — so this closes the parameter SET without restating an
-// enum that would date on the next PVE release. What it does pin is the two
+// enum that would date on the next PVE release. What it does pin is the
 // PVE-style 0/1 flags, declared as integers with NO default. "The caller said
 // nothing" and "the caller said 0" stay distinguishable either way — the
 // handler forwards them as *int built from p.OptInt, which a default cannot
 // fool (apischema.Property.Default) — but a declared default would document
 // every save that never touched the checkbox as writing it.
+//
+// The otel-* keys are pve-manager 9.0's (PVE/Status/OpenTelemetry.pm). No
+// version check: status.cfg is cluster-wide, and an older Proxmox refuses a
+// key it does not know and writes nothing.
 func metricServerTransportParams() apischema.Properties {
 	return apischema.Properties{
-		"disable": {
-			Type:        apischema.Integer,
-			Optional:    true,
-			Minimum:     apischema.Ptr(0.0),
-			Maximum:     apischema.Ptr(1.0),
-			Typetext:    "<0|1>",
-			Description: "1 stops Proxmox sending to this server without removing it. Omitted leaves the stored value alone.",
-		},
-		"verify-certificate": {
-			Type:        apischema.Integer,
-			Optional:    true,
-			Minimum:     apischema.Ptr(0.0),
-			Maximum:     apischema.Ptr(1.0),
-			Typetext:    "<0|1>",
-			Description: "0 accepts the server's TLS certificate without verifying it. Omitted leaves the stored value alone.",
-		},
-		"mtu":           optCount(65535, "UDP datagram size for the influxdb/graphite UDP transports."),
-		"timeout":       optCount(86400, "Connection timeout in seconds, for the HTTP transports."),
-		"proto":         optString(16, "<udp|tcp|http|https>", "Transport Proxmox sends over."),
-		"path":          optString(256, "<path>", "URL path on the server, for the graphite HTTP transport."),
-		"influxdbproto": optString(32, "<udp|http|https>", "InfluxDB transport variant."),
-		"organization":  optString(256, "<string>", "InfluxDB v2 organization."),
-		"bucket":        optString(256, "<string>", "InfluxDB v2 bucket."),
+		"disable": metricServerFlag("1 stops Proxmox sending to this server without removing it. Omitted leaves " +
+			"the stored value alone."),
+		"verify-certificate": metricServerFlag("InfluxDB over HTTPS: 0 accepts the server's TLS certificate without " +
+			"verifying it. Omitted leaves the stored value alone."),
+		"mtu": optCount(65536, "InfluxDB or Graphite over UDP: the MTU of the datagrams sent. Proxmox takes 512 "+
+			"to 65536."),
+		"timeout": optCount(86400, "Graphite over TCP: the socket timeout; InfluxDB over HTTP(S): the request "+
+			"timeout. In seconds."),
+		"proto":         optString(16, "<udp|tcp>", "Graphite's transport."),
+		"path":          optString(256, "<path>", "Graphite's root metric path, such as proxmox."),
+		"influxdbproto": optString(32, "<udp|http|https>", "InfluxDB's transport: UDP, or InfluxDB 2's HTTP(S) API."),
+		"organization":  optString(256, "<string>", "InfluxDB 2 organization, for the HTTP(S) transports."),
+		"bucket":        optString(256, "<string>", "InfluxDB 2 bucket, for the HTTP(S) transports."),
 		"token":         metricServerTokenParam,
-		"max-body-size": optCount(1<<30, "Maximum HTTP body size in bytes for the InfluxDB v2 transport."),
+		"max-body-size": optCount(1<<30, "InfluxDB over HTTP(S): the batch size, in bytes."),
+		"api-path-prefix": optString(1024, "<path>", "InfluxDB over HTTP(S): a path Proxmox puts between "+
+			"<host>:<port>/ and /api2/, for a server behind a reverse proxy."),
+		"otel-protocol": optString(16, "<http|https>", "OpenTelemetry: the protocol of the OTLP endpoint."),
+		"otel-path":     optString(1024, "<path>", "OpenTelemetry: the path of the OTLP endpoint."),
+		"otel-timeout": {
+			Type:        apischema.Integer,
+			Optional:    true,
+			Minimum:     apischema.Ptr(1.0),
+			Maximum:     apischema.Ptr(10.0),
+			Typetext:    "<integer>",
+			Description: "OpenTelemetry: the request timeout, in seconds.",
+		},
+		"otel-headers": metricServerOTelHeadersParam,
+		"otel-verify-ssl": metricServerFlag("OpenTelemetry over HTTPS: 0 accepts the server's TLS certificate " +
+			"without verifying it. Omitted leaves the stored value alone."),
+		"otel-max-body-size": {
+			Type:        apischema.Integer,
+			Optional:    true,
+			Minimum:     apischema.Ptr(1024.0),
+			Typetext:    "<integer>",
+			Description: "OpenTelemetry: the largest request body, in bytes.",
+		},
+		"otel-resource-attributes": optString(1024, "<base64>", "OpenTelemetry: extra resource attributes, a "+
+			"JSON object encoded as base64."),
+		"otel-compression": optString(16, "<none|gzip>", "OpenTelemetry: how the requests are compressed."),
 	}
 }
 
@@ -110,17 +155,18 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   metricServerScope,
-		Description: "List the cluster's external metric servers (InfluxDB, Graphite). The InfluxDB token " +
-			"is blanked on every row — it is write-only.",
+		Description: "List the cluster's external metric servers (InfluxDB, Graphite, OpenTelemetry). The InfluxDB " +
+			"token and the OpenTelemetry headers are blanked on every row — they are write-only.",
 		Group:       "Metrics",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters:  clusterParams(nil),
 		Handler:     h.ListServers,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        metricServerScope,
-		Description: "Register an external metric server on the cluster.",
+		Method: fiber.MethodPost,
+		Path:   metricServerScope,
+		Description: "Register an external metric server on the cluster. Proxmox first tests the connection to " +
+			"an enabled server, and to an OpenTelemetry one even when disabled, and saves nothing if that fails.",
 		Group:       "Metrics",
 		Permissions: clusterCheck("manage", "cluster"),
 		Parameters: clusterParams(withParams(apischema.Properties{
@@ -139,11 +185,12 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 				return p
 			}(),
 			"type": {
-				Type:        apischema.String,
-				MinLength:   apischema.Ptr(1),
-				MaxLength:   apischema.Ptr(32),
-				Typetext:    "<influxdb|graphite>",
-				Description: "Server kind. Proxmox owns this vocabulary and rejects one it does not know.",
+				Type:      apischema.String,
+				MinLength: apischema.Ptr(1),
+				MaxLength: apischema.Ptr(32),
+				Typetext:  "<influxdb|graphite|opentelemetry>",
+				Description: "Server kind; opentelemetry needs Proxmox VE 9.0. Proxmox owns this vocabulary and " +
+					"rejects one it does not know.",
 			},
 			"server": {
 				Type:        apischema.String,
@@ -163,9 +210,10 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 		Handler: h.CreateServer,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        metricServerScope + "/:server_id",
-		Description: "Get one metric server's configuration. The InfluxDB token is blanked — it is write-only.",
+		Method: fiber.MethodGet,
+		Path:   metricServerScope + "/:server_id",
+		Description: "Get one metric server's configuration. The InfluxDB token and the OpenTelemetry headers " +
+			"are blanked — they are write-only.",
 		Group:       "Metrics",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters:  metricServerPathParams(),
@@ -174,23 +222,30 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   metricServerScope + "/:server_id",
-		Description: "Update a metric server. Fields left out keep their stored value; delete names the " +
-			"options to reset, comma-separated.",
+		Description: "Update a metric server. Proxmox requires server and port on every update; any other field " +
+			"left out keeps its stored value, and delete names the options to reset, comma-separated. Proxmox " +
+			"first tests the connection, as on create. If that fails it keeps none of the update but a new or " +
+			"cleared InfluxDB token, which it writes before the test (InfluxDB.pm on_update_hook).",
 		Group:       "Metrics",
 		Permissions: clusterCheck("manage", "cluster"),
+		// server and port are required because Proxmox requires them: its
+		// update schema keeps a property the base plugin declares required
+		// (pve-common SectionConfig.pm updateSchema; PVE/Status/Plugin.pm), so a
+		// PUT without either is Proxmox's 400.
 		Parameters: withParams(metricServerPathParams(), withParams(apischema.Properties{
-			"server": optString(256, "<host>", "Replacement hostname or address."),
+			"server": {
+				Type:        apischema.String,
+				MinLength:   apischema.Ptr(1),
+				MaxLength:   apischema.Ptr(256),
+				Typetext:    "<host>",
+				Description: "Hostname or address Proxmox sends to; required on every update, as Proxmox requires it.",
+			},
 			"port": {
-				Type:     apischema.Integer,
-				Optional: true,
-				Minimum:  apischema.Ptr(1.0),
-				Maximum:  apischema.Ptr(65535.0),
-				Typetext: "<integer>",
-				// No Default: the handler forwards a *int from p.OptInt, which
-				// reports whether the caller chose with or without one
-				// (apischema.Property.Default), and a default would document a
-				// port rewrite that no save performs.
-				Description: "Replacement port. Omitted leaves the stored one alone.",
+				Type:        apischema.Integer,
+				Minimum:     apischema.Ptr(1.0),
+				Maximum:     apischema.Ptr(65535.0),
+				Typetext:    "<integer>",
+				Description: "Destination port; required on every update, as Proxmox requires it.",
 			},
 			"delete": optString(1024, "<option[,option...]>", "Options to reset to their defaults, comma-separated, as Proxmox spells them."),
 		}, metricServerTransportParams())),

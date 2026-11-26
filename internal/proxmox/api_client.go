@@ -573,10 +573,12 @@ func dialFailed(err error) bool {
 }
 
 // extraSecretFormKeys are the credential-bearing parameters this package sends
-// that pvefield.Secret does not name: one-time codes, a token list, TFA keys.
+// that pvefield.Secret does not name: one-time codes, a token list, TFA keys,
+// an OpenTelemetry metric server's headers (base64 of JSON that can carry a
+// bearer token).
 // A remote migration's target-endpoint carries the target cluster's token too,
 // and only its secret half is scrubbed (targetEndpointSecret).
-var extraSecretFormKeys = map[string]bool{"otp": true, "tokens": true, "keys": true}
+var extraSecretFormKeys = map[string]bool{"otp": true, "tokens": true, "keys": true, "otel-headers": true}
 
 // targetEndpointSecret is the secret half of the API token in a target-endpoint
 // value (TargetEndpoint.PropertyString: apitoken=PVEAPIToken=ID=SECRET,host=…),
@@ -595,8 +597,8 @@ func targetEndpointSecret(v string) string {
 // error text must not repeat: the API token's secret, a bootstrap session's
 // ticket and CSRF token, the values of sent's secret parameters
 // (pvefield.Secret, extraSecretFormKeys) — an ACME plugin's data decoded from
-// base64 as well, which is how client_acme.go sends it — and the token secret
-// in a target-endpoint.
+// base64 as well, which is how client_acme.go sends it, and an OpenTelemetry
+// server's headers — and the token secret in a target-endpoint.
 //
 // The secret, not the Authorization header around it: every token header
 // starts "PVEAPIToken=", and the token id after it is not secret and is what
@@ -620,6 +622,18 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 					if decoded, err := base64.StdEncoding.DecodeString(v); err == nil {
 						secrets = append(secrets, string(decoded))
 						secrets = append(secrets, secretEntries(string(decoded))...)
+					}
+				case "otel-headers":
+					// Base64 of a JSON object: decoded, it and each header's value
+					// are what a refusal naming a bad header could repeat.
+					if decoded, err := base64.StdEncoding.DecodeString(v); err == nil {
+						secrets = append(secrets, string(decoded))
+						var headers map[string]string
+						if json.Unmarshal(decoded, &headers) == nil {
+							for _, value := range headers {
+								secrets = append(secrets, value)
+							}
+						}
 					}
 				}
 			}
