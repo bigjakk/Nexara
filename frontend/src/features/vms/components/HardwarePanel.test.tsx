@@ -1667,6 +1667,54 @@ describe("HardwarePanel PCI devices", () => {
     mockedPut.mockResolvedValue({ status: "ok" });
   });
 
+  // 09.12: PCI rows offered Remove only. Edit rebuilds the device on its
+  // stored value, so the API-only legacy-igd and driver survive it.
+  it("edits a mapped device in place, keeping legacy-igd and driver", async () => {
+    serverConfig = {
+      ...serverConfig,
+      hostpci1: "mapping=pcidev01,legacy-igd=1,driver=keep",
+    };
+    const served = mockedList.getMockImplementation();
+    mockedList.mockImplementation((path) =>
+      path.endsWith("/pci-mappings")
+        ? Promise.resolve([
+            {
+              id: "pcidev01",
+              description: "",
+              map: ["id=1234:5678,node=pve-01,path=0000:01:00.0"],
+              checks: [],
+            },
+          ])
+        : (served?.(path) ?? Promise.resolve([])),
+    );
+    renderWithProviders(<HardwarePanel {...props} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Edit hostpci1" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByLabelText("ROM-BAR"));
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Apply" }),
+    );
+    await user.click(screen.getByText("Save changes", { selector: "button" }));
+
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalled();
+    });
+    expect(mockedPut.mock.calls).toEqual([
+      [
+        CONFIG_URL,
+        {
+          fields: {
+            digest: DIGEST,
+            hostpci1: "mapping=pcidev01,legacy-igd=1,driver=keep,rombar=0",
+          },
+        },
+      ],
+    ]);
+  });
+
   /** A row with no button to find it by: its key's own row. */
   function rowOf(key: string): HTMLElement {
     const row = screen.getByText(key, { exact: true }).parentElement;

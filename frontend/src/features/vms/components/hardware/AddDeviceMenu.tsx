@@ -45,6 +45,9 @@ import {
   buildUSB,
   buildPCI,
   buildSerial,
+  parsePCI,
+  PCI_ID_FIELDS,
+  PCI_ID_RE,
   buildRNG,
   buildVirtioFS,
   buildEFIDisk,
@@ -1149,8 +1152,9 @@ function pciMappingOptionLabel(m: PCIMapping): string {
  *
  * While a create is in flight the dialog is locked, for AddUSBDialog's reason.
  */
-function AddPCIDialog({
+export function AddPCIDialog({
   config,
+  edit,
   clusterId,
   nodeName,
   devices,
@@ -1158,6 +1162,8 @@ function AddPCIDialog({
   onClose,
 }: {
   config: VMConfig;
+  /** Set to edit that hostpciN, a mapped one, in place of adding one. */
+  edit?: DeviceEdit;
   clusterId: string;
   nodeName: string;
   devices: NodePCIDevice[] | undefined;
@@ -1168,6 +1174,7 @@ function AddPCIDialog({
   const { canManage } = usePermissions();
   const canCreateMapping = canManage("cluster");
   const mappingsQuery = useNodePCIMappings(clusterId, nodeName);
+  const editing = edit ? parsePCI(edit.value) : undefined;
   const createMapping = useCreatePCIMapping(clusterId);
   const settle = useSaveOutcome();
   const busy = createMapping.isPending;
@@ -1178,17 +1185,28 @@ function AddPCIDialog({
   const machine = config["machine"];
   const isQ35 = typeof machine === "string" && machine.includes("q35");
 
-  const [mode, setMode] = useState<PCIMode>("device");
-  const [mappingId, setMappingId] = useState("");
+  const [mode, setMode] = useState<PCIMode>(edit ? "mapped" : "device");
+  const [mappingId, setMappingId] = useState(editing?.mapping ?? "");
   // The host device picked, typed when the node's device list is not there.
   const pick = usePCIPick(devices, nodeName);
   // null until the operator types, so the suggestion follows the pick.
   const [nameInput, setNameInput] = useState<string | null>(null);
-  const [pcie, setPcie] = useState(isQ35);
-  const [rombar, setRombar] = useState(true);
-  const [xvga, setXvga] = useState(false);
+  const [pcie, setPcie] = useState(editing ? editing.pcie : isQ35);
+  const [rombar, setRombar] = useState(editing?.rombar ?? true);
+  const [xvga, setXvga] = useState(editing?.xvga ?? false);
+  // The IDs the guest sees; empty is the device's own ("From Device").
+  const [ids, setIds] = useState(() =>
+    Object.fromEntries(
+      PCI_ID_FIELDS.map(([, field]) => [field, editing?.[field] ?? ""]),
+    ),
+  );
+  const idsValid = PCI_ID_FIELDS.every(([, field]) => {
+    const value = (ids[field] ?? "").trim();
+    return value === "" || PCI_ID_RE.test(value);
+  });
 
   const idx = findNextIndex(config, "hostpci", 15);
+  const key = edit?.key ?? `hostpci${String(idx)}`;
   const mappings = mappingsQuery.data ?? [];
   const deviceList = pick.deviceList;
 
@@ -1228,7 +1246,7 @@ function AddPCIDialog({
   }
 
   const selectedMapping = mappings.find((m) => m.id === mappingId);
-  const slotsFull = idx < 0;
+  const slotsFull = !edit && idx < 0;
   const createDenied = needsCreate && !canCreateMapping;
 
   // What the VM would take from the node: the picked device, or the devices
@@ -1254,6 +1272,7 @@ function AddPCIDialog({
     !slotsFull &&
     !busy &&
     risksAccepted &&
+    idsValid &&
     ((mode === "mapped" && selectedMapping !== undefined) ||
       (mode === "device" &&
         pickedPath !== "" &&
@@ -1296,16 +1315,25 @@ function AddPCIDialog({
 
   function add(id: string) {
     onAdd(
-      `hostpci${String(idx)}`,
-      buildPCI({
-        host: "",
-        mapping: id,
-        pcie: isQ35 && pcie,
-        rombar,
-        xvga,
-        mdev: "",
-        romfile: "",
-      }),
+      key,
+      buildPCI(
+        {
+          host: "",
+          mapping: id,
+          pcie: isQ35 && pcie,
+          rombar,
+          xvga,
+          // An MDev type is the picked device's: Proxmox's editor drops it
+          // with another mapping, and a stale one fails the VM's start.
+          mdev: editing && id === editing.mapping ? editing.mdev : "",
+          romfile: "",
+          vendorId: ids["vendorId"] ?? "",
+          deviceId: ids["deviceId"] ?? "",
+          subVendorId: ids["subVendorId"] ?? "",
+          subDeviceId: ids["subDeviceId"] ?? "",
+        },
+        edit?.stored ?? "",
+      ),
     );
     onClose();
   }
@@ -1328,7 +1356,9 @@ function AddPCIDialog({
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {t("addDeviceMenu.addPCIDeviceHostpciIdx", { idx: String(idx) })}
+            {edit
+              ? t("addDeviceMenu.editDeviceKey", { key })
+              : t("addDeviceMenu.addPCIDeviceHostpciIdx", { idx: String(idx) })}
           </DialogTitle>
         </DialogHeader>
         <div className="grid gap-3">
@@ -1544,6 +1574,36 @@ function AddPCIDialog({
               </Label>
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            {PCI_ID_FIELDS.map(([idKey, field]) => {
+              const value = ids[field] ?? "";
+              const invalid =
+                value.trim() !== "" && !PCI_ID_RE.test(value.trim());
+              return (
+                <div key={idKey} className="space-y-1">
+                  <Label htmlFor={`add-pci-${idKey}`} className="text-xs">
+                    {t(`addDeviceMenu.pciId.${field}`)}
+                  </Label>
+                  <Input
+                    id={`add-pci-${idKey}`}
+                    className="font-mono"
+                    value={value}
+                    disabled={busy}
+                    placeholder={t("addDeviceMenu.fromDevice")}
+                    aria-invalid={invalid}
+                    onChange={(e) => {
+                      setIds((prev) => ({ ...prev, [field]: e.target.value }));
+                    }}
+                  />
+                  {invalid && (
+                    <p className="text-xs text-destructive">
+                      {t("addDeviceMenu.pciIdPattern")}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -1559,7 +1619,9 @@ function AddPCIDialog({
               ? t("addDeviceMenu.creatingMapping")
               : needsCreate
                 ? t("addDeviceMenu.createMappingAdd")
-                : t("addDeviceMenu.add")}
+                : edit
+                  ? t("addDeviceMenu.apply")
+                  : t("addDeviceMenu.add")}
           </Button>
         </DialogFooter>
       </DialogContent>

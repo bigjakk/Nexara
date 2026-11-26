@@ -1136,6 +1136,10 @@ describe("parsePCI / buildPCI", () => {
     xvga: false,
     mdev: "",
     romfile: "",
+    vendorId: "",
+    deviceId: "",
+    subVendorId: "",
+    subDeviceId: "",
   };
 
   it("reads a host, bare or as host=, and its options", () => {

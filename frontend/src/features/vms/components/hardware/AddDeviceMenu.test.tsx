@@ -20,7 +20,7 @@ import type {
   USBMapping,
 } from "@/features/mappings/api/mapping-queries";
 import type { VMConfig } from "../../types/vm";
-import { AddDeviceMenu } from "./AddDeviceMenu";
+import { AddDeviceMenu, AddPCIDialog } from "./AddDeviceMenu";
 
 // The transport is mocked, not the hooks, so the real mapping queries run and
 // each test asserts the request that would leave the browser.
@@ -930,6 +930,51 @@ describe("AddPCIDialog", () => {
     expect(onAdd).toHaveBeenCalledWith(
       "hostpci0",
       "mapping=pcidev01,rombar=0,x-vga=1",
+    );
+  });
+
+  // A stored MDev type is the old device's: an edit that picks another
+  // mapping drops it, as Proxmox's editor does, or the VM fails to start.
+  it("drops the stored MDev type when an edit picks another mapping", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    const stored = "mapping=pcidev03,mdev=nvidia-63";
+    renderWithProviders(
+      <AddPCIDialog
+        config={{}}
+        edit={{ key: "hostpci0", value: stored, stored }}
+        clusterId={CLUSTER}
+        nodeName={NODE}
+        devices={pciDeviceList}
+        onAdd={onAdd}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    await user.selectOptions(
+      await within(dialog).findByLabelText("Mapping"),
+      "pcidev01",
+    );
+    await user.click(await button(dialog, "Apply"));
+    expect(onAdd).toHaveBeenCalledWith("hostpci0", "mapping=pcidev01");
+  });
+
+  // 09.12: Proxmox's PCI dialog sets the IDs the guest sees; a malformed
+  // one is refused, as qemu-server's pattern refuses it.
+  it("sends a vendor ID override, and holds Add on one Proxmox refuses", async () => {
+    const { user, onAdd, dialog } = await start(PCI);
+
+    await user.selectOptions(device(dialog), "0000:02:00.0");
+    const vendor = within(dialog).getByLabelText("Vendor ID");
+    await user.type(vendor, "8086");
+    expect(await button(dialog, "Add")).toBeDisabled();
+    await user.clear(vendor);
+    await user.type(vendor, "0x8086");
+    await user.click(await button(dialog, "Add"));
+    expect(onAdd).toHaveBeenCalledWith(
+      "hostpci0",
+      "mapping=pcidev01,vendor-id=0x8086",
     );
   });
 

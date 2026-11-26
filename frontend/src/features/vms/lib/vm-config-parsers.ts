@@ -959,7 +959,9 @@ export function isRawUSBPassthrough(parsed: ParsedUSB): boolean {
  * is the default_key, so a segment with no "=" is the host address; `mapping`
  * names a cluster resource mapping instead (a hostpciN carries one of the
  * two); `pcie`, `rombar` and `x-vga` are booleans, rombar on unless "0";
- * `mdev` is a mediated device type; `romfile` a ROM image.
+ * `mdev` is a mediated device type; `romfile` a ROM image; vendor-id,
+ * device-id, sub-vendor-id and sub-device-id override the IDs the guest
+ * sees, each 0x and four hex digits. legacy-igd and driver are API-only.
  *
  * Only a mapping can be written through an API token: qemu-server's
  * check_hostpci_perm (src/PVE/API2/Qemu.pm) lets nobody but root@pam set,
@@ -975,7 +977,22 @@ export interface ParsedPCI {
   xvga: boolean;
   mdev: string;
   romfile: string;
+  vendorId: string;
+  deviceId: string;
+  subVendorId: string;
+  subDeviceId: string;
 }
+
+/** The ID overrides, each with the key that stores it. */
+export const PCI_ID_FIELDS = [
+  ["vendor-id", "vendorId"],
+  ["device-id", "deviceId"],
+  ["sub-vendor-id", "subVendorId"],
+  ["sub-device-id", "subDeviceId"],
+] as const;
+
+/** An ID override as qemu-server's pattern takes it: 0x and four hex digits. */
+export const PCI_ID_RE = /^0x[0-9a-fA-F]{4}$/;
 
 export function parsePCI(raw: string): ParsedPCI {
   const result: ParsedPCI = {
@@ -986,6 +1003,10 @@ export function parsePCI(raw: string): ParsedPCI {
     xvga: false,
     mdev: "",
     romfile: "",
+    vendorId: "",
+    deviceId: "",
+    subVendorId: "",
+    subDeviceId: "",
   };
   for (const s of splitSegments(raw)) {
     // A blank part is skipped, as in parseUSB.
@@ -1013,24 +1034,55 @@ export function parsePCI(raw: string): ParsedPCI {
       case "romfile":
         result.romfile = s.value;
         break;
+      default:
+        for (const [key, field] of PCI_ID_FIELDS) {
+          if (s.key === key) result[field] = s.value;
+        }
     }
   }
   return result;
 }
 
+/** The segment naming what a hostpciN passes: its host (bare or host=) or mapping=. */
+function isPCIDeviceSegment(seg: Segment): boolean {
+  return isDefaultKeySegment(seg, "host") || seg.key === "mapping";
+}
+
 /**
  * Writes the mapping, or else the host, then the options that differ from
  * qemu-server's defaults. romfile is never written: only root@pam may set it.
+ * On `base`, the hostpciN as stored, only what changed is rewritten, where it
+ * stands, so legacy-igd, driver and the rest stay as they are.
  */
-export function buildPCI(parsed: ParsedPCI): string {
-  const parts: string[] = [];
-  if (parsed.mapping) parts.push(`mapping=${parsed.mapping}`);
-  else if (parsed.host) parts.push(parsed.host);
-  if (parsed.pcie) parts.push("pcie=1");
-  if (!parsed.rombar) parts.push("rombar=0");
-  if (parsed.xvga) parts.push("x-vga=1");
-  if (parsed.mdev) parts.push(`mdev=${parsed.mdev}`);
-  return parts.join(",");
+export function buildPCI(parsed: ParsedPCI, base = ""): string {
+  const was = parsePCI(base);
+  let segs = splitSegments(base);
+  const set = (key: string, text: string | null) => {
+    segs = setSegment(segs, (s) => s.key === key, text);
+  };
+  if (
+    segs.length === 0 ||
+    parsed.mapping !== was.mapping ||
+    parsed.host !== was.host
+  ) {
+    const text = parsed.mapping
+      ? `mapping=${parsed.mapping}`
+      : parsed.host || null;
+    segs = setSegment(segs, isPCIDeviceSegment, text, "prepend");
+  }
+  if (parsed.pcie !== was.pcie) set("pcie", parsed.pcie ? "pcie=1" : null);
+  if (parsed.rombar !== was.rombar) {
+    set("rombar", parsed.rombar ? null : "rombar=0");
+  }
+  if (parsed.xvga !== was.xvga) set("x-vga", parsed.xvga ? "x-vga=1" : null);
+  if (parsed.mdev !== was.mdev) {
+    set("mdev", parsed.mdev ? `mdev=${parsed.mdev}` : null);
+  }
+  for (const [key, field] of PCI_ID_FIELDS) {
+    const value = parsed[field].trim();
+    if (value !== was[field]) set(key, value ? `${key}=${value}` : null);
+  }
+  return joinSegments(segs);
 }
 
 /**

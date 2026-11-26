@@ -520,6 +520,14 @@
   "addDeviceMenu": {
     "addDevice": "Add device",
     "apply": "Apply",
+    "fromDevice": "From device",
+    "pciIdPattern": "Enter 0x and four hex digits, as in 0x8086.",
+    "pciId": {
+      "vendorId": "Vendor ID",
+      "deviceId": "Device ID",
+      "subVendorId": "Sub-vendor ID",
+      "subDeviceId": "Sub-device ID"
+    },
     "editDeviceKey": "Edit {{key}}",
     "needsPve84": "{{label}} (needs Proxmox VE 8.4)",
     "rngNoLimit": "Without a limit the guest can overload the host. Proceed with caution.",

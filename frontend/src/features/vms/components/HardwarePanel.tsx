@@ -58,6 +58,7 @@ import { useNodeBridges } from "@/features/clusters/api/cluster-queries";
 import { MoveDiskDialog } from "@/features/storage/components/DiskActions";
 import {
   AddDeviceMenu,
+  AddPCIDialog,
   AddRNGDialog,
   AddUSBDialog,
   AddVirtioFSDialog,
@@ -3269,7 +3270,7 @@ function HardwarePanelBody({
                 {pendingRows(/^usb\d+$/, Usb, t("hardwarePanel.usbDevice"))}
 
                 {pciKeys.map((key) => {
-                  const parsed = parsePCI(str(config[key]));
+                  const parsed = parsePCI(deviceValue(key));
                   if (deviceRemovals.has(key)) {
                     return (
                       <DeviceRow
@@ -3288,13 +3289,14 @@ function HardwarePanelBody({
                   // check_hostpci_perm refuses to change or delete a host
                   // device, or a romfile, for anyone but root@pam — the USB rows'
                   // reason, and said the same way.
-                  const rootOnly = isRootOnlyPCI(parsed);
+                  const rootOnly = isRootOnlyPCI(parsePCI(str(config[key])));
                   return (
                     <DeviceRow
                       key={key}
                       name={key}
                       icon={Cpu}
                       title={t("hardwarePanel.pciDevice")}
+                      marker={editedMarker(key)}
                       summary={
                         <>
                           {parsed.mapping ? (
@@ -3324,14 +3326,17 @@ function HardwarePanelBody({
                       }
                       actions={
                         rootOnly ? undefined : (
-                          <IconAction
-                            label={t("hardwarePanel.removeKey", { key })}
-                            icon={Trash2}
-                            destructive
-                            onClick={() => {
-                              handleRemoveDevice(key);
-                            }}
-                          />
+                          <>
+                            {editActions(key)}
+                            <IconAction
+                              label={t("hardwarePanel.removeKey", { key })}
+                              icon={Trash2}
+                              destructive
+                              onClick={() => {
+                                handleRemoveDevice(key);
+                              }}
+                            />
+                          </>
                         )
                       }
                     />
@@ -4253,6 +4258,20 @@ function HardwarePanelBody({
             return (
               <AddRNGDialog
                 edit={edit}
+                onAdd={stageDeviceEdit}
+                onClose={close}
+              />
+            );
+          }
+          if (/^hostpci\d+$/.test(key)) {
+            return (
+              <AddPCIDialog
+                // The machine type staged, as Add device is given it.
+                config={{ ...config, machine }}
+                edit={edit}
+                clusterId={clusterId}
+                nodeName={nodeName}
+                devices={pciDevices}
                 onAdd={stageDeviceEdit}
                 onClose={close}
               />
