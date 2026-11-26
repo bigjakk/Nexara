@@ -178,7 +178,7 @@ const SHOWN_IN_PLACE: [
     () => <PoolCreateDialog clusterId="c1" osdCount={3} />,
     async (u) => {
       await u.click(screen.getByRole("button", { name: "Create pool" }));
-      await u.type(screen.getByLabelText("Pool name"), "store01");
+      await u.type(screen.getByLabelText("Name"), "store01");
       await u.click(last("Create pool"));
     },
   ],
