@@ -97,7 +97,7 @@ func storageObjectNameParam(description string) apischema.Property {
 	}
 }
 
-// cleanupParams are the two flags the three disk-destroying DELETEs share.
+// cleanupParams are the two flags the four disk-destroying DELETEs share.
 //
 // Both were read with fiber.Query[bool], which answers false for anything
 // it cannot parse — so ?cleanup-disks=yes silently left the disks alone.
@@ -128,20 +128,20 @@ func syslogTimeParam(description string) apischema.Property {
 	return optString(64, "<YYYY-MM-DD[ HH:MM[:SS]]|-1h|30m ago|unix seconds>", description)
 }
 
-// registerNodeEndpoints declares the 43 node routes served by NodeHandler.
+// registerNodeEndpoints declares the 44 node routes served by NodeHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the
-// path, then one static requireClusterPerm. So all 43 declare a plain
+// path, then one static requireClusterPerm. So all 44 declare a plain
 // cluster-scoped Check and every hand-placed call is gone from the handler
 // bodies — nothing here is Deferred, Advisory, Public or SelfService, and
 // nothing is global: a node belongs to exactly one cluster, and that
 // cluster is the first placeholder in every path.
 //
-// 38 of the 43 were migrated from hand-placed checks. The other five, the node
-// options and notes routes and the two memory-module routes, were born
-// declared: there is no handler check of theirs to compare against, so
-// registry_nodes_test.go records them apart from that historical table
-// (nodeAddedPermissions).
+// 38 of the 44 were migrated from hand-placed checks. The other six, the node
+// options and notes routes, the two memory-module routes and the directory
+// destroy, were born declared: there is no handler check of theirs to compare
+// against, so registry_nodes_test.go records them apart from that historical
+// table (nodeAddedPermissions).
 //
 // Two permission choices are worth naming because they are not the
 // obvious one:
@@ -452,14 +452,12 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Parameters: nodeParams(apischema.Properties{
 			"name": storageObjectNameParam("Name for the new pool."),
 			"raidlevel": {
-				Type:      apischema.String,
-				MinLength: apischema.Ptr(1),
-				MaxLength: apischema.Ptr(32),
-				Typetext:  "<single|mirror|raid10|raidz|raidz2|raidz3|draid|draid2|draid3>",
-				// No Enum: Proxmox owns this vocabulary and versions it — draid
-				// arrived in PVE 8 — so a copy here would date and reject a
-				// level the cluster in front of the operator accepts.
-				Description: "ZFS layout for the pool. Proxmox rejects a level it does not know.",
+				Type: apischema.String,
+				// Proxmox's own enum (pve-storage Disks/ZFS.pm), the same on every
+				// release Nexara supports: dRAID and RAID10 predate PVE 8.
+				Enum:        []string{"single", "mirror", "raid10", "raidz", "raidz2", "raidz3", "draid", "draid2", "draid3"},
+				Typetext:    "<single|mirror|raid10|raidz|raidz2|raidz3|draid|draid2|draid3>",
+				Description: "ZFS layout for the pool.",
 			},
 			"devices": {
 				Type: apischema.String,
@@ -476,17 +474,22 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 				Type:     apischema.Integer,
 				Optional: true,
 				// 0 is the "not chosen" spelling the client already reads: it
-				// only sends ashift when the value is positive, so 0 has always
-				// meant "let ZFS decide". Stated as the Default so the docs
-				// answer what omitting it does.
+				// only sends ashift when the value is positive, and Proxmox
+				// then creates the pool with ashift=12 (ZFS.pm). Stated as the
+				// Default so the docs answer what omitting it does.
 				Default: 0,
 				Minimum: apischema.Ptr(0.0),
 				// ZFS's own ceiling: ashift is a power-of-two exponent, and 16
 				// is 64 KiB. Proxmox's own minimum is 9.
 				Maximum:     apischema.Ptr(16.0),
 				Typetext:    "<integer>",
-				Description: "Sector-size exponent, 9 (512 B) to 16 (64 KiB). 0 or omitted lets ZFS choose.",
+				Description: "Sector-size exponent, 9 (512 B) to 16 (64 KiB). Omitted or 0 uses Proxmox's default, 12.",
 			},
+			"draid-config": optString(64, "data=<integer>,spares=<integer>",
+				"dRAID layout: data devices per redundancy group and distributed spares. Proxmox takes it "+
+					"only with a dRAID level."),
+			"add_storage": optFlag("Also add the pool as a Proxmox storage (zfspool, for disk images and " +
+				"container volumes) on this node. Proxmox then also needs Datastore.Allocate on /storage."),
 		}),
 		Handler: h.CreateZFSPool,
 	})
@@ -601,6 +604,20 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"add_storage": optFlag("Also add a Proxmox storage entry pointing at the new directory."),
 		}),
 		Handler: h.CreateDirectory,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   nodeScope + "/:node_name/disks/directory/:name",
+		Description: "Destroy a directory storage: unmount it and remove its mount unit. Proxmox does the work in " +
+			"a background task.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("manage", "node"),
+		Parameters: nodeParams(cleanupParams(apischema.Properties{
+			// The create's own rule, so whatever POST .../disks/directory made
+			// can be removed here.
+			"name": storageObjectNameParam("Directory to destroy: its mount name, the part of its path after /mnt/pve/."),
+		})),
+		Handler: h.DeleteDirectory,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,

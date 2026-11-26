@@ -185,10 +185,12 @@ type ZFSPool struct {
 // CreateZFSPoolParams are the parameters for creating a ZFS pool.
 type CreateZFSPoolParams struct {
 	Name        string
-	RaidLevel   string // single, mirror, raidz, raidz2, raidz3
+	RaidLevel   string // single, mirror, raid10, raidz, raidz2, raidz3, draid, draid2, draid3
 	Devices     string // comma-separated device paths
 	Compression string // on, off, lz4, lzjb, zle, gzip, zstd
-	Ashift      int    // 9, 12, 13, 14
+	Ashift      int    // 9 to 16; 0 sends none, and Proxmox uses 12
+	DraidConfig string // data=N,spares=M; sent only when set
+	AddStorage  bool   // also add the pool as a zfspool storage
 }
 
 // lvmVGRaw matches the Proxmox JSON for GET /nodes/{node}/disks/lvm children.

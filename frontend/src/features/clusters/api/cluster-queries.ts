@@ -285,6 +285,8 @@ export function useCreateZFSPool(clusterId: string, nodeName: string) {
       devices: string;
       compression?: string;
       ashift?: number;
+      "draid-config"?: string;
+      add_storage?: boolean;
     }) =>
       apiClient.post<{ status: string; upid: string }>(
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/zfs`,
@@ -480,6 +482,30 @@ export function useCreateDirectory(clusterId: string, nodeName: string) {
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/directory`,
         params,
       ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["clusters", clusterId, "nodes", nodeName, "disks"],
+      });
+    },
+  });
+}
+
+export function useDeleteDirectory(clusterId: string, nodeName: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (params: {
+      name: string;
+      cleanupDisks?: boolean;
+      cleanupConfig?: boolean;
+    }) => {
+      const qp = new URLSearchParams();
+      if (params.cleanupDisks) qp.set("cleanup-disks", "true");
+      if (params.cleanupConfig) qp.set("cleanup-config", "true");
+      return apiClient.delete<{ status: string; upid: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/directory/${params.name}?${qp}`,
+      );
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ["clusters", clusterId, "nodes", nodeName, "disks"],

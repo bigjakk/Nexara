@@ -14,6 +14,8 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -26,10 +28,10 @@ import (
 // of per-domain constants rather than one number.
 //
 // It is the 38 routes migrated from hand-placed checks
-// (nodeLegacyPermissions) plus the 5 routes declared from the start
-// (nodeAddedPermissions): the node options and notes routes and the two
-// memory-module routes.
-const nodeRouteCount = 43
+// (nodeLegacyPermissions) plus the 6 routes declared from the start
+// (nodeAddedPermissions): the node options and notes routes, the two
+// memory-module routes and the directory destroy.
+const nodeRouteCount = 44
 
 const (
 	testNodeRowID = "5c4b3a29-1817-4655-9443-000000000038"
@@ -169,6 +171,10 @@ var nodeAddedPermissions = map[string]struct {
 	"POST /api/v1/clusters/:cluster_id/nodes/:node_name/memory-modules/refresh": {
 		"manage:node",
 		"it opens a root SSH session on the node to run dmidecode, so it sits with the operator actions like the support bundle",
+	},
+	"DELETE /api/v1/clusters/:cluster_id/nodes/:node_name/disks/directory/:name": {
+		"manage:node",
+		"a directory destroy is gated like the ZFS, LVM and LVM-thin destroys beside it",
 	},
 }
 
@@ -552,6 +558,7 @@ func TestNodeDeleteRoutesRefuseATraversalSegment(t *testing.T) {
 		{"zfs pool", fiber.MethodDelete, clusterScope + "/nodes/:node_name/disks/zfs/:pool_name", "pool_name"},
 		{"lvm volume group", fiber.MethodDelete, clusterScope + "/nodes/:node_name/disks/lvm/:vg_name", "vg_name"},
 		{"lvmthin pool", fiber.MethodDelete, clusterScope + "/nodes/:node_name/disks/lvmthin/:pool_name", "pool_name"},
+		{"directory", fiber.MethodDelete, clusterScope + "/nodes/:node_name/disks/directory/:name", "name"},
 		{"service", fiber.MethodPost, clusterScope + "/nodes/:node_name/services/:service/:action", "service"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -585,6 +592,36 @@ func TestNodeDeleteRoutesRefuseATraversalSegment(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A directory storage made in Nexara can be destroyed there: the DELETE reaches
+// Proxmox's dirremove with the cleanups asked for, and is recorded as the
+// node's task.
+func TestNodeDirectoryDestroySendsItsCleanups(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:dirremove:store05:user@pam!test:"
+	pve := &accessUpdatePVE{}
+	pve.reply("/api2/json/nodes/"+testNodeName+"/disks/directory/store05", `{"data":"`+upid+`"}`)
+	store := newClusterStore(t, pve.serve(t), "", "")
+	h := handlers.NewNodeHandler(db.New(store), accessUpdateEncKey, nil)
+	path := nodeScope + "/:node_name/disks/directory/:name"
+	app := mountReal(t, stubAuth(grantsOf("manage:node")), realRoute{fiber.MethodDelete, path, h.DeleteDirectory})
+
+	req := httptest.NewRequest(http.MethodDelete,
+		strings.Replace(nodeRoute(path), ":name", "store05", 1)+"?cleanup-disks=1&cleanup-config=1", nil)
+	req.Header.Set("X-Test-User", "yes")
+	if status, body := sendBody(t, app, req); status != fiber.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", status, body)
+	}
+	sent := pve.requests()
+	if len(sent) != 1 || sent[0].method != http.MethodDelete ||
+		sent[0].path != "/api2/json/nodes/pve-01/disks/directory/store05" ||
+		sent[0].query != "cleanup-config=1&cleanup-disks=1" {
+		t.Fatalf("Proxmox received %+v, want one DELETE of the directory with both cleanups", sent)
+	}
+	if row := oneAccessAuditRow(t, store.auditRows()); row.resourceType != "node" || row.action != "delete_directory" {
+		t.Errorf("audit row = %+v, want the node's delete_directory", row)
 	}
 }
 

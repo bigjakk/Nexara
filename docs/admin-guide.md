@@ -292,7 +292,7 @@ A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **
 
 **Network** — see [Network Interfaces](#network-interfaces). **Firewall** — see [Node Firewall](#node-firewall).
 
-**Disks** (`manage:node`). Click a device for its S.M.A.R.T. data. **Initialize with GPT**, in a disk's **⋯** menu, acts on it, **Wipe disk** is shown disabled (Proxmox allows it only for `root@pam`, and Nexara connects with an API token), and ZFS, LVM, LVM-Thin and Directory storage can be created from the node's disks. Destroying one offers **Clean up disks** and **Clean up storage configuration**; a Directory cannot be destroyed here.
+**Disks** (`manage:node`). Click a device for its S.M.A.R.T. data. **Initialize with GPT**, in a disk's **⋯** menu, acts on it, **Wipe disk** is shown disabled (Proxmox allows it only for `root@pam`, and Nexara connects with an API token), and ZFS, LVM, LVM-Thin and Directory storage can be created from the node's disks. **Create ZFS** has Proxmox's fields and defaults: every RAID level from Single disk to dRAID3 (a dRAID level also takes its data devices and spares), compression on, ashift 12, and **Add as Proxmox storage** ticked, which also needs `Datastore.Allocate` on `/storage`. Destroying one, a Directory included, offers **Clean up disks** and **Clean up storage configuration**, both ticked.
 
 **Services.** Start, restart and stop node daemons (`manage:node`). **Restart** and **Stop** ask first; **Start** does not. Proxmox will not stop `pveproxy`, `pvedaemon` or `pve-cluster`, so those offer **Restart** only. **Syslog.** The node's log for the last hour, day, three days or week, filtered by service, 500 lines a page. **PCI devices** is read-only.
 

@@ -203,6 +203,12 @@ func (c *Client) CreateNodeZFSPool(ctx context.Context, node string, params Crea
 	if params.Ashift > 0 {
 		form.Set("ashift", fmt.Sprintf("%d", params.Ashift))
 	}
+	if params.DraidConfig != "" {
+		form.Set("draid-config", params.DraidConfig)
+	}
+	if params.AddStorage {
+		form.Set("add_storage", "1")
+	}
 	var upid string
 	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/disks/zfs", form, &upid); err != nil {
 		return "", fmt.Errorf("create zfs pool on node %s: %w", node, err)
@@ -373,6 +379,35 @@ func (c *Client) CreateNodeDirectory(ctx context.Context, node string, params Cr
 	var upid string
 	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/disks/directory", form, &upid); err != nil {
 		return "", fmt.Errorf("create directory on node %s: %w", node, err)
+	}
+	return upid, nil
+}
+
+// DeleteNodeDirectory destroys a directory storage (DELETE
+// /nodes/{node}/disks/directory/{name}, the dirremove task): Proxmox unmounts
+// /mnt/pve/{name} and removes its mount unit, and with the flags also wipes
+// the disk and drops the storage entry.
+func (c *Client) DeleteNodeDirectory(ctx context.Context, node, name string, cleanupDisks, cleanupConfig bool) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	if err := validatePathSegment("directory name", name); err != nil {
+		return "", err
+	}
+	params := url.Values{}
+	if cleanupDisks {
+		params.Set("cleanup-disks", "1")
+	}
+	if cleanupConfig {
+		params.Set("cleanup-config", "1")
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/disks/directory/" + url.PathEscape(name)
+	if len(params) > 0 {
+		path += "?" + params.Encode()
+	}
+	var upid string
+	if err := c.doDelete(ctx, path, &upid); err != nil {
+		return "", fmt.Errorf("delete directory %s on %s: %w", name, node, err)
 	}
 	return upid, nil
 }

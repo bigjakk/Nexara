@@ -48,7 +48,7 @@ var upidMethods = map[string]bool{
 	"CreateNodeZFSPool": true, "DeleteNodeZFSPool": true,
 	"CreateNodeLVM": true, "DeleteNodeLVM": true,
 	"CreateNodeLVMThin": true, "DeleteNodeLVMThin": true,
-	"CreateNodeDirectory": true, "InitializeGPT": true, "WipeDisk": true,
+	"CreateNodeDirectory": true, "DeleteNodeDirectory": true, "InitializeGPT": true, "WipeDisk": true,
 	"MigrateAllGuests": true, "ServiceAction": true, "RefreshNodeAptIndex": true,
 	"OrderNodeCertificate": true, "RenewNodeCertificate": true, "RevokeNodeCertificate": true,
 

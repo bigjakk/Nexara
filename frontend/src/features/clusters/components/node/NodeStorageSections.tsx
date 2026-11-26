@@ -27,6 +27,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatBytes } from "@/lib/format";
+import { checkInteger } from "@/lib/field-checks";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
   useNodeZFSPools,
@@ -46,6 +47,7 @@ import {
   useDeleteLVMThin,
   useNodeDirectories,
   useCreateDirectory,
+  useDeleteDirectory,
 } from "../../api/cluster-queries";
 import { NoValue, StateText } from "./StateText";
 
@@ -235,6 +237,18 @@ function DestroyTrigger({ label }: { label: string }) {
   );
 }
 
+/**
+ * Proxmox's Create ZFS name check (node/ZFS.js, after libzfs's
+ * zpool_name_valid): a letter first, and not a name zpool reserves.
+ */
+function zfsPoolNameAllowed(name: string): boolean {
+  return (
+    !/^(mirror|raidz|draid|spare)/.test(name) &&
+    name !== "log" &&
+    /^[a-zA-Z][a-zA-Z0-9\-_.]*$/.test(name)
+  );
+}
+
 export function ZFSPoolsSection({
   clusterId,
   nodeName,
@@ -255,6 +269,11 @@ export function ZFSPoolsSection({
   const [zfsRaid, setZfsRaid] = useState("single");
   const [zfsSelectedDisks, setZfsSelectedDisks] = useState<string[]>([]);
   const [zfsCompression, setZfsCompression] = useState("on");
+  // Proxmox's dialog defaults: ashift 12, the pool added as a storage.
+  const [zfsAshift, setZfsAshift] = useState("12");
+  const [zfsAddStorage, setZfsAddStorage] = useState(true);
+  const [draidData, setDraidData] = useState("");
+  const [draidSpares, setDraidSpares] = useState("");
   const createZFS = useCreateZFSPool(clusterId, nodeName);
   const deleteZFS = useDeleteZFSPool(clusterId, nodeName);
   // Which row's Destroy dialog is open: each row has its own, over one
@@ -276,6 +295,15 @@ export function ZFSPoolsSection({
     );
   };
 
+  const isDraid = zfsRaid.startsWith("draid");
+  const ashift = checkInteger(zfsAshift, 9, 16);
+  const data = checkInteger(draidData, 1, Infinity);
+  const spares = checkInteger(draidSpares, 0, Infinity);
+  // As in Proxmox's dialog, a dRAID level needs both of its numbers.
+  const draidReady =
+    !isDraid ||
+    (data.ok && data.value !== null && spares.ok && spares.value !== null);
+
   const handleCreate = () => {
     createZFS.mutate(
       {
@@ -283,6 +311,13 @@ export function ZFSPoolsSection({
         raidlevel: zfsRaid,
         devices: zfsSelectedDisks.join(","),
         compression: zfsCompression,
+        ...(ashift.ok && ashift.value !== null && { ashift: ashift.value }),
+        ...(isDraid &&
+          data.ok &&
+          spares.ok && {
+            "draid-config": `data=${String(data.value)},spares=${String(spares.value)}`,
+          }),
+        add_storage: zfsAddStorage,
       },
       {
         onSuccess: () => {
@@ -327,13 +362,55 @@ export function ZFSPoolsSection({
                   setZfsRaid(e.target.value);
                 }}
               >
-                <option value="single">Single</option>
+                <option value="single">Single disk</option>
                 <option value="mirror">Mirror</option>
+                <option value="raid10">RAID10</option>
                 <option value="raidz">RAIDZ</option>
                 <option value="raidz2">RAIDZ2</option>
                 <option value="raidz3">RAIDZ3</option>
+                <option value="draid">dRAID</option>
+                <option value="draid2">dRAID2</option>
+                <option value="draid3">dRAID3</option>
               </select>
             </div>
+            {isDraid && (
+              <>
+                <div className="space-y-1">
+                  <Label htmlFor="zfs-draid-data" className="text-xs">
+                    {t("nodeStorageSections.draidData")}
+                  </Label>
+                  <Input
+                    id="zfs-draid-data"
+                    inputMode="numeric"
+                    className="h-8 text-sm"
+                    value={draidData}
+                    onChange={(e) => {
+                      setDraidData(e.target.value);
+                    }}
+                  />
+                  {!data.ok && (
+                    <p className="text-xs text-destructive">{data.error}</p>
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="zfs-draid-spares" className="text-xs">
+                    {t("nodeStorageSections.draidSpares")}
+                  </Label>
+                  <Input
+                    id="zfs-draid-spares"
+                    inputMode="numeric"
+                    className="h-8 text-sm"
+                    value={draidSpares}
+                    onChange={(e) => {
+                      setDraidSpares(e.target.value);
+                    }}
+                  />
+                  {!spares.ok && (
+                    <p className="text-xs text-destructive">{spares.error}</p>
+                  )}
+                </div>
+              </>
+            )}
             <div className="space-y-1 sm:col-span-2">
               <Label className="text-xs">
                 Select disks ({zfsSelectedDisks.length} selected)
@@ -381,19 +458,50 @@ export function ZFSPoolsSection({
               >
                 <option value="on">On (LZ4)</option>
                 <option value="off">Off</option>
-                <option value="lz4">LZ4</option>
-                <option value="zstd">ZSTD</option>
                 <option value="gzip">GZIP</option>
+                <option value="lz4">LZ4</option>
+                <option value="lzjb">LZJB</option>
+                <option value="zle">ZLE</option>
+                <option value="zstd">ZSTD</option>
               </select>
             </div>
+            <div className="space-y-1">
+              <Label htmlFor="zfs-ashift" className="text-xs">
+                ashift
+              </Label>
+              <Input
+                id="zfs-ashift"
+                inputMode="numeric"
+                className="h-8 text-sm"
+                value={zfsAshift}
+                onChange={(e) => {
+                  setZfsAshift(e.target.value);
+                }}
+              />
+              {!ashift.ok && (
+                <p className="text-xs text-destructive">{ashift.error}</p>
+              )}
+            </div>
           </div>
+          <AddStorageCheckbox
+            id="zfs-add-storage"
+            checked={zfsAddStorage}
+            onChange={setZfsAddStorage}
+          />
+          <p className="text-xs text-muted-foreground">
+            {t("nodeStorageSections.zfsRules")}
+          </p>
           <FormActions
             onCancel={() => {
               setShowCreate(false);
             }}
             onCreate={handleCreate}
             disabled={
-              !zfsName || zfsSelectedDisks.length === 0 || createZFS.isPending
+              !zfsPoolNameAllowed(zfsName) ||
+              zfsSelectedDisks.length === 0 ||
+              !ashift.ok ||
+              !draidReady ||
+              createZFS.isPending
             }
           />
         </>
@@ -985,9 +1093,10 @@ export function DirectorySection({
 }: {
   clusterId: string;
   nodeName: string;
-  /** Whether Create is offered: it takes manage:node. */
+  /** Whether Create and Destroy are offered: both take manage:node. */
   canEdit: boolean;
 }) {
+  const { t } = useTranslation("clusters");
   const dirsQuery = useNodeDirectories(clusterId, nodeName);
   const dirs = dirsQuery.data;
   const liveDisksQuery = useLiveDisks(clusterId, nodeName);
@@ -998,6 +1107,15 @@ export function DirectorySection({
   const [dirFs, setDirFs] = useState("ext4");
   const [dirAddStorage, setDirAddStorage] = useState(true);
   const createDir = useCreateDirectory(clusterId, nodeName);
+  const deleteDir = useDeleteDirectory(clusterId, nodeName);
+  // Which row's Destroy dialog is open: each row has its own, over one
+  // mutation, so a failure that lands after it closed is toasted instead.
+  const [destroying, setDestroying] = useState<string | null>(null);
+  const settle = useSaveOutcome(destroying);
+  const deleteError =
+    deleteDir.error instanceof Error ? deleteDir.error.message : "";
+  const [dirCleanupDisks, setDirCleanupDisks] = useState(true);
+  const [dirCleanupConfig, setDirCleanupConfig] = useState(true);
   const unusedDisks = liveDisks?.filter((d) => !d.used) ?? [];
 
   const handleCreate = () => {
@@ -1085,23 +1203,90 @@ export function DirectorySection({
               <TableHead>Device</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Options</TableHead>
+              {canEdit && <TableHead className="w-12" />}
             </TableRow>
           </TableHeader>
           <TableBody>
-            {dirs.map((d: DirectoryEntryResponse) => (
-              <TableRow key={d.path}>
-                <TableCell className="font-mono text-[13px]">
-                  {d.path}
-                </TableCell>
-                <TableCell className="font-mono text-[12.5px]">
-                  {d.device}
-                </TableCell>
-                <TableCell>{d.type}</TableCell>
-                <TableCell className="text-muted-foreground">
-                  {d.options || <NoValue />}
-                </TableCell>
-              </TableRow>
-            ))}
+            {dirs.map((d: DirectoryEntryResponse) => {
+              // Proxmox lists only its own /mnt/pve/<name> mounts and
+              // destroys one by that name.
+              const name = d.path.replace(/^\/mnt\/pve\//, "");
+              return (
+                <TableRow key={d.path}>
+                  <TableCell className="font-mono text-[13px]">
+                    {d.path}
+                  </TableCell>
+                  <TableCell className="font-mono text-[12.5px]">
+                    {d.device}
+                  </TableCell>
+                  <TableCell>{d.type}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {d.options || <NoValue />}
+                  </TableCell>
+                  {canEdit && (
+                    <TableCell className="text-right">
+                      <AlertDialog
+                        onOpenChange={(open) => {
+                          setDestroying(open ? name : null);
+                        }}
+                      >
+                        <DestroyTrigger label={`Destroy directory ${name}`} />
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>
+                              Destroy directory storage
+                            </AlertDialogTitle>
+                            <AlertDialogDescription>
+                              {t("nodeStorageSections.destroyDirectory", {
+                                path: d.path,
+                                device: d.device,
+                              })}
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <CleanupOptions
+                            disks={dirCleanupDisks}
+                            onDisksChange={setDirCleanupDisks}
+                            config={dirCleanupConfig}
+                            onConfigChange={setDirCleanupConfig}
+                          />
+                          {deleteError && (
+                            <p className="text-sm text-destructive">
+                              {deleteError}
+                            </p>
+                          )}
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              disabled={deleteDir.isPending}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                settle(
+                                  deleteDir.mutateAsync({
+                                    name,
+                                    cleanupDisks: dirCleanupDisks,
+                                    cleanupConfig: dirCleanupConfig,
+                                  }),
+                                  {
+                                    action: t(
+                                      "nodeStorageSectionsActions.destroyingDirectoryName",
+                                      { name },
+                                    ),
+                                    onError: () => undefined, // shown above from the mutation's state
+                                  },
+                                );
+                              }}
+                            >
+                              {deleteDir.isPending ? "Destroying…" : "Destroy"}
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </TableCell>
+                  )}
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       )}

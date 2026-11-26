@@ -1189,7 +1189,7 @@ A node's firewall rule routes are listed with the other rule sets under [Firewal
 | GET | `/clusters/:id/nodes/:node/disks/list` | Live disk inventory from the node |
 | GET | `/clusters/:id/nodes/:node/disks/smart` | Get S.M.A.R.T. data for a disk |
 | GET | `/clusters/:id/nodes/:node/disks/zfs` | List ZFS pools |
-| POST | `/clusters/:id/nodes/:node/disks/zfs` | Create ZFS pool |
+| POST | `/clusters/:id/nodes/:node/disks/zfs` | Create ZFS pool. `raidlevel` is one of Proxmox's nine (`single`, `mirror`, `raid10`, `raidz`, `raidz2`, `raidz3`, `draid`, `draid2`, `draid3`); `draid-config` (`data=N,spares=M`) goes with a dRAID level; `add_storage` also adds the pool as a storage (Proxmox then needs `Datastore.Allocate` on `/storage`); `ashift` omitted or 0 uses Proxmox's default, 12 |
 | DELETE | `/clusters/:id/nodes/:node/disks/zfs/:pool` | Delete ZFS pool |
 | GET | `/clusters/:id/nodes/:node/disks/lvm` | List LVM volume groups |
 | POST | `/clusters/:id/nodes/:node/disks/lvm` | Create LVM volume group |
@@ -1199,6 +1199,7 @@ A node's firewall rule routes are listed with the other rule sets under [Firewal
 | DELETE | `/clusters/:id/nodes/:node/disks/lvmthin/:pool` | Delete LVM-thin pool |
 | GET | `/clusters/:id/nodes/:node/disks/directory` | List directory storages |
 | POST | `/clusters/:id/nodes/:node/disks/directory` | Create directory storage |
+| DELETE | `/clusters/:id/nodes/:node/disks/directory/:name` | Destroy a directory storage: Proxmox unmounts `/mnt/pve/:name` and removes its mount unit, a task (`dirremove`). `cleanup-disks` also wipes the disk, `cleanup-config` also removes its storage entry (`Datastore.Allocate` on `/storage`) |
 | POST | `/clusters/:id/nodes/:node/disks/initgpt` | Initialize a disk with GPT |
 | PUT | `/clusters/:id/nodes/:node/disks/wipe` | Wipe a disk (Proxmox allows this only for root@pam: always 403 for Nexara) |
 

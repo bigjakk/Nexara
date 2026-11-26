@@ -11,9 +11,10 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
-// A disk create that adds a storage records the storage's id (Proxmox names it
-// after the volume), which a History of that storage looks for; one that adds
-// none records none.
+// A disk create that adds a storage asks Proxmox for it (add_storage=1) and
+// records the storage's id (Proxmox names it after the volume), which a History
+// of that storage looks for; one that adds none does neither. A ZFS pool could
+// not ask at all, though Proxmox's dialog asks by default.
 func TestNodeDiskCreateRecordsTheStorageItAdds(t *testing.T) {
 	t.Parallel()
 
@@ -25,6 +26,7 @@ func TestNodeDiskCreateRecordsTheStorageItAdds(t *testing.T) {
 		{"an LVM volume group", "lvm", `{"name":"store05","device":"/dev/sdb","add_storage":true}`, "store05"},
 		{"an LVM-thin pool", "lvmthin", `{"name":"store05","device":"/dev/sdb","add_storage":true}`, "store05"},
 		{"a directory", "directory", `{"name":"store05","device":"/dev/sdb","filesystem":"ext4","add_storage":true}`, "store05"},
+		{"a ZFS pool", "zfs", `{"name":"store05","raidlevel":"single","devices":"/dev/sdb","add_storage":true}`, "store05"},
 		{"no storage added", "lvm", `{"name":"store05","device":"/dev/sdb"}`, ""},
 	}
 	for _, tt := range tests {
@@ -34,7 +36,8 @@ func TestNodeDiskCreateRecordsTheStorageItAdds(t *testing.T) {
 			pve.reply("/api2/json/nodes/"+testNodeName+"/disks/"+tt.kind, `{"data":"`+upid+`"}`)
 			store := newClusterStore(t, pve.serve(t), "", "")
 			h := handlers.NewNodeHandler(db.New(store), accessUpdateEncKey, nil)
-			handler := map[string]Handler{"lvm": h.CreateLVM, "lvmthin": h.CreateLVMThin, "directory": h.CreateDirectory}[tt.kind]
+			handler := map[string]Handler{"lvm": h.CreateLVM, "lvmthin": h.CreateLVMThin, "directory": h.CreateDirectory,
+				"zfs": h.CreateZFSPool}[tt.kind]
 			path := nodeScope + "/:node_name/disks/" + tt.kind
 			app := mountReal(t, stubAuth(grantsOf("manage:node")), realRoute{fiber.MethodPost, path, handler})
 
@@ -42,6 +45,13 @@ func TestNodeDiskCreateRecordsTheStorageItAdds(t *testing.T) {
 			req.Header.Set("X-Test-User", "yes")
 			if status, body := sendBody(t, app, req); status != fiber.StatusOK {
 				t.Fatalf("status = %d (%s), want 200", status, body)
+			}
+			wantAdd := ""
+			if tt.storage != "" {
+				wantAdd = "1"
+			}
+			if sent := pve.requests()[0].form.Get("add_storage"); sent != wantAdd {
+				t.Errorf("Proxmox received add_storage=%q, want %q", sent, wantAdd)
 			}
 
 			row := oneAccessAuditRow(t, store.auditRows())

@@ -65,7 +65,7 @@ var nodeHistoryRules = []HistoryRule{
 		"create_firewall_rule", "update_firewall_rule", "delete_firewall_rule"}},
 	{Category: "network", Field: HistoryFieldWorker, Equals: []string{"srvreload"}},
 	{Category: "storage", Field: HistoryFieldResourceType, Equals: []string{"storage", "backup"}},
-	{Category: "storage", Field: HistoryFieldWorker, Like: []string{"zfs%", "lvm%", "dircreate", "diskinit", "wipedisk",
+	{Category: "storage", Field: HistoryFieldWorker, Like: []string{"zfs%", "lvm%", "dircreate", "dirremove", "diskinit", "wipedisk",
 		"imgdel", "imgcopy", "download", "vzdump"}},
 	{Category: "ceph", Field: HistoryFieldResourceType, Like: []string{`ceph\_%`}},
 	{Category: "ceph", Field: HistoryFieldWorker, Like: []string{"ceph%"}},

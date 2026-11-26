@@ -97,7 +97,7 @@ func (h *NodeHandler) CreateZFSPool(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	name, raidLevel := p.String("name"), p.String("raidlevel")
+	name, raidLevel, addStorage := p.String("name"), p.String("raidlevel"), p.Bool("add_storage")
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
@@ -110,6 +110,9 @@ func (h *NodeHandler) CreateZFSPool(c fiber.Ctx, p *apischema.Params) error {
 		// 0 is the schema's default and the client's "not chosen" sentinel:
 		// it only sends ashift when the value is positive.
 		Ashift: int(p.Int("ashift")),
+		// Sent as given: Proxmox refuses it without a dRAID level.
+		DraidConfig: p.String("draid-config"),
+		AddStorage:  addStorage,
 	})
 	if err != nil {
 		return mapDuplicateNameError("A ZFS pool with that name already exists", err)
@@ -122,7 +125,7 @@ func (h *NodeHandler) CreateZFSPool(c fiber.Ctx, p *apischema.Params) error {
 		Action:       "create_zfs_pool",
 		UPID:         upid,
 		Description:  "Create ZFS pool " + name,
-		Extra:        map[string]any{"name": name, "raidlevel": raidLevel},
+		Extra:        createdStorage(map[string]any{"name": name, "raidlevel": raidLevel}, addStorage, name),
 	})
 	return c.JSON(fiber.Map{"status": "ok", "upid": upid})
 }
@@ -374,6 +377,35 @@ func (h *NodeHandler) CreateDirectory(c fiber.Ctx, p *apischema.Params) error {
 		UPID:         upid,
 		Description:  "Create directory " + name,
 		Extra:        createdStorage(map[string]any{"name": name, "device": device, "filesystem": filesystem}, addStorage, name),
+	})
+	return c.JSON(fiber.Map{"status": "ok", "upid": upid})
+}
+
+// DeleteDirectory handles DELETE /api/v1/clusters/:cluster_id/nodes/:node_name/disks/directory/:name.
+func (h *NodeHandler) DeleteDirectory(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, nodeName, err := clusterAndNodeName(p)
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	upid, err := pxClient.DeleteNodeDirectory(c.Context(), nodeName, name,
+		p.Bool("cleanup-disks"), p.Bool("cleanup-config"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         nodeName,
+		ResourceType: "node",
+		ResourceID:   nodeName,
+		Action:       "delete_directory",
+		UPID:         upid,
+		Description:  "Delete directory " + name,
+		Extra:        map[string]any{"name": name},
 	})
 	return c.JSON(fiber.Map{"status": "ok", "upid": upid})
 }

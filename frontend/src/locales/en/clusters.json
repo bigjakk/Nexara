@@ -252,7 +252,14 @@
   "nodeStorageSectionsActions": {
     "destroyingZFSPoolName": "Destroying ZFS pool {{name}}",
     "destroyingVolumeGroupName": "Destroying volume group {{name}}",
-    "destroyingThinPoolVgLv": "Destroying thin pool {{vg}}/{{lv}}"
+    "destroyingThinPoolVgLv": "Destroying thin pool {{vg}}/{{lv}}",
+    "destroyingDirectoryName": "Destroying directory {{name}}"
+  },
+  "nodeStorageSections": {
+    "draidData": "Data devices",
+    "draidSpares": "Spares",
+    "zfsRules": "A name starts with a letter, and not with mirror, raidz, draid or spare, nor is it log. Disks: Mirror 2, RAID10 an even 4 or more, RAIDZ 3, RAIDZ2 4, RAIDZ3 5, dRAID its parity plus the data devices and spares.",
+    "destroyDirectory": "Proxmox unmounts {{path}} and removes its mount unit. With Clean up disks it also wipes {{device}}, or its whole disk when it is that disk's only partition, and everything on it is lost."
   },
   "clusterOptionsTabActions": {
     "savingTheDatacenterOptions": "Saving the datacenter options"
