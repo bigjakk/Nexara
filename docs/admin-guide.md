@@ -985,6 +985,13 @@ that type's fields, its **Content types**, optionally the **Nodes** it is on, an
 **Enable** it. The types are Directory, BTRFS, NFS, CIFS/SMB, GlusterFS, LVM, LVM-Thin,
 ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
 
+- **Directory and LVM** have a **Shared** box, for a file system or LUN already shared between
+  nodes; picking an LVM base volume ticks it. **Preallocation** is offered on Directory, BTRFS, NFS
+  and CIFS, and **Allow Snapshots as Volume-Chain** on Directory, NFS, CIFS and LVM: on the first
+  three it can only be chosen when the storage is created. LVM also has **Discard removed volumes**
+  (nodes 9.2.29 or later), iSCSI **Multipath** (9.2.34 or later) and CIFS a **Subdirectory**. A
+  setting no node supports is hidden; when only some nodes support it the form warns, because an older
+  node drops it the next time it rewrites the storage configuration.
 - **iSCSI and iSCSI Direct.** Shortly after you type the **Portal (IP or host)** a node
   scans it and preselects the first target. **Rescan portal** repeats that, and you can
   type an IQN yourself; a failed scan warns and does not block the form.

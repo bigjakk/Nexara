@@ -23,9 +23,16 @@ import { useCreateStorage } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
   CephSecretField,
+  FieldNotes,
   ISCSITargetField,
   NodeRestrictionField,
 } from "./StorageFormFields";
+import {
+  checkboxChecked,
+  checkboxValue,
+  offeredFields,
+} from "../lib/storage-edit";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { PBSEncryptionField } from "./PBSEncryptionField";
 import { PBSDatastoreField, PBSServerSource } from "./PBSServerSource";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -132,7 +139,11 @@ export function AddStorageDialog({
   // exposes its LUNs as disk images.
   const isISCSI = storageType === "iscsi";
 
-  const typeFields = STORAGE_TYPE_FIELDS[storageType];
+  const { data: clusterNodes } = useClusterNodes(clusterId);
+  const typeFields = useMemo(
+    () => offeredFields(STORAGE_TYPE_FIELDS[storageType], clusterNodes, {}),
+    [storageType, clusterNodes],
+  );
   const availableContent = STORAGE_TYPE_CONTENT[storageType];
   const isPBS = storageType === "pbs";
   const source = isPBS ? pbsSource : null;
@@ -213,7 +224,19 @@ export function AddStorageDialog({
   }
 
   function handleParamChange(key: string, value: string) {
-    setParams((prev) => ({ ...prev, [key]: value }));
+    setParams((prev) => {
+      const next = { ...prev, [key]: value };
+      // Proxmox ticks Shared once an LVM base volume is chosen.
+      if (
+        storageType === "lvm" &&
+        key === "base" &&
+        value.trim() !== "" &&
+        (prev["base"] ?? "").trim() === ""
+      ) {
+        next["shared"] = "1";
+      }
+      return next;
+    });
     if (isPBS && key === "datastore" && !idTyped) {
       setStorageName(storageID(value));
     }
@@ -235,7 +258,19 @@ export function AddStorageDialog({
     if (!hasAllRequired) return;
     setError(null);
 
-    const submitParams: Record<string, string> = { ...params };
+    // A ticked-off setting of a newer plugin option is left out, not sent as 0:
+    // an older node would refuse the key.
+    const leftOut = new Set(
+      typeFields
+        .filter(
+          (field) =>
+            field.deleteEmpty === true && (params[field.key] ?? "") === "",
+        )
+        .map((field) => field.key),
+    );
+    const submitParams: Record<string, string> = Object.fromEntries(
+      Object.entries(params).filter(([key]) => !leftOut.has(key)),
+    );
 
     // Add content types. For iSCSI the choice is binary and carried by the LUNs
     // toggle: "images" hands the LUNs to guests as disks, "none" leaves the
@@ -483,9 +518,12 @@ export function AddStorageDialog({
                   <div className="flex items-center gap-2">
                     <Checkbox
                       id={`field-${field.key}`}
-                      checked={params[field.key] === "1"}
+                      checked={checkboxChecked(field, params[field.key])}
                       onCheckedChange={(checked) => {
-                        handleParamChange(field.key, checked ? "1" : "0");
+                        handleParamChange(
+                          field.key,
+                          checkboxValue(field, checked === true),
+                        );
                       }}
                     />
                     <Label
@@ -520,6 +558,11 @@ export function AddStorageDialog({
                 {field.help !== undefined && field.type !== "checkbox" && (
                   <p className="text-xs text-muted-foreground">{field.help}</p>
                 )}
+                <FieldNotes
+                  field={field}
+                  nodes={clusterNodes}
+                  editing={false}
+                />
               </div>
             ))}
 

@@ -936,6 +936,13 @@ type StorageConfig struct {
 	Format        string `json:"format,omitempty"`
 	MaxFiles      int    `json:"maxfiles,omitempty"`
 	PruneBackups  string `json:"prune-backups,omitempty"`
+	// MaxProtectedBackups is -1 for unlimited; nil when the storage has none set.
+	MaxProtectedBackups *FlexInt `json:"max-protected-backups,omitempty"`
+	// SnapshotAsVolumeChain (dir, nfs, cifs, lvm; 9.0), ManagedMultipath (iscsi; 9.2.34) and
+	// OnVolumeRemove (lvm, a property string such as "discard=1"; 9.2.29).
+	SnapshotAsVolumeChain int    `json:"snapshot-as-volume-chain,omitempty"`
+	ManagedMultipath      int    `json:"managed-multipath,omitempty"`
+	OnVolumeRemove        string `json:"on-volume-remove,omitempty"`
 
 	// Other holds the section's keys no field above models, set by GetStorageConfig only.
 	Other map[string]string `json:"-"`

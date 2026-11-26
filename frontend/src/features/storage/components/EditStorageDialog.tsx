@@ -22,10 +22,17 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useStorageConfig, useUpdateStorage } from "../api/storage-queries";
 import { ApiClientError } from "@/lib/api-client";
-import { storageEditRequest } from "../lib/storage-edit";
+import {
+  checkboxChecked,
+  checkboxValue,
+  offeredFields,
+  storageEditRequest,
+} from "../lib/storage-edit";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
   CephSecretField,
+  FieldNotes,
   ISCSITargetField,
   NodeRestrictionField,
 } from "./StorageFormFields";
@@ -160,6 +167,7 @@ export function EditStorageDialog({
     open ? clusterId : "",
     open ? storageId : "",
   );
+  const { data: clusterNodes } = useClusterNodes(open ? clusterId : "");
   const updateMutation = useUpdateStorage();
   // The dialog shows a failure itself (the hook opts out of the app's toast),
   // and one that lands after it was closed is toasted instead.
@@ -175,6 +183,11 @@ export function EditStorageDialog({
   const typeFields = useMemo(
     () => (known ? STORAGE_TYPE_FIELDS[sType] : []),
     [known, sType],
+  );
+  // A field no node knows is hidden, unless the storage already uses it.
+  const shownFields = useMemo(
+    () => offeredFields(typeFields, clusterNodes, initialParams),
+    [typeFields, clusterNodes, initialParams],
   );
   const availableContent = known ? STORAGE_TYPE_CONTENT[sType] : [];
   const typeLabel = storageTypeLabel(storageType);
@@ -448,7 +461,7 @@ export function EditStorageDialog({
               </div>
 
               {/* Type-specific fields */}
-              {typeFields.map((field) => (
+              {shownFields.map((field) => (
                 <div key={field.key} className="space-y-1.5">
                   <Label htmlFor={`edit-${field.key}`}>
                     {field.label}
@@ -510,11 +523,14 @@ export function EditStorageDialog({
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id={`edit-${field.key}`}
-                        checked={params[field.key] === "1"}
+                        checked={checkboxChecked(field, params[field.key])}
                         onCheckedChange={(checked) => {
-                          handleParamChange(field.key, checked ? "1" : "0");
+                          handleParamChange(
+                            field.key,
+                            checkboxValue(field, checked === true),
+                          );
                         }}
-                        disabled={readOnly}
+                        disabled={readOnly || field.fixedOnEdit === true}
                       />
                       <Label
                         htmlFor={`edit-${field.key}`}
@@ -550,6 +566,17 @@ export function EditStorageDialog({
                       {field.help}
                     </p>
                   )}
+                  {field.fixedOnEdit === true && (
+                    <p className="text-xs text-muted-foreground">
+                      Set when the storage was created — Proxmox does not allow
+                      changing it.
+                    </p>
+                  )}
+                  <FieldNotes
+                    field={field}
+                    nodes={clusterNodes}
+                    editing={!readOnly}
+                  />
                 </div>
               ))}
 

@@ -516,3 +516,18 @@ it("leaves out a select left on Default", async () => {
   expect(sentBody()).toMatchObject({ params: { path: "/mnt/storage" } });
   expect(JSON.stringify(sentBody())).not.toMatch(/preallocation|_empty/);
 });
+
+describe("AddStorageDialog — Shared", () => {
+  it("sends shared=1 for a Directory store when ticked, and no volume chain when not", async () => {
+    await openAdd("Directory");
+    fill(screen.getByLabelText(/^Directory path/), "/srv/store01");
+    await user.click(screen.getByRole("checkbox", { name: /Shared/ }));
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    const body = sentBody() as { params: Record<string, string> };
+    expect(body.params["shared"]).toBe("1");
+    expect(body.params).not.toHaveProperty("snapshot-as-volume-chain");
+  });
+});

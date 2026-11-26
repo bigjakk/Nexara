@@ -1,4 +1,9 @@
 import { settle } from "@/lib/settle";
+import {
+  isNodePVEAtLeast,
+  isPVEVersionKnown,
+  nodePVEVersion,
+} from "@/lib/pve-version";
 import type { StorageFieldDef } from "../types/storage";
 
 /** What an Edit sends for the type's own fields. */
@@ -23,7 +28,7 @@ export function storageEditRequest(
 ): StorageEditRequest {
   const out: StorageEditRequest = { params: {}, delete: [] };
   for (const field of fields) {
-    if (field.fixed) continue;
+    if (field.fixed || field.fixedOnEdit) continue;
     const was = opened[field.key] ?? "";
     const now = form[field.key] ?? "";
     const outcome = settle(was === "" ? null : was, now === "" ? null : now);
@@ -38,4 +43,56 @@ export function storageEditRequest(
     }
   }
   return out;
+}
+
+/** Whether a checkbox field is ticked by the value the form holds. */
+export function checkboxChecked(
+  field: StorageFieldDef,
+  value: string | undefined,
+): boolean {
+  return (value ?? "").split(",").includes(field.valueOn ?? "1");
+}
+
+/** The value a checkbox field writes. A deleteEmpty one writes nothing when unticked. */
+export function checkboxValue(
+  field: StorageFieldDef,
+  checked: boolean,
+): string {
+  if (checked) return field.valueOn ?? "1";
+  return field.deleteEmpty ? "" : "0";
+}
+
+/**
+ * How many of the cluster's nodes know a setting that first appeared in
+ * `since`: "all" (none is known to be older, or no version is known yet),
+ * "some" (an older node drops the key when it rewrites storage.cfg), or
+ * "none" (every node is known to be older).
+ */
+export function nodeSupport(
+  nodes: readonly { pve_version: string }[] | undefined,
+  since: string | undefined,
+): "all" | "some" | "none" {
+  if (since === undefined || nodes === undefined) return "all";
+  const older = nodes.filter(
+    (n) =>
+      isPVEVersionKnown(nodePVEVersion(n.pve_version)) &&
+      !isNodePVEAtLeast(n.pve_version, since),
+  ).length;
+  if (older === 0) return "all";
+  return older === nodes.length ? "none" : "some";
+}
+
+/**
+ * The fields a dialog offers: one a version rule hides only when every node is
+ * known to be older and the storage does not already use it.
+ */
+export function offeredFields(
+  fields: readonly StorageFieldDef[],
+  nodes: readonly { pve_version: string }[] | undefined,
+  stored: Record<string, string>,
+): StorageFieldDef[] {
+  return fields.filter(
+    (f) =>
+      nodeSupport(nodes, f.since) !== "none" || (stored[f.key] ?? "") !== "",
+  );
 }

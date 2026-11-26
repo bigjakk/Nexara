@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { STORAGE_TYPE_FIELDS } from "../types/storage";
-import { storageEditRequest } from "./storage-edit";
+import type { StorageType } from "../types/storage";
+import {
+  checkboxValue,
+  nodeSupport,
+  offeredFields,
+  storageEditRequest,
+} from "./storage-edit";
 
 describe("storageEditRequest", () => {
   it.each([
@@ -40,8 +46,96 @@ describe("storageEditRequest", () => {
       { params: {}, delete: [] },
     ],
   ] as const)("%s", (_name, type, opened, form, want) => {
+    expect(storageEditRequest(opened, form, STORAGE_TYPE_FIELDS[type])).toEqual(
+      want,
+    );
+  });
+});
+
+describe("storageEditRequest — checkbox settings", () => {
+  const field = (type: StorageType, key: string) => {
+    const f = STORAGE_TYPE_FIELDS[type].find((x) => x.key === key);
+    if (!f) throw new Error(key);
+    return f;
+  };
+
+  it.each([
+    [
+      "Multipath unticked",
+      "iscsi",
+      "managed-multipath",
+      "1",
+      false,
+      { params: {}, delete: ["managed-multipath"] },
+    ],
+    [
+      "Discard ticked",
+      "lvm",
+      "on-volume-remove",
+      "",
+      true,
+      { params: { "on-volume-remove": "discard=1" }, delete: [] },
+    ],
+    [
+      "Discard unticked",
+      "lvm",
+      "on-volume-remove",
+      "discard=1",
+      false,
+      { params: {}, delete: ["on-volume-remove"] },
+    ],
+    [
+      "a volume chain on lvm unticked",
+      "lvm",
+      "snapshot-as-volume-chain",
+      "1",
+      false,
+      { params: {}, delete: ["snapshot-as-volume-chain"] },
+    ],
+    [
+      "Shared ticked",
+      "dir",
+      "shared",
+      "",
+      true,
+      { params: { shared: "1" }, delete: [] },
+    ],
+  ] as const)("%s", (_n, type, key, was, ticked, want) => {
+    const f = field(type, key);
+    const form = { [key]: checkboxValue(f, ticked) };
+    expect(storageEditRequest({ [key]: was }, form, [f])).toEqual(want);
+  });
+
+  it("never sends a volume chain on an nfs Edit", () => {
+    const f = field("nfs", "snapshot-as-volume-chain");
     expect(
-      storageEditRequest(opened, form, STORAGE_TYPE_FIELDS[type]),
-    ).toEqual(want);
+      storageEditRequest({}, { "snapshot-as-volume-chain": "1" }, [f]),
+    ).toEqual({
+      params: {},
+      delete: [],
+    });
+  });
+});
+
+describe("version rule", () => {
+  const nodes = (...v: string[]) => v.map((pve_version) => ({ pve_version }));
+  it.each([
+    ["every node knows it", ["pve-manager/9.3.1", "9.2.40"], "all"],
+    ["some are older", ["9.3.1", "9.2.20"], "some"],
+    ["every node is older", ["9.2.20", "9.2.21"], "none"],
+    ["no version is known yet", ["", ""], "all"],
+  ] as const)("%s", (_n, versions, want) => {
+    expect(nodeSupport(nodes(...versions), "9.2.29")).toBe(want);
+  });
+
+  it("hides a field every node is older than, unless the storage uses it", () => {
+    const fields = STORAGE_TYPE_FIELDS.iscsi;
+    const old = nodes("9.2.20");
+    const has = (stored: Record<string, string>) =>
+      offeredFields(fields, old, stored).some(
+        (f) => f.key === "managed-multipath",
+      );
+    expect(has({})).toBe(false);
+    expect(has({ "managed-multipath": "1" })).toBe(true);
   });
 });

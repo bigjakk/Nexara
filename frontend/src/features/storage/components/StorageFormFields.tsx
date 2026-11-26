@@ -21,7 +21,8 @@ import {
 import { cn } from "@/lib/utils";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { useISCSITargets } from "../api/storage-queries";
-import type { CephSecretFieldDef } from "../types/storage";
+import type { CephSecretFieldDef, StorageFieldDef } from "../types/storage";
+import { nodeSupport } from "../lib/storage-edit";
 
 /** Pause after the last portal keystroke before a discovery scan fires. */
 const SCAN_DEBOUNCE_MS = 600;
@@ -483,5 +484,36 @@ export function CephSecretField({
         {editing && " Leave it empty to keep the one Proxmox has."}
       </p>
     </div>
+  );
+}
+
+/**
+ * What sits under a field: the warning that some nodes are older than the
+ * setting (they drop it when they rewrite storage.cfg), and, on Edit, the
+ * field's own edit warning.
+ */
+export function FieldNotes({
+  field,
+  nodes,
+  editing,
+}: {
+  field: StorageFieldDef;
+  nodes: readonly { pve_version: string }[] | undefined;
+  editing: boolean;
+}) {
+  const some = nodeSupport(nodes, field.since) === "some";
+  return (
+    <>
+      {some && (
+        <p className="text-xs text-amber-600 dark:text-amber-500">
+          Nodes older than {field.since} drop this setting.
+        </p>
+      )}
+      {editing && field.editWarning !== undefined && (
+        <p className="text-xs text-amber-600 dark:text-amber-500">
+          {field.editWarning}
+        </p>
+      )}
+    </>
   );
 }

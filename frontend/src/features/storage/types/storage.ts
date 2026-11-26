@@ -1,3 +1,5 @@
+import { PVE_FEATURES, PVE_NODE_FEATURES } from "@/lib/pve-version";
+
 export interface StorageContentItem {
   volid: string;
   format: string;
@@ -178,6 +180,10 @@ export interface StorageConfigResponse {
   format?: string;
   maxfiles?: number;
   "prune-backups"?: string;
+  "max-protected-backups"?: number;
+  "snapshot-as-volume-chain"?: number;
+  "managed-multipath"?: number;
+  "on-volume-remove"?: string;
 }
 
 /** Metadata describing a field in the storage form */
@@ -205,6 +211,20 @@ export interface StorageFieldDef {
    * Add still offers them.
    */
   fixed?: boolean;
+  /** Fixed once the storage exists: offered on Add, read-only on Edit (a volume chain on dir, nfs and cifs). */
+  fixedOnEdit?: boolean;
+  /**
+   * The first pve-manager version that knows this setting. An older node drops
+   * a key it does not know when it rewrites storage.cfg, so the field is hidden
+   * only when every node is older, and warns when some are.
+   */
+  since?: string;
+  /** A checkbox that is cleared with `delete` rather than sent as 0. */
+  deleteEmpty?: boolean;
+  /** The value a ticked checkbox writes (default "1") and an unticked one (default "0"; "" with deleteEmpty). */
+  valueOn?: string;
+  /** Shown under the field on Edit only. */
+  editWarning?: string;
 }
 
 /** A target IQN advertised by an iSCSI portal, from GET /clusters/:id/scan/iscsi */
@@ -284,6 +304,36 @@ export function isFormStorageType(type: string): type is StorageType {
   return Object.hasOwn(STORAGE_TYPE_FIELDS, type);
 }
 
+/** Proxmox's Preallocation selector (Base.js): a choice, or the storage's default. */
+const PREALLOCATION_FIELD: StorageFieldDef = {
+  key: "preallocation",
+  label: "Preallocation",
+  type: "select",
+  options: [
+    { value: "", label: "Default" },
+    { value: "off", label: "Off" },
+    { value: "metadata", label: "Metadata" },
+    { value: "falloc", label: "Falloc" },
+    { value: "full", label: "Full" },
+  ],
+};
+
+/**
+ * "Allow Snapshots as Volume-Chain" (Base.js volumeChainField). Chosen on Add;
+ * afterwards fixed on dir, nfs and cifs, and editable on lvm.
+ */
+const VOLUME_CHAIN_FIELD: StorageFieldDef = {
+  key: "snapshot-as-volume-chain",
+  label: "Snapshots as volume chain",
+  type: "checkbox",
+  help: "Allow Snapshots as Volume-Chain",
+  deleteEmpty: true,
+  since: PVE_FEATURES.STORAGE_VOLUME_CHAIN,
+};
+
+const SHARED_HINT =
+  "Enable if the underlying file system is already shared between nodes.";
+
 /** Type-specific fields for each storage type */
 export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
   dir: [
@@ -297,17 +347,13 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
     { key: "mkdir", label: "Create directory", type: "checkbox" },
     { key: "is_mountpoint", label: "Is mountpoint", type: "checkbox" },
     {
-      key: "preallocation",
-      label: "Preallocation",
-      type: "select",
-      options: [
-        { value: "", label: "Default" },
-        { value: "off", label: "Off" },
-        { value: "metadata", label: "Metadata" },
-        { value: "falloc", label: "Falloc" },
-        { value: "full", label: "Full" },
-      ],
+      key: "shared",
+      label: "Shared",
+      type: "checkbox",
+      help: SHARED_HINT,
     },
+    PREALLOCATION_FIELD,
+    { ...VOLUME_CHAIN_FIELD, fixedOnEdit: true },
   ],
   btrfs: [
     {
@@ -318,6 +364,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       fixed: true,
     },
     { key: "mkdir", label: "Create directory", type: "checkbox" },
+    PREALLOCATION_FIELD,
   ],
   nfs: [
     {
@@ -335,18 +382,8 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       fixed: true,
     },
     { key: "options", label: "NFS options", placeholder: "vers=4.2" },
-    {
-      key: "preallocation",
-      label: "Preallocation",
-      type: "select",
-      options: [
-        { value: "", label: "Default" },
-        { value: "off", label: "Off" },
-        { value: "metadata", label: "Metadata" },
-        { value: "falloc", label: "Falloc" },
-        { value: "full", label: "Full" },
-      ],
-    },
+    PREALLOCATION_FIELD,
+    { ...VOLUME_CHAIN_FIELD, fixedOnEdit: true },
   ],
   cifs: [
     {
@@ -379,6 +416,15 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
         { value: "3.11", label: "3.11" },
       ],
     },
+    {
+      key: "subdir",
+      label: "Subdirectory",
+      placeholder: "/some/path",
+      editWarning:
+        "A mounted share keeps its old subdirectory until it is mounted again.",
+    },
+    PREALLOCATION_FIELD,
+    { ...VOLUME_CHAIN_FIELD, fixedOnEdit: true },
   ],
   lvm: [
     {
@@ -389,7 +435,27 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       fixed: true,
     },
     { key: "base", label: "Base volume", fixed: true },
+    {
+      key: "shared",
+      label: "Shared",
+      type: "checkbox",
+      help: "Enable if the LVM is located on a shared LUN.",
+    },
     { key: "saferemove", label: "Safe remove", type: "checkbox" },
+    {
+      key: "on-volume-remove",
+      label: "Discard removed volumes",
+      type: "checkbox",
+      help: "Issue discard (TRIM) requests for logical volumes before removing them.",
+      deleteEmpty: true,
+      valueOn: "discard=1",
+      since: PVE_NODE_FEATURES.STORAGE_ON_VOLUME_REMOVE,
+    },
+    {
+      ...VOLUME_CHAIN_FIELD,
+      editWarning:
+        "Keep Snapshots as Volume-Chain enabled if qcow2 images exist!",
+    },
   ],
   lvmthin: [
     {
@@ -436,6 +502,14 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       scan: "iscsi",
       scanFrom: "portal",
       fixed: true,
+    },
+    {
+      key: "managed-multipath",
+      label: "Multipath",
+      type: "checkbox",
+      help: "Combine the paths of each LUN into one device on every node using the storage. Active volumes and guests keep their single paths until restarted or reactivated.",
+      deleteEmpty: true,
+      since: PVE_NODE_FEATURES.STORAGE_MANAGED_MULTIPATH,
     },
   ],
   iscsidirect: [
