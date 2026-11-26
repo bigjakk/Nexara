@@ -1801,7 +1801,7 @@ true` when the deleted one had a comment — never the comment's text.
 | GET | `/clusters/:id/nodes/:node/acme-config` | Get node ACME config. `digest` is the same save token, returned only to callers who also hold `manage:certificate` |
 | PUT | `/clusters/:id/nodes/:node/acme-config` | Set node ACME config: an omitted or empty field is left alone, `delete` clears, a request that sets nothing and clears nothing (a `digest` alone is neither) is refused with 400 before anything is sent, and so is a value that holds a line break or any other control character, because the values are written raw into the node's config file; with `digest`, the save token a read returned, 409 and nothing written when the node config changed since or the token is not one a read returned. A client that sends Proxmox's own raw digest, which no read returns, is always answered 409 |
 | GET | `/clusters/:id/nodes/:node/certificates` | List certificates |
-| POST | `/clusters/:id/nodes/:node/certificates/order` | Order certificate |
+| POST | `/clusters/:id/nodes/:node/certificates/order` | Order certificate. `force` replaces the certificate the node serves in place of its self-signed one (`pveproxy-ssl.pem`, custom or left by an earlier order); Proxmox refuses an order without it while that certificate is installed |
 | PUT | `/clusters/:id/nodes/:node/certificates/renew` | Renew certificate |
 | DELETE | `/clusters/:id/nodes/:node/certificates/revoke` | Revoke certificate |
 

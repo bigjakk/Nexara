@@ -1528,3 +1528,121 @@ describe("ClusterACMETab ACME domains from both sources", () => {
     ]);
   });
 });
+
+describe("ClusterACMETab Order over an installed certificate", () => {
+  const CERTS = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/certificates`;
+  const ACCOUNTS = `/api/v1/clusters/${CLUSTER}/acme/accounts`;
+  /** serve(), with the node's certificates and the cluster's accounts listed. */
+  function serveCerts(
+    read: NodeACMEConfig,
+    certs: string[],
+    accounts: string[],
+  ) {
+    serve([read]);
+    listMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === NODES_PATH
+          ? [{ name: NODE, node_name: NODE }]
+          : path === CERTS
+            ? certs.map((filename) => ({ filename }))
+            : path === ACCOUNTS
+              ? accounts.map((name) => ({ name }))
+              : [],
+      ),
+    );
+    postMock.mockResolvedValue({ upid: "UPID:pve-01:0:0:0:acmenewcert::" });
+  }
+
+  async function confirmOrder(user: UserEvent, shown: string) {
+    renderTab();
+    await openCertificatesTab(user);
+    await screen.findByText(shown);
+    // The accounts are in once Change account is offered.
+    await screen.findByRole("button", { name: "Change account" });
+    const opener = screen.getByRole("button", { name: "Order certificate" });
+    await waitFor(() => {
+      expect(opener).toBeEnabled();
+    });
+    await user.click(opener);
+    return screen.findByRole("alertdialog");
+  }
+
+  // Until the certificates are read nobody knows whether the order needs force.
+  it.each([
+    [
+      "still being read",
+      () => new Promise(() => undefined),
+      "Reading the node's certificates…",
+    ],
+    [
+      "unreadable",
+      () => Promise.reject(denied()),
+      "The node's certificates could not be read",
+    ],
+  ])(
+    "holds Order shut while the certificates are %s",
+    async (_, certs, title) => {
+      const user = userEvent.setup();
+      serveCerts(TWO_DOMAINS, [], ["default"]);
+      const list = listMock.getMockImplementation();
+      listMock.mockImplementation((path: string) =>
+        path === CERTS ? certs() : (list?.(path) as unknown),
+      );
+      renderTab();
+      await openCertificatesTab(user);
+
+      const order = await screen.findByRole("button", {
+        name: "Order certificate",
+      });
+      await waitFor(() => {
+        expect(order).toHaveAttribute("title", title);
+      });
+      expect(order).toBeDisabled();
+    },
+  );
+
+  // Proxmox refuses an order without force while pveproxy-ssl.pem exists
+  // (API2/ACME.pm), which every order before also leaves.
+  it.each([
+    [
+      "a node serving a certificate of its own",
+      "pveproxy-ssl.pem",
+      { force: true },
+      true,
+    ],
+    ["a node on its self-signed one", "pve-ssl.pem", {}, false],
+  ])("%s", async (_, file, body, replaces) => {
+    const user = userEvent.setup();
+    serveCerts(TWO_DOMAINS, ["pve-root-ca.pem", file], ["default"]);
+    const dialog = await confirmOrder(user, file);
+
+    expect(
+      dialog.textContent.includes(
+        `This replaces the certificate installed on ${NODE}.`,
+      ),
+    ).toBe(replaces);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Order certificate" }),
+    );
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledTimes(1);
+    });
+    expect(postMock.mock.calls[0]).toEqual([`${CERTS}/order`, body]);
+  });
+
+  // Proxmox's own view orders only with an account the cluster has; Nexara
+  // warns and leaves the choice to the operator.
+  it("warns when the node's account is not among the cluster's", async () => {
+    const user = userEvent.setup();
+    serveCerts(
+      { ...TWO_DOMAINS, acme: "account=acct02" },
+      ["pve-ssl.pem"],
+      ["acct01"],
+    );
+    const dialog = await confirmOrder(user, "pve-ssl.pem");
+
+    expect(dialog).toHaveTextContent(
+      `This cluster has no ACME account acct02, which ${NODE} orders with, so Proxmox would fail the order.`,
+    );
+  });
+});

@@ -614,6 +614,10 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
   const [pendingCert, setPendingCert] = useState<{
     kind: "order" | "renew";
     node: string;
+    /** An order that replaces the certificate installed, so sent with force. */
+    replaces?: true;
+    /** For an order, the account the node names when the cluster has none by that name. */
+    missingAccount?: string;
   } | null>(null);
 
   const firstNode = nodesQuery.data?.[0]?.name ?? "";
@@ -1074,6 +1078,19 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
 
   const certs = certsQuery.data ?? [];
   const expiringCount = certs.filter((c) => isExpiringSoon(c.notafter)).length;
+  // The certificate the node serves in place of its self-signed one, custom
+  // or ordered before (PVE/CertHelpers.pm cert_path_prefix): Proxmox refuses
+  // an order without force while it is there (PVE/API2/ACME.pm).
+  const replacesInstalled = certs.some(
+    (c) => c.filename === "pveproxy-ssl.pem",
+  );
+  // Whether an order replaces a certificate is known only once the node's
+  // certificates are read, and one sent without force over it is refused.
+  const certsUnread = certsQuery.isPending || certsQuery.isError;
+  // Proxmox's own view orders only with an account the cluster has.
+  const accountMissing =
+    accountsQuery.data !== undefined &&
+    !accountsQuery.data.some((a) => (a.name ?? "default") === account);
   const canManageCerts = canManage("certificate");
   // The certificates and the domains are a node's, read through it. With no
   // node list (a role that may view certificates but not list nodes) there is
@@ -1130,13 +1147,22 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  setPendingCert({ kind: "order", node: certNode });
+                  setPendingCert({
+                    kind: "order",
+                    node: certNode,
+                    ...(replacesInstalled ? { replaces: true } : {}),
+                    ...(accountMissing ? { missingAccount: account } : {}),
+                  });
                 }}
-                disabled={orderCert.isPending || !hasDomains}
+                disabled={orderCert.isPending || !hasDomains || certsUnread}
                 title={
-                  hasDomains
-                    ? "Order new certificate via ACME"
-                    : "Configure ACME domains first"
+                  !hasDomains
+                    ? "Configure ACME domains first"
+                    : certsQuery.isError
+                      ? "The node's certificates could not be read"
+                      : certsQuery.isPending
+                        ? "Reading the node's certificates…"
+                        : "Order new certificate via ACME"
                 }
               >
                 <ShieldCheck className="h-4 w-4" />
@@ -1523,8 +1549,9 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
       {/*
         pve-manager PVE/API2/ACME.pm: new_certificate and renew_certificate
         both install the certificate and run `systemctl reload-or-restart
-        pveproxy`; renew then revokes the old one. Order is refused while
-        the node has a custom certificate, since it is sent without force.
+        pveproxy`; renew then revokes the old one. An order is refused without
+        force while pveproxy-ssl.pem exists, which every order also leaves, so
+        one that replaces it says so and sends force, as Proxmox's view does.
       */}
       <ConfirmDeleteDialog
         target={pendingCert}
@@ -1541,7 +1568,10 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
             setPanelOpen(true);
           };
           if (p.kind === "order") {
-            orderCert.mutate({ node: p.node }, { onSuccess });
+            orderCert.mutate(
+              { node: p.node, ...(p.replaces ? { force: true } : {}) },
+              { onSuccess },
+            );
           } else {
             renewCert.mutate({ node: p.node, force: true }, { onSuccess });
           }
@@ -1554,9 +1584,13 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
         description={(p) =>
           `${
             p.kind === "order"
-              ? `Proxmox asks the certificate authority of the ACME account for a certificate for the domains of ${p.node}, installs it as the certificate ${p.node} serves, and reloads pveproxy, which serves its web UI and API, to use it.`
+              ? `${p.replaces ? `This replaces the certificate installed on ${p.node}. ` : ""}Proxmox asks the certificate authority of the ACME account for a certificate for the domains of ${p.node}, installs it as the certificate ${p.node} serves, and reloads pveproxy, which serves its web UI and API, to use it.`
               : `Proxmox asks the certificate authority for a new certificate for the domains of ${p.node}, even if the current one is not due for renewal yet, installs it, reloads pveproxy to use it, and then revokes the old one.`
-          } If Nexara reaches this cluster through ${p.node} and has pinned its certificate, Nexara's live calls to the cluster fail until you verify the new certificate on the cluster's page.`
+          } If Nexara reaches this cluster through ${p.node} and has pinned its certificate, Nexara's live calls to the cluster fail until you verify the new certificate on the cluster's page.${
+            p.missingAccount === undefined
+              ? ""
+              : ` This cluster has no ACME account ${p.missingAccount}, which ${p.node} orders with, so Proxmox would fail the order.`
+          }`
         }
         confirmLabel={(p) => (p.kind === "order" ? "Order certificate" : "Renew")}
       />

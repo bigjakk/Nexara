@@ -88,15 +88,15 @@ func acmeNodeParams(extra apischema.Properties) apischema.Properties {
 	}, extra)
 }
 
-// acmeForceParam is the `force` flag the order and renew routes take.
+// acmeForceParam is the `force` flag the order and renew routes take, with
+// what it does on each.
 //
 // Both handlers bound it with `_ = c.Bind().Body(&req)` — the error DISCARDED —
 // so a malformed body silently ordered with force=false. The declaration keeps
 // the default and the meaning, and turns the malformed body into the 400 it
 // always should have been.
-func acmeForceParam(action string) apischema.Property {
-	return optFlag("Replace the existing certificate even when " + action +
-		" would normally be skipped. Omitted, Proxmox decides.")
+func acmeForceParam(description string) apischema.Property {
+	return optFlag(description)
 }
 
 // registerACMEEndpoints declares all 18 of ACMEHandler's routes.
@@ -313,18 +313,24 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 			"carries its UPID — and restarts pveproxy when it lands.",
 		Group:       "Certificates",
 		Permissions: acmeManage(),
-		Parameters:  acmeNodeParams(apischema.Properties{"force": acmeForceParam("a valid certificate is already installed")}),
-		Handler:     h.OrderNodeCertificate,
+		// Proxmox refuses an order without force whenever pveproxy-ssl.pem
+		// exists (PVE/API2/ACME.pm new_certificate), which a custom
+		// certificate and every earlier order leave.
+		Parameters: acmeNodeParams(apischema.Properties{"force": acmeForceParam("Replace the certificate the node " +
+			"serves in place of its self-signed one (pveproxy-ssl.pem, custom or left by an earlier order). " +
+			"Proxmox refuses an order without it while that certificate is installed.")}),
+		Handler: h.OrderNodeCertificate,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   acmeNodeScope + "/certificates/renew",
-		Description: "Renew one node's ACME certificate. Runs as a Proxmox task. Proxmox skips a " +
-			"certificate that is not near expiry unless force says otherwise.",
+		Description: "Renew one node's ACME certificate. Runs as a Proxmox task. Proxmox refuses to renew a " +
+			"certificate that is not yet due for renewal unless force is set.",
 		Group:       "Certificates",
 		Permissions: acmeManage(),
-		Parameters:  acmeNodeParams(apischema.Properties{"force": acmeForceParam("the certificate is not near expiry")}),
-		Handler:     h.RenewNodeCertificate,
+		Parameters: acmeNodeParams(apischema.Properties{"force": acmeForceParam("Renew a certificate that is " +
+			"not yet due for renewal, which Proxmox refuses without it.")}),
+		Handler: h.RenewNodeCertificate,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,
