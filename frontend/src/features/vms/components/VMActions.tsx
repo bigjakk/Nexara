@@ -115,10 +115,8 @@ export function VMActions({
   const normalizedStatus = status.toLowerCase();
   const isPending = actionMutation.isPending || activeUpid !== null;
   // A shutdown that hangs holds the guest: Stop stays offered while this page's
-  // own shutdown runs, to overrule it. VMs only: the container route takes no
-  // overrule yet, so a container's Stop would wait on the shutdown's lock.
-  const ownShutdown =
-    kind === "vm" && activeUpid !== null && lastAction === "shutdown";
+  // own shutdown runs, to overrule it.
+  const ownShutdown = activeUpid !== null && lastAction === "shutdown";
   const blocked = (config: ActionConfig) =>
     isPending && !(ownShutdown && config.action === "stop");
   const overrule = useStopOverrule(

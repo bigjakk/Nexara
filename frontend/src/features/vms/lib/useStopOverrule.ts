@@ -45,9 +45,10 @@ export function stopOverruleState(
 }
 
 /**
- * The overrule box of a guest's Stop confirmation, while `open`. VMs only for
- * now: the container route does not take the parameter yet.
- * `ownShutdownRunning` is a shutdown the caller itself started and still runs.
+ * The overrule box of a guest's Stop confirmation, while `open`, for a VM or a
+ * container: both power routes take it (qemu-server 8.1.2, pve-container
+ * 5.0.10). `ownShutdownRunning` is a shutdown the caller itself started and
+ * still runs.
  */
 export function useStopOverrule(
   clusterId: string,
@@ -57,9 +58,8 @@ export function useStopOverrule(
   ownShutdownRunning = false,
 ) {
   const { t } = useTranslation("vms");
-  const takes = kind === "vm";
   // Read only while the confirmation is open; the guest page has them cached.
-  const asks = takes && open;
+  const asks = open;
   const { data: guest } = useVM(clusterId, asks ? resourceId : "", kind);
   const { data: nodes } = useClusterNodes(asks ? clusterId : "");
   const { data: running } = useTasks({
@@ -88,7 +88,7 @@ export function useStopOverrule(
     if (!open) setChoice(null);
   }, [open]);
 
-  const shown = takes && state.offered;
+  const shown = state.offered;
   const checked = !state.disabled && (choice ?? state.ticked);
   const options: VMActionOptions =
     shown && checked ? { overrule_shutdown: true } : {};

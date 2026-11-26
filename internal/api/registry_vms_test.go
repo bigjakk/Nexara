@@ -1512,50 +1512,67 @@ func TestVMPendingAnswersProxmoxsRows(t *testing.T) {
 	}
 }
 
-// The VM power route's options reach Proxmox's form only when set, and only for
-// an action that takes them. overrule_shutdown needs pve-manager 8.2.0 on the
-// node: an older one is refused before anything is sent.
-func TestVMPowerRouteOptions(t *testing.T) {
+// A guest power route's options reach Proxmox's form only when set, and only for
+// an action that takes them: qemu-server's stop takes a timeout, pve-container's
+// does not. overrule_shutdown needs pve-manager 8.2.0 on the node: an older one
+// is refused before anything is sent.
+func TestGuestPowerRouteOptions(t *testing.T) {
 	t.Parallel()
 	const upid = "UPID:pve-01:00001234:0001ABCD:65000000:qmstop:101:user@pam!test:"
 	for _, tt := range []struct {
-		name, body, version, route string
-		wantStatus                 int
-		want                       []string
+		name, kind, body, version, route string
+		wantStatus                       int
+		want                             []string
 	}{
-		{"overrule on 8.2.0", `{"action":"stop","overrule_shutdown":true}`, "pve-manager/8.2.0/0123abcd", "stop",
+		{"overrule on 8.2.0", "qemu", `{"action":"stop","overrule_shutdown":true}`, "pve-manager/8.2.0/0123abcd", "stop",
 			http.StatusOK, []string{"overrule-shutdown=1"}},
-		{"overrule on 8.1.10", `{"action":"stop","overrule_shutdown":true}`, "pve-manager/8.1.10/0123abcd", "stop",
-			http.StatusBadRequest, nil},
-		{"overrule with a shutdown", `{"action":"shutdown","overrule_shutdown":true}`, "pve-manager/9.3.1/0123abcd",
-			"shutdown", http.StatusBadRequest, nil},
-		{"shutdown with force_stop and timeout", `{"action":"shutdown","force_stop":true,"timeout":30}`,
+		{"overrule on 8.1.10", "qemu", `{"action":"stop","overrule_shutdown":true}`, "pve-manager/8.1.10/0123abcd",
+			"stop", http.StatusBadRequest, nil},
+		{"overrule with a shutdown", "qemu", `{"action":"shutdown","overrule_shutdown":true}`,
+			"pve-manager/9.3.1/0123abcd", "shutdown", http.StatusBadRequest, nil},
+		{"shutdown with force_stop and timeout", "qemu", `{"action":"shutdown","force_stop":true,"timeout":30}`,
 			"pve-manager/8.1.10/0123abcd", "shutdown", http.StatusOK, []string{"forceStop=1&timeout=30"}},
-		{"hibernate", `{"action":"hibernate"}`, "pve-manager/9.3.1/0123abcd", "suspend",
+		{"stop with a timeout", "qemu", `{"action":"stop","timeout":30}`, "pve-manager/9.3.1/0123abcd", "stop",
+			http.StatusOK, []string{"timeout=30"}},
+		{"hibernate", "qemu", `{"action":"hibernate"}`, "pve-manager/9.3.1/0123abcd", "suspend",
 			http.StatusOK, []string{"todisk=1"}},
-		{"hibernate to a storage", `{"action":"hibernate","state_storage":"store01"}`, "pve-manager/9.3.1/0123abcd",
-			"suspend", http.StatusOK, []string{"statestorage=store01&todisk=1"}},
+		{"hibernate to a storage", "qemu", `{"action":"hibernate","state_storage":"store01"}`,
+			"pve-manager/9.3.1/0123abcd", "suspend", http.StatusOK, []string{"statestorage=store01&todisk=1"}},
+		{"container overrule on 8.2.0", "lxc", `{"action":"stop","overrule_shutdown":true}`,
+			"pve-manager/8.2.0/0123abcd", "stop", http.StatusOK, []string{"overrule-shutdown=1"}},
+		{"container overrule on 8.1.10", "lxc", `{"action":"stop","overrule_shutdown":true}`,
+			"pve-manager/8.1.10/0123abcd", "stop", http.StatusBadRequest, nil},
+		{"container shutdown with force_stop and timeout", "lxc", `{"action":"shutdown","force_stop":true,"timeout":30}`,
+			"pve-manager/9.3.1/0123abcd", "shutdown", http.StatusOK, []string{"forceStop=1&timeout=30"}},
+		{"container stop with a timeout", "lxc", `{"action":"stop","timeout":30}`, "pve-manager/9.3.1/0123abcd",
+			"stop", http.StatusBadRequest, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stub := &pve93Stub{answers: map[string]string{
-				"POST /nodes/pve-01/qemu/101/status/" + tt.route: `{"data":"` + upid + `"}`,
+				"POST /nodes/pve-01/" + tt.kind + "/101/status/" + tt.route: `{"data":"` + upid + `"}`,
 				// The task watcher's poll: done at once.
 				"GET /nodes/pve-01/tasks/" + upid + "/status": `{"data":{"status":"stopped","exitstatus":"OK","upid":"` +
 					upid + `","node":"pve-01","type":"qmstop"}}`,
 			}}
-			path := clusterScope + "/vms/:vm_id/status"
-			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("execute:vm"), fiber.MethodPost, path,
-				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
-					return handlers.NewVMHandler(q, backupRunEncKey, nil).PerformAction
-				})
+			path, grant, lookup := clusterScope+"/vms/:vm_id/status", "execute:vm", "GetVM"
+			bind := func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewVMHandler(q, backupRunEncKey, nil).PerformAction
+			}
+			if tt.kind == "lxc" {
+				path, grant, lookup = containerScope+"/:ct_id/status", "execute:container", "GetContainer"
+				bind = func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewContainerHandler(q, backupRunEncKey, nil).PerformAction
+				}
+			}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(grant), fiber.MethodPost, path, bind)
 			cluster, node := uuid.MustParse(testClusterID), uuid.New()
 			dbtx.lookups = map[string]any{
-				"GetVM":      db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101},
+				lookup:       db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101, Type: tt.kind},
 				"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01", PveVersion: tt.version},
 				"GetCluster": db.Cluster{ID: cluster},
 			}
-			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", testVMID).Replace(path)
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", testVMID, ":ct_id", testVMID).Replace(path)
 			status, body := sendAs(t, app, http.MethodPost, target, tt.body)
 			if status != tt.wantStatus || !slices.Equal(stub.sent(), tt.want) {
 				t.Errorf("answered %d %s after sending %v; want %d after %v", status, body, stub.sent(), tt.wantStatus, tt.want)

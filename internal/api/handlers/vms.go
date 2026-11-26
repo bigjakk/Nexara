@@ -110,23 +110,26 @@ func toVMResponse(v db.Vm) vmResponse {
 // with todisk), which saves the VM's state and stops it until a start resumes it.
 var VMStatusActions = []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "hibernate", "resume"}
 
-// vmPowerOptionActions names each optional parameter of the VM power route and
-// the actions Proxmox takes it on (qemu-server's status routes). One given with
-// another action is refused before anything is looked up.
-var vmPowerOptionActions = []struct {
+// powerOptionActions names each optional parameter of a guest power route and
+// the actions Proxmox takes it on. One given with another action is refused.
+type powerOptionActions []struct {
 	Param   string
 	Actions []string
-}{
+}
+
+// vmPowerOptionActions are qemu-server's status routes': its stop takes a
+// timeout as well as its shutdown and reboot.
+var vmPowerOptionActions = powerOptionActions{
 	{"overrule_shutdown", []string{"stop"}},
 	{"force_stop", []string{"shutdown"}},
-	{"timeout", []string{"shutdown", "reboot"}},
+	{"timeout", []string{"stop", "shutdown", "reboot"}},
 	{"state_storage", []string{"hibernate"}},
 }
 
-// vmPowerParams reads the power route's options for action: a 400 for one the
+// powerParams reads a power route's options for action: a 400 for one the
 // action does not take, else what to send.
-func vmPowerParams(p *apischema.Params, action string) (proxmox.VMPowerParams, error) {
-	for _, o := range vmPowerOptionActions {
+func powerParams(p *apischema.Params, action string, takes powerOptionActions) (proxmox.VMPowerParams, error) {
+	for _, o := range takes {
 		if p.Has(o.Param) && !slices.Contains(o.Actions, action) {
 			return proxmox.VMPowerParams{}, fiber.NewError(fiber.StatusBadRequest,
 				o.Param+" applies only to "+strings.Join(o.Actions, " and ")+", not to "+action)
@@ -139,11 +142,31 @@ func vmPowerParams(p *apischema.Params, action string) (proxmox.VMPowerParams, e
 		seconds := int(timeout)
 		power.Timeout = &seconds
 	}
+	return power, nil
+}
+
+// vmPowerParams is powerParams for the VM power route, with hibernate's
+// suspend to disk.
+func vmPowerParams(p *apischema.Params, action string) (proxmox.VMPowerParams, error) {
+	power, err := powerParams(p, action, vmPowerOptionActions)
+	if err != nil {
+		return power, err
+	}
 	if action == "hibernate" {
 		power.ToDisk = true
 		power.StateStorage, _ = p.OptString("state_storage")
 	}
 	return power, nil
+}
+
+// refuseOverruleOnOlderNode is the 400 for overrule_shutdown on a node known
+// to run a pve-manager older than the one that brings it.
+func refuseOverruleOnOlderNode(power proxmox.VMPowerParams, node db.Node) error {
+	if power.OverruleShutdown && nodeKnownOlder(node.PveVersion, proxmox.CapNodeStopOverruleShutdown) {
+		return fiber.NewError(fiber.StatusBadRequest,
+			"overrule_shutdown requires Proxmox VE "+proxmox.CapNodeStopOverruleShutdown+" or newer on "+node.Name)
+	}
+	return nil
 }
 
 // vmCloneParams reads the body shared by a VM's clone and clone-to-template.
@@ -281,9 +304,8 @@ func (h *VMHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error {
 	}
 	// Proxmox refuses a parameter its node does not know; a node whose version
 	// is not known yet is asked anyway.
-	if power.OverruleShutdown && nodeKnownOlder(node.PveVersion, proxmox.CapNodeStopOverruleShutdown) {
-		return fiber.NewError(fiber.StatusBadRequest,
-			"overrule_shutdown requires Proxmox VE "+proxmox.CapNodeStopOverruleShutdown+" or newer on "+node.Name)
+	if err := refuseOverruleOnOlderNode(power, node); err != nil {
+		return err
 	}
 
 	route := action

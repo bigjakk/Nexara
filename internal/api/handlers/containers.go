@@ -38,14 +38,23 @@ func NewContainerHandler(queries *db.Queries, encryptionKey string, eventPub *ev
 //
 // It is exported so that the endpoint's declaration in
 // internal/api/registry_containers.go can use it as the parameter's enum:
-// the list that validates the request and the list the switch in
-// PerformAction covers are then the same list, and a new action cannot be
-// accepted by one and dropped by the other.
+// the list that validates the request and the list PerformAction posts to
+// (proxmox.CTPowerAction's) are then the same list, and a new action cannot
+// be accepted by one and dropped by the other.
 //
 // "reset" is absent on purpose, and that is the one place this list is NOT
 // a copy of VMStatusActions: LXC has no hardware-reset equivalent, so
 // Proxmox's CT status endpoint offers no such action.
 var ContainerStatusActions = []string{"start", "stop", "shutdown", "reboot", "suspend", "resume"}
+
+// ctPowerOptionActions are pve-container's status routes' (LXC/Status.pm):
+// overrule-shutdown on stop (pve-container 5.0.10), forceStop on shutdown, and
+// timeout on shutdown and reboot. Its stop takes no timeout, unlike a VM's.
+var ctPowerOptionActions = powerOptionActions{
+	{"overrule_shutdown", []string{"stop"}},
+	{"force_stop", []string{"shutdown"}},
+	{"timeout", []string{"shutdown", "reboot"}},
+}
 
 // ctCloneParams reads the body shared by clone and clone-to-template.
 func ctCloneParams(p *apischema.Params) proxmox.CloneParams {
@@ -123,30 +132,25 @@ func (h *ContainerHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error
 	if err != nil {
 		return err
 	}
-	// The schema's enum is ContainerStatusActions, the same list the switch
-	// below covers, so an unknown action never reaches here.
+	// The schema's enum is ContainerStatusActions, the same list
+	// CTPowerAction posts to, so an unknown action never reaches here.
 	action := p.String("action")
 
 	ct, node, cluster, pxClient, err := h.resolveCT(c, clusterID, ctID)
 	if err != nil {
 		return err
 	}
-
-	var upid string
-	switch action {
-	case "start":
-		upid, err = pxClient.StartCT(c.Context(), node.Name, int(ct.Vmid))
-	case "stop":
-		upid, err = pxClient.StopCT(c.Context(), node.Name, int(ct.Vmid))
-	case "shutdown":
-		upid, err = pxClient.ShutdownCT(c.Context(), node.Name, int(ct.Vmid))
-	case "reboot":
-		upid, err = pxClient.RebootCT(c.Context(), node.Name, int(ct.Vmid))
-	case "suspend":
-		upid, err = pxClient.SuspendCT(c.Context(), node.Name, int(ct.Vmid))
-	case "resume":
-		upid, err = pxClient.ResumeCT(c.Context(), node.Name, int(ct.Vmid))
+	// Refused before anything is sent: an option the action does not take,
+	// and overrule_shutdown on a node known to be older than it.
+	power, err := powerParams(p, action, ctPowerOptionActions)
+	if err != nil {
+		return err
 	}
+	if err := refuseOverruleOnOlderNode(power, node); err != nil {
+		return err
+	}
+
+	upid, err := pxClient.CTPowerAction(c.Context(), node.Name, int(ct.Vmid), action, power)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

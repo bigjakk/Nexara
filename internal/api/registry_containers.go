@@ -7,6 +7,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary — clusterScope, clusterCheck,
@@ -112,6 +113,21 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 				Typetext: "<start|stop|shutdown|reboot|suspend|resume>",
 				Description: "Power action to dispatch. There is no reset: LXC has no equivalent of a " +
 					"hardware reset button, so the VM route's seventh action is absent here.",
+			},
+			// pve-container's options, as the VM route's: each for the actions
+			// handlers' ctPowerOptionActions names; given with another, refused.
+			"overrule_shutdown": optTristateBool("Stop only: abort the container's running shutdown tasks " +
+				"first. Needs Proxmox VE " + proxmox.CapNodeStopOverruleShutdown + " or newer on the container's " +
+				"node; 400 otherwise. Proxmox refuses it for an HA-managed container."),
+			"force_stop": optTristateBool("Shutdown only: stop the container if it has not shut down when " +
+				"the timeout ends."),
+			"timeout": {
+				Type:     apischema.Integer,
+				Optional: true,
+				Minimum:  apischema.Ptr(0.0),
+				Typetext: "<integer> (seconds)",
+				Description: "Shutdown and reboot only: how long Proxmox waits for the container to shut " +
+					"down. Without it Proxmox's shutdown waits 60 seconds.",
 			},
 		}),
 		Handler: h.PerformAction,

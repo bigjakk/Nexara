@@ -585,11 +585,12 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				"Proxmox refuses it for an HA-managed VM."),
 			"force_stop": optTristateBool("Shutdown only: stop the VM if it has not shut down when the timeout ends."),
 			"timeout": {
-				Type:        apischema.Integer,
-				Optional:    true,
-				Minimum:     apischema.Ptr(0.0),
-				Typetext:    "<integer> (seconds)",
-				Description: "Shutdown and reboot only: how long Proxmox waits for the guest to shut down.",
+				Type:     apischema.Integer,
+				Optional: true,
+				Minimum:  apischema.Ptr(0.0),
+				Typetext: "<integer> (seconds)",
+				Description: "Stop, shutdown and reboot only: how long Proxmox waits for the VM to stop " +
+					"(on a stop, for its QEMU process to end).",
 			},
 			"state_storage": func() apischema.Property {
 				p := apischema.StdOption("storage-id").AsOptional()

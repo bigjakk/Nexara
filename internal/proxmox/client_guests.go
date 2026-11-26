@@ -135,7 +135,7 @@ func (c *Client) ConvertVMToTemplate(ctx context.Context, node string, vmid int)
 	}
 	return upid, nil
 }
-func (c *Client) ctStatusAction(ctx context.Context, node string, vmid int, action string) (string, error) {
+func (c *Client) ctStatusAction(ctx context.Context, node string, vmid int, action string, form url.Values) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -144,28 +144,44 @@ func (c *Client) ctStatusAction(ctx context.Context, node string, vmid int, acti
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/status/" + action
 	var upid string
-	if err := c.doPost(ctx, path, nil, &upid); err != nil {
+	if err := c.doPost(ctx, path, form, &upid); err != nil {
 		return "", fmt.Errorf("%s CT %d on %s: %w", action, vmid, node, err)
 	}
 	return upid, nil
 }
 func (c *Client) StartCT(ctx context.Context, node string, vmid int) (string, error) {
-	return c.ctStatusAction(ctx, node, vmid, "start")
+	return c.ctStatusAction(ctx, node, vmid, "start", nil)
 }
 func (c *Client) StopCT(ctx context.Context, node string, vmid int) (string, error) {
-	return c.ctStatusAction(ctx, node, vmid, "stop")
+	return c.ctStatusAction(ctx, node, vmid, "stop", nil)
 }
 func (c *Client) ShutdownCT(ctx context.Context, node string, vmid int) (string, error) {
-	return c.ctStatusAction(ctx, node, vmid, "shutdown")
+	return c.ctStatusAction(ctx, node, vmid, "shutdown", nil)
 }
 func (c *Client) RebootCT(ctx context.Context, node string, vmid int) (string, error) {
-	return c.ctStatusAction(ctx, node, vmid, "reboot")
+	return c.ctStatusAction(ctx, node, vmid, "reboot", nil)
 }
 func (c *Client) SuspendCT(ctx context.Context, node string, vmid int) (string, error) {
-	return c.ctStatusAction(ctx, node, vmid, "suspend")
+	return c.ctStatusAction(ctx, node, vmid, "suspend", nil)
 }
 func (c *Client) ResumeCT(ctx context.Context, node string, vmid int) (string, error) {
-	return c.ctStatusAction(ctx, node, vmid, "resume")
+	return c.ctStatusAction(ctx, node, vmid, "resume", nil)
+}
+
+// ctPowerActions are the pve-container status routes CTPowerAction may post to.
+var ctPowerActions = []string{"start", "stop", "shutdown", "reboot", "suspend", "resume"}
+
+// CTPowerAction posts one of a container's status routes with its optional
+// parameters, each only when set, as VMPowerAction does. A container has no
+// Hibernate: ToDisk and StateStorage are refused.
+func (c *Client) CTPowerAction(ctx context.Context, node string, vmid int, action string, params VMPowerParams) (string, error) {
+	if !slices.Contains(ctPowerActions, action) {
+		return "", fmt.Errorf("%w: %q is not a container power action", ErrInvalidInput, action)
+	}
+	if params.ToDisk || params.StateStorage != "" {
+		return "", fmt.Errorf("%w: a container cannot be suspended to disk", ErrInvalidInput)
+	}
+	return c.ctStatusAction(ctx, node, vmid, action, params.form())
 }
 func (c *Client) CloneCT(ctx context.Context, node string, vmid int, params CloneParams) (string, error) {
 	if err := validateNodeName(node); err != nil {

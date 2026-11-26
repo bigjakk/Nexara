@@ -1283,7 +1283,7 @@ permission, and nothing is asked of Proxmox.
 | GET | `/clusters/:id/next-vmid` | The VMID Proxmox suggests for a new guest (`/cluster/nextid`: its Next Free Guest ID range, and Unique on PVE 9.3) |
 | POST | `/clusters/:id/vms` | Create a new VM |
 | GET | `/clusters/:id/vms/:vm_id` | Get VM details |
-| POST | `/clusters/:id/vms/:vm_id/status` | Perform action (start/stop/shutdown/reboot/reset/suspend/hibernate/resume). `hibernate` suspends the VM to disk, as Proxmox's Hibernate does, with optional `state_storage` for its saved state. Optional, each sent only when set: `overrule_shutdown` (stop: abort the VM's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown) and `timeout` (seconds; shutdown and reboot). One given with another action is `400` |
+| POST | `/clusters/:id/vms/:vm_id/status` | Perform action (start/stop/shutdown/reboot/reset/suspend/hibernate/resume). `hibernate` suspends the VM to disk, as Proxmox's Hibernate does, with optional `state_storage` for its saved state. Optional, each sent only when set: `overrule_shutdown` (stop: abort the VM's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown) and `timeout` (seconds; stop, shutdown and reboot). One given with another action is `400` |
 | POST | `/clusters/:id/vms/:vm_id/clone` | Clone a VM. Without `full`, a template's clone is linked and any other VM's full. Optional, each sent only when set: `pool` (the new VM's resource pool), `description` (up to 8192 characters), `bwlimit` (KiB/s, 0 for no limit), `snapname` (clone from that snapshot) and `format` (`raw`, `qcow2` or `vmdk`, for a full clone; Proxmox refuses `storage` and `format` for a linked one) |
 | POST | `/clusters/:id/vms/:vm_id/convert-to-template` | Convert VM to template |
 | POST | `/clusters/:id/vms/:vm_id/clone-to-template` | Clone VM as template. Takes the same optional parameters as a clone |
@@ -1327,7 +1327,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | GET | `/clusters/:id/containers` | List containers in a cluster |
 | POST | `/clusters/:id/containers` | Create a new container |
 | GET | `/clusters/:id/containers/:ct_id` | Get container details |
-| POST | `/clusters/:id/containers/:ct_id/status` | Perform action (start/stop/shutdown/reboot/suspend/resume) |
+| POST | `/clusters/:id/containers/:ct_id/status` | Perform action (start/stop/shutdown/reboot/suspend/resume). Optional, each sent only when set, as on a VM: `overrule_shutdown` (stop: abort the container's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown) and `timeout` (seconds; shutdown and reboot, as Proxmox takes none on a container's stop). One given with another action is `400` |
 | POST | `/clusters/:id/containers/:ct_id/clone` | Clone a container. Optional `snapname` clones from that snapshot; Proxmox clones a running container in full only from one. Optional `pool`, `description` and `bwlimit`, as on a VM clone |
 | POST | `/clusters/:id/containers/:ct_id/convert-to-template` | Convert to template |
 | POST | `/clusters/:id/containers/:ct_id/clone-to-template` | Clone as template. Takes the same optional `snapname`, `pool`, `description` and `bwlimit` as a clone |
