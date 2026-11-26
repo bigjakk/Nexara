@@ -1,0 +1,522 @@
+import { useId, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import {
+  useAddFirewallIPSetEntry,
+  useUpdateFirewallAlias,
+  useUpdateFirewallIPSet,
+  useUpdateFirewallIPSetEntry,
+  type FirewallAlias,
+  type FirewallIPSet,
+  type FirewallIPSetEntry,
+} from "@/features/networks/api/firewall-extra-queries";
+import { useFirewallRefs } from "@/features/networks/api/firewall-rule-queries";
+import { scopedRef } from "@/features/networks/lib/firewall-rules";
+
+/**
+ * The cluster firewall's edit dialogs, as Proxmox's (panel/IPSet.js,
+ * grid/FirewallAliases.js): an IP set's name and comment, an entry's address,
+ * nomatch and comment, and an alias's name, address and comment. A rename does
+ * not rewrite the rules that name the old name, in Proxmox either.
+ */
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Open while `target` is set; the body is keyed on it, so a second dialog
+ *  opened in place of the first starts afresh. */
+function StateDialog<T>({
+  target,
+  identity,
+  onClose,
+  children,
+}: {
+  target: T | null;
+  identity: (t: T) => string;
+  onClose: () => void;
+  children: (t: T) => ReactNode;
+}) {
+  return (
+    <Dialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      {target !== null && (
+        <DialogContent key={identity(target)}>{children(target)}</DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function Footer({
+  onClose,
+  onSubmit,
+  disabled,
+  label,
+  error,
+}: {
+  onClose: () => void;
+  onSubmit: () => void;
+  disabled: boolean;
+  label: string;
+  error: string;
+}) {
+  const { t } = useTranslation("networks");
+  return (
+    <>
+      {error !== "" && <p className="text-sm text-destructive">{error}</p>}
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          {t("firewallSetDialogs.cancel")}
+        </Button>
+        <Button onClick={onSubmit} disabled={disabled}>
+          {label}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+/** What the entry dialog is open for: a new entry, or the edit of one. */
+export type EntryDialogState =
+  { mode: "add" } | { mode: "edit"; entry: FirewallIPSetEntry };
+
+export function IPSetEntryDialog({
+  clusterId,
+  setName,
+  existing,
+  state,
+  onClose,
+}: {
+  clusterId: string;
+  setName: string;
+  /** The set's entries now, which the address suggestions leave out. */
+  existing: readonly FirewallIPSetEntry[];
+  state: EntryDialogState | null;
+  onClose: () => void;
+}) {
+  return (
+    <StateDialog
+      target={state}
+      identity={(s) => (s.mode === "add" ? "add" : `edit:${s.entry.cidr}`)}
+      onClose={onClose}
+    >
+      {(s) => (
+        <EntryForm
+          clusterId={clusterId}
+          setName={setName}
+          existing={existing}
+          entry={s.mode === "edit" ? s.entry : null}
+          onClose={onClose}
+        />
+      )}
+    </StateDialog>
+  );
+}
+
+function EntryForm({
+  clusterId,
+  setName,
+  existing,
+  entry,
+  onClose,
+}: {
+  clusterId: string;
+  setName: string;
+  existing: readonly FirewallIPSetEntry[];
+  entry: FirewallIPSetEntry | null;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("networks");
+  const id = useId();
+  const add = useAddFirewallIPSetEntry(clusterId, setName);
+  const update = useUpdateFirewallIPSetEntry(clusterId, setName);
+  const settle = useSaveOutcome();
+  // Proxmox's entry editor offers the aliases (pveIPRefSelector, ref_type
+  // alias), leaving out those the set already has.
+  const refs = useFirewallRefs(
+    { ruleSet: "cluster", clusterId, id: "" },
+    entry === null,
+  );
+  const taken = new Set(existing.map((e) => e.cidr));
+  const aliases = (refs.data ?? [])
+    .filter((r) => r.type === "alias")
+    .map(scopedRef)
+    .filter((ref) => !taken.has(ref));
+  const [cidr, setCidr] = useState(entry?.cidr ?? "");
+  const [nomatch, setNomatch] = useState((entry?.nomatch ?? 0) !== 0);
+  const [comment, setComment] = useState(entry?.comment ?? "");
+  const [error, setError] = useState("");
+  const pending = add.isPending || update.isPending;
+
+  const submit = () => {
+    setError("");
+    const shown = {
+      onSuccess: onClose,
+      onError: (e: unknown) => {
+        setError(errorText(e));
+      },
+    };
+    if (entry !== null) {
+      settle(
+        update.mutateAsync({
+          cidr: entry.cidr,
+          nomatch: nomatch ? 1 : 0,
+          comment,
+          digest: entry.digest ?? "",
+        }),
+        {
+          ...shown,
+          action: t("firewallSetDialogs.saveEntryAction", {
+            cidr: entry.cidr,
+            set: setName,
+          }),
+        },
+      );
+      return;
+    }
+    const body: { cidr: string; nomatch?: number; comment?: string } = {
+      cidr: cidr.trim(),
+    };
+    if (nomatch) body.nomatch = 1;
+    if (comment !== "") body.comment = comment;
+    settle(add.mutateAsync(body), {
+      ...shown,
+      action: t("firewallSetDialogs.addEntryAction", { set: setName }),
+    });
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {entry !== null
+            ? t("firewallSetDialogs.editEntryTitle", { cidr: entry.cidr })
+            : t("firewallSetDialogs.addEntryTitle", { set: setName })}
+        </DialogTitle>
+      </DialogHeader>
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-cidr`}>{t("firewallSetDialogs.cidr")}</Label>
+          {entry !== null ? (
+            <p id={`${id}-cidr`} className="font-mono text-sm">
+              {entry.cidr}
+            </p>
+          ) : (
+            <>
+              <Input
+                id={`${id}-cidr`}
+                list={`${id}-aliases`}
+                autoComplete="off"
+                placeholder={t("firewallSetDialogs.cidrPlaceholder")}
+                value={cidr}
+                onChange={(e) => {
+                  setCidr(e.target.value);
+                }}
+              />
+              <datalist id={`${id}-aliases`}>
+                {aliases.map((ref) => (
+                  <option key={ref} value={ref} />
+                ))}
+              </datalist>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={`${id}-nomatch`}
+            checked={nomatch}
+            onCheckedChange={(v) => {
+              setNomatch(v === true);
+            }}
+          />
+          <Label htmlFor={`${id}-nomatch`}>nomatch</Label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {t("firewallSetDialogs.nomatchHint")}
+        </p>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-comment`}>
+            {t("firewallSetDialogs.comment")}
+          </Label>
+          <Input
+            id={`${id}-comment`}
+            value={comment}
+            onChange={(e) => {
+              setComment(e.target.value);
+            }}
+          />
+        </div>
+      </div>
+      <Footer
+        onClose={onClose}
+        onSubmit={submit}
+        disabled={pending || (entry === null && cidr.trim() === "")}
+        label={
+          entry !== null
+            ? t("firewallSetDialogs.save")
+            : t("firewallSetDialogs.add")
+        }
+        error={error}
+      />
+    </>
+  );
+}
+
+/** An IP set's rename and comment edit (Proxmox's IPSet Edit). */
+export function IPSetEditDialog({
+  clusterId,
+  target,
+  onClose,
+  onRenamed,
+}: {
+  clusterId: string;
+  target: FirewallIPSet | null;
+  onClose: () => void;
+  /** A rename went through: the set's old name and its new one. */
+  onRenamed: (from: string, to: string) => void;
+}) {
+  return (
+    <StateDialog target={target} identity={(s) => s.name} onClose={onClose}>
+      {(s) => (
+        <SetForm
+          clusterId={clusterId}
+          set={s}
+          onClose={onClose}
+          onRenamed={onRenamed}
+        />
+      )}
+    </StateDialog>
+  );
+}
+
+function SetForm({
+  clusterId,
+  set,
+  onClose,
+  onRenamed,
+}: {
+  clusterId: string;
+  set: FirewallIPSet;
+  onClose: () => void;
+  onRenamed: (from: string, to: string) => void;
+}) {
+  const { t } = useTranslation("networks");
+  const id = useId();
+  const update = useUpdateFirewallIPSet(clusterId);
+  const settle = useSaveOutcome();
+  const [name, setName] = useState(set.name);
+  const [comment, setComment] = useState(set.comment ?? "");
+  const [error, setError] = useState("");
+  const renamed = name.trim() !== set.name;
+
+  const submit = () => {
+    setError("");
+    const body: {
+      name: string;
+      rename?: string;
+      comment: string;
+      digest: string;
+    } = { name: set.name, comment, digest: set.digest ?? "" };
+    const to = name.trim();
+    if (renamed) body.rename = to;
+    settle(update.mutateAsync(body), {
+      action: t("firewallSetDialogs.saveSetAction", { set: set.name }),
+      onSuccess: () => {
+        if (renamed) onRenamed(set.name, to);
+        onClose();
+      },
+      onError: (e) => {
+        setError(errorText(e));
+      },
+    });
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t("firewallSetDialogs.editSetTitle", { set: set.name })}
+        </DialogTitle>
+      </DialogHeader>
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-name`}>{t("firewallSetDialogs.name")}</Label>
+          <Input
+            id={`${id}-name`}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+            }}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-comment`}>
+            {t("firewallSetDialogs.comment")}
+          </Label>
+          <Input
+            id={`${id}-comment`}
+            value={comment}
+            onChange={(e) => {
+              setComment(e.target.value);
+            }}
+          />
+        </div>
+        {renamed && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            {t("firewallSetDialogs.renameSetWarning")}
+          </p>
+        )}
+      </div>
+      <Footer
+        onClose={onClose}
+        onSubmit={submit}
+        disabled={
+          update.isPending ||
+          name.trim() === "" ||
+          (!renamed && comment === (set.comment ?? ""))
+        }
+        label={t("firewallSetDialogs.save")}
+        error={error}
+      />
+    </>
+  );
+}
+
+/** An alias's edit (Proxmox's Alias Edit): name, address and comment. */
+export function AliasEditDialog({
+  clusterId,
+  target,
+  onClose,
+}: {
+  clusterId: string;
+  target: FirewallAlias | null;
+  onClose: () => void;
+}) {
+  return (
+    <StateDialog target={target} identity={(a) => a.name} onClose={onClose}>
+      {(a) => <AliasForm clusterId={clusterId} alias={a} onClose={onClose} />}
+    </StateDialog>
+  );
+}
+
+function AliasForm({
+  clusterId,
+  alias,
+  onClose,
+}: {
+  clusterId: string;
+  alias: FirewallAlias;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("networks");
+  const id = useId();
+  const update = useUpdateFirewallAlias(clusterId);
+  const settle = useSaveOutcome();
+  const [name, setName] = useState(alias.name);
+  const [cidr, setCidr] = useState(alias.cidr);
+  const [comment, setComment] = useState(alias.comment ?? "");
+  const [error, setError] = useState("");
+  const renamed = name.trim() !== alias.name;
+
+  const submit = () => {
+    setError("");
+    const body: {
+      name: string;
+      rename?: string;
+      cidr: string;
+      comment: string;
+      digest: string;
+    } = {
+      name: alias.name,
+      cidr: cidr.trim(),
+      comment,
+      digest: alias.digest ?? "",
+    };
+    if (renamed) body.rename = name.trim();
+    settle(update.mutateAsync(body), {
+      action: t("firewallSetDialogs.saveAliasAction", { alias: alias.name }),
+      onSuccess: onClose,
+      onError: (e) => {
+        setError(errorText(e));
+      },
+    });
+  };
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t("firewallSetDialogs.editAliasTitle", { alias: alias.name })}
+        </DialogTitle>
+      </DialogHeader>
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-name`}>{t("firewallSetDialogs.name")}</Label>
+          <Input
+            id={`${id}-name`}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+            }}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-cidr`}>{t("firewallSetDialogs.cidr")}</Label>
+          <Input
+            id={`${id}-cidr`}
+            value={cidr}
+            onChange={(e) => {
+              setCidr(e.target.value);
+            }}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-comment`}>
+            {t("firewallSetDialogs.comment")}
+          </Label>
+          <Input
+            id={`${id}-comment`}
+            value={comment}
+            onChange={(e) => {
+              setComment(e.target.value);
+            }}
+          />
+        </div>
+        {renamed && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            {t("firewallSetDialogs.renameAliasWarning")}
+          </p>
+        )}
+      </div>
+      <Footer
+        onClose={onClose}
+        onSubmit={submit}
+        disabled={
+          update.isPending ||
+          name.trim() === "" ||
+          cidr.trim() === "" ||
+          (!renamed &&
+            cidr.trim() === alias.cidr &&
+            comment === (alias.comment ?? ""))
+        }
+        label={t("firewallSetDialogs.save")}
+        error={error}
+      />
+    </>
+  );
+}

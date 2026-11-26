@@ -257,6 +257,27 @@
     "log_level_in": "log_level_in",
     "log_level_out": "log_level_out"
   },
+  "firewallSetDialogs": {
+    "cancel": "Cancel",
+    "add": "Add",
+    "save": "Save",
+    "name": "Name",
+    "cidr": "IP/CIDR",
+    "cidrPlaceholder": "An address, a CIDR or an alias",
+    "comment": "Comment",
+    "nomatchHint": "A nomatch entry is excluded from the set.",
+    "addEntry": "Add entry",
+    "addEntryTitle": "Add entry to {{set}}",
+    "editEntryTitle": "Edit entry {{cidr}}",
+    "addEntryAction": "Adding an entry to IP set {{set}}",
+    "saveEntryAction": "Saving entry {{cidr}} of IP set {{set}}",
+    "editSetTitle": "Edit IP set {{set}}",
+    "saveSetAction": "Saving IP set {{set}}",
+    "renameSetWarning": "Rules that name the old set are not updated.",
+    "editAliasTitle": "Edit alias {{alias}}",
+    "saveAliasAction": "Saving alias {{alias}}",
+    "renameAliasWarning": "Rules and IP sets that name the old alias are not updated."
+  },
   "networkInterfaces": "Network interfaces",
   "noInterfaces": "No network interfaces found.",
   "interfaceFormActions": {

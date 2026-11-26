@@ -746,6 +746,44 @@ func (h *NetworkHandler) CreateFirewallIPSet(c fiber.Ctx, p *apischema.Params) e
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
 }
 
+// firewallIPSetStaleMessage is the 409 an IP set or entry edit answers when
+// the set changed since the digest it carried was read.
+const firewallIPSetStaleMessage = "The IP set changed since it was loaded, so nothing was changed. " +
+	"Reload it and try again."
+
+// UpdateFirewallIPSet handles PUT /api/v1/clusters/:cluster_id/firewall/ipset/:name.
+func (h *NetworkHandler) UpdateFirewallIPSet(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	digest, _ := p.OptString("digest")
+	req := proxmox.FirewallIPSetUpdate{
+		Rename:  p.String("rename"),
+		Comment: optStringPtr(p.OptString("comment")),
+		Digest:  digest,
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	if err := pxClient.UpdateFirewallIPSet(c.Context(), name, req); err != nil {
+		if proxmox.IsAlreadyExistsError(err) {
+			return fiber.NewError(fiber.StatusConflict, "An IP set with that name already exists")
+		}
+		return mapProxmoxDieError(fiber.StatusConflict, firewallIPSetStaleMessage, staleDigestPhrases, err)
+	}
+	// As an alias's: a rename is filed under the old name, naming the new.
+	detailMap := map[string]any{"name": name, "fields": auditFieldNames(req)}
+	if req.Rename != "" && auditkey.FirewallName(req.Rename) != auditkey.FirewallName(name) {
+		detailMap["rename"] = auditkey.FirewallName(req.Rename)
+	}
+	details, _ := json.Marshal(detailMap)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset", auditkey.FirewallName(name), "updated", details)
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
 // DeleteFirewallIPSet handles DELETE /api/v1/clusters/:cluster_id/firewall/ipset/:name.
 func (h *NetworkHandler) DeleteFirewallIPSet(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
@@ -807,6 +845,54 @@ func (h *NetworkHandler) AddFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params)
 	details, _ := json.Marshal(map[string]string{"set": auditkey.FirewallName(name), "cidr": req.CIDR})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset_entry", auditkey.IPSetEntry(name, req.CIDR), "created", details)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
+}
+
+// UpdateFirewallIPSetEntry handles PUT /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries/:cidr.
+// Proxmox's update_ip replaces both nomatch and comment, so the entry is read
+// first and what the caller left out is sent as it stands: a comment edit
+// keeps an exclusion an exclusion.
+func (h *NetworkHandler) UpdateFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	// Decoded as the delete decodes it: the slash of a CIDR arrives escaped.
+	cidr, err := accessParam(p.String("cidr"), "IP set entry")
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	entries, err := pxClient.GetFirewallIPSetEntries(c.Context(), name)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	i := slices.IndexFunc(entries, func(e proxmox.FirewallIPSetEntry) bool { return e.CIDR == cidr })
+	if i < 0 {
+		return mapProxmoxError(fmt.Errorf("IP set %s entry %s: %w", name, cidr, proxmox.ErrNotFound))
+	}
+	current := entries[i]
+	req := proxmox.FirewallIPSetEntryUpdate{NoMatch: current.NoMatch != 0, Comment: current.Comment, Digest: current.Digest}
+	if nomatch, ok := p.OptInt("nomatch"); ok {
+		req.NoMatch = nomatch == 1
+	}
+	if comment, ok := p.OptString("comment"); ok {
+		req.Comment = comment
+	}
+	if digest, _ := p.OptString("digest"); digest != "" {
+		req.Digest = digest
+	}
+	if err := pxClient.UpdateFirewallIPSetEntry(c.Context(), name, cidr, req); err != nil {
+		return mapProxmoxDieError(fiber.StatusConflict, firewallIPSetStaleMessage, staleDigestPhrases, err)
+	}
+	details, _ := json.Marshal(map[string]any{
+		"set": auditkey.FirewallName(name), "cidr": cidr, "nomatch": req.NoMatch, "comment_set": req.Comment != "",
+	})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset_entry", auditkey.IPSetListed(name, cidr), "updated", details)
+	return c.JSON(fiber.Map{"status": "ok"})
 }
 
 // DeleteFirewallIPSetEntry handles DELETE /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries/:cidr.

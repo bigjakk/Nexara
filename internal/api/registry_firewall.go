@@ -351,11 +351,11 @@ var firewallIPSetEntryCIDRParam = apischema.Property{
 	Description: "Entry to remove, exactly as the entry listing reports it. Percent-encode the slash of a CIDR.",
 }
 
-// registerFirewallEndpoints declares the 33 firewall routes served by
+// registerFirewallEndpoints declares the 35 firewall routes served by
 // NetworkHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 33 declare a plain
+// then one static requireClusterPerm. So all 35 declare a plain
 // cluster-scoped Check — nothing here is Deferred, Advisory, Public,
 // SelfService or global.
 //
@@ -641,6 +641,23 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Handler: h.CreateFirewallIPSet,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   firewallScope + "/ipset/:name",
+		Description: "Rename a firewall IP set or change its comment, as Proxmox's IP set edit does. Rules " +
+			"that name the old set are not updated.",
+		Group:       "Firewall",
+		Permissions: clusterCheck("manage", "network"),
+		Parameters: clusterParams(apischema.Properties{
+			"name":    pveObjectNameParam("IP set to change."),
+			"rename":  pveObjectNameOrEmptyParam("New name for the IP set. Empty or omitted keeps the current one."),
+			"comment": optString(512, "<string>", "New comment; an empty string clears it."),
+			"digest": optString(64, "<digest>",
+				"Digest of the IP set list as you read it; the change is refused with 409 if it changed since. "+
+					"Omitted or empty, the change is unconditional."),
+		}),
+		Handler: h.UpdateFirewallIPSet,
+	})
+	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,
 		Path:   firewallScope + "/ipset/:name",
 		Description: "Delete an empty firewall IP set: Proxmox refuses one that still has entries, and this " +
@@ -692,6 +709,31 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"comment": optString(512, "<string>", "Free-text note stored with the entry."),
 		}),
 		Handler: h.AddFirewallIPSetEntry,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   firewallScope + "/ipset/:name/entries/:cidr",
+		Description: "Change one IP set entry's nomatch and comment. Proxmox replaces both, so a field left " +
+			"out is sent as the entry has it now (read first).",
+		Group:       "Firewall",
+		Permissions: clusterCheck("manage", "network"),
+		Parameters: clusterParams(apischema.Properties{
+			"name": pveObjectNameParam("IP set the entry is in."),
+			"cidr": firewallIPSetEntryCIDRParam,
+			"nomatch": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(0.0),
+				Maximum:     apischema.Ptr(1.0),
+				Typetext:    "<integer>",
+				Description: "1 makes the entry an EXCLUSION from the set, 0 a match. Omitted keeps the current one.",
+			},
+			"comment": optString(512, "<string>", "Free-text note. Omitted keeps the current one; an empty string clears it."),
+			"digest": optString(64, "<digest>",
+				"Digest of the IP set as you read it; the change is refused with 409 if it changed since. "+
+					"Omitted uses the digest of the set read just before the write."),
+		}),
+		Handler: h.UpdateFirewallIPSetEntry,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodDelete,

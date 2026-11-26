@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FirewallStatusStrip } from "@/features/networks/components/FirewallStatusStrip";
 import { FirewallRulesTable } from "@/features/networks/components/FirewallRulesTable";
@@ -39,7 +39,6 @@ import {
   useCreateFirewallIPSet,
   useDeleteFirewallIPSet,
   useFirewallIPSetEntries,
-  useAddFirewallIPSetEntry,
   useDeleteFirewallIPSetEntry,
   useFirewallSecurityGroups,
   useCreateFirewallSecurityGroup,
@@ -51,6 +50,12 @@ import {
   type FirewallSecurityGroup,
 } from "@/features/networks/api/firewall-extra-queries";
 import { useClusterNodes } from "../api/cluster-queries";
+import {
+  AliasEditDialog,
+  IPSetEditDialog,
+  IPSetEntryDialog,
+  type EntryDialogState,
+} from "./FirewallSetDialogs";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
 import { useCanViewHistory } from "@/features/history/hooks/useCanViewHistory";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
@@ -83,6 +88,8 @@ function countLabel(
 
 /** The trash button at the end of a row: quiet until it is pointed at. */
 const ROW_DELETE_CLASS = "h-8 w-8 text-muted-foreground hover:text-destructive";
+/** The edit button beside it. */
+const ROW_EDIT_CLASS = "h-8 w-8 text-muted-foreground";
 
 export function ClusterFirewallTab({ clusterId }: ClusterFirewallTabProps) {
   // The panels are Radix tab panels, so only the view on show is mounted and
@@ -194,6 +201,7 @@ function FirewallAliasesSection({
   const [pendingDelete, setPendingDelete] = useState<FirewallAlias | null>(
     null,
   );
+  const [editing, setEditing] = useState<FirewallAlias | null>(null);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [cidr, setCidr] = useState("");
@@ -316,6 +324,19 @@ function FirewallAliasesSection({
                     {a.comment}
                   </TableCell>
                   <TableCell className="py-1 text-right">
+                    {canManage && (
+                      <Button
+                        aria-label={`Edit alias ${a.name}`}
+                        variant="ghost"
+                        size="icon"
+                        className={ROW_EDIT_CLASS}
+                        onClick={() => {
+                          setEditing(a);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
                     {canRemove && (
                       <Button
                         aria-label={`Delete alias ${a.name}`}
@@ -357,6 +378,13 @@ function FirewallAliasesSection({
           }
           confirmLabel="Delete alias"
         />
+        <AliasEditDialog
+          clusterId={clusterId}
+          target={editing}
+          onClose={() => {
+            setEditing(null);
+          }}
+        />
       </>
     </Panel>
   );
@@ -377,10 +405,16 @@ function FirewallIPSetsSection({
   const [pendingDelete, setPendingDelete] = useState<FirewallIPSet | null>(
     null,
   );
+  const [editing, setEditing] = useState<FirewallIPSet | null>(null);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [comment, setComment] = useState("");
   const [selectedSet, setSelectedSet] = useState("");
+  // The set whose entries show, while the list still has it: a set renamed
+  // or deleted elsewhere takes its entries card with it.
+  const shownSet = (setsQuery.data ?? []).some((s) => s.name === selectedSet)
+    ? selectedSet
+    : "";
 
   const handleCreate = () => {
     const data: { name: string; comment?: string } = { name };
@@ -473,9 +507,9 @@ function FirewallIPSetsSection({
                   <TableRow
                     key={s.name}
                     className="cursor-pointer"
-                    data-state={selectedSet === s.name ? "selected" : undefined}
+                    data-state={shownSet === s.name ? "selected" : undefined}
                     onClick={() => {
-                      setSelectedSet(selectedSet === s.name ? "" : s.name);
+                      setSelectedSet(shownSet === s.name ? "" : s.name);
                     }}
                   >
                     <TableCell className="font-medium">
@@ -492,6 +526,20 @@ function FirewallIPSetsSection({
                       {s.comment}
                     </TableCell>
                     <TableCell className="py-1 text-right">
+                      {canManage && (
+                        <Button
+                          aria-label={`Edit IP set ${s.name}`}
+                          variant="ghost"
+                          size="icon"
+                          className={ROW_EDIT_CLASS}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditing(s);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
                       {canRemove && (
                         <Button
                           aria-label={`Delete IPSet ${s.name}`}
@@ -538,10 +586,21 @@ function FirewallIPSetsSection({
         }
         confirmLabel="Delete IP set"
       />
-      {selectedSet && (
+      <IPSetEditDialog
+        clusterId={clusterId}
+        target={editing}
+        onClose={() => {
+          setEditing(null);
+        }}
+        onRenamed={(from, to) => {
+          // The selection follows the set, whose entries go by its new name.
+          if (selectedSet === from) setSelectedSet(to);
+        }}
+      />
+      {shownSet && (
         <IPSetEntriesCard
           clusterId={clusterId}
-          setName={selectedSet}
+          setName={shownSet}
           canManage={canManage}
           canRemove={canRemove}
         />
@@ -562,23 +621,11 @@ function IPSetEntriesCard({
   canRemove: boolean;
 }) {
   const entriesQuery = useFirewallIPSetEntries(clusterId, setName);
-  const addEntry = useAddFirewallIPSetEntry(clusterId, setName);
   const deleteEntry = useDeleteFirewallIPSetEntry(clusterId, setName);
   const [pendingDelete, setPendingDelete] = useState<FirewallIPSetEntry | null>(
     null,
   );
-  const [cidr, setCidr] = useState("");
-
-  const handleAdd = () => {
-    addEntry.mutate(
-      { cidr },
-      {
-        onSuccess: () => {
-          setCidr("");
-        },
-      },
-    );
-  };
+  const [editor, setEditor] = useState<EntryDialogState | null>(null);
 
   return (
     <Panel
@@ -587,25 +634,16 @@ function IPSetEntriesCard({
       aside={countLabel(entriesQuery.data?.length, "entry", "entries")}
       actions={
         canManage ? (
-          <>
-            <Input
-              aria-label="CIDR to add"
-              value={cidr}
-              onChange={(e) => {
-                setCidr(e.target.value);
-              }}
-              placeholder="CIDR (e.g. 10.0.0.0/8)"
-              className="h-8 w-56 max-w-full"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleAdd}
-              disabled={!cidr || addEntry.isPending}
-            >
-              Add
-            </Button>
-          </>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setEditor({ mode: "add" });
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Add entry
+          </Button>
         ) : undefined
       }
     >
@@ -629,10 +667,26 @@ function IPSetEntriesCard({
             <TableBody>
               {entriesQuery.data.map((e) => (
                 <TableRow key={e.cidr}>
-                  <TableCell className="font-mono text-[12.5px]">
+                  {/* An entry naming an alias that is gone: Proxmox lists it
+                      with errors and leaves it out of the set. */}
+                  <TableCell
+                    className={
+                      e.errors?.["cidr"] !== undefined
+                        ? "bg-destructive/10 font-mono text-[12.5px] text-destructive"
+                        : "font-mono text-[12.5px]"
+                    }
+                    title={e.errors?.["cidr"]}
+                  >
                     {e.cidr}
                   </TableCell>
-                  <TableCell>
+                  <TableCell
+                    className={
+                      e.errors?.["nomatch"] !== undefined
+                        ? "bg-destructive/10 text-destructive"
+                        : undefined
+                    }
+                    title={e.errors?.["nomatch"]}
+                  >
                     {e.nomatch ? (
                       <Badge variant="secondary">nomatch</Badge>
                     ) : null}
@@ -641,6 +695,19 @@ function IPSetEntriesCard({
                     {e.comment}
                   </TableCell>
                   <TableCell className="py-1 text-right">
+                    {canManage && (
+                      <Button
+                        aria-label={`Edit entry ${e.cidr}`}
+                        variant="ghost"
+                        size="icon"
+                        className={ROW_EDIT_CLASS}
+                        onClick={() => {
+                          setEditor({ mode: "edit", entry: e });
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
                     {canRemove && (
                       <Button
                         aria-label={`Delete entry ${e.cidr}`}
@@ -689,6 +756,15 @@ function IPSetEntriesCard({
               : `Unless another entry of the set covers them, addresses in ${e.cidr} stop matching ${setName} and the rules that use it.`
           }
           confirmLabel="Remove entry"
+        />
+        <IPSetEntryDialog
+          clusterId={clusterId}
+          setName={setName}
+          existing={entriesQuery.data ?? []}
+          state={editor}
+          onClose={() => {
+            setEditor(null);
+          }}
         />
       </>
     </Panel>

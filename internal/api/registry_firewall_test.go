@@ -15,7 +15,7 @@ import (
 // firewallRouteCount is how many endpoints registerFirewallEndpoints
 // declares. See vmRouteCount in registry_vms_test.go for why the registry
 // total is a sum of per-domain constants rather than one number.
-const firewallRouteCount = 33
+const firewallRouteCount = 35
 
 // firewallLegacyPermissions is what each handler checked with a hand-placed call BEFORE Phase 6e,
 // transcribed from `git show HEAD:internal/api/handlers/networks.go` at eb888b6: one requireClusterPerm per
@@ -62,6 +62,8 @@ var firewallLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries":          "view:network",
 	"POST /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries":         "manage:network",
 	"DELETE /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries/:cidr": "delete:network",
+	"PUT /api/v1/clusters/:cluster_id/firewall/ipset/:name":                  "manage:network", // added 2026-11
+	"PUT /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries/:cidr":    "manage:network", // added 2026-11
 
 	// Security groups.
 	"GET /api/v1/clusters/:cluster_id/firewall/groups":                      "view:network",
@@ -79,7 +81,7 @@ var firewallLegacyPermissions = map[string]string{
 func TestFirewallRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	assertNetworkTally(t, firewallLegacyPermissions, firewallRouteCount, ScopeCluster, map[string]int{
 		"view:network":   13,
-		"manage:network": 13,
+		"manage:network": 15,
 		"delete:network": 7,
 	})
 }
@@ -279,8 +281,8 @@ func TestIPSetEntryNoMatchKeepsItsTriState(t *testing.T) {
 }
 
 // TestFirewallPathNamesRefuseATraversalSegment covers every caller-supplied value in this slice that
-// becomes a Proxmox PATH segment. Only DeleteFirewallIPSetEntry (and UpdateFirewallIPSetEntry, which no
-// route reaches) is guarded at the client too (validatePathSegment for the set name,
+// becomes a Proxmox PATH segment. Only DeleteFirewallIPSetEntry and UpdateFirewallIPSetEntry
+// are guarded at the client too (validatePathSegment for the set name,
 // validatePathSegmentAllowingSlash for the cidr); for the rest url.PathEscape leaves "." and ".." alone.
 // pveproxy takes them literally, but behind a normalising proxy a "." drops out and a ".." takes the segment
 // before it along: as the last segment that lands on the PARENT collection (POST .../ipset/. reaches the
@@ -301,6 +303,9 @@ func TestFirewallPathNamesRefuseATraversalSegment(t *testing.T) {
 		{fiber.MethodPost, firewallScope + "/ipset/:name/entries", "name"},
 		{fiber.MethodDelete, firewallScope + "/ipset/:name/entries/:cidr", "name"},
 		{fiber.MethodDelete, firewallScope + "/ipset/:name/entries/:cidr", "cidr"},
+		{fiber.MethodPut, firewallScope + "/ipset/:name", "name"},
+		{fiber.MethodPut, firewallScope + "/ipset/:name/entries/:cidr", "name"},
+		{fiber.MethodPut, firewallScope + "/ipset/:name/entries/:cidr", "cidr"},
 		{fiber.MethodDelete, firewallScope + "/groups/:group", "group"},
 		{fiber.MethodGet, firewallScope + "/groups/:group/rules", "group"},
 		{fiber.MethodPost, firewallScope + "/groups/:group/rules", "group"},

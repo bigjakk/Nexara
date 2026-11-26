@@ -460,7 +460,20 @@ var observedChangeRules = slices.Concat(
 		{Kind: "firewall_alias", Change: "removed", AuditType: "firewall_alias", MatchKey: "id", ActionRe: `^updated$`,
 			DetailKey: "rename"},
 	},
-	byAction("firewall_ipset", []string{"created"}, []string{"deleted"}),
+	// An IP set's edit (create_ipset given rename) names the fields it sent,
+	// and a rename is filed as an alias's is; the renamed set's entries come
+	// with it under the new name. An entry's edit (update_ip) replaces its
+	// nomatch and comment.
+	sentFields("firewall_ipset", "created", "updated", "deleted", nil),
+	[]explainRule{
+		{Kind: "firewall_ipset", Change: "added", AuditType: "firewall_ipset", MatchKey: "details:rename", ActionRe: `^updated$`},
+		{Kind: "firewall_ipset", Change: "removed", AuditType: "firewall_ipset", MatchKey: "id", ActionRe: `^updated$`,
+			DetailKey: "rename"},
+		{Kind: "firewall_ipset_entry", Change: "added", AuditType: "firewall_ipset", MatchKey: "cluster",
+			ActionRe: `^updated$`, DetailKey: "rename", Object: "details.rename:%s/*"},
+		{Kind: "firewall_ipset_entry", Change: "changed", AuditType: "firewall_ipset_entry", MatchKey: "id",
+			ActionRe: `^updated$`, FieldRe: `^(nomatch|comment)$`},
+	},
 	byAction("firewall_ipset_entry", []string{"created"}, []string{"deleted"}),
 	byAction("firewall_security_group", []string{"created"}, []string{"deleted"}),
 	ruleSetRules("firewall_security_group_rule", "firewall_security_group_rule", "^rules$",

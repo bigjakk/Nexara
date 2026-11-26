@@ -53,8 +53,8 @@ type fwRulePVE struct {
 	// interface update); readFails makes that GET a 500. Neither is a write.
 	iface     string
 	readFails bool
-	// reply, when set, is the data a recorded GET answers with (a guest's
-	// options, read in the shape GET …/firewall/options returns them).
+	// reply, when set, is the data a recorded GET answers with, in the shape
+	// Proxmox reads it back: a guest's options, an IP set's entries.
 	reply string
 }
 

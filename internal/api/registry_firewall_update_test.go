@@ -100,3 +100,40 @@ func TestFirewallAliasUpdateRouteFillsFromTheRead(t *testing.T) {
 		})
 	}
 }
+
+// The IP set edits are among the cluster page's object mutations
+// (clusterObjectAudits, registry_history_guard_test.go); their rows are added
+// here, as the catch-all rule for shared tables asks.
+func init() {
+	clusterObjectAudits["NetworkHandler.UpdateFirewallIPSet"] = []string{"firewall_ipset"}
+	clusterObjectAudits["NetworkHandler.UpdateFirewallIPSetEntry"] = []string{"firewall_ipset_entry"}
+}
+
+// Proxmox's update_ip replaces both nomatch and comment, so an entry's edit
+// reads the set first and sends what the caller left out as it stands: a
+// comment edit that dropped nomatch would turn an exclusion into a match.
+func TestFirewallIPSetEntryEditKeepsWhatItRead(t *testing.T) {
+	t.Parallel()
+	r := fwRuleRoute{method: fiber.MethodPut, path: firewallScope + "/ipset/:name/entries/:cidr",
+		target: "/api/v1/clusters/" + testClusterID + "/firewall/ipset/set01/entries/192.0.2.0%2F24",
+		pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler {
+			return n.UpdateFirewallIPSetEntry
+		}}
+	pve := &fwRulePVE{reply: `[{"cidr":"192.0.2.0/24","nomatch":1,"comment":"old","digest":"` + fwCurrentDigest + `"}]`}
+	app, _ := newFWRuleApp(t, r, pve)
+	req := jsonRequest(r.method, r.target, `{"comment":"new"}`)
+	req.Header.Set("X-Test-User", "yes")
+	if status, env := send(t, app, req); status != fiber.StatusOK {
+		t.Fatalf("status = %d (%s: %q), want 200", status, env.Error, env.Message)
+	}
+	pve.mu.Lock()
+	writes := pve.writes
+	pve.mu.Unlock()
+	if len(writes) != 2 || writes[0].method != fiber.MethodGet || writes[1].method != fiber.MethodPut {
+		t.Fatalf("Proxmox received %+v, want the set read and then one PUT", writes)
+	}
+	want := url.Values{"nomatch": {"1"}, "comment": {"new"}, "digest": {fwCurrentDigest}}
+	if got := writes[1].form; !reflect.DeepEqual(got, want) {
+		t.Errorf("Proxmox received form %v, want %v", got, want)
+	}
+}

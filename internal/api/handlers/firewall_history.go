@@ -67,7 +67,8 @@ func FirewallAliasHistory() HistoryKind {
 }
 
 // FirewallIPSetHistory is one IP set's kind: its own rows and its entries',
-// which name it.
+// which name it. A rename is a row of the old name that names the new one,
+// as an alias's is.
 func FirewallIPSetHistory() HistoryKind {
 	return HistoryKind{
 		Name:       "firewall-ipset",
@@ -81,6 +82,7 @@ func FirewallIPSetHistory() HistoryKind {
 			name := auditkey.FirewallName(r.Params.String("name"))
 			return HistorySelection{Objects: []HistoryObject{
 				{ResourceType: "firewall_ipset", Value: name},
+				{ResourceType: "firewall_ipset", DetailKey: "rename", Value: name},
 				{ResourceType: "firewall_ipset_entry", DetailKey: "set", Value: name},
 			}}, nil
 		},

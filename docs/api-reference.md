@@ -1672,9 +1672,11 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | DELETE | `/clusters/:id/firewall/aliases/:name` | Delete alias |
 | GET | `/clusters/:id/firewall/ipset` | List IP sets |
 | POST | `/clusters/:id/firewall/ipset` | Create IP set |
+| PUT | `/clusters/:id/firewall/ipset/:name` | Rename an IP set (`rename`, the new name) or change its `comment`, with an optional `digest`; rules that name the old set are not updated |
 | DELETE | `/clusters/:id/firewall/ipset/:name` | Delete an empty IP set (Proxmox refuses one with entries) |
 | GET | `/clusters/:id/firewall/ipset/:name/entries` | List IP set entries |
 | POST | `/clusters/:id/firewall/ipset/:name/entries` | Add IP set entry |
+| PUT | `/clusters/:id/firewall/ipset/:name/entries/:cidr` | Change an entry's `nomatch` and `comment`; Proxmox replaces both, so one left out is sent as the entry has it (`digest` optional) |
 | DELETE | `/clusters/:id/firewall/ipset/:name/entries/:cidr` | Delete IP set entry |
 | GET | `/clusters/:id/firewall/groups` | List security groups |
 | POST | `/clusters/:id/firewall/groups` | Create security group |

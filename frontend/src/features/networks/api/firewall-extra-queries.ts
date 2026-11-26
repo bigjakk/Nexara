@@ -2,17 +2,22 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiClientError, apiClient, sessionScope } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 
 export interface FirewallAlias {
   name: string;
   cidr: string;
   comment?: string;
+  /** Digest of the alias list, the same on every alias of one listing. */
+  digest?: string;
   [key: string]: unknown;
 }
 
 export interface FirewallIPSet {
   name: string;
   comment?: string;
+  /** Digest of the IP set list. */
+  digest?: string;
   [key: string]: unknown;
 }
 
@@ -20,6 +25,10 @@ export interface FirewallIPSetEntry {
   cidr: string;
   nomatch?: number;
   comment?: string;
+  /** What Proxmox could not resolve (an alias that is gone), with its message. */
+  errors?: Record<string, string>;
+  /** Digest of the set's entries. */
+  digest?: string;
   [key: string]: unknown;
 }
 
@@ -53,6 +62,34 @@ export function useCreateFirewallAlias(clusterId: string) {
     mutationFn: (data: { name: string; cidr: string; comment?: string }) =>
       apiClient.post(
         apiPath`/api/v1/clusters/${clusterId}/firewall/aliases`,
+        data,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: ["clusters", clusterId, "firewall", "aliases"],
+      });
+    },
+  });
+}
+
+/** An alias's edit: rename, address and comment, with the list's digest.
+ *  The dialog shows a failure itself. */
+export function useUpdateFirewallAlias(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      name,
+      ...data
+    }: {
+      name: string;
+      rename?: string;
+      cidr: string;
+      comment: string;
+      digest: string;
+    }) =>
+      apiClient.put(
+        apiPath`/api/v1/clusters/${clusterId}/firewall/aliases/${name}`,
         data,
       ),
     onSuccess: () => {
@@ -106,6 +143,33 @@ export function useCreateFirewallIPSet(clusterId: string) {
   });
 }
 
+/** An IP set's rename or comment edit, with the list's digest. The dialog
+ *  shows a failure itself. */
+export function useUpdateFirewallIPSet(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      name,
+      ...data
+    }: {
+      name: string;
+      rename?: string;
+      comment: string;
+      digest: string;
+    }) =>
+      apiClient.put(
+        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${name}`,
+        data,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: ["clusters", clusterId, "firewall", "ipset"],
+      });
+    },
+  });
+}
+
 export function useDeleteFirewallIPSet(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -132,12 +196,44 @@ export function useFirewallIPSetEntries(clusterId: string, setName: string) {
   });
 }
 
+/** Adds an entry. The dialog shows a failure itself. */
 export function useAddFirewallIPSetEntry(clusterId: string, setName: string) {
   const qc = useQueryClient();
   return useMutation({
+    ...errorsHandledLocally,
     mutationFn: (data: { cidr: string; nomatch?: number; comment?: string }) =>
       apiClient.post(
         apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries`,
+        data,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: ["clusters", clusterId, "firewall", "ipset", setName],
+      });
+    },
+  });
+}
+
+/** An entry's edit: nomatch and comment both, as Proxmox replaces both, with
+ *  the set's digest. The dialog shows a failure itself. */
+export function useUpdateFirewallIPSetEntry(
+  clusterId: string,
+  setName: string,
+) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      cidr,
+      ...data
+    }: {
+      cidr: string;
+      nomatch: number;
+      comment: string;
+      digest: string;
+    }) =>
+      apiClient.put(
+        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries/${cidr}`,
         data,
       ),
     onSuccess: () => {

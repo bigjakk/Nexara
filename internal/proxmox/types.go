@@ -3033,12 +3033,23 @@ type FirewallIPSet struct {
 	Digest  string `json:"digest,omitempty"`
 }
 
+// FirewallIPSetUpdate is an IP set's rename or comment edit. An empty Rename
+// keeps the name, and a nil Comment is not sent.
+type FirewallIPSetUpdate struct {
+	Rename  string  `json:"rename,omitempty"`
+	Comment *string `json:"comment,omitempty"`
+	Digest  string  `json:"digest,omitempty"`
+}
+
 // FirewallIPSetEntry represents an entry in an IP set.
 type FirewallIPSetEntry struct {
 	CIDR    string `json:"cidr"`
 	NoMatch int    `json:"nomatch,omitempty"`
 	Comment string `json:"comment,omitempty"`
-	Digest  string `json:"digest,omitempty"`
+	// Errors names what pve-firewall could not resolve, an alias the entry
+	// names that is gone, with its message.
+	Errors map[string]FlexString `json:"errors,omitempty"`
+	Digest string                `json:"digest,omitempty"`
 }
 
 // FirewallIPSetEntryParams holds parameters for creating/updating an IP set entry.
@@ -3046,6 +3057,14 @@ type FirewallIPSetEntryParams struct {
 	CIDR    string `json:"cidr"`
 	NoMatch *int   `json:"nomatch,omitempty"`
 	Comment string `json:"comment,omitempty"`
+}
+
+// FirewallIPSetEntryUpdate is an entry's edit. Proxmox's update_ip replaces
+// both nomatch and comment, so both are always sent.
+type FirewallIPSetEntryUpdate struct {
+	NoMatch bool   `json:"nomatch"`
+	Comment string `json:"comment"`
+	Digest  string `json:"digest,omitempty"`
 }
 
 // FirewallSecurityGroup represents a security group from GET /cluster/firewall/groups.

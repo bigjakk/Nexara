@@ -355,6 +355,32 @@ func (c *Client) CreateFirewallIPSet(ctx context.Context, name, comment string) 
 	}
 	return nil
 }
+
+// UpdateFirewallIPSet renames an IP set or changes its comment. Proxmox does
+// both through create_ipset given rename (pve-firewall API2/Firewall/IPSet.pm):
+// name is the new name and rename the current one, the same for a comment
+// edit. Rules that name the old set are not rewritten.
+func (c *Client) UpdateFirewallIPSet(ctx context.Context, name string, params FirewallIPSetUpdate) error {
+	if err := validatePathSegment("IP set name", name); err != nil {
+		return err
+	}
+	form := url.Values{}
+	form.Set("name", name)
+	if params.Rename != "" {
+		form.Set("name", params.Rename)
+	}
+	form.Set("rename", name)
+	if params.Comment != nil {
+		form.Set("comment", *params.Comment)
+	}
+	if params.Digest != "" {
+		form.Set("digest", params.Digest)
+	}
+	if err := c.doPost(ctx, "/cluster/firewall/ipset", form, nil); err != nil {
+		return fmt.Errorf("update firewall IP set %s: %w", name, err)
+	}
+	return nil
+}
 func (c *Client) DeleteFirewallIPSet(ctx context.Context, name string) error {
 	path := "/cluster/firewall/ipset/" + url.PathEscape(name)
 	if err := c.doDelete(ctx, path, nil); err != nil {
@@ -385,13 +411,19 @@ func (c *Client) AddFirewallIPSetEntry(ctx context.Context, setName string, para
 	}
 	return nil
 }
-func (c *Client) UpdateFirewallIPSetEntry(ctx context.Context, setName, cidr string, params FirewallIPSetEntryParams) error {
+
+// UpdateFirewallIPSetEntry sets an entry's nomatch and comment. Proxmox's
+// update_ip REPLACES both (IPSet.pm), so both are always sent: an omitted
+// nomatch would turn an exclusion into a match.
+func (c *Client) UpdateFirewallIPSetEntry(ctx context.Context, setName, cidr string, params FirewallIPSetEntryUpdate) error {
 	form := url.Values{}
-	if params.NoMatch != nil {
-		form.Set("nomatch", strconv.Itoa(*params.NoMatch))
+	form.Set("nomatch", "0")
+	if params.NoMatch {
+		form.Set("nomatch", "1")
 	}
-	if params.Comment != "" {
-		form.Set("comment", params.Comment)
+	form.Set("comment", params.Comment)
+	if params.Digest != "" {
+		form.Set("digest", params.Digest)
 	}
 	// Both halves of the path, because both are caller-supplied and only one of
 	// them used to be checked. pveproxy would read a dot in either half
@@ -402,15 +434,8 @@ func (c *Client) UpdateFirewallIPSetEntry(ctx context.Context, setName, cidr str
 	// addresses the set itself, and cidr=".." the IP-set collection. None of
 	// them is the entry the caller named.
 	//
-	// NO ROUTE REACHES THIS METHOD TODAY — the delete below is the only
-	// reachable one, and the tests are this method's only callers. It is
-	// guarded anyway so a route added later inherits the check instead of
-	// having to remember it, which is the entire argument for a choke point.
-	// Read "the caller hands it in decoded" as what a caller WOULD do, not as
-	// a description of one that exists.
-	//
-	// The entry takes the slash-tolerant guard because a caller hands it in
-	// decoded and an entry id is a CIDR:
+	// The entry takes the slash-tolerant guard because the handler hands it
+	// in decoded and an entry id is a CIDR:
 	// "192.0.2.0/24" is a name rather than a traversal.
 	if err := validatePathSegment("IP set name", setName); err != nil {
 		return err

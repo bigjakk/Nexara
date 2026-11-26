@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
-import { listOf, stubApi } from "@/test/fetch-stub";
+import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
 import { ClusterFirewallTab } from "./ClusterFirewallTab";
 
@@ -62,18 +62,18 @@ describe("ClusterFirewallTab — what a role is offered", () => {
       };
 
       await screen.findByText("net01");
-      look("Add alias", "Delete alias net01");
+      look("Add alias", "Edit alias net01", "Delete alias net01");
       await user.click(screen.getByRole("button", { name: "IP sets" }));
       await user.click(await screen.findByText("set02"));
       await screen.findByText("192.0.2.0/24");
       look(
         "Add IP set",
+        "Edit IP set set02",
         "Delete IPSet set02",
-        "Add",
+        "Add entry",
+        "Edit entry 192.0.2.0/24",
         "Delete entry 192.0.2.0/24",
       );
-      seen["CIDR to add"] =
-        screen.queryByRole("textbox", { name: "CIDR to add" }) !== null;
       await user.click(screen.getByRole("button", { name: "Security groups" }));
       await screen.findByText("grp01");
       look("Add group", "Delete security group grp01");
@@ -107,6 +107,70 @@ it("lists a selected security group's rules, and Add rule there offers no interf
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByLabelText("Source")).toBeInTheDocument();
   expect(within(dialog).queryByLabelText("Interface")).not.toBeInTheDocument();
+});
+
+// An entry is an address with nomatch and a comment, as in Proxmox's IP set
+// editor; the add sent the address alone.
+it("adds an IP set entry with its nomatch and comment", async () => {
+  const user = await renderOnTab("IP sets");
+  await user.click(await screen.findByText("set02"));
+  await user.click(await screen.findByRole("button", { name: "Add entry" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("IP/CIDR"), "192.0.2.10");
+  await user.click(within(dialog).getByLabelText("nomatch"));
+  await user.type(within(dialog).getByLabelText("Comment"), "lab");
+  await user.click(within(dialog).getByRole("button", { name: "Add" }));
+
+  await waitFor(() => {
+    expect(bodiesOf("POST", `${FW}/ipset/set02/entries`)).toEqual([
+      { cidr: "192.0.2.10", nomatch: 1, comment: "lab" },
+    ]);
+  });
+});
+
+// Renaming the selected IP set moves the selection with it, so its entries
+// stay on show and their actions address the set by its new name.
+it("keeps a renamed IP set selected under its new name", async () => {
+  let renamed = false;
+  const answer = (body: unknown) => () =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  api = stubApi(
+    {
+      ...LISTS,
+      [`${FW}/ipset`]: () =>
+        answer(
+          listOf([
+            { name: "set01", comment: "" },
+            { name: renamed ? "set03" : "set02", comment: "" },
+          ]),
+        )(),
+      [`${FW}/ipset/set03/entries`]: listOf([]),
+    },
+    {
+      [`PUT ${FW}/ipset/set02`]: () => {
+        renamed = true;
+        return answer({ status: "ok" })();
+      },
+    },
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<ClusterFirewallTab clusterId={CLUSTER} />);
+  await user.click(await screen.findByRole("button", { name: "IP sets" }));
+  await user.click(await screen.findByText("set02"));
+  await user.click(
+    await screen.findByRole("button", { name: "Edit IP set set02" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.clear(within(dialog).getByLabelText("Name"));
+  await user.type(within(dialog).getByLabelText("Name"), "set03");
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+  await waitFor(() => {
+    expect(api.sent).toContain(`GET ${FW}/ipset/set03/entries`);
+  });
 });
 
 async function renderOnTab(tab: string) {
