@@ -728,11 +728,13 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Method: fiber.MethodPost,
 		Path:   clusterScope + "/backup",
 		Description: "Run a one-off vzdump backup of a single guest on a node. Runs as a background task. " +
-			"notification-mode on a node older than Proxmox VE 8.1.0, its none on one older than 9.2.27, and " +
-			"pbs-change-detection-mode on one older than 8.2.4 are refused before Proxmox is asked.",
+			"notification-mode on a node older than Proxmox VE 8.1.0, its none on one older than 9.2.27, " +
+			"pbs-change-detection-mode on one older than 8.2.4 and fleecing on one older than 8.1.11 are refused " +
+			"before Proxmox is asked. Proxmox needs Sys.Modify on / from the cluster's token for bwlimit, ionice " +
+			"and performance, and Datastore.Allocate on the storage for prune-backups.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
-		Parameters: clusterParams(apischema.Properties{
+		Parameters: clusterParams(withParams(vzdumpOptionParams(), apischema.Properties{
 			// A STRING rather than an integer, because that is the wire shape
 			// this endpoint has always taken and vzdump's own --vmid accepts a
 			// comma-separated list.
@@ -786,7 +788,37 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 				Typetext:    "<legacy|data|metadata>",
 				Description: "How a container backup to Proxmox Backup Server detects changed files.",
 			},
-		}),
+			// Proxmox's options its Back up now window does not offer, beside
+			// vzdumpOptionParams, each sent only when given.
+			"bwlimit": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(0.0),
+				Typetext:    "<integer> (0 - N)",
+				Description: "I/O bandwidth limit in KiB/s; 0 is no limit. Omitted, the node's vzdump.conf applies.",
+			},
+			"zstd": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Typetext:    "<integer>",
+				Description: "Threads for zstd compression (not on Proxmox Backup Server); 0 uses half the cores.",
+			},
+			"fleecing": backupJobOption(256, "<property string>",
+				"Backup fleecing for a VM, e.g. \"enabled=1,storage=local-lvm\": a storage that must hold disk "+
+					"images, on which Nexara's Proxmox token needs Datastore.AllocateSpace. pve-manager 8.1.11 and later."),
+			"performance": backupJobOption(128, "<property string>",
+				"Performance settings, e.g. \"max-workers=16\" (IO workers for a VM, 1 to 256) or a container's "+
+					"pbs-entries-max."),
+			"prune-backups": backupJobOption(256, "<property string>",
+				"The retention remove prunes by, instead of the storage's, e.g. \"keep-last=3\" or \"keep-all=1\"."),
+			"mailnotification": {
+				Type:        apischema.String,
+				Optional:    true,
+				Enum:        []string{"always", "failure"},
+				Typetext:    "<always|failure>",
+				Description: "When legacy-sendmail emails mailto: always, Proxmox's default, or on failure only.",
+			},
+		})),
 		Handler: h.TriggerBackup,
 	})
 	reg.Register(Endpoint{

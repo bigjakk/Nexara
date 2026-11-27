@@ -185,10 +185,10 @@ func TestBackupJobDeleteRowSaysWhatTheJobWas(t *testing.T) {
 	}
 }
 
-// HANDOFF.md §14 decision 1 is open, so a job write that can make vzdump delete
-// backups is held by the handler itself to handlers.BackupPrunePermission, today
-// the route's own manage:backup. The route's gate is lowered to view:backup here,
-// so the handler's check is the one answering.
+// HANDOFF.md §14 decision 1 is open, so a job write or a one-off backup that can
+// make vzdump delete backups is held by the handler itself to
+// handlers.BackupPrunePermission, today the route's own manage:backup. The
+// route's gate is lowered to view:backup here, so the handler's check answers.
 func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -205,6 +205,10 @@ func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
 			`{"delete":["prune-backups"]}`, (*handlers.BackupHandler).UpdateBackupJob, true},
 		{"a create that keeps every backup", fiber.MethodPost, clusterScope + "/backup-jobs",
 			`{"prune-backups":"keep-all=1"}`, (*handlers.BackupHandler).CreateBackupJob, false},
+		{"a backup now that prunes", fiber.MethodPost, clusterScope + "/backup",
+			`{"vmid":"101","node":"pve-01","prune-backups":"keep-last=3"}`, (*handlers.BackupHandler).TriggerBackup, true},
+		{"a backup now without remove", fiber.MethodPost, clusterScope + "/backup",
+			`{"vmid":"101","node":"pve-01","storage":"store01"}`, (*handlers.BackupHandler).TriggerBackup, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

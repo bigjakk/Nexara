@@ -313,7 +313,8 @@ func TestBackupJobRequestAuditDetails(t *testing.T) {
 
 // HANDOFF.md §14 decision 1's keys: what sets or clears remove or a retention
 // that keeps fewer than all can make vzdump delete backups; remove=0 prunes
-// nothing, and keep counts of 0 read back as keep-all (validate_prune_backups).
+// nothing, nor does keep-all, which vzdump reads as remove=0, and keep counts of
+// 0 read back as keep-all (validate_prune_backups).
 func TestBackupPruneNeeds(t *testing.T) {
 	t.Parallel()
 	on, off := true, false
@@ -327,7 +328,7 @@ func TestBackupPruneNeeds(t *testing.T) {
 		{"remove", &on, "", nil, true},
 		{"remove off, whatever the retention", &off, "keep-last=3", []string{"prune-backups"}, false},
 		{"a retention keeping some", nil, "keep-last=3,keep-daily=7", nil, true},
-		{"keep all", nil, "keep-all=1", nil, false},
+		{"keep all, which turns remove off", &on, "keep-all=1", []string{"remove"}, false},
 		{"counts of 0", nil, "keep-last=0", nil, false},
 		{"a retention it cannot read", nil, "keep-last", nil, true},
 		{"remove cleared", nil, "", []string{"bwlimit", "remove"}, true},

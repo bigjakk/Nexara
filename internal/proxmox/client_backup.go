@@ -54,12 +54,39 @@ func (c *Client) TriggerBackup(ctx context.Context, node string, params BackupPa
 			form.Set(key, value)
 		}
 	}
+	params.addTo(form)
 	path := "/nodes/" + url.PathEscape(node) + "/vzdump"
 	var upid string
 	if err := c.doPost(ctx, path, form, &upid); err != nil {
 		return "", fmt.Errorf("trigger backup on %s: %w", node, err)
 	}
 	return upid, nil
+}
+
+// addTo adds to form each of the options that is set (BackupOptions).
+func (o BackupOptions) addTo(form url.Values) {
+	for key, value := range map[string]string{
+		"fleecing": o.Fleecing, "performance": o.Performance, "prune-backups": o.PruneBackups,
+		"mailnotification": o.MailNotification,
+	} {
+		if value != "" {
+			form.Set(key, value)
+		}
+	}
+	for key, value := range map[string]*int{
+		"bwlimit": o.BWLimit, "ionice": o.IONice, "zstd": o.Zstd, "pigz": o.Pigz,
+		"lockwait": o.LockWait, "stopwait": o.StopWait,
+	} {
+		if value != nil {
+			form.Set(key, strconv.Itoa(*value))
+		}
+	}
+	if o.StdExcludes != nil {
+		form.Set("stdexcludes", boolToPVE(*o.StdExcludes))
+	}
+	for _, path := range o.ExcludePath {
+		form.Add("exclude-path", path)
+	}
 }
 
 // GetBackupDefaults reads what vzdump on the node would use for a backup to

@@ -2896,6 +2896,26 @@ type BackupParams struct {
 	NotificationMode       string `json:"notification-mode,omitempty"`
 	MailTo                 string `json:"mailto,omitempty"`
 	PBSChangeDetectionMode string `json:"pbs-change-detection-mode,omitempty"`
+	BackupOptions
+}
+
+// BackupOptions are vzdump's options that Proxmox's Back up now window does not
+// offer (pve-guest-common VZDump/Common.pm), each sent only when set: a string
+// when not empty, a number or flag when not nil, and each excluded path as
+// exclude-path repeated. The three property strings go as strings.
+type BackupOptions struct {
+	ExcludePath      []string `json:"exclude-path,omitempty"`
+	BWLimit          *int     `json:"bwlimit,omitempty"`
+	IONice           *int     `json:"ionice,omitempty"`
+	Zstd             *int     `json:"zstd,omitempty"`
+	Pigz             *int     `json:"pigz,omitempty"`
+	LockWait         *int     `json:"lockwait,omitempty"`
+	StopWait         *int     `json:"stopwait,omitempty"`
+	StdExcludes      *bool    `json:"stdexcludes,omitempty"`
+	Fleecing         string   `json:"fleecing,omitempty"`
+	Performance      string   `json:"performance,omitempty"`
+	PruneBackups     string   `json:"prune-backups,omitempty"`
+	MailNotification string   `json:"mailnotification,omitempty"`
 }
 
 // BackupDefaults is what vzdump on a node would use for a backup to a storage

@@ -1073,7 +1073,7 @@ func TestTriggerBackupTracksOnlyATaskID(t *testing.T) {
 // omitted remove prunes, so the UI always sends it). Protected needs a storage,
 // and an option the node is known to be too old for is refused before Proxmox
 // is asked; a node of no known version is asked. The audit row keeps no notes
-// or recipients, only that they were set.
+// or recipients, only that they were set, and of the other options only names.
 func TestTriggerBackupForwardsEachOptionOnlyWhenSet(t *testing.T) {
 	t.Parallel()
 	const all = `,"storage":"store01","protected":true,"notes-template":"{{guestname}} before the upgrade",` +
@@ -1097,6 +1097,15 @@ func TestTriggerBackupForwardsEachOptionOnlyWhenSet(t *testing.T) {
 		{"none onto a 9.2.26 node", `,"notification-mode":"none"`, "pve-manager/9.2.26/1a2b3c4d", nil, nil},
 		{"notification-mode onto an 8.0 node", `,"notification-mode":"auto"`, "pve-manager/8.0.4/1a2b3c4d", nil, nil},
 		{"change detection onto an 8.2.3 node", `,"pbs-change-detection-mode":"data"`, "pve-manager/8.2.3/1a2b3c4d", nil, nil},
+		{"vzdump's other options, onto an 8.1.11 node", `,"bwlimit":10240,"ionice":7,"zstd":1,"pigz":2,"lockwait":30,` +
+			`"stopwait":5,"exclude-path":["/tmp/hz","/var/log/hz"],"stdexcludes":false,"fleecing":"enabled=1,storage=store02",` +
+			`"performance":"max-workers=8","prune-backups":"keep-all=1","mailnotification":"failure"`, "pve-manager/8.1.11/1a2b3c4d",
+			url.Values{"bwlimit": {"10240"}, "ionice": {"7"}, "zstd": {"1"}, "pigz": {"2"}, "lockwait": {"30"}, "stopwait": {"5"},
+				"exclude-path": {"/tmp/hz", "/var/log/hz"}, "stdexcludes": {"0"}, "fleecing": {"enabled=1,storage=store02"},
+				"performance": {"max-workers=8"}, "prune-backups": {"keep-all=1"}, "mailnotification": {"failure"}},
+			map[string]any{"options": []any{"bwlimit", "exclude-path", "fleecing", "ionice", "lockwait", "mailnotification",
+				"performance", "pigz", "prune-backups", "stdexcludes", "stopwait", "zstd"}}},
+		{"fleecing onto an 8.1.10 node", `,"fleecing":"enabled=1,storage=store02"`, "pve-manager/8.1.10/1a2b3c4d", nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1133,11 +1142,12 @@ func TestTriggerBackupForwardsEachOptionOnlyWhenSet(t *testing.T) {
 				t.Errorf("form = %v, want %v", got, tt.want)
 			}
 			audits := dbtx.decodedAudits(t)
-			if len(audits) != 1 || strings.Contains(audits[0].raw, "upgrade") || strings.Contains(audits[0].raw, "alice") {
-				t.Fatalf("audit rows = %+v, want one that keeps neither the notes nor the recipients", audits)
+			if len(audits) != 1 || strings.Contains(audits[0].raw, "upgrade") || strings.Contains(audits[0].raw, "alice") ||
+				strings.Contains(audits[0].raw, "/tmp/hz") {
+				t.Fatalf("audit rows = %+v, want one that keeps neither the notes, the recipients nor the paths", audits)
 			}
 			for key, want := range tt.audit {
-				if audits[0].details[key] != want {
+				if !reflect.DeepEqual(audits[0].details[key], want) {
 					t.Errorf("audit %s = %v, want %v (%s)", key, audits[0].details[key], want, audits[0].raw)
 				}
 			}

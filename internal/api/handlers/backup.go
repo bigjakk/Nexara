@@ -1349,10 +1349,26 @@ type triggerBackupRequest struct {
 	NotificationMode       string
 	MailTo                 string
 	PBSChangeDetectionMode string
+	// Options are vzdump's options Proxmox's Back up now window does not offer.
+	Options proxmox.BackupOptions
+}
+
+// backupOptionsFromParams reads the one-off backup's Options: those it shares
+// with a job (vzdumpOptionsFromParams) and its own, each only when given.
+func backupOptionsFromParams(p *apischema.Params) proxmox.BackupOptions {
+	shared := vzdumpOptionsFromParams(p)
+	return proxmox.BackupOptions{
+		ExcludePath: shared.ExcludePath, IONice: shared.IONice, Pigz: shared.Pigz,
+		LockWait: shared.LockWait, StopWait: shared.StopWait, StdExcludes: shared.StdExcludes,
+		BWLimit: optIntPtr(p.OptInt("bwlimit")), Zstd: optIntPtr(p.OptInt("zstd")),
+		Fleecing: p.String("fleecing"), Performance: p.String("performance"),
+		PruneBackups: p.String("prune-backups"), MailNotification: p.String("mailnotification"),
+	}
 }
 
 // auditExtra is what the backup's audit row records of the request. The notes
-// and the recipients are the operator's own text: only that they were set.
+// and the recipients are the operator's own text: only that they were set. Of
+// the Options, which hold paths and other free text, only the names.
 func (r triggerBackupRequest) auditExtra() map[string]any {
 	extra := map[string]any{"vmid": r.VMID, "storage": r.Storage, "mode": r.Mode}
 	if r.Remove != nil {
@@ -1373,6 +1389,9 @@ func (r triggerBackupRequest) auditExtra() map[string]any {
 	if r.MailTo != "" {
 		extra["mailto_set"] = true
 	}
+	if names := auditFieldNames(r.Options); len(names) > 0 {
+		extra["options"] = names
+	}
 	return extra
 }
 
@@ -1390,6 +1409,9 @@ func (h *BackupHandler) vzdumpVersionRefusal(c fiber.Ctx, clusterID uuid.UUID, r
 	}
 	if req.PBSChangeDetectionMode != "" {
 		floors = append(floors, floor{"pbs-change-detection-mode", proxmox.CapNodeBackupChangeDetection})
+	}
+	if req.Options.Fleecing != "" {
+		floors = append(floors, floor{"fleecing", proxmox.CapNodeBackupFleecing})
 	}
 	if len(floors) == 0 {
 		return nil
@@ -1434,6 +1456,10 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		NotificationMode:       p.String("notification-mode"),
 		MailTo:                 p.String("mailto"),
 		PBSChangeDetectionMode: p.String("pbs-change-detection-mode"),
+		Options:                backupOptionsFromParams(p),
+	}
+	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.Options.PruneBackups, nil, true)); err != nil {
+		return err
 	}
 	if err := h.vzdumpVersionRefusal(c, clusterID, req); err != nil {
 		return err
@@ -1456,6 +1482,7 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		NotificationMode:       req.NotificationMode,
 		MailTo:                 req.MailTo,
 		PBSChangeDetectionMode: req.PBSChangeDetectionMode,
+		BackupOptions:          req.Options,
 	})
 	if err != nil {
 		return mapProxmoxError(err)
