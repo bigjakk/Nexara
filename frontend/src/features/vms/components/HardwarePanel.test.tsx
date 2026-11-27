@@ -1944,6 +1944,37 @@ describe("HardwarePanel options as Proxmox shows them", () => {
     expect(affinity).toHaveValue("0-3");
     expect(affinity).toHaveAttribute("readonly");
   });
+
+  // Sorted as text, 9.2+pve1 was recommended over 11.0+pve2. The list comes in
+  // the text order of a qemu-server before 9.0.17 (fix #6648).
+  it("lists the node's machines newest first, named by their versions", async () => {
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === `/api/v1/clusters/${CLUSTER}/nodes/pve-01/machine-types`
+          ? [
+              { id: "pc-q35-9.2+pve1", type: "q35", version: "9.2+pve1" },
+              { id: "pc-q35-11.0+pve2", type: "q35", version: "11.0+pve2" },
+              { id: "pc-q35-10.0+pve1", type: "q35", version: "10.0+pve1" },
+            ]
+          : [],
+      ),
+    );
+    await renderPanel(nicVM());
+    const machine = control(document.body, "Machine");
+    await waitFor(() => {
+      expect(
+        within(machine)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual([
+        "q35 11.0+pve2 (recommended)",
+        "q35 10.0+pve1",
+        "q35 9.2+pve1",
+        "q35 (generic)",
+        "i440fx (generic)",
+      ]);
+    });
+  });
 });
 
 // A change Proxmox cannot make on a running VM waits for its next start, and

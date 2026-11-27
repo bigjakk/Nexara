@@ -48,6 +48,14 @@ const LIST = `GET /api/v1/clusters/${CLUSTER}/vms`;
 const CREATE = `POST /api/v1/clusters/${CLUSTER}/vms`;
 const TASK = `GET ${apiPath`/api/v1/clusters/${CLUSTER}/tasks/${UPID}`}`;
 const STORAGE = `GET /api/v1/clusters/${CLUSTER}/storage`;
+const MACHINES = `GET /api/v1/clusters/${CLUSTER}/nodes/pve-01/machine-types`;
+// pve-01's +pve machines, in the text order of a qemu-server before 9.0.17
+// (fix #6648): Proxmox's own list put 9.2+pve1 first too.
+const MACHINE_LIST = [
+  { id: "pc-q35-9.2+pve1", type: "q35", version: "9.2+pve1" },
+  { id: "pc-q35-11.0+pve2", type: "q35", version: "11.0+pve2" },
+  { id: "pc-q35-10.0+pve1", type: "q35", version: "10.0+pve1" },
+];
 // A thin LVM store of pve-01's own (node-01), as storage_pools holds it.
 const THIN = makeStorage({
   storage: "store01",
@@ -540,6 +548,31 @@ describe("CreateVMDialog, stores left unset", () => {
     // A VM without a disk is a choice of its own.
     await user.click(screen.getByRole("button", { name: "Remove disk 1" }));
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  });
+});
+
+describe("CreateVMDialog, machine", () => {
+  // Sorted as text, 9.2+pve1 was recommended over 11.0+pve2.
+  it("lists the node's machines newest first, named by their versions", async () => {
+    server.routes[MACHINES] = () => json({ items: MACHINE_LIST, total: 3 });
+    const { next } = await openFilledIn();
+    await next(); // OS
+    await next(); // System
+
+    const machine = screen.getByLabelText("Machine type");
+    await waitFor(() => {
+      expect(
+        within(machine)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual([
+        "q35 11.0+pve2 (recommended)",
+        "q35 10.0+pve1",
+        "q35 9.2+pve1",
+        "q35 (generic)",
+        "i440fx (generic)",
+      ]);
+    });
   });
 });
 

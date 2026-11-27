@@ -1084,8 +1084,8 @@ leaves provenance intact.
 | GET | `/clusters/:id/nodes/:node/hardware/pci/:pci/mdev` | The mediated device types a PCI device offers, by its address (`0000:01:00.0`, colons percent-encoded or not) or by the id of the PCI mapping that passes it through, as Proxmox lists them for its PCI dialog's MDev Type: `type`, `available` (instances still free), `description` and, where the driver gives one, `name`. Proxmox wants `Sys.Audit` on `/` from the cluster's token for an address, or `Mapping.Use` on the mapping |
 | GET | `/clusters/:id/nodes/:node/usb-mappings` | List the cluster's USB resource mappings, each checked against this node |
 | GET | `/clusters/:id/nodes/:node/pci-mappings` | List the cluster's PCI resource mappings, each checked against this node |
-| GET | `/clusters/:id/nodes/:node/machine-types` | List available machine types |
-| GET | `/clusters/:id/nodes/:node/cpu-models` | List available CPU models |
+| GET | `/clusters/:id/nodes/:node/machine-types` | List available machine types, in Proxmox's order: `id`, `type` (`q35` or `i440fx`), `version` (with its `+pve` revision, as in `11.0+pve2`) and, for a `+pve` revision, its notable `changes` |
+| GET | `/clusters/:id/nodes/:node/cpu-models` | List available CPU models: `name`, `vendor`, `custom`, and `abstract`, true for Proxmox's own profiles such as `x86-64-v3` (false from a qemu-server older than 9.1.13). Empty on Proxmox versions without the endpoint |
 | GET | `/clusters/:id/nodes/:node/cpu-flags` | List available VM CPU flags, with the nodes supporting each |
 | GET | `/clusters/:id/nodes/:node/isos` | List ISO images |
 | GET | `/clusters/:id/nodes/:node/packages` | Preview available package updates: Proxmox's fields, `Arch` and `NotifyStatus` (the version Proxmox already sent a notification for) included |

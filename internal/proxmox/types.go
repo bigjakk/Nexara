@@ -1251,6 +1251,11 @@ type Version struct {
 type MachineType struct {
 	ID   string `json:"id"`
 	Type string `json:"type"`
+	// Version is the machine's, its +pve revision included ("11.0+pve2").
+	Version string `json:"version"`
+	// Changes are a +pve revision's notable changes (qemu-server 8.3.10); the
+	// other rows have none (API2/Qemu/Machine.pm).
+	Changes string `json:"changes,omitempty"`
 }
 
 // CPUModel represents a CPU model from GET /nodes/{node}/capabilities/qemu/cpu.
@@ -1258,6 +1263,9 @@ type CPUModel struct {
 	Name   string `json:"name"`
 	Vendor string `json:"vendor"`
 	Custom int    `json:"custom"` // Proxmox uses 0/1 integer booleans
+	// Abstract marks Proxmox's own profiles (x86-64-v2 to -v4), which are no
+	// QEMU CPU type (qemu-server 9.1.13); absent on the others.
+	Abstract FlexBool `json:"abstract"`
 }
 
 // CPUFlag represents a VM-specific CPU flag from

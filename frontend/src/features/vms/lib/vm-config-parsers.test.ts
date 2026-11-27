@@ -15,6 +15,7 @@ import {
   buildBootOrder,
   parseMachine,
   buildMachine,
+  compareMachineVersions,
   parseStartup,
   buildStartup,
   parseDisk,
@@ -821,8 +822,36 @@ describe("parseMachine / buildMachine", () => {
       "q35,enable-s3=1",
     ],
     ["refuses an Intel one beside i440fx", "pc", "pc", "intel", "pc"],
+    // An Intel vIOMMU takes 39 or 48 bits only (Machine.pm :144-147).
+    [
+      "drops an aw-bits an Intel one refuses",
+      "q35,viommu=virtio,aw-bits=50",
+      "q35",
+      "intel",
+      "q35,viommu=intel",
+    ],
+    [
+      "keeps an aw-bits an Intel one takes",
+      "q35,viommu=virtio,aw-bits=48",
+      "q35",
+      "intel",
+      "q35,viommu=intel,aw-bits=48",
+    ],
   ])("%s", (_name, raw, type, viommu, want) => {
     expect(buildMachine(type, raw, viommu)).toBe(want);
+  });
+
+  // The machine selects sorted ids as text, so 9.2+pve1 came first and was
+  // recommended over 11.0+pve2. Proxmox's machine_version_cmp: major, minor,
+  // then +pve revision, a missing part 0.
+  it.each([
+    ["pc-q35-11.0+pve2", "pc-q35-10.0+pve1"],
+    ["pc-q35-10.0+pve1", "pc-q35-9.2+pve1"],
+    ["pc-q35-11.0+pve2", "pc-q35-11.0+pve1"],
+    ["pc-i440fx-10.1", "pc-i440fx-10.0+pve1"],
+  ])("orders %s above %s", (newer, older) => {
+    expect(compareMachineVersions(newer, older)).toBeGreaterThan(0);
+    expect(compareMachineVersions(older, newer)).toBeLessThan(0);
   });
 });
 

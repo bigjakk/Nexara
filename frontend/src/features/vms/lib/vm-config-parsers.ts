@@ -608,8 +608,8 @@ export function buildBootOrder(devices: string[]): string {
  * default_machine_for_arch). viommu is intel or virtio (qemu-server 8.1.2);
  * aw-bits, enable-s3 and enable-s4 have no field here. buildMachine keeps all
  * three, but for one rule that spans them: assert_valid_machine_property
- * refuses an Intel vIOMMU on a type without q35 in it, and aw-bits with no
- * vIOMMU.
+ * refuses an Intel vIOMMU on a type without q35 in it, aw-bits with no
+ * vIOMMU, and an Intel one's aw-bits other than 39 or 48.
  */
 
 export interface ParsedMachine {
@@ -639,7 +639,8 @@ export function parseMachine(raw: string): ParsedMachine {
  * its position, so the same values rebuild to exactly `base`. The type keeps
  * the form it is stored in, bare or type=; added to a value naming none, it
  * goes first. An Intel vIOMMU is dropped beside a type without q35, which
- * Proxmox refuses (see dropsIntelViommu), and aw-bits with the vIOMMU.
+ * Proxmox refuses (see dropsIntelViommu), and aw-bits with the vIOMMU or
+ * where the new one does not take it.
  */
 export function buildMachine(
   type: string,
@@ -664,7 +665,9 @@ export function buildMachine(
       (s) => s.key === "viommu",
       next ? `viommu=${next}` : null,
     );
-    if (!next) segs = setSegment(segs, (s) => s.key === "aw-bits", null);
+    if (!next || (next === "intel" && !intelTakesAwBits(segs))) {
+      segs = setSegment(segs, (s) => s.key === "aw-bits", null);
+    }
   }
   return joinSegments(segs);
 }
@@ -676,6 +679,59 @@ export function buildMachine(
  */
 export function dropsIntelViommu(type: string, viommu: string): boolean {
   return viommu === "intel" && !type.includes("q35");
+}
+
+/**
+ * assert_valid_machine_property: an Intel vIOMMU takes an address width of
+ * 39 or 48 bits only, where a VirtIO one takes 32 to 64.
+ */
+function intelTakesAwBits(segs: Segment[]): boolean {
+  const bits = Number(segs.find((s) => s.key === "aw-bits")?.value ?? 0);
+  return !bits || bits === 39 || bits === 48;
+}
+
+/**
+ * extract_version_parts (src/PVE/QemuServer/Machine.pm): a machine id's
+ * major and minor version and its +pve revision, 0 where it has none.
+ */
+function machineVersionParts(id: string): [number, number, number] {
+  const m =
+    /^(?:pc(?:-i440fx|-q35)?|virt)-(\d+)\.(\d+)(?:\.(\d+))?(?:\+pve(\d+))?(?:\.pxe)?/.exec(
+      id,
+    );
+  return m ? [Number(m[1]), Number(m[2]), Number(m[4] ?? 0)] : [0, 0, 0];
+}
+
+/**
+ * machine_version_cmp (src/PVE/QemuServer/Machine.pm): above 0 when machine
+ * `a` is the newer, below 0 when it is the older.
+ */
+export function compareMachineVersions(a: string, b: string): number {
+  const [aMajor, aMinor, aPve] = machineVersionParts(a);
+  const [bMajor, bMinor, bPve] = machineVersionParts(b);
+  return aMajor - bMajor || aMinor - bMinor || aPve - bPve;
+}
+
+/**
+ * A node's +pve machines, newest first, as Proxmox lists them from
+ * qemu-server 9.0.17 (fix #6648). An older one sorted them as text, as the
+ * machine selects did, which put 9.2+pve1 above 11.0+pve2.
+ */
+export function pveMachinesNewestFirst<T extends { id: string }>(
+  machines: readonly T[],
+): T[] {
+  return machines
+    .filter((m) => m.id.includes("+pve"))
+    .sort((a, b) => compareMachineVersions(b.id, a.id));
+}
+
+/** A machine as Proxmox's Machine editor names its version: "q35 11.0+pve2". */
+export function machineVersionLabel(m: {
+  id: string;
+  type: string;
+  version?: string;
+}): string {
+  return m.version ? `${m.type} ${m.version}` : m.id;
 }
 
 // ---------------------------------------------------------------------------

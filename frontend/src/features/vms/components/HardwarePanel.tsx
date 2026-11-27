@@ -179,6 +179,8 @@ import {
   isStaleDigest,
   parseKVString,
   pveBoolean,
+  pveMachinesNewestFirst,
+  machineVersionLabel,
 } from "../lib/vm-config-parsers";
 import { isDefaultKeySegment, splitSegments } from "@/lib/property-string";
 import {
@@ -845,21 +847,23 @@ function HardwarePanelBody({
     if (!rawMachineTypes || rawMachineTypes.length === 0) {
       return [...fallbackMachineTypes];
     }
-    const pveTypes = rawMachineTypes
-      .filter((mt) => mt.id.includes("+pve"))
-      .sort((a, b) => b.id.localeCompare(a.id));
+    // Newest first, each named by its version, as Proxmox's Machine editor.
+    const pveTypes = pveMachinesNewestFirst(rawMachineTypes);
     const result: { value: string; label: string }[] = [];
     const q35pve = pveTypes.find((mt) => mt.id.includes("q35"));
     const i440pve = pveTypes.find((mt) => mt.id.includes("i440fx"));
     if (q35pve)
       result.push({
         value: q35pve.id,
-        label: t("hardwarePanel.idRecommended", { id: q35pve.id }),
+        label: t("hardwarePanel.idRecommended", {
+          id: machineVersionLabel(q35pve),
+        }),
       });
-    if (i440pve) result.push({ value: i440pve.id, label: i440pve.id });
+    if (i440pve)
+      result.push({ value: i440pve.id, label: machineVersionLabel(i440pve) });
     for (const mt of pveTypes) {
       if (mt.id !== q35pve?.id && mt.id !== i440pve?.id) {
-        result.push({ value: mt.id, label: mt.id });
+        result.push({ value: mt.id, label: machineVersionLabel(mt) });
       }
     }
     result.push({ value: "q35", label: t("hardwarePanel.q35Generic") });

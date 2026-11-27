@@ -1808,9 +1808,13 @@ func (h *VMHandler) SetVMConfig(c fiber.Ctx, p *apischema.Params) error {
 
 // --- Machine types ---
 
+// machineTypeResponse is one row of Proxmox's list, which is newest first: a
+// version, and a +pve revision's notable changes.
 type machineTypeResponse struct {
-	ID   string `json:"id"`
-	Type string `json:"type"`
+	ID      string `json:"id"`
+	Type    string `json:"type"`
+	Version string `json:"version"`
+	Changes string `json:"changes,omitempty"`
 }
 
 // ListMachineTypes handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/machine-types.
@@ -1834,8 +1838,10 @@ func (h *VMHandler) ListMachineTypes(c fiber.Ctx, p *apischema.Params) error {
 	result := make([]machineTypeResponse, 0, len(types))
 	for _, t := range types {
 		result = append(result, machineTypeResponse{
-			ID:   t.ID,
-			Type: t.Type,
+			ID:      t.ID,
+			Type:    t.Type,
+			Version: t.Version,
+			Changes: t.Changes,
 		})
 	}
 
@@ -1844,10 +1850,13 @@ func (h *VMHandler) ListMachineTypes(c fiber.Ctx, p *apischema.Params) error {
 
 // --- CPU models ---
 
+// cpuModelResponse is one of Proxmox's models; abstract marks its own
+// x86-64-vN profiles, and is false from a qemu-server older than 9.1.13.
 type cpuModelResponse struct {
-	Name   string `json:"name"`
-	Vendor string `json:"vendor"`
-	Custom bool   `json:"custom"`
+	Name     string `json:"name"`
+	Vendor   string `json:"vendor"`
+	Custom   bool   `json:"custom"`
+	Abstract bool   `json:"abstract"`
 }
 
 // ListCPUModels handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/cpu-models.
@@ -1878,9 +1887,10 @@ func (h *VMHandler) ListCPUModels(c fiber.Ctx, p *apischema.Params) error {
 	result := make([]cpuModelResponse, 0, len(models))
 	for _, m := range models {
 		result = append(result, cpuModelResponse{
-			Name:   m.Name,
-			Vendor: m.Vendor,
-			Custom: m.Custom != 0,
+			Name:     m.Name,
+			Vendor:   m.Vendor,
+			Custom:   m.Custom != 0,
+			Abstract: bool(m.Abstract),
 		})
 	}
 

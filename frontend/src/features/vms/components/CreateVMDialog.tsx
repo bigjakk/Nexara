@@ -77,6 +77,10 @@ import {
   type DriveOptions,
 } from "../lib/drive-options";
 import { filterStorageByContent } from "../lib/storage-filter";
+import {
+  machineVersionLabel,
+  pveMachinesNewestFirst,
+} from "../lib/vm-config-parsers";
 
 /**
  * The SCSI controller the wizard starts on: that of the OS it starts on
@@ -426,21 +430,24 @@ export function CreateVMDialog({
         { value: "q35", label: "q35" },
       ];
     }
-    // Group by base type (q35 vs i440fx), prefer +pve variants, sort by version desc
-    const pveTypes = rawMachineTypes
-      .filter((mt) => mt.id.includes("+pve"))
-      .sort((a, b) => b.id.localeCompare(a.id));
+    // The +pve variants newest first, each named by its version, as
+    // Proxmox's Machine editor lists them.
+    const pveTypes = pveMachinesNewestFirst(rawMachineTypes);
     const result: { value: string; label: string }[] = [];
     // Add the latest +pve q35 and i440fx as recommended options
     const q35pve = pveTypes.find((mt) => mt.id.includes("q35"));
     const i440pve = pveTypes.find((mt) => mt.id.includes("i440fx"));
     if (q35pve)
-      result.push({ value: q35pve.id, label: `${q35pve.id} (recommended)` });
-    if (i440pve) result.push({ value: i440pve.id, label: i440pve.id });
+      result.push({
+        value: q35pve.id,
+        label: `${machineVersionLabel(q35pve)} (recommended)`,
+      });
+    if (i440pve)
+      result.push({ value: i440pve.id, label: machineVersionLabel(i440pve) });
     // Add all +pve variants
     for (const mt of pveTypes) {
       if (mt.id !== q35pve?.id && mt.id !== i440pve?.id) {
-        result.push({ value: mt.id, label: mt.id });
+        result.push({ value: mt.id, label: machineVersionLabel(mt) });
       }
     }
     // Add generic fallbacks at the end

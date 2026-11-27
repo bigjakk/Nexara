@@ -87,6 +87,10 @@ export function useNodeBridges(clusterId: string, nodeName: string) {
 export interface MachineTypeResponse {
   id: string;
   type: string;
+  /** With its +pve revision: "11.0+pve2". */
+  version: string;
+  /** A +pve revision's notable changes. */
+  changes?: string;
 }
 
 export function useMachineTypes(clusterId: string, nodeName: string) {
@@ -105,6 +109,8 @@ export interface CPUModelResponse {
   name: string;
   vendor: string;
   custom: boolean;
+  /** One of Proxmox's own profiles (x86-64-v2 to -v4), no QEMU CPU type. */
+  abstract: boolean;
 }
 
 export function useCPUModels(clusterId: string, nodeName: string) {
