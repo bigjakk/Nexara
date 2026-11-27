@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +12,8 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
 // These tests drive the REAL declarations — the ones setupRoutes mounts — rather
@@ -739,5 +743,120 @@ func TestEveryACMEEndpointIsDocumented(t *testing.T) {
 		if e.Group != "Certificates" {
 			t.Errorf("%s declares group %q, want %q", key, e.Group, "Certificates")
 		}
+	}
+}
+
+// acmeCertWriter holds both certificate permissions; acmeCertViewer the view alone.
+var (
+	acmeCertWriter = grantsOf("view:"+acmeCertificateResource, "manage:"+acmeCertificateResource)
+	acmeCertViewer = grantsOf("view:" + acmeCertificateResource)
+)
+
+// newACMEPluginApp mounts the real plugin and ToS handlers over the access
+// stand-ins (registry_access_kit_test.go), for a caller holding grants.
+func newACMEPluginApp(t *testing.T, grants map[string]bool) (*fiber.App, *accessUpdatePVE) {
+	t.Helper()
+	pve := &accessUpdatePVE{}
+	h := handlers.NewACMEHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
+	return mountReal(t, stubAuth(grants),
+		realRoute{fiber.MethodGet, acmeScope + "/plugins", h.ListPlugins},
+		realRoute{fiber.MethodPost, acmeScope + "/plugins", h.CreatePlugin},
+		realRoute{fiber.MethodPut, acmeScope + "/plugins/:plugin_id", h.UpdatePlugin},
+		realRoute{fiber.MethodGet, acmeScope + "/tos", h.GetTOS},
+	), pve
+}
+
+// TestACMEPluginOptionsReachProxmox: disable and nodes reach a plugin's create and
+// update form, delete the update's as Proxmox's one list, and directory the ToS
+// read's query (pve-manager API2/ACMEPlugin.pm, ACMEAccount.pm get_tos).
+func TestACMEPluginOptionsReachProxmox(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, method, target, body string
+		want                       accessUpdatePVERequest // what Proxmox receives
+	}{
+		{"a create, disabled and on two nodes", fiber.MethodPost, acmeRoute(acmeScope + "/plugins"),
+			`{"id":"plugin01","type":"standalone","disable":true,"nodes":"pve-01,pve-02"}`,
+			accessUpdatePVERequest{method: fiber.MethodPost, path: "/api2/json/cluster/acme/plugins", form: url.Values{
+				"id": {"plugin01"}, "type": {"standalone"}, "disable": {"1"}, "nodes": {"pve-01,pve-02"}}}},
+		{"an update that clears the delay and enables it", fiber.MethodPut, acmeRoute(acmeScope + "/plugins/:plugin_id"),
+			`{"delete":["validation-delay","nodes"],"disable":false}`,
+			accessUpdatePVERequest{method: fiber.MethodPut, path: "/api2/json/cluster/acme/plugins/" + testACMEPluginID, form: url.Values{
+				"delete": {"validation-delay,nodes"}, "disable": {"0"}}}},
+		{"the terms of another directory", fiber.MethodGet,
+			acmeRoute(acmeScope+"/tos") + "?directory=https%3A%2F%2Facme.example.com%2Fdirectory", "",
+			accessUpdatePVERequest{method: fiber.MethodGet, path: "/api2/json/cluster/acme/tos",
+				query: "directory=https%3A%2F%2Facme.example.com%2Fdirectory"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			app, pve := newACMEPluginApp(t, acmeCertWriter)
+			req := jsonRequest(tc.method, tc.target, tc.body)
+			req.Header.Set("X-Test-User", "yes")
+			if status, body := sendBody(t, app, req); status >= 300 {
+				t.Fatalf("status = %d (%s)", status, body)
+			}
+			i := slices.IndexFunc(pve.requests(), func(r accessUpdatePVERequest) bool {
+				return r.method == tc.want.method && r.path == tc.want.path
+			})
+			if i < 0 {
+				t.Fatalf("Proxmox received %v, and no %s %s", pve.lines(), tc.want.method, tc.want.path)
+			}
+			got := pve.requests()[i]
+			if !sameForm(got.form, tc.want.form) || got.query != tc.want.query {
+				t.Errorf("Proxmox received form %v, query %q; want %v, %q", got.form, got.query, tc.want.form, tc.want.query)
+			}
+		})
+	}
+}
+
+// TestACMEPluginListWithholdsTheCredentialsAndTheDigest reads the list as Proxmox
+// answers it (API2/ACMEPlugin.pm index: each section with its id as plugin and the
+// file's digest; SectionConfig sends numbers): delay, disable and nodes come
+// through; the DNS credentials and the checksum of the file holding them do not.
+func TestACMEPluginListWithholdsTheCredentialsAndTheDigest(t *testing.T) {
+	t.Parallel()
+	const data, digest = "UFJPQkUtQUNNRS1EQVRBLU5PVC1BLVJFQUwtVkFMVUU=", "0123456789abcdef0123456789abcdef01234567"
+	app, pve := newACMEPluginApp(t, acmeCertWriter)
+	pve.reply("/api2/json/cluster/acme/plugins", `{"data":[
+		{"plugin":"plugin01","type":"dns","api":"cf","data":"`+data+`","digest":"`+digest+`",
+		 "validation-delay":60,"disable":1,"nodes":"pve-01,pve-02"},
+		{"plugin":"plugin02","type":"standalone","digest":"`+digest+`"}]}`)
+
+	status, body := getAccessRead(t, app, acmeRoute(acmeScope+"/plugins"))
+	if status != fiber.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", status, body)
+	}
+	for _, leaked := range []string{data, digest, `"data"`, `"digest"`} {
+		if strings.Contains(body, leaked) {
+			t.Errorf("the list carries %s: %s", leaked, body)
+		}
+	}
+	var list struct{ Items []map[string]any }
+	if err := json.Unmarshal([]byte(body), &list); err != nil || len(list.Items) != 2 {
+		t.Fatalf("the body is not a two-plugin list (%v): %s", err, body)
+	}
+	requireFields(t, list.Items[0], map[string]any{
+		"plugin": "plugin01", "api": "cf", "validation-delay": float64(60), "disable": true, "nodes": "pve-01,pve-02",
+	})
+	if len(list.Items[1]) != 2 {
+		t.Errorf("the standalone plugin is %v, want its plugin and type alone", list.Items[1])
+	}
+}
+
+// TestACMETermsOfAnotherDirectoryNeedManage: the node fetches `directory`, so a caller
+// holding view:certificate alone, as every built-in Viewer does, is refused one before
+// anything reaches Proxmox; the default directory's terms stay a read.
+func TestACMETermsOfAnotherDirectoryNeedManage(t *testing.T) {
+	t.Parallel()
+	app, pve := newACMEPluginApp(t, acmeCertViewer)
+	tos := acmeRoute(acmeScope + "/tos")
+
+	status, body := getAccessRead(t, app, tos+"?directory=https%3A%2F%2F192.0.2.10%2Fdirectory")
+	if status != fiber.StatusForbidden || len(pve.requests()) != 0 {
+		t.Fatalf("another directory: status %d (%s) and Proxmox received %v, want 403 and nothing", status, body, pve.lines())
+	}
+	if status, body = getAccessRead(t, app, tos); status != fiber.StatusOK || len(pve.requests()) != 1 {
+		t.Errorf("the default directory: status %d (%s) and Proxmox received %v, want 200 and one read", status, body, pve.lines())
 	}
 }

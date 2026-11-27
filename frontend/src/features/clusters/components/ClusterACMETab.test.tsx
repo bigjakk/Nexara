@@ -1646,3 +1646,51 @@ describe("ClusterACMETab Order over an installed certificate", () => {
     );
   });
 });
+
+describe("ClusterACMETab plugins", () => {
+  async function rowOf(name: string): Promise<HTMLElement> {
+    const tr = (await screen.findByText(name)).closest("tr");
+    if (!tr) throw new Error(`no table row holds ${name}`);
+    return tr;
+  }
+
+  // The list's delay, disable and nodes (ACMEPlugin.pm index); never a Data column.
+  it("shows each plugin's validation delay, a disabled mark and its nodes", async () => {
+    const user = userEvent.setup();
+    const PLUGINS = `/api/v1/clusters/${CLUSTER}/acme/plugins`;
+    listMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === PLUGINS
+          ? [
+              {
+                plugin: "plugin01",
+                type: "dns",
+                api: "cf",
+                "validation-delay": 60,
+                disable: true,
+                nodes: "pve-01,pve-02",
+              },
+              { plugin: "plugin02", type: "standalone" },
+            ]
+          : [],
+      ),
+    );
+    getMock.mockResolvedValue(null);
+    renderTab();
+
+    await user.click(screen.getByRole("button", { name: "Plugins" }));
+    expect(
+      within(await rowOf("plugin01")).getByText("60 s"),
+    ).toBeInTheDocument();
+    expect(
+      within(await rowOf("plugin01")).getByText("Disabled"),
+    ).toBeInTheDocument();
+    expect(
+      within(await rowOf("plugin01")).getByText("pve-01,pve-02"),
+    ).toBeInTheDocument();
+    expect(
+      within(await rowOf("plugin02")).getByText("Default (30 s)"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Data" })).toBeNull();
+  });
+});

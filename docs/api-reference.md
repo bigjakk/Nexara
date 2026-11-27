@@ -1840,13 +1840,13 @@ true` when the deleted one had a comment — never the comment's text.
 | GET | `/clusters/:id/acme/accounts/:name` | Get account (Proxmox allows this only for root@pam: always 403 for Nexara) |
 | PUT | `/clusters/:id/acme/accounts/:name` | Update account (Proxmox allows this only for root@pam: always 403 for Nexara) |
 | DELETE | `/clusters/:id/acme/accounts/:name` | Delete account (Proxmox allows this only for root@pam: always 403 for Nexara) |
-| GET | `/clusters/:id/acme/plugins` | List ACME plugins |
-| POST | `/clusters/:id/acme/plugins` | Create plugin |
-| PUT | `/clusters/:id/acme/plugins/:id` | Update plugin |
+| GET | `/clusters/:id/acme/plugins` | List ACME plugins: `plugin`, `type`, `api`, `validation-delay` (absent: Proxmox's 30 seconds), `disable` and `nodes`, as Proxmox stores them. The DNS credentials (`data`) and the `digest` of the file holding them are never returned |
+| POST | `/clusters/:id/acme/plugins` | Create plugin. Besides `id`, `type`, `api`, `data` and `validation-delay` it takes `disable` (sent as 1 or 0 when given) and `nodes`, a Proxmox node list stored with the plugin |
+| PUT | `/clusters/:id/acme/plugins/:id` | Update plugin: the create's options but `id` and `type`, each sent only when given; `delete` clears `api`, `data`, `disable`, `nodes` or `validation-delay` (Proxmox clears before it sets). `digest`, Proxmox's digest of the plugin file, makes it a compare-and-swap, but no Nexara read returns one: it hashes the file that holds the DNS credentials |
 | DELETE | `/clusters/:id/acme/plugins/:id` | Delete plugin |
 | GET | `/clusters/:id/acme/challenge-schema` | List challenge schemas |
 | GET | `/clusters/:id/acme/directories` | List directories |
-| GET | `/clusters/:id/acme/tos` | Get terms of service |
+| GET | `/clusters/:id/acme/tos` | Get the terms-of-service URL of `directory` (an `http(s)://` URL), or without it of Proxmox's default directory, Let's Encrypt. The node fetches `directory`, so a non-empty one needs `manage:certificate` as well: 403 without it, nothing sent |
 | GET | `/clusters/:id/nodes/:node/acme-config` | Get node ACME config. `digest` is the same save token, returned only to callers who also hold `manage:certificate` |
 | PUT | `/clusters/:id/nodes/:node/acme-config` | Set node ACME config: an omitted or empty field is left alone, `delete` clears, a request that sets nothing and clears nothing (a `digest` alone is neither) is refused with 400 before anything is sent, and so is a value that holds a line break or any other control character, because the values are written raw into the node's config file; with `digest`, the save token a read returned, 409 and nothing written when the node config changed since or the token is not one a read returned. A client that sends Proxmox's own raw digest, which no read returns, is always answered 409 |
 | GET | `/clusters/:id/nodes/:node/certificates` | List certificates |

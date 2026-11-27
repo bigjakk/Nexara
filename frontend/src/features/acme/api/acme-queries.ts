@@ -35,11 +35,19 @@ export interface ACMEAccount {
   [key: string]: unknown;
 }
 
+/**
+ * A challenge plugin as the list gives it. Its DNS credentials (`data`) and the
+ * digest of the file they are kept in are never returned.
+ */
 export interface ACMEPlugin {
   plugin: string;
   type: string;
   api?: string;
-  data?: string;
+  /** Seconds; absent is Proxmox's 30. */
+  "validation-delay"?: number;
+  disable?: boolean;
+  /** A pve-node-list, when set. */
+  nodes?: string;
   [key: string]: unknown;
 }
 

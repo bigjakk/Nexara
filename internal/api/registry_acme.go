@@ -1,10 +1,14 @@
 package api
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary this file uses — clusterScope,
@@ -111,6 +115,8 @@ func acmeForceParam(description string) apischema.Property {
 //   - ListPlugins blanks the dns-01 plugin's `data` field, which holds the DNS
 //     provider's API credentials, before the response goes out on a view-gated
 //     read.
+//   - GetTOS requires manage:certificate as well for a non-empty `directory`, a
+//     URL the node fetches, a condition on the request the declaration cannot state.
 //   - SetNodeACMEConfig maps PVE::Tools::assert_if_modified's die string to a
 //     409 (mapNodeConfigError), because a digest mismatch is "someone else
 //     edited this node" rather than a gateway failure.
@@ -183,9 +189,10 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   acmeScope + "/plugins",
-		Description: "List the cluster's ACME challenge plugins. The dns-01 `data` field — which holds " +
-			"the DNS provider's API credentials — is blanked out of this response; only whether a plugin " +
-			"is configured is reported.",
+		Description: "List the cluster's ACME challenge plugins: each plugin's id (plugin), type, api, " +
+			"validation-delay (seconds; absent, Proxmox's 30), disable and nodes, as Proxmox stores them. " +
+			"The dns-01 `data` field — which holds the DNS provider's API credentials — is left out, and " +
+			"so is the `digest` Proxmox sends with each plugin, the checksum of the file that holds them.",
 		Group:       "Certificates",
 		Permissions: acmeView(),
 		Parameters:  clusterParams(nil),
@@ -205,8 +212,8 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 		Method: fiber.MethodPut,
 		Path:   acmeScope + "/plugins/:plugin_id",
 		Description: "Change an ACME plugin. Every parameter is optional and an omitted or EMPTY one " +
-			"leaves the stored value alone, so this route cannot clear a credential — replace it, or " +
-			"delete the plugin.",
+			"leaves the stored value alone; clearing one means naming it in `delete`, which Proxmox " +
+			"applies before the values sent.",
 		Group:       "Certificates",
 		Permissions: acmeManage(),
 		Parameters: clusterParams(withParams(updateACMEPluginParams(), apischema.Properties{
@@ -248,13 +255,18 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 		Handler:     h.ListDirectories,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        acmeScope + "/tos",
-		Description: "Get the terms-of-service URL the default ACME directory currently publishes.",
+		Method: fiber.MethodGet,
+		Path:   acmeScope + "/tos",
+		Description: "Get the terms-of-service URL an ACME directory currently publishes: `directory`'s, " +
+			"or Proxmox's default directory's (Let's Encrypt) without it. The Proxmox node fetches it, so a " +
+			"non-empty `directory` needs manage:certificate as well (403 without it, nothing sent).",
 		Group:       "Certificates",
 		Permissions: acmeView(),
-		Parameters:  clusterParams(nil),
-		Handler:     h.GetTOS,
+		Parameters: clusterParams(apischema.Properties{
+			"directory": acmeDirectoryParam("ACME directory URL whose terms to read. Empty or omitted, " +
+				"Proxmox's default, which is Let's Encrypt."),
+		}),
+		Handler: h.GetTOS,
 	})
 
 	// ── Node ACME configuration ───────────────────────────────────────
@@ -468,12 +480,29 @@ func createACMEPluginParams() apischema.Properties {
 //
 // `digest` is here and not on the create for the reason it exists at all: it
 // turns the write into a compare-and-swap against the plugin configuration the
-// caller read. There is nothing to compare against on a create.
+// caller read. There is nothing to compare against on a create. No Nexara read
+// hands it out (the plugin list withholds it), so only a caller that read it from
+// Proxmox has one to send.
 func updateACMEPluginParams() apischema.Properties {
 	return withParams(acmePluginFieldParams(), apischema.Properties{
 		"digest": optString(128, "<digest>",
-			"Digest of the plugin configuration this edit was based on. Sending it makes the write a "+
-				"compare-and-swap; omitting it overwrites unconditionally."),
+			"Proxmox's digest of the plugin configuration this edit was based on. No Nexara read returns "+
+				"it, because it hashes the file that holds the DNS credentials; a caller that has it from "+
+				"Proxmox may send it to make the write a compare-and-swap. Omitted, the write is unconditional."),
+		"delete": {
+			Type:     apischema.Array,
+			Optional: true,
+			Items: &apischema.Property{
+				Type: apischema.String,
+				Enum: slices.Clone(proxmox.DeletableACMEPluginKeys),
+			},
+			// One entry per clearable option; a longer list can only repeat itself.
+			MaxLength: apischema.Ptr(len(proxmox.DeletableACMEPluginKeys)),
+			Typetext:  "<option>[,<option>...]",
+			Description: "Options to clear: " + strings.Join(proxmox.DeletableACMEPluginKeys, ", ") +
+				". A cleared validation-delay falls back to Proxmox's 30 seconds. Proxmox clears before it " +
+				"sets, so an option both named here and sent keeps the value sent.",
+		},
 	})
 }
 
@@ -507,6 +536,19 @@ func acmePluginFieldParams() apischema.Properties {
 			Description: "Seconds to wait after writing the DNS record before asking the CA to validate " +
 				"it. Omitted, Proxmox's own default applies.",
 		},
+		"disable": {
+			Type:     apischema.Boolean,
+			Optional: true,
+			Typetext: "<boolean>",
+			Description: "Disable the plugin's configuration (Proxmox's disable flag). Sent as 1 or 0 only " +
+				"when given; omitted leaves it as it is.",
+		},
+		// A pve-node-list Proxmox stores with the plugin and checks itself; no
+		// one dials it, so it is not held to the cluster's nodes
+		// (bodyNodeExempt in registry_body_node_test.go).
+		"nodes": optString(4096, "<node>[,<node>...]",
+			"Cluster node names stored with the plugin, as Proxmox's pve-node-list. Empty or omitted "+
+				"leaves it alone; naming it in delete clears it."),
 	}
 }
 

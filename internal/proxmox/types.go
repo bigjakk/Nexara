@@ -3839,30 +3839,46 @@ type UpdateACMEAccountParams struct {
 	Contact string `json:"contact,omitempty"`
 }
 
-// ACMEPlugin represents an ACME plugin from GET /cluster/acme/plugins.
+// ACMEPlugin represents an ACME plugin from GET /cluster/acme/plugins (pve-manager
+// API2/ACMEPlugin.pm index: each section of plugins.cfg, with its id as plugin).
+//
+// It has no digest. Proxmox sends one with each plugin, the checksum of
+// plugins.cfg, the file that holds every plugin's DNS API credentials (data,
+// which the list blanks), and a read that masks a secret does not hand out the
+// checksum of the file holding it. ValidationDelay is a pointer because 0 is a
+// delay and absent is Proxmox's 30 seconds.
 type ACMEPlugin struct {
-	Plugin string `json:"plugin"`
-	Type   string `json:"type"`
-	API    string `json:"api,omitempty"`
-	Data   string `json:"data,omitempty"`
-	Digest string `json:"digest,omitempty"`
+	Plugin          string   `json:"plugin"`
+	Type            string   `json:"type"`
+	API             string   `json:"api,omitempty"`
+	Data            string   `json:"data,omitempty"`
+	ValidationDelay *FlexInt `json:"validation-delay,omitempty"`
+	Disable         FlexBool `json:"disable,omitempty"`
+	Nodes           string   `json:"nodes,omitempty"`
 }
 
 // CreateACMEPluginParams holds parameters for POST /cluster/acme/plugins.
+// Disable is sent as 1 or 0 when set; Nodes is a pve-node-list.
 type CreateACMEPluginParams struct {
 	ID              string `json:"id"`
 	Type            string `json:"type"`
 	API             string `json:"api,omitempty"`
 	Data            string `json:"data,omitempty"`
 	ValidationDelay *int   `json:"validation-delay,omitempty"`
+	Disable         *bool  `json:"disable,omitempty"`
+	Nodes           string `json:"nodes,omitempty"`
 }
 
 // UpdateACMEPluginParams holds parameters for PUT /cluster/acme/plugins/{id}.
+// Delete names the options to clear, among DeletableACMEPluginKeys.
 type UpdateACMEPluginParams struct {
-	API             string `json:"api,omitempty"`
-	Data            string `json:"data,omitempty"`
-	ValidationDelay *int   `json:"validation-delay,omitempty"`
-	Digest          string `json:"digest,omitempty"`
+	API             string   `json:"api,omitempty"`
+	Data            string   `json:"data,omitempty"`
+	ValidationDelay *int     `json:"validation-delay,omitempty"`
+	Disable         *bool    `json:"disable,omitempty"`
+	Nodes           string   `json:"nodes,omitempty"`
+	Delete          []string `json:"delete,omitempty"`
+	Digest          string   `json:"digest,omitempty"`
 }
 
 // ACMEDirectory represents a directory from GET /cluster/acme/directories.

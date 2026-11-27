@@ -68,6 +68,9 @@ var bodyNodeExempt = map[string]string{
 	"PUT " + clusterScope + "/sdn/controllers/:controller nodes":       "as POST …/sdn/controllers",
 	"POST " + clusterScope + "/vm-import-sources/esxi nodes": "the storage definition's nodes restriction " +
 		"(a pve-node-list in storage.cfg), read by each node about itself; nothing dials it",
+	"POST " + clusterScope + "/acme/plugins nodes": "a pve-node-list stored with the plugin in plugins.cfg " +
+		"(pve-manager API2/ACMEPlugin.pm add_plugin); nothing dials it",
+	"PUT " + clusterScope + "/acme/plugins/:plugin_id nodes": "as POST …/acme/plugins",
 }
 
 // isBodyNodeSpelling reports whether a body parameter's NAME reads as a node, derived

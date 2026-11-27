@@ -273,7 +273,8 @@ function PluginsTab({ clusterId }: { clusterId: string }) {
                 <TableHead>Plugin</TableHead>
                 <TableHead>Type</TableHead>
                 <TableHead>API</TableHead>
-                <TableHead>Data</TableHead>
+                <TableHead>Validation delay</TableHead>
+                <TableHead>Nodes</TableHead>
                 {canManage("certificate") && (
                   <TableHead className="w-0">
                     <span className="sr-only">Actions</span>
@@ -286,6 +287,11 @@ function PluginsTab({ clusterId }: { clusterId: string }) {
                 <TableRow key={p.plugin}>
                   <TableCell className="font-medium">
                     {p.plugin}
+                    {p.disable === true && (
+                      <Badge variant="outline" className="ml-2">
+                        Disabled
+                      </Badge>
+                    )}
                     <ClusterHistoryButton
                       history={clusterHistories.acmePlugin(clusterId, p.plugin)}
                       title={p.plugin}
@@ -293,11 +299,14 @@ function PluginsTab({ clusterId }: { clusterId: string }) {
                   </TableCell>
                   <TableCell>{p.type}</TableCell>
                   <TableCell>{p.api ?? "—"}</TableCell>
-                  <TableCell
-                    className="max-w-[240px] truncate font-mono text-[12.5px] text-muted-foreground"
-                    title={p.data ?? ""}
-                  >
-                    {p.data ?? "—"}
+                  {/* Proxmox's own default when none is stored (ACMEPluginEdit.js). */}
+                  <TableCell className="whitespace-nowrap">
+                    {p["validation-delay"] === undefined
+                      ? "Default (30 s)"
+                      : `${String(p["validation-delay"])} s`}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {p.nodes || "—"}
                   </TableCell>
                   {canManage("certificate") && (
                     <TableCell className="py-1 text-right">
@@ -1211,7 +1220,9 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                   )}
                 </div>
                 <DefGrid className="mt-2.5 grid-cols-[repeat(auto-fit,minmax(min(11rem,100%),1fr))] [&_dd]:[overflow-wrap:anywhere]">
-                  <DetailField label="Subject">{cert.subject ?? "—"}</DetailField>
+                  <DetailField label="Subject">
+                    {cert.subject ?? "—"}
+                  </DetailField>
                   <DetailField label="Issuer">{cert.issuer ?? "—"}</DetailField>
                   <DetailField label="Names (SANs)">
                     {cert.san ?? "—"}
@@ -1592,7 +1603,9 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
               : ` This cluster has no ACME account ${p.missingAccount}, which ${p.node} orders with, so Proxmox would fail the order.`
           }`
         }
-        confirmLabel={(p) => (p.kind === "order" ? "Order certificate" : "Renew")}
+        confirmLabel={(p) =>
+          p.kind === "order" ? "Order certificate" : "Renew"
+        }
       />
     </div>
   );

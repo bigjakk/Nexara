@@ -298,7 +298,9 @@ func (h *ACMEHandler) ListPlugins(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 	// The dns-01 plugin "data" field holds the DNS provider's API credentials.
-	// Never return it on a view-gated read; expose only whether it's configured.
+	// Never return it on a view-gated read. The digest Proxmox sends with each
+	// plugin, the checksum of the file holding them, is not decoded at all
+	// (proxmox.ACMEPlugin).
 	for i := range plugins {
 		plugins[i].Data = ""
 	}
@@ -321,6 +323,8 @@ func (h *ACMEHandler) CreatePlugin(c fiber.Ctx, p *apischema.Params) error {
 		Data: p.String("data"),
 		// Tri-state: omitted leaves Proxmox's own validation delay in force.
 		ValidationDelay: optIntPtr(p.OptInt("validation-delay")),
+		Disable:         optBoolPtr(p.OptBool("disable")),
+		Nodes:           p.String("nodes"),
 	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -346,6 +350,9 @@ func (h *ACMEHandler) UpdatePlugin(c fiber.Ctx, p *apischema.Params) error {
 		API:             p.String("api"),
 		Data:            p.String("data"),
 		ValidationDelay: optIntPtr(p.OptInt("validation-delay")),
+		Disable:         optBoolPtr(p.OptBool("disable")),
+		Nodes:           p.String("nodes"),
+		Delete:          p.Strings("delete"),
 		Digest:          p.String("digest"),
 	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -433,16 +440,33 @@ func (h *ACMEHandler) ListDirectories(c fiber.Ctx, p *apischema.Params) error {
 }
 
 // GetTOS handles GET /clusters/:cluster_id/acme/tos.
+//
+// Another directory than Proxmox's default needs manage:certificate as well, read
+// before anything is sent: it is a URL the node fetches under Nexara's token, and
+// view:certificate is held by every built-in Viewer, so it would hand them a blind
+// GET to any http(s) address the node reaches, Proxmox's relayed error telling
+// whether it answered.
 func (h *ACMEHandler) GetTOS(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
 		return err
 	}
+	directory := p.String("directory")
+	if directory != "" {
+		canWrite, err := hasClusterPerm(c, "manage", "certificate", clusterID)
+		if err != nil {
+			return err
+		}
+		if !canWrite {
+			return fiber.NewError(fiber.StatusForbidden,
+				"Reading the terms of another ACME directory than the default needs manage:certificate.")
+		}
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	tos, err := pxClient.GetACMETOS(c.Context())
+	tos, err := pxClient.GetACMETOS(c.Context(), directory)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/url"
+	"strings"
 )
 
 func (c *Client) GetACMEAccounts(ctx context.Context) ([]ACMEAccount, error) {
@@ -87,6 +88,12 @@ func (c *Client) CreateACMEPlugin(ctx context.Context, params CreateACMEPluginPa
 	if params.ValidationDelay != nil {
 		form.Set("validation-delay", fmt.Sprintf("%d", *params.ValidationDelay))
 	}
+	if params.Disable != nil {
+		form.Set("disable", boolToPVE(*params.Disable))
+	}
+	if params.Nodes != "" {
+		form.Set("nodes", params.Nodes)
+	}
 	if err := c.doPost(ctx, "/cluster/acme/plugins", form, nil); err != nil {
 		return fmt.Errorf("create ACME plugin %s: %w", params.ID, err)
 	}
@@ -111,6 +118,15 @@ func (c *Client) UpdateACMEPlugin(ctx context.Context, id string, params UpdateA
 	if params.ValidationDelay != nil {
 		form.Set("validation-delay", fmt.Sprintf("%d", *params.ValidationDelay))
 	}
+	if params.Disable != nil {
+		form.Set("disable", boolToPVE(*params.Disable))
+	}
+	if params.Nodes != "" {
+		form.Set("nodes", params.Nodes)
+	}
+	if len(params.Delete) > 0 {
+		form.Set("delete", strings.Join(params.Delete, ","))
+	}
 	if params.Digest != "" {
 		form.Set("digest", params.Digest)
 	}
@@ -134,9 +150,22 @@ func (c *Client) GetACMEDirectories(ctx context.Context) ([]ACMEDirectory, error
 	}
 	return dirs, nil
 }
-func (c *Client) GetACMETOS(ctx context.Context) (string, error) {
+
+// DeletableACMEPluginKeys are the options a plugin update may clear: the optional
+// keys of Proxmox's plugin schema (pve-manager API2/ACMEPlugin.pm update_plugin
+// refuses another as "no such option", a required one as "unable to delete").
+// Proxmox clears them before it sets the rest.
+var DeletableACMEPluginKeys = []string{"api", "data", "disable", "nodes", "validation-delay"}
+
+// GetACMETOS returns the terms-of-service URL of directory, or of Proxmox's
+// default directory (Let's Encrypt) when directory is empty.
+func (c *Client) GetACMETOS(ctx context.Context, directory string) (string, error) {
+	path := "/cluster/acme/tos"
+	if directory != "" {
+		path += "?" + url.Values{"directory": {directory}}.Encode()
+	}
 	var tos string
-	if err := c.do(ctx, "/cluster/acme/tos", &tos); err != nil {
+	if err := c.do(ctx, path, &tos); err != nil {
 		return "", fmt.Errorf("get ACME TOS: %w", err)
 	}
 	return tos, nil
