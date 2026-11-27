@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Cpu,
   Loader2,
   Plus,
   Trash2,
@@ -18,6 +19,12 @@ import {
   Unplug,
 } from "lucide-react";
 import { formatBytes } from "@/lib/format";
+import {
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  nodePVEVersion,
+  PVE_NODE_FEATURES,
+} from "@/lib/pve-version";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -143,6 +150,13 @@ function num(val: unknown): number {
   if (val == null) return 0;
   const n = Number(val);
   return Number.isNaN(n) ? 0 : n;
+}
+
+/** The stored console, a Proxmox boolean, as "1" or "0"; "" when unset. */
+function storedConsole(config: VMConfig): string {
+  const val = config["console"];
+  if (val == null) return "";
+  return num(val) === 1 ? "1" : "0";
 }
 
 // The config once a write of `fields` has succeeded, close enough to stand in
@@ -1065,17 +1079,21 @@ const MP_KEY_RE = /^mp(\d+)$/;
 // Volumes still owned by the container but not mounted anywhere — what a
 // move-volume without "delete source" leaves behind.
 const UNUSED_KEY_RE = /^unused(\d+)$/;
+// Host devices passed through (pve-container's devN), which only root@pam may
+// set: shown, never sent.
+const DEV_KEY_RE = /^dev(\d+)$/;
 
 // The fields a Save deletes when they are cleared. pve-container refuses an
-// empty value for most (a type or format check: integer, number, dns-name,
-// pve-startup-order), and the whole write with it; features, nameserver,
-// searchdomain and tags it takes empty (verify_nameserver_list,
-// verify_searchdomain_list and get_unique_tags join an empty list to ""),
-// but stores as sent and reads back as " ". Absent, each reads as unset
-// (src/PVE/LXC.pm, src/PVE/LXC/Config.pm): all of the host's cores, no CPU
-// limit, the cgroup's default CPU weight, no swap (`$conf->{swap} // 0`;
-// deleting it hotplugs 0), the hostname CT<vmid>, no startup order, no
-// features, the host's DNS settings, no tags. Memory is not one:
+// empty value for most (a type or format check: integer, number, boolean,
+// enum, dns-name, pve-startup-order, entrypoint's pattern), and the whole
+// write with it; features, nameserver, searchdomain and tags it takes empty
+// (verify_nameserver_list, verify_searchdomain_list and get_unique_tags join
+// an empty list to ""), but stores as sent and reads back as " ". Absent, each
+// reads as unset (src/PVE/LXC.pm, src/PVE/LXC/Config.pm): all of the host's
+// cores, no CPU limit, the cgroup's default CPU weight, no swap
+// (`$conf->{swap} // 0`; deleting it hotplugs 0), the hostname CT<vmid>, no
+// startup order, no features, the host's DNS settings, no tags, /dev/console
+// attached, 2 TTYs, console mode tty, /sbin/init as init. Memory is not one:
 // update_pct_config refuses to delete it, so a Save waits until it has a value.
 const DELETED_WHEN_CLEARED = new Set([
   "cores",
@@ -1088,9 +1106,65 @@ const DELETED_WHEN_CLEARED = new Set([
   "startup",
   "features",
   "tags",
+  "console",
+  "tty",
+  "cmode",
+  "entrypoint",
 ]);
 
+/**
+ * Whether to offer a container's entrypoint, as Proxmox's Options do from
+ * pve-manager 9.0.16 on the node (PVE_NODE_FEATURES.CT_ENTRYPOINT_ENV): when
+ * the node has it, when its version is not known, or when the key is stored.
+ */
+function offersOnNode(nodePveVersion: string, stored: boolean): boolean {
+  const version = nodePVEVersion(nodePveVersion);
+  return (
+    stored ||
+    !isPVEVersionKnown(version) ||
+    isPVEAtLeast(version, PVE_NODE_FEATURES.CT_ENTRYPOINT_ENV)
+  );
+}
+
+/** A setting Proxmox's Options show without an editor: read, never sent. */
+function ReadOnlyField({
+  label,
+  value,
+  rootOnly = false,
+  className,
+}: {
+  label: string;
+  value: string;
+  /** Hookscript and devN: check_ct_modify_config_perm refuses a token. */
+  rootOnly?: boolean;
+  className?: string;
+}) {
+  const { t } = useTranslation("vms");
+  return (
+    <Field
+      label={label}
+      className={className ?? ""}
+      note={
+        rootOnly && (
+          <p className="mt-1 text-[12.5px] text-muted-foreground">
+            {t("containerResourcesPanel.onlyRootPamCanChangeIt")}
+          </p>
+        )
+      }
+    >
+      <Input readOnly value={value} className={fieldInputClass} />
+    </Field>
+  );
+}
+
+// Proxmox's Console mode, whose Default deletes the key (lxc/Options.js).
 const consoleModes = [
+  {
+    value: "",
+    get label() {
+      return i18n.t("vms:containerResourcesPanel.consoleModeDefault");
+    },
+  },
   {
     value: "tty",
     get label() {
@@ -1248,7 +1322,12 @@ function ContainerResourcesPanelBody({
   const [searchdomain, setSearchdomain] = useState("");
   const [onboot, setOnboot] = useState(false);
   const [protection, setProtection] = useState(false);
-  const [cmode, setCmode] = useState("tty");
+  // Unset, as Proxmox runs them: /dev/console attached, and ("") 2 TTYs, tty
+  // mode and /sbin/init.
+  const [consoleOn, setConsoleOn] = useState(true);
+  const [tty, setTty] = useState("");
+  const [cmode, setCmode] = useState("");
+  const [entrypoint, setEntrypoint] = useState("");
   const [startup, setStartup] = useState<ParsedStartup>({
     order: "",
     up: "",
@@ -1384,7 +1463,10 @@ function ContainerResourcesPanelBody({
     setSearchdomain(str(config["searchdomain"]));
     setOnboot(num(config["onboot"]) === 1);
     setProtection(num(config["protection"]) === 1);
-    setCmode(str(config["cmode"]) || "tty");
+    setConsoleOn(storedConsole(config) !== "0");
+    setTty(str(config["tty"]));
+    setCmode(str(config["cmode"]));
+    setEntrypoint(str(config["entrypoint"]));
     setStartup(parseStartup(str(config["startup"])));
     setFeatures(parseFeatures(str(config["features"])));
     setDescription(str(config["description"]));
@@ -1423,7 +1505,10 @@ function ContainerResourcesPanelBody({
     orig["searchdomain"] = str(config["searchdomain"]);
     orig["onboot"] = num(config["onboot"]) === 1 ? "1" : "0";
     orig["protection"] = num(config["protection"]) === 1 ? "1" : "0";
-    orig["cmode"] = str(config["cmode"]) || "tty";
+    orig["console"] = storedConsole(config);
+    orig["tty"] = str(config["tty"]);
+    orig["cmode"] = str(config["cmode"]);
+    orig["entrypoint"] = str(config["entrypoint"]);
     orig["startup"] = str(config["startup"]);
     orig["features"] = str(config["features"]);
     orig["description"] = str(config["description"]);
@@ -1473,7 +1558,17 @@ function ContainerResourcesPanelBody({
     f["searchdomain"] = searchdomain;
     f["onboot"] = onboot ? "1" : "0";
     f["protection"] = protection ? "1" : "0";
+    // As Proxmox's checkbox sends it (deleteDefaultValue): unticked writes 0,
+    // and ticked deletes a stored 0 and leaves any other value as it is.
+    const storedConsoleValue = origFields["console"] ?? "";
+    f["console"] = consoleOn
+      ? storedConsoleValue === "0"
+        ? ""
+        : storedConsoleValue
+      : "0";
+    f["tty"] = tty;
     f["cmode"] = cmode;
+    f["entrypoint"] = entrypoint;
     // Rebuilt on the value it was read from, as features is: a bare order
     // stays, and an untouched startup is the stored string.
     f["startup"] = buildStartup(startup, origFields["startup"] ?? "");
@@ -1518,7 +1613,10 @@ function ContainerResourcesPanelBody({
     searchdomain,
     onboot,
     protection,
+    consoleOn,
+    tty,
     cmode,
+    entrypoint,
     startup,
     features,
     origFields,
@@ -1608,6 +1706,15 @@ function ContainerResourcesPanelBody({
       }
     }
     return vols.sort((a, b) => a.key.localeCompare(b.key));
+  }, [config]);
+
+  // Devices passed through, in Proxmox's order (Resources.js forEachLxcDev).
+  const devices = useMemo(() => {
+    if (!config) return [];
+    return Object.keys(config)
+      .filter((key) => DEV_KEY_RE.test(key))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .map((key) => ({ key, value: str(config[key]) }));
   }, [config]);
 
   // Find next available NIC index
@@ -1843,6 +1950,22 @@ function ContainerResourcesPanelBody({
   const volumesLocked = num(config["protection"]) === 1;
   const nodeVersion =
     nodes?.find((n) => n.name === nodeName)?.pve_version ?? "";
+  const entrypointOffered = offersOnNode(
+    nodeVersion,
+    config["entrypoint"] !== undefined,
+  );
+  // Whether the Save changes `key`. On a running container Proxmox applies
+  // none of the console and init keys before its next start: they are not
+  // hot-pluggable (vmconfig_hotplug_pending) and stay pending.
+  const saveTouches = (key: string) =>
+    key in changedFields ||
+    (changedFields["delete"] ?? "").split(",").includes(key);
+  const appliesAtNextStart = (keys: readonly string[]) =>
+    isRunning && keys.some(saveTouches) ? (
+      <p className="text-[12.5px] text-muted-foreground">
+        {t("containerResourcesPanel.appliesAtNextStart")}
+      </p>
+    ) : null;
   // parse_id_maps (src/PVE/LXC.pm): a container has an ID map when it is
   // unprivileged or has lxc.idmap lines; without one, Proxmox ignores a mount
   // point's idmap with a warning.
@@ -2607,6 +2730,35 @@ function ContainerResourcesPanelBody({
                 ))}
             </DeviceList>
           </Panel>
+
+          {/* Resources.js's Device rows: only root@pam may set or edit one
+              (check_ct_modify_config_perm), so they are shown, never sent. */}
+          {devices.length > 0 && (
+            <Panel
+              flush
+              title={t("containerResourcesPanel.devices")}
+              aside={plural(devices.length, "device")}
+            >
+              <DeviceList>
+                {devices.map(({ key, value }) => (
+                  <DeviceRow
+                    key={key}
+                    name={key}
+                    icon={Cpu}
+                    title={t("containerResourcesPanel.device")}
+                    summary={
+                      <>
+                        <span className="break-all font-mono">{value}</span>
+                        <span>
+                          {t("containerResourcesPanel.onlyRootPamCanChangeIt")}
+                        </span>
+                      </>
+                    }
+                  />
+                ))}
+              </DeviceList>
+            </Panel>
+          )}
         </div>
 
         <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-4">
@@ -2626,6 +2778,49 @@ function ContainerResourcesPanelBody({
                       className={fieldInputClass}
                     />
                   </Field>
+                  {/* Set when the container is created; Proxmox's Options
+                      show them with no editor. */}
+                  <ReadOnlyField
+                    label={t("containerResourcesPanel.osType")}
+                    value={
+                      str(config["ostype"]) ||
+                      t("containerResourcesPanel.unknownValue")
+                    }
+                  />
+                  <ReadOnlyField
+                    label={t("containerResourcesPanel.architecture")}
+                    value={
+                      str(config["arch"]) ||
+                      t("containerResourcesPanel.unknownValue")
+                    }
+                  />
+                </FieldGrid>
+              </Group>
+
+              <Group title={t("containerResourcesPanel.consoleGroup")}>
+                <Checks>
+                  <Check
+                    label="/dev/console"
+                    checked={consoleOn}
+                    onCheckedChange={(v) => {
+                      setConsoleOn(v === true);
+                    }}
+                  />
+                </Checks>
+                <FieldGrid>
+                  <Field label={t("containerResourcesPanel.ttyCount")}>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={6}
+                      value={tty}
+                      onChange={(e) => {
+                        setTty(e.target.value);
+                      }}
+                      placeholder={t("containerResourcesPanel.ttyDefault")}
+                      className={fieldInputClass}
+                    />
+                  </Field>
                   <Field label={t("containerResourcesPanel.consoleMode")}>
                     <select
                       className={fieldSelectClass}
@@ -2642,6 +2837,7 @@ function ContainerResourcesPanelBody({
                     </select>
                   </Field>
                 </FieldGrid>
+                {appliesAtNextStart(["console", "tty", "cmode"])}
               </Group>
 
               <Group
@@ -2703,6 +2899,14 @@ function ContainerResourcesPanelBody({
                       className={fieldInputClass}
                     />
                   </Field>
+                  {str(config["hookscript"]) !== "" && (
+                    <ReadOnlyField
+                      label={t("containerResourcesPanel.hookscript")}
+                      value={str(config["hookscript"])}
+                      rootOnly
+                      className="col-span-full"
+                    />
+                  )}
                 </FieldGrid>
               </Group>
 
@@ -2730,6 +2934,34 @@ function ContainerResourcesPanelBody({
                   </Field>
                 </FieldGrid>
               </Group>
+
+              {entrypointOffered && (
+                <Group title={t("containerResourcesPanel.initProcess")}>
+                  <FieldGrid>
+                    <Field
+                      label={t("containerResourcesPanel.entrypoint")}
+                      className="col-span-full"
+                      note={
+                        saveTouches("entrypoint") && (
+                          <p className="mt-1 text-[12.5px] text-amber-700 dark:text-amber-400">
+                            {t("containerResourcesPanel.entrypointWarning")}
+                          </p>
+                        )
+                      }
+                    >
+                      <Input
+                        value={entrypoint}
+                        onChange={(e) => {
+                          setEntrypoint(e.target.value);
+                        }}
+                        placeholder="/sbin/init"
+                        className={fieldInputClass}
+                      />
+                    </Field>
+                  </FieldGrid>
+                  {appliesAtNextStart(["entrypoint"])}
+                </Group>
+              )}
             </GroupList>
           </Panel>
 

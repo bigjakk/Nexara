@@ -22,6 +22,8 @@ interface PanelState {
     isError: boolean;
     error: Error | null;
   };
+  /** What useClusterNodes answers. */
+  nodes: { name: string; pve_version: string }[];
 }
 
 const state = vi.hoisted<PanelState>(() => ({
@@ -30,6 +32,7 @@ const state = vi.hoisted<PanelState>(() => ({
   saveError: null,
   storage: [],
   interfaces: { data: undefined, isError: false, error: null },
+  nodes: [],
 }));
 
 vi.mock("../api/vm-queries", async (importOriginal) => {
@@ -71,7 +74,7 @@ vi.mock("@/features/clusters/api/cluster-queries", async (importOriginal) => {
   return {
     ...actual,
     useNodeBridges: () => ({ data: [] }),
-    useClusterNodes: () => ({ data: [] }),
+    useClusterNodes: () => ({ data: state.nodes }),
   };
 });
 
@@ -96,6 +99,7 @@ beforeEach(() => {
   state.saveError = null;
   state.storage = [];
   state.interfaces = { data: undefined, isError: false, error: null };
+  state.nodes = [];
 });
 
 // A Viewer got every field, Add network interface, Resize and Save, each
@@ -699,5 +703,98 @@ describe("ContainerResourcesPanel change tracking", () => {
     }
     await user.click(screen.getByRole("button", { name: /save/i }));
     expect(state.saved?.["fields"]).toEqual(want);
+  });
+});
+
+describe("ContainerResourcesPanel options", () => {
+  type User = ReturnType<typeof userEvent.setup>;
+
+  beforeEach(() => {
+    state.saved = undefined;
+    state.config = {
+      hostname: "linux01",
+      memory: 1024,
+      rootfs: "store01:vm-9991-disk-0,size=8G",
+    };
+  });
+
+  // As Proxmox's Options editors send them (lxc/Options.js): /dev/console
+  // unticked writes 0, and an emptied TTY count, Console mode at Default or an
+  // emptied entrypoint deletes the key, which pve-container refuses empty.
+  it.each([
+    [
+      "writes 0 for /dev/console unticked",
+      {},
+      async (user: User) => {
+        await user.click(
+          screen.getByRole("checkbox", { name: "/dev/console" }),
+        );
+      },
+      { console: "0" },
+    ],
+    [
+      "deletes a TTY count emptied",
+      { tty: 4 },
+      async (user: User) => {
+        await user.clear(screen.getByRole("spinbutton", { name: "TTY count" }));
+      },
+      { delete: "tty" },
+    ],
+    [
+      "deletes Console mode set to Default",
+      { cmode: "shell" },
+      async (user: User) => {
+        await user.selectOptions(
+          screen.getByRole("combobox", { name: "Console mode" }),
+          "Default (tty)",
+        );
+      },
+      { delete: "cmode" },
+    ],
+    [
+      "deletes an entrypoint emptied",
+      { entrypoint: "/usr/local/bin/app01" },
+      async (user: User) => {
+        await user.clear(screen.getByRole("textbox", { name: "Entrypoint" }));
+      },
+      { delete: "entrypoint" },
+    ],
+  ])("%s", async (_name, stored, change, want) => {
+    state.config = { ...state.config, ...stored };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await change(user);
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual(want);
+  });
+
+  // Shown with no editor, as Proxmox's Options and Resources show them: only
+  // root@pam may set a hookscript or a device; the entrypoint needs pve-manager
+  // 9.0.16 on the node.
+  it("shows the OS, architecture, hookscript and devices read-only, and no entrypoint on an older node", () => {
+    state.nodes = [
+      { name: "pve-01", pve_version: "pve-manager/9.0.15/0123abcd" },
+    ];
+    state.config = {
+      ...state.config,
+      ostype: "debian",
+      arch: "amd64",
+      hookscript: "local:snippets/hookscript.pl",
+      dev0: "/dev/ttyUSB0,mode=0660",
+    };
+    renderWithProviders(
+      <ContainerResourcesPanel {...defaultProps} nodeName="pve-01" />,
+    );
+    for (const [name, value] of [
+      ["OS type", "debian"],
+      ["Architecture", "amd64"],
+      ["Hookscript", "local:snippets/hookscript.pl"],
+    ] as const) {
+      expect(screen.getByRole("textbox", { name })).toHaveValue(value);
+    }
+    expect(
+      within(deviceRow("dev0")).getByText("/dev/ttyUSB0,mode=0660"),
+    ).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Entrypoint" })).toBeNull();
   });
 });
