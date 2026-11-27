@@ -2081,17 +2081,25 @@ type MappingCheck struct {
 // domain:bus:slot.function, and Vendor, Device and the subsystem ids are the
 // sysfs files as read, "0x"-prefixed. IOMMUGroup is -1 when the device is in
 // no IOMMU group. MDev is set when the device can provide mediated devices.
+// The subsystem names come from pci.ids, like the vendor and device names.
+// PhysFn is an SR-IOV virtual function's physical function, and VirtFns a
+// physical function's virtual functions by their sysfs link name
+// ({"virtfn0": "0000:01:10.0"}); both from pve-common 9.1.12.
 type NodePCIDevice struct {
-	ID              string   `json:"id"`
-	Class           string   `json:"class"`
-	DeviceName      string   `json:"device_name"`
-	VendorName      string   `json:"vendor_name"`
-	Device          string   `json:"device"`
-	Vendor          string   `json:"vendor"`
-	IOMMUGroup      int      `json:"iommugroup"`
-	SubsystemDevice string   `json:"subsystem_device,omitempty"`
-	SubsystemVendor string   `json:"subsystem_vendor,omitempty"`
-	MDev            FlexBool `json:"mdev,omitempty"`
+	ID                  string            `json:"id"`
+	Class               string            `json:"class"`
+	DeviceName          string            `json:"device_name"`
+	VendorName          string            `json:"vendor_name"`
+	Device              string            `json:"device"`
+	Vendor              string            `json:"vendor"`
+	IOMMUGroup          int               `json:"iommugroup"`
+	SubsystemDevice     string            `json:"subsystem_device,omitempty"`
+	SubsystemVendor     string            `json:"subsystem_vendor,omitempty"`
+	SubsystemDeviceName string            `json:"subsystem_device_name,omitempty"`
+	SubsystemVendorName string            `json:"subsystem_vendor_name,omitempty"`
+	MDev                FlexBool          `json:"mdev,omitempty"`
+	PhysFn              string            `json:"physfn,omitempty"`
+	VirtFns             map[string]string `json:"virtfns,omitempty"`
 }
 
 // VMConfig represents the full configuration of a QEMU VM from GET /nodes/{node}/qemu/{vmid}/config.

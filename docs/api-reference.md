@@ -1085,7 +1085,7 @@ leaves provenance intact.
 | GET | `/clusters/:id/nodes` | List nodes in a cluster |
 | GET | `/clusters/:id/nodes/:node/bridges` | List network bridges |
 | GET | `/clusters/:id/nodes/:node/hardware/usb` | List USB devices |
-| GET | `/clusters/:id/nodes/:node/hardware/pci` | List PCI devices |
+| GET | `/clusters/:id/nodes/:node/hardware/pci` | List PCI devices, read live as Proxmox lists them: with the vendor, device and subsystem names from pci.ids (`subsystem_vendor_name`, `subsystem_device_name`) and, for SR-IOV (pve-common 9.1.12), a virtual function's `physfn` and a physical function's `virtfns` (`{"virtfn0": "0000:01:10.0", …}`) |
 | GET | `/clusters/:id/nodes/:node/hardware/pci/:pci/mdev` | The mediated device types a PCI device offers, by its address (`0000:01:00.0`, colons percent-encoded or not) or by the id of the PCI mapping that passes it through, as Proxmox lists them for its PCI dialog's MDev Type: `type`, `available` (instances still free), `description` and, where the driver gives one, `name`. Proxmox wants `Sys.Audit` on `/` from the cluster's token for an address, or `Mapping.Use` on the mapping |
 | GET | `/clusters/:id/nodes/:node/usb-mappings` | List the cluster's USB resource mappings, each checked against this node |
 | GET | `/clusters/:id/nodes/:node/pci-mappings` | List the cluster's PCI resource mappings, each checked against this node |

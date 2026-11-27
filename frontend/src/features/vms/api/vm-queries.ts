@@ -1282,7 +1282,13 @@ export interface NodePCIDevice {
   iommugroup: number;
   subsystem_device?: string;
   subsystem_vendor?: string;
+  subsystem_device_name?: string;
+  subsystem_vendor_name?: string;
   mdev?: boolean;
+  /** An SR-IOV virtual function's physical function (pve-common 9.1.12). */
+  physfn?: string;
+  /** A physical function's virtual functions, by sysfs link name (virtfn0 …). */
+  virtfns?: Record<string, string>;
 }
 
 export function useNodeUSBDevices(clusterId: string, nodeName: string) {
