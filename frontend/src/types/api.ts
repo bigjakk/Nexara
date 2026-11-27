@@ -759,6 +759,8 @@ export interface ClusterResponse {
   is_active: boolean;
   status: "online" | "degraded" | "offline" | "inactive" | "unknown";
   pve_version: string;
+  /** Proxmox VE 9.3's random cluster ID, "" until reported. Shown, not an identity. */
+  pve_cluster_id?: string;
   created_at: string;
   updated_at: string;
   /**
@@ -873,6 +875,13 @@ export interface VMResponse {
   pool: string;
   ostype: string;
   config_ostype: string;
+  /**
+   * Proxmox VE 9.3's guest identity: the uid Proxmox keeps across restores
+   * and migrations, and when the guest got it in this cluster (ms since the
+   * epoch); "" and 0 until reported.
+   */
+  uid?: string;
+  rtime?: number;
   last_seen_at: string;
   created_at: string;
   updated_at: string;

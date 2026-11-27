@@ -309,6 +309,14 @@ export function ClusterDetailPage() {
                       {cluster.api_url}
                     </span>
                   </Fact>
+                  {/* Proxmox VE 9.3's random ID of the cluster, as its Health view shows it. */}
+                  {(cluster.pve_cluster_id ?? "") !== "" && (
+                    <Fact label="Cluster ID">
+                      <span className="select-all font-mono text-[12.5px]">
+                        {cluster.pve_cluster_id}
+                      </span>
+                    </Fact>
+                  )}
                 </>
               }
               actions={

@@ -5,6 +5,7 @@ import { Route, Routes } from "react-router-dom";
 import { renderWithProviders } from "@/test/test-utils";
 import { useAuthStore } from "@/stores/auth-store";
 import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
+import { formatExactDateTime } from "@/lib/format";
 import { VMDetailPage } from "./VMDetailPage";
 import type { VMResponse } from "@/types/api";
 
@@ -312,6 +313,21 @@ describe("VMDetailPage", () => {
     expect(screen.getByRole("link", { name: "cluster01" })).toHaveAttribute(
       "href",
       "/clusters/cluster-1",
+    );
+  });
+
+  // Proxmox VE 9.3's guest identity, with when the guest was registered in this
+  // cluster on hover; nothing for a guest without one.
+  it.each([
+    { uid: "abcdefghij234567klmn", rtime: 1764200000000, shown: true },
+    { uid: "", rtime: 0, shown: false },
+  ])("shows the guest's Unique ID ($uid): $shown", ({ uid, rtime, shown }) => {
+    renderPage("vm", { uid, rtime });
+    expect(screen.queryByText("Unique ID") !== null).toBe(shown);
+    expect(screen.queryByText("abcdefghij234567klmn")?.title).toBe(
+      shown
+        ? `Registered in this cluster ${formatExactDateTime(rtime)}`
+        : undefined,
     );
   });
 

@@ -156,6 +156,29 @@ describe("ClusterDetailPage", () => {
     expect(screen.getByRole("tab", { name: "Configure" })).toBeInTheDocument();
   });
 
+  // Proxmox VE 9.3's cluster ID, as its Health view shows it; none until reported.
+  it.each([
+    { reported: "abcdefghij234567klmn", shown: true },
+    { reported: "", shown: false },
+  ])(
+    "shows a reported cluster ID ($reported): $shown",
+    ({ reported, shown }) => {
+      mockUseCluster.mockReturnValue({
+        data: makeCluster({ id: "test-cluster-id", pve_cluster_id: reported }),
+        isLoading: false,
+        error: null,
+      });
+      mockUseClusterNodes.mockReturnValue({
+        data: [],
+        isLoading: false,
+        error: null,
+      });
+      renderWithProviders(<ClusterDetailPage />);
+      expect(screen.queryByText("Cluster ID") !== null).toBe(shown);
+      expect(screen.queryByText("abcdefghij234567klmn") !== null).toBe(shown);
+    },
+  );
+
   // The search bar's shortcuts, the DRS card and older bookmarks link to a
   // setting by the ?tab= it had as a tab of its own.
   it("opens Configure on the setting a ?tab= link names", () => {

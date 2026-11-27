@@ -84,7 +84,12 @@ import type { ResourceKind } from "../types/vm";
 import type { ResourceStatus } from "@/features/inventory/types/inventory";
 import type { TimeRange } from "@/types/api";
 import type { VmLiveMetric } from "@/types/ws";
-import { formatBytes, formatBytesPerSecond, formatPercent } from "@/lib/format";
+import {
+  formatBytes,
+  formatBytesPerSecond,
+  formatExactDateTime,
+  formatPercent,
+} from "@/lib/format";
 import { DATA_COLOR } from "@/lib/chart-colors";
 
 export function VMDetailPage() {
@@ -346,6 +351,21 @@ export function VMDetailPage() {
             {vm.ha_state !== "" && <Fact label="HA">{vm.ha_state}</Fact>}
             <PoolFact clusterId={clusterId} vmId={vmId} currentPool={vm.pool} />
             {vm.tags.trim() !== "" && <Fact label="Tags">{vm.tags}</Fact>}
+            {/* Proxmox VE 9.3's guest identity, kept across restores and migrations. */}
+            {(vm.uid ?? "") !== "" && (
+              <Fact label="Unique ID">
+                <span
+                  className="select-all font-mono text-[12.5px]"
+                  title={
+                    (vm.rtime ?? 0) > 0
+                      ? `Registered in this cluster ${formatExactDateTime(vm.rtime)}`
+                      : undefined
+                  }
+                >
+                  {vm.uid}
+                </span>
+              </Fact>
+            )}
           </>
         }
         actions={
