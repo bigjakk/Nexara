@@ -1743,9 +1743,9 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/clusters/:id/sdn/zones` | List SDN zones |
-| GET | `/clusters/:id/sdn/zones/:zone` | One zone as edited, with the `digest` an update sends back (Proxmox answers it only with SDN.Allocate on the zone) |
-| POST | `/clusters/:id/sdn/zones` | Create zone |
-| PUT | `/clusters/:id/sdn/zones/:zone` | Update zone. `digest`: the read's; a stale one is 409 |
+| GET | `/clusters/:id/sdn/zones/:zone` | One zone as edited, with the `digest` an update sends back (Proxmox answers it only with SDN.Allocate on the zone). Also carries a simple zone's read-only `dedicated-vrf`, `route` and `ct-zone` |
+| POST | `/clusters/:id/sdn/zones` | Create zone. Besides the shared settings: `dhcp` (dnsmasq, simple zones), EVPN's `exitnodes-primary` (a node of the cluster), `exitnodes-local-routing`, `rt-import` and `secondary-controllers` (an array, one controller each), VXLAN's `fabric` and `vxlan-port`, and `bridge-disable-mac-learning`; `mtu` up to 65535 |
+| PUT | `/clusters/:id/sdn/zones/:zone` | Update zone: the create's settings, a flag sent as 0 or an empty `secondary-controllers` clears it. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/zones/:zone` | Delete zone |
 | GET | `/clusters/:id/sdn/vnets` | List VNets |
 | GET | `/clusters/:id/sdn/vnets/:vnet` | One VNet as edited, with its `digest` |

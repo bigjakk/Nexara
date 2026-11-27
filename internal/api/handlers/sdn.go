@@ -131,7 +131,7 @@ func sdnKeepDeletes(c sdnClears, before map[string]json.RawMessage) []string {
 
 // --- SDN Zones ---
 
-// sdnZoneSettingsFromParams reads the sixteen settings a zone create and
+// sdnZoneSettingsFromParams reads the twenty-four settings a zone create and
 // update share. The create adds zone and type; the update has neither,
 // because proxmox.UpdateSDNZoneParams has neither.
 func sdnZoneSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNZoneParams {
@@ -152,6 +152,15 @@ func sdnZoneSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNZoneParams 
 		Mac:          p.String("mac"),
 		AdvSubnets:   int(p.Int("advertise-subnets")),
 		DisableArp:   int(p.Int("disable-arp-nd-suppression")),
+
+		DHCP:                     p.String("dhcp"),
+		ExitNodesPrimary:         p.String("exitnodes-primary"),
+		ExitNodesLocalRouting:    int(p.Int("exitnodes-local-routing")),
+		RTImport:                 p.String("rt-import"),
+		SecondaryControllers:     p.Strings("secondary-controllers"),
+		Fabric:                   p.String("fabric"),
+		VXLANPort:                int(p.Int("vxlan-port")),
+		BridgeDisableMacLearning: int(p.Int("bridge-disable-mac-learning")),
 	}
 }
 
@@ -204,6 +213,15 @@ func (h *NetworkHandler) CreateSDNZone(c fiber.Ctx, p *apischema.Params) error {
 		Mac:          settings.Mac,
 		AdvSubnets:   settings.AdvSubnets,
 		DisableArp:   settings.DisableArp,
+
+		DHCP:                     settings.DHCP,
+		ExitNodesPrimary:         settings.ExitNodesPrimary,
+		ExitNodesLocalRouting:    settings.ExitNodesLocalRouting,
+		RTImport:                 settings.RTImport,
+		SecondaryControllers:     settings.SecondaryControllers,
+		Fabric:                   settings.Fabric,
+		VXLANPort:                settings.VXLANPort,
+		BridgeDisableMacLearning: settings.BridgeDisableMacLearning,
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -230,7 +248,10 @@ func (h *NetworkHandler) UpdateSDNZone(c fiber.Ctx, p *apischema.Params) error {
 	zone := p.String("zone")
 	req := sdnZoneSettingsFromParams(p)
 
-	clears, err := sdnDeletes(p, map[string]string{"advertise-subnets": "advertise-subnets", "disable-arp-nd-suppression": "disable-arp-nd-suppression"})
+	clears, err := sdnDeletes(p, map[string]string{
+		"advertise-subnets": "advertise-subnets", "disable-arp-nd-suppression": "disable-arp-nd-suppression",
+		"exitnodes-local-routing": "exitnodes-local-routing", "bridge-disable-mac-learning": "bridge-disable-mac-learning",
+	}, "secondary-controllers")
 	if err != nil {
 		return err
 	}

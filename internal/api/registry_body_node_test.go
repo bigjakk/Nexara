@@ -38,7 +38,7 @@ import (
 // derived, so that a declaration that stops being recognised moves a number somebody
 // has to update deliberately.
 const (
-	bodyNodeServeRouteCount   = 32
+	bodyNodeServeRouteCount   = 34
 	bodyNodeHandlerRouteCount = 7
 )
 
@@ -58,11 +58,14 @@ var bodyNodeExempt = map[string]string{
 	"POST " + clusterScope + "/sdn/zones nodes": "pve-network zones take a pve-node-list and only compare it " +
 		"with the local node name (API2/Network/SDN/Zones.pm); applying SDN fans out over " +
 		"PVE::Cluster::get_nodelist, never the zone's list",
-	"POST " + clusterScope + "/sdn/zones exitnodes":              "as nodes: EvpnPlugin compares exitnodes with the local node only",
-	"PUT " + clusterScope + "/sdn/zones/:zone nodes":             "as POST …/sdn/zones",
-	"PUT " + clusterScope + "/sdn/zones/:zone exitnodes":         "as POST …/sdn/zones",
-	"POST " + clusterScope + "/sdn/controllers nodes":            "as the zones' nodes: a pve-node-list compared with the local node only",
-	"PUT " + clusterScope + "/sdn/controllers/:controller nodes": "as POST …/sdn/controllers",
+	"POST " + clusterScope + "/sdn/zones exitnodes":      "as nodes: EvpnPlugin compares exitnodes with the local node only",
+	"PUT " + clusterScope + "/sdn/zones/:zone nodes":     "as POST …/sdn/zones",
+	"PUT " + clusterScope + "/sdn/zones/:zone exitnodes": "as POST …/sdn/zones",
+	"POST " + clusterScope + "/sdn/zones exitnodes-local-routing": "a 0/1 flag of an EVPN zone (Zones/EvpnPlugin.pm), " +
+		"no node name",
+	"PUT " + clusterScope + "/sdn/zones/:zone exitnodes-local-routing": "as POST …/sdn/zones",
+	"POST " + clusterScope + "/sdn/controllers nodes":                  "as the zones' nodes: a pve-node-list compared with the local node only",
+	"PUT " + clusterScope + "/sdn/controllers/:controller nodes":       "as POST …/sdn/controllers",
 	"POST " + clusterScope + "/vm-import-sources/esxi nodes": "the storage definition's nodes restriction " +
 		"(a pve-node-list in storage.cfg), read by each node about itself; nothing dials it",
 }

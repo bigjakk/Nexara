@@ -87,6 +87,7 @@ var ruleReferenceSites = []string{
 	"registry_reports.go createScheduleParams [email_channel_id] = uuid-or-empty",
 	"registry_rolling_update.go createRollingUpdateParams [notify_channel_id] = uuid-or-empty",
 	"registry_sdn.go sdnControllerSettings [node] = node-name-or-empty",
+	"registry_sdn.go sdnZoneSettings [exitnodes-primary] = node-name-or-empty",
 	"registry_sdn.go sdnSubnetIDParam = pve-object-id-colon",
 	"registry_storage_history.go storageHistoryRoute [node] = node-name-or-empty",
 	"registry_tasks.go registerTaskEndpoints [node] = node-name-or-empty",

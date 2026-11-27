@@ -144,6 +144,19 @@ export interface SDNZone {
   "advertise-subnets"?: number;
   "disable-arp-nd-suppression"?: number;
   "bridge-disable-mac-learning"?: number;
+  /** A simple zone's DHCP backend: dnsmasq. */
+  dhcp?: string;
+  "exitnodes-primary"?: string;
+  "exitnodes-local-routing"?: number;
+  "rt-import"?: string;
+  "secondary-controllers"?: string[];
+  fabric?: string;
+  "vxlan-port"?: number;
+  /** A simple zone's dedicated VRF, its static routes (property strings) and
+   *  the conntrack zone Proxmox assigns that VRF: read only here. */
+  "dedicated-vrf"?: number;
+  route?: string[];
+  "ct-zone"?: number;
   /** zones.cfg's digest, which an edit sends back (the single read and the list). */
   digest?: string;
 }
@@ -229,6 +242,15 @@ export interface CreateSDNZoneRequest {
   mac?: string;
   "advertise-subnets"?: number;
   "disable-arp-nd-suppression"?: number;
+  dhcp?: string;
+  "exitnodes-primary"?: string;
+  "exitnodes-local-routing"?: number;
+  "rt-import"?: string;
+  /** Additional controllers; on an update the list replaces the zone's. */
+  "secondary-controllers"?: string[];
+  fabric?: string;
+  "vxlan-port"?: number;
+  "bridge-disable-mac-learning"?: number;
 }
 
 export interface UpdateSDNZoneRequest {
@@ -248,6 +270,15 @@ export interface UpdateSDNZoneRequest {
   mac?: string;
   "advertise-subnets"?: number;
   "disable-arp-nd-suppression"?: number;
+  dhcp?: string;
+  "exitnodes-primary"?: string;
+  "exitnodes-local-routing"?: number;
+  "rt-import"?: string;
+  /** Additional controllers; on an update the list replaces the zone's. */
+  "secondary-controllers"?: string[];
+  fabric?: string;
+  "vxlan-port"?: number;
+  "bridge-disable-mac-learning"?: number;
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
   /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */

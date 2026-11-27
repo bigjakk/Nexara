@@ -400,8 +400,11 @@ var (
 		},
 		ReadIn: map[string]string{"comments6": "comments"}}
 	// Zones/Plugin.pm encode_value: nodes and exitnodes join(',', keys %$value).
-	SDNZone = Kind{Ignore: sdnIgnore, Sets: []string{"nodes", "exitnodes"},
-		Stored: with(with(numbers("tag", "mtu", "vrf-vxlan", "advertise-subnets", "disable-arp-nd-suppression"),
+	// secondary-controllers is an array, read back in the order written, which
+	// means nothing to EvpnPlugin.
+	SDNZone = Kind{Ignore: sdnIgnore, Sets: []string{"nodes", "exitnodes", "secondary-controllers"},
+		Stored: with(with(numbers("tag", "mtu", "vrf-vxlan", "advertise-subnets", "disable-arp-nd-suppression",
+			"vxlan-port", "exitnodes-local-routing", "bridge-disable-mac-learning", "dedicated-vrf", "ct-zone"),
 			"nodes", zoneNodes), "exitnodes", zoneNodes)}
 	// pve-network: the plain view carries no pending or state, which only the
 	// pending view does; dropped should a release add them.

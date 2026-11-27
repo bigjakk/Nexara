@@ -456,6 +456,8 @@ func sdnZoneCreateToForm(p CreateSDNZoneParams) url.Values {
 	if p.DisableArp != 0 {
 		form.Set("disable-arp-nd-suppression", strconv.Itoa(p.DisableArp))
 	}
+	sdnZoneOptionsToForm(form, p.DHCP, p.ExitNodesPrimary, p.RTImport, p.Fabric, p.SecondaryControllers,
+		p.ExitNodesLocalRouting, p.VXLANPort, p.BridgeDisableMacLearning)
 	return form
 }
 
@@ -510,9 +512,38 @@ func sdnZoneUpdateToForm(p UpdateSDNZoneParams) url.Values {
 	if p.DisableArp != 0 {
 		form.Set("disable-arp-nd-suppression", strconv.Itoa(p.DisableArp))
 	}
+	sdnZoneOptionsToForm(form, p.DHCP, p.ExitNodesPrimary, p.RTImport, p.Fabric, p.SecondaryControllers,
+		p.ExitNodesLocalRouting, p.VXLANPort, p.BridgeDisableMacLearning)
 	sdnSetDigest(form, p.Digest)
 	sdnSetDelete(form, p.Delete)
 	return form
+}
+
+// sdnZoneOptionsToForm writes the zone options a create and an update share
+// beyond the first sixteen, each only when set: secondary-controllers as one
+// key per controller, the way Proxmox takes an array.
+func sdnZoneOptionsToForm(form url.Values, dhcp, exitPrimary, rtImport, fabric string, secondary []string,
+	exitLocalRouting, vxlanPort, disableMacLearning int) {
+	for key, v := range map[string]string{
+		"dhcp": dhcp, "exitnodes-primary": exitPrimary, "rt-import": rtImport, "fabric": fabric,
+	} {
+		if v != "" {
+			form.Set(key, v)
+		}
+	}
+	for key, v := range map[string]int{
+		"exitnodes-local-routing": exitLocalRouting, "vxlan-port": vxlanPort,
+		"bridge-disable-mac-learning": disableMacLearning,
+	} {
+		if v != 0 {
+			form.Set(key, strconv.Itoa(v))
+		}
+	}
+	for _, c := range secondary {
+		if c != "" {
+			form.Add("secondary-controllers", c)
+		}
+	}
 }
 
 // sdnVNetCreateToForm converts SDN VNet create params to url.Values.

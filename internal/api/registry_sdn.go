@@ -8,7 +8,6 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
-	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary lives in registry_vms.go; the four-file
@@ -166,7 +165,12 @@ func sdnSettingKeys(settings apischema.Properties) []string {
 	})
 }
 
-// sdnZoneSettings are the sixteen settings a zone create and a zone update
+// sdnZoneMaxMTU is a zone's MTU ceiling: pve-network declares the zone mtu
+// 68–65535 (Zones/QinQPlugin.pm, one property for every zone type), above the
+// MaxInterfaceMTU a node's interfaces keep. Below 68 stays the zero sentinel's.
+const sdnZoneMaxMTU = 65535
+
+// sdnZoneSettings are the twenty-four settings a zone create and a zone update
 // share, one per optional field of proxmox.CreateSDNZoneParams.
 //
 // The update body is exactly this set and the create body is this set plus
@@ -185,7 +189,7 @@ func sdnZoneSettings() apischema.Properties {
 		"tag":           sdnZeroMeansUnsetParam(maxVXLANVNI, "Service-VLAN tag for a QinQ zone."),
 		"vlan-protocol": optString(32, "<802.1q|802.1ad>", "VLAN encapsulation for a QinQ zone."),
 		"peers":         optString(512, "<ip>[,<ip>...]", "Peer addresses for a VXLAN or EVPN zone."),
-		"mtu":           sdnZeroMeansUnsetParam(float64(proxmox.MaxInterfaceMTU), "MTU for the zone's interfaces."),
+		"mtu":           sdnZeroMeansUnsetParam(sdnZoneMaxMTU, "MTU for the zone's interfaces."),
 		"nodes":         optString(512, "<node>[,<node>...]", "Nodes the zone is deployed on. Empty means all of them."),
 		"ipam":          optString(64, "<ipam>", "IPAM plugin that allocates addresses in this zone."),
 		"dns":           optString(64, "<dns>", "DNS plugin that registers records for this zone."),
@@ -199,6 +203,33 @@ func sdnZoneSettings() apischema.Properties {
 			"1 advertises an EVPN zone's subnets into BGP."),
 		"disable-arp-nd-suppression": sdnFlagParam(
 			"1 turns OFF ARP/ND suppression on an EVPN zone."),
+		// No Enum, for sdnTypeParam's reason: dnsmasq is pve-network's only
+		// DHCP backend today (Dhcp.pm plugin_types). It runs only with an IPAM.
+		"dhcp": optString(32, "<dnsmasq>", "DHCP server a simple zone runs for its subnets: dnsmasq. Needs the zone's IPAM."),
+		"exitnodes-primary": {
+			Type:        apischema.String,
+			Optional:    true,
+			Pattern:     emptyOrNodeName,
+			MaxLength:   apischema.Ptr(63),
+			Typetext:    "<node>",
+			Description: "Exit node an EVPN zone's traffic leaves through first. Empty or omitted leaves it unset.",
+		},
+		"exitnodes-local-routing": sdnFlagParam("1 lets an EVPN zone's exit nodes reach its guests themselves."),
+		"rt-import": optString(512, "<rt>[,<rt>...]",
+			"Route targets an EVPN zone imports into its VRF, e.g. 65000:100."),
+		"secondary-controllers": {
+			Type:      apischema.Array,
+			Optional:  true,
+			Items:     apischema.Ptr(pveObjectNameParam("Controller id.")),
+			MaxLength: apischema.Ptr(16),
+			Typetext:  "<controller>",
+			Description: "Additional controllers of an EVPN zone, one string each. " +
+				"The list replaces the zone's, and an empty list removes them all.",
+		},
+		"fabric":     optString(64, "<fabric>", "SDN fabric a VXLAN zone runs over."),
+		"vxlan-port": sdnZeroMeansUnsetParam(65535, "UDP port of a VXLAN zone's tunnels; Proxmox's default is 4789."),
+		"bridge-disable-mac-learning": sdnFlagParam(
+			"1 turns off MAC learning on the bridge ports of a VLAN, QinQ or EVPN zone."),
 	}
 }
 
@@ -357,6 +388,10 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 				"1 advertises an EVPN zone's subnets into BGP."),
 			"disable-arp-nd-suppression": sdnUpdateFlagParam(
 				"1 turns OFF ARP/ND suppression on an EVPN zone."),
+			"exitnodes-local-routing": sdnUpdateFlagParam(
+				"1 lets an EVPN zone's exit nodes reach its guests themselves."),
+			"bridge-disable-mac-learning": sdnUpdateFlagParam(
+				"1 turns off MAC learning on the bridge ports of a VLAN, QinQ or EVPN zone."),
 			// No `type` here, mirroring proxmox.UpdateSDNZoneParams: the
 			// handler bound a struct that has no Type field, so a body
 			// carrying one was silently dropped and is now a 400.

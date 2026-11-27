@@ -31,6 +31,8 @@ func TestKindChanged(t *testing.T) {
 		{"an integer numified", SDNZone, "mtu", `1450`, "01450", nil, false},
 		{"an integer changed", SDNZone, "mtu", `1450`, "1500", nil, true},
 		{"a MAC's case kept", SDNZone, "mac", `"02:00:00:00:00:aa"`, "02:00:00:00:00:AA", nil, true},
+		{"a zone's VXLAN port numified", SDNZone, "vxlan-port", `4790`, "04790", nil, false},
+		{"a zone's additional controllers, a set", SDNZone, "secondary-controllers", `["ctl02","ctl03"]`, "ctl03,ctl02", nil, false},
 		{"a DHCP range by its keys", SDNSubnet, "dhcp-range", `[{"start-address":"192.0.2.10","end-address":"192.0.2.20"}]`,
 			"start-address=192.0.2.10,end-address=192.0.2.20", nil, false},
 		{"two DHCP ranges, a key each", SDNSubnet, "dhcp-range",

@@ -2472,6 +2472,24 @@ type SDNZone struct {
 	AdvSubnets               int    `json:"advertise-subnets,omitempty"`
 	DisableArp               int    `json:"disable-arp-nd-suppression,omitempty"`
 	BridgeDisableMacLearning int    `json:"bridge-disable-mac-learning,omitempty"`
+
+	// The type-specific options of pve-network's zone plugins (Zones/*Plugin.pm):
+	// a simple zone's dhcp; an EVPN zone's exit-node and route-target options and
+	// additional controllers; a VXLAN zone's fabric and port.
+	DHCP                  string   `json:"dhcp,omitempty"`
+	ExitNodesPrimary      string   `json:"exitnodes-primary,omitempty"`
+	ExitNodesLocalRouting FlexInt  `json:"exitnodes-local-routing,omitempty"`
+	RTImport              string   `json:"rt-import,omitempty"`
+	SecondaryControllers  []string `json:"secondary-controllers,omitempty"`
+	Fabric                string   `json:"fabric,omitempty"`
+	VXLANPort             FlexInt  `json:"vxlan-port,omitempty"`
+	// DedicatedVRF, Route and CTZone are a simple zone's dedicated VRF, its static
+	// routes (each prefix=<cidr>[,via=<ip>][,iface=<iface>][,distance=<n>]) and the
+	// conntrack zone Proxmox assigns that VRF. Read only here.
+	DedicatedVRF FlexInt         `json:"dedicated-vrf,omitempty"`
+	Route        json.RawMessage `json:"route,omitempty"`
+	CTZone       FlexInt         `json:"ct-zone,omitempty"`
+
 	// Digest is zones.cfg's, which a PUT's digest is checked against
 	// (pve-network Zones.pm api_get_zone).
 	Digest string `json:"digest,omitempty"`
@@ -2650,6 +2668,16 @@ type CreateSDNZoneParams struct {
 	Mac          string `json:"mac,omitempty"`
 	AdvSubnets   int    `json:"advertise-subnets,omitempty"`
 	DisableArp   int    `json:"disable-arp-nd-suppression,omitempty"`
+
+	// The options sdnZoneOptionsToForm writes.
+	DHCP                     string   `json:"dhcp,omitempty"`
+	ExitNodesPrimary         string   `json:"exitnodes-primary,omitempty"`
+	ExitNodesLocalRouting    int      `json:"exitnodes-local-routing,omitempty"`
+	RTImport                 string   `json:"rt-import,omitempty"`
+	SecondaryControllers     []string `json:"secondary-controllers,omitempty"`
+	Fabric                   string   `json:"fabric,omitempty"`
+	VXLANPort                int      `json:"vxlan-port,omitempty"`
+	BridgeDisableMacLearning int      `json:"bridge-disable-mac-learning,omitempty"`
 }
 
 // UpdateSDNZoneParams holds parameters for updating an SDN zone.
@@ -2670,6 +2698,17 @@ type UpdateSDNZoneParams struct {
 	Mac          string `json:"mac,omitempty"`
 	AdvSubnets   int    `json:"advertise-subnets,omitempty"`
 	DisableArp   int    `json:"disable-arp-nd-suppression,omitempty"`
+
+	// The options sdnZoneOptionsToForm writes.
+	DHCP                     string   `json:"dhcp,omitempty"`
+	ExitNodesPrimary         string   `json:"exitnodes-primary,omitempty"`
+	ExitNodesLocalRouting    int      `json:"exitnodes-local-routing,omitempty"`
+	RTImport                 string   `json:"rt-import,omitempty"`
+	SecondaryControllers     []string `json:"secondary-controllers,omitempty"`
+	Fabric                   string   `json:"fabric,omitempty"`
+	VXLANPort                int      `json:"vxlan-port,omitempty"`
+	BridgeDisableMacLearning int      `json:"bridge-disable-mac-learning,omitempty"`
+
 	// Digest is the digest of the read the change was made from; a stale one
 	// is refused (pve-common assert_if_modified).
 	Digest string `json:"digest,omitempty"`
