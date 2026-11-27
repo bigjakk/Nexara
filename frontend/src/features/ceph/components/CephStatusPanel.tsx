@@ -1,12 +1,14 @@
 import { useTranslation } from "react-i18next";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip, type StatTone } from "@/components/page/StatStrip";
-import { formatBytes, formatPercent } from "@/lib/format";
+import { formatRunDuration } from "@/features/backup/lib/verify-job";
+import { formatBytes, formatBytesPerSecond, formatPercent } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   cephHealthLabel,
   cephSeverity,
   pgStateSummary,
+  recoveryProgress,
   type CephSeverity,
 } from "../lib/ceph-health";
 import type { CephStatus } from "../types/ceph";
@@ -36,6 +38,15 @@ export function CephStatusPanel({ status }: { status: CephStatus }) {
   const { health, pgmap, osdmap, monmap } = status;
   const severity = cephSeverity(health.status);
   const checks = health.checks;
+  // A muted check is listed but, as in Ceph's own status, not counted.
+  const live = checks.filter((c) => c.muted !== true).length;
+  const muted = checks.length - live;
+  const raised =
+    live === 0
+      ? "No health checks raised"
+      : live === 1
+        ? "1 health check raised"
+        : `${String(live)} health checks raised`;
   const usedPercent =
     pgmap.bytes_total > 0 ? (pgmap.bytes_used / pgmap.bytes_total) * 100 : null;
 
@@ -58,6 +69,30 @@ export function CephStatusPanel({ status }: { status: CephStatus }) {
     pgmap.pgs_by_state === undefined || pgmap.pgs_by_state.length === 0
       ? null
       : pgStateSummary(pgmap.pgs_by_state);
+  const pgSub =
+    pgStates === null
+      ? undefined
+      : pgStates.severity === "ok"
+        ? t("pgsAllClean")
+        : pgStates.states
+            .map((s) =>
+              t("pgStateCount", {
+                count: s.count,
+                state: s.state_name,
+              }),
+            )
+            .join(", ");
+  const recovery = recoveryProgress(pgmap);
+  const recoveryLine =
+    recovery === null
+      ? null
+      : recovery.secondsLeft === undefined
+        ? t("pgRecovery", { percent: recovery.percent.toFixed(2) })
+        : t("pgRecoveryRate", {
+            percent: recovery.percent.toFixed(2),
+            speed: formatBytesPerSecond(recovery.bytesPerSec),
+            left: formatRunDuration(recovery.secondsLeft),
+          });
 
   return (
     <Panel flush bodyClassName="py-4">
@@ -78,11 +113,9 @@ export function CephStatusPanel({ status }: { status: CephStatus }) {
             </span>
           }
           sub={
-            checks.length === 0
-              ? "No health checks raised"
-              : checks.length === 1
-                ? "1 health check raised"
-                : `${String(checks.length)} health checks raised`
+            muted === 0
+              ? raised
+              : `${raised}, ${t("checksMuted", { count: muted })}`
           }
         />
         <Stat
@@ -117,18 +150,20 @@ export function CephStatusPanel({ status }: { status: CephStatus }) {
           }
           value={String(pgmap.num_pgs)}
           sub={
-            pgStates === null
-              ? undefined
-              : pgStates.severity === "ok"
-                ? t("pgsAllClean")
-                : pgStates.states
-                    .map((s) =>
-                      t("pgStateCount", {
-                        count: s.count,
-                        state: s.state_name,
-                      }),
-                    )
-                    .join(", ")
+            recoveryLine === null ? (
+              pgSub
+            ) : (
+              <>
+                {pgSub !== undefined && (
+                  <span className="block truncate" title={pgSub}>
+                    {pgSub}
+                  </span>
+                )}
+                <span className="block truncate" title={recoveryLine}>
+                  {recoveryLine}
+                </span>
+              </>
+            )
           }
         />
       </StatStrip>

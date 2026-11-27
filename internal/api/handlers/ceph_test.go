@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -422,6 +424,73 @@ func TestCephCallsSkipANodeWithoutCeph(t *testing.T) {
 			if node := `"node":"` + tt.wantNode + `"`; tt.wantNode != "" &&
 				(!strings.Contains(body, node) || len(audits) != 1 || !strings.Contains(string(audits[0].Details), node)) {
 				t.Errorf("answer %s, audit rows %v; want both to name %s", body, audits, tt.wantNode)
+			}
+		})
+	}
+}
+
+// Ceph leaves a muted check out of its status, and Proxmox's ceph/Status.js fades it:
+// it comes after the live checks, marked, and stays off the dashboard. Current Ceph says
+// full and near full only as health checks (OSD_NEARFULL), which count unless muted.
+// The checks are Ceph's shape with Proxmox's blocks-restart (Ceph/Services.pm:716-728).
+func TestCephStatusMarksMutedChecksAndFullness(t *testing.T) {
+	t.Parallel()
+	check := func(code, message string, muted bool) string {
+		return fmt.Sprintf(`%q:{"severity":"HEALTH_WARN","summary":{"message":%q,"count":1},"detail":[],`+
+			`"muted":%t,"blocks-restart":{"osd":1,"mon":0,"mgr":0,"mds":0}}`, code, message, muted)
+	}
+	mute := func(code string) string {
+		return fmt.Sprintf(`{"code":%q,"ttl":"2026-11-27T01:10:00.000000+0000","sticky":false,"count":1}`, code)
+	}
+	for _, tt := range []struct {
+		name, health string // Ceph's health status, its checks and mutes
+		wantChecks   []string
+		wantNearFull bool
+		wantIssues   []string // the dashboard's, from the checks as stored
+	}{
+		{"a muted check", `"status":"HEALTH_WARN","checks":{` + check("MON_DISK_LOW", "mon pve-01 is low on space", true) +
+			`,` + check("OSD_DOWN", "1 osds down", false) + `},"mutes":[` + mute("MON_DISK_LOW") + `]`,
+			[]string{"OSD_DOWN", "MON_DISK_LOW muted"}, false, []string{"1 osds down"}},
+		{"near full", `"status":"HEALTH_WARN","checks":{` + check("OSD_NEARFULL", "1 nearfull osd(s)", false) + `}`,
+			[]string{"OSD_NEARFULL"}, true, []string{"1 nearfull osd(s)"}},
+		{"near full, muted", `"status":"HEALTH_OK","checks":{` + check("OSD_NEARFULL", "1 nearfull osd(s)", true) +
+			`},"mutes":[` + mute("OSD_NEARFULL") + `]`, []string{"OSD_NEARFULL muted"}, false, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewUnstartedServer(nil)
+			cephMember(t, srv, map[string]string{"/api2/json/cluster/ceph/status": `{"health":{` + tt.health +
+				`},"monmap":{"num_mons":3},"osdmap":{"num_osds":3,"num_up_osds":2,"num_in_osds":3},` +
+				`"pgmap":{"num_pgs":97,"degraded_objects":120,"degraded_total":3000,"recovering_bytes_per_sec":4194304}}`})
+			srv.Start()
+			app, clusterID := cephReadApp(t, srv.URL, []db.Node{{Name: "pve-01", Status: "online"}}, nil)
+			status, body := cephCall(t, app, http.MethodGet, "/api/v1/clusters/"+clusterID.String()+"/ceph/status")
+			var got struct {
+				Health struct {
+					Status string
+					Checks []proxmox.CephHealthCheckItem
+				}
+				OSDMap struct {
+					NearFull bool `json:"nearfull"`
+				}
+			}
+			if err := json.Unmarshal([]byte(body), &got); status != http.StatusOK || err != nil {
+				t.Fatalf("GET /status = %d %s (%v)", status, body, err)
+			}
+			checks := make([]string, 0, len(got.Health.Checks))
+			for _, c := range got.Health.Checks {
+				checks = append(checks, strings.TrimSpace(c.Type+map[bool]string{true: " muted"}[c.Muted]))
+			}
+			stored, _ := json.Marshal(got.Health.Checks)
+			dashboard := cephIssues(got.Health.Status, stored)
+			issues := make([]string, 0, len(dashboard))
+			for _, iss := range dashboard {
+				issues = append(issues, iss.Detail)
+			}
+			if !slices.Equal(checks, tt.wantChecks) || got.OSDMap.NearFull != tt.wantNearFull || !slices.Equal(issues, tt.wantIssues) ||
+				!strings.Contains(body, `"degraded_objects":120,"degraded_total":3000,"recovering_bytes_per_sec":4194304`) {
+				t.Errorf("checks %q, nearfull %v, dashboard %q in %s; want %q, %v, %q and the recovery counts",
+					checks, got.OSDMap.NearFull, issues, body, tt.wantChecks, tt.wantNearFull, tt.wantIssues)
 			}
 		})
 	}

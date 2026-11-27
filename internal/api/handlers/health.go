@@ -342,9 +342,16 @@ func cephIssues(status string, checksJSON []byte) []healthIssueResponse {
 		statusSev = healthSevErr
 	}
 
-	var checks []proxmox.CephHealthCheckItem
+	var stored []proxmox.CephHealthCheckItem
 	if len(checksJSON) > 0 {
-		_ = json.Unmarshal(checksJSON, &checks)
+		_ = json.Unmarshal(checksJSON, &stored)
+	}
+	// Ceph leaves a muted check out of its status, and so does the dashboard.
+	checks := make([]proxmox.CephHealthCheckItem, 0, len(stored))
+	for _, c := range stored {
+		if !c.Muted {
+			checks = append(checks, c)
+		}
 	}
 	if len(checks) == 0 {
 		return []healthIssueResponse{{

@@ -40,6 +40,8 @@ type cephStatusResponse struct {
 type cephHealthResponse struct {
 	Status string                        `json:"status"`
 	Checks []proxmox.CephHealthCheckItem `json:"checks"`
+	// Mutes are Ceph's health mutes, never null.
+	Mutes []proxmox.CephHealthMute `json:"mutes"`
 }
 
 type cephPGMapResponse struct {
@@ -55,6 +57,16 @@ type cephPGMapResponse struct {
 	// string ("active+clean", "active+undersized+degraded") with its PG count.
 	// Never null, so "no states" and "not reported" read the same.
 	PGsByState []proxmox.PGStateCount `json:"pgs_by_state"`
+	// The objects to recover and the recovery rates, each left out while Ceph
+	// reports none, as Proxmox's Status panel reads them.
+	DegradedObjects         *int `json:"degraded_objects,omitempty"`
+	DegradedTotal           *int `json:"degraded_total,omitempty"`
+	MisplacedObjects        *int `json:"misplaced_objects,omitempty"`
+	MisplacedTotal          *int `json:"misplaced_total,omitempty"`
+	UnfoundObjects          *int `json:"unfound_objects,omitempty"`
+	UnfoundTotal            *int `json:"unfound_total,omitempty"`
+	RecoveringBytesPerSec   *int `json:"recovering_bytes_per_sec,omitempty"`
+	RecoveringObjectsPerSec *int `json:"recovering_objects_per_sec,omitempty"`
 }
 
 type cephOSDMapResponse struct {
@@ -178,31 +190,53 @@ func (h *CephHandler) GetStatus(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	mutes := status.Health.Mutes
+	if mutes == nil {
+		mutes = []proxmox.CephHealthMute{}
+	}
+	pg := status.PGMap
 	return c.JSON(cephStatusResponse{
 		Health: cephHealthResponse{
 			Status: status.Health.Status,
 			Checks: status.Health.NormalizedChecks(),
+			Mutes:  mutes,
 		},
 		PGMap: cephPGMapResponse{
-			BytesUsed:    status.PGMap.BytesUsed,
-			BytesAvail:   status.PGMap.BytesAvail,
-			BytesTotal:   status.PGMap.BytesTotal,
-			ReadBytesSec: status.PGMap.ReadBytesSec,
-			WritBytesSec: status.PGMap.WritBytesSec,
-			ReadOpPerSec: status.PGMap.ReadOpPerSec,
-			WritOpPerSec: status.PGMap.WritOpPerSec,
-			NumPGs:       status.PGMap.NumPGs,
-			PGsByState:   pgStates(status.PGMap.PGsPerState),
+			BytesUsed:               pg.BytesUsed,
+			BytesAvail:              pg.BytesAvail,
+			BytesTotal:              pg.BytesTotal,
+			ReadBytesSec:            pg.ReadBytesSec,
+			WritBytesSec:            pg.WritBytesSec,
+			ReadOpPerSec:            pg.ReadOpPerSec,
+			WritOpPerSec:            pg.WritOpPerSec,
+			NumPGs:                  pg.NumPGs,
+			PGsByState:              pgStates(pg.PGsPerState),
+			DegradedObjects:         flexIntPtr(pg.DegradedObjects),
+			DegradedTotal:           flexIntPtr(pg.DegradedTotal),
+			MisplacedObjects:        flexIntPtr(pg.MisplacedObjects),
+			MisplacedTotal:          flexIntPtr(pg.MisplacedTotal),
+			UnfoundObjects:          flexIntPtr(pg.UnfoundObjects),
+			UnfoundTotal:            flexIntPtr(pg.UnfoundTotal),
+			RecoveringBytesPerSec:   flexIntPtr(pg.RecoveringBytesPerSec),
+			RecoveringObjectsPerSec: flexIntPtr(pg.RecoveringObjectsPerSec),
 		},
 		OSDMap: cephOSDMapResponse{
 			NumOSDs:   status.OSDMap.NumOSDs,
 			NumUpOSDs: status.OSDMap.NumUpOSDs,
 			NumInOSDs: status.OSDMap.NumInOSDs,
-			Full:      status.OSDMap.Full,
-			NearFull:  status.OSDMap.NearFull,
+			// Current Ceph says full and near full only as health checks: its
+			// osdmap summary no longer has the two keys.
+			Full:     status.OSDMap.Full || cephCheckRaised(status.Health, "OSD_FULL"),
+			NearFull: status.OSDMap.NearFull || cephCheckRaised(status.Health, "OSD_NEARFULL"),
 		},
 		MonMap: cephMonMapResponse{NumMons: status.MonMap.MonCount()},
 	})
+}
+
+// cephCheckRaised reports whether Ceph raises the health check code, unmuted.
+func cephCheckRaised(health proxmox.CephHealth, code string) bool {
+	check, ok := health.Checks[code]
+	return ok && !bool(check.Muted)
 }
 
 // ListOSDs handles GET /api/v1/clusters/:cluster_id/ceph/osds

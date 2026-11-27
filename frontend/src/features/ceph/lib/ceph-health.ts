@@ -3,7 +3,7 @@
 // keeps the badge, dashboard card, sidebar dot, and global indicator consistent.
 
 import type { HealthSeverity } from "@/types/api";
-import type { CephPGStateCount } from "../types/ceph";
+import type { CephPGMap, CephPGStateCount } from "../types/ceph";
 
 export type CephSeverity = "ok" | "warn" | "err" | "unknown";
 
@@ -106,4 +106,37 @@ export function pgStateSummary(states: readonly CephPGStateCount[]): {
   const worst = first === undefined ? 0 : pgStateRank(first.state_name);
   if (worst === 0) return { severity: "ok", states: [] };
   return { severity: worst === 2 ? "err" : "warn", states: sorted };
+}
+
+/** What Proxmox takes one object to be, to reckon the time left: 4 MiB. */
+const RECOVERY_OBJECT_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Recovery as Proxmox's Status panel works it out (ceph/Status.js): the share
+ * of the objects to recover that are healthy again, the speed, and the time
+ * left at 4 MiB an object (none without a speed); null while there is nothing
+ * to recover.
+ */
+export function recoveryProgress(pgmap: CephPGMap): {
+  percent: number;
+  bytesPerSec: number;
+  secondsLeft: number | undefined;
+} | null {
+  const unhealthy =
+    (pgmap.degraded_objects ?? 0) +
+    (pgmap.misplaced_objects ?? 0) +
+    (pgmap.unfound_objects ?? 0);
+  if (pgmap.recovering_objects_per_sec === undefined && unhealthy === 0)
+    return null;
+  // Proxmox's order, a zero passed over: misplaced, unfound, degraded.
+  const total =
+    pgmap.misplaced_total || pgmap.unfound_total || pgmap.degraded_total || 0;
+  if (total === 0) return null;
+  const speed = pgmap.recovering_bytes_per_sec ?? 0;
+  return {
+    percent: ((total - unhealthy) / total) * 100,
+    bytesPerSec: speed,
+    secondsLeft:
+      speed > 0 ? unhealthy / (speed / RECOVERY_OBJECT_BYTES) : undefined,
+  };
 }

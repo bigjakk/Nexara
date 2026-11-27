@@ -4,9 +4,12 @@ import { render, screen } from "@testing-library/react";
 import { CephStatusPanel } from "./CephStatusPanel";
 import type { CephPGStateCount, CephStatus } from "../types/ceph";
 
-function status(pgs: CephPGStateCount[]): CephStatus {
+function status(
+  pgs: CephPGStateCount[],
+  health: CephStatus["health"] = { status: "HEALTH_OK", checks: [] },
+): CephStatus {
   return {
-    health: { status: "HEALTH_OK", checks: [] },
+    health,
     pgmap: {
       bytes_used: 0,
       bytes_avail: 0,
@@ -62,5 +65,42 @@ describe("the placement groups stat", () => {
     render(<CephStatusPanel status={status(pgs)} />);
     expect(screen.getByText("97")).toBeInTheDocument();
     expect(screen.getByText(want)).toBeInTheDocument();
+  });
+});
+
+// 12.10: Ceph leaves a muted check out of its status, and Proxmox's Status
+// panel fades it: it is listed as Muted and not counted as raised.
+describe("a muted health check", () => {
+  it("reads Muted and is not counted as raised", () => {
+    render(
+      <CephStatusPanel
+        status={status([{ state_name: "active+clean", count: 97 }], {
+          status: "HEALTH_WARN",
+          checks: [
+            {
+              type: "OSD_DOWN",
+              severity: "HEALTH_WARN",
+              message: "1 osds down",
+              detail: [],
+            },
+            {
+              type: "MON_DISK_LOW",
+              severity: "HEALTH_WARN",
+              message: "mon pve-01 is low on space",
+              detail: [],
+              muted: true,
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByText("1 health check raised, 1 muted"),
+    ).toBeInTheDocument();
+    const muted = screen.getByText("mon pve-01 is low on space").closest("li");
+    expect(muted).toHaveTextContent("Muted");
+    expect(screen.getByText("1 osds down").closest("li")).not.toHaveTextContent(
+      "Muted",
+    );
   });
 });

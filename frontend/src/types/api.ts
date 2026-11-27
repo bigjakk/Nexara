@@ -723,6 +723,10 @@ export interface CephHealthCheckItem {
   message: string;
   /** Per-daemon/per-resource specifics shown under the summary (e.g. which OSDs). */
   detail: string[];
+  /** Muted in Ceph: left out of the overall status. */
+  muted?: boolean;
+  /** Per daemon type (osd, mon, mgr, mds), whether the check refuses its restart; Proxmox VE 9.2+. */
+  blocks_restart?: Record<string, boolean>;
 }
 
 export type HealthSeverity = "err" | "warn";

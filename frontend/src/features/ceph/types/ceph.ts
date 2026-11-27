@@ -13,6 +13,18 @@ export interface CephHealth {
   status: string;
   /** Per-issue detail explaining the status (empty when healthy). */
   checks: CephHealthCheckItem[];
+  /** Ceph's health mutes; a muted check is in checks too, marked. */
+  mutes?: CephHealthMute[];
+}
+
+/** One of Ceph's health mutes (ceph health mute). */
+export interface CephHealthMute {
+  code: string;
+  summary?: string;
+  /** When the mute ends; absent for none. */
+  ttl?: string;
+  /** Kept when the check gets worse. */
+  sticky: boolean;
 }
 
 export interface CephPGMap {
@@ -26,6 +38,16 @@ export interface CephPGMap {
   num_pgs: number;
   /** Each PG state Ceph reports ("active+clean") with how many PGs are in it. */
   pgs_by_state?: CephPGStateCount[];
+  /** The objects to recover, out of every copy (unfound: every object), and the
+   *  recovery rates; each absent while Ceph reports none. */
+  degraded_objects?: number;
+  degraded_total?: number;
+  misplaced_objects?: number;
+  misplaced_total?: number;
+  unfound_objects?: number;
+  unfound_total?: number;
+  recovering_bytes_per_sec?: number;
+  recovering_objects_per_sec?: number;
 }
 
 export interface CephPGStateCount {

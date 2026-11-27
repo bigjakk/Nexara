@@ -1238,6 +1238,18 @@ type CephHealth struct {
 	// (e.g. "MON_DISK_LOW", "OSD_NEARFULL"). Proxmox returns this map on
 	// HEALTH_WARN/HEALTH_ERR; it explains *why* the cluster is unhealthy.
 	Checks map[string]CephHealthCheck `json:"checks,omitempty"`
+	// Mutes are Ceph's health mutes (ceph health mute), as its status lists
+	// them; a muted check is still in Checks, marked Muted.
+	Mutes []CephHealthMute `json:"mutes,omitempty"`
+}
+
+// CephHealthMute is one of Ceph's health mutes (health_mute_t): the check, when
+// the mute ends (absent for none), and whether it survives the check growing.
+type CephHealthMute struct {
+	Code    string   `json:"code"`
+	Summary string   `json:"summary,omitempty"`
+	TTL     string   `json:"ttl,omitempty"`
+	Sticky  FlexBool `json:"sticky"`
 }
 
 // CephHealthCheck is a single entry from Ceph's health.checks map.
@@ -1247,6 +1259,12 @@ type CephHealthCheck struct {
 	// Detail holds the per-daemon/per-resource specifics (e.g. which mons/osds
 	// are affected) that Proxmox shows under the summary when expanded.
 	Detail []CephHealthCheckDetail `json:"detail,omitempty"`
+	// Muted is Ceph's: a muted check is left out of the overall status.
+	Muted FlexBool `json:"muted"`
+	// BlocksRestart is, per daemon type (osd, mon, mgr, mds), whether the check
+	// refuses that type's restart: pve-manager 9.2.12's annotation
+	// (PVE/Ceph/Services.pm annotate_restart_blocking), absent before it.
+	BlocksRestart map[string]FlexBool `json:"blocks-restart,omitempty"`
 }
 
 // CephHealthCheckSummary holds the human-readable summary for a health check.
@@ -1268,11 +1286,16 @@ type CephHealthCheckItem struct {
 	Severity string   `json:"severity"`
 	Message  string   `json:"message"`
 	Detail   []string `json:"detail"`
+	// Muted and BlocksRestart are left out when unset, so a stored check
+	// written before them reads the same.
+	Muted         bool            `json:"muted,omitempty"`
+	BlocksRestart map[string]bool `json:"blocks_restart,omitempty"`
 }
 
-// NormalizedChecks flattens the checks map into a stable, ordered slice:
-// errors first, then warnings, then alphabetically by type. Always returns a
-// non-nil slice so callers can serialize it directly (empty -> []).
+// NormalizedChecks flattens the checks map into a stable, ordered slice: live
+// checks before muted ones, errors first, then warnings, then alphabetically by
+// type. Always returns a non-nil slice so callers can serialize it directly
+// (empty -> []).
 func (h CephHealth) NormalizedChecks() []CephHealthCheckItem {
 	items := make([]CephHealthCheckItem, 0, len(h.Checks))
 	for typ, c := range h.Checks {
@@ -1282,14 +1305,25 @@ func (h CephHealth) NormalizedChecks() []CephHealthCheckItem {
 				detail = append(detail, d.Message)
 			}
 		}
-		items = append(items, CephHealthCheckItem{
+		item := CephHealthCheckItem{
 			Type:     typ,
 			Severity: c.Severity,
 			Message:  c.Summary.Message,
 			Detail:   detail,
-		})
+			Muted:    bool(c.Muted),
+		}
+		if len(c.BlocksRestart) > 0 {
+			item.BlocksRestart = make(map[string]bool, len(c.BlocksRestart))
+			for daemon, blocks := range c.BlocksRestart {
+				item.BlocksRestart[daemon] = bool(blocks)
+			}
+		}
+		items = append(items, item)
 	}
 	sort.Slice(items, func(i, j int) bool {
+		if items[i].Muted != items[j].Muted {
+			return !items[i].Muted
+		}
 		if ri, rj := cephSeverityRank(items[i].Severity), cephSeverityRank(items[j].Severity); ri != rj {
 			return ri < rj
 		}
@@ -1324,6 +1358,18 @@ type CephPGMap struct {
 	NumPools     int            `json:"num_pools"` // with pools there are PGs
 	DataBytes    int64          `json:"data_bytes"`
 	UsedFraction float64        `json:"used_pct,omitempty"`
+
+	// The objects to recover and how fast they are (Ceph's PGMapDigest
+	// recovery_summary and recovery_rate_summary), each absent while there is
+	// none: degraded and misplaced out of every copy, unfound out of every object.
+	DegradedObjects         *FlexInt `json:"degraded_objects,omitempty"`
+	DegradedTotal           *FlexInt `json:"degraded_total,omitempty"`
+	MisplacedObjects        *FlexInt `json:"misplaced_objects,omitempty"`
+	MisplacedTotal          *FlexInt `json:"misplaced_total,omitempty"`
+	UnfoundObjects          *FlexInt `json:"unfound_objects,omitempty"`
+	UnfoundTotal            *FlexInt `json:"unfound_total,omitempty"`
+	RecoveringBytesPerSec   *FlexInt `json:"recovering_bytes_per_sec,omitempty"`
+	RecoveringObjectsPerSec *FlexInt `json:"recovering_objects_per_sec,omitempty"`
 }
 
 // PGStateCount represents PG counts by state.
