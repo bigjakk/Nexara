@@ -630,8 +630,8 @@ describe("a role save whose own editor is opened again from the keyboard", () =>
     });
     await waitFor(() => {
       expect(
-        within(rowOf("Operator")).getByText("1 privilege"),
-      ).toBeInTheDocument();
+        within(rowOf("Operator")).getByTitle("1 privilege"),
+      ).toHaveTextContent("VM.Audit");
     });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mockedPut.mock.calls).toEqual([

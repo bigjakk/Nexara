@@ -348,9 +348,9 @@ export function AccessRolesSection({ clusterId, capabilities }: Props) {
             </TableHeader>
             <TableBody>
               {rolesQuery.data.map((role) => {
-                const count = role.privs
-                  ? role.privs.split(",").filter(Boolean).length
-                  : 0;
+                const privs = role.privs
+                  ? role.privs.split(",").filter(Boolean)
+                  : [];
                 return (
                   <TableRow key={role.roleid}>
                     <TableCell className="font-medium">
@@ -371,8 +371,15 @@ export function AccessRolesSection({ clusterId, capabilities }: Props) {
                         )}
                       </span>
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-muted-foreground">
-                      {t("roles.privilegeCount", { count })}
+                    {/* Every role's privileges, built-in ones too, wrapping,
+                        as Proxmox's Roles view lists them (dc/RoleView.js). */}
+                    <TableCell
+                      className="text-muted-foreground"
+                      title={t("roles.privilegeCount", {
+                        count: privs.length,
+                      })}
+                    >
+                      {privs.length === 0 ? "—" : privs.join(" ")}
                     </TableCell>
                     {manageable && (
                       <TableCell className="whitespace-nowrap py-1 text-right">
