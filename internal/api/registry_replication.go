@@ -128,11 +128,12 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 				Typetext:    "<local>",
 				Description: "Replication kind. Proxmox has only local replication today.",
 			},
-			"target":   requiredNode("Node to replicate onto."),
-			"schedule": replicationScheduleParam(),
-			"rate":     replicationRateParam(),
-			"comment":  replicationCommentParam(),
-			"disable":  replicationDisableParam(),
+			"target":         requiredNode("Node to replicate onto."),
+			"schedule":       replicationScheduleParam(),
+			"rate":           replicationRateParam(),
+			"comment":        replicationCommentParam(),
+			"disable":        replicationDisableParam(),
+			"skip-freeze-fs": replicationSkipFreezeFSParam(),
 		}),
 		Handler: h.CreateJob,
 	})
@@ -154,11 +155,12 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 		Group:       "Replication",
 		Permissions: clusterCheck("manage", "replication"),
 		Parameters: clusterParams(apischema.Properties{
-			"job_id":   replicationJobIDParam,
-			"schedule": replicationScheduleParam(),
-			"rate":     replicationRateParam(),
-			"comment":  replicationCommentParam(),
-			"disable":  replicationDisableParam(),
+			"job_id":         replicationJobIDParam,
+			"schedule":       replicationScheduleParam(),
+			"rate":           replicationRateParam(),
+			"comment":        replicationCommentParam(),
+			"disable":        replicationDisableParam(),
+			"skip-freeze-fs": replicationSkipFreezeFSParam(),
 			"remove_job": optString(32, "<local|full>",
 				"Mark the job for removal (pve-guest-common ReplicationConfig remove_job): the job "+
 					"removes its local replication snapshots, with full also the replicated volumes on "+
@@ -290,10 +292,19 @@ func replicationDeleteParam() apischema.Property {
 		MaxLength: apischema.Ptr(len(proxmox.DeletableReplicationJobKeys)),
 		Typetext:  "<option>[]",
 		Description: "Settings to clear: " + strings.Join(proxmox.DeletableReplicationJobKeys, ", ") +
-			". A cleared rate is no limit, a cleared schedule is Proxmox's */15 and a cleared " +
-			"disable puts the job back on its schedule. Proxmox sets the values sent first, so a " +
-			"setting both sent and named here is cleared.",
+			". A cleared rate is no limit, a cleared schedule is Proxmox's */15, a cleared " +
+			"disable puts the job back on its schedule and a cleared skip-freeze-fs freezes again. " +
+			"Proxmox sets the values sent first, so a setting both sent and named here is cleared.",
 	}
+}
+
+// replicationSkipFreezeFSParam is guest-common's skip-freeze-fs (ReplicationConfig.pm),
+// which Proxmox's GUI does not offer. Forwarded only when sent, so a job that
+// never mentions it stays as Proxmox has it.
+func replicationSkipFreezeFSParam() apischema.Property {
+	return optTristateBool("Replicate a running guest without freezing and thawing its filesystems first " +
+		"(Proxmox's default is to freeze them; a VM is frozen only through its guest agent anyway). " +
+		"Nodes older than pve-manager 9.2.27 drop it when they rewrite the replication configuration.")
 }
 
 // replicationDisableParam is the 0/1 flag Proxmox uses for "do not run

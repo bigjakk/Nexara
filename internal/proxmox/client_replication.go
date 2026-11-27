@@ -122,6 +122,9 @@ func (c *Client) CreateReplicationJob(ctx context.Context, params CreateReplicat
 	if params.Disable != nil {
 		form.Set("disable", strconv.Itoa(*params.Disable))
 	}
+	if params.SkipFreezeFS != nil {
+		form.Set("skip-freeze-fs", boolToPVE(*params.SkipFreezeFS))
+	}
 	if err := c.doPost(ctx, "/cluster/replication", form, nil); err != nil {
 		return fmt.Errorf("create replication job %s: %w", params.ID, err)
 	}
@@ -148,6 +151,9 @@ func (c *Client) UpdateReplicationJob(ctx context.Context, id string, params Upd
 	}
 	if params.Disable != nil {
 		form.Set("disable", strconv.Itoa(*params.Disable))
+	}
+	if params.SkipFreezeFS != nil {
+		form.Set("skip-freeze-fs", boolToPVE(*params.SkipFreezeFS))
 	}
 	if params.RemoveJob != "" {
 		form.Set("remove_job", params.RemoveJob)

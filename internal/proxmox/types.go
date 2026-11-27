@@ -3526,6 +3526,9 @@ type ReplicationJob struct {
 	NextSync  int64      `json:"next_sync,omitempty"`
 	PID       int        `json:"pid,omitempty"`
 	VMType    string     `json:"vmtype,omitempty"`
+	// SkipFreezeFS replicates a running guest without freezing its filesystems
+	// (libpve-guest-common-perl 6.0.6); nil when the job does not set it.
+	SkipFreezeFS *FlexBool `json:"skip-freeze-fs,omitempty"`
 	// StatusKnown is set by Nexara, never by Proxmox: true when a node's
 	// GET /nodes/{node}/replication reported this job, so the run-state fields
 	// above are real. False means "not read", which is not "no failures".
@@ -3538,7 +3541,7 @@ type ReplicationJob struct {
 // DeletableReplicationJobKeys are the settings a replication edit may clear
 // (delete=): the optional ones of guest-common's ReplicationConfig::Cluster
 // options, but remove_job and source, which are Proxmox's own bookkeeping.
-var DeletableReplicationJobKeys = []string{"rate", "comment", "schedule", "disable"}
+var DeletableReplicationJobKeys = []string{"rate", "comment", "schedule", "disable", "skip-freeze-fs"}
 
 // CreateReplicationJobParams holds parameters for POST /cluster/replication.
 type CreateReplicationJobParams struct {
@@ -3549,15 +3552,18 @@ type CreateReplicationJobParams struct {
 	Rate     string `json:"rate,omitempty"`
 	Comment  string `json:"comment,omitempty"`
 	Disable  *int   `json:"disable,omitempty"`
+	// SkipFreezeFS is sent, as 1 or 0, only when the caller chose.
+	SkipFreezeFS *bool `json:"skip-freeze-fs,omitempty"`
 }
 
 // UpdateReplicationJobParams holds parameters for PUT /cluster/replication/{id}.
 type UpdateReplicationJobParams struct {
-	Schedule  string `json:"schedule,omitempty"`
-	Rate      string `json:"rate,omitempty"`
-	Comment   string `json:"comment,omitempty"`
-	Disable   *int   `json:"disable,omitempty"`
-	RemoveJob string `json:"remove_job,omitempty"`
+	Schedule     string `json:"schedule,omitempty"`
+	Rate         string `json:"rate,omitempty"`
+	Comment      string `json:"comment,omitempty"`
+	Disable      *int   `json:"disable,omitempty"`
+	SkipFreezeFS *bool  `json:"skip-freeze-fs,omitempty"`
+	RemoveJob    string `json:"remove_job,omitempty"`
 	// Delete clears these settings (DeletableReplicationJobKeys). Proxmox sets
 	// the values sent first, so a setting both sent and named here is cleared.
 	Delete []string `json:"delete,omitempty"`

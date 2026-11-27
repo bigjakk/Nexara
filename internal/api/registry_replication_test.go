@@ -332,6 +332,11 @@ func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
 			form: url.Values{"comment": {"hz"}, "digest": {"d0"}}},
 		{name: "delete names only what an edit may clear", method: fiber.MethodPut, path: job,
 			body: `{"delete":["target"]}`, status: fiber.StatusBadRequest},
+		{name: "skip-freeze-fs is sent as Proxmox's 1", method: fiber.MethodPut, path: job,
+			body: `{"skip-freeze-fs":true}`, status: fiber.StatusOK, form: url.Values{"skip-freeze-fs": {"1"}}},
+		{name: "and with a new job", method: fiber.MethodPost, path: replicationScope,
+			body: `{"id":"100-0","target":"pve-02","skip-freeze-fs":false}`, status: fiber.StatusCreated,
+			form: url.Values{"id": {"100-0"}, "type": {"local"}, "target": {"pve-02"}, "skip-freeze-fs": {"0"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -342,7 +347,7 @@ func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
 			}
 			h := handlers.NewReplicationHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
 			e := declaredEndpoint(t, tc.method, tc.path)
-			e.Handler = map[string]Handler{fiber.MethodPut: h.UpdateJob}[tc.method]
+			e.Handler = map[string]Handler{fiber.MethodPost: h.CreateJob, fiber.MethodPut: h.UpdateJob}[tc.method]
 			e.Permissions = Permissions{SelfService: "route fixture; authorization is exercised separately"}
 			status, raw := sendBody(t, newRegistryApp(t, noAuth(), e), jsonRequest(tc.method, replicationRoute(tc.path), tc.body))
 			if status != tc.status {

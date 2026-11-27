@@ -16,16 +16,17 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// An edit names the fields it sent that Proxmox stored differently, read before the
-// edit and after it: the dialog sends schedule and comment whatever was touched, a
-// rate is kept as a number however it was typed, and a field that changed meanwhile
-// without being sent is not the edit's.
+// An edit names the fields it sent or deleted that Proxmox stored differently, read
+// before the edit and after it: a field sent as it was is not named, a rate is kept
+// as a number however it was typed, and a field that changed meanwhile without being
+// sent is not the edit's.
 func TestChangedReplicationFields(t *testing.T) {
 	t.Parallel()
 	job := func(schedule string, rate proxmox.FlexString, comment string, disable int) *proxmox.ReplicationJob {
 		return &proxmox.ReplicationJob{Schedule: schedule, Rate: rate, Comment: comment, Disable: disable}
 	}
 	disable := func(n int) *int { return &n }
+	skipping, skip := proxmox.FlexBool(true), true
 	sent := proxmox.UpdateReplicationJobParams{Schedule: "*/5", Rate: "20.0", Comment: "weekly", Disable: disable(0)}
 	for _, tc := range []struct {
 		name          string
@@ -44,6 +45,7 @@ func TestChangedReplicationFields(t *testing.T) {
 		// History explains a cleared rate by the edit that deleted it.
 		{"what it deleted", job("*/5", "10", "nightly", 1), job("", "", "", 0), proxmox.UpdateReplicationJobParams{Delete: []string{"schedule", "rate", "comment", "disable"}}, []string{"schedule", "rate", "comment", "disable"}},
 		{"a delete of a setting that was not set", job("*/5", "", "", 0), job("*/5", "", "", 0), proxmox.UpdateReplicationJobParams{Delete: []string{"rate"}}, []string{}},
+		{"skip-freeze-fs turned on", job("*/5", "", "", 0), &proxmox.ReplicationJob{Schedule: "*/5", SkipFreezeFS: &skipping}, proxmox.UpdateReplicationJobParams{SkipFreezeFS: &skip}, []string{"skip-freeze-fs"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

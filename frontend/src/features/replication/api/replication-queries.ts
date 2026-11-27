@@ -13,6 +13,8 @@ export interface ReplicationJob {
   rate?: string;
   comment?: string;
   disable?: number;
+  /** Replicated without freezing the guest's filesystems (API-only). */
+  "skip-freeze-fs"?: boolean;
   remove_job?: string;
   status_known?: boolean;
   error?: string;

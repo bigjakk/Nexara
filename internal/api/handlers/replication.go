@@ -81,7 +81,8 @@ func (h *ReplicationHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error {
 		// A *int, so omitting the key means "do not send this property"
 		// rather than "send 0", which would put a job Proxmox created
 		// disabled back on its schedule.
-		Disable: optIntPtr(p.OptInt("disable")),
+		Disable:      optIntPtr(p.OptInt("disable")),
+		SkipFreezeFS: optBoolPtr(p.OptBool("skip-freeze-fs")),
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -125,15 +126,17 @@ func (h *ReplicationHandler) UpdateJob(c fiber.Ctx, p *apischema.Params) error {
 	// Every string field here is dropped by the client when it is empty
 	// (see UpdateReplicationJob), so "" and "absent" mean the same thing to
 	// Proxmox: a setting is cleared only by naming it in delete. Only disable
-	// is a pointer, and only it needs the supplied/omitted distinction.
+	// and skip-freeze-fs are pointers, and only they need the supplied/omitted
+	// distinction.
 	req := proxmox.UpdateReplicationJobParams{
-		Schedule:  p.String("schedule"),
-		Rate:      p.String("rate"),
-		Comment:   p.String("comment"),
-		Disable:   optIntPtr(p.OptInt("disable")),
-		RemoveJob: p.String("remove_job"),
-		Delete:    p.Strings("delete"),
-		Digest:    p.String("digest"),
+		Schedule:     p.String("schedule"),
+		Rate:         p.String("rate"),
+		Comment:      p.String("comment"),
+		Disable:      optIntPtr(p.OptInt("disable")),
+		SkipFreezeFS: optBoolPtr(p.OptBool("skip-freeze-fs")),
+		RemoveJob:    p.String("remove_job"),
+		Delete:       p.Strings("delete"),
+		Digest:       p.String("digest"),
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -192,11 +195,12 @@ func readReplicationJob(ctx context.Context, timeout time.Duration, logger *slog
 // Proxmox. A field the edit did not touch is not its, whatever happened to it
 // meanwhile. A job that could not be read on either side names nothing.
 func changedReplicationFields(before, after *proxmox.ReplicationJob, req proxmox.UpdateReplicationJobParams) []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 5)
 	if before == nil || after == nil {
 		return fields
 	}
 	touched := func(name string, sent bool) bool { return sent || slices.Contains(req.Delete, name) }
+	skipsFreeze := func(j *proxmox.ReplicationJob) bool { return j.SkipFreezeFS != nil && bool(*j.SkipFreezeFS) }
 	for _, f := range []struct {
 		name    string
 		changed bool
@@ -205,6 +209,7 @@ func changedReplicationFields(before, after *proxmox.ReplicationJob, req proxmox
 		{"rate", touched("rate", req.Rate != "") && !sameNumber(before.Rate.String(), after.Rate.String())},
 		{"comment", touched("comment", req.Comment != "") && before.Comment != after.Comment},
 		{"disable", touched("disable", req.Disable != nil) && before.Disable != after.Disable},
+		{"skip-freeze-fs", touched("skip-freeze-fs", req.SkipFreezeFS != nil) && skipsFreeze(before) != skipsFreeze(after)},
 	} {
 		if f.changed {
 			fields = append(fields, f.name)
