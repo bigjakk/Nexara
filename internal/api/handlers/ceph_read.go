@@ -22,12 +22,34 @@ import (
 // case is about ten seconds plus the repeat's own answer.
 const cephReadAttemptTimeout = 30 * time.Second
 
-// cephRead runs a Ceph read against the node resolveClusterNode would pick,
-// and tries again only when the failure says something could not be reached.
-// Reads only: a write keeps its single attempt. read is a client method
+// cephRead runs a Ceph read through cephWalk. read is a client method
 // expression such as (*proxmox.Client).GetCephOSDs, hence the receiver before
 // the context.
+func cephRead[T any](h *CephHandler, c fiber.Ctx, clusterID uuid.UUID,
+	read func(client *proxmox.Client, ctx context.Context, node string) (T, error),
+) (T, error) {
+	v, _, _, err := cephWalk(h, c, clusterID, false, read)
+	return v, err
+}
+
+// cephWrite sends a Ceph write through cephWalk and names the node that took
+// it, for the task's record and the answer.
+func cephWrite[T any](h *CephHandler, c fiber.Ctx, clusterID uuid.UUID,
+	write func(client *proxmox.Client, ctx context.Context, node string) (T, error),
+) (answer T, node string, err error) {
+	answer, _, node, err = cephWalk(h, c, clusterID, true, write)
+	return answer, node, err
+}
+
+// cephWalk is the one "which member answers" walk behind cephRead and
+// cephWrite: it asks about the cluster's nodes in cephReadOrder and returns the
+// first answer with the client and the node that gave it.
 //
+//   - "binary not installed" is a member without ceph-mon. Proxmox refuses
+//     there before doing anything (PVE/Ceph/Tools.pm check_ceph_inited runs
+//     ahead of every pool worker and of OSD in and out), so a read and a write
+//     alike are asked of the next node.
+//   - Anything else ends a write's walk: a write keeps its single attempt.
 //   - A 595 or 596 is the endpoint's pveproxy failing to forward to the node in
 //     the path (cephNodeUnreachable), so the same endpoint is asked about the
 //     next node, once per node.
@@ -36,46 +58,57 @@ const cephReadAttemptTimeout = 30 * time.Second
 //     taken from the cache once more — which member it now points at, if any,
 //     is the cache's choice (proxmox.SelectClusterEndpoint) — and the read is
 //     repeated once.
-func cephRead[T any](h *CephHandler, c fiber.Ctx, clusterID uuid.UUID,
-	read func(client *proxmox.Client, ctx context.Context, node string) (T, error),
-) (T, error) {
+//
+// A read attempt is bounded by cephReadAttemptTimeout; a write keeps the
+// request's own bound.
+func cephWalk[T any](h *CephHandler, c fiber.Ctx, clusterID uuid.UUID, write bool,
+	op func(client *proxmox.Client, ctx context.Context, node string) (T, error),
+) (answer T, client *proxmox.Client, node string, err error) {
 	var zero T
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
-		return zero, err
+		return zero, nil, "", err
 	}
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
 	if err != nil || len(nodes) == 0 {
-		return zero, fiber.NewError(fiber.StatusNotFound, "No nodes found in cluster")
+		return zero, nil, "", fiber.NewError(fiber.StatusNotFound, "No nodes found in cluster")
 	}
 
 	order := cephReadOrder(nodes)
 	refetched := false
 	var lastErr error
 	for i := 0; i < len(order); {
-		ctx, cancel := context.WithTimeout(c.Context(), cephReadAttemptTimeout)
-		v, rerr := read(pxClient, ctx, order[i].Name)
+		name := order[i].Name
+		ctx, cancel := c.Context(), context.CancelFunc(func() {})
+		if !write {
+			ctx, cancel = context.WithTimeout(ctx, cephReadAttemptTimeout)
+		}
+		v, rerr := op(pxClient, ctx, name)
 		cancel()
 		switch {
 		case rerr == nil:
-			return v, nil
+			return v, pxClient, name, nil
+		case proxmox.IsCephNotInstalled(rerr):
+			i++
+		case write:
+			return zero, nil, "", mapProxmoxError(rerr)
 		case errors.Is(rerr, proxmox.ErrConnectionFailed) && !refetched:
 			refetched = true
 			if pxClient, err = h.createProxmoxClient(c, clusterID); err != nil {
-				return zero, mapProxmoxError(rerr)
+				return zero, nil, "", mapProxmoxError(rerr)
 			}
 		case cephNodeUnreachable(rerr):
 			i++
 		default:
-			return zero, mapProxmoxError(rerr)
+			return zero, nil, "", mapProxmoxError(rerr)
 		}
 		lastErr = rerr
 	}
-	return zero, mapProxmoxError(lastErr)
+	return zero, nil, "", mapProxmoxError(lastErr)
 }
 
-// cephReadOrder is the node resolveClusterNode picks — the first one the
-// database calls online, else the first — followed by the rest, online first.
+// cephReadOrder is the order a walk asks the nodes in: the first one the
+// database calls online, else the first, followed by the rest, online first.
 func cephReadOrder(nodes []db.Node) []db.Node {
 	order := make([]db.Node, 0, len(nodes))
 	for _, online := range []bool{true, false} {

@@ -34,7 +34,7 @@ import (
 // with. Fixed, and a test fixture only.
 const pathParamEncKey = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-// pathParamNode is the node resolveClusterNode will pick.
+// pathParamNode is the node a Ceph walk asks first.
 const pathParamNode = "pve-01"
 
 // proxmoxCapture records the raw request target of every call a handler makes

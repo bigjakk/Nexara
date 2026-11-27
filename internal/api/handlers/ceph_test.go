@@ -184,6 +184,10 @@ func (q cephCacheQueries) ListNodeEndpoints(context.Context, uuid.UUID) ([]db.Li
 	return q.endpoints, nil
 }
 
+// cephNotInstalled, as a cephMember reply, is the 500 a node without ceph-mon
+// answers every node-scoped Ceph call with (PVE/Ceph/Tools.pm check_ceph_installed).
+const cephNotInstalled = "binary not installed"
+
 // cephMember is a stand-in Proxmox node: it records each path asked of it and
 // answers those in reply, 595 (pveproxy failing to forward) for any other.
 func cephMember(t *testing.T, srv *httptest.Server, reply map[string]string) *proxmoxCapture {
@@ -194,6 +198,10 @@ func cephMember(t *testing.T, srv *httptest.Server, reply map[string]string) *pr
 		body, ok := reply[r.URL.Path]
 		if !ok {
 			w.WriteHeader(595)
+			return
+		}
+		if body == cephNotInstalled {
+			http.Error(w, `{"data":null,"message":"binary not installed: /usr/bin/ceph-mon\n"}`, http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -259,6 +267,7 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	})
 	app.Post(base+"/osds/:osd_id/stop", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.StopOSD))
 	app.Post(base+"/osds/:osd_id/restart", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.RestartOSD))
+	app.Post(base+"/osds/:osd_id/out", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.SetOSDOut))
 	return app, cluster.ID
 }
 
@@ -360,6 +369,61 @@ func TestCephReadMovesOnFromANodeTheEndpointCannotReach(t *testing.T) {
 	want := []string{"/api2/json/nodes/pve-01/ceph/osd", "/api2/json/nodes/pve-02/ceph/osd"}
 	if got := endpoint.seen(); !slices.Equal(got, want) {
 		t.Errorf("Proxmox was asked %q, want %q", got, want)
+	}
+}
+
+// A compute-only first online node refuses every node-scoped Ceph call before it
+// does anything (Tools.pm check_ceph_inited), so a read and a write alike are asked
+// of the next node, which the answer and the audit row name. Any other failure of a
+// write is not re-sent.
+func TestCephCallsSkipANodeWithoutCeph(t *testing.T) {
+	t.Parallel()
+	path := func(node, rest string) string { return "/api2/json/nodes/" + node + "/ceph/" + rest }
+	const tree = `{"root":{"leaf":0,"children":[{"type":"host","name":"pve-02","id":-2,` +
+		`"children":[{"type":"osd","id":1,"name":"osd.1","status":"up","in":1}]}]}}`
+	for _, tt := range []struct {
+		name, method, route string
+		reply               map[string]string
+		wantStatus          int
+		wantPaths           []string
+		wantNode            string // in the answer and the audit row; "" for neither
+	}{
+		{"pool list", http.MethodGet, "/pools", map[string]string{
+			path("pve-01", "pool"): cephNotInstalled,
+			path("pve-02", "pool"): `[{"pool":2,"pool_name":"store01","size":3,"min_size":2,"pg_num":32}]`,
+		}, http.StatusOK, []string{path("pve-01", "pool"), path("pve-01", "pools"), path("pve-02", "pool")}, ""},
+		{"pool delete", http.MethodDelete, "/pools/store01", map[string]string{
+			path("pve-01", "pool/store01"): cephNotInstalled,
+			path("pve-02", "pool/store01"): `"UPID:pve-02:00001234:00000000:68000000:cephdestroypool:store01:root@pam:"`,
+		}, http.StatusAccepted, []string{path("pve-01", "pool/store01"), path("pve-02", "pool/store01")}, "pve-02"},
+		{"pool delete after a 595", http.MethodDelete, "/pools/store01", map[string]string{
+			path("pve-02", "pool/store01"): `"UPID:pve-02:00001234:00000000:68000000:cephdestroypool:store01:root@pam:"`,
+		}, http.StatusBadGateway, []string{path("pve-01", "pool/store01")}, ""},
+		{"OSD out", http.MethodPost, "/osds/1/out", map[string]string{
+			path("pve-01", "osd"): cephNotInstalled, path("pve-02", "osd"): tree, path("pve-02", "osd/1/out"): "null",
+		}, http.StatusOK, []string{path("pve-01", "osd"), path("pve-02", "osd"), path("pve-02", "osd/1/out")}, "pve-02"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewUnstartedServer(nil)
+			member := cephMember(t, srv, tt.reply)
+			srv.Start()
+			captured := &captureDBTX{}
+			nodes := []db.Node{{Name: "pve-01", Status: "online"}, {Name: "pve-02", Status: "online"}}
+			app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+			})
+			status, body := cephCall(t, app, tt.method, "/api/v1/clusters/"+clusterID.String()+"/ceph"+tt.route)
+			audits := captured.auditInserts(t)
+			if status != tt.wantStatus || !slices.Equal(member.seen(), tt.wantPaths) {
+				t.Errorf("%s %s = %d %s after %q; want %d after %q", tt.method, tt.route, status, body,
+					member.seen(), tt.wantStatus, tt.wantPaths)
+			}
+			if node := `"node":"` + tt.wantNode + `"`; tt.wantNode != "" &&
+				(!strings.Contains(body, node) || len(audits) != 1 || !strings.Contains(string(audits[0].Details), node)) {
+				t.Errorf("answer %s, audit rows %v; want both to name %s", body, audits, tt.wantNode)
+			}
+		})
 	}
 }
 

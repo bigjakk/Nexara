@@ -69,11 +69,11 @@ func IsCephNotInitialized(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "pveceph configuration not initialized")
 }
 
-// isCephNotInstalled reports check_ceph_installed's "binary not installed": the
+// IsCephNotInstalled reports check_ceph_installed's "binary not installed": the
 // node that answered has no ceph-mon. That node alone; another may run Ceph.
 // Not ErrNotFound: checkStatus drops a 404's body, and a proxy's 404 would read
 // as an answer (see IsHARulesUnsupportedError).
-func isCephNotInstalled(err error) bool {
+func IsCephNotInstalled(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "binary not installed")
 }
 
@@ -125,7 +125,7 @@ func (c *Client) ReadCephStatusDetail(ctx context.Context) CephStatusRead {
 		return CephStatusRead{Status: status, Presence: CephPresent}
 	case IsCephNotInitialized(err):
 		return CephStatusRead{Presence: CephAbsent, Err: err}
-	case !isCephNotInstalled(err):
+	case !IsCephNotInstalled(err):
 		return CephStatusRead{Presence: CephPresenceUnknown, Err: err}
 	}
 	r := CephStatusRead{Presence: CephAbsent, Err: err, NotInstalled: err}
@@ -144,7 +144,7 @@ func (c *Client) ReadCephStatusDetail(ctx context.Context) CephStatusRead {
 			return CephStatusRead{Status: s, Presence: CephPresent}
 		case IsCephNotInitialized(nerr):
 			return CephStatusRead{Presence: CephAbsent, Err: nerr}
-		case isCephNotInstalled(nerr):
+		case IsCephNotInstalled(nerr):
 			continue
 		case memberUnreachable(nerr):
 			r.Unreachable++
@@ -171,7 +171,7 @@ func memberUnreachable(err error) bool {
 // without Ceph cannot change them.
 func CephFlagReason(err error) string {
 	switch {
-	case isCephNotInstalled(err):
+	case IsCephNotInstalled(err):
 		return "the node behind the cluster's API address has no Ceph, and Proxmox changes Ceph flags only through it"
 	case errors.Is(err, ErrForbidden):
 		return "the cluster's API token lacks Sys.Modify on /"

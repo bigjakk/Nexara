@@ -430,12 +430,7 @@ func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 	}
 	addStorages := optBoolPtr(p.OptBool("add_storages"))
 
-	pxClient, nodeName, err := h.resolveClusterNode(c, clusterID)
-	if err != nil {
-		return err
-	}
-
-	upid, err := pxClient.CreateCephPool(c.Context(), nodeName, proxmox.CephPoolCreateParams{
+	params := proxmox.CephPoolCreateParams{
 		Name:    poolName,
 		Size:    int(p.Int("size")),
 		MinSize: int(p.Int("min_size")),
@@ -451,9 +446,12 @@ func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 		PGNumMin:        optIntPtr(p.OptInt("pg_num_min")),
 		TargetSize:      p.String("target_size"),
 		TargetSizeRatio: targetRatio,
+	}
+	upid, nodeName, err := cephWrite(h, c, clusterID, func(px *proxmox.Client, ctx context.Context, node string) (string, error) {
+		return px.CreateCephPool(ctx, node, params)
 	})
 	if err != nil {
-		return mapProxmoxError(err)
+		return err
 	}
 
 	extra := map[string]any{
@@ -509,16 +507,12 @@ func (h *CephHandler) DeletePool(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	pxClient, nodeName, err := h.resolveClusterNode(c, clusterID)
+	removeStorages := optBoolPtr(p.OptBool("remove_storages"))
+	upid, nodeName, err := cephWrite(h, c, clusterID, func(px *proxmox.Client, ctx context.Context, node string) (string, error) {
+		return px.DeleteCephPool(ctx, node, poolName, proxmox.CephPoolDestroyParams{RemoveStorages: removeStorages})
+	})
 	if err != nil {
 		return err
-	}
-
-	removeStorages := optBoolPtr(p.OptBool("remove_storages"))
-	upid, err := pxClient.DeleteCephPool(c.Context(), nodeName, poolName,
-		proxmox.CephPoolDestroyParams{RemoveStorages: removeStorages})
-	if err != nil {
-		return mapProxmoxError(err)
 	}
 
 	var extra map[string]any
@@ -582,13 +576,11 @@ func (h *CephHandler) UpdatePool(c fiber.Ctx, p *apischema.Params) error {
 		}
 	}
 
-	pxClient, nodeName, err := h.resolveClusterNode(c, clusterID)
+	upid, nodeName, err := cephWrite(h, c, clusterID, func(px *proxmox.Client, ctx context.Context, node string) (string, error) {
+		return px.SetCephPool(ctx, node, poolName, params)
+	})
 	if err != nil {
 		return err
-	}
-	upid, err := pxClient.SetCephPool(c.Context(), nodeName, poolName, params)
-	if err != nil {
-		return mapProxmoxError(err)
 	}
 
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
@@ -779,36 +771,6 @@ func (h *CephHandler) GetPoolMetrics(c fiber.Ctx, p *apischema.Params) error {
 }
 
 // --- Helpers ---
-
-// resolveClusterNode picks the first online node for Ceph API calls.
-//
-// clusterID is passed in rather than re-read from the path. It used to
-// parse c.Params("cluster_id") itself, which meant every handler resolved
-// the same value twice and — more to the point — a second reader of the
-// path that the route declaration does not describe. The caller has the
-// id the schema validated; there is nothing here to re-derive.
-func (h *CephHandler) resolveClusterNode(c fiber.Ctx, clusterID uuid.UUID) (*proxmox.Client, string, error) {
-	pxClient, err := h.createProxmoxClient(c, clusterID)
-	if err != nil {
-		return nil, "", err
-	}
-
-	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
-	if err != nil || len(nodes) == 0 {
-		return nil, "", fiber.NewError(fiber.StatusNotFound, "No nodes found in cluster")
-	}
-
-	// Prefer the first online node.
-	nodeName := nodes[0].Name
-	for _, n := range nodes {
-		if n.Status == "online" {
-			nodeName = n.Name
-			break
-		}
-	}
-
-	return pxClient, nodeName, nil
-}
 
 // createProxmoxClient creates a Proxmox client for the given cluster.
 func (h *CephHandler) createProxmoxClient(c fiber.Ctx, clusterID uuid.UUID) (*proxmox.Client, error) {

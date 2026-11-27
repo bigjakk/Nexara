@@ -593,7 +593,8 @@ func cephSafetyRefusal(osd cephOSDResponse, action string, report cephSafetyRepo
 // cluster, the OSD tree as of this request, and the targeted OSD.
 type osdContext struct {
 	client *proxmox.Client
-	// queryNode is an online node used to address cluster-wide (mon) commands.
+	// queryNode is the node that answered the tree read, so it runs Ceph: it
+	// addresses the cluster-wide (mon) commands.
 	queryNode string
 	osds      []cephOSDResponse
 	target    cephOSDResponse
@@ -604,14 +605,11 @@ type osdContext struct {
 // right host and reject IDs that do not exist, instead of forwarding them to
 // Proxmox and surfacing its error.
 func (h *CephHandler) loadOSDContext(c fiber.Ctx, clusterID uuid.UUID, osdID int) (*osdContext, error) {
-	pxClient, nodeName, err := h.resolveClusterNode(c, clusterID)
+	// A read: the walk moves on from a node without Ceph, and the client and
+	// node that answered serve the pool read and in/out after it.
+	osdResp, pxClient, nodeName, err := cephWalk(h, c, clusterID, false, (*proxmox.Client).GetCephOSDs)
 	if err != nil {
 		return nil, err
-	}
-
-	osdResp, err := pxClient.GetCephOSDs(c.Context(), nodeName)
-	if err != nil {
-		return nil, mapProxmoxError(err)
 	}
 
 	osds := flattenOSDTree(&osdResp.Root)
