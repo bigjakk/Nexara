@@ -154,14 +154,16 @@ it.each([
   expect(screen.getByTitle(JOB_ID).textContent).toBe(want);
 });
 
-// The expanded row says what the job's options are, Proxmox's defaults included.
-it("details a job's notifications, retention and notes", async () => {
+// The expanded row says what the job's options are, Proxmox's defaults included,
+// and those Proxmox's editor does not show.
+it("details a job's notifications, retention, notes and other options", async () => {
   const user = userEvent.setup();
   renderTable([
     job({
       mailto: "alice@example.com",
       "prune-backups": { "keep-last": "3" },
       "notes-template": "{{guestname}}",
+      "exclude-path": ["/tmp/hz"],
     }),
   ]);
   await user.click(screen.getByTitle(JOB_ID));
@@ -169,6 +171,7 @@ it("details a job's notifications, retention and notes", async () => {
     "Email to alice@example.com, always",
     "Keep last 3",
     "{{guestname}}",
+    "exclude-path /tmp/hz",
   ]) {
     expect(screen.getByText(text)).toBeInTheDocument();
   }
@@ -272,6 +275,12 @@ describe("BackupJobTable — Run now", () => {
       job: job(),
       says: ["on every online node", "older backups may be pruned"],
       not: ["on node ", "mode is"],
+    },
+    {
+      name: "a job that keeps every backup (remove 0)",
+      job: job({ remove: false }),
+      says: ["This job does not prune older backups."],
+      not: ["may be pruned"],
     },
   ])("says where $name runs and what it interrupts", async (tc) => {
     const user = userEvent.setup();

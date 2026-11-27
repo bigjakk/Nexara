@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BackupJob } from "../types/backup";
 import {
   backupJobOptionSupport,
+  backupJobOtherOptions,
   changedBackupJobOptions,
   checkBackupJobOptions,
   draftFromJob,
@@ -256,5 +257,29 @@ describe("summaries", () => {
     [{ "notification-mode": "none", mailto: "alice@example.com" }, "None"],
   ])("notifications of %j read %j", (over, want) => {
     expect(notificationSummary(job(over))).toBe(want);
+  });
+
+  // Under Proxmox's names, a flag as it writes one; an empty list is none.
+  it.each<[Partial<BackupJob>, string[]]>([
+    [{}, []],
+    [{ "exclude-path": [] }, []],
+    [
+      {
+        "exclude-path": ["/tmp/hz", "/var/log/hz"],
+        ionice: 5,
+        remove: false,
+        stdexcludes: true,
+        script: "/usr/local/bin/hook.pl",
+      },
+      [
+        "exclude-path /tmp/hz, /var/log/hz",
+        "ionice 5",
+        "stdexcludes 1",
+        "remove 0",
+        "script /usr/local/bin/hook.pl",
+      ],
+    ],
+  ])("other options of %j read %j", (over, want) => {
+    expect(backupJobOtherOptions(job(over))).toEqual(want);
   });
 });

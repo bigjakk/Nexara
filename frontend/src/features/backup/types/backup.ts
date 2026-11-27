@@ -314,6 +314,21 @@ export interface BackupJob {
   "prune-backups"?: BackupJobPropertyObject;
   fleecing?: BackupJobPropertyObject;
   performance?: BackupJobPropertyObject;
+  /** The options Proxmox's job editor does not show (backupJobOtherOptions). */
+  "exclude-path"?: string[];
+  ionice?: number;
+  lockwait?: number;
+  stopwait?: number;
+  pigz?: number;
+  stdexcludes?: boolean;
+  protected?: boolean;
+  /** false: the job's runs prune nothing. Absent is Proxmox's default, true. */
+  remove?: boolean;
+  quiet?: boolean;
+  stop?: boolean;
+  tmpdir?: string;
+  dumpdir?: string;
+  script?: string;
 }
 
 /** A backup job's property string as the API reads it back, key by key. */

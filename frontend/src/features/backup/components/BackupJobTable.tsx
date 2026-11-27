@@ -37,6 +37,7 @@ import { useDeleteBackupJob, useRunBackupJob } from "../api/backup-queries";
 import { describeBackupJobRunConfirm } from "../lib/backup-job-run";
 import { describeSchedule } from "../lib/schedule";
 import {
+  backupJobOtherOptions,
   notificationSummary,
   retentionSummary,
   unescapeNotesTemplate,
@@ -152,6 +153,7 @@ export function BackupJobTable({ jobs, clusterId }: BackupJobTableProps) {
             const isExpanded = expanded.has(job.id);
             const isEnabled = job.enabled !== 0;
             const scheduleText = describeSchedule(job.schedule);
+            const otherOptions = backupJobOtherOptions(job);
 
             return (
               <Fragment key={job.id}>
@@ -283,6 +285,13 @@ export function BackupJobTable({ jobs, clusterId }: BackupJobTableProps) {
                             "-"}
                         </span>
                       </DetailField>
+                      {otherOptions.length > 0 && (
+                        <DetailField label="Other options">
+                          <span className="whitespace-pre-wrap font-mono text-xs">
+                            {otherOptions.join("\n")}
+                          </span>
+                        </DetailField>
+                      )}
                       <DetailField label="Comment">
                         {job.comment ?? "-"}
                       </DetailField>

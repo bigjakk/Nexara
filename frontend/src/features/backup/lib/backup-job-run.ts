@@ -131,8 +131,9 @@ export function describeBackupJobRun(
  * The body of the confirmation Run now asks for, as the Proxmox GUI asks
  * ("Start the selected backup job now?", www/manager6/dc/Backup.js). It says
  * where the run goes — the job's node, or every online node — and what makes
- * it disruptive: the run may prune older backups as a scheduled one does, and
- * a stop- or suspend-mode job interrupts its guests.
+ * it disruptive: the run may prune older backups as a scheduled one does,
+ * unless the job sets remove 0, and a stop- or suspend-mode job interrupts its
+ * guests.
  */
 export function describeBackupJobRunConfirm(job: BackupJob): string {
   const where =
@@ -141,8 +142,10 @@ export function describeBackupJobRunConfirm(job: BackupJob): string {
       : "on every online node";
   let text =
     `Proxmox starts this job's backup now, outside its schedule, ${where}. ` +
-    "It runs with the job's own settings, as a scheduled run does, so older " +
-    "backups may be pruned by the retention that applies to them.";
+    "It runs with the job's own settings, as a scheduled run does" +
+    (job.remove === false
+      ? ". This job does not prune older backups."
+      : ", so older backups may be pruned by the retention that applies to them.");
   if (job.mode === "stop") {
     text +=
       " This job's mode is stop, which shuts running guests down for their backups.";

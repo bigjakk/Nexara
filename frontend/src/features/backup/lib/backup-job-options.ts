@@ -374,3 +374,41 @@ export function notificationSummary(job: BackupJob): string {
       return "Notification system";
   }
 }
+
+/** The job options Proxmox's own job editor does not show. */
+const OTHER_JOB_OPTIONS = [
+  "exclude-path",
+  "ionice",
+  "lockwait",
+  "stopwait",
+  "pigz",
+  "stdexcludes",
+  "protected",
+  "remove",
+  "quiet",
+  "stop",
+  "tmpdir",
+  "dumpdir",
+  "script",
+] as const;
+
+/**
+ * Those of them a job sets, each under Proxmox's name and as Proxmox writes it
+ * ("ionice 5", "remove 0"), the excluded paths on one line.
+ */
+export function backupJobOtherOptions(job: BackupJob): string[] {
+  return OTHER_JOB_OPTIONS.flatMap((key) => {
+    const value = job[key];
+    if (value === undefined || (Array.isArray(value) && value.length === 0)) {
+      return [];
+    }
+    const text = Array.isArray(value)
+      ? value.join(", ")
+      : typeof value === "boolean"
+        ? value
+          ? "1"
+          : "0"
+        : String(value);
+    return [`${key} ${text}`];
+  });
+}

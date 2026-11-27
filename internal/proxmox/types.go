@@ -2948,6 +2948,23 @@ type BackupJob struct {
 	PruneBackups PropertyObject `json:"prune-backups,omitempty"`
 	Fleecing     PropertyObject `json:"fleecing,omitempty"`
 	Performance  PropertyObject `json:"performance,omitempty"`
+	// The options Proxmox's job editor does not show, as a job stores them:
+	// integers and booleans numified (pve-common SectionConfig check_value),
+	// exclude-path an array, a line each. tmpdir, dumpdir and script only
+	// root@pam may set; they are paths, not secrets.
+	ExcludePath []string  `json:"exclude-path,omitempty"`
+	IONice      *FlexInt  `json:"ionice,omitempty"`
+	LockWait    *FlexInt  `json:"lockwait,omitempty"`
+	StopWait    *FlexInt  `json:"stopwait,omitempty"`
+	Pigz        *FlexInt  `json:"pigz,omitempty"`
+	StdExcludes *FlexBool `json:"stdexcludes,omitempty"`
+	Protected   *FlexBool `json:"protected,omitempty"`
+	Remove      *FlexBool `json:"remove,omitempty"`
+	Quiet       *FlexBool `json:"quiet,omitempty"`
+	Stop        *FlexBool `json:"stop,omitempty"`
+	TmpDir      string    `json:"tmpdir,omitempty"`
+	DumpDir     string    `json:"dumpdir,omitempty"`
+	Script      string    `json:"script,omitempty"`
 }
 
 // PruneMark is one backup a prune considers (PruneStorageBackupsPreview). Mark is

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/url"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -49,6 +50,30 @@ func TestBackupJobGuests(t *testing.T) {
 	}
 	if len(*seen) != 1 || (*seen)[0].path != "/api2/json/cluster/backup/backup-a1b2/included_volumes" {
 		t.Errorf("requests = %+v, want one GET of the job's included_volumes", *seen)
+	}
+}
+
+// A job's read keeps the options Proxmox's editor does not show, in the shape
+// the job list gives them (PVE/API2/Backup.pm index over jobs.cfg: numbers and
+// booleans numified, exclude-path an array), and answers them on.
+func TestListBackupJobsKeepsEveryOption(t *testing.T) {
+	t.Parallel()
+	const options = `"exclude-path":["/tmp/hz","/var/log/hz"],"ionice":5,"lockwait":30,"stopwait":0,"pigz":2,` +
+		`"stdexcludes":0,"protected":1,"remove":0,"quiet":1,"stop":0,"tmpdir":"/var/tmp","dumpdir":"/mnt/dump",` +
+		`"script":"/usr/local/bin/hook.pl"`
+	srv, _ := newRecordingServer(t, `{"data":[{"id":"backup-a","type":"vzdump","schedule":"sat 02:00",`+options+`}]}`)
+	jobs, err := newTestClient(t, srv.URL).ListBackupJobs(context.Background())
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("ListBackupJobs = %+v, %v; want the one job", jobs, err)
+	}
+	got, _ := json.Marshal(jobs[0])
+	var answered, want map[string]any
+	_ = json.Unmarshal(got, &answered)
+	_ = json.Unmarshal([]byte(`{"id":"backup-a","type":"vzdump","schedule":"sat 02:00","exclude-path":["/tmp/hz","/var/log/hz"],`+
+		`"ionice":5,"lockwait":30,"stopwait":0,"pigz":2,"stdexcludes":false,"protected":true,"remove":false,"quiet":true,`+
+		`"stop":false,"tmpdir":"/var/tmp","dumpdir":"/mnt/dump","script":"/usr/local/bin/hook.pl"}`), &want)
+	if !reflect.DeepEqual(answered, want) {
+		t.Errorf("the job answers %s, want %v", got, want)
 	}
 }
 
