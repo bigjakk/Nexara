@@ -68,11 +68,13 @@ describe("SDNTable — what a role is offered", () => {
     async ({ permissions, manage, remove }) => {
       grantPermissions(...permissions);
       stubApi({
-        [`${SDN}/zones`]: listOf(ZONES),
-        [`${SDN}/vnets`]: listOf(VNETS),
-        [`${SDN}/vnets/vnet01/subnets`]: listOf(VNET01_SUBNETS),
+        [`${SDN}/zones?pending=1`]: listOf(ZONES),
+        [`${SDN}/vnets?pending=1`]: listOf(VNETS),
+        [`${SDN}/vnets/vnet01/subnets?pending=1`]: listOf(VNET01_SUBNETS),
         [`${SDN}/vnets/vnet01/subnets/${SUBNET}`]: VNET01_SUBNETS[0],
-        [`${SDN}/controllers`]: listOf([{ controller: "ctl01", type: "evpn" }]),
+        [`${SDN}/controllers?pending=1`]: listOf([
+          { controller: "ctl01", type: "evpn" },
+        ]),
         [`${SDN}/ipams`]: listOf([{ ipam: "ipam01", type: "pve" }]),
         [`${SDN}/dns`]: listOf([{ dns: "dns01", type: "powerdns" }]),
       });
@@ -126,10 +128,10 @@ describe("SDNTable — what a role is offered", () => {
 
 async function openDeleteFor(subnet: string) {
   api = stubApi({
-    [`${SDN}/zones`]: listOf(ZONES),
-    [`${SDN}/vnets`]: listOf(VNETS),
-    [`${SDN}/vnets/vnet01/subnets`]: listOf(VNET01_SUBNETS),
-    [`${SDN}/vnets/vnet02/subnets`]: listOf(VNET02_SUBNETS),
+    [`${SDN}/zones?pending=1`]: listOf(ZONES),
+    [`${SDN}/vnets?pending=1`]: listOf(VNETS),
+    [`${SDN}/vnets/vnet01/subnets?pending=1`]: listOf(VNET01_SUBNETS),
+    [`${SDN}/vnets/vnet02/subnets?pending=1`]: listOf(VNET02_SUBNETS),
   });
   const user = userEvent.setup();
   renderWithProviders(<SDNTable clusterId={CLUSTER} />);
@@ -206,12 +208,12 @@ describe("SDNTable — deleting a subnet", () => {
 describe("SDNTable — focus after a delete", () => {
   it("puts focus on the VNets tab panel once the deleted VNet's row has gone", async () => {
     const reads: Record<string, unknown> = {
-      [`${SDN}/zones`]: listOf(ZONES),
-      [`${SDN}/vnets/vnet01/subnets`]: listOf(VNET01_SUBNETS),
-      [`${SDN}/vnets/vnet02/subnets`]: listOf(VNET02_SUBNETS),
+      [`${SDN}/zones?pending=1`]: listOf(ZONES),
+      [`${SDN}/vnets/vnet01/subnets?pending=1`]: listOf(VNET01_SUBNETS),
+      [`${SDN}/vnets/vnet02/subnets?pending=1`]: listOf(VNET02_SUBNETS),
     };
     // Read back without vnet02 once it has been deleted.
-    Object.defineProperty(reads, `${SDN}/vnets`, {
+    Object.defineProperty(reads, `${SDN}/vnets?pending=1`, {
       enumerable: true,
       get: () =>
         listOf(
@@ -248,8 +250,8 @@ describe("SDNTable — applying with a node network change staged", () => {
   it("holds Apply until the node changes are acknowledged, then sends the apply", async () => {
     api = stubApi(
       {
-        [`${SDN}/zones`]: listOf(ZONES),
-        [`${SDN}/vnets`]: listOf([]),
+        [`${SDN}/zones?pending=1`]: listOf(ZONES),
+        [`${SDN}/vnets?pending=1`]: listOf([]),
         [`${SDN}/apply-impact`]: {
           nodes: [
             { node: "pve-01", pending: true, diff: "+iface vmbr9" },
@@ -286,8 +288,8 @@ describe("SDNTable — applying with a node network change staged", () => {
     let reads = 0;
     api = stubApi(
       {
-        [`${SDN}/zones`]: listOf(ZONES),
-        [`${SDN}/vnets`]: listOf([]),
+        [`${SDN}/zones?pending=1`]: listOf(ZONES),
+        [`${SDN}/vnets?pending=1`]: listOf([]),
         [`${SDN}/apply-impact`]: () => {
           reads += 1;
           return reads === 1
@@ -328,8 +330,8 @@ describe("SDNTable — applying with a node network change staged", () => {
     let release: (r: Response) => void = () => undefined;
     api = stubApi(
       {
-        [`${SDN}/zones`]: listOf(ZONES),
-        [`${SDN}/vnets`]: listOf([]),
+        [`${SDN}/zones?pending=1`]: listOf(ZONES),
+        [`${SDN}/vnets?pending=1`]: listOf([]),
         [`${SDN}/apply-impact`]: () => {
           reads += 1;
           if (reads === 1)
@@ -371,5 +373,23 @@ describe("SDNTable — applying with a node network change staged", () => {
     });
     expect(box).not.toBeChecked();
     expect(apply).toBeDisabled();
+  });
+});
+
+// A zone deleted but not applied stays listed in the pending view, with its
+// state, and has nothing left to edit or delete (pve-manager ZoneView.js).
+describe("SDNTable — changes not yet applied", () => {
+  it("shows a deleted zone's state and offers neither edit nor delete", async () => {
+    stubApi({
+      [`${SDN}/zones?pending=1`]: listOf([
+        { zone: "zone01", type: "simple", pending: {}, state: "deleted" },
+      ]),
+      [`${SDN}/vnets?pending=1`]: listOf([]),
+    });
+    renderWithProviders(<SDNTable clusterId={CLUSTER} />);
+    expect(await screen.findByText("Deleted")).toBeInTheDocument();
+    for (const name of ["Edit Zone zone01", "Delete Zone zone01"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
   });
 });

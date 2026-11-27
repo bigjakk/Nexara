@@ -743,3 +743,70 @@ func TestSDNEditsCompareAndSwap(t *testing.T) {
 		})
 	}
 }
+
+// A grid reads the pending view, which pve-network builds in SDN.pm pending_config: the running values at
+// the top, each staged one under pending ("deleted" for a removed key), a new object's keys there alone,
+// and the object's state. The flag reaches Proxmox only when asked for, and both come back.
+func TestSDNListsReadThePendingView(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, pattern, target, query, wantQuery, row string
+		handler                                      func(*handlers.NetworkHandler) Handler
+	}{
+		{"zones", "/zones", "/zones", "?pending=1", "pending=1",
+			`{"zone":"zone01","type":"simple","mtu":1450,"pending":{"mtu":1500,"dns":"deleted"},"state":"changed"}`,
+			func(h *handlers.NetworkHandler) Handler { return h.ListSDNZones }},
+		{"vnets", "/vnets", "/vnets", "?pending=1", "pending=1",
+			`{"vnet":"vnet01","type":"vnet","pending":{"zone":"zone01","tag":100},"state":"new"}`,
+			func(h *handlers.NetworkHandler) Handler { return h.ListSDNVNets }},
+		{"subnets", "/vnets/:vnet/subnets", "/vnets/vnet01/subnets", "?pending=1", "pending=1",
+			`{"subnet":"zone01-192.0.2.0-24","vnet":"vnet01","type":"subnet","cidr":"192.0.2.0/24",` +
+				`"pending":{"gateway":"192.0.2.1"},"state":"new"}`,
+			func(h *handlers.NetworkHandler) Handler { return h.ListSDNSubnets }},
+		{"controllers", "/controllers", "/controllers", "?pending=1", "pending=1",
+			`{"controller":"ctl01","type":"evpn","asn":65000,"pending":{"asn":65001},"state":"changed"}`,
+			func(h *handlers.NetworkHandler) Handler { return h.ListSDNControllers }},
+		{"running", "/zones", "/zones", "?running=1", "running=1", `{"zone":"zone01","type":"simple"}`,
+			func(h *handlers.NetworkHandler) Handler { return h.ListSDNZones }},
+		{"the plain view asks for neither", "/zones", "/zones", "", "", `{"zone":"zone01","type":"simple"}`,
+			func(h *handlers.NetworkHandler) Handler { return h.ListSDNZones }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.reply("GET /api2/json/cluster/sdn"+tt.target, `{"data":[`+tt.row+`]}`)
+			h := handlers.NewNetworkHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
+			app := mountReal(t, stubAuth(grantsOf("view:network")),
+				realRoute{fiber.MethodGet, sdnScope + tt.pattern, tt.handler(h)})
+			req := jsonRequest(fiber.MethodGet, strings.ReplaceAll(sdnScope, ":cluster_id", testClusterID)+tt.target+tt.query, "")
+			req.Header.Set("X-Test-User", "yes")
+			status, body := sendBody(t, app, req)
+			if status != fiber.StatusOK {
+				t.Fatalf("answered %d %s", status, body)
+			}
+			reqs := pve.requests()
+			asked := make([]string, 0, len(reqs))
+			for _, r := range reqs {
+				asked = append(asked, r.query)
+			}
+			if !slices.Equal(asked, []string{tt.wantQuery}) {
+				t.Errorf("Proxmox was asked with %q, want %q", asked, tt.wantQuery)
+			}
+			var got struct {
+				Items []map[string]any `json:"items"`
+			}
+			var want map[string]any
+			if err := json.Unmarshal(body, &got); err != nil || len(got.Items) != 1 {
+				t.Fatalf("answer %s: %v", body, err)
+			}
+			if err := json.Unmarshal([]byte(tt.row), &want); err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range []string{"pending", "state"} {
+				if !reflect.DeepEqual(got.Items[0][k], want[k]) {
+					t.Errorf("%s came back as %v, want %v", k, got.Items[0][k], want[k])
+				}
+			}
+		})
+	}
+}

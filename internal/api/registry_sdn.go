@@ -159,6 +159,17 @@ var sdnPluginDigestParam = optString(64, "<digest>",
 	"Digest of ipams.cfg or dns.cfg as Proxmox reports it; Nexara's reads do not hand it out. "+
 		"Proxmox refuses the write if the configuration changed since.")
 
+// sdnViewParams are a list's view flags (pve-network's index methods): pending
+// answers the running values with the staged ones beside them, which is what a
+// grid shows; running answers the running configuration alone.
+func sdnViewParams(extra apischema.Properties) apischema.Properties {
+	return clusterParams(withParams(extra, apischema.Properties{
+		"pending": optFlag("Answer the applied values, with each change not yet applied under pending and the " +
+			"object's state: new, changed or deleted. An object deleted but not applied is still listed."),
+		"running": optFlag("Answer the applied configuration alone."),
+	}))
+}
+
 // sdnSettingKeys is the names of a settings set.
 func sdnSettingKeys(settings apischema.Properties) []string {
 	return slices.Collect(func(yield func(string) bool) {
@@ -370,7 +381,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "List the cluster's SDN zones with their type and settings.",
 		Group:       "SDN",
 		Permissions: clusterCheck("view", "network"),
-		Parameters:  clusterParams(nil),
+		Parameters:  sdnViewParams(nil),
 		Handler:     h.ListSDNZones,
 	})
 	reg.Register(Endpoint{
@@ -438,7 +449,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "List the cluster's SDN VNets with the zone each belongs to.",
 		Group:       "SDN",
 		Permissions: clusterCheck("view", "network"),
-		Parameters:  clusterParams(nil),
+		Parameters:  sdnViewParams(nil),
 		Handler:     h.ListSDNVNets,
 	})
 	reg.Register(Endpoint{
@@ -503,7 +514,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "List the subnets configured on one SDN VNet.",
 		Group:       "SDN",
 		Permissions: clusterCheck("view", "network"),
-		Parameters:  clusterParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to read.")}),
+		Parameters:  sdnViewParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to read.")}),
 		Handler:     h.ListSDNSubnets,
 	})
 	reg.Register(Endpoint{
@@ -619,7 +630,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "List the cluster's SDN controllers — the BGP/EVPN and IS-IS speakers zones bind to.",
 		Group:       "SDN",
 		Permissions: clusterCheck("view", "network"),
-		Parameters:  clusterParams(nil),
+		Parameters:  sdnViewParams(nil),
 		Handler:     h.ListSDNControllers,
 	})
 	reg.Register(Endpoint{

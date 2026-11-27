@@ -1742,24 +1742,24 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/sdn/zones` | List SDN zones |
+| GET | `/clusters/:id/sdn/zones` | List SDN zones. `pending=true`: the applied values, each change not yet applied under `pending` and the zone's `state` (new, changed, deleted; a deleted zone is still listed); `running=true`: the applied configuration alone |
 | GET | `/clusters/:id/sdn/zones/:zone` | One zone as edited, with the `digest` an update sends back (Proxmox answers it only with SDN.Allocate on the zone). Also carries a simple zone's read-only `dedicated-vrf`, `route` and `ct-zone` |
 | POST | `/clusters/:id/sdn/zones` | Create zone. Besides the shared settings: `dhcp` (dnsmasq, simple zones), EVPN's `exitnodes-primary` (a node of the cluster), `exitnodes-local-routing`, `rt-import` and `secondary-controllers` (an array, one controller each), VXLAN's `fabric` and `vxlan-port`, and `bridge-disable-mac-learning`; `mtu` up to 65535 |
 | PUT | `/clusters/:id/sdn/zones/:zone` | Update zone: the create's settings, a flag sent as 0 or an empty `secondary-controllers` clears it. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/zones/:zone` | Delete zone |
-| GET | `/clusters/:id/sdn/vnets` | List VNets |
+| GET | `/clusters/:id/sdn/vnets` | List VNets; `pending` and `running` as for zones |
 | GET | `/clusters/:id/sdn/vnets/:vnet` | One VNet as edited, with its `digest` |
 | POST | `/clusters/:id/sdn/vnets` | Create VNet |
 | PUT | `/clusters/:id/sdn/vnets/:vnet` | Update VNet. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/vnets/:vnet` | Delete VNet; Proxmox refuses while it has subnets |
-| GET | `/clusters/:id/sdn/vnets/:vnet/subnets` | List subnets, each with the `cidr`, `zone`, `network` and `mask` Proxmox derives from its id |
+| GET | `/clusters/:id/sdn/vnets/:vnet/subnets` | List subnets, each with the `cidr`, `zone`, `network` and `mask` Proxmox derives from its id; `pending` and `running` as for zones |
 | GET | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | One subnet as edited, with its `digest` |
 | POST | `/clusters/:id/sdn/vnets/:vnet/subnets` | Create subnet. `dnszoneprefix`: the prefix of its hosts' DNS names under the zone's domain |
 | PUT | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Update subnet. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Delete subnet |
 | PUT | `/clusters/:id/sdn/apply` | Apply SDN config |
 | GET | `/clusters/:id/sdn/apply-impact` | Per non-offline node: whether it holds a staged network change (with its diff) that an SDN apply would also apply, or an error if it could not be read |
-| GET | `/clusters/:id/sdn/controllers` | List SDN controllers |
+| GET | `/clusters/:id/sdn/controllers` | List SDN controllers; `pending` and `running` as for zones |
 | GET | `/clusters/:id/sdn/controllers/:controller` | One controller as edited, with its `digest` (Proxmox answers it only with SDN.Allocate on the controller) |
 | POST | `/clusters/:id/sdn/controllers` | Create controller. BGP's `ebgp` and `bgp-multipath-as-path-relax`, EVPN's `bgp-mode`, `peer-group-name` and `fabric`, and both kinds' `route-map-in` and `route-map-out` (an empty one is not sent) |
 | PUT | `/clusters/:id/sdn/controllers/:controller` | Update controller: the create's settings; a flag sent as 0 clears it. `digest`: the read's; a stale one is 409 |

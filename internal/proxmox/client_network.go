@@ -51,16 +51,38 @@ func (c *Client) GetNodeNetworkChanges(ctx context.Context, node string) (string
 	}
 	return env.Changes, nil
 }
-func (c *Client) GetSDNZones(ctx context.Context) ([]SDNZone, error) {
+
+// SDNView is which configuration an SDN list answers with. The zero value is
+// the plain view, the configuration as edited; Pending answers the running
+// values with the staged ones under "pending" and a "state", and lists an
+// object deleted but not applied; Running the running configuration alone.
+type SDNView struct{ Pending, Running bool }
+
+// query is the view's query string, "" for the plain view.
+func (v SDNView) query() string {
+	q := url.Values{}
+	if v.Pending {
+		q.Set("pending", "1")
+	}
+	if v.Running {
+		q.Set("running", "1")
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "?" + q.Encode()
+}
+
+func (c *Client) GetSDNZones(ctx context.Context, view SDNView) ([]SDNZone, error) {
 	var zones []SDNZone
-	if err := c.do(ctx, "/cluster/sdn/zones", &zones); err != nil {
+	if err := c.do(ctx, "/cluster/sdn/zones"+view.query(), &zones); err != nil {
 		return nil, fmt.Errorf("get SDN zones: %w", err)
 	}
 	return zones, nil
 }
-func (c *Client) GetSDNVNets(ctx context.Context) ([]SDNVNet, error) {
+func (c *Client) GetSDNVNets(ctx context.Context, view SDNView) ([]SDNVNet, error) {
 	var vnets []SDNVNet
-	if err := c.do(ctx, "/cluster/sdn/vnets", &vnets); err != nil {
+	if err := c.do(ctx, "/cluster/sdn/vnets"+view.query(), &vnets); err != nil {
 		return nil, fmt.Errorf("get SDN vnets: %w", err)
 	}
 	return vnets, nil
@@ -160,8 +182,8 @@ func (c *Client) DeleteSDNVNet(ctx context.Context, vnet string) error {
 	}
 	return nil
 }
-func (c *Client) GetSDNSubnets(ctx context.Context, vnet string) ([]SDNSubnet, error) {
-	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet) + "/subnets"
+func (c *Client) GetSDNSubnets(ctx context.Context, vnet string, view SDNView) ([]SDNSubnet, error) {
+	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet) + "/subnets" + view.query()
 	var subnets []SDNSubnet
 	if err := c.do(ctx, path, &subnets); err != nil {
 		return nil, fmt.Errorf("get SDN subnets for %s: %w", vnet, err)
@@ -201,9 +223,9 @@ func (c *Client) ApplySDN(ctx context.Context) (string, error) {
 	}
 	return string(upid), nil
 }
-func (c *Client) GetSDNControllers(ctx context.Context) ([]SDNController, error) {
+func (c *Client) GetSDNControllers(ctx context.Context, view SDNView) ([]SDNController, error) {
 	var controllers []SDNController
-	if err := c.do(ctx, "/cluster/sdn/controllers", &controllers); err != nil {
+	if err := c.do(ctx, "/cluster/sdn/controllers"+view.query(), &controllers); err != nil {
 		return nil, fmt.Errorf("get SDN controllers: %w", err)
 	}
 	return controllers, nil

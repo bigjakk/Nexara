@@ -53,6 +53,14 @@ func sdnUpdateError(err error) error {
 	return mapProxmoxDieError(fiber.StatusConflict, sdnConfigStaleMessage, staleDigestPhrases, err)
 }
 
+// sdnViewOf is the view a list route was asked for: its pending and running
+// flags, each sent to Proxmox only when set.
+func sdnViewOf(p *apischema.Params) proxmox.SDNView {
+	pending, _ := p.OptBool("pending")
+	running, _ := p.OptBool("running")
+	return proxmox.SDNView{Pending: pending, Running: running}
+}
+
 // sdnBodyKey is the body key behind an option name where the two differ.
 var sdnBodyKey = map[string]string{"isolate-ports": "isolate"}
 
@@ -176,7 +184,7 @@ func (h *NetworkHandler) ListSDNZones(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	zones, err := pxClient.GetSDNZones(c.Context())
+	zones, err := pxClient.GetSDNZones(c.Context(), sdnViewOf(p))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -323,7 +331,7 @@ func (h *NetworkHandler) ListSDNVNets(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	vnets, err := pxClient.GetSDNVNets(c.Context())
+	vnets, err := pxClient.GetSDNVNets(c.Context(), sdnViewOf(p))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -448,7 +456,7 @@ func (h *NetworkHandler) ListSDNSubnets(c fiber.Ctx, p *apischema.Params) error 
 		return err
 	}
 
-	subnets, err := pxClient.GetSDNSubnets(c.Context(), vnet)
+	subnets, err := pxClient.GetSDNSubnets(c.Context(), vnet, sdnViewOf(p))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -469,7 +477,10 @@ const sdnLookupTimeout = 5 * time.Second
 // made. A listing that cannot be read in time, or that has no such entry, leaves
 // the CIDR as sent, and the row is still written.
 func sdnSubnetKey(ctx context.Context, pxClient *proxmox.Client, vnet, cidr string) string {
-	return sdnSubnetKeyWithin(ctx, sdnLookupTimeout, pxClient.GetSDNSubnets, vnet, cidr)
+	list := func(ctx context.Context, vnet string) ([]proxmox.SDNSubnet, error) {
+		return pxClient.GetSDNSubnets(ctx, vnet, proxmox.SDNView{})
+	}
+	return sdnSubnetKeyWithin(ctx, sdnLookupTimeout, list, vnet, cidr)
 }
 
 func sdnSubnetKeyWithin(ctx context.Context, timeout time.Duration,
@@ -719,7 +730,7 @@ func (h *NetworkHandler) ListSDNControllers(c fiber.Ctx, p *apischema.Params) er
 	if err != nil {
 		return err
 	}
-	controllers, err := pxClient.GetSDNControllers(c.Context())
+	controllers, err := pxClient.GetSDNControllers(c.Context(), sdnViewOf(p))
 	if err != nil {
 		return mapProxmoxError(err)
 	}

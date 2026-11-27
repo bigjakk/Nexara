@@ -50,6 +50,8 @@ interface CreateSDNZoneDialogProps {
   /** With initialData: show the zone without letting it change, for a role
    *  without manage:network. */
   readOnly?: boolean;
+  /** The row is deleted but not applied: there is nothing left to open. */
+  disabled?: boolean;
 }
 
 const ZONE_TYPES = ["simple", "vlan", "qinq", "vxlan", "evpn"] as const;
@@ -236,6 +238,7 @@ export function CreateSDNZoneDialog({
   clusterId,
   initialData,
   readOnly = false,
+  disabled = false,
 }: CreateSDNZoneDialogProps) {
   const { t } = useTranslation("networks");
   const [open, setOpen] = useState(false);
@@ -252,6 +255,7 @@ export function CreateSDNZoneDialog({
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-muted-foreground"
+            disabled={disabled}
           >
             {readOnly ? (
               <Eye className="h-4 w-4" />

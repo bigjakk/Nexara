@@ -46,6 +46,8 @@ interface CreateSDNControllerDialogProps {
   /** With initialData: show the controller without letting it change, for a
    *  role without manage:network. */
   readOnly?: boolean;
+  /** The row is deleted but not applied: there is nothing left to open. */
+  disabled?: boolean;
 }
 
 const CONTROLLER_TYPES = ["evpn", "bgp", "isis"] as const;
@@ -191,6 +193,7 @@ export function CreateSDNControllerDialog({
   clusterId,
   initialData,
   readOnly = false,
+  disabled = false,
 }: CreateSDNControllerDialogProps) {
   const { t } = useTranslation("networks");
   const [open, setOpen] = useState(false);
@@ -207,6 +210,7 @@ export function CreateSDNControllerDialog({
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-muted-foreground"
+            disabled={disabled}
           >
             {readOnly ? (
               <Eye className="h-4 w-4" />

@@ -2493,6 +2493,11 @@ type SDNZone struct {
 	// Digest is zones.cfg's, which a PUT's digest is checked against
 	// (pve-network Zones.pm api_get_zone).
 	Digest string `json:"digest,omitempty"`
+	// Pending and State come with the pending view (pending=1, SDNView): the
+	// staged value of each key that differs from the running one, "deleted"
+	// for a removed key, and new, changed or deleted (SDN.pm pending_config).
+	Pending map[string]json.RawMessage `json:"pending,omitempty"`
+	State   string                     `json:"state,omitempty"`
 }
 
 // SDNVNet represents an SDN VNet from GET /cluster/sdn/vnets.
@@ -2506,7 +2511,9 @@ type SDNVNet struct {
 	// sent by the VNet forms; Nexara's own API has always called it "isolate".
 	Isolate int `json:"isolate,omitempty"`
 	// Digest is vnets.cfg's (Vnets.pm api_get_vnet).
-	Digest string `json:"digest,omitempty"`
+	Digest  string                     `json:"digest,omitempty"`
+	Pending map[string]json.RawMessage `json:"pending,omitempty"`
+	State   string                     `json:"state,omitempty"`
 }
 
 // UnmarshalJSON reads Proxmox's "isolate-ports" into Isolate.
@@ -2540,7 +2547,9 @@ type SDNSubnet struct {
 	Network string     `json:"network,omitempty"`
 	Mask    FlexString `json:"mask,omitempty"`
 	// Digest is subnets.cfg's (Subnets.pm api_get_subnet).
-	Digest string `json:"digest,omitempty"`
+	Digest  string                     `json:"digest,omitempty"`
+	Pending map[string]json.RawMessage `json:"pending,omitempty"`
+	State   string                     `json:"state,omitempty"`
 }
 
 // SDNController represents an SDN controller from GET /cluster/sdn/controllers.
@@ -2566,7 +2575,9 @@ type SDNController struct {
 	RouteMapOut   string  `json:"route-map-out,omitempty"`
 
 	// Digest is controllers.cfg's (API2 Controllers.pm api_sdn_controllers_config).
-	Digest string `json:"digest,omitempty"`
+	Digest  string                     `json:"digest,omitempty"`
+	Pending map[string]json.RawMessage `json:"pending,omitempty"`
+	State   string                     `json:"state,omitempty"`
 }
 
 // CreateSDNControllerParams holds parameters for creating an SDN controller.

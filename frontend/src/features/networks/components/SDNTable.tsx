@@ -51,6 +51,11 @@ import { CreateSDNIPAMDialog } from "./CreateSDNIPAMDialog";
 import { CreateSDNDNSDialog } from "./CreateSDNDNSDialog";
 import { PendingNetworkDiff } from "./PendingNetworkChanges";
 import { subnetCIDR } from "../lib/sdn-edit";
+import {
+  sdnPendingChanges,
+  sdnStaged,
+  type SDNPendingRow,
+} from "../lib/sdn-pending";
 import type { SDNSubnet, SDNVNet } from "../types/network";
 
 interface SDNTableProps {
@@ -69,6 +74,35 @@ interface SDNAccess {
 /** The trash button at the end of a row: quiet until it is pointed at. */
 const ROW_DELETE_CLASS = "h-8 w-8 text-muted-foreground hover:text-destructive";
 
+/** A row deleted but not applied: struck through, as Proxmox's grids draw it,
+ *  all but its buttons. */
+const DELETED_ROW = "[&>td:not(:last-child)]:line-through";
+
+/** A VNet's pending keys as Proxmox spells them, by the row's own names. */
+const VNET_RENAMES = { "isolate-ports": "isolate" };
+
+/** A row's state in the pending view, as Proxmox's State column shows it, with
+ *  what an apply would change in its tooltip (Utils.js render_sdn_pending_state). */
+function SDNStateCell({ row }: { row: SDNPendingRow }) {
+  const { t } = useTranslation("networks");
+  if (row.state === undefined) return <TableCell />;
+  const changes = row.state === "deleted" ? [] : sdnPendingChanges(row);
+  return (
+    <TableCell>
+      <span
+        className="text-amber-600 dark:text-amber-500"
+        title={
+          changes.length > 0
+            ? t("sdnState.pendingChanges", { changes: changes.join(", ") })
+            : undefined
+        }
+      >
+        {t(`sdnState.${row.state}`, { defaultValue: row.state })}
+      </span>
+    </TableCell>
+  );
+}
+
 /** A notice in place of a table, inside the flush panel's gutters. */
 function Note({ children }: { children: ReactNode }) {
   return (
@@ -81,6 +115,8 @@ interface DeleteConfirmButtonProps {
   kind: string;
   onConfirm: () => void;
   isPending: boolean;
+  /** The row is deleted but not applied already. */
+  disabled?: boolean;
 }
 
 function DeleteConfirmButton({
@@ -88,6 +124,7 @@ function DeleteConfirmButton({
   kind,
   onConfirm,
   isPending,
+  disabled = false,
 }: DeleteConfirmButtonProps) {
   const [open, setOpen] = useState(false);
 
@@ -98,6 +135,7 @@ function DeleteConfirmButton({
         variant="ghost"
         size="icon"
         className={ROW_DELETE_CLASS}
+        disabled={disabled}
         onClick={() => {
           setOpen(true);
         }}
@@ -141,19 +179,25 @@ function DeleteConfirmButton({
 
 function VNetSubnetsRow({
   clusterId,
-  vnet,
+  vnetRow,
   canEdit,
   canRemove,
 }: SDNAccess & {
   clusterId: string;
-  vnet: SDNVNet;
+  /** The VNet as the pending view lists it. */
+  vnetRow: SDNVNet;
 }) {
   const { t } = useTranslation("networks");
+  const raw = vnetRow;
+  const vnet = sdnStaged(raw, VNET_RENAMES);
+  const deleted = raw.state === "deleted";
   const [expanded, setExpanded] = useState(false);
-  const { data: subnets, isLoading } = useSDNSubnets(
+  const { data: subnetRows, isLoading } = useSDNSubnets(
     clusterId,
     expanded ? vnet.vnet : "",
+    "pending",
   );
+  const subnets = subnetRows?.map((s) => ({ raw: s, row: sdnStaged(s) }));
   const deleteSubnet = useDeleteSDNSubnet(clusterId, vnet.vnet);
   const deleteVNet = useDeleteSDNVNet(clusterId);
   const [pendingSubnetDelete, setPendingSubnetDelete] =
@@ -162,7 +206,7 @@ function VNetSubnetsRow({
   return (
     <>
       <TableRow
-        className="cursor-pointer"
+        className={`cursor-pointer ${deleted ? DELETED_ROW : ""}`}
         onClick={() => {
           setExpanded(!expanded);
         }}
@@ -189,6 +233,7 @@ function VNetSubnetsRow({
         <TableCell className="hidden md:table-cell">
           {vnet.vlanaware ? t("common:yes") : t("common:no")}
         </TableCell>
+        <SDNStateCell row={raw} />
         <TableCell
           className="py-1 text-right"
           onClick={(e) => {
@@ -200,6 +245,7 @@ function VNetSubnetsRow({
               clusterId={clusterId}
               initialData={vnet}
               readOnly={!canEdit}
+              disabled={deleted}
             />
             {canRemove && (
               <DeleteConfirmButton
@@ -209,6 +255,7 @@ function VNetSubnetsRow({
                   deleteVNet.mutate(vnet.vnet);
                 }}
                 isPending={deleteVNet.isPending}
+                disabled={deleted}
               />
             )}
           </div>
@@ -217,7 +264,7 @@ function VNetSubnetsRow({
       {expanded && (
         <TableRow className="hover:bg-transparent">
           <TableCell
-            colSpan={7}
+            colSpan={8}
             className="bg-foreground/[0.03] py-3 pl-[3.25rem]"
           >
             <div className="space-y-2">
@@ -247,14 +294,22 @@ function VNetSubnetsRow({
                         <TableHead className="hidden md:table-cell">
                           {t("sdnSubnetDialog.columns.dnsPrefix")}
                         </TableHead>
+                        <TableHead>{t("sdnState.column")}</TableHead>
                         <TableHead className="w-0 pr-0">
                           <span className="sr-only">Actions</span>
                         </TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {subnets.map((s) => (
-                        <TableRow key={s.subnet}>
+                      {subnets.map(({ raw: rawSubnet, row: s }) => (
+                        <TableRow
+                          key={s.subnet}
+                          className={
+                            rawSubnet.state === "deleted"
+                              ? DELETED_ROW
+                              : undefined
+                          }
+                        >
                           <TableCell className="pl-0 font-mono text-[12.5px] font-medium">
                             {subnetCIDR(s)}
                             <ClusterHistoryButton
@@ -273,6 +328,7 @@ function VNetSubnetsRow({
                           <TableCell className="hidden md:table-cell">
                             {s.dnszoneprefix || "-"}
                           </TableCell>
+                          <SDNStateCell row={rawSubnet} />
                           <TableCell className="py-1 pr-0 text-right">
                             <div className="flex justify-end gap-1">
                               <CreateSDNSubnetDialog
@@ -280,6 +336,7 @@ function VNetSubnetsRow({
                                 vnet={vnet.vnet}
                                 initialData={s}
                                 readOnly={!canEdit}
+                                disabled={rawSubnet.state === "deleted"}
                               />
                               {canRemove && (
                                 <Button
@@ -290,7 +347,10 @@ function VNetSubnetsRow({
                                   onClick={() => {
                                     setPendingSubnetDelete(s);
                                   }}
-                                  disabled={deleteSubnet.isPending}
+                                  disabled={
+                                    deleteSubnet.isPending ||
+                                    rawSubnet.state === "deleted"
+                                  }
                                 >
                                   <Trash2 className="h-4 w-4" />
                                 </Button>
@@ -357,7 +417,14 @@ function ControllersTab({
   canRemove,
 }: SDNAccess & { clusterId: string }) {
   const { t } = useTranslation("networks");
-  const { data: controllers, isLoading } = useSDNControllers(clusterId);
+  const { data: controllerRows, isLoading } = useSDNControllers(
+    clusterId,
+    "pending",
+  );
+  const controllers = controllerRows?.map((c) => ({
+    raw: c,
+    row: sdnStaged(c),
+  }));
   const deleteController = useDeleteSDNController(clusterId);
 
   if (isLoading) {
@@ -378,14 +445,20 @@ function ControllersTab({
                 <TableHead>{t("sdnControllerDialog.columns.node")}</TableHead>
                 <TableHead>ASN</TableHead>
                 <TableHead>Peers</TableHead>
+                <TableHead>{t("sdnState.column")}</TableHead>
                 <TableHead className="w-0">
                   <span className="sr-only">Actions</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {controllers.map((ctrl) => (
-                <TableRow key={ctrl.controller}>
+              {controllers.map(({ raw: rawCtrl, row: ctrl }) => (
+                <TableRow
+                  key={ctrl.controller}
+                  className={
+                    rawCtrl.state === "deleted" ? DELETED_ROW : undefined
+                  }
+                >
                   <TableCell className="font-medium">
                     {ctrl.controller}
                     <ClusterHistoryButton
@@ -400,12 +473,14 @@ function ControllersTab({
                   <TableCell>{ctrl.node || ctrl.nodes || "-"}</TableCell>
                   <TableCell>{ctrl.asn ?? "-"}</TableCell>
                   <TableCell>{ctrl.peers || "-"}</TableCell>
+                  <SDNStateCell row={rawCtrl} />
                   <TableCell className="py-1 text-right">
                     <div className="flex justify-end gap-1">
                       <CreateSDNControllerDialog
                         clusterId={clusterId}
                         initialData={ctrl}
                         readOnly={!canEdit}
+                        disabled={rawCtrl.state === "deleted"}
                       />
                       {canRemove && (
                         <DeleteConfirmButton
@@ -415,6 +490,7 @@ function ControllersTab({
                             deleteController.mutate(ctrl.controller);
                           }}
                           isPending={deleteController.isPending}
+                          disabled={rawCtrl.state === "deleted"}
                         />
                       )}
                     </div>
@@ -583,8 +659,17 @@ function countOf(count: number, one: string, many: string): string {
 }
 
 export function SDNTable({ clusterId }: SDNTableProps) {
-  const { data: zones, isLoading: zonesLoading } = useSDNZones(clusterId);
-  const { data: vnets, isLoading: vnetsLoading } = useSDNVNets(clusterId);
+  // The grids read the pending view, as Proxmox's do: a change not yet applied
+  // shows with its state, and a deleted object stays listed until the apply.
+  const { data: zoneRows, isLoading: zonesLoading } = useSDNZones(
+    clusterId,
+    "pending",
+  );
+  const { data: vnets, isLoading: vnetsLoading } = useSDNVNets(
+    clusterId,
+    "pending",
+  );
+  const zones = zoneRows?.map((z) => ({ raw: z, row: sdnStaged(z) }));
   const deleteZone = useDeleteSDNZone(clusterId);
   const applySDN = useApplySDN(clusterId);
   const [applyOpen, setApplyOpen] = useState(false);
@@ -704,14 +789,20 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                       {t("sdnZoneDialog.columns.reverseDns")}
                     </TableHead>
                     <TableHead>Nodes</TableHead>
+                    <TableHead>{t("sdnState.column")}</TableHead>
                     <TableHead className="w-0">
                       <span className="sr-only">Actions</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {zones.map((zone) => (
-                    <TableRow key={zone.zone}>
+                  {zones.map(({ raw: rawZone, row: zone }) => (
+                    <TableRow
+                      key={zone.zone}
+                      className={
+                        rawZone.state === "deleted" ? DELETED_ROW : undefined
+                      }
+                    >
                       <TableCell className="font-medium">
                         {zone.zone}
                         <ClusterHistoryButton
@@ -737,12 +828,14 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                         {zone.reversedns || "-"}
                       </TableCell>
                       <TableCell>{zone.nodes || "All"}</TableCell>
+                      <SDNStateCell row={rawZone} />
                       <TableCell className="py-1 text-right">
                         <div className="flex justify-end gap-1">
                           <CreateSDNZoneDialog
                             clusterId={clusterId}
                             initialData={zone}
                             readOnly={!canEdit}
+                            disabled={rawZone.state === "deleted"}
                           />
                           {canRemove && (
                             <DeleteConfirmButton
@@ -752,6 +845,7 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                                 deleteZone.mutate(zone.zone);
                               }}
                               isPending={deleteZone.isPending}
+                              disabled={rawZone.state === "deleted"}
                             />
                           )}
                         </div>
@@ -785,6 +879,7 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                     <TableHead className="hidden md:table-cell">
                       {t("sdnVNetDialog.columns.vlanaware")}
                     </TableHead>
+                    <TableHead>{t("sdnState.column")}</TableHead>
                     <TableHead className="w-0">
                       <span className="sr-only">Actions</span>
                     </TableHead>
@@ -795,7 +890,7 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                     <VNetSubnetsRow
                       key={vnet.vnet}
                       clusterId={clusterId}
-                      vnet={vnet}
+                      vnetRow={vnet}
                       {...access}
                     />
                   ))}

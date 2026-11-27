@@ -1225,6 +1225,8 @@ A VNet's **Tag** follows its zone's type, as in Proxmox: none in a simple zone, 
 
 A controller's editor has Proxmox's fields for its type. A BGP controller needs a node, an ASN and peers, and an IS-IS controller a node, a domain, a network entity title and interfaces; both are named after their node (`bgp<node>`, `isis<node>`) until you type another ID. An EVPN controller has its own ID and, from Proxmox VE 9.2, a BGP mode, peer group and nodes. Route maps and fabrics are typed by name. An external IPAM or DNS plugin can pin a self-signed certificate by its SHA-256 **Fingerprint** (Proxmox VE 8.4 and later); only phpIPAM takes a **Section**, and PowerDNS takes a **TTL**. Proxmox contacts the plugin's URL when it is saved and refuses one it cannot reach.
 
+Each SDN grid has a **State** column, as Proxmox's: *New*, *Changed* or *Deleted* for a change not yet applied, with the changed settings in its tooltip, and the grid shows the values the next **Apply changes** makes live. A deleted object stays listed, struck through and without Edit or Delete, until then.
+
 ---
 
 ## Certificates (ACME)

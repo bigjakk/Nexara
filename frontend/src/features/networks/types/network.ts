@@ -159,6 +159,10 @@ export interface SDNZone {
   "ct-zone"?: number;
   /** zones.cfg's digest, which an edit sends back (the single read and the list). */
   digest?: string;
+  /** The pending view's (the SDN grids): each change not yet applied,
+   *  "deleted" for a removed key, and new, changed or deleted. */
+  pending?: Record<string, unknown>;
+  state?: string;
 }
 
 export interface SDNVNet {
@@ -170,6 +174,10 @@ export interface SDNVNet {
   isolate?: number;
   /** vnets.cfg's digest. */
   digest?: string;
+  /** The pending view's (the SDN grids): each change not yet applied,
+   *  "deleted" for a removed key, and new, changed or deleted. */
+  pending?: Record<string, unknown>;
+  state?: string;
 }
 
 /** One DHCP range as Proxmox reads it back. */
@@ -194,6 +202,10 @@ export interface SDNSubnet {
   mask?: string;
   /** subnets.cfg's digest. */
   digest?: string;
+  /** The pending view's (the SDN grids): each change not yet applied,
+   *  "deleted" for a removed key, and new, changed or deleted. */
+  pending?: Record<string, unknown>;
+  state?: string;
 }
 
 export interface SDNController {
@@ -217,6 +229,10 @@ export interface SDNController {
   "route-map-out"?: string;
   /** controllers.cfg's digest. */
   digest?: string;
+  /** The pending view's (the SDN grids): each change not yet applied,
+   *  "deleted" for a removed key, and new, changed or deleted. */
+  pending?: Record<string, unknown>;
+  state?: string;
 }
 
 export interface SDNIPAM {

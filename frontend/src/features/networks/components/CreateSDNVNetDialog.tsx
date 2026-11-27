@@ -45,6 +45,8 @@ interface CreateSDNVNetDialogProps {
   /** With initialData: show the VNet without letting it change, for a role
    *  without manage:network. */
   readOnly?: boolean;
+  /** The row is deleted but not applied: there is nothing left to open. */
+  disabled?: boolean;
 }
 
 /** Proxmox's alias check (VnetEdit.js, after VnetPlugin.pm's pattern). */
@@ -107,6 +109,7 @@ export function CreateSDNVNetDialog({
   clusterId,
   initialData,
   readOnly = false,
+  disabled = false,
 }: CreateSDNVNetDialogProps) {
   const { t } = useTranslation("networks");
   const [open, setOpen] = useState(false);
@@ -123,6 +126,7 @@ export function CreateSDNVNetDialog({
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-muted-foreground"
+            disabled={disabled}
           >
             {readOnly ? (
               <Eye className="h-4 w-4" />

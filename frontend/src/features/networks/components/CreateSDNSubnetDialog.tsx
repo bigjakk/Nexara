@@ -51,6 +51,8 @@ interface CreateSDNSubnetDialogProps {
   /** With initialData: show the subnet without letting it change, for a role
    *  without manage:network. */
   readOnly?: boolean;
+  /** The row is deleted but not applied: there is nothing left to open. */
+  disabled?: boolean;
 }
 
 export function CreateSDNSubnetDialog({
@@ -58,6 +60,7 @@ export function CreateSDNSubnetDialog({
   vnet,
   initialData,
   readOnly = false,
+  disabled = false,
 }: CreateSDNSubnetDialogProps) {
   const [open, setOpen] = useState(false);
   const isEdit = initialData !== undefined;
@@ -73,6 +76,7 @@ export function CreateSDNSubnetDialog({
             variant="ghost"
             size="icon"
             className="h-8 w-8 text-muted-foreground"
+            disabled={disabled}
           >
             {readOnly ? (
               <Eye className="h-4 w-4" />

@@ -450,5 +450,12 @@
     "fingerprintPlaceholder": "Server certificate SHA-256 fingerprint, required for self-signed certificates",
     "fingerprintRefused": "Example: AB:CD:EF:...",
     "ttl": "TTL"
+  },
+  "sdnState": {
+    "column": "State",
+    "new": "New",
+    "changed": "Changed",
+    "deleted": "Deleted",
+    "pendingChanges": "Pending changes: {{changes}}"
   }
 }
