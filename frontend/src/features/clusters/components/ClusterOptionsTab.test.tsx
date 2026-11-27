@@ -252,4 +252,26 @@ describe("ClusterOptionsTab clearing", () => {
       ]);
     });
   });
+
+  it("a tag shape is saved with the tags as tag_style", async () => {
+    const TAGS = `/api/v1/clusters/${CLUSTER}/tags`;
+    grantPermissions("manage:cluster");
+    stubApi({
+      [OPTIONS]: {},
+      [`/api/v1/clusters/${CLUSTER}/description`]: { description: "" },
+      [TAGS]: { registered_tags: "", user_tag_access: {}, tag_style: {} },
+      [`/api/v1/clusters/${CLUSTER}/networks`]: [],
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.3" />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Tags" }));
+    await user.click(await screen.findByLabelText("Tag shape"));
+    await user.click(await screen.findByRole("option", { name: "Dense" }));
+    await user.click(screen.getByRole("button", { name: "Save tags" }));
+    await vi.waitFor(() => {
+      expect(bodiesOf("PUT", TAGS)).toEqual([{ tag_style: "shape=dense" }]);
+    });
+  });
 });

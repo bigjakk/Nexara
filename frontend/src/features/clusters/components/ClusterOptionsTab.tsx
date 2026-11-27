@@ -68,7 +68,13 @@ import {
   replaceOwnedKeys,
   serializePropString,
 } from "../lib/prop-string";
-import { changedTagsParams, parseUserTagAccess } from "../lib/tag-options";
+import {
+  changedTagsParams,
+  parseTagStyle,
+  parseUserTagAccess,
+  tagStyleProblem,
+  type TagStyleForm,
+} from "../lib/tag-options";
 import {
   CONSOLE_DEFAULT_LABEL,
   CONSOLE_VIEWERS,
@@ -100,6 +106,7 @@ import { parseLocation, type LocationFields } from "../lib/node-options";
 import { AuthenticationSettings } from "./options/AuthenticationSettings";
 import { LoginLocationSettings } from "./options/LoginLocationSettings";
 import { NetworkField } from "./options/NetworkField";
+import { TagStyleSettings } from "./options/TagStyleSettings";
 import { TokenPolicySettings } from "./options/TokenPolicySettings";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
 import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
@@ -1338,10 +1345,12 @@ function NumField({
 function tagsFormOf(data: {
   registered_tags: string;
   user_tag_access: unknown;
+  tag_style: unknown;
 }) {
   return {
     registeredTags: data.registered_tags,
     ...parseUserTagAccess(data.user_tag_access),
+    tagStyle: parseTagStyle(data.tag_style),
   };
 }
 
@@ -1357,6 +1366,10 @@ function TagsSection({
   const [tagInput, setTagInput] = useState("");
   const [tagMode, setTagMode] = useState("");
   const [tagList, setTagList] = useState("");
+  const [tagStyle, setTagStyle] = useState<TagStyleForm>(() =>
+    parseTagStyle(undefined),
+  );
+  const [problem, setProblem] = useState<string | null>(null);
   const [initialized, setInitialized] = useState(false);
   const uid = useId();
 
@@ -1366,14 +1379,18 @@ function TagsSection({
       setTagInput(loaded.registeredTags);
       setTagMode(loaded.mode);
       setTagList(loaded.allowList);
+      setTagStyle(loaded.tagStyle);
       setInitialized(true);
     }
   }, [tagsQuery.data, initialized]);
 
   const handleSave = () => {
     if (!tagsQuery.data) return;
+    const styleProblem = tagStyleProblem(tagStyle);
+    setProblem(styleProblem);
+    if (styleProblem !== null) return;
     const params = changedTagsParams(
-      { registeredTags: tagInput, mode: tagMode, allowList: tagList },
+      { registeredTags: tagInput, mode: tagMode, allowList: tagList, tagStyle },
       tagsFormOf(tagsQuery.data),
     );
     if (Object.keys(params).length === 0) return;
@@ -1457,8 +1474,17 @@ function TagsSection({
           />
         </SettingRow>
       )}
+      <TagStyleSettings
+        style={tagStyle}
+        onChange={setTagStyle}
+        fieldId={(name) => `${uid}-${name}`}
+        disabled={!canEdit}
+      />
       {canEdit && (
         <SettingsFooter>
+          {problem !== null && (
+            <p className="mr-auto text-sm text-destructive">{problem}</p>
+          )}
           <Button
             onClick={handleSave}
             disabled={updateTags.isPending}
