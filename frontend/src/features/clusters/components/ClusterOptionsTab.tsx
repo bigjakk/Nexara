@@ -68,31 +68,21 @@ import {
   serializePropString,
 } from "../lib/prop-string";
 import { changedTagsParams, parseUserTagAccess } from "../lib/tag-options";
+import {
+  CONSOLE_DEFAULT_LABEL,
+  CONSOLE_VIEWERS,
+  datacenterOptionOffered,
+  KEYBOARD_LAYOUTS,
+  LANGUAGE_DEFAULT_LABEL,
+  LANGUAGES,
+  networkSuggestions as networksOf,
+  optionText,
+  replicationValue,
+} from "../lib/dc-options";
+import { NetworkField } from "./options/NetworkField";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
 import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
 import { useTranslation } from "react-i18next";
-
-/** Compute the network address of an IPv4 CIDR, e.g.
- *  "10.10.10.5/24" → "10.10.10.0/24". Returns null on invalid input or
- *  IPv6 (which we don't currently bucket). */
-function ipv4Network(cidr: string): string | null {
-  const slash = cidr.indexOf("/");
-  if (slash < 0) return null;
-  const ip = cidr.slice(0, slash);
-  const prefix = Number.parseInt(cidr.slice(slash + 1), 10);
-  if (!Number.isFinite(prefix) || prefix < 0 || prefix > 32) return null;
-  const octets = ip.split(".");
-  if (octets.length !== 4) return null;
-  const nums = octets.map((o) => Number.parseInt(o, 10));
-  if (nums.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return null;
-  const [a, b, c, d] = nums;
-  if (a === undefined || b === undefined || c === undefined || d === undefined)
-    return null;
-  const ipNum = ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
-  const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
-  const net = (ipNum & mask) >>> 0;
-  return `${String((net >>> 24) & 0xff)}.${String((net >>> 16) & 0xff)}.${String((net >>> 8) & 0xff)}.${String(net & 0xff)}/${String(prefix)}`;
-}
 
 interface OptionsFormData {
   console: string;
@@ -107,6 +97,8 @@ interface OptionsFormData {
   // migration property string subfields (PVE 8+ replaces standalone `migration_type`)
   migration_type: string;
   migration_network: string;
+  /** The replication option's network; its type is kept as stored. */
+  replication_network: string;
   // HA property string subfields
   ha_shutdown_policy: string;
   // CRS property string subfields
@@ -140,6 +132,7 @@ const EMPTY_FORM: OptionsFormData = {
   max_workers: "",
   migration_type: "",
   migration_network: "",
+  replication_network: "",
   ha_shutdown_policy: "",
   crs_ha: "",
   crs_rebalance_on_start: false,
@@ -157,39 +150,27 @@ const EMPTY_FORM: OptionsFormData = {
   next_id_upper: "",
 };
 
-/** Convert a value that may be a string or object to a display string. */
-function toStr(v: unknown): string {
-  if (v == null) return "";
-  if (typeof v === "string") return v;
-  if (typeof v === "object") {
-    // Convert {key: value, ...} to "key=value,key2=value2" property-string format
-    return Object.entries(v as Record<string, unknown>)
-      .map(([k, val]) => `${k}=${String(val)}`)
-      .join(",");
-  }
-  return typeof v === "number" || typeof v === "boolean" ? String(v) : "";
-}
-
 function optsToForm(d: ClusterOptions): OptionsFormData {
-  const migration = parsePropString(toStr(d["migration"]));
-  const ha = parsePropString(toStr(d["ha"]));
-  const crs = parsePropString(toStr(d["crs"]));
-  const bw = parsePropString(toStr(d["bwlimit"]));
-  const nextId = parsePropString(toStr(d["next-id"]));
+  const migration = parsePropString(optionText(d["migration"]));
+  const ha = parsePropString(optionText(d["ha"]));
+  const crs = parsePropString(optionText(d["crs"]));
+  const bw = parsePropString(optionText(d["bwlimit"]));
+  const nextId = parsePropString(optionText(d["next-id"]));
 
   return {
-    console: toStr(d["console"]),
-    keyboard: toStr(d["keyboard"]),
-    language: toStr(d["language"]),
-    email_from: toStr(d["email_from"]),
-    http_proxy: toStr(d["http_proxy"]),
-    mac_prefix: toStr(d["mac_prefix"]),
-    fencing: toStr(d["fencing"]),
+    console: optionText(d["console"]),
+    keyboard: optionText(d["keyboard"]),
+    language: optionText(d["language"]),
+    email_from: optionText(d["email_from"]),
+    http_proxy: optionText(d["http_proxy"]),
+    mac_prefix: optionText(d["mac_prefix"]),
+    fencing: optionText(d["fencing"]),
     max_workers:
       typeof d["max_workers"] === "number" ? String(d["max_workers"]) : "",
 
     migration_type: migration["type"] ?? "",
     migration_network: migration["network"] ?? "",
+    replication_network: d.replication?.["network"] ?? "",
 
     ha_shutdown_policy: ha["shutdown_policy"] ?? "",
 
@@ -211,6 +192,12 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
     next_id_upper: nextId["upper"] ?? "",
   };
 }
+
+/** The migration and replication types. */
+const MIGRATION_TYPE_LABELS: Record<string, string> = {
+  secure: "Secure (encrypted)",
+  insecure: "Insecure (fast)",
+};
 
 /** Proxmox allows the auto-rebalance keys with the static and dynamic
  *  schedulers only (CRSOptions.js canUseAutoRebalancing). */
@@ -512,21 +499,16 @@ function GeneralSection({
   const uid = useId();
   const id = (name: string) => `${uid}-${name}`;
 
-  // Unique IPv4 network CIDRs across all node interfaces, used as
-  // autocomplete suggestions for the Migration Network field — mirrors
-  // Proxmox's own Datacenter → Options → Migration Settings dropdown.
-  const networkSuggestions = (() => {
-    const seen = new Set<string>();
-    for (const node of networksQuery.data ?? []) {
-      for (const iface of node.interfaces) {
-        if (iface.cidr) {
-          const net = ipv4Network(iface.cidr);
-          if (net) seen.add(net);
-        }
-      }
-    }
-    return Array.from(seen).sort();
-  })();
+  // The networks of the nodes' interfaces, offered for the migration and
+  // replication networks as Proxmox's own selector offers them.
+  const networkSuggestions = networksOf(networksQuery.data ?? []);
+  const replicationOffered = datacenterOptionOffered(
+    pveVersion,
+    PVE_FEATURES.DC_REPLICATION,
+    optionsQuery.data?.replication,
+  );
+  // Shown, not edited, as in Proxmox's editor, which submits it as stored.
+  const replicationType = optionsQuery.data?.replication?.["type"] || "secure";
 
   useEffect(() => {
     if (optionsQuery.data && !dirty) {
@@ -591,11 +573,11 @@ function GeneralSection({
     const next = buildPropStrings(form);
     const loaded = buildPropStrings(orig);
     const rawOf = {
-      migration: toStr(origData?.["migration"]),
-      ha: toStr(origData?.["ha"]),
-      crs: toStr(origData?.["crs"]),
-      bwlimit: toStr(origData?.["bwlimit"]),
-      nextId: toStr(origData?.["next-id"]),
+      migration: optionText(origData?.["migration"]),
+      ha: optionText(origData?.["ha"]),
+      crs: optionText(origData?.["crs"]),
+      bwlimit: optionText(origData?.["bwlimit"]),
+      nextId: optionText(origData?.["next-id"]),
     };
     const wireKey = {
       migration: "migration",
@@ -612,6 +594,14 @@ function GeneralSection({
         parsePropString(next[k]),
       );
       diffProp(merged, rawOf[k], wireKey[k]);
+    }
+    if (form.replication_network !== orig.replication_network) {
+      const replication = replicationValue(
+        origData?.replication,
+        form.replication_network,
+      );
+      if (replication === "") toDelete.push("replication");
+      else params["replication"] = replication;
     }
 
     if (toDelete.length > 0) params["delete"] = toDelete.join(",");
@@ -739,13 +729,8 @@ function GeneralSection({
             (v) => {
               updateField("console", v);
             },
-            "Default",
-            [
-              ["applet", "Java applet (deprecated)"],
-              ["vv", "SPICE (virt-viewer)"],
-              ["html5", "HTML5 (noVNC)"],
-              ["xtermjs", "xterm.js"],
-            ],
+            CONSOLE_DEFAULT_LABEL,
+            CONSOLE_VIEWERS,
           )}
         </SettingRow>
         <SettingRow label="Keyboard layout" htmlFor={id("keyboard")}>
@@ -756,25 +741,7 @@ function GeneralSection({
               updateField("keyboard", v);
             },
             "Default",
-            [
-              ["en-us", "English (US)"],
-              ["en-gb", "English (UK)"],
-              ["de", "German"],
-              ["de-ch", "German (Swiss)"],
-              ["fr", "French"],
-              ["fr-ch", "French (Swiss)"],
-              ["es", "Spanish"],
-              ["it", "Italian"],
-              ["ja", "Japanese"],
-              ["pt-br", "Portuguese (Brazil)"],
-              ["sv", "Swedish"],
-              ["no", "Norwegian"],
-              ["da", "Danish"],
-              ["fi", "Finnish"],
-              ["hu", "Hungarian"],
-              ["pl", "Polish"],
-              ["tr", "Turkish"],
-            ],
+            KEYBOARD_LAYOUTS,
           )}
         </SettingRow>
         <SettingRow label="Language" htmlFor={id("language")}>
@@ -784,17 +751,8 @@ function GeneralSection({
             (v) => {
               updateField("language", v);
             },
-            "Default",
-            [
-              ["en", "English"],
-              ["de", "German"],
-              ["fr", "French"],
-              ["es", "Spanish"],
-              ["it", "Italian"],
-              ["ja", "Japanese"],
-              ["zh_CN", "Chinese (Simplified)"],
-              ["zh_TW", "Chinese (Traditional)"],
-            ],
+            LANGUAGE_DEFAULT_LABEL,
+            LANGUAGES,
           )}
         </SettingRow>
       </SettingsSection>
@@ -885,10 +843,7 @@ function GeneralSection({
               updateField("migration_type", v);
             },
             "Default (secure)",
-            [
-              ["secure", "Secure (encrypted)"],
-              ["insecure", "Insecure (fast)"],
-            ],
+            Object.entries(MIGRATION_TYPE_LABELS),
           )}
         </SettingRow>
         <SettingRow
@@ -896,39 +851,15 @@ function GeneralSection({
           description="The network migration traffic uses, as a CIDR."
           htmlFor={id("migration_network")}
         >
-          <Input
+          <NetworkField
             id={id("migration_network")}
             value={form.migration_network}
-            onChange={(e) => {
-              updateField("migration_network", e.target.value);
+            onChange={(v) => {
+              updateField("migration_network", v);
             }}
+            suggestions={networkSuggestions}
             disabled={!canEdit}
-            placeholder={networkSuggestions[0] ?? "10.10.10.0/24"}
-            list="cluster-migration-networks"
           />
-          <datalist id="cluster-migration-networks">
-            {networkSuggestions.map((cidr) => (
-              <option key={cidr} value={cidr} />
-            ))}
-          </datalist>
-          {networkSuggestions.length > 0 && (
-            <div className="flex w-full flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-muted-foreground">From cluster:</span>
-              {networkSuggestions.map((cidr) => (
-                <button
-                  key={cidr}
-                  type="button"
-                  disabled={!canEdit}
-                  onClick={() => {
-                    updateField("migration_network", cidr);
-                  }}
-                  className="rounded-[5px] bg-foreground/[0.07] px-1.5 py-0.5 font-mono text-xs hover:bg-foreground/[0.12] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {cidr}
-                </button>
-              ))}
-            </div>
-          )}
         </SettingRow>
         <SettingRow
           label="Max workers"
@@ -950,6 +881,36 @@ function GeneralSection({
           />
         </SettingRow>
       </SettingsSection>
+
+      {replicationOffered && (
+        <SettingsSection
+          title="Replication"
+          description="Unset, replication jobs use the migration settings."
+        >
+          {optionsQuery.data?.replication !== undefined && (
+            <SettingRow label="Replication type">
+              <span className="text-sm">
+                {MIGRATION_TYPE_LABELS[replicationType] ?? replicationType}
+              </span>
+            </SettingRow>
+          )}
+          <SettingRow
+            label="Replication network"
+            description="The network replication traffic uses, as a CIDR."
+            htmlFor={id("replication_network")}
+          >
+            <NetworkField
+              id={id("replication_network")}
+              value={form.replication_network}
+              onChange={(v) => {
+                updateField("replication_network", v);
+              }}
+              suggestions={networkSuggestions}
+              disabled={!canEdit}
+            />
+          </SettingRow>
+        </SettingsSection>
+      )}
 
       <SettingsSection title="High availability">
         <SettingRow

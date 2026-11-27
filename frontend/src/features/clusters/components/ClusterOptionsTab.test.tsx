@@ -37,6 +37,26 @@ describe("ClusterOptionsTab save", () => {
       ["Next VMID lower bound", "200"],
       { "next-id": "lower=200,upper=1000000,unique=1" },
     ],
+    // type is required and only shown: a new value starts at secure.
+    [
+      "a new replication network",
+      {},
+      ["Replication network", "192.0.2.0/24"],
+      { replication: "type=secure,network=192.0.2.0/24" },
+    ],
+    // A stored option without a network would replace the migration fallback.
+    [
+      "an emptied replication network",
+      { replication: { network: "192.0.2.0/24", type: "secure" } },
+      ["Replication network", ""],
+      { delete: "replication" },
+    ],
+    [
+      "an untouched replication",
+      { replication: { network: "192.0.2.0/24", type: "insecure" } },
+      ["Email from", "ops@example.com"],
+      { email_from: "ops@example.com" },
+    ],
   ])(
     "a save sends only what it edits: %s",
     async (_name, opts, [label, value], body) => {
@@ -64,6 +84,37 @@ describe("ClusterOptionsTab save", () => {
       expect(bodiesOf("PUT", OPTIONS)).toEqual([body]);
     },
   );
+
+  // Proxmox's 25 keyboard layouts and 27 languages, not a subset of them.
+  it("offers Proxmox's keyboard layouts and languages", async () => {
+    grantPermissions("manage:cluster");
+    stubApi({
+      [OPTIONS]: {},
+      [`/api/v1/clusters/${CLUSTER}/description`]: { description: "" },
+      [`/api/v1/clusters/${CLUSTER}/tags`]: {},
+      [`/api/v1/clusters/${CLUSTER}/networks`]: [],
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.3" />,
+    );
+    await user.click(await screen.findByRole("button", { name: "General" }));
+    await user.click(await screen.findByLabelText("Keyboard layout"));
+    await user.click(
+      await screen.findByRole("option", { name: "French (Belgium)" }),
+    );
+    await user.click(screen.getByLabelText("Language"));
+    await user.click(
+      await screen.findByRole("option", { name: "ქართული - Georgian" }),
+    );
+    const [save] = screen.getAllByRole("button", { name: "Save changes" });
+    if (!save) throw new Error("no Save changes button");
+    await user.click(save);
+    await screen.findAllByText("Datacenter options saved.");
+    expect(bodiesOf("PUT", OPTIONS)).toEqual([
+      { keyboard: "fr-be", language: "ka" },
+    ]);
+  });
 });
 
 describe("ClusterOptionsTab clearing", () => {

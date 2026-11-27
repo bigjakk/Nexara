@@ -1,0 +1,213 @@
+// Datacenter Options → General, in the shapes Proxmox reads and writes
+// (pve-cluster DataCenterConfig.pm; pve-manager www/manager6/dc/OptionView.js).
+
+import { isPVEAtLeast, isPVEVersionKnown } from "@/lib/pve-version";
+import type { DatacenterPropertyObject } from "../api/cluster-options-queries";
+import { replaceOwnedKeys } from "./prop-string";
+
+/** An option's value as text: a property object (as Nexara reads one) as "key=value,…". */
+export function optionText(v: unknown): string {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "object") {
+    return Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => `${k}=${String(val)}`)
+      .join(",");
+  }
+  return typeof v === "number" || typeof v === "boolean" ? String(v) : "";
+}
+
+/**
+ * Whether to offer the editor of an option newer than some releases: when the
+ * cluster's release has it, when it is already set, or when the release is not
+ * known. Proxmox refuses an option its version lacks with a message of its own.
+ */
+export function datacenterOptionOffered(
+  pveVersion: string,
+  floor: string,
+  stored: unknown,
+): boolean {
+  return (
+    stored !== undefined ||
+    !isPVEVersionKnown(pveVersion) ||
+    isPVEAtLeast(pveVersion, floor)
+  );
+}
+
+/** The console viewers and Default's label (PVE.Utils.console_map); a stored applet reads back as html5. */
+export const CONSOLE_DEFAULT_LABEL = "Default (xterm.js)";
+export const CONSOLE_VIEWERS = [
+  ["vv", "SPICE (remote-viewer)"],
+  ["html5", "HTML5 (noVNC)"],
+  ["xtermjs", "xterm.js"],
+] as const;
+
+/** The keyboard layouts (PVE.Utils.kvm_keymaps, the schema's PVE::Tools::kvmkeymaplist). */
+export const KEYBOARD_LAYOUTS = [
+  ["da", "Danish"],
+  ["de", "German"],
+  ["de-ch", "German (Swiss)"],
+  ["en-gb", "English (UK)"],
+  ["en-us", "English (USA)"],
+  ["es", "Spanish"],
+  ["fi", "Finnish"],
+  ["fr", "French"],
+  ["fr-be", "French (Belgium)"],
+  ["fr-ca", "French (Canada)"],
+  ["fr-ch", "French (Swiss)"],
+  ["hu", "Hungarian"],
+  ["is", "Icelandic"],
+  ["it", "Italian"],
+  ["ja", "Japanese"],
+  ["lt", "Lithuanian"],
+  ["mk", "Macedonian"],
+  ["nl", "Dutch"],
+  ["no", "Norwegian"],
+  ["pl", "Polish"],
+  ["pt", "Portuguese"],
+  ["pt-br", "Portuguese (Brazil)"],
+  ["sl", "Slovenian"],
+  ["sv", "Swedish"],
+  ["tr", "Turkish"],
+] as const;
+
+/**
+ * The languages: the schema's enum (DataCenterConfig.pm) with the widget
+ * toolkit's labels (Proxmox.Utils.language_map), whose ko the schema calls kr.
+ */
+export const LANGUAGE_DEFAULT_LABEL = "Default (English)";
+export const LANGUAGES = [
+  ["ar", "العربية - Arabic"],
+  ["ca", "Català - Catalan"],
+  ["da", "Dansk - Danish"],
+  ["de", "Deutsch - German"],
+  ["en", "English - English"],
+  ["es", "Español - Spanish"],
+  ["eu", "Euskera (Basque) - Euskera (Basque)"],
+  ["fa", "فارسی - Persian (Farsi)"],
+  ["fr", "Français - French"],
+  ["hr", "Hrvatski - Croatian"],
+  ["he", "עברית - Hebrew"],
+  ["it", "Italiano - Italian"],
+  ["ja", "日本語 - Japanese"],
+  ["ka", "ქართული - Georgian"],
+  ["kr", "한국어 - Korean"],
+  ["nb", "Bokmål - Norwegian (Bokmal)"],
+  ["nl", "Nederlands - Dutch"],
+  ["nn", "Nynorsk - Norwegian (Nynorsk)"],
+  ["pl", "Polski - Polish"],
+  ["pt_BR", "Português Brasileiro - Portuguese (Brazil)"],
+  ["ru", "Русский - Russian"],
+  ["sl", "Slovenščina - Slovenian"],
+  ["sv", "Svenska - Swedish"],
+  ["tr", "Türkçe - Turkish"],
+  ["ukr", "Українська - Ukrainian"],
+  ["zh_CN", "中文（简体）- Chinese (Simplified)"],
+  ["zh_TW", "中文（繁體）- Chinese (Traditional)"],
+] as const;
+
+/** The network address of an IPv4 CIDR ("192.0.2.5/24" → "192.0.2.0/24"), or null. */
+function ipv4Network(cidr: string): string | null {
+  const slash = cidr.indexOf("/");
+  if (slash < 0) return null;
+  const ip = cidr.slice(0, slash);
+  const prefix = Number.parseInt(cidr.slice(slash + 1), 10);
+  if (!Number.isFinite(prefix) || prefix < 0 || prefix > 32) return null;
+  const octets = ip.split(".");
+  if (octets.length !== 4) return null;
+  const nums = octets.map((o) => Number.parseInt(o, 10));
+  if (nums.some((n) => !Number.isFinite(n) || n < 0 || n > 255)) return null;
+  const [a, b, c, d] = nums;
+  if (a === undefined || b === undefined || c === undefined || d === undefined)
+    return null;
+  const ipNum = ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
+  const mask = prefix === 0 ? 0 : (~0 << (32 - prefix)) >>> 0;
+  const net = (ipNum & mask) >>> 0;
+  return `${String((net >>> 24) & 0xff)}.${String((net >>> 16) & 0xff)}.${String((net >>> 8) & 0xff)}.${String(net & 0xff)}/${String(prefix)}`;
+}
+
+/** An IPv6 address's eight groups, or null (an embedded IPv4 or a zone is not taken). */
+function ipv6Groups(address: string): number[] | null {
+  const halves = address.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves[1] ? halves[1].split(":") : [];
+  const compressed = halves.length === 2;
+  const zeros = 8 - head.length - tail.length;
+  if (compressed ? zeros < 1 : zeros !== 0) return null;
+  const parts = [
+    ...head,
+    ...Array<string>(compressed ? zeros : 0).fill("0"),
+    ...tail,
+  ];
+  if (parts.some((p) => !/^[0-9a-f]{1,4}$/i.test(p))) return null;
+  return parts.map((p) => Number.parseInt(p, 16));
+}
+
+/** The network address of an IPv6 CIDR, as RFC 5952 writes it ("2001:db8::5/64" → "2001:db8::/64"), or null. */
+function ipv6Network(cidr: string): string | null {
+  const slash = cidr.indexOf("/");
+  if (slash < 0 || !/^\d{1,3}$/.test(cidr.slice(slash + 1))) return null;
+  const prefix = Number(cidr.slice(slash + 1));
+  const groups = ipv6Groups(cidr.slice(0, slash));
+  if (!groups || prefix > 128) return null;
+  const net = groups.map((g, i) => {
+    const bits = Math.min(16, Math.max(0, prefix - i * 16));
+    return g & ((0xffff << (16 - bits)) & 0xffff);
+  });
+  // The longest run of two or more zero groups, the first on a tie, is "::".
+  let start = -1;
+  let length = 1;
+  for (let i = 0; i < 8;) {
+    let j = i;
+    while (j < 8 && net[j] === 0) j++;
+    if (j - i > length) [start, length] = [i, j - i];
+    i = j === i ? i + 1 : j;
+  }
+  const hex = net.map((g) => g.toString(16));
+  const text =
+    start < 0
+      ? hex.join(":")
+      : `${hex.slice(0, start).join(":")}::${hex.slice(start + length).join(":")}`;
+  return `${text}/${String(prefix)}`;
+}
+
+/**
+ * The networks the nodes' interfaces are on, IPv4 and IPv6, one each, sorted:
+ * the suggestions of the migration and replication networks, as Proxmox's
+ * network selector offers each interface's cidr and cidr6 (NetworkSelector.js).
+ */
+export function networkSuggestions(
+  nodes: readonly {
+    interfaces: readonly { cidr?: string; cidr6?: string }[];
+  }[],
+): string[] {
+  const seen = new Set<string>();
+  for (const node of nodes) {
+    for (const iface of node.interfaces) {
+      const v4 = iface.cidr ? ipv4Network(iface.cidr) : null;
+      const v6 = iface.cidr6 ? ipv6Network(iface.cidr6) : null;
+      if (v4) seen.add(v4);
+      if (v6) seen.add(v6);
+    }
+  }
+  return Array.from(seen).sort();
+}
+
+/**
+ * The replication option for a Network as edited: the stored value with its
+ * network replaced and its type kept, secure for a new one, as Proxmox's editor
+ * submits it (type is required); any other key is kept. An emptied network is
+ * "" (to delete): an option without one sends jobs to the target's default
+ * address, not the migration network (pve-guest-common Replication.pm replicate).
+ */
+export function replicationValue(
+  stored: DatacenterPropertyObject | undefined,
+  network: string,
+): string {
+  if (network.trim() === "") return "";
+  return replaceOwnedKeys(optionText(stored), ["type", "network"], {
+    type: stored?.["type"] || "secure",
+    network: network.trim(),
+  });
+}
