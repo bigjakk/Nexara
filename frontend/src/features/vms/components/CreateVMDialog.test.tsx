@@ -552,9 +552,12 @@ describe("CreateVMDialog, stores left unset", () => {
 });
 
 describe("CreateVMDialog, machine", () => {
+  beforeEach(() => {
+    server.routes[MACHINES] = () => json({ items: MACHINE_LIST, total: 3 });
+  });
+
   // Sorted as text, 9.2+pve1 was recommended over 11.0+pve2.
   it("lists the node's machines newest first, named by their versions", async () => {
-    server.routes[MACHINES] = () => json({ items: MACHINE_LIST, total: 3 });
     const { next } = await openFilledIn();
     await next(); // OS
     await next(); // System
@@ -566,13 +569,43 @@ describe("CreateVMDialog, machine", () => {
           .getAllByRole("option")
           .map((o) => o.textContent),
       ).toEqual([
-        "q35 11.0+pve2 (recommended)",
+        "Default (i440fx)",
+        "q35",
+        "q35 11.0+pve2",
         "q35 10.0+pve1",
         "q35 9.2+pve1",
-        "q35 (generic)",
-        "i440fx (generic)",
       ]);
     });
+  });
+
+  // The wizard pinned the newest q35 +pve machine for every OS. Proxmox's
+  // leaves Linux at Default, sends q35 for Windows 11 (qemu-server pins it),
+  // keeps the machine for OVMF, and gives w2k its own default controller,
+  // lsi, which the API would send as virtio-scsi-pci.
+  it.each<[string, { os?: string; bios?: string }, keyof CreateVMRequest, unknown]>([
+    ["Linux sends no machine", {}, "machine", undefined],
+    ["Windows 11 sends q35", { os: "win11" }, "machine", "q35"],
+    ["OVMF leaves the machine at Default", { bios: "ovmf" }, "machine", undefined],
+    ["Windows 2000 sends the lsi controller", { os: "w2k" }, "scsihw", "lsi"],
+  ])("%s", async (_name, pick, key, want) => {
+    const sent = captureCreate();
+    const { user, next } = await openFilledIn();
+    await next(); // OS
+    if (pick.os) {
+      await user.selectOptions(screen.getByLabelText("OS type"), [pick.os]);
+    }
+    await next(); // System
+    await screen.findByRole("option", { name: /^q35 11\.0\+pve2/ });
+    if (pick.bios) {
+      await user.selectOptions(screen.getByLabelText("BIOS"), [pick.bios]);
+    }
+    for (let step = 0; step < 6; step++) await next();
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.[key]).toBe(want);
   });
 });
 

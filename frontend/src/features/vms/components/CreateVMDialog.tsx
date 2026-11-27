@@ -286,7 +286,8 @@ export function CreateVMDialog({
 
   // System
   const [bios, setBios] = useState("seabios");
-  const [machine, setMachine] = useState("pc");
+  // "" is Proxmox's Default machine, which the create leaves to it.
+  const [machine, setMachine] = useState("");
   const [scsihw, setScsihw] = useState(INITIAL_SCSIHW);
   const [agentEnabled, setAgentEnabled] = useState(true);
   const [agentFstrim, setAgentFstrim] = useState(true);
@@ -423,36 +424,19 @@ export function CreateVMDialog({
 
   // Fetch machine types for the selected node
   const { data: rawMachineTypes } = useMachineTypes(clusterId, node);
+  // Proxmox's wizard offers its Default (i440fx) and q35, neither pinned to a
+  // version (qemu/SystemEdit.js, form/QemuMachineSelector.js); a version is
+  // sent only when one is picked. "" is the Default, which sends nothing.
   const machineOptions = useMemo(() => {
-    if (!rawMachineTypes || rawMachineTypes.length === 0) {
-      return [
-        { value: "pc", label: "i440fx (default)" },
-        { value: "q35", label: "q35" },
-      ];
-    }
+    const result = [
+      { value: "", label: "Default (i440fx)" },
+      { value: "q35", label: "q35" },
+    ];
     // The +pve variants newest first, each named by its version, as
     // Proxmox's Machine editor lists them.
-    const pveTypes = pveMachinesNewestFirst(rawMachineTypes);
-    const result: { value: string; label: string }[] = [];
-    // Add the latest +pve q35 and i440fx as recommended options
-    const q35pve = pveTypes.find((mt) => mt.id.includes("q35"));
-    const i440pve = pveTypes.find((mt) => mt.id.includes("i440fx"));
-    if (q35pve)
-      result.push({
-        value: q35pve.id,
-        label: `${machineVersionLabel(q35pve)} (recommended)`,
-      });
-    if (i440pve)
-      result.push({ value: i440pve.id, label: machineVersionLabel(i440pve) });
-    // Add all +pve variants
-    for (const mt of pveTypes) {
-      if (mt.id !== q35pve?.id && mt.id !== i440pve?.id) {
-        result.push({ value: mt.id, label: machineVersionLabel(mt) });
-      }
+    for (const mt of pveMachinesNewestFirst(rawMachineTypes ?? [])) {
+      result.push({ value: mt.id, label: machineVersionLabel(mt) });
     }
-    // Add generic fallbacks at the end
-    result.push({ value: "q35", label: "q35 (generic)" });
-    result.push({ value: "pc", label: "i440fx (generic)" });
     return result;
   }, [rawMachineTypes]);
 
@@ -476,28 +460,16 @@ export function CreateVMDialog({
     }
   }, [bridges, bridge]);
 
-  // When machine types load, default to the recommended +pve q35 variant
-  useEffect(() => {
-    if (machineOptions.length > 0 && (machine === "pc" || machine === "q35")) {
-      const recommended = machineOptions[0];
-      if (
-        recommended &&
-        recommended.value !== "pc" &&
-        recommended.value !== "q35"
-      ) {
-        setMachine(recommended.value);
-      }
-    }
-  }, [machineOptions, machine]);
-
   // Apply OS-type defaults when ostype changes
   function applyOSDefaults(newOstype: string) {
     const defaults = osDefaults[newOstype] ?? osDefaults["other"];
     if (!defaults) return;
 
     // Disk bus — update first disk only — and the SCSI controller, which the
-    // disks' IO thread default follows.
-    const nextScsihw = defaults.scsihw || "virtio-scsi-pci";
+    // disks' IO thread default follows. Proxmox's empty one (w2k, wxp) is its
+    // default, lsi ($confdesc scsihw): sent, as the API sends virtio-scsi-pci
+    // for none.
+    const nextScsihw = defaults.scsihw || "lsi";
     setDisks((prev) =>
       prev.map((d, i) =>
         rebound(d, i === 0 ? defaults.diskBus : d.bus, nextScsihw),
@@ -513,12 +485,10 @@ export function CreateVMDialog({
     // BIOS
     setBios(defaults.bios);
 
-    // Machine type — pick +pve variant matching the base
-    const base = defaults.machineBase;
-    const pveMatch = machineOptions.find(
-      (mt) => mt.value.includes(base) && mt.value.includes("+pve"),
-    );
-    setMachine(pveMatch?.value ?? base);
+    // Machine: q35 for Windows 11, which qemu-server pins to the node's
+    // newest version on create (check_and_pin_machine_string), else the
+    // Default, as Proxmox's wizard (qemu/OSDefaults.js).
+    setMachine(defaults.machineBase === "q35" ? "q35" : "");
 
     // EFI disk
     setEfiDisk(defaults.efiDisk);
@@ -719,7 +689,7 @@ export function CreateVMDialog({
 
     // System
     if (bios !== "seabios") body.bios = bios;
-    body.machine = machine;
+    if (machine) body.machine = machine;
     body.scsihw = scsihw;
     const efi = buildEfiDisk0();
     if (efi) body.efidisk0 = efi;
@@ -775,7 +745,7 @@ export function CreateVMDialog({
     setIsoStorageId("");
     setIsoImage("");
     setBios("seabios");
-    setMachine("pc");
+    setMachine("");
     setScsihw(INITIAL_SCSIHW);
     setAgentEnabled(true);
     setAgentFstrim(true);
@@ -1287,18 +1257,8 @@ export function CreateVMDialog({
                       value={bios}
                       onChange={(e) => {
                         setBios(e.target.value);
-                        if (e.target.value === "ovmf") {
-                          setEfiDisk(true);
-                          // Pick the best q35+pve variant, fall back to generic q35
-                          const q35pve = machineOptions.find(
-                            (mt) =>
-                              mt.value.includes("q35") &&
-                              mt.value.includes("+pve"),
-                          );
-                          setMachine(q35pve?.value ?? "q35");
-                        } else {
-                          setEfiDisk(false);
-                        }
+                        // The machine stays as it is, as in Proxmox's wizard.
+                        setEfiDisk(e.target.value === "ovmf");
                       }}
                     >
                       <option value="seabios">SeaBIOS (default)</option>
