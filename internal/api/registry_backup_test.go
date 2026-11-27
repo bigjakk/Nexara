@@ -22,7 +22,7 @@ import (
 // registerBackupEndpoints declares, and the backupRoutesMovedToPBSAreas a PBS
 // area registrar declares now. See vmRouteCount in registry_vms_test.go for why
 // the registry total is a sum of per-domain constants rather than one number.
-const backupRouteCount = 47
+const backupRouteCount = 48
 
 const testPBSStore = "datastore01"
 
@@ -135,6 +135,7 @@ var backupLegacyPermissions = map[string]struct {
 	"PUT /api/v1/clusters/:cluster_id/backup-jobs/:job_id":      {"manage:backup", "Check", 1},
 	"DELETE /api/v1/clusters/:cluster_id/backup-jobs/:job_id":   {"delete:backup", "Check", 1},
 	"POST /api/v1/clusters/:cluster_id/backup-jobs/:job_id/run": {"manage:backup", "Check", 1},
+	"GET /api/v1/clusters/:cluster_id/jobs/schedule-analyze":    {"view:cluster", "Check", 1},
 
 	"GET /api/v1/pbs-snapshots":   {"view:backup", "Advisory", 1},
 	"GET /api/v1/backup-coverage": {"view:backup", "Advisory", 2},
@@ -254,8 +255,9 @@ func TestBackupRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// snapshot's guest uid is the eighteenth, and a node's vzdump defaults the nineteenth.
 	// A PBS server's node status keeps two more, and stopping one of its tasks two more. A real
 	// per-group prune takes delete:backup, its dry run manage:backup: two more (operator decision 4).
-	if hoisted != 19 || kept != 55 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 19 / 55",
+	// The Schedule Simulator's read is declared, the twentieth.
+	if hoisted != 20 || kept != 55 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 20 / 55",
 			hoisted, kept)
 	}
 

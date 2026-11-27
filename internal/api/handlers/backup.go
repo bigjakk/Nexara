@@ -1548,6 +1548,25 @@ func (h *BackupHandler) GetBackupDefaults(c fiber.Ctx, p *apischema.Params) erro
 	return c.JSON(defaults)
 }
 
+// AnalyzeSchedule handles GET /api/v1/clusters/:cluster_id/jobs/schedule-analyze:
+// when a schedule fires next, from Proxmox, as its Schedule Simulator asks.
+func (h *BackupHandler) AnalyzeSchedule(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	client, err := h.createPVEClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	runs, err := client.AnalyzeSchedule(c.Context(), p.String("schedule"),
+		optInt64Ptr(p.OptInt("starttime")), optIntPtr(p.OptInt("iterations")))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondItems(c, runs)
+}
+
 // ListBackupJobs handles GET /api/v1/clusters/:cluster_id/backup-jobs
 func (h *BackupHandler) ListBackupJobs(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))

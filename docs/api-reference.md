@@ -1922,6 +1922,7 @@ true` when the deleted one had a comment — never the comment's text.
 | PUT | `/clusters/:id/backup-jobs/:job_id` | Update backup job. Sends only what the body names; `delete` lists options to clear (one of the options above, as an array). The newer options refuse an empty value; `mailto` and `mailnotification` take one and send nothing. A write that can make vzdump delete backups (`remove` true, a `prune-backups` that keeps fewer than all, or clearing either) needs `manage:backup`, as every job write does |
 | DELETE | `/clusters/:id/backup-jobs/:job_id` | Delete backup job. Its audit row records what the job was (schedule, storage, node, mode, enabled, the guests it backed up), read before the delete, or `prior_state_unknown: true`; never its comment |
 | POST | `/clusters/:id/backup-jobs/:job_id/run` | Run backup job |
+| GET | `/clusters/:id/jobs/schedule-analyze` | When a schedule (`schedule`, a calendar event of up to 128 characters) fires next, as Proxmox's Schedule Simulator shows it, read live from Proxmox: `iterations` times (1–100; Proxmox's 10 when omitted) from `starttime` (UNIX seconds; now when omitted), each as `timestamp` and Proxmox's `utc` text. Needs `view:cluster`; Proxmox lets any user ask. A schedule Proxmox cannot parse is its `400` |
 
 A restore reads the snapshot through the cluster's Proxmox storage for the
 requested PBS server, `datastore` (required) and `ns`: an enabled `pbs` storage

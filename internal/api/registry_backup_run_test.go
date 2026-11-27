@@ -1209,3 +1209,50 @@ func TestBackupDefaultsAnswerWhatBackUpNowReads(t *testing.T) {
 		})
 	}
 }
+
+// The Schedule Simulator's route forwards the schedule and the iterations, and
+// no starttime it was not given, and answers Proxmox's events as items, in the
+// shape PVE/API2/Cluster/Jobs.pm schedule-analyze returns: timestamp and gmtime.
+func TestAnalyzeScheduleForwardsTheSchedule(t *testing.T) {
+	t.Parallel()
+	const events = `[{"timestamp":1796005800,"utc":"Mon Nov 30 02:30:00 2026"},` +
+		`{"timestamp":1796092200,"utc":"Tue Dec  1 02:30:00 2026"}]`
+	asked := make(chan url.Values, 1)
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodGet || r.URL.Path != "/api2/json/cluster/jobs/schedule-analyze" {
+			return false
+		}
+		asked <- r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":` + events + `}`))
+		return true
+	}}
+	path := clusterScope + "/jobs/schedule-analyze"
+	app, _ := newBackupAppAs(t, pve, grantsOf("view:cluster"), fiber.MethodGet, path, (*handlers.BackupHandler).AnalyzeSchedule)
+	query := url.Values{"schedule": {"mon..fri 02:30"}, "iterations": {"2"}}
+	req := httptest.NewRequest(http.MethodGet, backupRoute(path)+"?"+query.Encode(), nil)
+	req.Header.Set("X-Test-User", "yes")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	var body struct {
+		Items json.RawMessage `json:"items"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&body)
+	_ = resp.Body.Close()
+	var got, want any
+	_ = json.Unmarshal(body.Items, &got)
+	_ = json.Unmarshal([]byte(events), &want)
+	if err != nil || resp.StatusCode != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Fatalf("status %d, items %s (%v); want 200 and %s", resp.StatusCode, body.Items, err, events)
+	}
+	select {
+	case sent := <-asked:
+		if !reflect.DeepEqual(sent, query) {
+			t.Errorf("Proxmox was asked %v, want %v", sent, query)
+		}
+	default:
+		t.Error("Proxmox was never asked")
+	}
+}

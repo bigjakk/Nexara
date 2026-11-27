@@ -43,6 +43,7 @@ import {
   unescapeNotesTemplate,
 } from "../lib/backup-job-options";
 import { BackupJobDialog } from "./BackupJobDialog";
+import { ScheduleSimulatorDialog } from "./ScheduleSimulatorDialog";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { backupHistories } from "@/features/history/lib/backup-histories";
 import { DateTime } from "@/components/DateTime";
@@ -143,7 +144,7 @@ export function BackupJobTable({ jobs, clusterId }: BackupJobTableProps) {
             <TableHead>Mode</TableHead>
             <TableHead>State</TableHead>
             <TableHead>Next run</TableHead>
-            <TableHead className="w-32">
+            <TableHead className="w-40">
               <span className="sr-only">Actions</span>
             </TableHead>
           </TableRow>
@@ -212,6 +213,13 @@ export function BackupJobTable({ jobs, clusterId }: BackupJobTableProps) {
                         history={backupHistories.backupJob(clusterId, job.id)}
                         title={job.id}
                       />
+                      {job.schedule && (
+                        <ScheduleSimulatorDialog
+                          clusterId={clusterId}
+                          schedule={job.schedule}
+                          variant="icon"
+                        />
+                      )}
                       {canManage && (
                         <>
                           <Button

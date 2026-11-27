@@ -136,6 +136,24 @@ func (c *Client) ListBackupJobs(ctx context.Context) ([]BackupJob, error) {
 	return jobs, nil
 }
 
+// AnalyzeSchedule asks Proxmox when schedule, a calendar event, fires next, as
+// its Schedule Simulator does (GET /cluster/jobs/schedule-analyze, any user):
+// iterations times, Proxmox's 10 when nil, from starttime, now when nil.
+func (c *Client) AnalyzeSchedule(ctx context.Context, schedule string, starttime *int64, iterations *int) ([]ScheduleEvent, error) {
+	q := url.Values{"schedule": {schedule}}
+	if starttime != nil {
+		q.Set("starttime", strconv.FormatInt(*starttime, 10))
+	}
+	if iterations != nil {
+		q.Set("iterations", strconv.Itoa(*iterations))
+	}
+	var events []ScheduleEvent
+	if err := c.do(ctx, "/cluster/jobs/schedule-analyze?"+q.Encode(), &events); err != nil {
+		return nil, fmt.Errorf("analyze schedule: %w", err)
+	}
+	return events, nil
+}
+
 // BackupJobGuests lists the guests a backup job covers, as Proxmox's own rule
 // decides it from the job's all, exclude, pool, node and vmid settings
 // (GET /cluster/backup/{id}/included_volumes, Sys.Audit on /). Each guest's

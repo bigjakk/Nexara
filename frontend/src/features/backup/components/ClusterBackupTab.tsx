@@ -4,6 +4,7 @@ import { Panel } from "@/components/page/Panel";
 import { useBackupJobs } from "../api/backup-queries";
 import { BackupJobDialog } from "./BackupJobDialog";
 import { BackupJobTable } from "./BackupJobTable";
+import { ScheduleSimulatorDialog } from "./ScheduleSimulatorDialog";
 
 interface ClusterBackupTabProps {
   clusterId: string;
@@ -39,12 +40,11 @@ export function ClusterBackupTab({
             : undefined
       }
       actions={
-        switcher !== undefined || canManage ? (
-          <>
-            {switcher}
-            {canManage && <BackupJobDialog clusterId={clusterId} />}
-          </>
-        ) : undefined
+        <>
+          {switcher}
+          <ScheduleSimulatorDialog clusterId={clusterId} variant="button" />
+          {canManage && <BackupJobDialog clusterId={clusterId} />}
+        </>
       }
     >
       {jobsQuery.isLoading ? (

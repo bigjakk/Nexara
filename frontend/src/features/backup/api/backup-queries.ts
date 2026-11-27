@@ -47,6 +47,7 @@ import type {
   PruneRequest,
   RestoreArchiveRequest,
   RestoreRequest,
+  ScheduleEvent,
   SnapshotIdentityRef,
   TriggerBackupRequest,
   UpdateSnapshotNotesRequest,
@@ -684,6 +685,32 @@ export function useGuestBackupJobs(clusterId: string, vmid: number) {
       ),
     enabled: clusterId.length > 0 && vmid > 0,
     staleTime: 60_000,
+  });
+}
+
+/** What the Schedule Simulator asked: the schedule and how many times. */
+export interface ScheduleAsked {
+  schedule: string;
+  iterations: number;
+}
+
+/**
+ * When a schedule fires next, from Proxmox, for the Schedule Simulator: read
+ * once one is asked (null until then), and never kept.
+ */
+export function useScheduleAnalysis(
+  clusterId: string,
+  asked: ScheduleAsked | null,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "schedule-analyze", asked],
+    queryFn: () =>
+      apiClient.list<ScheduleEvent>(
+        apiPath`/api/v1/clusters/${clusterId}/jobs/schedule-analyze?${queryParams({ schedule: asked?.schedule, iterations: asked?.iterations })}`,
+      ),
+    enabled: clusterId !== "" && asked !== null,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

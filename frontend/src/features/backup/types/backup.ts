@@ -334,6 +334,14 @@ export interface BackupJob {
 /** A backup job's property string as the API reads it back, key by key. */
 export type BackupJobPropertyObject = Readonly<Record<string, string>>;
 
+/** One time a schedule fires (GET /clusters/:id/jobs/schedule-analyze). */
+export interface ScheduleEvent {
+  /** UNIX seconds. */
+  timestamp: number;
+  /** Proxmox's text of it in UTC. */
+  utc: string;
+}
+
 /** One vzdump task a backup job run started. */
 export interface BackupJobRunTask {
   node: string;

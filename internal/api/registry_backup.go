@@ -914,6 +914,40 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Parameters:  clusterParams(apischema.Properties{"job_id": pveBackupJobIDParam}),
 		Handler:     h.RunBackupJob,
 	})
+	// Proxmox lets any user ask (user=all); Nexara asks view:cluster.
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/jobs/schedule-analyze",
+		Description: "When a schedule fires next, as Proxmox works it out for its Schedule Simulator " +
+			"(GET /cluster/jobs/schedule-analyze): each time as a UNIX timestamp and Proxmox's own UTC " +
+			"text. A schedule Proxmox cannot parse is its 400.",
+		Group:       "Backup",
+		Permissions: clusterCheck("view", "cluster"),
+		Parameters: clusterParams(apischema.Properties{
+			"schedule": {
+				Type:        apischema.String,
+				MinLength:   apischema.Ptr(1),
+				MaxLength:   apischema.Ptr(128),
+				Typetext:    "<calendar event>",
+				Description: "The schedule, in Proxmox's calendar-event syntax, e.g. \"mon..fri 02:30\".",
+			},
+			"starttime": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Typetext:    "<integer>",
+				Description: "UNIX time to count from. Omitted, Proxmox counts from now.",
+			},
+			"iterations": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(1.0),
+				Maximum:     apischema.Ptr(100.0),
+				Typetext:    "<integer> (1 - 100)",
+				Description: "How many times to list. Omitted, Proxmox lists 10.",
+			},
+		}),
+		Handler: h.AnalyzeSchedule,
+	})
 
 	// ── Instance-wide listings ────────────────────────────────────────
 	reg.Register(Endpoint{

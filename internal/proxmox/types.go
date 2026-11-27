@@ -3007,6 +3007,13 @@ type BackupJobGuest struct {
 	Name string `json:"name,omitempty"`
 }
 
+// ScheduleEvent is one time a schedule fires (AnalyzeSchedule): a UNIX
+// timestamp, and Proxmox's own text of it in UTC.
+type ScheduleEvent struct {
+	Timestamp FlexInt `json:"timestamp"`
+	UTC       string  `json:"utc"`
+}
+
 // PropertyObject is a property string Proxmox reads back as a JSON object, each
 // value as its text: a number's digits, a boolean as 1 or 0. It also takes the
 // string itself, and takes anything else as nothing rather than failing: one
