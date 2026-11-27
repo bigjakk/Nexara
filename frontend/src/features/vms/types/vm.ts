@@ -85,7 +85,8 @@ export interface CreateVMRequest {
   sockets: number;
   scsi0?: string;
   ide2?: string;
-  net0: string;
+  /** Left out for Proxmox's "No network device". */
+  net0?: string;
   ostype: string;
   boot: string;
   cdrom?: string;

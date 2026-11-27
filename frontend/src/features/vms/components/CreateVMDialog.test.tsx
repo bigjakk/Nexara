@@ -405,7 +405,7 @@ describe("CreateVMDialog, disk formats", () => {
     const { user, next } = await openFilledIn();
     await next(); // OS
     await next(); // System
-    await user.click(screen.getByLabelText("Add TPM v2.0"));
+    await user.click(screen.getByLabelText("Add TPM"));
     await user.selectOptions(await screen.findByLabelText("TPM storage"), [
       "store02",
     ]);
@@ -606,6 +606,143 @@ describe("CreateVMDialog, machine", () => {
       expect(sent.body).toBeDefined();
     });
     expect(sent.body?.[key]).toBe(want);
+  });
+});
+
+/** The wizard's steps after General, in order. */
+const LATER_STEPS = [
+  "os",
+  "system",
+  "disks",
+  "cpu",
+  "memory",
+  "network",
+  "cloudinit",
+  "confirm",
+] as const;
+
+/** Sets the number field labelled `label`, as typed. */
+function setNumber(label: string, value: string) {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+}
+
+// The wizard had none of Proxmox's Graphic card, Pre-Enroll keys, TPM
+// version, VCPUs, CPU limit and units, Shares, Allow KSM or No network device
+// (SystemEdit, HDEfi, HDTPM, ProcessorEdit, MemoryEdit, NetworkEdit).
+describe("CreateVMDialog, Proxmox's other fields", () => {
+  it.each<
+    [
+      string,
+      (typeof LATER_STEPS)[number],
+      (user: ReturnType<typeof userEvent.setup>) => Promise<void> | void,
+      (body: CreateVMRequest) => void,
+    ]
+  >([
+    [
+      "a Graphic card is sent",
+      "system",
+      (user) => user.selectOptions(screen.getByLabelText("Graphic card"), ["std"]),
+      (body) => {
+        expect(body.vga).toBe("std");
+      },
+    ],
+    [
+      "an EFI disk without Pre-Enroll keys enrolls none",
+      "system",
+      async (user) => {
+        await user.selectOptions(screen.getByLabelText("BIOS"), ["ovmf"]);
+        await user.click(screen.getByLabelText("Pre-Enroll keys"));
+      },
+      (body) => {
+        expect(body.efidisk0).toBe("store01:1,efitype=4m");
+      },
+    ],
+    [
+      "a TPM takes the version picked",
+      "system",
+      async (user) => {
+        await user.click(screen.getByLabelText("Add TPM"));
+        await user.selectOptions(screen.getByLabelText("TPM version"), [
+          "v1.2",
+        ]);
+      },
+      (body) => {
+        expect(body.tpmstate0).toBe("store01:1,version=v1.2");
+      },
+    ],
+    [
+      "VCPUs, CPU limit and CPU units are sent",
+      "cpu",
+      () => {
+        setNumber("VCPUs", "1");
+        setNumber("CPU limit", "1.5");
+        setNumber("CPU units", "200");
+      },
+      (body) => {
+        expect(body.extra).toMatchObject({
+          vcpus: "1",
+          cpulimit: "1.5",
+          cpuunits: "200",
+        });
+      },
+    ],
+    [
+      "Shares go beside a minimum below the memory",
+      "memory",
+      () => {
+        setNumber("Minimum memory (MiB)", "1024");
+        setNumber("Shares", "500");
+      },
+      (body) => {
+        expect(body.extra?.["shares"]).toBe("500");
+      },
+    ],
+    [
+      "Allow KSM unticked is sent as 0",
+      "memory",
+      (user) => user.click(screen.getByLabelText("Allow KSM")),
+      (body) => {
+        expect(body.extra?.["allow-ksm"]).toBe("0");
+      },
+    ],
+    [
+      "No network device sends no NIC and boots from none",
+      "network",
+      (user) => user.click(screen.getByLabelText("No network device")),
+      (body) => {
+        expect(body.net0).toBeUndefined();
+        expect(body.boot).toBe("order=scsi0;ide2");
+      },
+    ],
+  ])("%s", async (_name, at, edit, check) => {
+    const sent = captureCreate();
+    const { user, next } = await openFilledIn();
+    for (const step of LATER_STEPS) {
+      await next();
+      if (step === at) await edit(user);
+    }
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    if (sent.body) check(sent.body);
+  });
+
+  // A token may set allow-ksm from 9.1 (qemu-server 9.0.30); an older
+  // cluster refuses the whole create, so it is not offered there.
+  it.each([
+    ["9.0", false],
+    ["9.1", true],
+  ])("on Proxmox VE %s offers Allow KSM: %s", async (release, offered) => {
+    server.routes[`GET /api/v1/clusters/${CLUSTER}`] = () =>
+      json({ id: CLUSTER, name: "cluster01", pve_version: release });
+    const { next } = await openFilledIn();
+    for (let step = 0; step < 5; step++) await next(); // up to Memory
+
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Allow KSM") !== null).toBe(offered);
+    });
   });
 });
 

@@ -2736,16 +2736,19 @@ function HardwarePanelBody({
                     />
                   </Field>
                 </FieldGrid>
-                <Checks>
-                  <Check
-                    id="hw-allow-ksm"
-                    label={t("hardwarePanel.allowKSMPageMerging")}
-                    checked={allowKsm}
-                    onCheckedChange={(v) => {
-                      setAllowKsm(v === true);
-                    }}
-                  />
-                </Checks>
+                {/* A token may set it from qemu-server 9.0.30, released as 9.1. */}
+                {offersFrom(PVE_FEATURES.ALLOW_KSM) && (
+                  <Checks>
+                    <Check
+                      id="hw-allow-ksm"
+                      label={t("hardwarePanel.allowKSMPageMerging")}
+                      checked={allowKsm}
+                      onCheckedChange={(v) => {
+                        setAllowKsm(v === true);
+                      }}
+                    />
+                  </Checks>
+                )}
               </Group>
             </GroupList>
           </Panel>

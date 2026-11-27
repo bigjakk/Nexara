@@ -30,6 +30,7 @@ import {
   useClusterVMs,
   useMachineTypes,
   useCPUModels,
+  useCluster,
 } from "@/features/clusters/api/cluster-queries";
 import { useStorageContent } from "@/features/storage/api/storage-queries";
 import {
@@ -41,8 +42,10 @@ import {
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
   isNodePVEAtLeast,
+  isPVEAtLeast,
   isPVEVersionKnown,
   nodePVEVersion,
+  PVE_FEATURES,
   PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -64,6 +67,8 @@ import {
   diskBusTypes,
   osDefaults,
   isWindowsOS,
+  vgaTypes,
+  tpmVersions,
 } from "../lib/vm-config-constants";
 import {
   AIO_MODES,
@@ -205,6 +210,13 @@ export function CreateVMDialog({
   const offersTpmFormat =
     !isPVEVersionKnown(nodePVEVersion(nodeVersion)) ||
     isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.TPM_FORMAT);
+  // Allow KSM is a token's to set from qemu-server 9.0.30, released as 9.1;
+  // an older cluster refuses the whole create. One not known is offered it.
+  const { data: cluster } = useCluster(clusterId);
+  const pveRelease = cluster?.pve_version ?? "";
+  const offersKsm =
+    !isPVEVersionKnown(pveRelease) ||
+    isPVEAtLeast(pveRelease, PVE_FEATURES.ALLOW_KSM);
 
   // A disk, EFI disk or TPM state left without a store was not sent at all, so
   // the VM was made without it ("Default" meant nothing to Proxmox). One left
@@ -296,6 +308,11 @@ export function CreateVMDialog({
   const [tpmEnabled, setTpmEnabled] = useState(false);
   const [tpmStorage, setTpmStorage] = useState("");
   const [tpmFormat, setTpmFormat] = useState("qcow2");
+  // Proxmox's wizard fields beside these, each sent only when set: its
+  // Graphic card ("" Default), Pre-Enroll keys (ticked) and TPM Version.
+  const [vga, setVga] = useState("");
+  const [efiPreEnrolled, setEfiPreEnrolled] = useState(true);
+  const [tpmVersion, setTpmVersion] = useState("v2.0");
 
   // Disks — array of disk entries, on Proxmox's create defaults
   const [disks, setDisks] = useState<DiskEntry[]>(() => [
@@ -345,13 +362,19 @@ export function CreateVMDialog({
   const [sockets, setSockets] = useState("1");
   const [cpuType, setCpuType] = useState("x86-64-v2-AES");
   const [numa, setNuma] = useState(false);
+  const [vcpus, setVcpus] = useState("");
+  const [cpulimit, setCpulimit] = useState("");
+  const [cpuunits, setCpuunits] = useState("");
 
   // Memory
   const [memory, setMemory] = useState("2048");
   const [balloonEnabled, setBalloonEnabled] = useState(true);
   const [balloonMin, setBalloonMin] = useState("");
+  const [shares, setShares] = useState("");
+  const [allowKsm, setAllowKsm] = useState(true);
 
   // Network
+  const [noNetwork, setNoNetwork] = useState(false);
   const [bridge, setBridge] = useState("vmbr0");
   const [netModel, setNetModel] = useState("virtio");
   const [vlan, setVlan] = useState("");
@@ -522,6 +545,12 @@ export function CreateVMDialog({
   }, []);
 
   const isDuplicate = usedVMIDs ? usedVMIDs.has(Number(vmid)) : false;
+  const totalCores = Math.max(1, Number(cores) * Number(sockets));
+  // Proxmox takes shares only with ballooning down to below the memory.
+  const sharesApply =
+    balloonEnabled &&
+    balloonMin !== "" &&
+    Number(balloonMin) !== Number(memory);
   const stepIdx = steps.findIndex((s) => s.id === step);
   const isWindows = isWindowsOS(ostype);
 
@@ -625,7 +654,8 @@ export function CreateVMDialog({
     if (!efiDisk || !store) return "";
     const format = diskFormatToSend(storageTypes.get(store), "qcow2");
     const formatPart = format ? `,format=${format}` : "";
-    return `${store}:1${formatPart},efitype=4m,pre-enrolled-keys=1`;
+    const keys = efiPreEnrolled ? ",pre-enrolled-keys=1" : "";
+    return `${store}:1${formatPart},efitype=4m${keys}`;
   }
 
   function buildTpmState0(): string {
@@ -634,7 +664,7 @@ export function CreateVMDialog({
     const format = offersTpmFormat
       ? diskFormatToSend(storageTypes.get(store), tpmFormat)
       : undefined;
-    return `${store}:1${format ? `,format=${format}` : ""},version=v2.0`;
+    return `${store}:1${format ? `,format=${format}` : ""},version=${tpmVersion}`;
   }
 
   function handleSubmit() {
@@ -668,8 +698,19 @@ export function CreateVMDialog({
       bootDevices.push(diskAssignments[0].name);
     }
     bootDevices.push("ide2");
-    bootDevices.push("net0");
+    if (!noNetwork) bootDevices.push("net0");
     const bootOrder = `order=${bootDevices.join(";")}`;
+
+    // Proxmox's other wizard fields, sent only when set: a CPU limit of 0
+    // and 100 CPU units are its defaults (delete_if_default, ProcessorEdit.js),
+    // shares count only beside a minimum below the memory (MemoryEdit.js),
+    // and a serial terminal for display needs its port (SystemEdit.js).
+    if (vcpus) extra["vcpus"] = vcpus;
+    if (cpulimit && Number(cpulimit) !== 0) extra["cpulimit"] = cpulimit;
+    if (cpuunits && cpuunits !== "100") extra["cpuunits"] = cpuunits;
+    if (sharesApply && shares) extra["shares"] = shares;
+    if (offersKsm && !allowKsm) extra["allow-ksm"] = "0";
+    if (/^serial\d$/.test(vga)) extra[vga] = "socket";
 
     const body: import("../types/vm").CreateVMRequest = {
       vmid: Number(vmid),
@@ -678,19 +719,20 @@ export function CreateVMDialog({
       cores: Number(cores),
       sockets: Number(sockets),
       memory: Number(memory),
-      net0: buildNet0(),
       ostype,
       boot: bootOrder,
       start: startAfter && canStart,
     };
     if (primaryDiskField) body.scsi0 = primaryDiskField;
     if (ide2) body.ide2 = ide2;
+    if (!noNetwork) body.net0 = buildNet0();
     if (Object.keys(extra).length > 0) body.extra = extra;
 
     // System
     if (bios !== "seabios") body.bios = bios;
     if (machine) body.machine = machine;
     body.scsihw = scsihw;
+    if (vga) body.vga = vga;
     const efi = buildEfiDisk0();
     if (efi) body.efidisk0 = efi;
     const tpm = buildTpmState0();
@@ -754,6 +796,9 @@ export function CreateVMDialog({
     setTpmEnabled(false);
     setTpmStorage("");
     setTpmFormat("qcow2");
+    setVga("");
+    setEfiPreEnrolled(true);
+    setTpmVersion("v2.0");
     setDisks([
       {
         id: 1,
@@ -772,9 +817,15 @@ export function CreateVMDialog({
     setSockets("1");
     setCpuType("x86-64-v2-AES");
     setNuma(false);
+    setVcpus("");
+    setCpulimit("");
+    setCpuunits("");
     setMemory("2048");
     setBalloonEnabled(true);
     setBalloonMin("");
+    setShares("");
+    setAllowKsm(true);
+    setNoNetwork(false);
     setBridge("vmbr0");
     setNetModel("virtio");
     setVlan("");
@@ -1295,6 +1346,22 @@ export function CreateVMDialog({
                       ))}
                     </NativeSelect>
                   </Field>
+                  <Field label="Graphic card" htmlFor="vm-vga">
+                    <NativeSelect
+                      id="vm-vga"
+                      value={vga}
+                      onChange={(e) => {
+                        setVga(e.target.value);
+                      }}
+                    >
+                      <option value="">Default</option>
+                      {vgaTypes.map((v) => (
+                        <option key={v.value} value={v.value}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
                   {efiDisk && (
                     <Field
                       label="EFI disk storage"
@@ -1318,6 +1385,16 @@ export function CreateVMDialog({
                         ))}
                       </NativeSelect>
                     </Field>
+                  )}
+                  {efiDisk && (
+                    <CheckField
+                      id="efi-pre-enrolled"
+                      label="Pre-Enroll keys"
+                      hint="Starts the EFI disk with the distribution and Microsoft Secure Boot keys enrolled."
+                      checked={efiPreEnrolled}
+                      onCheckedChange={setEfiPreEnrolled}
+                      className="sm:col-span-2"
+                    />
                   )}
                 </FieldGrid>
                 <FormSection title="QEMU guest agent">
@@ -1343,7 +1420,7 @@ export function CreateVMDialog({
                 <FormSection title="TPM">
                   <CheckField
                     id="tpm-enabled"
-                    label="Add TPM v2.0"
+                    label="Add TPM"
                     checked={tpmEnabled}
                     onCheckedChange={setTpmEnabled}
                   />
@@ -1362,6 +1439,23 @@ export function CreateVMDialog({
                         {imageStorageOptions.map((s) => (
                           <option key={s} value={s}>
                             {s}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  )}
+                  {tpmEnabled && (
+                    <Field label="TPM version" htmlFor="vm-tpm-version">
+                      <NativeSelect
+                        id="vm-tpm-version"
+                        value={tpmVersion}
+                        onChange={(e) => {
+                          setTpmVersion(e.target.value);
+                        }}
+                      >
+                        {tpmVersions.map((v) => (
+                          <option key={v.value} value={v.value}>
+                            {v.label}
                           </option>
                         ))}
                       </NativeSelect>
@@ -1698,6 +1792,46 @@ export function CreateVMDialog({
                     ))}
                   </NativeSelect>
                 </Field>
+                <Field label="VCPUs" htmlFor="vm-vcpus">
+                  <Input
+                    id="vm-vcpus"
+                    type="number"
+                    min={1}
+                    max={totalCores}
+                    value={vcpus}
+                    onChange={(e) => {
+                      setVcpus(e.target.value);
+                    }}
+                    placeholder={String(totalCores)}
+                  />
+                </Field>
+                <Field label="CPU limit" htmlFor="vm-cpulimit">
+                  <Input
+                    id="vm-cpulimit"
+                    type="number"
+                    min={0}
+                    max={128}
+                    step={0.1}
+                    value={cpulimit}
+                    onChange={(e) => {
+                      setCpulimit(e.target.value);
+                    }}
+                    placeholder="Unlimited"
+                  />
+                </Field>
+                <Field label="CPU units" htmlFor="vm-cpuunits">
+                  <Input
+                    id="vm-cpuunits"
+                    type="number"
+                    min={1}
+                    max={262144}
+                    value={cpuunits}
+                    onChange={(e) => {
+                      setCpuunits(e.target.value);
+                    }}
+                    placeholder="100"
+                  />
+                </Field>
                 <CheckField
                   id="numa"
                   label="Enable NUMA"
@@ -1745,6 +1879,26 @@ export function CreateVMDialog({
                     />
                   </Field>
                 )}
+                {balloonEnabled && (
+                  <Field
+                    label="Shares"
+                    htmlFor="vm-shares"
+                    hint="Used with a minimum below the memory."
+                  >
+                    <Input
+                      id="vm-shares"
+                      type="number"
+                      min={0}
+                      max={50000}
+                      value={shares}
+                      disabled={!sharesApply}
+                      onChange={(e) => {
+                        setShares(e.target.value);
+                      }}
+                      placeholder="Default (1000)"
+                    />
+                  </Field>
+                )}
                 <CheckField
                   id="balloon-enabled"
                   label="Ballooning"
@@ -1753,15 +1907,34 @@ export function CreateVMDialog({
                   onCheckedChange={setBalloonEnabled}
                   className="sm:col-span-2"
                 />
+                {offersKsm && (
+                  <CheckField
+                    id="allow-ksm"
+                    label="Allow KSM"
+                    hint="Lets the host merge the guest's identical memory pages."
+                    checked={allowKsm}
+                    onCheckedChange={setAllowKsm}
+                    className="sm:col-span-2"
+                  />
+                )}
               </FieldGrid>
             )}
 
             {/* === NETWORK === */}
             {step === "network" && (
               <FieldGrid>
+                {/* Proxmox's: the card's fields stay, disabled. */}
+                <CheckField
+                  id="no-network"
+                  label="No network device"
+                  checked={noNetwork}
+                  onCheckedChange={setNoNetwork}
+                  className="sm:col-span-2"
+                />
                 <Field label="Model" htmlFor="vm-net-model">
                   <NativeSelect
                     id="vm-net-model"
+                    disabled={noNetwork}
                     value={netModel}
                     onChange={(e) => {
                       setNetModel(e.target.value);
@@ -1777,6 +1950,7 @@ export function CreateVMDialog({
                 <Field label="Bridge" htmlFor="vm-bridge">
                   <NativeSelect
                     id="vm-bridge"
+                    disabled={noNetwork}
                     value={bridge}
                     onChange={(e) => {
                       setBridge(e.target.value);
@@ -1798,6 +1972,7 @@ export function CreateVMDialog({
                 <Field label="VLAN tag" htmlFor="vm-vlan">
                   <Input
                     id="vm-vlan"
+                    disabled={noNetwork}
                     type="number"
                     min={1}
                     max={4094}
@@ -1811,6 +1986,7 @@ export function CreateVMDialog({
                 <Field label="Rate limit (MB/s)" htmlFor="vm-rate">
                   <Input
                     id="vm-rate"
+                    disabled={noNetwork}
                     type="number"
                     min={0}
                     value={rateLimit}
@@ -1823,6 +1999,7 @@ export function CreateVMDialog({
                 <Field label="MAC address" htmlFor="vm-mac">
                   <Input
                     id="vm-mac"
+                    disabled={noNetwork}
                     value={macAddress}
                     onChange={(e) => {
                       setMacAddress(e.target.value);
@@ -1833,6 +2010,7 @@ export function CreateVMDialog({
                 <Field label="MTU" htmlFor="vm-mtu">
                   <Input
                     id="vm-mtu"
+                    disabled={noNetwork}
                     type="number"
                     min={68}
                     max={65520}
@@ -1846,6 +2024,7 @@ export function CreateVMDialog({
                 <Field label="Multiqueue" htmlFor="vm-multiqueue">
                   <Input
                     id="vm-multiqueue"
+                    disabled={noNetwork}
                     type="number"
                     min={0}
                     max={64}
@@ -1858,6 +2037,7 @@ export function CreateVMDialog({
                 </Field>
                 <CheckField
                   id="firewall"
+                  disabled={noNetwork}
                   label="Firewall"
                   hint="Applies the guest's firewall rules to this card."
                   checked={firewall}
@@ -2009,14 +2189,20 @@ export function CreateVMDialog({
                         Enabled{agentFstrim ? ", TRIM on clone" : ""}
                       </PropertyRow>
                     )}
+                    {vga && (
+                      <PropertyRow label="Graphic card">
+                        {vgaTypes.find((v) => v.value === vga)?.label ?? vga}
+                      </PropertyRow>
+                    )}
                     {efiDisk && (
                       <PropertyRow label="EFI disk">
                         {storeOf(efiStorage)}
+                        {efiPreEnrolled ? ", keys pre-enrolled" : ""}
                       </PropertyRow>
                     )}
                     {tpmEnabled && (
                       <PropertyRow label="TPM">
-                        v2.0 on {storeOf(tpmStorage)}
+                        {tpmVersion} on {storeOf(tpmStorage)}
                       </PropertyRow>
                     )}
                   </PropertyList>
@@ -2061,6 +2247,13 @@ export function CreateVMDialog({
                       {sockets} {Number(sockets) === 1 ? "socket" : "sockets"},{" "}
                       {cpuType}
                       {numa ? ", NUMA" : ""}
+                      {vcpus ? `, ${vcpus} vCPUs at start` : ""}
+                      {cpulimit && Number(cpulimit) !== 0
+                        ? `, limit ${cpulimit}`
+                        : ""}
+                      {cpuunits && cpuunits !== "100"
+                        ? `, ${cpuunits} CPU units`
+                        : ""}
                     </PropertyRow>
                     <PropertyRow label="Memory">
                       {memory} MiB
@@ -2069,19 +2262,25 @@ export function CreateVMDialog({
                           ? `, ballooning down to ${balloonMin} MiB`
                           : ", ballooning on"
                         : ", ballooning off"}
+                      {sharesApply && shares ? `, shares ${shares}` : ""}
+                      {offersKsm && !allowKsm ? ", KSM off" : ""}
                     </PropertyRow>
                   </PropertyList>
                 </FormSection>
                 <FormSection title="Network" action={editStep("network")}>
                   <PropertyList>
-                    <PropertyRow label="Card">
-                      {netModels.find((nm) => nm.value === netModel)?.label ??
-                        netModel}{" "}
-                      on {bridge}
-                      {vlan ? `, VLAN ${vlan}` : ""}
-                      {firewall ? ", firewall" : ""}
-                      {rateLimit ? `, ${rateLimit} MB/s` : ""}
-                    </PropertyRow>
+                    {noNetwork ? (
+                      <PropertyRow label="Card">None</PropertyRow>
+                    ) : (
+                      <PropertyRow label="Card">
+                        {netModels.find((nm) => nm.value === netModel)
+                          ?.label ?? netModel}{" "}
+                        on {bridge}
+                        {vlan ? `, VLAN ${vlan}` : ""}
+                        {firewall ? ", firewall" : ""}
+                        {rateLimit ? `, ${rateLimit} MB/s` : ""}
+                      </PropertyRow>
+                    )}
                     {(ciuser || sshkeys || ipconfig0) && (
                       <PropertyRow label="Cloud-init">
                         {[

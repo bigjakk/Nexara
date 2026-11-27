@@ -1975,6 +1975,29 @@ describe("HardwarePanel options as Proxmox shows them", () => {
       ]);
     });
   });
+
+  // A token may set allow-ksm from 9.1 (qemu-server 9.0.30): an older
+  // cluster refuses the whole Save, so the tab does not offer it there.
+  it.each([
+    ["9.0", false],
+    ["9.1", true],
+  ])("on Proxmox VE %s offers Allow KSM: %s", async (release, offered) => {
+    mockedGet.mockImplementation((path: string) =>
+      path === CONFIG_URL
+        ? Promise.resolve({ ...serverConfig })
+        : path === `/api/v1/clusters/${CLUSTER}`
+          ? Promise.resolve({ id: CLUSTER, pve_version: release })
+          : Promise.reject(new Error(`unexpected GET ${path}`)),
+    );
+    await renderPanel(nicVM());
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("checkbox", { name: "Allow KSM page merging" }) !==
+          null,
+      ).toBe(offered);
+    });
+  });
 });
 
 // A change Proxmox cannot make on a running VM waits for its next start, and
