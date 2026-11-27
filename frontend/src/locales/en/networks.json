@@ -340,6 +340,7 @@
     "stale": "The SDN configuration changed since this opened.",
     "reload": "Reload",
     "readFailed": "Could not read this from Proxmox.",
+    "readFellBack": "Proxmox did not answer this object's own read ({{reason}}); its settings are shown as the list has them.",
     "saveFailed": "Saving failed."
   },
   "sdnZoneDialog": {
@@ -413,6 +414,34 @@
     "dnsZonePrefix": "DNS Zone Prefix",
     "columns": {
       "dnsPrefix": "DNS Prefix"
+    }
+  },
+  "sdnControllerDialog": {
+    "createButton": "Create controller",
+    "createTitle": "Create SDN controller",
+    "editTitle": "Edit controller",
+    "viewTitle": "View controller",
+    "id": "ID",
+    "type": "Type",
+    "types": {
+      "evpn": "EVPN",
+      "bgp": "BGP",
+      "isis": "IS-IS"
+    },
+    "node": "Node",
+    "peers": "Peers",
+    "loopback": "Loopback Interface",
+    "ebgpMultihop": "eBGP Multihop",
+    "routeMapIn": "Incoming Route Map",
+    "routeMapOut": "Outgoing Route Map",
+    "peerGroupName": "Peer Group Name",
+    "bgpMode": "BGP Mode",
+    "automatic": "Automatic",
+    "isisDomain": "Domain",
+    "isisNet": "Network entity title",
+    "isisIfaces": "Interfaces",
+    "columns": {
+      "node": "Node"
     }
   }
 }

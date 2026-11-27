@@ -209,6 +209,12 @@ export interface SDNController {
   "ebgp-multihop"?: number;
   loopback?: string;
   node?: string;
+  ebgp?: number;
+  "bgp-mode"?: string;
+  "peer-group-name"?: string;
+  fabric?: string;
+  "route-map-in"?: string;
+  "route-map-out"?: string;
   /** controllers.cfg's digest. */
   digest?: string;
 }
@@ -346,6 +352,13 @@ export interface CreateSDNControllerRequest {
   "ebgp-multihop"?: number;
   loopback?: string;
   node?: string;
+  ebgp?: number;
+  "bgp-multipath-as-path-relax"?: number;
+  "bgp-mode"?: string;
+  "peer-group-name"?: string;
+  fabric?: string;
+  "route-map-in"?: string;
+  "route-map-out"?: string;
 }
 
 export interface UpdateSDNControllerRequest {
@@ -358,6 +371,13 @@ export interface UpdateSDNControllerRequest {
   "ebgp-multihop"?: number;
   loopback?: string;
   node?: string;
+  ebgp?: number;
+  "bgp-multipath-as-path-relax"?: number;
+  "bgp-mode"?: string;
+  "peer-group-name"?: string;
+  fabric?: string;
+  "route-map-in"?: string;
+  "route-map-out"?: string;
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
   /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */

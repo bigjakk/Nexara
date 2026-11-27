@@ -2557,6 +2557,14 @@ type SDNController struct {
 	EBGPMultihop int    `json:"ebgp-multihop,omitempty"`
 	Loopback     string `json:"loopback,omitempty"`
 	Node         string `json:"node,omitempty"`
+
+	EBGP          FlexInt `json:"ebgp,omitempty"`
+	BGPMode       string  `json:"bgp-mode,omitempty"`
+	PeerGroupName string  `json:"peer-group-name,omitempty"`
+	Fabric        string  `json:"fabric,omitempty"`
+	RouteMapIn    string  `json:"route-map-in,omitempty"`
+	RouteMapOut   string  `json:"route-map-out,omitempty"`
+
 	// Digest is controllers.cfg's (API2 Controllers.pm api_sdn_controllers_config).
 	Digest string `json:"digest,omitempty"`
 }
@@ -2574,6 +2582,15 @@ type CreateSDNControllerParams struct {
 	EBGPMultihop int    `json:"ebgp-multihop,omitempty"`
 	Loopback     string `json:"loopback,omitempty"`
 	Node         string `json:"node,omitempty"`
+
+	// The BGP and EVPN plugins' options (Controllers/{Bgp,Evpn}Plugin.pm).
+	EBGP          int    `json:"ebgp,omitempty"`
+	BGPMultipath  int    `json:"bgp-multipath-as-path-relax,omitempty"`
+	BGPMode       string `json:"bgp-mode,omitempty"`
+	PeerGroupName string `json:"peer-group-name,omitempty"`
+	Fabric        string `json:"fabric,omitempty"`
+	RouteMapIn    string `json:"route-map-in,omitempty"`
+	RouteMapOut   string `json:"route-map-out,omitempty"`
 }
 
 // UpdateSDNControllerParams holds parameters for updating an SDN controller.
@@ -2587,6 +2604,16 @@ type UpdateSDNControllerParams struct {
 	EBGPMultihop int    `json:"ebgp-multihop,omitempty"`
 	Loopback     string `json:"loopback,omitempty"`
 	Node         string `json:"node,omitempty"`
+
+	// The BGP and EVPN plugins' options (Controllers/{Bgp,Evpn}Plugin.pm).
+	EBGP          int    `json:"ebgp,omitempty"`
+	BGPMultipath  int    `json:"bgp-multipath-as-path-relax,omitempty"`
+	BGPMode       string `json:"bgp-mode,omitempty"`
+	PeerGroupName string `json:"peer-group-name,omitempty"`
+	Fabric        string `json:"fabric,omitempty"`
+	RouteMapIn    string `json:"route-map-in,omitempty"`
+	RouteMapOut   string `json:"route-map-out,omitempty"`
+
 	// Digest is the digest of the read the change was made from; a stale one
 	// is refused (pve-common assert_if_modified).
 	Digest string `json:"digest,omitempty"`

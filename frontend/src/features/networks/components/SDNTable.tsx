@@ -356,6 +356,7 @@ function ControllersTab({
   canEdit,
   canRemove,
 }: SDNAccess & { clusterId: string }) {
+  const { t } = useTranslation("networks");
   const { data: controllers, isLoading } = useSDNControllers(clusterId);
   const deleteController = useDeleteSDNController(clusterId);
 
@@ -374,9 +375,9 @@ function ControllersTab({
               <TableRow>
                 <TableHead>Controller</TableHead>
                 <TableHead>Type</TableHead>
+                <TableHead>{t("sdnControllerDialog.columns.node")}</TableHead>
                 <TableHead>ASN</TableHead>
                 <TableHead>Peers</TableHead>
-                <TableHead>Nodes</TableHead>
                 <TableHead className="w-0">
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -396,9 +397,9 @@ function ControllersTab({
                     />
                   </TableCell>
                   <TableCell>{ctrl.type}</TableCell>
+                  <TableCell>{ctrl.node || ctrl.nodes || "-"}</TableCell>
                   <TableCell>{ctrl.asn ?? "-"}</TableCell>
                   <TableCell>{ctrl.peers || "-"}</TableCell>
-                  <TableCell>{ctrl.nodes || "-"}</TableCell>
                   <TableCell className="py-1 text-right">
                     <div className="flex justify-end gap-1">
                       <CreateSDNControllerDialog

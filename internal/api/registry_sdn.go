@@ -264,7 +264,7 @@ func sdnSubnetSettings() apischema.Properties {
 	}
 }
 
-// sdnControllerSettings are the nine settings a controller create and update
+// sdnControllerSettings are the sixteen settings a controller create and update
 // share.
 func sdnControllerSettings() apischema.Properties {
 	return apischema.Properties{
@@ -291,6 +291,16 @@ func sdnControllerSettings() apischema.Properties {
 			Typetext:    "<name>",
 			Description: "Single node this controller is bound to. Empty or omitted leaves it unset.",
 		},
+		"ebgp": sdnFlagParam("1 peers a BGP controller over eBGP (remote-as external)."),
+		"bgp-multipath-as-path-relax": sdnFlagParam(
+			"1 lets a BGP controller count AS paths of equal length as one for multipath."),
+		// No Enum, for sdnTypeParam's reason: auto, external or internal today.
+		"bgp-mode": optString(16, "<auto|external|internal>",
+			"Whether an EVPN controller peers over eBGP or iBGP; Proxmox's default is auto."),
+		"peer-group-name": optString(255, "<name>", "Peer group of an EVPN controller; Proxmox's default is VTEP."),
+		"fabric":          optString(64, "<fabric>", "SDN fabric an EVPN controller runs over."),
+		"route-map-in":    optString(64, "<route-map>", "Route map applied to the routes a BGP or EVPN controller receives."),
+		"route-map-out":   optString(64, "<route-map>", "Route map applied to the routes a BGP or EVPN controller sends."),
 	}
 }
 
@@ -634,6 +644,9 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"controller": pveObjectNameParam("Controller to change."),
 			"digest":     sdnDigestParam,
 			"delete":     sdnDeleteParam(sdnSettingKeys(sdnControllerSettings())...),
+			"ebgp":       sdnUpdateFlagParam("1 peers a BGP controller over eBGP (remote-as external)."),
+			"bgp-multipath-as-path-relax": sdnUpdateFlagParam(
+				"1 lets a BGP controller count AS paths of equal length as one for multipath."),
 		})),
 		Handler: h.UpdateSDNController,
 	})

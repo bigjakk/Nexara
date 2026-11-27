@@ -1761,8 +1761,8 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 | GET | `/clusters/:id/sdn/apply-impact` | Per non-offline node: whether it holds a staged network change (with its diff) that an SDN apply would also apply, or an error if it could not be read |
 | GET | `/clusters/:id/sdn/controllers` | List SDN controllers |
 | GET | `/clusters/:id/sdn/controllers/:controller` | One controller as edited, with its `digest` (Proxmox answers it only with SDN.Allocate on the controller) |
-| POST | `/clusters/:id/sdn/controllers` | Create controller |
-| PUT | `/clusters/:id/sdn/controllers/:controller` | Update controller. `digest`: the read's; a stale one is 409 |
+| POST | `/clusters/:id/sdn/controllers` | Create controller. BGP's `ebgp` and `bgp-multipath-as-path-relax`, EVPN's `bgp-mode`, `peer-group-name` and `fabric`, and both kinds' `route-map-in` and `route-map-out` (an empty one is not sent) |
+| PUT | `/clusters/:id/sdn/controllers/:controller` | Update controller: the create's settings; a flag sent as 0 clears it. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/controllers/:controller` | Delete controller |
 | GET | `/clusters/:id/sdn/ipams` | List IPAMs |
 | POST | `/clusters/:id/sdn/ipams` | Create IPAM |

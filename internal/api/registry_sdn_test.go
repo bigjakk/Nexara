@@ -517,6 +517,12 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 	ipam := put("/ipams/:ipam", "/ipams/ipam01", func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNIPAM })
 	zoneCreate := route{fiber.MethodPost, "/zones", "/zones", func(h *handlers.NetworkHandler) Handler { return h.CreateSDNZone }}
 	zoneRead := route{fiber.MethodGet, "/zones/:zone", "/zones/zone01", func(h *handlers.NetworkHandler) Handler { return h.GetSDNZone }}
+	controllerCreate := route{fiber.MethodPost, "/controllers", "/controllers",
+		func(h *handlers.NetworkHandler) Handler { return h.CreateSDNController }}
+	controllerRead := route{fiber.MethodGet, "/controllers/:controller", "/controllers/ctl01",
+		func(h *handlers.NetworkHandler) Handler { return h.GetSDNController }}
+	const evpnController = `{"controller":"ctl01","type":"evpn","asn":65000,"bgp-mode":"internal",` +
+		`"peer-group-name":"group01","fabric":"fabric01","route-map-in":"map01","route-map-out":"map02"}`
 	subnetCreate := route{fiber.MethodPost, "/vnets/:vnet/subnets", "/vnets/vnet01/subnets",
 		func(h *handlers.NetworkHandler) Handler { return h.CreateSDNSubnet }}
 	subnetRead := route{fiber.MethodGet, "/vnets/:vnet/subnets/:subnet", "/vnets/vnet01/subnets/zone01-192.0.2.0-24",
@@ -575,6 +581,18 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 		{"a subnet's DNS zone prefix on update", subnet, `{"dnszoneprefix":"adm"}`, `{}`,
 			url.Values{"dnszoneprefix": {"adm"}}, 200, ""},
 		{"a subnet reads back its CIDR", subnetRead, "", subnetGet, nil, 200, subnetGet},
+		{"a BGP controller's eBGP and multipath", controllerCreate,
+			`{"controller":"bgppve-01","type":"bgp","node":"pve-01","asn":65001,"peers":"192.0.2.11",` +
+				`"ebgp":1,"bgp-multipath-as-path-relax":1}`, `[]`,
+			url.Values{"controller": {"bgppve-01"}, "type": {"bgp"}, "node": {"pve-01"}, "asn": {"65001"},
+				"peers": {"192.0.2.11"}, "ebgp": {"1"}, "bgp-multipath-as-path-relax": {"1"}}, 201, ""},
+		{"an empty route map is not sent", controllerCreate,
+			`{"controller":"ctl01","type":"evpn","asn":65000,"route-map-in":"","route-map-out":"map02"}`, `[]`,
+			url.Values{"controller": {"ctl01"}, "type": {"evpn"}, "asn": {"65000"}, "route-map-out": {"map02"}}, 201, ""},
+		{"an EVPN controller's BGP mode and peer group", controller, `{"bgp-mode":"internal","peer-group-name":"group01"}`,
+			`{"asn":65000}`, url.Values{"bgp-mode": {"internal"}, "peer-group-name": {"group01"}}, 200, ""},
+		{"eBGP unticked", controller, `{"ebgp":0}`, `{"ebgp":1}`, url.Values{"delete": {"ebgp"}}, 200, ""},
+		{"an EVPN controller reads back", controllerRead, "", evpnController, nil, 200, evpnController},
 		{"a simple zone reads back", zoneRead, "", simpleRead, nil, 200, simpleRead},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

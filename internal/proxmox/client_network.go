@@ -239,6 +239,8 @@ func (c *Client) CreateSDNController(ctx context.Context, params CreateSDNContro
 	if params.Node != "" {
 		form.Set("node", params.Node)
 	}
+	sdnControllerOptionsToForm(form, params.EBGP, params.BGPMultipath,
+		params.BGPMode, params.PeerGroupName, params.Fabric, params.RouteMapIn, params.RouteMapOut)
 	if err := c.doPost(ctx, "/cluster/sdn/controllers", form, nil); err != nil {
 		return fmt.Errorf("create SDN controller %s: %w", params.Controller, err)
 	}
@@ -273,6 +275,8 @@ func (c *Client) UpdateSDNController(ctx context.Context, controller string, par
 	if params.Node != "" {
 		form.Set("node", params.Node)
 	}
+	sdnControllerOptionsToForm(form, params.EBGP, params.BGPMultipath,
+		params.BGPMode, params.PeerGroupName, params.Fabric, params.RouteMapIn, params.RouteMapOut)
 	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/controllers/" + url.PathEscape(controller)

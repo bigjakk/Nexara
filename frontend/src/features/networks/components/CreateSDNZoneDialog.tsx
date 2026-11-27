@@ -279,7 +279,7 @@ export function CreateSDNZoneDialog({
         {isEdit ? (
           <EditZone
             clusterId={clusterId}
-            zone={initialData.zone}
+            row={initialData}
             readOnly={readOnly}
             onClose={close}
           />
@@ -293,22 +293,43 @@ export function CreateSDNZoneDialog({
 
 function EditZone({
   clusterId,
-  zone,
+  row,
   readOnly,
   onClose,
 }: {
   clusterId: string;
-  zone: string;
+  /** The zone as its list row has it. */
+  row: SDNZone;
   readOnly: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation("networks");
-  const query = useSDNZone(clusterId, zone);
+  const query = useSDNZone(clusterId, row.zone);
   const { opened, generation, reload } = usePinnedRead(query);
+  if (opened === null && query.isError && !query.isFetching && readOnly) {
+    // Proxmox answers this read only with SDN.Allocate (pve-network API2
+    // Zones.pm read), which a read-only token such as PVEAuditor lacks; the
+    // list it can read: show that row, which nothing here saves.
+    return (
+      <div className="space-y-4">
+        <p role="alert" className="text-sm text-muted-foreground">
+          {t("sdnEdit.readFellBack", { reason: describeError(query.error) })}
+        </p>
+        <ZoneForm
+          clusterId={clusterId}
+          opened={row}
+          readOnly
+          onClose={onClose}
+        />
+      </div>
+    );
+  }
   if (opened === null) {
     return query.isError && !query.isFetching ? (
       <>
-        <p className="text-sm text-destructive">{t("sdnEdit.readFailed")}</p>
+        <p className="text-sm text-destructive">
+          {t("sdnEdit.readFailed")} {describeError(query.error)}
+        </p>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             {t("common:cancel")}

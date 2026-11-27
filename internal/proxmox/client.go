@@ -546,6 +546,26 @@ func sdnZoneOptionsToForm(form url.Values, dhcp, exitPrimary, rtImport, fabric s
 	}
 }
 
+// sdnControllerOptionsToForm writes the BGP and EVPN controller options a create
+// and an update share, each only when set: pve-manager 9.1.13 stopped its own
+// editor sending an empty route map, which Proxmox refuses.
+func sdnControllerOptionsToForm(form url.Values, ebgp, multipath int,
+	bgpMode, peerGroup, fabric, routeMapIn, routeMapOut string) {
+	for key, v := range map[string]int{"ebgp": ebgp, "bgp-multipath-as-path-relax": multipath} {
+		if v != 0 {
+			form.Set(key, strconv.Itoa(v))
+		}
+	}
+	for key, v := range map[string]string{
+		"bgp-mode": bgpMode, "peer-group-name": peerGroup, "fabric": fabric,
+		"route-map-in": routeMapIn, "route-map-out": routeMapOut,
+	} {
+		if v != "" {
+			form.Set(key, v)
+		}
+	}
+}
+
 // sdnVNetCreateToForm converts SDN VNet create params to url.Values.
 func sdnVNetCreateToForm(p CreateSDNVNetParams) url.Values {
 	form := url.Values{}

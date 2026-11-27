@@ -1223,6 +1223,8 @@ A zone's editor has Proxmox's fields for its type: a VLAN zone needs a bridge, a
 
 A VNet's **Tag** follows its zone's type, as in Proxmox: none in a simple zone, required in a VLAN, VXLAN or EVPN zone, optional in QinQ; **VLAN Aware** is not offered in an EVPN zone. Saving a VNet whose zone no longer takes its tag or VLAN Aware removes them. Proxmox refuses to delete a VNet that still has subnets. A subnet is listed by its network (`192.0.2.0/24`), with its **DNS Prefix**, which puts its hosts under `<host>.<prefix>.<zone's DNS zone>`.
 
+A controller's editor has Proxmox's fields for its type. A BGP controller needs a node, an ASN and peers, and an IS-IS controller a node, a domain, a network entity title and interfaces; both are named after their node (`bgp<node>`, `isis<node>`) until you type another ID. An EVPN controller has its own ID and, from Proxmox VE 9.2, a BGP mode, peer group and nodes. Route maps and fabrics are typed by name.
+
 ---
 
 ## Certificates (ACME)

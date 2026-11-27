@@ -20,8 +20,17 @@ const ZONE01 = {
   nodes: "pve-01",
   dnszone: "example.com",
 };
-// The zone editor fills from the zone's own read.
-const READS = { "/api/v1/clusters/c1/sdn/zones/zone01": ZONE01 };
+const CTL01 = {
+  controller: "ctl01",
+  type: "bgp",
+  loopback: "lo",
+  peers: "192.0.2.5",
+};
+// The zone and controller editors fill from their objects' own reads.
+const READS = {
+  "/api/v1/clusters/c1/sdn/zones/zone01": ZONE01,
+  "/api/v1/clusters/c1/sdn/controllers/ctl01": CTL01,
+};
 const zone = <CreateSDNZoneDialog clusterId="c1" initialData={ZONE01} />;
 
 // A cleared field goes to delete and an untouched one is not sent.
@@ -37,16 +46,7 @@ describe("SDN editors — clearing a field", () => {
     ],
     [
       "controller",
-      <CreateSDNControllerDialog
-        key="c"
-        clusterId="c1"
-        initialData={{
-          controller: "ctl01",
-          type: "bgp",
-          loopback: "lo",
-          peers: "192.0.2.5",
-        }}
-      />,
+      <CreateSDNControllerDialog key="c" clusterId="c1" initialData={CTL01} />,
       "Edit Controller ctl01",
       "lo",
       "controllers/ctl01",

@@ -19,6 +19,12 @@ afterEach(() => {
 const close = () => undefined;
 
 const VNET01 = { vnet: "vnet01", zone: "zone01", tag: 100, isolate: 1 };
+const CTL01 = {
+  controller: "ctl01",
+  type: "isis",
+  "isis-domain": "example.com",
+  "isis-net": "49.0001.0000.0000.0001.00",
+};
 const SUBNET01 = {
   subnet: "zone01-192.0.2.0-26",
   gateway: "192.0.2.1",
@@ -81,16 +87,7 @@ it.each<{
   {
     name: "controller",
     ui: (
-      <CreateSDNControllerDialog
-        clusterId="c1"
-        initialData={{
-          controller: "ctl01",
-          type: "isis",
-          "isis-domain": "example.com",
-          "isis-net": "49.0001.0000.0000.0001.00",
-        }}
-        readOnly
-      />
+      <CreateSDNControllerDialog clusterId="c1" initialData={CTL01} readOnly />
     ),
     opener: "View Controller ctl01",
     shows: ["example.com", "49.0001.0000.0000.0001.00"],
@@ -189,6 +186,7 @@ it.each<{
       ]),
       "/api/v1/clusters/c1/sdn/zones/zone01": ZONE01,
       "/api/v1/clusters/c1/sdn/vnets/vnet01": VNET01,
+      "/api/v1/clusters/c1/sdn/controllers/ctl01": CTL01,
       "/api/v1/clusters/c1/sdn/vnets/vnet01/subnets/zone01-192.0.2.0-26":
         SUBNET01,
       "/api/v1/clusters/c1/networks/pve-01": listOf([
@@ -227,5 +225,44 @@ it.each<{
       expect(button).toBeEnabled();
     }
     for (const text of hides) expect(dialog).not.toHaveTextContent(text);
+  },
+);
+
+// Proxmox answers a zone's or controller's own read only with SDN.Allocate
+// (pve-network API2 Zones.pm and Controllers.pm read), which a PVEAuditor token
+// lacks: the read-only view then shows the list's row, and says why.
+it.each([
+  {
+    name: "zone",
+    ui: <CreateSDNZoneDialog clusterId="c1" initialData={ZONE01} readOnly />,
+    opener: "View Zone zone01",
+    read: "/api/v1/clusters/c1/sdn/zones/zone01",
+    shows: "ctl01",
+  },
+  {
+    name: "controller",
+    ui: (
+      <CreateSDNControllerDialog clusterId="c1" initialData={CTL01} readOnly />
+    ),
+    opener: "View Controller ctl01",
+    read: "/api/v1/clusters/c1/sdn/controllers/ctl01",
+    shows: "example.com",
+  },
+])(
+  "$name: a read Proxmox refuses shows the list's row",
+  async ({ ui, opener, read, shows }) => {
+    const refused = "Proxmox API: Permission check failed (SDN.Allocate)";
+    stubApi({
+      [read]: () =>
+        new Response(JSON.stringify({ error: "forbidden", message: refused }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        }),
+    });
+    const user = setupUser();
+    renderWithProviders(ui);
+    await user.click(screen.getByRole("button", { name: opener }));
+    expect(await screen.findByDisplayValue(shows)).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent(refused);
   },
 );

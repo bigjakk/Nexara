@@ -410,7 +410,7 @@ var (
 	// pending view does; dropped should a release add them.
 	SDNVNet       = Kind{Ignore: sdnIgnore, Stored: numbers("tag", "vlanaware", "isolate-ports")}
 	SDNSubnet     = Kind{Ignore: sdnIgnore, Stored: with(numbers("snat"), "dhcp-range", dhcpRanges)}
-	SDNController = Kind{Ignore: sdnIgnore, Stored: numbers("asn", "ebgp-multihop")}
+	SDNController = Kind{Ignore: sdnIgnore, Stored: numbers("asn", "ebgp-multihop", "ebgp", "bgp-multipath-as-path-relax")}
 	SDNIPAM       = Kind{Ignore: sdnIgnore, Stored: numbers("section")}
 	SDNDNS        = Kind{Ignore: sdnIgnore, Stored: numbers("ttl", "reversemaskv6")}
 	// A metric server's token is kept in /etc/pve/priv, and never read; an

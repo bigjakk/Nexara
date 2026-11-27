@@ -28,6 +28,7 @@ func TestKindChanged(t *testing.T) {
 	}{
 		{"a zone's nodes, a set", SDNZone, "nodes", `"pve-02,pve-01"`, "pve-01;pve-02", nil, false},
 		{"a controller's peers, not one", SDNController, "peers", `"192.0.2.21,192.0.2.22"`, "192.0.2.22,192.0.2.21", nil, true},
+		{"a controller's eBGP flag numified", SDNController, "ebgp", `1`, "01", nil, false},
 		{"an integer numified", SDNZone, "mtu", `1450`, "01450", nil, false},
 		{"an integer changed", SDNZone, "mtu", `1450`, "1500", nil, true},
 		{"a MAC's case kept", SDNZone, "mac", `"02:00:00:00:00:aa"`, "02:00:00:00:00:AA", nil, true},

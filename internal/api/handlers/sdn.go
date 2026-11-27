@@ -685,7 +685,7 @@ func (h *NetworkHandler) SDNApplyImpact(c fiber.Ctx, p *apischema.Params) error 
 
 // --- SDN Controllers ---
 
-// sdnControllerSettingsFromParams reads the nine settings a controller
+// sdnControllerSettingsFromParams reads the sixteen settings a controller
 // create and update share.
 func sdnControllerSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNControllerParams {
 	return proxmox.UpdateSDNControllerParams{
@@ -698,6 +698,14 @@ func sdnControllerSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNContr
 		EBGPMultihop: int(p.Int("ebgp-multihop")),
 		Loopback:     p.String("loopback"),
 		Node:         p.String("node"),
+
+		EBGP:          int(p.Int("ebgp")),
+		BGPMultipath:  int(p.Int("bgp-multipath-as-path-relax")),
+		BGPMode:       p.String("bgp-mode"),
+		PeerGroupName: p.String("peer-group-name"),
+		Fabric:        p.String("fabric"),
+		RouteMapIn:    p.String("route-map-in"),
+		RouteMapOut:   p.String("route-map-out"),
 	}
 }
 
@@ -737,6 +745,14 @@ func (h *NetworkHandler) CreateSDNController(c fiber.Ctx, p *apischema.Params) e
 		EBGPMultihop: settings.EBGPMultihop,
 		Loopback:     settings.Loopback,
 		Node:         settings.Node,
+
+		EBGP:          settings.EBGP,
+		BGPMultipath:  settings.BGPMultipath,
+		BGPMode:       settings.BGPMode,
+		PeerGroupName: settings.PeerGroupName,
+		Fabric:        settings.Fabric,
+		RouteMapIn:    settings.RouteMapIn,
+		RouteMapOut:   settings.RouteMapOut,
 	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -758,7 +774,9 @@ func (h *NetworkHandler) UpdateSDNController(c fiber.Ctx, p *apischema.Params) e
 	}
 	controller := p.String("controller")
 	req := sdnControllerSettingsFromParams(p)
-	clears, err := sdnDeletes(p, nil)
+	clears, err := sdnDeletes(p, map[string]string{
+		"ebgp": "ebgp", "bgp-multipath-as-path-relax": "bgp-multipath-as-path-relax",
+	})
 	if err != nil {
 		return err
 	}

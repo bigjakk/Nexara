@@ -1,38 +1,47 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Eye, Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Eye, Plus, Pencil } from "lucide-react";
+  CheckField,
+  Field,
+  FieldGrid,
+  FormSection,
+  NativeSelect,
+} from "@/components/page/Field";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { describeError } from "@/lib/api-error";
+import { PVE_FEATURES } from "@/lib/pve-version";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
 import {
+  isStaleSDNSave,
   useCreateSDNController,
+  useSDNController,
   useUpdateSDNController,
 } from "../api/network-queries";
-import { useSaveOutcome } from "@/hooks/useSaveOutcome";
-import { useCluster } from "@/features/clusters/api/cluster-queries";
-import { sdnUpdateBody } from "../lib/sdn-edit";
+import { sdnOffers, sdnUpdateBody, type SDNValue } from "../lib/sdn-edit";
 import type {
-  SDNController,
   CreateSDNControllerRequest,
+  SDNController,
   UpdateSDNControllerRequest,
 } from "../types/network";
-import { useTranslation } from "react-i18next";
+import { SDNNodePicker } from "./SDNNodePicker";
+import { SDNStaleNotice } from "./SDNStaleNotice";
 
 interface CreateSDNControllerDialogProps {
   clusterId: string;
+  /** The controller's row: Edit reads it afresh and fills from that read. */
   initialData?: SDNController;
   /** With initialData: show the controller without letting it change, for a
    *  role without manage:network. */
@@ -41,137 +50,154 @@ interface CreateSDNControllerDialogProps {
 
 const CONTROLLER_TYPES = ["evpn", "bgp", "isis"] as const;
 
+/** A controller as the form holds it, every field as typed. */
+interface ControllerDraft {
+  controller: string;
+  type: string;
+  node: string;
+  asn: string;
+  peers: string;
+  ebgp: boolean;
+  loopback: string;
+  ebgpMultihop: string;
+  multipath: boolean;
+  routeMapIn: string;
+  routeMapOut: string;
+  fabric: string;
+  peerGroupName: string;
+  nodes: string;
+  bgpMode: string;
+  isisDomain: string;
+  isisNet: string;
+  isisIfaces: string;
+}
+
+type TextKey = {
+  [K in keyof ControllerDraft]: ControllerDraft[K] extends string ? K : never;
+}[keyof ControllerDraft];
+
+const text = (n: number | undefined): string => (n ? String(n) : "");
+
+function controllerDraft(c: SDNController | undefined): ControllerDraft {
+  return {
+    controller: c?.controller ?? "",
+    type: c?.type ?? "evpn",
+    node: c?.node ?? "",
+    // Proxmox's BGP and EVPN editors start a new controller at ASN 65000.
+    asn: c === undefined ? "65000" : text(c.asn),
+    peers: c?.peers ?? "",
+    ebgp: Boolean(c?.ebgp),
+    loopback: c?.loopback ?? "",
+    ebgpMultihop: text(c?.["ebgp-multihop"]),
+    multipath: Boolean(c?.["bgp-multipath-as-path-relax"]),
+    routeMapIn: c?.["route-map-in"] ?? "",
+    routeMapOut: c?.["route-map-out"] ?? "",
+    fabric: c?.fabric ?? "",
+    peerGroupName: c?.["peer-group-name"] ?? "",
+    nodes: c?.nodes ?? "",
+    bgpMode: c?.["bgp-mode"] ?? "",
+    isisDomain: c?.["isis-domain"] ?? "",
+    isisNet: c?.["isis-net"] ?? "",
+    isisIfaces: c?.["isis-ifaces"] ?? "",
+  };
+}
+
+interface ControllerOffers {
+  routeMaps: boolean;
+  fabric: boolean;
+  /** EVPN's bgp-mode, peer-group-name, nodes and ebgp-multihop. */
+  evpnAdvanced: boolean;
+}
+
+const flag = (on: boolean): number => (on ? 1 : 0);
+
+/** The keys a controller of the draft's type takes (pve-network
+ *  Controllers/*Plugin.pm options), as the update compares and the create
+ *  sends them. */
+function controllerValues(
+  d: ControllerDraft,
+  offers: ControllerOffers,
+): Record<string, SDNValue> {
+  const v: Record<string, SDNValue> = {};
+  const routeMaps = () => {
+    if (!offers.routeMaps) return;
+    v["route-map-in"] = d.routeMapIn;
+    v["route-map-out"] = d.routeMapOut;
+  };
+  switch (d.type) {
+    case "bgp":
+      v["node"] = d.node;
+      v["asn"] = Number(d.asn);
+      v["peers"] = d.peers;
+      v["ebgp"] = flag(d.ebgp);
+      v["loopback"] = d.loopback;
+      v["ebgp-multihop"] = Number(d.ebgpMultihop);
+      v["bgp-multipath-as-path-relax"] = flag(d.multipath);
+      routeMaps();
+      break;
+    case "evpn":
+      v["asn"] = Number(d.asn);
+      v["peers"] = d.peers;
+      if (offers.fabric) v["fabric"] = d.fabric;
+      routeMaps();
+      if (offers.evpnAdvanced) {
+        v["peer-group-name"] = d.peerGroupName;
+        v["nodes"] = d.nodes;
+        v["bgp-mode"] = d.bgpMode;
+        v["ebgp-multihop"] = Number(d.ebgpMultihop);
+      }
+      break;
+    case "isis":
+      v["node"] = d.node;
+      v["isis-domain"] = d.isisDomain;
+      v["isis-net"] = d.isisNet;
+      v["isis-ifaces"] = d.isisIfaces;
+      v["loopback"] = d.loopback;
+      break;
+  }
+  return v;
+}
+
+/** The fields Proxmox's editor of the draft's type requires, still empty. */
+function controllerMissing(d: ControllerDraft): TextKey[] {
+  const required: Record<string, TextKey[]> = {
+    bgp: ["node", "asn", "peers"],
+    evpn: ["controller", "asn"],
+    isis: ["node", "isisDomain", "isisNet", "isisIfaces"],
+  };
+  return (required[d.type] ?? []).filter((key) => d[key] === "");
+}
+
+/** A create's body: what is set; an empty route map is never sent (pve-manager
+ *  9.1.13 stopped its own editor sending one, which failed the create). */
+function createBody(
+  d: ControllerDraft,
+  offers: ControllerOffers,
+): CreateSDNControllerRequest {
+  const body: Record<string, string | number> = {
+    controller: d.controller,
+    type: d.type,
+  };
+  for (const [key, value] of Object.entries(controllerValues(d, offers))) {
+    if (typeof value === "string" && value !== "") body[key] = value;
+    if (typeof value === "number" && value !== 0 && !Number.isNaN(value)) {
+      body[key] = value;
+    }
+  }
+  return body as unknown as CreateSDNControllerRequest;
+}
+
 export function CreateSDNControllerDialog({
   clusterId,
   initialData,
   readOnly = false,
 }: CreateSDNControllerDialogProps) {
   const { t } = useTranslation("networks");
-  const isEdit = initialData !== undefined;
   const [open, setOpen] = useState(false);
-  const [controller, setController] = useState("");
-  const [type, setType] = useState<string>("evpn");
-  const [asn, setAsn] = useState("");
-  const [peers, setPeers] = useState("");
-  const [nodes, setNodes] = useState("");
-  const [loopback, setLoopback] = useState("");
-  const [node, setNode] = useState("");
-  const [isisDomain, setIsisDomain] = useState("");
-  const [isisIfaces, setIsisIfaces] = useState("");
-  const [isisNet, setIsisNet] = useState("");
-  const [ebgpMultihop, setEbgpMultihop] = useState("");
-
-  const create = useCreateSDNController(clusterId);
-  const settle = useSaveOutcome(open);
-  const update = useUpdateSDNController(clusterId);
-  const { data: cluster } = useCluster(open ? clusterId : "");
-  const pveVersion = cluster?.pve_version ?? "";
-  const mutation = isEdit ? update : create;
-  const errorMessage =
-    mutation.error instanceof Error ? mutation.error.message : "";
-
-  useEffect(() => {
-    if (open && initialData) {
-      setController(initialData.controller);
-      setType(initialData.type);
-      setAsn(initialData.asn ? String(initialData.asn) : "");
-      setPeers(initialData.peers ?? "");
-      setNodes(initialData.nodes ?? "");
-      setLoopback(initialData.loopback ?? "");
-      setNode(initialData.node ?? "");
-      setIsisDomain(initialData["isis-domain"] ?? "");
-      setIsisIfaces(initialData["isis-ifaces"] ?? "");
-      setIsisNet(initialData["isis-net"] ?? "");
-      setEbgpMultihop(
-        initialData["ebgp-multihop"] !== undefined
-          ? String(initialData["ebgp-multihop"])
-          : "",
-      );
-    }
-    if (open && !initialData) {
-      setController("");
-      setType("evpn");
-      setAsn("");
-      setPeers("");
-      setNodes("");
-      setLoopback("");
-      setNode("");
-      setIsisDomain("");
-      setIsisIfaces("");
-      setIsisNet("");
-      setEbgpMultihop("");
-    }
-  }, [open, initialData]);
-
-  const handleSubmit = () => {
-    if (!controller || !type) return;
-    const params: CreateSDNControllerRequest = { controller, type };
-    if (asn) params.asn = Number(asn);
-    if (peers) params.peers = peers;
-    if (nodes) params.nodes = nodes;
-    if (loopback) params.loopback = loopback;
-    if (node) params.node = node;
-    if (isisDomain) params["isis-domain"] = isisDomain;
-    if (isisIfaces) params["isis-ifaces"] = isisIfaces;
-    if (isisNet) params["isis-net"] = isisNet;
-    if (ebgpMultihop) params["ebgp-multihop"] = Number(ebgpMultihop);
-
-    if (isEdit) {
-      const updateParams = sdnUpdateBody<UpdateSDNControllerRequest>(
-        {
-          asn: initialData.asn,
-          peers: initialData.peers,
-          nodes: initialData.nodes,
-          loopback: initialData.loopback,
-          node: initialData.node,
-          "isis-domain": initialData["isis-domain"],
-          "isis-ifaces": initialData["isis-ifaces"],
-          "isis-net": initialData["isis-net"],
-          "ebgp-multihop": initialData["ebgp-multihop"],
-        },
-        {
-          asn: Number(asn),
-          peers,
-          nodes,
-          loopback,
-          node,
-          "isis-domain": isisDomain,
-          "isis-ifaces": isisIfaces,
-          "isis-net": isisNet,
-          "ebgp-multihop": Number(ebgpMultihop),
-        },
-        {},
-        pveVersion,
-      );
-      settle(
-        update.mutateAsync({
-          controller: initialData.controller,
-          params: updateParams,
-        }),
-        {
-          action: t("sdnControllerActions.saving", {
-            controller: initialData.controller,
-          }),
-          onSuccess: () => {
-            setOpen(false);
-          },
-          onError: () => undefined, // shown below from the mutation's state
-        },
-      );
-    } else {
-      settle(create.mutateAsync(params), {
-        action: t("sdnControllerActions.creating", { controller }),
-        onSuccess: () => {
-          setOpen(false);
-        },
-        onError: () => undefined, // shown below from the mutation's state
-      });
-    }
+  const isEdit = initialData !== undefined;
+  const close = () => {
+    setOpen(false);
   };
-
-  const showBgpFields = type === "evpn" || type === "bgp";
-  const showIsisFields = type === "isis";
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -191,180 +217,447 @@ export function CreateSDNControllerDialog({
         ) : (
           <Button size="sm">
             <Plus className="h-4 w-4" />
-            Create controller
+            {t("sdnControllerDialog.createButton")}
           </Button>
         )}
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {readOnly
-              ? "View controller"
+              ? t("sdnControllerDialog.viewTitle")
               : isEdit
-                ? "Edit controller"
-                : "Create SDN controller"}
+                ? t("sdnControllerDialog.editTitle")
+                : t("sdnControllerDialog.createTitle")}
           </DialogTitle>
         </DialogHeader>
-        <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Controller ID</Label>
-              <Input
-                placeholder="myctrl"
-                value={controller}
-                onChange={(e) => {
-                  setController(e.target.value);
-                }}
-                disabled={isEdit}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Type</Label>
-              <Select value={type} onValueChange={setType} disabled={isEdit}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CONTROLLER_TYPES.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          {showBgpFields && (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>ASN</Label>
-                  <Input
-                    type="number"
-                    placeholder="65000"
-                    value={asn}
-                    onChange={(e) => {
-                      setAsn(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Peers (optional)</Label>
-                  <Input
-                    placeholder="10.0.0.1,10.0.0.2"
-                    value={peers}
-                    onChange={(e) => {
-                      setPeers(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>eBGP multihop (optional)</Label>
-                  <Input
-                    type="number"
-                    placeholder="10"
-                    value={ebgpMultihop}
-                    onChange={(e) => {
-                      setEbgpMultihop(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Loopback (optional)</Label>
-                  <Input
-                    placeholder="lo"
-                    value={loopback}
-                    onChange={(e) => {
-                      setLoopback(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-            </>
-          )}
-          {showIsisFields && (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>ISIS domain</Label>
-                  <Input
-                    placeholder="example.com"
-                    value={isisDomain}
-                    onChange={(e) => {
-                      setIsisDomain(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>ISIS interfaces</Label>
-                  <Input
-                    placeholder="eth0,eth1"
-                    value={isisIfaces}
-                    onChange={(e) => {
-                      setIsisIfaces(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>ISIS NET</Label>
-                <Input
-                  placeholder="49.0001.0000.0000.0001.00"
-                  value={isisNet}
-                  onChange={(e) => {
-                    setIsisNet(e.target.value);
-                  }}
-                />
-              </div>
-            </>
-          )}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Nodes (optional)</Label>
-              <Input
-                placeholder="node1,node2"
-                value={nodes}
-                onChange={(e) => {
-                  setNodes(e.target.value);
-                }}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Node (optional)</Label>
-              <Input
-                placeholder="node1"
-                value={node}
-                onChange={(e) => {
-                  setNode(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-        </fieldset>
-        {errorMessage && (
-          <p className="text-sm text-destructive">{errorMessage}</p>
+        {isEdit ? (
+          <EditController
+            clusterId={clusterId}
+            row={initialData}
+            readOnly={readOnly}
+            onClose={close}
+          />
+        ) : (
+          <ControllerForm clusterId={clusterId} onClose={close} />
         )}
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setOpen(false);
-            }}
-          >
-            {readOnly ? "Close" : "Cancel"}
-          </Button>
-          {!readOnly && (
-            <Button
-              onClick={handleSubmit}
-              disabled={mutation.isPending || !controller || !type}
-            >
-              {isEdit ? "Save" : "Create"}
-            </Button>
-          )}
-        </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function EditController({
+  clusterId,
+  row,
+  readOnly,
+  onClose,
+}: {
+  clusterId: string;
+  /** The controller as its list row has it. */
+  row: SDNController;
+  readOnly: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("networks");
+  const query = useSDNController(clusterId, row.controller);
+  const { opened, generation, reload } = usePinnedRead(query);
+  if (opened === null && query.isError && !query.isFetching && readOnly) {
+    // Proxmox answers this read only with SDN.Allocate (pve-network API2
+    // Controllers.pm read), which a read-only token such as PVEAuditor lacks; the
+    // list it can read: show that row, which nothing here saves.
+    return (
+      <div className="space-y-4">
+        <p role="alert" className="text-sm text-muted-foreground">
+          {t("sdnEdit.readFellBack", { reason: describeError(query.error) })}
+        </p>
+        <ControllerForm
+          clusterId={clusterId}
+          opened={row}
+          readOnly
+          onClose={onClose}
+        />
+      </div>
+    );
+  }
+  if (opened === null) {
+    return query.isError && !query.isFetching ? (
+      <>
+        <p className="text-sm text-destructive">
+          {t("sdnEdit.readFailed")} {describeError(query.error)}
+        </p>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t("common:cancel")}
+          </Button>
+          <Button
+            onClick={() => {
+              void query.refetch();
+            }}
+          >
+            {t("common:refresh")}
+          </Button>
+        </DialogFooter>
+      </>
+    ) : (
+      <Skeleton className="h-48" />
+    );
+  }
+  return (
+    <ControllerForm
+      key={generation}
+      clusterId={clusterId}
+      opened={opened}
+      readOnly={readOnly}
+      reload={reload}
+      onClose={onClose}
+    />
+  );
+}
+
+interface ControllerFormProps {
+  clusterId: string;
+  opened?: SDNController;
+  readOnly?: boolean;
+  reload?: () => Promise<boolean>;
+  onClose: () => void;
+}
+
+/** Proxmox's controller editors (www/manager6/sdn/controllers/*Edit.js). */
+function ControllerForm({
+  clusterId,
+  opened,
+  readOnly = false,
+  reload,
+  onClose,
+}: ControllerFormProps) {
+  const { t } = useTranslation("networks");
+  const creating = opened === undefined;
+  const [draft, setDraft] = useState(() => controllerDraft(opened));
+  const set = <K extends keyof ControllerDraft>(
+    key: K,
+    value: ControllerDraft[K],
+  ) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+  };
+  // A BGP or IS-IS controller is named after its node, as Proxmox names it,
+  // until the ID is typed over.
+  const [idTyped, setIdTyped] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [error, setError] = useState("");
+  const create = useCreateSDNController(clusterId);
+  const update = useUpdateSDNController(clusterId);
+  const settle = useSaveOutcome();
+  const { data: cluster } = useCluster(clusterId);
+  const version = cluster?.pve_version ?? "";
+  const offers: ControllerOffers = {
+    routeMaps: sdnOffers(
+      version,
+      PVE_FEATURES.SDN_ROUTE_MAPS,
+      Boolean(opened?.["route-map-in"] || opened?.["route-map-out"]),
+    ),
+    fabric: sdnOffers(
+      version,
+      PVE_FEATURES.SDN_FABRIC,
+      Boolean(opened?.fabric),
+    ),
+    evpnAdvanced: sdnOffers(
+      version,
+      PVE_FEATURES.SDN_EVPN_ADVANCED,
+      Boolean(
+        opened?.["bgp-mode"] ||
+        opened?.["peer-group-name"] ||
+        opened?.nodes ||
+        opened?.["ebgp-multihop"],
+      ),
+    ),
+  };
+  const missing = controllerMissing(draft);
+  const warn = (key: TextKey) =>
+    !creating && missing.includes(key)
+      ? t("sdnZoneDialog.requiredWarning")
+      : undefined;
+  const pending = create.isPending || update.isPending || reloading;
+  const namedByNode = draft.type === "bgp" || draft.type === "isis";
+
+  const pickNode = (node: string) => {
+    set("node", node);
+    if (creating && namedByNode && !idTyped) {
+      set("controller", node === "" ? "" : `${draft.type}${node}`);
+    }
+  };
+
+  const onSave = () => {
+    setError("");
+    const onError = (err: unknown) => {
+      if (isStaleSDNSave(err)) setStale(true);
+      else setError(describeError(err) || t("sdnEdit.saveFailed"));
+    };
+    if (opened === undefined) {
+      settle(create.mutateAsync(createBody(draft, offers)), {
+        action: t("sdnControllerActions.creating", {
+          controller: draft.controller,
+        }),
+        onSuccess: onClose,
+        onError,
+      });
+      return;
+    }
+    const body = sdnUpdateBody<UpdateSDNControllerRequest>(
+      controllerValues(controllerDraft(opened), offers),
+      controllerValues(draft, offers),
+      {},
+      version,
+    );
+    if (opened.digest) body.digest = opened.digest;
+    settle(
+      update.mutateAsync({ controller: opened.controller, params: body }),
+      {
+        action: t("sdnControllerActions.saving", {
+          controller: opened.controller,
+        }),
+        onSuccess: onClose,
+        onError,
+      },
+    );
+  };
+
+  const onReload = () => {
+    if (reload === undefined) return;
+    setError("");
+    setReloading(true);
+    void reload().then((ok) => {
+      setReloading(false);
+      if (ok) setStale(false);
+      else setError(t("sdnEdit.readFailed"));
+    });
+  };
+
+  const id = (key: keyof ControllerDraft) => `controller-${key}`;
+  const textField = (
+    key: TextKey,
+    label: string,
+    props: { placeholder?: string; type?: string; maxLength?: number } = {},
+  ) => (
+    <Field label={label} htmlFor={id(key)} warning={warn(key)}>
+      <Input
+        id={id(key)}
+        {...props}
+        value={draft[key]}
+        disabled={readOnly}
+        onChange={(e) => {
+          set(key, e.target.value);
+        }}
+      />
+    </Field>
+  );
+  const nodeField = (
+    <Field
+      label={t("sdnControllerDialog.node")}
+      htmlFor={id("node")}
+      warning={warn("node")}
+    >
+      <SDNNodePicker
+        id={id("node")}
+        clusterId={clusterId}
+        value={draft.node}
+        required
+        emptyLabel={t("sdnPicker.choose")}
+        disabled={readOnly}
+        onChange={pickNode}
+      />
+    </Field>
+  );
+  const routeMapFields = offers.routeMaps && (
+    <>
+      {textField("routeMapIn", t("sdnControllerDialog.routeMapIn"))}
+      {textField("routeMapOut", t("sdnControllerDialog.routeMapOut"))}
+    </>
+  );
+
+  return (
+    <div className="space-y-5">
+      <fieldset disabled={readOnly} className="min-w-0 space-y-5">
+        <FieldGrid>
+          <Field
+            label={t("sdnControllerDialog.id")}
+            htmlFor={id("controller")}
+            warning={warn("controller")}
+          >
+            <Input
+              id={id("controller")}
+              maxLength={64}
+              value={draft.controller}
+              disabled={readOnly || !creating}
+              onChange={(e) => {
+                setIdTyped(true);
+                set("controller", e.target.value);
+              }}
+            />
+          </Field>
+          <Field label={t("sdnControllerDialog.type")} htmlFor={id("type")}>
+            <NativeSelect
+              id={id("type")}
+              value={draft.type}
+              disabled={readOnly || !creating}
+              data-disabled={readOnly || !creating ? "" : undefined}
+              onChange={(e) => {
+                const type = e.target.value;
+                setDraft((d) => ({
+                  ...d,
+                  type,
+                  // An id Nexara named after the node follows the type.
+                  ...(idTyped
+                    ? {}
+                    : {
+                        controller:
+                          (type === "bgp" || type === "isis") && d.node !== ""
+                            ? `${type}${d.node}`
+                            : "",
+                      }),
+                }));
+              }}
+            >
+              {(CONTROLLER_TYPES as readonly string[]).includes(
+                draft.type,
+              ) ? null : (
+                <option value={draft.type}>{draft.type}</option>
+              )}
+              {CONTROLLER_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(`sdnControllerDialog.types.${type}`)}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          {namedByNode && nodeField}
+          {draft.type !== "isis" && textField("asn", "ASN", { type: "number" })}
+          {draft.type !== "isis" &&
+            textField("peers", t("sdnControllerDialog.peers"), {
+              placeholder: "192.0.2.10,192.0.2.11",
+            })}
+          {draft.type === "evpn" &&
+            offers.fabric &&
+            textField("fabric", t("sdnZoneDialog.fabric"), {
+              placeholder: t("sdnZoneDialog.fabricPlaceholder"),
+            })}
+          {draft.type === "isis" && (
+            <>
+              {textField("isisDomain", t("sdnControllerDialog.isisDomain"))}
+              {textField("isisNet", t("sdnControllerDialog.isisNet"), {
+                placeholder: "49.0001.0000.0000.0001.00",
+              })}
+              {textField("isisIfaces", t("sdnControllerDialog.isisIfaces"), {
+                placeholder: "eno1,eno2",
+              })}
+            </>
+          )}
+        </FieldGrid>
+        {draft.type === "bgp" && (
+          <CheckField
+            id={id("ebgp")}
+            label="EBGP"
+            checked={draft.ebgp}
+            disabled={readOnly}
+            onCheckedChange={(on) => {
+              set("ebgp", on);
+            }}
+          />
+        )}
+
+        <FormSection title={t("sdnZoneDialog.advanced")}>
+          <FieldGrid>
+            {draft.type !== "evpn" &&
+              textField("loopback", t("sdnControllerDialog.loopback"))}
+            {(draft.type === "bgp" ||
+              (draft.type === "evpn" && offers.evpnAdvanced)) &&
+              textField("ebgpMultihop", t("sdnControllerDialog.ebgpMultihop"), {
+                type: "number",
+              })}
+            {draft.type !== "isis" && routeMapFields}
+            {draft.type === "evpn" && offers.evpnAdvanced && (
+              <>
+                {textField(
+                  "peerGroupName",
+                  t("sdnControllerDialog.peerGroupName"),
+                  { placeholder: "VTEP" },
+                )}
+                <Field
+                  label={t("sdnControllerDialog.bgpMode")}
+                  htmlFor={id("bgpMode")}
+                >
+                  <NativeSelect
+                    id={id("bgpMode")}
+                    value={draft.bgpMode}
+                    disabled={readOnly}
+                    data-disabled={readOnly ? "" : undefined}
+                    onChange={(e) => {
+                      set("bgpMode", e.target.value);
+                    }}
+                  >
+                    <option value="">
+                      {t("sdnControllerDialog.automatic")}
+                    </option>
+                    {draft.bgpMode === "auto" && (
+                      <option value="auto">auto</option>
+                    )}
+                    <option value="external">eBGP</option>
+                    <option value="internal">iBGP</option>
+                  </NativeSelect>
+                </Field>
+                <Field
+                  label={t("sdnZoneDialog.nodes")}
+                  htmlFor={id("nodes")}
+                  className="sm:col-span-2"
+                >
+                  <SDNNodePicker
+                    id={id("nodes")}
+                    clusterId={clusterId}
+                    label={t("sdnZoneDialog.nodes")}
+                    multiple
+                    value={draft.nodes}
+                    disabled={readOnly}
+                    onChange={(nodes) => {
+                      set("nodes", nodes);
+                    }}
+                  />
+                </Field>
+              </>
+            )}
+          </FieldGrid>
+          {draft.type === "bgp" && (
+            <CheckField
+              id={id("multipath")}
+              label="bgp-multipath-as-path-relax"
+              checked={draft.multipath}
+              disabled={readOnly}
+              onCheckedChange={(on) => {
+                set("multipath", on);
+              }}
+            />
+          )}
+        </FormSection>
+      </fieldset>
+
+      <SDNStaleNotice stale={stale} pending={pending} onReload={onReload} />
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          {readOnly ? t("common:close") : t("common:cancel")}
+        </Button>
+        {!readOnly && (
+          <Button
+            disabled={
+              pending ||
+              stale ||
+              (creating && (draft.controller === "" || missing.length > 0))
+            }
+            onClick={onSave}
+          >
+            {creating ? t("common:create") : t("common:save")}
+          </Button>
+        )}
+      </DialogFooter>
+    </div>
   );
 }
