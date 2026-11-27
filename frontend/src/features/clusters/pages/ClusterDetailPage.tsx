@@ -89,7 +89,11 @@ import {
 } from "../lib/configure-sections";
 import { EditClusterDialog } from "../components/EditClusterDialog";
 import { DeleteClusterDialog } from "../components/DeleteClusterDialog";
-import { nodesNote } from "../lib/cluster-summary";
+import {
+  clusterSubscription,
+  nodesNote,
+  supportLevel,
+} from "../lib/cluster-summary";
 import { DateTime } from "@/components/DateTime";
 
 const STATUS_LABEL: Record<ClusterResponse["status"], string> = {
@@ -225,6 +229,7 @@ export function ClusterDetailPage() {
   const isLoading = clusterQuery.isLoading || nodesQuery.isLoading;
   const error = clusterQuery.error ?? nodesQuery.error;
   const nodesOnline = nodes.filter((n) => n.status === "online").length;
+  const subscription = clusterSubscription(nodes);
 
   function openNodeShell(nodeName: string, keys: ConsoleClickKeys) {
     openConsole(
@@ -300,6 +305,13 @@ export function ClusterDetailPage() {
                   />
                   {cluster.pve_version !== "" && (
                     <Fact label="Version">PVE {cluster.pve_version}</Fact>
+                  )}
+                  {subscription !== undefined && (
+                    <Fact label="Subscription">
+                      <span title={subscription.detail}>
+                        {subscription.label}
+                      </span>
+                    </Fact>
                   )}
                   {guestsKnown && (
                     <Fact label="Guests">{String(guests.total)}</Fact>
@@ -442,6 +454,7 @@ export function ClusterDetailPage() {
                       <span>Guests</span>
                       <span>Root disk</span>
                       <span>Version</span>
+                      <span>Support</span>
                       <span>Uptime</span>
                       <span />
                     </div>
@@ -695,7 +708,7 @@ function PerformancePanel({
 
 /** One column template for the header line and every node, once there is room. */
 const NODE_COLUMNS =
-  "@5xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,2.2fr)_5.5rem_4.5rem_5rem_4.5rem]";
+  "@5xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,2.2fr)_5.5rem_4.5rem_6rem_5rem_4.5rem]";
 
 /**
  * One node: its state and name, its load, a cell per guest, and what it
@@ -777,6 +790,12 @@ function NodeRow({
             Version{" "}
           </span>
           {nodePVEVersion(node.pve_version)}
+        </span>
+        <span className="whitespace-nowrap @5xl:text-foreground">
+          <span className="text-muted-foreground/75 @5xl:sr-only">
+            Support{" "}
+          </span>
+          {supportLevel(node.subscription_level)}
         </span>
         <span className="whitespace-nowrap @5xl:text-foreground">
           <span className="text-muted-foreground/75 @5xl:sr-only">Up </span>

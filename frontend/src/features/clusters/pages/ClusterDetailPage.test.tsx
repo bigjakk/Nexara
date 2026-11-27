@@ -179,6 +179,27 @@ describe("ClusterDetailPage", () => {
     },
   );
 
+  // The header sums the nodes' subscriptions, and each node's row names its level.
+  it("shows the cluster's subscription and each node's support level", () => {
+    mockUseCluster.mockReturnValue({
+      data: makeCluster({ id: "test-cluster-id" }),
+      isLoading: false,
+      error: null,
+    });
+    mockUseClusterNodes.mockReturnValue({
+      data: [
+        makeNode({ id: "n1", name: "pve-01", subscription_level: "s" }),
+        makeNode({ id: "n2", name: "pve-02", subscription_level: "b" }),
+      ],
+      isLoading: false,
+      error: null,
+    });
+    renderWithProviders(<ClusterDetailPage />);
+    expect(screen.getByText("Mixed subscriptions")).toBeInTheDocument();
+    expect(screen.getByText("Standard")).toBeInTheDocument();
+    expect(screen.getByText("Basic")).toBeInTheDocument();
+  });
+
   // The search bar's shortcuts, the DRS card and older bookmarks link to a
   // setting by the ?tab= it had as a tab of its own.
   it("opens Configure on the setting a ?tab= link names", () => {

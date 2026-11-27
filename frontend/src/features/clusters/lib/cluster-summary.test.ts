@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  clusterSubscription,
   clustersSummary,
   nodesNote,
   type ClusterTally,
@@ -70,5 +71,49 @@ describe("clustersSummary", () => {
     },
   ])("$name", ({ tallies, want }) => {
     expect(clustersSummary(tallies)).toBe(want);
+  });
+});
+
+// Proxmox's Datacenter Summary (dc/Summary.js): a node without a subscription
+// beats all, different levels are a mix, offline nodes do not count.
+describe("clusterSubscription", () => {
+  const sub = (subscription_level: string, status = "online", read = true) => ({
+    status,
+    subscription_status: read
+      ? subscription_level
+        ? "active"
+        : "notfound"
+      : "",
+    subscription_level,
+  });
+
+  it.each([
+    {
+      name: "all on one level",
+      nodes: [sub("c"), sub("c")],
+      want: "Community",
+    },
+    {
+      name: "two levels",
+      nodes: [sub("c"), sub("b")],
+      want: "Mixed subscriptions",
+    },
+    {
+      name: "one without",
+      nodes: [sub("c"), sub("")],
+      want: "No subscription",
+    },
+    {
+      name: "an offline node is left out",
+      nodes: [sub("p"), sub("", "offline")],
+      want: "Premium",
+    },
+    {
+      name: "nothing read yet",
+      nodes: [sub("c", "online", false)],
+      want: undefined,
+    },
+  ])("$name", ({ nodes, want }) => {
+    expect(clusterSubscription(nodes)?.label).toBe(want);
   });
 });

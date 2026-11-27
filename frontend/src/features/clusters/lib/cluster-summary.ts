@@ -81,3 +81,57 @@ export function clustersSummary(
   }
   return parts.join(", ");
 }
+
+/** Proxmox's support levels by their code (pve-manager Utils.js support_level_hash). */
+const SUPPORT_LEVELS: Readonly<Record<string, string>> = {
+  c: "Community",
+  b: "Basic",
+  s: "Standard",
+  p: "Premium",
+};
+
+/** A node's support level as Proxmox's Support column shows it: "-" for none. */
+export function supportLevel(level: string): string {
+  return SUPPORT_LEVELS[level] ?? "-";
+}
+
+/** The cluster's subscription, as the header says it. */
+export interface ClusterSubscription {
+  /** The level's name, "Mixed subscriptions" or "No subscription". */
+  label: string;
+  /** Proxmox's sentence for a mix or a node without one. */
+  detail?: string;
+}
+
+/**
+ * The cluster's subscription as Proxmox's Datacenter Summary sums it
+ * (pve-manager dc/Summary.js): a node without one makes it "No subscription",
+ * nodes on different levels "Mixed subscriptions", else it is their level.
+ * Offline nodes are left out, as Proxmox leaves them out, and so are nodes
+ * whose subscription has not been read. Undefined when none is left.
+ */
+export function clusterSubscription(
+  nodes: readonly Pick<
+    NodeResponse,
+    "status" | "subscription_status" | "subscription_level"
+  >[],
+): ClusterSubscription | undefined {
+  const read = nodes.filter(
+    (n) => n.status !== "offline" && !!n.subscription_status,
+  );
+  if (read.length === 0) return undefined;
+  if (read.some((n) => n.subscription_level === "")) {
+    return {
+      label: "No subscription",
+      detail: "You have at least one node without subscription.",
+    };
+  }
+  const levels = new Set(read.map((n) => n.subscription_level));
+  if (levels.size > 1) {
+    return {
+      label: "Mixed subscriptions",
+      detail: "Your subscription levels are not the same.",
+    };
+  }
+  return { label: supportLevel(read[0]?.subscription_level ?? "") };
+}
