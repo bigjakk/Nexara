@@ -168,11 +168,13 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 // updateClusterOptionsParams is the body of
 // PUT /clusters/:cluster_id/options.
 //
-// It declares all nineteen fields of proxmox.UpdateClusterOptionsParams,
-// including the four Proxmox spells with hyphens. That is the whole gain
+// It declares all twenty-four fields of proxmox.UpdateClusterOptionsParams,
+// including the ones Proxmox spells with hyphens. That is the whole gain
 // here: the handler bound an ad-hoc struct, so a misspelled key was
 // silently dropped and the caller got a 200 for a save that changed
-// nothing.
+// nothing. migration_type is not among them: Proxmox's schema has no such
+// option (DataCenterConfig.pm) and refused the whole save for it, so it is
+// refused here instead, before anything is sent.
 func updateClusterOptionsParams() apischema.Properties {
 	return apischema.Properties{
 		"console":    clusterOptionString(64, "<applet|vv|html5|xtermjs>", "Default console viewer for the whole datacenter."),
@@ -182,13 +184,29 @@ func updateClusterOptionsParams() apischema.Properties {
 		"http_proxy": clusterOptionString(512, "<url>", "HTTP proxy Proxmox fetches updates and appliances through."),
 		"mac_prefix": clusterOptionString(32, "<prefix>", "MAC address prefix new guest NICs are generated under."),
 
-		"migration":      clusterOptionString(512, "<property string>", "Migration settings, e.g. \"type=secure,network=192.0.2.0/24\"."),
-		"migration_type": clusterOptionString(32, "<secure|insecure>", "Legacy standalone migration type. PVE 8+ carries it inside migration."),
-		"bwlimit":        clusterOptionString(512, "<property string>", "Per-operation bandwidth caps in KiB/s, e.g. \"migration=100000,restore=50000\"."),
-		"next-id":        clusterOptionString(128, "<property string>", "Bounds the VMID the \"next free id\" button suggests, e.g. \"lower=100,upper=1000\"."),
-		"ha":             clusterOptionString(256, "<property string>", "Cluster-wide HA settings, e.g. \"shutdown_policy=migrate\"."),
-		"fencing":        clusterOptionString(64, "<watchdog|hardware|both>", "How the HA stack fences a failed node."),
-		"crs":            clusterOptionString(512, "<property string>", "Proxmox's own cluster resource scheduler settings, e.g. \"ha=basic\"."),
+		"migration": clusterOptionString(512, "<property string>", "Migration settings, e.g. \"type=secure,network=192.0.2.0/24\"."),
+		"replication": clusterOptionString(512, "[type=]<secure|insecure>[,network=<CIDR>]",
+			"Replication settings, e.g. \"type=secure,network=192.0.2.0/24\". Omitted, left as it is; cleared through delete."),
+		"bwlimit": clusterOptionString(512, "<property string>", "Per-operation bandwidth caps in KiB/s, e.g. \"migration=100000,restore=50000\"."),
+		"next-id": clusterOptionString(128, "<property string>", "Bounds the VMID the \"next free id\" button suggests, e.g. \"lower=100,upper=1000\"."),
+		"ha":      clusterOptionString(256, "<property string>", "Cluster-wide HA settings, e.g. \"shutdown_policy=migrate\"."),
+		"fencing": clusterOptionString(64, "<watchdog|hardware|both>", "How the HA stack fences a failed node."),
+		"crs":     clusterOptionString(512, "<property string>", "Proxmox's own cluster resource scheduler settings, e.g. \"ha=basic\"."),
+
+		// Proxmox's own sign-in and token settings, as Proxmox property strings
+		// it checks itself; a version that lacks one refuses it.
+		"u2f": clusterOptionString(1024, "[appid=<APPID>][,origin=<URL>]",
+			"U2F settings of Proxmox's own sign-in. Omitted, left as it is; cleared through delete."),
+		"webauthn": clusterOptionString(1024, "[rp=<name>][,origin=<URL>][,id=<domain>][,allow-subdomains=<1|0>]",
+			"WebAuthn settings of Proxmox's own sign-in. Omitted, left as it is; cleared through delete."),
+		"token-policy": clusterOptionString(512,
+			"[require-expiry=<1|0>][,max-lifetime=<seconds>][,default-to-max-lifetime=<1|0>]"+
+				"[,disallow-expiry-extension=<1|0>][,allow-extension-on-regenerate=<1|0>][,require-privilege-separation=<1|0>]",
+			"The policy Proxmox applies to the API tokens it creates or changes (Proxmox VE 9.3). Omitted, left as it is; cleared through delete."),
+		"consent-text": clusterOptionString(65536, "<base64>",
+			"The text Proxmox's sign-in page shows first, base64-encoded. Omitted, left as it is; cleared through delete."),
+		"location": clusterOptionString(512, "latitude=<n>,longitude=<n>[,name=<text>]",
+			"The cluster's location, which every node without its own takes. Omitted, left as it is; cleared through delete."),
 
 		// Proxmox's schema has minimum 1 and no maximum; 0 is a 400 that fails the whole
 		// save. A field is cleared through delete. The ceiling is only what survives the *int.

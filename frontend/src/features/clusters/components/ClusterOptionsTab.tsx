@@ -188,9 +188,7 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
     max_workers:
       typeof d["max_workers"] === "number" ? String(d["max_workers"]) : "",
 
-    // PVE 8+ stores migration type inside the `migration` property string;
-    // older clusters may still have a top-level `migration_type` field.
-    migration_type: migration["type"] ?? toStr(d["migration_type"]),
+    migration_type: migration["type"] ?? "",
     migration_network: migration["network"] ?? "",
 
     ha_shutdown_policy: ha["shutdown_policy"] ?? "",

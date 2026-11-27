@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"slices"
 	"sort"
@@ -461,6 +462,63 @@ func TestPutClusterOptionsRefusesMaskedProxy(t *testing.T) {
 		if len(pve.seen) != 0 {
 			t.Fatalf("the refused write still reached Proxmox: %+v", pve.seen)
 		}
+	}
+}
+
+// Six datacenter options Proxmox has reach its form as sent, the audit row naming each but
+// never holding its value (a consent text or an origin is the operator's text). migration_type
+// is no Proxmox option and failed the whole save there: it is refused before any request.
+func TestPutClusterOptionsForwardsEveryDatacenterOption(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ key, value string }{
+		{"replication", "type=secure,network=192.0.2.0/24"},
+		{"u2f", "appid=https://pve.example.com"},
+		{"webauthn", "rp=pve.example.com,origin=https://pve.example.com:8006,id=pve.example.com"},
+		{"token-policy", "require-expiry=1,max-lifetime=2592000"},
+		{"consent-text", "aHogY29uc2VudA=="},
+		{"location", "latitude=12.5,longitude=-45.25,name=Site A"},
+		{"migration_type", "secure"},
+	} {
+		t.Run(tt.key, func(t *testing.T) {
+			t.Parallel()
+			pve, dbtx := &haCreatePVE{}, &haCreateDBTX{}
+			e := declaredEndpoint(t, fiber.MethodPut, clusterScope+"/options")
+			e.Handler = handlers.NewClusterOptionsHandler(db.New(dbtx), haCreateEncKey, nil).UpdateOptions
+			app := newHAStandInApp(t, e, pve, dbtx, map[string]bool{"manage:cluster": true})
+			body, _ := json.Marshal(map[string]string{tt.key: tt.value})
+			req := jsonRequest(http.MethodPut, clusterOptionsRoute(clusterScope+"/options"), string(body))
+			req.Header.Set("X-Test-User", "yes")
+			status, env := send(t, app, req)
+			pve.mu.Lock()
+			defer pve.mu.Unlock()
+			if tt.key == "migration_type" {
+				if status != fiber.StatusBadRequest || len(pve.seen) != 0 {
+					t.Fatalf("status %d (%q), Proxmox saw %+v; want 400 and nothing sent", status, env.Message, pve.seen)
+				}
+				return
+			}
+			if status != fiber.StatusOK {
+				t.Fatalf("status = %d (%q), want 200", status, env.Message)
+			}
+			var puts []url.Values
+			for _, r := range pve.seen {
+				if r.method == http.MethodPut {
+					puts = append(puts, r.form)
+				}
+			}
+			if len(puts) != 1 || len(puts[0]) != 1 || puts[0].Get(tt.key) != tt.value {
+				t.Fatalf("Proxmox's PUTs = %v, want one with only %s=%q", puts, tt.key, tt.value)
+			}
+			dbtx.mu.Lock()
+			defer dbtx.mu.Unlock()
+			if len(dbtx.audits) != 1 {
+				t.Fatalf("%d audit rows, want 1", len(dbtx.audits))
+			}
+			details, _ := dbtx.audits[0][5].(json.RawMessage)
+			if !strings.Contains(string(details), `"settings":["`+tt.key+`"]`) || strings.Contains(string(details), tt.value) {
+				t.Errorf("audit details = %s, want the name %s and not its value", details, tt.key)
+			}
+		})
 	}
 }
 

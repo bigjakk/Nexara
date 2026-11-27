@@ -3,6 +3,9 @@ import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 
+/** A property-string option as Nexara reads it: each key's value as text (a boolean as "1"/"0"). */
+export type DatacenterPropertyObject = Record<string, string>;
+
 export interface ClusterOptions {
   console?: string;
   keyboard?: string;
@@ -11,7 +14,7 @@ export interface ClusterOptions {
   http_proxy?: string;
   mac_prefix?: string;
   migration?: string;
-  migration_type?: string;
+  replication?: DatacenterPropertyObject;
   bwlimit?: string;
   "next-id"?: string;
   ha?: string;
@@ -19,9 +22,18 @@ export interface ClusterOptions {
   crs?: string;
   max_workers?: number;
   description?: string;
+  u2f?: DatacenterPropertyObject;
+  webauthn?: DatacenterPropertyObject;
+  "token-policy"?: DatacenterPropertyObject;
+  /** Base64, as Proxmox stores it. */
+  "consent-text"?: string;
+  /** "latitude=…,longitude=…[,name=…]". */
+  location?: string;
   "registered-tags"?: string;
   "user-tag-access"?: string;
   "tag-style"?: string;
+  /** The tags Nexara's token may set (read-only; Proxmox derives it per caller). */
+  "allowed-tags"?: string[];
   digest?: string;
   [key: string]: unknown;
 }

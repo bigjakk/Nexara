@@ -3242,28 +3242,37 @@ type BackupJobRunFailure struct {
 // ClusterOptions represents the datacenter.cfg options from GET /cluster/options.
 // Fields that Proxmox may return as either a string or a JSON object (property strings)
 // are typed as interface{} to handle both PVE versions gracefully.
+//
+// Replication, U2F, WebAuthn and TokenPolicy are property strings Proxmox parses
+// into objects (pve-cluster DataCenterConfig.pm parse_datacenter_config);
+// ConsentText (base64) and Location it leaves as stored. AllowedTags is not in
+// datacenter.cfg: get_options adds the tags this caller may set (Cluster.pm).
 type ClusterOptions struct {
-	Console        string        `json:"console,omitempty"`
-	Keyboard       string        `json:"keyboard,omitempty"`
-	Language       string        `json:"language,omitempty"`
-	EmailFrom      string        `json:"email_from,omitempty"`
-	HTTPProxy      string        `json:"http_proxy,omitempty"`
-	MacPrefix      string        `json:"mac_prefix,omitempty"`
-	Migration      interface{}   `json:"migration,omitempty"`
-	MigrationType  string        `json:"migration_type,omitempty"`
-	BWLimit        interface{}   `json:"bwlimit,omitempty"`
-	NextID         interface{}   `json:"next-id,omitempty"`
-	HA             interface{}   `json:"ha,omitempty"`
-	Fencing        string        `json:"fencing,omitempty"`
-	CRS            interface{}   `json:"crs,omitempty"`
-	MaxWorkers     FlexInt       `json:"max_workers,omitempty"`
-	Description    string        `json:"description,omitempty"`
-	U2F            interface{}   `json:"u2f,omitempty"`
-	WebAuthn       interface{}   `json:"webauthn,omitempty"`
-	RegisteredTags SemicolonList `json:"registered-tags,omitempty"`
-	UserTagAccess  interface{}   `json:"user-tag-access,omitempty"`
-	TagStyle       interface{}   `json:"tag-style,omitempty"`
-	Digest         string        `json:"digest,omitempty"`
+	Console        string         `json:"console,omitempty"`
+	Keyboard       string         `json:"keyboard,omitempty"`
+	Language       string         `json:"language,omitempty"`
+	EmailFrom      string         `json:"email_from,omitempty"`
+	HTTPProxy      string         `json:"http_proxy,omitempty"`
+	MacPrefix      string         `json:"mac_prefix,omitempty"`
+	Migration      interface{}    `json:"migration,omitempty"`
+	Replication    PropertyObject `json:"replication,omitempty"`
+	BWLimit        interface{}    `json:"bwlimit,omitempty"`
+	NextID         interface{}    `json:"next-id,omitempty"`
+	HA             interface{}    `json:"ha,omitempty"`
+	Fencing        string         `json:"fencing,omitempty"`
+	CRS            interface{}    `json:"crs,omitempty"`
+	MaxWorkers     FlexInt        `json:"max_workers,omitempty"`
+	Description    string         `json:"description,omitempty"`
+	U2F            PropertyObject `json:"u2f,omitempty"`
+	WebAuthn       PropertyObject `json:"webauthn,omitempty"`
+	TokenPolicy    PropertyObject `json:"token-policy,omitempty"`
+	ConsentText    string         `json:"consent-text,omitempty"`
+	Location       string         `json:"location,omitempty"`
+	RegisteredTags SemicolonList  `json:"registered-tags,omitempty"`
+	UserTagAccess  interface{}    `json:"user-tag-access,omitempty"`
+	TagStyle       interface{}    `json:"tag-style,omitempty"`
+	AllowedTags    []string       `json:"allowed-tags,omitempty"`
+	Digest         string         `json:"digest,omitempty"`
 }
 
 // UpdateClusterOptionsParams holds parameters for PUT /cluster/options.
@@ -3275,7 +3284,7 @@ type UpdateClusterOptionsParams struct {
 	HTTPProxy      *string `json:"http_proxy,omitempty"`
 	MacPrefix      *string `json:"mac_prefix,omitempty"`
 	Migration      *string `json:"migration,omitempty"`
-	MigrationType  *string `json:"migration_type,omitempty"`
+	Replication    *string `json:"replication,omitempty"`
 	BWLimit        *string `json:"bwlimit,omitempty"`
 	NextID         *string `json:"next-id,omitempty"`
 	HA             *string `json:"ha,omitempty"`
@@ -3283,6 +3292,11 @@ type UpdateClusterOptionsParams struct {
 	CRS            *string `json:"crs,omitempty"`
 	MaxWorkers     *int    `json:"max_workers,omitempty"`
 	Description    *string `json:"description,omitempty"`
+	U2F            *string `json:"u2f,omitempty"`
+	WebAuthn       *string `json:"webauthn,omitempty"`
+	TokenPolicy    *string `json:"token-policy,omitempty"`
+	ConsentText    *string `json:"consent-text,omitempty"`
+	Location       *string `json:"location,omitempty"`
 	RegisteredTags *string `json:"registered-tags,omitempty"`
 	UserTagAccess  *string `json:"user-tag-access,omitempty"`
 	TagStyle       *string `json:"tag-style,omitempty"`

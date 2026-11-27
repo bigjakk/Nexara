@@ -104,8 +104,8 @@ func (c *Client) SetClusterOptions(ctx context.Context, params UpdateClusterOpti
 	if params.Migration != nil {
 		form.Set("migration", *params.Migration)
 	}
-	if params.MigrationType != nil {
-		form.Set("migration_type", *params.MigrationType)
+	if params.Replication != nil {
+		form.Set("replication", *params.Replication)
 	}
 	if params.BWLimit != nil {
 		form.Set("bwlimit", *params.BWLimit)
@@ -127,6 +127,21 @@ func (c *Client) SetClusterOptions(ctx context.Context, params UpdateClusterOpti
 	}
 	if params.Description != nil {
 		form.Set("description", *params.Description)
+	}
+	if params.U2F != nil {
+		form.Set("u2f", *params.U2F)
+	}
+	if params.WebAuthn != nil {
+		form.Set("webauthn", *params.WebAuthn)
+	}
+	if params.TokenPolicy != nil {
+		form.Set("token-policy", *params.TokenPolicy)
+	}
+	if params.ConsentText != nil {
+		form.Set("consent-text", *params.ConsentText)
+	}
+	if params.Location != nil {
+		form.Set("location", *params.Location)
 	}
 	if params.RegisteredTags != nil {
 		form.Set("registered-tags", *params.RegisteredTags)

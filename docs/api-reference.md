@@ -1008,8 +1008,8 @@ leaves provenance intact.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/options` | Get cluster options; `http_proxy` has the userinfo before its last `@` replaced by `(set)@`, keeping the scheme (`http://(set)@host:port/`), unless the caller also holds `manage:cluster` |
-| PUT | `/clusters/:id/options` | Update cluster options |
+| GET | `/clusters/:id/options` | Get cluster options; `http_proxy` has the userinfo before its last `@` replaced by `(set)@`, keeping the scheme (`http://(set)@host:port/`), unless the caller also holds `manage:cluster`. `replication`, `u2f`, `webauthn` and `token-policy` are objects of text values (a flag as `"1"`/`"0"`), `consent-text` (base64) and `location` are text as Proxmox stores them, and `allowed-tags` lists the tags the cluster's token may set |
+| PUT | `/clusters/:id/options` | Update cluster options, each as Proxmox writes it: an omitted one is left as it is, and `delete` names the ones to clear. Besides the older options it takes `replication`, `u2f`, `webauthn`, `token-policy` (Proxmox VE 9.3), `consent-text` (base64) and `location` (`latitude=<n>,longitude=<n>[,name=<text>]`); `migration_type`, which Proxmox does not have, is refused with 400 before anything is sent. The audit row names the options set and cleared, never their values |
 | GET | `/clusters/:id/description` | Get cluster description |
 | PUT | `/clusters/:id/description` | Update cluster description |
 | GET | `/clusters/:id/tags` | Get cluster tags |
