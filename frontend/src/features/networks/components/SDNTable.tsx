@@ -676,9 +676,20 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                   <TableRow>
                     <TableHead>Zone</TableHead>
                     <TableHead>Type</TableHead>
-                    <TableHead>Nodes</TableHead>
-                    <TableHead>Bridge</TableHead>
                     <TableHead>MTU</TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      {t("sdnZoneDialog.columns.ipam")}
+                    </TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      {t("sdnZoneDialog.columns.domain")}
+                    </TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      {t("sdnZoneDialog.columns.dns")}
+                    </TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      {t("sdnZoneDialog.columns.reverseDns")}
+                    </TableHead>
+                    <TableHead>Nodes</TableHead>
                     <TableHead className="w-0">
                       <span className="sr-only">Actions</span>
                     </TableHead>
@@ -698,9 +709,20 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                         />
                       </TableCell>
                       <TableCell>{zone.type}</TableCell>
-                      <TableCell>{zone.nodes || "All"}</TableCell>
-                      <TableCell>{zone.bridge || "-"}</TableCell>
                       <TableCell>{zone.mtu || "-"}</TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {zone.ipam || "-"}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {zone.dnszone || "-"}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {zone.dns || "-"}
+                      </TableCell>
+                      <TableCell className="hidden md:table-cell">
+                        {zone.reversedns || "-"}
+                      </TableCell>
+                      <TableCell>{zone.nodes || "All"}</TableCell>
                       <TableCell className="py-1 text-right">
                         <div className="flex justify-end gap-1">
                           <CreateSDNZoneDialog

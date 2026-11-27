@@ -61,6 +61,15 @@ export function sdnUpdateBody<T extends { delete?: string[] }>(
   return body as T;
 }
 
+/** Whether an SDN editor offers a setting: the cluster's release has it, its
+ *  version is not known yet, or the object already holds a value for it. */
+export const sdnOffers = (
+  pveVersion: string,
+  floor: string,
+  held: boolean,
+): boolean =>
+  held || !isPVEVersionKnown(pveVersion) || isPVEAtLeast(pveVersion, floor);
+
 /** A DHCP range as the update takes it. */
 export const serializeRange = (start: string, end: string): string =>
   `start-address=${start},end-address=${end}`;

@@ -14,17 +14,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const zone = (
-  <CreateSDNZoneDialog
-    clusterId="c1"
-    initialData={{
-      zone: "zone01",
-      type: "simple",
-      nodes: "pve-01",
-      dnszone: "example.com",
-    }}
-  />
-);
+const ZONE01 = {
+  zone: "zone01",
+  type: "simple",
+  nodes: "pve-01",
+  dnszone: "example.com",
+};
+// The zone editor fills from the zone's own read.
+const READS = { "/api/v1/clusters/c1/sdn/zones/zone01": ZONE01 };
+const zone = <CreateSDNZoneDialog clusterId="c1" initialData={ZONE01} />;
 
 // A cleared field goes to delete and an untouched one is not sent.
 describe("SDN editors — clearing a field", () => {
@@ -88,7 +86,7 @@ describe("SDN editors — clearing a field", () => {
       { delete: ["url"] },
     ],
   ])("%s", async (_name, ui, opener, shown, path, want) => {
-    stubApi({});
+    stubApi(READS);
     const user = setupUser();
     renderWithProviders(ui, { client: clusterAt("9.0.0") });
     await user.click(screen.getByRole("button", { name: opener }));
@@ -106,7 +104,7 @@ describe("SDN editors — clearing a field", () => {
   it.each([["8.0.4"], [""]])(
     "sends the full body when the version is %j",
     async (version) => {
-      stubApi({});
+      stubApi(READS);
       const user = setupUser();
       renderWithProviders(zone, { client: clusterAt(version) });
       await user.click(

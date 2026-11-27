@@ -330,5 +330,65 @@
   "sdnApplyImpactUnreadable": "Could not check the nodes for pending network changes.",
   "sdnApplyChecking": "Checking nodes for pending network changes…",
   "sdnApplyAcknowledgeUnchecked": "Apply without the node check",
-  "sdnApplyAcknowledge": "Apply these node network changes too"
+  "sdnApplyAcknowledge": "Apply these node network changes too",
+  "sdnPicker": {
+    "allNodes": "All (No restrictions)",
+    "none": "None",
+    "choose": "Choose…"
+  },
+  "sdnEdit": {
+    "stale": "The SDN configuration changed since this opened.",
+    "reload": "Reload",
+    "readFailed": "Could not read this from Proxmox.",
+    "saveFailed": "Saving failed."
+  },
+  "sdnZoneDialog": {
+    "createButton": "Create zone",
+    "createTitle": "Create SDN zone",
+    "editTitle": "Edit zone",
+    "viewTitle": "View zone",
+    "id": "ID",
+    "type": "Type",
+    "types": {
+      "simple": "Simple",
+      "vlan": "VLAN",
+      "qinq": "QinQ",
+      "vxlan": "VXLAN",
+      "evpn": "EVPN"
+    },
+    "bridge": "Bridge",
+    "serviceVlan": "Service VLAN",
+    "serviceVlanProtocol": "Service VLAN Protocol",
+    "peers": "Peer Address List",
+    "fabric": "SDN Fabric",
+    "fabricPlaceholder": "used as underlay network",
+    "primaryController": "Primary Controller",
+    "vrfVxlan": "VRF-VXLAN Tag",
+    "mac": "VNet MAC Address",
+    "auto": "auto",
+    "rtImport": "Route Target Import",
+    "exitNodes": "Exit Nodes",
+    "primaryExitNode": "Primary Exit Node",
+    "exitLocalRouting": "Exit Nodes Local Routing",
+    "advertiseSubnets": "Advertise Subnets",
+    "disableArp": "Disable ARP-nd Suppression",
+    "mtu": "MTU",
+    "ipam": "IPAM",
+    "nodes": "Nodes",
+    "advanced": "Advanced",
+    "dns": "DNS Server",
+    "reverseDns": "Reverse DNS Server",
+    "dnsZone": "DNS Zone",
+    "additionalControllers": "Additional Controllers",
+    "dhcp": "Automatic DHCP",
+    "requiredWarning": "Proxmox's editor requires this.",
+    "ipamUseHint": "Grant the cluster's API token SDN.Use on /sdn/ipams/pve.",
+    "vrfReadOnly": "Dedicated VRF: {{vrf}}. Static routes: {{routes}}. Edit these in Proxmox.",
+    "columns": {
+      "ipam": "IPAM",
+      "domain": "Domain",
+      "dns": "DNS",
+      "reverseDns": "Reverse DNS"
+    }
+  }
 }

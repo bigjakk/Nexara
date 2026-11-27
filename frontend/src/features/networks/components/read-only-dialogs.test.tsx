@@ -18,6 +18,15 @@ afterEach(() => {
 
 const close = () => undefined;
 
+// An EVPN zone, as its own read answers it: its editor fills from that read.
+const ZONE01 = {
+  zone: "zone01",
+  type: "evpn",
+  controller: "ctl01",
+  exitnodes: "pve-01",
+  "advertise-subnets": 1,
+};
+
 // For a role without manage:network these dialogs are the only view of an
 // object's settings: they open read-only, every value on show and nothing
 // that changes or sends one. A Radix Select must say it is disabled itself
@@ -35,22 +44,9 @@ it.each<{
 }>([
   {
     name: "zone",
-    ui: (
-      <CreateSDNZoneDialog
-        clusterId="c1"
-        initialData={{
-          zone: "zone01",
-          type: "evpn",
-          controller: "ctl01",
-          peers: "192.0.2.1,192.0.2.2",
-          exitnodes: "pve-01",
-          "advertise-subnets": 1,
-        }}
-        readOnly
-      />
-    ),
+    ui: <CreateSDNZoneDialog clusterId="c1" initialData={ZONE01} readOnly />,
     opener: "View Zone zone01",
-    shows: ["192.0.2.1,192.0.2.2", "pve-01"],
+    shows: ["ctl01", "pve-01"],
     selects: 1,
   },
   {
@@ -195,6 +191,7 @@ it.each<{
       "/api/v1/clusters/c1/sdn/zones": listOf([
         { zone: "zone01", type: "simple" },
       ]),
+      "/api/v1/clusters/c1/sdn/zones/zone01": ZONE01,
       "/api/v1/clusters/c1/networks/pve-01": listOf([
         { iface: "vmbr1", type: "OVSBridge", active: 1, autostart: 1 },
       ]),

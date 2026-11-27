@@ -1,36 +1,51 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Eye, Pencil, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Eye, Plus, Pencil } from "lucide-react";
-import { useCreateSDNZone, useUpdateSDNZone } from "../api/network-queries";
+  CheckField,
+  Field,
+  FieldGrid,
+  FormSection,
+  NativeSelect,
+} from "@/components/page/Field";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { ApiClientError } from "@/lib/api-client";
+import { describeError } from "@/lib/api-error";
+import { PVE_FEATURES } from "@/lib/pve-version";
 import { useCluster } from "@/features/clusters/api/cluster-queries";
-import { sdnUpdateBody } from "../lib/sdn-edit";
+import {
+  isStaleSDNSave,
+  useCreateSDNZone,
+  useSDNControllers,
+  useSDNDNSPlugins,
+  useSDNIPAMs,
+  useSDNZone,
+  useUpdateSDNZone,
+} from "../api/network-queries";
+import { sdnOffers, sdnUpdateBody, type SDNValue } from "../lib/sdn-edit";
 import type {
-  SDNZone,
   CreateSDNZoneRequest,
+  SDNZone,
   UpdateSDNZoneRequest,
 } from "../types/network";
-import { useTranslation } from "react-i18next";
+import { SDNNodePicker, SDNPicker } from "./SDNNodePicker";
+import { SDNStaleNotice } from "./SDNStaleNotice";
 
 interface CreateSDNZoneDialogProps {
   clusterId: string;
+  /** The zone's row: Edit reads the zone afresh and fills from that read. */
   initialData?: SDNZone;
   /** With initialData: show the zone without letting it change, for a role
    *  without manage:network. */
@@ -39,174 +54,195 @@ interface CreateSDNZoneDialogProps {
 
 const ZONE_TYPES = ["simple", "vlan", "qinq", "vxlan", "evpn"] as const;
 
+/** A zone as the form holds it, every field as typed. */
+interface ZoneDraft {
+  zone: string;
+  type: string;
+  mtu: string;
+  nodes: string;
+  ipam: string;
+  dns: string;
+  reversedns: string;
+  dnszone: string;
+  dhcp: boolean;
+  bridge: string;
+  tag: string;
+  vlanProtocol: string;
+  peers: string;
+  fabric: string;
+  controller: string;
+  vrfVxlan: string;
+  mac: string;
+  exitnodes: string;
+  exitnodesPrimary: string;
+  exitnodesLocalRouting: boolean;
+  advertiseSubnets: boolean;
+  disableArp: boolean;
+  rtImport: string;
+  secondaryControllers: string;
+}
+
+/** The draft's text fields and its ticks. */
+type TextKey = {
+  [K in keyof ZoneDraft]: ZoneDraft[K] extends string ? K : never;
+}[keyof ZoneDraft];
+type FlagKey = {
+  [K in keyof ZoneDraft]: ZoneDraft[K] extends boolean ? K : never;
+}[keyof ZoneDraft];
+
+const text = (n: number | undefined): string => (n ? String(n) : "");
+
+/** The names a list read offers a picker; undefined when it failed. */
+function namesOf<T>(
+  q: { isError: boolean; data: T[] | undefined },
+  pick: (x: T) => string,
+): string[] | undefined {
+  return q.isError ? undefined : (q.data ?? []).map(pick);
+}
+
+function zoneDraft(z: SDNZone | undefined): ZoneDraft {
+  return {
+    zone: z?.zone ?? "",
+    type: z?.type ?? "simple",
+    mtu: text(z?.mtu),
+    nodes: z?.nodes ?? "",
+    // Proxmox's editor presets the built-in IPAM on a new zone (zones/Base.js).
+    ipam: z === undefined ? "pve" : (z.ipam ?? ""),
+    dns: z?.dns ?? "",
+    reversedns: z?.reversedns ?? "",
+    dnszone: z?.dnszone ?? "",
+    dhcp: Boolean(z?.dhcp),
+    bridge: z?.bridge ?? "",
+    tag: text(z?.tag),
+    vlanProtocol: z?.["vlan-protocol"] ?? "802.1q",
+    peers: z?.peers ?? "",
+    fabric: z?.fabric ?? "",
+    controller: z?.controller ?? "",
+    vrfVxlan: text(z?.["vrf-vxlan"]),
+    mac: z?.mac ?? "",
+    exitnodes: z?.exitnodes ?? "",
+    exitnodesPrimary: z?.["exitnodes-primary"] ?? "",
+    exitnodesLocalRouting: Boolean(z?.["exitnodes-local-routing"]),
+    advertiseSubnets: Boolean(z?.["advertise-subnets"]),
+    disableArp: Boolean(z?.["disable-arp-nd-suppression"]),
+    rtImport: z?.["rt-import"] ?? "",
+    secondaryControllers: (z?.["secondary-controllers"] ?? []).join(","),
+  };
+}
+
+/** The settings a field set offers beyond its type's: by version or value. */
+interface ZoneOffers {
+  dhcp: boolean;
+  fabric: boolean;
+  secondaryControllers: boolean;
+}
+
+const flag = (on: boolean): number => (on ? 1 : 0);
+const list = (s: string): string[] =>
+  s
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/** The keys a zone of the draft's type takes (pve-network Zones/*Plugin.pm
+ *  options), as the update compares and the create sends them. */
+function zoneValues(
+  d: ZoneDraft,
+  offers: ZoneOffers,
+): Record<string, SDNValue> {
+  const v: Record<string, SDNValue> = {
+    mtu: Number(d.mtu),
+    nodes: d.nodes,
+    ipam: d.ipam,
+    dns: d.dns,
+    reversedns: d.reversedns,
+    dnszone: d.dnszone,
+  };
+  switch (d.type) {
+    case "simple":
+      if (offers.dhcp) v["dhcp"] = d.dhcp ? "dnsmasq" : "";
+      break;
+    case "vlan":
+      v["bridge"] = d.bridge;
+      break;
+    case "qinq":
+      v["bridge"] = d.bridge;
+      v["tag"] = Number(d.tag);
+      v["vlan-protocol"] = d.vlanProtocol;
+      break;
+    case "vxlan":
+      v["peers"] = d.peers;
+      if (offers.fabric) v["fabric"] = d.fabric;
+      break;
+    case "evpn":
+      v["controller"] = d.controller;
+      v["vrf-vxlan"] = Number(d.vrfVxlan);
+      v["mac"] = d.mac;
+      v["exitnodes"] = d.exitnodes;
+      v["exitnodes-primary"] = d.exitnodesPrimary;
+      v["exitnodes-local-routing"] = flag(d.exitnodesLocalRouting);
+      v["advertise-subnets"] = flag(d.advertiseSubnets);
+      v["disable-arp-nd-suppression"] = flag(d.disableArp);
+      v["rt-import"] = d.rtImport;
+      if (offers.secondaryControllers) {
+        v["secondary-controllers"] = list(d.secondaryControllers);
+      }
+      break;
+  }
+  return v;
+}
+
+/** The fields Proxmox's editor of the draft's type requires, still empty. */
+function zoneMissing(d: ZoneDraft): (keyof ZoneDraft)[] {
+  const missing: (keyof ZoneDraft)[] = [];
+  if (!d.ipam) missing.push("ipam");
+  if ((d.type === "vlan" || d.type === "qinq") && !d.bridge) {
+    missing.push("bridge");
+  }
+  if (d.type === "qinq" && !d.tag) missing.push("tag");
+  if (d.type === "evpn" && !d.controller) missing.push("controller");
+  if (d.type === "evpn" && !d.vrfVxlan) missing.push("vrfVxlan");
+  return missing;
+}
+
+/**
+ * Proxmox skips the existence check for the built-in pve IPAM (pve-network
+ * Zones.pm api_validate_property_references), so "could not find ipam plugin
+ * pve" can only mean the token lacks SDN.Use on /sdn/ipams/pve.
+ */
+const lacksPVEIPAMUse = (err: unknown): boolean =>
+  err instanceof ApiClientError &&
+  err.status === 400 &&
+  /could not find ipam plugin pve\b/.test(err.message);
+
+/** A create's body: what is set, every key of the type. */
+function createBody(d: ZoneDraft, offers: ZoneOffers): CreateSDNZoneRequest {
+  const body: Record<string, string | number | string[]> = {
+    zone: d.zone,
+    type: d.type,
+  };
+  for (const [key, value] of Object.entries(zoneValues(d, offers))) {
+    if (value === undefined || value === "" || value === 0) continue;
+    if (typeof value === "object") {
+      if (value.length > 0) body[key] = [...value];
+    } else if (!Number.isNaN(value)) {
+      body[key] = value;
+    }
+  }
+  return body as unknown as CreateSDNZoneRequest;
+}
+
 export function CreateSDNZoneDialog({
   clusterId,
   initialData,
   readOnly = false,
 }: CreateSDNZoneDialogProps) {
   const { t } = useTranslation("networks");
-  const isEdit = initialData !== undefined;
   const [open, setOpen] = useState(false);
-  const [zone, setZone] = useState("");
-  const [type, setType] = useState<string>("simple");
-  const [bridge, setBridge] = useState("");
-  const [tag, setTag] = useState("");
-  const [peers, setPeers] = useState("");
-  const [mtu, setMtu] = useState("");
-  const [nodes, setNodes] = useState("");
-  const [ipam, setIpam] = useState("");
-  const [dns, setDns] = useState("");
-  const [reversedns, setReversedns] = useState("");
-  const [dnszone, setDnszone] = useState("");
-  const [controller, setController] = useState("");
-  const [vrfVxlan, setVrfVxlan] = useState("");
-  const [exitnodes, setExitnodes] = useState("");
-  const [mac, setMac] = useState("");
-  const [advertiseSubnets, setAdvertiseSubnets] = useState(false);
-  const [disableArpNdSuppression, setDisableArpNdSuppression] = useState(false);
-
-  const create = useCreateSDNZone(clusterId);
-  const settle = useSaveOutcome(open);
-  const update = useUpdateSDNZone(clusterId);
-  const { data: cluster } = useCluster(open ? clusterId : "");
-  const pveVersion = cluster?.pve_version ?? "";
-  const mutation = isEdit ? update : create;
-  const errorMessage =
-    mutation.error instanceof Error ? mutation.error.message : "";
-
-  useEffect(() => {
-    if (open && initialData) {
-      setZone(initialData.zone);
-      setType(initialData.type);
-      setBridge(initialData.bridge ?? "");
-      setTag(initialData.tag ? String(initialData.tag) : "");
-      setPeers(initialData.peers ?? "");
-      setMtu(initialData.mtu ? String(initialData.mtu) : "");
-      setNodes(initialData.nodes ?? "");
-      setIpam(initialData.ipam ?? "");
-      setDns(initialData.dns ?? "");
-      setReversedns(initialData.reversedns ?? "");
-      setDnszone(initialData.dnszone ?? "");
-      setController(initialData.controller ?? "");
-      setVrfVxlan(
-        initialData["vrf-vxlan"] ? String(initialData["vrf-vxlan"]) : "",
-      );
-      setExitnodes(initialData.exitnodes ?? "");
-      setMac(initialData.mac ?? "");
-      setAdvertiseSubnets(initialData["advertise-subnets"] === 1);
-      setDisableArpNdSuppression(
-        initialData["disable-arp-nd-suppression"] === 1,
-      );
-    }
-    if (open && !initialData) {
-      setZone("");
-      setType("simple");
-      setBridge("");
-      setTag("");
-      setPeers("");
-      setMtu("");
-      setNodes("");
-      setIpam("");
-      setDns("");
-      setReversedns("");
-      setDnszone("");
-      setController("");
-      setVrfVxlan("");
-      setExitnodes("");
-      setMac("");
-      setAdvertiseSubnets(false);
-      setDisableArpNdSuppression(false);
-    }
-  }, [open, initialData]);
-
-  const handleSubmit = () => {
-    if (!zone || !type) return;
-    const params: CreateSDNZoneRequest = {
-      zone,
-      type,
-      ...(bridge ? { bridge } : {}),
-      ...(tag ? { tag: Number(tag) } : {}),
-      ...(peers ? { peers } : {}),
-      ...(mtu ? { mtu: Number(mtu) } : {}),
-      ...(nodes ? { nodes } : {}),
-      ...(ipam ? { ipam } : {}),
-      ...(dns ? { dns } : {}),
-      ...(reversedns ? { reversedns } : {}),
-      ...(dnszone ? { dnszone } : {}),
-      ...(controller ? { controller } : {}),
-      ...(vrfVxlan ? { "vrf-vxlan": Number(vrfVxlan) } : {}),
-      ...(exitnodes ? { exitnodes } : {}),
-      ...(mac ? { mac } : {}),
-      ...(advertiseSubnets ? { "advertise-subnets": 1 } : {}),
-      ...(disableArpNdSuppression ? { "disable-arp-nd-suppression": 1 } : {}),
-    };
-
-    if (isEdit) {
-      const updateParams = sdnUpdateBody<UpdateSDNZoneRequest>(
-        {
-          bridge: initialData.bridge,
-          tag: initialData.tag,
-          peers: initialData.peers,
-          mtu: initialData.mtu,
-          nodes: initialData.nodes,
-          ipam: initialData.ipam,
-          dns: initialData.dns,
-          reversedns: initialData.reversedns,
-          dnszone: initialData.dnszone,
-          controller: initialData.controller,
-          "vrf-vxlan": initialData["vrf-vxlan"],
-          exitnodes: initialData.exitnodes,
-          mac: initialData.mac,
-          "advertise-subnets": initialData["advertise-subnets"],
-          "disable-arp-nd-suppression":
-            initialData["disable-arp-nd-suppression"],
-        },
-        {
-          bridge,
-          tag: Number(tag),
-          peers,
-          mtu: Number(mtu),
-          nodes,
-          ipam,
-          dns,
-          reversedns,
-          dnszone,
-          controller,
-          "vrf-vxlan": Number(vrfVxlan),
-          exitnodes,
-          mac,
-          "advertise-subnets": advertiseSubnets ? 1 : 0,
-          "disable-arp-nd-suppression": disableArpNdSuppression ? 1 : 0,
-        },
-        {},
-        pveVersion,
-      );
-      settle(
-        update.mutateAsync({ zone: initialData.zone, params: updateParams }),
-        {
-          action: t("sdnZoneActions.saving", { zone: initialData.zone }),
-          onSuccess: () => {
-            setOpen(false);
-          },
-          onError: () => undefined, // shown below from the mutation's state
-        },
-      );
-    } else {
-      settle(create.mutateAsync(params), {
-        action: t("sdnZoneActions.creating", { zone }),
-        onSuccess: () => {
-          setOpen(false);
-        },
-        onError: () => undefined, // shown below from the mutation's state
-      });
-    }
+  const isEdit = initialData !== undefined;
+  const close = () => {
+    setOpen(false);
   };
-
-  const showBridge = type === "vlan" || type === "qinq";
-  const showPeers = type === "vxlan" || type === "evpn";
-  const showTag = type === "qinq";
-  const showEvpn = type === "evpn";
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -226,263 +262,492 @@ export function CreateSDNZoneDialog({
         ) : (
           <Button size="sm">
             <Plus className="h-4 w-4" />
-            Create zone
+            {t("sdnZoneDialog.createButton")}
           </Button>
         )}
       </DialogTrigger>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {readOnly ? "View zone" : isEdit ? "Edit zone" : "Create SDN zone"}
+            {readOnly
+              ? t("sdnZoneDialog.viewTitle")
+              : isEdit
+                ? t("sdnZoneDialog.editTitle")
+                : t("sdnZoneDialog.createTitle")}
           </DialogTitle>
         </DialogHeader>
-        <fieldset disabled={readOnly} className="min-w-0 space-y-4">
-          {/* Zone ID & Type */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Zone ID</Label>
-              <Input
-                placeholder="myzone"
-                value={zone}
-                onChange={(e) => {
-                  setZone(e.target.value);
-                }}
-                disabled={isEdit}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Type</Label>
-              <Select value={type} onValueChange={setType} disabled={isEdit}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ZONE_TYPES.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
+        {isEdit ? (
+          <EditZone
+            clusterId={clusterId}
+            zone={initialData.zone}
+            readOnly={readOnly}
+            onClose={close}
+          />
+        ) : (
+          <ZoneForm clusterId={clusterId} onClose={close} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
-          {/* Bridge — vlan / qinq */}
-          {showBridge && (
-            <div className="space-y-2">
-              <Label>Bridge</Label>
-              <Input
-                placeholder="vmbr0"
-                value={bridge}
-                onChange={(e) => {
-                  setBridge(e.target.value);
-                }}
-              />
-            </div>
-          )}
+function EditZone({
+  clusterId,
+  zone,
+  readOnly,
+  onClose,
+}: {
+  clusterId: string;
+  zone: string;
+  readOnly: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation("networks");
+  const query = useSDNZone(clusterId, zone);
+  const { opened, generation, reload } = usePinnedRead(query);
+  if (opened === null) {
+    return query.isError && !query.isFetching ? (
+      <>
+        <p className="text-sm text-destructive">{t("sdnEdit.readFailed")}</p>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t("common:cancel")}
+          </Button>
+          <Button
+            onClick={() => {
+              void query.refetch();
+            }}
+          >
+            {t("common:refresh")}
+          </Button>
+        </DialogFooter>
+      </>
+    ) : (
+      <Skeleton className="h-48" />
+    );
+  }
+  return (
+    <ZoneForm
+      key={generation}
+      clusterId={clusterId}
+      opened={opened}
+      readOnly={readOnly}
+      reload={reload}
+      onClose={onClose}
+    />
+  );
+}
 
-          {/* Service VLAN Tag — qinq */}
-          {showTag && (
-            <div className="space-y-2">
-              <Label>Service VLAN tag</Label>
-              <Input
-                type="number"
-                placeholder="100"
-                value={tag}
-                onChange={(e) => {
-                  setTag(e.target.value);
-                }}
-              />
-            </div>
-          )}
+interface ZoneFormProps {
+  clusterId: string;
+  /** The zone as the edit read it; undefined for a new zone. */
+  opened?: SDNZone;
+  readOnly?: boolean;
+  reload?: () => Promise<boolean>;
+  onClose: () => void;
+}
 
-          {/* Peers — vxlan / evpn */}
-          {showPeers && (
-            <div className="space-y-2">
-              <Label>Peers</Label>
-              <Input
-                placeholder="10.0.0.1,10.0.0.2"
-                value={peers}
-                onChange={(e) => {
-                  setPeers(e.target.value);
-                }}
-              />
-            </div>
-          )}
+/** Proxmox's zone editors (www/manager6/sdn/zones/*Edit.js), one per type. */
+function ZoneForm({
+  clusterId,
+  opened,
+  readOnly = false,
+  reload,
+  onClose,
+}: ZoneFormProps) {
+  const { t } = useTranslation("networks");
+  const creating = opened === undefined;
+  const [draft, setDraft] = useState(() => zoneDraft(opened));
+  const patch = (next: Partial<ZoneDraft>) => {
+    setDraft((d) => ({ ...d, ...next }));
+  };
+  const set = <K extends keyof ZoneDraft>(key: K, value: ZoneDraft[K]) => {
+    setDraft((d) => ({ ...d, [key]: value }));
+  };
+  const [stale, setStale] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [error, setError] = useState("");
+  const create = useCreateSDNZone(clusterId);
+  const update = useUpdateSDNZone(clusterId);
+  const settle = useSaveOutcome();
+  const { data: cluster } = useCluster(clusterId);
+  const version = cluster?.pve_version ?? "";
+  const ipams = useSDNIPAMs(clusterId);
+  const dnsPlugins = useSDNDNSPlugins(clusterId);
+  const controllers = useSDNControllers(draft.type === "evpn" ? clusterId : "");
+  const ipamNames = namesOf(ipams, (i) => i.ipam);
+  const dnsNames = namesOf(dnsPlugins, (d) => d.dns);
+  const controllerNames = namesOf(controllers, (c) => c.controller);
 
-          {/* EVPN-only fields */}
-          {showEvpn && (
+  const offers: ZoneOffers = {
+    dhcp: sdnOffers(version, PVE_FEATURES.SDN_ZONE_DHCP, Boolean(opened?.dhcp)),
+    fabric: sdnOffers(
+      version,
+      PVE_FEATURES.SDN_FABRIC,
+      Boolean(opened?.fabric),
+    ),
+    secondaryControllers: sdnOffers(
+      version,
+      PVE_FEATURES.SDN_EVPN_ADVANCED,
+      (opened?.["secondary-controllers"]?.length ?? 0) > 0,
+    ),
+  };
+  const missing = zoneMissing(draft);
+  // Required on create, as Proxmox's editor has it; an edit only warns.
+  const required = (field: keyof ZoneDraft) =>
+    !creating && missing.includes(field)
+      ? t("sdnZoneDialog.requiredWarning")
+      : undefined;
+  const pending = create.isPending || update.isPending || reloading;
+
+  const onSave = () => {
+    setError("");
+    const onError = (err: unknown) => {
+      if (isStaleSDNSave(err)) {
+        setStale(true);
+        return;
+      }
+      const said = describeError(err) || t("sdnEdit.saveFailed");
+      setError(
+        lacksPVEIPAMUse(err)
+          ? `${said} ${t("sdnZoneDialog.ipamUseHint")}`
+          : said,
+      );
+    };
+    if (opened === undefined) {
+      settle(create.mutateAsync(createBody(draft, offers)), {
+        action: t("sdnZoneActions.creating", { zone: draft.zone }),
+        onSuccess: onClose,
+        onError,
+      });
+      return;
+    }
+    const body = sdnUpdateBody<UpdateSDNZoneRequest>(
+      zoneValues(zoneDraft(opened), offers),
+      zoneValues(draft, offers),
+      {},
+      version,
+    );
+    if (opened.digest) body.digest = opened.digest;
+    settle(update.mutateAsync({ zone: opened.zone, params: body }), {
+      action: t("sdnZoneActions.saving", { zone: opened.zone }),
+      onSuccess: onClose,
+      onError,
+    });
+  };
+
+  const onReload = () => {
+    if (reload === undefined) return;
+    setError("");
+    setReloading(true);
+    void reload().then((ok) => {
+      setReloading(false);
+      if (ok) setStale(false);
+      else setError(t("sdnEdit.readFailed"));
+    });
+  };
+
+  const field = (id: keyof ZoneDraft) => `zone-${id}`;
+  const textField = (
+    id: TextKey,
+    label: string,
+    props: { placeholder?: string; type?: string; maxLength?: number } = {},
+  ) => (
+    <Field label={label} htmlFor={field(id)} warning={required(id)}>
+      <Input
+        id={field(id)}
+        {...props}
+        value={draft[id]}
+        disabled={readOnly || (id === "zone" && !creating)}
+        onChange={(e) => {
+          set(id, e.target.value);
+        }}
+      />
+    </Field>
+  );
+  const check = (id: FlagKey, label: string) => (
+    <CheckField
+      id={field(id)}
+      label={label}
+      checked={draft[id]}
+      disabled={readOnly}
+      onCheckedChange={(on) => {
+        set(id, on);
+      }}
+    />
+  );
+  const routes = opened?.route ?? [];
+
+  return (
+    <div className="space-y-5">
+      <fieldset disabled={readOnly} className="min-w-0 space-y-5">
+        <FieldGrid>
+          {textField("zone", t("sdnZoneDialog.id"), { maxLength: 8 })}
+          <Field label={t("sdnZoneDialog.type")} htmlFor={field("type")}>
+            <NativeSelect
+              id={field("type")}
+              value={draft.type}
+              disabled={!creating || readOnly}
+              data-disabled={!creating || readOnly ? "" : undefined}
+              onChange={(e) => {
+                patch({ type: e.target.value });
+              }}
+            >
+              {(ZONE_TYPES as readonly string[]).includes(draft.type) ? null : (
+                <option value={draft.type}>{draft.type}</option>
+              )}
+              {ZONE_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(`sdnZoneDialog.types.${type}`)}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+
+          {(draft.type === "vlan" || draft.type === "qinq") &&
+            textField("bridge", t("sdnZoneDialog.bridge"), {
+              placeholder: "vmbr0",
+              maxLength: 15,
+            })}
+          {draft.type === "qinq" && (
             <>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Controller</Label>
-                  <Input
-                    placeholder="evpnctl"
-                    value={controller}
-                    onChange={(e) => {
-                      setController(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>VRF VXLAN tag</Label>
-                  <Input
-                    type="number"
-                    placeholder="10000"
-                    value={vrfVxlan}
-                    onChange={(e) => {
-                      setVrfVxlan(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Exit nodes</Label>
-                  <Input
-                    placeholder="node1,node2"
-                    value={exitnodes}
-                    onChange={(e) => {
-                      setExitnodes(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>MAC address</Label>
-                  <Input
-                    placeholder="auto"
-                    value={mac}
-                    onChange={(e) => {
-                      setMac(e.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="flex items-center gap-6">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="advertise-subnets"
-                    checked={advertiseSubnets}
-                    onCheckedChange={(checked) => {
-                      setAdvertiseSubnets(checked === true);
-                    }}
-                  />
-                  <Label htmlFor="advertise-subnets" className="cursor-pointer">
-                    Advertise subnets
-                  </Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="disable-arp-nd-suppression"
-                    checked={disableArpNdSuppression}
-                    onCheckedChange={(checked) => {
-                      setDisableArpNdSuppression(checked === true);
-                    }}
-                  />
-                  <Label
-                    htmlFor="disable-arp-nd-suppression"
-                    className="cursor-pointer"
-                  >
-                    Disable ARP ND suppression
-                  </Label>
-                </div>
-              </div>
+              {textField("tag", t("sdnZoneDialog.serviceVlan"), {
+                type: "number",
+              })}
+              <Field
+                label={t("sdnZoneDialog.serviceVlanProtocol")}
+                htmlFor={field("vlanProtocol")}
+              >
+                <NativeSelect
+                  id={field("vlanProtocol")}
+                  value={draft.vlanProtocol}
+                  disabled={readOnly}
+                  data-disabled={readOnly ? "" : undefined}
+                  onChange={(e) => {
+                    patch({ vlanProtocol: e.target.value });
+                  }}
+                >
+                  <option value="802.1q">802.1q</option>
+                  <option value="802.1ad">802.1ad</option>
+                </NativeSelect>
+              </Field>
+            </>
+          )}
+          {draft.type === "vxlan" && (
+            <>
+              {textField("peers", t("sdnZoneDialog.peers"), {
+                placeholder: "192.0.2.10,192.0.2.11",
+              })}
+              {offers.fabric &&
+                textField("fabric", t("sdnZoneDialog.fabric"), {
+                  placeholder: t("sdnZoneDialog.fabricPlaceholder"),
+                })}
+            </>
+          )}
+          {draft.type === "evpn" && (
+            <>
+              <Field
+                label={t("sdnZoneDialog.primaryController")}
+                htmlFor={field("controller")}
+                warning={required("controller")}
+              >
+                <SDNPicker
+                  id={field("controller")}
+                  options={controllerNames}
+                  value={draft.controller}
+                  required
+                  emptyLabel={t("sdnPicker.choose")}
+                  disabled={readOnly}
+                  onChange={(controller) => {
+                    patch({ controller });
+                  }}
+                />
+              </Field>
+              {textField("vrfVxlan", t("sdnZoneDialog.vrfVxlan"), {
+                type: "number",
+              })}
+              {textField("mac", t("sdnZoneDialog.mac"), {
+                placeholder: t("sdnZoneDialog.auto"),
+              })}
+              {textField("rtImport", t("sdnZoneDialog.rtImport"), {
+                placeholder: "65000:100",
+              })}
+              <Field
+                label={t("sdnZoneDialog.exitNodes")}
+                htmlFor={field("exitnodes")}
+                className="sm:col-span-2"
+              >
+                <SDNNodePicker
+                  id={field("exitnodes")}
+                  clusterId={clusterId}
+                  label={t("sdnZoneDialog.exitNodes")}
+                  multiple
+                  emptyLabel={t("sdnPicker.none")}
+                  value={draft.exitnodes}
+                  disabled={readOnly}
+                  onChange={(exitnodes) => {
+                    patch({ exitnodes });
+                  }}
+                />
+              </Field>
+              <Field
+                label={t("sdnZoneDialog.primaryExitNode")}
+                htmlFor={field("exitnodesPrimary")}
+              >
+                <SDNNodePicker
+                  id={field("exitnodesPrimary")}
+                  clusterId={clusterId}
+                  value={draft.exitnodesPrimary}
+                  disabled={readOnly}
+                  onChange={(exitnodesPrimary) => {
+                    patch({ exitnodesPrimary });
+                  }}
+                />
+              </Field>
             </>
           )}
 
-          {/* MTU & Nodes — all types */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>MTU (optional)</Label>
-              <Input
-                type="number"
-                placeholder="1500"
-                value={mtu}
-                onChange={(e) => {
-                  setMtu(e.target.value);
-                }}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Nodes (optional)</Label>
-              <Input
-                placeholder="node1,node2"
-                value={nodes}
-                onChange={(e) => {
-                  setNodes(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-
-          {/* IPAM & DNS — all types */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>IPAM (optional)</Label>
-              <Input
-                placeholder="pve-ipam"
-                value={ipam}
-                onChange={(e) => {
-                  setIpam(e.target.value);
-                }}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>DNS (optional)</Label>
-              <Input
-                placeholder="powerdns"
-                value={dns}
-                onChange={(e) => {
-                  setDns(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Reverse DNS (optional)</Label>
-              <Input
-                placeholder="168.192.in-addr.arpa"
-                value={reversedns}
-                onChange={(e) => {
-                  setReversedns(e.target.value);
-                }}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>DNS zone (optional)</Label>
-              <Input
-                placeholder="myzone.example.com"
-                value={dnszone}
-                onChange={(e) => {
-                  setDnszone(e.target.value);
-                }}
-              />
-            </div>
-          </div>
-        </fieldset>
-        {errorMessage && (
-          <p className="text-sm text-destructive">{errorMessage}</p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setOpen(false);
-            }}
+          {textField("mtu", t("sdnZoneDialog.mtu"), {
+            type: "number",
+            placeholder: t("sdnZoneDialog.auto"),
+          })}
+          <Field
+            label={t("sdnZoneDialog.ipam")}
+            htmlFor={field("ipam")}
+            warning={required("ipam")}
           >
-            {readOnly ? "Close" : "Cancel"}
-          </Button>
-          {!readOnly && (
-            <Button
-              onClick={handleSubmit}
-              disabled={mutation.isPending || !zone || !type}
+            <SDNPicker
+              id={field("ipam")}
+              options={ipamNames}
+              value={draft.ipam}
+              required
+              emptyLabel={t("sdnPicker.choose")}
+              disabled={readOnly}
+              onChange={(ipam) => {
+                patch({ ipam });
+              }}
+            />
+          </Field>
+          <Field
+            label={t("sdnZoneDialog.nodes")}
+            htmlFor={field("nodes")}
+            className="sm:col-span-2"
+          >
+            <SDNNodePicker
+              id={field("nodes")}
+              clusterId={clusterId}
+              label={t("sdnZoneDialog.nodes")}
+              multiple
+              value={draft.nodes}
+              disabled={readOnly}
+              onChange={(nodes) => {
+                patch({ nodes });
+              }}
+            />
+          </Field>
+        </FieldGrid>
+
+        {draft.type === "evpn" && (
+          <div className="space-y-3">
+            {check(
+              "exitnodesLocalRouting",
+              t("sdnZoneDialog.exitLocalRouting"),
+            )}
+            {check("advertiseSubnets", t("sdnZoneDialog.advertiseSubnets"))}
+            {check("disableArp", t("sdnZoneDialog.disableArp"))}
+          </div>
+        )}
+
+        <FormSection title={t("sdnZoneDialog.advanced")}>
+          <FieldGrid>
+            <Field label={t("sdnZoneDialog.dns")} htmlFor={field("dns")}>
+              <SDNPicker
+                id={field("dns")}
+                options={dnsNames}
+                value={draft.dns}
+                emptyLabel={t("sdnPicker.none")}
+                disabled={readOnly}
+                onChange={(dns) => {
+                  patch({ dns });
+                }}
+              />
+            </Field>
+            <Field
+              label={t("sdnZoneDialog.reverseDns")}
+              htmlFor={field("reversedns")}
             >
-              {isEdit ? "Save" : "Create"}
-            </Button>
+              <SDNPicker
+                id={field("reversedns")}
+                options={dnsNames}
+                value={draft.reversedns}
+                emptyLabel={t("sdnPicker.none")}
+                disabled={readOnly}
+                onChange={(reversedns) => {
+                  patch({ reversedns });
+                }}
+              />
+            </Field>
+            {textField("dnszone", t("sdnZoneDialog.dnsZone"), {
+              placeholder: "example.com",
+            })}
+            {draft.type === "evpn" && offers.secondaryControllers && (
+              <Field
+                label={t("sdnZoneDialog.additionalControllers")}
+                htmlFor={field("secondaryControllers")}
+                className="sm:col-span-2"
+              >
+                <SDNPicker
+                  id={field("secondaryControllers")}
+                  label={t("sdnZoneDialog.additionalControllers")}
+                  options={controllerNames?.filter(
+                    (c) => c !== draft.controller,
+                  )}
+                  multiple
+                  value={draft.secondaryControllers}
+                  emptyLabel={t("sdnPicker.none")}
+                  disabled={readOnly}
+                  onChange={(secondaryControllers) => {
+                    patch({ secondaryControllers });
+                  }}
+                />
+              </Field>
+            )}
+          </FieldGrid>
+          {draft.type === "simple" &&
+            offers.dhcp &&
+            check("dhcp", t("sdnZoneDialog.dhcp"))}
+          {(Boolean(opened?.["dedicated-vrf"]) || routes.length > 0) && (
+            <p className="text-[12.5px] text-muted-foreground">
+              {t("sdnZoneDialog.vrfReadOnly", {
+                vrf: opened?.["dedicated-vrf"]
+                  ? t("common:yes")
+                  : t("common:no"),
+                routes: routes.length > 0 ? routes.join("; ") : "-",
+              })}
+            </p>
           )}
-        </div>
-      </DialogContent>
-    </Dialog>
+        </FormSection>
+      </fieldset>
+
+      <SDNStaleNotice stale={stale} pending={pending} onReload={onReload} />
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          {readOnly ? t("common:close") : t("common:cancel")}
+        </Button>
+        {!readOnly && (
+          <Button
+            disabled={
+              pending ||
+              stale ||
+              (creating && (draft.zone === "" || missing.length > 0))
+            }
+            onClick={onSave}
+          >
+            {creating ? t("common:create") : t("common:save")}
+          </Button>
+        )}
+      </DialogFooter>
+    </div>
   );
 }

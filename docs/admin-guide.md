@@ -1219,6 +1219,8 @@ A VM's or container's **Firewall** tab (`view:network`) says what keeps its rule
 
 A cluster's **Configure** → **Networks** → **SDN** has **Zones** (simple, VLAN, QinQ, VXLAN, EVPN), **VNets** (expand one for **Add subnet**, with **Enable SNAT** and a **DHCP range**), **Controllers** (EVPN, BGP, IS-IS), **IPAM** (Proxmox, NetBox, phpIPAM) and **DNS** (PowerDNS). Changes to zones, VNets and subnets stay pending until **Apply changes**, which asks first.
 
+A zone's editor has Proxmox's fields for its type: a VLAN zone needs a bridge, a QinQ zone a bridge and a service VLAN, an EVPN zone a primary controller and a VRF-VXLAN tag; a simple zone can run **Automatic DHCP**. A new zone's **IPAM** starts as the built-in `pve`, which Proxmox requires; the cluster's token then needs SDN.Use on `/sdn/ipams/pve`, and without it Proxmox answers that it *could not find ipam plugin pve*. IPAM, DNS, controllers and nodes are picked from the cluster's own lists. **Edit** reads the zone afresh; if someone changes the SDN configuration before you save, the save is refused and **Reload** reads it again. A simple zone's dedicated VRF and static routes show here but are edited in Proxmox.
+
 ---
 
 ## Certificates (ACME)
