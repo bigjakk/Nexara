@@ -240,7 +240,11 @@ export interface UpdateHARuleRequest {
   digest?: string;
 }
 
-export function useHAResources(clusterId: string) {
+/** The cluster's HA resources; `fresh` reads them again on mount, as useHARules. */
+export function useHAResources(
+  clusterId: string,
+  { fresh = false }: { fresh?: boolean } = {},
+) {
   return useQuery({
     queryKey: ["clusters", clusterId, "ha", "resources"],
     queryFn: () =>
@@ -248,6 +252,7 @@ export function useHAResources(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/ha/resources`,
       ),
     enabled: clusterId.length > 0,
+    ...(fresh ? { staleTime: 0 } : {}),
   });
 }
 

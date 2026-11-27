@@ -40,5 +40,11 @@
     "disarming": "Disarming, resource mode: {{mode}}",
     "disarmed": "Disarmed, resource mode: {{mode}}",
     "waiting": "Waiting for the HA manager…"
+  },
+  "haGuestDialog": {
+    "title": "Manage HA",
+    "readFailed": "Couldn't read the HA resources.",
+    "addTitle": "Add {{sid}} to HA",
+    "editTitle": "Edit HA resource {{sid}}"
   }
 }

@@ -54,6 +54,7 @@ import {
   useSetVMPool,
 } from "../api/vm-queries";
 import { VMActions } from "../components/VMActions";
+import { GuestHADialog } from "@/features/ha/components/GuestHADialog";
 import { GuestStateFact } from "../components/GuestStateFact";
 import { VMConsolePreview } from "../components/VMConsolePreview";
 import { CloneDialog } from "../components/CloneDialog";
@@ -117,6 +118,8 @@ export function VMDetailPage() {
   const canRename = hasPermission("manage", kind === "ct" ? "container" : "vm");
   // The guest firewall routes take view:network, as the cluster's do.
   const canFirewall = hasPermission("view", "network");
+  // Manage HA writes the guest's HA resource, which takes manage:ha.
+  const canManageHA = hasPermission("manage", "ha");
   const validTabs = [
     ...(kind === "vm"
       ? [
@@ -177,6 +180,7 @@ export function VMDetailPage() {
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [destroyOpen, setDestroyOpen] = useState(false);
   const [convertTemplateOpen, setConvertTemplateOpen] = useState(false);
+  const [haOpen, setHAOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [newName, setNewName] = useState("");
   const renameInputRef = useRef<HTMLInputElement>(null);
@@ -403,6 +407,13 @@ export function VMDetailPage() {
             onConvertToTemplate={() => {
               setConvertTemplateOpen(true);
             }}
+            onManageHA={
+              canManageHA && !vm.template
+                ? () => {
+                    setHAOpen(true);
+                  }
+                : undefined
+            }
           >
             {kind === "vm" && consoleAllowed && (
               <Button
@@ -726,6 +737,14 @@ export function VMDetailPage() {
         resourceId={vmId}
         kind={kind}
         resourceName={vm.name}
+      />
+
+      <GuestHADialog
+        open={haOpen}
+        onOpenChange={setHAOpen}
+        clusterId={clusterId}
+        pveVersion={cluster?.pve_version ?? ""}
+        guest={vm}
       />
     </div>
   );

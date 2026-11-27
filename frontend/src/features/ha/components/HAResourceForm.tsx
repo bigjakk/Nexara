@@ -56,6 +56,8 @@ interface CommonProps {
 interface CreateProps extends CommonProps {
   mode: "create";
   availableVMs: VMResponse[];
+  /** The one guest the form adds (the guest page's Manage HA): shown, not picked. */
+  guest?: VMResponse;
 }
 
 interface EditProps extends CommonProps {
@@ -183,7 +185,10 @@ export function HAResourceForm(props: Props) {
     haResourceHasAutoRebalance(props.pveVersion) ||
     resource?.["auto-rebalance"] !== undefined;
 
-  const [sid, setSID] = useState(resource?.sid ?? "");
+  const fixedGuest = props.mode === "create" ? props.guest : undefined;
+  const [sid, setSID] = useState(
+    resource?.sid ?? (fixedGuest ? vmToSID(fixedGuest) : ""),
+  );
   const [state, setState] = useState(shown.state);
   const [group, setGroup] = useState(shown.group);
   const [maxRestart, setMaxRestart] = useState<string>(shown.maxRestart);
@@ -318,7 +323,16 @@ export function HAResourceForm(props: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      {props.mode === "create" ? (
+      {fixedGuest ? (
+        <div className="space-y-2">
+          <Label>VM / container</Label>
+          <Input
+            value={`${vmToSID(fixedGuest)} — ${fixedGuest.name}`}
+            disabled
+            className="font-mono"
+          />
+        </div>
+      ) : props.mode === "create" ? (
         <div className="space-y-2">
           <Label>VM / container</Label>
           <Select value={sid} onValueChange={setSID}>

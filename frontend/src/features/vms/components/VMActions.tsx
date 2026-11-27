@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   Trash2,
   FileBox,
+  HeartPulse,
   Rocket,
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -75,6 +76,8 @@ interface VMActionsProps {
   onMigrate: () => void;
   onDestroy: () => void;
   onConvertToTemplate?: () => void;
+  /** Proxmox's Manage HA, in More; left out without manage:ha. */
+  onManageHA?: (() => void) | undefined;
   /** Shown first in the row: the page's primary action (its console button). */
   children?: React.ReactNode;
   /**
@@ -100,6 +103,7 @@ export function VMActions({
   onMigrate,
   onDestroy,
   onConvertToTemplate,
+  onManageHA,
   children,
   bannerContainer,
 }: VMActionsProps) {
@@ -201,7 +205,12 @@ export function VMActions({
     !template && onCloneToTemplate && allowed("clone-to-template", kind);
   const canDestroy = allowed("destroy", kind);
   // What the More menu holds once the role is counted; it goes when that is nothing.
-  const anyMore = canClone || canCloneToTemplate || canConvert || canDestroy;
+  const anyMore =
+    canClone ||
+    canCloneToTemplate ||
+    canConvert ||
+    onManageHA !== undefined ||
+    canDestroy;
 
   const banner = (
     <TaskProgressBanner
@@ -339,6 +348,12 @@ export function VMActions({
                 >
                   <FileBox className="h-4 w-4" />
                   Convert to template
+                </DropdownMenuItem>
+              )}
+              {onManageHA && (
+                <DropdownMenuItem className="gap-2" onClick={onManageHA}>
+                  <HeartPulse className="h-4 w-4" />
+                  Manage HA
                 </DropdownMenuItem>
               )}
               {canDestroy && (
