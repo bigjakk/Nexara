@@ -62,6 +62,8 @@ import {
   useDeleteHARule,
   HA_RESOURCE_DEFAULTS,
   haResourceHasFailback,
+  parseNodePriorities,
+  serializeNodePriorities,
   type HAStatusEntry,
   type HAResource,
   type HAGroup,
@@ -76,13 +78,14 @@ import {
   HARuleForm,
 } from "@/features/ha/components/HARuleForm";
 import { HARuleErrorsDialog } from "@/features/ha/components/HARuleErrorsDialog";
+import { NodePriorityGrid } from "@/features/ha/components/NodePriorityGrid";
 import { HAMaintenanceCard } from "@/features/ha/components/HAMaintenanceCard";
 import { useClusterVMs, useClusterNodes } from "../api/cluster-queries";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
 import { useCanViewHistory } from "@/features/history/hooks/useCanViewHistory";
-import type { VMResponse } from "@/types/api";
+import type { NodeResponse, VMResponse } from "@/types/api";
 import {
   everyNodeAtLeast,
   isPVEAtLeast,
@@ -247,7 +250,11 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   // --- Group dialog state ---
   const [grpCreateOpen, setGrpCreateOpen] = useState(false);
   const [grpName, setGrpName] = useState("");
-  const [grpNodes, setGrpNodes] = useState("");
+  const [grpNodes, setGrpNodes] = useState<Map<string, number>>(
+    () => new Map(),
+  );
+  const [grpRestricted, setGrpRestricted] = useState(false);
+  const [grpNoFailback, setGrpNoFailback] = useState(false);
   const [grpComment, setGrpComment] = useState("");
   const [grpEditing, setGrpEditing] = useState<HAGroup | null>(null);
   // The tab shows a failure in its banner (the hooks opt out of the app's
@@ -326,7 +333,9 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
 
   const clearGroupForm = () => {
     setGrpName("");
-    setGrpNodes("");
+    setGrpNodes(new Map());
+    setGrpRestricted(false);
+    setGrpNoFailback(false);
     setGrpComment("");
   };
 
@@ -336,7 +345,9 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     settleGroupCreate(
       createGroup.mutateAsync({
         group: grpName,
-        nodes: grpNodes,
+        nodes: serializeNodePriorities(grpNodes),
+        ...(grpRestricted ? { restricted: 1 } : {}),
+        ...(grpNoFailback ? { nofailback: 1 } : {}),
         ...(grpComment ? { comment: grpComment } : {}),
       }),
       {
@@ -1146,20 +1157,19 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                         />
                       </div>
                       <div className="space-y-2">
-                        <Label>Nodes</Label>
-                        <Input
+                        <Label>Nodes and priorities</Label>
+                        <NodePriorityGrid
+                          nodes={allNodes}
                           value={grpNodes}
-                          onChange={(e) => {
-                            setGrpNodes(e.target.value);
-                          }}
-                          required
-                          placeholder="node1:100,node2:50"
+                          onChange={setGrpNodes}
                         />
-                        <p className="text-xs text-muted-foreground">
-                          Comma-separated, optional <code>:priority</code> per
-                          node.
-                        </p>
                       </div>
+                      <HAGroupSwitches
+                        restricted={grpRestricted}
+                        onRestricted={setGrpRestricted}
+                        noFailback={grpNoFailback}
+                        onNoFailback={setGrpNoFailback}
+                      />
                       <div className="space-y-2">
                         <Label>Comment</Label>
                         <Textarea
@@ -1175,7 +1185,10 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                           {grpError}
                         </p>
                       )}
-                      <Button type="submit" disabled={createGroup.isPending}>
+                      <Button
+                        type="submit"
+                        disabled={createGroup.isPending || grpNodes.size === 0}
+                      >
                         {createGroup.isPending ? "Creating..." : "Create"}
                       </Button>
                     </form>
@@ -1313,6 +1326,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
               <EditHAGroupForm
                 clusterId={clusterId}
                 group={grpEditing.group}
+                allNodes={allNodes}
                 onDone={() => {
                   setGrpEditing(null);
                 }}
@@ -1470,10 +1484,12 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
 function EditHAGroupForm({
   clusterId,
   group,
+  allNodes,
   onDone,
 }: {
   clusterId: string;
   group: string;
+  allNodes: NodeResponse[];
   onDone: () => void;
 }) {
   const { t } = useTranslation("clusters");
@@ -1501,6 +1517,7 @@ function EditHAGroupForm({
       key={generation}
       clusterId={clusterId}
       group={read}
+      allNodes={allNodes}
       onDone={onDone}
       onReload={() => {
         void reload();
@@ -1512,11 +1529,13 @@ function EditHAGroupForm({
 function HAGroupEditFields({
   clusterId,
   group,
+  allNodes,
   onDone,
   onReload,
 }: {
   clusterId: string;
   group: HAGroup;
+  allNodes: NodeResponse[];
   onDone: () => void;
   onReload: () => void;
 }) {
@@ -1524,7 +1543,9 @@ function HAGroupEditFields({
   const updateGroup = useUpdateHAGroup(clusterId);
   // The form shows a failure itself; one that lands after it closed is toasted.
   const settle = useSaveOutcome();
-  const [nodes, setNodes] = useState(group.nodes);
+  const [nodes, setNodes] = useState(() => parseNodePriorities(group.nodes));
+  const [restricted, setRestricted] = useState(group.restricted === 1);
+  const [noFailback, setNoFailback] = useState(group.nofailback === 1);
   const [comment, setComment] = useState(group.comment ?? "");
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
@@ -1535,7 +1556,9 @@ function HAGroupEditFields({
     settle(
       updateGroup.mutateAsync({
         group: group.group,
-        nodes,
+        nodes: serializeNodePriorities(nodes),
+        restricted: restricted ? 1 : 0,
+        nofailback: noFailback ? 1 : 0,
         comment,
         ...(group.digest !== undefined ? { digest: group.digest } : {}),
       }),
@@ -1559,15 +1582,15 @@ function HAGroupEditFields({
         <Input value={group.group} disabled />
       </div>
       <div className="space-y-2">
-        <Label>Nodes</Label>
-        <Input
-          value={nodes}
-          onChange={(e) => {
-            setNodes(e.target.value);
-          }}
-          placeholder="node1:100,node2:50"
-        />
+        <Label>Nodes and priorities</Label>
+        <NodePriorityGrid nodes={allNodes} value={nodes} onChange={setNodes} />
       </div>
+      <HAGroupSwitches
+        restricted={restricted}
+        onRestricted={setRestricted}
+        noFailback={noFailback}
+        onNoFailback={setNoFailback}
+      />
       <div className="space-y-2">
         <Label>Comment</Label>
         <Textarea
@@ -1593,10 +1616,62 @@ function HAGroupEditFields({
           )}
         </div>
       )}
-      <Button type="submit" disabled={updateGroup.isPending || stale}>
+      <Button
+        type="submit"
+        disabled={updateGroup.isPending || stale || nodes.size === 0}
+      >
         {updateGroup.isPending ? "Saving..." : "Save"}
       </Button>
     </form>
+  );
+}
+
+/** A PVE 8 group's Restricted and No failback (pve-ha-manager Groups.pm). */
+function HAGroupSwitches({
+  restricted,
+  onRestricted,
+  noFailback,
+  onNoFailback,
+}: {
+  restricted: boolean;
+  onRestricted: (on: boolean) => void;
+  noFailback: boolean;
+  onNoFailback: (on: boolean) => void;
+}) {
+  const { t } = useTranslation("clusters");
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+        <div>
+          <Label htmlFor="ha-group-restricted" className="cursor-pointer">
+            {t("clusterHATab.restricted")}
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            {t("clusterHATab.restrictedHelp")}
+          </p>
+        </div>
+        <Switch
+          id="ha-group-restricted"
+          checked={restricted}
+          onCheckedChange={onRestricted}
+        />
+      </div>
+      <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+        <div>
+          <Label htmlFor="ha-group-nofailback" className="cursor-pointer">
+            {t("clusterHATab.noFailback")}
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            {t("clusterHATab.noFailbackHelp")}
+          </p>
+        </div>
+        <Switch
+          id="ha-group-nofailback"
+          checked={noFailback}
+          onCheckedChange={onNoFailback}
+        />
+      </div>
+    </>
   );
 }
 

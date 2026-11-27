@@ -977,7 +977,7 @@ Editing a resource, or a group on Proxmox VE 8, reads it again as the dialog ope
 
 ### HA Rules
 
-On Proxmox VE 9 and later, create rules from the **Groups / Rules** sub-tab of **High availability**: **HA rules** → **Add rule**. Proxmox VE 8 has **Add group** there instead. Rule names must start with a letter, be at least 2 characters, and contain only letters, numbers, hyphens, and underscores — the form validates this up front instead of letting Proxmox reject the rule later.
+On Proxmox VE 9 and later, create rules from the **Groups / Rules** sub-tab of **High availability**: **HA rules** → **Add rule**. Proxmox VE 8 has **Add group** there instead, whose editor, as Proxmox's, picks the group's nodes with their priorities and sets **Restricted** (its guests run only on those nodes) and **No failback**. Rule names must start with a letter, be at least 2 characters, and contain only letters, numbers, hyphens, and underscores — the form validates this up front instead of letting Proxmox reject the rule later.
 
 While picking resources for a rule, the search also lists guests that are not yet HA-managed. When you select one, the form offers to add it to HA management with the settings below, ticked by default, and Nexara enrolls it as part of creating the rule — no need to leave the form and add the resource separately.
 

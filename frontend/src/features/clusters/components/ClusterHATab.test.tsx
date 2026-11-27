@@ -414,6 +414,56 @@ describe("ClusterHATab — HA resource settings", () => {
     expect(putMock.mock.calls[0]?.[1]).toMatchObject({ digest: "b" });
   });
 
+  // PVE 8's group editor, as Proxmox's (Groups.pm, NodePrioritySelector.js):
+  // Restricted and No failback, and the nodes with their priorities.
+  it("edits a group's restriction and node priorities", async () => {
+    serve(PVE8_RESOURCES);
+    const served = listMock.getMockImplementation();
+    listMock.mockImplementation((path: string) => {
+      if (path === `/api/v1/clusters/${CLUSTER}/nodes`) {
+        return Promise.resolve([
+          { id: "node-1", name: "pve-01", pve_version: "" },
+          { id: "node-2", name: "pve-02", pve_version: "" },
+        ]);
+      }
+      if (path === `/api/v1/clusters/${CLUSTER}/ha/groups`) {
+        return Promise.resolve([
+          { group: "group01", nodes: "pve-01:2", restricted: 0, nofailback: 0 },
+        ]);
+      }
+      return served?.(path) as unknown;
+    });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ClusterHATab clusterId={CLUSTER} pveVersion={PVE8} />,
+      { client: createTestQueryClient({ keepCache: true }), router: false },
+    );
+    await user.click(screen.getByRole("button", { name: "Groups / Rules" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Edit group group01" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const second = (await within(dialog).findByText("pve-02")).closest("tr");
+    if (!(second instanceof HTMLElement)) throw new Error("no pve-02 row");
+    await user.click(within(second).getByRole("checkbox"));
+    const priority = within(second).getByRole("spinbutton");
+    await user.clear(priority);
+    await user.type(priority, "1");
+    await user.click(
+      within(dialog).getByRole("switch", { name: "Restricted" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(putMock).toHaveBeenCalledTimes(1);
+    });
+    expect(putMock.mock.calls[0]?.[1]).toMatchObject({
+      restricted: 1,
+      nofailback: 0,
+      nodes: "pve-01:2,pve-02:1",
+    });
+  });
+
   it("offers no HA rules on PVE 8, which has no rules API, and offers groups", async () => {
     const user = await openResources(PVE8, PVE8_RESOURCES);
     await user.click(screen.getByRole("button", { name: "Groups / Rules" }));
@@ -506,8 +556,8 @@ describe("ClusterHATab — HA resource settings", () => {
     ).not.toBeInTheDocument();
   });
 
-  // The nodes and comment are the edit dialog's state too: a New group opened
-  // after an edit offered the edited group's nodes.
+  // A New group opened after an edit started from the edited group's fields
+  // when the two dialogs shared them.
   it("opens Add Group empty after a group was edited", async () => {
     const user = await openResources(PVE8, PVE8_RESOURCES, [
       {
@@ -515,18 +565,20 @@ describe("ClusterHATab — HA resource settings", () => {
         nodes: "pve-01:100",
         restricted: 0,
         nofailback: 0,
+        comment: "rack A",
       },
     ]);
     await user.click(screen.getByRole("button", { name: "Groups / Rules" }));
     await user.click(
       await screen.findByRole("button", { name: "Edit group ha-group01" }),
     );
-    expect(await screen.findByDisplayValue("pve-01:100")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("rack A")).toBeInTheDocument();
     await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("button", { name: "Add group" }));
 
-    expect(screen.getByPlaceholderText("node1:100,node2:50")).toHaveValue("");
+    expect(screen.getByPlaceholderText("mygroup")).toHaveValue("");
+    expect(screen.queryByDisplayValue("rack A")).not.toBeInTheDocument();
   });
 
   it("lists existing groups while the version is unknown, without offering to add or edit one", async () => {

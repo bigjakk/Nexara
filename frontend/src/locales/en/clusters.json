@@ -251,7 +251,11 @@
     "avoidNodes": "Avoid: {{nodes}}",
     "reload": "Reload",
     "groupReadFailed": "Couldn't read the HA groups.",
-    "groupGone": "The group is no longer in the cluster's HA groups."
+    "groupGone": "The group is no longer in the cluster's HA groups.",
+    "restricted": "Restricted",
+    "restrictedHelp": "Resources bound to restricted groups may only run on nodes defined by the group.",
+    "noFailback": "No failback",
+    "noFailbackHelp": "Leave a guest where it is once a higher-priority node comes back online."
   },
   "clusterHATabActions": {
     "creatingHAGroupGrpName": "Creating HA group {{grpName}}",
