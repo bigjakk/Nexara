@@ -228,7 +228,7 @@ func checkStorageMappings(ctx context.Context, client *proxmox.Client, node stri
 		return CheckResult{
 			Name:     "storage_mappings",
 			Severity: SeverityPass,
-			Message:  "No storage mappings (Proxmox will use default)",
+			Message:  "Storages left unmapped keep their names on the target cluster.",
 		}
 	}
 

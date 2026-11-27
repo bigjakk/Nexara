@@ -11,8 +11,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -185,13 +187,14 @@ func TestExecuteCrossCluster_ScrubsTheTargetTokenFromTheFailure(t *testing.T) {
 		vmid   int32
 		path   string
 		wrap   string
+		config string // the config read the storage map is completed from
 	}{
 		{"QEMU", VMTypeQEMU, credTestSourceVM,
 			"/api2/json/nodes/pve-01/qemu/100/remote_migrate",
-			"remote migrate VM 100 on pve-01"},
+			"remote migrate VM 100 on pve-01", `{"scsi0":"store01:vm-100-disk-0,size=32G"}`},
 		{"LXC", VMTypeLXC, credTestSourceCT,
 			"/api2/json/nodes/pve-01/lxc/200/remote_migrate",
-			"remote migrate CT 200 on pve-01"},
+			"remote migrate CT 200 on pve-01", `{"rootfs":"store01:subvol-200-disk-0,size=8G"}`},
 	}
 
 	for _, body := range bodies {
@@ -203,6 +206,9 @@ func TestExecuteCrossCluster_ScrubsTheTargetTokenFromTheFailure(t *testing.T) {
 				mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 					t.Errorf("request went to an unexpected path %s — the fixture is wrong", r.URL.Path)
 					w.WriteHeader(http.StatusNotFound)
+				})
+				mux.HandleFunc(strings.TrimSuffix(g.path, "remote_migrate")+"config", func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = io.WriteString(w, `{"data":`+g.config+`}`)
 				})
 				mux.HandleFunc(g.path, func(w http.ResponseWriter, r *http.Request) {
 					if err := r.ParseForm(); err != nil {
@@ -281,6 +287,76 @@ func TestExecuteCrossCluster_ScrubsTheTargetTokenFromTheFailure(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A remote migration needs target-storage and refuses the identity map, so each
+// storage the guest's volumes are on goes as itself unless the job maps it, as
+// Proxmox maps an unlisted one (pve-common map_id). The bridges come from the same
+// one config read, whose other keys add no storage (shapes: Proxmox's GET …/config).
+func TestExecuteCrossCluster_SendsEveryStorageTheGuestIsOn(t *testing.T) {
+	t.Parallel()
+	const (
+		ct = `{"rootfs":"store01:subvol-200-disk-0,size=8G","mp0":"/srv/share,mp=/share",` +
+			`"net0":"name=eth0,bridge=vmbr0,hwaddr=02:00:00:00:00:02,ip=dhcp,type=veth"}`
+		vm = `{"scsi0":"store01:vm-100-disk-0,size=32G","scsi1":"store02:vm-100-disk-1,size=8G",` +
+			`"ide2":"none,media=cdrom","unused0":"store03:vm-100-disk-2","net0":"virtio=02:00:00:00:00:01,bridge=vmbr0"}`
+	)
+	for _, tt := range []struct {
+		name, vmType, config, storageMap string
+		vmid                             int32
+		want                             []string
+	}{
+		{"container, nothing mapped", VMTypeLXC, ct, `{}`, credTestSourceCT, []string{"store01:store01"}},
+		{"VM, nothing mapped", VMTypeQEMU, vm, `{}`, credTestSourceVM,
+			[]string{"store01:store01", "store02:store02", "store03:store03"}},
+		{"VM, partly mapped", VMTypeQEMU, vm, `{"store02":"store04"}`, credTestSourceVM,
+			[]string{"store01:store01", "store02:store04", "store03:store03"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			guest := "/api2/json/nodes/pve-01/" + tt.vmType + "/" + strconv.Itoa(int(tt.vmid))
+			var mu sync.Mutex
+			var configReads int
+			var form url.Values
+			mux := http.NewServeMux()
+			mux.HandleFunc(guest+"/config", func(w http.ResponseWriter, _ *http.Request) {
+				mu.Lock()
+				configReads++
+				mu.Unlock()
+				_, _ = io.WriteString(w, `{"data":`+tt.config+`}`)
+			})
+			mux.HandleFunc(guest+"/remote_migrate", func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				mu.Lock()
+				form = r.PostForm
+				mu.Unlock()
+				_, _ = io.WriteString(w, `{"data":"UPID:pve-01:00001234:0001ABCD:65000000:qmigrate:100:nexara@pve!api:"}`)
+			})
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+			o := newCredTestOrchestrator(t, srv.URL, nil)
+			srcClient, srcCluster, err := o.clientForCluster(context.Background(), uuid.New())
+			if err != nil {
+				t.Fatalf("clientForCluster: %v", err)
+			}
+			job := db.MigrationJob{SourceClusterID: uuid.New(), TargetClusterID: uuid.New(), SourceNode: credTestNode,
+				Vmid: tt.vmid, VmType: tt.vmType, MigrationType: TypeCrossCluster, NetworkMap: []byte(`{}`),
+				StorageMap: []byte(tt.storageMap), TargetVmid: 999}
+
+			if _, err := o.executeCrossCluster(context.Background(), srcClient, srcCluster, job,
+				&migrationContext{job: job}); err != nil {
+				t.Fatalf("executeCrossCluster: %v", err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			got := strings.Split(form.Get("target-storage"), ",")
+			slices.Sort(got)
+			if !slices.Equal(got, tt.want) || form.Get("target-bridge") != "vmbr0:vmbr0" || configReads != 1 {
+				t.Errorf("sent target-storage %q and target-bridge %q after %d config reads; want %q, vmbr0:vmbr0 and one",
+					got, form.Get("target-bridge"), configReads, tt.want)
+			}
+		})
 	}
 }
 

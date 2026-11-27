@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -1017,15 +1018,25 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 	_ = json.Unmarshal(job.StorageMap, &storageMap)
 	_ = json.Unmarshal(job.NetworkMap, &networkMap)
 
+	bridges, storages := guestBridgesAndStorages(ctx, srcClient, job.SourceNode, int(job.Vmid), job.VmType)
+
 	// Auto-detect bridge mapping from VM config when none provided.
 	// Proxmox requires target-bridge even for same-name bridges.
-	if len(networkMap) == 0 {
-		bridges := detectBridges(ctx, srcClient, job.SourceNode, int(job.Vmid), job.VmType)
-		if len(bridges) > 0 {
-			networkMap = make(NetworkMapping, len(bridges))
-			for _, b := range bridges {
-				networkMap[b] = b // map each bridge to itself on the target
+	if len(networkMap) == 0 && len(bridges) > 0 {
+		networkMap = make(NetworkMapping, len(bridges))
+		for _, b := range bridges {
+			networkMap[b] = b // map each bridge to itself on the target
+		}
+	}
+	// Proxmox requires target-storage as well and refuses the identity map
+	// ("1"), so a storage the map lacks is sent as itself, as Proxmox maps an
+	// unlisted one (pve-common map_id).
+	for _, s := range storages {
+		if _, mapped := storageMap[s]; !mapped {
+			if storageMap == nil {
+				storageMap = StorageMapping{}
 			}
+			storageMap[s] = s
 		}
 	}
 
@@ -1729,9 +1740,20 @@ func findFreeVMID(ctx context.Context, client *proxmox.Client, preferred int) in
 	return 0
 }
 
-// detectBridges extracts bridge names from a VM/CT config's net* properties.
-// Values look like "virtio=AA:BB:CC:DD:EE:FF,bridge=vmbr0,firewall=1".
-func detectBridges(ctx context.Context, client *proxmox.Client, node string, vmid int, vmType string) []string {
+// remoteMappedVolumeKeys are the config keys whose volumes a remote migration
+// moves through its storage map: a container's rootfs, mpN and unusedN
+// (LXC/Migrate.pm), a VM's drives, efidisk0, tpmstate0 and unusedN
+// (QemuMigrate.pm scan_local_volumes).
+var remoteMappedVolumeKeys = map[string]*regexp.Regexp{
+	VMTypeLXC:  regexp.MustCompile(`^(rootfs|mp\d+|unused\d+)$`),
+	VMTypeQEMU: regexp.MustCompile(`^((ide|sata|scsi|virtio)\d+|efidisk0|tpmstate0|unused\d+)$`),
+}
+
+// guestBridgesAndStorages reads the guest's config once, for what a remote
+// migration maps: the bridges its NICs are on and the storages its volumes are
+// on, each once. Nothing else of the config is kept: a container's carries its
+// environment. A config that cannot be read names neither.
+func guestBridgesAndStorages(ctx context.Context, client *proxmox.Client, node string, vmid int, vmType string) (bridges, storages []string) {
 	var cfg map[string]interface{}
 	var err error
 
@@ -1741,12 +1763,30 @@ func detectBridges(ctx context.Context, client *proxmox.Client, node string, vmi
 	case VMTypeLXC:
 		cfg, err = client.GetCTConfig(ctx, node, vmid)
 	default:
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 
+	seen := make(map[string]bool)
+	volumeKey := remoteMappedVolumeKeys[vmType]
+	for key, val := range cfg {
+		s, ok := val.(string)
+		if !ok || !volumeKey.MatchString(key) {
+			continue
+		}
+		if storage := proxmox.VolumeStorage(s); storage != "" && !seen[storage] {
+			seen[storage] = true
+			storages = append(storages, storage)
+		}
+	}
+	return detectBridges(cfg), storages
+}
+
+// detectBridges extracts bridge names from a VM/CT config's net* properties.
+// Values look like "virtio=AA:BB:CC:DD:EE:FF,bridge=vmbr0,firewall=1".
+func detectBridges(cfg map[string]interface{}) []string {
 	seen := make(map[string]bool)
 	var bridges []string
 	for key, val := range cfg {
