@@ -61,6 +61,15 @@ export function pveBoolean(value: string): boolean {
   return /^(1|on|yes|true)$/i.test(value);
 }
 
+/**
+ * Proxmox's refusal of a write whose digest is not the config's: "checksum
+ * mismatch (file change by other user?)" ($update_vm_api,
+ * src/PVE/API2/Qemu.pm). The config changed since the tab read it.
+ */
+export function isStaleDigest(message: string): boolean {
+  return /checksum mismatch/i.test(message);
+}
+
 // ---------------------------------------------------------------------------
 // netN
 // ---------------------------------------------------------------------------

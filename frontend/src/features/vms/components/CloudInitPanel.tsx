@@ -3,15 +3,25 @@ import { Disc, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { EmptyState } from "@/components/EmptyState";
 import {
   SettingRow,
   SettingsFooter,
   SettingsSection,
 } from "@/components/page/Settings";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
 import { useVMConfig, useSetVMConfig } from "../api/vm-queries";
+import { isStaleDigest, pveBoolean } from "../lib/vm-config-parsers";
+import type { VMConfig } from "../types/vm";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
+import {
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  PVE_FEATURES,
+} from "@/lib/pve-version";
 import { useTranslation } from "react-i18next";
 
 interface CloudInitPanelProps {
@@ -19,89 +29,168 @@ interface CloudInitPanelProps {
   vmId: string;
 }
 
+/** A config value as text, "" when the key is not set. */
+function stored(config: VMConfig, key: string): string {
+  const value = config[key];
+  return typeof value === "string" || typeof value === "number"
+    ? String(value)
+    : "";
+}
+
+/** The VM's NICs in order: Proxmox's tab has an IP Config line for each. */
+function nicKeys(config: VMConfig): string[] {
+  return Object.keys(config)
+    .filter((key) => /^net\d+$/.test(key))
+    .sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
+}
+
+/** The stored keys as the tab shows them: decoded, or as stored if they do not decode. */
+function decodedKeys(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+/** ciupgrade, whose default is on ($confdesc_cloudinit, src/PVE/QemuServer.pm). */
+function upgradesPackages(config: VMConfig): boolean {
+  const value = stored(config, "ciupgrade");
+  return value === "" || pveBoolean(value);
+}
+
+/** What the tab edits, drawn from the read it opened with. */
+interface CloudInitDraft {
+  ciuser: string;
+  /** A new password; empty keeps the stored one. */
+  cipassword: string;
+  removePassword: boolean;
+  searchdomain: string;
+  nameserver: string;
+  /** Decoded, one key per line. */
+  sshkeys: string;
+  /** By NIC key: net1's is ipconfig1. */
+  ipconfig: Record<string, string>;
+  ciupgrade: boolean;
+}
+
+function draftOf(config: VMConfig): CloudInitDraft {
+  return {
+    ciuser: stored(config, "ciuser"),
+    cipassword: "",
+    removePassword: false,
+    searchdomain: stored(config, "searchdomain"),
+    nameserver: stored(config, "nameserver"),
+    sshkeys: decodedKeys(stored(config, "sshkeys")),
+    ipconfig: Object.fromEntries(
+      nicKeys(config).map((nic) => [
+        nic,
+        stored(config, `ipconfig${nic.slice(3)}`),
+      ]),
+    ),
+    ciupgrade: upgradesPackages(config),
+  };
+}
+
+/**
+ * What Save sends, as Proxmox's Cloud-Init editors do: the keys that moved,
+ * an emptied one in delete (deleteEmpty), and the digest of the read the tab
+ * opened with. Nothing when nothing moved.
+ */
+function cloudInitFields(
+  config: VMConfig,
+  draft: CloudInitDraft,
+  offersUpgrade: boolean,
+): Record<string, string> {
+  const fields: Record<string, string> = {};
+  const deletes: string[] = [];
+  const text = (key: string, value: string, sent = value) => {
+    if (value === stored(config, key)) return;
+    if (sent === "") deletes.push(key);
+    else fields[key] = sent;
+  };
+  text("ciuser", draft.ciuser);
+  text("searchdomain", draft.searchdomain);
+  // Joined as lxc/DNS.js joins them: cloud-init splits the list on spaces only.
+  text(
+    "nameserver",
+    draft.nameserver,
+    draft.nameserver
+      .split(/[ ,;]+/)
+      .filter((s) => s !== "")
+      .join(" "),
+  );
+  for (const nic of nicKeys(config)) {
+    text(`ipconfig${nic.slice(3)}`, draft.ipconfig[nic] ?? "");
+  }
+  if (draft.cipassword !== "") fields["cipassword"] = draft.cipassword;
+  else if (draft.removePassword) deletes.push("cipassword");
+  // Proxmox takes the keys urlencoded, as its own GUI sends them.
+  if (draft.sshkeys !== decodedKeys(stored(config, "sshkeys"))) {
+    if (draft.sshkeys === "") deletes.push("sshkeys");
+    else fields["sshkeys"] = encodeURIComponent(draft.sshkeys);
+  }
+  // Off is written; on again is the default, so it is deleted.
+  if (offersUpgrade && draft.ciupgrade !== upgradesPackages(config)) {
+    if (draft.ciupgrade) deletes.push("ciupgrade");
+    else fields["ciupgrade"] = "0";
+  }
+  if (deletes.length > 0) fields["delete"] = deletes.join(",");
+  const digest = stored(config, "digest");
+  if (Object.keys(fields).length > 0 && digest) fields["digest"] = digest;
+  return fields;
+}
+
 export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
   const { t } = useTranslation("vms");
-  const { data: config, isLoading } = useVMConfig(clusterId, vmId);
+  const query = useVMConfig(clusterId, vmId);
+  // The config is cached for minutes, so the tab reads it again as it opens:
+  // that read is the one it shows and whose digest its Save sends.
+  const { refetch } = query;
+  useEffect(() => {
+    if (clusterId && vmId) void refetch({ cancelRefetch: false });
+  }, [refetch, clusterId, vmId]);
+  const { opened, generation, reload } = usePinnedRead(query);
   const setConfigMutation = useSetVMConfig();
   const settle = useSaveOutcome();
   // The config route takes manage:vm; without it the fields only show.
   const readOnly = !usePermissions().hasPermission("manage", "vm");
+  // A token may set ciupgrade from qemu-server 8.0.7, first released in 8.1.
+  const { data: cluster } = useCluster(clusterId);
+  const release = cluster?.pve_version ?? "";
+  const offersUpgrade =
+    !isPVEVersionKnown(release) ||
+    isPVEAtLeast(release, PVE_FEATURES.CLOUDINIT_UPGRADE);
 
-  const [ciuser, setCiuser] = useState("");
-  const [cipassword, setCipassword] = useState("");
-  const [ipconfig0, setIpconfig0] = useState("");
-  const [nameserver, setNameserver] = useState("");
-  const [searchdomain, setSearchdomain] = useState("");
-  const [sshkeys, setSshkeys] = useState("");
-  // The stored value, when it did not decode and is shown as stored.
-  const [undecodable, setUndecodable] = useState<string | null>(null);
-
-  // Detect cloud-init drive
-  const hasCloudInit = config
-    ? Object.entries(config).some(
-        ([key, val]) =>
-          typeof val === "string" &&
-          val.includes("cloudinit") &&
-          /^(ide|scsi|sata|virtio)\d+$/.test(key),
-      )
-    : false;
-
-  // Populate fields from config
-  useEffect(() => {
-    if (!config) return;
-    setCiuser(typeof config["ciuser"] === "string" ? config["ciuser"] : "");
-    setIpconfig0(
-      typeof config["ipconfig0"] === "string" ? config["ipconfig0"] : "",
-    );
-    setNameserver(
-      typeof config["nameserver"] === "string" ? config["nameserver"] : "",
-    );
-    setSearchdomain(
-      typeof config["searchdomain"] === "string" ? config["searchdomain"] : "",
-    );
-    setUndecodable(null);
-    if (typeof config["sshkeys"] === "string") {
-      try {
-        setSshkeys(decodeURIComponent(config["sshkeys"]));
-      } catch {
-        setSshkeys(config["sshkeys"]);
-        setUndecodable(config["sshkeys"]);
-      }
-    } else {
-      setSshkeys("");
+  if (opened === null) {
+    if (query.isError && !query.isFetching) {
+      return (
+        <EmptyState
+          icon={Disc}
+          title={t("cloudInitPanel.readFailed")}
+          description={query.error.message}
+          action={
+            <Button
+              variant="outline"
+              onClick={() => {
+                void refetch();
+              }}
+            >
+              {t("common:refresh")}
+            </Button>
+          }
+        />
+      );
     }
-    // Don't set password from config — Proxmox returns a hash, not the actual password.
-    setCipassword("");
-  }, [config]);
-
-  function handleSave() {
-    const fields: Record<string, string> = {};
-    if (ciuser) fields["ciuser"] = ciuser;
-    if (cipassword) fields["cipassword"] = cipassword;
-    if (ipconfig0) fields["ipconfig0"] = ipconfig0;
-    if (nameserver) fields["nameserver"] = nameserver;
-    if (searchdomain) fields["searchdomain"] = searchdomain;
-    // Proxmox takes the keys urlencoded; an emptied field removes them.
-    // Unedited, an undecodable stored value goes back as stored: encoding it
-    // again would double-escape it.
-    if (sshkeys)
-      fields["sshkeys"] =
-        sshkeys === undecodable ? sshkeys : encodeURIComponent(sshkeys);
-    else if (typeof config?.["sshkeys"] === "string")
-      fields["delete"] = "sshkeys";
-
-    if (Object.keys(fields).length === 0) return;
-
-    settle(setConfigMutation.mutateAsync({ clusterId, vmId, fields }), {
-      action: t("cloudInitPanel.savingTheCloudInitSettings"),
-      onError: () => undefined, // shown below from the mutation's state
-    });
-  }
-
-  if (isLoading) {
     return <Skeleton className="h-72 w-full max-w-3xl" />;
   }
 
+  const hasCloudInit = Object.entries(opened).some(
+    ([key, val]) =>
+      typeof val === "string" &&
+      val.includes("cloudinit") &&
+      /^(ide|scsi|sata|virtio)\d+$/.test(key),
+  );
   if (!hasCloudInit) {
     return (
       <EmptyState
@@ -111,6 +200,61 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
       />
     );
   }
+
+  return (
+    <CloudInitForm
+      key={generation}
+      config={opened}
+      readOnly={readOnly}
+      offersUpgrade={offersUpgrade}
+      saving={setConfigMutation.isPending}
+      error={setConfigMutation.isError ? setConfigMutation.error.message : ""}
+      saved={setConfigMutation.isSuccess}
+      onReload={() => {
+        setConfigMutation.reset();
+        void reload();
+      }}
+      onSave={(fields) => {
+        settle(setConfigMutation.mutateAsync({ clusterId, vmId, fields }), {
+          action: t("cloudInitPanel.savingTheCloudInitSettings"),
+          // On to the config as saved, whose digest the next Save sends.
+          onSuccess: () => {
+            void reload();
+          },
+          onError: () => undefined, // shown in the form from the mutation's state
+        });
+      }}
+    />
+  );
+}
+
+/** The fields, keyed by the read they start from: a reload starts them over. */
+function CloudInitForm({
+  config,
+  readOnly,
+  offersUpgrade,
+  saving,
+  error,
+  saved,
+  onReload,
+  onSave,
+}: {
+  config: VMConfig;
+  readOnly: boolean;
+  offersUpgrade: boolean;
+  saving: boolean;
+  /** The last Save's failure, "" for none. */
+  error: string;
+  saved: boolean;
+  onReload: () => void;
+  onSave: (fields: Record<string, string>) => void;
+}) {
+  const { t } = useTranslation("vms");
+  const [draft, setDraft] = useState(() => draftOf(config));
+  const set = (change: Partial<CloudInitDraft>) => {
+    setDraft((d) => ({ ...d, ...change }));
+  };
+  const passwordSet = stored(config, "cipassword") !== "";
 
   return (
     <SettingsSection
@@ -126,73 +270,78 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
         <Input
           id="ci-user"
           disabled={readOnly}
-          value={ciuser}
+          value={draft.ciuser}
           onChange={(e) => {
-            setCiuser(e.target.value);
+            set({ ciuser: e.target.value });
           }}
-          placeholder="root"
+          placeholder={t("cloudInitPanel.userDefault")}
         />
       </SettingRow>
       <SettingRow
         label={t("cloudInitPanel.password")}
-        description={t("cloudInitPanel.proxmoxStoresOnlyAHash")}
+        description={
+          draft.removePassword
+            ? t("cloudInitPanel.passwordRemovedOnSave")
+            : t("cloudInitPanel.proxmoxStoresOnlyAHash")
+        }
         htmlFor="ci-password"
       >
         <Input
           id="ci-password"
-          disabled={readOnly}
+          disabled={readOnly || draft.removePassword}
           type="password"
-          value={cipassword}
+          value={draft.cipassword}
           onChange={(e) => {
-            setCipassword(e.target.value);
+            set({ cipassword: e.target.value });
           }}
-          placeholder={t("cloudInitPanel.leaveBlankToKeepCurrent")}
+          placeholder={
+            passwordSet
+              ? t("cloudInitPanel.leaveBlankToKeepCurrent")
+              : t("cloudInitPanel.passwordNone")
+          }
         />
+        {passwordSet && !readOnly && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              set({ removePassword: !draft.removePassword, cipassword: "" });
+            }}
+          >
+            {draft.removePassword
+              ? t("cloudInitPanel.undo")
+              : t("cloudInitPanel.removePassword")}
+          </Button>
+        )}
       </SettingRow>
       <SettingRow
-        label={t("cloudInitPanel.ipConfigIpconfig0")}
-        description={t("cloudInitPanel.theFirstInterfaceSAddress")}
-        htmlFor="ci-ipconfig"
-      >
-        <Input
-          id="ci-ipconfig"
-          disabled={readOnly}
-          value={ipconfig0}
-          onChange={(e) => {
-            setIpconfig0(e.target.value);
-          }}
-          placeholder={t("cloudInitPanel.ipDhcpOrIp192")}
-          className="font-mono"
-        />
-      </SettingRow>
-      <SettingRow
-        label={t("cloudInitPanel.dnsServer")}
-        description={t("cloudInitPanel.emptyUsesTheHostS")}
-        htmlFor="ci-nameserver"
-      >
-        <Input
-          id="ci-nameserver"
-          disabled={readOnly}
-          value={nameserver}
-          onChange={(e) => {
-            setNameserver(e.target.value);
-          }}
-          placeholder="8.8.8.8"
-        />
-      </SettingRow>
-      <SettingRow
-        label={t("cloudInitPanel.searchDomain")}
+        label={t("cloudInitPanel.dnsDomain")}
         description={t("cloudInitPanel.emptyUsesTheHostS")}
         htmlFor="ci-searchdomain"
       >
         <Input
           id="ci-searchdomain"
           disabled={readOnly}
-          value={searchdomain}
+          value={draft.searchdomain}
           onChange={(e) => {
-            setSearchdomain(e.target.value);
+            set({ searchdomain: e.target.value });
           }}
-          placeholder="example.com"
+          placeholder={t("cloudInitPanel.useHostSettings")}
+        />
+      </SettingRow>
+      <SettingRow
+        label={t("cloudInitPanel.dnsServers")}
+        description={t("cloudInitPanel.emptyUsesTheHostS")}
+        htmlFor="ci-nameserver"
+      >
+        <Input
+          id="ci-nameserver"
+          disabled={readOnly}
+          value={draft.nameserver}
+          onChange={(e) => {
+            set({ nameserver: e.target.value });
+          }}
+          placeholder={t("cloudInitPanel.useHostSettings")}
         />
       </SettingRow>
       <SettingRow
@@ -204,37 +353,86 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
         <textarea
           id="ci-sshkeys"
           disabled={readOnly}
-          value={sshkeys}
+          value={draft.sshkeys}
           onChange={(e) => {
-            setSshkeys(e.target.value);
+            set({ sshkeys: e.target.value });
           }}
           placeholder="ssh-rsa AAAA... user@host"
           rows={4}
           className="flex w-full rounded-md border border-input bg-transparent px-3 py-2 font-mono text-[12.5px] placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
         />
       </SettingRow>
+      {offersUpgrade && (
+        <SettingRow
+          label={t("cloudInitPanel.upgradePackages")}
+          description={t("cloudInitPanel.upgradePackagesHint")}
+          htmlFor="ci-upgrade"
+        >
+          <Switch
+            id="ci-upgrade"
+            disabled={readOnly}
+            checked={draft.ciupgrade}
+            onCheckedChange={(on) => {
+              set({ ciupgrade: on });
+            }}
+          />
+        </SettingRow>
+      )}
+      {nicKeys(config).map((nic) => (
+        <SettingRow
+          key={nic}
+          label={t("cloudInitPanel.ipConfigNet", { net: nic })}
+          description={t("cloudInitPanel.theInterfaceSAddress")}
+          htmlFor={`ci-ipconfig-${nic}`}
+        >
+          <Input
+            id={`ci-ipconfig-${nic}`}
+            disabled={readOnly}
+            value={draft.ipconfig[nic] ?? ""}
+            onChange={(e) => {
+              set({ ipconfig: { ...draft.ipconfig, [nic]: e.target.value } });
+            }}
+            placeholder={t("cloudInitPanel.ipDhcpOrIp192")}
+            className="font-mono"
+          />
+        </SettingRow>
+      ))}
 
       {!readOnly && (
         <SettingsFooter>
-          {setConfigMutation.isError && (
+          {error !== "" && (
             <p className="mr-auto text-sm text-destructive">
-              {setConfigMutation.error.message}
+              {error}
+              {isStaleDigest(error) && (
+                <>
+                  {` ${t("cloudInitPanel.reloadAndSaveAgain")} `}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="ml-1 h-7 px-2"
+                    onClick={onReload}
+                  >
+                    {t("cloudInitPanel.reload")}
+                  </Button>
+                </>
+              )}
             </p>
           )}
-          {setConfigMutation.isSuccess && (
+          {saved && (
             <p className="mr-auto text-sm text-muted-foreground">
               {t("cloudInitPanel.cloudInitConfigurationSaved")}
             </p>
           )}
           <Button
             className="gap-2"
-            onClick={handleSave}
-            disabled={setConfigMutation.isPending}
+            onClick={() => {
+              const fields = cloudInitFields(config, draft, offersUpgrade);
+              if (Object.keys(fields).length > 0) onSave(fields);
+            }}
+            disabled={saving}
           >
             <Save className="h-4 w-4" />
-            {setConfigMutation.isPending
-              ? t("cloudInitPanel.saving")
-              : t("cloudInitPanel.save")}
+            {saving ? t("cloudInitPanel.saving") : t("cloudInitPanel.save")}
           </Button>
         </SettingsFooter>
       )}

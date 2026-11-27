@@ -176,6 +176,7 @@ import {
   parseSMBIOS,
   buildSMBIOS,
   SMBIOS_TEXT_FIELDS,
+  isStaleDigest,
 } from "../lib/vm-config-parsers";
 import {
   changesAmong,
@@ -386,15 +387,6 @@ function num(val: unknown): number {
 
 function bool01(val: unknown): boolean {
   return Number(val) === 1;
-}
-
-/**
- * Proxmox's refusal of a write whose digest is not the config's: "checksum
- * mismatch (file change by other user?)" ($update_vm_api,
- * src/PVE/API2/Qemu.pm). The config changed since the panel read it.
- */
-function isStaleDigest(message: string): boolean {
-  return /checksum mismatch/i.test(message);
 }
 
 /**
