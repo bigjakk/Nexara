@@ -61,7 +61,12 @@ describe.each([
   >([
     [
       "Download from URL",
-      <URLDownloadDialog key="url" {...store} supportedContent="iso" />,
+      <URLDownloadDialog
+        key="url"
+        {...store}
+        supportedContent="iso"
+        nodeName="pve-01"
+      />,
       async (user) => {
         await user.type(screen.getByLabelText("Filename"), "installer.iso");
         await user.type(
@@ -177,4 +182,40 @@ it("Upload sends the hash algorithm and checksum it was given", async () => {
       }),
     ]);
   });
+});
+
+// Proxmox's Query URL (window/DownloadUrlToStorage.js) fills the file name the
+// storage's node finds, an ISO's compression suffix becoming its
+// decompression; a CT template is never decompressed (Status.pm download_url).
+it("Download from URL's Query URL fills the name, and a template has no decompression", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({
+    filename: "linux01.iso.zst",
+    size: 2048,
+    mimetype: "application/zstd",
+  });
+  const user = userEvent.setup();
+  renderWithProviders(
+    <URLDownloadDialog
+      {...store}
+      supportedContent="iso,vztmpl"
+      nodeName="pve-01"
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Download from URL" }));
+  const form = within(screen.getByRole("dialog"));
+  await user.type(
+    form.getByLabelText("URL"),
+    "https://example.com/linux01.iso.zst",
+  );
+  await user.click(form.getByRole("button", { name: "Query URL" }));
+
+  await waitFor(() => {
+    expect(form.getByLabelText("Filename")).toHaveValue("linux01.iso");
+  });
+  expect(vi.mocked(apiClient.get).mock.calls[0]?.[0]).toContain("node=pve-01");
+  expect(form.getByText(/MIME type: application\/zstd/)).toBeVisible();
+  await user.click(form.getByRole("button", { name: "Show advanced options" }));
+  expect(form.getByLabelText("Decompression")).toHaveTextContent("zstd");
+  await user.click(form.getByRole("button", { name: "CT template" }));
+  expect(form.queryByLabelText("Decompression")).toBeNull();
 });

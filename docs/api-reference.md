@@ -1373,7 +1373,7 @@ row: QEMU rows require `view:vm` on the row's cluster, LXC rows
 | POST | `/clusters/:id/storage/:sid/upload` | Upload a file, as multipart/form-data with the fields in the order `content`, `filesize`, `checksum-algorithm`, `checksum`, `file`. `checksum-algorithm` (`md5`, `sha1`, `sha224`, `sha256`, `sha384`, `sha512`) and `checksum` go together or not at all (else 400); Proxmox's task then checks the file and fails on a mismatch |
 | DELETE | `/clusters/:id/storage/:sid/content/*` | Delete content. A disk image whose guest still exists is refused with 409 (as Proxmox's own GUI does), unless the store is local and that guest lives on another node; a failed guest lookup answers 503 |
 | POST | `/clusters/:id/storage/:sid/oci-pull` | Pull an OCI image as a container template |
-| POST | `/clusters/:id/storage/:sid/download-url` | Download a file from a URL to storage |
+| POST | `/clusters/:id/storage/:sid/download-url` | Download a file from a URL to storage, on the node the storage row names. `checksum_algorithm` takes `md5`, `sha1`, `sha224`, `sha256`, `sha384` or `sha512`; Proxmox decompresses (`decompression_algorithm`) an ISO only |
 | POST | `/clusters/:id/storage/:sid/appliances` | Download a turnkey appliance |
 | GET | `/clusters/:id/appliances` | List available appliance templates |
 | GET | `/clusters/:id/scan/iscsi` | Discover iSCSI targets on a portal — `?portal=<host[:port]>`; each item is `{ "target", "portal" }`. **Requires `manage:storage`** (node-side network probe) |
@@ -1395,7 +1395,7 @@ Import VMs from ESXi/vCenter sources or OVA/OVF appliances. Reads require `view:
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/clusters/:id/import-metadata` | Parse guest metadata (CPU, memory, disks, OS) from an importable source |
-| GET | `/clusters/:id/query-url-metadata` | Probe a download URL for filename/size — **requires `manage:storage`** (node-side network primitive) |
+| GET | `/clusters/:id/query-url-metadata` | Probe a download URL for filename, size and MIME type from `node` (empty or omitted: the first online node) — **requires `manage:storage`** (node-side network primitive). `verify-certificates=0` queries a host whose certificate Proxmox does not trust; omitted, Proxmox verifies |
 | GET | `/clusters/:id/vm-import-sources` | List registered import sources |
 | GET | `/clusters/:id/vm-import-sources/content` | List importable content across sources |
 | POST | `/clusters/:id/vm-import-sources/esxi` | Register an ESXi/vCenter source |

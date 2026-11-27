@@ -23,8 +23,8 @@ import { UsageBar } from "@/components/UsageBar";
 import { formatBytes } from "@/lib/format";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
 import {
-  UPLOAD_CHECKSUM_ALGORITHMS,
-  type UploadChecksumAlgorithm,
+  CHECKSUM_ALGORITHMS,
+  type ChecksumAlgorithm,
   useUploadFile,
 } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -49,7 +49,7 @@ export function UploadDialog({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   // Proxmox's Hash algorithm and Checksum: None sends neither.
   const [checksumAlgorithm, setChecksumAlgorithm] = useState<
-    UploadChecksumAlgorithm | ""
+    ChecksumAlgorithm | ""
   >("");
   const [checksum, setChecksum] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
@@ -217,7 +217,7 @@ export function UploadDialog({
                 value={checksumAlgorithm || "none"}
                 onValueChange={(v) => {
                   setChecksumAlgorithm(
-                    v === "none" ? "" : (v as UploadChecksumAlgorithm),
+                    v === "none" ? "" : (v as ChecksumAlgorithm),
                   );
                   if (v === "none") setChecksum("");
                 }}
@@ -228,7 +228,7 @@ export function UploadDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>
-                  {UPLOAD_CHECKSUM_ALGORITHMS.map((a) => (
+                  {CHECKSUM_ALGORITHMS.map((a) => (
                     <SelectItem key={a.value} value={a.value}>
                       {a.label}
                     </SelectItem>

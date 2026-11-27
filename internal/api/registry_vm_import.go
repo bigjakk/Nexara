@@ -148,6 +148,10 @@ func registerVMImportEndpoints(reg *Registry, h *handlers.VMImportHandler) {
 				Typetext:    "<name>",
 				Description: "Node to probe from. Empty or omitted picks the first online node in the cluster.",
 			},
+			// Proxmox's own spelling and default (pve-manager API2/Nodes.pm
+			// query_url_metadata); sent only when the caller chose.
+			"verify-certificates": optTristateBool("Verify the TLS certificate of the URL's host. Omitted " +
+				"leaves Proxmox's default, which verifies; 0 queries a host whose certificate Proxmox does not trust."),
 		}),
 		Handler: h.QueryURLMetadata,
 	})

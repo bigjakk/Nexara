@@ -22,7 +22,13 @@ import {
 } from "@/components/ui/select";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
 import { deriveFilenameFromURL } from "@/lib/derive-filename";
-import { useDownloadURL } from "../api/storage-queries";
+import { formatBytes } from "@/lib/format";
+import { useQueryURLMetadata } from "@/features/vms/api/import-queries";
+import {
+  CHECKSUM_ALGORITHMS,
+  type ChecksumAlgorithm,
+  useDownloadURL,
+} from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useTranslation } from "react-i18next";
 
@@ -30,7 +36,11 @@ interface URLDownloadDialogProps {
   clusterId: string;
   storageId: string;
   supportedContent: string;
+  /** The storage row's node, which Query URL asks and the download runs on. */
+  nodeName: string;
 }
+
+type Decompression = "" | "gz" | "lzo" | "zst" | "bz2";
 
 type ContentType = "iso" | "vztmpl" | "import";
 
@@ -38,6 +48,7 @@ export function URLDownloadDialog({
   clusterId,
   storageId,
   supportedContent,
+  nodeName,
 }: URLDownloadDialogProps) {
   const { t } = useTranslation("storage");
   const supportsIso = supportedContent.includes("iso");
@@ -56,13 +67,17 @@ export function URLDownloadDialog({
   const [filename, setFilename] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [checksum, setChecksum] = useState("");
-  const [checksumAlgorithm, setChecksumAlgorithm] = useState<
-    "sha256" | "sha512" | "sha1" | "md5"
-  >("sha256");
-  const [decompression, setDecompression] = useState<
-    "" | "gz" | "lzo" | "zst" | "bz2"
-  >("");
+  const [checksumAlgorithm, setChecksumAlgorithm] =
+    useState<ChecksumAlgorithm>("sha256");
+  const [decompression, setDecompression] = useState<Decompression>("");
   const [verifyCerts, setVerifyCerts] = useState(true);
+  // What Query URL found, and for which URL and certificate setting: Query is
+  // offered again once either changes, as in Proxmox's dialog.
+  const [meta, setMeta] = useState<{ size: string; mimetype: string } | null>(
+    null,
+  );
+  const [queriedFor, setQueriedFor] = useState<string | null>(null);
+  const queryMutation = useQueryURLMetadata();
   const [taskUpid, setTaskUpid] = useState<string | null>(null);
   const [failedUpid, setFailedUpid] = useState<string | null>(null);
   const downloadMutation = useDownloadURL();
@@ -81,6 +96,42 @@ export function URLDownloadDialog({
     !filenameTrimmed.includes("/") &&
     !filenameTrimmed.includes("\\") &&
     !filenameTrimmed.includes("..");
+
+  const queryKey = `${urlTrimmed}\n${String(verifyCerts)}`;
+
+  // Proxmox's Query URL (window/DownloadUrlToStorage.js): the file name, size
+  // and MIME type the node finds; an ISO's compression suffix becomes its
+  // decompression.
+  function handleQuery() {
+    if (!urlValid || !nodeName) return;
+    setMeta(null);
+    queryMutation.mutate(
+      {
+        clusterId,
+        node: nodeName,
+        url: urlTrimmed,
+        verifyCertificates: verifyCerts,
+      },
+      {
+        onSuccess: (data) => {
+          setQueriedFor(queryKey);
+          let name = data.filename ?? "";
+          let compression: Decompression = "";
+          const suffix = /^(.+)\.(gz|lzo|zst|bz2)$/i.exec(name);
+          if (content === "iso" && suffix?.[1] && suffix[2]) {
+            name = suffix[1];
+            compression = suffix[2].toLowerCase() as Decompression;
+          }
+          if (name) setFilename(name);
+          setDecompression(compression);
+          setMeta({
+            size: data.size ? formatBytes(data.size) : "Unknown",
+            mimetype: data.mimetype ?? "Unknown",
+          });
+        },
+      },
+    );
+  }
 
   function handleUrlBlur() {
     if (!filename && urlValid) {
@@ -105,7 +156,9 @@ export function URLDownloadDialog({
             checksum: checksum.trim(),
             checksum_algorithm: checksumAlgorithm,
           }),
-          ...(decompression && { decompression_algorithm: decompression }),
+          // Proxmox decompresses an ISO only (Status.pm download_url).
+          ...(content === "iso" &&
+            decompression && { decompression_algorithm: decompression }),
           ...(!verifyCerts && { verify_certificates: false }),
         },
       }),
@@ -128,6 +181,9 @@ export function URLDownloadDialog({
     setChecksumAlgorithm("sha256");
     setDecompression("");
     setVerifyCerts(true);
+    setMeta(null);
+    setQueriedFor(null);
+    queryMutation.reset();
     setShowAdvanced(false);
     setTaskUpid(null);
     setFailedUpid(null);
@@ -206,18 +262,35 @@ export function URLDownloadDialog({
 
           <div className="space-y-2">
             <Label htmlFor="url-input">URL</Label>
-            <Input
-              id="url-input"
-              placeholder="https://example.com/file.iso"
-              value={url}
-              onChange={(e) => {
-                setUrl(e.target.value);
-              }}
-              onBlur={handleUrlBlur}
-              disabled={isBusy}
-              autoComplete="off"
-              spellCheck={false}
-            />
+            <div className="flex gap-2">
+              <Input
+                id="url-input"
+                placeholder="https://example.com/file.iso"
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setMeta(null);
+                }}
+                onBlur={handleUrlBlur}
+                disabled={isBusy}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleQuery}
+                disabled={
+                  !urlValid ||
+                  !nodeName ||
+                  isBusy ||
+                  queryMutation.isPending ||
+                  queriedFor === queryKey
+                }
+              >
+                Query URL
+              </Button>
+            </div>
             {url !== "" && !urlValid && (
               <p className="text-xs text-destructive">
                 Must be an http(s) URL up to 2048 characters.
@@ -242,6 +315,11 @@ export function URLDownloadDialog({
               <p className="text-xs text-destructive">
                 Filename must be ≤255 chars; no <code>/</code>, <code>\</code>,
                 or <code>..</code>.
+              </p>
+            )}
+            {meta && (
+              <p className="text-xs text-muted-foreground">
+                File size: {meta.size} · MIME type: {meta.mimetype}
               </p>
             )}
           </div>
@@ -287,43 +365,47 @@ export function URLDownloadDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="sha256">SHA-256</SelectItem>
-                      <SelectItem value="sha512">SHA-512</SelectItem>
-                      <SelectItem value="sha1">SHA-1</SelectItem>
-                      <SelectItem value="md5">MD5</SelectItem>
+                      {CHECKSUM_ALGORITHMS.map((a) => (
+                        <SelectItem key={a.value} value={a.value}>
+                          {a.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>
               </div>
-              <div className="space-y-1">
-                <Label>Decompression</Label>
-                <Select
-                  value={decompression || "none"}
-                  onValueChange={(v) => {
-                    setDecompression(
-                      v === "none" ? "" : (v as typeof decompression),
-                    );
-                  }}
-                  disabled={isBusy}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    <SelectItem value="gz">gzip</SelectItem>
-                    <SelectItem value="zst">zstd</SelectItem>
-                    <SelectItem value="bz2">bzip2</SelectItem>
-                    <SelectItem value="lzo">lzo</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {content === "iso" && (
+                <div className="space-y-1">
+                  <Label htmlFor="url-decompression">Decompression</Label>
+                  <Select
+                    value={decompression || "none"}
+                    onValueChange={(v) => {
+                      setDecompression(
+                        v === "none" ? "" : (v as Decompression),
+                      );
+                    }}
+                    disabled={isBusy}
+                  >
+                    <SelectTrigger id="url-decompression">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      <SelectItem value="gz">gzip</SelectItem>
+                      <SelectItem value="zst">zstd</SelectItem>
+                      <SelectItem value="bz2">bzip2</SelectItem>
+                      <SelectItem value="lzo">lzo</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="verify-certs"
                   checked={verifyCerts}
                   onCheckedChange={(v) => {
                     setVerifyCerts(v === true);
+                    setMeta(null);
                   }}
                   disabled={isBusy}
                 />

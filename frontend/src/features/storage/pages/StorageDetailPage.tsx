@@ -100,6 +100,10 @@ export function StorageDetailPage() {
     if (!pool || pool.shared) return null;
     return nodesQuery.data?.find((n) => n.id === pool.node_id)?.name ?? null;
   }, [nodesQuery.data, pool]);
+  // The node this row of the store was read on, shared or not: the one a
+  // download into it runs on.
+  const rowNodeName =
+    nodesQuery.data?.find((n) => n.id === pool?.node_id)?.name ?? "";
 
   const contentTypes = useMemo(
     () =>
@@ -434,6 +438,7 @@ export function StorageDetailPage() {
                     clusterId={clusterId}
                     storageId={pool.id}
                     supportedContent={pool.content}
+                    nodeName={rowNodeName}
                   />
                 )}
                 {canManageStorage && hasVztmpl && (

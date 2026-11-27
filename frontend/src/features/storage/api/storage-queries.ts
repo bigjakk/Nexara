@@ -55,8 +55,11 @@ export function useStorageContent(clusterId: string, storageId: string) {
 
 // --- Upload file with progress ---
 
-/** Proxmox's upload checksum-algorithm enum (pve-storage Status.pm upload). */
-export const UPLOAD_CHECKSUM_ALGORITHMS = [
+/**
+ * Proxmox's checksum-algorithm enum, the same for an upload and a download
+ * from URL (pve-storage API2/Storage/Status.pm).
+ */
+export const CHECKSUM_ALGORITHMS = [
   { value: "md5", label: "MD5" },
   { value: "sha1", label: "SHA-1" },
   { value: "sha224", label: "SHA-224" },
@@ -65,8 +68,7 @@ export const UPLOAD_CHECKSUM_ALGORITHMS = [
   { value: "sha512", label: "SHA-512" },
 ] as const;
 
-export type UploadChecksumAlgorithm =
-  (typeof UPLOAD_CHECKSUM_ALGORITHMS)[number]["value"];
+export type ChecksumAlgorithm = (typeof CHECKSUM_ALGORITHMS)[number]["value"];
 
 interface UploadParams {
   clusterId: string;
@@ -74,7 +76,7 @@ interface UploadParams {
   content: "iso" | "vztmpl" | "import";
   file: File;
   /** Proxmox's task checks the file against it; both or neither. */
-  checksumAlgorithm?: UploadChecksumAlgorithm | undefined;
+  checksumAlgorithm?: ChecksumAlgorithm | undefined;
   checksum?: string | undefined;
   onProgress?: (percent: number) => void;
 }

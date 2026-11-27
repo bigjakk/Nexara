@@ -75,13 +75,19 @@ export function useQueryURLMetadata() {
       clusterId,
       node,
       url,
+      verifyCertificates,
     }: {
       clusterId: string;
       node: string;
       url: string;
+      /** Omitted, Proxmox verifies the host's certificate. */
+      verifyCertificates?: boolean;
     }) => {
       const params = new URLSearchParams({ url });
       if (node) params.set("node", node);
+      if (verifyCertificates !== undefined) {
+        params.set("verify-certificates", verifyCertificates ? "1" : "0");
+      }
       return apiClient.get<URLMetadataResponse>(
         apiPath`/api/v1/clusters/${clusterId}/query-url-metadata?${params}`,
       );

@@ -1051,8 +1051,10 @@ On a store's **Content** tab (`manage:storage` to add anything, `delete:storage`
   `.tar.zst`, `.tar.bz2`). Nexara streams it to Proxmox and sets no size limit of its own, so the
   limit that matters is a [reverse proxy's](installation.md#reverse-proxy). With a **Hash algorithm**
   and **Checksum**, Proxmox checks the file once it has arrived and fails the task on a mismatch
-- **Download from URL** — `http(s)`, with a filename, an optional checksum, decompression
-  and **Verify TLS certificates**. The node does the fetching
+- **Download from URL** — `http(s)`, with a filename, an optional checksum (MD5 or SHA-1 to SHA-512),
+  decompression for an ISO and **Verify TLS certificates**. The node does the fetching. **Query URL** asks
+  that node for the file's name, size and MIME type and fills the name in; an ISO named `.gz`, `.lzo`,
+  `.zst` or `.bz2` gets that decompression
 - **Pull OCI image** — a container image as a template: Proxmox VE 9.1 or later, with `skopeo` on
   the node. Proxmox calls this a technology preview
 - **Browse appliances** — Proxmox's own appliance list; reading it needs `view:storage`

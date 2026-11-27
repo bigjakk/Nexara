@@ -151,7 +151,7 @@ func (h *VMImportHandler) QueryURLMetadata(c fiber.Ctx, p *apischema.Params) err
 	if err != nil {
 		return err
 	}
-	meta, err := pxClient.QueryURLMetadata(c.Context(), nodeName, rawURL, nil)
+	meta, err := pxClient.QueryURLMetadata(c.Context(), nodeName, rawURL, optBoolPtr(p.OptBool("verify-certificates")))
 	if err != nil {
 		return mapProxmoxError(err)
 	}

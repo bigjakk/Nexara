@@ -610,3 +610,47 @@ func TestEveryVMImportEndpointIsDocumented(t *testing.T) {
 		}
 	}
 }
+
+// TestQueryURLMetadataForwardsVerifyCertificates: Download from URL's Query URL asks the storage's node with
+// Proxmox's verify-certificates (pve-manager API2/Nodes.pm query_url_metadata), sent only when chosen.
+func TestQueryURLMetadataForwardsVerifyCertificates(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ query, want string }{
+		{"&verify-certificates=0", "url=https%3A%2F%2Fexample.com%2Flinux01.iso&verify-certificates=0"},
+		{"", "url=https%3A%2F%2Fexample.com%2Flinux01.iso"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var asked []string
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.URL.Path != "/api2/json/nodes/pve-01/query-url-metadata" {
+					return false
+				}
+				mu.Lock()
+				asked = append(asked, r.URL.RawQuery)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":{"filename":"linux01.iso","size":4,"mimetype":"application/octet-stream"}}`))
+				return true
+			}}
+			path := clusterScope + "/query-url-metadata"
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:storage"), fiber.MethodGet, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewVMImportHandler(q, backupRunEncKey, nil).QueryURLMetadata
+				})
+			dbtx.lookups = map[string]any{
+				"GetNodeByClusterAndName": db.Node{ClusterID: uuid.MustParse(testClusterID), Name: "pve-01"},
+			}
+			req := httptest.NewRequest(http.MethodGet, vmImportRoute(path)+
+				"?url=https%3A%2F%2Fexample.com%2Flinux01.iso&node=pve-01"+tt.query, nil)
+			req.Header.Set("X-Test-User", "yes")
+			status, body := sendBody(t, app, req)
+			mu.Lock()
+			defer mu.Unlock()
+			if status != http.StatusOK || !slices.Equal(asked, []string{tt.want}) {
+				t.Errorf("answered %d %s after asking %q; want 200 after %q", status, body, asked, tt.want)
+			}
+		})
+	}
+}
