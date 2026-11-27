@@ -352,7 +352,9 @@ export function BulkMigrateDialog({
           migration_mode: effectiveMode,
           storage_map: migrationType === "cross-cluster" ? storageMap : {},
           network_map: migrationType === "cross-cluster" ? networkMap : {},
-          online,
+          // The switch is the VMs': as in Proxmox's Migrate window, a running
+          // container moves in restart mode (restart=1), a stopped one offline.
+          online: r.type === "ct" ? r.status === "running" : online,
           bwlimit_kib: bwlimitKib,
           // Forced off where the control is hidden — see MigrateJobDialog.
           delete_source: showDeleteSource && deleteSource,
@@ -807,6 +809,7 @@ function ConfigStep({
   onSubmit,
   onCancel,
 }: ConfigStepProps) {
+  const { t } = useTranslation("vms");
   return (
     <div className="space-y-4">
       {/* Migration Type */}
@@ -1051,10 +1054,22 @@ function ConfigStep({
         {!(
           migrationType === "intra-cluster" && migrationMode === "storage"
         ) && (
-          <div className="flex items-center justify-between">
-            <Label>Live migration</Label>
-            <Switch checked={online} onCheckedChange={setOnline} />
-          </div>
+          <>
+            {rows.some((r) => r.original.type !== "ct") && (
+              <div className="flex items-center justify-between">
+                <Label>Live migration</Label>
+                <Switch checked={online} onCheckedChange={setOnline} />
+              </div>
+            )}
+            {rows.some(
+              (r) =>
+                r.original.type === "ct" && r.original.status === "running",
+            ) && (
+              <p className="text-[12.5px] leading-snug text-muted-foreground">
+                {t("bulkMigrateModeRestartHint")}
+              </p>
+            )}
+          </>
         )}
         <DiskMoveOptions
           idPrefix="bulk-migrate"

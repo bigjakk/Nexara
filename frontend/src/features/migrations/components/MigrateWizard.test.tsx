@@ -64,8 +64,11 @@ async function sessionEnds() {
   await signInAs(VIEWER);
 }
 
-/** Fills the form for guest 101 on pve-01 and presses Create. */
-async function pressCreate() {
+/**
+ * Fills the form for guest 101 on pve-01 and presses Create; `guestType` is
+ * picked in place of the default, and `ready` awaited before Create.
+ */
+async function pressCreate(guestType?: string, ready?: () => Promise<unknown>) {
   const user = userEvent.setup();
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -76,6 +79,7 @@ async function pressCreate() {
   // The selects have no name of their own: in order, they are the migration
   // type, the source cluster, the guest's type, the source node and the target.
   const SOURCE_CLUSTER = 1;
+  const GUEST_TYPE = 2;
   const SOURCE_NODE = 3;
   await user.click(
     (await screen.findAllByRole("combobox"))[SOURCE_CLUSTER] as HTMLElement,
@@ -85,7 +89,14 @@ async function pressCreate() {
     (await screen.findAllByRole("combobox"))[SOURCE_NODE] as HTMLElement,
   );
   await user.click(await screen.findByRole("option", { name: "pve-01" }));
+  if (guestType !== undefined) {
+    await user.click(
+      (await screen.findAllByRole("combobox"))[GUEST_TYPE] as HTMLElement,
+    );
+    await user.click(await screen.findByRole("option", { name: guestType }));
+  }
   await user.type(screen.getByPlaceholderText("100"), "101");
+  await ready?.();
   const button = screen.getByRole("button", {
     name: "Run pre-flight checks",
   });
@@ -185,5 +196,29 @@ describe("MigrateWizard, creating a job and checking it", () => {
 
     expect(toast.error).toHaveBeenCalledTimes(1);
     expect(server.times(CHECK)).toBe(0);
+  });
+});
+
+describe("MigrateWizard, a container", () => {
+  // As Proxmox's Migrate window: no live switch for a container, whose Mode
+  // follows its state in the cluster's guest list; running, restart=1.
+  it("shows a running container's restart mode and sends it", async () => {
+    let sent: Record<string, unknown> = {};
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/vms`] = () =>
+      json({
+        items: [{ id: "guest-01", vmid: 101, type: "lxc", status: "running" }],
+        total: 1,
+      });
+    server.routes[CREATE] = (init) => {
+      sent = (
+        typeof init?.body === "string" ? JSON.parse(init.body) : {}
+      ) as Record<string, unknown>;
+      return created.promise;
+    };
+    await signInAs(ADMIN);
+    await pressCreate("LXC container", () => screen.findByText("Restart mode"));
+
+    expect(screen.queryByText("Live migration")).toBeNull();
+    expect(sent).toMatchObject({ vm_type: "lxc", online: true });
   });
 });

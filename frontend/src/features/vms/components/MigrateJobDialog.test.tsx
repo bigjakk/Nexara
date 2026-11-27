@@ -19,6 +19,7 @@ import {
 import { emptyPerSessionStores } from "@/test/per-session-stores";
 import type { User } from "@/types/api";
 import { useAuthStore } from "@/stores/auth-store";
+import type { ResourceKind } from "../types/vm";
 import { MigrateJobDialog } from "./MigrateJobDialog";
 
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
@@ -65,7 +66,7 @@ async function sessionEnds() {
 }
 
 /** The dialog as VMDetailPage keeps it: mounted, open or closed. */
-function dialog(status: string, open = true) {
+function dialog(status: string, open = true, kind: ResourceKind = "vm") {
   return (
     <QueryClientProvider client={queryClient}>
       <MigrateJobDialog
@@ -75,7 +76,7 @@ function dialog(status: string, open = true) {
         resourceId="guest-01"
         vmid={101}
         vmName="linux01"
-        kind="vm"
+        kind={kind}
         currentNode="pve-01"
         status={status}
       />
@@ -440,4 +441,42 @@ describe("MigrateJobDialog, to another cluster", () => {
       expect(started).toEqual({ allow_new_uid: true });
     });
   });
+});
+
+describe("MigrateJobDialog, a container", () => {
+  // Proxmox's Migrate window shows a container's Mode, not a live switch: a
+  // running one moves in restart mode (restart=1), a stopped one offline.
+  it.each([
+    ["running", "Restart mode", true],
+    ["stopped", "Offline", false],
+  ])(
+    "shows a %s container's mode and sends it",
+    async (status, mode, online) => {
+      let sent: Record<string, unknown> = {};
+      server.routes[CREATE] = (init) => {
+        sent = (
+          typeof init?.body === "string" ? JSON.parse(init.body) : {}
+        ) as Record<string, unknown>;
+        return created.promise;
+      };
+      await signInAs(ADMIN);
+      const user = userEvent.setup();
+      render(dialog(status, true, "ct"));
+
+      expect(await screen.findByText(mode)).toBeInTheDocument();
+      expect(
+        screen.queryByRole("switch", { name: "Live migration" }),
+      ).toBeNull();
+      const button = screen.getByRole("button", {
+        name: "Run pre-flight checks",
+      });
+      await waitFor(() => {
+        expect(button).toBeEnabled();
+      });
+      await user.click(button);
+      await waitFor(() => {
+        expect(sent).toMatchObject({ vm_type: "lxc", online });
+      });
+    },
+  );
 });

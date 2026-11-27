@@ -357,7 +357,9 @@ export function MigrateJobDialog({
       migration_mode: effectiveMode,
       storage_map: storageMapPayload,
       network_map: migrationType === "cross-cluster" ? networkMap : {},
-      online,
+      // A container has no live migration: as in Proxmox's Migrate window, a
+      // running one moves in restart mode (restart=1), a stopped one offline.
+      online: kind === "ct" ? isRunning : online,
       bwlimit_kib: bwlimitKib,
       // Forced off where the control is hidden, so a value left over from a
       // mode the user switched away from cannot ride along unseen.
@@ -1012,16 +1014,35 @@ export function MigrateJobDialog({
 
             <FormSection title="Options">
               <div className="space-y-3.5">
-                {!storageOnly && (
-                  <div className="flex items-center justify-between gap-4">
-                    <Label htmlFor="migrate-online">Live migration</Label>
-                    <Switch
-                      id="migrate-online"
-                      checked={online}
-                      onCheckedChange={setOnline}
-                    />
-                  </div>
-                )}
+                {!storageOnly &&
+                  (kind === "ct" ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-sm font-medium">
+                          {t("migrateMode")}
+                        </span>
+                        <span className="text-sm">
+                          {isRunning
+                            ? t("migrateModeRestart")
+                            : t("migrateModeOffline")}
+                        </span>
+                      </div>
+                      {isRunning && (
+                        <p className="text-[12.5px] leading-snug text-muted-foreground">
+                          {t("migrateModeRestartHint")}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-4">
+                      <Label htmlFor="migrate-online">Live migration</Label>
+                      <Switch
+                        id="migrate-online"
+                        checked={online}
+                        onCheckedChange={setOnline}
+                      />
+                    </div>
+                  ))}
                 {offersNewUID && (
                   <div className="flex items-center justify-between gap-4">
                     <Label htmlFor="migrate-new-uid">

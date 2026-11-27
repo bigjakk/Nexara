@@ -1,5 +1,6 @@
 import { checkLabel } from "@/features/migrations/lib/job-summary";
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogContent,
@@ -27,6 +28,7 @@ import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import {
   useClusterNodes,
   useClusterStorage,
+  useClusterVMs,
   useNodeBridges,
 } from "@/features/clusters/api/cluster-queries";
 import { useClusterMetrics } from "@/hooks/useMetrics";
@@ -60,6 +62,7 @@ const severityIcon: Record<CheckSeverity, React.ReactNode> = {
 };
 
 export function MigrateWizard() {
+  const { t } = useTranslation("vms");
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<WizardStep>("config");
   const [jobId, setJobId] = useState("");
@@ -103,6 +106,15 @@ export function MigrateWizard() {
     migrationType === "cross-cluster" ? targetClusterId : "",
     migrationType === "cross-cluster" ? targetNode : "",
   );
+  // A container has no live migration: as in Proxmox's Migrate window, a
+  // running one moves in restart mode (restart=1), any other offline.
+  const { data: sourceGuests } = useClusterVMs(
+    vmType === "lxc" ? sourceClusterId : "",
+  );
+  const containerRunning =
+    vmType === "lxc" &&
+    sourceGuests?.find((g) => g.type === "lxc" && g.vmid === parseInt(vmid, 10))
+      ?.status === "running";
 
   // Mutation hooks
   const createMutation = useCreateMigration();
@@ -149,7 +161,7 @@ export function MigrateWizard() {
       migration_mode: "live",
       storage_map: migrationType === "cross-cluster" ? storageMap : {},
       network_map: migrationType === "cross-cluster" ? networkMap : {},
-      online,
+      online: vmType === "lxc" ? containerRunning : online,
       bwlimit_kib: bwlimitKib,
       delete_source: showDeleteSource && deleteSource,
       target_vmid: targetVmid ? parseInt(targetVmid, 10) : 0,
@@ -541,10 +553,30 @@ export function MigrateWizard() {
 
             {/* Options */}
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label>Live migration</Label>
-                <Switch checked={online} onCheckedChange={setOnline} />
-              </div>
+              {vmType === "lxc" ? (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium">
+                      {t("migrateMode")}
+                    </span>
+                    <span className="text-sm">
+                      {containerRunning
+                        ? t("migrateModeRestart")
+                        : t("migrateModeOffline")}
+                    </span>
+                  </div>
+                  {containerRunning && (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("migrateModeRestartHint")}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center justify-between">
+                  <Label>Live migration</Label>
+                  <Switch checked={online} onCheckedChange={setOnline} />
+                </div>
+              )}
               {/* Live-only wizard: no disks change storage, so no format. */}
               <DiskMoveOptions
                 idPrefix="migrate-wizard"

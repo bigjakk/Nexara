@@ -238,3 +238,67 @@ describe("BulkMigrateDialog, a partly upgraded cluster", () => {
     );
   });
 });
+
+describe("BulkMigrateDialog, containers", () => {
+  // The live switch is the VMs': as Proxmox's Migrate window, a running
+  // container moves in restart mode (restart=1), a stopped one offline.
+  it("sends each container's running state and offers no live switch", async () => {
+    const sent: Record<string, unknown>[] = [];
+    server.routes[CREATE] = (init) => {
+      sent.push(
+        (typeof init?.body === "string" ? JSON.parse(init.body) : {}) as Record<
+          string,
+          unknown
+        >,
+      );
+      return created.promise;
+    };
+    const container = (vmid: number, status: string) => ({
+      original: {
+        ...ROWS[0]?.original,
+        key: `${CLUSTER}:ct:${String(vmid)}`,
+        name: `linux${String(vmid)}`,
+        vmid,
+        type: "ct",
+        status,
+      },
+    });
+    const rows = [
+      container(201, "running"),
+      container(202, "stopped"),
+    ] as unknown as Row<InventoryRow>[];
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BulkMigrateDialog
+          open
+          onOpenChange={() => undefined}
+          rows={rows}
+          onComplete={() => undefined}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByText("Live migration")).toBeNull();
+    expect(
+      screen.getByText(
+        "A running container is shut down, moved and started again on the target.",
+      ),
+    ).toBeVisible();
+    const button = await screen.findByRole("button", {
+      name: "Run pre-flight checks",
+    });
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    await user.click(button);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent.map((s) => [s["vmid"], s["online"]])).toEqual([
+      [201, true],
+      [202, false],
+    ]);
+  });
+});
