@@ -85,7 +85,7 @@ func (q *Queries) DeleteVMsAbsentFromCluster(ctx context.Context, arg DeleteVMsA
 }
 
 const getContainer = `-- name: GetContainer :one
-SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state FROM vms WHERE id = $1 AND type = 'lxc'
+SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime FROM vms WHERE id = $1 AND type = 'lxc'
 `
 
 func (q *Queries) GetContainer(ctx context.Context, id uuid.UUID) (Vm, error) {
@@ -114,12 +114,14 @@ func (q *Queries) GetContainer(ctx context.Context, id uuid.UUID) (Vm, error) {
 		&i.ConfigOstype,
 		&i.LockState,
 		&i.RunState,
+		&i.Uid,
+		&i.Rtime,
 	)
 	return i, err
 }
 
 const getVM = `-- name: GetVM :one
-SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state FROM vms WHERE id = $1
+SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime FROM vms WHERE id = $1
 `
 
 func (q *Queries) GetVM(ctx context.Context, id uuid.UUID) (Vm, error) {
@@ -148,12 +150,14 @@ func (q *Queries) GetVM(ctx context.Context, id uuid.UUID) (Vm, error) {
 		&i.ConfigOstype,
 		&i.LockState,
 		&i.RunState,
+		&i.Uid,
+		&i.Rtime,
 	)
 	return i, err
 }
 
 const getVMByClusterAndVmid = `-- name: GetVMByClusterAndVmid :one
-SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state FROM vms WHERE cluster_id = $1 AND vmid = $2
+SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime FROM vms WHERE cluster_id = $1 AND vmid = $2
 `
 
 type GetVMByClusterAndVmidParams struct {
@@ -187,12 +191,14 @@ func (q *Queries) GetVMByClusterAndVmid(ctx context.Context, arg GetVMByClusterA
 		&i.ConfigOstype,
 		&i.LockState,
 		&i.RunState,
+		&i.Uid,
+		&i.Rtime,
 	)
 	return i, err
 }
 
 const listAllVMs = `-- name: ListAllVMs :many
-SELECT v.id, v.cluster_id, v.node_id, v.vmid, v.name, v.type, v.status, v.cpu_count, v.mem_total, v.disk_total, v.uptime, v.template, v.tags, v.ha_state, v.pool, v.last_seen_at, v.created_at, v.updated_at, v.ostype, v.config_ostype, v.lock_state, v.run_state, c.name AS cluster_name
+SELECT v.id, v.cluster_id, v.node_id, v.vmid, v.name, v.type, v.status, v.cpu_count, v.mem_total, v.disk_total, v.uptime, v.template, v.tags, v.ha_state, v.pool, v.last_seen_at, v.created_at, v.updated_at, v.ostype, v.config_ostype, v.lock_state, v.run_state, v.uid, v.rtime, c.name AS cluster_name
 FROM vms v
 JOIN clusters c ON c.id = v.cluster_id
 WHERE v.template = false
@@ -222,6 +228,8 @@ type ListAllVMsRow struct {
 	ConfigOstype string    `json:"config_ostype"`
 	LockState    string    `json:"lock_state"`
 	RunState     string    `json:"run_state"`
+	Uid          string    `json:"uid"`
+	Rtime        int64     `json:"rtime"`
 	ClusterName  string    `json:"cluster_name"`
 }
 
@@ -257,6 +265,8 @@ func (q *Queries) ListAllVMs(ctx context.Context) ([]ListAllVMsRow, error) {
 			&i.ConfigOstype,
 			&i.LockState,
 			&i.RunState,
+			&i.Uid,
+			&i.Rtime,
 			&i.ClusterName,
 		); err != nil {
 			return nil, err
@@ -270,7 +280,7 @@ func (q *Queries) ListAllVMs(ctx context.Context) ([]ListAllVMsRow, error) {
 }
 
 const listContainersByCluster = `-- name: ListContainersByCluster :many
-SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state FROM vms WHERE cluster_id = $1 AND type = 'lxc' ORDER BY vmid
+SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime FROM vms WHERE cluster_id = $1 AND type = 'lxc' ORDER BY vmid
 `
 
 func (q *Queries) ListContainersByCluster(ctx context.Context, clusterID uuid.UUID) ([]Vm, error) {
@@ -305,6 +315,8 @@ func (q *Queries) ListContainersByCluster(ctx context.Context, clusterID uuid.UU
 			&i.ConfigOstype,
 			&i.LockState,
 			&i.RunState,
+			&i.Uid,
+			&i.Rtime,
 		); err != nil {
 			return nil, err
 		}
@@ -317,7 +329,7 @@ func (q *Queries) ListContainersByCluster(ctx context.Context, clusterID uuid.UU
 }
 
 const listVMStatusesByCluster = `-- name: ListVMStatusesByCluster :many
-SELECT id, vmid, node_id, status, name, template, pool, ha_state, tags, lock_state, run_state, type
+SELECT id, vmid, node_id, status, name, template, pool, ha_state, tags, lock_state, run_state, type, uid, rtime
 FROM vms WHERE cluster_id = $1
 `
 
@@ -334,6 +346,8 @@ type ListVMStatusesByClusterRow struct {
 	LockState string    `json:"lock_state"`
 	RunState  string    `json:"run_state"`
 	Type      string    `json:"type"`
+	Uid       string    `json:"uid"`
+	Rtime     int64     `json:"rtime"`
 }
 
 // ListVMStatusesByCluster feeds the collector's pre/post-sync inventory diff.
@@ -362,6 +376,8 @@ func (q *Queries) ListVMStatusesByCluster(ctx context.Context, clusterID uuid.UU
 			&i.LockState,
 			&i.RunState,
 			&i.Type,
+			&i.Uid,
+			&i.Rtime,
 		); err != nil {
 			return nil, err
 		}
@@ -374,7 +390,7 @@ func (q *Queries) ListVMStatusesByCluster(ctx context.Context, clusterID uuid.UU
 }
 
 const listVMsByCluster = `-- name: ListVMsByCluster :many
-SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state FROM vms WHERE cluster_id = $1 ORDER BY vmid
+SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime FROM vms WHERE cluster_id = $1 ORDER BY vmid
 `
 
 // DISCLOSURE, DELIBERATE FOR NOW: the vms table holds both guest kinds, so
@@ -416,6 +432,8 @@ func (q *Queries) ListVMsByCluster(ctx context.Context, clusterID uuid.UUID) ([]
 			&i.ConfigOstype,
 			&i.LockState,
 			&i.RunState,
+			&i.Uid,
+			&i.Rtime,
 		); err != nil {
 			return nil, err
 		}
@@ -428,7 +446,7 @@ func (q *Queries) ListVMsByCluster(ctx context.Context, clusterID uuid.UUID) ([]
 }
 
 const listVMsByNode = `-- name: ListVMsByNode :many
-SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state FROM vms WHERE node_id = $1 ORDER BY vmid
+SELECT id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime FROM vms WHERE node_id = $1 ORDER BY vmid
 `
 
 func (q *Queries) ListVMsByNode(ctx context.Context, nodeID uuid.UUID) ([]Vm, error) {
@@ -463,6 +481,8 @@ func (q *Queries) ListVMsByNode(ctx context.Context, nodeID uuid.UUID) ([]Vm, er
 			&i.ConfigOstype,
 			&i.LockState,
 			&i.RunState,
+			&i.Uid,
+			&i.Rtime,
 		); err != nil {
 			return nil, err
 		}
@@ -486,6 +506,37 @@ type SetVMConfigOSTypeParams struct {
 func (q *Queries) SetVMConfigOSType(ctx context.Context, arg SetVMConfigOSTypeParams) error {
 	_, err := q.db.Exec(ctx, setVMConfigOSType, arg.ID, arg.ConfigOstype)
 	return err
+}
+
+const setVMIdentity = `-- name: SetVMIdentity :execrows
+UPDATE vms SET uid = $3, rtime = $4
+WHERE cluster_id = $1 AND vmid = $2 AND (uid, rtime) IS DISTINCT FROM ($3, $4)
+`
+
+type SetVMIdentityParams struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Vmid      int32     `json:"vmid"`
+	Uid       string    `json:"uid"`
+	Rtime     int64     `json:"rtime"`
+}
+
+// SetVMIdentity records a guest's uid and rtime as /cluster/resources lists
+// them (Proxmox VE 9.3's guest identity, the members of its config's meta),
+// none included: a node older than pve-manager 9.2.33 drops meta on its next
+// write of the config (PVE/GuestIdentity.pm). Only on a change, as the
+// updated_at trigger fires on any write. UpsertVM never writes them: a node's
+// guest list carries no uid.
+func (q *Queries) SetVMIdentity(ctx context.Context, arg SetVMIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setVMIdentity,
+		arg.ClusterID,
+		arg.Vmid,
+		arg.Uid,
+		arg.Rtime,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setVMOSType = `-- name: SetVMOSType :exec
@@ -600,7 +651,7 @@ ON CONFLICT (cluster_id, vmid) DO UPDATE SET
     lock_state = EXCLUDED.lock_state,
     run_state = EXCLUDED.run_state,
     last_seen_at = now()
-RETURNING id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state
+RETURNING id, cluster_id, node_id, vmid, name, type, status, cpu_count, mem_total, disk_total, uptime, template, tags, ha_state, pool, last_seen_at, created_at, updated_at, ostype, config_ostype, lock_state, run_state, uid, rtime
 `
 
 type UpsertVMParams struct {
@@ -670,6 +721,8 @@ func (q *Queries) UpsertVM(ctx context.Context, arg UpsertVMParams) (Vm, error) 
 		&i.ConfigOstype,
 		&i.LockState,
 		&i.RunState,
+		&i.Uid,
+		&i.Rtime,
 	)
 	return i, err
 }

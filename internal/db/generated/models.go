@@ -207,6 +207,8 @@ type Cluster struct {
 	CorosyncNameAccepted bool `json:"corosync_name_accepted"`
 	// When the API token expires, as Proxmox reports it; NULL when it never expires or is not known
 	TokenExpiresAt pgtype.Timestamptz `json:"token_expires_at"`
+	// Proxmox VE's random cluster ID (cluster-id on /cluster/status); '' until reported
+	PveClusterID string `json:"pve_cluster_id"`
 }
 
 type ClusterObjectBaseline struct {
@@ -1805,6 +1807,10 @@ type Vm struct {
 	ConfigOstype string    `json:"config_ostype"`
 	LockState    string    `json:"lock_state"`
 	RunState     string    `json:"run_state"`
+	// The guest's uid in its config's meta (Proxmox VE 9.3); '' when not reported
+	Uid string `json:"uid"`
+	// When the guest got its uid in this cluster, ms since the epoch; 0 when not reported
+	Rtime int64 `json:"rtime"`
 }
 
 type VmFolder struct {

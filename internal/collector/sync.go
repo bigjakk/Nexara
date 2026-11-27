@@ -173,6 +173,7 @@ type SyncQueries interface {
 	DeleteStaleVMsForNodes(ctx context.Context, arg db.DeleteStaleVMsForNodesParams) (int64, error)
 	UpdateNodeAddress(ctx context.Context, arg db.UpdateNodeAddressParams) error
 	UpdateClusterQuorate(ctx context.Context, arg db.UpdateClusterQuorateParams) error
+	SetClusterPVEClusterID(ctx context.Context, arg db.SetClusterPVEClusterIDParams) error
 	SetClusterTokenExpiry(ctx context.Context, arg db.SetClusterTokenExpiryParams) error
 	UpsertReplicationJob(ctx context.Context, arg db.UpsertReplicationJobParams) error
 	DeleteStaleReplicationJobs(ctx context.Context, clusterID uuid.UUID) error
@@ -217,6 +218,7 @@ type SyncQueries interface {
 	// Fast resource sync
 	UpdateNodeStatusFast(ctx context.Context, arg db.UpdateNodeStatusFastParams) (int64, error)
 	UpdateUnreportedVM(ctx context.Context, arg db.UpdateUnreportedVMParams) error
+	SetVMIdentity(ctx context.Context, arg db.SetVMIdentityParams) (int64, error)
 	DeleteVMsAbsentFromCluster(ctx context.Context, arg db.DeleteVMsAbsentFromClusterParams) (int64, error)
 	// PBS queries
 	ListActivePBSServers(ctx context.Context) ([]db.PbsServer, error)
@@ -1951,7 +1953,7 @@ func (s *Syncer) markPBSJobBaseline(ctx context.Context, server db.PbsServer, jo
 }
 
 // syncNodeAddresses updates node IP addresses and quorum from the corosync
-// cluster status.
+// cluster status, and the cluster ID Proxmox VE 9.3 reports there.
 func (s *Syncer) syncNodeAddresses(ctx context.Context, clusterID uuid.UUID, entries []proxmox.ClusterStatusEntry, err error) {
 	if err != nil {
 		s.logger.Debug("failed to get cluster status for node addresses", "cluster_id", clusterID, "error", err)
@@ -1975,6 +1977,31 @@ func (s *Syncer) syncNodeAddresses(ctx context.Context, clusterID uuid.UUID, ent
 			Address:   entry.IP,
 		})
 	}
+	// A reading without one (a node older than 9.3 answering for a
+	// half-upgraded cluster) writes nothing: it must not clear what an
+	// upgraded node reported.
+	if id := reportedClusterID(entries); id != "" {
+		if err := s.queries.SetClusterPVEClusterID(ctx, db.SetClusterPVEClusterIDParams{
+			ID: clusterID, PveClusterID: id,
+		}); err != nil {
+			s.logger.Warn("failed to record the cluster ID", "cluster_id", clusterID, "error", err)
+		}
+	}
+}
+
+// reportedClusterID is the cluster ID a /cluster/status reading carries: the
+// cluster entry's, or a standalone node's on its one node entry (get_status in
+// pve-manager PVE/API2/Cluster.pm). "" when it carries none.
+func reportedClusterID(entries []proxmox.ClusterStatusEntry) string {
+	for _, entry := range entries {
+		if entry.Type == "cluster" {
+			return entry.ClusterID
+		}
+	}
+	if len(entries) == 1 && entries[0].Type == "node" {
+		return entries[0].ClusterID
+	}
+	return ""
 }
 
 // syncReplication collects storage-replication job status so failing jobs can

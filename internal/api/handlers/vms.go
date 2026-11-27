@@ -66,6 +66,12 @@ type vmResponse struct {
 	// internal-error, debug), "" otherwise.
 	RunState string `json:"run_state"`
 
+	// UID and RTime are Proxmox VE 9.3's guest identity: the uid Proxmox keeps
+	// across restores and migrations, and when the guest got it in this
+	// cluster (ms since the epoch); "" and 0 until reported.
+	UID   string `json:"uid"`
+	RTime int64  `json:"rtime"`
+
 	LastSeenAt time.Time `json:"last_seen_at"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
@@ -91,6 +97,8 @@ func toVMResponse(v db.Vm) vmResponse {
 		Pool:         v.Pool,
 		OSType:       v.Ostype,
 		ConfigOSType: v.ConfigOstype,
+		UID:          v.Uid,
+		RTime:        v.Rtime,
 		LastSeenAt:   v.LastSeenAt,
 		CreatedAt:    v.CreatedAt,
 		UpdatedAt:    v.UpdatedAt,

@@ -86,8 +86,18 @@ UPDATE vms SET config_ostype = $2, updated_at = now() WHERE id = $1;
 -- publish an inventory_change event, so external edits (Proxmox UI, qm/pct)
 -- become visible to the frontend within one tick.
 -- name: ListVMStatusesByCluster :many
-SELECT id, vmid, node_id, status, name, template, pool, ha_state, tags, lock_state, run_state, type
+SELECT id, vmid, node_id, status, name, template, pool, ha_state, tags, lock_state, run_state, type, uid, rtime
 FROM vms WHERE cluster_id = $1;
+
+-- SetVMIdentity records a guest's uid and rtime as /cluster/resources lists
+-- them (Proxmox VE 9.3's guest identity, the members of its config's meta),
+-- none included: a node older than pve-manager 9.2.33 drops meta on its next
+-- write of the config (PVE/GuestIdentity.pm). Only on a change, as the
+-- updated_at trigger fires on any write. UpsertVM never writes them: a node's
+-- guest list carries no uid.
+-- name: SetVMIdentity :execrows
+UPDATE vms SET uid = $3, rtime = $4
+WHERE cluster_id = $1 AND vmid = $2 AND (uid, rtime) IS DISTINCT FROM ($3, $4);
 
 -- name: ListAllVMs :many
 SELECT v.*, c.name AS cluster_name

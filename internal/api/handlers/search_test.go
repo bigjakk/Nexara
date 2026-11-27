@@ -93,3 +93,43 @@ func TestGlobalSearchCarriesRunState(t *testing.T) {
 		t.Errorf("results %s, want linux01 with run_state io-error", raw)
 	}
 }
+
+// A guest's whole uid finds it, trimmed and in any case, as Proxmox's search
+// does; part of one does not (pve-manager form/GlobalSearchField.js:139-143).
+func TestGlobalSearchFindsAGuestByItsWholeUID(t *testing.T) {
+	t.Parallel()
+	vm := db.ListAllVMsRow{ID: uuid.New(), ClusterID: uuid.New(), Vmid: 101, Name: "linux01", Type: "qemu",
+		Status: "running", Uid: "abcdefghij234567klmn", Rtime: 1764200000000}
+	for _, tc := range []struct {
+		q    string
+		want int
+	}{
+		{"%20ABCDEFGHIJ234567KLMN%20", 1},
+		{"abcdefghij", 0},
+	} {
+		dbtx := &auditRowsDBTX{rowsFor: map[string][]any{"ListAllVMs": {vm}}}
+		h := NewSearchHandler(db.New(dbtx), testEncryptionKey, nil)
+		app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
+		app.Use(func(c fiber.Ctx) error {
+			c.Locals("user_id", uuid.New())
+			c.Locals("rbac_engine", newGrantEngine("view:cluster"))
+			return c.Next()
+		})
+		app.Get("/search", withRequestParams(t, apischema.Properties{"q": {Type: apischema.String}}, nil, h.GlobalSearch))
+		resp, err := app.Test(httptest.NewRequest(fiber.MethodGet, "/search?q="+tc.q, nil))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.q, err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		var page struct {
+			Items []searchResult `json:"items"`
+		}
+		if err := json.Unmarshal(raw, &page); err != nil {
+			t.Fatalf("%s: %v (%s)", tc.q, err, raw)
+		}
+		if len(page.Items) != tc.want {
+			t.Errorf("q=%s: %d results, want %d (%s)", tc.q, len(page.Items), tc.want, raw)
+		}
+	}
+}

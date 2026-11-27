@@ -3386,6 +3386,11 @@ type Querier interface {
 	// checked by another request, while this check ran keeps what it became (a
 	// check once wrote pending over a migrating job, which a cancel then took).
 	SaveMigrationJobChecks(ctx context.Context, arg SaveMigrationJobChecksParams) (int64, error)
+	// Records the cluster ID Proxmox VE reports (cluster-id on /cluster/status, from
+	// 9.3), only on a change, as the updated_at trigger fires on any write. The
+	// collector never sends an empty one: a node of a half-upgraded cluster reports
+	// none, and must not clear what an upgraded one reported.
+	SetClusterPVEClusterID(ctx context.Context, arg SetClusterPVEClusterIDParams) error
 	// Records when the cluster's API token expires, as the token read its own
 	// entry (NULL: it never expires). Only onto the row that still names that
 	// token at that address, so a read racing an edit of the credential writes
@@ -3502,6 +3507,13 @@ type Querier interface {
 	// two columns together.
 	SetUpsReachability(ctx context.Context, arg SetUpsReachabilityParams) error
 	SetVMConfigOSType(ctx context.Context, arg SetVMConfigOSTypeParams) error
+	// SetVMIdentity records a guest's uid and rtime as /cluster/resources lists
+	// them (Proxmox VE 9.3's guest identity, the members of its config's meta),
+	// none included: a node older than pve-manager 9.2.33 drops meta on its next
+	// write of the config (PVE/GuestIdentity.pm). Only on a change, as the
+	// updated_at trigger fires on any write. UpsertVM never writes them: a node's
+	// guest list carries no uid.
+	SetVMIdentity(ctx context.Context, arg SetVMIdentityParams) (int64, error)
 	SetVMImportJobUPID(ctx context.Context, arg SetVMImportJobUPIDParams) error
 	SetVMOSType(ctx context.Context, arg SetVMOSTypeParams) error
 	// SetVeeamBackupObjectGuest records an operator's own mapping for one backup

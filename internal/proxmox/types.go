@@ -410,6 +410,12 @@ type ClusterResource struct {
 	Tags       string  `json:"tags,omitempty"`
 	Storage    string  `json:"storage,omitempty"`
 	PluginType string  `json:"plugintype,omitempty"`
+	// UID and RTime are a guest's identity from Proxmox VE 9.3, the members of
+	// its config's meta (pve-manager PVE/API2/Cluster.pm, PVE/GuestIdentity.pm):
+	// a uid Proxmox keeps across restores and migrations, and when the guest got
+	// it in this cluster, in milliseconds since the epoch. Absent without one.
+	UID   string `json:"uid,omitempty"`
+	RTime int64  `json:"rtime,omitempty"`
 }
 
 // qemuRunStates is QEMU's RunState enum (qapi/run-state.json) without "running"
@@ -1734,6 +1740,9 @@ type ClusterStatusEntry struct {
 	Version int    `json:"version,omitempty"`
 	Quorate int    `json:"quorate,omitempty"`
 	Nodes   int    `json:"nodes,omitempty"`
+	// ClusterID is Proxmox VE 9.3's random cluster ID (pve-cluster 9.1.13), on
+	// the cluster entry, or on the node entry of a standalone node.
+	ClusterID string `json:"cluster-id,omitempty"`
 }
 
 // Snapshot represents a snapshot from GET /nodes/{node}/qemu|lxc/{vmid}/snapshot.

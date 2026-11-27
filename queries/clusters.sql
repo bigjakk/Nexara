@@ -110,6 +110,13 @@ UPDATE clusters SET pve_version = $2 WHERE id = $1;
 -- name: UpdateClusterQuorate :exec
 UPDATE clusters SET quorate = $2 WHERE id = $1;
 
+-- name: SetClusterPVEClusterID :exec
+-- Records the cluster ID Proxmox VE reports (cluster-id on /cluster/status, from
+-- 9.3), only on a change, as the updated_at trigger fires on any write. The
+-- collector never sends an empty one: a node of a half-upgraded cluster reports
+-- none, and must not clear what an upgraded one reported.
+UPDATE clusters SET pve_cluster_id = $2 WHERE id = $1 AND pve_cluster_id IS DISTINCT FROM $2;
+
 -- name: SetClusterTokenExpiry :exec
 -- Records when the cluster's API token expires, as the token read its own
 -- entry (NULL: it never expires). Only onto the row that still names that

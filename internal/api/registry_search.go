@@ -19,8 +19,9 @@ func registerSearchEndpoints(reg *Registry, h *handlers.SearchHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pathPrefix + "search",
-		Description: "Search guests, nodes, storage pools and clusters by name, and guests by VMID as " +
-			"well; and, for a holder of global view:ups, UPS devices (type ups) by name, description, " +
+		Description: "Search guests, nodes, storage pools and clusters by name, and guests by VMID and " +
+			"by their whole uid (Proxmox VE 9.3) as well; and, for a holder of global view:ups, UPS " +
+			"devices (type ups) by name, description, " +
 			"model or NUT server, a row naming its server and no cluster (cluster_id and cluster_name " +
 			"empty). A guest row's status is its power state (with run_state for a running VM's halted " +
 			"QEMU state) and a node row's online, offline or unknown, both as last collected. A term " +

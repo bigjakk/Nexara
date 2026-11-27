@@ -360,6 +360,76 @@ func TestSyncClusterResources(t *testing.T) {
 		}
 	})
 
+	// A guest's uid and rtime are written when the listing's differ from the
+	// row's, none included while another guest still lists one (an older node's
+	// config write drops them); a listing with no uid at all (a node before
+	// 9.2.33) and a quiet tick write nothing. Raw JSON in get_resources' shape
+	// (pve-manager PVE/API2/Cluster.pm:618-622): uid a string, rtime an integer.
+	t.Run("a listed guest identity is written on a change only", func(t *testing.T) {
+		const uid, other, rtime = "abcdefghij234567klmn", "bcdefghij234567klmna", int64(1764200000000)
+		for _, tc := range []struct {
+			name                 string
+			storedUID, listedUID string
+			storedRT, listedRT   int64
+			otherUID             string // a second guest's uid in the listing, "" for none
+			wantWrites           int
+		}{
+			{"a new uid", "", uid, 0, rtime, "", 1},
+			{"unchanged", uid, uid, rtime, rtime, "", 0},
+			{"dropped by an older node's config write", uid, "", rtime, 0, other, 1},
+			{"kept from a listing with no uid at all", uid, "", rtime, 0, "", 0},
+		} {
+			guest := func(vmid int, name, id string) string {
+				identity := ""
+				if id != "" {
+					identity = fmt.Sprintf(`,"uid":%q,"rtime":%d`, id, rtime)
+				}
+				return fmt.Sprintf(`,{"type":"qemu","vmid":%d,"node":"pve1","status":"running","name":%q,`+
+					`"maxcpu":4,"maxmem":4294967296%s}`, vmid, name, identity)
+			}
+			listing := `{"data":[{"type":"node","node":"pve1","status":"online"}` + guest(100, "linux01", tc.listedUID)
+			if tc.otherUID != "" {
+				listing += guest(101, "linux02", tc.otherUID)
+			}
+			srv := newTestServer(t, map[string]http.HandlerFunc{
+				"/api2/json/cluster/resources": func(w http.ResponseWriter, _ *http.Request) {
+					_, _ = fmt.Fprint(w, listing+"]}")
+				},
+			})
+			mq := newMockQueries()
+			pub := &mockEventPub{}
+			s := newTestSyncer(mq)
+			s.SetEventPublisher(pub)
+			cluster := makeCluster(t, srv.URL)
+			nodeID := seedFastSync(mq, cluster, "online", "running", "linux01")
+			key := fmt.Sprintf("%s:%d", cluster.ID.String(), 100)
+			row := mq.vms[key]
+			row.Uid, row.Rtime = tc.storedUID, tc.storedRT
+			mq.vms[key] = row
+			if tc.otherUID != "" {
+				mq.vms[fmt.Sprintf("%s:%d", cluster.ID.String(), 101)] = db.Vm{ID: uuid.New(), ClusterID: cluster.ID,
+					NodeID: nodeID, Vmid: 101, Name: "linux02", Type: "qemu", Status: "running", Uid: tc.otherUID, Rtime: rtime}
+			}
+
+			err := s.syncClusterResources(context.Background(), cluster)
+			srv.Close()
+			if err != nil {
+				t.Fatalf("%s: syncClusterResources: %v", tc.name, err)
+			}
+			wantUID, wantRT := tc.storedUID, tc.storedRT
+			if tc.wantWrites > 0 {
+				wantUID, wantRT = tc.listedUID, tc.listedRT
+			}
+			if got := mq.vms[key]; len(mq.identityWrites) != tc.wantWrites || got.Uid != wantUID || got.Rtime != wantRT {
+				t.Errorf("%s: %d writes left uid %q rtime %d, want %d and %q %d",
+					tc.name, len(mq.identityWrites), got.Uid, got.Rtime, tc.wantWrites, wantUID, wantRT)
+			}
+			if got := pub.countKind(events.KindInventoryChange); got != tc.wantWrites {
+				t.Errorf("%s: inventory_change = %d, want %d", tc.name, got, tc.wantWrites)
+			}
+		}
+	})
+
 	t.Run("guest absent from cluster config is deleted immediately", func(t *testing.T) {
 		srv := newResourceServer(t, []proxmox.ClusterResource{nodeOnline})
 		defer srv.Close()

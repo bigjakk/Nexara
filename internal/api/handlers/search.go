@@ -74,7 +74,11 @@ func (h *SearchHandler) GlobalSearch(c fiber.Ctx, p *apischema.Params) error {
 			}
 			nameLower := strings.ToLower(vm.Name)
 			vmidStr := fmt.Sprintf("%d", vm.Vmid)
-			if strings.Contains(nameLower, queryLower) || strings.Contains(vmidStr, queryLower) {
+			// A guest's whole uid finds it, as Proxmox's search does; part of one
+			// does not, so short terms never match a uid by chance
+			// (pve-manager www/manager6/form/GlobalSearchField.js).
+			uidMatch := vm.Uid != "" && queryLower == vm.Uid
+			if strings.Contains(nameLower, queryLower) || strings.Contains(vmidStr, queryLower) || uidMatch {
 				// Resolve node name lazily.
 				nodeID := vm.NodeID.String()
 				nodeName, ok := nodeNames[nodeID]

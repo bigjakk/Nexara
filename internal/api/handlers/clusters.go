@@ -185,6 +185,7 @@ type clusterResponse struct {
 	IsActive                bool      `json:"is_active"`
 	Status                  string    `json:"status"`
 	PVEVersion              string    `json:"pve_version"`
+	PVEClusterID            string    `json:"pve_cluster_id"` // Proxmox VE 9.3's cluster ID, "" until reported; not an identity
 	CreatedAt               time.Time `json:"created_at"`
 	UpdatedAt               time.Time `json:"updated_at"`
 	// CredentialSource is "manual" or "bootstrap". The UI reads it to decide
@@ -250,6 +251,7 @@ func (h *ClusterHandler) toClusterResponse(c db.Cluster, nsi nodeStatusInfo) clu
 		IsActive:                c.IsActive,
 		Status:                  computeClusterStatus(c, nsi),
 		PVEVersion:              c.PveVersion,
+		PVEClusterID:            c.PveClusterID,
 		CreatedAt:               c.CreatedAt,
 		UpdatedAt:               c.UpdatedAt,
 		CredentialSource:        c.CredentialSource,

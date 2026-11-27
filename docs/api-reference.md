@@ -876,7 +876,7 @@ Returns recent release notes from GitHub Releases (feeds the in-app "What's new"
 |--------|------|-------------|
 | POST | `/clusters` | Add a cluster, with a pasted API token or a Nexara-minted one |
 | GET | `/clusters` | List all clusters |
-| GET | `/clusters/:id` | Get cluster details |
+| GET | `/clusters/:id` | Get cluster details. `pve_cluster_id` (here and in the list) is Proxmox VE 9.3's random cluster ID (`cluster-id` on `/cluster/status`), `""` until the collector has read one; a reading without one keeps the stored one. It is shown, not used to tell clusters apart |
 | GET | `/clusters/:id/history` | A cluster's History: every action recorded in it, tasks with no audit entry, its guests' status changes and backup parts, newest first; sync failures as runs. Without `start_time` the last 7 days, or the whole History with `all_time=true`. An unfiltered read holds the newest 2,000 entries of each source and a narrowed one 20,000, a source named counting only its own entries (`proxmox`'s with the Nexara entries that may be their twins). A read in which a source reaches its cap lists only what it is whole for: `searched_from` gives that point, `total` counts the entries at or after it, and the same read with `end_time` set to `searched_from` lists the stretch before it. Changes seen in Proxmox that nothing on record explains are entries of kind `observed`, each listed only to a caller holding its own type's view permission in the cluster; on an audit entry, `also_changed` lists by object what the changes it explained changed beyond the fields it names, under the same permissions. Needs `view:audit` and `view:cluster`; a guest's entries `view:vm` or `view:container` |
 | PUT | `/clusters/:id` | Update cluster |
 | DELETE | `/clusters/:id` | Remove cluster. Requires `?confirm=<the cluster's current name>`, exactly: without it `400`; with any other value `400`, or the `409` (a rolling update is running) or `403` (revoking without global `manage:cluster`) that applies first; nothing is deleted or revoked (`?revoke_pve_credentials=1` also revokes a Nexara-minted credential). A wrong `confirm` and the `409` are audited as `cluster_delete_refused` with `reason` `confirm_mismatch` or `rolling_update_active`, never the value sent. The cluster's audit entries are kept, still carrying its id and labelled `<name> (removed)`; only a holder of global `view:audit` reads them (see [Audit Log](#audit-log)). The role assignments scoped to the cluster are deleted with it, in the same statement, and the permission cache of the users who held them is cleared |
@@ -1283,7 +1283,7 @@ permission, and nothing is asked of Proxmox.
 | GET | `/clusters/:id/vms` | List VMs in a cluster |
 | GET | `/clusters/:id/next-vmid` | The VMID Proxmox suggests for a new guest (`/cluster/nextid`: its Next Free Guest ID range, and Unique on PVE 9.3) |
 | POST | `/clusters/:id/vms` | Create a new VM |
-| GET | `/clusters/:id/vms/:vm_id` | Get VM details |
+| GET | `/clusters/:id/vms/:vm_id` | Get VM details. A guest here and in the lists carries `uid` and `rtime`, Proxmox VE 9.3's guest identity: the uid Proxmox keeps across restores and migrations, and when the guest got it in this cluster (milliseconds since the epoch); `""` and `0` until reported |
 | POST | `/clusters/:id/vms/:vm_id/status` | Perform action (start/stop/shutdown/reboot/reset/suspend/hibernate/resume). `hibernate` suspends the VM to disk, as Proxmox's Hibernate does, with optional `state_storage` for its saved state. Optional, each sent only when set: `overrule_shutdown` (stop: abort the VM's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown) and `timeout` (seconds; stop, shutdown and reboot). One given with another action is `400` |
 | POST | `/clusters/:id/vms/:vm_id/clone` | Clone a VM. Without `full`, a template's clone is linked and any other VM's full. Optional, each sent only when set: `pool` (the new VM's resource pool), `description` (up to 8192 characters), `bwlimit` (KiB/s, 0 for no limit), `snapname` (clone from that snapshot) and `format` (`raw`, `qcow2` or `vmdk`, for a full clone; Proxmox refuses `storage` and `format` for a linked one) |
 | POST | `/clusters/:id/vms/:vm_id/convert-to-template` | Convert VM to template |
@@ -1328,7 +1328,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 |--------|------|-------------|
 | GET | `/clusters/:id/containers` | List containers in a cluster |
 | POST | `/clusters/:id/containers` | Create a new container |
-| GET | `/clusters/:id/containers/:ct_id` | Get container details |
+| GET | `/clusters/:id/containers/:ct_id` | Get container details, with `uid` and `rtime` as a VM has them |
 | POST | `/clusters/:id/containers/:ct_id/status` | Perform action (start/stop/shutdown/reboot/suspend/resume). Optional, each sent only when set, as on a VM: `overrule_shutdown` (stop: abort the container's running shutdown first; Proxmox VE 8.2.0 or newer on its node, else `400`), `force_stop` (shutdown), `timeout` (seconds; shutdown and reboot, as Proxmox takes none on a container's stop) and `debug` (start: `true` prints LXC's debug log into the start task's log and also needs `manage:container`, as that log may show the container's environment; `false` keeps it out; an HA-managed container ignores it). One given with another action is `400` |
 | POST | `/clusters/:id/containers/:ct_id/clone` | Clone a container. Optional `snapname` clones from that snapshot; Proxmox clones a running container in full only from one. Optional `pool`, `description` and `bwlimit`, as on a VM clone |
 | POST | `/clusters/:id/containers/:ct_id/convert-to-template` | Convert to template |
@@ -2671,7 +2671,7 @@ and re-run. The CSV and syslog forms are line-based and carry no such marker.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/search` | Global search across clusters, VMs, nodes, storage, and, with a global `view:ups`, UPS devices (`type: ups`, with their `server` and no cluster). A guest's `status` is its power state, with `run_state` for a running VM's halted QEMU state, and a node's `status` is `online`, `offline` or `unknown`, both as last collected |
+| GET | `/search` | Global search across clusters, VMs, nodes, storage, and, with a global `view:ups`, UPS devices (`type: ups`, with their `server` and no cluster). A guest's `status` is its power state, with `run_state` for a running VM's halted QEMU state, and a node's `status` is `online`, `offline` or `unknown`, both as last collected. A query equal to a guest's whole `uid` finds it, in any case, as Proxmox's search does; part of one does not |
 
 ### API Documentation
 

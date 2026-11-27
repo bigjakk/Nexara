@@ -149,6 +149,12 @@ type mockQueries struct {
 	// The token expiries written; its clusters read in parallel.
 	tokenExpiryMu sync.Mutex
 	tokenExpiries []db.SetClusterTokenExpiryParams
+
+	// The cluster IDs recorded (the slow pass syncs clusters in parallel) and
+	// the guest identity writes asked for.
+	clusterIDMu     sync.Mutex
+	clusterIDWrites []db.SetClusterPVEClusterIDParams
+	identityWrites  []db.SetVMIdentityParams
 }
 
 func newMockQueries() *mockQueries {
@@ -354,6 +360,8 @@ func (m *mockQueries) ListVMStatusesByCluster(_ context.Context, clusterID uuid.
 			LockState: vm.LockState,
 			RunState:  vm.RunState,
 			Type:      vm.Type,
+			Uid:       vm.Uid,
+			Rtime:     vm.Rtime,
 		})
 	}
 	return rows, nil
@@ -526,6 +534,26 @@ func (m *mockQueries) UpdateNodeAddress(_ context.Context, _ db.UpdateNodeAddres
 
 func (m *mockQueries) UpdateClusterQuorate(_ context.Context, _ db.UpdateClusterQuorateParams) error {
 	return nil
+}
+
+func (m *mockQueries) SetClusterPVEClusterID(_ context.Context, arg db.SetClusterPVEClusterIDParams) error {
+	m.clusterIDMu.Lock()
+	defer m.clusterIDMu.Unlock()
+	m.clusterIDWrites = append(m.clusterIDWrites, arg)
+	return nil
+}
+
+// SetVMIdentity writes only a change, as the real UPDATE's IS DISTINCT FROM does.
+func (m *mockQueries) SetVMIdentity(_ context.Context, arg db.SetVMIdentityParams) (int64, error) {
+	m.identityWrites = append(m.identityWrites, arg)
+	key := fmt.Sprintf("%s:%d", arg.ClusterID, arg.Vmid)
+	vm, ok := m.vms[key]
+	if !ok || (vm.Uid == arg.Uid && vm.Rtime == arg.Rtime) {
+		return 0, nil
+	}
+	vm.Uid, vm.Rtime = arg.Uid, arg.Rtime
+	m.vms[key] = vm
+	return 1, nil
 }
 
 func (m *mockQueries) SetClusterTokenExpiry(_ context.Context, arg db.SetClusterTokenExpiryParams) error {
@@ -2012,5 +2040,45 @@ func TestSyncCluster_InventoryChangeEvents(t *testing.T) {
 				t.Errorf("inventory_change events = %d, want %d (events: %+v)", got, tc.wantInvEvts, pub.events)
 			}
 		})
+	}
+}
+
+// The cluster ID Proxmox VE 9.3 reports on the cluster entry, or a standalone
+// node's on its node entry, is recorded; a reading without one (an older node of
+// a half-upgraded cluster) writes nothing. Raw JSON in get_status' shape
+// (pve-manager PVE/API2/Cluster.pm:991-1046).
+func TestSyncNodeAddresses_RecordsTheClusterID(t *testing.T) {
+	t.Parallel()
+	const id = "abcdefghij234567klmn"
+	for _, tc := range []struct {
+		name, status, want string
+	}{
+		{"the cluster entry's", `[{"type":"cluster","id":"cluster","nodes":2,"version":3,"name":"cluster01","quorate":1,"cluster-id":"` + id + `"},
+			{"type":"node","id":"node/pve-01","name":"pve-01","nodeid":1,"local":1,"online":1,"ip":"192.0.2.11","level":""},
+			{"type":"node","id":"node/pve-02","name":"pve-02","nodeid":2,"local":0,"online":1,"ip":"192.0.2.12","level":""}]`, id},
+		{"a standalone node's", `[{"type":"node","id":"node/pve-01","name":"pve-01","ip":"192.0.2.11","local":1,"nodeid":0,"online":1,"level":"","cluster-id":"` + id + `"}]`, id},
+		{"none reported", `[{"type":"cluster","id":"cluster","nodes":1,"version":1,"name":"cluster01","quorate":1},
+			{"type":"node","id":"node/pve-01","name":"pve-01","nodeid":1,"local":1,"online":1,"ip":"192.0.2.11","level":""}]`, ""},
+	} {
+		var entries []proxmox.ClusterStatusEntry
+		if err := json.Unmarshal([]byte(tc.status), &entries); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		mq := newMockQueries()
+		clusterID := uuid.New()
+		newTestSyncer(mq).syncNodeAddresses(context.Background(), clusterID, entries, nil)
+		var got []string
+		for _, w := range mq.clusterIDWrites {
+			if w.ID == clusterID {
+				got = append(got, w.PveClusterID)
+			}
+		}
+		var want []string
+		if tc.want != "" {
+			want = []string{tc.want}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: cluster IDs recorded %q, want %q", tc.name, got, want)
+		}
 	}
 }
