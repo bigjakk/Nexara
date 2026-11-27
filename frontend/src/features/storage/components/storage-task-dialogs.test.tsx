@@ -12,6 +12,8 @@ import { URLDownloadDialog } from "./URLDownloadDialog";
 const UPID = vi.hoisted(
   () => "UPID:pve-01:00000001:00000002:00000003:download:x:x:",
 );
+/** What each upload was asked to send. */
+const uploads = vi.hoisted((): unknown[] => []);
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
@@ -23,7 +25,10 @@ vi.mock("../api/storage-queries", async (importOriginal) => {
     ...(await importOriginal<typeof import("../api/storage-queries")>()),
     useUploadFile: () =>
       useMutation({
-        mutationFn: () => Promise.resolve({ upid: UPID, status: "OK" }),
+        mutationFn: (params: unknown) => {
+          uploads.push(params);
+          return Promise.resolve({ upid: UPID, status: "OK" });
+        },
       }),
   };
 });
@@ -42,6 +47,7 @@ function taskEnds(exitStatus: string) {
 
 afterEach(() => {
   vi.clearAllMocks();
+  uploads.length = 0;
 });
 
 // Each closed when its task ended, failed or not, taking Proxmox's reason with
@@ -143,4 +149,32 @@ it("the appliance browser keeps a failed download on its banner", async () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
   });
   expect(screen.getByText(`Task failed: ${REASON}`)).toBeInTheDocument();
+});
+
+// Proxmox's upload window: Checksum waits for a Hash algorithm, and both go
+// with the file (window/UploadToStorage.js).
+it("Upload sends the hash algorithm and checksum it was given", async () => {
+  taskEnds("OK");
+  const user = userEvent.setup();
+  renderWithProviders(<UploadDialog {...store} supportedContent="iso" />);
+  await user.click(screen.getByRole("button", { name: "Upload" }));
+  const form = within(screen.getByRole("dialog"));
+  await user.upload(
+    form.getByLabelText("File"),
+    new File(["x"], "installer.iso"),
+  );
+  expect(form.getByLabelText("Checksum")).toBeDisabled();
+  await user.click(form.getByLabelText("Hash algorithm"));
+  await user.click(await screen.findByRole("option", { name: "SHA-256" }));
+  await user.type(form.getByLabelText("Checksum"), " abc123 ");
+  await user.click(form.getByRole("button", { name: "Upload" }));
+
+  await waitFor(() => {
+    expect(uploads).toEqual([
+      expect.objectContaining({
+        checksumAlgorithm: "sha256",
+        checksum: "abc123",
+      }),
+    ]);
+  });
 });

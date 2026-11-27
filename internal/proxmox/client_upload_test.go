@@ -82,7 +82,7 @@ func TestUploadToStorage_ReturnsOnlyOnceNoReadIsGoing(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		_, err := newTestClient(t, srv.URL).UploadToStorage(context.Background(), "pve-01", "store01", "iso",
-			"linux01.iso", file, 1<<20)
+			"linux01.iso", UploadChecksum{}, file, 1<<20)
 		file.returned.Store(true)
 		done <- err
 	}()
@@ -129,7 +129,7 @@ func TestUploadToStorage_AbandonsAStalledUpload(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := c.UploadToStorage(context.Background(), "pve-01", "store01", "iso", "linux01.iso", endlessFile{}, 1<<40)
+		_, err := c.UploadToStorage(context.Background(), "pve-01", "store01", "iso", "linux01.iso", UploadChecksum{}, endlessFile{}, 1<<40)
 		done <- err
 	}()
 	select {

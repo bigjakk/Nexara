@@ -226,7 +226,9 @@ func ParseMultipartContentType(contentType string) (params map[string]string, ok
 // BodyLimit is. We parse the multipart stream directly and pipe the file part
 // to Proxmox.
 //
-// The frontend must send form fields in order: content, filesize, file.
+// The frontend must send form fields in order: content, filesize,
+// checksum-algorithm and checksum (both or neither), file. A field after the
+// file is never read.
 func (h *StorageHandler) UploadFile(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
@@ -288,6 +290,7 @@ func (h *StorageHandler) UploadFile(c fiber.Ctx, p *apischema.Params) error {
 
 	var uploadContent string
 	var fileSize int64
+	var checksum proxmox.UploadChecksum
 
 	for {
 		part, err := mr.NextPart()
@@ -309,6 +312,16 @@ func (h *StorageHandler) UploadFile(c fiber.Ctx, p *apischema.Params) error {
 		case "filesize":
 			val, _ := io.ReadAll(io.LimitReader(part, 32))
 			fileSize, _ = strconv.ParseInt(strings.TrimSpace(string(val)), 10, 64)
+
+		case "checksum-algorithm":
+			val, _ := io.ReadAll(io.LimitReader(part, 64))
+			checksum.Algorithm = strings.TrimSpace(string(val))
+
+		case "checksum":
+			// A sha512 digest is 128 hex digits; UploadToStorage refuses one
+			// without its algorithm, before any of the file is sent.
+			val, _ := io.ReadAll(io.LimitReader(part, 1024))
+			checksum.Value = strings.TrimSpace(string(val))
 
 		case "file":
 			filename := filepath.Base(part.FileName())
@@ -339,7 +352,7 @@ func (h *StorageHandler) UploadFile(c fiber.Ctx, p *apischema.Params) error {
 			bufferedPart := bufio.NewReaderSize(part, 256*1024)
 
 			// Stream the file part directly to Proxmox without buffering.
-			upid, uploadErr := pxClient.UploadToStorage(c.Context(), node.Name, pool.Storage, uploadContent, filename, bufferedPart, fileSize)
+			upid, uploadErr := pxClient.UploadToStorage(c.Context(), node.Name, pool.Storage, uploadContent, filename, checksum, bufferedPart, fileSize)
 			if uploadErr != nil {
 				return mapUploadError(uploadErr, h.uploadStallTimeout())
 			}

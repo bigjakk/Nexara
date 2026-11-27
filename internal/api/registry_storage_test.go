@@ -1,16 +1,23 @@
 package api
 
 import (
+	"bytes"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
 // These tests drive the REAL declarations — the ones setupRoutes mounts —
@@ -664,5 +671,94 @@ func TestEveryStorageEndpointIsDocumented(t *testing.T) {
 				t.Errorf("%s: parameter %q has no description", key, name)
 			}
 		}
+	}
+}
+
+// TestUploadSendsItsChecksumAheadOfTheFile: checksum-algorithm and checksum reach Proxmox before the file
+// part, for its task to check the file against (pve-storage API2/Storage/Status.pm upload, :545-557), and
+// one without the other, or an algorithm outside Proxmox's six, is refused before Proxmox is asked.
+func TestUploadSendsItsChecksumAheadOfTheFile(t *testing.T) {
+	t.Parallel()
+	const digest = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+	cluster, node, storage := uuid.MustParse(testClusterID), uuid.New(), uuid.New()
+	for _, tt := range []struct {
+		name   string
+		fields []string // name=value, between filesize and the file
+		status int
+		got    string // the fields Proxmox got ahead of the file, sorted; "" when asked nothing
+	}{
+		{"both", []string{"checksum-algorithm=sha256", "checksum=" + digest}, http.StatusOK,
+			"checksum-algorithm=sha256 checksum=" + digest + " content=iso"},
+		{"neither", nil, http.StatusOK, "content=iso"},
+		{"checksum alone", []string{"checksum=" + digest}, http.StatusBadRequest, ""},
+		{"algorithm alone", []string{"checksum-algorithm=sha256"}, http.StatusBadRequest, ""},
+		{"an algorithm Proxmox lacks", []string{"checksum-algorithm=md4", "checksum=" + digest}, http.StatusBadRequest, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var got []string
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodPost || r.URL.Path != "/api2/json/nodes/pve-01/storage/store01/upload" {
+					return false
+				}
+				mr, err := r.MultipartReader()
+				if err != nil {
+					t.Errorf("the upload is not multipart: %v", err)
+					return false
+				}
+				var fields []string
+				for part, err := mr.NextPart(); err == nil; part, err = mr.NextPart() {
+					v, _ := io.ReadAll(part)
+					if part.FormName() == "filename" {
+						fields = append(fields, "|file")
+						continue
+					}
+					fields = append(fields, part.FormName()+"="+string(v))
+				}
+				mu.Lock()
+				got = fields
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":"UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:imgcopy::user@pam!test:"}`))
+				return true
+			}}
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:storage"), fiber.MethodPost, storageUploadPath,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewStorageHandler(q, backupRunEncKey, nil).UploadFile
+				})
+			dbtx.lookups = map[string]any{
+				"GetStoragePool": db.StoragePool{ID: storage, ClusterID: cluster, NodeID: node, Storage: "store01",
+					Type: "dir", Content: "iso,vztmpl", Active: true, Enabled: true},
+				"GetNode": db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+			}
+			var body bytes.Buffer
+			mw := multipart.NewWriter(&body)
+			for _, f := range append([]string{"content=iso", "filesize=4"}, tt.fields...) {
+				name, value, _ := strings.Cut(f, "=")
+				_ = mw.WriteField(name, value)
+			}
+			fw, _ := mw.CreateFormFile("file", "linux01.iso")
+			_, _ = fw.Write([]byte("test"))
+			_ = mw.Close()
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":storage_id", storage.String()).Replace(storageUploadPath)
+			req := httptest.NewRequest(http.MethodPost, target, &body)
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.Header.Set("X-Test-User", "yes")
+			status, answer := sendBody(t, app, req)
+			mu.Lock()
+			defer mu.Unlock()
+			var ahead string
+			if len(got) > 0 {
+				if got[len(got)-1] != "|file" {
+					t.Errorf("Proxmox got %q: the file is not the last part", got)
+				}
+				sorted := slices.Sorted(slices.Values(got[:len(got)-1]))
+				ahead = strings.Join(sorted, " ")
+			}
+			if status != tt.status || ahead != tt.got {
+				t.Errorf("answered %d %s, Proxmox got %q ahead of the file; want %d and %q", status, answer, ahead, tt.status, tt.got)
+			}
+		})
 	}
 }

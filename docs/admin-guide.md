@@ -1047,9 +1047,10 @@ every node; the data stays where it is.
 
 On a store's **Content** tab (`manage:storage` to add anything, `delete:storage` to delete a volume), in the title row of its list, the last two under the list's **⋯** menu:
 
-- **Upload** — an ISO (`.iso`, `.img`) or a container template (`.tar.gz`, `.tar.xz`,
-  `.tar.zst`). Nexara streams it to Proxmox and sets no size limit of its own, so the
-  limit that matters is a [reverse proxy's](installation.md#reverse-proxy)
+- **Upload** — an ISO (`.iso`, `.img`) or a container template (`.tar`, `.tar.gz`, `.tar.xz`,
+  `.tar.zst`, `.tar.bz2`). Nexara streams it to Proxmox and sets no size limit of its own, so the
+  limit that matters is a [reverse proxy's](installation.md#reverse-proxy). With a **Hash algorithm**
+  and **Checksum**, Proxmox checks the file once it has arrived and fails the task on a mismatch
 - **Download from URL** — `http(s)`, with a filename, an optional checksum, decompression
   and **Verify TLS certificates**. The node does the fetching
 - **Pull OCI image** — a container image as a template: Proxmox VE 9.1 or later, with `skopeo` on

@@ -180,7 +180,9 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		// Deferred renders as the bare word "deferred", so the permission an
 		// operator building a role needs is spelled out here.
 		Description: "Upload an ISO, CT template or OVA to a storage pool as multipart/form-data, with the " +
-			"fields in the order content, filesize, file. The body is streamed straight to Proxmox rather " +
+			"fields in the order content, filesize, checksum-algorithm, checksum, file. checksum-algorithm " +
+			"(md5, sha1, sha224, sha256, sha384 or sha512) and checksum go together or not at all: Proxmox's " +
+			"task then checks the file and fails on a mismatch. The body is streamed straight to Proxmox rather " +
 			"than buffered. Requires manage:storage for an ISO or CT template, and either manage:storage or " +
 			"manage:vm_import for an OVA (content=import).",
 		Group:       "Storage",

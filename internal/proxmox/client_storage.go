@@ -46,7 +46,32 @@ func (c *Client) GetStorageContent(ctx context.Context, node, storage string) ([
 	}
 	return items, nil
 }
-func (c *Client) UploadToStorage(ctx context.Context, node, storage, contentType, filename string, reader io.Reader, fileSize int64) (string, error) {
+
+// UploadChecksum is what an upload's task checks the file against once it has
+// arrived (pve-storage API2/Storage/Status.pm upload: checksum and
+// checksum-algorithm, each requiring the other); the zero value checks nothing.
+type UploadChecksum struct {
+	Algorithm string // md5, sha1, sha224, sha256, sha384 or sha512
+	Value     string
+}
+
+// uploadChecksumAlgorithms is the upload's checksum-algorithm enum.
+var uploadChecksumAlgorithms = []string{"md5", "sha1", "sha224", "sha256", "sha384", "sha512"}
+
+func (u UploadChecksum) validate() error {
+	switch {
+	case u.Algorithm == "" && u.Value == "":
+		return nil
+	case u.Algorithm == "" || u.Value == "":
+		return fmt.Errorf("%w: checksum and checksum-algorithm are sent together", ErrInvalidInput)
+	case !slices.Contains(uploadChecksumAlgorithms, u.Algorithm):
+		return fmt.Errorf("%w: checksum-algorithm must be one of %s", ErrInvalidInput,
+			strings.Join(uploadChecksumAlgorithms, ", "))
+	}
+	return nil
+}
+
+func (c *Client) UploadToStorage(ctx context.Context, node, storage, contentType, filename string, checksum UploadChecksum, reader io.Reader, fileSize int64) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -55,9 +80,16 @@ func (c *Client) UploadToStorage(ctx context.Context, node, storage, contentType
 	if err := ValidateStorageFilename(filename); err != nil {
 		return "", err
 	}
+	if err := checksum.validate(); err != nil {
+		return "", err
+	}
 	path := "/nodes/" + url.PathEscape(node) + "/storage/" + url.PathEscape(storage) + "/upload"
 	fields := map[string]string{
 		"content": contentType,
+	}
+	if checksum.Algorithm != "" {
+		fields["checksum-algorithm"] = checksum.Algorithm
+		fields["checksum"] = checksum.Value
 	}
 	var upid string
 	if err := c.doMultipart(ctx, path, fields, "filename", filename, reader, fileSize, &upid); err != nil {

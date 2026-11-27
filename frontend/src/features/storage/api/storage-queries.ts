@@ -55,20 +55,60 @@ export function useStorageContent(clusterId: string, storageId: string) {
 
 // --- Upload file with progress ---
 
+/** Proxmox's upload checksum-algorithm enum (pve-storage Status.pm upload). */
+export const UPLOAD_CHECKSUM_ALGORITHMS = [
+  { value: "md5", label: "MD5" },
+  { value: "sha1", label: "SHA-1" },
+  { value: "sha224", label: "SHA-224" },
+  { value: "sha256", label: "SHA-256" },
+  { value: "sha384", label: "SHA-384" },
+  { value: "sha512", label: "SHA-512" },
+] as const;
+
+export type UploadChecksumAlgorithm =
+  (typeof UPLOAD_CHECKSUM_ALGORITHMS)[number]["value"];
+
 interface UploadParams {
   clusterId: string;
   storageId: string;
   content: "iso" | "vztmpl" | "import";
   file: File;
+  /** Proxmox's task checks the file against it; both or neither. */
+  checksumAlgorithm?: UploadChecksumAlgorithm | undefined;
+  checksum?: string | undefined;
   onProgress?: (percent: number) => void;
+}
+
+/**
+ * The upload's body, in the order the server reads it: content, filesize,
+ * checksum-algorithm and checksum, then the file. A field after the file is
+ * never read.
+ */
+export function uploadForm({
+  content,
+  file,
+  checksumAlgorithm,
+  checksum,
+}: Pick<
+  UploadParams,
+  "content" | "file" | "checksumAlgorithm" | "checksum"
+>): FormData {
+  const formData = new FormData();
+  formData.append("content", content);
+  formData.append("filesize", String(file.size));
+  if (checksumAlgorithm && checksum) {
+    formData.append("checksum-algorithm", checksumAlgorithm);
+    formData.append("checksum", checksum);
+  }
+  formData.append("file", file);
+  return formData;
 }
 
 async function uploadFile({
   clusterId,
   storageId,
-  content,
-  file,
   onProgress,
+  ...form
 }: UploadParams): Promise<StorageActionResponse> {
   // openApiRequest checks the path, opens the request and sets its
   // Authorization header from a fresh access token — an XHR's must be set
@@ -113,11 +153,7 @@ async function uploadFile({
       reject(new Error("Upload aborted"));
     });
 
-    const formData = new FormData();
-    formData.append("content", content);
-    formData.append("filesize", String(file.size));
-    formData.append("file", file);
-    xhr.send(formData);
+    xhr.send(uploadForm(form));
   });
 }
 

@@ -12,10 +12,21 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { UsageBar } from "@/components/UsageBar";
 import { formatBytes } from "@/lib/format";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
-import { useUploadFile } from "../api/storage-queries";
+import {
+  UPLOAD_CHECKSUM_ALGORITHMS,
+  type UploadChecksumAlgorithm,
+  useUploadFile,
+} from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useTranslation } from "react-i18next";
 
@@ -36,6 +47,11 @@ export function UploadDialog({
   const [open, setOpen] = useState(false);
   const [contentType, setContentType] = useState<ContentType>("iso");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  // Proxmox's Hash algorithm and Checksum: None sends neither.
+  const [checksumAlgorithm, setChecksumAlgorithm] = useState<
+    UploadChecksumAlgorithm | ""
+  >("");
+  const [checksum, setChecksum] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const [taskUpid, setTaskUpid] = useState<string | null>(null);
   const [failedUpid, setFailedUpid] = useState<string | null>(null);
@@ -66,6 +82,8 @@ export function UploadDialog({
         storageId,
         content: contentType,
         file: selectedFile,
+        checksumAlgorithm: checksumAlgorithm || undefined,
+        checksum: checksum.trim() || undefined,
         onProgress,
       }),
       {
@@ -98,6 +116,8 @@ export function UploadDialog({
     }
     setOpen(false);
     setSelectedFile(null);
+    setChecksumAlgorithm("");
+    setChecksum("");
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
@@ -106,11 +126,14 @@ export function UploadDialog({
     setTaskUpid(null);
     setFailedUpid(null);
     setSelectedFile(null);
+    setChecksumAlgorithm("");
+    setChecksum("");
     uploadMutation.reset();
     if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   const isBusy = uploadMutation.isPending || taskUpid !== null;
+  const checksumMissing = checksumAlgorithm !== "" && checksum.trim() === "";
 
   return (
     <Dialog
@@ -172,7 +195,9 @@ export function UploadDialog({
               ref={fileInputRef}
               type="file"
               accept={
-                contentType === "iso" ? ".iso,.img" : ".tar.gz,.tar.xz,.tar.zst"
+                contentType === "iso"
+                  ? ".iso,.img"
+                  : ".tar,.tar.gz,.tar.xz,.tar.zst,.tar.bz2"
               }
               onChange={(e) => {
                 setSelectedFile(e.target.files?.[0] ?? null);
@@ -185,6 +210,47 @@ export function UploadDialog({
               {selectedFile.name} ({formatBytes(selectedFile.size)})
             </p>
           )}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="upload-checksum-algorithm">Hash algorithm</Label>
+              <Select
+                value={checksumAlgorithm || "none"}
+                onValueChange={(v) => {
+                  setChecksumAlgorithm(
+                    v === "none" ? "" : (v as UploadChecksumAlgorithm),
+                  );
+                  if (v === "none") setChecksum("");
+                }}
+                disabled={isBusy}
+              >
+                <SelectTrigger id="upload-checksum-algorithm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">None</SelectItem>
+                  {UPLOAD_CHECKSUM_ALGORITHMS.map((a) => (
+                    <SelectItem key={a.value} value={a.value}>
+                      {a.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor="upload-checksum">Checksum</Label>
+              <Input
+                id="upload-checksum"
+                placeholder="none"
+                value={checksum}
+                onChange={(e) => {
+                  setChecksum(e.target.value);
+                }}
+                disabled={isBusy || checksumAlgorithm === ""}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </div>
+          </div>
 
           {/* Upload progress (browser → Nexara → Proxmox) */}
           {progress !== null && (
@@ -210,7 +276,7 @@ export function UploadDialog({
           {!taskUpid && (
             <Button
               onClick={handleUpload}
-              disabled={!selectedFile || isBusy}
+              disabled={!selectedFile || isBusy || checksumMissing}
               className="w-full"
             >
               {uploadMutation.isPending ? "Uploading..." : "Upload"}
