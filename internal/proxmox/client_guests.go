@@ -1000,7 +1000,7 @@ func (c *Client) CreateVMSnapshot(ctx context.Context, node string, vmid int, pa
 	}
 	return upid, nil
 }
-func (c *Client) DeleteVMSnapshot(ctx context.Context, node string, vmid int, snapname string) (string, error) {
+func (c *Client) DeleteVMSnapshot(ctx context.Context, node string, vmid int, snapname string, params SnapshotDeleteParams) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -1012,14 +1012,14 @@ func (c *Client) DeleteVMSnapshot(ctx context.Context, node string, vmid int, sn
 	if err := validatePathSegment("snapshot name", snapname); err != nil {
 		return "", err
 	}
-	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/snapshot/" + url.PathEscape(snapname)
+	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/snapshot/" + url.PathEscape(snapname) + params.query()
 	var upid string
 	if err := c.doDelete(ctx, path, &upid); err != nil {
 		return "", fmt.Errorf("delete snapshot %s on VM %d on %s: %w", snapname, vmid, node, err)
 	}
 	return upid, nil
 }
-func (c *Client) RollbackVMSnapshot(ctx context.Context, node string, vmid int, snapname string) (string, error) {
+func (c *Client) RollbackVMSnapshot(ctx context.Context, node string, vmid int, snapname string, params SnapshotRollbackParams) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -1033,7 +1033,7 @@ func (c *Client) RollbackVMSnapshot(ctx context.Context, node string, vmid int, 
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/snapshot/" + url.PathEscape(snapname) + "/rollback"
 	var upid string
-	if err := c.doPost(ctx, path, nil, &upid); err != nil {
+	if err := c.doPost(ctx, path, params.form(), &upid); err != nil {
 		return "", fmt.Errorf("rollback snapshot %s on VM %d on %s: %w", snapname, vmid, node, err)
 	}
 	return upid, nil
@@ -1114,7 +1114,7 @@ func (c *Client) CreateCTSnapshot(ctx context.Context, node string, vmid int, pa
 	}
 	return upid, nil
 }
-func (c *Client) DeleteCTSnapshot(ctx context.Context, node string, vmid int, snapname string) (string, error) {
+func (c *Client) DeleteCTSnapshot(ctx context.Context, node string, vmid int, snapname string, params SnapshotDeleteParams) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -1126,14 +1126,20 @@ func (c *Client) DeleteCTSnapshot(ctx context.Context, node string, vmid int, sn
 	if err := validatePathSegment("snapshot name", snapname); err != nil {
 		return "", err
 	}
-	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/snapshot/" + url.PathEscape(snapname)
+	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/snapshot/" + url.PathEscape(snapname) + params.query()
 	var upid string
 	if err := c.doDelete(ctx, path, &upid); err != nil {
 		return "", fmt.Errorf("delete snapshot %s on CT %d on %s: %w", snapname, vmid, node, err)
 	}
 	return upid, nil
 }
-func (c *Client) RollbackCTSnapshot(ctx context.Context, node string, vmid int, snapname string) (string, error) {
+
+// RollbackCTSnapshot takes params as RollbackVMSnapshot does, but pve-container's
+// rollback has no sync-time-on-resume: one set is refused.
+func (c *Client) RollbackCTSnapshot(ctx context.Context, node string, vmid int, snapname string, params SnapshotRollbackParams) (string, error) {
+	if params.SyncTimeOnResume != nil {
+		return "", fmt.Errorf("%w: a container's rollback has no sync-time-on-resume", ErrInvalidInput)
+	}
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
@@ -1147,7 +1153,7 @@ func (c *Client) RollbackCTSnapshot(ctx context.Context, node string, vmid int, 
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/snapshot/" + url.PathEscape(snapname) + "/rollback"
 	var upid string
-	if err := c.doPost(ctx, path, nil, &upid); err != nil {
+	if err := c.doPost(ctx, path, params.form(), &upid); err != nil {
 		return "", fmt.Errorf("rollback snapshot %s on CT %d on %s: %w", snapname, vmid, node, err)
 	}
 	return upid, nil

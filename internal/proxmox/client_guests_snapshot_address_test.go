@@ -50,7 +50,7 @@ var snapshotAddressMethods = map[string]snapshotAddressMethod{
 			return snapshotAddressSlot("qemu", snapshotAddressVMID) + url.PathEscape(name)
 		},
 		call: func(c *Client, name string) (string, error) {
-			return c.DeleteVMSnapshot(context.Background(), snapshotAddressNode, snapshotAddressVMID, name)
+			return c.DeleteVMSnapshot(context.Background(), snapshotAddressNode, snapshotAddressVMID, name, SnapshotDeleteParams{})
 		},
 	},
 	"RollbackVMSnapshot": {
@@ -58,7 +58,7 @@ var snapshotAddressMethods = map[string]snapshotAddressMethod{
 			return snapshotAddressSlot("qemu", snapshotAddressVMID) + url.PathEscape(name) + "/rollback"
 		},
 		call: func(c *Client, name string) (string, error) {
-			return c.RollbackVMSnapshot(context.Background(), snapshotAddressNode, snapshotAddressVMID, name)
+			return c.RollbackVMSnapshot(context.Background(), snapshotAddressNode, snapshotAddressVMID, name, SnapshotRollbackParams{})
 		},
 	},
 	"DeleteCTSnapshot": {
@@ -66,7 +66,7 @@ var snapshotAddressMethods = map[string]snapshotAddressMethod{
 			return snapshotAddressSlot("lxc", snapshotAddressCTID) + url.PathEscape(name)
 		},
 		call: func(c *Client, name string) (string, error) {
-			return c.DeleteCTSnapshot(context.Background(), snapshotAddressNode, snapshotAddressCTID, name)
+			return c.DeleteCTSnapshot(context.Background(), snapshotAddressNode, snapshotAddressCTID, name, SnapshotDeleteParams{})
 		},
 	},
 	"RollbackCTSnapshot": {
@@ -74,7 +74,7 @@ var snapshotAddressMethods = map[string]snapshotAddressMethod{
 			return snapshotAddressSlot("lxc", snapshotAddressCTID) + url.PathEscape(name) + "/rollback"
 		},
 		call: func(c *Client, name string) (string, error) {
-			return c.RollbackCTSnapshot(context.Background(), snapshotAddressNode, snapshotAddressCTID, name)
+			return c.RollbackCTSnapshot(context.Background(), snapshotAddressNode, snapshotAddressCTID, name, SnapshotRollbackParams{})
 		},
 	},
 }
@@ -241,7 +241,7 @@ func TestSnapshotAddressPercentIsDoubleEscaped(t *testing.T) {
 	srv, seen := newCaptureServer(t, snapshotAddressUPID)
 	c := newTestClient(t, srv.URL)
 
-	if _, err := c.DeleteVMSnapshot(context.Background(), snapshotAddressNode, snapshotAddressVMID, payload); err != nil {
+	if _, err := c.DeleteVMSnapshot(context.Background(), snapshotAddressNode, snapshotAddressVMID, payload, SnapshotDeleteParams{}); err != nil {
 		t.Fatalf("DeleteVMSnapshot(%q): %v", payload, err)
 	}
 

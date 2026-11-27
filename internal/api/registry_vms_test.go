@@ -1690,6 +1690,81 @@ func TestGuestPowerRouteOptions(t *testing.T) {
 	}
 }
 
+// A snapshot delete sends Proxmox's force (a query flag), a rollback its start and
+// a VM's sync-time-on-resume, each only when given, and the audit row records them.
+// sync_time_on_resume needs pve-manager 9.2.33 on the VM's node: an older one is
+// refused before anything is sent.
+func TestSnapshotDeleteAndRollbackOptions(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, kind, route, method, target, body, version string
+		wantStatus                                       int
+		wantSent                                         []string // each request's query (DELETE) or form (POST)
+		wantAudit                                        map[string]any
+	}{
+		{"VM delete with force", "qemu", "", http.MethodDelete, "?force=true", "", "", http.StatusOK,
+			[]string{"force=1"}, map[string]any{"force": true}},
+		{"container delete with force", "lxc", "", http.MethodDelete, "?force=true", "", "", http.StatusOK,
+			[]string{"force=1"}, map[string]any{"force": true}},
+		{"VM rollback with start and sync", "qemu", "/rollback", http.MethodPost, "",
+			`{"start":true,"sync_time_on_resume":false}`, "pve-manager/9.2.33/0123abcd", http.StatusOK,
+			[]string{"start=1&sync-time-on-resume=0"}, map[string]any{"start": true, "sync_time_on_resume": false}},
+		{"VM rollback, nothing given", "qemu", "/rollback", http.MethodPost, "", `{}`, "", http.StatusOK,
+			[]string{""}, map[string]any{"start": false}},
+		{"container rollback with start", "lxc", "/rollback", http.MethodPost, "", `{"start":true}`, "",
+			http.StatusOK, []string{"start=1"}, map[string]any{"start": true}},
+		{"VM rollback with sync on 9.2.32", "qemu", "/rollback", http.MethodPost, "",
+			`{"sync_time_on_resume":true}`, "pve-manager/9.2.32/0123abcd", http.StatusBadRequest, nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			guest := "/api2/json/nodes/pve-01/" + tt.kind + "/101/snapshot/snap01" + tt.route
+			pve := &accessUpdatePVE{}
+			pve.reply(guest, `{"data":"UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:qmrollback:101:user@pam!test:"}`)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			nodeID, guestID := uuid.New(), uuid.New()
+			d := blockJobsDB{
+				accessUpdateDB: store,
+				vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: tt.kind},
+				node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01", PveVersion: tt.version},
+			}
+			path := clusterScope + "/vms/:vm_id/snapshots/:snap_name" + tt.route
+			vm, ct := handlers.NewVMHandler(db.New(d), accessUpdateEncKey, nil), handlers.NewContainerHandler(db.New(d), accessUpdateEncKey, nil)
+			handler := map[bool]func(fiber.Ctx, *apischema.Params) error{true: vm.DeleteSnapshot, false: vm.RollbackSnapshot}
+			if tt.kind == "lxc" {
+				path = containerScope + "/:ct_id/snapshots/:snap_name" + tt.route
+				handler = map[bool]func(fiber.Ctx, *apischema.Params) error{true: ct.DeleteSnapshot, false: ct.RollbackSnapshot}
+			}
+			e := declaredEndpoint(t, tt.method, path)
+			e.Handler = handler[tt.method == http.MethodDelete]
+			e.Permissions = Permissions{SelfService: "route fixture; authorization is exercised separately"}
+			app := newRegistryApp(t, noAuth(), e)
+
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String(),
+				":ct_id", guestID.String(), ":snap_name", "snap01").Replace(path) + tt.target
+			status, body := sendBody(t, app, jsonRequest(tt.method, target, tt.body))
+			reqs := pve.requests()
+			sent := make([]string, 0, len(reqs))
+			for _, r := range reqs {
+				sent = append(sent, map[bool]string{true: r.query, false: r.form.Encode()}[r.method == http.MethodDelete])
+			}
+			if status != tt.wantStatus || !slices.Equal(sent, tt.wantSent) {
+				t.Fatalf("answered %d %s after sending %q; want %d after %q", status, body, sent, tt.wantStatus, tt.wantSent)
+			}
+			if tt.wantAudit == nil {
+				return
+			}
+			var details map[string]any
+			_ = json.Unmarshal([]byte(oneAccessAuditRow(t, store.auditRows()).details), &details)
+			for key, want := range tt.wantAudit {
+				if details[key] != want {
+					t.Errorf("audit row %v has %s=%v, want %v", details, key, details[key], want)
+				}
+			}
+		})
+	}
+}
+
 // The four clone routes send the new guest's pool, notes and copy limit, a VM's
 // also its snapshot and format, each only when set, as Proxmox's Clone window
 // does. The template conversions their handlers start are answered, should one

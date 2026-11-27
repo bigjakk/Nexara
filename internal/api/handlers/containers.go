@@ -612,13 +612,14 @@ func (h *ContainerHandler) DeleteSnapshot(c fiber.Ctx, p *apischema.Params) erro
 		return err
 	}
 	snapName := p.String("snap_name")
+	del := proxmox.SnapshotDeleteParams{Force: p.Bool("force")}
 
 	ct, node, cluster, pxClient, err := h.resolveCT(c, clusterID, ctID)
 	if err != nil {
 		return err
 	}
 
-	upid, err := pxClient.DeleteCTSnapshot(c.Context(), node.Name, int(ct.Vmid), snapName)
+	upid, err := pxClient.DeleteCTSnapshot(c.Context(), node.Name, int(ct.Vmid), snapName, del)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -632,7 +633,7 @@ func (h *ContainerHandler) DeleteSnapshot(c fiber.Ctx, p *apischema.Params) erro
 		Action:       "snapshot_delete",
 		UPID:         upid,
 		Description:  guestActionDesc("snapshot_delete", ct),
-		Extra:        map[string]any{"vmid": ct.Vmid, "snap_name": snapName},
+		Extra:        map[string]any{"vmid": ct.Vmid, "snap_name": snapName, "force": del.Force},
 	})
 	h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindVMStateChange, "container", ct.ID.String(), "snapshot_delete")
 
@@ -649,13 +650,14 @@ func (h *ContainerHandler) RollbackSnapshot(c fiber.Ctx, p *apischema.Params) er
 		return err
 	}
 	snapName := p.String("snap_name")
+	rollback := proxmox.SnapshotRollbackParams{Start: p.Bool("start")}
 
 	ct, node, cluster, pxClient, err := h.resolveCT(c, clusterID, ctID)
 	if err != nil {
 		return err
 	}
 
-	upid, err := pxClient.RollbackCTSnapshot(c.Context(), node.Name, int(ct.Vmid), snapName)
+	upid, err := pxClient.RollbackCTSnapshot(c.Context(), node.Name, int(ct.Vmid), snapName, rollback)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -669,7 +671,7 @@ func (h *ContainerHandler) RollbackSnapshot(c fiber.Ctx, p *apischema.Params) er
 		Action:       "snapshot_rollback",
 		UPID:         upid,
 		Description:  guestActionDesc("snapshot_rollback", ct),
-		Extra:        map[string]any{"vmid": ct.Vmid, "snap_name": snapName},
+		Extra:        snapshotRollbackExtra(ct.Vmid, snapName, rollback),
 	})
 	h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindVMStateChange, "container", ct.ID.String(), "snapshot_rollback")
 

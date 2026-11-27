@@ -162,9 +162,17 @@ func vmPowerParams(p *apischema.Params, action string) (proxmox.VMPowerParams, e
 // refuseOverruleOnOlderNode is the 400 for overrule_shutdown on a node known
 // to run a pve-manager older than the one that brings it.
 func refuseOverruleOnOlderNode(power proxmox.VMPowerParams, node db.Node) error {
-	if power.OverruleShutdown && nodeKnownOlder(node.PveVersion, proxmox.CapNodeStopOverruleShutdown) {
-		return fiber.NewError(fiber.StatusBadRequest,
-			"overrule_shutdown requires Proxmox VE "+proxmox.CapNodeStopOverruleShutdown+" or newer on "+node.Name)
+	if !power.OverruleShutdown {
+		return nil
+	}
+	return refuseOnOlderNode("overrule_shutdown", proxmox.CapNodeStopOverruleShutdown, node)
+}
+
+// refuseOnOlderNode is the 400 for a parameter sent to a node known to run a
+// pve-manager older than minVer, which would refuse the whole request.
+func refuseOnOlderNode(param, minVer string, node db.Node) error {
+	if nodeKnownOlder(node.PveVersion, minVer) {
+		return fiber.NewError(fiber.StatusBadRequest, param+" requires Proxmox VE "+minVer+" or newer on "+node.Name)
 	}
 	return nil
 }
@@ -1431,13 +1439,14 @@ func (h *VMHandler) DeleteSnapshot(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	snapName := p.String("snap_name")
+	del := proxmox.SnapshotDeleteParams{Force: p.Bool("force")}
 
 	vm, node, cluster, pxClient, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
 		return err
 	}
 
-	upid, err := pxClient.DeleteVMSnapshot(c.Context(), node.Name, int(vm.Vmid), snapName)
+	upid, err := pxClient.DeleteVMSnapshot(c.Context(), node.Name, int(vm.Vmid), snapName, del)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -1451,7 +1460,7 @@ func (h *VMHandler) DeleteSnapshot(c fiber.Ctx, p *apischema.Params) error {
 		Action:       "snapshot_delete",
 		UPID:         upid,
 		Description:  guestActionDesc("snapshot_delete", vm),
-		Extra:        map[string]any{"vmid": vm.Vmid, "snap_name": snapName},
+		Extra:        map[string]any{"vmid": vm.Vmid, "snap_name": snapName, "force": del.Force},
 	})
 	h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindVMStateChange, "vm", vm.ID.String(), "snapshot_delete")
 
@@ -1468,13 +1477,22 @@ func (h *VMHandler) RollbackSnapshot(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	snapName := p.String("snap_name")
+	rollback := proxmox.SnapshotRollbackParams{
+		Start:            p.Bool("start"),
+		SyncTimeOnResume: optBoolPtr(p.OptBool("sync_time_on_resume")),
+	}
 
 	vm, node, cluster, pxClient, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
 		return err
 	}
+	if rollback.SyncTimeOnResume != nil {
+		if err := refuseOnOlderNode("sync_time_on_resume", proxmox.CapNodeRollbackSyncTime, node); err != nil {
+			return err
+		}
+	}
 
-	upid, err := pxClient.RollbackVMSnapshot(c.Context(), node.Name, int(vm.Vmid), snapName)
+	upid, err := pxClient.RollbackVMSnapshot(c.Context(), node.Name, int(vm.Vmid), snapName, rollback)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -1488,7 +1506,7 @@ func (h *VMHandler) RollbackSnapshot(c fiber.Ctx, p *apischema.Params) error {
 		Action:       "snapshot_rollback",
 		UPID:         upid,
 		Description:  guestActionDesc("snapshot_rollback", vm),
-		Extra:        map[string]any{"vmid": vm.Vmid, "snap_name": snapName},
+		Extra:        snapshotRollbackExtra(vm.Vmid, snapName, rollback),
 	})
 	h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindVMStateChange, "vm", vm.ID.String(), "snapshot_rollback")
 
@@ -1496,6 +1514,16 @@ func (h *VMHandler) RollbackSnapshot(c fiber.Ctx, p *apischema.Params) error {
 		UPID:   upid,
 		Status: "dispatched",
 	})
+}
+
+// snapshotRollbackExtra is a rollback's audit detail, for both guest kinds:
+// sync_time_on_resume only when it was sent.
+func snapshotRollbackExtra(vmid int32, snapName string, rollback proxmox.SnapshotRollbackParams) map[string]any {
+	extra := map[string]any{"vmid": vmid, "snap_name": snapName, "start": rollback.Start}
+	if rollback.SyncTimeOnResume != nil {
+		extra["sync_time_on_resume"] = *rollback.SyncTimeOnResume
+	}
+	return extra
 }
 
 // --- Create VM handler ---

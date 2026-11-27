@@ -1669,6 +1669,49 @@ type SnapshotParams struct {
 	VMState     bool   `json:"vmstate,omitempty"`
 }
 
+// SnapshotDeleteParams is a snapshot delete's optional flag, sent only when set
+// (qemu-server's and pve-container's delsnapshot).
+type SnapshotDeleteParams struct {
+	// Force removes the snapshot from the config even if deleting its disk
+	// snapshots fails; Proxmox then skips its replication guard too.
+	Force bool
+}
+
+// query is the delete's query string, with the flag only when it is set.
+func (p SnapshotDeleteParams) query() string {
+	if !p.Force {
+		return ""
+	}
+	return "?force=1"
+}
+
+// SnapshotRollbackParams are a rollback's optional parameters, each sent only
+// when set.
+type SnapshotRollbackParams struct {
+	// Start starts the guest once rolled back; a VM snapshot with RAM starts
+	// it anyway.
+	Start bool
+	// SyncTimeOnResume overrides the VM's guest-agent sync-time-on-resume for
+	// this rollback (CapNodeRollbackSyncTime). A VM's only.
+	SyncTimeOnResume *bool
+}
+
+// form is the rollback's form, or nil when nothing is set, so a plain
+// rollback is the same request as before.
+func (p SnapshotRollbackParams) form() url.Values {
+	form := url.Values{}
+	if p.Start {
+		form.Set("start", "1")
+	}
+	if p.SyncTimeOnResume != nil {
+		form.Set("sync-time-on-resume", boolToPVE(*p.SyncTimeOnResume))
+	}
+	if len(form) == 0 {
+		return nil
+	}
+	return form
+}
+
 // CreateVMParams holds parameters for creating a QEMU VM.
 type CreateVMParams struct {
 	VMID    int    `json:"vmid"`

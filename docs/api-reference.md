@@ -1294,8 +1294,8 @@ permission, and nothing is asked of Proxmox.
 | GET | `/clusters/:id/vms/:vm_id/snapshot-capability` | Check whether the guest can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |
 | GET | `/clusters/:id/vms/:vm_id/snapshots` | List VM snapshots |
 | POST | `/clusters/:id/vms/:vm_id/snapshots` | Create a snapshot |
-| DELETE | `/clusters/:id/vms/:vm_id/snapshots/:name` | Delete a snapshot |
-| POST | `/clusters/:id/vms/:vm_id/snapshots/:name/rollback` | Rollback to snapshot |
+| DELETE | `/clusters/:id/vms/:vm_id/snapshots/:name` | Delete a snapshot. Optional query flag `force`: remove it from the configuration even if deleting its disk snapshots fails (Proxmox then skips its replication check). The audit row records it |
+| POST | `/clusters/:id/vms/:vm_id/snapshots/:name/rollback` | Rollback to snapshot. Optional, each sent only when set: `start` (start the VM afterwards; a snapshot with RAM starts it anyway) and `sync_time_on_resume` (`true` or `false`: overrides the guest agent's setting for this rollback; Proxmox VE 9.2.33 or newer on the VM's node, else `400`). The audit row records them |
 | GET | `/clusters/:id/vms/:vm_id/config` | Get VM configuration |
 | GET | `/clusters/:id/vms/:vm_id/pending` | The VM's configuration keys with their pending changes, as Proxmox's Hardware tab reads them: per key `key`, its current `value`, the `pending` value it gets when the VM next starts, and `delete` `1` (`2` when forced) for a key queued for removal, each only when it applies. No `digest` row: the config read carries it. Revert a pending change with the config write's `revert` field (`{"fields":{"revert":"cores"}}`) |
 | PUT | `/clusters/:id/vms/:vm_id/config` | Update VM configuration (a drive value carrying `import-from`, or naming a volume the guest does not have, answers `400`, as above). A `digest` the configuration no longer has answers `409` and writes nothing |
@@ -1338,8 +1338,8 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | GET | `/clusters/:id/containers/:ct_id/snapshot-capability` | Check whether the container can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |
 | GET | `/clusters/:id/containers/:ct_id/snapshots` | List snapshots |
 | POST | `/clusters/:id/containers/:ct_id/snapshots` | Create a snapshot |
-| DELETE | `/clusters/:id/containers/:ct_id/snapshots/:name` | Delete a snapshot |
-| POST | `/clusters/:id/containers/:ct_id/snapshots/:name/rollback` | Rollback to snapshot |
+| DELETE | `/clusters/:id/containers/:ct_id/snapshots/:name` | Delete a snapshot. Takes the same `force` flag as a VM's |
+| POST | `/clusters/:id/containers/:ct_id/snapshots/:name/rollback` | Rollback to snapshot. Optional `start` starts the container afterwards |
 | GET | `/clusters/:id/containers/:ct_id/config` | Get container configuration. Without `manage:container` its env (`env` and the raw `lxc.environment` lines) reads `**********`, and the `digest`, which a guess at the env could be tested against, is left out |
 | PUT | `/clusters/:id/containers/:ct_id/config` | Update container config. A `digest` the configuration no longer has answers `409` and writes nothing |
 | POST | `/clusters/:id/containers/:ct_id/disks/resize` | Resize a container disk |

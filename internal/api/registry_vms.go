@@ -333,6 +333,22 @@ var snapshotNameParam = apischema.Property{
 	Description: "Snapshot name.",
 }
 
+// snapshotDeleteParams are both guest kinds' snapshot delete parameters: the
+// name, and Proxmox's force as a query flag.
+func snapshotDeleteParams() apischema.Properties {
+	return apischema.Properties{
+		"snap_name": snapshotNameParam,
+		"force": optFlag("Remove the snapshot from the configuration even if deleting its disk snapshots " +
+			"fails. Proxmox then skips its replication check too."),
+	}
+}
+
+// snapshotRollbackParams are both guest kinds' rollback parameters; a VM's
+// route adds sync_time_on_resume.
+func snapshotRollbackParams(start string) apischema.Properties {
+	return apischema.Properties{"snap_name": snapshotNameParam, "start": optFlag(start)}
+}
+
 // These endpoints have always read the EMPTY STRING as "leave it unset":
 // the clone dialog sends storage:"" for a linked clone, and the pool
 // selector sends pool:"" to remove a guest from its pool. apischema
@@ -880,7 +896,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Delete one of a VM's snapshots.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("delete", "vm"),
-		Parameters:  vmParams(apischema.Properties{"snap_name": snapshotNameParam}),
+		Parameters:  vmParams(snapshotDeleteParams()),
 		Handler:     h.DeleteSnapshot,
 	})
 	reg.Register(Endpoint{
@@ -889,8 +905,13 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Roll a VM back to one of its snapshots, discarding everything written since.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("execute", "vm"),
-		Parameters:  vmParams(apischema.Properties{"snap_name": snapshotNameParam}),
-		Handler:     h.RollbackSnapshot,
+		Parameters: vmParams(withParams(snapshotRollbackParams("Start the VM once it is rolled back. A snapshot "+
+			"with RAM starts it anyway."), apischema.Properties{
+			"sync_time_on_resume": optTristateBool("Override the guest agent's sync-time-on-resume for this " +
+				"rollback: whether the guest's clock is set once its RAM is restored. Needs Proxmox VE " +
+				proxmox.CapNodeRollbackSyncTime + " or newer on the VM's node; 400 otherwise."),
+		})),
+		Handler: h.RollbackSnapshot,
 	})
 
 	// ── Disks ─────────────────────────────────────────────────────────

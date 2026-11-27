@@ -280,7 +280,7 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Description: "Delete one of a container's snapshots.",
 		Group:       "Containers",
 		Permissions: clusterCheck("delete", "container"),
-		Parameters:  ctParams(apischema.Properties{"snap_name": snapshotNameParam}),
+		Parameters:  ctParams(snapshotDeleteParams()),
 		Handler:     h.DeleteSnapshot,
 	})
 	reg.Register(Endpoint{
@@ -289,7 +289,7 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Description: "Roll a container back to one of its snapshots, discarding everything written since.",
 		Group:       "Containers",
 		Permissions: clusterCheck("execute", "container"),
-		Parameters:  ctParams(apischema.Properties{"snap_name": snapshotNameParam}),
+		Parameters:  ctParams(snapshotRollbackParams("Start the container once it is rolled back.")),
 		Handler:     h.RollbackSnapshot,
 	})
 
