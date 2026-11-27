@@ -12,6 +12,7 @@ import type {
   VMActionResponse,
 } from "@/features/vms/types/vm";
 import type { TaskSortKey } from "../lib/task-columns";
+import { downloadTaskLog } from "../lib/task-log-download";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
 /** A row from the reconciled task_history table (server-authoritative status). */
@@ -153,6 +154,18 @@ export function useTaskLog(
     },
     enabled: enabled && !!clusterId && !!upid,
     staleTime: 60_000,
+  });
+}
+
+/**
+ * Saves a stopped task's whole log as a file, as Proxmox's task viewer
+ * Download does (lib/task-log-download.ts). A failure is the mutation cache's
+ * one toast.
+ */
+export function useDownloadTaskLog() {
+  return useMutation({
+    mutationFn: ({ clusterId, upid }: { clusterId: string; upid: string }) =>
+      downloadTaskLog(clusterId, upid),
   });
 }
 

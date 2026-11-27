@@ -9,6 +9,7 @@ import { DataTableCells } from "@/components/DataTableCells";
 import { ResetColumnsButton } from "@/components/ResetColumnsButton";
 import { TaskLogSection } from "@/components/TaskLogSection";
 import { StopTaskButton } from "@/components/StopTaskButton";
+import { DownloadTaskLogButton } from "@/components/DownloadTaskLogButton";
 import { useColumnLayout, type ColumnLayout } from "@/hooks/useColumnLayout";
 import type { SortDirection } from "@/hooks/useTableSort";
 import { displayProgress } from "@/components/layout/task-status";
@@ -193,6 +194,11 @@ function TaskRow({
                 clusterId={task.cluster_id}
                 upid={task.upid}
                 running={display === "running"}
+              />
+              <DownloadTaskLogButton
+                clusterId={task.cluster_id}
+                upid={task.upid}
+                stopped={display !== "running"}
               />
             </div>
 

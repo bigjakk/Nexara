@@ -18,6 +18,7 @@ import {
 } from "@/features/tasks/api/tasks-queries";
 import { useTaskLogStore } from "@/stores/task-log-store";
 import { StopTaskButton } from "@/components/StopTaskButton";
+import { DownloadTaskLogButton } from "@/components/DownloadTaskLogButton";
 
 /**
  * Global task progress dialog driven by `focusedTask` in the task-log store.
@@ -121,6 +122,11 @@ export function TaskProgressDialog() {
                 clusterId={clusterId}
                 upid={upid}
                 running={task?.status === "running"}
+              />
+              <DownloadTaskLogButton
+                clusterId={clusterId}
+                upid={upid}
+                stopped={task?.status === "stopped"}
               />
               <Badge
                 variant="outline"

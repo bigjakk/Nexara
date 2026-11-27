@@ -14,6 +14,7 @@ import { DetailField } from "@/components/DetailField";
 import { ResetColumnsButton } from "@/components/ResetColumnsButton";
 import { TaskLogSection } from "@/components/TaskLogSection";
 import { StopTaskButton } from "@/components/StopTaskButton";
+import { DownloadTaskLogButton } from "@/components/DownloadTaskLogButton";
 import { TaskProgressCell } from "@/components/TaskProgressCell";
 import { Segmented, type SegmentedOption } from "@/components/ui/segmented";
 import { useDataTable } from "@/hooks/useDataTable";
@@ -213,6 +214,11 @@ function ActivityRow({
                   clusterId={clusterId}
                   upid={upid ?? ""}
                   running={status === "running"}
+                />
+                <DownloadTaskLogButton
+                  clusterId={clusterId}
+                  upid={upid ?? ""}
+                  stopped={status === "ok" || status === "failed"}
                 />
               </div>
 

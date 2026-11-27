@@ -2223,6 +2223,8 @@ Failed tasks surface the error message from Proxmox in the UI — failures are n
 
 **Stopping a task.** While a task runs, its live view, its expanded row on the **Tasks** tab and its expanded row in the Activity panel offer **Stop** to holders of `manage:task`, after a confirmation. `manage:task` stops any task running on the cluster, not only your own: another user's backup, a node's package update or a Ceph task. Proxmox aborts the task where it is, and what it has done is not undone. Proxmox lets Nexara's API token stop only the tasks it started: a task started in Proxmox by another account needs `Sys.Modify` on its node for the token, and Nexara says so when Proxmox refuses. Each stop is in the audit log.
 
+**Downloading a task's log.** Once a task has stopped, the same three places offer **Download**, as Proxmox's task viewer does: the whole log as one file, named as Proxmox names it (`task-<node>-<type>-<start, UTC>.log`). It is the log as Nexara shows it, with the same URLs redacted, and needs `view:task`.
+
 Both live on the **Events** page in the navigation rail: the **Audit log** tab, and a **Tasks** tab for anyone holding `view:task`. Reaching the page at all requires `view:audit`, which every built-in role has — including Viewer, so assume audit rows are readable by any signed-in user.
 
 Filter the audit log by cluster, resource type, user, action, source, severity and time range. What you see is scoped to the clusters your roles reach.
