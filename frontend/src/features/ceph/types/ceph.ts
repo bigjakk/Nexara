@@ -53,6 +53,27 @@ export interface CephOSD {
   in: number;
   status: string;
   crush_weight: number;
+  /** The rest of Proxmox's OSD tree, each absent when Proxmox has none. */
+  device_class?: string;
+  /** "bluestore" or "filestore". */
+  osdtype?: string;
+  blfsdev?: string;
+  dbdev?: string;
+  waldev?: string;
+  reweight?: number;
+  pgs?: number;
+  /** Bytes. */
+  total_space?: number;
+  bytes_used?: number;
+  /** 0–100. */
+  percent_used?: number;
+  apply_latency_ms?: number;
+  commit_latency_ms?: number;
+  ceph_version?: string;
+  /** "19.2.3". */
+  ceph_version_short?: string;
+  /** The Ceph version installed on the OSD's host. */
+  host_version?: string;
 }
 
 /** OSD lifecycle actions. `in`/`out` are CRUSH membership changes applied

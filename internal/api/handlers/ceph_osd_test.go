@@ -273,19 +273,17 @@ func TestEvaluateOSDPreflight_WarningsSerializeAsEmptyArray(t *testing.T) {
 	}
 }
 
+// The tree in Proxmox's shape (PVE/API2/Ceph/OSD.pm index): the host bucket carries the
+// version installed on it, an OSD its class, PGs and usage. The OSDs leave host out here:
+// it must be inherited from the enclosing bucket, since daemon actions are addressed by host.
 func TestFlattenOSDTree_PropagatesHostAndInState(t *testing.T) {
-	in0 := proxmox.FlexBool(false)
-	tree := proxmox.CephOSDTreeNode{
-		Type: "root", Name: "default", ID: -1,
-		Children: []proxmox.CephOSDTreeNode{{
-			Type: "host", Name: "pve1", ID: -2,
-			Children: []proxmox.CephOSDTreeNode{
-				// Host omitted: must be inherited from the enclosing bucket,
-				// since daemon actions are addressed by host.
-				{Type: "osd", Name: "osd.0", ID: 0, Status: "up", In: &in0, CrushWeight: 0.5},
-				{Type: "osd", Name: "osd.1", ID: 1, Status: "down"},
-			},
-		}},
+	var tree proxmox.CephOSDTreeNode
+	if err := json.Unmarshal([]byte(`{"type":"root","name":"default","id":-1,"children":[
+		{"type":"host","name":"pve1","id":-2,"version":"19.2.3","children":[
+			{"type":"osd","name":"osd.0","id":0,"status":"up","in":0,"crush_weight":0.5,
+				"device_class":"hdd","pgs":97,"percent_used":12.3456,"waldev":null},
+			{"type":"osd","name":"osd.1","id":1,"status":"down"}]}]}`), &tree); err != nil {
+		t.Fatalf("decode: %v", err)
 	}
 
 	osds := flattenOSDTree(&tree)
@@ -294,9 +292,16 @@ func TestFlattenOSDTree_PropagatesHostAndInState(t *testing.T) {
 		t.Fatalf("got %d OSDs, want 2", len(osds))
 	}
 	for _, o := range osds {
-		if o.Host != "pve1" {
-			t.Errorf("osd.%d host = %q, want pve1", o.ID, o.Host)
+		if o.Host != "pve1" || o.HostVersion != "19.2.3" {
+			t.Errorf("osd.%d host = %q at %q, want pve1 at 19.2.3", o.ID, o.Host, o.HostVersion)
 		}
+	}
+	if o := osds[0]; o.DeviceClass != "hdd" || o.PGs == nil || *o.PGs != 97 ||
+		o.PercentUsed == nil || *o.PercentUsed != 12.3456 || o.CrushWeight != 0.5 {
+		t.Errorf("osd.0 = %+v, want class hdd, 97 PGs, 12.3456%% used, weight 0.5", o)
+	}
+	if o := osds[1]; o.PGs != nil || o.PercentUsed != nil {
+		t.Errorf("osd.1 = %+v, want no PGs or usage where Proxmox sent none", o)
 	}
 	if osds[0].In != 0 {
 		t.Errorf("osd.0 in = %d, want 0 (Proxmox reported it out)", osds[0].In)

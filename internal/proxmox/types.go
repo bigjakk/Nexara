@@ -1401,6 +1401,26 @@ type CephOSDTreeNode struct {
 	// it on non-OSD tree nodes, so it is a pointer: nil means "not reported" and
 	// callers fall back to assuming in — the behaviour before this field existed.
 	In *FlexBool `json:"in,omitempty"`
+	// The rest of an OSD's row (pve-manager PVE/API2/Ceph/OSD.pm index), each
+	// absent when Proxmox has none: usage and latencies come with the OSD's
+	// stats, the type, devices and versions with its metadata. WALDev is null
+	// for a bluestore OSD without a WAL device of its own.
+	Reweight         OptFloat `json:"reweight"`
+	DeviceClass      string   `json:"device_class,omitempty"`
+	PGs              *FlexInt `json:"pgs,omitempty"`
+	TotalSpace       *FlexInt `json:"total_space,omitempty"`
+	BytesUsed        *FlexInt `json:"bytes_used,omitempty"`
+	PercentUsed      OptFloat `json:"percent_used"`
+	ApplyLatencyMS   OptFloat `json:"apply_latency_ms"`
+	CommitLatencyMS  OptFloat `json:"commit_latency_ms"`
+	OSDType          string   `json:"osdtype,omitempty"`
+	BlfsDev          string   `json:"blfsdev,omitempty"`
+	DBDev            string   `json:"dbdev,omitempty"`
+	WALDev           string   `json:"waldev,omitempty"`
+	CephVersion      string   `json:"ceph_version,omitempty"`
+	CephVersionShort string   `json:"ceph_version_short,omitempty"`
+	// Version is a host bucket's: the Ceph version installed on that node.
+	Version string `json:"version,omitempty"`
 }
 
 // IsIn reports whether the OSD is in the CRUSH map, defaulting to true when

@@ -77,6 +77,24 @@ type cephOSDResponse struct {
 	In          int     `json:"in"`
 	Status      string  `json:"status"`
 	CrushWeight float64 `json:"crush_weight"`
+	// The rest of what Proxmox's OSD tree shows, in its spelling and each left
+	// out when Proxmox sends none. HostVersion is the version installed on the
+	// OSD's host, which Proxmox gives on the host bucket as version.
+	DeviceClass      string   `json:"device_class,omitempty"`
+	OSDType          string   `json:"osdtype,omitempty"`
+	BlfsDev          string   `json:"blfsdev,omitempty"`
+	DBDev            string   `json:"dbdev,omitempty"`
+	WALDev           string   `json:"waldev,omitempty"`
+	Reweight         *float64 `json:"reweight,omitempty"`
+	PGs              *int     `json:"pgs,omitempty"`
+	TotalSpace       *int     `json:"total_space,omitempty"`
+	BytesUsed        *int     `json:"bytes_used,omitempty"`
+	PercentUsed      *float64 `json:"percent_used,omitempty"`
+	ApplyLatencyMS   *float64 `json:"apply_latency_ms,omitempty"`
+	CommitLatencyMS  *float64 `json:"commit_latency_ms,omitempty"`
+	CephVersion      string   `json:"ceph_version,omitempty"`
+	CephVersionShort string   `json:"ceph_version_short,omitempty"`
+	HostVersion      string   `json:"host_version,omitempty"`
 }
 
 type cephPoolResponse struct {
@@ -205,15 +223,16 @@ func (h *CephHandler) ListOSDs(c fiber.Ctx, p *apischema.Params) error {
 
 // flattenOSDTree walks the OSD tree and returns flat OSD entries.
 func flattenOSDTree(node *proxmox.CephOSDTreeNode) []cephOSDResponse {
-	return appendTreeOSDs(nil, node, "")
+	return appendTreeOSDs(nil, node, "", "")
 }
 
 // appendTreeOSDs walks the CRUSH tree carrying the enclosing host bucket's name
-// down, so OSDs that don't repeat it inline still resolve to a node — the OSD
-// lifecycle handlers address daemon actions by host, so this must be populated.
-func appendTreeOSDs(dst []cephOSDResponse, node *proxmox.CephOSDTreeNode, host string) []cephOSDResponse {
+// and installed version down, so OSDs that don't repeat the name inline still
+// resolve to a node — the OSD lifecycle handlers address daemon actions by
+// host, so this must be populated.
+func appendTreeOSDs(dst []cephOSDResponse, node *proxmox.CephOSDTreeNode, host, hostVersion string) []cephOSDResponse {
 	if node.Type == "host" && node.Name != "" {
-		host = node.Name
+		host, hostVersion = node.Name, node.Version
 	}
 	if node.Type == "osd" {
 		osdHost := node.Host
@@ -221,17 +240,32 @@ func appendTreeOSDs(dst []cephOSDResponse, node *proxmox.CephOSDTreeNode, host s
 			osdHost = host
 		}
 		dst = append(dst, cephOSDResponse{
-			ID:          int(node.ID),
-			Name:        node.Name,
-			Host:        osdHost,
-			Up:          boolToInt(node.Status == "up"),
-			In:          boolToInt(node.IsIn()),
-			Status:      node.Status,
-			CrushWeight: node.CrushWeight,
+			ID:               int(node.ID),
+			Name:             node.Name,
+			Host:             osdHost,
+			Up:               boolToInt(node.Status == "up"),
+			In:               boolToInt(node.IsIn()),
+			Status:           node.Status,
+			CrushWeight:      node.CrushWeight,
+			DeviceClass:      node.DeviceClass,
+			OSDType:          node.OSDType,
+			BlfsDev:          node.BlfsDev,
+			DBDev:            node.DBDev,
+			WALDev:           node.WALDev,
+			Reweight:         node.Reweight.Ptr(),
+			PGs:              flexIntPtr(node.PGs),
+			TotalSpace:       flexIntPtr(node.TotalSpace),
+			BytesUsed:        flexIntPtr(node.BytesUsed),
+			PercentUsed:      node.PercentUsed.Ptr(),
+			ApplyLatencyMS:   node.ApplyLatencyMS.Ptr(),
+			CommitLatencyMS:  node.CommitLatencyMS.Ptr(),
+			CephVersion:      node.CephVersion,
+			CephVersionShort: node.CephVersionShort,
+			HostVersion:      hostVersion,
 		})
 	}
 	for i := range node.Children {
-		dst = appendTreeOSDs(dst, &node.Children[i], host)
+		dst = appendTreeOSDs(dst, &node.Children[i], host, hostVersion)
 	}
 	return dst
 }

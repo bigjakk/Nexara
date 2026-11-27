@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/page/Panel";
+import { DetailField } from "@/components/DetailField";
+import { ExpandedDetailRow } from "@/components/ExpandedDetailRow";
+import { DefGrid, Panel } from "@/components/page/Panel";
 import {
   Table,
   TableBody,
@@ -17,6 +20,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  ChevronDown,
+  ChevronRight,
+  CircleArrowUp,
   MoreHorizontal,
   Play,
   Square,
@@ -24,13 +30,22 @@ import {
   LogIn,
   LogOut,
 } from "lucide-react";
+import { useExpandedRows } from "@/hooks/useExpandedRows";
+import { useMediaQuery } from "@/hooks/useIsMobile";
 import { usePermissions } from "@/hooks/usePermissions";
+import { formatBytes } from "@/lib/format";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { cn } from "@/lib/utils";
+import { cephVersion, compareCephVersions } from "../lib/ceph-version";
 import { OSDActionDialog } from "./OSDActionDialog";
 import { OSDGrid } from "./OSDGrid";
 import type { CephOSD, CephOSDAction } from "../types/ceph";
+
+/** The columns that fold below lg, and below md. */
+const WIDE = "hidden lg:table-cell";
+const MID = "hidden md:table-cell";
+const WIDE_COLUMNS = 7;
 
 interface OSDTableProps {
   osds: CephOSD[];
@@ -38,15 +53,33 @@ interface OSDTableProps {
 }
 
 export function OSDTable({ osds, clusterId }: OSDTableProps) {
+  const { t } = useTranslation("ceph");
   const { canManage } = usePermissions();
   const [pending, setPending] = useState<{
     osd: CephOSD;
     action: CephOSDAction;
   } | null>(null);
+  const { expanded, toggle } = useExpandedRows();
+  // Tailwind's lg and md, for the rows that span the live columns.
+  const wide = useMediaQuery("(min-width: 64rem)");
+  const mid = useMediaQuery("(min-width: 48rem)");
 
   const canManageCeph = canManage("ceph");
   const sorted = [...osds].sort((a, b) => a.id - b.id);
-  const columnCount = canManageCeph ? 6 : 5;
+  const columnCount =
+    6 + (mid ? 1 : 0) + (wide ? WIDE_COLUMNS : 0) + (canManageCeph ? 1 : 0);
+  // The newest version listed, on a host or an OSD: an OSD behind it is marked.
+  const newest = sorted
+    .flatMap((o) => [cephVersion(o), o.host_version])
+    .reduce<string | undefined>(
+      (max, v) =>
+        v === undefined ||
+        v === "" ||
+        (max !== undefined && compareCephVersions(v, max) <= 0)
+          ? max
+          : v,
+      undefined,
+    );
   const upCount = sorted.filter((o) => o.up === 1).length;
   const inCount = sorted.filter((o) => o.in === 1).length;
   const downCount = sorted.length - upCount;
@@ -83,11 +116,32 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead className="w-0 pr-0">
+                <span className="sr-only">{t("osdDetails")}</span>
+              </TableHead>
               <TableHead>ID</TableHead>
               <TableHead>Name</TableHead>
               <TableHead>Host</TableHead>
+              <TableHead className={WIDE}>{t("osdClass")}</TableHead>
+              <TableHead className={WIDE}>{t("osdType")}</TableHead>
               <TableHead>State</TableHead>
+              <TableHead className={WIDE}>{t("osdVersion")}</TableHead>
               <TableHead className="text-right">CRUSH weight</TableHead>
+              <TableHead className={cn(WIDE, "text-right")}>
+                {t("osdReweight")}
+              </TableHead>
+              <TableHead className={cn(WIDE, "text-right")}>
+                {t("osdUsed")}
+              </TableHead>
+              <TableHead className={cn(WIDE, "text-right")}>
+                {t("osdTotal")}
+              </TableHead>
+              <TableHead className={cn(WIDE, "text-right")}>
+                {t("osdLatency")}
+              </TableHead>
+              <TableHead className={cn(MID, "text-right")}>
+                {t("osdPGs")}
+              </TableHead>
               {canManageCeph && (
                 <TableHead className="w-0">
                   <span className="sr-only">Actions</span>
@@ -96,35 +150,126 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sorted.map((osd) => (
-              <TableRow key={osd.id}>
-                <TableCell className="font-mono tabular-nums">
-                  {osd.id}
-                  <ClusterHistoryButton
-                    history={clusterHistories.cephOsd(clusterId, osd.id)}
-                    title={osd.name || `osd.${String(osd.id)}`}
-                  />
-                </TableCell>
-                <TableCell className="font-medium">{osd.name}</TableCell>
-                <TableCell>{osd.host}</TableCell>
-                <TableCell>
-                  <OSDState osd={osd} />
-                </TableCell>
-                <TableCell className="text-right font-mono tabular-nums">
-                  {osd.crush_weight.toFixed(4)}
-                </TableCell>
-                {canManageCeph && (
-                  <TableCell className="py-1 text-right">
-                    <OSDActionsMenu
-                      osd={osd}
-                      onSelect={(action) => {
-                        setPending({ osd, action });
-                      }}
-                    />
-                  </TableCell>
-                )}
-              </TableRow>
-            ))}
+            {sorted.map((osd) => {
+              const key = String(osd.id);
+              const isOpen = expanded.has(key);
+              const name = osd.name || `osd.${key}`;
+              return (
+                <Fragment key={osd.id}>
+                  <TableRow>
+                    <TableCell className="py-1 pr-0">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground"
+                        aria-expanded={isOpen}
+                        aria-label={t("osdDevicesOf", { name })}
+                        onClick={() => {
+                          toggle(key);
+                        }}
+                      >
+                        {isOpen ? (
+                          <ChevronDown className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </TableCell>
+                    <TableCell className="font-mono tabular-nums">
+                      {osd.id}
+                      <ClusterHistoryButton
+                        history={clusterHistories.cephOsd(clusterId, osd.id)}
+                        title={name}
+                      />
+                    </TableCell>
+                    <TableCell className="font-medium">{osd.name}</TableCell>
+                    <TableCell>{osd.host}</TableCell>
+                    <TableCell className={WIDE}>
+                      {osd.device_class ?? "—"}
+                    </TableCell>
+                    <TableCell className={WIDE}>{osd.osdtype ?? "—"}</TableCell>
+                    <TableCell>
+                      <OSDState osd={osd} />
+                    </TableCell>
+                    <TableCell className={WIDE}>
+                      <OSDVersion osd={osd} newest={newest} />
+                    </TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
+                      {osd.crush_weight.toFixed(4)}
+                    </TableCell>
+                    <TableCell
+                      className={cn(WIDE, "text-right font-mono tabular-nums")}
+                    >
+                      {osd.reweight?.toFixed(4) ?? "—"}
+                    </TableCell>
+                    <TableCell
+                      className={cn(WIDE, "text-right font-mono tabular-nums")}
+                    >
+                      {osd.percent_used === undefined
+                        ? "—"
+                        : `${osd.percent_used.toFixed(2)}%`}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        WIDE,
+                        "whitespace-nowrap text-right font-mono tabular-nums",
+                      )}
+                    >
+                      {osd.total_space === undefined
+                        ? "—"
+                        : formatBytes(osd.total_space)}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        WIDE,
+                        "whitespace-nowrap text-right font-mono tabular-nums",
+                      )}
+                    >
+                      {osd.apply_latency_ms === undefined ||
+                      osd.commit_latency_ms === undefined
+                        ? "—"
+                        : `${String(osd.apply_latency_ms)} / ${String(osd.commit_latency_ms)}`}
+                    </TableCell>
+                    <TableCell
+                      className={cn(MID, "text-right font-mono tabular-nums")}
+                    >
+                      {osd.pgs ?? "—"}
+                    </TableCell>
+                    {canManageCeph && (
+                      <TableCell className="py-1 text-right">
+                        <OSDActionsMenu
+                          osd={osd}
+                          onSelect={(action) => {
+                            setPending({ osd, action });
+                          }}
+                        />
+                      </TableCell>
+                    )}
+                  </TableRow>
+                  {isOpen && (
+                    <ExpandedDetailRow colSpan={columnCount}>
+                      <DefGrid>
+                        <DetailField
+                          label={t("bluestoreDevice")}
+                          variant="mono"
+                        >
+                          {osd.blfsdev ?? "—"}
+                        </DetailField>
+                        <DetailField label={t("dbDevice")} variant="mono">
+                          {osd.dbdev ?? "—"}
+                        </DetailField>
+                        <DetailField label={t("walDevice")} variant="mono">
+                          {osd.waldev ??
+                            (osd.osdtype === "bluestore"
+                              ? t("notApplicable")
+                              : "—")}
+                        </DetailField>
+                      </DefGrid>
+                    </ExpandedDetailRow>
+                  )}
+                </Fragment>
+              );
+            })}
             {sorted.length === 0 && (
               <TableRow className="hover:bg-transparent">
                 <TableCell
@@ -148,6 +293,39 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
         }}
       />
     </>
+  );
+}
+
+/**
+ * The version an OSD runs, marked when it is behind the newest listed, with
+ * whether its host has that version installed (Proxmox's ceph/OSD.js).
+ */
+function OSDVersion({
+  osd,
+  newest,
+}: {
+  osd: CephOSD;
+  newest: string | undefined;
+}) {
+  const { t } = useTranslation("ceph");
+  const version = cephVersion(osd);
+  if (version === undefined) return "—";
+  if (newest === undefined || compareCephVersions(version, newest) >= 0)
+    return version;
+  const hint =
+    osd.host_version !== undefined &&
+    compareCephVersions(osd.host_version, newest) === 0
+      ? t("osdVersionRestart")
+      : t("osdVersionUpgrade");
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400"
+      title={hint}
+    >
+      <CircleArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      {version}
+      <span className="sr-only">{hint}</span>
+    </span>
   );
 }
 
