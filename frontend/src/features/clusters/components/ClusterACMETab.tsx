@@ -4,7 +4,12 @@ import { Button } from "@/components/ui/button";
 import { DetailField } from "@/components/DetailField";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DefGrid, Panel } from "@/components/page/Panel";
+import {
+  DefGrid,
+  Panel,
+  PropertyList,
+  PropertyRow,
+} from "@/components/page/Panel";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
@@ -35,6 +40,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Plus, RefreshCw, Trash2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { ApiClientError, sessionScope } from "@/lib/api-client";
+import { copyText } from "@/lib/clipboard";
 import { describeError } from "@/lib/api-error";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -56,6 +62,7 @@ import {
 import type {
   ACMEChallengeSchema,
   NodeACMEConfig,
+  NodeCertificate,
 } from "@/features/acme/api/acme-queries";
 import {
   ACME_DOMAIN_KEYS,
@@ -144,6 +151,9 @@ function countLabel(count: number, one: string, many: string): string {
 // --- Accounts Tab ---
 
 function AccountsTab({ clusterId }: { clusterId: string }) {
+  // Proxmox's list carries each account's name and nothing else, and its
+  // account read is root@pam's (ACMEAccount.pm), so Name is the one column, as
+  // in Proxmox's own view (panel/ACMEAccount.js).
   const accountsQuery = useACMEAccounts(clusterId);
 
   return (
@@ -173,8 +183,6 @@ function AccountsTab({ clusterId }: { clusterId: string }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Directory</TableHead>
-                <TableHead>Contact</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -188,23 +196,6 @@ function AccountsTab({ clusterId }: { clusterId: string }) {
                         history={clusterHistories.acmeAccount(clusterId, name)}
                         title={name}
                       />
-                    </TableCell>
-                    <TableCell className="max-w-[320px] truncate font-mono text-[12.5px] text-muted-foreground">
-                      {acc.directory ?? "—"}
-                    </TableCell>
-                    <TableCell>
-                      {typeof acc.account === "object" && acc.account !== null
-                        ? (() => {
-                            const c = (acc.account as Record<string, unknown>)[
-                              "contact"
-                            ];
-                            return typeof c === "string"
-                              ? c
-                              : Array.isArray(c)
-                                ? c.join(", ")
-                                : "—";
-                          })()
-                        : "—"}
                     </TableCell>
                   </TableRow>
                 );
@@ -1218,6 +1209,7 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                   ) : (
                     <Badge variant="healthy">Valid</Badge>
                   )}
+                  <ViewCertificateButton cert={cert} />
                 </div>
                 <DefGrid className="mt-2.5 grid-cols-[repeat(auto-fit,minmax(min(11rem,100%),1fr))] [&_dd]:[overflow-wrap:anywhere]">
                   <DetailField label="Subject">
@@ -1232,6 +1224,12 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                   </DetailField>
                   <DetailField label="Valid until">
                     {formatDate(cert.notafter)}
+                  </DetailField>
+                  <DetailField label="Fingerprint" variant="mono">
+                    {cert.fingerprint ?? "—"}
+                  </DetailField>
+                  <DetailField label="Public key">
+                    {publicKeyText(cert)}
                   </DetailField>
                 </DefGrid>
               </li>
@@ -1608,5 +1606,95 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
         }
       />
     </div>
+  );
+}
+
+/** A certificate's key as Proxmox reads it: its type and size, or a dash. */
+function publicKeyText(cert: NodeCertificate): string {
+  const bits = cert["public-key-bits"];
+  const parts = [
+    cert["public-key-type"] ?? "",
+    bits === undefined ? "" : `${String(bits)} bits`,
+  ].filter(Boolean);
+  return parts.length === 0 ? "—" : parts.join(", ");
+}
+
+/**
+ * Proxmox's View Certificate (node/Certificates.js, CertificateViewer): the
+ * certificate's fields and its PEM, read-only, with Copy.
+ */
+function ViewCertificateButton({ cert }: { cert: NodeCertificate }) {
+  const [open, setOpen] = useState(false);
+  const pemField = useRef<HTMLTextAreaElement>(null);
+  const pem = cert.pem ?? "";
+  const when = (ts?: number) => (
+    <DateTime value={ts === undefined ? null : ts * 1000} />
+  );
+  const rows: [string, React.ReactNode][] = [
+    ["Name", cert.filename ?? "—"],
+    ["Fingerprint", cert.fingerprint ?? "—"],
+    ["Issuer", cert.issuer ?? "—"],
+    ["Subject", cert.subject ?? "—"],
+    ["Public Key Type", cert["public-key-type"] ?? "—"],
+    ["Public Key Size", cert["public-key-bits"] ?? "—"],
+    ["Valid Since", when(cert.notbefore)],
+    ["Expires", when(cert.notafter)],
+    ["Subject Alternative Names", cert.san ?? "—"],
+  ];
+
+  function handleCopy() {
+    // From the field itself when the clipboard API is out of reach: the dialog
+    // traps focus, which a field outside it would lose.
+    void copyText(pem, pemField.current ?? undefined).then((ok) => {
+      if (ok) toast.success("Certificate copied.");
+      else toast.error("Could not copy. Select the text and copy it.");
+    });
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button size="sm" variant="ghost" className="h-7">
+          View certificate
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Certificate {cert.filename}</DialogTitle>
+          <DialogDescription>
+            As the node reads it, read-only.
+          </DialogDescription>
+        </DialogHeader>
+        <PropertyList>
+          {rows.map(([label, value]) => (
+            <PropertyRow key={label} label={label}>
+              {value}
+            </PropertyRow>
+          ))}
+        </PropertyList>
+        <div className="space-y-2">
+          <Label htmlFor={`pem-${cert.filename ?? ""}`}>Raw Certificate</Label>
+          <Textarea
+            id={`pem-${cert.filename ?? ""}`}
+            ref={pemField}
+            readOnly
+            value={pem}
+            className="h-48 font-mono text-xs"
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" disabled={pem === ""} onClick={handleCopy}>
+            Copy
+          </Button>
+          <Button
+            onClick={() => {
+              setOpen(false);
+            }}
+          >
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

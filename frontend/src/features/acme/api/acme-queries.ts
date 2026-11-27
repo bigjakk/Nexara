@@ -88,6 +88,10 @@ export interface NodeCertificate {
   notbefore?: number;
   subject?: string;
   san?: string;
+  "public-key-type"?: string;
+  "public-key-bits"?: number;
+  /** The certificate itself, PEM-encoded (public; never a key). */
+  pem?: string;
   [key: string]: unknown;
 }
 

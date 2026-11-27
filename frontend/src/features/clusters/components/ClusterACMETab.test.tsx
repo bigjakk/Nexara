@@ -1694,3 +1694,65 @@ describe("ClusterACMETab plugins", () => {
     expect(screen.queryByRole("columnheader", { name: "Data" })).toBeNull();
   });
 });
+
+describe("ClusterACMETab certificate details and accounts", () => {
+  const CERTS = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/certificates`;
+  const ACCOUNTS = `/api/v1/clusters/${CLUSTER}/acme/accounts`;
+  const PEM = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+  const FINGERPRINT = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+  /** serve(), the node's certificates and the cluster's accounts listed too. */
+  function serveLists(lists: Record<string, unknown[]>) {
+    serve([TWO_DOMAINS]);
+    listMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === NODES_PATH
+          ? [{ name: NODE, node_name: NODE }]
+          : (lists[path] ?? []),
+      ),
+    );
+  }
+
+  // Proxmox's View Certificate (node/Certificates.js): its fields and the PEM.
+  it("View certificate shows the fingerprint and the PEM", async () => {
+    const user = userEvent.setup();
+    serveLists({
+      [CERTS]: [
+        {
+          filename: "pveproxy-ssl.pem",
+          fingerprint: FINGERPRINT,
+          "public-key-type": "rsaEncryption",
+          "public-key-bits": 2048,
+          pem: PEM,
+        },
+      ],
+    });
+    renderTab();
+
+    await user.click(
+      await screen.findByRole("button", { name: "View certificate" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Certificate pveproxy-ssl.pem",
+    });
+    expect(within(dialog).getByText(FINGERPRINT)).toBeInTheDocument();
+    expect(within(dialog).getByText("2048")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Raw Certificate")).toHaveValue(PEM);
+  });
+
+  // Proxmox's account list carries names only, and its own table shows that
+  // (ACMEAccount.pm index, panel/ACMEAccount.js).
+  it("lists the accounts by name alone", async () => {
+    const user = userEvent.setup();
+    serveLists({ [ACCOUNTS]: [{ name: "default" }] });
+    renderTab();
+
+    await user.click(screen.getByRole("button", { name: "Accounts" }));
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("default")).toBeInTheDocument();
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((h) => h.textContent),
+    ).toEqual(["Name"]);
+  });
+});
