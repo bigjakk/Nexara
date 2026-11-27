@@ -76,6 +76,8 @@ export function useUpdatePool(clusterId: string) {
       storage?: string;
       network?: string;
       delete?: string;
+      /** A guest in another pool leaves it as it joins this one. */
+      "allow-move"?: boolean;
     }) =>
       apiClient.put(
         apiPath`/api/v1/clusters/${clusterId}/pools/${poolid}`,

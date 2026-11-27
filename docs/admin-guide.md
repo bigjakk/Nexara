@@ -390,7 +390,7 @@ A running VM's [History](#a-guests-history) tab opens with the QEMU block jobs w
 
 All four are under the cluster's **Configure** tab.
 
-**Resource pools** (`view:pool`, `manage:pool`). **Create pool**, then expand a pool's row for **Add VM** and **Add storage**. Proxmox refuses to delete a pool that still has members, and on success the delete removes the ACL entries on it too.
+**Resource pools** (`view:pool`, `manage:pool`). **Create pool**, then expand a pool's row for **Add VM** and **Add storage**. **Add VM** lists every guest outside the pool with its current pool; a guest already in another pool leaves it first, as in Proxmox (Proxmox VE 8.1 and later; an older cluster refuses it), and both pools' History show the move. Proxmox refuses to delete a pool that still has members, and on success the delete removes the ACL entries on it too.
 
 **Replication** (`view:replication`, `manage:replication`). **Create job** takes the guest, **Target node**, **Schedule** (a Proxmox calendar event, `*/15` by default), **Rate limit** and **Comment**. A row's action triggers a sync now. Deleting a job also removes the target's copy once Proxmox gets to it. Each job's **Status** is read from the node holding its guest: **Error** (with the failure count) for a failing job, **Removal scheduled** for one Proxmox is deleting, and **Unknown** when no node could be read for it. A failing job also raises the "Replication failing" health issue. A job's log is available only through the API.
 

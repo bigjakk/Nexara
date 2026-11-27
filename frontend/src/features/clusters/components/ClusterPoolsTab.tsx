@@ -484,8 +484,10 @@ function AddVMDialog({
 
   const handleAdd = () => {
     if (selected.length === 0) return;
+    // allow-move, as Proxmox's Add Virtual Machine always sends it: a guest
+    // in another pool leaves it (the server sends it from Proxmox VE 8.1).
     updatePool.mutate(
-      { poolid: poolId, vms: selected.join(",") },
+      { poolid: poolId, vms: selected.join(","), "allow-move": true },
       {
         onSuccess: () => {
           setOpen(false);
@@ -559,9 +561,14 @@ function AddVMDialog({
                           {vm.vmid}
                         </span>
                         <span>{vm.name}</span>
-                        <Badge variant="outline" className="ml-auto">
-                          {vm.type}
-                        </Badge>
+                        <span className="ml-auto flex items-center gap-2">
+                          {vm.pool && (
+                            <span className="text-xs text-muted-foreground">
+                              Current pool: {vm.pool}
+                            </span>
+                          )}
+                          <Badge variant="outline">{vm.type}</Badge>
+                        </span>
                       </CommandItem>
                     ))}
                   </CommandGroup>
@@ -592,6 +599,11 @@ function AddVMDialog({
               })}
             </div>
           )}
+
+          <p className="text-xs text-muted-foreground">
+            Selected guests who are already part of a pool will be removed from
+            it first.
+          </p>
 
           <div className="flex gap-2">
             <Button

@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
@@ -372,6 +375,71 @@ func TestPoolDeleteAnswersEverySpellingOfAPoolID(t *testing.T) {
 			}
 			if got := strings.Join(pve.lines(), ", "); got != tt.pve {
 				t.Errorf("Proxmox was sent %q, want %q", got, tt.pve)
+			}
+		})
+	}
+}
+
+// TestPoolUpdateMovesAGuestFromAnotherPool: the Pools tab's Add sends allow-move, which reaches Proxmox
+// from PVE 8.1 (an 8.0 cluster keeps Proxmox's refusal), and a guest it took out of another pool gets
+// SetVMPool's set_pool row, which that pool's History lists and the observer reads as the guest leaving.
+func TestPoolUpdateMovesAGuestFromAnotherPool(t *testing.T) {
+	t.Parallel()
+	cluster := uuid.MustParse(testClusterID)
+	for _, tt := range []struct {
+		version  string
+		wantForm string
+		moved    bool
+	}{
+		{"9.3", "allow-move=1&vms=101", true},
+		{"8.0", "vms=101", false},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var sent []string
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodPut || !strings.HasPrefix(r.URL.Path, "/api2/json/pools") {
+					return false
+				}
+				_ = r.ParseForm()
+				mu.Lock()
+				sent = append(sent, strings.TrimPrefix(r.URL.Path, "/api2/json")+" "+r.PostForm.Encode())
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":null}`))
+				return true
+			}}
+			path := clusterScope + "/pools/:pool_id"
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:pool"), fiber.MethodPut, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewPoolHandler(q, backupRunEncKey, nil).UpdatePool
+				})
+			dbtx.lookups = map[string]any{
+				"GetCluster":            db.Cluster{ID: cluster, PveVersion: tt.version},
+				"GetVMByClusterAndVmid": db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, Vmid: 101, Pool: "pool01"},
+			}
+			dbtx.execs = []string{"UpdateVMPool"}
+			req := httptest.NewRequest(http.MethodPut, strings.NewReplacer(":pool_id", "pool02").Replace(backupRoute(path)),
+				strings.NewReader(`{"vms":"101","allow-move":true}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Test-User", "yes")
+			status, body := sendBody(t, app, req)
+			mu.Lock()
+			defer mu.Unlock()
+			if want := []string{"/pools/pool02 " + tt.wantForm}; status != http.StatusOK || !slices.Equal(sent, want) {
+				t.Fatalf("answered %d %s after %v; want 200 after %v", status, body, sent, want)
+			}
+			var actions []string
+			for _, a := range dbtx.decodedAudits(t) {
+				actions = append(actions, a.resourceType+" "+a.action+" "+a.raw)
+			}
+			want := []string{`pool updated {"poolid":"pool02","vms":"101"}`}
+			if tt.moved {
+				want = append([]string{`vm set_pool {"new_pool":"pool02","old_pool":"pool01"}`}, want...)
+			}
+			if !slices.Equal(actions, want) || !slices.Equal(dbtx.executed, []string{"UpdateVMPool"}) {
+				t.Errorf("audited %q and ran %v; want %q and UpdateVMPool", actions, dbtx.executed, want)
 			}
 		})
 	}

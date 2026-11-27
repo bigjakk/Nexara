@@ -141,8 +141,9 @@ func poolPathParams(extra apischema.Properties) apischema.Properties {
 //
 // Every one of them proxies to Proxmox, so the parameter schema closes the
 // request set without trying to restate Proxmox's own vocabulary: `vms`,
-// `storage`, `network` and `delete` are comma-separated member lists that
-// Proxmox parses, versions and rejects with a message of its own.
+// `storage` and `network` are comma-separated member lists, and `delete` and
+// `allow-move` booleans, that Proxmox parses, versions and rejects with a
+// message of its own (pve-manager API2/Pool.pm update_pool).
 func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
@@ -186,6 +187,9 @@ func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 			"network": optString(4096, "<vnet/zone/vnet[/tag][,...]>", "VNets to add to the pool (Proxmox VE 9.3), as "+
 				"Proxmox's comma-separated network list: vnet/<zone>/<vnet>, with /<tag> or /* for VLAN tags."),
 			"delete": optString(4096, "<boolean>", "1 removes the guests, storages and VNets named in vms, storage and network instead of adding them."),
+			"allow-move": optFlag("Lets a guest that is in another pool join this one: Proxmox takes it out of that pool " +
+				"first, which needs Pool.Allocate there too. Sent to Proxmox VE 8.1 and later; an older cluster " +
+				"refuses such a guest."),
 		}),
 		Handler: h.UpdatePool,
 	})

@@ -163,6 +163,9 @@ func (c *Client) UpdateResourcePool(ctx context.Context, poolID string, params U
 	if params.Delete != "" {
 		form.Set("delete", params.Delete)
 	}
+	if params.AllowMove != nil {
+		form.Set("allow-move", boolToPVE(*params.AllowMove))
+	}
 	path := "/pools/" + url.PathEscape(poolID)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update resource pool %s: %w", poolID, err)

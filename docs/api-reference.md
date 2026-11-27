@@ -1498,7 +1498,7 @@ against the generic settings endpoints, so it cannot be written unvalidated.
 | GET | `/clusters/:id/pools` | List resource pools |
 | POST | `/clusters/:id/pools` | Create pool |
 | GET | `/clusters/:id/pools/:pool_id` | Get pool details |
-| PUT | `/clusters/:id/pools/:pool_id` | Update pool. `network` adds or (with `delete`) removes VNets on PVE 9.3. Its audit row names the guests, storages and VNets it added or removed, and carries `comment_changed: true` when it set the comment, never the text |
+| PUT | `/clusters/:id/pools/:pool_id` | Update pool. `vms`, `storage` and `network` are comma-separated lists to add, or with `delete=1` to remove; `network` takes VNets on PVE 9.3. `allow-move=1` lets a guest that is in another pool join, leaving that pool first (Proxmox then also needs `Pool.Allocate` on it); it is sent to PVE 8.1 and later, and an older cluster refuses such a guest. Its audit row names the guests, storages and VNets it added or removed, and carries `comment_changed: true` when it set the comment, never the text; a guest moved out of another pool also gets a `set_pool` row naming both pools |
 | DELETE | `/clusters/:id/pools/:pool_id` | Delete pool |
 
 Creating a pool whose id is exactly `.` or `..` is refused with `400`. That is

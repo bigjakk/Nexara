@@ -3418,6 +3418,9 @@ type UpdatePoolParams struct {
 	// (Proxmox VE 9.3 pools; adding one needs every node on 9.2.34).
 	Network string `json:"network,omitempty"`
 	Delete  string `json:"delete,omitempty"`
+	// AllowMove, when set, is sent as allow-move (pve-manager 8.0.6): a guest
+	// in another pool leaves it as it joins this one.
+	AllowMove *bool `json:"allow-move,omitempty"`
 }
 
 // ReplicationJob represents a replication job from GET /cluster/replication.

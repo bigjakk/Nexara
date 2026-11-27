@@ -64,6 +64,12 @@ const POOL: ResourcePoolDetail = {
   ],
 };
 
+/** The cluster's guests: one in pool01 already, one in another pool. */
+const VMS = [
+  { vmid: 101, name: "linux01", type: "qemu", pool: "pool01" },
+  { vmid: 103, name: "linux03", type: "lxc", pool: "pool02" },
+];
+
 /** Every request other than a GET, as "METHOD path body". */
 let writes: string[] = [];
 /** How many times the pool's members were read. */
@@ -110,6 +116,9 @@ beforeEach(() => {
       if (url === `${POOLS_PATH}/pool01`) {
         poolReads++;
         return answerPoolRead();
+      }
+      if (url === `/api/v1/clusters/${CLUSTER}/vms`) {
+        return Promise.resolve(json(200, { items: VMS, total: VMS.length }));
       }
       return Promise.resolve(json(200, { items: [], total: 0 }));
     }),
@@ -403,4 +412,32 @@ describe("ClusterPoolsTab — removing a pool member", () => {
       expect(writes).toEqual([site.sends]);
     },
   );
+});
+
+describe("ClusterPoolsTab — adding a guest", () => {
+  // Proxmox's Add Virtual Machine (grid/PoolMembers.js) lists a guest of
+  // another pool with its Current Pool and always sends allow-move.
+  it("shows a guest's current pool and sends allow-move", async () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    render(<ClusterPoolsTab clusterId={CLUSTER} />, { wrapper });
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("web tier"));
+    await user.click(await screen.findByRole("button", { name: /Add VM/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "Selected guests who are already part of a pool will be removed from it first.",
+    );
+    await user.click(within(dialog).getByRole("combobox"));
+    const option = await screen.findByRole("option", { name: /linux03/ });
+    expect(option).toHaveTextContent("Current pool: pool02");
+    await user.click(option);
+    await user.click(within(dialog).getByRole("button", { name: "Add 1 VM" }));
+    await waitFor(() => {
+      expect(writes).toEqual([
+        `PUT ${POOLS_PATH}/pool01 ${JSON.stringify({ vms: "103", "allow-move": true })}`,
+      ]);
+    });
+  });
 });

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
@@ -11,6 +12,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/pvefield"
 )
 
 // All four routes are declared in internal/api/registry_pools.go, which states
@@ -102,6 +104,31 @@ func (h *PoolHandler) UpdatePool(c fiber.Ctx, p *apischema.Params) error {
 	// field — the same absent-versus-zero distinction the disks/attach `index`
 	// incident turned into a destroyed boot disk.
 	req.Comment = optStringPtr(p.OptString("comment"))
+	// allow-move (pve-manager 8.0.6) goes only to a cluster known to be on
+	// CapPoolMove's release; on an older or unknown one Proxmox's own refusal
+	// of a guest that is in another pool stands.
+	if allow, ok := p.OptBool("allow-move"); ok {
+		if cluster, cerr := h.queries.GetCluster(c.Context(), clusterID); cerr == nil &&
+			proxmox.VersionAtLeast(cluster.PveVersion, proxmox.CapPoolMove) {
+			req.AllowMove = &allow
+		}
+	}
+	// The guests this update adds, as Nexara last saw them, read before the
+	// write so the pool each leaves is known. A guest it cannot read is skipped.
+	var joining []db.Vm
+	if req.VMs != "" && !poolRemoves(req.Delete) {
+		for _, id := range pvefield.SplitList(req.VMs) {
+			vmid, perr := strconv.ParseInt(id, 10, 32)
+			if perr != nil {
+				continue
+			}
+			if vm, verr := h.queries.GetVMByClusterAndVmid(c.Context(), db.GetVMByClusterAndVmidParams{
+				ClusterID: clusterID, Vmid: int32(vmid),
+			}); verr == nil {
+				joining = append(joining, vm)
+			}
+		}
+	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -109,6 +136,23 @@ func (h *PoolHandler) UpdatePool(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if err := pxClient.UpdateResourcePool(c.Context(), poolID, req); err != nil {
 		return mapProxmoxError(err)
+	}
+	// Each guest added is recorded as SetVMPool records a move: its row's pool,
+	// and for one that allow-move took out of another pool a set_pool row,
+	// which that pool's History lists and which explains the guest leaving it
+	// (observer_explain.go). They go before this pool's own row, which stays
+	// the latest on its joins.
+	moves := req.AllowMove != nil && *req.AllowMove
+	for _, vm := range joining {
+		if vm.Pool == poolID {
+			continue
+		}
+		_ = h.queries.UpdateVMPool(c.Context(), db.UpdateVMPoolParams{ID: vm.ID, Pool: poolID}) // the collector syncs it otherwise
+		if moves && vm.Pool != "" {
+			moved, _ := json.Marshal(map[string]string{"old_pool": vm.Pool, "new_pool": poolID})
+			AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "vm", vm.ID.String(), "set_pool", moved)
+		}
+		h.eventPub.ClusterEvent(c.Context(), clusterID.String(), events.KindVMStateChange, "vm", vm.ID.String(), "set_pool")
 	}
 	// What the update touched, as sent: the guests and storages named, and the
 	// delete flag that turns them from additions into removals, as "1" where
