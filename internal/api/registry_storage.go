@@ -250,9 +250,10 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 				Type:      apischema.String,
 				MinLength: apischema.Ptr(1),
 				// The client's own cap, restated so the rejection names the field.
-				MaxLength:   apischema.Ptr(255),
-				Typetext:    "<template>",
-				Description: "Template identifier, as the `template` field of a row from GET /clusters/{cluster_id}/appliances.",
+				MaxLength: apischema.Ptr(255),
+				Typetext:  "<template>",
+				Description: "Template identifier, as the `template` field of a row from GET " +
+					"/clusters/{cluster_id}/storage/{storage_id}/appliances, the catalogue of the node this downloads on.",
 			},
 		}),
 		Handler: h.DownloadAppliance,
@@ -260,9 +261,22 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
+		Path:   storageScope + "/:storage_id/appliances",
+		Description: "List Proxmox's official appliance template catalogue as the storage's node has it: " +
+			"the node POST .../appliances downloads on. Each node keeps its own catalogue, and a template " +
+			"missing from that node's is refused as \"no such template\".",
+		Group:       "Storage",
+		Permissions: clusterCheck("view", "storage"),
+		Parameters:  storageRowParams(nil),
+		Handler:     h.ListStorageAppliances,
+	})
+
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
 		Path:   clusterScope + "/appliances",
-		Description: "List Proxmox's official appliance template catalogue. Identical on every node, so " +
-			"Nexara reads it from whichever one is online.",
+		Description: "List Proxmox's official appliance template catalogue as the first online node has it. " +
+			"Each node keeps its own, so a download should read GET .../storage/{storage_id}/appliances, " +
+			"the catalogue of the node it downloads on.",
 		Group:       "Storage",
 		Permissions: clusterCheck("view", "storage"),
 		Parameters:  clusterParams(nil),

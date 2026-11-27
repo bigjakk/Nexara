@@ -148,6 +148,10 @@ it("the appliance browser keeps a failed download on its banner", async () => {
     />,
   );
   await user.click(await screen.findByRole("button", { name: "Download" }));
+  // The catalogue of the storage's own node, the one the download runs on.
+  expect(vi.mocked(apiClient.list)).toHaveBeenCalledWith(
+    "/api/v1/clusters/c1/storage/store01/appliances",
+  );
 
   // The row is free for the next download once the task has ended.
   await waitFor(() => {

@@ -1057,7 +1057,8 @@ On a store's **Content** tab (`manage:storage` to add anything, `delete:storage`
   `.zst` or `.bz2` gets that decompression
 - **Pull OCI image** — a container image as a template: Proxmox VE 9.1 or later, with `skopeo` on
   the node. Proxmox calls this a technology preview
-- **Browse appliances** — Proxmox's own appliance list; reading it needs `view:storage`
+- **Browse appliances** — Proxmox's own appliance list, as the store's node has it (each node keeps its
+  own, and the download runs there); reading it needs `view:storage`
 
 A failed upload, download or pull stays on its banner in the dialog, which gives Proxmox's reason, and the dialog can send it again or be closed.
 

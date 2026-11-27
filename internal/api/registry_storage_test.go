@@ -33,7 +33,7 @@ import (
 // parameter schema cannot describe. See
 // TestStorageDeleteContentIsStillLegacy, which pins that on purpose rather
 // than leaving it to be noticed as a gap.
-const storageRouteCount = 12
+const storageRouteCount = 13
 
 const testStorageID = "9e8d7c6b-5a49-4382-9271-000000000012"
 
@@ -84,6 +84,7 @@ var storageLegacyPermissions = map[string]struct {
 	"POST /api/v1/clusters/:cluster_id/storage/:storage_id/oci-pull":     {"manage:storage", "Check", 1, nil, ""},
 	"POST /api/v1/clusters/:cluster_id/storage/:storage_id/download-url": {"manage:storage", "Check", 1, nil, ""},
 	"POST /api/v1/clusters/:cluster_id/storage/:storage_id/appliances":   {"manage:storage", "Check", 1, nil, ""},
+	"GET /api/v1/clusters/:cluster_id/storage/:storage_id/appliances":    {"view:storage", "Check", 1, nil, ""},
 	"GET /api/v1/clusters/:cluster_id/appliances":                        {"view:storage", "Check", 1, nil, ""},
 	"GET /api/v1/clusters/:cluster_id/scan/iscsi":                        {"manage:storage", "Check", 1, nil, ""},
 }
@@ -158,8 +159,8 @@ func TestStorageRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 			t.Fatalf("%s: unknown shape %q in the tally", key, want.shape)
 		}
 	}
-	if hoisted != 10 || kept != 3 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 10 / 3",
+	if hoisted != 11 || kept != 3 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 11 / 3",
 			hoisted, kept)
 	}
 
@@ -169,7 +170,7 @@ func TestStorageRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 		permission string
 		routes     int
 	}{
-		{"view:storage", 4},
+		{"view:storage", 5},
 		{"manage:storage", 5},
 		{"delete:storage", 1},
 	} {
@@ -561,9 +562,9 @@ func TestStorageIDIsDocumentedAsTheNexaraID(t *testing.T) {
 		}
 	}
 	// config, PUT, DELETE, content, upload, oci-pull, download-url and
-	// appliances — every declared route under /storage/:storage_id.
-	if seen != 8 {
-		t.Errorf("%d declared storage routes take a :storage_id, want 8; the description check above would "+
+	// appliances (POST and GET) — every declared route under /storage/:storage_id.
+	if seen != 9 {
+		t.Errorf("%d declared storage routes take a :storage_id, want 9; the description check above would "+
 			"otherwise cover fewer routes than it claims", seen)
 	}
 }
@@ -760,5 +761,49 @@ func TestUploadSendsItsChecksumAheadOfTheFile(t *testing.T) {
 				t.Errorf("answered %d %s, Proxmox got %q ahead of the file; want %d and %q", status, answer, ahead, tt.status, tt.got)
 			}
 		})
+	}
+}
+
+// TestStorageAppliancesAskTheStoragesNode: each node keeps its own appliance catalogue (pveam update runs
+// per node), so the storage's list reads the node its download runs on, as Proxmox's Templates window does
+// (www/manager6/storage/TemplateView.js), not the cluster's first online node.
+func TestStorageAppliancesAskTheStoragesNode(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var asked []string
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/aplinfo") {
+			return false
+		}
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"template":"debian-12-standard_12.7-1_amd64.tar.zst","type":"lxc",` +
+			`"os":"debian-12","section":"system","package":"debian-12-standard","version":"12.7-1",` +
+			`"headline":"Debian 12 (standard)","description":"Debian 12 (standard)"}]}`))
+		return true
+	}}
+	cluster, node, storage := uuid.MustParse(testClusterID), uuid.New(), uuid.New()
+	path := storageScope + "/:storage_id/appliances"
+	app, dbtx := newPVEAppAs(t, pve, grantsOf("view:storage"), fiber.MethodGet, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewStorageHandler(q, backupRunEncKey, nil).ListStorageAppliances
+		})
+	dbtx.lookups = map[string]any{
+		"GetStoragePool": db.StoragePool{ID: storage, ClusterID: cluster, NodeID: node, Storage: "store01",
+			Type: "dir", Content: "vztmpl", Active: true, Enabled: true},
+		"GetNode": db.Node{ID: node, ClusterID: cluster, Name: "pve-02"},
+	}
+	dbtx.lists = map[string][]any{"ListNodesByCluster": {db.Node{ClusterID: cluster, Name: "pve-01", Status: "online"}}}
+	req := httptest.NewRequest(http.MethodGet,
+		strings.NewReplacer(":cluster_id", testClusterID, ":storage_id", storage.String()).Replace(path), nil)
+	req.Header.Set("X-Test-User", "yes")
+	status, body := sendBody(t, app, req)
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"/api2/json/nodes/pve-02/aplinfo"}; status != http.StatusOK || !slices.Equal(asked, want) ||
+		!strings.Contains(string(body), "debian-12-standard_12.7-1_amd64.tar.zst") {
+		t.Errorf("answered %d %s after asking %v; want 200 with the catalogue after %v", status, body, asked, want)
 	}
 }

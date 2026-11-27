@@ -418,14 +418,22 @@ export function useDownloadURL() {
 
 // --- Appliance catalog ---
 
-export function useAppliances(clusterId: string, enabled = true) {
+/**
+ * Proxmox's appliance catalogue as the storage's node has it, the node a
+ * download into the storage runs on: each node keeps its own (pveam update).
+ */
+export function useAppliances(
+  clusterId: string,
+  storageId: string,
+  enabled = true,
+) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "appliances"],
+    queryKey: ["clusters", clusterId, "appliances", storageId],
     queryFn: () =>
       apiClient.list<ApplianceTemplate>(
-        apiPath`/api/v1/clusters/${clusterId}/appliances`,
+        apiPath`/api/v1/clusters/${clusterId}/storage/${storageId}/appliances`,
       ),
-    enabled: enabled && clusterId.length > 0,
+    enabled: enabled && clusterId.length > 0 && storageId.length > 0,
     staleTime: 60 * 60 * 1000,
     gcTime: 24 * 60 * 60 * 1000,
   });

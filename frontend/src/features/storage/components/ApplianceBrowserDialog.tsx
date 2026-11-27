@@ -59,7 +59,7 @@ export function ApplianceBrowserDialog({
   const [failedUpid, setFailedUpid] = useState<string | null>(null);
   const [activeTemplate, setActiveTemplate] = useState<string>("");
 
-  const appliancesQuery = useAppliances(clusterId, open);
+  const appliancesQuery = useAppliances(clusterId, storageId, open);
   const downloadMutation = useDownloadAppliance();
   const settle = useSaveOutcome(open);
   const queryClient = useQueryClient();

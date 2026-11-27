@@ -1374,8 +1374,9 @@ row: QEMU rows require `view:vm` on the row's cluster, LXC rows
 | DELETE | `/clusters/:id/storage/:sid/content/*` | Delete content. A disk image whose guest still exists is refused with 409 (as Proxmox's own GUI does), unless the store is local and that guest lives on another node; a failed guest lookup answers 503 |
 | POST | `/clusters/:id/storage/:sid/oci-pull` | Pull an OCI image as a container template |
 | POST | `/clusters/:id/storage/:sid/download-url` | Download a file from a URL to storage, on the node the storage row names. `checksum_algorithm` takes `md5`, `sha1`, `sha224`, `sha256`, `sha384` or `sha512`; Proxmox decompresses (`decompression_algorithm`) an ISO only |
-| POST | `/clusters/:id/storage/:sid/appliances` | Download a turnkey appliance |
-| GET | `/clusters/:id/appliances` | List available appliance templates |
+| POST | `/clusters/:id/storage/:sid/appliances` | Download a turnkey appliance, on the node the storage row names |
+| GET | `/clusters/:id/storage/:sid/appliances` | List the appliance templates of the storage's node, the one a download runs on (`view:storage`). Each node keeps its own catalogue |
+| GET | `/clusters/:id/appliances` | List the appliance templates of the first online node |
 | GET | `/clusters/:id/scan/iscsi` | Discover iSCSI targets on a portal — `?portal=<host[:port]>`; each item is `{ "target", "portal" }`. **Requires `manage:storage`** (node-side network probe) |
 
 Creating or updating a `pbs` storage with `params.encryption-key` set to

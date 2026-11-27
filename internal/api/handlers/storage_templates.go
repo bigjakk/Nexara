@@ -170,9 +170,10 @@ func (h *StorageHandler) DownloadURL(c fiber.Ctx, p *apischema.Params) error {
 	return c.JSON(templateTaskResponse{UPID: upid, Status: "dispatched"})
 }
 
-// ListAppliances handles GET /api/v1/clusters/:cluster_id/appliances.
-// Returns the official Proxmox appliance catalog (Debian/Ubuntu/Alpine/Turnkey/...).
-// Cluster-scoped because the catalog is identical across nodes; we pick any online node.
+// ListAppliances handles GET /api/v1/clusters/:cluster_id/appliances: the
+// official Proxmox appliance catalogue of the first online node. Each node
+// keeps its own (pveam update runs per node), so a download should read the
+// catalogue of the node it downloads on, ListStorageAppliances.
 func (h *StorageHandler) ListAppliances(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
@@ -183,7 +184,28 @@ func (h *StorageHandler) ListAppliances(c fiber.Ctx, p *apischema.Params) error 
 	if err != nil {
 		return err
 	}
+	return respondAppliances(c, pxClient, nodeName)
+}
 
+// ListStorageAppliances handles GET
+// /api/v1/clusters/:cluster_id/storage/:storage_id/appliances: the catalogue
+// of the node DownloadAppliance downloads on, the storage row's, as Proxmox's
+// Templates window reads it (pve-manager www/manager6/storage/TemplateView.js).
+// An entry missing from that node's catalogue is "no such template" there.
+func (h *StorageHandler) ListStorageAppliances(c fiber.Ctx, p *apischema.Params) error {
+	pool, pxClient, err := h.resolveStorage(c, p)
+	if err != nil {
+		return err
+	}
+	node, err := h.queries.GetNode(c.Context(), pool.NodeID)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to get node for storage pool")
+	}
+	return respondAppliances(c, pxClient, node.Name)
+}
+
+// respondAppliances answers with one node's appliance catalogue.
+func respondAppliances(c fiber.Ctx, pxClient *proxmox.Client, nodeName string) error {
 	apps, err := pxClient.GetAppliances(c.Context(), nodeName)
 	if err != nil {
 		return mapProxmoxError(err)
