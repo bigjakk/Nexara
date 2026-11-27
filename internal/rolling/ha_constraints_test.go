@@ -738,6 +738,8 @@ func TestSelectTarget_ReadsRulesAsProxmoxDoes(t *testing.T) {
 		{"anti-affinity partner on the only candidate", proxmox.HARuleEntry{Type: "resource-affinity", Affinity: "negative", Resources: "vm:100,vm:101"}, "", []string{"pve-02"}, partnerOn("pve-02"), ""},
 		{"failback refuses a move out of the top class, source included", proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-01:2,pve-02:1", Strict: 1}, "pve-01", []string{"pve-02", "pve-03"}, nil, ""},
 		{"every candidate refused", proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-01", Affinity: "negative", Strict: 1}, "", []string{"pve-01"}, nil, ""},
+		// Proxmox drops a rule with feasibility errors, so it refuses nothing.
+		{"a rule Proxmox drops refuses nothing", proxmox.HARuleEntry{Type: "node-affinity", Nodes: "pve-01", Affinity: "negative", Strict: 1, Errors: proxmox.HARuleErrors{"resources": {"resources are in multiple node affinity rules"}}}, "", []string{"pve-01"}, nil, "pve-01"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

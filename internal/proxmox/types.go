@@ -1702,16 +1702,22 @@ type CephMon struct {
 // State is absent in the same way on a resource added without one, and reads
 // as "" here for Proxmox's "started". PVE 9's auto-rebalance is not modelled at
 // all, so no reader of this type can see it or send it back.
+//
+// Digest is the whole resources.cfg's, on every item (Resources.pm's
+// $api_copy_config), which an update sends back. Errors is the listing's
+// {group: "group 'x' does not exist"} for a group that is gone.
 type HAResource struct {
-	SID         string `json:"sid"`   // "vm:101" or "ct:200"
-	Type        string `json:"type"`  // "vm" or "ct"
-	State       string `json:"state"` // "started", "stopped", "enabled", etc.; "" when unset
-	Group       string `json:"group"` // HA group name (may be empty)
-	Status      string `json:"status"`
-	MaxRelocate *int   `json:"max_relocate,omitempty"`
-	MaxRestart  *int   `json:"max_restart,omitempty"`
-	Comment     string `json:"comment,omitempty"`
-	Failback    *int   `json:"failback,omitempty"`
+	SID         string       `json:"sid"`   // "vm:101" or "ct:200"
+	Type        string       `json:"type"`  // "vm" or "ct"
+	State       string       `json:"state"` // "started", "stopped", "enabled", etc.; "" when unset
+	Group       string       `json:"group"` // HA group name (may be empty)
+	Status      string       `json:"status"`
+	MaxRelocate *int         `json:"max_relocate,omitempty"`
+	MaxRestart  *int         `json:"max_restart,omitempty"`
+	Comment     string       `json:"comment,omitempty"`
+	Failback    *int         `json:"failback,omitempty"`
+	Digest      string       `json:"digest,omitempty"`
+	Errors      HARuleErrors `json:"errors,omitempty"`
 }
 
 // Managed reports whether HA acts for the resource. An ignored one behaves as
@@ -1726,13 +1732,14 @@ func (r HAResource) Managed() bool { return r.State != "ignored" }
 // says. Comment has to be here even though nothing in Go reads it: the SPA's
 // group editor sends its comment box back on every save, so a comment this
 // struct dropped reached the editor blank and was cleared by the next save of
-// any other field.
+// any other field. Digest is the whole groups.cfg's, on every item.
 type HAGroup struct {
 	Group      string `json:"group"`      // group name
 	Nodes      string `json:"nodes"`      // "node1:100,node2:50" or "node1,node2"
 	Restricted int    `json:"restricted"` // 1 = VMs can ONLY run on group nodes
 	NoFailback int    `json:"nofailback"`
 	Comment    string `json:"comment,omitempty"`
+	Digest     string `json:"digest,omitempty"`
 }
 
 // ClusterStatusEntry represents an entry from GET /cluster/status.
@@ -2863,6 +2870,49 @@ type HARuleEntry struct {
 	Affinity string `json:"affinity"` // resource-affinity: "positive" or "negative"
 	Comment  string `json:"comment"`
 	Disable  int    `json:"disable"`
+	// Digest is the whole rules.cfg's, Order the rule's place in it, and
+	// Errors check_feasibility's verdict on it (Rules.pm $get_api_ha_rule).
+	Digest string       `json:"digest,omitempty"`
+	Order  int          `json:"order,omitempty"`
+	Errors HARuleErrors `json:"errors,omitempty"`
+}
+
+// InEffect reports whether the HA stack applies the rule: it is enabled and
+// check_feasibility found nothing wrong with it, since a rule with errors is
+// dropped before anything is scheduled (PVE::HA::Rules::transform). DRS and
+// the rolling pre-flight enforce only these.
+func (r HARuleEntry) InEffect() bool { return r.Disable == 0 && len(r.Errors) == 0 }
+
+// HARuleErrors is what Proxmox blames, per option, on an HA rule or resource:
+// a rule's {option: [message, …]} (pve-ha-manager Rules.pm, from
+// check_feasibility) or a resource's {group: "message"} (Resources.pm index).
+// A lone string decodes as a one-message list.
+type HARuleErrors map[string][]string
+
+func (e *HARuleErrors) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return fmt.Errorf("HA errors: %w", err)
+	}
+	if raw == nil {
+		*e = nil
+		return nil
+	}
+	out := make(HARuleErrors, len(raw))
+	for opt, v := range raw {
+		var one string
+		if json.Unmarshal(v, &one) == nil {
+			out[opt] = []string{one}
+			continue
+		}
+		var many []string
+		if err := json.Unmarshal(v, &many); err != nil {
+			return fmt.Errorf("HA errors for %q: %w", opt, err)
+		}
+		out[opt] = many
+	}
+	*e = out
+	return nil
 }
 
 // CreateHARuleParams holds parameters for creating an HA rule via POST /cluster/ha/rules/{type}.
@@ -3512,6 +3562,19 @@ type HAStatusEntry struct {
 	// the node, and a request queued that the CRM has not processed yet.
 	MaintenanceRequested     FlexBool `json:"maintenance-requested,omitempty"`
 	MaintenanceRequestQueued FlexBool `json:"maintenance-request-queued,omitempty"`
+	// The fencing entry's armed, standby, disarming or disarmed, and while
+	// disarmed its freeze or ignore (pve-ha-manager 5.1.3, Status.pm).
+	ArmedState   string `json:"armed-state,omitempty"`
+	ResourceMode string `json:"resource_mode,omitempty"`
+	// A service entry's resource settings, from the config with Proxmox's
+	// defaults filled in (read_and_check_resources_config), so unlike
+	// HAResource's an unset count or flag reads as its default here.
+	Group         string `json:"group,omitempty"`
+	MaxRestart    *int   `json:"max_restart,omitempty"`
+	MaxRelocate   *int   `json:"max_relocate,omitempty"`
+	Failback      *int   `json:"failback,omitempty"`
+	Comment       string `json:"comment,omitempty"`
+	AutoRebalance *int   `json:"auto-rebalance,omitempty"`
 }
 
 // FirewallAlias represents a firewall alias from GET /cluster/firewall/aliases.

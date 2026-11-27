@@ -23,8 +23,19 @@ export interface HAResource {
   comment?: string;
   /** 0 or 1. */
   failback?: number;
+  /** The whole resources.cfg's digest, which an edit sends back. */
+  digest?: string;
+  /** What Proxmox blames on the resource, per option: a group that is gone. */
+  errors?: HAErrors;
   [key: string]: unknown;
 }
+
+/**
+ * What Proxmox blames on an HA rule or resource, per option: a rule's
+ * feasibility errors, which make the HA stack drop it, or a resource's missing
+ * group.
+ */
+export type HAErrors = Record<string, string[]>;
 
 /**
  * Proxmox's defaults for the HA resource properties a config may leave unset.
@@ -83,6 +94,8 @@ export interface HAGroup {
   restricted: number;
   nofailback: number;
   comment?: string;
+  /** The whole groups.cfg's digest, which an edit sends back. */
+  digest?: string;
   [key: string]: unknown;
 }
 
@@ -102,6 +115,23 @@ export interface HAStatusEntry {
   "maintenance-requested"?: boolean;
   /** A maintenance request for the node waits for the HA manager. */
   "maintenance-request-queued"?: boolean;
+  /**
+   * The fencing entry's armed, standby, disarming or disarmed (pve-ha-manager
+   * 5.1.3); "unknown" when the manager status holds a disarm without one.
+   */
+  "armed-state"?: string;
+  /** The fencing entry's freeze or ignore while disarming or disarmed. */
+  resource_mode?: string;
+  /**
+   * A service entry's resource settings, with Proxmox's defaults filled in
+   * (unlike HAResource's, an unset one reads as its default here).
+   */
+  group?: string;
+  max_restart?: number;
+  max_relocate?: number;
+  failback?: number;
+  comment?: string;
+  "auto-rebalance"?: number;
   [key: string]: unknown;
 }
 
@@ -263,6 +293,12 @@ export interface HARuleEntry {
   affinity?: string;
   comment?: string;
   disable?: number;
+  /** The whole rules.cfg's digest, which an edit sends back. */
+  digest?: string;
+  /** The rule's place in rules.cfg. */
+  order?: number;
+  /** Feasibility errors: a rule with any is dropped by the HA stack. */
+  errors?: HAErrors;
   [key: string]: unknown;
 }
 

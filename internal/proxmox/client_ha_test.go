@@ -418,7 +418,7 @@ func TestUpdateHAResource_Form(t *testing.T) {
 // back out as JSON, which is the round trip the listing handler makes. The
 // SPA's group editor sends its comment box back on every save, so a comment
 // this struct dropped was shown blank and then cleared by the next save of any
-// other field.
+// other field. The digest goes through too, for the editor's save.
 func TestGetHAGroups_KeepsTheComment(t *testing.T) {
 	srv, _ := newCaptureServer(t, `{"data":[`+
 		`{"group":"ha-group01","nodes":"pve-01:100,pve-02","type":"group","comment":"rack A pair","digest":"0a1b"},`+
@@ -435,8 +435,8 @@ func TestGetHAGroups_KeepsTheComment(t *testing.T) {
 		group HAGroup
 		want  string // the group's JSON, as the listing serves it
 	}{
-		{groups[0], `{"group":"ha-group01","nodes":"pve-01:100,pve-02","restricted":0,"nofailback":0,"comment":"rack A pair"}`},
-		{groups[1], `{"group":"ha-group02","nodes":"pve-03","restricted":0,"nofailback":0}`},
+		{groups[0], `{"group":"ha-group01","nodes":"pve-01:100,pve-02","restricted":0,"nofailback":0,"comment":"rack A pair","digest":"0a1b"}`},
+		{groups[1], `{"group":"ha-group02","nodes":"pve-03","restricted":0,"nofailback":0,"digest":"0a1b"}`},
 	} {
 		got, err := json.Marshal(tt.group)
 		if err != nil {
@@ -481,6 +481,70 @@ func TestGetHAStatus_KeepsQuorateAndTheMaintenanceFlags(t *testing.T) {
 			} {
 				if !strings.Contains(string(got), want) {
 					t.Errorf("the status serialises as %s, want it to hold %s", got, want)
+				}
+			}
+		})
+	}
+}
+
+// The HA reads keep what Proxmox sends in its own shapes: a rule's digest,
+// order and check_feasibility errors as {option: [message]} (Rules.pm
+// $get_api_ha_rule), a resource's digest and {group: "message"} (Resources.pm
+// index), the fencing entry's armed state and a service entry's default-filled
+// settings (Status.pm). Each was dropped, so a stale write or a rule Proxmox
+// drops could not be seen.
+func TestHAReads_KeepWhatProxmoxSends(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name, body string
+		read       func(*Client) (any, error)
+		want       []string // fragments of the JSON Nexara serves
+	}{
+		{
+			name: "a rule with feasibility errors",
+			body: `{"data":[{"rule":"rule01","type":"node-affinity","resources":"vm:100","nodes":"pve-01",` +
+				`"affinity":"positive","order":2,"digest":"0a1b",` +
+				`"errors":{"resources":["resource 'vm:100' is already used in another node affinity rule"]}}]}`,
+			read: func(c *Client) (any, error) { return c.GetHARules(ctx) },
+			want: []string{`"digest":"0a1b","order":2,` +
+				`"errors":{"resources":["resource 'vm:100' is already used in another node affinity rule"]}`},
+		},
+		{
+			name: "a resource whose group is gone",
+			body: `{"data":[{"sid":"vm:101","type":"vm","state":"started","group":"group01","digest":"0a1b",` +
+				`"errors":{"group":"group 'group01' does not exist"}}]}`,
+			read: func(c *Client) (any, error) { return c.GetHAResources(ctx) },
+			want: []string{`"digest":"0a1b","errors":{"group":["group 'group01' does not exist"]}`},
+		},
+		{
+			name: "the fencing and a service entry",
+			body: `{"data":[{"id":"fencing","type":"fencing","node":"pve-01",` +
+				`"status":"disarmed, resource mode: freeze (CRM watchdog released)","armed-state":"disarmed","resource_mode":"freeze"},` +
+				`{"id":"service:vm:101","type":"service","sid":"vm:101","node":"pve-02","crm_state":"started",` +
+				`"state":"started","status":"vm:101 (pve-02, started)","request_state":"started","group":"group01",` +
+				`"max_restart":1,"max_relocate":1,"failback":1,"comment":"note","auto-rebalance":0}]}`,
+			read: func(c *Client) (any, error) { return c.GetHAStatus(ctx) },
+			want: []string{
+				`"armed-state":"disarmed","resource_mode":"freeze"`,
+				`"group":"group01","max_restart":1,"max_relocate":1,"failback":1,"comment":"note","auto-rebalance":0`,
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newCaptureServer(t, tt.body)
+			got, err := tt.read(newTestClient(t, srv.URL))
+			if err != nil {
+				t.Fatalf("read: %v", err)
+			}
+			out, err := json.Marshal(got)
+			if err != nil {
+				t.Fatalf("Marshal: %v", err)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(string(out), want) {
+					t.Errorf("served as %s, want it to hold %s", out, want)
 				}
 			}
 		})

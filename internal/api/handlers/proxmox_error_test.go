@@ -551,6 +551,15 @@ func TestMapMissingObjectError(t *testing.T) {
 			wantCode: fiber.StatusBadGateway,
 		},
 		{
+			// update_rule's assert_if_modified, inside lock_ha_domain's prefix.
+			name:   "a stale HA rule digest is a conflict",
+			mapper: mapHARuleError,
+			err: &proxmox.APIError{StatusCode: 500, Message: `{"data":null,"message":"update HA rules failed: ` +
+				`detected modified configuration - file changed by other user? Try again.\n"}`},
+			wantCode: fiber.StatusConflict,
+			wantMsg:  haConfigStaleMessage,
+		},
+		{
 			name:     "metric server read",
 			mapper:   mapMetricServerError,
 			err:      &proxmox.APIError{StatusCode: 500, Message: "status server entry 'influx1' does not exist"},

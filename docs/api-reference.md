@@ -1779,19 +1779,19 @@ Every SDN update (PUT) takes an optional `delete` list of the setting names to c
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/ha/resources` | List HA resources |
+| GET | `/clusters/:id/ha/resources` | List HA resources. Each carries `digest`, the resource configuration's, and `errors` (`{option: [message]}`) when Proxmox reports one, as for a group that no longer exists |
 | POST | `/clusters/:id/ha/resources` | Create HA resource |
-| GET | `/clusters/:id/ha/resources/:sid` | Get HA resource |
-| PUT | `/clusters/:id/ha/resources/:sid` | Update HA resource |
+| GET | `/clusters/:id/ha/resources/:sid` | Get HA resource, with its `digest` |
+| PUT | `/clusters/:id/ha/resources/:sid` | Update HA resource. `409` when `digest` no longer matches (the configuration changed since it was read) |
 | DELETE | `/clusters/:id/ha/resources/:sid` | Delete HA resource |
-| GET | `/clusters/:id/ha/groups` | List HA groups |
+| GET | `/clusters/:id/ha/groups` | List HA groups, each with the group configuration's `digest` |
 | POST | `/clusters/:id/ha/groups` | Create HA group |
-| PUT | `/clusters/:id/ha/groups/:group` | Update HA group |
+| PUT | `/clusters/:id/ha/groups/:group` | Update HA group. `409` when `digest` no longer matches |
 | DELETE | `/clusters/:id/ha/groups/:group` | Delete HA group |
-| GET | `/clusters/:id/ha/status` | Get HA status: Proxmox's status entries. The quorum entry carries `quorate`. A node's (`lrm`) entry carries `maintenance-requested` and `maintenance-request-queued` (a request the HA manager has not taken yet; pve-ha-manager 5.2.7), each only when true |
-| GET | `/clusters/:id/ha/rules` | List HA rules |
+| GET | `/clusters/:id/ha/status` | Get HA status: Proxmox's status entries. The quorum entry carries `quorate`. A node's (`lrm`) entry carries `maintenance-requested` and `maintenance-request-queued` (a request the HA manager has not taken yet; pve-ha-manager 5.2.7), each only when true. The `fencing` entry carries `armed-state` (`armed`, `standby`, `disarming`, `disarmed`) and, while disarming or disarmed, `resource_mode`. A `service` entry carries the resource's `group`, `max_restart`, `max_relocate`, `failback`, `auto-rebalance` and `comment`, with Proxmox's defaults filled in |
+| GET | `/clusters/:id/ha/rules` | List HA rules, each with `digest`, `order` and, when Proxmox finds the rule infeasible, `errors` (`{option: [message]}`). Proxmox's HA stack drops a rule with errors, so DRS and the rolling-update pre-flight do not apply it either |
 | POST | `/clusters/:id/ha/rules` | Create HA rule. `400` on a cluster older than Proxmox VE 9.0, which has no HA rules |
-| PUT | `/clusters/:id/ha/rules/:rule` | Update HA rule |
+| PUT | `/clusters/:id/ha/rules/:rule` | Update HA rule. `409` when `digest` no longer matches |
 | DELETE | `/clusters/:id/ha/rules/:rule` | Delete HA rule |
 | GET | `/clusters/:id/ha/manager-status` | Get HA manager status |
 | POST | `/clusters/:id/ha/arm` | Re-arm HA cluster-wide (PVE 9.2+) |

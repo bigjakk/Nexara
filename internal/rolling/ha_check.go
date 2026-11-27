@@ -223,7 +223,7 @@ func AnalyzeHAConstraints(
 
 			// Check PVE 9+ HA rules.
 			for _, rule := range haRules {
-				if rule.Disable == 1 {
+				if !rule.InEffect() {
 					continue
 				}
 				if !ruleAppliesToGuest(rule, sid) {
@@ -423,7 +423,7 @@ func SelectTarget(
 
 		// HA rule checks.
 		for _, rule := range ha.rules {
-			if rule.Disable == 1 {
+			if !rule.InEffect() {
 				continue
 			}
 			if !ruleAppliesToGuest(rule, sid) {
@@ -782,7 +782,7 @@ func retryHAListing[T any](
 // and an unconfigured cluster answers with an empty list, not an error.
 //
 // startNode must call it AFTER its disable step, never before: SelectTarget
-// skips rules with Disable == 1, so reading once up front would score against
+// skips rules not InEffect, so reading once up front would score against
 // rules this job has just switched off and over-constrain every target choice.
 // That is why startNode reads twice. It does not apply to the pre-flight, which
 // runs before anything is disabled and should report the rules as they stand.

@@ -354,3 +354,33 @@ func TestImportHARules_NodeAffinityTargets(t *testing.T) {
 		})
 	}
 }
+
+// A rule check_feasibility faults is dropped by Proxmox's HA stack
+// (PVE::HA::Rules::transform), so DRS must not pin by it either. Served in
+// PVE's shape (Rules.pm $get_api_ha_rule); the rule beside it proves the
+// listing was read.
+func TestImportHARules_SkipsARuleProxmoxDrops(t *testing.T) {
+	t.Parallel()
+	srv, _ := haTestServer(t, map[string]http.HandlerFunc{
+		haRulesPath: func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[` +
+				`{"rule":"rule01","type":"node-affinity","resources":"vm:100","nodes":"pve1","strict":1,` +
+				`"affinity":"positive","order":1,"digest":"0a1b",` +
+				`"errors":{"resources":["resource 'vm:100' is already used in another node affinity rule"]}},` +
+				`{"rule":"rule02","type":"node-affinity","resources":"vm:101","nodes":"pve2","strict":1,` +
+				`"affinity":"positive","order":2,"digest":"0a1b"}]}`))
+		},
+		haResourcesPath: func(w http.ResponseWriter, _ *http.Request) {
+			haData(w, []proxmox.HAResource{{SID: "vm:100"}, {SID: "vm:101"}})
+		},
+	})
+	e := &Engine{logger: slog.New(slog.DiscardHandler)}
+	rules, err := e.importHARules(context.Background(), newHAClient(t, srv.URL), haOnline, haOnline)
+	if err != nil {
+		t.Fatalf("importHARules: %v", err)
+	}
+	if len(rules) != 1 || !slices.Equal(rules[0].VMIDs, []int{101}) {
+		t.Fatalf("imported %+v, want only rule02's pin of VM 101", rules)
+	}
+}

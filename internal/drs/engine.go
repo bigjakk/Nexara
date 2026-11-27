@@ -915,7 +915,7 @@ func (e *Engine) importHARulesPVE9(ctx context.Context, client *proxmox.Client, 
 	var rules []Rule
 	var failbacks map[int]bool // read on the first node-affinity rule
 	for _, entry := range haRules {
-		if entry.Disable != 0 {
+		if !entry.InEffect() {
 			continue
 		}
 

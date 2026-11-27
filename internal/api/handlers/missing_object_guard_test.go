@@ -18,6 +18,9 @@ import (
 // key is a no-op in PVE's Perl, so there is no error to map (DeleteRule classifies the no-op itself).
 var dieStringMappers = map[string]string{
 	"UpdateHARule": "mapHARuleError",
+	// 409 for a stale resources.cfg or groups.cfg digest (staleDigestPhrases).
+	"UpdateHAResource": "mapHAConfigError",
+	"UpdateHAGroup":    "mapHAConfigError",
 
 	// Not a 404 like the rest: a digest mismatch means the node config moved
 	// under the caller, which is 409. Same shape of bug though — PVE dies with

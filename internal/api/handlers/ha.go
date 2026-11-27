@@ -411,7 +411,7 @@ func (h *HAHandler) UpdateResource(c fiber.Ctx, p *apischema.Params) error {
 	}
 	before := read()
 	if err := pxClient.UpdateHAResource(c.Context(), sid, req); err != nil {
-		return mapProxmoxError(err)
+		return mapHAConfigError(err)
 	}
 	moved, ok := movedFields(before, read(), pvefield.HAResource)
 	sid = h.sidKey(c.Context(), clusterID, sid, haReportedSID(pxClient, sid))
@@ -617,7 +617,7 @@ func (h *HAHandler) UpdateGroup(c fiber.Ctx, p *apischema.Params) error {
 		if proxmox.IsGroupsMigratedError(err) {
 			return fiber.NewError(fiber.StatusConflict, haGroupsMigratedMsg)
 		}
-		return mapProxmoxError(err)
+		return mapHAConfigError(err)
 	}
 	moved, ok := movedFields(before, read(), pvefield.HAGroup)
 	set := map[string]any{}
@@ -706,10 +706,29 @@ var haRuleMissingPhrases = []string{"does not exist", "no such ha rule"}
 
 // mapHARuleError is the HA-rule half of mapMissingObjectError, in the same
 // wrapper shape as mapFirewallRuleError so the sentence, the phrase set and the
-// handlers that use them are wired together in one testable place.
+// handlers that use them are wired together in one testable place. A stale
+// digest is 409 first: update_rule runs assert_if_modified before it looks the
+// rule up.
 func mapHARuleError(err error) error {
+	stale := mapHAConfigError(err)
+	var fe *fiber.Error
+	if errors.As(stale, &fe) && fe.Code == fiber.StatusConflict {
+		return stale
+	}
 	return mapMissingObjectError("No HA rule by that name — the list may be out of date",
 		haRuleMissingPhrases, err)
+}
+
+// haConfigStaleMessage answers an HA resource, group or rule update whose
+// digest no longer matches resources.cfg, groups.cfg or rules.cfg: each update
+// runs assert_if_modified (pve-ha-manager HA/Config.pm update_resources_config,
+// API2/HA/Groups.pm update, API2/HA/Rules.pm update_rule), whose die is a
+// plain 500 that mapProxmoxError alone calls a gateway failure.
+const haConfigStaleMessage = "This HA configuration changed since it was read. Reload and save again."
+
+// mapHAConfigError answers a stale HA digest (staleDigestPhrases) with 409.
+func mapHAConfigError(err error) error {
+	return mapProxmoxDieError(fiber.StatusConflict, haConfigStaleMessage, staleDigestPhrases, err)
 }
 
 // ListRules handles GET /clusters/:cluster_id/ha/rules.
