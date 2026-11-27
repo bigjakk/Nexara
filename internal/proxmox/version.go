@@ -36,7 +36,8 @@ const (
 	CapNodeMigrateConntrack = "9.0.0"
 	// CapNodeMigrateSkipConfigCheck — skip-config-check on a VM migration
 	// (qemu-server 9.2.19). pve-manager 9.2.33 is the first to depend on a
-	// qemu-server that has it; a 9.2.32 node's API lacks it.
+	// qemu-server that has it; a 9.2.32 node's API lacks it. A container
+	// migration has it too (pve-container 6.1.24 changelog).
 	CapNodeMigrateSkipConfigCheck = "9.2.33"
 	// CapNodeGuestIdentity — the first pve-manager that keeps a guest's identity
 	// (pve-guest-common GuestIdentity MIN_PVE_MANAGER_VERSION). A source from
@@ -61,6 +62,16 @@ const (
 	// kernel-only filters (pve-manager 9.2.4, "ui: node: show the system log in a
 	// structured journal view … server-side filters").
 	CapNodeJournalFilters = "9.2.4"
+	// CapNodeNetworkVRF — vrf and ip-forward on a node network interface
+	// (pve-manager 9.2.34, libpve-common-perl 9.2.13).
+	CapNodeNetworkVRF = "9.2.34"
+	// CapNodeRollbackSyncTime — sync-time-on-resume on a VM rollback
+	// (qemu-server 9.2.19); the first pve-manager with it is 9.2.33, as for
+	// CapNodeMigrateSkipConfigCheck.
+	CapNodeRollbackSyncTime = "9.2.33"
+	// CapNodeBackupFleecing — fleecing on a vzdump (pve-manager 8.1.11, "fix
+	// #4136: backup: implement fleecing option").
+	CapNodeBackupFleecing = "8.1.11"
 )
 
 // IdentityRefusesTarget is the migration rule that needs no uid, as Proxmox's

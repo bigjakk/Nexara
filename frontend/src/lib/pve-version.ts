@@ -74,6 +74,32 @@ export const PVE_FEATURES = {
   VGA_CLIPBOARD: "8.1",
   /** An emptied token comment clears the stored one (libpve-access-control 9.0.4 "fix #6890", released as 9.1). */
   TOKEN_COMMENT_CLEAR: "9.1",
+  /** Cluster-wide replication settings (pve-cluster 9.0.1 "datacenter config: add schema for cluster-wide replication settings"). */
+  DC_REPLICATION: "9.0",
+  /** The datacenter consent-text (pve-cluster 8.1.0 "add consent-text parameter"; pve-manager 8.3.6 "fix #5463: show optional consent-banner", released as 8.4). */
+  DC_CONSENT_TEXT: "8.4",
+  /** The datacenter location option (pve-cluster 9.1.4 "add 'location' property"; pve-manager 9.1.13, before 9.2.0, as PVE_NODE_FEATURES.LOCATION). */
+  DC_LOCATION: "9.2",
+  /** The datacenter API token policy (pve-cluster 9.1.11 "add the 'token-policy' option"; pve-manager 9.2.31 UI, released as 9.3; apidoc 9.3.1 only). */
+  DC_TOKEN_POLICY: "9.3",
+  /** An HA resource's auto-rebalance (pve-ha-manager 5.2.2 "fix #7557: introduce 'auto-rebalance' property"; pve-manager 9.1.13 UI, released as 9.2). */
+  HA_AUTO_REBALANCE: "9.2",
+  /** A VM's ciupgrade settable by a token (qemu-server 8.0.7), first released as 8.1. */
+  CLOUDINIT_UPGRADE: "8.1",
+  /** The allow-ksm option settable without root (qemu-server 9.0.30), released as 9.1. */
+  ALLOW_KSM: "9.1",
+  /** The import content type of directory-backed storage (libpve-storage-perl 8.2.8 "directory backed storage: implement import content type"), released with 8.3. */
+  STORAGE_CONTENT_IMPORT: "8.3",
+  /** An SDN zone's dhcp (pve-manager 8.1.0 "sdn: add DHCP option to Zone dialogue"). */
+  SDN_ZONE_DHCP: "8.1",
+  /** SDN fabrics, and a zone's or EVPN controller's fabric (pve-manager 9.0.0~4 "ui: add SDN fabrics management"). */
+  SDN_FABRIC: "9.0",
+  /** A zone's secondary-controllers and the EVPN controller's bgp-mode, peer-group-name, nodes, ebgp-multihop (libpve-network-perl 1.5.1; pve-manager 9.1.12 "evpn: zone and controller: expose new advanced fields", released as 9.2). */
+  SDN_EVPN_ADVANCED: "9.2",
+  /** A controller's route-map-in and route-map-out (libpve-network-perl 1.4.0; pve-manager 9.1.11 "introduce management UI for … route map", released as 9.2). */
+  SDN_ROUTE_MAPS: "9.2",
+  /** An IPAM's and DNS server's fingerprint (pve-manager 8.3.5 "add fingerprint textfield", released as 8.4). */
+  SDN_FINGERPRINT: "8.4",
 } as const;
 
 /**
@@ -158,6 +184,16 @@ export const PVE_NODE_FEATURES = {
   TPM_FORMAT: "9.0.13",
   /** A token owner's privileges, asked by libpve-access-control 9.2.1 ("api server: drop the remaining support for legacy TFA tickets, which libpve-access-control 9.2.1 no longer accepts"): 9.2.28. */
   TOKEN_OWNER_PRIVILEGES: "9.2.28",
+  /** "rules: node affinity: add support for negative node affinity rules" (pve-ha-manager 5.2.5); pve-manager 9.2.6 UI: 9.2.6. */
+  HA_NODE_AFFINITY_NEGATIVE: "9.2.6",
+  /** "api: add purge parameter for HA resource removal" (pve-ha-manager 5.0.7); pve-manager 9.0.13 UI: 9.0.13. */
+  HA_RESOURCE_PURGE: "9.0.13",
+  /** "add the 'uid' variable for the backup notes template" (pve-manager changelog 9.2.33): 9.2.33. */
+  BACKUP_NOTES_UID: "9.2.33",
+  /** VRF and ip-forward on a network interface (pve-manager 9.2.34, libpve-common-perl 9.2.13): 9.2.34. */
+  NETWORK_VRF: "9.2.34",
+  /** A container's entrypoint and env (pve-container 6.0.15; pve-manager 9.0.16 UI): 9.0.16. */
+  CT_ENTRYPOINT_ENV: "9.0.16",
 } as const;
 
 /**
@@ -177,4 +213,14 @@ export function identityRefusesTarget(
   if (!isPVEVersionKnown(target) || isPVEAtLeast(target, floor)) return false;
   const source = nodePVEVersion(sourcePveVersion);
   return !isPVEVersionKnown(source) || isPVEAtLeast(source, floor);
+}
+
+/** No node is known to run a pve-manager older than `floor`. */
+export function everyNodeAtLeast(
+  nodeVersions: readonly string[],
+  floor: string,
+): boolean {
+  return nodeVersions.every(
+    (v) => !isPVEVersionKnown(nodePVEVersion(v)) || isNodePVEAtLeast(v, floor),
+  );
 }

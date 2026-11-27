@@ -1,8 +1,7 @@
 import {
-  isNodePVEAtLeast,
+  everyNodeAtLeast,
   isPVEAtLeast,
   isPVEVersionKnown,
-  nodePVEVersion,
   PVE_FEATURES,
   PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
@@ -38,16 +37,6 @@ export function tokenOwnerPrivilegesChecked(
   return everyNodeAtLeast(
     nodeVersions,
     PVE_NODE_FEATURES.TOKEN_OWNER_PRIVILEGES,
-  );
-}
-
-/** No node is known to run a pve-manager older than `floor`. */
-function everyNodeAtLeast(
-  nodeVersions: readonly string[],
-  floor: string,
-): boolean {
-  return nodeVersions.every(
-    (v) => !isPVEVersionKnown(nodePVEVersion(v)) || isNodePVEAtLeast(v, floor),
   );
 }
 

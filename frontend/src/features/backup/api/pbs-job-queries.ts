@@ -1,10 +1,5 @@
-import { useEffect, useState } from "react";
-import {
-  useMutation,
-  useQuery,
-  useQueryClient,
-  type UseQueryResult,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
@@ -20,6 +15,8 @@ import type {
   VerifyJobCreate,
 } from "../types/pbs-jobs";
 
+export { usePinnedRead };
+
 /**
  * One verify job, read live from PBS, again as its editor opens: the digest
  * its save sends is that read's.
@@ -34,31 +31,6 @@ export function usePBSVerifyJob(pbsId: string, jobId: string) {
     enabled: pbsId.length > 0 && jobId.length > 0,
     staleTime: 0,
   });
-}
-
-/**
- * The read an editor is drawn from, and whose digest its save sends: the
- * first that lands after it mounted. A refetch never moves it; `reload` does
- * once it succeeds, and moves `generation`, which keys the form so it starts
- * over from that read.
- */
-export function usePinnedRead<T>(query: UseQueryResult<T>) {
-  const [opened, setOpened] = useState<T | null>(null);
-  const [generation, setGeneration] = useState(0);
-  const { isSuccess, isFetchedAfterMount, isFetching, data } = query;
-  useEffect(() => {
-    if (opened === null && isSuccess && isFetchedAfterMount && !isFetching) {
-      setOpened(data);
-    }
-  }, [opened, isSuccess, isFetchedAfterMount, isFetching, data]);
-  const reload = async (): Promise<boolean> => {
-    const res = await query.refetch();
-    if (!res.isSuccess) return false;
-    setOpened(res.data);
-    setGeneration((g) => g + 1);
-    return true;
-  };
-  return { opened, generation, reload };
 }
 
 /** Add a verify job. Its dialog shows a failure itself and settles it through useSaveOutcome. */
