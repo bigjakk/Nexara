@@ -275,3 +275,48 @@ describe("ClusterOptionsTab clearing", () => {
     });
   });
 });
+
+// Proxmox's Cluster Nodes grid shows a Link column per link in use; the join
+// panel names the node a new one joins through, with its fingerprint.
+describe("ClusterOptionsTab cluster info", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("Cluster info shows the links in use and the preferred node's fingerprint", async () => {
+    grantPermissions("manage:cluster");
+    stubApi({
+      [OPTIONS]: {},
+      [`/api/v1/clusters/${CLUSTER}/description`]: { description: "" },
+      [`/api/v1/clusters/${CLUSTER}/tags`]: {},
+      [`/api/v1/clusters/${CLUSTER}/config/join`]: {
+        preferred_node: "pve-02",
+        totem: { cluster_name: "cluster01" },
+        nodelist: [
+          { name: "pve-01", ring0_addr: "192.0.2.11", pve_fp: "AA:BB:CC:01" },
+          { name: "pve-02", ring0_addr: "192.0.2.12", pve_fp: "AA:BB:CC:02" },
+        ],
+      },
+      [`/api/v1/clusters/${CLUSTER}/config/nodes`]: {
+        items: [
+          { name: "pve-01", nodeid: 1, ring0_addr: "192.0.2.11" },
+          { name: "pve-02", nodeid: 2, ring2_addr: "192.0.2.32" },
+        ],
+        total: 2,
+      },
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.3" />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Cluster info" }),
+    );
+    expect(
+      await screen.findByRole("columnheader", { name: "Link 2" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Link 1" })).toBeNull();
+    expect(await screen.findByText("AA:BB:CC:02")).toBeInTheDocument();
+  });
+});

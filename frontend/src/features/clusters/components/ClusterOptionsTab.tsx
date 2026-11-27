@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -32,22 +31,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Copy,
-  Info,
-  Save,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Save } from "lucide-react";
 import { ApiClientError } from "@/lib/api-client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -102,8 +87,10 @@ import {
   type U2FFields,
   type WebAuthnFields,
 } from "../lib/dc-options";
+import { joinInformation, linkAddress, linksInUse } from "../lib/join-info";
 import { parseLocation, type LocationFields } from "../lib/node-options";
 import { AuthenticationSettings } from "./options/AuthenticationSettings";
+import { JoinInformationDialog } from "./options/JoinInformationDialog";
 import { LoginLocationSettings } from "./options/LoginLocationSettings";
 import { NetworkField } from "./options/NetworkField";
 import { TagStyleSettings } from "./options/TagStyleSettings";
@@ -1501,178 +1488,47 @@ function TagsSection({
 
 // --- Join Info Section ---
 
-function buildJoinCommand(
-  data: NonNullable<ReturnType<typeof useClusterJoinInfo>["data"]>,
-): string {
-  const parts: string[] = [];
-  const firstNode = data.nodelist?.[0];
-  const peerAddr = firstNode?.pve_addr ?? firstNode?.ring0_addr ?? "";
-
-  if (peerAddr) parts.push(`  peer ${peerAddr}`);
-  if (data.fingerprint) parts.push(`  fingerprint ${data.fingerprint}`);
-  parts.push("  password <PASSWORD>");
-
-  return `pvecm add ${peerAddr} \\\n${parts.join(" \\\n")}`;
-}
-
 function JoinInfoSection({
   joinQuery,
 }: {
   joinQuery: ReturnType<typeof useClusterJoinInfo>;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  const copyToClipboard = (text: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => {
-      setCopied(false);
-    }, 2000);
-  };
-
   const data = joinQuery.data;
-  const hasJoinInfo =
-    data != null &&
-    (data.fingerprint || (data.nodelist && data.nodelist.length > 0));
+  // What a new node joins through: the node that answered (preferred_node).
+  const info = data ? joinInformation(data) : null;
+  const peers = data?.nodelist ?? [];
+  const listed = !joinQuery.isLoading && !joinQuery.isError;
 
   return (
     <Panel
       title="Join info"
       aside="What another node needs to join this cluster"
-      actions={
-        hasJoinInfo ? (
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button variant="outline" size="sm">
-                <Info className="mr-2 h-4 w-4" />
-                Join information
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="max-w-2xl">
-              <DialogHeader>
-                <DialogTitle>Cluster join information</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  Use this information to join additional nodes to this cluster.
-                  Run the command below on the node you want to add.
-                </p>
-
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">Join command</Label>
-                  <div className="relative">
-                    <pre className="rounded-md bg-muted p-4 text-sm font-mono overflow-x-auto whitespace-pre-wrap break-all">
-                      {buildJoinCommand(data)}
-                    </pre>
-                    <Button
-                      aria-label="Copy join command"
-                      variant="ghost"
-                      size="sm"
-                      className="absolute right-2 top-2"
-                      onClick={() => {
-                        copyToClipboard(buildJoinCommand(data));
-                      }}
-                    >
-                      {copied ? (
-                        <Check className="h-4 w-4 text-emerald-500" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                {data.fingerprint && (
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Fingerprint</Label>
-                    <div className="flex items-center gap-2">
-                      <code className="flex-1 rounded bg-muted px-3 py-2 text-xs font-mono break-all select-all">
-                        {data.fingerprint}
-                      </code>
-                      <Button
-                        aria-label="Copy fingerprint"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          copyToClipboard(data.fingerprint ?? "");
-                        }}
-                      >
-                        <Copy className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {data.config_digest && (
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Config digest</Label>
-                    <code className="block rounded bg-muted px-3 py-2 text-xs font-mono">
-                      {data.config_digest}
-                    </code>
-                  </div>
-                )}
-
-                {data.nodelist && data.nodelist.length > 0 && (
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium">Peer nodes</Label>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Name</TableHead>
-                          <TableHead>Node ID</TableHead>
-                          <TableHead>Address</TableHead>
-                          <TableHead>Ring 0</TableHead>
-                          <TableHead>Fingerprint</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {data.nodelist.map((n) => (
-                          <TableRow key={n.name}>
-                            <TableCell className="font-medium">
-                              {n.name}
-                            </TableCell>
-                            <TableCell>{n.nodeid}</TableCell>
-                            <TableCell>{n.pve_addr}</TableCell>
-                            <TableCell>{n.ring0_addr}</TableCell>
-                            <TableCell
-                              className="font-mono text-xs max-w-[200px] truncate"
-                              title={n.pve_fp}
-                            >
-                              {n.pve_fp}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-              </div>
-            </DialogContent>
-          </Dialog>
-        ) : undefined
-      }
+      actions={info ? <JoinInformationDialog info={info} /> : undefined}
     >
       {joinQuery.isLoading && <Skeleton className="h-16 w-full" />}
       {joinQuery.isError && <ErrorBanner error={joinQuery.error} />}
-      {!joinQuery.isLoading && !joinQuery.isError && hasJoinInfo && (
+      {listed && info !== null && data !== undefined && (
         <dl className="space-y-3.5 text-sm">
-          {data.fingerprint && (
+          <div>
+            <dt className="text-xs text-muted-foreground">Preferred node</dt>
+            <dd className="mt-0.5">
+              {data.preferred_node}
+              {info.ipAddress !== "" && ` (${info.ipAddress})`}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Fingerprint</dt>
+            <dd className="mt-0.5 font-mono text-xs break-all select-all">
+              {info.fingerprint}
+            </dd>
+          </div>
+          {peers.length > 0 && (
             <div>
               <dt className="text-xs text-muted-foreground">
-                Cluster fingerprint
-              </dt>
-              <dd className="mt-0.5 font-mono text-xs break-all select-all">
-                {data.fingerprint}
-              </dd>
-            </div>
-          )}
-          {data.nodelist && data.nodelist.length > 0 && (
-            <div>
-              <dt className="text-xs text-muted-foreground">
-                Peer nodes ({data.nodelist.length})
+                Peer nodes ({peers.length})
               </dt>
               <dd className="mt-1 flex flex-wrap gap-1.5">
-                {data.nodelist.map((n) => (
+                {peers.map((n) => (
                   <Badge
                     key={n.name}
                     variant="secondary"
@@ -1686,7 +1542,7 @@ function JoinInfoSection({
           )}
         </dl>
       )}
-      {!joinQuery.isLoading && !joinQuery.isError && !hasJoinInfo && (
+      {listed && info === null && (
         <p className="text-sm text-muted-foreground">
           No join info available. This may be a standalone node.
         </p>
@@ -1704,6 +1560,8 @@ function CorosyncNodesSection({
 }) {
   const nodes = nodesQuery.data ?? [];
   const listed = !nodesQuery.isLoading && !nodesQuery.isError;
+  // A Link column for each link any node has, as Proxmox's Cluster Nodes grid.
+  const links = linksInUse(nodes);
   return (
     <Panel
       flush
@@ -1726,9 +1584,11 @@ function CorosyncNodesSection({
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Node ID</TableHead>
-              <TableHead>PVE address</TableHead>
-              <TableHead>Ring 0</TableHead>
               <TableHead>Votes</TableHead>
+              <TableHead>PVE address</TableHead>
+              {links.map((n) => (
+                <TableHead key={n}>Link {n}</TableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1736,9 +1596,11 @@ function CorosyncNodesSection({
               <TableRow key={n.name}>
                 <TableCell className="font-medium">{n.name}</TableCell>
                 <TableCell>{n.nodeid}</TableCell>
-                <TableCell>{n.pve_addr}</TableCell>
-                <TableCell>{n.ring0_addr}</TableCell>
                 <TableCell>{n.quorum_votes}</TableCell>
+                <TableCell>{n.pve_addr}</TableCell>
+                {links.map((link) => (
+                  <TableCell key={link}>{linkAddress(n, link)}</TableCell>
+                ))}
               </TableRow>
             ))}
           </TableBody>

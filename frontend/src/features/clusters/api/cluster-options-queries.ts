@@ -54,12 +54,16 @@ export interface ClusterConfig {
 
 export interface ClusterJoinInfo {
   config_digest?: string;
-  fingerprint?: string;
+  /** The node the answer is for: a new node joins through its address and fingerprint. */
+  preferred_node?: string;
+  /** The newest pve-manager of the nodes (pve-cluster 9.1.17). */
+  "pve-version"?: string;
   nodelist?: CorosyncNode[];
   totem?: unknown;
   [key: string]: unknown;
 }
 
+/** A corosync node; ringN_addr is its address on link N (0 to 7). */
 export interface CorosyncNode {
   name: string;
   nodeid?: string | number;
@@ -68,6 +72,12 @@ export interface CorosyncNode {
   quorum_votes?: string | number;
   ring0_addr?: string;
   ring1_addr?: string;
+  ring2_addr?: string;
+  ring3_addr?: string;
+  ring4_addr?: string;
+  ring5_addr?: string;
+  ring6_addr?: string;
+  ring7_addr?: string;
   [key: string]: unknown;
 }
 

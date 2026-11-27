@@ -406,6 +406,8 @@ From Proxmox VE 9.3, **API token policy** sets what Proxmox asks of an API token
 
 **Tags** also sets how Proxmox's own interface shows tags: **Tag shape**, **Tag ordering**, **Case-sensitive** and **Color overrides** (a tag, its background and, optionally, its text colour, as RRGGBB), saved with **Save tags**. Back at the defaults, the setting is removed. Nexara itself shows tags as text.
 
+**Cluster info** lists the corosync nodes with a **Link** column for each corosync link any node has, and names the node a new one joins through (Proxmox's preferred node, the one Nexara's token reached) with its fingerprint. **Join information** shows that node's address and fingerprint and, as Proxmox's own dialog does, the text to paste into the new node's **Join Cluster** dialog, with **Copy information**.
+
 **Metric servers** (`manage:cluster`). **Add server** points Proxmox at an external metrics server, with the fields of Proxmox's own editor: InfluxDB over UDP, or over HTTP or HTTPS with InfluxDB 2's organization, bucket and token; Graphite over UDP or TCP; and, from Proxmox VE 9.0, OpenTelemetry over HTTP or HTTPS, with its HTTP headers and resource attributes entered as JSON. A row's **Edit** changes everything but the name and type. The InfluxDB token and the OpenTelemetry headers are never shown, and left blank the stored ones stay; headers of `{}` remove them. The **Enabled** box in a row turns sending on and off. Proxmox tests the connection to an enabled server when it is saved, and to an OpenTelemetry server on every save, and saves nothing if that fails: save an InfluxDB or Graphite server disabled to keep the settings.
 
 ---

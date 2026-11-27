@@ -1015,8 +1015,8 @@ leaves provenance intact.
 | GET | `/clusters/:id/tags` | Get cluster tags |
 | PUT | `/clusters/:id/tags` | Update cluster tags |
 | GET | `/clusters/:id/config` | Get cluster config (Corosync) |
-| GET | `/clusters/:id/config/join` | Get cluster join info |
-| GET | `/clusters/:id/config/nodes` | List Corosync nodes |
+| GET | `/clusters/:id/config/join` | Get cluster join info: `nodelist` (each node with `pve_addr`, `pve_fp` and its link addresses `ring0_addr` to `ring7_addr`), `preferred_node` (the node a new one joins through), `totem`, `config_digest` and, from Proxmox VE 9.3, `pve-version`, the newest pve-manager of the nodes. There is no cluster-wide fingerprint |
+| GET | `/clusters/:id/config/nodes` | List Corosync nodes, each with its node ID, votes, PVE address and link addresses `ring0_addr` to `ring7_addr` |
 | GET | `/clusters/:id/usb-mappings` | List the cluster's USB resource mappings, each entry checked on its own node (`view:cluster`) |
 | POST | `/clusters/:id/usb-mappings` | Create a USB resource mapping for passthrough (`manage:cluster`; the token needs `Mapping.Modify`) |
 | PUT | `/clusters/:id/usb-mappings/:mapping_id` | Replace a USB mapping's entries and description; needs the listing's `digest`, 409 when any USB mapping changed since (`manage:cluster`) |

@@ -2,6 +2,7 @@ package proxmox
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 )
@@ -253,5 +254,47 @@ func TestGetClusterJoinInfoStillReadsItsOwnPath(t *testing.T) {
 	}
 	if nodesHit {
 		t.Error("/cluster/config/nodes was called; this endpoint reads only /join")
+	}
+}
+
+// The SPA reads what these structs re-encode, so a field they do not name never reaches it.
+// /nodes is hash_to_array's whole section (links 2 to 7 included); /join's preferred_node and
+// pve-version (pve-cluster 9.1.17) name the node and release the Join Information is for.
+func TestCorosyncReadsCarryEveryLinkAndThePreferredNode(t *testing.T) {
+	t.Parallel()
+	const nodes = `[{"node": "pve-01", "name": "pve-01", "nodeid": 1, "quorum_votes": 1,
+		"ring0_addr": "192.0.2.11", "ring1_addr": "192.0.2.21", "ring2_addr": "192.0.2.31"}]`
+	const join = `{"preferred_node": "pve-01", "pve-version": "9.3.1", "config_digest": "0000",
+		"totem": {"cluster_name": "cluster01"},
+		"nodelist": [{"name": "pve-01", "nodeid": 1, "quorum_votes": 1, "ring0_addr": "192.0.2.11",
+			"ring7_addr": "192.0.2.81", "pve_addr": "192.0.2.11", "pve_fp": "AA:BB:CC"}]}`
+	var list []CorosyncNode
+	var info ClusterJoinInfo
+	if err := json.Unmarshal([]byte(nodes), &list); err != nil {
+		t.Fatalf("decode nodes: %v", err)
+	}
+	if err := json.Unmarshal([]byte(join), &info); err != nil {
+		t.Fatalf("decode join: %v", err)
+	}
+	reencoded := func(v any) map[string]any {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+		var out map[string]any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("decode the re-encoded value: %v", err)
+		}
+		return out
+	}
+	if got := reencoded(list[0])["ring2_addr"]; got != "192.0.2.31" {
+		t.Errorf("/nodes ring2_addr = %v, want 192.0.2.31", got)
+	}
+	got := reencoded(info)
+	if got["preferred_node"] != "pve-01" || got["pve-version"] != "9.3.1" {
+		t.Errorf("/join = %v, want preferred_node pve-01 and pve-version 9.3.1", got)
+	}
+	if ring7 := reencoded(info.NodeList[0])["ring7_addr"]; ring7 != "192.0.2.81" {
+		t.Errorf("/join nodelist ring7_addr = %v, want 192.0.2.81", ring7)
 	}
 }

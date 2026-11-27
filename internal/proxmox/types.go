@@ -3844,12 +3844,18 @@ type ClusterConfig struct {
 	Version int            `json:"version,omitempty"`
 }
 
-// ClusterJoinInfo represents join information from GET /cluster/config/join.
+// ClusterJoinInfo represents join information from GET /cluster/config/join
+// (pve-cluster API2/ClusterConfig.pm join_info): the nodelist, each node with
+// its pve_addr and pve_fp; preferred_node, the node the answer is for; the
+// totem section; the corosync config's digest; and, from pve-cluster 9.1.17,
+// pve-version, the newest pve-manager of the nodes. There is no cluster-wide
+// fingerprint: a joining node takes the preferred node's.
 type ClusterJoinInfo struct {
-	ConfigDigest string         `json:"config_digest,omitempty"`
-	Fingerprint  string         `json:"fingerprint,omitempty"`
-	NodeList     []CorosyncNode `json:"nodelist,omitempty"`
-	Totem        interface{}    `json:"totem,omitempty"`
+	ConfigDigest  string         `json:"config_digest,omitempty"`
+	PreferredNode string         `json:"preferred_node,omitempty"`
+	PVEVersion    string         `json:"pve-version,omitempty"`
+	NodeList      []CorosyncNode `json:"nodelist,omitempty"`
+	Totem         interface{}    `json:"totem,omitempty"`
 }
 
 // CorosyncNode represents a corosync node.
@@ -3859,6 +3865,9 @@ type ClusterJoinInfo struct {
 // entry (hash_to_array($nodelist, 'node')). It duplicates Name there and is
 // absent from /cluster/config/join, so it is only a fallback key — see
 // corosyncNodeName in client_cluster.go.
+//
+// Ring0Addr…Ring7Addr are the node's addresses on corosync links 0 to 7, the
+// links Proxmox has (dc/Cluster.js).
 type CorosyncNode struct {
 	Name      string      `json:"name"`
 	Node      string      `json:"node,omitempty"`
@@ -3868,6 +3877,12 @@ type CorosyncNode struct {
 	Quorate   interface{} `json:"quorum_votes,omitempty"`
 	Ring0Addr string      `json:"ring0_addr,omitempty"`
 	Ring1Addr string      `json:"ring1_addr,omitempty"`
+	Ring2Addr string      `json:"ring2_addr,omitempty"`
+	Ring3Addr string      `json:"ring3_addr,omitempty"`
+	Ring4Addr string      `json:"ring4_addr,omitempty"`
+	Ring5Addr string      `json:"ring5_addr,omitempty"`
+	Ring6Addr string      `json:"ring6_addr,omitempty"`
+	Ring7Addr string      `json:"ring7_addr,omitempty"`
 }
 
 // SearchResult represents a unified search result.
