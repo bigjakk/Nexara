@@ -1804,8 +1804,8 @@ true` when the deleted one had a comment — never the comment's text.
 |--------|------|-------------|
 | GET | `/clusters/:id/replication` | List replication jobs: configuration merged with each node's run state (`fail_count`, `error`, `last_sync`, …); `status_known` is false for a job no node reported |
 | POST | `/clusters/:id/replication` | Create replication job |
-| GET | `/clusters/:id/replication/:job_id` | Get replication job |
-| PUT | `/clusters/:id/replication/:job_id` | Update replication job |
+| GET | `/clusters/:id/replication/:job_id` | Get replication job, with the `digest` of the cluster's replication configuration |
+| PUT | `/clusters/:id/replication/:job_id` | Update replication job. Omitted or empty settings stay as they are; `delete` (an array of `rate`, `comment`, `schedule`, `disable`) clears them. With `digest`, the GET's, the update is refused with 409 when any of the cluster's replication jobs changed since |
 | DELETE | `/clusters/:id/replication/:job_id` | Delete replication job |
 | POST | `/clusters/:id/replication/:job_id/trigger` | Trigger sync |
 | GET | `/clusters/:id/replication/:job_id/status` | Get replication status |

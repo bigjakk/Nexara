@@ -41,6 +41,9 @@ func TestChangedReplicationFields(t *testing.T) {
 		{"a rate kept as another spelling of the same number", job("*/5", "10", "", 0), job("*/5", "10.0", "", 0), proxmox.UpdateReplicationJobParams{Rate: "10"}, []string{}},
 		{"a rate that was none and is one", job("*/5", "", "", 0), job("*/5", "10", "", 0), proxmox.UpdateReplicationJobParams{Rate: "10"}, []string{"rate"}},
 		{"a field that changed meanwhile and was not sent", job("*/15", "10", "nightly", 0), job("*/5", "10", "weekly", 0), proxmox.UpdateReplicationJobParams{Rate: "10"}, []string{}},
+		// History explains a cleared rate by the edit that deleted it.
+		{"what it deleted", job("*/5", "10", "nightly", 1), job("", "", "", 0), proxmox.UpdateReplicationJobParams{Delete: []string{"schedule", "rate", "comment", "disable"}}, []string{"schedule", "rate", "comment", "disable"}},
+		{"a delete of a setting that was not set", job("*/5", "", "", 0), job("*/5", "", "", 0), proxmox.UpdateReplicationJobParams{Delete: []string{"rate"}}, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

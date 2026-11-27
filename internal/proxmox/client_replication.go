@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -150,6 +151,12 @@ func (c *Client) UpdateReplicationJob(ctx context.Context, id string, params Upd
 	}
 	if params.RemoveJob != "" {
 		form.Set("remove_job", params.RemoveJob)
+	}
+	if len(params.Delete) > 0 {
+		form.Set("delete", strings.Join(params.Delete, ","))
+	}
+	if params.Digest != "" {
+		form.Set("digest", params.Digest)
 	}
 	path := "/cluster/replication/" + url.PathEscape(id)
 	if err := c.doPut(ctx, path, form, nil); err != nil {

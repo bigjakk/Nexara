@@ -33,8 +33,15 @@ const JOBS: ReplicationJob[] = [
 /** The jobs the stubbed list returns. */
 let served: ReplicationJob[] = JOBS;
 
-/** Every request other than a GET, as "METHOD path". */
+/** What GET …/replication/101-0 answers, in turn; the last one again after. */
+let jobReads: ReplicationJob[] = [];
+
+/** Every request other than a GET, as "METHOD path", and its JSON body. */
 let writes: string[] = [];
+let bodies: unknown[] = [];
+
+/** The answer to a write; ok when unset. */
+let writeAnswer: (() => Response) | undefined;
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -45,7 +52,10 @@ function json(status: number, body: unknown): Response {
 
 beforeEach(() => {
   writes = [];
+  bodies = [];
   served = JOBS;
+  jobReads = [];
+  writeAnswer = undefined;
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -61,7 +71,14 @@ beforeEach(() => {
       const method = init?.method ?? "GET";
       if (method !== "GET") {
         writes.push(`${method} ${url}`);
-        return Promise.resolve(json(200, { status: "ok" }));
+        bodies.push(
+          typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        );
+        return Promise.resolve(writeAnswer?.() ?? json(200, { status: "ok" }));
+      }
+      if (url === `${JOBS_PATH}/101-0`) {
+        const job = jobReads.length > 1 ? jobReads.shift() : jobReads[0];
+        return Promise.resolve(json(200, job));
       }
       const items = url === JOBS_PATH ? served : [];
       return Promise.resolve(json(200, { items, total: items.length }));
@@ -123,6 +140,73 @@ describe("ClusterReplicationTab — deleting a job", () => {
       expect(writes).toEqual([`DELETE ${JOBS_PATH}/102-0`]);
     });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("ClusterReplicationTab — editing a job", () => {
+  const ROW: ReplicationJob = {
+    id: "101-0",
+    type: "local",
+    source: "pve-01",
+    target: "pve-02",
+    guest: 101,
+    rate: "10",
+    comment: "older",
+  };
+  const READ: ReplicationJob = { ...ROW, comment: "hz", digest: "d1" };
+
+  async function openEdit() {
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Edit replication job 101-0" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    // The form is the fresh read's, not the list row's.
+    await within(dialog).findByDisplayValue("hz");
+    return { user, dialog };
+  }
+
+  it("clears an emptied rate with delete, and sends the read's digest", async () => {
+    served = [ROW];
+    jobReads = [READ];
+    const { user, dialog } = await openEdit();
+
+    await user.clear(within(dialog).getByLabelText(/Rate limit/));
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(writes).toEqual([`PUT ${JOBS_PATH}/101-0`]);
+    });
+    expect(bodies).toEqual([{ delete: ["rate"], digest: "d1" }]);
+  });
+
+  it("offers Reload when Proxmox refuses a stale digest, and starts over from a new read", async () => {
+    jobReads = [READ, { ...READ, comment: "changed", digest: "d2" }];
+    writeAnswer = () =>
+      json(409, {
+        error: "conflict",
+        message:
+          "The cluster's replication jobs changed since this job was read",
+      });
+    const { user, dialog } = await openEdit();
+
+    const comment = within(dialog).getByLabelText("Comment");
+    await user.clear(comment);
+    await user.type(comment, "new");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Reload" }),
+    );
+
+    expect(
+      await within(dialog).findByDisplayValue("changed"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/changed since/)).not.toBeInTheDocument();
+    expect(writes).toHaveLength(1);
   });
 });
 

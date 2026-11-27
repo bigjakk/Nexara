@@ -3,12 +3,15 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
 // These tests drive the REAL declarations — the ones setupRoutes mounts —
@@ -303,46 +306,61 @@ func TestReplicationLogLimitIsBounded(t *testing.T) {
 	}
 }
 
-// TestReplicationEditKeepsTheEmptyStringSentinel is this domain's
-// compatibility assertion.
-//
-// The edit dialog sends schedule and comment UNCONDITIONALLY, so clearing
-// either field arrives as "". The client drops an empty string rather than
-// forwarding it (UpdateReplicationJob), so "" and "absent" have always
-// meant the same thing to Proxmox — and any format on these two would 400
-// a save that has always worked.
-func TestReplicationEditKeepsTheEmptyStringSentinel(t *testing.T) {
-	const path = replicationScope + "/:job_id"
-	cap := &capture{}
-	app := newRegistryApp(t, noAuth(), probeReplicationEndpoint(t, fiber.MethodPut, path, cap))
-	body := `{"schedule":"","comment":"","disable":0}`
-	status, env := send(t, app, jsonRequest(http.MethodPut, replicationRoute(path), body))
-	if status != fiber.StatusNoContent {
-		t.Fatalf("status = %d (%q), want 204 — the edit dialog sends these keys empty", status, env.Message)
-	}
-	for _, key := range []string{"schedule", "comment"} {
-		if got := cap.params.String(key); got != "" {
-			t.Errorf("%s = %q, want the empty sentinel to survive", key, got)
-		}
-	}
-
-	// disable stays tri-state: an explicit 0 puts a disabled job back on
-	// its schedule, and an omitted one must not.
-	if value, supplied := cap.params.OptInt("disable"); !supplied || value != 0 {
-		t.Errorf("an explicit disable:0 read back as (%d, supplied=%v)", value, supplied)
-	}
-	cap = &capture{}
-	app = newRegistryApp(t, noAuth(), probeReplicationEndpoint(t, fiber.MethodPut, path, cap))
-	send(t, app, jsonRequest(http.MethodPut, replicationRoute(path), `{"schedule":"*/30"}`))
-	if _, supplied := cap.params.OptInt("disable"); supplied {
-		t.Error("disable reads as supplied on a body that omitted it; every edit would re-enable the job")
-	}
-
-	// And an empty body is a real request — "change nothing".
-	cap = &capture{}
-	app = newRegistryApp(t, noAuth(), probeReplicationEndpoint(t, fiber.MethodPut, path, cap))
-	if status, env := send(t, app, jsonRequest(http.MethodPut, replicationRoute(path), `{}`)); status != fiber.StatusNoContent {
-		t.Errorf("empty body: status = %d (%q), want 204", status, env.Message)
+// What a replication write sends Proxmox, through the real declaration and
+// handler: an edit clears only what delete names (an empty value leaves it),
+// carries the read's digest, and Proxmox's stale-digest die is a 409. An
+// explicit disable 0 puts a disabled job back on its schedule; an omitted one
+// must not.
+func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
+	t.Parallel()
+	const job, pveJob = replicationScope + "/:job_id", "/api2/json/cluster/replication/100-0"
+	for _, tc := range []struct {
+		name, method, path, body string
+		stale                    bool // Proxmox dies on the write's digest
+		status                   int
+		form                     url.Values // the write Proxmox received; nil: none
+	}{
+		{name: "delete clears, the digest goes along", method: fiber.MethodPut, path: job,
+			body: `{"delete":["rate","comment"],"digest":"d1"}`, status: fiber.StatusOK,
+			form: url.Values{"delete": {"rate,comment"}, "digest": {"d1"}}},
+		{name: "an empty value leaves a setting as it is", method: fiber.MethodPut, path: job,
+			body: `{"schedule":"","comment":""}`, status: fiber.StatusOK, form: url.Values{}},
+		{name: "an explicit disable 0 is sent", method: fiber.MethodPut, path: job,
+			body: `{"disable":0}`, status: fiber.StatusOK, form: url.Values{"disable": {"0"}}},
+		{name: "a stale digest is 409", method: fiber.MethodPut, path: job, stale: true,
+			body: `{"comment":"hz","digest":"d0"}`, status: fiber.StatusConflict,
+			form: url.Values{"comment": {"hz"}, "digest": {"d0"}}},
+		{name: "delete names only what an edit may clear", method: fiber.MethodPut, path: job,
+			body: `{"delete":["target"]}`, status: fiber.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.reply("GET "+pveJob, `{"data":{"id":"100-0","type":"local","guest":100,"target":"pve-02"}}`)
+			if tc.stale {
+				pve.refuse(tc.method+" "+pveJob, http.StatusInternalServerError, nodeOptionsStaleDigestBody)
+			}
+			h := handlers.NewReplicationHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
+			e := declaredEndpoint(t, tc.method, tc.path)
+			e.Handler = map[string]Handler{fiber.MethodPut: h.UpdateJob}[tc.method]
+			e.Permissions = Permissions{SelfService: "route fixture; authorization is exercised separately"}
+			status, raw := sendBody(t, newRegistryApp(t, noAuth(), e), jsonRequest(tc.method, replicationRoute(tc.path), tc.body))
+			if status != tc.status {
+				t.Fatalf("status = %d (%s), want %d", status, raw, tc.status)
+			}
+			var writes []accessUpdatePVERequest
+			for _, r := range pve.requests() {
+				if r.method != http.MethodGet {
+					writes = append(writes, r)
+				}
+			}
+			switch {
+			case tc.form == nil && len(writes) != 0:
+				t.Errorf("Proxmox received %+v, want no write", writes)
+			case tc.form != nil && (len(writes) != 1 || !sameForm(writes[0].form, tc.form)):
+				t.Errorf("Proxmox received %+v, want one write of %v", writes, tc.form)
+			}
+		})
 	}
 }
 

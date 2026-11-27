@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -122,16 +123,17 @@ func (h *ReplicationHandler) UpdateJob(c fiber.Ctx, p *apischema.Params) error {
 	}
 	jobID := p.String("job_id")
 	// Every string field here is dropped by the client when it is empty
-	// (see UpdateReplicationJob), so "" and "absent" have always meant the
-	// same thing to Proxmox — which is what lets the edit dialog send
-	// schedule and comment unconditionally. Only disable is a pointer, and
-	// only it needs the supplied/omitted distinction.
+	// (see UpdateReplicationJob), so "" and "absent" mean the same thing to
+	// Proxmox: a setting is cleared only by naming it in delete. Only disable
+	// is a pointer, and only it needs the supplied/omitted distinction.
 	req := proxmox.UpdateReplicationJobParams{
 		Schedule:  p.String("schedule"),
 		Rate:      p.String("rate"),
 		Comment:   p.String("comment"),
 		Disable:   optIntPtr(p.OptInt("disable")),
 		RemoveJob: p.String("remove_job"),
+		Delete:    p.Strings("delete"),
+		Digest:    p.String("digest"),
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -144,7 +146,8 @@ func (h *ReplicationHandler) UpdateJob(c fiber.Ctx, p *apischema.Params) error {
 	// on it; the row then names no field.
 	before := readReplicationJob(c.Context(), replicationReadTimeout, slog.Default(), pxClient, clusterID, jobID, "before")
 	if err := pxClient.UpdateReplicationJob(c.Context(), jobID, req); err != nil {
-		return mapProxmoxError(err)
+		// A stale digest is pve-common's assert_if_modified (staleDigestPhrases).
+		return mapProxmoxDieError(fiber.StatusConflict, replicationStaleMessage, staleDigestPhrases, err)
 	}
 	var after *proxmox.ReplicationJob
 	if before != nil {
@@ -155,6 +158,12 @@ func (h *ReplicationHandler) UpdateJob(c fiber.Ctx, p *apischema.Params) error {
 	h.eventPub.ClusterEvent(c.Context(), clusterID.String(), events.KindReplicationChange, "replication", jobID, "updated")
 	return c.JSON(fiber.Map{"status": "ok"})
 }
+
+// replicationStaleMessage is the 409 a replication edit answers when its digest is
+// not replication.cfg's any more, and nothing was saved. The digest covers every
+// job of the cluster, so a change to another job refuses the edit too.
+const replicationStaleMessage = "The cluster's replication jobs changed since this job was read, so nothing " +
+	"was saved. Reload and save again."
 
 // replicationReadTimeout bounds each read of a job around an edit: the audit row is
 // owed whether or not they answer.
@@ -174,27 +183,28 @@ func readReplicationJob(ctx context.Context, timeout time.Duration, logger *slog
 	return job
 }
 
-// changedReplicationFields names the fields an edit changed: those it sent that
-// differ between the job before the edit and after it, as Proxmox stored them. The
-// job's History explains a change seen in Proxmox by an update that names the field
-// (ClassifyClusterObjectChanges), and the edit dialog sends schedule and comment
-// whatever was touched: naming those, or a rate by how it was typed ("10.0" for the
-// 10 Proxmox keeps), would let this edit stand for a later change to the field made
-// in Proxmox. A field the edit did not send is not its, whatever happened to it
+// changedReplicationFields names the fields an edit changed: those it sent or
+// deleted that differ between the job before the edit and after it, as Proxmox
+// stored them. The job's History explains a change seen in Proxmox by an update
+// that names the field (ClassifyClusterObjectChanges), a cleared rate included; and
+// naming a field sent as it was, or a rate by how it was typed ("10.0" for the 10
+// Proxmox keeps), would let this edit stand for a later change to the field made in
+// Proxmox. A field the edit did not touch is not its, whatever happened to it
 // meanwhile. A job that could not be read on either side names nothing.
 func changedReplicationFields(before, after *proxmox.ReplicationJob, req proxmox.UpdateReplicationJobParams) []string {
 	fields := make([]string, 0, 4)
 	if before == nil || after == nil {
 		return fields
 	}
+	touched := func(name string, sent bool) bool { return sent || slices.Contains(req.Delete, name) }
 	for _, f := range []struct {
 		name    string
 		changed bool
 	}{
-		{"schedule", req.Schedule != "" && before.Schedule != after.Schedule},
-		{"rate", req.Rate != "" && !sameNumber(before.Rate.String(), after.Rate.String())},
-		{"comment", req.Comment != "" && before.Comment != after.Comment},
-		{"disable", req.Disable != nil && before.Disable != after.Disable},
+		{"schedule", touched("schedule", req.Schedule != "") && before.Schedule != after.Schedule},
+		{"rate", touched("rate", req.Rate != "") && !sameNumber(before.Rate.String(), after.Rate.String())},
+		{"comment", touched("comment", req.Comment != "") && before.Comment != after.Comment},
+		{"disable", touched("disable", req.Disable != nil) && before.Disable != after.Disable},
 	} {
 		if f.changed {
 			fields = append(fields, f.name)

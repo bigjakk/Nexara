@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Panel } from "@/components/page/Panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,13 +31,18 @@ import { Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
+  useReplicationJob,
   useReplicationJobs,
   useCreateReplicationJob,
   useUpdateReplicationJob,
   useDeleteReplicationJob,
   useTriggerReplication,
 } from "@/features/replication/api/replication-queries";
-import type { ReplicationJob } from "@/features/replication/api/replication-queries";
+import type {
+  ReplicationDeletable,
+  ReplicationJob,
+  ReplicationJobChange,
+} from "@/features/replication/api/replication-queries";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import {
@@ -45,7 +50,10 @@ import {
   useClusterNodes,
 } from "@/features/clusters/api/cluster-queries";
 import { DateTime } from "@/components/DateTime";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { ApiClientError } from "@/lib/api-client";
+import { describeError } from "@/lib/api-error";
 import { useTranslation } from "react-i18next";
 
 /** A job whose last runs failed, as its node reports it. */
@@ -274,7 +282,9 @@ export function ClusterReplicationTab({
       />
 
       {editJob != null && (
+        // Keyed on the job: its pinned read is that job's.
         <EditJobDialog
+          key={editJob.id}
           clusterId={clusterId}
           job={editJob}
           onClose={() => {
@@ -435,6 +445,70 @@ function CreateJobForm({
 
 // --- Edit Job Dialog ---
 
+/** The schedule Proxmox runs a job on when it names none. */
+const DEFAULT_SCHEDULE = "*/15";
+
+interface JobDraft {
+  schedule: string;
+  rate: string;
+  comment: string;
+  enabled: boolean;
+}
+
+function jobDraft(job: ReplicationJob): JobDraft {
+  return {
+    schedule: job.schedule ?? "",
+    rate: job.rate ?? "",
+    comment: job.comment ?? "",
+    enabled: !job.disable,
+  };
+}
+
+/** The same rate, typed as 10 or as 10.0. */
+function sameRate(a: string, b: string): boolean {
+  return a === b || (a !== "" && b !== "" && Number(a) === Number(b));
+}
+
+/**
+ * What an edit sends: the settings that moved, with Proxmox's delete for one
+ * put back to its default, as its own editor does (grid/Replication.js
+ * onGetValues, delete_if_default): a rate or comment emptied, a schedule
+ * emptied or set to every 15 minutes, and Enabled.
+ */
+function jobChange(
+  opened: ReplicationJob,
+  draft: JobDraft,
+): ReplicationJobChange {
+  const change: ReplicationJobChange = {};
+  const cleared: ReplicationDeletable[] = [];
+  const schedule = (v: string) =>
+    v.trim() === DEFAULT_SCHEDULE ? "" : v.trim();
+  if (schedule(draft.schedule) !== schedule(opened.schedule ?? "")) {
+    if (schedule(draft.schedule) === "") cleared.push("schedule");
+    else change.schedule = draft.schedule.trim();
+  }
+  const rate = draft.rate.trim();
+  if (!sameRate(rate, opened.rate ?? "")) {
+    if (rate === "") cleared.push("rate");
+    else change.rate = rate;
+  }
+  if (draft.comment !== (opened.comment ?? "")) {
+    if (draft.comment === "") cleared.push("comment");
+    else change.comment = draft.comment;
+  }
+  if (draft.enabled !== !opened.disable) {
+    if (draft.enabled) cleared.push("disable");
+    else change.disable = 1;
+  }
+  if (cleared.length > 0) change.delete = cleared;
+  return change;
+}
+
+/**
+ * Proxmox's Edit Replication Job. It reads the job afresh and saves what moved
+ * with that read's digest, so Proxmox refuses the save, and the dialog offers
+ * Reload, if a job changed since.
+ */
 function EditJobDialog({
   clusterId,
   job,
@@ -445,32 +519,49 @@ function EditJobDialog({
   onClose: () => void;
 }) {
   const { t } = useTranslation("clusters");
+  const query = useReplicationJob(clusterId, job.id);
+  const { opened, generation, reload } = usePinnedRead(query);
   const updateJob = useUpdateReplicationJob(clusterId);
   const settle = useSaveOutcome(job.id);
+  const [stale, setStale] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [error, setError] = useState("");
+  // Set as Save is pressed: a second press would send the same digest.
+  const sending = useRef(false);
 
-  const [schedule, setSchedule] = useState(job.schedule ?? "*/15");
-  const [rate, setRate] = useState(job.rate ?? "");
-  const [comment, setComment] = useState(job.comment ?? "");
-  const [disable, setDisable] = useState(job.disable ? "1" : "0");
+  const onReload = () => {
+    setError("");
+    setReloading(true);
+    void reload().then((ok) => {
+      setReloading(false);
+      if (ok) setStale(false);
+      else setError(t("clusterReplicationTab.readFailed"));
+    });
+  };
 
-  const handleSave = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    settle(
-      updateJob.mutateAsync({
+  const onSave = (change: ReplicationJobChange) => {
+    if (sending.current || opened === null) return;
+    sending.current = true;
+    setError("");
+    const sent = updateJob.mutateAsync({
+      id: job.id,
+      ...change,
+      ...(opened.digest ? { digest: opened.digest } : {}),
+    });
+    const release = () => {
+      sending.current = false;
+    };
+    sent.then(release, release);
+    settle(sent, {
+      action: t("clusterReplicationTabActions.savingReplicationJobId", {
         id: job.id,
-        schedule,
-        ...(rate ? { rate } : {}),
-        comment,
-        disable: Number(disable),
       }),
-      {
-        action: t("clusterReplicationTabActions.savingReplicationJobId", {
-          id: job.id,
-        }),
-        onSuccess: onClose,
-        onError: () => undefined, // shown below from the mutation's state
+      onSuccess: onClose,
+      onError: (err) => {
+        setStale(err instanceof ApiClientError && err.status === 409);
+        setError(describeError(err) || t("clusterReplicationTab.saveFailed"));
       },
-    );
+    });
   };
 
   return (
@@ -484,80 +575,174 @@ function EditJobDialog({
         <DialogHeader>
           <DialogTitle>Edit replication job: {job.id}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={handleSave} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4 text-sm">
-            <div>
-              <span className="text-muted-foreground">Guest:</span>{" "}
-              <span className="font-medium">{job.guest}</span>
+        {opened === null ? (
+          query.isError && !query.isFetching ? (
+            <div className="space-y-4">
+              <p className="text-sm text-destructive">
+                {t("clusterReplicationTab.readFailed")}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  onClick={() => {
+                    void query.refetch();
+                  }}
+                >
+                  {t("common:refresh")}
+                </Button>
+                <Button variant="outline" onClick={onClose}>
+                  {t("common:cancel")}
+                </Button>
+              </div>
             </div>
-            <div>
-              <span className="text-muted-foreground">Target:</span>{" "}
-              <span className="font-medium">{job.target}</span>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>Schedule (cron)</Label>
-            <Input
-              value={schedule}
-              onChange={(e) => {
-                setSchedule(e.target.value);
-              }}
-              placeholder="*/15"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Rate limit (MB/s, optional)</Label>
-            <Input
-              value={rate}
-              onChange={(e) => {
-                setRate(e.target.value);
-              }}
-              placeholder="e.g. 10"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Comment</Label>
-            <Input
-              value={comment}
-              onChange={(e) => {
-                setComment(e.target.value);
-              }}
-              placeholder="Optional description"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Enabled</Label>
-            <Select value={disable} onValueChange={setDisable}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="0">Enabled</SelectItem>
-                <SelectItem value="1">Disabled</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          {updateJob.isError && (
-            <p className="text-sm text-destructive">
-              {updateJob.error.message}
-            </p>
-          )}
-
-          <div className="flex gap-2">
-            <Button type="submit" disabled={updateJob.isPending}>
-              {updateJob.isPending ? "Saving..." : "Save"}
-            </Button>
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-          </div>
-        </form>
+          ) : (
+            <Skeleton className="h-48 w-full" />
+          )
+        ) : (
+          <EditJobForm
+            key={generation}
+            opened={opened}
+            pending={updateJob.isPending || reloading}
+            stale={stale}
+            error={error}
+            onReload={onReload}
+            onSave={onSave}
+            onCancel={onClose}
+          />
+        )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+function EditJobForm({
+  opened,
+  pending,
+  stale,
+  error,
+  onReload,
+  onSave,
+  onCancel,
+}: {
+  /** The job as the dialog read it. */
+  opened: ReplicationJob;
+  pending: boolean;
+  /** The save was refused for a stale digest: Save stays shut until Reload. */
+  stale: boolean;
+  error: string;
+  onReload: () => void;
+  onSave: (change: ReplicationJobChange) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation("clusters");
+  const [draft, setDraft] = useState(() => jobDraft(opened));
+  const patch = (next: Partial<JobDraft>) => {
+    setDraft((d) => ({ ...d, ...next }));
+  };
+  const change = jobChange(opened, draft);
+  const unchanged = Object.keys(change).length === 0;
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(change);
+      }}
+      className="space-y-4"
+    >
+      <div className="grid grid-cols-2 gap-4 text-sm">
+        <div>
+          <span className="text-muted-foreground">Guest:</span>{" "}
+          <span className="font-medium">{opened.guest}</span>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Target:</span>{" "}
+          <span className="font-medium">{opened.target}</span>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="rep-schedule">Schedule (cron)</Label>
+        <Input
+          id="rep-schedule"
+          value={draft.schedule}
+          onChange={(e) => {
+            patch({ schedule: e.target.value });
+          }}
+          placeholder={DEFAULT_SCHEDULE}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="rep-rate">Rate limit (MB/s, optional)</Label>
+        <Input
+          id="rep-rate"
+          value={draft.rate}
+          onChange={(e) => {
+            patch({ rate: e.target.value });
+          }}
+          placeholder="e.g. 10"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="rep-comment">Comment</Label>
+        <Input
+          id="rep-comment"
+          value={draft.comment}
+          onChange={(e) => {
+            patch({ comment: e.target.value });
+          }}
+          placeholder="Optional description"
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label>Enabled</Label>
+        <Select
+          value={draft.enabled ? "0" : "1"}
+          onValueChange={(v) => {
+            patch({ enabled: v === "0" });
+          }}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="0">Enabled</SelectItem>
+            <SelectItem value="1">Disabled</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {error && (
+        <p className="text-sm text-destructive">
+          {error}
+          {stale && (
+            <>
+              {" "}
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0"
+                disabled={pending}
+                onClick={onReload}
+              >
+                {t("clusterReplicationTab.reload")}
+              </Button>
+            </>
+          )}
+        </p>
+      )}
+
+      <div className="flex gap-2">
+        <Button type="submit" disabled={unchanged || pending || stale}>
+          {pending ? "Saving..." : "Save"}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

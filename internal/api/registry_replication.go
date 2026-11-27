@@ -1,10 +1,14 @@
 package api
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary — clusterScope, clusterCheck,
@@ -145,7 +149,8 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 		Method: fiber.MethodPut,
 		Path:   replicationScope + "/:job_id",
 		Description: "Change a replication job. Every parameter is optional; the ones omitted are left " +
-			"as they are.",
+			"as they are, and delete clears one. With digest, the job read's, the change is refused " +
+			"with 409 when any of the cluster's replication jobs changed since.",
 		Group:       "Replication",
 		Permissions: clusterCheck("manage", "replication"),
 		Parameters: clusterParams(apischema.Properties{
@@ -159,6 +164,12 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 					"removes its local replication snapshots, with full also the replicated volumes on "+
 					"the target, and then removes itself. Nexara's own UI does not send this, but the "+
 					"endpoint has always forwarded it."),
+			"delete": replicationDeleteParam(),
+			// pve-config-digest: optional, maxLength 64, no pattern.
+			"digest": optString(64, "<digest>",
+				"The digest GET …/replication/:job_id answered, sent back unchanged. It covers every "+
+					"job of the cluster, so a change to any of them refuses the edit with 409. Omitted "+
+					"or empty, the edit is unconditional."),
 		}),
 		Handler: h.UpdateJob,
 	})
@@ -238,28 +249,51 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 // drifting second copy of a grammar PVE parses itself and rejects with a
 // message of its own.
 //
-// It carries no format either, and that is the empty-string sentinel this
-// domain has: the edit dialog sends schedule unconditionally, so clearing
-// the field arrives as "". The client drops an empty schedule rather than
-// forwarding it (see UpdateReplicationJob), so "" and "absent" have always
-// meant the same thing to Proxmox — and any format would 400 the save.
+// It carries no format either: the client drops an empty schedule rather
+// than forwarding it (see UpdateReplicationJob), so "" and "absent" mean the
+// same thing to Proxmox, and an older caller that sends schedule whatever
+// was touched keeps working. An edit clears it with delete.
 func replicationScheduleParam() apischema.Property {
 	return optString(256, "<calendar event>",
-		"When the job runs, as a Proxmox calendar event such as \"*/15\". "+
-			"Empty or omitted leaves the stored schedule alone.")
+		"When the job runs, as a Proxmox calendar event such as \"*/15\", Proxmox's default. "+
+			"Omitted or empty, a new job takes the default and an edit leaves the schedule as it is; "+
+			"an edit's delete puts it back to the default.")
 }
 
 // replicationRateParam is the bandwidth cap, in MB/s, as Proxmox spells it.
 func replicationRateParam() apischema.Property {
 	return optString(32, "<number>",
-		"Bandwidth cap in MB/s. Omitted means no limit.")
+		"Bandwidth cap in MB/s, at least 1. Omitted or empty, a new job has no limit and an edit "+
+			"leaves the limit as it is; an edit's delete removes it.")
 }
 
-// replicationCommentParam is the job's free-text note. Like schedule, the
-// edit dialog sends it unconditionally, so an empty value is a real one.
+// replicationCommentParam is the job's free-text note. Like schedule, an
+// empty one is dropped, and an edit clears it with delete.
 func replicationCommentParam() apischema.Property {
 	return optString(4096, "<string>",
-		"Free-text note stored on the job. An empty value clears it.")
+		"Free-text note stored on the job. Omitted or empty, an edit leaves it as it is; an "+
+			"edit's delete clears it.")
+}
+
+// replicationDeleteParam is an edit's list of settings to clear, an allow-list
+// stated here so the refusal names the entry. Proxmox refuses target ("unable
+// to delete fixed option"), and remove_job and source are its own bookkeeping.
+func replicationDeleteParam() apischema.Property {
+	return apischema.Property{
+		Type:     apischema.Array,
+		Optional: true,
+		Items: &apischema.Property{
+			Type: apischema.String,
+			Enum: slices.Clone(proxmox.DeletableReplicationJobKeys),
+		},
+		// One entry per clearable setting; a longer list can only repeat itself.
+		MaxLength: apischema.Ptr(len(proxmox.DeletableReplicationJobKeys)),
+		Typetext:  "<option>[]",
+		Description: "Settings to clear: " + strings.Join(proxmox.DeletableReplicationJobKeys, ", ") +
+			". A cleared rate is no limit, a cleared schedule is Proxmox's */15 and a cleared " +
+			"disable puts the job back on its schedule. Proxmox sets the values sent first, so a " +
+			"setting both sent and named here is cleared.",
+	}
 }
 
 // replicationDisableParam is the 0/1 flag Proxmox uses for "do not run

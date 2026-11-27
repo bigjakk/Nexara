@@ -342,6 +342,11 @@
     "creatingReplicationJobJobId": "Creating replication job {{jobId}}",
     "savingReplicationJobId": "Saving replication job {{id}}"
   },
+  "clusterReplicationTab": {
+    "readFailed": "The job could not be read from Proxmox.",
+    "saveFailed": "The job could not be saved.",
+    "reload": "Reload"
+  },
   "nodePowerActionsActions": {
     "evacuatingNodeName": "Evacuating {{nodeName}}",
     "rebootingNodeName": "Rebooting {{nodeName}}",

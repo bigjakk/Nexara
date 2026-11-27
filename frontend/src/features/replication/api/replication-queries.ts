@@ -21,7 +21,22 @@ export interface ReplicationJob {
   last_sync?: number;
   last_try?: number;
   next_sync?: number;
+  /** replication.cfg's, on a single job's read only. */
+  digest?: string;
   [key: string]: unknown;
+}
+
+/** The settings an edit clears with Proxmox's delete. */
+export type ReplicationDeletable = "rate" | "comment" | "schedule" | "disable";
+
+/** What an edit sends: the settings it changed, and the read's digest. */
+export interface ReplicationJobChange {
+  schedule?: string;
+  rate?: string;
+  comment?: string;
+  disable?: number;
+  delete?: ReplicationDeletable[];
+  digest?: string;
 }
 
 export function useReplicationJobs(clusterId: string) {
@@ -32,6 +47,22 @@ export function useReplicationJobs(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/replication`,
       ),
     enabled: clusterId.length > 0,
+  });
+}
+
+/**
+ * One job, read live from Proxmox, again as its editor opens: the digest its
+ * save sends is that read's.
+ */
+export function useReplicationJob(clusterId: string, jobId: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "replication", jobId],
+    queryFn: () =>
+      apiClient.get<ReplicationJob>(
+        apiPath`/api/v1/clusters/${clusterId}/replication/${jobId}`,
+      ),
+    enabled: clusterId.length > 0 && jobId.length > 0,
+    staleTime: 0,
   });
 }
 
@@ -60,16 +91,7 @@ export function useUpdateReplicationJob(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: ({
-      id,
-      ...data
-    }: {
-      id: string;
-      schedule?: string;
-      rate?: string;
-      comment?: string;
-      disable?: number;
-    }) =>
+    mutationFn: ({ id, ...data }: { id: string } & ReplicationJobChange) =>
       apiClient.put(
         apiPath`/api/v1/clusters/${clusterId}/replication/${id}`,
         data,

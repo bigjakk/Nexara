@@ -3530,7 +3530,15 @@ type ReplicationJob struct {
 	// GET /nodes/{node}/replication reported this job, so the run-state fields
 	// above are real. False means "not read", which is not "no failures".
 	StatusKnown bool `json:"status_known"`
+	// Digest is replication.cfg's, which only GET /cluster/replication/{id}
+	// answers. An edit that sends it back is refused if any job changed since.
+	Digest string `json:"digest,omitempty"`
 }
+
+// DeletableReplicationJobKeys are the settings a replication edit may clear
+// (delete=): the optional ones of guest-common's ReplicationConfig::Cluster
+// options, but remove_job and source, which are Proxmox's own bookkeeping.
+var DeletableReplicationJobKeys = []string{"rate", "comment", "schedule", "disable"}
 
 // CreateReplicationJobParams holds parameters for POST /cluster/replication.
 type CreateReplicationJobParams struct {
@@ -3550,6 +3558,11 @@ type UpdateReplicationJobParams struct {
 	Comment   string `json:"comment,omitempty"`
 	Disable   *int   `json:"disable,omitempty"`
 	RemoveJob string `json:"remove_job,omitempty"`
+	// Delete clears these settings (DeletableReplicationJobKeys). Proxmox sets
+	// the values sent first, so a setting both sent and named here is cleared.
+	Delete []string `json:"delete,omitempty"`
+	// Digest is the job read's; empty sends none, and the edit is unconditional.
+	Digest string `json:"digest,omitempty"`
 }
 
 // ReplicationStatus represents replication status from GET /nodes/{node}/replication/{id}/status.
