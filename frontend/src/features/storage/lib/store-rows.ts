@@ -1,7 +1,7 @@
 import { formatBytes } from "@/lib/format";
 import { usageLevel, type UsageLevel } from "@/lib/usage-level";
 import type { StorageResponse } from "@/types/api";
-import { STORAGE_TYPE_LABELS } from "../types/storage";
+import { STORAGE_TYPE_LABELS, type StorageContentItem } from "../types/storage";
 
 /**
  * What a store may hold, in words as they read mid-sentence: one item, and
@@ -32,6 +32,34 @@ export function contentKinds(content: string): string[] {
 /** One item of a content kind, as a cell or label shows it: "Disk image". */
 export function contentKindName(kind: string): string {
   return sentenceCase(CONTENT_KINDS[kind]?.one ?? kind);
+}
+
+/**
+ * Whether a listed volume is a guest's disk or container volume. A VM's saved
+ * state (a snapshot's or a hibernation's, vtype vm-state) is listed under
+ * images too, and is not one.
+ */
+export function isGuestVolume(item: StorageContentItem): boolean {
+  return (
+    (item.content === "images" || item.content === "rootdir") &&
+    item.vtype !== "vm-state"
+  );
+}
+
+/** A listed volume's kind: "VM state" for a VM's saved state, as Proxmox's "VM State". */
+export function volumeKindName(item: StorageContentItem): string {
+  return item.vtype === "vm-state" ? "VM state" : contentKindName(item.content);
+}
+
+/**
+ * A listed volume's size, as Proxmox's Content view shows it: its estimate
+ * after "~" where Proxmox can only estimate one.
+ */
+export function volumeSizeText(item: StorageContentItem): string {
+  if (item.size === 0 && item.approximate_size !== undefined) {
+    return `~${formatBytes(item.approximate_size)}`;
+  }
+  return formatBytes(item.size);
 }
 
 /** A content kind as a whole, as it reads mid-sentence: "disk images". */

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Trash2 } from "lucide-react";
+import { ShieldCheck, Trash2 } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -15,8 +15,8 @@ import type { StorageContentItem } from "../types/storage";
 import { useDeleteContent } from "../api/storage-queries";
 import { usePermissions } from "@/hooks/usePermissions";
 import { sessionScope } from "@/lib/api-client";
-import { formatBytes, formatDateTime } from "@/lib/format";
-import { contentKindName } from "../lib/store-rows";
+import { formatDateTime } from "@/lib/format";
+import { volumeKindName, volumeSizeText } from "../lib/store-rows";
 import { DateTime } from "@/components/DateTime";
 import { TypeToConfirmDialog } from "@/components/TypeToConfirmDialog";
 
@@ -35,6 +35,14 @@ interface StorageContentTableProps {
   /** Whether the store is shared, and which node a local one sits on. */
   shared?: boolean | undefined;
   nodeId?: string | undefined;
+  /** A Proxmox Backup Server store: its backups show encryption and verification. */
+  pbs?: boolean | undefined;
+}
+
+/** A PBS backup's last verification, as Proxmox's Verify State column names it. */
+function verifyStateText(state: string | undefined): string {
+  if (!state) return "None";
+  return state === "ok" ? "OK" : "Failed";
 }
 
 /** A disk image: content kinds whose volume belongs to a guest's disks. */
@@ -66,6 +74,7 @@ export function StorageContentTable({
   guests,
   shared = false,
   nodeId = "",
+  pbs = false,
 }: StorageContentTableProps) {
   const deleteMutation = useDeleteContent();
   const queryClient = useQueryClient();
@@ -278,6 +287,16 @@ export function StorageContentTable({
             <TableHead className="hidden md:table-cell">Format</TableHead>
             <TableHead className="text-right">Size</TableHead>
             <TableHead className="hidden md:table-cell">Created</TableHead>
+            {pbs && (
+              <>
+                <TableHead className="hidden md:table-cell">
+                  Encrypted
+                </TableHead>
+                <TableHead className="hidden md:table-cell">
+                  Verify state
+                </TableHead>
+              </>
+            )}
             <TableHead className="hidden md:table-cell">Guest</TableHead>
             <TableHead className="w-12" />
           </TableRow>
@@ -300,16 +319,33 @@ export function StorageContentTable({
                 )}
               </TableCell>
               <TableCell className="max-w-[28rem]">
-                <div
-                  className="font-mono text-[12.5px] [overflow-wrap:anywhere] md:truncate"
-                  title={item.volid}
-                >
-                  {item.volid}
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="font-mono text-[12.5px] [overflow-wrap:anywhere] md:truncate"
+                    title={item.volid}
+                  >
+                    {item.volid}
+                  </div>
+                  {item.protected && (
+                    <ShieldCheck
+                      className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                      role="img"
+                      aria-label="Protected"
+                    />
+                  )}
                 </div>
+                {item.notes && (
+                  <div
+                    className="text-[12.5px] text-muted-foreground md:truncate"
+                    title={item.notes}
+                  >
+                    {item.notes}
+                  </div>
+                )}
                 {/* A phone has no room for these as columns. */}
                 <div className="mt-0.5 text-[12.5px] text-muted-foreground md:hidden">
                   {[
-                    contentKindName(item.content),
+                    volumeKindName(item),
                     item.format,
                     ...(item.ctime === 0 ? [] : [formatDate(item.ctime)]),
                     ...(item.vmid ? [`guest ${String(item.vmid)}`] : []),
@@ -317,17 +353,33 @@ export function StorageContentTable({
                 </div>
               </TableCell>
               <TableCell className="hidden whitespace-nowrap md:table-cell">
-                {contentKindName(item.content)}
+                {volumeKindName(item)}
               </TableCell>
               <TableCell className="hidden text-muted-foreground md:table-cell">
                 {item.format}
               </TableCell>
               <TableCell className="whitespace-nowrap text-right tabular-nums">
-                {formatBytes(item.size)}
+                {volumeSizeText(item)}
               </TableCell>
               <TableCell className="hidden whitespace-nowrap text-muted-foreground md:table-cell">
                 <DateTime value={item.ctime * 1000} />
               </TableCell>
+              {pbs && (
+                <>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">
+                    {item.content === "backup"
+                      ? item.encrypted
+                        ? "Yes"
+                        : "No"
+                      : "—"}
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground md:table-cell">
+                    {item.content === "backup"
+                      ? verifyStateText(item.verify_state)
+                      : "—"}
+                  </TableCell>
+                </>
+              )}
               <TableCell className="hidden tabular-nums text-muted-foreground md:table-cell">
                 {item.vmid ? item.vmid : "—"}
               </TableCell>

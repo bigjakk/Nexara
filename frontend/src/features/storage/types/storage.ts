@@ -3,10 +3,24 @@ import { PVE_FEATURES, PVE_NODE_FEATURES } from "@/lib/pve-version";
 export interface StorageContentItem {
   volid: string;
   format: string;
+  /** 0 where Proxmox reports none; see approximate_size. */
   size: number;
   ctime: number;
   content: string;
   vmid?: number;
+  /** A guest volume's kind (libpve-storage-perl 9.1.17); vm-state is a VM's saved state, not a disk. */
+  vtype?: "vm-vol" | "vm-state" | "ct-vol";
+  /** A linked clone's base volume. */
+  parent?: string;
+  /** Proxmox's estimate where it cannot read the size (an inactive qcow2 LV on LVM, 9.1.5). */
+  approximate_size?: number;
+  used?: number;
+  /** A backup's notes, their first line only, and whether pruning skips it. */
+  notes?: string;
+  protected?: boolean;
+  /** A PBS backup's encryption, and its last verification ("ok" or "failed"). */
+  encrypted?: boolean;
+  verify_state?: string;
 }
 
 export interface UploadRequest {

@@ -1066,6 +1066,16 @@ type StorageContent struct {
 	Protected    FlexBool                    `json:"protected,omitempty"`
 	Encrypted    FlexString                  `json:"encrypted,omitempty"`
 	Verification *StorageContentVerification `json:"verification,omitempty"`
+
+	// The rest of pve-storage's listing (API2/Storage/Content.pm index): a
+	// linked clone's base volume; the space a volume takes, where its plugin
+	// says; a guest volume's vm-vol, vm-state or ct-vol (libpve-storage-perl
+	// 9.1.17); and, in place of Size, the estimate an inactive qcow2 LV on LVM
+	// gives (9.1.5), nil when Proxmox sent none.
+	Parent          string   `json:"parent,omitempty"`
+	Used            FlexInt  `json:"used,omitempty"`
+	VType           string   `json:"vtype,omitempty"`
+	ApproximateSize *FlexInt `json:"approximate-size,omitempty"`
 }
 
 // StorageVolume is what Proxmox says of one volume

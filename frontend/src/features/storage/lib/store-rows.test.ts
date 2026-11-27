@@ -3,11 +3,15 @@ import { makeStorage } from "@/test/storage.fixtures";
 import {
   contentBreakdown,
   contentList,
+  isGuestVolume,
   storageSummary,
   storageTotals,
   storeGroups,
   storeRows,
+  volumeKindName,
+  volumeSizeText,
 } from "./store-rows";
+import type { StorageContentItem } from "../types/storage";
 
 const GIB = 1024 ** 3;
 const NODES = new Map([
@@ -171,5 +175,47 @@ describe("content kinds in words", () => {
     expect(contentBreakdown(["iso", "backup", "iso", "custom"])).toBe(
       "2 ISO images, 1 backup, 1 custom",
     );
+  });
+});
+
+// pve-storage's listing (API2/Storage/Content.pm): an inactive qcow2 LV on LVM
+// gives approximate-size in place of size, shown "~" as Proxmox's Content view
+// does; a VM's saved state (vtype vm-state) sits under images and is no disk.
+describe("listed volumes", () => {
+  const disk: StorageContentItem = {
+    volid: "store01:vm-101-disk-0",
+    format: "raw",
+    size: 8 * GIB,
+    ctime: 0,
+    content: "images",
+    vmid: 101,
+  };
+  it.each<[string, StorageContentItem, boolean, string, string]>([
+    ["a disk", disk, true, "Disk image", "8.0 GiB"],
+    [
+      "an inactive qcow2 LV",
+      { ...disk, format: "qcow2", size: 0, approximate_size: 32 * GIB },
+      true,
+      "Disk image",
+      "~32.0 GiB",
+    ],
+    [
+      "a VM's saved state",
+      { ...disk, volid: "store01:vm-101-state-snap01", vtype: "vm-state" },
+      false,
+      "VM state",
+      "8.0 GiB",
+    ],
+    [
+      "a container volume",
+      { ...disk, content: "rootdir", vtype: "ct-vol" },
+      true,
+      "Container volume",
+      "8.0 GiB",
+    ],
+  ])("%s", (_name, item, guestVolume, kind, size) => {
+    expect(isGuestVolume(item)).toBe(guestVolume);
+    expect(volumeKindName(item)).toBe(kind);
+    expect(volumeSizeText(item)).toBe(size);
   });
 });

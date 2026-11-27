@@ -24,6 +24,7 @@ import { useStorageContent } from "../api/storage-queries";
 import type { StorageContentItem } from "../types/storage";
 import type { VMActionResponse } from "@/features/vms/types/vm";
 import { MOVE_NOTES, resolveVolume, waitForTask } from "../lib/resolve-disk";
+import { isGuestVolume } from "../lib/store-rows";
 
 interface DiskMoveJob {
   vmid: number;
@@ -88,9 +89,10 @@ export function BulkMoveDialog({
 
   const contentQuery = useStorageContent(clusterId, storageId);
 
+  // A VM's saved state is not one of its disks, and is not moved.
   const imageItems = (contentQuery.data ?? []).filter(
     (item: StorageContentItem) =>
-      item.content === "images" && item.vmid != null,
+      item.content === "images" && item.vmid != null && isGuestVolume(item),
   );
 
   const vmCount = new Set(imageItems.map((i: StorageContentItem) => i.vmid))

@@ -1071,9 +1071,13 @@ strip below shows used, free and total space and its item count. Its tabs are
 
 - **Content** — the store's volumes. A store that holds more than one kind has a
   filter in the list's title row: **All**, then one per kind, such as **ISO images**,
-  **CT templates** or **Backups**.
+  **CT templates** or **Backups**. A backup shows its notes (their first line) and a shield when it is
+  protected, and on a Proxmox Backup Server store whether it is **Encrypted** and its **Verify state**.
+  A size Proxmox can only estimate (an inactive qcow2 volume on LVM) reads `~` before it, and a VM's
+  saved state (from a snapshot with RAM or a hibernation) reads **VM state**.
 - **Guests** — on a store that holds `images` or `rootdir`: a guest-grouped view of
-  every VM disk (`images`) and container volume (`rootdir`) currently consuming this pool.
+  every VM disk (`images`) and container volume (`rootdir`) currently consuming this pool. A VM's
+  saved state is not one of its disks, so it is not counted or moved here.
 
 ### Migrating Guests Off a Pool
 

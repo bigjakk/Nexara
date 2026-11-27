@@ -52,6 +52,7 @@ import {
   contentKindNoun,
   contentKindPlural,
   contentList,
+  isGuestVolume,
   sortContentKinds,
   storageTypeLabel,
   storePercent,
@@ -134,9 +135,7 @@ export function StorageDetailPage() {
       t === "snippets",
   );
 
-  const guestItems = items.filter(
-    (item) => item.content === "images" || item.content === "rootdir",
-  );
+  const guestItems = items.filter(isGuestVolume);
 
   const evacuateTargets = useMemo(() => {
     if (!pool) return [];
@@ -500,6 +499,7 @@ export function StorageDetailPage() {
                 guests={clusterVMs.isError ? [] : clusterVMs.data}
                 shared={pool.shared}
                 nodeId={pool.node_id}
+                pbs={pool.type === "pbs"}
                 emptyText={
                   shownKind === ALL_KINDS
                     ? undefined

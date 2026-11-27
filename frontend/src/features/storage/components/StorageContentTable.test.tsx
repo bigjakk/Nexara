@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearTokens } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
@@ -229,5 +229,42 @@ describe("StorageContentTable, disks of existing guests", () => {
       screen.queryByRole("checkbox", { name: `Select ${VOLIDS[0] ?? ""}` }) !==
         null,
     ).toBe(expectation === "allowed");
+  });
+});
+
+// A PBS store's backup shows its notes, protection, encryption and last
+// verification, as Proxmox's BackupView does; the listing gives them all.
+describe("StorageContentTable, a backup's attributes", () => {
+  it("shows a PBS backup's notes, protection, encryption and verification", () => {
+    grantPermissions("view:storage");
+    renderWithProviders(
+      <StorageContentTable
+        items={[
+          {
+            volid: "store01:backup/vm/101/2026-11-01T00:00:00Z",
+            format: "pbs-vm",
+            size: 1024,
+            ctime: 1_700_000_000,
+            content: "backup",
+            vmid: 101,
+            notes: "linux01 before upgrade",
+            protected: true,
+            encrypted: true,
+            verify_state: "failed",
+          },
+        ]}
+        clusterId={CLUSTER}
+        storageId={STORAGE}
+        guests={[]}
+        pbs
+      />,
+    );
+    const row = screen.getByRole("row", { name: /store01:backup/ });
+    expect(row).toHaveTextContent("linux01 before upgrade");
+    expect(
+      within(row).getByRole("img", { name: "Protected" }),
+    ).toBeInTheDocument();
+    expect(row).toHaveTextContent("Yes");
+    expect(row).toHaveTextContent("Failed");
   });
 });

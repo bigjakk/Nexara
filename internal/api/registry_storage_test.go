@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -805,5 +806,64 @@ func TestStorageAppliancesAskTheStoragesNode(t *testing.T) {
 	if want := []string{"/api2/json/nodes/pve-02/aplinfo"}; status != http.StatusOK || !slices.Equal(asked, want) ||
 		!strings.Contains(string(body), "debian-12-standard_12.7-1_amd64.tar.zst") {
 		t.Errorf("answered %d %s after asking %v; want 200 with the catalogue after %v", status, body, asked, want)
+	}
+}
+
+// TestStorageContentAnswersWhatProxmoxLists: the content route passes on the listing's other fields
+// (pve-storage API2/Storage/Content.pm index :78-156): an inactive qcow2 LV's approximate-size and a
+// volume's vtype, and a PBS backup's notes, protection, encryption and last verification.
+func TestStorageContentAnswersWhatProxmoxLists(t *testing.T) {
+	t.Parallel()
+	cluster, node, storage := uuid.MustParse(testClusterID), uuid.New(), uuid.New()
+	for _, tt := range []struct {
+		name, listed string
+		want         map[string]any
+	}{
+		{"an inactive qcow2 LV", `{"volid":"store01:vm-101-disk-0.qcow2","content":"images","format":"qcow2",` +
+			`"approximate-size":34359738368,"used":0,"ctime":1700000000,"vmid":101,"vtype":"vm-vol"}`,
+			map[string]any{"size": 0.0, "approximate_size": 34359738368.0, "vtype": "vm-vol"}},
+		{"a PBS backup", `{"volid":"store01:backup/vm/101/2026-11-01T00:00:00Z","content":"backup",` +
+			`"format":"pbs-vm","size":1024,"ctime":1700000000,"vmid":101,"subtype":"qemu",` +
+			`"notes":"linux01 before upgrade","protected":1,"encrypted":"AA:BB:CC:DD:EE:FF:00:11",` +
+			`"verification":{"state":"failed","upid":"UPID:pbs:00001234:00ABCDEF:00000001:6600AAAA:verify::root@pam:"}}`,
+			map[string]any{"notes": "linux01 before upgrade", "protected": true, "encrypted": true,
+				"verify_state": "failed"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if r.Method != http.MethodGet || r.URL.Path != "/api2/json/nodes/pve-01/storage/store01/content" {
+					return false
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[` + tt.listed + `]}`))
+				return true
+			}}
+			path := storageScope + "/:storage_id/content"
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("view:storage"), fiber.MethodGet, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewStorageHandler(q, backupRunEncKey, nil).GetContent
+				})
+			dbtx.lookups = map[string]any{
+				"GetStoragePool": db.StoragePool{ID: storage, ClusterID: cluster, NodeID: node, Storage: "store01",
+					Type: "lvm", Content: "images,backup", Active: true, Enabled: true},
+				"GetNode": db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+			}
+			req := httptest.NewRequest(http.MethodGet,
+				strings.NewReplacer(":cluster_id", testClusterID, ":storage_id", storage.String()).Replace(path), nil)
+			req.Header.Set("X-Test-User", "yes")
+			status, body := sendBody(t, app, req)
+			var answer struct {
+				Items []map[string]any `json:"items"`
+			}
+			if err := json.Unmarshal(body, &answer); status != http.StatusOK || err != nil || len(answer.Items) != 1 {
+				t.Fatalf("answered %d %s", status, body)
+			}
+			for key, want := range tt.want {
+				if got := answer.Items[0][key]; got != want {
+					t.Errorf("%s = %#v, want %#v (answer %s)", key, got, want, body)
+				}
+			}
+		})
 	}
 }

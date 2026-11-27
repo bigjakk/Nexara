@@ -115,6 +115,47 @@ type storageContentResponse struct {
 	CTime   int64  `json:"ctime"`
 	Content string `json:"content"`
 	VMID    int    `json:"vmid,omitempty"`
+
+	// As Proxmox's Content views show them, to whoever may list the storage
+	// (Datastore.Audit there; view:storage here): a guest volume's kind, a
+	// linked clone's base, the estimate that stands for an unknown size, the
+	// space used, and a backup's notes (first line), protection, encryption
+	// and last verification (ok or failed; the last two from PBS only).
+	VType           string `json:"vtype,omitempty"`
+	Parent          string `json:"parent,omitempty"`
+	ApproximateSize *int64 `json:"approximate_size,omitempty"`
+	Used            int64  `json:"used,omitempty"`
+	Notes           string `json:"notes,omitempty"`
+	Protected       bool   `json:"protected,omitempty"`
+	Encrypted       bool   `json:"encrypted,omitempty"`
+	VerifyState     string `json:"verify_state,omitempty"`
+}
+
+// newStorageContentResponse is one listed volume as the content route answers it.
+func newStorageContentResponse(item proxmox.StorageContent) storageContentResponse {
+	r := storageContentResponse{
+		Volid:     item.Volid,
+		Format:    item.Format,
+		Size:      int64(item.Size),
+		CTime:     int64(item.CTime),
+		Content:   item.Content,
+		VMID:      int(item.VMID),
+		VType:     item.VType,
+		Parent:    item.Parent,
+		Used:      int64(item.Used),
+		Notes:     item.Notes,
+		Protected: bool(item.Protected),
+		// The key's fingerprint, or "1" (PBS); Proxmox's BackupView shows Yes or No.
+		Encrypted: item.Encrypted != "" && item.Encrypted != "0",
+	}
+	if item.ApproximateSize != nil {
+		size := int64(*item.ApproximateSize)
+		r.ApproximateSize = &size
+	}
+	if item.Verification != nil {
+		r.VerifyState = item.Verification.State
+	}
+	return r
 }
 
 type uploadResponse struct {
@@ -169,14 +210,7 @@ func (h *StorageHandler) GetContent(c fiber.Ctx, p *apischema.Params) error {
 
 	resp := make([]storageContentResponse, len(items))
 	for i, item := range items {
-		resp[i] = storageContentResponse{
-			Volid:   item.Volid,
-			Format:  item.Format,
-			Size:    int64(item.Size),
-			CTime:   int64(item.CTime),
-			Content: item.Content,
-			VMID:    int(item.VMID),
-		}
+		resp[i] = newStorageContentResponse(item)
 	}
 
 	return RespondItems(c, resp)

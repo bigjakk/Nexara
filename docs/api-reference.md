@@ -1369,7 +1369,7 @@ row: QEMU rows require `view:vm` on the row's cluster, LXC rows
 | GET | `/clusters/:id/storage/:sid/config` | Get storage configuration |
 | PUT | `/clusters/:id/storage/:sid` | Update storage. `delete` clears settings; `digest` (from `GET .../config`) makes Proxmox refuse the write with a 409 when the configuration changed since |
 | DELETE | `/clusters/:id/storage/:sid` | Delete storage |
-| GET | `/clusters/:id/storage/:sid/content` | List storage content |
+| GET | `/clusters/:id/storage/:sid/content` | List storage content: each volume's `volid`, `format`, `size`, `ctime`, `content` and `vmid`, and, as Proxmox lists them, `vtype` (`vm-vol`, `vm-state`, `ct-vol`), a linked clone's `parent`, `used`, `approximate_size` (in place of `size` where Proxmox can only estimate it, as for an inactive qcow2 LV on LVM), and a backup's `notes` (first line), `protected`, `encrypted` and `verify_state` (`ok` or `failed`; PBS only). Needs `view:storage`, as Proxmox's Datastore.Audit |
 | POST | `/clusters/:id/storage/:sid/upload` | Upload a file, as multipart/form-data with the fields in the order `content`, `filesize`, `checksum-algorithm`, `checksum`, `file`. `checksum-algorithm` (`md5`, `sha1`, `sha224`, `sha256`, `sha384`, `sha512`) and `checksum` go together or not at all (else 400); Proxmox's task then checks the file and fails on a mismatch |
 | DELETE | `/clusters/:id/storage/:sid/content/*` | Delete content. A disk image whose guest still exists is refused with 409 (as Proxmox's own GUI does), unless the store is local and that guest lives on another node; a failed guest lookup answers 503 |
 | POST | `/clusters/:id/storage/:sid/oci-pull` | Pull an OCI image as a container template |
