@@ -211,3 +211,97 @@ export function replicationValue(
     network: network.trim(),
   });
 }
+
+/**
+ * The fields Nexara edits of the u2f and webauthn options, in their editors'
+ * order. allow-subdomains, which Proxmox's editor has no field for, and any
+ * other key are kept as stored.
+ */
+export const U2F_KEYS = ["appid", "origin"] as const;
+export const WEBAUTHN_KEYS = ["rp", "origin", "id"] as const;
+export type U2FFields = Record<(typeof U2F_KEYS)[number], string>;
+export type WebAuthnFields = Record<(typeof WEBAUTHN_KEYS)[number], string>;
+
+/** The stored values of `keys`, "" for one that is not set. */
+export function signInFieldsOf<K extends string>(
+  stored: DatacenterPropertyObject | undefined,
+  keys: readonly K[],
+): Record<K, string> {
+  const out = {} as Record<K, string>;
+  for (const key of keys) out[key] = stored?.[key] ?? "";
+  return out;
+}
+
+/**
+ * A sign-in option (u2f, webauthn) for its fields as edited: null when they
+ * are as stored, "" (to delete) when all are empty, as Proxmox's editor deletes
+ * an empty one, and otherwise the stored value with those fields replaced.
+ */
+export function signInOptionValue<K extends string>(
+  stored: DatacenterPropertyObject | undefined,
+  keys: readonly K[],
+  fields: Record<K, string>,
+): string | null {
+  const values: Record<string, string> = {};
+  for (const key of keys) values[key] = fields[key].trim();
+  if (keys.every((key) => values[key] === (stored?.[key] ?? ""))) return null;
+  if (keys.every((key) => values[key] === "")) return "";
+  return replaceOwnedKeys(optionText(stored), keys, values);
+}
+
+/**
+ * The second factors a sign-in save would break, by kind: a stored WebAuthn ID
+ * changed or cleared, a stored U2F AppID changed, or either option removed.
+ * Proxmox takes any of these and fails only at sign-in.
+ */
+export function signInBreakage(
+  stored: {
+    u2f?: DatacenterPropertyObject | undefined;
+    webauthn?: DatacenterPropertyObject | undefined;
+  },
+  u2f: U2FFields,
+  webauthn: WebAuthnFields,
+): ("WebAuthn" | "U2F")[] {
+  const kinds: ("WebAuthn" | "U2F")[] = [];
+  const storedId = stored.webauthn?.["id"] ?? "";
+  if (
+    (storedId !== "" && webauthn.id.trim() !== storedId) ||
+    (stored.webauthn !== undefined &&
+      signInOptionValue(stored.webauthn, WEBAUTHN_KEYS, webauthn) === "")
+  ) {
+    kinds.push("WebAuthn");
+  }
+  const storedAppId = stored.u2f?.["appid"] ?? "";
+  if (
+    (storedAppId !== "" && u2f.appid.trim() !== storedAppId) ||
+    (stored.u2f !== undefined &&
+      signInOptionValue(stored.u2f, U2F_KEYS, u2f) === "")
+  ) {
+    kinds.push("U2F");
+  }
+  return kinds;
+}
+
+/**
+ * Whether the WebAuthn ID can serve the origin: its host name, or a domain the
+ * host is under, as WebAuthn requires of a relying party ID. An origin that is
+ * not set or not a URL is not judged.
+ */
+export function webAuthnIdFitsOrigin(fields: WebAuthnFields): boolean {
+  const id = fields.id.trim().toLowerCase();
+  let host: string;
+  try {
+    host = new URL(fields.origin.trim()).hostname.toLowerCase();
+  } catch {
+    return true;
+  }
+  return id === "" || host === id || host.endsWith(`.${id}`);
+}
+
+/** Proxmox's editor requires WebAuthn's name and ID once any of its fields is set. */
+export function webAuthnIncomplete(fields: WebAuthnFields): boolean {
+  return (
+    WEBAUTHN_KEYS.some((key) => fields[key].trim() !== "") &&
+    (fields.rp.trim() === "" || fields.id.trim() === "")
+  );
+}

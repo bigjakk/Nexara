@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import { bodiesOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
 import { renderWithProviders } from "@/test/test-utils";
@@ -57,6 +57,23 @@ describe("ClusterOptionsTab save", () => {
       ["Email from", "ops@example.com"],
       { email_from: "ops@example.com" },
     ],
+    // allow-subdomains has no field and is kept. Nexara's read: keys sorted, flags as text.
+    [
+      "an edited WebAuthn origin",
+      {
+        webauthn: {
+          "allow-subdomains": "0",
+          id: "pve.example.com",
+          origin: "https://pve.example.com",
+          rp: "pve.example.com",
+        },
+      },
+      ["WebAuthn origin", "https://pve.example.com:8006"],
+      {
+        webauthn:
+          "allow-subdomains=0,id=pve.example.com,origin=https://pve.example.com:8006,rp=pve.example.com",
+      },
+    ],
   ])(
     "a save sends only what it edits: %s",
     async (_name, opts, [label, value], body) => {
@@ -84,6 +101,48 @@ describe("ClusterOptionsTab save", () => {
       expect(bodiesOf("PUT", OPTIONS)).toEqual([body]);
     },
   );
+
+  // Proxmox takes any WebAuthn ID and fails only at sign-in, so a change that
+  // breaks the entries made under the stored one is sent only once confirmed.
+  it("a changed WebAuthn ID is saved only once confirmed", async () => {
+    grantPermissions("manage:cluster");
+    stubApi({
+      [OPTIONS]: {
+        webauthn: {
+          id: "pve.example.com",
+          origin: "https://pve.example.com:8006",
+          rp: "pve.example.com",
+        },
+      },
+      [`/api/v1/clusters/${CLUSTER}/description`]: { description: "" },
+      [`/api/v1/clusters/${CLUSTER}/tags`]: {},
+      [`/api/v1/clusters/${CLUSTER}/networks`]: [],
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.3" />,
+    );
+    await user.click(await screen.findByRole("button", { name: "General" }));
+    fill(await screen.findByLabelText("WebAuthn ID"), "example.com");
+    const [save] = screen.getAllByRole("button", { name: "Save changes" });
+    if (!save) throw new Error("no Save changes button");
+    await user.click(save);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "WebAuthn second factors already registered stop working",
+    );
+    expect(bodiesOf("PUT", OPTIONS)).toEqual([]);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save anyway" }),
+    );
+    await screen.findAllByText("Datacenter options saved.");
+    expect(bodiesOf("PUT", OPTIONS)).toEqual([
+      {
+        webauthn:
+          "id=example.com,origin=https://pve.example.com:8006,rp=pve.example.com",
+      },
+    ]);
+  });
 
   // Proxmox's 25 keyboard layouts and 27 languages, not a subset of them.
   it("offers Proxmox's keyboard layouts and languages", async () => {

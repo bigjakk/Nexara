@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Segmented } from "@/components/ui/segmented";
 import { Panel } from "@/components/page/Panel";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
   SettingRow,
   SettingsFooter,
@@ -78,7 +79,16 @@ import {
   networkSuggestions as networksOf,
   optionText,
   replicationValue,
+  signInBreakage,
+  signInFieldsOf,
+  signInOptionValue,
+  U2F_KEYS,
+  WEBAUTHN_KEYS,
+  webAuthnIncomplete,
+  type U2FFields,
+  type WebAuthnFields,
 } from "../lib/dc-options";
+import { AuthenticationSettings } from "./options/AuthenticationSettings";
 import { NetworkField } from "./options/NetworkField";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
 import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
@@ -99,6 +109,8 @@ interface OptionsFormData {
   migration_network: string;
   /** The replication option's network; its type is kept as stored. */
   replication_network: string;
+  u2f: U2FFields;
+  webauthn: WebAuthnFields;
   // HA property string subfields
   ha_shutdown_policy: string;
   // CRS property string subfields
@@ -133,6 +145,8 @@ const EMPTY_FORM: OptionsFormData = {
   migration_type: "",
   migration_network: "",
   replication_network: "",
+  u2f: { appid: "", origin: "" },
+  webauthn: { rp: "", origin: "", id: "" },
   ha_shutdown_policy: "",
   crs_ha: "",
   crs_rebalance_on_start: false,
@@ -171,6 +185,8 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
     migration_type: migration["type"] ?? "",
     migration_network: migration["network"] ?? "",
     replication_network: d.replication?.["network"] ?? "",
+    u2f: signInFieldsOf(d.u2f, U2F_KEYS),
+    webauthn: signInFieldsOf(d.webauthn, WEBAUTHN_KEYS),
 
     ha_shutdown_policy: ha["shutdown_policy"] ?? "",
 
@@ -491,6 +507,11 @@ function GeneralSection({
     kind: "success" | "error";
     message: string;
   } | null>(null);
+  // A save that breaks second factors, waiting for its confirmation.
+  const [pendingBreak, setPendingBreak] = useState<{
+    params: Record<string, unknown>;
+    kinds: string[];
+  } | null>(null);
   const networksQuery = useNetworkInterfaces(clusterId);
   // The section shows a failed save itself (the hook opts out of the app's
   // toast), and one that lands after it was left is toasted instead.
@@ -523,6 +544,25 @@ function GeneralSection({
     },
     [],
   );
+
+  const send = (params: Record<string, unknown>) => {
+    settle(updateOpts.mutateAsync(params), {
+      action: t("clusterOptionsTabActions.savingTheDatacenterOptions"),
+      onSuccess: () => {
+        setDirty(false);
+        setFeedback({ kind: "success", message: "Datacenter options saved." });
+      },
+      onError: (err) => {
+        const msg =
+          err instanceof ApiClientError
+            ? err.body.message
+            : err instanceof Error
+              ? err.message
+              : "Save failed";
+        setFeedback({ kind: "error", message: msg });
+      },
+    });
+  };
 
   const handleSave = () => {
     setFeedback(null);
@@ -603,6 +643,26 @@ function GeneralSection({
       if (replication === "") toDelete.push("replication");
       else params["replication"] = replication;
     }
+    // An emptied one is deleted, as in Proxmox's editors.
+    const u2f = signInOptionValue(origData?.u2f, U2F_KEYS, form.u2f);
+    if (u2f === "") toDelete.push("u2f");
+    else if (u2f !== null) params["u2f"] = u2f;
+    const webauthn = signInOptionValue(
+      origData?.webauthn,
+      WEBAUTHN_KEYS,
+      form.webauthn,
+    );
+    if (webauthn === "") toDelete.push("webauthn");
+    else if (webauthn !== null) {
+      if (webAuthnIncomplete(form.webauthn)) {
+        setFeedback({
+          kind: "error",
+          message: "WebAuthn needs a name and an ID.",
+        });
+        return;
+      }
+      params["webauthn"] = webauthn;
+    }
 
     if (toDelete.length > 0) params["delete"] = toDelete.join(",");
 
@@ -612,22 +672,13 @@ function GeneralSection({
       return;
     }
 
-    settle(updateOpts.mutateAsync(params), {
-      action: t("clusterOptionsTabActions.savingTheDatacenterOptions"),
-      onSuccess: () => {
-        setDirty(false);
-        setFeedback({ kind: "success", message: "Datacenter options saved." });
-      },
-      onError: (err) => {
-        const msg =
-          err instanceof ApiClientError
-            ? err.body.message
-            : err instanceof Error
-              ? err.message
-              : "Save failed";
-        setFeedback({ kind: "error", message: msg });
-      },
-    });
+    // Proxmox takes these and fails only at sign-in: asked first.
+    const kinds = signInBreakage(origData ?? {}, form.u2f, form.webauthn);
+    if (kinds.length > 0) {
+      setPendingBreak({ params, kinds });
+      return;
+    }
+    send(params);
   };
 
   if (optionsQuery.isLoading) {
@@ -717,6 +768,20 @@ function GeneralSection({
   return (
     <div className="space-y-4">
       {saveBar}
+      <ConfirmDeleteDialog
+        target={pendingBreak}
+        onClose={() => {
+          setPendingBreak(null);
+        }}
+        onConfirm={(pending) => {
+          send(pending.params);
+        }}
+        title={() => "Break existing second factors?"}
+        description={(pending) =>
+          `The ${pending.kinds.join(" and ")} second factors already registered stop working on this cluster's Proxmox sign-in. Proxmox accepts the change and fails only when someone signs in.`
+        }
+        confirmLabel="Save anyway"
+      />
 
       <SettingsSection
         title="Web console"
@@ -1100,6 +1165,25 @@ function GeneralSection({
           </SettingRow>
         ))}
       </SettingsSection>
+
+      <AuthenticationSettings
+        u2f={form.u2f}
+        webauthn={form.webauthn}
+        storedWebAuthnId={optionsQuery.data?.webauthn?.["id"] ?? ""}
+        onU2FChange={(key, value) => {
+          setForm((prev) => ({ ...prev, u2f: { ...prev.u2f, [key]: value } }));
+          setDirty(true);
+        }}
+        onWebAuthnChange={(key, value) => {
+          setForm((prev) => ({
+            ...prev,
+            webauthn: { ...prev.webauthn, [key]: value },
+          }));
+          setDirty(true);
+        }}
+        fieldId={id}
+        disabled={!canEdit}
+      />
 
       {canEdit && saveBar}
     </div>
