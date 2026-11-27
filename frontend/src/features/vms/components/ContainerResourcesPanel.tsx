@@ -106,6 +106,14 @@ import { useContainerInterfaces } from "../api/container-interfaces-queries";
 import type { CTNetEdit } from "../lib/ct-net";
 import { parseFeatures, buildFeatures } from "../lib/ct-features";
 import type { CTFeatures } from "../lib/ct-features";
+import {
+  buildEnv,
+  envProblem,
+  isMaskedEnv,
+  parseEnv,
+  sameVariables,
+  type EnvVariable,
+} from "../lib/ct-env";
 import type { VMConfig } from "../types/vm";
 import {
   Check,
@@ -1093,8 +1101,9 @@ const DEV_KEY_RE = /^dev(\d+)$/;
 // cores, no CPU limit, the cgroup's default CPU weight, no swap
 // (`$conf->{swap} // 0`; deleting it hotplugs 0), the hostname CT<vmid>, no
 // startup order, no features, the host's DNS settings, no tags, /dev/console
-// attached, 2 TTYs, console mode tty, /sbin/init as init. Memory is not one:
-// update_pct_config refuses to delete it, so a Save waits until it has a value.
+// attached, 2 TTYs, console mode tty, /sbin/init as init, no environment
+// (EnvEdit.js sends delete=env). Memory is not one: update_pct_config refuses
+// to delete it, so a Save waits until it has a value.
 const DELETED_WHEN_CLEARED = new Set([
   "cores",
   "cpulimit",
@@ -1110,12 +1119,14 @@ const DELETED_WHEN_CLEARED = new Set([
   "tty",
   "cmode",
   "entrypoint",
+  "env",
 ]);
 
 /**
- * Whether to offer a container's entrypoint, as Proxmox's Options do from
- * pve-manager 9.0.16 on the node (PVE_NODE_FEATURES.CT_ENTRYPOINT_ENV): when
- * the node has it, when its version is not known, or when the key is stored.
+ * Whether to offer a container's entrypoint and environment, as Proxmox's
+ * Options do from pve-manager 9.0.16 on the node
+ * (PVE_NODE_FEATURES.CT_ENTRYPOINT_ENV): when the node has it, when its
+ * version is not known, or when either key is stored.
  */
 function offersOnNode(nodePveVersion: string, stored: boolean): boolean {
   const version = nodePVEVersion(nodePveVersion);
@@ -1184,6 +1195,11 @@ const consoleModes = [
     },
   },
 ] as const;
+
+/** One variable of the environment editor, with the id its row is keyed on. */
+interface EnvRow extends EnvVariable {
+  id: number;
+}
 
 // A successful Save's result, laid over the fetched copy it was built on; the
 // component says when it stands.
@@ -1328,6 +1344,11 @@ function ContainerResourcesPanelBody({
   const [tty, setTty] = useState("");
   const [cmode, setCmode] = useState("");
   const [entrypoint, setEntrypoint] = useState("");
+  // The environment's variables, each with an id for its row; none while the
+  // read masks it (envHidden), which is never parsed into them.
+  const [envRows, setEnvRows] = useState<EnvRow[]>([]);
+  const [envHidden, setEnvHidden] = useState(false);
+  const envRowId = useRef(0);
   const [startup, setStartup] = useState<ParsedStartup>({
     order: "",
     up: "",
@@ -1467,6 +1488,14 @@ function ContainerResourcesPanelBody({
     setTty(str(config["tty"]));
     setCmode(str(config["cmode"]));
     setEntrypoint(str(config["entrypoint"]));
+    const env = str(config["env"]);
+    const hidden = isMaskedEnv(env);
+    setEnvHidden(hidden);
+    setEnvRows(
+      hidden
+        ? []
+        : parseEnv(env).map((v) => ({ ...v, id: ++envRowId.current })),
+    );
     setStartup(parseStartup(str(config["startup"])));
     setFeatures(parseFeatures(str(config["features"])));
     setDescription(str(config["description"]));
@@ -1509,6 +1538,8 @@ function ContainerResourcesPanelBody({
     orig["tty"] = str(config["tty"]);
     orig["cmode"] = str(config["cmode"]);
     orig["entrypoint"] = str(config["entrypoint"]);
+    // Masked, it is no value to compare or send.
+    if (!hidden) orig["env"] = env;
     orig["startup"] = str(config["startup"]);
     orig["features"] = str(config["features"]);
     orig["description"] = str(config["description"]);
@@ -1569,6 +1600,13 @@ function ContainerResourcesPanelBody({
     f["tty"] = tty;
     f["cmode"] = cmode;
     f["entrypoint"] = entrypoint;
+    if (!envHidden) {
+      // Untouched, the stored string, which buildEnv may spell otherwise.
+      const storedEnv = origFields["env"] ?? "";
+      const builtEnv = buildEnv(envRows);
+      f["env"] =
+        builtEnv === buildEnv(parseEnv(storedEnv)) ? storedEnv : builtEnv;
+    }
     // Rebuilt on the value it was read from, as features is: a bare order
     // stays, and an untouched startup is the stored string.
     f["startup"] = buildStartup(startup, origFields["startup"] ?? "");
@@ -1617,6 +1655,8 @@ function ContainerResourcesPanelBody({
     tty,
     cmode,
     entrypoint,
+    envRows,
+    envHidden,
     startup,
     features,
     origFields,
@@ -1679,7 +1719,13 @@ function ContainerResourcesPanelBody({
     ([key, value]) =>
       NET_KEY_RE.test(key) && nicProblem(parseCTNet(value)) !== null,
   );
-  const saveHeld = memoryMissing || mountHeld || nicHeld;
+  // Variables edited into a form Proxmox refuses (envProblem). A stored
+  // environment left as it is never holds a Save.
+  const envProblemNow = envHidden ? null : envProblem(envRows);
+  const envHeld =
+    envProblemNow !== null &&
+    !sameVariables(envRows, parseEnv(origFields["env"] ?? ""));
+  const saveHeld = memoryMissing || mountHeld || nicHeld || envHeld;
   const isRunning = ctStatus.toLowerCase() === "running";
 
   // Mount points (read-only display + resize)
@@ -1950,10 +1996,15 @@ function ContainerResourcesPanelBody({
   const volumesLocked = num(config["protection"]) === 1;
   const nodeVersion =
     nodes?.find((n) => n.name === nodeName)?.pve_version ?? "";
-  const entrypointOffered = offersOnNode(
+  const initOffered = offersOnNode(
     nodeVersion,
-    config["entrypoint"] !== undefined,
+    config["entrypoint"] !== undefined || config["env"] !== undefined,
   );
+  const setEnvRow = (id: number, change: Partial<EnvVariable>) => {
+    setEnvRows((rows) =>
+      rows.map((row) => (row.id === id ? { ...row, ...change } : row)),
+    );
+  };
   // Whether the Save changes `key`. On a running container Proxmox applies
   // none of the console and init keys before its next start: they are not
   // hot-pluggable (vmconfig_hotplug_pending) and stay pending.
@@ -2935,7 +2986,7 @@ function ContainerResourcesPanelBody({
                 </FieldGrid>
               </Group>
 
-              {entrypointOffered && (
+              {initOffered && (
                 <Group title={t("containerResourcesPanel.initProcess")}>
                   <FieldGrid>
                     <Field
@@ -2959,7 +3010,103 @@ function ContainerResourcesPanelBody({
                       />
                     </Field>
                   </FieldGrid>
-                  {appliesAtNextStart(["entrypoint"])}
+                  {/* EnvEdit.js: a Name = Value row per variable. Masked for a
+                      caller who may not read it, the environment offers no
+                      editor and a Save sends nothing for it. */}
+                  <div className="space-y-2">
+                    <p className="text-[12.5px] text-muted-foreground">
+                      {t("containerResourcesPanel.environment")}
+                    </p>
+                    {envHidden ? (
+                      <p className="text-sm">
+                        {t("containerResourcesPanel.envHidden")}
+                      </p>
+                    ) : (
+                      <fieldset
+                        disabled={readOnly}
+                        className="min-w-0 space-y-2"
+                      >
+                        {envRows.length === 0 && (
+                          <p className="text-sm text-muted-foreground">
+                            {t("containerResourcesPanel.envNone")}
+                          </p>
+                        )}
+                        {envRows.map((row) => (
+                          <div key={row.id} className="flex items-center gap-2">
+                            <Input
+                              aria-label={t("containerResourcesPanel.envName")}
+                              placeholder={t(
+                                "containerResourcesPanel.envNamePlaceholder",
+                              )}
+                              value={row.name}
+                              onChange={(e) => {
+                                setEnvRow(row.id, { name: e.target.value });
+                              }}
+                              className={`${fieldInputClass} min-w-0 flex-[2]`}
+                            />
+                            <span
+                              aria-hidden="true"
+                              className="text-muted-foreground"
+                            >
+                              =
+                            </span>
+                            <Input
+                              aria-label={t("containerResourcesPanel.envValue")}
+                              placeholder={t(
+                                "containerResourcesPanel.envValuePlaceholder",
+                              )}
+                              value={row.value}
+                              onChange={(e) => {
+                                setEnvRow(row.id, { value: e.target.value });
+                              }}
+                              className={`${fieldInputClass} min-w-0 flex-[3]`}
+                            />
+                            {!readOnly && (
+                              <IconAction
+                                label={t(
+                                  "containerResourcesPanel.removeVariable",
+                                )}
+                                icon={Trash2}
+                                destructive
+                                onClick={() => {
+                                  setEnvRows((rows) =>
+                                    rows.filter((r) => r.id !== row.id),
+                                  );
+                                }}
+                              />
+                            )}
+                          </div>
+                        ))}
+                        {!readOnly && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() => {
+                              envRowId.current += 1;
+                              const id = envRowId.current;
+                              setEnvRows((rows) => [
+                                ...rows,
+                                { id, name: "", value: "" },
+                              ]);
+                            }}
+                          >
+                            <Plus className="h-3.5 w-3.5" />{" "}
+                            {t("containerResourcesPanel.addVariable")}
+                          </Button>
+                        )}
+                        {envProblemNow !== null && (
+                          <p className="text-[12.5px] text-destructive">
+                            {t(
+                              `containerResourcesPanel.envProblem.${envProblemNow}`,
+                            )}
+                          </p>
+                        )}
+                      </fieldset>
+                    )}
+                  </div>
+                  {appliesAtNextStart(["entrypoint", "env"])}
                 </Group>
               )}
             </GroupList>
@@ -3110,6 +3257,11 @@ function ContainerResourcesPanelBody({
         {nicHeld && (
           <span className="text-destructive">
             {t("containerResourcesPanel.nicHeld")}
+          </span>
+        )}
+        {envHeld && (
+          <span className="text-destructive">
+            {t("containerResourcesPanel.envHeld")}
           </span>
         )}
       </SaveBar>

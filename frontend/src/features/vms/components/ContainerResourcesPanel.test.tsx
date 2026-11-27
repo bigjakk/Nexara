@@ -798,3 +798,74 @@ describe("ContainerResourcesPanel options", () => {
     expect(screen.queryByRole("textbox", { name: "Entrypoint" })).toBeNull();
   });
 });
+
+describe("ContainerResourcesPanel environment", () => {
+  beforeEach(() => {
+    state.saved = undefined;
+    state.config = {
+      hostname: "linux01",
+      memory: 1024,
+      rootfs: "store01:vm-9991-disk-0,size=8G",
+      env: "HZ=1",
+    };
+  });
+
+  /** The last of the rows' fields named `name`: a row just added. */
+  function lastField(name: string): HTMLElement {
+    const field = screen.getAllByRole("textbox", { name }).at(-1);
+    if (!field) throw new Error(`no ${name} field`);
+    return field;
+  }
+
+  // As EnvEdit.js sends it: the variables NUL-joined, delete=env once none
+  // is left.
+  it.each([
+    [
+      "sends a variable added, NUL-joined",
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getByRole("button", { name: "Add variable" }));
+        fill(lastField("Variable name"), "HZ2");
+        fill(lastField("Variable value"), "a b");
+      },
+      { env: "HZ=1\0HZ2=a b" },
+    ],
+    [
+      "deletes the environment once its last variable is removed",
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(
+          screen.getByRole("button", { name: "Remove variable" }),
+        );
+      },
+      { delete: "env" },
+    ],
+    // pve-container's env pattern takes word characters only in a name.
+    [
+      "holds Save for a name Proxmox refuses",
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.clear(lastField("Variable name"));
+        await user.type(lastField("Variable name"), "HZ 1");
+      },
+      undefined,
+    ],
+  ])("%s", async (_name, change, want) => {
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    await change(user);
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual(want);
+  });
+
+  // The config read masks env for a caller who may not read it
+  // (GetContainerConfig): Hidden, no editor, and never sent back.
+  it("shows a masked environment as Hidden and sends nothing for it", async () => {
+    state.config = { ...state.config, env: "**********" };
+    const user = userEvent.setup();
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+    expect(screen.getByText("Hidden")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Variable name" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add variable" })).toBeNull();
+    fill(screen.getByRole("spinbutton", { name: "Cores" }), "4");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(state.saved?.["fields"]).toEqual({ cores: "4" });
+  });
+});
