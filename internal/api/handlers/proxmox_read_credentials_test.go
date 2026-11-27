@@ -89,8 +89,10 @@ func readStructs() []readStruct {
 				}
 				return sdnIPAMsForRead([]proxmox.SDNIPAM{ipam})
 			},
-			stripped:   []string{"token"},
-			keptFields: map[string]string{},
+			stripped: []string{"token"},
+			keptFields: map[string]string{
+				"fingerprint": "the SHA-256 fingerprint of the plugin's TLS certificate, which the server shows anyone who connects",
+			},
 		},
 		{
 			name: "proxmox.SDNDNS",
@@ -102,8 +104,10 @@ func readStructs() []readStruct {
 				}
 				return sdnDNSForRead([]proxmox.SDNDNS{dns})
 			},
-			stripped:   []string{"key"},
-			keptFields: map[string]string{},
+			stripped: []string{"key"},
+			keptFields: map[string]string{
+				"fingerprint": "the SHA-256 fingerprint of the server's TLS certificate, which it shows anyone who connects",
+			},
 		},
 		{
 			name: "proxmox.AccessUser",

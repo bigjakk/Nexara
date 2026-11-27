@@ -2629,6 +2629,8 @@ type SDNIPAM struct {
 	URL       string `json:"url,omitempty"`
 	Token     string `json:"token,omitempty"`
 	SectionID int    `json:"section,omitempty"`
+	// Fingerprint pins the plugin's TLS certificate (SHA-256); it is public.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // CreateSDNIPAMParams holds parameters for creating an IPAM plugin.
@@ -2638,6 +2640,8 @@ type CreateSDNIPAMParams struct {
 	URL       string `json:"url,omitempty"`
 	Token     string `json:"token,omitempty"`
 	SectionID int    `json:"section,omitempty"`
+
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // UpdateSDNIPAMParams holds parameters for updating an IPAM plugin.
@@ -2645,6 +2649,8 @@ type UpdateSDNIPAMParams struct {
 	URL       string `json:"url,omitempty"`
 	Token     string `json:"token,omitempty"`
 	SectionID int    `json:"section,omitempty"`
+
+	Fingerprint string `json:"fingerprint,omitempty"`
 	// Digest is the digest of the read the change was made from; a stale one
 	// is refused (pve-common assert_if_modified).
 	Digest string `json:"digest,omitempty"`
@@ -2660,6 +2666,9 @@ type SDNDNS struct {
 	URL           string `json:"url,omitempty"`
 	Key           string `json:"key,omitempty"`
 	ReverseMaskV6 int    `json:"reversemaskv6,omitempty"`
+	TTL           int    `json:"ttl,omitempty"`
+	// Fingerprint pins the server's TLS certificate (SHA-256); it is public.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // CreateSDNDNSParams holds parameters for creating a DNS plugin.
@@ -2668,12 +2677,20 @@ type CreateSDNDNSParams struct {
 	Type string `json:"type"`
 	URL  string `json:"url,omitempty"`
 	Key  string `json:"key,omitempty"`
+
+	Fingerprint   string `json:"fingerprint,omitempty"`
+	TTL           int    `json:"ttl,omitempty"`
+	ReverseMaskV6 int    `json:"reversemaskv6,omitempty"`
 }
 
 // UpdateSDNDNSParams holds parameters for updating a DNS plugin.
 type UpdateSDNDNSParams struct {
 	URL string `json:"url,omitempty"`
 	Key string `json:"key,omitempty"`
+
+	Fingerprint   string `json:"fingerprint,omitempty"`
+	TTL           int    `json:"ttl,omitempty"`
+	ReverseMaskV6 int    `json:"reversemaskv6,omitempty"`
 	// Digest is the digest of the read the change was made from; a stale one
 	// is refused (pve-common assert_if_modified).
 	Digest string `json:"digest,omitempty"`

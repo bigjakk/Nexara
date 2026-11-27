@@ -816,7 +816,7 @@ func (h *NetworkHandler) DeleteSDNController(c fiber.Ctx, p *apischema.Params) e
 
 // --- SDN IPAM plugins ---
 
-// sdnIPAMSettingsFromParams reads the three settings an IPAM create and
+// sdnIPAMSettingsFromParams reads the four settings an IPAM create and
 // update share. token is a credential and is deliberately absent from every
 // audit row these handlers write.
 func sdnIPAMSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNIPAMParams {
@@ -824,6 +824,8 @@ func sdnIPAMSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNIPAMParams 
 		URL:       p.String("url"),
 		Token:     p.String("token"),
 		SectionID: int(p.Int("section")),
+
+		Fingerprint: p.String("fingerprint"),
 	}
 }
 
@@ -879,6 +881,8 @@ func (h *NetworkHandler) CreateSDNIPAM(c fiber.Ctx, p *apischema.Params) error {
 		URL:       settings.URL,
 		Token:     settings.Token,
 		SectionID: settings.SectionID,
+
+		Fingerprint: settings.Fingerprint,
 	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -942,13 +946,17 @@ func (h *NetworkHandler) DeleteSDNIPAM(c fiber.Ctx, p *apischema.Params) error {
 
 // --- SDN DNS plugins ---
 
-// sdnDNSSettingsFromParams reads the two settings a DNS create and update
+// sdnDNSSettingsFromParams reads the five settings a DNS create and update
 // share. key is a credential, for the reason sdnIPAMSettingsFromParams gives
 // about token.
 func sdnDNSSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNDNSParams {
 	return proxmox.UpdateSDNDNSParams{
 		URL: p.String("url"),
 		Key: p.String("key"),
+
+		Fingerprint:   p.String("fingerprint"),
+		TTL:           int(p.Int("ttl")),
+		ReverseMaskV6: int(p.Int("reversemaskv6")),
 	}
 }
 
@@ -997,6 +1005,10 @@ func (h *NetworkHandler) CreateSDNDNS(c fiber.Ctx, p *apischema.Params) error {
 		Type: p.String("type"),
 		URL:  settings.URL,
 		Key:  settings.Key,
+
+		Fingerprint:   settings.Fingerprint,
+		TTL:           settings.TTL,
+		ReverseMaskV6: settings.ReverseMaskV6,
 	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {

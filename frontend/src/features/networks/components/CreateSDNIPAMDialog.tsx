@@ -20,7 +20,9 @@ import { Eye, Plus, Pencil } from "lucide-react";
 import { useCreateSDNIPAM, useUpdateSDNIPAM } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useCluster } from "@/features/clusters/api/cluster-queries";
-import { sdnUpdateBody } from "../lib/sdn-edit";
+import { FINGERPRINT, sdnOffers, sdnUpdateBody } from "../lib/sdn-edit";
+import { PVE_FEATURES } from "@/lib/pve-version";
+import { FingerprintField } from "./SDNNodePicker";
 import type {
   SDNIPAM,
   CreateSDNIPAMRequest,
@@ -51,6 +53,7 @@ export function CreateSDNIPAMDialog({
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [section, setSection] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
 
   const create = useCreateSDNIPAM(clusterId);
   const settle = useSaveOutcome(open);
@@ -70,6 +73,7 @@ export function CreateSDNIPAMDialog({
       setSection(
         initialData.section !== undefined ? String(initialData.section) : "",
       );
+      setFingerprint(initialData.fingerprint ?? "");
     }
     if (open && !initialData) {
       setIpam("");
@@ -77,24 +81,43 @@ export function CreateSDNIPAMDialog({
       setUrl("");
       setToken("");
       setSection("");
+      setFingerprint("");
     }
   }, [open, initialData]);
+
+  // Only phpIPAM takes a section (Ipams/PhpIpamPlugin.pm); NetBox refuses one.
+  const showSection = type === "phpipam";
+  const offersFingerprint = sdnOffers(
+    pveVersion,
+    PVE_FEATURES.SDN_FINGERPRINT,
+    Boolean(initialData?.fingerprint),
+  );
+  const fingerprintBad = fingerprint !== "" && !FINGERPRINT.test(fingerprint);
 
   const handleSubmit = () => {
     if (!ipam || !type) return;
     const params: CreateSDNIPAMRequest = { ipam, type };
     if (url) params.url = url;
     if (token) params.token = token;
-    if (section) params.section = Number(section);
+    if (section && showSection) params.section = Number(section);
+    if (fingerprint && offersFingerprint) params.fingerprint = fingerprint;
 
     if (isEdit) {
       const updateParams = sdnUpdateBody<UpdateSDNIPAMRequest>(
         {
           url: initialData.url,
           token: initialData.token,
-          section: initialData.section,
+          ...(showSection ? { section: initialData.section } : {}),
+          ...(offersFingerprint
+            ? { fingerprint: initialData.fingerprint }
+            : {}),
         },
-        { url, token, section: Number(section) },
+        {
+          url,
+          token,
+          ...(showSection ? { section: Number(section) } : {}),
+          ...(offersFingerprint ? { fingerprint } : {}),
+        },
         {},
         pveVersion,
       );
@@ -203,18 +226,31 @@ export function CreateSDNIPAMDialog({
                     }}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label>Section (optional)</Label>
-                  <Input
-                    type="number"
-                    placeholder="1"
-                    value={section}
-                    onChange={(e) => {
-                      setSection(e.target.value);
-                    }}
-                  />
-                </div>
+                {showSection && (
+                  <div className="space-y-2">
+                    <Label htmlFor="ipam-section">
+                      {t("sdnPluginDialog.section")}
+                    </Label>
+                    <Input
+                      id="ipam-section"
+                      type="number"
+                      placeholder="1"
+                      value={section}
+                      onChange={(e) => {
+                        setSection(e.target.value);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
+              {offersFingerprint && (
+                <FingerprintField
+                  id="ipam-fingerprint"
+                  value={fingerprint}
+                  bad={fingerprintBad}
+                  onChange={setFingerprint}
+                />
+              )}
             </>
           )}
         </fieldset>
@@ -233,7 +269,7 @@ export function CreateSDNIPAMDialog({
           {!readOnly && (
             <Button
               onClick={handleSubmit}
-              disabled={mutation.isPending || !ipam || !type}
+              disabled={mutation.isPending || !ipam || !type || fingerprintBad}
             >
               {isEdit ? "Save" : "Create"}
             </Button>

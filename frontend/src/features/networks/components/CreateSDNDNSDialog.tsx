@@ -20,7 +20,9 @@ import { Eye, Plus, Pencil } from "lucide-react";
 import { useCreateSDNDNS, useUpdateSDNDNS } from "../api/network-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useCluster } from "@/features/clusters/api/cluster-queries";
-import { sdnUpdateBody } from "../lib/sdn-edit";
+import { FINGERPRINT, sdnOffers, sdnUpdateBody } from "../lib/sdn-edit";
+import { PVE_FEATURES } from "@/lib/pve-version";
+import { FingerprintField } from "./SDNNodePicker";
 import type {
   SDNDNS,
   CreateSDNDNSRequest,
@@ -50,6 +52,8 @@ export function CreateSDNDNSDialog({
   const [type, setType] = useState<string>("powerdns");
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
+  const [ttl, setTtl] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
 
   const create = useCreateSDNDNS(clusterId);
   const settle = useSaveOutcome(open);
@@ -66,25 +70,50 @@ export function CreateSDNDNSDialog({
       setType(initialData.type);
       setUrl(initialData.url ?? "");
       setKey(initialData.key ?? "");
+      setTtl(initialData.ttl ? String(initialData.ttl) : "");
+      setFingerprint(initialData.fingerprint ?? "");
     }
     if (open && !initialData) {
       setDns("");
       setType("powerdns");
       setUrl("");
       setKey("");
+      setTtl("");
+      setFingerprint("");
     }
   }, [open, initialData]);
+
+  const offersFingerprint = sdnOffers(
+    pveVersion,
+    PVE_FEATURES.SDN_FINGERPRINT,
+    Boolean(initialData?.fingerprint),
+  );
+  const fingerprintBad = fingerprint !== "" && !FINGERPRINT.test(fingerprint);
 
   const handleSubmit = () => {
     if (!dns || !type) return;
     const params: CreateSDNDNSRequest = { dns, type };
     if (url) params.url = url;
     if (key) params.key = key;
+    if (ttl) params.ttl = Number(ttl);
+    if (fingerprint && offersFingerprint) params.fingerprint = fingerprint;
 
     if (isEdit) {
       const updateParams = sdnUpdateBody<UpdateSDNDNSRequest>(
-        { url: initialData.url, key: initialData.key },
-        { url, key },
+        {
+          url: initialData.url,
+          key: initialData.key,
+          ttl: initialData.ttl,
+          ...(offersFingerprint
+            ? { fingerprint: initialData.fingerprint }
+            : {}),
+        },
+        {
+          url,
+          key,
+          ttl: Number(ttl),
+          ...(offersFingerprint ? { fingerprint } : {}),
+        },
         {},
         pveVersion,
       );
@@ -192,6 +221,26 @@ export function CreateSDNDNSDialog({
               }}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="dns-ttl">{t("sdnPluginDialog.ttl")}</Label>
+            <Input
+              id="dns-ttl"
+              type="number"
+              placeholder="14400"
+              value={ttl}
+              onChange={(e) => {
+                setTtl(e.target.value);
+              }}
+            />
+          </div>
+          {offersFingerprint && (
+            <FingerprintField
+              id="dns-fingerprint"
+              value={fingerprint}
+              bad={fingerprintBad}
+              onChange={setFingerprint}
+            />
+          )}
         </fieldset>
         {errorMessage && (
           <p className="text-sm text-destructive">{errorMessage}</p>

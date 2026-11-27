@@ -1765,15 +1765,15 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 | PUT | `/clusters/:id/sdn/controllers/:controller` | Update controller: the create's settings; a flag sent as 0 clears it. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/controllers/:controller` | Delete controller |
 | GET | `/clusters/:id/sdn/ipams` | List IPAMs |
-| POST | `/clusters/:id/sdn/ipams` | Create IPAM |
-| PUT | `/clusters/:id/sdn/ipams/:ipam` | Update IPAM. `digest` is relayed (Nexara's reads hand out no IPAM digest: ipams.cfg holds the tokens) |
+| POST | `/clusters/:id/sdn/ipams` | Create IPAM. `fingerprint`: the SHA-256 fingerprint of a self-signed NetBox or phpIPAM certificate; `section` is phpIPAM's |
+| PUT | `/clusters/:id/sdn/ipams/:ipam` | Update IPAM; `delete` clears `fingerprint` (Proxmox keeps `url`, `token` and `section`, which it requires). `digest` is relayed (Nexara's reads hand out no IPAM digest: ipams.cfg holds the tokens) |
 | DELETE | `/clusters/:id/sdn/ipams/:ipam` | Delete IPAM |
 | GET | `/clusters/:id/sdn/dns` | List DNS configs |
-| POST | `/clusters/:id/sdn/dns` | Create DNS config |
-| PUT | `/clusters/:id/sdn/dns/:dns` | Update DNS config. `digest` is relayed (no DNS digest is handed out: dns.cfg holds the keys) |
+| POST | `/clusters/:id/sdn/dns` | Create DNS config. PowerDNS's `ttl`, `reversemaskv6` and certificate `fingerprint` |
+| PUT | `/clusters/:id/sdn/dns/:dns` | Update DNS config; `delete` clears `fingerprint`, `ttl` or `reversemaskv6` (not `url` or `key`). `digest` is relayed (no DNS digest is handed out: dns.cfg holds the keys) |
 | DELETE | `/clusters/:id/sdn/dns/:dns` | Delete DNS config |
 
-Every SDN update (PUT) takes an optional `delete` list of the setting names to clear, limited to that route's own settings; Proxmox keeps a setting that is merely left out. A flag sent as `0` (for example `snat`) and a subnet's `dhcp-range` sent as an empty list are cleared the same way, an implied entry the object does not have is ignored, and a setting both named in `delete` and sent with a value is a 400. IPAM and DNS settings cannot be cleared: Proxmox refuses every one of them. A subnet's `dhcp-range` is a list of `start-address=<ip>,end-address=<ip>` strings, one per range (a lone string is one range); sending it replaces every range. Partial updates and `delete` on the zone, VNet and subnet PUTs need PVE 8.1 or later: earlier versions replace the whole section and refuse `delete`, so the web UI sends those a full body unless the cluster is known to run 8.1 or later.
+Every SDN update (PUT) takes an optional `delete` list of the setting names to clear, limited to that route's own settings; Proxmox keeps a setting that is merely left out. A flag sent as `0` (for example `snat`) and a subnet's `dhcp-range` sent as an empty list are cleared the same way, an implied entry the object does not have is ignored, and a setting both named in `delete` and sent with a value is a 400. An IPAM's or DNS plugin's `fingerprint`, and a DNS plugin's `ttl` and `reversemaskv6`, can be cleared; Proxmox refuses to clear `url`, `token`, `key` and `section`, which the external plugin types require. A subnet's `dhcp-range` is a list of `start-address=<ip>,end-address=<ip>` strings, one per range (a lone string is one range); sending it replaces every range. Partial updates and `delete` on the zone, VNet and subnet PUTs need PVE 8.1 or later: earlier versions replace the whole section and refuse `delete`, so the web UI sends those a full body unless the cluster is known to run 8.1 or later.
 
 ### HA (High Availability)
 

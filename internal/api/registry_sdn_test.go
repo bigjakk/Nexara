@@ -523,6 +523,9 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 		func(h *handlers.NetworkHandler) Handler { return h.GetSDNController }}
 	const evpnController = `{"controller":"ctl01","type":"evpn","asn":65000,"bgp-mode":"internal",` +
 		`"peer-group-name":"group01","fabric":"fabric01","route-map-in":"map01","route-map-out":"map02"}`
+	ipamCreate := route{fiber.MethodPost, "/ipams", "/ipams", func(h *handlers.NetworkHandler) Handler { return h.CreateSDNIPAM }}
+	ipamList := route{fiber.MethodGet, "/ipams", "/ipams", func(h *handlers.NetworkHandler) Handler { return h.ListSDNIPAMs }}
+	fingerprint := strings.TrimSuffix(strings.Repeat("AA:", 32), ":")
 	subnetCreate := route{fiber.MethodPost, "/vnets/:vnet/subnets", "/vnets/vnet01/subnets",
 		func(h *handlers.NetworkHandler) Handler { return h.CreateSDNSubnet }}
 	subnetRead := route{fiber.MethodGet, "/vnets/:vnet/subnets/:subnet", "/vnets/vnet01/subnets/zone01-192.0.2.0-24",
@@ -593,6 +596,15 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 			`{"asn":65000}`, url.Values{"bgp-mode": {"internal"}, "peer-group-name": {"group01"}}, 200, ""},
 		{"eBGP unticked", controller, `{"ebgp":0}`, `{"ebgp":1}`, url.Values{"delete": {"ebgp"}}, 200, ""},
 		{"an EVPN controller reads back", controllerRead, "", evpnController, nil, 200, evpnController},
+		{"a NetBox IPAM's fingerprint", ipamCreate,
+			`{"ipam":"ipam01","type":"netbox","url":"https://192.0.2.30/api","token":"x","fingerprint":"` + fingerprint + `"}`,
+			`[]`, url.Values{"ipam": {"ipam01"}, "type": {"netbox"}, "url": {"https://192.0.2.30/api"}, "token": {"x"},
+				"fingerprint": {fingerprint}}, 201, ""},
+		{"a PowerDNS TTL and fingerprint", dns, `{"ttl":3600,"fingerprint":"` + fingerprint + `"}`, `{}`,
+			url.Values{"ttl": {"3600"}, "fingerprint": {fingerprint}}, 200, ""},
+		{"an IPAM list keeps the fingerprint, never the token", ipamList, "",
+			`[{"ipam":"ipam01","type":"netbox","url":"https://192.0.2.30/api","token":"x","fingerprint":"` + fingerprint + `"}]`,
+			nil, 200, `{"items":[{"ipam":"ipam01","type":"netbox","url":"https://192.0.2.30/api","fingerprint":"` + fingerprint + `"}]}`},
 		{"a simple zone reads back", zoneRead, "", simpleRead, nil, 200, simpleRead},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

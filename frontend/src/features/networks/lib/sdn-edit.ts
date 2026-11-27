@@ -78,6 +78,9 @@ export function subnetCIDR(s: { subnet: string; cidr?: string }): string {
   return parts.length === 3 ? `${parts[1] ?? ""}/${parts[2] ?? ""}` : s.subnet;
 }
 
+/** Proxmox's SHA-256 fingerprint (pve-common fingerprint-sha256). */
+export const FINGERPRINT = /^([A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}$/;
+
 /** A DHCP range as the update takes it. */
 export const serializeRange = (start: string, end: string): string =>
   `start-address=${start},end-address=${end}`;

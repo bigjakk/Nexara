@@ -120,3 +120,26 @@ describe("SDN editors — clearing a field", () => {
     },
   );
 });
+
+// Only phpIPAM takes a section (Ipams/PhpIpamPlugin.pm options): NetBox refuses
+// one. Both pin a self-signed certificate by its fingerprint (PVE 8.4).
+describe("CreateSDNIPAMDialog — fields by type", () => {
+  it.each([
+    ["netbox", false],
+    ["phpipam", true],
+  ])("a %s IPAM shows Section: %s", async (type, shown) => {
+    stubApi(READS);
+    const user = setupUser();
+    renderWithProviders(
+      <CreateSDNIPAMDialog
+        clusterId="c1"
+        initialData={{ ipam: "ipam01", type, url: "https://ipam.example.com" }}
+      />,
+      { client: clusterAt("9.0.0") },
+    );
+    await user.click(screen.getByRole("button", { name: "Edit IPAM ipam01" }));
+    await screen.findByDisplayValue("https://ipam.example.com");
+    expect(screen.queryByLabelText("Section") !== null).toBe(shown);
+    expect(screen.getByLabelText("Fingerprint")).toBeInTheDocument();
+  });
+});

@@ -312,6 +312,9 @@ func (c *Client) CreateSDNIPAM(ctx context.Context, params CreateSDNIPAMParams) 
 	if params.SectionID != 0 {
 		form.Set("section", strconv.Itoa(params.SectionID))
 	}
+	if params.Fingerprint != "" {
+		form.Set("fingerprint", params.Fingerprint)
+	}
 	if err := c.doPost(ctx, "/cluster/sdn/ipams", form, nil); err != nil {
 		return fmt.Errorf("create SDN IPAM %s: %w", params.IPAM, err)
 	}
@@ -327,6 +330,9 @@ func (c *Client) UpdateSDNIPAM(ctx context.Context, ipam string, params UpdateSD
 	}
 	if params.SectionID != 0 {
 		form.Set("section", strconv.Itoa(params.SectionID))
+	}
+	if params.Fingerprint != "" {
+		form.Set("fingerprint", params.Fingerprint)
 	}
 	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
@@ -360,6 +366,7 @@ func (c *Client) CreateSDNDNS(ctx context.Context, params CreateSDNDNSParams) er
 	if params.Key != "" {
 		form.Set("key", params.Key)
 	}
+	sdnDNSOptionsToForm(form, params.Fingerprint, params.TTL, params.ReverseMaskV6)
 	if err := c.doPost(ctx, "/cluster/sdn/dns", form, nil); err != nil {
 		return fmt.Errorf("create SDN DNS %s: %w", params.DNS, err)
 	}
@@ -373,6 +380,7 @@ func (c *Client) UpdateSDNDNS(ctx context.Context, dns string, params UpdateSDND
 	if params.Key != "" {
 		form.Set("key", params.Key)
 	}
+	sdnDNSOptionsToForm(form, params.Fingerprint, params.TTL, params.ReverseMaskV6)
 	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/dns/" + url.PathEscape(dns)
@@ -387,6 +395,20 @@ func (c *Client) DeleteSDNDNS(ctx context.Context, dns string) error {
 		return fmt.Errorf("delete SDN DNS %s: %w", dns, err)
 	}
 	return nil
+}
+
+// sdnDNSOptionsToForm writes a DNS plugin's fingerprint, ttl and
+// reversemaskv6, each only when set.
+func sdnDNSOptionsToForm(form url.Values, fingerprint string, ttl, reverseMask int) {
+	if fingerprint != "" {
+		form.Set("fingerprint", fingerprint)
+	}
+	if ttl != 0 {
+		form.Set("ttl", strconv.Itoa(ttl))
+	}
+	if reverseMask != 0 {
+		form.Set("reversemaskv6", strconv.Itoa(reverseMask))
+	}
 }
 
 // networkIfaceOptionsToForm encodes the settings shared by the create and

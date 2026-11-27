@@ -225,6 +225,7 @@ export interface SDNIPAM {
   url?: string;
   token?: string;
   section?: number;
+  fingerprint?: string;
 }
 
 export interface SDNDNS {
@@ -233,6 +234,8 @@ export interface SDNDNS {
   url?: string;
   key?: string;
   reversemaskv6?: number;
+  ttl?: number;
+  fingerprint?: string;
 }
 
 export interface CreateSDNZoneRequest {
@@ -390,12 +393,14 @@ export interface CreateSDNIPAMRequest {
   url?: string;
   token?: string;
   section?: number;
+  fingerprint?: string;
 }
 
 export interface UpdateSDNIPAMRequest {
   url?: string;
   token?: string;
   section?: number;
+  fingerprint?: string;
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
 }
@@ -405,11 +410,15 @@ export interface CreateSDNDNSRequest {
   type: string;
   url?: string;
   key?: string;
+  ttl?: number;
+  fingerprint?: string;
 }
 
 export interface UpdateSDNDNSRequest {
   url?: string;
   key?: string;
+  ttl?: number;
+  fingerprint?: string;
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
 }

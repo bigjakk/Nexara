@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/page/Field";
+import { Field, NativeSelect } from "@/components/page/Field";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 
 /** The empty value of a single pick, as the select spells it. */
@@ -152,5 +152,37 @@ export function SDNNodePicker({
         emptyLabel ?? (multiple ? t("sdnPicker.allNodes") : t("sdnPicker.none"))
       }
     />
+  );
+}
+
+/** An external plugin's certificate fingerprint, as widget-toolkit's
+ *  FingerprintField asks for it. */
+export function FingerprintField({
+  id,
+  value,
+  bad,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  bad: boolean;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation("networks");
+  return (
+    <Field
+      label={t("sdnPluginDialog.fingerprint")}
+      htmlFor={id}
+      error={bad ? t("sdnPluginDialog.fingerprintRefused") : undefined}
+    >
+      <Input
+        id={id}
+        value={value}
+        placeholder={t("sdnPluginDialog.fingerprintPlaceholder")}
+        onChange={(e) => {
+          onChange(e.target.value);
+        }}
+      />
+    </Field>
   );
 }

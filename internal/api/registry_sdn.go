@@ -128,16 +128,21 @@ func sdnDeleteParam(keys ...string) apischema.Property {
 	}
 }
 
-// sdnRequiredDeleteParam is sdnDeleteParam for the IPAM and DNS plugins, whose
-// settings every external type requires (NetBox, phpIPAM, PowerDNS): Proxmox
-// refuses to clear any of them, so the list is accepted and relayed, not promised.
-func sdnRequiredDeleteParam(keys ...string) apischema.Property {
-	p := sdnDeleteParam(keys...)
-	p.Description = "Settings to remove: " + strings.Join(p.Items.Enum, ", ") +
-		". Proxmox refuses to remove any of them, since every external plugin type requires them. " +
-		"An entry sent with a value is refused."
+// sdnPluginDeleteParam is sdnDeleteParam for the IPAM and DNS plugins, some of
+// whose settings every external type requires (NetBox, phpIPAM, PowerDNS):
+// Proxmox refuses to clear those, so they are accepted and relayed, not promised.
+func sdnPluginDeleteParam(settings apischema.Properties, required ...string) apischema.Property {
+	p := sdnDeleteParam(sdnSettingKeys(settings)...)
+	p.Description = "Settings to remove: " + strings.Join(p.Items.Enum, ", ") + ". Proxmox refuses to remove " +
+		strings.Join(required, ", ") + ", which the external plugin types require. An entry sent with a value is refused."
 	return p
 }
+
+// sdnFingerprintParam pins an external plugin's TLS certificate: a SHA-256
+// fingerprint, 32 colon-separated hex pairs, which Proxmox checks
+// (fingerprint-sha256).
+var sdnFingerprintParam = optString(95, "<AA:BB:...>",
+	"SHA-256 fingerprint of the plugin's TLS certificate, for a self-signed one.")
 
 // sdnDigestParam is the digest of the read an update was made from: the
 // config file's, which the single GETs below answer with. Proxmox compares it
@@ -304,7 +309,7 @@ func sdnControllerSettings() apischema.Properties {
 	}
 }
 
-// sdnIPAMSettings are the three settings an IPAM create and update share.
+// sdnIPAMSettings are the four settings an IPAM create and update share.
 //
 // token is a CREDENTIAL — a phpIPAM or NetBox API token — and it is worth
 // saying so in one place: it is stored on the Proxmox cluster, not by
@@ -313,18 +318,23 @@ func sdnControllerSettings() apischema.Properties {
 // secret in an audit payload would be a disclosure rather than a detail.
 func sdnIPAMSettings() apischema.Properties {
 	return apischema.Properties{
-		"url":     optString(512, "<url>", "Base URL of the external IPAM. Proxmox contacts it, not Nexara."),
-		"token":   optString(512, "<token>", "API token for the external IPAM. Stored on the Proxmox cluster; never recorded in an audit row."),
-		"section": sdnZeroMeansUnsetParam(2147483647, "phpIPAM section id to allocate from."),
+		"url":         optString(512, "<url>", "Base URL of the external IPAM. Proxmox contacts it, not Nexara."),
+		"token":       optString(512, "<token>", "API token for the external IPAM. Stored on the Proxmox cluster; never recorded in an audit row."),
+		"section":     sdnZeroMeansUnsetParam(2147483647, "phpIPAM section id to allocate from."),
+		"fingerprint": sdnFingerprintParam,
 	}
 }
 
-// sdnDNSSettings are the two settings a DNS create and update share. key is
+// sdnDNSSettings are the five settings a DNS create and update share. key is
 // a CREDENTIAL, for the reason sdnIPAMSettings gives about token.
 func sdnDNSSettings() apischema.Properties {
 	return apischema.Properties{
-		"url": optString(512, "<url>", "Base URL of the DNS service. Proxmox contacts it, not Nexara."),
-		"key": optString(1024, "<key>", "Authentication key for the DNS service. Stored on the Proxmox cluster; never recorded in an audit row."),
+		"url":         optString(512, "<url>", "Base URL of the DNS service. Proxmox contacts it, not Nexara."),
+		"key":         optString(1024, "<key>", "Authentication key for the DNS service. Stored on the Proxmox cluster; never recorded in an audit row."),
+		"fingerprint": sdnFingerprintParam,
+		"ttl":         sdnZeroMeansUnsetParam(2147483647, "TTL of the records PowerDNS registers; Proxmox's default is 14400."),
+		"reversemaskv6": sdnZeroMeansUnsetParam(2147483647,
+			"Netmask of the IPv6 reverse zone's name, where it differs from the subnet's."),
 	}
 }
 
@@ -692,7 +702,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Parameters: clusterParams(withParams(sdnIPAMSettings(), apischema.Properties{
 			"ipam":   pveObjectNameParam("IPAM plugin to change."),
 			"digest": sdnPluginDigestParam,
-			"delete": sdnRequiredDeleteParam(sdnSettingKeys(sdnIPAMSettings())...),
+			"delete": sdnPluginDeleteParam(sdnIPAMSettings(), "url", "token", "section"),
 		})),
 		Handler: h.UpdateSDNIPAM,
 	})
@@ -738,7 +748,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Parameters: clusterParams(withParams(sdnDNSSettings(), apischema.Properties{
 			"dns":    pveObjectNameParam("DNS plugin to change."),
 			"digest": sdnPluginDigestParam,
-			"delete": sdnRequiredDeleteParam(sdnSettingKeys(sdnDNSSettings())...),
+			"delete": sdnPluginDeleteParam(sdnDNSSettings(), "url", "key"),
 		})),
 		Handler: h.UpdateSDNDNS,
 	})

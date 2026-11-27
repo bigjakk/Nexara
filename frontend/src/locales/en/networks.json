@@ -443,5 +443,12 @@
     "columns": {
       "node": "Node"
     }
+  },
+  "sdnPluginDialog": {
+    "section": "Section",
+    "fingerprint": "Fingerprint",
+    "fingerprintPlaceholder": "Server certificate SHA-256 fingerprint, required for self-signed certificates",
+    "fingerprintRefused": "Example: AB:CD:EF:...",
+    "ttl": "TTL"
   }
 }
