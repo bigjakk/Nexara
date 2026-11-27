@@ -73,6 +73,7 @@ import {
   CONSOLE_DEFAULT_LABEL,
   CONSOLE_VIEWERS,
   datacenterOptionOffered,
+  fieldsEqual,
   KEYBOARD_LAYOUTS,
   LANGUAGE_DEFAULT_LABEL,
   LANGUAGES,
@@ -82,14 +83,19 @@ import {
   signInBreakage,
   signInFieldsOf,
   signInOptionValue,
+  tokenPolicyFieldsOf,
+  tokenPolicyValue,
   U2F_KEYS,
   WEBAUTHN_KEYS,
   webAuthnIncomplete,
+  withTokenPolicyField,
+  type TokenPolicyFields,
   type U2FFields,
   type WebAuthnFields,
 } from "../lib/dc-options";
 import { AuthenticationSettings } from "./options/AuthenticationSettings";
 import { NetworkField } from "./options/NetworkField";
+import { TokenPolicySettings } from "./options/TokenPolicySettings";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
 import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
 import { useTranslation } from "react-i18next";
@@ -111,6 +117,7 @@ interface OptionsFormData {
   replication_network: string;
   u2f: U2FFields;
   webauthn: WebAuthnFields;
+  token_policy: TokenPolicyFields;
   // HA property string subfields
   ha_shutdown_policy: string;
   // CRS property string subfields
@@ -147,6 +154,7 @@ const EMPTY_FORM: OptionsFormData = {
   replication_network: "",
   u2f: { appid: "", origin: "" },
   webauthn: { rp: "", origin: "", id: "" },
+  token_policy: tokenPolicyFieldsOf(undefined),
   ha_shutdown_policy: "",
   crs_ha: "",
   crs_rebalance_on_start: false,
@@ -187,6 +195,7 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
     replication_network: d.replication?.["network"] ?? "",
     u2f: signInFieldsOf(d.u2f, U2F_KEYS),
     webauthn: signInFieldsOf(d.webauthn, WEBAUTHN_KEYS),
+    token_policy: tokenPolicyFieldsOf(d["token-policy"]),
 
     ha_shutdown_policy: ha["shutdown_policy"] ?? "",
 
@@ -530,6 +539,11 @@ function GeneralSection({
   );
   // Shown, not edited, as in Proxmox's editor, which submits it as stored.
   const replicationType = optionsQuery.data?.replication?.["type"] || "secure";
+  const tokenPolicyOffered = datacenterOptionOffered(
+    pveVersion,
+    PVE_FEATURES.DC_TOKEN_POLICY,
+    optionsQuery.data?.["token-policy"],
+  );
 
   useEffect(() => {
     if (optionsQuery.data && !dirty) {
@@ -662,6 +676,18 @@ function GeneralSection({
         return;
       }
       params["webauthn"] = webauthn;
+    }
+    if (!fieldsEqual(form.token_policy, orig.token_policy)) {
+      const policy = tokenPolicyValue(
+        form.token_policy,
+        origData?.["token-policy"],
+      );
+      if (!policy.ok) {
+        setFeedback({ kind: "error", message: policy.error });
+        return;
+      }
+      if (policy.value === "") toDelete.push("token-policy");
+      else params["token-policy"] = policy.value;
     }
 
     if (toDelete.length > 0) params["delete"] = toDelete.join(",");
@@ -1184,6 +1210,21 @@ function GeneralSection({
         fieldId={id}
         disabled={!canEdit}
       />
+
+      {tokenPolicyOffered && (
+        <TokenPolicySettings
+          fields={form.token_policy}
+          onChange={(key, value) => {
+            setForm((prev) => ({
+              ...prev,
+              token_policy: withTokenPolicyField(prev.token_policy, key, value),
+            }));
+            setDirty(true);
+          }}
+          fieldId={id}
+          disabled={!canEdit}
+        />
+      )}
 
       {canEdit && saveBar}
     </div>

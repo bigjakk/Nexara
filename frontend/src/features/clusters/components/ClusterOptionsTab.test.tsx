@@ -74,6 +74,12 @@ describe("ClusterOptionsTab save", () => {
           "allow-subdomains=0,id=pve.example.com,origin=https://pve.example.com:8006,rp=pve.example.com",
       },
     ],
+    [
+      "a new API token policy",
+      {},
+      ["Maximum lifetime", "30"],
+      { "token-policy": "require-expiry=1,max-lifetime=2592000" },
+    ],
   ])(
     "a save sends only what it edits: %s",
     async (_name, opts, [label, value], body) => {

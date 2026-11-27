@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { networkSuggestions, signInBreakage } from "./dc-options";
+import {
+  networkSuggestions,
+  signInBreakage,
+  tokenPolicyFieldsOf,
+  tokenPolicyValue,
+  withTokenPolicyField,
+} from "./dc-options";
 
 describe("networkSuggestions", () => {
   // One per network, IPv6 as well (Proxmox's selector offers cidr6 too).
@@ -20,6 +26,55 @@ describe("networkSuggestions", () => {
     ["an address that is not one", [{ cidr6: "2001:db8::1::2/64" }], []],
   ])("%s", (_name, interfaces, want) => {
     expect(networkSuggestions([{ interfaces }])).toEqual(want);
+  });
+});
+
+describe("tokenPolicyValue", () => {
+  const none = tokenPolicyFieldsOf(undefined);
+  // Nexara's read gives each value as text. The order is Proxmox's editor's.
+  it.each([
+    [
+      "a 30-day maximum implies an expiry",
+      undefined,
+      { ...none, "max-lifetime": "30" },
+      "require-expiry=1,max-lifetime=2592000",
+    ],
+    [
+      "an untouched maximum is kept to the second",
+      { "max-lifetime": "86401" },
+      withTokenPolicyField(
+        tokenPolicyFieldsOf({ "max-lifetime": "86401" }),
+        "require-privilege-separation",
+        true,
+      ),
+      "require-expiry=1,require-privilege-separation=1,max-lifetime=86401",
+    ],
+    [
+      "everything cleared deletes the policy",
+      { "require-expiry": "1", "max-lifetime": "86400" },
+      none,
+      "",
+    ],
+    [
+      "Allow Extension goes once Disallow is cleared",
+      {
+        "disallow-expiry-extension": "1",
+        "allow-extension-on-regenerate": "1",
+        "require-privilege-separation": "1",
+      },
+      withTokenPolicyField(
+        tokenPolicyFieldsOf({
+          "disallow-expiry-extension": "1",
+          "allow-extension-on-regenerate": "1",
+          "require-privilege-separation": "1",
+        }),
+        "disallow-expiry-extension",
+        false,
+      ),
+      "require-privilege-separation=1",
+    ],
+  ])("%s", (_name, stored, fields, want) => {
+    expect(tokenPolicyValue(fields, stored)).toEqual({ ok: true, value: want });
   });
 });
 

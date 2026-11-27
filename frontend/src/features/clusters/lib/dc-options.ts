@@ -1,9 +1,11 @@
 // Datacenter Options → General, in the shapes Proxmox reads and writes
 // (pve-cluster DataCenterConfig.pm; pve-manager www/manager6/dc/OptionView.js).
 
+import type { TokenPolicy } from "@/features/access/lib/token-policy";
+import type { Checked } from "@/lib/field-checks";
 import { isPVEAtLeast, isPVEVersionKnown } from "@/lib/pve-version";
 import type { DatacenterPropertyObject } from "../api/cluster-options-queries";
-import { replaceOwnedKeys } from "./prop-string";
+import { replaceOwnedKeys, serializePropString } from "./prop-string";
 
 /** An option's value as text: a property object (as Nexara reads one) as "key=value,…". */
 export function optionText(v: unknown): string {
@@ -304,4 +306,113 @@ export function webAuthnIncomplete(fields: WebAuthnFields): boolean {
     WEBAUTHN_KEYS.some((key) => fields[key].trim() !== "") &&
     (fields.rp.trim() === "" || fields.id.trim() === "")
   );
+}
+
+/**
+ * The API token policy as its editor holds it (OptionView.js): TokenPolicy's
+ * keys, each flag as a checkbox, and the maximum lifetime in days as typed, ""
+ * for no limit. require-expiry is the explicit choice; a maximum lifetime
+ * shows it checked and locks it (tokenPolicyRequiresExpiry).
+ */
+export type TokenPolicyFields = {
+  [K in keyof TokenPolicy]: K extends "max-lifetime" ? string : boolean;
+};
+
+const DAY = 86_400;
+
+/** The stored policy as its editor opens it: the maximum lifetime in days, rounded up to hundredths. */
+export function tokenPolicyFieldsOf(
+  stored: DatacenterPropertyObject | undefined,
+): TokenPolicyFields {
+  const flag = (key: Exclude<keyof TokenPolicy, "max-lifetime">) =>
+    stored?.[key] === "1";
+  const seconds = Number(stored?.["max-lifetime"] ?? Number.NaN);
+  return {
+    "require-expiry": flag("require-expiry"),
+    "max-lifetime": Number.isFinite(seconds)
+      ? String(Math.ceil((seconds / DAY) * 100) / 100)
+      : "",
+    "default-to-max-lifetime": flag("default-to-max-lifetime"),
+    "disallow-expiry-extension": flag("disallow-expiry-extension"),
+    "allow-extension-on-regenerate": flag("allow-extension-on-regenerate"),
+    "require-privilege-separation": flag("require-privilege-separation"),
+  };
+}
+
+/** Whether Require Expiration Date shows checked: a maximum lifetime implies it. */
+export function tokenPolicyRequiresExpiry(fields: TokenPolicyFields): boolean {
+  return fields["require-expiry"] || fields["max-lifetime"].trim() !== "";
+}
+
+/**
+ * A field changed, with the editor's dependent rules: no maximum lifetime
+ * clears Default to Max. Lifetime, and Disallow Extending Expiration cleared
+ * clears Allow Extension on Regeneration.
+ */
+export function withTokenPolicyField<K extends keyof TokenPolicyFields>(
+  fields: TokenPolicyFields,
+  key: K,
+  value: TokenPolicyFields[K],
+): TokenPolicyFields {
+  const next = { ...fields, [key]: value };
+  if (next["max-lifetime"].trim() === "") {
+    next["default-to-max-lifetime"] = false;
+  }
+  if (!next["disallow-expiry-extension"]) {
+    next["allow-extension-on-regenerate"] = false;
+  }
+  return next;
+}
+
+/**
+ * The token-policy value of the fields, as Proxmox's editor writes it: "" (to
+ * delete) when nothing is set; an untouched maximum lifetime as stored, a
+ * changed one as round(days * 86400). A key the editor does not have is kept.
+ */
+export function tokenPolicyValue(
+  fields: TokenPolicyFields,
+  stored: DatacenterPropertyObject | undefined,
+): Checked<string> {
+  const days = fields["max-lifetime"].trim();
+  const policy: Record<string, string> = {};
+  if (tokenPolicyRequiresExpiry(fields)) policy["require-expiry"] = "1";
+  // Proxmox's editor disables, and so does not send, these two without the
+  // setting each depends on.
+  if (days !== "" && fields["default-to-max-lifetime"]) {
+    policy["default-to-max-lifetime"] = "1";
+  }
+  if (fields["disallow-expiry-extension"]) {
+    policy["disallow-expiry-extension"] = "1";
+    if (fields["allow-extension-on-regenerate"]) {
+      policy["allow-extension-on-regenerate"] = "1";
+    }
+  }
+  if (fields["require-privilege-separation"]) {
+    policy["require-privilege-separation"] = "1";
+  }
+  const storedSeconds = stored?.["max-lifetime"];
+  if (
+    storedSeconds !== undefined &&
+    days === tokenPolicyFieldsOf(stored)["max-lifetime"]
+  ) {
+    policy["max-lifetime"] = storedSeconds;
+  } else if (days !== "") {
+    const n = Number(days);
+    if (!Number.isFinite(n) || n < 0.01) {
+      return {
+        ok: false,
+        error: "Enter the maximum lifetime in days, 0.01 or more.",
+      };
+    }
+    policy["max-lifetime"] = String(Math.round(n * DAY));
+  }
+  for (const [key, value] of Object.entries(stored ?? {})) {
+    if (!(key in fields)) policy[key] = value;
+  }
+  return { ok: true, value: serializePropString(policy) };
+}
+
+/** Whether two sets of an editor's fields are the same, key by key. */
+export function fieldsEqual<T extends object>(a: T, b: T): boolean {
+  return (Object.keys(a) as (keyof T)[]).every((key) => a[key] === b[key]);
 }
