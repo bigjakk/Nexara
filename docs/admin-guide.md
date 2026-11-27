@@ -994,6 +994,12 @@ that type's fields, its **Content types**, optionally the **Nodes** it is on, an
 **Enable** it. The types are Directory, BTRFS, NFS, CIFS/SMB, GlusterFS, LVM, LVM-Thin,
 ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
 
+Each type offers the content types Proxmox lets it hold, and preselects what Proxmox's own editor does:
+**Disk images** for Directory, NFS, CIFS/SMB and RBD; disk images and **Container volumes** for BTRFS, LVM,
+LVM-Thin and ZFS; **Backups** for CephFS (which holds no guest volumes) and Proxmox Backup Server.
+**Import** (OVA and disk images for the import wizard) is offered on Directory, BTRFS, NFS, CIFS/SMB and
+CephFS from Proxmox VE 8.3, with a warning when some node is older.
+
 - **Directory and LVM** have a **Shared** box, for a file system or LUN already shared between
   nodes; picking an LVM base volume ticks it. **Preallocation** is offered on Directory, BTRFS, NFS
   and CIFS, and **Allow Snapshots as Volume-Chain** on Directory, NFS, CIFS and LVM: on the first

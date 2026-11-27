@@ -347,7 +347,7 @@ describe("AddStorageDialog — Ceph keyring", () => {
       params: {
         monhost: "192.0.2.11,192.0.2.12",
         keyring: "[client.admin]\n\tkey = CANARY-keyring-contents\n",
-        content: "images,rootdir",
+        content: "images",
       },
     });
   });
@@ -377,7 +377,7 @@ describe("AddStorageDialog — Ceph keyring", () => {
       params: {
         monhost: "192.0.2.11",
         keyring: "CANARY-cephfs-secret",
-        content: "images,rootdir,iso,vztmpl,backup,snippets",
+        content: "backup",
         "prune-backups": "keep-all=1",
       },
     });
@@ -400,7 +400,7 @@ describe("AddStorageDialog — Ceph keyring", () => {
     expect(sentBody()).toEqual({
       storage: "store01",
       type: "rbd",
-      params: { monhost: "", content: "images,rootdir" },
+      params: { monhost: "", content: "images" },
     });
   });
 });
@@ -541,6 +541,20 @@ it("leaves out a select left on Default", async () => {
   expect(JSON.stringify(sentBody())).not.toMatch(/preallocation|_empty/);
 });
 
+// Proxmox's Directory editor preselects Disk image alone (DirEdit.js); the
+// other types' defaults are in storage-edit.test.ts.
+describe("AddStorageDialog — content", () => {
+  it("preselects Disk images for a Directory store", async () => {
+    await openAdd("Directory");
+    fill(screen.getByLabelText(/^Directory path/), "/srv/store01");
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    expect(sentBody()).toMatchObject({ params: { content: "images" } });
+  });
+});
+
 describe("AddStorageDialog — Shared", () => {
   it("sends shared=1 for a Directory store when ticked, and no volume chain when not", async () => {
     await openAdd("Directory");
@@ -560,6 +574,7 @@ describe("AddStorageDialog — Backup Retention", () => {
   it("starts on Keep all and sends keep-all=1, and masks the tab without backup content", async () => {
     await openAdd("Directory");
     fill(screen.getByLabelText(/^Directory path/), "/srv/store01");
+    await user.click(screen.getByText("Backups"));
     await user.click(screen.getByRole("tab", { name: "Backup Retention" }));
     expect(
       screen.getByRole("checkbox", { name: "Keep all backups" }),
@@ -623,7 +638,7 @@ describe("AddStorageDialog — this cluster's Ceph", () => {
     expect(sentBody()).toEqual({
       storage: "store01",
       type: "rbd",
-      params: { pool: "store02", content: "images,rootdir" },
+      params: { pool: "store02", content: "images" },
     });
   });
 
@@ -662,7 +677,7 @@ describe("AddStorageDialog — this cluster's Ceph", () => {
         ...(typed === undefined ? {} : { pool: typed }),
         monhost: "192.0.2.11",
         keyring: "[client.admin]\n\tkey = x\n",
-        content: "images,rootdir",
+        content: "images",
       },
     });
   });

@@ -106,7 +106,35 @@ export type StorageType =
 
 /** Content types that can be stored */
 export type StorageContentType =
-  "images" | "rootdir" | "iso" | "vztmpl" | "backup" | "snippets" | "vm-vol";
+  | "images"
+  | "rootdir"
+  | "iso"
+  | "vztmpl"
+  | "backup"
+  | "snippets"
+  | "import"
+  | "vm-vol";
+
+/** The content types the storage dialogs offer, in their order. */
+export const STORAGE_CONTENT_OPTIONS: {
+  value: StorageContentType;
+  label: string;
+}[] = [
+  { value: "images", label: "Disk images" },
+  { value: "rootdir", label: "Container volumes" },
+  { value: "iso", label: "ISO images" },
+  { value: "vztmpl", label: "CT templates" },
+  { value: "backup", label: "Backups" },
+  { value: "snippets", label: "Snippets" },
+  { value: "import", label: "Import" },
+];
+
+/** The release a content type first came with, for one that is newer than the dialogs' oldest. */
+export const STORAGE_CONTENT_SINCE: Partial<
+  Record<StorageContentType, string>
+> = {
+  import: PVE_FEATURES.STORAGE_CONTENT_IMPORT,
+};
 
 /** Create storage request body */
 export interface CreateStorageRequest {
@@ -255,12 +283,17 @@ export interface ISCSITarget {
   portal: string;
 }
 
-/** Which content types each storage type supports */
+/**
+ * Which content types each storage type supports: each plugin's plugindata
+ * (pve-storage src/PVE/Storage/*Plugin.pm), as Proxmox's editors offer them.
+ * CephFS holds no guest volumes; a type a plugin does not list is dropped by
+ * Proxmox with a warning (Plugin.pm decode_value).
+ */
 export const STORAGE_TYPE_CONTENT: Record<StorageType, StorageContentType[]> = {
-  dir: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets"],
-  btrfs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets"],
-  nfs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets"],
-  cifs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets"],
+  dir: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets", "import"],
+  btrfs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets", "import"],
+  nfs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets", "import"],
+  cifs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets", "import"],
   glusterfs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets"],
   lvm: ["images", "rootdir"],
   lvmthin: ["images", "rootdir"],
@@ -268,7 +301,32 @@ export const STORAGE_TYPE_CONTENT: Record<StorageType, StorageContentType[]> = {
   iscsi: ["images"],
   iscsidirect: ["images"],
   rbd: ["images", "rootdir"],
-  cephfs: ["images", "rootdir", "iso", "vztmpl", "backup", "snippets"],
+  cephfs: ["iso", "vztmpl", "backup", "snippets", "import"],
+  pbs: ["backup"],
+};
+
+/**
+ * What Add storage preselects for each type, as Proxmox's editors do
+ * (www/manager6/storage/*Edit.js): disk images for a directory, NFS, CIFS or
+ * RBD store, guest volumes for BTRFS, LVM, LVM-thin and ZFS, backups for
+ * CephFS and PBS.
+ */
+export const STORAGE_TYPE_DEFAULT_CONTENT: Record<
+  StorageType,
+  StorageContentType[]
+> = {
+  dir: ["images"],
+  btrfs: ["images", "rootdir"],
+  nfs: ["images"],
+  cifs: ["images"],
+  glusterfs: ["images"],
+  lvm: ["images", "rootdir"],
+  lvmthin: ["images", "rootdir"],
+  zfspool: ["images", "rootdir"],
+  iscsi: ["images"],
+  iscsidirect: ["images"],
+  rbd: ["images"],
+  cephfs: ["backup"],
   pbs: ["backup"],
 };
 

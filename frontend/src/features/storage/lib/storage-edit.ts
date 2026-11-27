@@ -4,7 +4,13 @@ import {
   isPVEVersionKnown,
   nodePVEVersion,
 } from "@/lib/pve-version";
-import type { StorageFieldDef } from "../types/storage";
+import {
+  STORAGE_CONTENT_SINCE,
+  STORAGE_TYPE_CONTENT,
+  type StorageContentType,
+  type StorageFieldDef,
+  type StorageType,
+} from "../types/storage";
 
 /** What an Edit sends for the type's own fields. */
 export interface StorageEditRequest {
@@ -94,5 +100,31 @@ export function offeredFields(
   return fields.filter(
     (f) =>
       nodeSupport(nodes, f.since) !== "none" || (stored[f.key] ?? "") !== "",
+  );
+}
+
+/**
+ * The content types a dialog offers for a storage type: one no node is known
+ * to take is left out, unless the storage already holds it.
+ */
+export function offeredContent(
+  type: StorageType,
+  nodes: readonly { pve_version: string }[] | undefined,
+  stored: ReadonlySet<StorageContentType>,
+): StorageContentType[] {
+  return STORAGE_TYPE_CONTENT[type].filter(
+    (ct) =>
+      nodeSupport(nodes, STORAGE_CONTENT_SINCE[ct]) !== "none" ||
+      stored.has(ct),
+  );
+}
+
+/** The offered content types some node is known to drop, for the dialog's warning. */
+export function contentSomeNodesDrop(
+  offered: readonly StorageContentType[],
+  nodes: readonly { pve_version: string }[] | undefined,
+): StorageContentType[] {
+  return offered.filter(
+    (ct) => nodeSupport(nodes, STORAGE_CONTENT_SINCE[ct]) === "some",
   );
 }

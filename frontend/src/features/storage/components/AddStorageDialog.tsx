@@ -32,6 +32,8 @@ import {
 import {
   checkboxChecked,
   checkboxValue,
+  contentSomeNodesDrop,
+  offeredContent,
   offeredFields,
 } from "../lib/storage-edit";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
@@ -42,9 +44,11 @@ import { usePermissions } from "@/hooks/usePermissions";
 import type { StorageType, StorageContentType } from "../types/storage";
 import {
   CEPH_SECRET_FIELD,
+  STORAGE_CONTENT_OPTIONS,
+  STORAGE_CONTENT_SINCE,
+  STORAGE_TYPE_DEFAULT_CONTENT,
   STORAGE_TYPE_LABELS,
   STORAGE_TYPE_FIELDS,
-  STORAGE_TYPE_CONTENT,
 } from "../types/storage";
 import {
   initialPBSEncryption,
@@ -94,15 +98,6 @@ const ALL_STORAGE_TYPES = Object.keys(STORAGE_TYPE_LABELS) as StorageType[];
 function storageID(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "");
 }
-
-const ALL_CONTENT_TYPES: { value: StorageContentType; label: string }[] = [
-  { value: "images", label: "Disk images" },
-  { value: "rootdir", label: "Container volumes" },
-  { value: "iso", label: "ISO images" },
-  { value: "vztmpl", label: "CT templates" },
-  { value: "backup", label: "Backups" },
-  { value: "snippets", label: "Snippets" },
-];
 
 export function AddStorageDialog({
   clusterId,
@@ -162,7 +157,11 @@ export function AddStorageDialog({
     () => offeredFields(STORAGE_TYPE_FIELDS[storageType], clusterNodes, {}),
     [storageType, clusterNodes],
   );
-  const availableContent = STORAGE_TYPE_CONTENT[storageType];
+  const availableContent = useMemo(
+    () => offeredContent(storageType, clusterNodes, new Set()),
+    [storageType, clusterNodes],
+  );
+  const droppedBySome = contentSomeNodesDrop(availableContent, clusterNodes);
   const isPBS = storageType === "pbs";
   // As Proxmox: the tab is for types that can hold backups, and masked while
   // the content has none.
@@ -246,8 +245,8 @@ export function AddStorageDialog({
     setStorageType(newType);
     setParams({});
     pickedKeys.current.clear();
-    // Pre-select all available content types for new storage
-    setSelectedContent(new Set(STORAGE_TYPE_CONTENT[newType]));
+    // What Proxmox's editor for the type preselects.
+    setSelectedContent(new Set(STORAGE_TYPE_DEFAULT_CONTENT[newType]));
     setUseLuns(true);
     setEncryption(initialPBSEncryption(false));
     setCephSecret("");
@@ -412,7 +411,7 @@ export function AddStorageDialog({
         if (v) {
           resetForm();
           setStorageType("dir");
-          setSelectedContent(new Set(STORAGE_TYPE_CONTENT["dir"]));
+          setSelectedContent(new Set(STORAGE_TYPE_DEFAULT_CONTENT["dir"]));
         } else {
           forgetSecrets();
         }
@@ -720,7 +719,7 @@ export function AddStorageDialog({
               <div className="space-y-1.5">
                 <Label>Content types</Label>
                 <div className="flex flex-wrap gap-2">
-                  {ALL_CONTENT_TYPES.filter((ct) =>
+                  {STORAGE_CONTENT_OPTIONS.filter((ct) =>
                     availableContent.includes(ct.value),
                   ).map((ct) => (
                     <Badge
@@ -737,6 +736,16 @@ export function AddStorageDialog({
                     </Badge>
                   ))}
                 </div>
+                {droppedBySome.map((ct) => (
+                  <p
+                    key={ct}
+                    className="text-xs text-amber-600 dark:text-amber-500"
+                  >
+                    Nodes older than {STORAGE_CONTENT_SINCE[ct]} drop{" "}
+                    {STORAGE_CONTENT_OPTIONS.find((o) => o.value === ct)?.label}
+                    .
+                  </p>
+                ))}
               </div>
             )}
 

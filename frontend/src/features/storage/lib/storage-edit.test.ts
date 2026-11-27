@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { STORAGE_TYPE_FIELDS } from "../types/storage";
-import type { StorageType } from "../types/storage";
+import {
+  STORAGE_TYPE_DEFAULT_CONTENT,
+  STORAGE_TYPE_FIELDS,
+} from "../types/storage";
+import type { StorageContentType, StorageType } from "../types/storage";
 import {
   checkboxValue,
   nodeSupport,
+  offeredContent,
   offeredFields,
   storageEditRequest,
 } from "./storage-edit";
@@ -137,5 +141,30 @@ describe("version rule", () => {
       );
     expect(has({})).toBe(false);
     expect(has({ "managed-multipath": "1" })).toBe(true);
+  });
+});
+
+// Each plugin's content (pve-storage *Plugin.pm plugindata) and what Proxmox's
+// editor preselects (www/manager6/storage/*Edit.js); import needs 8.3.
+describe("offered content", () => {
+  const nodes = (...v: string[]) => v.map((pve_version) => ({ pve_version }));
+  it.each<[StorageType, StorageContentType[], StorageContentType[]]>([
+    [
+      "dir",
+      ["images", "rootdir", "iso", "vztmpl", "backup", "snippets", "import"],
+      ["images"],
+    ],
+    ["cephfs", ["iso", "vztmpl", "backup", "snippets", "import"], ["backup"]],
+    ["rbd", ["images", "rootdir"], ["images"]],
+    ["lvm", ["images", "rootdir"], ["images", "rootdir"]],
+  ])("%s", (type, offered, preselected) => {
+    expect(offeredContent(type, nodes("9.3.1"), new Set())).toEqual(offered);
+    expect(STORAGE_TYPE_DEFAULT_CONTENT[type]).toEqual(preselected);
+  });
+
+  it("leaves Import out where every node is older, unless the store has it", () => {
+    const old = nodes("pve-manager/8.2.7/abcdef01");
+    expect(offeredContent("nfs", old, new Set())).not.toContain("import");
+    expect(offeredContent("nfs", old, new Set(["import"]))).toContain("import");
   });
 });

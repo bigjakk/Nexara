@@ -26,6 +26,8 @@ import { ApiClientError } from "@/lib/api-client";
 import {
   checkboxChecked,
   checkboxValue,
+  contentSomeNodesDrop,
+  offeredContent,
   offeredFields,
   storageEditRequest,
 } from "../lib/storage-edit";
@@ -46,8 +48,9 @@ import type {
 import {
   CEPH_SECRET_FIELD,
   isFormStorageType,
+  STORAGE_CONTENT_OPTIONS,
+  STORAGE_CONTENT_SINCE,
   STORAGE_TYPE_FIELDS,
-  STORAGE_TYPE_CONTENT,
 } from "../types/storage";
 import { storageTypeLabel } from "../lib/store-rows";
 import {
@@ -79,15 +82,6 @@ interface EditStorageDialogProps {
    */
   readOnly: boolean;
 }
-
-const ALL_CONTENT_TYPES: { value: StorageContentType; label: string }[] = [
-  { value: "images", label: "Disk images" },
-  { value: "rootdir", label: "Container volumes" },
-  { value: "iso", label: "ISO images" },
-  { value: "vztmpl", label: "CT templates" },
-  { value: "backup", label: "Backups" },
-  { value: "snippets", label: "Snippets" },
-];
 
 function getConfigValue(cfg: StorageConfigResponse, key: string): string {
   const record = cfg as unknown as Record<string, unknown>;
@@ -237,7 +231,20 @@ export function EditStorageDialog({
     () => offeredFields(typeFields, clusterNodes, initialParams),
     [typeFields, clusterNodes, initialParams],
   );
-  const availableContent = known ? STORAGE_TYPE_CONTENT[sType] : [];
+  // A type the store holds stays offered even if no node is known to take it,
+  // and one Nexara does not list (a volume type) is kept as it is on save.
+  const availableContent = useMemo(
+    () =>
+      known
+        ? offeredContent(
+            sType,
+            clusterNodes,
+            new Set((opened?.content ?? "").split(",") as StorageContentType[]),
+          )
+        : [],
+    [known, sType, clusterNodes, opened],
+  );
+  const droppedBySome = contentSomeNodesDrop(availableContent, clusterNodes);
   const typeLabel = storageTypeLabel(storageType);
   const isPBS = sType === "pbs";
   // As Proxmox: the tab is for types that can hold backups, and masked while
@@ -726,7 +733,7 @@ export function EditStorageDialog({
                   <div className="space-y-1.5">
                     <Label>Content types</Label>
                     <div className="flex flex-wrap gap-2">
-                      {ALL_CONTENT_TYPES.filter((ct) =>
+                      {STORAGE_CONTENT_OPTIONS.filter((ct) =>
                         availableContent.includes(ct.value),
                       ).map((ct) => (
                         <Badge
@@ -751,6 +758,19 @@ export function EditStorageDialog({
                         </Badge>
                       ))}
                     </div>
+                    {droppedBySome.map((ct) => (
+                      <p
+                        key={ct}
+                        className="text-xs text-amber-600 dark:text-amber-500"
+                      >
+                        Nodes older than {STORAGE_CONTENT_SINCE[ct]} drop{" "}
+                        {
+                          STORAGE_CONTENT_OPTIONS.find((o) => o.value === ct)
+                            ?.label
+                        }
+                        .
+                      </p>
+                    ))}
                   </div>
                 )}
 
