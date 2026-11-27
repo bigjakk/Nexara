@@ -87,6 +87,7 @@ vi.mock("../api/vm-queries", () => ({
   useClusterVMIDs: () => ({
     data: new Set<number>(),
   }),
+  useGuestFeature: () => ({ data: undefined }),
   useSuggestedVMID: () => undefined,
   useSetResourceConfig: () => ({
     mutate: vi.fn(),
