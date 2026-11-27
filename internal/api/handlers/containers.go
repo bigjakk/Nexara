@@ -875,20 +875,27 @@ func (h *ContainerHandler) ResizeDisk(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	if err := pxClient.ResizeCTDisk(c.Context(), node.Name, int(ct.Vmid), proxmox.DiskResizeParams{
-		Disk: p.String("disk"),
-		Size: p.String("size"),
-	}); err != nil {
-		return mapProxmoxError(err)
+	resize := proxmox.DiskResizeParams{Disk: p.String("disk"), Size: p.String("size"), Digest: p.String("digest")}
+	upid, err := pxClient.ResizeCTDisk(c.Context(), node.Name, int(ct.Vmid), resize)
+	if err != nil {
+		// pve-container checks the digest before it starts the task (assert_if_modified).
+		return mapProxmoxDieError(fiber.StatusConflict, ctConfigStaleMessage, staleDigestPhrases, err)
 	}
 
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "container", ct.ID.String(), "disk_resize", nil)
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    cluster.ID,
+		Node:         node.Name,
+		ResourceType: "container",
+		ResourceID:   ct.ID.String(),
+		ResourceName: ct.Name,
+		Action:       "disk_resize",
+		UPID:         upid,
+		Description:  guestActionDesc("disk_resize", ct),
+		Extra:        map[string]any{"vmid": ct.Vmid, "disk": resize.Disk, "size": resize.Size},
+	})
 	h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindVMStateChange, "container", ct.ID.String(), "disk_resize")
 
-	return c.JSON(vmActionResponse{
-		UPID:   "",
-		Status: "ok",
-	})
+	return c.JSON(resizeAnswer(upid))
 }
 
 // MoveVolume handles POST /api/v1/clusters/:cluster_id/containers/:ct_id/volumes/move.

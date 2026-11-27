@@ -114,6 +114,7 @@ import {
   SaveBar,
 } from "./hardware/HardwareRows";
 import { RowsReadOnlyContext } from "./hardware/read-only";
+import { TaskProgressBanner } from "./TaskProgressBanner";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   clearSaveBarClass,
@@ -384,22 +385,45 @@ function MoveVolumeDialog({
 // ---------------------------------------------------------------------------
 
 /**
- * A volume's resize: the size typed and the request, held by the volume's row
- * so both outlive its fields being shut. Unlike the tab's other edits it is
- * not staged for Save: Resize sends it at once.
+ * A volume's resize: the size typed, the request and the task Proxmox runs it
+ * as, held by the volume's row so all outlive its fields being shut. Unlike the
+ * tab's other edits it is not staged for Save: Resize sends it at once.
  */
 function useVolumeResize(clusterId: string, ctId: string, disk: string) {
   const { t } = useTranslation("vms");
+  const queryClient = useQueryClient();
   const [resizeSize, setResizeSize] = useState("");
+  // The resize task while it runs, and after it failed, for Proxmox's error.
+  const [upid, setUpid] = useState<string | null>(null);
+  const [resized, setResized] = useState(false);
   const resizeMutation = useResizeContainerDisk();
   const settle = useSaveOutcome();
   return {
     size: resizeSize,
     setSize: setResizeSize,
     isPending: resizeMutation.isPending,
-    isSuccess: resizeMutation.isSuccess,
+    resized,
     error: resizeMutation.isError ? resizeMutation.error.message : null,
+    task:
+      upid === null
+        ? null
+        : {
+            clusterId,
+            upid,
+            // The config holds the new size once the task has ended.
+            onEnd: (ok: boolean) => {
+              void queryClient.invalidateQueries({
+                queryKey: containerConfigKey(clusterId, ctId),
+              });
+              if (ok) {
+                setUpid(null);
+                setResized(true);
+              }
+            },
+          },
     send: () => {
+      setUpid(null);
+      setResized(false);
       settle(
         resizeMutation.mutateAsync({
           clusterId,
@@ -409,8 +433,10 @@ function useVolumeResize(clusterId: string, ctId: string, disk: string) {
         }),
         {
           action: t("containerResourcesPanel.resizingDisk", { disk }),
-          onSuccess: () => {
+          onSuccess: (data) => {
             setResizeSize("");
+            if (data.upid) setUpid(data.upid);
+            else setResized(true);
           },
           onError: () => undefined, // shown below from the mutation's state
         },
@@ -429,7 +455,11 @@ function useCanMoveVolume(): boolean {
   return usePermissions().hasPermission("execute", "container");
 }
 
-/** How the last resize went, on the row itself: it shows with the fields shut. */
+/**
+ * How the last resize went, on the row itself: it shows with the fields shut.
+ * Its task's banner, on a line of its own under the row, says it runs and, if
+ * it fails, Proxmox's error; "Resized" once it ended well.
+ */
 function ResizeResult({ resize }: { resize: VolumeResize }) {
   const { t } = useTranslation("vms");
   if (resize.error !== null) {
@@ -437,7 +467,18 @@ function ResizeResult({ resize }: { resize: VolumeResize }) {
       <span className="text-[12.5px] text-destructive">{resize.error}</span>
     );
   }
-  if (resize.isSuccess) {
+  if (resize.task !== null) {
+    return (
+      <div className="order-last basis-full">
+        <TaskProgressBanner
+          clusterId={resize.task.clusterId}
+          upid={resize.task.upid}
+          onComplete={resize.task.onEnd}
+        />
+      </div>
+    );
+  }
+  if (resize.resized) {
     return (
       <span className="text-[12.5px] text-muted-foreground">
         {t("containerResourcesPanel.resized")}

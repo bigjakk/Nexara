@@ -1301,7 +1301,7 @@ permission, and nothing is asked of Proxmox.
 | PUT | `/clusters/:id/vms/:vm_id/config` | Update VM configuration (a drive value carrying `import-from`, or naming a volume the guest does not have, answers `400`, as above). A `digest` the configuration no longer has answers `409` and writes nothing |
 | GET | `/clusters/:id/vms/:vm_id/agent` | Get QEMU guest agent info |
 | GET | `/clusters/:id/vms/:vm_id/block-jobs` | Get a running VM's QEMU block jobs |
-| POST | `/clusters/:id/vms/:vm_id/disks/resize` | Resize a disk |
+| POST | `/clusters/:id/vms/:vm_id/disks/resize` | Resize a disk. Answers the resize task's `upid` (`status` `dispatched`), filed as a task with an audit row naming `disk` and `size`; a Proxmox VE 7 node resizes before it answers, with no task (`status` `completed`). Optional `digest` (the config read's): Proxmox checks it in the task, which then fails with "checksum mismatch" |
 | POST | `/clusters/:id/vms/:vm_id/disks/move` | Move a disk to another storage |
 | POST | `/clusters/:id/vms/:vm_id/disks/attach` | Allocate and attach a disk. Omit `index` to take the lowest free slot on the bus; an occupied slot, or one the VM boots from, is refused. `size` takes `500`, `"500"`, `"500G"`, `"512M"` or `"1T"` and may not exceed the target pool's total capacity |
 | POST | `/clusters/:id/vms/:vm_id/disks/detach` | Detach a disk by its config key. A drive key (`ide0`–`ide3`, `sata0`–`sata5`, `scsi0`–`scsi30`, `virtio0`–`virtio15`, `efidisk0`, `tpmstate0`) parks a volume the VM owns as `unusedN`, except a cloud-init drive, which is deleted; `unused0`–`unused255` and `vmstate` delete the volume from storage if this VM owns it. Any other config key is refused |
@@ -1342,7 +1342,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | POST | `/clusters/:id/containers/:ct_id/snapshots/:name/rollback` | Rollback to snapshot. Optional `start` starts the container afterwards |
 | GET | `/clusters/:id/containers/:ct_id/config` | Get container configuration. Without `manage:container` its env (`env` and the raw `lxc.environment` lines) reads `**********`, and the `digest`, which a guess at the env could be tested against, is left out |
 | PUT | `/clusters/:id/containers/:ct_id/config` | Update container config. A `digest` the configuration no longer has answers `409` and writes nothing |
-| POST | `/clusters/:id/containers/:ct_id/disks/resize` | Resize a container disk |
+| POST | `/clusters/:id/containers/:ct_id/disks/resize` | Resize a container disk. Answers the resize task's `upid`, filed as for a VM. Optional `digest` (the config read's): one the configuration no longer has answers `409` and nothing is resized |
 | POST | `/clusters/:id/containers/:ct_id/volumes/move` | Move a volume |
 | GET | `/clusters/:id/containers/:ct_id/interfaces` | The live addresses of a running container's interfaces, DHCP and SLAAC ones included, as Proxmox reads them inside it: `name`, `hardware-address` and `ip-addresses` (`ip-address`, `ip-address-type` `ipv4` or `ipv6`, `prefix`), as for a VM's guest agent. An empty list for a stopped container. Proxmox VE 8.1 or later: an older node has no such route, and this answers `502` with Proxmox's message. Before pve-container 5.2.0 (Proxmox VE 8.1 and early 8.2) Proxmox answers it on the node Nexara connects to, so a container on another node lists none |
 

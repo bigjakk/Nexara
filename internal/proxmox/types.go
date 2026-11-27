@@ -1197,10 +1197,12 @@ type ResourcePool struct {
 	Comment string `json:"comment,omitempty"`
 }
 
-// DiskResizeParams holds parameters for a VM disk resize operation.
+// DiskResizeParams holds parameters for a VM or container disk resize.
 type DiskResizeParams struct {
 	Disk string `json:"disk"`
 	Size string `json:"size"`
+	// Digest, when set, is the guest config's digest the resize is pinned to.
+	Digest string `json:"digest,omitempty"`
 }
 
 // DiskMoveParams holds parameters for a VM disk move operation.

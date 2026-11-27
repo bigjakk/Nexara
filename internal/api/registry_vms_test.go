@@ -1782,6 +1782,75 @@ func TestSnapshotDeleteAndRollbackOptions(t *testing.T) {
 	}
 }
 
+// A disk resize is the resize task Proxmox runs: its UPID answered and filed as a task
+// row, the digest sent. A qemu-server before 8.0.2 resized with no task: the audit row
+// alone. pve-container refuses a stale digest before the task (assert_if_modified,
+// LXC.pm resize_vm), which answers 409 and files nothing.
+func TestDiskResizeIsATrackedTask(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-01:00001234:0001ABCD:65000000:resize:101:user@pam!test:"
+	const stale = `{"data":null,"message":"detected modified configuration - file changed by other user? Try again.\n"}`
+	for _, tt := range []struct {
+		name, kind, disk, answer, wantBody string
+		status, wantStatus, wantTasks      int
+	}{
+		{"VM", "qemu", "scsi0", `{"data":"` + upid + `"}`, `{"upid":"` + upid + `","status":"dispatched"}`, 0,
+			http.StatusOK, 1},
+		{"container", "lxc", "rootfs", `{"data":"` + upid + `"}`, `{"upid":"` + upid + `","status":"dispatched"}`, 0,
+			http.StatusOK, 1},
+		{"VM resized with no task", "qemu", "scsi0", `{"data":null}`, `{"upid":"","status":"completed"}`, 0,
+			http.StatusOK, 0},
+		{"container with a stale digest", "lxc", "rootfs", stale, "", http.StatusInternalServerError,
+			http.StatusConflict, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{"PUT /nodes/pve-01/" + tt.kind + "/101/resize": tt.answer},
+				status: tt.status}
+			path, grant, lookup := clusterScope+"/vms/:vm_id/disks/resize", "manage:vm", "GetVM"
+			bind := func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewVMHandler(q, backupRunEncKey, nil).ResizeDisk
+			}
+			if tt.kind == "lxc" {
+				path, grant, lookup = containerScope+"/:ct_id/disks/resize", "manage:container", "GetContainer"
+				bind = func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewContainerHandler(q, backupRunEncKey, nil).ResizeDisk
+				}
+			}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(grant), fiber.MethodPost, path, bind)
+			cluster, node := uuid.MustParse(testClusterID), uuid.New()
+			dbtx.lookups = map[string]any{
+				lookup:       db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101, Type: tt.kind},
+				"GetNode":    db.Node{ID: node, ClusterID: cluster, Name: "pve-01"},
+				"GetCluster": db.Cluster{ID: cluster},
+			}
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", testVMID, ":ct_id", testVMID).Replace(path)
+			status, body := sendAs(t, app, http.MethodPost, target,
+				`{"disk":"`+tt.disk+`","size":"+1G","digest":"0123abcd"}`)
+			sent := stub.sent()
+			tasks, audits := dbtx.decodedTasks(t), dbtx.decodedAudits(t)
+			if status != tt.wantStatus || !slices.Equal(sent, []string{"digest=0123abcd&disk=" + tt.disk + "&size=%2B1G"}) {
+				t.Fatalf("answered %d %s after sending %v; want %d", status, body, sent, tt.wantStatus)
+			}
+			if tt.wantStatus == http.StatusConflict {
+				if messageOf(body) != "detected modified configuration - file changed by other user? Try again." ||
+					len(tasks)+len(audits) != 0 {
+					t.Errorf("answered %s with %d task and %d audit rows; want Proxmox's sentence, none", body, len(tasks), len(audits))
+				}
+				return
+			}
+			if strings.TrimSpace(string(body)) != tt.wantBody || len(tasks) != tt.wantTasks ||
+				(len(tasks) == 1 && tasks[0].upid != upid) {
+				t.Errorf("answered %s with task rows %+v; want %s and %d task row(s)", body, tasks, tt.wantBody, tt.wantTasks)
+			}
+			if len(audits) != 1 || audits[0].action != "disk_resize" || audits[0].details["disk"] != tt.disk ||
+				audits[0].details["size"] != "+1G" {
+				t.Errorf("audit rows %+v, want one disk_resize naming %s and +1G", audits, tt.disk)
+			}
+		})
+	}
+}
+
 // The four clone routes send the new guest's pool, notes and copy limit, a VM's
 // also its snapshot and format, each only when set, as Proxmox's Clone window
 // does. The template conversions their handlers start are answered, should one

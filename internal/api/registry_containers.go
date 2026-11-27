@@ -318,6 +318,9 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 				Typetext:    "<+size|size><K|M|G|T>",
 				Description: `New size, or a "+" delta to grow by, e.g. "+8G" or "64G".`,
 			},
+			"digest": optString(40, "<digest>", "The digest of the container configuration read the resize "+
+				"was decided on: when the configuration has changed since, the resize answers 409 and nothing "+
+				"is resized."),
 		}),
 		Handler: h.ResizeDisk,
 	})

@@ -859,20 +859,37 @@ func (h *VMHandler) ResizeDisk(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	if err := pxClient.ResizeDisk(c.Context(), node.Name, int(vm.Vmid), proxmox.DiskResizeParams{
-		Disk: p.String("disk"),
-		Size: p.String("size"),
-	}); err != nil {
-		return mapProxmoxError(err)
+	resize := proxmox.DiskResizeParams{Disk: p.String("disk"), Size: p.String("size"), Digest: p.String("digest")}
+	upid, err := pxClient.ResizeDisk(c.Context(), node.Name, int(vm.Vmid), resize)
+	if err != nil {
+		// Only a qemu-server older than 8.0.2 checks the digest before it answers.
+		return mapProxmoxDieError(fiber.StatusConflict, vmConfigStaleMessage, vmConfigStalePhrases, err)
 	}
 
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), "disk_resize", nil)
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    cluster.ID,
+		Node:         node.Name,
+		ResourceType: "vm",
+		ResourceID:   vm.ID.String(),
+		ResourceName: vm.Name,
+		Action:       "disk_resize",
+		UPID:         upid,
+		Description:  guestActionDesc("disk_resize", vm),
+		Extra:        map[string]any{"vmid": vm.Vmid, "disk": resize.Disk, "size": resize.Size},
+	})
 	h.eventPub.ClusterEvent(c.Context(), cluster.ID.String(), events.KindVMStateChange, "vm", vm.ID.String(), "disk_resize")
 
-	return c.JSON(vmActionResponse{
-		UPID:   "",
-		Status: "completed",
-	})
+	return c.JSON(resizeAnswer(upid))
+}
+
+// resizeAnswer is a disk resize's answer: its task, or "completed" from a Proxmox
+// that resized before it answered and gave no task (qemu-server before 8.0.2),
+// whose audit row TrackTask then writes alone.
+func resizeAnswer(upid string) vmActionResponse {
+	if upid == "" {
+		return vmActionResponse{Status: "completed"}
+	}
+	return vmActionResponse{UPID: upid, Status: "dispatched"}
 }
 
 // withVMID adds the guest's VMID to a disk-move detail map. The move spec is

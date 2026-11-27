@@ -935,6 +935,10 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				Typetext:    "<+size|size><K|M|G|T>",
 				Description: `New size, or a "+" delta to grow by, e.g. "+8G" or "64G".`,
 			},
+			// qemu-server checks it in the resize task, not before it starts.
+			"digest": optString(40, "<digest>", "The digest of the VM configuration read the resize was "+
+				"decided on: when the configuration has changed since, the resize task fails with Proxmox's "+
+				"\"checksum mismatch\" and nothing is resized."),
 		}),
 		Handler: h.ResizeDisk,
 	})

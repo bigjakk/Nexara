@@ -359,37 +359,39 @@ func (c *Client) GetCTMigratePreconditions(ctx context.Context, node string, vmi
 	}
 	return &MigratePreconditions{Running: raw.Running, NotAllowedNodes: raw.NotAllowedNodes}, nil
 }
-func (c *Client) ResizeDisk(ctx context.Context, node string, vmid int, params DiskResizeParams) error {
-	if err := validateNodeName(node); err != nil {
-		return err
-	}
-	if err := validateVMID(vmid); err != nil {
-		return err
-	}
-	form := url.Values{}
-	form.Set("disk", params.Disk)
-	form.Set("size", params.Size)
-	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/resize"
-	if err := c.doPut(ctx, path, form, nil); err != nil {
-		return fmt.Errorf("resize disk on VM %d: %w", vmid, err)
-	}
-	return nil
+
+// ResizeDisk grows a VM's disk and returns the resize task's UPID. qemu-server
+// runs it as a worker since 8.0.2; an older one resized before it answered null,
+// which reads as "".
+func (c *Client) ResizeDisk(ctx context.Context, node string, vmid int, params DiskResizeParams) (string, error) {
+	return c.resizeGuestDisk(ctx, node, "qemu", "VM", vmid, params)
 }
-func (c *Client) ResizeCTDisk(ctx context.Context, node string, vmid int, params DiskResizeParams) error {
+
+// ResizeCTDisk grows a container's volume and returns the resize task's UPID.
+func (c *Client) ResizeCTDisk(ctx context.Context, node string, vmid int, params DiskResizeParams) (string, error) {
+	return c.resizeGuestDisk(ctx, node, "lxc", "CT", vmid, params)
+}
+
+// resizeGuestDisk is both resizes' PUT: kind is the path's guest kind, what its name in an error.
+func (c *Client) resizeGuestDisk(ctx context.Context, node, kind, what string, vmid int, params DiskResizeParams) (string, error) {
 	if err := validateNodeName(node); err != nil {
-		return err
+		return "", err
 	}
 	if err := validateVMID(vmid); err != nil {
-		return err
+		return "", err
 	}
 	form := url.Values{}
 	form.Set("disk", params.Disk)
 	form.Set("size", params.Size)
-	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/resize"
-	if err := c.doPut(ctx, path, form, nil); err != nil {
-		return fmt.Errorf("resize disk on CT %d: %w", vmid, err)
+	if params.Digest != "" {
+		form.Set("digest", params.Digest)
 	}
-	return nil
+	path := "/nodes/" + url.PathEscape(node) + "/" + kind + "/" + strconv.Itoa(vmid) + "/resize"
+	var upid string
+	if err := c.doPut(ctx, path, form, &upid); err != nil {
+		return "", fmt.Errorf("resize disk on %s %d: %w", what, vmid, err)
+	}
+	return upid, nil
 }
 func (c *Client) MoveDisk(ctx context.Context, node string, vmid int, params DiskMoveParams) (string, error) {
 	if err := validateNodeName(node); err != nil {

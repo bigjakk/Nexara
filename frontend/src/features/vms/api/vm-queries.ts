@@ -678,15 +678,12 @@ export function useResizeContainerDisk() {
         apiPath`/api/v1/clusters/${clusterId}/containers/${ctId}/disks/resize`,
         { disk, size },
       ),
-    onSuccess: (_data, variables) => {
+    // The resize is a task: its caller reads the config again once it has
+    // ended. An answer with no task has resized already.
+    onSuccess: (data, variables) => {
+      if (data.upid) return;
       void queryClient.invalidateQueries({
-        queryKey: [
-          "clusters",
-          variables.clusterId,
-          "containers",
-          variables.ctId,
-          "config",
-        ],
+        queryKey: containerConfigKey(variables.clusterId, variables.ctId),
       });
     },
   });

@@ -198,6 +198,8 @@ const (
 // TestObservedActionVocabulary holds to the handlers. A config edit names the
 // keys it set (vms.go SetVMConfig, containers.go SetContainerConfig); the rest
 // write a disk or a CD-ROM drive and nothing else (guesttools engine.go).
+// disk_resize runs a resize task, which explains it; it stays here for a
+// qemu-server before 8.0.2, which resizes with no task.
 var (
 	guestConfigActions = slices.Concat([]string{"config_update"}, guestDiskActions)
 	guestDiskActions   = []string{"disk_attach", "disk_detach", "disk_resize", "media_mount", "media_eject",
