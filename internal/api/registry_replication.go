@@ -178,17 +178,26 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,
 		Path:   replicationScope + "/:job_id",
-		// Nexara sends neither keep nor force (proxmox.DeleteReplicationJob), so pve-manager
-		// PVE/API2/ReplicationConfig.pm delete marks a local job remove_job=full, and
-		// pve-guest-common PVE/Replication.pm removes the target volumes and the source
-		// replication snapshots on the runner's next pass, even for a disabled job.
+		// Without keep or force, pve-manager PVE/API2/ReplicationConfig.pm delete marks a
+		// local job remove_job=full, and pve-guest-common PVE/Replication.pm removes the
+		// target volumes and the source replication snapshots on the runner's next pass,
+		// even for a disabled job; keep marks it local. Nexara's UI sends neither, as
+		// Proxmox's Remove does. manage:replication holds for both flags: there is no
+		// delete:replication, and each flag destroys less than the plain delete.
 		Description: "Delete a replication job. Proxmox also deletes the data already replicated onto " +
 			"the target node, and the job's replication snapshots on the source, on the replication " +
-			"runner's next pass, even if the job is disabled. The guest and its own disks are untouched.",
+			"runner's next pass, even if the job is disabled. keep leaves the target's copy; force removes " +
+			"the job at once and cleans up nothing, for a job whose target node is gone. Proxmox refuses " +
+			"the two together. The guest and its own disks are untouched.",
 		Group:       "Replication",
 		Permissions: clusterCheck("manage", "replication"),
-		Parameters:  clusterParams(apischema.Properties{"job_id": replicationJobIDParam}),
-		Handler:     h.DeleteJob,
+		Parameters: clusterParams(apischema.Properties{
+			"job_id": replicationJobIDParam,
+			"keep":   optFlag("Keep the data replicated onto the target: only the source's replication snapshots are removed."),
+			"force": optFlag("Remove the job's configuration at once and clean up nothing on either node, " +
+				"for a job whose target node is gone."),
+		}),
+		Handler: h.DeleteJob,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,

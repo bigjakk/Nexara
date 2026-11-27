@@ -257,9 +257,8 @@ export function ClusterReplicationTab({
 
       {/*
         What the delete does, from pve-manager PVE/API2/ReplicationConfig.pm
-        "delete": Nexara sends neither keep nor force
-        (proxmox.Client.DeleteReplicationJob), so a local job gets
-        remove_job=full. PVE/ReplicationState.pm job_status gives a job
+        "delete": this Remove sends neither keep nor force, as Proxmox's
+        does, so a local job gets remove_job=full. PVE/ReplicationState.pm job_status gives a job
         marked for removal next_sync 1, the earliest, even when disabled, so
         the replication runner's next pass takes it up: pve-guest-common
         PVE/Replication.pm replicate() removes the job's replicated volumes

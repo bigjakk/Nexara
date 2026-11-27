@@ -3571,6 +3571,33 @@ type UpdateReplicationJobParams struct {
 	Digest string `json:"digest,omitempty"`
 }
 
+// DeleteReplicationJobParams are the two flags of DELETE /cluster/replication/{id}
+// (PVE/API2/ReplicationConfig.pm delete), each sent only when set. Without
+// either, Proxmox marks a local job remove_job=full: its runner then deletes the
+// replicated data on the target too. Proxmox refuses the two together.
+type DeleteReplicationJobParams struct {
+	// Keep marks the job remove_job=local, so the target's copy stays.
+	Keep bool
+	// Force drops the job's entry at once and cleans up nothing, for a job whose
+	// target node is gone.
+	Force bool
+}
+
+// query is the delete's query string, with a flag only when it is set.
+func (d DeleteReplicationJobParams) query() string {
+	q := url.Values{}
+	if d.Keep {
+		q.Set("keep", "1")
+	}
+	if d.Force {
+		q.Set("force", "1")
+	}
+	if len(q) == 0 {
+		return ""
+	}
+	return "?" + q.Encode()
+}
+
 // ReplicationStatus represents replication status from GET /nodes/{node}/replication/{id}/status.
 type ReplicationStatus struct {
 	ID     string `json:"id"`

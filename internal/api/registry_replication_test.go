@@ -310,15 +310,18 @@ func TestReplicationLogLimitIsBounded(t *testing.T) {
 // handler: an edit clears only what delete names (an empty value leaves it),
 // carries the read's digest, and Proxmox's stale-digest die is a 409. An
 // explicit disable 0 puts a disabled job back on its schedule; an omitted one
-// must not.
+// must not. A delete's keep and force reach Proxmox and its audit row.
 func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
 	t.Parallel()
 	const job, pveJob = replicationScope + "/:job_id", "/api2/json/cluster/replication/100-0"
 	for _, tc := range []struct {
 		name, method, path, body string
-		stale                    bool // Proxmox dies on the write's digest
+		flags                    string // the request's query
+		stale                    bool   // Proxmox dies on the write's digest
 		status                   int
 		form                     url.Values // the write Proxmox received; nil: none
+		query                    string     // and its query
+		audit                    string     // the audit row's details, when given
 	}{
 		{name: "delete clears, the digest goes along", method: fiber.MethodPut, path: job,
 			body: `{"delete":["rate","comment"],"digest":"d1"}`, status: fiber.StatusOK,
@@ -337,6 +340,12 @@ func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
 		{name: "and with a new job", method: fiber.MethodPost, path: replicationScope,
 			body: `{"id":"100-0","target":"pve-02","skip-freeze-fs":false}`, status: fiber.StatusCreated,
 			form: url.Values{"id": {"100-0"}, "type": {"local"}, "target": {"pve-02"}, "skip-freeze-fs": {"0"}}},
+		{name: "a delete keeps the target's copy with keep", method: fiber.MethodDelete, path: job, flags: "?keep=true",
+			status: fiber.StatusOK, form: url.Values{}, query: "keep=1", audit: `{"id":"100-0","keep":true}`},
+		{name: "or cleans up nothing with force", method: fiber.MethodDelete, path: job, flags: "?force=1",
+			status: fiber.StatusOK, form: url.Values{}, query: "force=1", audit: `{"force":true,"id":"100-0"}`},
+		{name: "and sends neither unasked", method: fiber.MethodDelete, path: job,
+			status: fiber.StatusOK, form: url.Values{}, audit: `{"id":"100-0"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -345,11 +354,12 @@ func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
 			if tc.stale {
 				pve.refuse(tc.method+" "+pveJob, http.StatusInternalServerError, nodeOptionsStaleDigestBody)
 			}
-			h := handlers.NewReplicationHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			h := handlers.NewReplicationHandler(db.New(store), accessUpdateEncKey, nil)
 			e := declaredEndpoint(t, tc.method, tc.path)
-			e.Handler = map[string]Handler{fiber.MethodPost: h.CreateJob, fiber.MethodPut: h.UpdateJob}[tc.method]
+			e.Handler = map[string]Handler{fiber.MethodPost: h.CreateJob, fiber.MethodPut: h.UpdateJob, fiber.MethodDelete: h.DeleteJob}[tc.method]
 			e.Permissions = Permissions{SelfService: "route fixture; authorization is exercised separately"}
-			status, raw := sendBody(t, newRegistryApp(t, noAuth(), e), jsonRequest(tc.method, replicationRoute(tc.path), tc.body))
+			status, raw := sendBody(t, newRegistryApp(t, noAuth(), e), jsonRequest(tc.method, replicationRoute(tc.path)+tc.flags, tc.body))
 			if status != tc.status {
 				t.Fatalf("status = %d (%s), want %d", status, raw, tc.status)
 			}
@@ -362,8 +372,13 @@ func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
 			switch {
 			case tc.form == nil && len(writes) != 0:
 				t.Errorf("Proxmox received %+v, want no write", writes)
-			case tc.form != nil && (len(writes) != 1 || !sameForm(writes[0].form, tc.form)):
-				t.Errorf("Proxmox received %+v, want one write of %v", writes, tc.form)
+			case tc.form != nil && (len(writes) != 1 || !sameForm(writes[0].form, tc.form) || writes[0].query != tc.query):
+				t.Errorf("Proxmox received %+v, want one write of %v with query %q", writes, tc.form, tc.query)
+			}
+			if tc.audit != "" {
+				if row := oneAccessAuditRow(t, store.auditRows()); row.details != tc.audit {
+					t.Errorf("the audit row's details are %s, want %s", row.details, tc.audit)
+				}
 			}
 		})
 	}

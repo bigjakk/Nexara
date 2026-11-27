@@ -170,8 +170,8 @@ func (c *Client) UpdateReplicationJob(ctx context.Context, id string, params Upd
 	}
 	return nil
 }
-func (c *Client) DeleteReplicationJob(ctx context.Context, id string) error {
-	path := "/cluster/replication/" + url.PathEscape(id)
+func (c *Client) DeleteReplicationJob(ctx context.Context, id string, params DeleteReplicationJobParams) error {
+	path := "/cluster/replication/" + url.PathEscape(id) + params.query()
 	if err := c.doDelete(ctx, path, nil); err != nil {
 		return fmt.Errorf("delete replication job %s: %w", id, err)
 	}

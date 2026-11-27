@@ -1806,7 +1806,7 @@ true` when the deleted one had a comment — never the comment's text.
 | POST | `/clusters/:id/replication` | Create replication job. `skip-freeze-fs` (a boolean, API-only, as in Proxmox) replicates a running guest without freezing its filesystems; nodes older than pve-manager 9.2.27 drop it when they rewrite the replication configuration |
 | GET | `/clusters/:id/replication/:job_id` | Get replication job, with the `digest` of the cluster's replication configuration |
 | PUT | `/clusters/:id/replication/:job_id` | Update replication job, `skip-freeze-fs` included. Omitted or empty settings stay as they are; `delete` (an array of `rate`, `comment`, `schedule`, `disable`, `skip-freeze-fs`) clears them. With `digest`, the GET's, the update is refused with 409 when any of the cluster's replication jobs changed since |
-| DELETE | `/clusters/:id/replication/:job_id` | Delete replication job |
+| DELETE | `/clusters/:id/replication/:job_id` | Delete replication job: Proxmox removes it on the replication runner's next pass, with the data already replicated onto the target. Query flags (API-only, as in Proxmox): `keep` leaves the target's copy, `force` removes the job at once and cleans up nothing (for a job whose target is gone); Proxmox refuses the two together. The audit row records them |
 | POST | `/clusters/:id/replication/:job_id/trigger` | Trigger sync |
 | GET | `/clusters/:id/replication/:job_id/status` | Get replication status |
 | GET | `/clusters/:id/replication/:job_id/log` | Get replication log |

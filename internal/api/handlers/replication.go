@@ -236,14 +236,24 @@ func (h *ReplicationHandler) DeleteJob(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	jobID := p.String("job_id")
+	// Both flags go to Proxmox as sent; it refuses the two together.
+	keep, _ := p.OptBool("keep")
+	force, _ := p.OptBool("force")
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteReplicationJob(c.Context(), jobID); err != nil {
+	if err := pxClient.DeleteReplicationJob(c.Context(), jobID, proxmox.DeleteReplicationJobParams{Keep: keep, Force: force}); err != nil {
 		return mapProxmoxError(err)
 	}
-	details, _ := json.Marshal(map[string]string{"id": jobID})
+	record := map[string]any{"id": jobID}
+	if keep {
+		record["keep"] = true
+	}
+	if force {
+		record["force"] = true
+	}
+	details, _ := json.Marshal(record)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "replication", jobID, "deleted", details)
 	h.eventPub.ClusterEvent(c.Context(), clusterID.String(), events.KindReplicationChange, "replication", jobID, "deleted")
 	return c.JSON(fiber.Map{"status": "ok"})
