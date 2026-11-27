@@ -27,10 +27,11 @@ const snapshotNameValidator = "ValidateSnapshotName"
 // nothing to check" always takes the happy branch.
 const minSnapshotMintingMethods = 2
 
-// snapshotAddressingMethods send a snapshot name in the body but only to NAME
-// one Proxmox already holds (a clone's snapname: the snapshot to clone from), so
-// they take the path-segment rule like delete and rollback, not the mint rule.
-var snapshotAddressingMethods = map[string]bool{"CloneCT": true, "CloneVM": true}
+// snapshotAddressingMethods send a snapshot name in the body or query but only to
+// NAME one Proxmox already holds (a clone's snapname: the snapshot to clone from;
+// the feature check's), so they take the path-segment rule like delete and
+// rollback, not the mint rule.
+var snapshotAddressingMethods = map[string]bool{"CloneCT": true, "CloneVM": true, "GuestFeature": true}
 
 // setsSnapnameFormField reports whether fn contains a `something.Set("snapname",
 // …)` call — the one shape that puts a caller-supplied snapshot name into a

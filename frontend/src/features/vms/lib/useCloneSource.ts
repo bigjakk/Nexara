@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { useClusterStorage } from "@/features/clusters/api/cluster-queries";
 import { storageSupportsFormatChoice } from "@/features/storage/types/storage";
-import { useResourcePools, useSnapshots, useVM } from "../api/vm-queries";
+import {
+  useGuestFeature,
+  useResourcePools,
+  useSnapshots,
+  useVM,
+} from "../api/vm-queries";
 import type { CloneRequest, ResourceKind } from "../types/vm";
 
 export type CloneMode = "linked" | "full";
@@ -39,6 +44,11 @@ export interface CloneSource {
   poolOptions: string[];
   /** The request's mode, storage, format, pool and snapshot, each only when it applies. */
   options: CloneOptions;
+  /**
+   * Whether Proxmox allows this clone on `node`, by its feature check; a check
+   * that failed or named no nodes allows every node.
+   */
+  nodeAllowed: (node: string) => boolean;
   reset: () => void;
 }
 
@@ -108,6 +118,17 @@ export function useCloneSource(
 
   const mode: CloneMode = isTemplate ? (modeChoice ?? "linked") : "full";
   const full = mode === "full";
+  // Asked again when the mode or the snapshot changes, as window/Clone.js's
+  // verifyFeature is.
+  const { data: feature } = useGuestFeature(
+    clusterId,
+    resourceId,
+    kind,
+    full ? "copy" : "clone",
+    snapname,
+    open,
+  );
+  const allowedNodes = feature?.nodes;
   const formatOffered =
     !isCT &&
     full &&
@@ -144,6 +165,8 @@ export function useCloneSource(
     setPool,
     poolOptions: pools?.map((p) => p.poolid) ?? [],
     options,
+    nodeAllowed: (node) =>
+      allowedNodes === undefined || allowedNodes.includes(node),
     reset: () => {
       setSnapChoice(null);
       setModeChoice(null);

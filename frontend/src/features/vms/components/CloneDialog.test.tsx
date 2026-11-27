@@ -39,7 +39,25 @@ function serve() {
       ]);
     }
     if (p.endsWith("/pools")) return Promise.resolve([{ poolid: "pool01" }]);
+    if (p.endsWith("/nodes")) {
+      return Promise.resolve([
+        { id: "node-01", name: "pve-01" },
+        { id: "node-02", name: "pve-02" },
+      ]);
+    }
     return Promise.resolve([]);
+  });
+}
+
+/** GET answers, the feature check's by its feature (Qemu.pm vm_feature's nodes). */
+function answerFeature(nodes: Record<string, string[]>, guest: object) {
+  vi.mocked(apiClient.get).mockImplementation((path) => {
+    const feature = /\/feature\?feature=(\w+)/.exec(String(path))?.[1];
+    return Promise.resolve(
+      feature === undefined
+        ? guest
+        : { has_feature: true, nodes: nodes[feature] },
+    );
   });
 }
 
@@ -193,3 +211,79 @@ it("clone to template of a running container sends the newest snapshot", async (
     );
   });
 });
+
+// Proxmox's Clone window asks its feature check where the clone may go, for the
+// snapshot picked, and refuses the other nodes (window/Clone.js verifyFeature).
+it("offers only the nodes Proxmox allows the clone on", async () => {
+  serve();
+  answerFeature({ copy: ["pve-01"] }, { vmid: 200 });
+  renderWithProviders(<CloneDialog {...props} kind="ct" status="running" />);
+  await waitFor(() => {
+    expect(screen.getByRole("option", { name: "pve-02" })).toBeDisabled();
+  });
+  expect(screen.getByRole("option", { name: "pve-01" })).toBeEnabled();
+  expect(apiClient.get).toHaveBeenCalledWith(
+    "/api/v1/clusters/cluster01/containers/guest-01/feature?feature=copy&snapname=snap2",
+  );
+});
+
+// A node picked for a linked clone that a full one may not go to: Proxmox
+// refuses that clone, so the dialog says so and holds Clone.
+it("refuses a picked node the clone's new mode does not allow", async () => {
+  serve();
+  answerFeature(
+    { clone: ["pve-01", "pve-02"], copy: ["pve-01"] },
+    { vmid: 200, template: true },
+  );
+  renderWithProviders(<CloneDialog {...props} kind="vm" />);
+  await waitFor(() => {
+    expect(screen.getByRole("option", { name: "pve-02" })).toBeEnabled();
+  });
+  fill(screen.getByLabelText("Target node"), "pve-02");
+  fill(screen.getByLabelText("Mode"), "full");
+  expect(
+    await screen.findByText("Proxmox does not allow this clone on this node."),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Clone" })).toBeDisabled();
+});
+
+// Clone to template and Deploy take the same node check: a node Proxmox refuses
+// is not offered, and one picked before Mode changed holds the dialog's button.
+it.each([
+  ["Clone to template", () => <CloneToTemplateDialog {...props} kind="vm" />],
+  [
+    "Deploy",
+    () => (
+      <DeployTemplateDialog
+        open
+        onOpenChange={() => undefined}
+        clusterId="cluster01"
+        vmId="guest-01"
+        kind="vm"
+        templateName="linux01"
+      />
+    ),
+  ],
+])(
+  "%s offers only the nodes Proxmox allows the clone on",
+  async (button, dialog) => {
+    serve();
+    answerFeature(
+      { clone: ["pve-01", "pve-02"], copy: ["pve-01"] },
+      { vmid: 200, template: true },
+    );
+    renderWithProviders(dialog());
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: "pve-02" })).toBeEnabled();
+    });
+    fill(screen.getByLabelText("Target node"), "pve-02");
+    fill(screen.getByLabelText("Mode"), "full");
+    expect(
+      await screen.findByText(
+        "Proxmox does not allow this clone on this node.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("option", { name: "pve-02" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: button })).toBeDisabled();
+  },
+);

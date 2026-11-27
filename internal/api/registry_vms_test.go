@@ -393,7 +393,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 // later migration adding its own routes cannot make this number drift
 // without saying so: a single total would be a number anyone could raise
 // to make the test pass again.
-const vmRouteCount = 51
+const vmRouteCount = 52
 
 // registryDomainRouteCounts names every migrated domain and how many
 // routes it declares, keyed by the function that declares them.
@@ -1777,6 +1777,55 @@ func TestSnapshotDeleteAndRollbackOptions(t *testing.T) {
 				if details[key] != want {
 					t.Errorf("audit row %v has %s=%v, want %v", details, key, details[key], want)
 				}
+			}
+		})
+	}
+}
+
+// The feature routes ask Proxmox's vm_feature what the Clone window asks, with the
+// snapshot when given, and hand back its nodes, absent when Proxmox sends none (a
+// container before pve-container 6.1.25). Shapes: Qemu.pm and LXC.pm vm_feature,
+// whose hasFeature is 1 or 0.
+func TestGuestFeatureRoutes(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, kind, query, answer, wantQuery, wantBody string
+	}{
+		{"VM, linked clone of a snapshot", "qemu", "?feature=clone&snapname=s1",
+			`{"hasFeature":1,"nodes":["pve-02","pve-01"]}`, "feature=clone&snapname=s1",
+			`{"has_feature":true,"nodes":["pve-02","pve-01"]}`},
+		{"container, full clone, no nodes", "lxc", "?feature=copy", `{"hasFeature":0}`, "feature=copy",
+			`{"has_feature":false}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.reply("/api2/json/nodes/pve-01/"+tt.kind+"/101/feature", `{"data":`+tt.answer+`}`)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			nodeID, guestID := uuid.New(), uuid.New()
+			d := blockJobsDB{
+				accessUpdateDB: store,
+				vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: tt.kind},
+				node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+			}
+			path := clusterScope + "/vms/:vm_id/feature"
+			e := declaredEndpoint(t, fiber.MethodGet, path)
+			e.Handler = handlers.NewVMHandler(db.New(d), accessUpdateEncKey, nil).GetFeature
+			if tt.kind == "lxc" {
+				path = containerScope + "/:ct_id/feature"
+				e = declaredEndpoint(t, fiber.MethodGet, path)
+				e.Handler = handlers.NewContainerHandler(db.New(d), accessUpdateEncKey, nil).GetFeature
+			}
+			e.Permissions = Permissions{SelfService: "route fixture; authorization is exercised separately"}
+			app := newRegistryApp(t, noAuth(), e)
+
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String(),
+				":ct_id", guestID.String()).Replace(path) + tt.query
+			status, body := sendBody(t, app, httptest.NewRequest(http.MethodGet, target, nil))
+			reqs := pve.requests()
+			if status != http.StatusOK || strings.TrimSpace(string(body)) != tt.wantBody ||
+				len(reqs) != 1 || reqs[0].query != tt.wantQuery {
+				t.Errorf("answered %d %s after asking %+v; want 200 %s after %s", status, body, reqs, tt.wantBody, tt.wantQuery)
 			}
 		})
 	}

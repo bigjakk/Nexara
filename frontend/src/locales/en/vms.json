@@ -826,7 +826,8 @@
     "fullHint": "An independent copy of the template's disks.",
     "storage": "Target storage",
     "sameAsSource": "Same as source",
-    "format": "Format"
+    "format": "Format",
+    "nodeNotAllowed": "Proxmox does not allow this clone on this node."
   },
   "stopOverrule": {
     "label": "Overrule active shutdown tasks",

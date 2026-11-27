@@ -229,6 +229,17 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Handler:     h.GetSnapshotCapability,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   containerScope + "/:ct_id/feature",
+		Description: "Ask Proxmox whether the container has a feature, in its current state or a snapshot, as " +
+			"its Clone window does: has_feature, and for clone and copy nodes, those that keep its identity " +
+			"(pve-container 6.1.25 or later on its node; absent otherwise and for snapshot).",
+		Group:       "Containers",
+		Permissions: clusterCheck("view", "container"),
+		Parameters:  ctParams(guestFeatureParams()),
+		Handler:     h.GetFeature,
+	})
+	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        containerScope + "/:ct_id/snapshots",
 		Description: "List a container's snapshots, excluding the synthetic \"current\" row.",

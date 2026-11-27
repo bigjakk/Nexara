@@ -529,6 +529,19 @@ func (h *ContainerHandler) GetSnapshotCapability(c fiber.Ctx, p *apischema.Param
 	return c.JSON(resp)
 }
 
+// GetFeature handles GET /api/v1/clusters/:cluster_id/containers/:ct_id/feature.
+func (h *ContainerHandler) GetFeature(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, ctID, err := containerIDs(p)
+	if err != nil {
+		return err
+	}
+	ct, node, _, pxClient, err := h.resolveCT(c, clusterID, ctID)
+	if err != nil {
+		return err
+	}
+	return guestFeature(c, p, pxClient, "lxc", node.Name, ct.Vmid)
+}
+
 // ListSnapshots handles GET /api/v1/clusters/:cluster_id/containers/:ct_id/snapshots.
 func (h *ContainerHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, ctID, err := containerIDs(p)

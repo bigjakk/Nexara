@@ -409,6 +409,49 @@ export function useSnapshots(
   });
 }
 
+/** Proxmox's answer to whether a guest has a feature (GET …/feature). */
+export interface GuestFeature {
+  has_feature: boolean;
+  /** For clone and copy, the nodes a clone may go to; absent when Proxmox named none. */
+  nodes?: string[];
+}
+
+/**
+ * Whether the guest has `feature` in its current state, or in `snapname` when
+ * one is given, as Proxmox's Clone window asks: clone for a linked clone, copy
+ * for a full one.
+ */
+export function useGuestFeature(
+  clusterId: string,
+  resourceId: string,
+  kind: ResourceKind,
+  feature: "snapshot" | "clone" | "copy",
+  snapname: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: [
+      "clusters",
+      clusterId,
+      kind === "ct" ? "containers" : "vms",
+      resourceId,
+      "feature",
+      feature,
+      snapname,
+    ],
+    queryFn: () => {
+      const params = new URLSearchParams({ feature });
+      if (snapname !== "") params.set("snapname", snapname);
+      return apiClient.get<GuestFeature>(
+        kind === "ct"
+          ? apiPath`/api/v1/clusters/${clusterId}/containers/${resourceId}/feature?${params}`
+          : apiPath`/api/v1/clusters/${clusterId}/vms/${resourceId}/feature?${params}`,
+      );
+    },
+    enabled: enabled && clusterId.length > 0 && resourceId.length > 0,
+  });
+}
+
 interface CreateSnapshotParams {
   clusterId: string;
   resourceId: string;

@@ -333,6 +333,23 @@ var snapshotNameParam = apischema.Property{
 	Description: "Snapshot name.",
 }
 
+// guestFeatureParams are both guest kinds' feature check parameters.
+func guestFeatureParams() apischema.Properties {
+	snap := cloneSnapshotParam()
+	snap.Description = "Check the feature in this snapshot rather than the current state."
+	return apischema.Properties{
+		"feature": {
+			Type: apischema.String,
+			// Cloned, as the power routes' enums are: Property.Enum is only
+			// deep-copied on the StdOption path.
+			Enum:        slices.Clone(proxmox.GuestFeatures),
+			Typetext:    "<snapshot|clone|copy>",
+			Description: "The feature: snapshot, clone (a linked clone) or copy (a full clone).",
+		},
+		"snapname": snap,
+	}
+}
+
 // snapshotDeleteParams are both guest kinds' snapshot delete parameters: the
 // name, and Proxmox's force as a query flag.
 func snapshotDeleteParams() apischema.Properties {
@@ -826,6 +843,17 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),
 		Handler:     h.GetSnapshotCapability,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/vms/:vm_id/feature",
+		Description: "Ask Proxmox whether the VM has a feature, in its current state or a snapshot, as its Clone " +
+			"window does: has_feature, and for clone and copy nodes, those that hold the VM's storages and keep " +
+			"its identity.",
+		Group:       "Virtual Machines",
+		Permissions: clusterCheck("view", "vm"),
+		Parameters:  vmParams(guestFeatureParams()),
+		Handler:     h.GetFeature,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,

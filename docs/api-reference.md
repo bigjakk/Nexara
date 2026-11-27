@@ -1292,6 +1292,7 @@ permission, and nothing is asked of Proxmox.
 | GET | `/clusters/:id/vms/:vm_id/migrate` | What a migration of the VM would meet, from Proxmox's migration preconditions: `running`, `local_disks[]` (`volid`, `cdrom`, `unused`: its volumes on storage that is not shared), `moves_local_disks` (a migration now copies them) and `not_allowed_nodes`, per node the reasons Proxmox gives: `unavailable_storages`, `unavailable_resources`, `blocking_ha_resources[]` (`sid`, `cause`) and, on Proxmox VE 9.3, `guest_identity_unsupported` (`version`, `required_version`) |
 | DELETE | `/clusters/:id/vms/:vm_id` | Destroy a VM. Optional query flags `purge` (also remove it from replication, HA and backup jobs) and `destroy_unreferenced_disks`, both off by default. The audit row records the flags. Its audit row lists in `volumes` the storage volumes its config held that it owned, which Proxmox frees with it (read before the destroy; `volumes_unknown: true` when the config could not be read) |
 | GET | `/clusters/:id/vms/:vm_id/snapshot-capability` | Check whether the guest can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |
+| GET | `/clusters/:id/vms/:vm_id/feature` | Proxmox's feature check, as its Clone window asks it: `feature` (`snapshot`, `clone` for a linked clone, `copy` for a full one) and optional `snapname` (the snapshot's, not the current state's). Answers `has_feature` and, for `clone` and `copy`, `nodes`: those holding the VM's storages and keeping its identity |
 | GET | `/clusters/:id/vms/:vm_id/snapshots` | List VM snapshots |
 | POST | `/clusters/:id/vms/:vm_id/snapshots` | Create a snapshot |
 | DELETE | `/clusters/:id/vms/:vm_id/snapshots/:name` | Delete a snapshot. Optional query flag `force`: remove it from the configuration even if deleting its disk snapshots fails (Proxmox then skips its replication check). The audit row records it |
@@ -1336,6 +1337,7 @@ Organize guests into folders in the Nexara inventory tree (Nexara-side only — 
 | GET | `/clusters/:id/containers/:ct_id/migrate` | What a migration of the container would meet, as for a VM: `running` and `not_allowed_nodes` (`blocking_ha_resources`, `guest_identity_unsupported`). Proxmox VE 9.0 or later: an older node has no such route, and this answers `502` with Proxmox's message |
 | DELETE | `/clusters/:id/containers/:ct_id` | Destroy a container; takes the same `purge` and `destroy_unreferenced_disks` flags as a VM destroy. Its audit row lists its own volumes in `volumes`, as a VM destroy does |
 | GET | `/clusters/:id/containers/:ct_id/snapshot-capability` | Check whether the container can be snapshotted — returns `{ "supported": bool, "blocking_volumes": [...] }` |
+| GET | `/clusters/:id/containers/:ct_id/feature` | As for a VM; `nodes` are those keeping the container's identity, and absent for `snapshot` and before pve-container 6.1.25 (Proxmox VE 9.3) |
 | GET | `/clusters/:id/containers/:ct_id/snapshots` | List snapshots |
 | POST | `/clusters/:id/containers/:ct_id/snapshots` | Create a snapshot |
 | DELETE | `/clusters/:id/containers/:ct_id/snapshots/:name` | Delete a snapshot. Takes the same `force` flag as a VM's |

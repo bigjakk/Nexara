@@ -66,7 +66,10 @@ export function CloneDialog({
 
   const numericId = Number(newId);
   const isDuplicate = usedVMIDs ? usedVMIDs.has(numericId) : false;
-  const isValid = newId.length > 0 && numericId > 0;
+  // A node picked before the mode or snapshot changed may no longer be one
+  // Proxmox clones to; it refuses the clone then, as its Clone window does.
+  const targetRefused = target !== "" && !source.nodeAllowed(target);
+  const isValid = newId.length > 0 && numericId > 0 && !targetRefused;
 
   function handleSubmit(e: React.SyntheticEvent) {
     e.preventDefault();
@@ -156,7 +159,11 @@ export function CloneDialog({
                 placeholder="Optional"
               />
             </Field>
-            <Field label="Target node" htmlFor="clone-target">
+            <Field
+              label="Target node"
+              htmlFor="clone-target"
+              error={targetRefused && t("cloneForm.nodeNotAllowed")}
+            >
               <NativeSelect
                 id="clone-target"
                 value={target}
@@ -166,7 +173,11 @@ export function CloneDialog({
               >
                 <option value="">Same node</option>
                 {nodes?.map((n) => (
-                  <option key={n.id} value={n.name}>
+                  <option
+                    key={n.id}
+                    value={n.name}
+                    disabled={!source.nodeAllowed(n.name)}
+                  >
                     {n.name}
                   </option>
                 ))}

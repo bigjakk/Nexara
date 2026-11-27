@@ -1721,6 +1721,17 @@ func (p SnapshotRollbackParams) form() url.Values {
 	return form
 }
 
+// GuestFeatureCheck is GET /nodes/{node}/{qemu|lxc}/{vmid}/feature: whether the
+// guest has the feature asked about and, for clone and copy, the nodes a clone
+// may go to (qemu-server: those with the guest's storages; pve-container: those
+// that keep its identity).
+type GuestFeatureCheck struct {
+	HasFeature FlexBool `json:"hasFeature"`
+	// Nodes is nil when Proxmox sends none: a container's snapshot check, and a
+	// container before pve-container 6.1.25.
+	Nodes []string `json:"nodes"`
+}
+
 // CreateVMParams holds parameters for creating a QEMU VM.
 type CreateVMParams struct {
 	VMID    int    `json:"vmid"`

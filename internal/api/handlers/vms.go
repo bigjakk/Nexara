@@ -1362,6 +1362,39 @@ func (h *VMHandler) GetSnapshotCapability(c fiber.Ctx, p *apischema.Params) erro
 	return c.JSON(resp)
 }
 
+// GetFeature handles GET /api/v1/clusters/:cluster_id/vms/:vm_id/feature.
+func (h *VMHandler) GetFeature(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, vmID, err := guestIDs(p)
+	if err != nil {
+		return err
+	}
+	vm, node, _, pxClient, err := h.resolveVM(c, clusterID, vmID)
+	if err != nil {
+		return err
+	}
+	return guestFeature(c, p, pxClient, "qemu", node.Name, vm.Vmid)
+}
+
+type guestFeatureResponse struct {
+	HasFeature bool `json:"has_feature"`
+	// Nodes is absent when Proxmox sent none, which filters no node.
+	Nodes *[]string `json:"nodes,omitempty"`
+}
+
+// guestFeature answers both guest kinds' feature routes with Proxmox's answer.
+func guestFeature(c fiber.Ctx, p *apischema.Params, pxClient *proxmox.Client, kind, node string, vmid int32) error {
+	snapname, _ := p.OptString("snapname")
+	check, err := pxClient.GuestFeature(c.Context(), kind, node, int(vmid), p.String("feature"), snapname)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	resp := guestFeatureResponse{HasFeature: bool(check.HasFeature)}
+	if check.Nodes != nil {
+		resp.Nodes = &check.Nodes
+	}
+	return c.JSON(resp)
+}
+
 // ListSnapshots handles GET /api/v1/clusters/:cluster_id/vms/:vm_id/snapshots.
 func (h *VMHandler) ListSnapshots(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, vmID, err := guestIDs(p)

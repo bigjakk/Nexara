@@ -57,6 +57,9 @@ export function DeployTemplateDialog({
 
   const parsedNewId = parseInt(newId, 10);
   const isDuplicate = existingIds ? existingIds.has(parsedNewId) : false;
+  // As in CloneDialog: a node picked before the mode changed may no longer be
+  // one Proxmox clones to.
+  const targetRefused = targetNode !== "" && !source.nodeAllowed(targetNode);
 
   // Auto-fill VMID and name when dialog opens or when existingIds loads
   useEffect(() => {
@@ -164,7 +167,11 @@ export function DeployTemplateDialog({
             </Field>
 
             {nodes && nodes.length > 0 && (
-              <Field label="Target node" htmlFor="deploy-node">
+              <Field
+                label="Target node"
+                htmlFor="deploy-node"
+                error={targetRefused && t("cloneForm.nodeNotAllowed")}
+              >
                 <NativeSelect
                   id="deploy-node"
                   value={targetNode}
@@ -174,7 +181,11 @@ export function DeployTemplateDialog({
                 >
                   <option value="">Same node</option>
                   {nodes.map((n) => (
-                    <option key={n.id} value={n.name}>
+                    <option
+                      key={n.id}
+                      value={n.name}
+                      disabled={!source.nodeAllowed(n.name)}
+                    >
                       {n.name}
                     </option>
                   ))}
@@ -202,7 +213,9 @@ export function DeployTemplateDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={cloneMutation.isPending || isDuplicate}
+                disabled={
+                  cloneMutation.isPending || isDuplicate || targetRefused
+                }
               >
                 {cloneMutation.isPending ? "Deploying..." : "Deploy"}
               </Button>

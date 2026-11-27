@@ -1044,6 +1044,42 @@ func (c *Client) RollbackVMSnapshot(ctx context.Context, node string, vmid int, 
 	return upid, nil
 }
 
+// GuestFeatures are the features GuestFeature asks about: qemu-server's and
+// pve-container's vm_feature enum, clone being a linked clone and copy a full one.
+var GuestFeatures = []string{"snapshot", "clone", "copy"}
+
+// GuestFeature asks Proxmox whether a guest of kind ("qemu" or "lxc") has
+// feature, in its current state or in snapname, as Proxmox's Clone window does.
+func (c *Client) GuestFeature(ctx context.Context, kind, node string, vmid int, feature, snapname string) (*GuestFeatureCheck, error) {
+	if kind != "qemu" && kind != "lxc" {
+		return nil, fmt.Errorf("%w: %q is not a guest kind", ErrInvalidInput, kind)
+	}
+	if !slices.Contains(GuestFeatures, feature) {
+		return nil, fmt.Errorf("%w: %q is not a guest feature", ErrInvalidInput, feature)
+	}
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	if err := validateVMID(vmid); err != nil {
+		return nil, err
+	}
+	query := url.Values{}
+	query.Set("feature", feature)
+	if snapname != "" {
+		// Addressing, not minting: see "Addressing an existing snapshot" above.
+		if err := validatePathSegment("snapshot name", snapname); err != nil {
+			return nil, err
+		}
+		query.Set("snapname", snapname)
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/" + kind + "/" + strconv.Itoa(vmid) + "/feature?" + query.Encode()
+	var check GuestFeatureCheck
+	if err := c.do(ctx, path, &check); err != nil {
+		return nil, fmt.Errorf("check the %s feature of %s %d on %s: %w", feature, kind, vmid, node, err)
+	}
+	return &check, nil
+}
+
 // featureCheck is the response of GET /nodes/{node}/{qemu|lxc}/{vmid}/feature.
 type featureCheck struct {
 	HasFeature FlexBool `json:"hasFeature"`
