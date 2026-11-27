@@ -65,6 +65,57 @@ func (c *Client) GetSDNVNets(ctx context.Context) ([]SDNVNet, error) {
 	}
 	return vnets, nil
 }
+
+// GetSDNZone, GetSDNVNet, GetSDNSubnet and GetSDNController read one object
+// in the plain view, the configuration as edited, which is what Proxmox's own
+// editors load, with the digest of its file that an update sends back.
+func (c *Client) GetSDNZone(ctx context.Context, zone string) (*SDNZone, error) {
+	if err := validatePathSegment("SDN zone", zone); err != nil {
+		return nil, err
+	}
+	var out SDNZone
+	if err := c.do(ctx, "/cluster/sdn/zones/"+url.PathEscape(zone), &out); err != nil {
+		return nil, fmt.Errorf("get SDN zone %s: %w", zone, err)
+	}
+	return &out, nil
+}
+
+func (c *Client) GetSDNVNet(ctx context.Context, vnet string) (*SDNVNet, error) {
+	if err := validatePathSegment("SDN vnet", vnet); err != nil {
+		return nil, err
+	}
+	var out SDNVNet
+	if err := c.do(ctx, "/cluster/sdn/vnets/"+url.PathEscape(vnet), &out); err != nil {
+		return nil, fmt.Errorf("get SDN vnet %s: %w", vnet, err)
+	}
+	return &out, nil
+}
+
+func (c *Client) GetSDNSubnet(ctx context.Context, vnet, subnet string) (*SDNSubnet, error) {
+	if err := validatePathSegment("SDN vnet", vnet); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegment("SDN subnet", subnet); err != nil {
+		return nil, err
+	}
+	var out SDNSubnet
+	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet) + "/subnets/" + url.PathEscape(subnet)
+	if err := c.do(ctx, path, &out); err != nil {
+		return nil, fmt.Errorf("get SDN subnet %s on %s: %w", subnet, vnet, err)
+	}
+	return &out, nil
+}
+
+func (c *Client) GetSDNController(ctx context.Context, controller string) (*SDNController, error) {
+	if err := validatePathSegment("SDN controller", controller); err != nil {
+		return nil, err
+	}
+	var out SDNController
+	if err := c.do(ctx, "/cluster/sdn/controllers/"+url.PathEscape(controller), &out); err != nil {
+		return nil, fmt.Errorf("get SDN controller %s: %w", controller, err)
+	}
+	return &out, nil
+}
 func (c *Client) CreateSDNZone(ctx context.Context, params CreateSDNZoneParams) error {
 	form := sdnZoneCreateToForm(params)
 	if err := c.doPost(ctx, "/cluster/sdn/zones", form, nil); err != nil {
@@ -222,6 +273,7 @@ func (c *Client) UpdateSDNController(ctx context.Context, controller string, par
 	if params.Node != "" {
 		form.Set("node", params.Node)
 	}
+	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/controllers/" + url.PathEscape(controller)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
@@ -272,6 +324,7 @@ func (c *Client) UpdateSDNIPAM(ctx context.Context, ipam string, params UpdateSD
 	if params.SectionID != 0 {
 		form.Set("section", strconv.Itoa(params.SectionID))
 	}
+	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/ipams/" + url.PathEscape(ipam)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
@@ -316,6 +369,7 @@ func (c *Client) UpdateSDNDNS(ctx context.Context, dns string, params UpdateSDND
 	if params.Key != "" {
 		form.Set("key", params.Key)
 	}
+	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/dns/" + url.PathEscape(dns)
 	if err := c.doPut(ctx, path, form, nil); err != nil {

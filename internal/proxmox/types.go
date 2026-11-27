@@ -2472,6 +2472,9 @@ type SDNZone struct {
 	AdvSubnets               int    `json:"advertise-subnets,omitempty"`
 	DisableArp               int    `json:"disable-arp-nd-suppression,omitempty"`
 	BridgeDisableMacLearning int    `json:"bridge-disable-mac-learning,omitempty"`
+	// Digest is zones.cfg's, which a PUT's digest is checked against
+	// (pve-network Zones.pm api_get_zone).
+	Digest string `json:"digest,omitempty"`
 }
 
 // SDNVNet represents an SDN VNet from GET /cluster/sdn/vnets.
@@ -2484,6 +2487,8 @@ type SDNVNet struct {
 	// Isolate is pve-network's "isolate-ports" (VnetPlugin.pm), read by UnmarshalJSON and
 	// sent by the VNet forms; Nexara's own API has always called it "isolate".
 	Isolate int `json:"isolate,omitempty"`
+	// Digest is vnets.cfg's (Vnets.pm api_get_vnet).
+	Digest string `json:"digest,omitempty"`
 }
 
 // UnmarshalJSON reads Proxmox's "isolate-ports" into Isolate.
@@ -2509,6 +2514,8 @@ type SDNSubnet struct {
 	VNet          string          `json:"vnet,omitempty"`
 	DHCPRange     json.RawMessage `json:"dhcp-range,omitempty"`
 	DHCPDNSServer string          `json:"dhcp-dns-server,omitempty"`
+	// Digest is subnets.cfg's (Subnets.pm api_get_subnet).
+	Digest string `json:"digest,omitempty"`
 }
 
 // SDNController represents an SDN controller from GET /cluster/sdn/controllers.
@@ -2525,6 +2532,8 @@ type SDNController struct {
 	EBGPMultihop int    `json:"ebgp-multihop,omitempty"`
 	Loopback     string `json:"loopback,omitempty"`
 	Node         string `json:"node,omitempty"`
+	// Digest is controllers.cfg's (API2 Controllers.pm api_sdn_controllers_config).
+	Digest string `json:"digest,omitempty"`
 }
 
 // CreateSDNControllerParams holds parameters for creating an SDN controller.
@@ -2553,6 +2562,9 @@ type UpdateSDNControllerParams struct {
 	EBGPMultihop int    `json:"ebgp-multihop,omitempty"`
 	Loopback     string `json:"loopback,omitempty"`
 	Node         string `json:"node,omitempty"`
+	// Digest is the digest of the read the change was made from; a stale one
+	// is refused (pve-common assert_if_modified).
+	Digest string `json:"digest,omitempty"`
 	// Delete names the options to clear (SectionConfig's delete list), which a zero
 	// or empty value above cannot say.
 	Delete []string `json:"delete,omitempty"`
@@ -2581,6 +2593,9 @@ type UpdateSDNIPAMParams struct {
 	URL       string `json:"url,omitempty"`
 	Token     string `json:"token,omitempty"`
 	SectionID int    `json:"section,omitempty"`
+	// Digest is the digest of the read the change was made from; a stale one
+	// is refused (pve-common assert_if_modified).
+	Digest string `json:"digest,omitempty"`
 	// Delete names the options to clear (SectionConfig's delete list), which a zero
 	// or empty value above cannot say.
 	Delete []string `json:"delete,omitempty"`
@@ -2607,6 +2622,9 @@ type CreateSDNDNSParams struct {
 type UpdateSDNDNSParams struct {
 	URL string `json:"url,omitempty"`
 	Key string `json:"key,omitempty"`
+	// Digest is the digest of the read the change was made from; a stale one
+	// is refused (pve-common assert_if_modified).
+	Digest string `json:"digest,omitempty"`
 	// Delete names the options to clear (SectionConfig's delete list), which a zero
 	// or empty value above cannot say.
 	Delete []string `json:"delete,omitempty"`
@@ -2652,6 +2670,9 @@ type UpdateSDNZoneParams struct {
 	Mac          string `json:"mac,omitempty"`
 	AdvSubnets   int    `json:"advertise-subnets,omitempty"`
 	DisableArp   int    `json:"disable-arp-nd-suppression,omitempty"`
+	// Digest is the digest of the read the change was made from; a stale one
+	// is refused (pve-common assert_if_modified).
+	Digest string `json:"digest,omitempty"`
 	// Delete names the options to clear (SectionConfig's delete list), which a zero
 	// or empty value above cannot say.
 	Delete []string `json:"delete,omitempty"`
@@ -2674,6 +2695,9 @@ type UpdateSDNVNetParams struct {
 	Alias     string `json:"alias,omitempty"`
 	VLANAware int    `json:"vlanaware,omitempty"`
 	Isolate   int    `json:"isolate,omitempty"`
+	// Digest is the digest of the read the change was made from; a stale one
+	// is refused (pve-common assert_if_modified).
+	Digest string `json:"digest,omitempty"`
 	// Delete names the options to clear (Vnets.pm's update takes SectionConfig's
 	// delete list): "vlanaware" or "isolate-ports", which a 0 above cannot say.
 	Delete []string `json:"delete,omitempty"`
@@ -2695,6 +2719,9 @@ type UpdateSDNSubnetParams struct {
 	SNAT          int      `json:"snat,omitempty"`
 	DHCPRange     []string `json:"dhcp-range,omitempty"`
 	DHCPDNSServer string   `json:"dhcp-dns-server,omitempty"`
+	// Digest is the digest of the read the change was made from; a stale one
+	// is refused (pve-common assert_if_modified).
+	Digest string `json:"digest,omitempty"`
 	// Delete names the options to clear (SectionConfig's delete list), which a zero
 	// or empty value above cannot say.
 	Delete []string `json:"delete,omitempty"`

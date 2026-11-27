@@ -1743,30 +1743,34 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/clusters/:id/sdn/zones` | List SDN zones |
+| GET | `/clusters/:id/sdn/zones/:zone` | One zone as edited, with the `digest` an update sends back (Proxmox answers it only with SDN.Allocate on the zone) |
 | POST | `/clusters/:id/sdn/zones` | Create zone |
-| PUT | `/clusters/:id/sdn/zones/:zone` | Update zone |
+| PUT | `/clusters/:id/sdn/zones/:zone` | Update zone. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/zones/:zone` | Delete zone |
 | GET | `/clusters/:id/sdn/vnets` | List VNets |
+| GET | `/clusters/:id/sdn/vnets/:vnet` | One VNet as edited, with its `digest` |
 | POST | `/clusters/:id/sdn/vnets` | Create VNet |
-| PUT | `/clusters/:id/sdn/vnets/:vnet` | Update VNet |
+| PUT | `/clusters/:id/sdn/vnets/:vnet` | Update VNet. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/vnets/:vnet` | Delete VNet |
 | GET | `/clusters/:id/sdn/vnets/:vnet/subnets` | List subnets |
+| GET | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | One subnet as edited, with its `digest` |
 | POST | `/clusters/:id/sdn/vnets/:vnet/subnets` | Create subnet |
-| PUT | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Update subnet |
+| PUT | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Update subnet. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Delete subnet |
 | PUT | `/clusters/:id/sdn/apply` | Apply SDN config |
 | GET | `/clusters/:id/sdn/apply-impact` | Per non-offline node: whether it holds a staged network change (with its diff) that an SDN apply would also apply, or an error if it could not be read |
 | GET | `/clusters/:id/sdn/controllers` | List SDN controllers |
+| GET | `/clusters/:id/sdn/controllers/:controller` | One controller as edited, with its `digest` (Proxmox answers it only with SDN.Allocate on the controller) |
 | POST | `/clusters/:id/sdn/controllers` | Create controller |
-| PUT | `/clusters/:id/sdn/controllers/:controller` | Update controller |
+| PUT | `/clusters/:id/sdn/controllers/:controller` | Update controller. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/controllers/:controller` | Delete controller |
 | GET | `/clusters/:id/sdn/ipams` | List IPAMs |
 | POST | `/clusters/:id/sdn/ipams` | Create IPAM |
-| PUT | `/clusters/:id/sdn/ipams/:ipam` | Update IPAM |
+| PUT | `/clusters/:id/sdn/ipams/:ipam` | Update IPAM. `digest` is relayed (Nexara's reads hand out no IPAM digest: ipams.cfg holds the tokens) |
 | DELETE | `/clusters/:id/sdn/ipams/:ipam` | Delete IPAM |
 | GET | `/clusters/:id/sdn/dns` | List DNS configs |
 | POST | `/clusters/:id/sdn/dns` | Create DNS config |
-| PUT | `/clusters/:id/sdn/dns/:dns` | Update DNS config |
+| PUT | `/clusters/:id/sdn/dns/:dns` | Update DNS config. `digest` is relayed (no DNS digest is handed out: dns.cfg holds the keys) |
 | DELETE | `/clusters/:id/sdn/dns/:dns` | Delete DNS config |
 
 Every SDN update (PUT) takes an optional `delete` list of the setting names to clear, limited to that route's own settings; Proxmox keeps a setting that is merely left out. A flag sent as `0` (for example `snat`) and a subnet's `dhcp-range` sent as an empty list are cleared the same way, an implied entry the object does not have is ignored, and a setting both named in `delete` and sent with a value is a 400. IPAM and DNS settings cannot be cleared: Proxmox refuses every one of them. A subnet's `dhcp-range` is a list of `start-address=<ip>,end-address=<ip>` strings, one per range (a lone string is one range); sending it replaces every range. Partial updates and `delete` on the zone, VNet and subnet PUTs need PVE 8.1 or later: earlier versions replace the whole section and refuse `delete`, so the web UI sends those a full body unless the cluster is known to run 8.1 or later.

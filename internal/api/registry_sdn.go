@@ -140,6 +140,21 @@ func sdnRequiredDeleteParam(keys ...string) apischema.Property {
 	return p
 }
 
+// sdnDigestParam is the digest of the read an update was made from: the
+// config file's, which the single GETs below answer with. Proxmox compares it
+// before it writes and dies "detected modified configuration" when the file
+// moved (pve-common assert_if_modified), which the handler answers 409.
+var sdnDigestParam = optString(64, "<digest>",
+	"Digest of the read the change was made from. Proxmox refuses the write if the configuration changed since.")
+
+// sdnPluginDigestParam is sdnDigestParam on the IPAM and DNS updates. Nexara
+// hands out no digest for them: ipams.cfg and dns.cfg hold the plugins' tokens
+// and keys, and the file's digest would let a guess at one be checked offline.
+// It is relayed for a caller that reads Proxmox itself.
+var sdnPluginDigestParam = optString(64, "<digest>",
+	"Digest of ipams.cfg or dns.cfg as Proxmox reports it; Nexara's reads do not hand it out. "+
+		"Proxmox refuses the write if the configuration changed since.")
+
 // sdnSettingKeys is the names of a settings set.
 func sdnSettingKeys(settings apischema.Properties) []string {
 	return slices.Collect(func(yield func(string) bool) {
@@ -269,10 +284,10 @@ func sdnDNSSettings() apischema.Properties {
 	}
 }
 
-// registerSDNEndpoints declares the 26 SDN routes served by NetworkHandler.
+// registerSDNEndpoints declares the 30 SDN routes served by NetworkHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 26 declare a plain
+// then one static requireClusterPerm. So all 30 declare a plain
 // cluster-scoped Check — nothing here is Deferred, Advisory, Public,
 // SelfService or global.
 //
@@ -305,6 +320,16 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Handler:     h.ListSDNZones,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   sdnScope + "/zones/:zone",
+		Description: "Read one SDN zone as edited (not yet applied), with the digest an update sends back. " +
+			"Proxmox answers this read only with SDN.Allocate on the zone.",
+		Group:       "SDN",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  clusterParams(apischema.Properties{"zone": pveObjectNameParam("Zone to read.")}),
+		Handler:     h.GetSDNZone,
+	})
+	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   sdnScope + "/zones",
 		Description: "Create an SDN zone. The change lands in the cluster's PENDING SDN configuration " +
@@ -326,6 +351,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnZoneSettings(), apischema.Properties{
 			"zone":   pveObjectNameParam("Zone to change."),
+			"digest": sdnDigestParam,
 			"delete": sdnDeleteParam(sdnSettingKeys(sdnZoneSettings())...),
 			"advertise-subnets": sdnUpdateFlagParam(
 				"1 advertises an EVPN zone's subnets into BGP."),
@@ -358,6 +384,15 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Handler:     h.ListSDNVNets,
 	})
 	reg.Register(Endpoint{
+		Method:      fiber.MethodGet,
+		Path:        sdnScope + "/vnets/:vnet",
+		Description: "Read one SDN VNet as edited (not yet applied), with the digest an update sends back.",
+		Group:       "SDN",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  clusterParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to read.")}),
+		Handler:     h.GetSDNVNet,
+	})
+	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        sdnScope + "/vnets",
 		Description: "Create an SDN VNet inside a zone. Lands in the pending SDN configuration until apply runs.",
@@ -378,6 +413,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnVNetSettings(), apischema.Properties{
 			"vnet":   pveObjectNameParam("VNet to change."),
+			"digest": sdnDigestParam,
 			"delete": sdnDeleteParam("tag", "alias", "vlanaware", "isolate-ports"),
 			// On the update 0 clears a flag (delete=), where on create it means "not set".
 			"vlanaware": sdnUpdateFlagParam("1 makes the VNet carry tagged traffic through to the guest."),
@@ -411,6 +447,18 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to read.")}),
 		Handler:     h.ListSDNSubnets,
+	})
+	reg.Register(Endpoint{
+		Method:      fiber.MethodGet,
+		Path:        sdnScope + "/vnets/:vnet/subnets/:subnet",
+		Description: "Read one subnet of an SDN VNet as edited (not yet applied), with the digest an update sends back.",
+		Group:       "SDN",
+		Permissions: clusterCheck("view", "network"),
+		Parameters: clusterParams(apischema.Properties{
+			"vnet":   pveObjectNameParam("VNet the subnet belongs to."),
+			"subnet": sdnSubnetIDParam,
+		}),
+		Handler: h.GetSDNSubnet,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
@@ -463,6 +511,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			// NOT the CIDR the create body takes — see sdnSubnetIDParam.
 			"subnet": sdnSubnetIDParam,
 			"delete": sdnDeleteParam(sdnSettingKeys(sdnSubnetSettings())...),
+			"digest": sdnDigestParam,
 			"snat":   sdnUpdateFlagParam("1 source-NATs traffic leaving the subnet."),
 			// No `subnet` CIDR and no `type` here, mirroring
 			// proxmox.UpdateSDNSubnetParams, which has neither field.
@@ -516,6 +565,16 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Handler:     h.ListSDNControllers,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   sdnScope + "/controllers/:controller",
+		Description: "Read one SDN controller as edited (not yet applied), with the digest an update sends back. " +
+			"Proxmox answers this read only with SDN.Allocate on the controller.",
+		Group:       "SDN",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  clusterParams(apischema.Properties{"controller": pveObjectNameParam("Controller to read.")}),
+		Handler:     h.GetSDNController,
+	})
+	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        sdnScope + "/controllers",
 		Description: "Create an SDN controller.",
@@ -535,6 +594,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnControllerSettings(), apischema.Properties{
 			"controller": pveObjectNameParam("Controller to change."),
+			"digest":     sdnDigestParam,
 			"delete":     sdnDeleteParam(sdnSettingKeys(sdnControllerSettings())...),
 		})),
 		Handler: h.UpdateSDNController,
@@ -580,6 +640,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnIPAMSettings(), apischema.Properties{
 			"ipam":   pveObjectNameParam("IPAM plugin to change."),
+			"digest": sdnPluginDigestParam,
 			"delete": sdnRequiredDeleteParam(sdnSettingKeys(sdnIPAMSettings())...),
 		})),
 		Handler: h.UpdateSDNIPAM,
@@ -625,6 +686,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("manage", "network"),
 		Parameters: clusterParams(withParams(sdnDNSSettings(), apischema.Properties{
 			"dns":    pveObjectNameParam("DNS plugin to change."),
+			"digest": sdnPluginDigestParam,
 			"delete": sdnRequiredDeleteParam(sdnSettingKeys(sdnDNSSettings())...),
 		})),
 		Handler: h.UpdateSDNDNS,

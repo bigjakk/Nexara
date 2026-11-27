@@ -510,6 +510,7 @@ func sdnZoneUpdateToForm(p UpdateSDNZoneParams) url.Values {
 	if p.DisableArp != 0 {
 		form.Set("disable-arp-nd-suppression", strconv.Itoa(p.DisableArp))
 	}
+	sdnSetDigest(form, p.Digest)
 	sdnSetDelete(form, p.Delete)
 	return form
 }
@@ -552,6 +553,7 @@ func sdnVNetUpdateToForm(p UpdateSDNVNetParams) url.Values {
 	if p.Isolate != 0 {
 		form.Set("isolate-ports", strconv.Itoa(p.Isolate))
 	}
+	sdnSetDigest(form, p.Digest)
 	sdnSetDelete(form, p.Delete)
 	return form
 }
@@ -560,6 +562,14 @@ func sdnVNetUpdateToForm(p UpdateSDNVNetParams) url.Values {
 func sdnSetDelete(form url.Values, keys []string) {
 	if len(keys) > 0 {
 		form.Set("delete", strings.Join(keys, ","))
+	}
+}
+
+// sdnSetDigest writes the digest of the read an update was made from, which
+// Proxmox compares with the config file's before it writes (assert_if_modified).
+func sdnSetDigest(form url.Values, digest string) {
+	if digest != "" {
+		form.Set("digest", digest)
 	}
 }
 
@@ -606,6 +616,7 @@ func sdnSubnetUpdateToForm(p UpdateSDNSubnetParams) url.Values {
 	if p.DHCPDNSServer != "" {
 		form.Set("dhcp-dns-server", p.DHCPDNSServer)
 	}
+	sdnSetDigest(form, p.Digest)
 	sdnSetDelete(form, p.Delete)
 	return form
 }

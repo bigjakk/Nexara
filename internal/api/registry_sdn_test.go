@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/url"
 	"reflect"
 	"slices"
@@ -18,10 +19,10 @@ import (
 // sdnRouteCount is how many endpoints registerSDNEndpoints declares. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum
 // of per-domain constants rather than one number.
-const sdnRouteCount = 26
+const sdnRouteCount = 30
 
 // sdnLegacyPermissions is what each handler checked with a hand-placed call
-// BEFORE Phase 6e, transcribed from
+// BEFORE Phase 6e (the four single reads came later, view:network as the lists), transcribed from
 // `git show HEAD:internal/api/handlers/networks.go` at commit eb888b6: one
 // requireClusterPerm per handler, nothing else.
 //
@@ -32,6 +33,10 @@ const sdnRouteCount = 26
 // clever.
 var sdnLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/sdn/zones":                          "view:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/zones/:zone":                    "view:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/vnets/:vnet":                    "view:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/subnets/:subnet":    "view:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/controllers/:controller":        "view:network",
 	"POST /api/v1/clusters/:cluster_id/sdn/zones":                         "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/sdn/zones/:zone":                    "manage:network",
 	"DELETE /api/v1/clusters/:cluster_id/sdn/zones/:zone":                 "delete:network",
@@ -61,7 +66,7 @@ var sdnLegacyPermissions = map[string]string{
 
 func TestSDNRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	assertNetworkTally(t, sdnLegacyPermissions, sdnRouteCount, ScopeCluster, map[string]int{
-		"view:network":   7,
+		"view:network":   11,
 		"manage:network": 13,
 		"delete:network": 6,
 	})
@@ -551,6 +556,103 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 			}
 			if !sameForm(got, tt.want) {
 				t.Errorf("Proxmox was sent %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// SDN edits are compare-and-swap: a single read answers its file's digest, an update relays the digest
+// it is sent, and Proxmox's stale-digest die (pve-common assert_if_modified, wrapped by pve-network's
+// lock_sdn_config as "update sdn zone object failed: …") is a 409. No IPAM or DNS digest is handed out.
+func TestSDNEditsCompareAndSwap(t *testing.T) {
+	t.Parallel()
+	const digest = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
+	const stale = `{"data":null,"message":"update sdn zone object failed: detected modified configuration - ` +
+		`file changed by other user? Try again.\n"}`
+	type route struct {
+		method, pattern, target string
+		handler                 func(*handlers.NetworkHandler) Handler
+	}
+	get := func(pattern, target string, h func(*handlers.NetworkHandler) Handler) route {
+		return route{fiber.MethodGet, pattern, target, h}
+	}
+	zoneRead := get("/zones/:zone", "/zones/zone01", func(h *handlers.NetworkHandler) Handler { return h.GetSDNZone })
+	zonePut := route{fiber.MethodPut, "/zones/:zone", "/zones/zone01",
+		func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNZone }}
+	ipamPut := route{fiber.MethodPut, "/ipams/:ipam", "/ipams/ipam01",
+		func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNIPAM }}
+	for _, tt := range []struct {
+		name       string
+		r          route
+		body, read string // read: Proxmox's answer to the GET of the route's target
+		refusePut  bool
+		status     int
+		wantForm   url.Values // what the PUT sent; nil for a read
+		wantDigest string     // the response's digest; "" for none
+	}{
+		{"zone read", zoneRead, "", `{"zone":"zone01","type":"simple","digest":"` + digest + `"}`, false, 200, nil, digest},
+		{"vnet read", get("/vnets/:vnet", "/vnets/vnet01", func(h *handlers.NetworkHandler) Handler { return h.GetSDNVNet }),
+			"", `{"vnet":"vnet01","zone":"zone01","type":"vnet","digest":"` + digest + `"}`, false, 200, nil, digest},
+		{"subnet read", get("/vnets/:vnet/subnets/:subnet", "/vnets/vnet01/subnets/zone01-192.0.2.0-24",
+			func(h *handlers.NetworkHandler) Handler { return h.GetSDNSubnet }),
+			"", `{"subnet":"zone01-192.0.2.0-24","vnet":"vnet01","type":"subnet","digest":"` + digest + `"}`, false, 200, nil, digest},
+		{"controller read", get("/controllers/:controller", "/controllers/ctl01",
+			func(h *handlers.NetworkHandler) Handler { return h.GetSDNController }),
+			"", `{"controller":"ctl01","type":"evpn","asn":65000,"digest":"` + digest + `"}`, false, 200, nil, digest},
+		{"zone update relays the digest", zonePut, `{"mtu":1450,"digest":"` + digest + `"}`, `{"mtu":1400}`, false, 200,
+			url.Values{"mtu": {"1450"}, "digest": {digest}}, ""},
+		{"an API caller's IPAM digest is relayed", ipamPut, `{"url":"https://ipam.example.com","digest":"` + digest + `"}`,
+			`{"url":"https://old.example.com"}`, false, 200, url.Values{"url": {"https://ipam.example.com"}, "digest": {digest}}, ""},
+		{"a stale digest is a conflict", zonePut, `{"mtu":1450,"digest":"` + digest + `"}`, `{"mtu":1400}`, true, 409,
+			url.Values{"mtu": {"1450"}, "digest": {digest}}, ""},
+		{"the IPAM list hands out no digest", get("/ipams", "/ipams", func(h *handlers.NetworkHandler) Handler { return h.ListSDNIPAMs }),
+			"", `[{"ipam":"pve","type":"pve","digest":"` + digest + `"}]`, false, 200, nil, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.reply("GET /api2/json/cluster/sdn"+tt.r.target, `{"data":`+tt.read+`}`)
+			if tt.refusePut {
+				pve.refuse("PUT /api2/json/cluster/sdn"+tt.r.target, fiber.StatusInternalServerError, stale)
+			}
+			h := handlers.NewNetworkHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
+			app := mountReal(t, stubAuth(grantsOf("view:network", "manage:network")),
+				realRoute{tt.r.method, sdnScope + tt.r.pattern, tt.r.handler(h)})
+			req := jsonRequest(tt.r.method, strings.ReplaceAll(sdnScope, ":cluster_id", testClusterID)+tt.r.target, tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			status, body := sendBody(t, app, req)
+			if status != tt.status {
+				t.Fatalf("answered %d %s, want %d", status, body, tt.status)
+			}
+			var sent url.Values
+			for _, r := range pve.requests() {
+				if r.method == fiber.MethodPut {
+					sent = r.form
+				}
+			}
+			if !sameForm(sent, tt.wantForm) {
+				t.Errorf("Proxmox was sent %v, want %v", sent, tt.wantForm)
+			}
+			if tt.wantForm != nil {
+				return
+			}
+			var one struct {
+				Digest string `json:"digest"`
+			}
+			var list struct {
+				Items []map[string]any `json:"items"`
+			}
+			if strings.HasPrefix(tt.r.pattern, "/ipams") {
+				if err := json.Unmarshal(body, &list); err != nil || len(list.Items) != 1 {
+					t.Fatalf("list body %s: %v", body, err)
+				}
+				if _, has := list.Items[0]["digest"]; has {
+					t.Errorf("the IPAM list carries a digest: %s", body)
+				}
+				return
+			}
+			if err := json.Unmarshal(body, &one); err != nil || one.Digest != tt.wantDigest {
+				t.Errorf("read answered %s (%v), want digest %q", body, err, tt.wantDigest)
 			}
 		})
 	}

@@ -144,6 +144,8 @@ export interface SDNZone {
   "advertise-subnets"?: number;
   "disable-arp-nd-suppression"?: number;
   "bridge-disable-mac-learning"?: number;
+  /** zones.cfg's digest, which an edit sends back (the single read and the list). */
+  digest?: string;
 }
 
 export interface SDNVNet {
@@ -153,6 +155,8 @@ export interface SDNVNet {
   alias?: string;
   vlanaware?: number;
   isolate?: number;
+  /** vnets.cfg's digest. */
+  digest?: string;
 }
 
 /** One DHCP range as Proxmox reads it back. */
@@ -169,6 +173,8 @@ export interface SDNSubnet {
   vnet?: string;
   "dhcp-range"?: SDNSubnetRange[];
   "dhcp-dns-server"?: string;
+  /** subnets.cfg's digest. */
+  digest?: string;
 }
 
 export interface SDNController {
@@ -184,6 +190,8 @@ export interface SDNController {
   "ebgp-multihop"?: number;
   loopback?: string;
   node?: string;
+  /** controllers.cfg's digest. */
+  digest?: string;
 }
 
 export interface SDNIPAM {
@@ -242,6 +250,8 @@ export interface UpdateSDNZoneRequest {
   "disable-arp-nd-suppression"?: number;
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
+  /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */
+  digest?: string;
 }
 
 export interface CreateSDNVNetRequest {
@@ -261,6 +271,8 @@ export interface UpdateSDNVNetRequest {
   isolate?: number;
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
+  /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */
+  digest?: string;
 }
 
 export interface CreateSDNSubnetRequest {
@@ -279,6 +291,8 @@ export interface UpdateSDNSubnetRequest {
   "dhcp-range"?: string[];
   "dhcp-dns-server"?: string;
   delete?: string[];
+  /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */
+  digest?: string;
 }
 
 export interface CreateSDNControllerRequest {
@@ -307,6 +321,8 @@ export interface UpdateSDNControllerRequest {
   node?: string;
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
+  /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */
+  digest?: string;
 }
 
 export interface CreateSDNIPAMRequest {

@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "@/lib/api-client";
+import { apiClient, ApiClientError } from "@/lib/api-client";
 import { apiPath, keepColons } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
@@ -210,6 +210,62 @@ export function useSDNVNets(clusterId: string) {
     enabled: clusterId.length > 0,
   });
 }
+
+// The single reads an SDN editor opens with (usePinnedRead pins the first), each
+// under its list's key so a save's invalidation reaches it. staleTime 0: an
+// editor reads afresh, and the digest it sends back is that read's.
+
+export function useSDNZone(clusterId: string, zone: string) {
+  return useQuery({
+    queryKey: ["sdn", "zones", clusterId, "one", zone],
+    queryFn: () =>
+      apiClient.get<SDNZone>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/zones/${zone}`,
+      ),
+    enabled: clusterId.length > 0 && zone.length > 0,
+    staleTime: 0,
+  });
+}
+
+export function useSDNVNet(clusterId: string, vnet: string) {
+  return useQuery({
+    queryKey: ["sdn", "vnets", clusterId, "one", vnet],
+    queryFn: () =>
+      apiClient.get<SDNVNet>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/vnets/${vnet}`,
+      ),
+    enabled: clusterId.length > 0 && vnet.length > 0,
+    staleTime: 0,
+  });
+}
+
+export function useSDNSubnet(clusterId: string, vnet: string, subnet: string) {
+  return useQuery({
+    queryKey: ["sdn", "subnets", clusterId, vnet, "one", subnet],
+    queryFn: () =>
+      apiClient.get<SDNSubnet>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/vnets/${vnet}/subnets/${keepColons(subnet)}`,
+      ),
+    enabled: clusterId.length > 0 && vnet.length > 0 && subnet.length > 0,
+    staleTime: 0,
+  });
+}
+
+export function useSDNController(clusterId: string, controller: string) {
+  return useQuery({
+    queryKey: ["sdn", "controllers", clusterId, "one", controller],
+    queryFn: () =>
+      apiClient.get<SDNController>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/controllers/${controller}`,
+      ),
+    enabled: clusterId.length > 0 && controller.length > 0,
+    staleTime: 0,
+  });
+}
+
+/** An SDN save refused because the configuration changed since its read. */
+export const isStaleSDNSave = (err: unknown): boolean =>
+  err instanceof ApiClientError && err.status === 409;
 
 export function useCreateSDNZone(clusterId: string) {
   const queryClient = useQueryClient();

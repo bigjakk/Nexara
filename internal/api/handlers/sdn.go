@@ -43,6 +43,16 @@ import (
 // UpdateSDNVNetParams both carry Zone, so embedding shadows a field there and
 // it is a change to make deliberately rather than in passing.
 
+// sdnConfigStaleMessage answers an update whose digest is not the config
+// file's any more: Proxmox dies "detected modified configuration" (pve-common
+// assert_if_modified), checked before anything is written.
+const sdnConfigStaleMessage = "The SDN configuration changed since this opened. Reload and save again."
+
+// sdnUpdateError maps an SDN update's error, a stale digest to 409.
+func sdnUpdateError(err error) error {
+	return mapProxmoxDieError(fiber.StatusConflict, sdnConfigStaleMessage, staleDigestPhrases, err)
+}
+
 // sdnBodyKey is the body key behind an option name where the two differ.
 var sdnBodyKey = map[string]string{"isolate-ports": "isolate"}
 
@@ -231,8 +241,9 @@ func (h *NetworkHandler) UpdateSDNZone(c fiber.Ctx, p *apischema.Params) error {
 
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("zones", zone))
 	req.Delete = sdnKeepDeletes(clears, before)
+	req.Digest = p.String("digest")
 	if err := pxClient.UpdateSDNZone(c.Context(), zone, req); err != nil {
-		return mapProxmoxError(err)
+		return sdnUpdateError(err)
 	}
 
 	details, _ := json.Marshal(auditFields(map[string]any{"zone": zone}, auditSentOf(req), before, pvefield.SDNZone))
@@ -355,8 +366,9 @@ func (h *NetworkHandler) UpdateSDNVNet(c fiber.Ctx, p *apischema.Params) error {
 
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("vnets", vnet))
 	req.Delete = sdnKeepDeletes(clears, before)
+	req.Digest = p.String("digest")
 	if err := pxClient.UpdateSDNVNet(c.Context(), vnet, req); err != nil {
-		return mapProxmoxError(err)
+		return sdnUpdateError(err)
 	}
 
 	details, _ := json.Marshal(auditFields(map[string]any{"vnet": vnet}, auditSentOf(req), before, pvefield.SDNVNet))
@@ -520,8 +532,9 @@ func (h *NetworkHandler) UpdateSDNSubnet(c fiber.Ctx, p *apischema.Params) error
 
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDNSubnet(vnet, subnet))
 	req.Delete = sdnKeepDeletes(clears, before)
+	req.Digest = p.String("digest")
 	if err := pxClient.UpdateSDNSubnet(c.Context(), vnet, subnet, req); err != nil {
-		return mapProxmoxError(err)
+		return sdnUpdateError(err)
 	}
 
 	details, _ := json.Marshal(auditFields(map[string]any{"vnet": vnet, "subnet": subnet}, auditSentOf(req), before, pvefield.SDNSubnet))
@@ -732,8 +745,9 @@ func (h *NetworkHandler) UpdateSDNController(c fiber.Ctx, p *apischema.Params) e
 	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("controllers", controller))
 	req.Delete = sdnKeepDeletes(clears, before)
+	req.Digest = p.String("digest")
 	if err := pxClient.UpdateSDNController(c.Context(), controller, req); err != nil {
-		return mapProxmoxError(err)
+		return sdnUpdateError(err)
 	}
 	details, _ := json.Marshal(auditFields(map[string]any{"controller": controller}, auditSentOf(req), before, pvefield.SDNController))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_controller", controller, "sdn_controller_updated", details)
@@ -857,8 +871,9 @@ func (h *NetworkHandler) UpdateSDNIPAM(c fiber.Ctx, p *apischema.Params) error {
 	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("ipams", ipam))
 	req.Delete = sdnKeepDeletes(clears, before)
+	req.Digest = p.String("digest")
 	if err := pxClient.UpdateSDNIPAM(c.Context(), ipam, req); err != nil {
-		return mapProxmoxError(err)
+		return sdnUpdateError(err)
 	}
 	details, _ := json.Marshal(auditFields(map[string]any{"ipam": ipam}, auditSentOf(req), before, pvefield.SDNIPAM))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_ipam", ipam, "sdn_ipam_updated", details)
@@ -973,8 +988,9 @@ func (h *NetworkHandler) UpdateSDNDNS(c fiber.Ctx, p *apischema.Params) error {
 	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("dns", dns))
 	req.Delete = sdnKeepDeletes(clears, before)
+	req.Digest = p.String("digest")
 	if err := pxClient.UpdateSDNDNS(c.Context(), dns, req); err != nil {
-		return mapProxmoxError(err)
+		return sdnUpdateError(err)
 	}
 	details, _ := json.Marshal(auditFields(map[string]any{"dns": dns}, auditSentOf(req), before, pvefield.SDNDNS))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_dns", dns, "sdn_dns_updated", details)
