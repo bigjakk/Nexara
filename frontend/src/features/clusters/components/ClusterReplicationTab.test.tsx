@@ -43,6 +43,9 @@ let bodies: unknown[] = [];
 /** The answer to a write; ok when unset. */
 let writeAnswer: (() => Response) | undefined;
 
+/** Log pages, by the URL that reads them. */
+let logPages: Record<string, unknown> = {};
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -62,6 +65,7 @@ beforeEach(() => {
   served = JOBS;
   jobReads = [];
   writeAnswer = undefined;
+  logPages = {};
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -86,6 +90,7 @@ beforeEach(() => {
         const job = jobReads.length > 1 ? jobReads.shift() : jobReads[0];
         return Promise.resolve(json(200, job));
       }
+      if (url in logPages) return Promise.resolve(json(200, logPages[url]));
       const items = url === JOBS_PATH ? served : [];
       return Promise.resolve(json(200, { items, total: items.length }));
     }),
@@ -318,5 +323,93 @@ describe("ClusterReplicationTab — run state", () => {
     const row = edit.closest("tr");
     expect(row).not.toBeNull();
     if (row) check(row);
+  });
+});
+
+describe("ClusterReplicationTab — a job's log", () => {
+  const LOG = `${JOBS_PATH}/101-0/log?node=pve-01&limit=500`;
+  const line = (n: number) => ({ n, t: `line ${String(n)}` });
+  // The log on the node that reported the job; a longer one than a page is
+  // read again from where its last page starts.
+  it.each<[string, Record<string, unknown>, string, string | null]>([
+    [
+      "a short log whole",
+      { [LOG]: { items: [line(1), line(2)], total: 2 } },
+      "line 1 line 2",
+      null,
+    ],
+    [
+      "a long log's last page",
+      {
+        [LOG]: { items: [line(1)], total: 600 },
+        [`${JOBS_PATH}/101-0/log?node=pve-01&start=100&limit=500`]: {
+          items: [line(599), line(600)],
+          total: 600,
+        },
+      },
+      "line 599 line 600",
+      "The first 598 lines are not shown.",
+    ],
+  ])("shows %s", async (_name, pages, shown, cut) => {
+    served = [
+      {
+        id: "101-0",
+        type: "local",
+        source: "pve-01",
+        target: "pve-02",
+        guest: 101,
+        status_known: true,
+      },
+    ];
+    logPages = pages;
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Log of replication job 101-0",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(shown)).toBeInTheDocument();
+    if (cut === null) {
+      expect(within(dialog).queryByText(/not shown/)).not.toBeInTheDocument();
+    } else {
+      expect(within(dialog).getByText(cut)).toBeInTheDocument();
+    }
+  });
+
+  // Watching a sync end in its log and closing it shows the job done at once,
+  // ahead of the next poll: closing re-reads the list, as Proxmox's does.
+  it("re-reads the list as it closes", async () => {
+    const job: ReplicationJob = {
+      id: "101-0",
+      type: "local",
+      source: "pve-01",
+      target: "pve-02",
+      guest: 101,
+      status_known: true,
+    };
+    served = [{ ...job, pid: 4242 }];
+    logPages = { [LOG]: { items: [line(1)], total: 1 } };
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Log of replication job 101-0",
+      }),
+    );
+    await within(await screen.findByRole("dialog")).findByText("line 1");
+
+    served = [job];
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByText("Syncing")).not.toBeInTheDocument();
+    });
   });
 });

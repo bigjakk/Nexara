@@ -205,17 +205,29 @@ func (c *Client) GetReplicationStatus(ctx context.Context, node, id string) (*Re
 	job.StatusKnown = true
 	return &job, nil
 }
-func (c *Client) GetReplicationLog(ctx context.Context, node, id string, limit int) ([]ReplicationLogEntry, error) {
+
+// GetReplicationLog reads a page of a job's log on node, which holds its last
+// run only: limit lines from start, each sent only when positive, and the log's
+// line count (pve-common dump_logfile, set as the reply's total).
+func (c *Client) GetReplicationLog(ctx context.Context, node, id string, start, limit int) ([]ReplicationLogEntry, int, error) {
 	if err := validateNodeName(node); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/replication/" + url.PathEscape(id) + "/log"
+	q := url.Values{}
+	if start > 0 {
+		q.Set("start", strconv.Itoa(start))
+	}
 	if limit > 0 {
-		path += "?limit=" + strconv.Itoa(limit)
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	if len(q) > 0 {
+		path += "?" + q.Encode()
 	}
 	var entries []ReplicationLogEntry
-	if err := c.do(ctx, path, &entries); err != nil {
-		return nil, fmt.Errorf("get replication log %s on %s: %w", id, node, err)
+	total, err := c.doWithTotal(ctx, path, &entries)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get replication log %s on %s: %w", id, node, err)
 	}
-	return entries, nil
+	return entries, total, nil
 }

@@ -348,7 +348,12 @@
     "reload": "Reload",
     "duration": "Duration",
     "nextSync": "Next sync",
-    "syncing": "Syncing"
+    "syncing": "Syncing",
+    "logLabel": "Log of replication job {{id}}",
+    "logTitle": "Replication log: {{id}}",
+    "logDescription": "Its last run, on {{node}}.",
+    "logCut_one": "The first line is not shown.",
+    "logCut_other": "The first {{count}} lines are not shown."
   },
   "nodePowerActionsActions": {
     "evacuatingNodeName": "Evacuating {{nodeName}}",

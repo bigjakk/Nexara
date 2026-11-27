@@ -226,14 +226,24 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 		Handler: h.GetStatus,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        replicationScope + "/:job_id/log",
-		Description: "Read a replication job's log from the node that runs it.",
+		Method: fiber.MethodGet,
+		Path:   replicationScope + "/:job_id/log",
+		Description: "Read a replication job's log from the node that runs it, which holds its last run " +
+			"only: limit lines from start, with the log's line count as total.",
 		Group:       "Replication",
 		Permissions: clusterCheck("view", "replication"),
 		Parameters: clusterParams(apischema.Properties{
 			"job_id": replicationJobIDParam,
 			"node":   replicationNodeParam,
+			// start as read_job_log takes it (Replication.pm): minimum 0, no maximum.
+			"start": {
+				Type:     apischema.Integer,
+				Optional: true,
+				Minimum:  apischema.Ptr(0.0),
+				Typetext: "<integer>",
+				Description: "Lines to skip before the first one returned; with total, start = total - " +
+					"limit reads the log's end.",
+			},
 			"limit": {
 				Type:     apischema.Integer,
 				Optional: true,

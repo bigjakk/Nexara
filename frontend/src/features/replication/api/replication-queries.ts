@@ -3,6 +3,7 @@ import { useRefreshInterval } from "@/lib/refresh-interval";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
+import type { TaskLogLine } from "@/features/tasks/api/tasks-queries";
 
 export interface ReplicationJob {
   id: string;
@@ -146,5 +147,35 @@ export function useTriggerReplication(clusterId: string) {
         queryKey: ["clusters", clusterId, "replication"],
       });
     },
+  });
+}
+
+/** How many lines of a job's log the Log dialog reads: the last ones. */
+const LOG_LINES = 500;
+
+/**
+ * A job's log on the node that runs it, which holds the last run only: its
+ * last LOG_LINES lines, a longer log read again from where they start, every
+ * 2 s while shown.
+ */
+export function useReplicationLog(
+  clusterId: string,
+  jobId: string,
+  node: string,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "replication", jobId, "log", node],
+    queryFn: async () => {
+      const first = await apiClient.page<TaskLogLine>(
+        apiPath`/api/v1/clusters/${clusterId}/replication/${jobId}/log?node=${node}&limit=${LOG_LINES}`,
+      );
+      if (first.total <= first.items.length) return first;
+      return apiClient.page<TaskLogLine>(
+        apiPath`/api/v1/clusters/${clusterId}/replication/${jobId}/log?node=${node}&start=${first.total - LOG_LINES}&limit=${LOG_LINES}`,
+      );
+    },
+    enabled: clusterId.length > 0 && jobId.length > 0 && node.length > 0,
+    // A log tail: its rate is how the dialog works, not a list's refresh.
+    refetchInterval: 2000,
   });
 }

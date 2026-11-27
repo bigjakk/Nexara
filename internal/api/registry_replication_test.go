@@ -384,6 +384,32 @@ func TestReplicationWritesReachProxmoxAsSent(t *testing.T) {
 	}
 }
 
+// The log pages as Proxmox's does: start reaches it, and its total comes back,
+// which is dump_logfile's line count that read_job_log sets beside the lines
+// (pve-manager PVE/API2/Replication.pm).
+func TestReplicationLogPagesWithProxmoxsTotal(t *testing.T) {
+	t.Parallel()
+	const path = replicationScope + "/:job_id/log"
+	pve := &accessUpdatePVE{}
+	pve.reply("GET /api2/json/nodes/pve-01/replication/100-0/log",
+		`{"data":[{"n":11,"t":"2026-11-27 02:00:01 100-0: start replication job"}],"total":42}`)
+	h := handlers.NewReplicationHandler(db.New(newClusterStore(t, pve.serve(t), "", "")), accessUpdateEncKey, nil)
+	e := declaredEndpoint(t, fiber.MethodGet, path)
+	e.Handler = h.GetLog
+	e.Permissions = Permissions{SelfService: "route fixture; authorization is exercised separately"}
+	target := replicationRoute(path) + "?node=pve-01&start=10&limit=5"
+	status, raw := sendBody(t, newRegistryApp(t, noAuth(), e), httptest.NewRequest(http.MethodGet, target, nil))
+	if status != fiber.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", status, raw)
+	}
+	if got := pve.requests(); len(got) != 1 || got[0].query != "limit=5&start=10" {
+		t.Errorf("Proxmox was asked %+v, want one read with limit=5&start=10", got)
+	}
+	if want := `{"items":[{"n":11,"t":"2026-11-27 02:00:01 100-0: start replication job"}],"total":42}`; string(raw) != want {
+		t.Errorf("the answer is %s, want %s", raw, want)
+	}
+}
+
 // TestReplicationCreateRejectsWhatTheHandlerUsedTo pins the two "x is
 // required" checks the handler no longer makes, and the job-id shape both
 // the create body and the path now share.

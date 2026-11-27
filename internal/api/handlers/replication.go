@@ -323,9 +323,12 @@ func (h *ReplicationHandler) GetLog(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	entries, err := pxClient.GetReplicationLog(c.Context(), node, jobID, int(p.Int("limit")))
+	start, _ := p.OptInt("start")
+	entries, total, err := pxClient.GetReplicationLog(c.Context(), node, jobID, int(start), int(p.Int("limit")))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	return RespondItems(c, entries)
+	// total is Proxmox's count of the log's lines, more than the entries when
+	// a page of it was read.
+	return RespondList(c, entries, int64(total))
 }

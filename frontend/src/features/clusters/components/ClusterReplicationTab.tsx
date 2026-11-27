@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { FileText, Loader2, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
@@ -52,6 +52,7 @@ import {
   useClusterNodes,
 } from "@/features/clusters/api/cluster-queries";
 import { DateTime } from "@/components/DateTime";
+import { ReplicationLogDialog } from "./ReplicationLogDialog";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
@@ -81,6 +82,7 @@ export function ClusterReplicationTab({
 
   const [createOpen, setCreateOpen] = useState(false);
   const [editJob, setEditJob] = useState<ReplicationJob | null>(null);
+  const [logJob, setLogJob] = useState<ReplicationJob | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ReplicationJob | null>(
     null,
   );
@@ -159,11 +161,9 @@ export function ClusterReplicationTab({
                   {t("clusterReplicationTab.nextSync")}
                 </TableHead>
                 <TableHead>Status</TableHead>
-                {canManage("replication") && (
-                  <TableHead className="text-right">
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                )}
+                <TableHead className="text-right">
+                  <span className="sr-only">Actions</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -233,50 +233,69 @@ export function ClusterReplicationTab({
                       <Badge variant="healthy">OK</Badge>
                     )}
                   </TableCell>
-                  {canManage("replication") && (
-                    <TableCell className="whitespace-nowrap text-right">
+                  <TableCell className="whitespace-nowrap text-right">
+                    {/* The log is on the node that reported the job. */}
+                    {job.status_known && job.source && (
                       <Button
                         variant="ghost"
                         size="sm"
                         className="text-muted-foreground hover:text-foreground"
-                        aria-label={`Edit replication job ${job.id}`}
-                        title="Edit job"
+                        aria-label={t("clusterReplicationTab.logLabel", {
+                          id: job.id,
+                        })}
+                        title={t("common:log")}
                         onClick={() => {
-                          setEditJob(job);
+                          setLogJob(job);
                         }}
                       >
-                        <Pencil className="h-4 w-4" />
+                        <FileText className="h-4 w-4" />
                       </Button>
-                      {job.source && (
+                    )}
+                    {canManage("replication") && (
+                      <>
                         <Button
                           variant="ghost"
                           size="sm"
                           className="text-muted-foreground hover:text-foreground"
+                          aria-label={`Edit replication job ${job.id}`}
+                          title="Edit job"
                           onClick={() => {
-                            triggerJob.mutate({
-                              id: job.id,
-                              node: job.source ?? "",
-                            });
+                            setEditJob(job);
                           }}
-                          aria-label={`Trigger sync for replication job ${job.id}`}
-                          title="Trigger sync now"
                         >
-                          <Play className="h-4 w-4" />
+                          <Pencil className="h-4 w-4" />
                         </Button>
-                      )}
-                      <Button
-                        aria-label={`Delete replication job ${job.id}`}
-                        variant="ghost"
-                        size="sm"
-                        className="text-muted-foreground hover:text-destructive"
-                        onClick={() => {
-                          setPendingDelete(job);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </TableCell>
-                  )}
+                        {job.source && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground hover:text-foreground"
+                            onClick={() => {
+                              triggerJob.mutate({
+                                id: job.id,
+                                node: job.source ?? "",
+                              });
+                            }}
+                            aria-label={`Trigger sync for replication job ${job.id}`}
+                            title="Trigger sync now"
+                          >
+                            <Play className="h-4 w-4" />
+                          </Button>
+                        )}
+                        <Button
+                          aria-label={`Delete replication job ${job.id}`}
+                          variant="ghost"
+                          size="sm"
+                          className="text-muted-foreground hover:text-destructive"
+                          onClick={() => {
+                            setPendingDelete(job);
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -287,8 +306,9 @@ export function ClusterReplicationTab({
       {/*
         What the delete does, from pve-manager PVE/API2/ReplicationConfig.pm
         "delete": this Remove sends neither keep nor force, as Proxmox's
-        does, so a local job gets remove_job=full. PVE/ReplicationState.pm job_status gives a job
-        marked for removal next_sync 1, the earliest, even when disabled, so
+        does, so a local job gets remove_job=full. PVE/ReplicationState.pm
+        job_status gives a job marked for removal next_sync 1, the earliest,
+        even when disabled, so
         the replication runner's next pass takes it up: pve-guest-common
         PVE/Replication.pm replicate() removes the job's replicated volumes
         on the target over SSH (remote_prepare_local_job with an empty volume
@@ -317,6 +337,19 @@ export function ClusterReplicationTab({
           job={editJob}
           onClose={() => {
             setEditJob(null);
+          }}
+        />
+      )}
+
+      {logJob?.source && (
+        <ReplicationLogDialog
+          clusterId={clusterId}
+          jobId={logJob.id}
+          node={logJob.source}
+          onClose={() => {
+            setLogJob(null);
+            // As Proxmox's log window does: the run it showed may have ended.
+            void jobsQuery.refetch();
           }}
         />
       )}
