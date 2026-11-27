@@ -905,9 +905,14 @@ password and creates the credential itself:
 }
 ```
 
-`otp` is needed only when the account has TOTP two-factor authentication
-enabled — it rides the same `/access/ticket` request, so hardware factors
-(WebAuthn/U2F), which need a challenge exchange, cannot be used here.
+`otp` is needed only when the account has two-factor authentication enabled:
+its authenticator app's current code, or `recovery:` and a recovery key, which
+the login uses up. Nexara answers Proxmox's challenge with it as Proxmox's own
+login does: it signs in with the password, and when Proxmox asks for a second
+factor, sends the challenge back with `otp` in its typed form, a bare code as
+`totp:<code>` and one that starts with `totp:`, `recovery:` or `yubico:` as
+typed. Hardware factors (WebAuthn/U2F) need a browser ceremony and cannot be
+used here.
 `user_id` and `token_name` default to `nexara@pve` and `nexara`; `user_id` may
 not name a `@pam` account, since that realm maps to real shell users on the
 node. `username` (the account you log in AS) is unrestricted — `root@pam` is

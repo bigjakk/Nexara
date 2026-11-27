@@ -564,7 +564,7 @@ func TestRenderBootstrapErrorStatuses(t *testing.T) {
 func TestGuard_BootstrapPasswordReachesOnlyLogin(t *testing.T) {
 	allowed := map[string]string{
 		"validate":            "checks the field is non-empty; never reads its value elsewhere",
-		"runClusterBootstrap": "spends the credential on the one /access/ticket call",
+		"runClusterBootstrap": "spends the credential on the /access/ticket login",
 		// Tests presence only ("was a code supplied?") to pick the right
 		// message; TestRenderBootstrapErrorStatuses asserts no response body
 		// ever contains the value.

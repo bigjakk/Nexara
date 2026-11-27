@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,6 +26,8 @@ type fakePVE struct {
 	// Behaviour switches.
 	needTFA        json.RawMessage // non-nil → answer the ticket with a challenge
 	badPassword    bool
+	badCode        bool    // refuse the answer to the challenge
+	challenge      *string // the challenge ticket issued; nil, fakeTFAChallenge
 	userExists     bool
 	tokenExists    bool
 	aclAlreadyHeld bool
@@ -51,6 +54,7 @@ type fakePVE struct {
 	grantedTokenACL string // the tokens= of a role grant
 	createdUser     bool
 	mintForm        url.Values
+	ticketForms     []url.Values // every POST /access/ticket, in order
 
 	// extraTokens are returned by the token index in addition to "nexara",
 	// standing in for credentials Nexara did not mint.
@@ -71,6 +75,9 @@ func (f *fakePVE) fail(w http.ResponseWriter, status int, msg string) {
 	_, _ = w.Write([]byte(`{"data":null,"errors":{"detail":` + strconvQuote(msg) + `}}`))
 }
 
+// fakeTFAChallenge is the challenge ticket fakePVE issues, a PVE:!tfa! ticket.
+const fakeTFAChallenge = "PVE:!tfa!%7B%22totp%22%3Atrue%7D:5F5E1000::CHALLENGESIGNATURE"
+
 func strconvQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)
@@ -82,20 +89,39 @@ func (f *fakePVE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case r.Method == http.MethodPost && path == "/access/ticket":
-		if f.badPassword {
-			f.fail(w, http.StatusUnauthorized, "authentication failure")
-			return
-		}
+		_ = r.ParseForm()
+		f.ticketForms = append(f.ticketForms, r.PostForm)
 		body := map[string]any{
 			"ticket":              "PVE:root@pam:TICKETVALUE",
 			"CSRFPreventionToken": "CSRF123",
 			"username":            r.FormValue("username"),
 		}
-		if f.needTFA != nil {
+		// As pve-access-control answers (API2/AccessControl.pm create_ticket_do,
+		// AccessControl.pm authenticate_2nd_new_do): an answer to the challenge
+		// completes the login, unless it carries an otp too, answers another
+		// challenge, or has no "<type>:"; an inline otp is checked and challenged
+		// all the same, and refused where there is no second factor.
+		answer, answering := r.PostForm["tfa-challenge"]
+		switch {
+		case f.badPassword:
+			f.fail(w, http.StatusUnauthorized, "authentication failure")
+		case answering && (r.PostForm.Has("otp") || answer[0] != fakeTFAChallenge ||
+			!strings.Contains(r.PostForm.Get("password"), ":") || f.badCode):
+			f.fail(w, http.StatusUnauthorized, "authentication failure")
+		case answering:
+			jsonResponse(w, body)
+		case f.needTFA != nil:
 			body["NeedTFA"] = f.needTFA
-			body["ticket"] = "PVE:!tfa!challenge"
+			body["ticket"] = fakeTFAChallenge
+			if f.challenge != nil {
+				body["ticket"] = *f.challenge
+			}
+			jsonResponse(w, body)
+		case r.PostForm.Has("otp"):
+			f.fail(w, http.StatusUnauthorized, "authentication failure")
+		default:
+			jsonResponse(w, body)
 		}
-		jsonResponse(w, body)
 
 	case r.Method == http.MethodPost && path == "/access/users":
 		if f.userExists {
@@ -299,6 +325,54 @@ func TestBootstrapLoginRequiresRealmAndPassword(t *testing.T) {
 	}
 	if err := c.Login(context.Background(), "root@pam", "", ""); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("Login(no password) = %v, want ErrInvalidInput", err)
+	}
+}
+
+// TestBootstrapLoginAnswersTheChallenge: Proxmox completes a login with a second
+// factor only through its challenge, since an inline otp is checked and challenged all
+// the same (AccessControl.pm authenticate_2nd_new_do). So the password goes alone, then
+// the challenge ticket with the typed response as password (TfaWindow.js finishChallenge).
+func TestBootstrapLoginAnswersTheChallenge(t *testing.T) {
+	t.Parallel()
+	yubico, empty := "yubico:"+strings.Repeat("c", 44), ""
+	for _, tc := range []struct {
+		name, typed string
+		noTFA       bool    // the account has no second factor
+		badCode     bool    // Proxmox refuses the answer
+		challenge   *string // the challenge ticket issued; nil, fakeTFAChallenge
+		answer      string  // the response sent with the challenge; "" when none is
+		wantErr     error   // errors.Is(err, nil) holds for a nil err alone
+	}{
+		{name: "a bare code is TOTP", typed: "123456", answer: "totp:123456"},
+		{name: "a typed TOTP code", typed: "totp:123456", answer: "totp:123456"},
+		{name: "a recovery key", typed: "recovery:0a1b-2c3d-4e5f-6a7b", answer: "recovery:0a1b-2c3d-4e5f-6a7b"},
+		{name: "a Yubico OTP", typed: yubico, answer: yubico},
+		{name: "a code Proxmox refuses", typed: "123456", badCode: true, answer: "totp:123456", wantErr: ErrBootstrapAuthFailed},
+		{name: "a code for an account without a second factor", typed: "123456", noTFA: true},
+		// NeedTFA with no PVE:!tfa! ticket is no challenge Proxmox's login answers.
+		{name: "an empty challenge ticket", typed: "123456", challenge: &empty, wantErr: ErrInvalidResponse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fake := &fakePVE{needTFA: json.RawMessage(`1`), badCode: tc.badCode, challenge: tc.challenge}
+			if tc.noTFA {
+				fake.needTFA = nil
+			}
+			c := newFakePVE(t, fake)
+			if err := c.Login(context.Background(), "root@pam", "hunter2", tc.typed); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("Login = %v, want %v", err, tc.wantErr)
+			}
+			want := []url.Values{{"username": {"root@pam"}, "password": {"hunter2"}}}
+			if tc.answer != "" {
+				want = append(want, url.Values{"username": {"root@pam"}, "tfa-challenge": {fakeTFAChallenge}, "password": {tc.answer}})
+			}
+			if !reflect.DeepEqual(fake.ticketForms, want) {
+				t.Errorf("Proxmox received %v, want %v", fake.ticketForms, want)
+			}
+			if _, adopted := c.auth.(ticketAuth); adopted != (tc.wantErr == nil) {
+				t.Errorf("auth = %T after the login, want the full ticket only when it succeeded", c.auth)
+			}
+		})
 	}
 }
 

@@ -586,10 +586,13 @@ func dialFailed(err error) bool {
 // extraSecretFormKeys are the credential-bearing parameters this package sends
 // that pvefield.Secret does not name: one-time codes, a token list, TFA keys,
 // an OpenTelemetry metric server's headers (base64 of JSON that can carry a
-// bearer token).
+// bearer token), and a login's TFA challenge ticket, which stands for the
+// password it was issued for.
 // A remote migration's target-endpoint carries the target cluster's token too,
 // and only its secret half is scrubbed (targetEndpointSecret).
-var extraSecretFormKeys = map[string]bool{"otp": true, "tokens": true, "keys": true, "otel-headers": true}
+var extraSecretFormKeys = map[string]bool{
+	"otp": true, "tokens": true, "keys": true, "otel-headers": true, "tfa-challenge": true,
+}
 
 // targetEndpointSecret is the secret half of the API token in a target-endpoint
 // value (TargetEndpoint.PropertyString: apitoken=PVEAPIToken=ID=SECRET,host=…),
@@ -608,8 +611,9 @@ func targetEndpointSecret(v string) string {
 // error text must not repeat: the API token's secret, a bootstrap session's
 // ticket and CSRF token, the values of sent's secret parameters
 // (pvefield.Secret, extraSecretFormKeys) — an ACME plugin's data decoded from
-// base64 as well, which is how client_acme.go sends it, and an OpenTelemetry
-// server's headers — and the token secret in a target-endpoint.
+// base64 as well, which is how client_acme.go sends it, an OpenTelemetry
+// server's headers, and a second factor's code or key without its type — and the
+// token secret in a target-endpoint.
 //
 // The secret, not the Authorization header around it: every token header
 // starts "PVEAPIToken=", and the token id after it is not secret and is what
@@ -627,6 +631,14 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 			case pvefield.Secret(key) || extraSecretFormKeys[key]:
 				secrets = append(secrets, v)
 				switch key {
+				case "password", "otp":
+					// A second factor's typed response (tfaResponse): its code or key
+					// alone is a secret too.
+					for _, prefix := range tfaResponseTypes {
+						if bare, ok := strings.CutPrefix(v, prefix); ok {
+							secrets = append(secrets, bare)
+						}
+					}
 				case "env":
 					secrets = append(secrets, secretEntries(v)...)
 				case "data":

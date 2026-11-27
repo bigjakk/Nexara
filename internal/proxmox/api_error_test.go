@@ -216,6 +216,12 @@ func TestErrorTextHoldsNoReflectedSecret(t *testing.T) {
 			url.Values{"data": {base64.StdEncoding.EncodeToString([]byte("CF_Token=s3cretvalue123\nCF_Account_ID=abc"))}},
 			func(string, string) string { return "plugin rejected CF_Token=s3cretvalue123\nCF_Account_ID=abc" }, nil,
 			func(err error) bool { var e *APIError; return errors.As(err, &e) }, "", false, []string{"s3cretvalue123"}},
+		{"a login's TFA challenge ticket", 500, url.Values{"tfa-challenge": {"PVE:!tfa!PROBE-TFA-CHALLENGE-NOT-A-REAL-VALUE::0A1B2C3D"}},
+			func(_, s string) string { return "invalid challenge " + s }, nil,
+			func(err error) bool { var e *APIError; return errors.As(err, &e) }, "", false, nil},
+		{"a second factor's key, echoed without its type", 400, url.Values{"password": {"recovery:0a1b-2c3d-4e5f-6a7b"}},
+			func(string, string) string { return `{"errors":{"password":"invalid key '0a1b-2c3d-4e5f-6a7b'"}}` },
+			nil, isRejection, "", false, []string{"0a1b-2c3d-4e5f-6a7b"}},
 		{"a refused redirect", 302, pw, nil, nil, func(err error) bool { return errors.Is(err, ErrConnectionFailed) }, "", false, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

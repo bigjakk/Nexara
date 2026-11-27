@@ -134,8 +134,11 @@ describe("AddClusterDialog", () => {
     await user.type(screen.getByLabelText(/proxmox password/i), "hunter2");
     await user.click(screen.getByRole("button", { name: /create token/i }));
 
-    // The password stays put so the operator only has to add the code.
-    expect(await screen.findByLabelText(/one-time code/i)).toBeInTheDocument();
+    // The password stays put so the operator only has to add the code, and a
+    // recovery key is taken inline as Proxmox's login takes it.
+    expect(
+      await screen.findByLabelText(/one-time code/i),
+    ).toHaveAccessibleDescription(/or recovery: and a recovery key\.$/);
     expect(screen.getByLabelText(/proxmox password/i)).toHaveValue("hunter2");
   });
 

@@ -590,16 +590,24 @@ export function AddClusterDialog({ trigger }: AddClusterDialogProps) {
                 {otpRequired && (
                   <div className="space-y-2">
                     <Label htmlFor="bootstrap-otp">One-time code</Label>
+                    {/* Not inputMode="numeric": a recovery key has letters. */}
                     <Input
                       id="bootstrap-otp"
-                      inputMode="numeric"
                       autoComplete="one-time-code"
                       placeholder="123456"
+                      aria-describedby="bootstrap-otp-help"
                       value={otp}
                       onChange={(e) => {
                         setOtp(e.target.value);
                       }}
                     />
+                    <p
+                      id="bootstrap-otp-help"
+                      className="text-xs text-muted-foreground"
+                    >
+                      The current code from its authenticator app, or recovery:
+                      and a recovery key.
+                    </p>
                   </div>
                 )}
 

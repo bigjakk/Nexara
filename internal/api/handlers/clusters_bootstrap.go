@@ -53,8 +53,9 @@ type bootstrapRequest struct {
 	// Username is a privileged PVE account in name@realm form, e.g. root@pam.
 	Username string `json:"username"`
 	Password string `json:"password"`
-	// OTP is the account's current two-factor code, when it has one. PVE's
-	// /access/ticket takes it inline, so no challenge exchange is needed.
+	// OTP is the account's second factor, when it has one: the current code of
+	// its authenticator app, or recovery: and a recovery key. Login answers
+	// Proxmox's TFA challenge with it, as Proxmox's own login does.
 	OTP string `json:"otp,omitempty"`
 	// UserID and TokenName override what gets created. Defaulted rather than
 	// required so the common case is a password and nothing else.
@@ -366,13 +367,13 @@ func renderBootstrapError(c fiber.Ctx, err error, req *bootstrapRequest) error {
 		// operator resubmits the same form.
 		return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{
 			"error": "tfa_required",
-			// Names the mechanism, because only a TOTP code can be answered
-			// here: PVE takes it inline on /access/ticket, whereas WebAuthn or
-			// a U2F key needs the challenge exchange this flow does not
-			// implement. An operator whose account has only a hardware factor
-			// would otherwise retry forever.
+			// Names the mechanisms, because only a code or a recovery key can be
+			// answered here: Login sends them back with Proxmox's challenge,
+			// whereas WebAuthn or a U2F key needs a browser ceremony this flow
+			// cannot perform. An operator whose account has only a hardware
+			// factor would otherwise retry forever.
 			"message": fmt.Sprintf(
-				"%s has two-factor authentication enabled. Enter the current code from its authenticator app. Hardware keys (WebAuthn/U2F) cannot be used here — add the cluster with an API token instead.",
+				"%s has two-factor authentication enabled. Enter the current code from its authenticator app, or recovery: and a recovery key. Hardware keys (WebAuthn/U2F) cannot be used here — add the cluster with an API token instead.",
 				req.Username),
 		})
 	}

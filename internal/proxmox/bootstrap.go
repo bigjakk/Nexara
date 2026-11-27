@@ -31,6 +31,11 @@ const (
 	// usable credential.
 	tfaTicketPrefix = "PVE:!tfa!"
 
+	// maxTFAChallengeLen bounds a challenge ticket Login answers: Proxmox's is a
+	// signed ticket of a few hundred bytes, and the one sent back is also handed
+	// to the error scrubber.
+	maxTFAChallengeLen = 16 << 10
+
 	// maxBootstrapPasswordLen bounds what is forwarded to the hypervisor.
 	// PVE's own pve-user-password format tops out at 64 characters, so
 	// anything longer cannot be a real password and should not be relayed.
@@ -176,9 +181,15 @@ func (t ticketResponse) needsTFA() bool {
 // Login exchanges a username and password for a PVE ticket and swaps the
 // client onto cookie authentication.
 //
-// otp is optional and rides the same request: PVE's /access/ticket accepts a
-// TOTP code inline, which is why this never implements the two-step
-// /access/tfa challenge exchange.
+// otp, the account's second factor, is optional and answers Proxmox's challenge
+// as Proxmox's own login does (pve-manager window/LoginWindow.js,
+// proxmox-widget-toolkit window/TfaWindow.js finishChallenge): the password
+// alone first, and when Proxmox answers with a challenge ticket, a second POST
+// /access/ticket with that ticket as tfa-challenge and the typed response
+// (tfaResponse) as password. An inline otp is never sent: Proxmox checks it and
+// answers with a challenge all the same (pve-access-control AccessControl.pm
+// authenticate_2nd_new_do), which spends a recovery key for nothing. WebAuthn
+// and U2F need a browser ceremony and are not answered.
 func (b *BootstrapClient) Login(ctx context.Context, username, password, otp string) error {
 	if err := validateUserID(username); err != nil {
 		// Context first, wrapped error last — otherwise the rendered 400 reads
@@ -198,23 +209,38 @@ func (b *BootstrapClient) Login(ctx context.Context, username, password, otp str
 	form := url.Values{}
 	form.Set("username", username)
 	form.Set("password", password)
-	if otp != "" {
-		form.Set("otp", otp)
-	}
-
-	var ticket ticketResponse
-	if err := b.doPost(ctx, "/access/ticket", form, &ticket); err != nil {
-		// PVE answers bad credentials with 401. Map it to a typed error so the
-		// handler can say "wrong password" rather than "Proxmox said no",
-		// while genuine transport failures keep their own shape.
-		if errors.Is(err, ErrForbidden) {
-			return ErrBootstrapAuthFailed
-		}
-		return fmt.Errorf("request ticket for %s: %w", username, err)
+	ticket, err := b.requestTicket(ctx, username, form)
+	if err != nil {
+		return err
 	}
 
 	if ticket.needsTFA() {
-		return &TFARequiredError{Username: username}
+		if otp == "" {
+			return &TFARequiredError{Username: username}
+		}
+		// Proxmox's login answers a PVE:!tfa! ticket alone (LoginWindow.js): an
+		// empty tfa-challenge would have the code checked as the password.
+		if !strings.HasPrefix(ticket.Ticket, tfaTicketPrefix) || len(ticket.Ticket) > maxTFAChallengeLen {
+			return fmt.Errorf("%w: Proxmox sent a challenge this login cannot answer", ErrInvalidResponse)
+		}
+		// create_ticket_do (API2/AccessControl.pm) refuses an otp beside a
+		// tfa-challenge: the response goes in password.
+		answer := url.Values{}
+		answer.Set("username", username)
+		answer.Set("tfa-challenge", ticket.Ticket)
+		answer.Set("password", tfaResponse(otp))
+		first := ticket
+		if ticket, err = b.requestTicket(ctx, username, answer); err != nil {
+			return err
+		}
+		if ticket.needsTFA() {
+			return fmt.Errorf("%w: Proxmox answered the second factor with another challenge", ErrInvalidResponse)
+		}
+		// Proxmox's login carries the first answer's CSRF token over, as its
+		// second may lack one (LoginWindow.js).
+		if ticket.CSRFPreventionToken == "" {
+			ticket.CSRFPreventionToken = first.CSRFPreventionToken
+		}
 	}
 	if ticket.Ticket == "" || ticket.CSRFPreventionToken == "" {
 		return fmt.Errorf("%w: ticket response carried no ticket", ErrInvalidResponse)
@@ -222,6 +248,41 @@ func (b *BootstrapClient) Login(ctx context.Context, username, password, otp str
 
 	b.auth = ticketAuth{ticket: ticket.Ticket, csrf: ticket.CSRFPreventionToken}
 	return nil
+}
+
+// requestTicket posts form to /access/ticket. PVE answers bad credentials, and a
+// second factor it does not accept, with 401, mapped to a typed error so the
+// handler can say "wrong password" rather than "Proxmox said no", while genuine
+// transport failures keep their own shape.
+func (b *BootstrapClient) requestTicket(ctx context.Context, username string, form url.Values) (ticketResponse, error) {
+	var ticket ticketResponse
+	if err := b.doPost(ctx, "/access/ticket", form, &ticket); err != nil {
+		if errors.Is(err, ErrForbidden) {
+			return ticketResponse{}, ErrBootstrapAuthFailed
+		}
+		return ticketResponse{}, fmt.Errorf("request ticket for %s: %w", username, err)
+	}
+	return ticket, nil
+}
+
+// tfaResponseTypes are the second factors a login can answer without a browser,
+// as Proxmox's TFA window types them (proxmox-widget-toolkit window/TfaWindow.js:
+// loginTotp, loginRecovery, loginYubico). WebAuthn and U2F need a ceremony.
+var tfaResponseTypes = []string{"totp:", "recovery:", "yubico:"}
+
+// tfaResponse is code in the form Proxmox verifies a second factor in: one that
+// names its type is sent as typed, and any other is a TOTP code, which is how
+// Proxmox's own login sends it. A code without its type is refused: "bad otp
+// response" on a realm that requires two-factor authentication
+// (pve-access-control AccessControl.pm authenticate_2nd_new_do), and the
+// per-user verifier reads the type off the response as well.
+func tfaResponse(code string) string {
+	for _, prefix := range tfaResponseTypes {
+		if strings.HasPrefix(code, prefix) {
+			return code
+		}
+	}
+	return "totp:" + code
 }
 
 // MintParams describes the credential to create.
