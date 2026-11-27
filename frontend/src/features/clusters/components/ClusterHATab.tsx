@@ -142,10 +142,11 @@ function statusBadge(status: string) {
 }
 
 /** Categorize HA status entries by their type field.
- *  Proxmox returns: master, quorum, lrm (per-node), service */
+ *  Proxmox returns: master, quorum, fencing, lrm (per-node), service */
 function categorizeStatus(entries: HAStatusEntry[]) {
   let manager: HAStatusEntry | undefined;
   let quorum: HAStatusEntry | undefined;
+  let fencing: HAStatusEntry | undefined;
   const nodes: HAStatusEntry[] = [];
   const services: HAStatusEntry[] = [];
 
@@ -156,6 +157,9 @@ function categorizeStatus(entries: HAStatusEntry[]) {
         break;
       case "quorum":
         quorum = e;
+        break;
+      case "fencing":
+        fencing = e;
         break;
       case "lrm":
         nodes.push(e);
@@ -169,7 +173,7 @@ function categorizeStatus(entries: HAStatusEntry[]) {
     }
   }
 
-  return { manager, quorum, nodes, services };
+  return { manager, quorum, fencing, nodes, services };
 }
 
 const HA_STATES = ["started", "stopped", "disabled", "ignored"] as const;
@@ -424,6 +428,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const {
     manager,
     quorum,
+    fencing,
     nodes: nodeEntries,
     services: serviceEntries,
   } = categorizeStatus(statusQuery.data ?? []);
@@ -508,7 +513,11 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
               />
             </Panel>
 
-            <HAMaintenanceCard clusterId={clusterId} pveVersion={pveVersion} />
+            <HAMaintenanceCard
+              clusterId={clusterId}
+              pveVersion={pveVersion}
+              fencing={fencing}
+            />
 
             {nodeEntries.length > 0 && (
               <Panel
@@ -1552,6 +1561,15 @@ function countOf(count: number, what: string): string {
   return count > 0 ? `${String(count)} ${what}` : "";
 }
 
+/**
+ * What the master entry says after "<node> (<state>, <time>)": a disarm and the
+ * CRS mode with its load imbalance (pve-ha-manager Status.pm), "" for none.
+ */
+function masterExtra(status: string): string {
+  const match = /^\S+ \([^)]*\)(.*)$/.exec(status);
+  return (match?.[1] ?? "").replace(/^\s*-\s*/, "").trim();
+}
+
 /** A yes or no in a table: said in words, the no kept quiet. */
 function YesNo({ value }: { value: boolean }) {
   return value ? <>Yes</> : <span className="text-muted-foreground">No</span>;
@@ -1610,9 +1628,12 @@ function HAStatusStrip({
           manager == null
             ? undefined
             : managerActive
-              ? manager.node
-                ? `Master node: ${manager.node}`
-                : undefined
+              ? [
+                  manager.node ? `Master node: ${manager.node}` : "",
+                  masterExtra(manager.status),
+                ]
+                  .filter((part) => part !== "")
+                  .join(" · ") || undefined
               : manager.status
         }
       />

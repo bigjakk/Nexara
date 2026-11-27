@@ -28,11 +28,11 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { AlertTriangle, ShieldCheck, ShieldOff } from "lucide-react";
+import { AlertTriangle, Loader2, ShieldCheck, ShieldOff } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
-import { useArmHA, useDisarmHA } from "../api/ha-queries";
+import { useArmHA, useDisarmHA, type HAStatusEntry } from "../api/ha-queries";
 import { useTranslation } from "react-i18next";
 
 type ResourceMode = "freeze" | "ignore";
@@ -40,7 +40,12 @@ type ResourceMode = "freeze" | "ignore";
 interface HAMaintenanceCardProps {
   clusterId: string;
   pveVersion: string;
+  /** status/current's fencing entry: whether HA is armed (pve-ha-manager 5.1.3). */
+  fencing?: HAStatusEntry | undefined;
 }
+
+/** The fencing entry's states, as Proxmox's Status view words them. */
+const ARMED_STATES = ["armed", "standby", "disarming", "disarmed"] as const;
 
 /**
  * Cluster-wide HA maintenance controls (Arm / Disarm HA) — a Proxmox VE 9.2+
@@ -49,6 +54,7 @@ interface HAMaintenanceCardProps {
 export function HAMaintenanceCard({
   clusterId,
   pveVersion,
+  fencing,
 }: HAMaintenanceCardProps) {
   const { t } = useTranslation("ha");
   const { canManage } = useAuth();
@@ -62,9 +68,20 @@ export function HAMaintenanceCard({
   // apart by its dialog, which its success closes.
   const settleArm = useSaveOutcome();
   const settleDisarm = useSaveOutcome(disarmOpen);
+  // As Proxmox's Status view: Arm only while disarmed, Disarm otherwise, and
+  // after either a wait until the HA manager shows the state asked for.
+  const disarmed = fencing?.["armed-state"] === "disarmed";
+  const [waitingFor, setWaitingFor] = useState<boolean | null>(null);
+  if (waitingFor !== null && disarmed === waitingFor) setWaitingFor(null);
 
   if (!isPVEAtLeast(pveVersion, PVE_FEATURES.HA_ARM_DISARM)) return null;
   if (!canManage("ha")) return null;
+  const armedState = ARMED_STATES.find((a) => a === fencing?.["armed-state"]);
+  const stateText = armedState
+    ? t(`haMaintenanceCard.${armedState}`, {
+        mode: fencing?.resource_mode ?? "",
+      })
+    : null;
 
   const handleError = (e: unknown) => {
     setError(e instanceof Error ? e.message : "Action failed");
@@ -76,6 +93,7 @@ export function HAMaintenanceCard({
       action: t("haMaintenanceCardActions.disarmingHA"),
       onSuccess: () => {
         setDisarmOpen(false);
+        setWaitingFor(true);
       },
       onError: handleError,
     });
@@ -94,7 +112,12 @@ export function HAMaintenanceCard({
             }}
           >
             <DialogTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={disarmed}
+              >
                 <ShieldOff className="h-4 w-4" />
                 Disarm HA&hellip;
               </Button>
@@ -151,7 +174,12 @@ export function HAMaintenanceCard({
 
           <AlertDialog>
             <AlertDialogTrigger asChild>
-              <Button variant="outline" size="sm" className="gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={!disarmed}
+              >
                 <ShieldCheck className="h-4 w-4" />
                 Re-arm HA
               </Button>
@@ -171,6 +199,9 @@ export function HAMaintenanceCard({
                     setError(null);
                     settleArm(armHA.mutateAsync(undefined), {
                       action: t("haMaintenanceCardActions.reArmingHA"),
+                      onSuccess: () => {
+                        setWaitingFor(false);
+                      },
                       onError: handleError,
                     });
                   }}
@@ -184,6 +215,22 @@ export function HAMaintenanceCard({
         </>
       }
     >
+      {(stateText !== null || waitingFor !== null) && (
+        <p className="mb-2 flex items-center gap-2 text-sm">
+          <span className="text-muted-foreground">
+            {t("haMaintenanceCard.state")}
+          </span>
+          {stateText}
+          {/* As Proxmox's spinner on the fencing row while a request is
+              pending. */}
+          {waitingFor !== null && (
+            <span className="inline-flex items-center gap-1 text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {t("haMaintenanceCard.waiting")}
+            </span>
+          )}
+        </p>
+      )}
       <p className="max-w-[75ch] text-sm text-muted-foreground">
         Disarm the HA stack cluster-wide before planned maintenance so
         controlled reboots aren&apos;t treated as failures (no fencing). Re-arm

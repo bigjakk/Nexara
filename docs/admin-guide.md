@@ -965,7 +965,7 @@ Proxmox VE 9.2 added a native dynamic load balancer to its Cluster Resource Sche
 
 Nexara manages Proxmox HA from each cluster's **Configure** → **High availability**.
 
-On its **Status** sub-tab, the strip counts the nodes with maintenance requested, and a node whose maintenance request the HA manager has not taken yet reads *pending* (Proxmox VE 9.3).
+On its **Status** sub-tab, the strip counts the nodes with maintenance requested, and a node whose maintenance request the HA manager has not taken yet reads *pending* (Proxmox VE 9.3). The **HA manager** stat names the master node and, as Proxmox's status line does, the load-based CRS mode with the load imbalance.
 
 On its **Resources** sub-tab, each resource shows its live **State** and **Node** as Proxmox's HA status reports them, with the HA manager's own state beside the State when the two differ. Its **Request state** sets the HA request state. `started` and `ignored` apply at once; `stopped` and `disabled`, which shut the guest down, ask first. HA still moves a `stopped` resource to another node when its node fails, and not a `disabled` one.
 
@@ -995,6 +995,8 @@ On Proxmox VE 9.2+, the **Maintenance** panel on the **Status** sub-tab of **Hig
   - **Freeze: lock services in place**
   - **Ignore: suspend HA tracking (manage manually)**
 - **Re-arm HA** — restore normal HA operation when maintenance is finished
+
+The panel says whether HA is **Armed**, on **Standby**, **Disarming** or **Disarmed**, with the resource mode, as Proxmox's fencing status reports it. As in Proxmox, **Re-arm HA** is offered only while HA is disarmed and **Disarm HA…** otherwise; after either, the panel reads *Waiting for the HA manager…* until the state changes.
 
 ---
 

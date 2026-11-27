@@ -333,6 +333,35 @@ describe("ClusterHATab — HA resource settings", () => {
     },
   );
 
+  // The master entry's text after its parenthesis — the CRS mode and the load
+  // imbalance (pve-ha-manager Status.pm) — is shown while the manager is
+  // active, not only when it is not.
+  it("shows the master's CRS line beside the master node", async () => {
+    serve(
+      RESOURCES,
+      [],
+      [
+        {
+          id: "master",
+          type: "master",
+          node: "pve-01",
+          status:
+            "pve-01 (active, Thu Nov 27 01:02:03 2026) - static load CRS (load imbalance: 12.3%)",
+          timestamp: 1795000000,
+        },
+      ],
+    );
+    renderWithProviders(
+      <ClusterHATab clusterId={CLUSTER} pveVersion={PVE9} />,
+      { client: createTestQueryClient({ keepCache: true }), router: false },
+    );
+    expect(
+      await screen.findByText(
+        "Master node: pve-01 · static load CRS (load imbalance: 12.3%)",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("offers no HA rules on PVE 8, which has no rules API, and offers groups", async () => {
     const user = await openResources(PVE8, PVE8_RESOURCES);
     await user.click(screen.getByRole("button", { name: "Groups / Rules" }));

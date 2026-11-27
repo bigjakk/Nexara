@@ -30,5 +30,13 @@
     "title": "HA rule errors",
     "intro": "The HA rule has the following errors:",
     "none": "The HA rule has no errors."
+  },
+  "haMaintenanceCard": {
+    "state": "HA:",
+    "armed": "Armed",
+    "standby": "Standby",
+    "disarming": "Disarming, resource mode: {{mode}}",
+    "disarmed": "Disarmed, resource mode: {{mode}}",
+    "waiting": "Waiting for the HA manager…"
   }
 }
