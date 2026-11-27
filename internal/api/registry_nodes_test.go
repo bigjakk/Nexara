@@ -374,14 +374,15 @@ func TestEveryDeclaredNodeRouteIsInTheTally(t *testing.T) {
 		_, inAptTally := aptLegacyPermissions[key]
 		_, inMetricsTally := metricsLegacyPermissions[key]
 		_, inHistoryTally := historyRoutesOutsideTheClusterCheckShape[key]
+		_, inStorageTally := storageLegacyPermissions[key]
 		if inNodeTally || inACMETally || inRollingTally || inAptTally || inMetricsTally || inHistoryTally ||
-			vmDialogRoutes[key] {
+			inStorageTally || vmDialogRoutes[key] {
 			continue
 		}
 		t.Errorf("%s is declared under the node scope but is in none of nodeLegacyPermissions, "+
 			"nodeAddedPermissions, acmeLegacyPermissions, rollingLegacyPermissions, "+
-			"aptLegacyPermissions, metricsLegacyPermissions, the History routes or the VM-dialog hardware set — add it "+
-			"to its domain's tally, or the tally stops being a review surface", key)
+			"aptLegacyPermissions, metricsLegacyPermissions, storageLegacyPermissions, the History routes or the "+
+			"VM-dialog hardware set — add it to its domain's tally, or the tally stops being a review surface", key)
 	}
 	if seen == 0 {
 		t.Fatal("no declared route matched the node scope; this guard would pass vacuously")

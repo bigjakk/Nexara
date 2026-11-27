@@ -35,8 +35,8 @@ import (
 // Pinned rather than derived, so that a declaration that stops being recognised moves
 // a number somebody has to update deliberately.
 const (
-	nodeNamePathRouteCount  = 74
-	nodeNameQueryRouteCount = 12
+	nodeNamePathRouteCount  = 75
+	nodeNameQueryRouteCount = 13
 )
 
 // memberNode is the one node the membership fakes below hold.

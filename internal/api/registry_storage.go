@@ -284,6 +284,29 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/storage",
+		Description: "List the storages a node sees, as Proxmox's GET /nodes/{node}/storage does: each one's " +
+			"type, content and status, and with format=1 the formats a new volume on it may take, its default " +
+			"and select_existing. Proxmox leaves out a storage the cluster's token may not audit.",
+		Group:       "Storage",
+		Permissions: clusterCheck("view", "storage"),
+		Parameters: nodeParams(apischema.Properties{
+			"content": optString(256, "<content[,content...]>",
+				"Only the storages that allow one of these content types."),
+			// Proxmox's target.
+			"target_node": func() apischema.Property {
+				p := apischema.StdOption("node-name")
+				p.Optional = true
+				p.Description = "With another node: only the shared storages this node and that one both reach."
+				return p
+			}(),
+			"enabled": optFlag("Only the enabled storages."),
+			"format":  optFlag("Include each storage's formats {supported, default} and select_existing."),
+		}),
+		Handler: h.ListNodeStorage,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
 		Path:   clusterScope + "/scan/iscsi",
 		Description: "Discover the target IQNs an iSCSI portal advertises, so the storage dialog can offer " +
 			"them instead of making the operator type one. Requires manage:storage rather than view:storage: " +

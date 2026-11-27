@@ -332,3 +332,38 @@ func TestUnmodelledKeys(t *testing.T) {
 		t.Errorf("unmodelledKeys = %v, want %v", got, want)
 	}
 }
+
+// TestListNodeStorageReadsEitherFormatShape: format=1 answers formats {supported, default} from
+// libpve-storage-perl 9.0.14 and the tuple [{format: 1}, default] before it (Storage.pm storage_info);
+// both decode to one shape, and a storage listed without either has none.
+func TestListNodeStorageReadsEitherFormatShape(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, listed string
+		want         *StorageFormats
+	}{
+		{"formats", `{"storage":"store01","type":"lvm","content":"images","enabled":1,"active":1,` +
+			`"formats":{"supported":["qcow2","raw"],"default":"raw"},"format":[{"qcow2":1,"raw":1},"raw"]}`,
+			&StorageFormats{Supported: []string{"qcow2", "raw"}, Default: "raw"}},
+		{"the older tuple", `{"storage":"store01","type":"dir","content":"images","enabled":1,"active":1,` +
+			`"format":[{"raw":1,"qcow2":1,"vmdk":1,"subvol":1},"qcow2"]}`,
+			&StorageFormats{Supported: []string{"qcow2", "raw", "subvol", "vmdk"}, Default: "qcow2"}},
+		{"neither", `{"storage":"store01","type":"dir","content":"images","enabled":0,"active":0}`, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv, seen := newRecordingServer(t, `{"data":[`+tt.listed+`]}`)
+			got, err := newTestClient(t, srv.URL).ListNodeStorage(context.Background(), "pve-01",
+				NodeStorageQuery{Content: "images", Format: true})
+			if err != nil || len(got) != 1 {
+				t.Fatalf("ListNodeStorage: %v, %d storages", err, len(got))
+			}
+			if q := (*seen)[0].query.Encode(); q != "content=images&format=1" {
+				t.Errorf("asked %q, want content=images&format=1", q)
+			}
+			if !reflect.DeepEqual(got[0].Formats, tt.want) || got[0].Storage != "store01" {
+				t.Errorf("decoded %+v with formats %+v, want %+v", got[0].StoragePool, got[0].Formats, tt.want)
+			}
+		})
+	}
+}

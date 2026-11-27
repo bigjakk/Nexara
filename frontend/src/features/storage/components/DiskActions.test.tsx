@@ -1,8 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { apiClient } from "@/lib/api-client";
 import { MoveDiskDialog } from "./DiskActions";
+
+vi.mock("@/lib/api-client", async () =>
+  (await import("@/test/mocks")).apiClientMock(),
+);
 
 const moveState = vi.hoisted(() => ({
   vars: undefined as Record<string, unknown> | undefined,
@@ -160,5 +165,52 @@ describe("MoveDiskDialog", () => {
     await user.type(screen.getByLabelText(/bandwidth limit/i), "-5");
     expect(screen.getByText(/whole number of KiB\/s/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Move disk" })).toBeDisabled();
+  });
+});
+
+// Move disk asks the VM's node for each store's formats, as Proxmox's Move
+// disk does: an LVM store with volume chains takes qcow2, which its type alone
+// would not offer.
+describe("MoveDiskDialog, a store's own formats", () => {
+  it("offers qcow2 for an LVM store whose formats list it", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ id: "vm-1", node_id: "n1" });
+    vi.mocked(apiClient.list).mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/api/v1/clusters/c1/nodes"
+          ? [{ id: "n1", name: "pve-01" }]
+          : path ===
+              "/api/v1/clusters/c1/nodes/pve-01/storage?content=images&format=1"
+            ? [
+                {
+                  storage: "store02",
+                  type: "lvm",
+                  formats: { supported: ["qcow2", "raw"], default: "raw" },
+                },
+              ]
+            : [],
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <MoveDiskDialog
+        {...defaultProps}
+        storageOptions={[{ storage: "store02", type: "lvm" }]}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Move" }));
+    await user.selectOptions(
+      screen.getByLabelText("Target storage"),
+      "store02",
+    );
+
+    const format = screen.getByLabelText<HTMLSelectElement>("Format");
+    await waitFor(() => {
+      expect(format).toBeEnabled();
+    });
+    expect(Array.from(format.options).map((o) => o.value)).toEqual([
+      "",
+      "qcow2",
+      "raw",
+    ]);
   });
 });

@@ -1118,7 +1118,9 @@ if you want to keep both copies for a rollback window.
 > only where Proxmox accepts a choice — a QEMU guest landing on file-based
 > storage (directory, NFS, CIFS, GlusterFS). Block-backed targets read *Set
 > by target storage*, because they store images as raw only, and containers
-> never get a format choice.
+> never get a format choice. The per-disk **Move** asks the VM's node which
+> formats each store takes, as Proxmox's own does, so an LVM store with
+> snapshots as volume chains offers qcow2 there.
 
 ### Bulk Delete
 

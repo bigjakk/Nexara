@@ -34,7 +34,7 @@ import (
 // parameter schema cannot describe. See
 // TestStorageDeleteContentIsStillLegacy, which pins that on purpose rather
 // than leaving it to be noticed as a gap.
-const storageRouteCount = 13
+const storageRouteCount = 14
 
 const testStorageID = "9e8d7c6b-5a49-4382-9271-000000000012"
 
@@ -86,6 +86,7 @@ var storageLegacyPermissions = map[string]struct {
 	"POST /api/v1/clusters/:cluster_id/storage/:storage_id/download-url": {"manage:storage", "Check", 1, nil, ""},
 	"POST /api/v1/clusters/:cluster_id/storage/:storage_id/appliances":   {"manage:storage", "Check", 1, nil, ""},
 	"GET /api/v1/clusters/:cluster_id/storage/:storage_id/appliances":    {"view:storage", "Check", 1, nil, ""},
+	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/storage":          {"view:storage", "Check", 1, nil, ""},
 	"GET /api/v1/clusters/:cluster_id/appliances":                        {"view:storage", "Check", 1, nil, ""},
 	"GET /api/v1/clusters/:cluster_id/scan/iscsi":                        {"manage:storage", "Check", 1, nil, ""},
 }
@@ -160,8 +161,8 @@ func TestStorageRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 			t.Fatalf("%s: unknown shape %q in the tally", key, want.shape)
 		}
 	}
-	if hoisted != 11 || kept != 3 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 11 / 3",
+	if hoisted != 12 || kept != 3 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 12 / 3",
 			hoisted, kept)
 	}
 
@@ -171,7 +172,7 @@ func TestStorageRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 		permission string
 		routes     int
 	}{
-		{"view:storage", 5},
+		{"view:storage", 6},
 		{"manage:storage", 5},
 		{"delete:storage", 1},
 	} {
@@ -191,8 +192,9 @@ func TestStorageRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 // named rather than swept by a prefix.
 func TestEveryDeclaredStorageRouteIsInTheTally(t *testing.T) {
 	clusterRooted := map[string]bool{
-		"GET " + clusterScope + "/appliances": true,
-		"GET " + clusterScope + "/scan/iscsi": true,
+		"GET " + clusterScope + "/appliances":      true,
+		"GET " + clusterScope + "/scan/iscsi":      true,
+		"GET " + nodeScope + "/:node_name/storage": true,
 	}
 	s := sharedRouteStub(t)
 	seen := 0
@@ -865,5 +867,42 @@ func TestStorageContentAnswersWhatProxmoxLists(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestNodeStorageAsksProxmoxWithItsFilters: the node's storage list passes Proxmox's filters on as it
+// takes them (pve-storage API2/Storage/Status.pm index) and answers each storage's formats, which Move
+// disk offers.
+func TestNodeStorageAsksProxmoxWithItsFilters(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var asked []string
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodGet || r.URL.Path != "/api2/json/nodes/pve-01/storage" {
+			return false
+		}
+		mu.Lock()
+		asked = append(asked, r.URL.RawQuery)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"storage":"store01","type":"lvm","content":"images,rootdir","enabled":1,` +
+			`"active":1,"shared":0,"total":100,"used":10,"avail":90,"used_fraction":0.1,` +
+			`"formats":{"supported":["qcow2","raw"],"default":"raw"},"format":[{"qcow2":1,"raw":1},"raw"]}]}`))
+		return true
+	}}
+	path := nodeScope + "/:node_name/storage"
+	app, _ := newPVEAppAs(t, pve, grantsOf("view:storage"), fiber.MethodGet, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewStorageHandler(q, backupRunEncKey, nil).ListNodeStorage
+		})
+	req := httptest.NewRequest(http.MethodGet, strings.NewReplacer(":cluster_id", testClusterID,
+		":node_name", "pve-01").Replace(path)+"?content=images&enabled=1&format=1", nil)
+	req.Header.Set("X-Test-User", "yes")
+	status, body := sendBody(t, app, req)
+	mu.Lock()
+	defer mu.Unlock()
+	if want := []string{"content=images&enabled=1&format=1"}; status != http.StatusOK || !slices.Equal(asked, want) ||
+		!strings.Contains(string(body), `"formats":{"supported":["qcow2","raw"],"default":"raw"}`) {
+		t.Errorf("answered %d %s after asking %q; want 200 with the formats after %q", status, body, asked, want)
 	}
 }

@@ -42,3 +42,22 @@ describe("resolveDiskFormat", () => {
     expect(resolveDiskFormat(null, undefined, "dir")).toBe("");
   });
 });
+
+// A store's own formats (GET /nodes/{node}/storage?format=1) win over its type:
+// LVM takes qcow2 with snapshot-as-volume-chain, and subvol is never offered.
+describe("resolveDiskFormat, with the target's formats", () => {
+  const formats = (...supported: string[]) => ({ supported, default: "raw" });
+  it.each<[string, string | null, ReturnType<typeof formats>, string]>([
+    ["an LVM store that takes qcow2", null, formats("qcow2", "raw"), "qcow2"],
+    ["an LVM store that takes raw only", null, formats("raw"), ""],
+    [
+      "a choice the store does not take",
+      "vmdk",
+      formats("qcow2", "raw"),
+      "qcow2",
+    ],
+    ["a ZFS store, subvol aside", null, formats("raw", "subvol"), ""],
+  ])("%s", (_name, chosen, targetFormats, want) => {
+    expect(resolveDiskFormat(chosen, "qcow2", "lvm", targetFormats)).toBe(want);
+  });
+});

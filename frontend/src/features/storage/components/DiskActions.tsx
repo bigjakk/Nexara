@@ -9,7 +9,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { useResizeDisk, useMoveDisk } from "@/features/vms/api/vm-queries";
+import {
+  useResizeDisk,
+  useMoveDisk,
+  useVM,
+} from "@/features/vms/api/vm-queries";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
+import { useNodeStorageFormats } from "@/features/storage/api/storage-queries";
 import { STORAGE_TYPE_LABELS } from "@/features/storage/types/storage";
 import type { StorageType } from "@/features/storage/types/storage";
 import { DiskMoveOptions } from "@/features/storage/components/DiskMoveOptions";
@@ -140,6 +146,19 @@ export function MoveDiskDialog({
   const moveMutation = useMoveDisk();
   const settle = useSaveOutcome(open);
   const setFocusedTask = useTaskLogStore((s) => s.setFocusedTask);
+  // The formats each store on the VM's node takes, as Proxmox's Move disk
+  // reads them; while they are not known, a store's type decides. Read only
+  // while open: the Hardware tab mounts a dialog per disk.
+  const vmQuery = useVM(clusterId, open ? vmId : "", "vm");
+  const nodesQuery = useClusterNodes(open ? clusterId : "");
+  const nodeName =
+    nodesQuery.data?.find((n) => n.id === vmQuery.data?.node_id)?.name ?? "";
+  const nodeStorage = useNodeStorageFormats(
+    clusterId,
+    nodeName,
+    "images",
+    open,
+  );
 
   // Proxmox rejects moving a disk onto the storage it already lives on.
   const filteredOptions = currentStorage
@@ -147,6 +166,9 @@ export function MoveDiskDialog({
     : storageOptions;
 
   const target = filteredOptions.find((s) => s.storage === targetStorage);
+  const targetFormats = nodeStorage.data?.find(
+    (s) => s.storage === targetStorage,
+  )?.formats;
   const { value: bwlimitKib, invalid: bwlimitInvalid } = parseBwlimit(bwlimit);
 
   function reset() {
@@ -174,7 +196,12 @@ export function MoveDiskDialog({
         disk: diskName,
         storage: targetStorage,
         deleteOriginal,
-        format: resolveDiskFormat(format, currentFormat, target?.type),
+        format: resolveDiskFormat(
+          format,
+          currentFormat,
+          target?.type,
+          targetFormats,
+        ),
         bwlimitKib,
       }),
       {
@@ -247,6 +274,7 @@ export function MoveDiskDialog({
           <DiskMoveOptions
             idPrefix="move-disk"
             targetStorageType={target?.type}
+            targetFormats={targetFormats}
             sourceFormat={currentFormat}
             format={format}
             onFormatChange={setFormat}

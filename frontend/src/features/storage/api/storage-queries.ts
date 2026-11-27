@@ -21,6 +21,7 @@ import type {
   DownloadApplianceRequest,
   ApplianceTemplate,
   ISCSITarget,
+  NodeStorage,
 } from "../types/storage";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
@@ -516,5 +517,33 @@ export function useISCSITargets(clusterId: string, portal: string) {
     enabled: clusterId.length > 0 && trimmed.length > 0,
     retry: false,
     staleTime: 30_000,
+  });
+}
+
+/**
+ * The storages a node sees that take content, with the formats a new volume on
+ * each may take (GET .../nodes/:node_name/storage?format=1), as Proxmox's disk
+ * storage selector reads them.
+ */
+export function useNodeStorageFormats(
+  clusterId: string,
+  nodeName: string,
+  content: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: [
+      "clusters",
+      clusterId,
+      "nodes",
+      nodeName,
+      "storage-formats",
+      content,
+    ],
+    queryFn: () =>
+      apiClient.list<NodeStorage>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/storage?${new URLSearchParams({ content, format: "1" })}`,
+      ),
+    enabled: enabled && clusterId.length > 0 && nodeName.length > 0,
   });
 }

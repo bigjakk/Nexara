@@ -361,6 +361,25 @@ const FORMAT_CHOICE_STORAGE_TYPES = new Set<string>([
   "glusterfs",
 ]);
 
+/**
+ * One storage as GET .../nodes/:node_name/storage answers it with format=1:
+ * the formats a new volume on it may take (Proxmox's formats, or the older
+ * tuple the server decodes the same), absent for a disabled storage.
+ */
+export interface NodeStorage {
+  storage: string;
+  type: string;
+  content: string;
+  enabled: boolean;
+  active: boolean;
+  shared: boolean;
+  total: number;
+  used: number;
+  avail: number;
+  formats?: { supported: string[]; default: string };
+  select_existing?: boolean;
+}
+
 /** Image formats offered when the target storage is file-based. */
 export const DISK_IMAGE_FORMATS = [
   { value: "qcow2", label: "QEMU image format (qcow2)" },

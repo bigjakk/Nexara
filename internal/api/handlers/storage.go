@@ -676,6 +676,54 @@ var StorageTypes = []string{
 // permission decision switches on (see uploadContentAllowed).
 var StorageDownloadContents = []string{"iso", "vztmpl", "import"}
 
+// nodeStorageResponse is one storage as GET .../nodes/:node_name/storage
+// answers it: its status on the node and, asked with format, the formats a new
+// volume on it may take and whether a volume is picked from those that exist.
+type nodeStorageResponse struct {
+	Storage        string                  `json:"storage"`
+	Type           string                  `json:"type"`
+	Content        string                  `json:"content"`
+	Enabled        bool                    `json:"enabled"`
+	Active         bool                    `json:"active"`
+	Shared         bool                    `json:"shared"`
+	Total          int64                   `json:"total"`
+	Used           int64                   `json:"used"`
+	Avail          int64                   `json:"avail"`
+	Formats        *proxmox.StorageFormats `json:"formats,omitempty"`
+	SelectExisting bool                    `json:"select_existing,omitempty"`
+}
+
+// ListNodeStorage handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/storage:
+// the storages the node sees, filtered as Proxmox's GET /nodes/{node}/storage
+// filters them, which also leaves out the ones the token may not audit.
+func (h *StorageHandler) ListNodeStorage(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	q := proxmox.NodeStorageQuery{Content: p.String("content"), Target: p.String("target_node")}
+	q.Enabled, _ = p.OptBool("enabled")
+	q.Format, _ = p.OptBool("format")
+	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	storages, err := pxClient.ListNodeStorage(c.Context(), p.String("node_name"), q)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	resp := make([]nodeStorageResponse, len(storages))
+	for i, s := range storages {
+		resp[i] = nodeStorageResponse{
+			Storage: s.Storage, Type: s.Type, Content: s.Content,
+			Enabled: s.Enabled != 0, Active: s.Active != 0, Shared: s.Shared != 0,
+			Total: s.Total, Used: s.Used, Avail: s.Avail,
+			Formats: s.Formats, SelectExisting: s.SelectExisting,
+		}
+	}
+	return RespondItems(c, resp)
+}
+
 // GetConfig handles GET /api/v1/clusters/:cluster_id/storage/:storage_id/config.
 // Returns the Proxmox-level storage configuration (paths, servers, etc.).
 func (h *StorageHandler) GetConfig(c fiber.Ctx, p *apischema.Params) error {

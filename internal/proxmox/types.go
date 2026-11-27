@@ -500,6 +500,61 @@ type StoragePool struct {
 	UsedFrac float64 `json:"used_fraction"`
 }
 
+// NodeStorage is one storage as GET /nodes/{node}/storage lists it with
+// format=1 (pve-storage API2/Storage/Status.pm index, Storage.pm storage_info).
+type NodeStorage struct {
+	StoragePool
+	// Formats is what a new volume on the storage may take: Proxmox's formats
+	// (libpve-storage-perl 9.0.14) or, before it, its format tuple
+	// [{format: 1, …}, default]. Nil when neither came: format was not asked,
+	// or the storage is disabled.
+	Formats *StorageFormats
+	// SelectExisting is set where a volume is picked from those that exist
+	// rather than created (an iSCSI LUN).
+	SelectExisting bool
+}
+
+// StorageFormats is the formats a storage takes for a new volume, sorted, and
+// the one it uses when none is asked for.
+type StorageFormats struct {
+	Supported []string `json:"supported"`
+	Default   string   `json:"default"`
+}
+
+// UnmarshalJSON reads formats or, from a node older than libpve-storage-perl
+// 9.0.14, the format tuple, into one shape.
+func (n *NodeStorage) UnmarshalJSON(b []byte) error {
+	var base StoragePool
+	if err := json.Unmarshal(b, &base); err != nil {
+		return err
+	}
+	var extra struct {
+		Formats        *StorageFormats `json:"formats"`
+		Format         json.RawMessage `json:"format"`
+		SelectExisting FlexBool        `json:"select_existing"`
+	}
+	if err := json.Unmarshal(b, &extra); err != nil {
+		return err
+	}
+	*n = NodeStorage{StoragePool: base, Formats: extra.Formats, SelectExisting: bool(extra.SelectExisting)}
+	var tuple []json.RawMessage
+	if n.Formats == nil && json.Unmarshal(extra.Format, &tuple) == nil && len(tuple) == 2 {
+		var valid map[string]FlexBool
+		var def string
+		if json.Unmarshal(tuple[0], &valid) == nil && json.Unmarshal(tuple[1], &def) == nil {
+			f := &StorageFormats{Default: def, Supported: []string{}}
+			for format, ok := range valid {
+				if ok {
+					f.Supported = append(f.Supported, format)
+				}
+			}
+			sort.Strings(f.Supported)
+			n.Formats = f
+		}
+	}
+	return nil
+}
+
 // FlexInt handles Proxmox fields that may be returned as either a JSON number
 // or a quoted string (e.g. port: 5900 vs port: "5900").
 type FlexInt int

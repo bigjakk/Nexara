@@ -35,6 +35,49 @@ func (c *Client) GetStoragePools(ctx context.Context, node string) ([]StoragePoo
 	}
 	return pools, nil
 }
+
+// NodeStorageQuery is GET /nodes/{node}/storage's filters, each sent when set
+// (pve-storage API2/Storage/Status.pm index): the storages that allow one of
+// Content's types; with a Target other than the node, the shared storages
+// both reach; enabled ones only; and with Format, each one's formats.
+type NodeStorageQuery struct {
+	Content string
+	Target  string
+	Enabled bool
+	Format  bool
+}
+
+// ListNodeStorage lists the storages node sees, as the filters in q pick them.
+func (c *Client) ListNodeStorage(ctx context.Context, node string, q NodeStorageQuery) ([]NodeStorage, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	query := url.Values{}
+	if q.Content != "" {
+		query.Set("content", q.Content)
+	}
+	if q.Target != "" {
+		if err := validateNodeName(q.Target); err != nil {
+			return nil, err
+		}
+		query.Set("target", q.Target)
+	}
+	if q.Enabled {
+		query.Set("enabled", "1")
+	}
+	if q.Format {
+		query.Set("format", "1")
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/storage"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var storages []NodeStorage
+	if err := c.do(ctx, path, &storages); err != nil {
+		return nil, fmt.Errorf("list storage on %s: %w", node, err)
+	}
+	return storages, nil
+}
 func (c *Client) GetStorageContent(ctx context.Context, node, storage string) ([]StorageContent, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err

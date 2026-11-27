@@ -3,9 +3,10 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
   DISK_IMAGE_FORMATS,
-  storageSupportsFormatChoice,
+  type NodeStorage,
 } from "@/features/storage/types/storage";
 import {
+  diskFormatChoices,
   parseBwlimit,
   resolveDiskFormat,
 } from "@/features/storage/lib/disk-move";
@@ -22,6 +23,11 @@ export interface DiskMoveOptionsProps {
    * target is selected yet.
    */
   targetStorageType?: string | undefined;
+  /**
+   * The target store's formats as its node reports them; they win over its
+   * type (an LVM store with volume chains takes qcow2). Undefined when not read.
+   */
+  targetFormats?: NodeStorage["formats"] | undefined;
   /** Omit the format field entirely — containers, or a live-only migration. */
   hideFormat?: boolean | undefined;
   /** Format the volume is in today, preselected when the target allows it. */
@@ -58,6 +64,7 @@ export interface DiskMoveOptionsProps {
 export function DiskMoveOptions({
   idPrefix,
   targetStorageType,
+  targetFormats,
   hideFormat = false,
   sourceFormat,
   format = null,
@@ -70,11 +77,13 @@ export function DiskMoveOptions({
   keptHint,
   hideDeleteSource = false,
 }: DiskMoveOptionsProps) {
-  const canChooseFormat = storageSupportsFormatChoice(targetStorageType);
+  const choices = diskFormatChoices(targetStorageType, targetFormats);
+  const canChooseFormat = choices.length > 1;
   const effectiveFormat = resolveDiskFormat(
     format,
     sourceFormat,
     targetStorageType,
+    targetFormats,
   );
   const { invalid: bwlimitInvalid } = parseBwlimit(bwlimit);
 
@@ -95,9 +104,9 @@ export function DiskMoveOptions({
             <option value="">
               {canChooseFormat ? "Storage default" : "Set by target storage"}
             </option>
-            {DISK_IMAGE_FORMATS.map((f) => (
-              <option key={f.value} value={f.value}>
-                {f.label}
+            {(canChooseFormat ? choices : []).map((f) => (
+              <option key={f} value={f}>
+                {DISK_IMAGE_FORMATS.find((d) => d.value === f)?.label ?? f}
               </option>
             ))}
           </select>

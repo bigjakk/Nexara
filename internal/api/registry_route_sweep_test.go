@@ -688,6 +688,9 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	// A handler rule: the node must be the one the UPID names (the collector
 	// polls the task there), and sweepValueOverrides' upid names pve-01.
 	"POST " + taskHistoryScope: {values: map[string]any{"node": "pve-01"}},
+	// The node's storage list takes Proxmox's boolean format, where the global
+	// override above is a disk format.
+	"GET " + nodeScope + "/:node_name/storage": {values: map[string]any{"format": true}},
 	// PBS's task list takes since and until as Unix seconds, where the global
 	// override above spells the journal's relative time, and an array in the
 	// query is a lone value here (the sweep spells a list "[ok]").
