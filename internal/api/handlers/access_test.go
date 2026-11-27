@@ -1082,14 +1082,25 @@ func TestAccessUserReadsWithholdKeys(t *testing.T) {
 
 // accessFilled returns a T, one of the Proxmox access structs the reads shape (a user,
 // a user's detail, or a realm), with every field set to something that stands out: each
-// string is a probe, a user's keys among them.
+// string is a probe, a user's keys among them. A pointer is set, and a struct filled.
 func accessFilled[T any](t *testing.T) T {
 	t.Helper()
 	var user T
-	v := reflect.ValueOf(&user).Elem()
+	accessFill(t, reflect.ValueOf(&user).Elem())
+	return user
+}
+
+func accessFill(t *testing.T, v reflect.Value) {
+	t.Helper()
 	for i := range v.NumField() {
 		field, slot := v.Type().Field(i), v.Field(i)
+		if slot.Kind() == reflect.Pointer {
+			slot.Set(reflect.New(slot.Type().Elem()))
+			slot = slot.Elem()
+		}
 		switch {
+		case slot.Kind() == reflect.Struct:
+			accessFill(t, slot)
 		case slot.Kind() == reflect.String:
 			slot.SetString(probeValue(v.Type().Name(), jsonName(field)))
 		case slot.Kind() == reflect.Bool:
@@ -1104,7 +1115,6 @@ func accessFilled[T any](t *testing.T) T {
 			t.Fatalf("%s.%s is a %s; teach this test to fill it", v.Type().Name(), field.Name, slot.Type())
 		}
 	}
-	return user
 }
 
 // requireOnlyKeysChanged runs a filled T through shape and requires the JSON it

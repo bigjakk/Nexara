@@ -1315,16 +1315,18 @@ func (h *AccessHandler) GetDomain(c fiber.Ctx, p *apischema.Params) error {
 	}
 	// Proxmox's read returns the realm's two-factor setting whole, the Yubico API
 	// key with it, and view:access is held by every built-in Viewer. The client
-	// reduces it to its type, as Proxmox's own realm list does; shape it again.
+	// reduces it to its type, as Proxmox's own realm list does, and keeps the
+	// other options but the key; shape it again.
 	return c.JSON(accessDomainForRead(*domain))
 }
 
-// accessDomainForRead is the body of GET .../access/domains/:realm: the realm with
-// its two-factor setting reduced to a type. The client has already done that
+// accessDomainForRead is the body of GET .../access/domains/:realm: the realm's
+// configuration without its secrets (proxmox.AccessDomainDetail decodes none) and
+// with its two-factor setting reduced to a type. The client has already done that
 // (proxmox.RealmTFAType); doing it here too keeps the response from resting on
 // one layer, and costs nothing, since the reduction is idempotent. Every other
 // field is as the client read it.
-func accessDomainForRead(d proxmox.AccessDomain) proxmox.AccessDomain {
+func accessDomainForRead(d proxmox.AccessDomainDetail) proxmox.AccessDomainDetail {
 	d.TFA = proxmox.RealmTFAType(d.TFA)
 	return d
 }

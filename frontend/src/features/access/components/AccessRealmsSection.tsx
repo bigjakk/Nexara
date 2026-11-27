@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/page/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -11,6 +13,7 @@ import {
 } from "@/components/ui/table";
 
 import { useAccessDomains } from "../api/access-queries";
+import { RealmDetailsDialog } from "./RealmDetailsDialog";
 
 /**
  * Authentication realms, read-only.
@@ -18,13 +21,15 @@ import { useAccessDomains } from "../api/access-queries";
  * Creating or editing a realm requires the Realm.Allocate privilege, which
  * Proxmox keeps in its root privilege tier — no built-in role except
  * Administrator carries it, so the recommended PVEAdmin setup would fail. The
- * configuration surface is also large (LDAP/AD/OIDC), so this lists what exists
- * and points at the Proxmox UI for changes rather than half-implementing it.
+ * configuration surface is also large (LDAP/AD/OIDC), so this lists what exists,
+ * shows each realm's settings read-only (Details), and points at the Proxmox UI
+ * for changes rather than half-implementing it.
  */
 export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
   const { t } = useTranslation("access");
   const domainsQuery = useAccessDomains(clusterId);
   const count = domainsQuery.data?.length ?? 0;
+  const [shown, setShown] = useState<string | null>(null);
 
   return (
     <Panel
@@ -59,6 +64,9 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
               <TableHead>{t("realms.type")}</TableHead>
               <TableHead>{t("realms.twoFactor")}</TableHead>
               <TableHead>{t("realms.comment")}</TableHead>
+              <TableHead className="w-0">
+                <span className="sr-only">{t("common:actions")}</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -83,10 +91,33 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
                 <TableCell className="text-muted-foreground">
                   {domain.comment || "—"}
                 </TableCell>
+                <TableCell className="py-1 text-right">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={t("realms.details.open", {
+                      realm: domain.realm,
+                    })}
+                    onClick={() => {
+                      setShown(domain.realm);
+                    }}
+                  >
+                    {t("common:details")}
+                  </Button>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+      )}
+      {shown !== null && (
+        <RealmDetailsDialog
+          clusterId={clusterId}
+          realm={shown}
+          onClose={() => {
+            setShown(null);
+          }}
+        />
       )}
     </Panel>
   );

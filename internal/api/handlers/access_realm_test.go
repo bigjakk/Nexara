@@ -52,10 +52,10 @@ func requireOnlyATFAType(t *testing.T, tfa, got string) {
 }
 
 // accessRealmFilled returns a realm with every field a probe, its tfa a stored Yubico setting.
-func accessRealmFilled(t *testing.T) proxmox.AccessDomain {
+func accessRealmFilled[T proxmox.AccessDomain | proxmox.AccessDomainDetail](t *testing.T) T {
 	t.Helper()
-	realm := accessFilled[proxmox.AccessDomain](t)
-	realm.TFA = accessRealmYubico
+	realm := accessFilled[T](t)
+	reflect.ValueOf(&realm).Elem().FieldByName("TFA").SetString(accessRealmYubico)
 	return realm
 }
 
@@ -64,10 +64,9 @@ func accessRealmFilled(t *testing.T) proxmox.AccessDomain {
 // receives: the type is there, the Yubico values are not, and neither is the string
 // they came in.
 func TestAccessRealmShapersSendTheTypeOnly(t *testing.T) {
-	realm := accessRealmFilled(t)
 	for name, body := range map[string]any{
-		"single": accessDomainForRead(realm),
-		"list":   accessDomainsForRead([]proxmox.AccessDomain{realm}),
+		"single": accessDomainForRead(accessRealmFilled[proxmox.AccessDomainDetail](t)),
+		"list":   accessDomainsForRead([]proxmox.AccessDomain{accessRealmFilled[proxmox.AccessDomain](t)}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := json.Marshal(body)
@@ -92,20 +91,26 @@ func TestAccessRealmShapersSendTheTypeOnly(t *testing.T) {
 // has to come through to pass, which a shaper that copied the fields it knew by name
 // would not.
 func TestAccessRealmShapersCarryEveryOtherField(t *testing.T) {
-	realm := accessRealmFilled(t)
-	for name, got := range map[string]proxmox.AccessDomain{
-		"single": accessDomainForRead(realm),
-		"list":   accessDomainsForRead([]proxmox.AccessDomain{realm})[0],
-	} {
-		t.Run(name, func(t *testing.T) {
-			if got.TFA != "yubico" {
-				t.Errorf("tfa = %q, want yubico", got.TFA)
-			}
-			got.TFA = realm.TFA
-			if !reflect.DeepEqual(got, realm) {
-				t.Errorf("a field other than tfa changed:\n got %+v\nwant %+v", got, realm)
-			}
-		})
+	t.Run("single", func(t *testing.T) {
+		realm := accessRealmFilled[proxmox.AccessDomainDetail](t)
+		requireOnlyTFAReduced(t, realm, accessDomainForRead(realm))
+	})
+	t.Run("list", func(t *testing.T) {
+		realm := accessRealmFilled[proxmox.AccessDomain](t)
+		requireOnlyTFAReduced(t, realm, accessDomainsForRead([]proxmox.AccessDomain{realm})[0])
+	})
+}
+
+// requireOnlyTFAReduced fails unless got is realm with its tfa reduced to yubico.
+func requireOnlyTFAReduced[T any](t *testing.T, realm, got T) {
+	t.Helper()
+	tfa := reflect.ValueOf(&got).Elem().FieldByName("TFA")
+	if tfa.String() != "yubico" {
+		t.Errorf("tfa = %q, want yubico", tfa.String())
+	}
+	tfa.SetString(reflect.ValueOf(realm).FieldByName("TFA").String())
+	if !reflect.DeepEqual(got, realm) {
+		t.Errorf("a field other than tfa changed:\n got %+v\nwant %+v", got, realm)
 	}
 }
 
@@ -128,7 +133,7 @@ func TestAccessRealmShapersReduceEveryForm(t *testing.T) {
 		{"a type in the wrong case", "Yubico", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			single := accessDomainForRead(proxmox.AccessDomain{Realm: "realm01", Type: "ldap", TFA: tc.tfa}).TFA
+			single := accessDomainForRead(proxmox.AccessDomainDetail{Realm: "realm01", Type: "ldap", TFA: tc.tfa}).TFA
 			if single != tc.want {
 				t.Errorf("single: tfa %q became %q, want %q", tc.tfa, single, tc.want)
 			}

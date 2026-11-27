@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -12,22 +13,24 @@ import (
 
 // Both realm reads are gated on view:access, which every built-in Viewer holds.
 // Proxmox's single-realm read returns a realm's section as stored, and that holds
-// secrets: a Yubico setting's API id, key and url inside tfa, and an OIDC realm's
-// client-key. The reads send the type alone, as Proxmox's own realm list does, and
-// nothing else of the sort. Two layers see to it, the client (proxmox.RealmTFAType,
+// secrets: a Yubico setting's API key inside tfa, and an OIDC realm's client-key. The
+// reads send the type alone, as Proxmox's own realm list does (the single read the rest
+// of the setting but the key apart from it), and nothing else of the sort. Two layers
+// see to it, the client (proxmox.RealmTFAType,
 // pinned in internal/proxmox) and the handlers' shapers (access_realm_test.go in
 // internal/api/handlers), and each hides the other's absence from a test that goes
 // through both, so this file proves the end result on the REAL declarations, permission
 // gate, handlers and client over the stand-ins.
 
-// The secrets the stand-in Proxmox holds in a realm: the Yubico values in its tfa, and
-// a client-key. Findable in a body whatever they sit under, and none real.
+// The values the stand-in Proxmox holds in a realm: the Yubico values in its tfa, the
+// key the secret among them, and a client-key. Findable in a body whatever they sit
+// under, and none real.
 const (
 	realmReadID  = "PROBE-REALM-YUBICO-ID-NOT-A-REAL-VALUE"
 	realmReadKey = "PROBE-REALM-YUBICO-KEY-NOT-A-REAL-VALUE"
 	realmReadURL = "https://example.com/wsapi/2.0/verify"
-	// realmReadClientKey stands for a key of domains.cfg that AccessDomain does not
-	// decode: an OIDC realm's client-key.
+	// realmReadClientKey stands for a key of domains.cfg that no realm type decodes:
+	// an OIDC realm's client-key.
 	realmReadClientKey = "PROBE-REALM-CLIENT-KEY-NOT-A-REAL-VALUE"
 	// realmReadYubico is a Yubico setting as Proxmox stores it and its single read returns it.
 	realmReadYubico = "type=yubico,id=" + realmReadID + ",key=" + realmReadKey + ",url=" + realmReadURL
@@ -37,7 +40,7 @@ const (
 
 // realmReadSingle is what the stand-in Proxmox answers to GET /access/domains/realm01:
 // the realm's stored section, tfa (when there is one) in the property-string form, and
-// keys AccessDomain does not decode, a client-key among them. It sends no realm id, as
+// a client-key and the file's digest, which no read returns. It sends no realm id, as
 // Proxmox does not, and default as 1.
 func realmReadSingle(tfa string) string {
 	stored := `"type":"ldap","comment":"sentinel-comment","default":1,"digest":"0123456789abcdef",` +
@@ -76,12 +79,13 @@ func newAccessRealmReadApp(t *testing.T, replies map[string]string) *fiber.App {
 	})
 }
 
-// requireNoRealmSecrets fails if body carries a Yubico value, the setting's
-// property-string form, or the client-key, under any key.
+// requireNoRealmSecrets fails if body carries the Yubico API key, the setting's
+// property-string form, the client-key, or a digest, under any key. The Yubico API id
+// and url are no secret: Proxmox shows them to Sys.Audit, and the realm read does too.
 func requireNoRealmSecrets(t *testing.T, body string) {
 	t.Helper()
 	for _, leaked := range []string{
-		realmReadID, realmReadKey, realmReadURL, realmReadClientKey, "wsapi", "key=", "id=", "url=", "type=yubico", "client-key",
+		realmReadKey, realmReadClientKey, "key=", "id=", "url=", "type=yubico", "client-key", "digest",
 	} {
 		if strings.Contains(body, leaked) {
 			t.Errorf("the body carries %q: %s", leaked, body)
@@ -89,24 +93,26 @@ func requireNoRealmSecrets(t *testing.T, body string) {
 	}
 }
 
-// TestAccessRealmDetailSendsTheTypeOnly drives GET .../access/domains/:realm for a
-// realm whose stored tfa is each thing it can be, and whose section holds a client-key
-// besides. A Viewer's body never holds a Yubico value or the client-key, its tfa is the
-// type, or "" when there is no type to send, and the rest of the realm comes through as
-// it always did.
-func TestAccessRealmDetailSendsTheTypeOnly(t *testing.T) {
+// TestAccessRealmDetailSendsNoSecret drives GET .../access/domains/:realm for a realm
+// whose stored tfa is each thing it can be, and whose section holds a client-key and the
+// file's digest besides. A Viewer's body never holds the Yubico key, the client-key or
+// the digest; its tfa is the type, or "" when there is no type to send; tfa_options holds
+// the rest of a setting that parses, and the realm's other keys come through.
+func TestAccessRealmDetailSendsNoSecret(t *testing.T) {
+	yubico := map[string]any{"id": realmReadID, "url": realmReadURL}
 	for _, tt := range []struct {
 		name string
 		tfa  string // as Proxmox stores it; "" for a realm with none
 		want string
+		opts map[string]any // tfa_options; nil when absent
 	}{
-		{"yubico with its id, key and url", realmReadYubico, "yubico"},
-		{"the same parts in another order", "url=" + realmReadURL + ",key=" + realmReadKey + ",id=" + realmReadID + ",type=yubico", "yubico"},
-		{"oath", "type=oath,digits=8,step=30", "oath"},
-		{"an id that reads like a type part", "id=type=oath,key=" + realmReadKey + ",type=yubico", "yubico"},
-		{"no two-factor setting", "", ""},
-		{"a setting with a key Proxmox does not know", "type=yubico,key=" + realmReadKey + ",bogus=1", "yubico"},
-		{"a setting with no type", "id=" + realmReadID + ",key=" + realmReadKey, ""},
+		{"yubico with its id, key and url", realmReadYubico, "yubico", yubico},
+		{"the same parts in another order", "url=" + realmReadURL + ",key=" + realmReadKey + ",id=" + realmReadID + ",type=yubico", "yubico", yubico},
+		{"oath", "type=oath,digits=8,step=30", "oath", map[string]any{"digits": float64(8), "step": float64(30)}},
+		{"an id that reads like a type part", "id=type=oath,key=" + realmReadKey + ",type=yubico", "yubico", map[string]any{"id": "type=oath"}},
+		{"no two-factor setting", "", "", nil},
+		{"a setting with a key Proxmox does not know", "type=yubico,key=" + realmReadKey + ",bogus=1", "yubico", nil},
+		{"a setting with no type", "id=" + realmReadID + ",key=" + realmReadKey, "", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app := newAccessRealmReadApp(t, map[string]string{"/api2/json/access/domains/" + realmReadRealm: realmReadSingle(tt.tfa)})
@@ -121,11 +127,15 @@ func TestAccessRealmDetailSendsTheTypeOnly(t *testing.T) {
 			if err := json.Unmarshal([]byte(body), &got); err != nil {
 				t.Fatalf("the body is not a JSON object (%s): %v", body, err)
 			}
-			requireFields(t, got, map[string]any{
+			want := map[string]any{
 				"realm": realmReadRealm, "type": "ldap", "comment": "sentinel-comment", "default": true, "tfa": tt.want,
-			})
-			if len(got) != 5 {
-				t.Errorf("the body has %d fields, want realm, type, comment, tfa and default: %s", len(got), body)
+				"server1": "192.0.2.10", "base_dn": "dc=example,dc=com", "user_attr": "uid",
+			}
+			if tt.opts != nil {
+				want["tfa_options"] = tt.opts
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("the body is %s, want exactly %v", body, want)
 			}
 		})
 	}

@@ -120,6 +120,46 @@ export interface AccessDomain {
   [key: string]: unknown;
 }
 
+/**
+ * One realm's configuration, under Proxmox's key names (Auth/LDAP.pm, AD.pm,
+ * OpenId.pm). Never its secrets: no client key, Yubico API key or bind password
+ * is ever sent, and no digest either.
+ */
+export interface AccessDomainDetail extends AccessDomain {
+  /** The rest of the two-factor setting: TOTP digits and step, a Yubico API id and url. */
+  tfa_options?: { digits?: number; step?: number; id?: string; url?: string };
+  server1?: string;
+  server2?: string;
+  port?: number;
+  mode?: string;
+  secure?: boolean;
+  verify?: boolean;
+  base_dn?: string;
+  bind_dn?: string;
+  user_attr?: string;
+  filter?: string;
+  user_classes?: string;
+  group_filter?: string;
+  group_classes?: string;
+  group_name_attr?: string;
+  sync_attributes?: string;
+  "sync-defaults-options"?: string;
+  "case-sensitive"?: boolean;
+  domain?: string;
+  "issuer-url"?: string;
+  "client-id"?: string;
+  autocreate?: boolean;
+  "username-claim"?: string;
+  scopes?: string;
+  prompt?: string;
+  "acr-values"?: string;
+  "groups-claim"?: string;
+  "groups-autocreate"?: boolean;
+  "groups-overwrite"?: boolean;
+  "query-userinfo"?: boolean;
+  audiences?: string;
+}
+
 /** path -> privilege -> propagate. */
 export type AccessPermissions = Record<string, Record<string, boolean>>;
 
@@ -566,6 +606,18 @@ export function useAccessDomains(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/access/domains`,
       ),
     enabled: clusterId.length > 0,
+  });
+}
+
+/** One realm's configuration, read when its Details open. */
+export function useAccessDomain(clusterId: string, realm: string) {
+  return useQuery({
+    queryKey: key(clusterId, "domains", realm),
+    queryFn: () =>
+      apiClient.get<AccessDomainDetail>(
+        apiPath`/api/v1/clusters/${clusterId}/access/domains/${realm}`,
+      ),
+    enabled: clusterId.length > 0 && realm.length > 0,
   });
 }
 

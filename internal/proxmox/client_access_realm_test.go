@@ -13,11 +13,12 @@ import (
 // A realm's two-factor setting is a property string that holds the Yubico API id,
 // key and url, and Proxmox's single-realm read returns it whole. RealmTFAType
 // reduces it to the type, and both realm reads do that before they return, so the
-// raw string never leaves the client. These tests pin the reducer, that choke
-// point, and the set of fields AccessDomain decodes.
+// raw string never leaves the client; the single read keeps the id and url apart
+// from it, and never the key. These tests pin the reducer, that choke point, and
+// the set of fields the realm types decode.
 
-// The values a stored tfa holds and nothing that leaves the client may carry:
-// findable in a body whatever they sit under, and none of them real.
+// The values a stored tfa holds, the key the one nothing that leaves the client may
+// carry: findable in a body whatever they sit under, and none of them real.
 const (
 	realmProbeID  = "PROBE-YUBICO-ID-NOT-A-REAL-VALUE"
 	realmProbeKey = "PROBE-YUBICO-KEY-NOT-A-REAL-VALUE"
@@ -139,8 +140,10 @@ func TestRealmTFATypeAnswersOnlyATypeOrNothing(t *testing.T) {
 	}
 }
 
-// requireNoRealmSecrets fails if v, marshalled, carries a Yubico value, the
-// property string they came in, or the client-key the stand-in Proxmox holds.
+// requireNoRealmSecrets fails if v, marshalled, carries the Yubico API key, the
+// property string it came in, the client-key the stand-in Proxmox holds, or a
+// digest. The Yubico API id and url are no secret: Proxmox shows them to
+// Sys.Audit (API2/Domains.pm read), and so does the realm read.
 func requireNoRealmSecrets(t *testing.T, v any) {
 	t.Helper()
 	raw, err := json.Marshal(v)
@@ -148,7 +151,7 @@ func requireNoRealmSecrets(t *testing.T, v any) {
 		t.Fatalf("marshal: %v", err)
 	}
 	for _, leaked := range []string{
-		realmProbeID, realmProbeKey, realmProbeURL, realmProbeClientKey, "wsapi", "key=", "id=", "url=", "type=yubico",
+		realmProbeKey, realmProbeClientKey, "key=", "id=", "url=", "type=yubico", "digest",
 	} {
 		if strings.Contains(string(raw), leaked) {
 			t.Errorf("the client returned %q: %s", leaked, raw)
@@ -232,37 +235,142 @@ func TestGetAccessDomainsReducesTFA(t *testing.T) {
 	requireNoRealmSecrets(t, got)
 }
 
-// TestAccessDomainFieldSet pins the fields AccessDomain decodes. Nothing else keeps
-// a field added to it from reaching every Viewer: Proxmox's single-realm read
+// TestAccessDomainFieldSet pins the fields the realm types decode. Nothing else keeps
+// a field added to one from reaching every Viewer: Proxmox's single-realm read
 // returns the realm's section as stored, so a field that can hold a secret is sent
 // the moment it is decoded, whatever its name.
 func TestAccessDomainFieldSet(t *testing.T) {
-	want := []string{"comment", "default", "realm", "tfa", "type"}
+	t.Parallel()
+	for _, tc := range []struct {
+		typ  reflect.Type
+		want []string
+	}{
+		{reflect.TypeOf(AccessDomain{}), []string{"comment", "default", "realm", "tfa", "type"}},
+		{reflect.TypeOf(AccessDomainDetail{}), []string{
+			"acr-values", "audiences", "autocreate", "base_dn", "bind_dn", "capath", "case-sensitive", "cert",
+			"certkey", "client-id", "comment", "default", "domain", "filter", "group_classes", "group_dn",
+			"group_filter", "group_name_attr", "groups-autocreate", "groups-claim", "groups-overwrite",
+			"issuer-url", "mode", "port", "prompt", "query-userinfo", "realm", "scopes", "secure", "server1",
+			"server2", "sslversion", "sync-defaults-options", "sync_attributes", "tfa", "tfa_options", "type",
+			"user_attr", "user_classes", "username-claim", "verify",
+		}},
+		{reflect.TypeOf(RealmTFAOptions{}), []string{"digits", "id", "step", "url"}},
+	} {
+		var got []string
+		for i := range tc.typ.NumField() {
+			field := tc.typ.Field(i)
+			if !field.IsExported() {
+				continue
+			}
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			switch name {
+			case "-":
+				continue
+			case "":
+				name = field.Name
+			}
+			got = append(got, name)
+		}
+		sort.Strings(got)
 
-	typ := reflect.TypeOf(AccessDomain{})
-	var got []string
-	for i := range typ.NumField() {
-		field := typ.Field(i)
-		if !field.IsExported() {
-			continue
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s decodes %v, and this pins %v.\n"+
+				"Proxmox's GET /access/domains/{realm} returns a realm's section as stored, and domains.cfg holds "+
+				"secrets: an OIDC realm's client-key, and the Yubico API key inside a tfa. A field added here reaches "+
+				"every Viewer with view:access unless it is classified first. Decide whether it can hold a secret; if "+
+				"it can, leave it out or reduce it in GetAccessDomain and GetAccessDomains and in the handlers' "+
+				"accessDomainForRead and accessDomainsForRead. Then update this list.", tc.typ.Name(), got, tc.want)
 		}
-		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		switch name {
-		case "-":
-			continue
-		case "":
-			name = field.Name
-		}
-		got = append(got, name)
 	}
-	sort.Strings(got)
+}
 
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("AccessDomain decodes %v, and this pins %v.\n"+
-			"Proxmox's GET /access/domains/{realm} returns a realm's section as stored, and domains.cfg holds "+
-			"secrets: an OIDC realm's client-key, and the Yubico API key inside a tfa. A field added here reaches "+
-			"every Viewer with view:access unless it is classified first. Decide whether it can hold a secret; if "+
-			"it can, leave it out or reduce it in GetAccessDomain and GetAccessDomains and in the handlers' "+
-			"accessDomainForRead and accessDomainsForRead. Then update this list.", got, want)
+// TestGetAccessDomainDetail reads a realm of each type as Proxmox answers a holder of
+// Realm.Allocate (API2/Domains.pm read): the section as stored, its secrets and the
+// file's digest included. The keys of the realm's type come through, the tfa's
+// options but its key, and none of the secrets.
+func TestGetAccessDomainDetail(t *testing.T) {
+	t.Parallel()
+	eight, sixty := 8, 60
+	for _, tc := range []struct {
+		name    string
+		section map[string]any
+		check   func(*AccessDomainDetail) bool
+	}{
+		{"an OpenID Connect realm with its client key", map[string]any{
+			"type": "openid", "issuer-url": "https://sso.example.com/realms/realm01", "client-id": "client01",
+			"client-key": realmProbeClientKey, "autocreate": 1, "username-claim": "username", "query-userinfo": 0,
+		}, func(d *AccessDomainDetail) bool {
+			return d.IssuerURL == "https://sso.example.com/realms/realm01" && d.ClientID == "client01" &&
+				d.UsernameClaim == "username" && d.Autocreate != nil && bool(*d.Autocreate) &&
+				d.QueryUserinfo != nil && !bool(*d.QueryUserinfo) && d.TFAOptions == nil
+		}},
+		{"an LDAP realm with a Yubico setting", map[string]any{
+			"type": "ldap", "server1": "192.0.2.10", "port": 636, "mode": "ldaps", "base_dn": "dc=example,dc=com",
+			"bind_dn": "cn=bind01,dc=example,dc=com", "user_attr": "uid", "sync-defaults-options": "scope=users",
+			"tfa": "type=yubico,id=yubico01,key=" + realmProbeKey + ",url=https://example.com/verify",
+		}, func(d *AccessDomainDetail) bool {
+			return d.Server1 == "192.0.2.10" && d.Port != nil && *d.Port == 636 && d.Mode == "ldaps" &&
+				d.BindDN == "cn=bind01,dc=example,dc=com" && d.SyncDefaultsOptions == "scope=users" && d.TFA == "yubico" &&
+				reflect.DeepEqual(d.TFAOptions, &RealmTFAOptions{ID: "yubico01", URL: "https://example.com/verify"})
+		}},
+		{"an Active Directory realm with TOTP", map[string]any{
+			"type": "ad", "domain": "example.com", "server1": "192.0.2.11", "case-sensitive": 0,
+			"tfa": "type=oath,digits=8,step=60",
+		}, func(d *AccessDomainDetail) bool {
+			return d.Domain == "example.com" && d.CaseSensitive != nil && !bool(*d.CaseSensitive) && d.TFA == "oath" &&
+				reflect.DeepEqual(d.TFAOptions, &RealmTFAOptions{Digits: &eight, Step: &sixty})
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tc.section["digest"] = "0123456789abcdef0123456789abcdef01234567"
+			srv := newTestServer(t, map[string]http.HandlerFunc{
+				"/api2/json/access/domains/realm01": func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, tc.section) },
+			})
+			t.Cleanup(srv.Close)
+
+			got, err := newTestClient(t, srv.URL).GetAccessDomain(context.Background(), "realm01")
+			if err != nil {
+				t.Fatalf("GetAccessDomain: %v", err)
+			}
+			if !tc.check(got) {
+				raw, _ := json.Marshal(got)
+				t.Errorf("the realm read is %s", raw)
+			}
+			requireNoRealmSecrets(t, got)
+		})
+	}
+}
+
+// TestRealmTFAOptions: a tfa that pve-common's parse_property_string refuses gives no
+// options, as Proxmox's read drops it; one it takes gives every part but the key.
+func TestRealmTFAOptions(t *testing.T) {
+	t.Parallel()
+	six, seven, thirty := 6, 7, 30
+	for _, tc := range []struct {
+		name, tfa string
+		want      *RealmTFAOptions
+	}{
+		{"TOTP digits and step", "type=oath,digits=6,step=30", &RealmTFAOptions{Digits: &six, Step: &thirty}},
+		{"a Yubico id and url, not its key", "url=https://example.com/v,key=" + realmProbeKey + ",type=yubico,id=yubico01",
+			&RealmTFAOptions{ID: "yubico01", URL: "https://example.com/v"}},
+		{"a blank part is skipped", "type=oath, ,digits=7", &RealmTFAOptions{Digits: &seven}},
+		{"a type and nothing else", "type=oath", nil},
+		{"no type", "id=yubico01,key=" + realmProbeKey, nil},
+		{"a type Proxmox does not have", "type=totp,digits=6", nil},
+		{"a key Proxmox does not have", "type=yubico,id=yubico01,bogus=1", nil},
+		{"a key given twice", "type=yubico,id=yubico01,id=yubico02", nil},
+		{"a key with no value", "type=yubico,id=yubico01,key=", nil},
+		{"a part with no key", "type=oath,7", nil},
+		{"digits out of range", "type=oath,digits=9", nil},
+		{"a step under 10", "type=oath,step=5", nil},
+		{"a step that is no integer", "type=oath,step=30s", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := realmTFAOptions(tc.tfa); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("realmTFAOptions(%q) = %+v, want %+v", tc.tfa, got, tc.want)
+			}
+		})
 	}
 }

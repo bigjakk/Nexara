@@ -703,25 +703,83 @@ func (c *Client) GetAccessDomains(ctx context.Context) ([]AccessDomain, error) {
 	return domains, nil
 }
 
-// GetAccessDomain returns one realm's configuration, as far as AccessDomain
-// decodes it, with TFA reduced by RealmTFAType.
+// GetAccessDomain returns one realm's configuration, as far as AccessDomainDetail
+// decodes it, with TFA reduced by RealmTFAType and the rest of the two-factor
+// setting parsed by realmTFAOptions.
 //
 // Proxmox's read returns the realm's section as stored, and domains.cfg holds
 // secrets: an OIDC realm's client-key, and the Yubico API key inside a tfa. That
-// is why AccessDomain decodes only the fields it lists, and why TFA is reduced
-// here, so that the raw string never leaves the client. An LDAP/AD bind password
-// is not in the realm's config: Proxmox keeps it under /etc/pve/priv/realm.
-func (c *Client) GetAccessDomain(ctx context.Context, realm string) (*AccessDomain, error) {
+// is why AccessDomainDetail decodes only the keys it lists, and why the tfa string
+// is taken apart here, so that it never leaves the client whole. An LDAP/AD bind
+// password is not in the realm's config: Proxmox keeps it under
+// /etc/pve/priv/realm.
+func (c *Client) GetAccessDomain(ctx context.Context, realm string) (*AccessDomainDetail, error) {
 	if err := validateRealm(realm); err != nil {
 		return nil, err
 	}
-	var domain AccessDomain
+	var domain AccessDomainDetail
 	if err := c.do(ctx, "/access/domains/"+url.PathEscape(realm), &domain); err != nil {
 		return nil, fmt.Errorf("get access domain %s: %w", realm, err)
 	}
 	domain.Realm = realm
+	domain.TFAOptions = realmTFAOptions(domain.TFA)
 	domain.TFA = RealmTFAType(domain.TFA)
 	return &domain, nil
+}
+
+// realmTFAOptions returns a realm's stored tfa as RealmTFAOptions, or nil when it
+// sets none or does not parse as pve-common's parse_property_string parses it
+// over $tfa_format (pve-access-control Auth/Plugin.pm): parts split on commas, a
+// blank one skipped, each key=value with a value and a key given once, every key
+// one of $tfa_format's six, type present and yubico or oath, digits an integer
+// from 6 to 8 and step one of 10 or more. Proxmox's read drops a tfa it cannot
+// parse, since an invalid value can still hold the key (API2/Domains.pm read).
+// The key is passed over and never kept.
+func realmTFAOptions(tfa string) *RealmTFAOptions {
+	parts := map[string]string{}
+	for part := range strings.SplitSeq(tfa, ",") {
+		if strings.Trim(part, " \t\n\r\f\v") == "" {
+			continue
+		}
+		key, value, ok := strings.Cut(part, "=")
+		if !ok || key == "" || value == "" || strings.Contains(part, "\n") {
+			return nil
+		}
+		if _, dup := parts[key]; dup {
+			return nil
+		}
+		parts[key] = value
+	}
+	var opts RealmTFAOptions
+	for key, value := range parts {
+		switch key {
+		case "type":
+			if realmTFAKnown(value) == "" {
+				return nil
+			}
+		case "key":
+		case "id":
+			opts.ID = value
+		case "url":
+			opts.URL = value
+		case "digits", "step":
+			n, err := strconv.Atoi(value)
+			if err != nil || key == "digits" && (n < 6 || n > 8) || key == "step" && n < 10 {
+				return nil
+			}
+			if key == "digits" {
+				opts.Digits = &n
+			} else {
+				opts.Step = &n
+			}
+		default:
+			return nil
+		}
+	}
+	if _, typed := parts["type"]; !typed || opts == (RealmTFAOptions{}) {
+		return nil
+	}
+	return &opts
 }
 
 // GetRealmSyncAttributes returns an LDAP or AD realm's sync_attributes, the

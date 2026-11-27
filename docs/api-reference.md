@@ -1525,8 +1525,19 @@ Administrator rights, which bypasses Nexara's own RBAC).
 Realms are read-only: creating or editing one requires the `Realm.Allocate`
 privilege, which no bundled Proxmox role except `Administrator` carries. A realm's
 `tfa` is returned as its type only (`yubico` or `oath`, or empty when there is
-none), as in Proxmox's own realm list; the Yubico API id, key and url it is stored
-with are never returned.
+none), as in Proxmox's own realm list. The single read adds `tfa_options`, the rest
+of that setting but its key (a TOTP realm's `digits` and `step`, a Yubico realm's
+`id` and `url`; absent when the setting has none or does not parse), and the keys
+Proxmox stores for the realm's type under Proxmox's names: for LDAP and Active
+Directory `server1`, `server2`, `port`, `mode`, `secure`, `verify`, `sslversion`,
+`capath`, `cert`, `certkey` (paths, not the files), `base_dn`, `bind_dn`,
+`user_attr`, `filter`, `user_classes`, `group_dn`, `group_filter`, `group_classes`,
+`group_name_attr`, `sync_attributes`, `sync-defaults-options`, `case-sensitive` and
+`domain`; for OpenID Connect `issuer-url`, `client-id`, `autocreate`,
+`username-claim`, `scopes`, `prompt`, `acr-values`, `groups-claim`,
+`groups-autocreate`, `groups-overwrite`, `query-userinfo` and `audiences`. The
+OpenID client key, the Yubico API key and the LDAP bind password are never
+returned, and neither is the `digest` of the file that holds them.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -1554,7 +1565,7 @@ with are never returned.
 | GET | `/clusters/:id/access/acl` | List access control entries |
 | PUT | `/clusters/:id/access/acl` | Grant, or revoke with `"delete": true` |
 | GET | `/clusters/:id/access/domains` | List authentication realms (read-only) |
-| GET | `/clusters/:id/access/domains/:realm` | Get one realm (read-only) |
+| GET | `/clusters/:id/access/domains/:realm` | Get one realm's configuration without its secrets (read-only; fields above) |
 | GET | `/clusters/:id/access/permissions` | Report what a credential may do, as path → privilege → propagate: Nexara's own cluster token, or with `userid` (a user or a full token id, 129 characters at most) that one, which Proxmox answers only with `Sys.Audit` on `/access` unless it is Nexara's own token. `path` (absolute, 256 at most) narrows it to one ACL path |
 
 **Token secrets are returned exactly once.** Proxmox has no read-back endpoint,

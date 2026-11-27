@@ -4434,25 +4434,102 @@ type UpdateAccessTokenParams struct {
 	Regenerate bool    `json:"regenerate,omitempty"`
 }
 
-// AccessDomain is an authentication realm. The field set is deliberately
-// partial: realms are read-only here, so this carries what a listing needs
-// rather than the ~45 LDAP/AD/OIDC configuration keys PVE accepts.
+// AccessDomain is an authentication realm as Proxmox's realm list gives it: what
+// a listing needs, not the ~45 LDAP/AD/OIDC configuration keys PVE accepts, which
+// the single read carries (AccessDomainDetail).
 //
-// It stays short because Proxmox's single-realm read returns a realm's section
-// as stored, and domains.cfg holds secrets: an OIDC realm's client-key, and the
-// Yubico API key inside a tfa. A field is added only after it has been
-// classified; TestAccessDomainFieldSet pins the set.
+// A field is added only after it has been classified, because domains.cfg holds
+// secrets: an OIDC realm's client-key, and the Yubico API key inside a tfa.
+// TestAccessDomainFieldSet pins the set.
 //
 // TFA is the two-factor type, yubico or oath, in Proxmox's realm list, but on
-// its single read it is the whole property string. GetAccessDomain and
-// GetAccessDomains reduce it with RealmTFAType, so here it is the type, or empty
-// when there is none.
+// its single read it is the whole property string. GetAccessDomains reduces it
+// with RealmTFAType, so here it is the type, or empty when there is none.
 type AccessDomain struct {
 	Realm   string   `json:"realm"`
 	Type    string   `json:"type"`
 	Comment string   `json:"comment"`
 	TFA     string   `json:"tfa"`
 	Default FlexBool `json:"default"`
+}
+
+// AccessDomainDetail is one realm's configuration from GET
+// /access/domains/{realm} (pve-access-control API2/Domains.pm read): the list's
+// five fields, the rest of the two-factor setting, and the keys of the realm's
+// type that Auth/LDAP.pm, AD.pm and OpenId.pm define.
+//
+// Proxmox answers with the realm's section as stored, and to a holder of
+// Realm.Allocate (Nexara's token usually is one) with its secrets, so every key
+// here was classified before it was added and TestAccessDomainFieldSet pins the
+// set. Never decoded: client-key; the Yubico API key, which RealmTFAOptions
+// leaves out; and digest, the checksum of domains.cfg, a file holding those
+// secrets, which a read that masks them does not return. An LDAP or AD bind
+// password is never in the section: Proxmox keeps it in /etc/pve/priv/realm.
+//
+// TFA is the type alone, as in AccessDomain. The booleans and the port are
+// pointers because absent is not false: case-sensitive and query-userinfo
+// default to true.
+type AccessDomainDetail struct {
+	Realm   string   `json:"realm"`
+	Type    string   `json:"type"`
+	Comment string   `json:"comment"`
+	TFA     string   `json:"tfa"`
+	Default FlexBool `json:"default"`
+	// TFAOptions are the two-factor setting's other parts, nil when it has
+	// none or does not parse.
+	TFAOptions *RealmTFAOptions `json:"tfa_options,omitempty"`
+
+	// LDAP and Active Directory. capath, cert and certkey are paths on the
+	// node, not their contents.
+	Server1             string    `json:"server1,omitempty"`
+	Server2             string    `json:"server2,omitempty"`
+	Port                *FlexInt  `json:"port,omitempty"`
+	Mode                string    `json:"mode,omitempty"`
+	Secure              *FlexBool `json:"secure,omitempty"`
+	Verify              *FlexBool `json:"verify,omitempty"`
+	SSLVersion          string    `json:"sslversion,omitempty"`
+	CAPath              string    `json:"capath,omitempty"`
+	Cert                string    `json:"cert,omitempty"`
+	CertKey             string    `json:"certkey,omitempty"`
+	BaseDN              string    `json:"base_dn,omitempty"`
+	BindDN              string    `json:"bind_dn,omitempty"`
+	UserAttr            string    `json:"user_attr,omitempty"`
+	Filter              string    `json:"filter,omitempty"`
+	UserClasses         string    `json:"user_classes,omitempty"`
+	GroupDN             string    `json:"group_dn,omitempty"`
+	GroupFilter         string    `json:"group_filter,omitempty"`
+	GroupClasses        string    `json:"group_classes,omitempty"`
+	GroupNameAttr       string    `json:"group_name_attr,omitempty"`
+	SyncAttributes      string    `json:"sync_attributes,omitempty"`
+	SyncDefaultsOptions string    `json:"sync-defaults-options,omitempty"`
+	CaseSensitive       *FlexBool `json:"case-sensitive,omitempty"`
+	Domain              string    `json:"domain,omitempty"`
+
+	// OpenID Connect.
+	IssuerURL        string    `json:"issuer-url,omitempty"`
+	ClientID         string    `json:"client-id,omitempty"`
+	Autocreate       *FlexBool `json:"autocreate,omitempty"`
+	UsernameClaim    string    `json:"username-claim,omitempty"`
+	Scopes           string    `json:"scopes,omitempty"`
+	Prompt           string    `json:"prompt,omitempty"`
+	ACRValues        string    `json:"acr-values,omitempty"`
+	GroupsClaim      string    `json:"groups-claim,omitempty"`
+	GroupsAutocreate *FlexBool `json:"groups-autocreate,omitempty"`
+	GroupsOverwrite  *FlexBool `json:"groups-overwrite,omitempty"`
+	QueryUserinfo    *FlexBool `json:"query-userinfo,omitempty"`
+	Audiences        string    `json:"audiences,omitempty"`
+}
+
+// RealmTFAOptions are a realm's two-factor options beside its type, as
+// Proxmox's realm editor shows them (pve-manager form/TFASelector.js): a TOTP
+// realm's digits and time step, a Yubico realm's API id and URL. There is no
+// key: the Yubico API key is a secret, which Proxmox itself returns only to a
+// holder of Realm.Allocate.
+type RealmTFAOptions struct {
+	Digits *int   `json:"digits,omitempty"`
+	Step   *int   `json:"step,omitempty"`
+	ID     string `json:"id,omitempty"`
+	URL    string `json:"url,omitempty"`
 }
 
 // AccessPermissions maps an ACL path to the privileges held on it, and whether

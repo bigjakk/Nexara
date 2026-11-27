@@ -608,7 +608,7 @@ an action fails with a Proxmox-side error rather than a Nexara 403.
 - **Groups** — so an ACL can name a set of users rather than one
 - **Roles** — built-in roles are read-only; custom ones can be created and edited
 - **ACL entries** — grant a role to a user, token or group on a path (`/vms/101`, `/storage/local`, `/` for the whole cluster), with optional propagation
-- **Realms** — **read-only.** Creating or editing one needs the `Realm.Allocate` privilege, which no bundled Proxmox role except `Administrator` carries
+- **Realms** — **read-only.** Creating or editing one needs the `Realm.Allocate` privilege, which no bundled Proxmox role except `Administrator` carries. **Details** shows a realm's settings under the labels of Proxmox's realm editor for its type, to every holder of `view:access`; its bind password, client key and Yubico API key are kept by Proxmox and never shown
 
 ### Token Secrets Are Shown Once
 

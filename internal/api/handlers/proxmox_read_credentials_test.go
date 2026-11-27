@@ -56,7 +56,9 @@ type readStruct struct {
 // password, logged by length only); NodeSubscription.Key is discarded by the collector; TargetEndpoint.
 // APIToken and ClientConfig.TokenSecret are never returned by a handler and redact on the TYPE
 // (TestGuard_TargetEndpointNeverPrintsItsToken, TestGuard_ClientConfigNeverPrintsItsTokenSecret in
-// internal/proxmox); TLS fingerprints are public; VMConfig is a bare map no field list can guard.
+// internal/proxmox); TLS fingerprints are public; VMConfig is a bare map no field list can guard;
+// AccessDomainDetail's cert and certkey are paths on the node, and TestAccessDomainFieldSet pins
+// its every field.
 func readStructs() []readStruct {
 	return []readStruct{
 		{

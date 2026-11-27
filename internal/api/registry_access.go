@@ -575,9 +575,18 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   accessScope + "/domains/:realm",
-		Description: "Get one realm's configuration: realm, type, comment, default and tfa. Read-only. " +
-			"tfa is the two-factor type alone (yubico or oath, or empty when there is none), as in the realm " +
-			"list; Proxmox stores the Yubico API id, key and url with it, and they are never returned.",
+		Description: "Get one realm's configuration, without its secrets. Read-only. realm, type, comment, " +
+			"default and tfa are as in the realm list: tfa is the two-factor type alone (yubico or oath, or " +
+			"empty when there is none). tfa_options holds the rest of that setting but its key: a TOTP " +
+			"realm's digits and step, a Yubico realm's API id and url; it is left out when the setting has " +
+			"none or does not parse. Beside them come the keys Proxmox stores for the realm's type, under " +
+			"Proxmox's names: an LDAP or Active Directory realm's servers, port, mode, TLS settings, base and " +
+			"bind DN, user and group attributes, filters and classes, sync_attributes, " +
+			"sync-defaults-options, case-sensitive and domain; an OpenID Connect realm's issuer-url, " +
+			"client-id, autocreate, username-claim, scopes, prompt, acr-values, groups-claim, " +
+			"groups-autocreate, groups-overwrite, query-userinfo and audiences. The OpenID client key, the " +
+			"Yubico API key and the LDAP bind password are never returned, and neither is the digest of " +
+			"the configuration file that holds them.",
 		Group:       "Proxmox Access Control",
 		Permissions: accessView(),
 		Parameters: clusterParams(apischema.Properties{
