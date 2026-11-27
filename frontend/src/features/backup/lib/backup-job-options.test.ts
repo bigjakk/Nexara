@@ -7,6 +7,8 @@ import {
   checkBackupJobOptions,
   draftFromJob,
   escapeNotesTemplate,
+  notesTemplateVariables,
+  notesUidFailsSomewhere,
   notificationSummary,
   retentionSummary,
   unescapeNotesTemplate,
@@ -20,6 +22,8 @@ const ALL: BackupJobOptionSupport = {
   performance: true,
   fleecing: true,
   changeDetection: true,
+  notesUid: true,
+  notesUidOlderNode: false,
 };
 
 function job(over: Partial<BackupJob> = {}): BackupJob {
@@ -194,14 +198,19 @@ describe("backupJobOptionSupport", () => {
   it.each<
     [string, BackupJob | undefined, string[], Partial<BackupJobOptionSupport>]
   >([
-    ["9.2", undefined, ["pve-manager/9.2.30/a", "pve-manager/9.2.27/b"], ALL],
+    [
+      "9.2",
+      undefined,
+      ["pve-manager/9.2.30/a", "pve-manager/9.2.27/b"],
+      { ...ALL, notesUid: false, notesUidOlderNode: true },
+    ],
     [
       "9.2",
       undefined,
       ["pve-manager/9.2.30/a", "pve-manager/9.2.26/b"],
       NONE_ABSENT,
     ],
-    ["", undefined, [], { ...ALL, ...NONE_ABSENT }],
+    ["", undefined, [], { ...ALL, ...NONE_ABSENT, notesUid: false }],
     [
       "8.0",
       undefined,
@@ -234,6 +243,22 @@ describe("backupJobOptionSupport", () => {
   ])("on %j (job %j, nodes %j) offers %j", (version, opened, nodes, want) => {
     expect(backupJobOptionSupport(version, opened, nodes)).toMatchObject(want);
   });
+
+  // {{uid}} is offered where every node fills it in (pve-manager 9.2.33), and
+  // notes using it warn when some node is known to be older.
+  it.each<[string[], string, boolean, boolean]>([
+    [["pve-manager/9.2.33/a"], "{{uid}}", true, false],
+    [["pve-manager/9.2.32/a"], "{{uid}}", false, true],
+    [["pve-manager/9.3.1/a", "pve-manager/9.2.32/b"], "{{uid}}", false, true],
+    [["pve-manager/9.3.1/a", "pve-manager/9.2.32/b"], "{{vmid}}", false, false],
+  ])(
+    "on nodes %j with notes %j offers uid: %s, warns: %s",
+    (nodes, notes, offered, warns) => {
+      const support = backupJobOptionSupport("9.2", undefined, nodes);
+      expect(notesTemplateVariables(support).includes("uid")).toBe(offered);
+      expect(notesUidFailsSomewhere(notes, support)).toBe(warns);
+    },
+  );
 });
 
 describe("summaries", () => {

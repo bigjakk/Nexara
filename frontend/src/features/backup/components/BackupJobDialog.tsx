@@ -535,6 +535,7 @@ export function BackupJobDialog({
               draft={options}
               onChange={patchOptions}
               errors={optionErrors}
+              support={support}
             />
           </TabsContent>
           <TabsContent value="advanced" className="py-2">

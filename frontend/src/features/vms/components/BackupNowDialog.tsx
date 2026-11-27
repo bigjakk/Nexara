@@ -18,9 +18,9 @@ import {
 import {
   backupJobOptionSupport,
   escapeNotesTemplate,
+  notesTemplateVariables,
   notifyModeOf,
   unescapeNotesTemplate,
-  NOTES_TEMPLATE_VARIABLES,
   type ChangeDetection,
   type NotifyMode,
 } from "@/features/backup/lib/backup-job-options";
@@ -416,9 +416,9 @@ export function BackupNowDialog({
                         max: NOTES_MAX_ESCAPED,
                       })
                     : t("guestBackupNowNotesHint", {
-                        variables: NOTES_TEMPLATE_VARIABLES.map(
-                          (v) => `{{${v}}}`,
-                        ).join(", "),
+                        variables: notesTemplateVariables(support)
+                          .map((v) => `{{${v}}}`)
+                          .join(", "),
                       })}
                 </p>
               </div>

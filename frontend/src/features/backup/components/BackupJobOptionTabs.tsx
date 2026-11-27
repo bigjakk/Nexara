@@ -13,7 +13,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  NOTES_TEMPLATE_VARIABLES,
+  notesTemplateVariables,
+  notesUidFailsSomewhere,
   type BackupJobOptionErrors,
   type BackupJobOptionSupport,
   type BackupJobOptionsDraft,
@@ -136,16 +137,25 @@ export function BackupJobNoteTemplateTab({
   draft,
   onChange,
   errors,
-}: OptionTabProps) {
+  support,
+}: OptionTabProps & { support: BackupJobOptionSupport }) {
   return (
     <Field
       label="Backup notes"
       htmlFor="backup-notes"
       error={errors.notes}
+      warning={
+        notesUidFailsSomewhere(draft.notes, support)
+          ? "Nodes older than pve-manager 9.2.33 fail the backups of a job whose notes use {{uid}}."
+          : undefined
+      }
       hint={
         <>
           Added to each backup this job makes. Variables:{" "}
-          {NOTES_TEMPLATE_VARIABLES.map((v) => `{{${v}}}`).join(", ")}.
+          {notesTemplateVariables(support)
+            .map((v) => `{{${v}}}`)
+            .join(", ")}
+          .
         </>
       }
     >

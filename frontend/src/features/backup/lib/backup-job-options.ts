@@ -1,6 +1,7 @@
 import { checkInteger } from "@/features/clusters/lib/node-options";
 import { serializePropString } from "@/features/clusters/lib/prop-string";
 import {
+  everyNodeAtLeast,
   isNodePVEAtLeast,
   isPVEAtLeast,
   isPVEVersionKnown,
@@ -56,13 +57,37 @@ export interface BackupJobOptionsDraft {
   changeDetection: ChangeDetection;
 }
 
-/** The variables Proxmox fills into a notes template. */
-export const NOTES_TEMPLATE_VARIABLES = [
+/**
+ * The variables Proxmox fills into a notes template (PVE.Utils.notesTemplateVars),
+ * uid from pve-manager 9.2.33 (PVE_NODE_FEATURES.BACKUP_NOTES_UID).
+ */
+const NOTES_TEMPLATE_VARIABLES = [
   "cluster",
   "guestname",
   "node",
+  "uid",
   "vmid",
 ] as const;
+
+/** The variables to offer: uid only where every node fills it in. */
+export function notesTemplateVariables(
+  support: Pick<BackupJobOptionSupport, "notesUid">,
+): string[] {
+  return NOTES_TEMPLATE_VARIABLES.filter(
+    (v) => v !== "uid" || support.notesUid,
+  );
+}
+
+/**
+ * Whether notes using {{uid}} fail a backup somewhere: vzdump refuses a variable
+ * it does not know, at each run on each node (PVE/VZDump.pm).
+ */
+export function notesUidFailsSomewhere(
+  notes: string,
+  support: Pick<BackupJobOptionSupport, "notesUidOlderNode">,
+): boolean {
+  return support.notesUidOlderNode && notes.includes("{{uid}}");
+}
 
 /** Proxmox's editor caps the text here, which keeps it within the API's 1024 escaped. */
 export const NOTES_TEMPLATE_MAX = 512;
@@ -151,13 +176,18 @@ export interface BackupJobOptionSupport {
   performance: boolean;
   fleecing: boolean;
   changeDetection: boolean;
+  /** The notes' {{uid}}: every node's pve-manager fills it in. */
+  notesUid: boolean;
+  /** Some node is known to run an older one, where notes using {{uid}} fail the backup. */
+  notesUidOlderNode: boolean;
 }
 
 /**
  * Retention, notes and repeat-missed predate Proxmox VE 8 and are always
  * offered. An unknown release offers everything: Proxmox refuses a key it
- * lacks with its own message. Notify none came in a 9.2 patch release, which
- * only the nodes' own versions tell (nodeVersions, the pve-manager strings).
+ * lacks with its own message. Notify none and the notes' uid came in 9.2 patch
+ * releases, which only the nodes' own versions tell (nodeVersions, the
+ * pve-manager strings): a job's, or the guest's node for Back up now.
  */
 export function backupJobOptionSupport(
   pveVersion: string,
@@ -188,6 +218,13 @@ export function backupJobOptionSupport(
     changeDetection: offered(
       PVE_FEATURES.BACKUP_CHANGE_DETECTION,
       job?.["pbs-change-detection-mode"] !== undefined,
+    ),
+    notesUid:
+      nodeVersions.length > 0 &&
+      everyNodeAtLeast(nodeVersions, PVE_NODE_FEATURES.BACKUP_NOTES_UID),
+    notesUidOlderNode: !everyNodeAtLeast(
+      nodeVersions,
+      PVE_NODE_FEATURES.BACKUP_NOTES_UID,
     ),
   };
 }

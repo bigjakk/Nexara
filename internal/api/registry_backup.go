@@ -768,8 +768,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 				MaxLength: apischema.Ptr(1024),
 				Requires:  []string{"storage"},
 				Typetext:  "<string>",
-				Description: "Notes for the backup; Proxmox fills in {{cluster}}, {{guestname}}, {{node}} and {{vmid}}. " +
-					"One line: a line break is written \\n and a backslash \\\\.",
+				Description: "Notes for the backup; Proxmox fills in {{cluster}}, {{guestname}}, {{node}}, {{uid}} " +
+					"(pve-manager 9.2.33 and later; an older node refuses the backup) and {{vmid}}. One line: a line " +
+					"break is written \\n and a backslash \\\\.",
 			},
 			"notification-mode": {
 				Type:     apischema.String,
@@ -1562,8 +1563,9 @@ func backupJobParams() apischema.Properties {
 				"Proxmox VE 8.1 and later; none from pve-manager 9.2.27.",
 		},
 		"notes-template": backupJobOption(1024, "<string>",
-			"Notes added to each backup the job makes; Proxmox fills in {{cluster}}, {{guestname}}, {{node}} "+
-				"and {{vmid}}. One line: a line break is written \\n and a backslash \\\\."),
+			"Notes added to each backup the job makes; Proxmox fills in {{cluster}}, {{guestname}}, {{node}}, "+
+				"{{uid}} (pve-manager 9.2.33 and later; an older node fails the job's backups) and {{vmid}}. One "+
+				"line: a line break is written \\n and a backslash \\\\."),
 		"prune-backups": backupJobOption(256, "<property string>",
 			"The job's own retention, used instead of the storage's, e.g. \"keep-last=3,keep-daily=7\" or "+
 				"\"keep-all=1\". Name it in delete to go back to the storage's."),
