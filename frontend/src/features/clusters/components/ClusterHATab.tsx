@@ -42,6 +42,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
@@ -66,7 +67,10 @@ import {
   type HAGroup,
   type HARuleEntry,
 } from "@/features/ha/api/ha-queries";
-import { HAResourceForm } from "@/features/ha/components/HAResourceForm";
+import {
+  EditHAResourceForm,
+  HAResourceForm,
+} from "@/features/ha/components/HAResourceForm";
 import {
   EditHARuleForm,
   HARuleForm,
@@ -220,7 +224,6 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const updateResource = useUpdateHAResource(clusterId);
   const deleteResource = useDeleteHAResource(clusterId);
   const createGroup = useCreateHAGroup(clusterId);
-  const updateGroup = useUpdateHAGroup(clusterId);
   const deleteGroup = useDeleteHAGroup(clusterId);
   const updateRule = useUpdateHARule(clusterId);
   const deleteRule = useDeleteHARule(clusterId);
@@ -252,7 +255,6 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   // save is told apart by its dialog, as its success closes and clears it.
   const settle = useSaveOutcome();
   const settleGroupCreate = useSaveOutcome(grpCreateOpen);
-  const settleGroupEdit = useSaveOutcome(grpEditing?.group ?? null);
   // A group save's failure, shown in its dialog: the tab's banner is behind
   // the modal, which stays open when the save fails.
   const [grpError, setGrpError] = useState<string | null>(null);
@@ -279,6 +281,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const [pendingState, setPendingState] = useState<{
     sid: string;
     state: "stopped" | "disabled";
+    digest: string | undefined;
   } | null>(null);
 
   const existingHASIDs = useMemo(() => {
@@ -312,6 +315,15 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     }, 5000);
   };
 
+  // A grid control sends the digest of the list on screen; a stale one is
+  // refused (409), and the list is read again.
+  const handleResourceWriteError = (err: unknown) => {
+    handleMutationError(err);
+    if (err instanceof ApiClientError && err.status === 409) {
+      void resourcesQuery.refetch();
+    }
+  };
+
   const clearGroupForm = () => {
     setGrpName("");
     setGrpNodes("");
@@ -338,46 +350,25 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     );
   };
 
-  const handleUpdateGroup = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    if (!grpEditing) return;
-    setGrpError(null);
-    settleGroupEdit(
-      updateGroup.mutateAsync({
-        group: grpEditing.group,
-        nodes: grpNodes,
-        comment: grpComment,
-      }),
-      {
-        action: t("clusterHATabActions.savingHAGroupGroup", {
-          group: grpEditing.group,
-        }),
-        onSuccess: () => {
-          setGrpEditing(null);
-        },
-        onError: showGroupError,
-      },
-    );
-  };
-
-  const startEditGroup = (g: HAGroup) => {
-    setGrpError(null);
-    setGrpEditing(g);
-    setGrpNodes(g.nodes);
-    setGrpComment(g.comment ?? "");
-  };
-
   // stopped and disabled make HA shut the guest down, so they confirm first;
   // started and ignored send at once.
-  const handleQuickStateChange = (sid: string, state: string) => {
+  const handleQuickStateChange = (res: HAResource, state: string) => {
+    const { sid, digest } = res;
     if (state === "stopped" || state === "disabled") {
-      setPendingState({ sid, state });
+      setPendingState({ sid, state, digest });
       return;
     }
-    settle(updateResource.mutateAsync({ sid, state }), {
-      action: t("clusterHATabActions.settingSidToState", { sid, state }),
-      onError: handleMutationError,
-    });
+    settle(
+      updateResource.mutateAsync({
+        sid,
+        state,
+        ...(digest !== undefined ? { digest } : {}),
+      }),
+      {
+        action: t("clusterHATabActions.settingSidToState", { sid, state }),
+        onError: handleResourceWriteError,
+      },
+    );
   };
 
   // The switch sends the digest of the list on screen; a stale one is
@@ -749,7 +740,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                           <Select
                             value={res.state || HA_RESOURCE_DEFAULTS.state}
                             onValueChange={(v) => {
-                              handleQuickStateChange(res.sid, v);
+                              handleQuickStateChange(res, v);
                             }}
                           >
                             <SelectTrigger className="h-7 w-28">
@@ -863,11 +854,10 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
               <DialogTitle>Edit HA resource</DialogTitle>
             </DialogHeader>
             {resEditing && (
-              <HAResourceForm
-                mode="edit"
+              <EditHAResourceForm
                 clusterId={clusterId}
                 pveVersion={pveVersion}
-                resource={resEditing}
+                sid={resEditing.sid}
                 onSuccess={() => {
                   setResEditing(null);
                 }}
@@ -1276,7 +1266,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                                 size="sm"
                                 className={ROW_ACTION}
                                 onClick={() => {
-                                  startEditGroup(g);
+                                  setGrpEditing(g);
                                 }}
                               >
                                 <Pencil className="h-4 w-4" />
@@ -1320,40 +1310,13 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
               <DialogTitle>Edit HA group</DialogTitle>
             </DialogHeader>
             {grpEditing && (
-              <form onSubmit={handleUpdateGroup} className="space-y-4">
-                <div className="space-y-2">
-                  <Label>Group</Label>
-                  <Input value={grpEditing.group} disabled />
-                </div>
-                <div className="space-y-2">
-                  <Label>Nodes</Label>
-                  <Input
-                    value={grpNodes}
-                    onChange={(e) => {
-                      setGrpNodes(e.target.value);
-                    }}
-                    placeholder="node1:100,node2:50"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Comment</Label>
-                  <Textarea
-                    value={grpComment}
-                    rows={2}
-                    onChange={(e) => {
-                      setGrpComment(e.target.value);
-                    }}
-                  />
-                </div>
-                {grpError && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {grpError}
-                  </p>
-                )}
-                <Button type="submit" disabled={updateGroup.isPending}>
-                  {updateGroup.isPending ? "Saving..." : "Save"}
-                </Button>
-              </form>
+              <EditHAGroupForm
+                clusterId={clusterId}
+                group={grpEditing.group}
+                onDone={() => {
+                  setGrpEditing(null);
+                }}
+              />
             )}
           </DialogContent>
         </Dialog>
@@ -1465,13 +1428,20 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
           setPendingState(null);
         }}
         onConfirm={(p) => {
-          settle(updateResource.mutateAsync({ sid: p.sid, state: p.state }), {
-            action: t("clusterHATabActions.settingSidToState", {
+          settle(
+            updateResource.mutateAsync({
               sid: p.sid,
               state: p.state,
+              ...(p.digest !== undefined ? { digest: p.digest } : {}),
             }),
-            onError: handleMutationError,
-          });
+            {
+              action: t("clusterHATabActions.settingSidToState", {
+                sid: p.sid,
+                state: p.state,
+              }),
+              onError: handleResourceWriteError,
+            },
+          );
         }}
         title={(p) => {
           const name = vmNameBySID.get(p.sid);
@@ -1487,6 +1457,146 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
         confirmLabel={(p) => `Set to ${p.state}`}
       />
     </Tabs>
+  );
+}
+
+// --- Group editor (PVE 8) ---
+
+/**
+ * The PVE 8 group editor: the groups list read again as it opens (staleTime
+ * 0) and pinned (usePinnedRead), so its save sends that read's digest, never
+ * the cached list's. A save refused as stale (409) offers Reload.
+ */
+function EditHAGroupForm({
+  clusterId,
+  group,
+  onDone,
+}: {
+  clusterId: string;
+  group: string;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation("clusters");
+  const query = useHAGroups(clusterId, { fresh: true });
+  const { opened, generation, reload } = usePinnedRead(query);
+  if (opened === null) {
+    return query.isError && !query.isFetching ? (
+      <p className="text-sm text-destructive">
+        {t("clusterHATab.groupReadFailed")}
+      </p>
+    ) : (
+      <Skeleton className="h-32 w-full" />
+    );
+  }
+  const read = opened.find((g) => g.group === group);
+  if (read === undefined) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {t("clusterHATab.groupGone")}
+      </p>
+    );
+  }
+  return (
+    <HAGroupEditFields
+      key={generation}
+      clusterId={clusterId}
+      group={read}
+      onDone={onDone}
+      onReload={() => {
+        void reload();
+      }}
+    />
+  );
+}
+
+function HAGroupEditFields({
+  clusterId,
+  group,
+  onDone,
+  onReload,
+}: {
+  clusterId: string;
+  group: HAGroup;
+  onDone: () => void;
+  onReload: () => void;
+}) {
+  const { t } = useTranslation("clusters");
+  const updateGroup = useUpdateHAGroup(clusterId);
+  // The form shows a failure itself; one that lands after it closed is toasted.
+  const settle = useSaveOutcome();
+  const [nodes, setNodes] = useState(group.nodes);
+  const [comment, setComment] = useState(group.comment ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+
+  const handleSubmit = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    setError(null);
+    settle(
+      updateGroup.mutateAsync({
+        group: group.group,
+        nodes,
+        comment,
+        ...(group.digest !== undefined ? { digest: group.digest } : {}),
+      }),
+      {
+        action: t("clusterHATabActions.savingHAGroupGroup", {
+          group: group.group,
+        }),
+        onSuccess: onDone,
+        onError: (err) => {
+          setError(describeError(err) || "Operation failed");
+          setStale(err instanceof ApiClientError && err.status === 409);
+        },
+      },
+    );
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-2">
+        <Label>Group</Label>
+        <Input value={group.group} disabled />
+      </div>
+      <div className="space-y-2">
+        <Label>Nodes</Label>
+        <Input
+          value={nodes}
+          onChange={(e) => {
+            setNodes(e.target.value);
+          }}
+          placeholder="node1:100,node2:50"
+        />
+      </div>
+      <div className="space-y-2">
+        <Label>Comment</Label>
+        <Textarea
+          value={comment}
+          rows={2}
+          onChange={(e) => {
+            setComment(e.target.value);
+          }}
+        />
+      </div>
+      {error && (
+        <div role="alert" className="space-y-2 text-sm text-destructive">
+          <p>{error}</p>
+          {stale && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onReload}
+            >
+              {t("clusterHATab.reload")}
+            </Button>
+          )}
+        </div>
+      )}
+      <Button type="submit" disabled={updateGroup.isPending || stale}>
+        {updateGroup.isPending ? "Saving..." : "Save"}
+      </Button>
+    </form>
   );
 }
 

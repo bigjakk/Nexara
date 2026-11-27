@@ -5,7 +5,9 @@
   },
   "haResourceForm": {
     "autoRebalance": "Auto-Rebalance",
-    "autoRebalanceHelp": "Enable if HA resource may be migrated during automatic rebalancing."
+    "autoRebalanceHelp": "Enable if HA resource may be migrated during automatic rebalancing.",
+    "reload": "Reload",
+    "readFailed": "Couldn't read the HA resource."
   },
   "haResourceFormActions": {
     "addingSidToHA": "Adding {{sid}} to HA",

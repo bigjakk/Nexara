@@ -2,9 +2,10 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { createAppQueryClient } from "@/test/app-query-client";
 import { fill } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
-import { HAResourceForm } from "./HAResourceForm";
+import { EditHAResourceForm, HAResourceForm } from "./HAResourceForm";
 import type { HAResource } from "@/features/ha/api/ha-queries";
 import type { VMResponse } from "@/types/api";
 
@@ -15,6 +16,7 @@ vi.mock("@/lib/api-client", async () =>
 );
 
 const mockedPut = vi.mocked(apiClient.put);
+const mockedGet = vi.mocked(apiClient.get);
 const mockedPost = vi.mocked(apiClient.post);
 const mockedList = vi.mocked(apiClient.list);
 
@@ -460,5 +462,39 @@ describe("HAResourceForm — per-version fields, unset state, re-seeding", () =>
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(onlyPut()).toEqual([PUT_PATH, { comment: "note" }]);
+  });
+});
+
+// The editor reads the resource again as it opens: on the app's own cache
+// times a cached read (digest a) is stale by then, and the save sends the
+// fresh read's (b), which Proxmox compares against resources.cfg.
+describe("EditHAResourceForm — the read it opened with", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedPut.mockResolvedValue(undefined);
+    mockedList.mockResolvedValue([]);
+  });
+
+  it("sends the fresh read's digest, not a cached one's", async () => {
+    const client = createAppQueryClient();
+    client.setQueryData(["clusters", CLUSTER, "ha", "resources", "vm:101"], {
+      ...ON_DEFAULTS,
+      digest: "a",
+    });
+    mockedGet.mockResolvedValue({ ...ON_DEFAULTS, digest: "b" });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <EditHAResourceForm
+        clusterId={CLUSTER}
+        pveVersion={PVE9}
+        sid="vm:101"
+        onSuccess={() => undefined}
+      />,
+      { client },
+    );
+    await user.type(await screen.findByLabelText("Comment"), "note");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onlyPut()).toEqual([PUT_PATH, { comment: "note", digest: "b" }]);
   });
 });

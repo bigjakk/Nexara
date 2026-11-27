@@ -248,7 +248,10 @@
     "ruleErrorsOf": "Errors of rule {{rule}}",
     "ruleHasErrors": "HA Rule has conflicts and/or errors.",
     "ruleOK": "HA Rule is OK.",
-    "avoidNodes": "Avoid: {{nodes}}"
+    "avoidNodes": "Avoid: {{nodes}}",
+    "reload": "Reload",
+    "groupReadFailed": "Couldn't read the HA groups.",
+    "groupGone": "The group is no longer in the cluster's HA groups."
   },
   "clusterHATabActions": {
     "creatingHAGroupGrpName": "Creating HA group {{grpName}}",

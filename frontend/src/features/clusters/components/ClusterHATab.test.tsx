@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { ClusterHATab } from "./ClusterHATab";
 import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
+import { createAppQueryClient } from "@/test/app-query-client";
 import type {
   HAGroup,
   HAResource,
@@ -108,7 +109,16 @@ function serve(
     }
     return Promise.resolve([]);
   });
-  getMock.mockResolvedValue({});
+  // The resource editor's own read, GET .../ha/resources/:sid, answers the
+  // resource the list holds, as Proxmox's read and index do.
+  getMock.mockImplementation((path: string) => {
+    const sid = /\/ha\/resources\/([^/]+)$/.exec(path)?.[1];
+    return Promise.resolve(
+      resources.find(
+        (r) => sid !== undefined && r.sid === decodeURIComponent(sid),
+      ) ?? {},
+    );
+  });
   putMock.mockResolvedValue(undefined);
   postMock.mockResolvedValue(undefined);
 }
@@ -182,7 +192,7 @@ describe("ClusterHATab — HA resource settings", () => {
     const dialog = await screen.findByRole("dialog");
     // The dialog opens on the resource's real values: the explicit 0 as 0,
     // the unset max_relocate as the default, failback off.
-    expect(within(dialog).getByLabelText("Max restart")).toHaveValue(0);
+    expect(await within(dialog).findByLabelText("Max restart")).toHaveValue(0);
     expect(within(dialog).getByLabelText("Max relocate")).toHaveValue(1);
     expect(
       within(dialog).getByRole("switch", { name: "Failback" }),
@@ -362,6 +372,48 @@ describe("ClusterHATab — HA resource settings", () => {
     ).toBeInTheDocument();
   });
 
+  // The PVE 8 group editor reads the groups again as it opens: on the app's
+  // own cache times the listed digest (a) is stale, and the save sends the
+  // fresh read's (b).
+  it("edits a group from a fresh read, and sends its digest", async () => {
+    let reads = 0;
+    serve(PVE8_RESOURCES);
+    const served = listMock.getMockImplementation();
+    listMock.mockImplementation((path: string) => {
+      if (path !== `/api/v1/clusters/${CLUSTER}/ha/groups`) {
+        return served?.(path) as unknown;
+      }
+      reads += 1;
+      return Promise.resolve([
+        {
+          group: "group01",
+          nodes: "pve-01",
+          restricted: 0,
+          nofailback: 0,
+          digest: reads === 1 ? "a" : "b",
+        },
+      ]);
+    });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ClusterHATab clusterId={CLUSTER} pveVersion={PVE8} />,
+      { client: createAppQueryClient(), router: false },
+    );
+    await user.click(screen.getByRole("button", { name: "Groups / Rules" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Edit group group01" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Save" }),
+    );
+
+    await waitFor(() => {
+      expect(putMock).toHaveBeenCalledTimes(1);
+    });
+    expect(putMock.mock.calls[0]?.[1]).toMatchObject({ digest: "b" });
+  });
+
   it("offers no HA rules on PVE 8, which has no rules API, and offers groups", async () => {
     const user = await openResources(PVE8, PVE8_RESOURCES);
     await user.click(screen.getByRole("button", { name: "Groups / Rules" }));
@@ -469,7 +521,7 @@ describe("ClusterHATab — HA resource settings", () => {
     await user.click(
       await screen.findByRole("button", { name: "Edit group ha-group01" }),
     );
-    expect(screen.getByDisplayValue("pve-01:100")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("pve-01:100")).toBeInTheDocument();
     await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("button", { name: "Add group" }));

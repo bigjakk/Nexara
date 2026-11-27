@@ -971,6 +971,8 @@ On its **Resources** sub-tab, each resource shows its live **State** and **Node*
 
 From Proxmox VE 9.2 a resource has **Auto-Rebalance**, on by default: turned off in the resource's editor, the HA manager's automatic rebalancing leaves the guest where it is, and the grid's **Auto-rebalance** column says which resources are opted out. Deleting a resource asks first and, as Proxmox's does, offers **Purge resource from referenced HA rules**, ticked: it also takes the guest out of its HA rules and deletes a rule left with no other resource. Untick it to keep the rules as they are. The box is offered once every node runs Proxmox VE 9.0.13 or later.
 
+Editing a resource, or a group on Proxmox VE 8, reads it again as the dialog opens, and a **Request state** picked in the grid is checked against the list it was picked from. A save refused because the HA configuration changed meanwhile says so; the editor offers **Reload**, and the grid reads the list again.
+
 ### HA Rules
 
 On Proxmox VE 9 and later, create rules from the **Groups / Rules** sub-tab of **High availability**: **HA rules** → **Add rule**. Proxmox VE 8 has **Add group** there instead. Rule names must start with a letter, be at least 2 characters, and contain only letters, numbers, hyphens, and underscores — the form validates this up front instead of letting Proxmox reject the rule later.

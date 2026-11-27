@@ -3,6 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -16,6 +17,7 @@ import {
   useCreateHAResource,
   useUpdateHAResource,
   useHAGroups,
+  useHAResource,
   HA_RESOURCE_DEFAULTS,
   haResourceHasAutoRebalance,
   haResourceHasFailback,
@@ -24,6 +26,7 @@ import {
   type UpdateHAResourceRequest,
 } from "@/features/ha/api/ha-queries";
 import { ApiClientError } from "@/lib/api-client";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import type { VMResponse } from "@/types/api";
 import { useTranslation } from "react-i18next";
@@ -57,7 +60,10 @@ interface CreateProps extends CommonProps {
 
 interface EditProps extends CommonProps {
   mode: "edit";
+  /** The resource as read; its digest, when it has one, goes with the save. */
   resource: HAResource;
+  /** Reads the resource again, offered when a save was refused as stale (409). */
+  onReload?: () => void;
 }
 
 type Props = CreateProps | EditProps;
@@ -270,15 +276,23 @@ export function HAResourceForm(props: Props) {
         props.onSuccess();
         return;
       }
-      settle(updateMut.mutateAsync({ sid: props.resource.sid, ...changes }), {
-        action: t("haResourceFormActions.savingHAResourceSid", {
+      const digest = props.resource.digest;
+      settle(
+        updateMut.mutateAsync({
           sid: props.resource.sid,
+          ...changes,
+          ...(digest !== undefined ? { digest } : {}),
         }),
-        onSuccess: () => {
-          props.onSuccess();
+        {
+          action: t("haResourceFormActions.savingHAResourceSid", {
+            sid: props.resource.sid,
+          }),
+          onSuccess: () => {
+            props.onSuccess();
+          },
+          onError: () => undefined,
         },
-        onError: () => undefined,
-      });
+      );
     }
   };
 
@@ -294,6 +308,12 @@ export function HAResourceForm(props: Props) {
   const isPending =
     props.mode === "create" ? createMut.isPending : updateMut.isPending;
   const mutError = props.mode === "create" ? createMut.error : updateMut.error;
+  // A save refused for a stale digest (409) stays shut until Reload.
+  const reload = props.mode === "edit" ? props.onReload : undefined;
+  const stale =
+    reload !== undefined &&
+    mutError instanceof ApiClientError &&
+    mutError.status === 409;
   const groups = groupsQuery.data ?? [];
 
   return (
@@ -458,16 +478,64 @@ export function HAResourceForm(props: Props) {
       {mutError && (
         <div className="flex items-start gap-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{describeHAResourceError(mutError)}</span>
+          <div>
+            <span>{describeHAResourceError(mutError)}</span>
+            {stale && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 block"
+                onClick={reload}
+              >
+                {t("haResourceForm.reload")}
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
       <Button
         type="submit"
-        disabled={isPending || (props.mode === "create" && !sid)}
+        disabled={isPending || stale || (props.mode === "create" && !sid)}
       >
         {isPending ? "Saving..." : props.mode === "create" ? "Create" : "Save"}
       </Button>
     </form>
+  );
+}
+
+/**
+ * The resource editor: the resource read again as it opens (useHAResource,
+ * staleTime 0) and pinned (usePinnedRead), so its save sends that read's
+ * digest, never a cached one's. Reload, after a save refused as stale, reads
+ * it again and starts the form over.
+ */
+export function EditHAResourceForm({
+  sid,
+  ...common
+}: CommonProps & { sid: string }) {
+  const { t } = useTranslation("ha");
+  const query = useHAResource(common.clusterId, sid);
+  const { opened, generation, reload } = usePinnedRead(query);
+  if (opened === null) {
+    return query.isError && !query.isFetching ? (
+      <p className="text-sm text-destructive">
+        {t("haResourceForm.readFailed")}
+      </p>
+    ) : (
+      <Skeleton className="h-48" />
+    );
+  }
+  return (
+    <HAResourceForm
+      key={generation}
+      mode="edit"
+      {...common}
+      resource={opened}
+      onReload={() => {
+        void reload();
+      }}
+    />
   );
 }

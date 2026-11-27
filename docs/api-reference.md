@@ -1781,7 +1781,7 @@ Every SDN update (PUT) takes an optional `delete` list of the setting names to c
 |--------|------|-------------|
 | GET | `/clusters/:id/ha/resources` | List HA resources. Each carries `digest`, the resource configuration's, and `errors` (`{option: [message]}`) when Proxmox reports one, as for a group that no longer exists |
 | POST | `/clusters/:id/ha/resources` | Create HA resource. `auto-rebalance` `0` opts the guest out of the HA manager's automatic rebalancing (Proxmox VE 9.2); `1`, its default, is not sent |
-| GET | `/clusters/:id/ha/resources/:sid` | Get HA resource, with its `digest` |
+| GET | `/clusters/:id/ha/resources/:sid` | Get HA resource, with its `digest`: the resource editor reads it as it opens, and its save sends that `digest` |
 | PUT | `/clusters/:id/ha/resources/:sid` | Update HA resource. `auto-rebalance` `0` opts the guest out of automatic rebalancing, `1` unsets it (its default), sent in one `delete` with an emptied `group`. `409` when `digest` no longer matches (the configuration changed since it was read) |
 | DELETE | `/clusters/:id/ha/resources/:sid` | Delete HA resource. Proxmox also takes it out of the HA rules naming it, deleting a rule left empty (pve-ha-manager 5.0.7); query `purge=0` keeps it in them and is the only value sent |
 | GET | `/clusters/:id/ha/groups` | List HA groups, each with the group configuration's `digest` |

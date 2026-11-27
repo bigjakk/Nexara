@@ -207,6 +207,8 @@ export interface UpdateHAResourceRequest {
   comment?: string;
   failback?: number;
   "auto-rebalance"?: number;
+  /** The digest of the read the edit started from; a stale one is a 409. */
+  digest?: string;
 }
 
 export interface CreateHAGroupRequest {
@@ -222,6 +224,8 @@ export interface UpdateHAGroupRequest {
   restricted?: number;
   nofailback?: number;
   comment?: string;
+  /** The digest of the read the edit started from; a stale one is a 409. */
+  digest?: string;
 }
 
 export interface UpdateHARuleRequest {
@@ -244,6 +248,22 @@ export function useHAResources(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/ha/resources`,
       ),
     enabled: clusterId.length > 0,
+  });
+}
+
+/**
+ * One HA resource, read live from Proxmox again as its editor opens
+ * (staleTime 0): the digest its save sends is this read's.
+ */
+export function useHAResource(clusterId: string, sid: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ha", "resources", sid],
+    queryFn: () =>
+      apiClient.get<HAResource>(
+        apiPath`/api/v1/clusters/${clusterId}/ha/resources/${sid}`,
+      ),
+    enabled: clusterId.length > 0 && sid.length > 0,
+    staleTime: 0,
   });
 }
 
@@ -290,12 +310,17 @@ export function useDeleteHAResource(clusterId: string) {
   });
 }
 
-export function useHAGroups(clusterId: string) {
+/** The cluster's HA groups; `fresh` reads them again on mount, as useHARules. */
+export function useHAGroups(
+  clusterId: string,
+  { fresh = false }: { fresh?: boolean } = {},
+) {
   return useQuery({
     queryKey: ["clusters", clusterId, "ha", "groups"],
     queryFn: () =>
       apiClient.list<HAGroup>(apiPath`/api/v1/clusters/${clusterId}/ha/groups`),
     enabled: clusterId.length > 0,
+    ...(fresh ? { staleTime: 0 } : {}),
   });
 }
 
