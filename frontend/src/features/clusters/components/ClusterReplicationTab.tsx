@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
@@ -43,6 +43,8 @@ import type {
   ReplicationJob,
   ReplicationJobChange,
 } from "@/features/replication/api/replication-queries";
+import { NextRun } from "@/features/backup/components/VerifyJobTable";
+import { formatRunDuration } from "@/features/backup/lib/verify-job";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import {
@@ -56,6 +58,9 @@ import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
 import { useTranslation } from "react-i18next";
 
+/** The columns that fold away on a narrow screen. */
+const FOLD = "hidden md:table-cell";
+
 /** A job whose last runs failed, as its node reports it. */
 function isFailing(job: ReplicationJob): boolean {
   return (job.fail_count ?? 0) > 0 || Boolean(job.error);
@@ -68,6 +73,7 @@ interface ClusterReplicationTabProps {
 export function ClusterReplicationTab({
   clusterId,
 }: ClusterReplicationTabProps) {
+  const { t } = useTranslation("clusters");
   const { canManage } = useAuth();
   const jobsQuery = useReplicationJobs(clusterId);
   const deleteJob = useDeleteReplicationJob(clusterId);
@@ -146,6 +152,12 @@ export function ClusterReplicationTab({
                 <TableHead>Schedule</TableHead>
                 <TableHead>Comment</TableHead>
                 <TableHead>Last sync</TableHead>
+                <TableHead className={FOLD}>
+                  {t("clusterReplicationTab.duration")}
+                </TableHead>
+                <TableHead className={FOLD}>
+                  {t("clusterReplicationTab.nextSync")}
+                </TableHead>
                 <TableHead>Status</TableHead>
                 {canManage("replication") && (
                   <TableHead className="text-right">
@@ -179,7 +191,17 @@ export function ClusterReplicationTab({
                     {job.comment ?? "—"}
                   </TableCell>
                   <TableCell className="text-xs">
-                    {formatTime(job.last_sync)}
+                    {job.pid
+                      ? t("clusterReplicationTab.syncing")
+                      : formatTime(job.last_sync)}
+                  </TableCell>
+                  <TableCell className={`${FOLD} text-xs`}>
+                    {job.duration === undefined
+                      ? "-"
+                      : formatRunDuration(job.duration)}
+                  </TableCell>
+                  <TableCell className={`${FOLD} text-xs`}>
+                    <NextRun at={job.next_sync} />
                   </TableCell>
                   <TableCell>
                     {job.disable ? (
@@ -193,6 +215,13 @@ export function ClusterReplicationTab({
                       >
                         Unknown
                       </Badge>
+                    ) : job.pid ? (
+                      // Proxmox's node view shows a sync in progress as a spinner alone.
+                      <Loader2
+                        role="img"
+                        aria-label={t("clusterReplicationTab.syncing")}
+                        className="h-4 w-4 animate-spin text-muted-foreground"
+                      />
                     ) : isFailing(job) ? (
                       <Badge variant="destructive" title={job.error}>
                         {job.remove_job ? "Removal scheduled, error" : "Error"}{" "}

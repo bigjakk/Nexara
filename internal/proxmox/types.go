@@ -3598,15 +3598,6 @@ func (d DeleteReplicationJobParams) query() string {
 	return "?" + q.Encode()
 }
 
-// ReplicationStatus represents replication status from GET /nodes/{node}/replication/{id}/status.
-type ReplicationStatus struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Source string `json:"source,omitempty"`
-	Target string `json:"target,omitempty"`
-	Guest  int    `json:"guest,omitempty"`
-}
-
 // ReplicationLogEntry represents a log entry from GET /nodes/{node}/replication/{id}/log.
 type ReplicationLogEntry struct {
 	N int    `json:"n"`

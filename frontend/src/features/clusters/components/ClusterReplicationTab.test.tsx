@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ClusterReplicationTab } from "./ClusterReplicationTab";
@@ -50,6 +50,12 @@ function json(status: number, body: unknown): Response {
   });
 }
 
+/** How many times the job list was read. */
+function listReads(): number {
+  return vi.mocked(fetch).mock.calls.filter(([input]) => input === JOBS_PATH)
+    .length;
+}
+
 beforeEach(() => {
   writes = [];
   bodies = [];
@@ -87,6 +93,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -229,5 +236,87 @@ describe("ClusterReplicationTab — status badge", () => {
       router: false,
     });
     expect(await screen.findByText(badge)).toBeInTheDocument();
+  });
+});
+
+describe("ClusterReplicationTab — run state", () => {
+  // 2100-01-01: a next sync still to come whenever the test runs.
+  const NEXT = 4102444800;
+
+  // Nothing but a re-read ends Syncing: the list polls while a sync runs (10 s
+  // at the default refresh setting) and stops once none does.
+  it("re-reads the list while a sync runs, and no longer once it has ended", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const job: ReplicationJob = {
+      id: "101-0",
+      type: "local",
+      target: "pve-02",
+      guest: 101,
+      status_known: true,
+    };
+    served = [{ ...job, pid: 4242 }];
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    expect(await screen.findByText("Syncing")).toBeInTheDocument();
+
+    served = [job];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("Syncing")).not.toBeInTheDocument();
+    });
+    // The async advance lets each poll's read go out before the next is due.
+    const reads = listReads();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(listReads()).toBe(reads);
+  });
+
+  // As Proxmox's node view: Last sync reads "syncing" and Status is a spinner.
+  it.each<[string, Partial<ReplicationJob>, (row: HTMLElement) => void]>([
+    [
+      "a sync in progress",
+      { pid: 4242, last_sync: 1764199800 },
+      (row) => {
+        expect(within(row).getByText("Syncing")).toBeInTheDocument();
+        expect(
+          within(row).getByRole("img", { name: "Syncing" }),
+        ).toBeInTheDocument();
+      },
+    ],
+    [
+      "when the next sync is due",
+      { next_sync: NEXT },
+      (row) => {
+        expect(row.querySelector("time")?.getAttribute("datetime")).toBe(
+          new Date(NEXT * 1000).toISOString(),
+        );
+      },
+    ],
+  ])("shows %s", async (_name, state, check) => {
+    served = [
+      {
+        id: "101-0",
+        type: "local",
+        target: "pve-02",
+        guest: 101,
+        status_known: true,
+        ...state,
+      },
+    ];
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const edit = await screen.findByRole("button", {
+      name: "Edit replication job 101-0",
+    });
+    const row = edit.closest("tr");
+    expect(row).not.toBeNull();
+    if (row) check(row);
   });
 });

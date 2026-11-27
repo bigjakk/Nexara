@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRefreshInterval } from "@/lib/refresh-interval";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
@@ -23,6 +24,10 @@ export interface ReplicationJob {
   last_sync?: number;
   last_try?: number;
   next_sync?: number;
+  /** The running sync's process, while one runs. */
+  pid?: number;
+  vmtype?: string;
+  jobnum?: number;
   /** replication.cfg's, on a single job's read only. */
   digest?: string;
   [key: string]: unknown;
@@ -42,6 +47,10 @@ export interface ReplicationJobChange {
 }
 
 export function useReplicationJobs(clusterId: string) {
+  // Re-read while a sync runs, as Proxmox's view does every 3 s
+  // (grid/Replication.js), so a finished one stops reading Syncing; only
+  // Nexara's own writes refresh the list otherwise.
+  const whileSyncing = useRefreshInterval(3000);
   return useQuery({
     queryKey: ["clusters", clusterId, "replication"],
     queryFn: () =>
@@ -49,6 +58,10 @@ export function useReplicationJobs(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/replication`,
       ),
     enabled: clusterId.length > 0,
+    refetchInterval: (query) =>
+      query.state.data?.some((job) => (job.pid ?? 0) > 0)
+        ? whileSyncing
+        : false,
   });
 }
 

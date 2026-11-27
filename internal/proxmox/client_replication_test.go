@@ -36,6 +36,36 @@ func TestGetReplicationJobsReadsRateAsNumberOrString(t *testing.T) {
 	}
 }
 
+// A job's status read answers its run state as the node list does. The shape is
+// PVE/API2/Replication.pm's $job_status_properties: the job's config section,
+// extract_job_status's state keys and pid, and ReplicationState.pm's vmtype and
+// next_sync.
+func TestGetReplicationStatusReadsTheRunState(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api2/json/nodes/pve-01/replication/100-1/status" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{"id":"100-1","type":"local","guest":100,"jobnum":1,"target":"pve-02",
+			"source":"pve-01","schedule":"*/15","rate":10,"skip-freeze-fs":1,"vmtype":"qemu",
+			"last_sync":1764199800,"last_try":1764200700,"fail_count":1,"error":"command 'zfs snapshot' failed",
+			"duration":2.546,"next_sync":1764201000,"pid":4242}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	got, err := newTestClient(t, srv.URL).GetReplicationStatus(context.Background(), "pve-01", "100-1")
+	if err != nil {
+		t.Fatalf("GetReplicationStatus: %v", err)
+	}
+	if !got.StatusKnown || got.PID != 4242 || got.NextSync != 1764201000 || got.Duration != 2.546 ||
+		got.VMType != "qemu" || got.JobNum != 1 || got.FailCount != 1 || got.LastTry != 1764200700 ||
+		got.Rate.String() != "10" || got.SkipFreezeFS == nil || !bool(*got.SkipFreezeFS) {
+		t.Errorf("status = %+v, want Proxmox's run state with status_known", got)
+	}
+}
+
 func TestMergeReplicationStatus(t *testing.T) {
 	t.Parallel()
 	cfg := []ReplicationJob{

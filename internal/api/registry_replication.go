@@ -212,9 +212,11 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 		Handler: h.TriggerSync,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        replicationScope + "/:job_id/status",
-		Description: "Read a replication job's live status from the node that runs it.",
+		Method: fiber.MethodGet,
+		Path:   replicationScope + "/:job_id/status",
+		Description: "Read a replication job's live status from the node that runs it: its configuration " +
+			"with its run state, as the list's (last and next sync, duration, failures, and pid while a " +
+			"sync runs), status_known true. Only the node holding the guest knows the job.",
 		Group:       "Replication",
 		Permissions: clusterCheck("view", "replication"),
 		Parameters: clusterParams(apischema.Properties{

@@ -188,16 +188,22 @@ func (c *Client) TriggerReplication(ctx context.Context, node, id string) (strin
 	}
 	return upid, nil
 }
-func (c *Client) GetReplicationStatus(ctx context.Context, node, id string) (*ReplicationStatus, error) {
+
+// GetReplicationStatus reads one job on the node holding its guest (GET
+// /nodes/{node}/replication/{id}/status, PVE/API2/Replication.pm job_status):
+// its configuration with its run state, as the node list's, so StatusKnown is
+// set. Any other node answers "no such replication job".
+func (c *Client) GetReplicationStatus(ctx context.Context, node, id string) (*ReplicationJob, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/replication/" + url.PathEscape(id) + "/status"
-	var status ReplicationStatus
-	if err := c.do(ctx, path, &status); err != nil {
+	var job ReplicationJob
+	if err := c.do(ctx, path, &job); err != nil {
 		return nil, fmt.Errorf("get replication status %s on %s: %w", id, node, err)
 	}
-	return &status, nil
+	job.StatusKnown = true
+	return &job, nil
 }
 func (c *Client) GetReplicationLog(ctx context.Context, node, id string, limit int) ([]ReplicationLogEntry, error) {
 	if err := validateNodeName(node); err != nil {

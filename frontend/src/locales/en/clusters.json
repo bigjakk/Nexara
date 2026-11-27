@@ -345,7 +345,10 @@
   "clusterReplicationTab": {
     "readFailed": "The job could not be read from Proxmox.",
     "saveFailed": "The job could not be saved.",
-    "reload": "Reload"
+    "reload": "Reload",
+    "duration": "Duration",
+    "nextSync": "Next sync",
+    "syncing": "Syncing"
   },
   "nodePowerActionsActions": {
     "evacuatingNodeName": "Evacuating {{nodeName}}",
