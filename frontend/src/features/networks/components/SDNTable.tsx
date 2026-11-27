@@ -147,6 +147,7 @@ function VNetSubnetsRow({
   clusterId: string;
   vnet: SDNVNet;
 }) {
+  const { t } = useTranslation("networks");
   const [expanded, setExpanded] = useState(false);
   const { data: subnets, isLoading } = useSDNSubnets(
     clusterId,
@@ -179,9 +180,14 @@ function VNetSubnetsRow({
             title={vnet.vnet}
           />
         </TableCell>
+        <TableCell className="hidden md:table-cell">
+          {vnet.alias || "-"}
+        </TableCell>
         <TableCell>{vnet.zone}</TableCell>
         <TableCell>{vnet.tag ?? "-"}</TableCell>
-        <TableCell>{vnet.alias || "-"}</TableCell>
+        <TableCell className="hidden md:table-cell">
+          {vnet.vlanaware ? t("common:yes") : t("common:no")}
+        </TableCell>
         <TableCell
           className="py-1 text-right"
           onClick={(e) => {
@@ -210,7 +216,7 @@ function VNetSubnetsRow({
       {expanded && (
         <TableRow className="hover:bg-transparent">
           <TableCell
-            colSpan={6}
+            colSpan={7}
             className="bg-foreground/[0.03] py-3 pl-[3.25rem]"
           >
             <div className="space-y-2">
@@ -763,9 +769,14 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                   <TableRow>
                     <TableHead className="w-8" />
                     <TableHead>VNet</TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      {t("sdnVNetDialog.columns.alias")}
+                    </TableHead>
                     <TableHead>Zone</TableHead>
-                    <TableHead>VLAN tag</TableHead>
-                    <TableHead>Alias</TableHead>
+                    <TableHead>{t("sdnVNetDialog.columns.tag")}</TableHead>
+                    <TableHead className="hidden md:table-cell">
+                      {t("sdnVNetDialog.columns.vlanaware")}
+                    </TableHead>
                     <TableHead className="w-0">
                       <span className="sr-only">Actions</span>
                     </TableHead>

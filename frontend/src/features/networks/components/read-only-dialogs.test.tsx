@@ -18,6 +18,7 @@ afterEach(() => {
 
 const close = () => undefined;
 
+const VNET01 = { vnet: "vnet01", zone: "zone01", tag: 100, isolate: 1 };
 // An EVPN zone, as its own read answers it: its editor fills from that read.
 const ZONE01 = {
   zone: "zone01",
@@ -51,13 +52,7 @@ it.each<{
   },
   {
     name: "VNet",
-    ui: (
-      <CreateSDNVNetDialog
-        clusterId="c1"
-        initialData={{ vnet: "vnet01", zone: "zone01", tag: 100, isolate: 1 }}
-        readOnly
-      />
-    ),
+    ui: <CreateSDNVNetDialog clusterId="c1" initialData={VNET01} readOnly />,
     opener: "View VNet vnet01",
     shows: ["100"],
     selects: 1,
@@ -192,6 +187,7 @@ it.each<{
         { zone: "zone01", type: "simple" },
       ]),
       "/api/v1/clusters/c1/sdn/zones/zone01": ZONE01,
+      "/api/v1/clusters/c1/sdn/vnets/vnet01": VNET01,
       "/api/v1/clusters/c1/networks/pve-01": listOf([
         { iface: "vmbr1", type: "OVSBridge", active: 1, autostart: 1 },
       ]),

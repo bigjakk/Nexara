@@ -390,5 +390,23 @@
       "dns": "DNS",
       "reverseDns": "Reverse DNS"
     }
+  },
+  "sdnVNetDialog": {
+    "createButton": "Create VNet",
+    "createTitle": "Create SDN VNet",
+    "editTitle": "Edit VNet",
+    "viewTitle": "View VNet",
+    "name": "Name",
+    "alias": "Alias",
+    "zone": "Zone",
+    "tag": "Tag",
+    "isolate": "Isolate Ports",
+    "vlanaware": "VLAN Aware",
+    "aliasRefused": "Only letters, digits, spaces and ( ) * + , - . / : ; < = > ? @ [ ] ^ _ are allowed.",
+    "columns": {
+      "alias": "Alias",
+      "tag": "Tag",
+      "vlanaware": "VLAN Aware"
+    }
   }
 }

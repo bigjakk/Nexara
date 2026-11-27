@@ -560,6 +560,8 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 		{"additional controllers emptied", zone, `{"secondary-controllers":[]}`, evpnRead,
 			url.Values{"delete": {"secondary-controllers"}}, 200, ""},
 		{"a zone MTU up to the API's 65535", zone, `{"mtu":65535}`, `{"mtu":1500}`, url.Values{"mtu": {"65535"}}, 200, ""},
+		{"a VNet alias up to the API's 256", vnet, `{"alias":"` + strings.Repeat("a", 256) + `"}`, `{"alias":"lab"}`,
+			url.Values{"alias": {strings.Repeat("a", 256)}}, 200, ""},
 		{"an EVPN zone reads back", zoneRead, "", evpnRead, nil, 200, evpnRead},
 		{"a simple zone reads back", zoneRead, "", simpleRead, nil, 200, simpleRead},
 	} {

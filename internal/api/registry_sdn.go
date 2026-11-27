@@ -236,8 +236,9 @@ func sdnZoneSettings() apischema.Properties {
 // sdnVNetSettings are the four settings a VNet create and update share.
 func sdnVNetSettings() apischema.Properties {
 	return apischema.Properties{
-		"tag":       sdnZeroMeansUnsetParam(maxVXLANVNI, "VLAN tag or VXLAN VNI, depending on the zone's type."),
-		"alias":     optString(255, "<string>", "Free-text label for the VNet."),
+		"tag": sdnZeroMeansUnsetParam(maxVXLANVNI, "VLAN tag or VXLAN VNI, depending on the zone's type."),
+		// 256 is VnetPlugin.pm's maxLength, and its pattern Proxmox's to apply.
+		"alias":     optString(256, "<string>", "Free-text label for the VNet."),
 		"vlanaware": sdnFlagParam("1 makes the VNet carry tagged traffic through to the guest."),
 		"isolate":   sdnFlagParam("1 stops guests on this VNet from reaching each other."),
 	}
@@ -466,7 +467,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodDelete,
 		Path:        sdnScope + "/vnets/:vnet",
-		Description: "Delete an SDN VNet and the subnets under it.",
+		Description: "Delete an SDN VNet. Proxmox refuses while the VNet has subnets.",
 		Group:       "SDN",
 		Permissions: clusterCheck("delete", "network"),
 		Parameters:  clusterParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to delete.")}),
