@@ -18,8 +18,6 @@ import type {
   CephFS,
   CephCrushRule,
   CephClusterMetric,
-  CephOSDMetric,
-  CephPoolMetric,
   CreatePoolRequest,
   UpdatePoolRequest,
 } from "../types/ceph";
@@ -148,28 +146,6 @@ export function useCephMetrics(clusterId: string, timeframe: string) {
       ),
     enabled: clusterId.length > 0,
     refetchInterval,
-  });
-}
-
-export function useCephOSDMetrics(clusterId: string) {
-  return useQuery({
-    queryKey: ["clusters", clusterId, "ceph", "osds", "metrics"],
-    queryFn: () =>
-      apiClient.list<CephOSDMetric>(
-        apiPath`/api/v1/clusters/${clusterId}/ceph/osds/metrics`,
-      ),
-    enabled: clusterId.length > 0,
-  });
-}
-
-export function useCephPoolMetrics(clusterId: string) {
-  return useQuery({
-    queryKey: ["clusters", clusterId, "ceph", "pools", "metrics"],
-    queryFn: () =>
-      apiClient.list<CephPoolMetric>(
-        apiPath`/api/v1/clusters/${clusterId}/ceph/pools/metrics`,
-      ),
-    enabled: clusterId.length > 0,
   });
 }
 

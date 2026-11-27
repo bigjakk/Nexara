@@ -1544,7 +1544,12 @@ type CephPoolCreateParams struct {
 type CephFS struct {
 	Name     string `json:"name"`
 	MetaPool string `json:"metadata_pool"`
-	DataPool string `json:"data_pool"`
+	// DataPool is the first data pool; DataPools has them all, with the pools'
+	// ids, from pve-manager 9.1.18 (PVE/API2/Ceph/FS.pm index).
+	DataPool    string    `json:"data_pool"`
+	MetaPoolID  *FlexInt  `json:"metadata_pool_id,omitempty"`
+	DataPools   []string  `json:"data_pools,omitempty"`
+	DataPoolIDs []FlexInt `json:"data_pool_ids,omitempty"`
 }
 
 // CephCrushRule represents a CRUSH rule from GET /nodes/{node}/ceph/rules.
@@ -1553,14 +1558,22 @@ type CephCrushRule struct {
 	Name string `json:"name"`
 }
 
-// CephMon represents a Ceph monitor from GET /nodes/{node}/ceph/mon.
-// Uses json.RawMessage for initial parse to handle varying response formats.
+// CephMon represents a Ceph monitor from GET /nodes/{node}/ceph/mon (pve-manager
+// PVE/API2/Ceph/MON.pm listmon): Quorum is set while it is in the quorum, and
+// State is running (in the quorum), stopped (its unit enabled, not in the
+// quorum) or unknown. Service is its systemd unit enabled on the host, DirExists
+// its data directory there.
 type CephMon struct {
-	Name   string  `json:"name"`
-	Addr   string  `json:"addr,omitempty"`
-	Host   string  `json:"host,omitempty"`
-	Rank   FlexInt `json:"rank,omitempty"`
-	Quorum bool    `json:"quorum,omitempty"`
+	Name             string   `json:"name"`
+	Addr             string   `json:"addr,omitempty"`
+	Host             string   `json:"host,omitempty"`
+	Rank             FlexInt  `json:"rank,omitempty"`
+	Quorum           FlexBool `json:"quorum,omitempty"`
+	State            string   `json:"state,omitempty"`
+	CephVersion      string   `json:"ceph_version,omitempty"`
+	CephVersionShort string   `json:"ceph_version_short,omitempty"`
+	Service          FlexBool `json:"service,omitempty"`
+	DirExists        FlexBool `json:"direxists,omitempty"`
 }
 
 // HAResource is one HA resource as GET /cluster/ha/resources and GET

@@ -928,29 +928,16 @@ func (c *Client) GetCephPools(ctx context.Context, node string) ([]CephPool, err
 	}
 	return pools, nil
 }
+
+// GetCephMonitors reads GET /nodes/{node}/ceph/mon (pve-manager
+// PVE/API2/Ceph/MON.pm listmon). The flags arrive as 1 or true, hence FlexBool.
 func (c *Client) GetCephMonitors(ctx context.Context, node string) ([]CephMon, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
-	// Parse as raw JSON first since Proxmox versions differ in response shape.
-	var raw []map[string]interface{}
-	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/ceph/mon", &raw); err != nil {
+	var mons []CephMon
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/ceph/mon", &mons); err != nil {
 		return nil, fmt.Errorf("get ceph monitors on %s: %w", node, err)
-	}
-
-	mons := make([]CephMon, 0, len(raw))
-	for _, entry := range raw {
-		mon := CephMon{
-			Name: stringVal(entry, "name"),
-			Host: stringVal(entry, "host"),
-			Addr: stringVal(entry, "addr"),
-		}
-		if r, ok := entry["rank"]; ok {
-			if v, isFloat := r.(float64); isFloat {
-				mon.Rank = FlexInt(int(v))
-			}
-		}
-		mons = append(mons, mon)
 	}
 	return mons, nil
 }

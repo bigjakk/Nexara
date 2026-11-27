@@ -154,12 +154,25 @@ type cephMonResponse struct {
 	Addr string `json:"addr"`
 	Host string `json:"host"`
 	Rank int    `json:"rank"`
+	// The rest of Proxmox's monitor list: whether it is in the quorum, its
+	// state (running, stopped, unknown) and version, and whether its unit is
+	// enabled and its data directory exists on the host.
+	Quorum           bool   `json:"quorum"`
+	State            string `json:"state,omitempty"`
+	CephVersion      string `json:"ceph_version,omitempty"`
+	CephVersionShort string `json:"ceph_version_short,omitempty"`
+	Service          bool   `json:"service"`
+	DirExists        bool   `json:"direxists"`
 }
 
 type cephFSResponse struct {
 	Name     string `json:"name"`
 	MetaPool string `json:"metadata_pool"`
 	DataPool string `json:"data_pool"`
+	// Every data pool and the pools' ids, left out by Proxmox before 9.1.18.
+	MetaPoolID  *int     `json:"metadata_pool_id,omitempty"`
+	DataPools   []string `json:"data_pools,omitempty"`
+	DataPoolIDs []int    `json:"data_pool_ids,omitempty"`
 }
 
 type cephCrushRuleResponse struct {
@@ -412,10 +425,16 @@ func (h *CephHandler) ListMonitors(c fiber.Ctx, p *apischema.Params) error {
 	resp := make([]cephMonResponse, len(mons))
 	for i, m := range mons {
 		resp[i] = cephMonResponse{
-			Name: m.Name,
-			Addr: m.Addr,
-			Host: m.Host,
-			Rank: int(m.Rank),
+			Name:             m.Name,
+			Addr:             m.Addr,
+			Host:             m.Host,
+			Rank:             int(m.Rank),
+			Quorum:           bool(m.Quorum),
+			State:            m.State,
+			CephVersion:      m.CephVersion,
+			CephVersionShort: m.CephVersionShort,
+			Service:          bool(m.Service),
+			DirExists:        bool(m.DirExists),
 		}
 	}
 	return RespondItems(c, resp)
@@ -436,9 +455,14 @@ func (h *CephHandler) ListFS(c fiber.Ctx, p *apischema.Params) error {
 	resp := make([]cephFSResponse, len(fs))
 	for i, f := range fs {
 		resp[i] = cephFSResponse{
-			Name:     f.Name,
-			MetaPool: f.MetaPool,
-			DataPool: f.DataPool,
+			Name:       f.Name,
+			MetaPool:   f.MetaPool,
+			DataPool:   f.DataPool,
+			MetaPoolID: flexIntPtr(f.MetaPoolID),
+			DataPools:  f.DataPools,
+		}
+		for _, id := range f.DataPoolIDs {
+			resp[i].DataPoolIDs = append(resp[i].DataPoolIDs, int(id))
 		}
 	}
 	return RespondItems(c, resp)

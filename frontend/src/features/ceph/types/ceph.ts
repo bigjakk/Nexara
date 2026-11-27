@@ -209,12 +209,25 @@ export interface CephMon {
   addr: string;
   host: string;
   rank: number;
+  quorum: boolean;
+  /** "running" (in the quorum), "stopped" or "unknown". */
+  state?: string;
+  ceph_version?: string;
+  ceph_version_short?: string;
+  /** Its systemd unit is enabled on the host. */
+  service: boolean;
+  /** Its data directory exists on the host. */
+  direxists: boolean;
 }
 
 export interface CephFS {
   name: string;
   metadata_pool: string;
+  /** The first data pool; data_pools has them all (Proxmox VE 9.2+). */
   data_pool: string;
+  metadata_pool_id?: number;
+  data_pools?: string[];
+  data_pool_ids?: number[];
 }
 
 export interface CephCrushRule {
@@ -267,33 +280,6 @@ export interface CephClusterMetric {
   bytes_used: number;
   bytes_avail: number;
   bytes_total: number;
-  read_ops_sec: number;
-  write_ops_sec: number;
-  read_bytes_sec: number;
-  write_bytes_sec: number;
-}
-
-export interface CephOSDMetric {
-  time: string;
-  cluster_id: string;
-  osd_id: number;
-  osd_name: string;
-  host: string;
-  status_up: boolean;
-  status_in: boolean;
-  crush_weight: number;
-}
-
-export interface CephPoolMetric {
-  time: string;
-  cluster_id: string;
-  pool_id: number;
-  pool_name: string;
-  size: number;
-  min_size: number;
-  pg_num: number;
-  bytes_used: number;
-  percent_used: number;
   read_ops_sec: number;
   write_ops_sec: number;
   read_bytes_sec: number;

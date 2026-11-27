@@ -290,18 +290,21 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Handler: h.GetHistorical,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        cephScope + "/osds/metrics",
-		Description: "Read the latest collected per-OSD metrics for this cluster.",
+		Method: fiber.MethodGet,
+		Path:   cephScope + "/osds/metrics",
+		Description: "Read the latest sample the collector stored for each of the cluster's OSDs: its name, host, " +
+			"up and in state and CRUSH weight.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("view", "ceph"),
 		Parameters:  clusterParams(nil),
 		Handler:     h.GetOSDMetrics,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        cephScope + "/pools/metrics",
-		Description: "Read the latest collected per-pool metrics for this cluster.",
+		Method: fiber.MethodGet,
+		Path:   cephScope + "/pools/metrics",
+		Description: "Read the latest sample the collector stored for each of the cluster's pools: size, min_size, " +
+			"PG count, bytes used and percent_used (a fraction of 1). read_ops_sec, write_ops_sec, read_bytes_sec and " +
+			"write_bytes_sec are always 0: Proxmox reports no per-pool client I/O.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("view", "ceph"),
 		Parameters:  clusterParams(nil),

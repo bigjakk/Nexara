@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Panel } from "@/components/page/Panel";
 import {
   Table,
@@ -9,7 +10,13 @@ import {
 } from "@/components/ui/table";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
+import { useMediaQuery } from "@/hooks/useIsMobile";
+import { cn } from "@/lib/utils";
+import { cephVersion } from "../lib/ceph-version";
 import type { CephMon } from "../types/ceph";
+
+/** The columns that fold below md. */
+const MID = "hidden md:table-cell";
 
 interface MonitorListProps {
   monitors: CephMon[];
@@ -17,6 +24,9 @@ interface MonitorListProps {
 }
 
 export function MonitorList({ monitors, clusterId }: MonitorListProps) {
+  const { t } = useTranslation("ceph");
+  // Tailwind's md, for the empty row that spans the live columns.
+  const mid = useMediaQuery("(min-width: 48rem)");
   return (
     <Panel
       flush
@@ -34,7 +44,9 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
           <TableRow>
             <TableHead>Name</TableHead>
             <TableHead>Host</TableHead>
-            <TableHead>Address</TableHead>
+            <TableHead>{t("monStatus")}</TableHead>
+            <TableHead className={MID}>Address</TableHead>
+            <TableHead className={MID}>{t("osdVersion")}</TableHead>
             <TableHead className="text-right">Rank</TableHead>
           </TableRow>
         </TableHeader>
@@ -51,9 +63,13 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
                 </div>
               </TableCell>
               <TableCell>{mon.host}</TableCell>
-              <TableCell className="font-mono text-[12.5px]">
+              <TableCell>
+                <MonitorState mon={mon} />
+              </TableCell>
+              <TableCell className={cn(MID, "font-mono text-[12.5px]")}>
                 {mon.addr}
               </TableCell>
+              <TableCell className={MID}>{cephVersion(mon) ?? "—"}</TableCell>
               <TableCell className="text-right font-mono tabular-nums">
                 {mon.rank}
               </TableCell>
@@ -62,7 +78,7 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
           {monitors.length === 0 && (
             <TableRow className="hover:bg-transparent">
               <TableCell
-                colSpan={4}
+                colSpan={mid ? 6 : 4}
                 className="py-8 text-center text-muted-foreground"
               >
                 No monitors found.
@@ -72,5 +88,44 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
         </TableBody>
       </Table>
     </Panel>
+  );
+}
+
+/**
+ * Proxmox's monitor state, with its quorum: running in the quorum is the
+ * quiet state, stopped is red, unknown (no access to Ceph) is muted.
+ */
+function MonitorState({ mon }: { mon: CephMon }) {
+  const { t } = useTranslation("ceph");
+  const stopped = !mon.quorum && mon.state === "stopped";
+  const unknown =
+    !mon.quorum && mon.state !== "stopped" && mon.state !== "running";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-2 whitespace-nowrap",
+        stopped && "font-semibold text-red-700 dark:text-red-400",
+        unknown && "text-muted-foreground",
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "h-2 w-2 shrink-0 rounded-full",
+          stopped
+            ? "bg-red-500"
+            : unknown
+              ? "bg-muted-foreground/40"
+              : "bg-emerald-500",
+        )}
+      />
+      {mon.quorum
+        ? t("monInQuorum")
+        : stopped
+          ? t("monStopped")
+          : unknown
+            ? t("monUnknown")
+            : t("monRunning")}
+    </span>
   );
 }

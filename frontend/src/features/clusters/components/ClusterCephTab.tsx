@@ -337,7 +337,7 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
                   <TableRow>
                     <TableHead>Name</TableHead>
                     <TableHead>Metadata pool</TableHead>
-                    <TableHead>Data pool</TableHead>
+                    <TableHead>Data pools</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -348,7 +348,10 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
                         {fs.metadata_pool}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {fs.data_pool}
+                        {/* Every data pool; Proxmox before 9.2 names the first only. */}
+                        {fs.data_pools !== undefined && fs.data_pools.length > 0
+                          ? fs.data_pools.join(", ")
+                          : fs.data_pool}
                       </TableCell>
                     </TableRow>
                   ))}

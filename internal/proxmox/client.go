@@ -403,19 +403,6 @@ func validatePathSegmentAllowingSlash(kind, value string) error {
 	return nil
 }
 
-// stringVal safely extracts a string from a map entry.
-func stringVal(m map[string]interface{}, key string) string {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return ""
-	}
-	s, ok := v.(string)
-	if ok {
-		return s
-	}
-	return fmt.Sprintf("%v", v)
-}
-
 // sdnZoneCreateToForm converts SDN zone create params to url.Values.
 func sdnZoneCreateToForm(p CreateSDNZoneParams) url.Values {
 	form := url.Values{}

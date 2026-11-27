@@ -404,4 +404,29 @@ describe("ClusterCephTab", () => {
       screen.queryByText(/last known Ceph status/i),
     ).not.toBeInTheDocument();
   });
+
+  // 12.12: a CephFS with several data pools lists every one (FS.pm data_pools).
+  it("lists every data pool of a CephFS", async () => {
+    mockUseCephStatus.mockReturnValue(succeededResult(healthyStatus));
+    mockUseCephFS.mockReturnValue(
+      queryResult({
+        data: [
+          {
+            name: "cephfs",
+            metadata_pool: "pool01_metadata",
+            data_pool: "pool01_data",
+            data_pools: ["pool01_data", "pool01_ec"],
+          },
+        ],
+        status: "success",
+        isPending: false,
+        isSuccess: true,
+      }),
+    );
+
+    renderWithProviders(<ClusterCephTab clusterId="test-cluster-id" />);
+    await userEvent.click(screen.getByRole("button", { name: /CephFS \(1\)/ }));
+
+    expect(screen.getByText("pool01_data, pool01_ec")).toBeInTheDocument();
+  });
 });

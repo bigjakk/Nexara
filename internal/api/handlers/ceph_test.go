@@ -248,6 +248,8 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	app.Get(base+"/osds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListOSDs))
 	app.Get(base+"/pools", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListPools))
 	app.Get(base+"/pool-defaults", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.GetPoolDefaults))
+	app.Get(base+"/monitors", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListMonitors))
+	app.Get(base+"/fs", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListFS))
 	app.Get(base+"/pools/:pool_name/status", withRequestParams(t, cephPoolNameMirror(t),
 		[]string{"cluster_id", "pool_name"}, h.GetPoolStatus))
 	app.Delete(base+"/pools/:pool_name", withRequestParams(t, cephPoolDeleteMirror(t),
@@ -745,6 +747,36 @@ func TestCephPoolReadsPassOnWhatProxmoxSends(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("GET %s answered %s, want it to hold %s", tt.route, body, want)
 			}
+		}
+	}
+}
+
+// The monitor list kept only name, host, address and rank, so quorum read false,
+// and the CephFS list only the first data pool. Shapes from pve-manager MON.pm
+// listmon (quorum 1, service and direxists true) and FS.pm index (9.1.18).
+func TestCephMonitorAndFSReadsPassOnWhatProxmoxSends(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewUnstartedServer(nil)
+	cephMember(t, srv, map[string]string{
+		"/api2/json/nodes/pve-01/ceph/mon": `[{"name":"pve-01","host":"pve-01","addr":"192.0.2.1:6789/0","rank":0,` +
+			`"quorum":1,"state":"running","service":true,"direxists":true,"ceph_version_short":"19.2.3",` +
+			`"ceph_version":"ceph version 19.2.3 (0000000000000000000000000000000000000000) squid (stable)"},` +
+			`{"name":"pve-02","host":"pve-02","addr":"192.0.2.2:6789/0","rank":1,"state":"stopped","service":true}]`,
+		"/api2/json/nodes/pve-01/ceph/fs": `[{"name":"cephfs","metadata_pool":"pool01_metadata","metadata_pool_id":3,` +
+			`"data_pool":"pool01_data","data_pools":["pool01_data","pool01_ec"],"data_pool_ids":[2,4]}]`,
+	})
+	srv.Start()
+	app, clusterID := cephReadApp(t, srv.URL, []db.Node{{Name: "pve-01", Status: "online"}}, nil)
+	for _, tt := range []struct{ route, want string }{
+		{"/monitors", `"rank":0,"quorum":true,"state":"running","ceph_version":"ceph version 19.2.3 ` +
+			`(0000000000000000000000000000000000000000) squid (stable)","ceph_version_short":"19.2.3",` +
+			`"service":true,"direxists":true},{"name":"pve-02","addr":"192.0.2.2:6789/0","host":"pve-02","rank":1,` +
+			`"quorum":false,"state":"stopped","service":true,"direxists":false}`},
+		{"/fs", `"data_pool":"pool01_data","metadata_pool_id":3,"data_pools":["pool01_data","pool01_ec"],"data_pool_ids":[2,4]}`},
+	} {
+		status, body := cephCall(t, app, http.MethodGet, "/api/v1/clusters/"+clusterID.String()+"/ceph"+tt.route)
+		if status != http.StatusOK || !strings.Contains(body, tt.want) {
+			t.Errorf("GET %s = %d %s, want 200 holding %s", tt.route, status, body, tt.want)
 		}
 	}
 }
