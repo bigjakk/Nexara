@@ -2,9 +2,16 @@
 // (pve-cluster DataCenterConfig.pm; pve-manager www/manager6/dc/OptionView.js).
 
 import type { TokenPolicy } from "@/features/access/lib/token-policy";
+import { fromBase64, toBase64 } from "@/lib/base64-text";
 import type { Checked } from "@/lib/field-checks";
 import { isPVEAtLeast, isPVEVersionKnown } from "@/lib/pve-version";
 import type { DatacenterPropertyObject } from "../api/cluster-options-queries";
+import {
+  buildLocation,
+  checkCoordinate,
+  checkLocationName,
+  type LocationFields,
+} from "./node-options";
 import { replaceOwnedKeys, serializePropString } from "./prop-string";
 
 /** An option's value as text: a property object (as Nexara reads one) as "key=value,…". */
@@ -415,4 +422,54 @@ export function tokenPolicyValue(
 /** Whether two sets of an editor's fields are the same, key by key. */
 export function fieldsEqual<T extends object>(a: T, b: T): boolean {
   return (Object.keys(a) as (keyof T)[]).every((key) => a[key] === b[key]);
+}
+
+/**
+ * The consent text as its editor shows it: decoded from the base64 Proxmox
+ * stores, or as stored when that is not base64 of text.
+ */
+export function consentTextOf(stored: string | undefined): string {
+  if (stored === undefined || stored === "") return "";
+  return fromBase64(stored) ?? stored;
+}
+
+/**
+ * The consent-text value of the text as edited: base64 of its UTF-8, as
+ * Proxmox's editor saves it, or "" (to delete) for no text. A text over
+ * Proxmox's 64 KiB is left for Proxmox to refuse.
+ */
+export function consentTextValue(text: string): string {
+  return text === "" ? "" : toBase64(text);
+}
+
+/**
+ * The location value of its fields as edited, with the node dialog's checks:
+ * "" (to delete) when all three are empty, as Proxmox's editor deletes it,
+ * otherwise the stored value with the changed fields rewritten.
+ */
+export function locationValue(
+  fields: LocationFields,
+  stored: string | undefined,
+): Checked<string> {
+  const latitude = checkCoordinate(fields.latitude, "latitude", 90);
+  if (!latitude.ok) return latitude;
+  const longitude = checkCoordinate(fields.longitude, "longitude", 180);
+  if (!longitude.ok) return longitude;
+  const name = checkLocationName(fields.name);
+  if (!name.ok) return name;
+  const values = {
+    latitude: latitude.value,
+    longitude: longitude.value,
+    name: name.value,
+  };
+  if (values.latitude === "" && values.longitude === "" && values.name === "") {
+    return { ok: true, value: "" };
+  }
+  if (values.latitude === "" || values.longitude === "") {
+    return {
+      ok: false,
+      error: "A location needs both a latitude and a longitude.",
+    };
+  }
+  return { ok: true, value: buildLocation(values, stored ?? "") };
 }

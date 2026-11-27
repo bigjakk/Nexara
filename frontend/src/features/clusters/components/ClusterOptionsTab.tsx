@@ -72,11 +72,14 @@ import { changedTagsParams, parseUserTagAccess } from "../lib/tag-options";
 import {
   CONSOLE_DEFAULT_LABEL,
   CONSOLE_VIEWERS,
+  consentTextOf,
+  consentTextValue,
   datacenterOptionOffered,
   fieldsEqual,
   KEYBOARD_LAYOUTS,
   LANGUAGE_DEFAULT_LABEL,
   LANGUAGES,
+  locationValue,
   networkSuggestions as networksOf,
   optionText,
   replicationValue,
@@ -93,7 +96,9 @@ import {
   type U2FFields,
   type WebAuthnFields,
 } from "../lib/dc-options";
+import { parseLocation, type LocationFields } from "../lib/node-options";
 import { AuthenticationSettings } from "./options/AuthenticationSettings";
+import { LoginLocationSettings } from "./options/LoginLocationSettings";
 import { NetworkField } from "./options/NetworkField";
 import { TokenPolicySettings } from "./options/TokenPolicySettings";
 import { useNetworkInterfaces } from "@/features/networks/api/network-queries";
@@ -118,6 +123,9 @@ interface OptionsFormData {
   u2f: U2FFields;
   webauthn: WebAuthnFields;
   token_policy: TokenPolicyFields;
+  /** Decoded, as Proxmox's editor shows it. */
+  consent_text: string;
+  location: LocationFields;
   // HA property string subfields
   ha_shutdown_policy: string;
   // CRS property string subfields
@@ -155,6 +163,8 @@ const EMPTY_FORM: OptionsFormData = {
   u2f: { appid: "", origin: "" },
   webauthn: { rp: "", origin: "", id: "" },
   token_policy: tokenPolicyFieldsOf(undefined),
+  consent_text: "",
+  location: { latitude: "", longitude: "", name: "" },
   ha_shutdown_policy: "",
   crs_ha: "",
   crs_rebalance_on_start: false,
@@ -171,6 +181,12 @@ const EMPTY_FORM: OptionsFormData = {
   next_id_lower: "",
   next_id_upper: "",
 };
+
+/** A location Nexara cannot read opens empty: what is entered replaces it. */
+function locationFieldsOf(raw: string | undefined): LocationFields {
+  const parsed = parseLocation(raw ?? "");
+  return parsed.ok ? parsed.fields : { latitude: "", longitude: "", name: "" };
+}
 
 function optsToForm(d: ClusterOptions): OptionsFormData {
   const migration = parsePropString(optionText(d["migration"]));
@@ -196,6 +212,8 @@ function optsToForm(d: ClusterOptions): OptionsFormData {
     u2f: signInFieldsOf(d.u2f, U2F_KEYS),
     webauthn: signInFieldsOf(d.webauthn, WEBAUTHN_KEYS),
     token_policy: tokenPolicyFieldsOf(d["token-policy"]),
+    consent_text: consentTextOf(d["consent-text"]),
+    location: locationFieldsOf(d.location),
 
     ha_shutdown_policy: ha["shutdown_policy"] ?? "",
 
@@ -544,6 +562,16 @@ function GeneralSection({
     PVE_FEATURES.DC_TOKEN_POLICY,
     optionsQuery.data?.["token-policy"],
   );
+  const consentTextOffered = datacenterOptionOffered(
+    pveVersion,
+    PVE_FEATURES.DC_CONSENT_TEXT,
+    optionsQuery.data?.["consent-text"],
+  );
+  const locationOffered = datacenterOptionOffered(
+    pveVersion,
+    PVE_FEATURES.DC_LOCATION,
+    optionsQuery.data?.location,
+  );
 
   useEffect(() => {
     if (optionsQuery.data && !dirty) {
@@ -688,6 +716,20 @@ function GeneralSection({
       }
       if (policy.value === "") toDelete.push("token-policy");
       else params["token-policy"] = policy.value;
+    }
+    if (form.consent_text !== orig.consent_text) {
+      const text = consentTextValue(form.consent_text);
+      if (text === "") toDelete.push("consent-text");
+      else params["consent-text"] = text;
+    }
+    if (!fieldsEqual(form.location, orig.location)) {
+      const location = locationValue(form.location, origData?.location);
+      if (!location.ok) {
+        setFeedback({ kind: "error", message: location.error });
+        return;
+      }
+      if (location.value === "") toDelete.push("location");
+      else params["location"] = location.value;
     }
 
     if (toDelete.length > 0) params["delete"] = toDelete.join(",");
@@ -1225,6 +1267,25 @@ function GeneralSection({
           disabled={!canEdit}
         />
       )}
+
+      <LoginLocationSettings
+        consentText={form.consent_text}
+        location={form.location}
+        showConsentText={consentTextOffered}
+        showLocation={locationOffered}
+        onConsentTextChange={(text) => {
+          updateField("consent_text", text);
+        }}
+        onLocationChange={(key, value) => {
+          setForm((prev) => ({
+            ...prev,
+            location: { ...prev.location, [key]: value },
+          }));
+          setDirty(true);
+        }}
+        fieldId={id}
+        disabled={!canEdit}
+      />
 
       {canEdit && saveBar}
     </div>

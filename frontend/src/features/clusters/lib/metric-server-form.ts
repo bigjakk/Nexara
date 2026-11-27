@@ -1,4 +1,5 @@
 import i18n from "@/lib/i18n";
+import { fromBase64, toBase64 } from "@/lib/base64-text";
 import { checkInteger } from "@/lib/field-checks";
 import { settle } from "@/lib/settle";
 import type { MetricServerConfig } from "../api/metric-server-queries";
@@ -100,25 +101,6 @@ const OPTIONS: Record<MetricServerType, readonly OptionSpec[]> = {
     { key: "otel-resource-attributes", json: true },
   ],
 };
-
-/** UTF-8 text as base64, as Proxmox's editor encodes it (Ext.util.Base64). */
-function toBase64(text: string): string {
-  let binary = "";
-  for (const byte of new TextEncoder().encode(text)) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary);
-}
-
-/** Base64 of UTF-8 text decoded, or null for anything else. */
-function fromBase64(value: string): string | null {
-  try {
-    const bytes = Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-}
 
 /** The options of a type, or none for a type this dialog does not edit. */
 function optionsOf(type: string): readonly OptionSpec[] {

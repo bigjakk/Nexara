@@ -80,6 +80,12 @@ describe("ClusterOptionsTab save", () => {
       ["Maximum lifetime", "30"],
       { "token-policy": "require-expiry=1,max-lifetime=2592000" },
     ],
+    [
+      "a new consent text",
+      {},
+      ["Consent text", "hz consent"],
+      { "consent-text": "aHogY29uc2VudA==" },
+    ],
   ])(
     "a save sends only what it edits: %s",
     async (_name, opts, [label, value], body) => {

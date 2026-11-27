@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  consentTextOf,
+  consentTextValue,
+  locationValue,
   networkSuggestions,
   signInBreakage,
   tokenPolicyFieldsOf,
@@ -75,6 +78,32 @@ describe("tokenPolicyValue", () => {
     ],
   ])("%s", (_name, stored, fields, want) => {
     expect(tokenPolicyValue(fields, stored)).toEqual({ ok: true, value: want });
+  });
+});
+
+describe("the consent text and the location", () => {
+  // Proxmox stores base64 of UTF-8 and shows it decoded (ObjectGrid.js).
+  it("a consent text with a non-ASCII letter round-trips through base64", () => {
+    const value = consentTextValue("Nur für Befugte.");
+    expect(value).toBe("TnVyIGbDvHIgQmVmdWd0ZS4=");
+    expect(consentTextOf(value)).toBe("Nur für Befugte.");
+  });
+
+  it.each([
+    [
+      "coordinates and a name",
+      { latitude: "12.5", longitude: "-45.25", name: "Site A" },
+      undefined,
+      "latitude=12.5,longitude=-45.25,name=Site A",
+    ],
+    [
+      "all empty deletes it",
+      { latitude: "", longitude: "", name: "" },
+      "latitude=12.5,longitude=-45.25",
+      "",
+    ],
+  ])("location: %s", (_name, fields, stored, want) => {
+    expect(locationValue(fields, stored)).toEqual({ ok: true, value: want });
   });
 });
 
