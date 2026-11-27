@@ -546,8 +546,9 @@ func (h *StorageHandler) DeleteContent(c fiber.Ctx) error {
 // spelled storageConfigResponse.
 type storageConfigResponse struct {
 	proxmox.StorageConfig
-	// Other is the section's keys the form has no field for, shown read-only for a
-	// storage type it has no form for. Credential-looking keys are never in it.
+	// Other is the section's keys no field models, shown read-only: for a type
+	// without a form, with the rest; for one with a form, below it. Credential-
+	// looking keys are never in it.
 	Other map[string]string `json:"other,omitempty"`
 }
 
@@ -560,7 +561,7 @@ type storageConfigResponse struct {
 // readStructs cannot list a struct with no credential-shaped field). Its second consumer,
 // TestGuard_CredentialBearingTypesRedactTheirRenderings, reads it too: one vocabulary, not two.
 var credentialish = []string{
-	"password", "passwd", "token", "secret", "key", "keyring", "passphrase",
+	"password", "passwd", "pass", "token", "secret", "key", "keyring", "passphrase",
 	"credential", "pubkey", "privkey", "psk", "apitoken", "ticket", "salt",
 	"auth", "cert", "fingerprint",
 }
@@ -615,25 +616,36 @@ func mayHoldSecret(key string) bool {
 //     1 in storage.cfg once set) — PBS encrypts a copy of the backup key to it
 //     so the private half can recover it.
 func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
+	masked := cfg.Password != "" || cfg.Keyring != ""
 	cfg.Password = ""
 	cfg.Keyring = ""
 	// Only a pbs storage has a key of its own on this read; a plugin that reuses
 	// the name must not hand one out.
 	if cfg.Type != "pbs" {
+		masked = masked || cfg.EncryptionKey != "" || cfg.MasterPubkey != "" || cfg.FingerprintPBS != ""
 		cfg.EncryptionKey = ""
 		cfg.MasterPubkey = ""
 		cfg.FingerprintPBS = ""
 	}
-	// Only a type the forms have no field map for gets its other keys; the
-	// modelled types' responses stay as they were.
+	// Every other key Proxmox returned (Config.pm read: the plugin's keys, a
+	// third-party plugin's too), less those that look like a credential.
 	var other map[string]string
-	if !slices.Contains(StorageTypes, cfg.Type) {
-		other = map[string]string{}
-		for k, v := range cfg.Other {
-			if !mayHoldSecret(k) {
-				other[k] = v
-			}
+	for k, v := range cfg.Other {
+		if mayHoldSecret(k) {
+			masked = true
+			continue
 		}
+		if other == nil {
+			other = map[string]string{}
+		}
+		other[k] = v
+	}
+	// A read that withheld a value withholds the digest too: it is the SHA-1 of
+	// storage.cfg, which every view:storage reader can otherwise rebuild, so
+	// handed out it would let a guess at the withheld value be checked offline.
+	// The editor then saves without one, which Proxmox accepts.
+	if masked {
+		cfg.Digest = ""
 	}
 	return storageConfigResponse{StorageConfig: cfg, Other: other}
 }

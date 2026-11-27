@@ -698,6 +698,24 @@ describe("EditStorageDialog — read-only", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  // Every key Proxmox returned that the form has no field for (Config.pm read).
+  it("lists what the form has no field for, under Set outside Nexara", async () => {
+    await openEditor(
+      {
+        storage: "store01",
+        type: "dir",
+        content: "images",
+        path: "/srv/store01",
+        other: { "create-subdirs": "0" },
+      },
+      "dir",
+      true,
+    );
+
+    expect(screen.getByText("Set outside Nexara")).toBeInTheDocument();
+    expect(screen.getByText("create-subdirs")).toBeInTheDocument();
+  });
+
   it("shows no keyring field for an external Ceph store", async () => {
     await openEditor(
       {

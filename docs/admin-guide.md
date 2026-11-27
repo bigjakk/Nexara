@@ -1039,6 +1039,8 @@ target), which show read-only. It sends only fields you changed. Blanking an opt
 select back to Default, clears the setting in Proxmox; a blank password keeps the stored one. If the storage
 was changed by someone else after you opened the dialog, Save is refused and **Reload** reads it again.
 A storage type Nexara has no form for (such as NVMe over Fabrics, or a plugin) opens read-only, except Nodes and Enable.
+Settings Proxmox holds that the form has no field for (a bandwidth limit, `create-subdirs`, a plugin's own) are
+listed read-only under **Set outside Nexara**. Nothing that looks like a credential is shown.
 
 **Delete**, under **More actions** (**⋯**) on the store's page (`delete:storage`), asks you to type the name. It removes the definition for
 every node; the data stays where it is.

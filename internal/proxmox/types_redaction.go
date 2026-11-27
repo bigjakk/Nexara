@@ -41,17 +41,34 @@ func (t TermProxyResponse) GoString() string {
 
 func (t TermProxyResponse) LogValue() slog.Value { return slog.StringValue(t.String()) }
 
-// StorageConfig: a CIFS or PBS password, a PBS encryption key and a Ceph keyring.
+// StorageConfig: a CIFS or PBS password, a PBS encryption key and a Ceph keyring;
+// and every value in Other, the keys no field models, among which this package
+// cannot tell a plugin's secret (a bindpass, say) from a setting.
 func (s StorageConfig) String() string {
 	s.Password, s.EncryptionKey, s.Keyring = redactedIfSet(s.Password), redactedIfSet(s.EncryptionKey), redactedIfSet(s.Keyring)
+	s.Other = redactedValues(s.Other)
 	type plain StorageConfig
 	return redactedRendering("StorageConfig", plain(s), false)
 }
 
 func (s StorageConfig) GoString() string {
 	s.Password, s.EncryptionKey, s.Keyring = redactedIfSet(s.Password), redactedIfSet(s.EncryptionKey), redactedIfSet(s.Keyring)
+	s.Other = redactedValues(s.Other)
 	type plain StorageConfig
 	return redactedRendering("StorageConfig", plain(s), true)
+}
+
+// redactedValues is a copy of m with each value redacted, the keys kept; m
+// itself is the caller's and stays as it is.
+func redactedValues(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = redactedIfSet(v)
+	}
+	return out
 }
 
 func (s StorageConfig) LogValue() slog.Value { return slog.StringValue(s.String()) }

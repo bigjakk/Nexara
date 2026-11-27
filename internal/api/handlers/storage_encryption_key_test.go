@@ -868,20 +868,36 @@ func TestStorageAuditClaimsAKeyChangeOnlyForPBS(t *testing.T) {
 	}
 }
 
-// A storage type the forms have no field map for gets its other keys read-only, minus
-// anything that may hold a credential.
+// Every type answers the keys Proxmox returned that no field models (Config.pm read), less those that
+// may hold a credential; a read that withheld any value withholds the digest, the SHA-1 of storage.cfg
+// a guess at the value could be checked against.
 func TestNewStorageConfigResponseOther(t *testing.T) {
 	t.Parallel()
-	keys := map[string]string{
-		"subsysnqn": "nqn.2026-01.com.example:store01", "skip-cert-verification": "1",
-		"api_password": "x", "chap-secret": "x", "psk": "x", "api_keys": "x", "key_file": "x", "ticket": "x",
+	credentials := map[string]string{
+		"create-subdirs": "0", "bindpass": "x", "api_password": "x", "chap-secret": "x", "psk": "x",
+		"api_keys": "x", "key_file": "x", "ticket": "x",
 	}
-	got := newStorageConfigResponse(proxmox.StorageConfig{Type: "nvmeof", Other: keys}).Other
-	want := map[string]string{"subsysnqn": "nqn.2026-01.com.example:store01", "skip-cert-verification": "1"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Other = %v, want %v", got, want)
-	}
-	if got := newStorageConfigResponse(proxmox.StorageConfig{Type: "nfs", Other: keys}).Other; got != nil {
-		t.Errorf("a modelled type carries Other = %v", got)
+	for _, tt := range []struct {
+		name   string
+		cfg    proxmox.StorageConfig
+		other  map[string]string
+		digest string
+	}{
+		{"a type without a form", proxmox.StorageConfig{Type: "nvmeof", Digest: "d1", Other: map[string]string{
+			"subsysnqn": "nqn.2026-01.com.example:store01", "skip-cert-verification": "1"}},
+			map[string]string{"subsysnqn": "nqn.2026-01.com.example:store01", "skip-cert-verification": "1"}, "d1"},
+		{"a type with a form", proxmox.StorageConfig{Type: "dir", Digest: "d1",
+			Other: map[string]string{"create-subdirs": "0"}}, map[string]string{"create-subdirs": "0"}, "d1"},
+		{"credential keys", proxmox.StorageConfig{Type: "dir", Digest: "d1", Other: credentials},
+			map[string]string{"create-subdirs": "0"}, ""},
+		{"a password", proxmox.StorageConfig{Type: "cifs", Digest: "d1", Password: "x"}, nil, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := newStorageConfigResponse(tt.cfg)
+			if !reflect.DeepEqual(got.Other, tt.other) || got.Digest != tt.digest {
+				t.Errorf("Other = %v, digest %q; want %v, %q", got.Other, got.Digest, tt.other, tt.digest)
+			}
+		})
 	}
 }

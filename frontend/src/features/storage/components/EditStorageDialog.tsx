@@ -141,6 +141,38 @@ function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
   );
 }
 
+/**
+ * The keys Proxmox returned that the form has no field for (a bandwidth limit,
+ * create-subdirs, a plugin's own), shown as they are and never sent. The server
+ * leaves out the credential-looking ones.
+ */
+function SetOutsideNexara({
+  other,
+}: {
+  other: Record<string, string> | undefined;
+}) {
+  const rows = Object.entries(other ?? {})
+    .filter(([, v]) => v !== "")
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (rows.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      <Label>Set outside Nexara</Label>
+      <p className="text-xs text-muted-foreground">
+        Nexara has no field for these, so they are shown read-only.
+      </p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="break-all">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 export function EditStorageDialog({
   clusterId,
   storageId,
@@ -759,6 +791,8 @@ export function EditStorageDialog({
                     by any node.
                   </p>
                 </div>
+
+                {known && <SetOutsideNexara other={configQuery.data.other} />}
               </fieldset>
             </TabsContent>
             <TabsContent value="retention">

@@ -37,6 +37,7 @@ func TestGuard_AccessTypesNeverPrintTheirSecrets(t *testing.T) {
 		{"StorageConfig password", StorageConfig{Storage: "store01", Password: secret}, "store01"},
 		{"StorageConfig encryption key", StorageConfig{Storage: "store01", EncryptionKey: secret}, "store01"},
 		{"StorageConfig keyring", StorageConfig{Storage: "store01", Keyring: secret}, "store01"},
+		{"StorageConfig other", StorageConfig{Storage: "store01", Other: map[string]string{"bindpass": secret}}, "bindpass"},
 		{"CreateCTParams", CreateCTParams{Hostname: "linux01", Password: secret}, "linux01"},
 		{"SDNIPAM", SDNIPAM{IPAM: "ipam01", Token: secret}, "ipam01"},
 		{"CreateSDNIPAMParams", CreateSDNIPAMParams{IPAM: "ipam01", Token: secret}, "ipam01"},

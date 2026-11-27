@@ -190,6 +190,8 @@ export interface StorageConfigResponse {
   port?: number;
   fingerprint?: string;
   "encryption-key"?: string;
+  /** "1" once PBS keeps a copy of the backup key encrypted to a master key (a public key). */
+  "master-pubkey"?: string;
   preallocation?: string;
   format?: string;
   maxfiles?: number;
