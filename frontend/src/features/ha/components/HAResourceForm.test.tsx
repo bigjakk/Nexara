@@ -275,6 +275,47 @@ describe("HAResourceForm — per-version fields, unset state, re-seeding", () =>
     ]);
   });
 
+  // Auto-Rebalance (PVE 9.2): a create sends only off, PVE's default being
+  // on; an edit sends it only when changed, as every field.
+  it("creates with Auto-Rebalance off as auto-rebalance 0", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <HAResourceForm
+        mode="create"
+        clusterId={CLUSTER}
+        pveVersion="9.2.4"
+        availableVMs={[UNMANAGED_VM]}
+        onSuccess={() => undefined}
+      />,
+    );
+    const [guestTrigger] = screen.getAllByRole("combobox");
+    if (!guestTrigger) throw new Error("guest select not rendered");
+    await user.click(guestTrigger);
+    await user.click(screen.getByRole("option", { name: "vm:105 — linux05" }));
+    await user.click(screen.getByRole("switch", { name: "Auto-Rebalance" }));
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    expect(mockedPost.mock.calls[0]?.[1]).toMatchObject({
+      sid: "vm:105",
+      "auto-rebalance": 0,
+    });
+  });
+
+  it("sends auto-rebalance 1 for an edit that turns it back on", async () => {
+    const { user } = renderEdit(
+      { ...ON_DEFAULTS, "auto-rebalance": 0 },
+      vi.fn(),
+      "9.2.4",
+    );
+    const toggle = screen.getByRole("switch", { name: "Auto-Rebalance" });
+    expect(toggle).not.toBeChecked();
+
+    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onlyPut()).toEqual([PUT_PATH, { "auto-rebalance": 1 }]);
+  });
+
   it("creates with failback on PVE 9", async () => {
     expect(await createOn(PVE9)).toEqual([
       CREATE_PATH,

@@ -342,6 +342,18 @@ func TestHACreateResourceKeepsAnExplicitZeroRetryCount(t *testing.T) {
 			want:   map[string]string{"max_relocate": "0"},
 			absent: []string{"max_restart"},
 		},
+		// auto-rebalance's 0 is a policy too; its 1 is the default and is
+		// never sent, as Proxmox's own editor leaves it out.
+		{
+			name: "auto-rebalance off",
+			body: `{"sid":"vm:109","auto-rebalance":0}`,
+			want: map[string]string{"auto-rebalance": "0"},
+		},
+		{
+			name:   "auto-rebalance on is the default",
+			body:   `{"sid":"vm:109","auto-rebalance":1}`,
+			absent: []string{"auto-rebalance"},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			app, pve, dbtx := newHACreateApp(t)

@@ -182,6 +182,12 @@ func (c *Client) CreateHAResource(ctx context.Context, params CreateHAResourcePa
 	if params.Failback != nil {
 		form.Set("failback", strconv.Itoa(*params.Failback))
 	}
+	// Only a 0 goes out: 1 is auto-rebalance's default, which an absent key
+	// already means, as Proxmox's own editor leaves it out (ResourceEdit.js,
+	// delete_if_default); and a Proxmox before 9.2 never sees a key it refuses.
+	if params.AutoRebalance != nil && *params.AutoRebalance == 0 {
+		form.Set("auto-rebalance", "0")
+	}
 	// Replace %3A back to literal colon — Proxmox validates SID before URL-decoding.
 	body := strings.ReplaceAll(form.Encode(), "%3A", ":")
 	if err := c.doPostRaw(ctx, "/cluster/ha/resources", body, nil); err != nil {
@@ -288,6 +294,8 @@ func (c *Client) UpdateHAResource(ctx context.Context, sid string, params Update
 		return err
 	}
 	form := url.Values{}
+	// The keys to unset, sent as ONE delete list (see below).
+	var unset []string
 	if params.State != nil {
 		form.Set("state", *params.State)
 	}
@@ -311,8 +319,8 @@ func (c *Client) UpdateHAResource(ctx context.Context, sid string, params Update
 			// not fixed there, and deleting a key the resource does not have is
 			// a no-op — on PVE 9 as well, whose update refuses only a NON-empty
 			// group once groups have been migrated to rules. A second key to
-			// unset has to join this one list rather than Set() over it.
-			form.Set("delete", "group")
+			// unset joins this one list rather than Set() over it.
+			unset = append(unset, "group")
 		} else {
 			form.Set("group", *params.Group)
 		}
@@ -329,6 +337,18 @@ func (c *Client) UpdateHAResource(ctx context.Context, sid string, params Update
 	if params.Failback != nil {
 		form.Set("failback", strconv.Itoa(*params.Failback))
 	}
+	// Back on is its default, unset as Proxmox's editor unsets it, so the
+	// stored config keeps no key that means nothing.
+	if params.AutoRebalance != nil {
+		if *params.AutoRebalance == 0 {
+			form.Set("auto-rebalance", "0")
+		} else {
+			unset = append(unset, "auto-rebalance")
+		}
+	}
+	if len(unset) > 0 {
+		form.Set("delete", strings.Join(unset, ","))
+	}
 	if params.Digest != "" {
 		form.Set("digest", params.Digest)
 	}
@@ -339,12 +359,20 @@ func (c *Client) UpdateHAResource(ctx context.Context, sid string, params Update
 	}
 	return nil
 }
-func (c *Client) DeleteHAResource(ctx context.Context, sid string) error {
+
+// DeleteHAResource takes the resource out of HA. keepInRules sends purge=0, so
+// the HA rules naming it keep it; otherwise no purge goes out, and Proxmox's
+// default (pve-ha-manager 5.0.7) takes it out of them, deleting a rule left
+// empty, while an older one, which refuses the key, leaves the rules alone.
+func (c *Client) DeleteHAResource(ctx context.Context, sid string, keepInRules bool) error {
 	if err := validateHAResourceID(sid); err != nil {
 		return err
 	}
 	// Use raw SID — Proxmox rejects percent-encoded colons in HA SID paths.
 	path := "/cluster/ha/resources/" + sid
+	if keepInRules {
+		path += "?purge=0"
+	}
 	if err := c.doDelete(ctx, path, nil); err != nil {
 		return fmt.Errorf("delete HA resource %s: %w", sid, err)
 	}

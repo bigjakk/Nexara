@@ -69,7 +69,7 @@ func haConfigIDParam(description string) apischema.Property {
 // in the HA API and how every one of these endpoints has always taken one.
 //
 // It carries NO Default. Not because a default would be sent where the key was
-// omitted: the six the handlers forward as a *int are read with p.OptInt,
+// omitted: the ones the handlers forward as a *int are read with p.OptInt,
 // which reports a default as not supplied (see apischema.Property.Default), so
 // optIntPtr still yields nil and nothing reaches Proxmox. What a Default would
 // change is the plain reads — CreateGroup reads restricted and nofailback, and
@@ -103,6 +103,11 @@ func haFlag(description string) apischema.Property {
 // editor's inline add alike.
 const haFailbackVersionNote = "Proxmox VE 9 and newer only: on 8 a resource has no failback of its own — " +
 	"its HA group's nofailback decides — and Proxmox refuses the key."
+
+// haAutoRebalanceVersionNote ends both auto-rebalance descriptions: the property
+// arrived with pve-ha-manager 5.2.2 (Proxmox VE 9.2), and an older Proxmox
+// refuses it, as it refuses failback on PVE 8.
+const haAutoRebalanceVersionNote = "Proxmox VE 9.2 and newer only; an older Proxmox refuses the key."
 
 // haRetryCount is max_restart or max_relocate: a count Proxmox bounds below
 // and not above. pve-ha-manager declares both `type => 'integer', minimum =>
@@ -206,6 +211,9 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 			"comment": haComment("resource"),
 			"failback": haFlag("Move the guest back to its highest-priority node once that node returns. " +
 				"Omitted leaves Proxmox's default, which is on. " + haFailbackVersionNote),
+			"auto-rebalance": haFlag("Let the HA manager's automatic rebalancing migrate the guest. Omitted or 1 " +
+				"leaves Proxmox's default, which is on, and sends nothing; 0 opts the guest out. " +
+				haAutoRebalanceVersionNote),
 		}),
 		Handler: h.CreateResource,
 	})
@@ -238,7 +246,11 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 			"max_relocate": haRetryCount("Times the HA manager may relocate the guest before giving up."),
 			"comment":      haComment("resource"),
 			"failback":     haFlag("Move the guest back to its highest-priority node once that node returns. " + haFailbackVersionNote),
-			"digest":       haDigest,
+			// 1 goes to Proxmox as delete=auto-rebalance, its default — see
+			// UpdateHAResource in client_ha.go.
+			"auto-rebalance": haFlag("Let the HA manager's automatic rebalancing migrate the guest. 1 asks Proxmox " +
+				"to delete the property, which is its default; 0 opts the guest out. " + haAutoRebalanceVersionNote),
+			"digest": haDigest,
 		}),
 		Handler: h.UpdateResource,
 	})
@@ -247,9 +259,16 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Path:        haScope + "/resources/:sid",
 		Description: "Take a guest out of HA management. The guest itself is untouched.",
 		Group:       "High Availability",
+		// purge stays under manage:ha, like the delete: Nexara has no
+		// delete:ha, and Proxmox's default already purges.
 		Permissions: clusterCheck("manage", "ha"),
-		Parameters:  clusterParams(apischema.Properties{"sid": haSIDParam}),
-		Handler:     h.DeleteResource,
+		Parameters: clusterParams(apischema.Properties{
+			"sid": haSIDParam,
+			"purge": haFlag("0 keeps the guest in the HA rules that name it. Omitted or 1 sends nothing, and " +
+				"Proxmox's default takes it out of them, deleting a rule left with no other resource " +
+				"(pve-ha-manager 5.0.7, Proxmox VE 9.0.13; an older one refuses 0 and leaves the rules alone)."),
+		}),
+		Handler: h.DeleteResource,
 	})
 
 	// ── Groups ────────────────────────────────────────────────────────

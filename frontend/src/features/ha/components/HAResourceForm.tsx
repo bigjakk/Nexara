@@ -17,6 +17,7 @@ import {
   useUpdateHAResource,
   useHAGroups,
   HA_RESOURCE_DEFAULTS,
+  haResourceHasAutoRebalance,
   haResourceHasFailback,
   parseRetryCount,
   type HAResource,
@@ -69,6 +70,7 @@ interface HAResourceFields {
   maxRestart: string;
   maxRelocate: string;
   failback: boolean;
+  autoRebalance: boolean;
   comment: string;
 }
 
@@ -88,6 +90,9 @@ function fieldsFor(resource: HAResource | null): HAResourceFields {
       resource?.max_relocate ?? HA_RESOURCE_DEFAULTS.max_relocate,
     ),
     failback: (resource?.failback ?? HA_RESOURCE_DEFAULTS.failback) === 1,
+    autoRebalance:
+      (resource?.["auto-rebalance"] ??
+        HA_RESOURCE_DEFAULTS["auto-rebalance"]) === 1,
     comment: resource?.comment ?? "",
   };
 }
@@ -144,6 +149,9 @@ function changedFields(
   if (current.failback !== shown.failback) {
     body.failback = current.failback ? 1 : 0;
   }
+  if (current.autoRebalance !== shown.autoRebalance) {
+    body["auto-rebalance"] = current.autoRebalance ? 1 : 0;
+  }
   if (current.comment !== shown.comment) body.comment = current.comment;
   return body;
 }
@@ -164,6 +172,10 @@ export function HAResourceForm(props: Props) {
   // On PVE 8 the switch is not rendered, so an edit can never change failback
   // and changedFields never sends it; the create below leaves it out too.
   const hasFailback = haResourceHasFailback(props.pveVersion);
+  // Auto-Rebalance likewise, from PVE 9.2 or when the resource stores it.
+  const hasAutoRebalance =
+    haResourceHasAutoRebalance(props.pveVersion) ||
+    resource?.["auto-rebalance"] !== undefined;
 
   const [sid, setSID] = useState(resource?.sid ?? "");
   const [state, setState] = useState(shown.state);
@@ -171,6 +183,9 @@ export function HAResourceForm(props: Props) {
   const [maxRestart, setMaxRestart] = useState<string>(shown.maxRestart);
   const [maxRelocate, setMaxRelocate] = useState<string>(shown.maxRelocate);
   const [failback, setFailback] = useState<boolean>(shown.failback);
+  const [autoRebalance, setAutoRebalance] = useState<boolean>(
+    shown.autoRebalance,
+  );
   const [comment, setComment] = useState<string>(shown.comment);
 
   // Re-seeds the fields when a DIFFERENT resource is handed in, so the fields
@@ -192,6 +207,7 @@ export function HAResourceForm(props: Props) {
     setMaxRestart(shown.maxRestart);
     setMaxRelocate(shown.maxRelocate);
     setFailback(shown.failback);
+    setAutoRebalance(shown.autoRebalance);
     setComment(shown.comment);
   }, [resource, shown]);
 
@@ -220,6 +236,10 @@ export function HAResourceForm(props: Props) {
             ? { max_relocate: maxRelocateNum }
             : {}),
           ...(hasFailback ? { failback: failback ? 1 : 0 } : {}),
+          // Only off is sent: on is Proxmox's default, as its editor does.
+          ...(hasAutoRebalance && !autoRebalance
+            ? { "auto-rebalance": 0 }
+            : {}),
           ...(comment ? { comment } : {}),
         }),
         {
@@ -239,6 +259,7 @@ export function HAResourceForm(props: Props) {
           maxRestart,
           maxRelocate,
           failback,
+          autoRebalance,
           comment,
         },
         ceilings,
@@ -396,6 +417,28 @@ export function HAResourceForm(props: Props) {
             id="failback"
             checked={failback}
             onCheckedChange={setFailback}
+          />
+        </div>
+      )}
+
+      {hasAutoRebalance && (
+        <div className="flex items-center justify-between rounded-md border p-3">
+          <div>
+            <Label htmlFor="auto-rebalance" className="cursor-pointer">
+              {t("haResourceForm.autoRebalance")}
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              {t("haResourceForm.autoRebalanceHelp")}
+            </p>
+            {unsetHint(
+              resource?.["auto-rebalance"] === undefined,
+              HA_RESOURCE_DEFAULTS["auto-rebalance"] === 1 ? "on" : "off",
+            )}
+          </div>
+          <Switch
+            id="auto-rebalance"
+            checked={autoRebalance}
+            onCheckedChange={setAutoRebalance}
           />
         </div>
       )}

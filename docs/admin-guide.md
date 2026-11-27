@@ -969,6 +969,8 @@ On its **Status** sub-tab, the strip counts the nodes with maintenance requested
 
 On its **Resources** sub-tab, each resource shows its live **State** and **Node** as Proxmox's HA status reports them, with the HA manager's own state beside the State when the two differ. Its **Request state** sets the HA request state. `started` and `ignored` apply at once; `stopped` and `disabled`, which shut the guest down, ask first. HA still moves a `stopped` resource to another node when its node fails, and not a `disabled` one.
 
+From Proxmox VE 9.2 a resource has **Auto-Rebalance**, on by default: turned off in the resource's editor, the HA manager's automatic rebalancing leaves the guest where it is, and the grid's **Auto-rebalance** column says which resources are opted out. Deleting a resource asks first and, as Proxmox's does, offers **Purge resource from referenced HA rules**, ticked: it also takes the guest out of its HA rules and deletes a rule left with no other resource. Untick it to keep the rules as they are. The box is offered once every node runs Proxmox VE 9.0.13 or later.
+
 ### HA Rules
 
 On Proxmox VE 9 and later, create rules from the **Groups / Rules** sub-tab of **High availability**: **HA rules** → **Add rule**. Proxmox VE 8 has **Add group** there instead. Rule names must start with a letter, be at least 2 characters, and contain only letters, numbers, hyphens, and underscores — the form validates this up front instead of letting Proxmox reject the rule later.

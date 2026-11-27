@@ -129,7 +129,7 @@ const SITES: Site[] = [
     says: [
       "vm:102 is no longer restarted after a failure",
       "the guest itself is left as it is",
-      "take it out of its HA rules",
+      "Purge resource from referenced HA rules",
     ],
     sends: `DELETE ${BASE}/resources/vm%3A102`,
   },
@@ -204,6 +204,22 @@ describe("ClusterHATab — deletes confirm first", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     },
   );
+
+  // Proxmox's checkbox, ticked: unticked, the delete keeps the resource in
+  // its rules with purge=0, the one value sent (Proxmox's default purges).
+  it("keeps the resource in its HA rules when Purge is unticked", async () => {
+    const { user, dialog } = await openDialog(SITES[0] as Site);
+
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: "Purge resource from referenced HA rules",
+      }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => {
+      expect(writes).toEqual([`DELETE ${BASE}/resources/vm%3A102?purge=0`]);
+    });
+  });
 
   // A disabled rule is not being applied now, so deleting it cannot be what
   // stops HA applying it; the enabled rule02 above is the positive twin.

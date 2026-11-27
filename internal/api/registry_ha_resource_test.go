@@ -46,7 +46,11 @@ func (p *haResourcePVE) serve(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
-		p.seen = append(p.seen, r.Method+" "+r.URL.Path)
+		seen := r.Method + " " + r.URL.Path
+		if r.URL.RawQuery != "" {
+			seen += "?" + r.URL.RawQuery
+		}
+		p.seen = append(p.seen, seen)
 		p.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -275,10 +279,11 @@ func TestHADeleteResourceAuditsTheSettingsItStored(t *testing.T) {
 	}{
 		{
 			name: "explicit zeros are recorded",
-			one:  `{"sid":"vm:109","type":"vm","state":"started","max_restart":0,"max_relocate":0,"failback":0,"digest":"0a1b"}`,
+			one: `{"sid":"vm:109","type":"vm","state":"started","max_restart":0,"max_relocate":0,"failback":0,` +
+				`"auto-rebalance":0,"digest":"0a1b"}`,
 			want: map[string]any{
 				"sid": "vm:109", "resource_type": "vm", "state": "started",
-				"max_restart": num("0"), "max_relocate": num("0"), "failback": num("0"),
+				"max_restart": num("0"), "max_relocate": num("0"), "failback": num("0"), "auto-rebalance": num("0"),
 			},
 		},
 		{
@@ -347,6 +352,10 @@ func TestHAUpdateResourceForwardsOnlyWhatItWasSent(t *testing.T) {
 		{"failback off", `{"failback":0}`, url.Values{"failback": {"0"}}},
 		{"a group", `{"group":"ha-group01"}`, url.Values{"group": {"ha-group01"}}},
 		{"no group", `{"group":""}`, url.Values{"delete": {"group"}}},
+		{"auto-rebalance off", `{"auto-rebalance":0}`, url.Values{"auto-rebalance": {"0"}}},
+		// Back on is its default, unset; one delete list carries both keys.
+		{"auto-rebalance back on, and no group", `{"auto-rebalance":1,"group":""}`,
+			url.Values{"delete": {"group,auto-rebalance"}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pve := &haResourcePVE{}
@@ -365,6 +374,37 @@ func TestHAUpdateResourceForwardsOnlyWhatItWasSent(t *testing.T) {
 			}
 			if got := pve.updates[0]; !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Proxmox received %v, want exactly %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// purge=0 keeps the guest in the HA rules that name it, and is the only purge
+// sent: Proxmox's default is 1, and a Proxmox before pve-ha-manager 5.0.7
+// refuses the key. The audit row says the rules were kept.
+func TestHADeleteResourceSendsPurgeOnlyToKeepTheRules(t *testing.T) {
+	for _, tt := range []struct {
+		query, want string
+		kept        bool
+	}{
+		{"?purge=0", "DELETE /api2/json/cluster/ha/resources/vm:109?purge=0", true},
+		{"?purge=1", "DELETE /api2/json/cluster/ha/resources/vm:109", false},
+	} {
+		t.Run(tt.query, func(t *testing.T) {
+			pve := &haResourcePVE{one: `{"sid":"vm:109","type":"vm","state":"started","digest":"0a1b"}`}
+			app, dbtx := newHAResourceApp(t, fiber.MethodDelete, haScope+"/resources/:sid", pve,
+				func(h *handlers.HAHandler) Handler { return h.DeleteResource })
+
+			req := httptest.NewRequest(http.MethodDelete, haRoute(haScope+"/resources/:sid")+tt.query, nil)
+			req.Header.Set("X-Test-User", "yes")
+			if status, env := send(t, app, req); status != fiber.StatusOK {
+				t.Fatalf("status = %d (%q), want 200", status, env.Message)
+			}
+			if got := pve.requests(); len(got) != 2 || got[1] != tt.want {
+				t.Fatalf("Proxmox saw %q, want the delete as %q", got, tt.want)
+			}
+			if _, kept := haDeleteAudit(t, dbtx)["purge"]; kept != tt.kept {
+				t.Errorf("the audit row records purge: %v, want %v", kept, tt.kept)
 			}
 		})
 	}

@@ -127,7 +127,7 @@ func TestHAResourceMethods_RejectInjectionWithoutIssuingRequest(t *testing.T) {
 			return c.UpdateHAResource(context.Background(), attack, UpdateHAResourceParams{})
 		},
 		"DeleteHAResource": func(c *Client) error {
-			return c.DeleteHAResource(context.Background(), attack)
+			return c.DeleteHAResource(context.Background(), attack, false)
 		},
 	}
 

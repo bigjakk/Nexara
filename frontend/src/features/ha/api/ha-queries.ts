@@ -1,8 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
-import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
+import {
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  PVE_FEATURES,
+} from "@/lib/pve-version";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
 /**
@@ -23,6 +27,8 @@ export interface HAResource {
   comment?: string;
   /** 0 or 1. */
   failback?: number;
+  /** 0 or 1: whether automatic rebalancing may migrate it (PVE 9.2). */
+  "auto-rebalance"?: number;
   /** The whole resources.cfg's digest, which an edit sends back. */
   digest?: string;
   /** What Proxmox blames on the resource, per option: a group that is gone. */
@@ -49,11 +55,13 @@ export const HA_RESOURCE_DEFAULTS: Readonly<{
   max_restart: number;
   max_relocate: number;
   failback: number;
+  "auto-rebalance": number;
 }> = {
   state: "started",
   max_restart: 1,
   max_relocate: 1,
   failback: 1,
+  "auto-rebalance": 1,
 };
 
 /**
@@ -68,6 +76,18 @@ export const HA_RESOURCE_DEFAULTS: Readonly<{
  */
 export function haResourceHasFailback(pveVersion: string): boolean {
   return isPVEAtLeast(pveVersion, PVE_FEATURES.HA_RULES);
+}
+
+/**
+ * Whether the resource editor offers Auto-Rebalance (pve-ha-manager 5.2.2,
+ * PVE 9.2): from that release, and while the version is unknown. It is sent
+ * only when changed, and an older Proxmox refuses it and writes nothing.
+ */
+export function haResourceHasAutoRebalance(pveVersion: string): boolean {
+  return (
+    !isPVEVersionKnown(pveVersion) ||
+    isPVEAtLeast(pveVersion, PVE_FEATURES.HA_AUTO_REBALANCE)
+  );
 }
 
 /**
@@ -143,6 +163,7 @@ export interface CreateHAResourceRequest {
   max_relocate?: number;
   comment?: string;
   failback?: number;
+  "auto-rebalance"?: number;
 }
 
 export interface UpdateHAResourceRequest {
@@ -152,6 +173,7 @@ export interface UpdateHAResourceRequest {
   max_relocate?: number;
   comment?: string;
   failback?: number;
+  "auto-rebalance"?: number;
 }
 
 export interface CreateHAGroupRequest {
@@ -221,9 +243,11 @@ export function useDeleteHAResource(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
-    mutationFn: (sid: string) =>
+    // purge false keeps the resource in its HA rules; only that is sent, as
+    // Proxmox purges by default.
+    mutationFn: ({ sid, purge }: { sid: string; purge: boolean }) =>
       apiClient.delete(
-        apiPath`/api/v1/clusters/${clusterId}/ha/resources/${sid}`,
+        apiPath`/api/v1/clusters/${clusterId}/ha/resources/${sid}?${queryParams({ purge: purge ? undefined : 0 })}`,
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["clusters", clusterId, "ha"] });

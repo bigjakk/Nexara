@@ -468,12 +468,13 @@ func TestHARetryCountsCarryOnlyProxmoxsBound(t *testing.T) {
 // apply.
 func TestHAFlagsCarryNoDefault(t *testing.T) {
 	flags := map[string][]string{
-		fiber.MethodPost + " " + haScope + "/resources":     {"failback"},
-		fiber.MethodPut + " " + haScope + "/resources/:sid": {"failback"},
-		fiber.MethodPost + " " + haScope + "/groups":        {"restricted", "nofailback"},
-		fiber.MethodPut + " " + haScope + "/groups/:group":  {"restricted", "nofailback"},
-		fiber.MethodPost + " " + haScope + "/rules":         {"strict"},
-		fiber.MethodPut + " " + haScope + "/rules/:rule":    {"strict", "disable"},
+		fiber.MethodPost + " " + haScope + "/resources":        {"failback", "auto-rebalance"},
+		fiber.MethodPut + " " + haScope + "/resources/:sid":    {"failback", "auto-rebalance"},
+		fiber.MethodDelete + " " + haScope + "/resources/:sid": {"purge"},
+		fiber.MethodPost + " " + haScope + "/groups":           {"restricted", "nofailback"},
+		fiber.MethodPut + " " + haScope + "/groups/:group":     {"restricted", "nofailback"},
+		fiber.MethodPost + " " + haScope + "/rules":            {"strict"},
+		fiber.MethodPut + " " + haScope + "/rules/:rule":       {"strict", "disable"},
 	}
 	declared := declaredHAEndpoints(t)
 	for key, names := range flags {

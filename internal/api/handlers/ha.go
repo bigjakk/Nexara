@@ -317,13 +317,14 @@ func (h *HAHandler) CreateResource(c fiber.Ctx, p *apischema.Params) error {
 	// with p.Int, which returns 0 for both, and the client dropped every 0 —
 	// so an explicit 0 became Proxmox's 1.
 	req := proxmox.CreateHAResourceParams{
-		SID:         sid,
-		State:       p.String("state"),
-		Group:       p.String("group"),
-		MaxRestart:  optIntPtr(p.OptInt("max_restart")),
-		MaxRelocate: optIntPtr(p.OptInt("max_relocate")),
-		Comment:     p.String("comment"),
-		Failback:    optIntPtr(p.OptInt("failback")),
+		SID:           sid,
+		State:         p.String("state"),
+		Group:         p.String("group"),
+		MaxRestart:    optIntPtr(p.OptInt("max_restart")),
+		MaxRelocate:   optIntPtr(p.OptInt("max_relocate")),
+		Comment:       p.String("comment"),
+		Failback:      optIntPtr(p.OptInt("failback")),
+		AutoRebalance: optIntPtr(p.OptInt("auto-rebalance")),
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -356,6 +357,10 @@ func (h *HAHandler) CreateResource(c fiber.Ctx, p *apischema.Params) error {
 	detailMap["comment_set"] = req.Comment != ""
 	if req.Failback != nil {
 		detailMap["failback"] = *req.Failback
+	}
+	// Only a 0 is sent (CreateHAResource), so only a 0 is recorded.
+	if req.AutoRebalance != nil && *req.AutoRebalance == 0 {
+		detailMap["auto-rebalance"] = 0
 	}
 	details, _ := json.Marshal(detailMap)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "ha_resource", sid, "created", details)
@@ -393,13 +398,14 @@ func (h *HAHandler) UpdateResource(c fiber.Ctx, p *apischema.Params) error {
 	// client builds. p.OptX reports the difference; a Go zero value could
 	// not, which is the whole reason these are pointers.
 	req := proxmox.UpdateHAResourceParams{
-		State:       optStringPtr(p.OptString("state")),
-		Group:       optStringPtr(p.OptString("group")),
-		MaxRestart:  optIntPtr(p.OptInt("max_restart")),
-		MaxRelocate: optIntPtr(p.OptInt("max_relocate")),
-		Comment:     optStringPtr(p.OptString("comment")),
-		Failback:    optIntPtr(p.OptInt("failback")),
-		Digest:      p.String("digest"),
+		State:         optStringPtr(p.OptString("state")),
+		Group:         optStringPtr(p.OptString("group")),
+		MaxRestart:    optIntPtr(p.OptInt("max_restart")),
+		MaxRelocate:   optIntPtr(p.OptInt("max_relocate")),
+		Comment:       optStringPtr(p.OptString("comment")),
+		Failback:      optIntPtr(p.OptInt("failback")),
+		AutoRebalance: optIntPtr(p.OptInt("auto-rebalance")),
+		Digest:        p.String("digest"),
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -438,6 +444,9 @@ func (h *HAHandler) UpdateResource(c fiber.Ctx, p *apischema.Params) error {
 	if req.Failback != nil {
 		set["failback"] = *req.Failback
 	}
+	if req.AutoRebalance != nil {
+		set["auto-rebalance"] = *req.AutoRebalance
+	}
 	details, _ := json.Marshal(keepMoved(detailMap, set, moved, ok))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "ha_resource", sid, "updated", details)
 	h.publishHA(c, clusterID, sid, "resource_updated")
@@ -451,6 +460,9 @@ func (h *HAHandler) DeleteResource(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	sid := decodeParamValue(p.String("sid"))
+	// purge=0 alone is sent: Proxmox's default is 1 (see DeleteHAResource).
+	purge, purgeSet := p.OptInt("purge")
+	keepInRules := purgeSet && purge == 0
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
@@ -460,7 +472,7 @@ func (h *HAHandler) DeleteResource(c fiber.Ctx, p *apischema.Params) error {
 	snapCtx, cancelSnap := context.WithTimeout(c.Context(), haSIDLookupTimeout)
 	snapshot, snapErr := pxClient.GetHAResource(snapCtx, sid)
 	cancelSnap()
-	if err := pxClient.DeleteHAResource(c.Context(), sid); err != nil {
+	if err := pxClient.DeleteHAResource(c.Context(), sid, keepInRules); err != nil {
 		return mapProxmoxError(err)
 	}
 	// The snapshot is the only chance to ask Proxmox which resource a bare VMID
@@ -474,6 +486,9 @@ func (h *HAHandler) DeleteResource(c fiber.Ctx, p *apischema.Params) error {
 	detailMap := map[string]any{"sid": sid}
 	if name := resolveSIDName(c.Context(), h.queries, clusterID, sid); name != "" {
 		detailMap["name"] = name
+	}
+	if keepInRules {
+		detailMap["purge"] = 0
 	}
 	if snapErr != nil {
 		// A retry count or failback missing from the row means "Proxmox's
@@ -514,6 +529,9 @@ func (h *HAHandler) DeleteResource(c fiber.Ctx, p *apischema.Params) error {
 		}
 		if snapshot.Failback != nil {
 			detailMap["failback"] = *snapshot.Failback
+		}
+		if snapshot.AutoRebalance != nil {
+			detailMap["auto-rebalance"] = *snapshot.AutoRebalance
 		}
 	}
 	details, _ := json.Marshal(detailMap)

@@ -31,6 +31,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -67,9 +68,11 @@ import { HistoryTabContent } from "@/features/history/components/HistoryTab";
 import { useCanViewHistory } from "@/features/history/hooks/useCanViewHistory";
 import type { VMResponse } from "@/types/api";
 import {
+  everyNodeAtLeast,
   isPVEAtLeast,
   isPVEVersionKnown,
   PVE_FEATURES,
+  PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
 import { DateTime } from "@/components/DateTime";
 import { useTranslation } from "react-i18next";
@@ -249,6 +252,9 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const [pendingResource, setPendingResource] = useState<HAResource | null>(
     null,
   );
+  // The resource delete's "Purge resource from referenced HA rules", ticked
+  // as Proxmox's is for each delete.
+  const [purgeRules, setPurgeRules] = useState(true);
   const [pendingRule, setPendingRule] = useState<HARuleEntry | null>(null);
   const [pendingGroup, setPendingGroup] = useState<HAGroup | null>(null);
   // A State pick that stops the guest only sets this; see handleQuickStateChange.
@@ -372,8 +378,8 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     );
   };
 
-  const handleDeleteResource = (sid: string) => {
-    settle(deleteResource.mutateAsync(sid), {
+  const handleDeleteResource = (sid: string, purge: boolean) => {
+    settle(deleteResource.mutateAsync({ sid, purge }), {
       action: t("clusterHATabActions.removingSidFromHA", { sid }),
       onError: handleMutationError,
     });
@@ -412,6 +418,16 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   // success alone offered "Add Rule" on a cluster where every save fails.
   const rulesSupported = isPVEAtLeast(pveVersion, PVE_FEATURES.HA_RULES);
   const hasGroups = (groupsQuery.data ?? []).length > 0;
+  // A resource's auto-rebalance (PVE 9.2), or one stored on a resource.
+  const autoRebalanceColumn =
+    isPVEAtLeast(pveVersion, PVE_FEATURES.HA_AUTO_REBALANCE) ||
+    (resourcesQuery.data ?? []).some((r) => r["auto-rebalance"] !== undefined);
+  // purge arrived on the node that answers the delete (pve-ha-manager 5.0.7):
+  // offered when no node is known to be older.
+  const purgeOffered = everyNodeAtLeast(
+    allNodes.map((n) => n.pve_version),
+    PVE_NODE_FEATURES.HA_RESOURCE_PURGE,
+  );
 
   return (
     <Tabs value={shown} onValueChange={setView}>
@@ -662,6 +678,9 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                     <TableHead>Group</TableHead>
                     <TableHead>Restart / relocate</TableHead>
                     {resourceFailback && <TableHead>Failback</TableHead>}
+                    {autoRebalanceColumn && (
+                      <TableHead>{t("clusterHATab.autoRebalance")}</TableHead>
+                    )}
                     <TableHead>Comment</TableHead>
                     {canManage("ha") && (
                       <TableHead className="w-24">
@@ -740,6 +759,22 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                           {res.failback === undefined && <DefaultMark />}
                         </TableCell>
                       )}
+                      {autoRebalanceColumn && (
+                        <TableCell>
+                          {/* The config's value, else the status entry's,
+                              which Proxmox fills with the default. */}
+                          {(res["auto-rebalance"] ??
+                            serviceBySID.get(res.sid)?.["auto-rebalance"] ??
+                            HA_RESOURCE_DEFAULTS["auto-rebalance"]) === 0 ? (
+                            <span className="text-muted-foreground">Off</span>
+                          ) : (
+                            "On"
+                          )}
+                          {res["auto-rebalance"] === undefined && (
+                            <DefaultMark />
+                          )}
+                        </TableCell>
+                      )}
                       <TableCell
                         className="max-w-[12rem] truncate text-xs text-muted-foreground"
                         title={res.comment ?? ""}
@@ -766,6 +801,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                             className={ROW_DELETE}
                             disabled={deleteResource.isPending}
                             onClick={() => {
+                              setPurgeRules(true);
                               setPendingResource(res);
                             }}
                           >
@@ -1262,10 +1298,10 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
         resources.cfg. The CRM then forgets the service ("removing stale
         service", HA/Manager.pm) and the LRM acts only on services the CRM
         tracks (HA/LRM.pm manage_resources), so nothing stops or moves the
-        guest. Nexara sends no `purge`; where the API has it (added
-        2025-11, commit c952c63 "api: add purge parameter for resource
-        deletion") it defaults to 1 and also takes the sid out of every rule,
-        deleting a rule left empty. Older releases leave the rules alone.
+        guest. Where the API has `purge` (pve-ha-manager 5.0.7) it defaults
+        to 1 and also takes the sid out of every rule, deleting a rule left
+        empty; Proxmox's checkbox (window/ConfirmRemoveResource.js) sends 0
+        when unticked. Older releases leave the rules alone.
       */}
       <ConfirmDeleteDialog
         target={pendingResource}
@@ -1273,15 +1309,42 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
           setPendingResource(null);
         }}
         onConfirm={(res) => {
-          handleDeleteResource(res.sid);
+          handleDeleteResource(res.sid, !purgeOffered || purgeRules);
         }}
         title={(res) => {
           const name = vmNameBySID.get(res.sid);
           return `Delete HA resource ${res.sid}${name ? ` (${name})` : ""}?`;
         }}
-        description={(res) =>
-          `${res.sid} is no longer restarted after a failure or recovered to another node when its node fails; the guest itself is left as it is. Recent Proxmox VE 9 releases also take it out of its HA rules and delete any rule left empty.`
-        }
+        description={(res) => (
+          <>
+            {`${res.sid} is no longer restarted after a failure or recovered to another node when its node fails; the guest itself is left as it is.`}
+            {purgeOffered ? (
+              <span className="mt-3 flex items-start gap-2">
+                <Checkbox
+                  id="ha-resource-purge"
+                  className="mt-0.5"
+                  checked={purgeRules}
+                  onCheckedChange={(c) => {
+                    setPurgeRules(c === true);
+                  }}
+                />
+                <span>
+                  <label
+                    htmlFor="ha-resource-purge"
+                    className="cursor-pointer text-foreground"
+                  >
+                    {t("clusterHATab.purge")}
+                  </label>
+                  <span className="block text-xs">
+                    {t("clusterHATab.purgeHelp")}
+                  </span>
+                </span>
+              </span>
+            ) : (
+              ` ${t("clusterHATab.purgeOlder")}`
+            )}
+          </>
+        )}
       />
       {/*
         Rule delete (API2/HA/Rules.pm "delete_rule") only drops the rule

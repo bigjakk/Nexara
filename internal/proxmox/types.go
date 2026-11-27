@@ -1700,24 +1700,25 @@ type CephMon struct {
 // boolean or an integer (`return $value + 0`) when it parses the file.
 //
 // State is absent in the same way on a resource added without one, and reads
-// as "" here for Proxmox's "started". PVE 9's auto-rebalance is not modelled at
-// all, so no reader of this type can see it or send it back.
+// as "" here for Proxmox's "started". AutoRebalance (pve-ha-manager 5.2.2, PVE
+// 9.2) is a pointer for the same reason as the three above: its default is 1.
 //
 // Digest is the whole resources.cfg's, on every item (Resources.pm's
 // $api_copy_config), which an update sends back. Errors is the listing's
 // {group: "group 'x' does not exist"} for a group that is gone.
 type HAResource struct {
-	SID         string       `json:"sid"`   // "vm:101" or "ct:200"
-	Type        string       `json:"type"`  // "vm" or "ct"
-	State       string       `json:"state"` // "started", "stopped", "enabled", etc.; "" when unset
-	Group       string       `json:"group"` // HA group name (may be empty)
-	Status      string       `json:"status"`
-	MaxRelocate *int         `json:"max_relocate,omitempty"`
-	MaxRestart  *int         `json:"max_restart,omitempty"`
-	Comment     string       `json:"comment,omitempty"`
-	Failback    *int         `json:"failback,omitempty"`
-	Digest      string       `json:"digest,omitempty"`
-	Errors      HARuleErrors `json:"errors,omitempty"`
+	SID           string       `json:"sid"`   // "vm:101" or "ct:200"
+	Type          string       `json:"type"`  // "vm" or "ct"
+	State         string       `json:"state"` // "started", "stopped", "enabled", etc.; "" when unset
+	Group         string       `json:"group"` // HA group name (may be empty)
+	Status        string       `json:"status"`
+	MaxRelocate   *int         `json:"max_relocate,omitempty"`
+	MaxRestart    *int         `json:"max_restart,omitempty"`
+	Comment       string       `json:"comment,omitempty"`
+	Failback      *int         `json:"failback,omitempty"`
+	AutoRebalance *int         `json:"auto-rebalance,omitempty"`
+	Digest        string       `json:"digest,omitempty"`
+	Errors        HARuleErrors `json:"errors,omitempty"`
 }
 
 // Managed reports whether HA acts for the resource. An ignored one behaves as
@@ -3506,24 +3507,26 @@ type UpdateClusterOptionsParams struct {
 // key, so Proxmox applies its default") and 0 are different requests, and
 // Proxmox's default for all three is 1. See CreateHAResource.
 type CreateHAResourceParams struct {
-	SID         string `json:"sid"`
-	State       string `json:"state,omitempty"`
-	Group       string `json:"group,omitempty"`
-	MaxRestart  *int   `json:"max_restart,omitempty"`
-	MaxRelocate *int   `json:"max_relocate,omitempty"`
-	Comment     string `json:"comment,omitempty"`
-	Failback    *int   `json:"failback,omitempty"`
+	SID           string `json:"sid"`
+	State         string `json:"state,omitempty"`
+	Group         string `json:"group,omitempty"`
+	MaxRestart    *int   `json:"max_restart,omitempty"`
+	MaxRelocate   *int   `json:"max_relocate,omitempty"`
+	Comment       string `json:"comment,omitempty"`
+	Failback      *int   `json:"failback,omitempty"`
+	AutoRebalance *int   `json:"auto-rebalance,omitempty"`
 }
 
 // UpdateHAResourceParams holds parameters for PUT /cluster/ha/resources/{sid}.
 type UpdateHAResourceParams struct {
-	State       *string `json:"state,omitempty"`
-	Group       *string `json:"group,omitempty"`
-	MaxRestart  *int    `json:"max_restart,omitempty"`
-	MaxRelocate *int    `json:"max_relocate,omitempty"`
-	Comment     *string `json:"comment,omitempty"`
-	Failback    *int    `json:"failback,omitempty"`
-	Digest      string  `json:"digest,omitempty"`
+	State         *string `json:"state,omitempty"`
+	Group         *string `json:"group,omitempty"`
+	MaxRestart    *int    `json:"max_restart,omitempty"`
+	MaxRelocate   *int    `json:"max_relocate,omitempty"`
+	Comment       *string `json:"comment,omitempty"`
+	Failback      *int    `json:"failback,omitempty"`
+	AutoRebalance *int    `json:"auto-rebalance,omitempty"`
+	Digest        string  `json:"digest,omitempty"`
 }
 
 // CreateHAGroupParams holds parameters for POST /cluster/ha/groups.
