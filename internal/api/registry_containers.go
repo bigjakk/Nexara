@@ -129,6 +129,10 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 				Description: "Shutdown and reboot only: how long Proxmox waits for the container to shut " +
 					"down. Without it Proxmox's shutdown waits 60 seconds.",
 			},
+			"debug": optTristateBool("Start only: true prints LXC's debug log into the start task's log, " +
+				"false keeps it out even where the container's configuration turns it on. true needs " +
+				"manage:container as well, as that log may show the container's environment. An HA-managed " +
+				"container ignores it."),
 		}),
 		Handler: h.PerformAction,
 	})

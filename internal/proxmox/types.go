@@ -754,6 +754,10 @@ type VMPowerParams struct {
 	ToDisk bool
 	// StateStorage is the storage for that state; Proxmox picks one without it.
 	StateStorage string
+	// Debug is a container start's debug: true prints LXC's debug log into the
+	// start task's log, nil follows the container's config (pve-container's
+	// vm_start). A container's only: qemu-server's start has none.
+	Debug *bool
 }
 
 // form is the request's form, or nil when nothing is set, so a plain action
@@ -762,6 +766,9 @@ func (p VMPowerParams) form() url.Values {
 	form := url.Values{}
 	if p.OverruleShutdown {
 		form.Set("overrule-shutdown", "1")
+	}
+	if p.Debug != nil {
+		form.Set("debug", boolToPVE(*p.Debug))
 	}
 	if p.ForceStop {
 		form.Set("forceStop", "1")

@@ -48,12 +48,14 @@ func NewContainerHandler(queries *db.Queries, encryptionKey string, eventPub *ev
 var ContainerStatusActions = []string{"start", "stop", "shutdown", "reboot", "suspend", "resume"}
 
 // ctPowerOptionActions are pve-container's status routes' (LXC/Status.pm):
-// overrule-shutdown on stop (pve-container 5.0.10), forceStop on shutdown, and
-// timeout on shutdown and reboot. Its stop takes no timeout, unlike a VM's.
+// overrule-shutdown on stop (pve-container 5.0.10), forceStop on shutdown,
+// timeout on shutdown and reboot, and debug on start. Its stop takes no
+// timeout, unlike a VM's.
 var ctPowerOptionActions = powerOptionActions{
 	{"overrule_shutdown", []string{"stop"}},
 	{"force_stop", []string{"shutdown"}},
 	{"timeout", []string{"shutdown", "reboot"}},
+	{"debug", []string{"start"}},
 }
 
 // ctCloneParams reads the body shared by clone and clone-to-template.
@@ -148,6 +150,20 @@ func (h *ContainerHandler) PerformAction(c fiber.Ctx, p *apischema.Params) error
 	}
 	if err := refuseOverruleOnOlderNode(power, node); err != nil {
 		return err
+	}
+	// LXC's debug log goes into the start task's log, which every view:task
+	// holder reads, and may show the container's environment: a debug start
+	// takes what reading that environment takes, until a live run rules it out.
+	power.Debug = optBoolPtr(p.OptBool("debug"))
+	if power.Debug != nil && *power.Debug {
+		canEnv, err := mayReadContainerEnv(c, clusterID)
+		if err != nil {
+			return err
+		}
+		if !canEnv {
+			return fiber.NewError(fiber.StatusForbidden,
+				"debug requires manage:container on this cluster: LXC's debug log may show the container's environment")
+		}
 	}
 
 	upid, err := pxClient.CTPowerAction(c.Context(), node.Name, int(ct.Vmid), action, power)

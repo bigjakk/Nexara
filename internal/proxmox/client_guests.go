@@ -53,10 +53,13 @@ func (c *Client) ResumeVM(ctx context.Context, node string, vmid int) (string, e
 var vmPowerActions = []string{"start", "stop", "shutdown", "reboot", "reset", "suspend", "resume"}
 
 // VMPowerAction posts one of a VM's status routes with its optional
-// parameters, each only when set (VMPowerParams).
+// parameters, each only when set (VMPowerParams). A VM's start has no debug.
 func (c *Client) VMPowerAction(ctx context.Context, node string, vmid int, action string, params VMPowerParams) (string, error) {
 	if !slices.Contains(vmPowerActions, action) {
 		return "", fmt.Errorf("%w: %q is not a VM power action", ErrInvalidInput, action)
+	}
+	if params.Debug != nil {
+		return "", fmt.Errorf("%w: a VM's start has no debug", ErrInvalidInput)
 	}
 	return c.vmStatusAction(ctx, node, vmid, action, params.form())
 }
