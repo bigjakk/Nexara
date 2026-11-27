@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -393,5 +394,54 @@ func TestEvaluate_PlansWithDefaultWeightsWhenTheStoredOnesAreOutOfRange(t *testi
 	}
 	if result.Weights != DefaultWeights() || math.IsInf(result.Imbalance, 0) || math.IsNaN(result.Imbalance) {
 		t.Errorf("weights %+v, imbalance %v; want the defaults and a finite imbalance", result.Weights, result.Imbalance)
+	}
+}
+
+// A guest whose HA resource has auto-rebalance 0 is one Proxmox's own
+// rebalancing never moves, so automatic mode leaves it in place and says so;
+// advisory mode still recommends it, the move being the operator's. Two such
+// guests on pve-01 and none on pve-02, in PVE's raw resource shape.
+func TestEvaluate_AutomaticModeLeavesAutoRebalanceOffGuests(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		mode   string
+		moves  bool
+		pinned []int
+	}{
+		{"automatic", false, []int{101, 102}},
+		{"advisory", true, nil},
+	} {
+		t.Run(tt.mode, func(t *testing.T) {
+			t.Parallel()
+			handlers := evaluateHandlers()
+			handlers[node1QemuPath] = func(w http.ResponseWriter, _ *http.Request) {
+				haData(w, []proxmox.VirtualMachine{
+					{VMID: 101, Name: "linux01", Status: "running", CPU: 0.25, CPUs: 2, Mem: 4 << 30, MaxMem: 4 << 30},
+					{VMID: 102, Name: "linux02", Status: "running", CPU: 0.25, CPUs: 2, Mem: 4 << 30, MaxMem: 4 << 30},
+				})
+			}
+			handlers["/api2/json/nodes/pve-01/qemu/102/config"] = handlers[node1VMCfgPath]
+			handlers["/api2/json/nodes/pve-01/qemu/102/migrate"] = runningWithLocalDisks()
+			handlers["/api2/json/cluster/options"] = func(w http.ResponseWriter, _ *http.Request) { haData(w, map[string]any{}) }
+			handlers[haResourcesPath] = func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[` +
+					`{"sid":"vm:101","type":"vm","state":"started","auto-rebalance":0,"digest":"0a1b"},` +
+					`{"sid":"vm:102","type":"vm","state":"started","auto-rebalance":0,"digest":"0a1b"}]}`))
+			}
+			e, q, _ := newEvaluateEngine(t, handlers)
+			q.cfg.Mode = tt.mode
+
+			result, err := e.Evaluate(context.Background(), uuid.New())
+			if err != nil {
+				t.Fatalf("Evaluate: %v", err)
+			}
+			if got := len(result.Recommendations) > 0; got != tt.moves {
+				t.Errorf("recommended %+v; want a move: %v", result.Recommendations, tt.moves)
+			}
+			if !slices.Equal(result.AutoRebalanceOffVMIDs, tt.pinned) {
+				t.Errorf("AutoRebalanceOffVMIDs = %v, want %v", result.AutoRebalanceOffVMIDs, tt.pinned)
+			}
+		})
 	}
 }

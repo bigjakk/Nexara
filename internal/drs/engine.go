@@ -115,6 +115,10 @@ type EvalResult struct {
 	// IdentityRefusedNodes are the nodes no guest moves onto from a node at
 	// proxmox.CapNodeGuestIdentity or later (see identityRule), in node order.
 	IdentityRefusedNodes []IdentityRefusedNode
+	// AutoRebalanceOffVMIDs are the guests automatic mode left in place because
+	// their HA resource opts out of automatic rebalancing (see
+	// pinAutoRebalanceOff), in VMID order.
+	AutoRebalanceOffVMIDs []int
 }
 
 // IdentityRefusedNode is a node whose pve-manager Version is older than a
@@ -455,6 +459,15 @@ func (e *Engine) Evaluate(ctx context.Context, clusterID uuid.UUID) (*EvalResult
 	}
 	rules := ParseDBRules(dbRules)
 	rules = append(rules, haRules...)
+
+	// Proxmox's opt-out of its automatic rebalancing holds for this automatic
+	// mode too. A recommendation (advisory mode) or a manual move is the
+	// operator's own, as Proxmox lets a resource so marked be migrated by hand.
+	if cfg.Mode == "automatic" {
+		if result.AutoRebalanceOffVMIDs, err = e.pinAutoRebalanceOff(ctx, client, clusterID, nodeWorkloads); err != nil {
+			return nil, err
+		}
+	}
 
 	e.pinBusyGuests(ctx, client, clusterID, nodeEntries, nodeWorkloads)
 	if err := e.pinBackedOffGuests(ctx, clusterID, nodeWorkloads, time.Now()); err != nil {
@@ -1039,6 +1052,38 @@ func (e *Engine) importHARulesLegacy(ctx context.Context, client *proxmox.Client
 	}
 
 	return rules, nil
+}
+
+// pinAutoRebalanceOff pins each guest whose HA resource has auto-rebalance 0
+// (pve-ha-manager 5.2.2), which Proxmox's own rebalancing never moves
+// (HA/Manager.pm get_active_stationary_movable_resource_bundles), and returns
+// their VMIDs. An unreadable listing stops the evaluation: it cannot say which
+// guests opted out.
+func (e *Engine) pinAutoRebalanceOff(ctx context.Context, client *proxmox.Client, clusterID uuid.UUID, nodeWorkloads map[string][]Workload) ([]int, error) {
+	resources, err := client.GetHAResources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list HA resources: %w", err)
+	}
+	off := make(map[int]bool)
+	for _, r := range resources {
+		if vmid, ok := parseSIDToVMID(r.SID); ok && r.AutoRebalance != nil && *r.AutoRebalance == 0 {
+			off[vmid] = true
+		}
+	}
+	var pinned []int
+	for node, workloads := range nodeWorkloads {
+		for i, w := range workloads {
+			if !off[w.VMID] || w.Pinned {
+				continue
+			}
+			e.logger.Info("DRS leaving a guest in place: its HA resource opts out of automatic rebalancing",
+				"cluster_id", clusterID, "vmid", w.VMID, "node", node)
+			workloads[i].Pinned = true
+			pinned = append(pinned, w.VMID)
+		}
+	}
+	slices.Sort(pinned)
+	return pinned, nil
 }
 
 // haFailbacks reads each HA resource's failback flag by VMID (absent = on, per
