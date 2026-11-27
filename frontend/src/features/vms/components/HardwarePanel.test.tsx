@@ -1855,6 +1855,23 @@ describe("HardwarePanel Proxmox defaults on save", () => {
       },
       fields: { cpu: "kvm64,flags=+pcid" },
     },
+    // localtime was a box: it could not go back to Proxmox's default.
+    {
+      name: "local time for RTC set to No on a Windows VM writes 0",
+      config: nicVM({ ostype: "win11" }),
+      edit: () => {
+        fill(control(document.body, "Use local time for RTC"), "0");
+      },
+      fields: { localtime: "0" },
+    },
+    {
+      name: "local time for RTC set back to Default is deleted",
+      config: nicVM({ localtime: 1 }),
+      edit: () => {
+        fill(control(document.body, "Use local time for RTC"), "");
+      },
+      fields: { delete: "localtime" },
+    },
   ])("$name", async ({ config, edit, fields }) => {
     const save = await renderPanel(config);
     await edit();
@@ -1907,6 +1924,25 @@ describe("HardwarePanel Proxmox defaults on save", () => {
     fill(within(form).getByDisplayValue("Select..."), "store01");
     await user.click(within(form).getByRole("button", { name: "Add" }));
     expect(screen.getByText("scsi2")).toBeInTheDocument();
+  });
+});
+
+// localtime showed Off for a Windows VM, whose default is on (Cfg2Cmd/Timer.pm),
+// and the options only root@pam may set ($check_vm_modify_config_perm) were not
+// shown at all.
+describe("HardwarePanel options as Proxmox shows them", () => {
+  it("shows a Windows VM without localtime at Proxmox's default", async () => {
+    await renderPanel(nicVM({ ostype: "win11" }));
+    expect(
+      control(document.body, "Use local time for RTC"),
+    ).toHaveDisplayValue("Default (Enabled for Windows)");
+  });
+
+  it("shows a CPU affinity read-only", async () => {
+    await renderPanel(nicVM({ affinity: "0-3" }));
+    const affinity = control(document.body, "CPU affinity");
+    expect(affinity).toHaveValue("0-3");
+    expect(affinity).toHaveAttribute("readonly");
   });
 });
 

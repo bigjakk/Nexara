@@ -177,7 +177,10 @@ import {
   buildSMBIOS,
   SMBIOS_TEXT_FIELDS,
   isStaleDigest,
+  parseKVString,
+  pveBoolean,
 } from "../lib/vm-config-parsers";
+import { isDefaultKeySegment, splitSegments } from "@/lib/property-string";
 import {
   changesAmong,
   pendingChanges,
@@ -387,6 +390,96 @@ function num(val: unknown): number {
 
 function bool01(val: unknown): boolean {
   return Number(val) === 1;
+}
+
+/**
+ * localtime as the tab picks it, as Proxmox's Options does: "" for its
+ * default, on for a Windows OS type (Cfg2Cmd/Timer.pm), else "1" or "0".
+ */
+function localtimeChoice(config: VMConfig): string {
+  const value = config["localtime"];
+  if (value == null) return "";
+  return pveBoolean(str(value)) ? "1" : "0";
+}
+
+/** A property string's default key: "snp" in "snp,no-debug=1" or "type=snp". */
+function defaultKeyOf(raw: string, key: string): string {
+  return (
+    splitSegments(raw).find((s) => isDefaultKeySegment(s, key))?.value ?? ""
+  );
+}
+
+/*
+ * The settings only root@pam may change ($check_vm_modify_config_perm,
+ * src/PVE/API2/Qemu.pm), rendered as Proxmox's Options and Hardware views
+ * render them (qemu/Options.js, qemu/Architecture.js, Utils.js).
+ */
+const SEV_TYPES: Record<string, string> = {
+  std: "AMD SEV",
+  es: "AMD SEV-ES",
+  snp: "AMD SEV-SNP",
+};
+
+function describeSev(raw: string): string {
+  const name = SEV_TYPES[defaultKeyOf(raw, "type")];
+  return name ? `${name} (${raw})` : raw;
+}
+
+function describeTdx(raw: string): string {
+  return defaultKeyOf(raw, "type") === "tdx" ? `Intel (${raw})` : raw;
+}
+
+function describeSpice(raw: string): string {
+  const kv = parseKVString(raw);
+  const parts: string[] = [];
+  if (pveBoolean(kv.get("foldersharing") ?? "")) {
+    parts.push(i18n.t("vms:hardwarePanel.spiceFolderSharing"));
+  }
+  const streaming = kv.get("videostreaming");
+  if (streaming === "all" || streaming === "filter") {
+    parts.push(
+      i18n.t("vms:hardwarePanel.spiceVideoStreaming", { mode: streaming }),
+    );
+  }
+  return parts.length > 0
+    ? parts.join(", ")
+    : i18n.t("vms:hardwarePanel.none");
+}
+
+function describeArch(raw: string): string {
+  if (raw === "" || raw === "x86_64") {
+    return i18n.t("vms:hardwarePanel.archX86");
+  }
+  if (raw === "aarch64") return i18n.t("vms:hardwarePanel.archArm");
+  return i18n.t("vms:hardwarePanel.archUnknown");
+}
+
+/** A setting only root@pam may change: shown, never an edit. */
+function RootOnlyField({
+  label,
+  value,
+  note = false,
+}: {
+  label: string;
+  value: string;
+  /** Say under it who may change it, where its group does not. */
+  note?: boolean;
+}) {
+  const { t } = useTranslation("vms");
+  return (
+    <Field
+      label={label}
+      note={
+        note && (
+          <p className="mt-1 text-[12.5px] text-muted-foreground">
+            {t("hardwarePanel.onlyRootCanChangeIt")}
+          </p>
+        )
+      }
+    >
+      <Input readOnly value={value} className={fieldInputClass} />
+    </Field>
+  );
 }
 
 /**
@@ -858,7 +951,7 @@ function HardwarePanelBody({
   >([]);
   const [ostype, setOstype] = useState(DEFAULT_OSTYPE);
   const [protection, setProtection] = useState(false);
-  const [localtime, setLocaltime] = useState(false);
+  const [localtime, setLocaltime] = useState("");
   const [startupOrder, setStartupOrder] = useState("");
   const [startupUp, setStartupUp] = useState("");
   const [startupDown, setStartupDown] = useState("");
@@ -1253,7 +1346,7 @@ function HardwarePanelBody({
     setHotplug(hotplugFeatures(str(config["hotplug"] ?? "")));
     setOstype(str(config["ostype"] ?? DEFAULT_OSTYPE));
     setProtection(bool01(config["protection"]));
-    setLocaltime(bool01(config["localtime"]));
+    setLocaltime(localtimeChoice(config));
     // Only devices the VM has: Proxmox refuses an order naming one it does
     // not (see bootToSend), and boots by the rest.
     // A legacy boot value (boot: cdn), or none, is read as Proxmox boots by
@@ -1579,9 +1672,6 @@ function HardwarePanelBody({
     const origProtection = bool01(original["protection"]);
     if (protection !== origProtection)
       fields["protection"] = protection ? "1" : "0";
-    const origLocaltime = bool01(original["localtime"]);
-    if (localtime !== origLocaltime)
-      fields["localtime"] = localtime ? "1" : "0";
     for (const f of optionalScalars) {
       if (f.value === f.was) continue;
       if (f.value) fields[f.key] = f.value;
@@ -1770,6 +1860,8 @@ function HardwarePanelBody({
       { key: "vcpus", value: vcpus, was: o("vcpus") },
       { key: "startdate", value: startdate, was: o("startdate") },
       { key: "keyboard", value: keyboard, was: o("keyboard") },
+      // Default deletes it, as Proxmox's Options does.
+      { key: "localtime", value: localtime, was: localtimeChoice(original) },
       {
         key: "vmstatestorage",
         value: vmstatestorage,
@@ -1823,6 +1915,7 @@ function HardwarePanelBody({
     vcpus,
     startdate,
     keyboard,
+    localtime,
     vmstatestorage,
     migrateDowntime,
     migrateSpeed,
@@ -1963,7 +2056,6 @@ function HardwarePanelBody({
       return true;
     if (ostype !== str(original["ostype"] ?? DEFAULT_OSTYPE)) return true;
     if (protection !== bool01(original["protection"])) return true;
-    if (localtime !== bool01(original["localtime"])) return true;
     if (optionalScalars.some((f) => f.value !== f.was)) return true;
     if (optionalBooleans.some((b) => b.value !== b.was)) return true;
     if (bootToSend !== null) return true;
@@ -2037,7 +2129,6 @@ function HardwarePanelBody({
     hotplug,
     ostype,
     protection,
-    localtime,
     optionalScalars,
     optionalBooleans,
     bootToSend,
@@ -2446,6 +2537,21 @@ function HardwarePanelBody({
                       className={fieldInputClass}
                     />
                   </Field>
+                  {/* Proxmox's Processors and vCPU Architecture rows show them when set. */}
+                  {original?.["affinity"] != null && (
+                    <RootOnlyField
+                      label={t("hardwarePanel.cpuAffinity")}
+                      value={str(original["affinity"])}
+                      note
+                    />
+                  )}
+                  {original?.["arch"] != null && (
+                    <RootOnlyField
+                      label={t("hardwarePanel.vcpuArchitecture")}
+                      value={describeArch(str(original["arch"]))}
+                      note
+                    />
+                  )}
                 </FieldGrid>
                 <Checks>
                   <Check
@@ -4107,6 +4213,21 @@ function HardwarePanelBody({
                       ))}
                     </select>
                   </Field>
+                  <Field label={t("hardwarePanel.localTimeForRTC")}>
+                    <select
+                      className={fieldSelectClass}
+                      value={localtime}
+                      onChange={(e) => {
+                        setLocaltime(e.target.value);
+                      }}
+                    >
+                      <option value="">
+                        {t("hardwarePanel.localTimeDefault")}
+                      </option>
+                      <option value="1">{t("hardwarePanel.yes")}</option>
+                      <option value="0">{t("hardwarePanel.no")}</option>
+                    </select>
+                  </Field>
                 </FieldGrid>
                 <Checks>
                   <Check
@@ -4156,14 +4277,6 @@ function HardwarePanelBody({
                     checked={tablet}
                     onCheckedChange={(v) => {
                       setTablet(v === true);
-                    }}
-                  />
-                  <Check
-                    id="hw-localtime"
-                    label={t("hardwarePanel.localTime")}
-                    checked={localtime}
-                    onCheckedChange={(v) => {
-                      setLocaltime(v === true);
                     }}
                   />
                 </Checks>
@@ -4537,6 +4650,43 @@ function HardwarePanelBody({
                         />
                       </Field>
                     ))}
+                  </FieldGrid>
+                </Group>
+
+                {/* Rows of Proxmox's Options that no API token may set. */}
+                <Group
+                  title={t("hardwarePanel.rootOnlySettings")}
+                  summary={t("hardwarePanel.onlyRootCanChangeThese")}
+                >
+                  <FieldGrid>
+                    <RootOnlyField
+                      label={t("hardwarePanel.spiceEnhancements")}
+                      value={describeSpice(
+                        str(original?.["spice_enhancements"] ?? ""),
+                      )}
+                    />
+                    <RootOnlyField
+                      label={t("hardwarePanel.amdSev")}
+                      value={
+                        original?.["amd-sev"] != null
+                          ? describeSev(str(original["amd-sev"]))
+                          : t("hardwarePanel.defaultDisabled")
+                      }
+                    />
+                    <RootOnlyField
+                      label={t("hardwarePanel.intelTdx")}
+                      value={
+                        original?.["intel-tdx"] != null
+                          ? describeTdx(str(original["intel-tdx"]))
+                          : t("hardwarePanel.defaultDisabled")
+                      }
+                    />
+                    {original?.["hookscript"] != null && (
+                      <RootOnlyField
+                        label={t("hardwarePanel.hookscript")}
+                        value={str(original["hookscript"])}
+                      />
+                    )}
                   </FieldGrid>
                 </Group>
               </GroupList>
