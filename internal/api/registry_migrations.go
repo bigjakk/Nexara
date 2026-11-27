@@ -297,7 +297,8 @@ func createMigrationParams() apischema.Properties {
 			Typetext:    "<object>",
 			Description: "Source bridge to target bridge, as a flat object of string values. Cross-cluster only.",
 		},
-		"online":        optFlag("Migrate without stopping the guest."),
+		"online": optFlag("Migrate without stopping the guest: a VM live, a container by Proxmox's restart " +
+			"migration, which shuts it down, moves it and starts it on the target (LXC has no live migration)."),
 		"delete_source": optFlag("Remove the guest from the source cluster once the copy completes. Cross-cluster only."),
 		"bwlimit_kib": {
 			Type:     apischema.Integer,
@@ -333,7 +334,8 @@ func createMigrationParams() apischema.Properties {
 			Typetext:  "<storage>",
 			Description: "Single destination storage for every disk. Either this or storage_map is " +
 				"required for the storage and both modes. In live mode, within a cluster, it is where a running " +
-				"VM's local disks go (with-local-disks); empty keeps each on a storage of the same name.",
+				"VM's local disks go (with-local-disks), and a container's volumes on local storage " +
+				"(target-storage); empty keeps each on a storage of the same name.",
 		},
 		"disk_format": imageFormatParam("Convert the disks on the way over. Empty lets the storage decide, " +
 			"which is the only valid choice for a container or for block storage."),

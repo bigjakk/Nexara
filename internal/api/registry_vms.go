@@ -333,6 +333,19 @@ var snapshotNameParam = apischema.Property{
 	Description: "Snapshot name.",
 }
 
+// migrateBWLimitParam is both migrate routes' bwlimit, sent whenever given.
+func migrateBWLimitParam() apischema.Property {
+	return apischema.Property{
+		Type:     apischema.Integer,
+		Optional: true,
+		Minimum:  apischema.Ptr(0.0),
+		Typetext: "<integer> (KiB/s)",
+		Description: "Override the migration's bandwidth limit, in place of the datacenter's or the storage's " +
+			"migrate limit. 0 asks for none, which Proxmox grants only to a token that may change those limits. " +
+			"An HA-managed guest's migration drops it.",
+	}
+}
+
 // guestFeatureParams are both guest kinds' feature check parameters.
 func guestFeatureParams() apischema.Properties {
 	snap := cloneSnapshotParam()
@@ -700,6 +713,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 				Description: "Storage on the target node for a running VM's local disks. Used only when the VM " +
 					"runs and has any; empty or omitted keeps each disk on a storage of the same name.",
 			},
+			"bwlimit": migrateBWLimitParam(),
 			"with_conntrack_state": optFlag("Migrate a running VM's conntrack entries, so its open connections " +
 				"survive. Needs Proxmox VE 9.0 or later on both nodes; 400 otherwise."),
 			"skip_config_check": optFlag("Skip Proxmox's check that the target node can parse the VM's config; " +

@@ -2258,7 +2258,7 @@ func (h *VMHandler) MigrateVM(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	params := proxmox.MigrateParams{Target: target, Online: p.Bool("online")}
+	params := proxmox.MigrateParams{Target: target, Online: p.Bool("online"), BWLimit: optIntPtr(p.OptInt("bwlimit"))}
 	// Proxmox refuses a parameter its node does not know, so each is sent only to
 	// a node whose version has it.
 	if skip, _ := p.OptBool("skip_config_check"); skip {

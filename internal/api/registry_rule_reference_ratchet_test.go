@@ -58,6 +58,7 @@ var ruleReferenceSites = []string{
 	"registry_ceph.go createCephPoolParams [name] = ceph-pool-name",
 	"registry_containers.go createCTParams [storage] = storage-id-or-empty",
 	"registry_containers.go registerContainerEndpoints [size] = disk-resize",
+	"registry_containers.go registerContainerEndpoints [target_storage] = storage-id-or-empty",
 	"registry_cve.go registerCVEEndpoints [node_id] = uuid-or-empty",
 	"registry_guest_snapshots.go guestSnapshotFilterClusterParam = uuid-or-empty",
 	"registry_ha.go haConfigIDParam = pve-configid-existing",

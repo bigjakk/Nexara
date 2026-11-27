@@ -236,16 +236,26 @@ func (h *ContainerHandler) MigrateContainer(c fiber.Ctx, p *apischema.Params) er
 		return err
 	}
 	target := p.String("target")
+	params := proxmox.MigrateParams{
+		Target:        target,
+		Online:        p.Bool("online"),
+		BWLimit:       optIntPtr(p.OptInt("bwlimit")),
+		TargetStorage: p.String("target_storage"),
+		Timeout:       optIntPtr(p.OptInt("timeout")),
+	}
 
 	ct, node, cluster, pxClient, err := h.resolveCT(c, clusterID, ctID)
 	if err != nil {
 		return err
 	}
+	if skip, _ := p.OptBool("skip_config_check"); skip {
+		if err := refuseOnOlderNode("skip_config_check", proxmox.CapNodeMigrateSkipConfigCheck, node); err != nil {
+			return err
+		}
+		params.SkipConfigCheck = true
+	}
 
-	upid, err := pxClient.MigrateCT(c.Context(), node.Name, int(ct.Vmid), proxmox.MigrateParams{
-		Target: target,
-		Online: p.Bool("online"),
-	})
+	upid, err := pxClient.MigrateCT(c.Context(), node.Name, int(ct.Vmid), params)
 	if err != nil {
 		return mapProxmoxError(err)
 	}

@@ -817,25 +817,34 @@ func (d DestroyParams) query() string {
 // MigrateParams holds parameters for a CT/VM migration operation.
 type MigrateParams struct {
 	Target string `json:"target"`
-	Online bool   `json:"online,omitempty"`
-	// BWLimit throttles the transfer in KiB/s (0 = the datacenter default).
-	BWLimit int `json:"bwlimit,omitempty"`
+	// Online is a VM's live migration and a container's restart migration
+	// (restart): LXC has no live migration.
+	Online bool `json:"online,omitempty"`
+	// BWLimit, when set, overrides the transfer's limit in KiB/s. 0 lifts the
+	// configured limits for a token that may change them, which apply
+	// otherwise (pve-storage get_bandwidth_limit).
+	BWLimit *int `json:"bwlimit,omitempty"`
 
-	// The rest exist only on a VM's migrate (qemu-server), so MigrateCT never
-	// sends them. Each is sent only when set.
+	// The rest are each sent only when set. WithLocalDisks and
+	// WithConntrackState exist only on a VM's migrate (qemu-server), Timeout
+	// only on a container's (pve-container): the other kind never sends them.
 	//
 	// WithLocalDisks lets a running VM's local disks move with it; without it
 	// Proxmox refuses to live-migrate one that has any.
 	WithLocalDisks bool `json:"with-local-disks,omitempty"`
-	// TargetStorage is where those disks go; empty keeps each on a storage of
-	// the same name on the target.
+	// TargetStorage is where the guest's volumes on local storage go (a VM's
+	// targetstorage, a container's target-storage); empty keeps each on a
+	// storage of the same name on the target.
 	TargetStorage string `json:"targetstorage,omitempty"`
 	// WithConntrackState moves the VM's conntrack entries along
 	// (CapNodeMigrateConntrack, on both nodes).
 	WithConntrackState bool `json:"with-conntrack-state,omitempty"`
-	// SkipConfigCheck skips the check that the target can parse the VM's
+	// SkipConfigCheck skips the check that the target can parse the guest's
 	// config (CapNodeMigrateSkipConfigCheck, on the source).
 	SkipConfigCheck bool `json:"skip-config-check,omitempty"`
+	// Timeout is how long a container's restart migration waits for it to shut
+	// down, in seconds; Proxmox waits 180 without it.
+	Timeout *int `json:"timeout,omitempty"`
 }
 
 // MigratePreconditions is the answer of GET /nodes/{node}/qemu|lxc/{vmid}/migrate

@@ -171,8 +171,30 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Permissions: clusterCheck("execute", "container"),
 		Parameters: ctParams(apischema.Properties{
 			"target": requiredNode("Node to migrate onto."),
-			"online": optFlag("Migrate without stopping the container. Proxmox restarts an LXC to move it " +
-				"unless the volumes are on shared storage."),
+			"online": optFlag("Restart migration: Proxmox shuts the container down, moves it and starts it on " +
+				"the target. A running container needs it; LXC has no live migration."),
+			"bwlimit": migrateBWLimitParam(),
+			"target_storage": {
+				Type:      apischema.String,
+				Optional:  true,
+				Pattern:   emptyOrStorageID,
+				MaxLength: apischema.Ptr(100),
+				Typetext:  "<storage>",
+				Description: "Storage on the target node for the container's volumes on local storage; empty or " +
+					"omitted keeps each on a storage of the same name. An HA-managed container's migration drops it.",
+			},
+			"timeout": {
+				Type:     apischema.Integer,
+				Optional: true,
+				Minimum:  apischema.Ptr(0.0),
+				Typetext: "<integer> (seconds)",
+				Description: "Restart migration: how long Proxmox waits for the running container to shut down. " +
+					"Without it Proxmox waits 180 seconds. An HA-managed container's migration drops it.",
+			},
+			"skip_config_check": optFlag("Skip Proxmox's check that the target node can parse the container's " +
+				"config; an outdated target may then drop settings it cannot parse. Needs Proxmox VE " +
+				proxmox.CapNodeMigrateSkipConfigCheck + " or later on the source node; 400 otherwise. The one " +
+				"option an HA-managed container's migration passes on."),
 		}),
 		Handler: h.MigrateContainer,
 	})

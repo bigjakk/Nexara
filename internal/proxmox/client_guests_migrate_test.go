@@ -8,21 +8,26 @@ import (
 	"testing"
 )
 
-// A VM's migrate sends each of its own options only when set, and a container's
-// never: pve-container's migrate has none of them, so one would be a 400.
+// A migrate sends each option only when set, and only those its kind's migrate
+// takes: a VM's with-local-disks and with-conntrack-state, a container's timeout,
+// either's own spelling of the target storage. bwlimit 0 is sent: it lifts the
+// limits. One the other kind lacks would be a 400 (LXC.pm $migrate_json_properties).
 func TestMigrate_SendsTheVMOptionsOnlyWhenSet(t *testing.T) {
 	t.Parallel()
+	noLimit, minute := 0, 60
 	all := MigrateParams{Target: "pve-02", Online: true, WithLocalDisks: true, TargetStorage: "store02",
-		WithConntrackState: true, SkipConfigCheck: true}
+		WithConntrackState: true, SkipConfigCheck: true, BWLimit: &noLimit, Timeout: &minute}
 	for _, tt := range []struct {
 		name, kind string
 		params     MigrateParams
 		want       string
 	}{
 		{"VM, none set", "qemu", MigrateParams{Target: "pve-02"}, "target=pve-02"},
-		{"VM, all set", "qemu", all,
-			"online=1&skip-config-check=1&target=pve-02&targetstorage=store02&with-conntrack-state=1&with-local-disks=1"},
-		{"container, all set", "lxc", all, "restart=1&target=pve-02"},
+		{"VM, all set", "qemu", all, "bwlimit=0&online=1&skip-config-check=1&target=pve-02&targetstorage=store02" +
+			"&with-conntrack-state=1&with-local-disks=1"},
+		{"container, none set", "lxc", MigrateParams{Target: "pve-02"}, "target=pve-02"},
+		{"container, all set", "lxc", all,
+			"bwlimit=0&restart=1&skip-config-check=1&target=pve-02&target-storage=store02&timeout=60"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

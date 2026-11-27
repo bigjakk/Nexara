@@ -524,7 +524,8 @@ func (o *Orchestrator) executeIntraCluster(ctx context.Context, client *proxmox.
 	// 0 means "no limit set" — leave it off the request so PVE applies the
 	// datacenter/storage default, same as the cross-cluster path.
 	if job.BwlimitKib > 0 {
-		params.BWLimit = int(job.BwlimitKib)
+		kib := int(job.BwlimitKib)
+		params.BWLimit = &kib
 	}
 
 	switch job.VmType {
@@ -532,6 +533,11 @@ func (o *Orchestrator) executeIntraCluster(ctx context.Context, client *proxmox.
 		o.localDiskParams(ctx, client, job, &params)
 		return client.MigrateVM(ctx, job.SourceNode, int(job.Vmid), params)
 	case VMTypeLXC:
+		// A live-mode job's volumes go to its target storage with the move, as
+		// a VM's local disks do; a both-mode job moves them afterwards.
+		if job.MigrationMode == ModeLive {
+			params.TargetStorage = job.TargetStorage
+		}
 		return client.MigrateCT(ctx, job.SourceNode, int(job.Vmid), params)
 	default:
 		return "", fmt.Errorf("unsupported VM type: %s", job.VmType)

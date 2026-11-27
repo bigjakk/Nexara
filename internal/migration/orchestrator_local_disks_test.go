@@ -16,9 +16,10 @@ import (
 )
 
 // A job for a running VM with local disks sends what Proxmox's Migrate window
-// does: with-local-disks, and a live-mode job's target storage. A both-mode job
-// moves its disks afterwards; a stopped VM, or preconditions that cannot be
-// read, keep the request as it was.
+// does: with-local-disks, and a live-mode job's target storage, which a
+// container's live-mode job sends as target-storage. A both-mode job moves its
+// disks afterwards; a stopped VM, or preconditions that cannot be read, keep the
+// request as it was.
 func TestExecuteIntraCluster_MovesARunningVMsLocalDisks(t *testing.T) {
 	t.Parallel()
 	const (
@@ -26,21 +27,25 @@ func TestExecuteIntraCluster_MovesARunningVMsLocalDisks(t *testing.T) {
 		running = `{"data":{"running":1,` + disk + `}}`
 	)
 	for _, tt := range []struct {
-		name, mode, pre string
-		preStatus       int
-		want            string
+		name, vmType, mode, pre string
+		preStatus               int
+		want                    string
 	}{
-		{"live", ModeLive, running, http.StatusOK, "online=1&target=pve-02&targetstorage=store02&with-local-disks=1"},
-		{"both", ModeBoth, running, http.StatusOK, "online=1&target=pve-02&with-local-disks=1"},
-		{"stopped", ModeLive, `{"data":{"running":0,` + disk + `}}`, http.StatusOK, "online=1&target=pve-02"},
-		{"preconditions not read", ModeLive, `{"data":null}`, http.StatusInternalServerError, "online=1&target=pve-02"},
+		{"live", VMTypeQEMU, ModeLive, running, http.StatusOK,
+			"online=1&target=pve-02&targetstorage=store02&with-local-disks=1"},
+		{"both", VMTypeQEMU, ModeBoth, running, http.StatusOK, "online=1&target=pve-02&with-local-disks=1"},
+		{"stopped", VMTypeQEMU, ModeLive, `{"data":{"running":0,` + disk + `}}`, http.StatusOK, "online=1&target=pve-02"},
+		{"preconditions not read", VMTypeQEMU, ModeLive, `{"data":null}`, http.StatusInternalServerError,
+			"online=1&target=pve-02"},
+		{"container, live", VMTypeLXC, ModeLive, "", 0, "restart=1&target=pve-02&target-storage=store02"},
+		{"container, both", VMTypeLXC, ModeBoth, "", 0, "restart=1&target=pve-02"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			var mu sync.Mutex
 			var form string
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/api2/json/nodes/pve-01/qemu/101/migrate" {
+				if r.URL.Path != "/api2/json/nodes/pve-01/"+tt.vmType+"/101/migrate" {
 					http.NotFound(w, r)
 					return
 				}
@@ -62,7 +67,7 @@ func TestExecuteIntraCluster_MovesARunningVMsLocalDisks(t *testing.T) {
 			}
 			o := NewOrchestrator(nil, "", slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 			job := db.MigrationJob{ID: uuid.New(), SourceNode: "pve-01", TargetNode: "pve-02", Vmid: 101,
-				VmType: VMTypeQEMU, Online: true, MigrationMode: tt.mode, TargetStorage: "store02"}
+				VmType: tt.vmType, Online: true, MigrationMode: tt.mode, TargetStorage: "store02"}
 
 			if _, err := o.executeIntraCluster(context.Background(), client, job); err != nil {
 				t.Fatalf("executeIntraCluster: %v", err)

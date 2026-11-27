@@ -23,47 +23,63 @@ const (
 		`[{"volid":"store01:vm-101-disk-0","cdrom":0,"is_unused":0,"is_attached":1}]}}`
 )
 
-// The VM migrate route moves a running VM's local disks as Proxmox's Migrate
-// window does, and sends an option of a later Proxmox only to nodes that have it.
-func TestMigrateVMRoute_LocalDisksAndVersionedOptions(t *testing.T) {
+// The guest migrate routes send Proxmox's options: a running VM's local disks move
+// as Proxmox's Migrate window does, bwlimit goes whenever given (0 too), a
+// container's restart migration takes its storage, timeout and config check, and
+// an option of a later Proxmox goes only to nodes that have it.
+func TestMigrateRoutes_LocalDisksAndVersionedOptions(t *testing.T) {
 	t.Parallel()
 	const (
 		old = "pve-manager/9.2.32/0123abcd"
 		now = "pve-manager/9.3.1/0123abcd"
 	)
 	for _, tt := range []struct {
-		name, body, source, target string
-		wantStatus                 int
-		want                       []string
+		name, kind, body, source, target string
+		wantStatus                       int
+		want                             []string
 	}{
-		{"local disks to a target storage", `{"target":"pve-02","online":true,"target_storage":"store02"}`, old, old,
-			http.StatusOK, []string{"online=1&target=pve-02&targetstorage=store02&with-local-disks=1"}},
-		{"skip_config_check, source on 9.2.32", `{"target":"pve-02","skip_config_check":true}`, old, now,
+		{"local disks to a target storage", "qemu", `{"target":"pve-02","online":true,"target_storage":"store02"}`,
+			old, old, http.StatusOK, []string{"online=1&target=pve-02&targetstorage=store02&with-local-disks=1"}},
+		{"skip_config_check, source on 9.2.32", "qemu", `{"target":"pve-02","skip_config_check":true}`, old, now,
 			http.StatusBadRequest, nil},
-		{"skip_config_check, source on 9.3.1", `{"target":"pve-02","skip_config_check":true}`, now, old,
+		{"skip_config_check, source on 9.3.1", "qemu", `{"target":"pve-02","skip_config_check":true}`, now, old,
 			http.StatusOK, []string{"skip-config-check=1&target=pve-02&with-local-disks=1"}},
-		{"with_conntrack_state, target on 8.4", `{"target":"pve-02","with_conntrack_state":true}`, now,
+		{"with_conntrack_state, target on 8.4", "qemu", `{"target":"pve-02","with_conntrack_state":true}`, now,
 			"pve-manager/8.4.14/0123abcd", http.StatusBadRequest, nil},
+		{"no bandwidth limit", "qemu", `{"target":"pve-02","bwlimit":0}`, old, old, http.StatusOK,
+			[]string{"bwlimit=0&target=pve-02&with-local-disks=1"}},
+		{"container restart migration", "lxc", `{"target":"pve-02","online":true,"target_storage":"store02",` +
+			`"bwlimit":10240,"timeout":60,"skip_config_check":true}`, now, old, http.StatusOK,
+			[]string{"bwlimit=10240&restart=1&skip-config-check=1&target=pve-02&target-storage=store02&timeout=60"}},
+		{"container skip_config_check, source on 9.2.32", "lxc", `{"target":"pve-02","skip_config_check":true}`,
+			old, now, http.StatusBadRequest, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			stub := &pve93Stub{answers: map[string]string{
-				"GET /nodes/pve-01/qemu/101/migrate":  runningWithLocalDisk,
-				"POST /nodes/pve-01/qemu/101/migrate": `{"data":"` + migrateUPID + `"}`,
+				"GET /nodes/pve-01/qemu/101/migrate":             runningWithLocalDisk,
+				"POST /nodes/pve-01/" + tt.kind + "/101/migrate": `{"data":"` + migrateUPID + `"}`,
 			}}
-			path := clusterScope + "/vms/:vm_id/migrate"
-			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("execute:vm"), fiber.MethodPost, path,
-				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
-					return handlers.NewVMHandler(q, backupRunEncKey, nil).MigrateVM
-				})
+			path, grant, lookup := clusterScope+"/vms/:vm_id/migrate", "execute:vm", "GetVM"
+			bind := func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+				return handlers.NewVMHandler(q, backupRunEncKey, nil).MigrateVM
+			}
+			if tt.kind == "lxc" {
+				path, grant, lookup = containerScope+"/:ct_id/migrate", "execute:container", "GetContainer"
+				bind = func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewContainerHandler(q, backupRunEncKey, nil).MigrateContainer
+				}
+			}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(grant), fiber.MethodPost, path, bind)
 			cluster, node := uuid.MustParse(testClusterID), uuid.New()
 			dbtx.lookups = map[string]any{
-				"GetVM":                   db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101},
+				lookup:                    db.Vm{ID: uuid.MustParse(testVMID), ClusterID: cluster, NodeID: node, Vmid: 101, Type: tt.kind},
 				"GetNode":                 db.Node{ID: node, ClusterID: cluster, Name: "pve-01", PveVersion: tt.source},
 				"GetCluster":              db.Cluster{ID: cluster},
 				"GetNodeByClusterAndName": db.Node{ClusterID: cluster, Name: "pve-02", PveVersion: tt.target},
 			}
-			status, body := sendAs(t, app, http.MethodPost, strings.Replace(backupRoute(path), ":vm_id", testVMID, 1), tt.body)
+			target := strings.NewReplacer(":vm_id", testVMID, ":ct_id", testVMID).Replace(backupRoute(path))
+			status, body := sendAs(t, app, http.MethodPost, target, tt.body)
 			if status != tt.wantStatus || !slices.Equal(stub.sent(), tt.want) {
 				t.Errorf("answered %d %s after sending %v; want %d after %v", status, body, stub.sent(), tt.wantStatus, tt.want)
 			}

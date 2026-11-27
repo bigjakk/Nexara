@@ -272,8 +272,17 @@ func (c *Client) MigrateCT(ctx context.Context, node string, vmid int, params Mi
 	if params.Online {
 		form.Set("restart", "1")
 	}
-	if params.BWLimit > 0 {
-		form.Set("bwlimit", strconv.Itoa(params.BWLimit))
+	if params.BWLimit != nil {
+		form.Set("bwlimit", strconv.Itoa(*params.BWLimit))
+	}
+	if params.TargetStorage != "" {
+		form.Set("target-storage", params.TargetStorage)
+	}
+	if params.Timeout != nil {
+		form.Set("timeout", strconv.Itoa(*params.Timeout))
+	}
+	if params.SkipConfigCheck {
+		form.Set("skip-config-check", "1")
 	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/migrate"
@@ -299,8 +308,8 @@ func (c *Client) MigrateVM(ctx context.Context, node string, vmid int, params Mi
 	if params.Online {
 		form.Set("online", "1")
 	}
-	if params.BWLimit > 0 {
-		form.Set("bwlimit", strconv.Itoa(params.BWLimit))
+	if params.BWLimit != nil {
+		form.Set("bwlimit", strconv.Itoa(*params.BWLimit))
 	}
 	if params.WithLocalDisks {
 		form.Set("with-local-disks", "1")
