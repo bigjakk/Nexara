@@ -715,11 +715,14 @@ func (h *HAHandler) DeleteGroup(c fiber.Ctx, p *apischema.Params) error {
 // delete_from_config can die "no such option '<k>'" (pve-common
 // SectionConfig.pm), which is why this set names "no such ha rule" in full
 // rather than "no such". That path is now reachable — UpdateHARule sends
-// `delete=disable` to re-enable a rule — but none of its four dies can fire
-// for `disable`, for four separate reasons: it is declared, it is optional,
-// it is not fixed, and UpdateHARule never sets and deletes it in one request.
-// See the comment on that translation in internal/proxmox/client_ha.go; a
-// second delete key has to clear all four again.
+// `delete=disable` to re-enable a rule, and `delete=affinity` to put a node
+// affinity rule back to positive — but none of its four dies can fire for
+// either, for four separate reasons: each is declared (affinity on a node
+// rule from pve-ha-manager 5.2.5, which the editor offers it from), each is
+// optional, neither is fixed, and UpdateHARule never sets and deletes a key
+// in one request. See the comment on that translation in
+// internal/proxmox/client_ha.go; a third delete key has to clear all four
+// again.
 var haRuleMissingPhrases = []string{"does not exist", "no such ha rule"}
 
 // mapHARuleError is the HA-rule half of mapMissingObjectError, in the same
@@ -788,6 +791,7 @@ func (h *HAHandler) CreateRule(c fiber.Ctx, p *apischema.Params) error {
 		Strict:    int(p.Int("strict")),
 		Affinity:  p.String("affinity"),
 		Comment:   p.String("comment"),
+		Disable:   int(p.Int("disable")),
 	}
 	if err := requireHARules(c, h.queries, clusterID); err != nil {
 		return err
@@ -818,6 +822,9 @@ func (h *HAHandler) CreateRule(c fiber.Ctx, p *apischema.Params) error {
 	}
 	if req.Affinity != "" {
 		detailMap["affinity"] = req.Affinity
+	}
+	if req.Disable != 0 {
+		detailMap["disable"] = req.Disable
 	}
 	// That a comment was given, never its text: a Viewer reads this row.
 	detailMap["comment_set"] = req.Comment != ""

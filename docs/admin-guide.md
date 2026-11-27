@@ -977,6 +977,8 @@ On Proxmox VE 9 and later, create rules from the **Groups / Rules** sub-tab of *
 
 While picking resources for a rule, the search also lists guests that are not yet HA-managed. When you select one, the form offers to add it to HA management with the settings below, ticked by default, and Nexara enrolls it as part of creating the rule — no need to leave the form and add the resource separately.
 
+A rule can be created with **Enable** off, so it is kept but does not affect placement. A node affinity rule's **Affinity** is **Prefer Nodes (positive)** or, once every node runs Proxmox VE 9.2.6, **Avoid Nodes (negative)**: switching it inverts the checked nodes, and an avoid rule's nodes take no priorities. The rules grid's **State** column marks a rule Proxmox's HA stack drops because it conflicts with another rule or cannot be met; its warning opens the errors. DRS and the rolling-update pre-flight do not apply such a rule either. An edit reads the rule again as it opens, and a save refused because the rules changed meanwhile says so and offers **Reload**.
+
 ### Node Maintenance
 
 To service a node without fighting HA (you need `manage:node`; on Proxmox VE 9.3 Nexara sets maintenance through Proxmox's API, while an older cluster needs its [SSH credentials](#prerequisites), and without them a disabled **Maintenance** button says so. The page asks only whether the cluster has them, which `manage:node` is enough for, so a built-in Operator sees it too):

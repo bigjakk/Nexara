@@ -349,6 +349,45 @@ describe("ClusterHATab — HA resource settings", () => {
     ).toBeInTheDocument();
   });
 
+  // Proxmox's State column: a rule with feasibility errors shows a warning,
+  // which opens them as "option: message" (ha/RuleErrorsModal.js).
+  it("shows a rule's feasibility errors from its State", async () => {
+    serve(RESOURCES);
+    const served = listMock.getMockImplementation();
+    listMock.mockImplementation((path: string) =>
+      path === `/api/v1/clusters/${CLUSTER}/ha/rules`
+        ? Promise.resolve([
+            {
+              rule: "rule01",
+              type: "node-affinity",
+              resources: "vm:101",
+              nodes: "pve-01",
+              errors: {
+                resources: [
+                  "resource 'vm:101' is already used in another node affinity rule",
+                ],
+              },
+            },
+          ])
+        : (served?.(path) as unknown),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ClusterHATab clusterId={CLUSTER} pveVersion={PVE9} />,
+      { client: createTestQueryClient({ keepCache: true }), router: false },
+    );
+    await user.click(screen.getByRole("button", { name: "Groups / Rules" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Errors of rule rule01" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("The HA rule has the following errors:");
+    expect(dialog).toHaveTextContent(
+      "resources: resource 'vm:101' is already used in another node affinity rule",
+    );
+  });
+
   it("offers HA rules on PVE 9, and no groups once they are migrated", async () => {
     const user = await openResources(PVE9, RESOURCES);
     await user.click(screen.getByRole("button", { name: "Groups / Rules" }));

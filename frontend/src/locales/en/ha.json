@@ -13,5 +13,22 @@
   },
   "haRuleFormActions": {
     "savingHARule": "Saving HA rule {{rule}}"
+  },
+  "haRuleForm": {
+    "affinity": "Affinity",
+    "preferNodes": "Prefer Nodes (positive)",
+    "avoidNodes": "Avoid Nodes (negative)",
+    "nodesToAvoid": "Nodes",
+    "enable": "Enable",
+    "enableHelp": "Off, the rule is kept but does not affect placement.",
+    "reload": "Reload",
+    "readFailed": "Couldn't read the HA rules.",
+    "gone": "The rule is no longer in the cluster's HA rules.",
+    "strictAvoidHelp": "On, the guests never run on the listed nodes; off, they avoid them where they can."
+  },
+  "haRuleErrorsDialog": {
+    "title": "HA rule errors",
+    "intro": "The HA rule has the following errors:",
+    "none": "The HA rule has no errors."
   }
 }

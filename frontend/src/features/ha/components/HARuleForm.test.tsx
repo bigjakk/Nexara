@@ -1,9 +1,31 @@
-import { describe, it, expect } from "vitest";
-import { screen } from "@testing-library/react";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
-import { HARuleForm } from "./HARuleForm";
+import { createAppQueryClient } from "@/test/app-query-client";
+import { apiClient } from "@/lib/api-client";
+import { EditHARuleForm, HARuleForm } from "./HARuleForm";
+import type { HARuleEntry } from "../api/ha-queries";
 import type { VMResponse, NodeResponse } from "@/types/api";
+
+// The real hooks over a mocked transport, so a save's body is what the form
+// hands to the API.
+vi.mock("@/lib/api-client", async () =>
+  (await import("@/test/mocks")).apiClientMock(),
+);
+const mockedList = vi.mocked(apiClient.list);
+const mockedPost = vi.mocked(apiClient.post);
+const mockedPut = vi.mocked(apiClient.put);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  // vm:100 is HA-managed already, so a save writes the rule alone.
+  mockedList.mockImplementation((path: string) =>
+    Promise.resolve(path.endsWith("/ha/resources") ? [{ sid: "vm:100" }] : []),
+  );
+  mockedPost.mockResolvedValue(undefined);
+  mockedPut.mockResolvedValue(undefined);
+});
 
 function makeVM(
   vmid: number,
@@ -178,7 +200,100 @@ describe("HARuleForm", () => {
 
     const nameInput = screen.getByDisplayValue("my-rule");
     expect(nameInput).toBeDisabled();
-    // Disable toggle should be visible in edit mode
-    expect(screen.getByLabelText(/Disabled/i)).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Enable" })).toBeChecked();
+  });
+});
+
+const RULES = "/api/v1/clusters/c1/ha/rules";
+
+describe("HARuleForm — what a save sends", () => {
+  const vms = [makeVM(100, "linux01"), makeVM(101, "linux02")];
+  const nodes = [makeNode("pve-01"), makeNode("pve-02")];
+
+  // Proxmox's Enable is on for a new rule, and off sends disable=1. Avoid
+  // Nodes (negative) inverts the checked nodes and sends them bare.
+  it.each([
+    {
+      what: "Enable off",
+      act: "enable",
+      want: { disable: 1, nodes: "pve-01" },
+    },
+    {
+      what: "Avoid Nodes",
+      act: "avoid",
+      want: { affinity: "negative", nodes: "pve-02" },
+    },
+  ])("creates with $what as $want", async ({ act, want }) => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <HARuleForm
+        mode="create"
+        clusterId="c1"
+        pveVersion="9.2.6"
+        allVMs={vms}
+        allNodes={nodes}
+        onSuccess={() => undefined}
+      />,
+    );
+    await user.type(screen.getByPlaceholderText("my-rule"), "rule01");
+    const guest = screen.getByText("linux01").closest("label");
+    if (!(guest instanceof HTMLElement)) throw new Error("no guest row");
+    await user.click(within(guest).getByRole("checkbox"));
+    const node = screen.getByText("pve-01").closest("tr");
+    if (!(node instanceof HTMLElement)) throw new Error("no node row");
+    await user.click(within(node).getByRole("checkbox"));
+    if (act === "enable") {
+      await user.click(screen.getByRole("switch", { name: "Enable" }));
+    } else {
+      await user.click(screen.getByRole("combobox", { name: "Affinity" }));
+      await user.click(
+        screen.getByRole("option", { name: "Avoid Nodes (negative)" }),
+      );
+    }
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedPost.mock.calls[0]).toEqual([
+      RULES,
+      expect.objectContaining({ rule: "rule01", resources: "vm:100", ...want }),
+    ]);
+  });
+
+  // The editor reads the rules again as it opens: on the app's own cache
+  // times the listed digest (a) is the stale one, and the save sends the
+  // fresh read's (b).
+  it("edits from a fresh read, and sends its digest", async () => {
+    const rule: HARuleEntry = {
+      rule: "rule01",
+      type: "resource-affinity",
+      resources: "vm:100,vm:101",
+      affinity: "negative",
+      digest: "a",
+    };
+    const client = createAppQueryClient();
+    client.setQueryData(["clusters", "c1", "ha", "rules"], [rule]);
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(path === RULES ? [{ ...rule, digest: "b" }] : []),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <EditHARuleForm
+        clusterId="c1"
+        pveVersion="9.2.6"
+        ruleId="rule01"
+        allVMs={vms}
+        allNodes={nodes}
+        onSuccess={() => undefined}
+      />,
+      { client },
+    );
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedPut.mock.calls[0]?.[1]).toMatchObject({ digest: "b" });
   });
 });

@@ -473,7 +473,7 @@ func TestHAFlagsCarryNoDefault(t *testing.T) {
 		fiber.MethodDelete + " " + haScope + "/resources/:sid": {"purge"},
 		fiber.MethodPost + " " + haScope + "/groups":           {"restricted", "nofailback"},
 		fiber.MethodPut + " " + haScope + "/groups/:group":     {"restricted", "nofailback"},
-		fiber.MethodPost + " " + haScope + "/rules":            {"strict"},
+		fiber.MethodPost + " " + haScope + "/rules":            {"strict", "disable"},
 		fiber.MethodPut + " " + haScope + "/rules/:rule":       {"strict", "disable"},
 	}
 	declared := declaredHAEndpoints(t)

@@ -64,7 +64,10 @@ func (c *Client) CreateHARule(ctx context.Context, ruleType string, params Creat
 	if params.Strict != 0 {
 		form.Set("strict", strconv.Itoa(params.Strict))
 	}
-	if params.Affinity != "" {
+	// A node affinity rule's positive is its default (pve-ha-manager 5.2.5,
+	// Rules/NodeAffinity.pm), left out as Proxmox's editor leaves it, so a
+	// Proxmox without negative rules never sees the key.
+	if params.Affinity != "" && !nodeAffinityDefault(ruleType, params.Affinity) {
 		form.Set("affinity", params.Affinity)
 	}
 	if params.Comment != "" {
@@ -85,6 +88,8 @@ func (c *Client) UpdateHARule(ctx context.Context, ruleID string, ruleType strin
 	path := "/cluster/ha/rules/" + url.PathEscape(ruleID)
 	form := url.Values{}
 	form.Set("type", ruleType)
+	// The keys to unset, as ONE delete list: see disable below.
+	var unset []string
 	if params.Resources != nil {
 		form.Set("resources", *params.Resources)
 	}
@@ -95,7 +100,14 @@ func (c *Client) UpdateHARule(ctx context.Context, ruleID string, ruleType strin
 		form.Set("strict", strconv.Itoa(*params.Strict))
 	}
 	if params.Affinity != nil {
-		form.Set("affinity", *params.Affinity)
+		// A node rule back to positive is unset, as Proxmox's editor does
+		// (NodeAffinityRuleEdit.js delete_if_default); resource affinity
+		// has no default and is required.
+		if nodeAffinityDefault(ruleType, *params.Affinity) {
+			unset = append(unset, "affinity")
+		} else {
+			form.Set("affinity", *params.Affinity)
+		}
 	}
 	if params.Comment != nil {
 		form.Set("comment", *params.Comment)
@@ -118,14 +130,16 @@ func (c *Client) UpdateHARule(ctx context.Context, ruleID string, ruleType strin
 		//
 		// `delete` is SectionConfig's generic unset list, comma-separated. It
 		// must not carry a key that is also being set — delete_from_config
-		// dies with "cannot set and delete property" — hence the else. A
-		// second unsettable key has to join this one list rather than Set()
-		// over it.
+		// dies with "cannot set and delete property" — hence the else. Every
+		// unsettable key joins this one list rather than Set() over it.
 		if *params.Disable == 0 {
-			form.Set("delete", "disable")
+			unset = append(unset, "disable")
 		} else {
 			form.Set("disable", strconv.Itoa(*params.Disable))
 		}
+	}
+	if len(unset) > 0 {
+		form.Set("delete", strings.Join(unset, ","))
 	}
 	if params.Digest != "" {
 		form.Set("digest", params.Digest)
@@ -135,6 +149,12 @@ func (c *Client) UpdateHARule(ctx context.Context, ruleID string, ruleType strin
 	}
 	return nil
 }
+
+// nodeAffinityDefault reports a node affinity rule's default affinity.
+func nodeAffinityDefault(ruleType, affinity string) bool {
+	return ruleType == "node-affinity" && affinity == "positive"
+}
+
 func (c *Client) SetHARuleDisabled(ctx context.Context, ruleID string, ruleType string, disabled bool) error {
 	disable := 0
 	if disabled {

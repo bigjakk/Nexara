@@ -550,3 +550,62 @@ func TestHAReads_KeepWhatProxmoxSends(t *testing.T) {
 		})
 	}
 }
+
+// The rule writes as Proxmox's editor makes them (NodeAffinityRuleEdit.js,
+// delete_if_default): a node rule's positive, its default, is left out of a
+// create and unset on an update, in ONE delete list with disable's;
+// resource affinity has no default and is always sent.
+func TestHARuleWrites_NodeAffinityDefaultIsUnset(t *testing.T) {
+	t.Parallel()
+	str := func(s string) *string { return &s }
+	zero := 0
+	for _, tt := range []struct {
+		name, ruleType string
+		update         *UpdateHARuleParams // nil: a create with affinity
+		affinity       string
+		want           url.Values
+	}{
+		{"create a positive node rule", "node-affinity", nil, "positive",
+			url.Values{"rule": {"rule01"}, "type": {"node-affinity"}, "resources": {"vm:100"}}},
+		{"create a negative node rule", "node-affinity", nil, "negative",
+			url.Values{"rule": {"rule01"}, "type": {"node-affinity"}, "resources": {"vm:100"}, "affinity": {"negative"}}},
+		{"node rule back to positive and enabled", "node-affinity",
+			&UpdateHARuleParams{Affinity: str("positive"), Disable: &zero}, "",
+			url.Values{"type": {"node-affinity"}, "delete": {"affinity,disable"}}},
+		{"resource rule to positive", "resource-affinity",
+			&UpdateHARuleParams{Affinity: str("positive")}, "",
+			url.Values{"type": {"resource-affinity"}, "affinity": {"positive"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var got url.Values
+			srv := newTestServer(t, map[string]http.HandlerFunc{
+				"/api2/json/cluster/ha/rules": func(w http.ResponseWriter, r *http.Request) {
+					_ = r.ParseForm()
+					got = r.PostForm
+					jsonResponse(w, nil)
+				},
+				"/api2/json/cluster/ha/rules/rule01": func(w http.ResponseWriter, r *http.Request) {
+					_ = r.ParseForm()
+					got = r.PostForm
+					jsonResponse(w, nil)
+				},
+			})
+			defer srv.Close()
+			c := newTestClient(t, srv.URL)
+			var err error
+			if tt.update == nil {
+				err = c.CreateHARule(context.Background(), tt.ruleType, CreateHARuleParams{
+					Rule: "rule01", Resources: "vm:100", Affinity: tt.affinity})
+			} else {
+				err = c.UpdateHARule(context.Background(), "rule01", tt.ruleType, *tt.update)
+			}
+			if err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("form = %v, want exactly %v", got, tt.want)
+			}
+		})
+	}
+}

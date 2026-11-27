@@ -243,7 +243,12 @@
     "autoRebalance": "Auto-rebalance",
     "purge": "Purge resource from referenced HA rules",
     "purgeHelp": "Also removes resource from HA rules and removes rule if there are no other resources in it.",
-    "purgeOlder": "Proxmox VE 9.0.13 and later also take it out of its HA rules and delete any rule left empty."
+    "purgeOlder": "Proxmox VE 9.0.13 and later also take it out of its HA rules and delete any rule left empty.",
+    "ruleState": "State",
+    "ruleErrorsOf": "Errors of rule {{rule}}",
+    "ruleHasErrors": "HA Rule has conflicts and/or errors.",
+    "ruleOK": "HA Rule is OK.",
+    "avoidNodes": "Avoid: {{nodes}}"
   },
   "clusterHATabActions": {
     "creatingHAGroupGrpName": "Creating HA group {{grpName}}",

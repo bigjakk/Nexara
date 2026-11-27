@@ -33,9 +33,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertTriangle, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
@@ -59,7 +67,11 @@ import {
   type HARuleEntry,
 } from "@/features/ha/api/ha-queries";
 import { HAResourceForm } from "@/features/ha/components/HAResourceForm";
-import { HARuleForm } from "@/features/ha/components/HARuleForm";
+import {
+  EditHARuleForm,
+  HARuleForm,
+} from "@/features/ha/components/HARuleForm";
+import { HARuleErrorsDialog } from "@/features/ha/components/HARuleErrorsDialog";
 import { HAMaintenanceCard } from "@/features/ha/components/HAMaintenanceCard";
 import { useClusterVMs, useClusterNodes } from "../api/cluster-queries";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
@@ -247,6 +259,8 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   // --- Rule dialog state ---
   const [ruleCreateOpen, setRuleCreateOpen] = useState(false);
   const [ruleEditing, setRuleEditing] = useState<HARuleEntry | null>(null);
+  // The rule whose feasibility errors are shown (Proxmox's RuleErrorsModal).
+  const [errorsRule, setErrorsRule] = useState<HARuleEntry | null>(null);
 
   // --- Delete confirmations: a row's delete button only sets these ---
   const [pendingResource, setPendingResource] = useState<HAResource | null>(
@@ -362,18 +376,26 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     });
   };
 
+  // The switch sends the digest of the list on screen; a stale one is
+  // refused (409), and the list is read again.
   const handleQuickRuleDisable = (rule: HARuleEntry, disabled: boolean) => {
     settle(
       updateRule.mutateAsync({
         rule: rule.rule,
         type: rule.type,
         disable: disabled ? 1 : 0,
+        ...(rule.digest !== undefined ? { digest: rule.digest } : {}),
       }),
       {
         action: disabled
           ? t("clusterHATabActions.disablingHARule", { rule: rule.rule })
           : t("clusterHATabActions.enablingHARule", { rule: rule.rule }),
-        onError: handleMutationError,
+        onError: (err) => {
+          handleMutationError(err);
+          if (err instanceof ApiClientError && err.status === 409) {
+            void rulesQuery.refetch();
+          }
+        },
       },
     );
   };
@@ -908,6 +930,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                     <TableHead>Strict</TableHead>
                     <TableHead>Comment</TableHead>
                     <TableHead>Enabled</TableHead>
+                    <TableHead>{t("clusterHATab.ruleState")}</TableHead>
                     {canManage("ha") && (
                       <TableHead className="w-24">
                         <span className="sr-only">Actions</span>
@@ -934,7 +957,11 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                       <TableCell className="text-xs font-mono">
                         {r.type === "resource-affinity"
                           ? (r.affinity ?? "—")
-                          : (r.nodes ?? "—")}
+                          : r.affinity === "negative"
+                            ? t("clusterHATab.avoidNodes", {
+                                nodes: r.nodes ?? "",
+                              })
+                            : (r.nodes ?? "—")}
                       </TableCell>
                       <TableCell>
                         {r.type === "node-affinity" ? (
@@ -966,6 +993,34 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                           <Badge variant="secondary">Disabled</Badge>
                         ) : (
                           <Badge variant="healthy">Enabled</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {/* Proxmox's State: a rule with feasibility errors
+                            is dropped by the HA stack; the icon opens why. */}
+                        {Object.keys(r.errors ?? {}).length > 0 ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 w-7 p-0 text-amber-600 dark:text-amber-400"
+                            aria-label={t("clusterHATab.ruleErrorsOf", {
+                              rule: r.rule,
+                            })}
+                            title={t("clusterHATab.ruleHasErrors")}
+                            onClick={() => {
+                              setErrorsRule(r);
+                            }}
+                          >
+                            <AlertTriangle className="h-4 w-4" />
+                          </Button>
+                        ) : (
+                          <span
+                            role="img"
+                            aria-label={t("clusterHATab.ruleOK")}
+                            title={t("clusterHATab.ruleOK")}
+                          >
+                            <Check className="h-4 w-4 text-muted-foreground" />
+                          </span>
                         )}
                       </TableCell>
                       {canManage("ha") && (
@@ -1022,11 +1077,10 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
               <DialogTitle>Edit HA rule</DialogTitle>
             </DialogHeader>
             {ruleEditing && (
-              <HARuleForm
-                mode="edit"
+              <EditHARuleForm
                 clusterId={clusterId}
                 pveVersion={pveVersion}
-                rule={ruleEditing}
+                ruleId={ruleEditing.rule}
                 allVMs={allVMs}
                 allNodes={allNodes}
                 onSuccess={() => {
@@ -1036,6 +1090,12 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
             )}
           </DialogContent>
         </Dialog>
+        <HARuleErrorsDialog
+          rule={errorsRule}
+          onClose={() => {
+            setErrorsRule(null);
+          }}
+        />
 
         {/* HA Groups section. On PVE 9+ Proxmox auto-migrates groups to rules
             so this list is normally empty. We still surface it for PVE 8 and

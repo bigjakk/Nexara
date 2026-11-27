@@ -108,6 +108,39 @@ export function parseRetryCount(
   return Number.isInteger(n) && n >= 0 && n <= ceiling ? n : undefined;
 }
 
+/** Parse "n1:100,n2:50" or "n1,n2" into a name→priority map. */
+export function parseNodePriorities(
+  s: string | undefined,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!s) return out;
+  for (const part of s.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const [name, prio] = trimmed.split(":");
+    if (!name) continue;
+    const num = prio ? Number.parseInt(prio, 10) : 0;
+    out.set(name, Number.isFinite(num) ? num : 0);
+  }
+  return out;
+}
+
+/**
+ * The checked nodes as Proxmox takes them, "n1:100,n2:50", a priority of 0
+ * left off; without priorities, bare names (a negative node affinity rule
+ * takes none: Proxmox refuses one with them).
+ */
+export function serializeNodePriorities(
+  selected: Map<string, number>,
+  withPriorities = true,
+): string {
+  return Array.from(selected.entries())
+    .map(([name, prio]) =>
+      withPriorities && prio > 0 ? `${name}:${String(prio)}` : name,
+    )
+    .join(",");
+}
+
 export interface HAGroup {
   group: string;
   nodes: string;
@@ -199,6 +232,8 @@ export interface UpdateHARuleRequest {
   affinity?: string;
   comment?: string;
   disable?: number;
+  /** The digest of the read the edit started from; a stale one is a 409. */
+  digest?: string;
 }
 
 export function useHAResources(clusterId: string) {
@@ -334,9 +369,18 @@ export interface CreateHARuleRequest {
   strict?: number;
   affinity?: string;
   comment?: string;
+  /** 1 creates the rule disabled. */
+  disable?: number;
 }
 
-export function useHARules(clusterId: string) {
+/**
+ * The cluster's HA rules. `fresh` reads them again on mount (staleTime 0),
+ * for an editor whose save sends the digest of the read it opened with.
+ */
+export function useHARules(
+  clusterId: string,
+  { fresh = false }: { fresh?: boolean } = {},
+) {
   return useQuery({
     queryKey: ["clusters", clusterId, "ha", "rules"],
     queryFn: () =>
@@ -344,6 +388,7 @@ export function useHARules(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/ha/rules`,
       ),
     enabled: clusterId.length > 0,
+    ...(fresh ? { staleTime: 0 } : {}),
   });
 }
 

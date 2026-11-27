@@ -395,3 +395,31 @@ func TestHACreateResourceKeepsAnExplicitZeroRetryCount(t *testing.T) {
 		})
 	}
 }
+
+// A rule created with Enable off reaches Proxmox as disable=1, through the
+// real declaration and handler; omitted, none is sent, which Proxmox creates
+// enabled. disable was not declared on the create.
+func TestHACreateRuleForwardsDisable(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ disable, want string }{
+		{`,"disable":1`, "1"},
+		{"", ""},
+	} {
+		pve, dbtx := &haCreatePVE{}, &haCreateDBTX{}
+		e := declaredEndpoint(t, fiber.MethodPost, haScope+"/rules")
+		e.Handler = handlers.NewHAHandler(db.New(dbtx), haCreateEncKey, nil).CreateRule
+		app := newHAStandInApp(t, e, pve, dbtx, map[string]bool{"manage:ha": true})
+		body := `{"rule":"rule01","type":"resource-affinity","resources":"vm:100,vm:101","affinity":"negative"` + tt.disable + `}`
+		req := jsonRequest(http.MethodPost, haRoute(haScope+"/rules"), body)
+		req.Header.Set("X-Test-User", "yes")
+		if status, env := send(t, app, req); status != fiber.StatusCreated {
+			t.Fatalf("%s: status = %d (%q), want 201", body, status, env.Message)
+		}
+		if len(pve.seen) != 1 {
+			t.Fatalf("%s: Proxmox received %+v, want one POST", body, pve.seen)
+		}
+		if got := pve.seen[0].form.Get("disable"); got != tt.want {
+			t.Errorf("%s: disable = %q, want %q", body, got, tt.want)
+		}
+	}
+}

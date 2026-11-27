@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -18,18 +19,25 @@ import {
   useCreateHAResource,
   useHAGroups,
   useHAResources,
+  useHARules,
   useUpdateHARule,
   haResourceHasFailback,
+  parseNodePriorities,
   parseRetryCount,
+  serializeNodePriorities,
   type HARuleEntry,
 } from "@/features/ha/api/ha-queries";
+import { NodePriorityGrid } from "./NodePriorityGrid";
 import { ApiClientError, sessionScope } from "@/lib/api-client";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { everyNodeAtLeast, PVE_NODE_FEATURES } from "@/lib/pve-version";
 import type { VMResponse } from "@/types/api";
 import type { NodeResponse } from "@/types/api";
 import { useTranslation } from "react-i18next";
 
 type RuleType = "node-affinity" | "resource-affinity";
+type Affinity = "positive" | "negative";
 
 /** Requested-state options offered when inline-adding a resource to HA management. */
 const HA_STATES = ["started", "stopped", "disabled", "ignored"] as const;
@@ -75,32 +83,13 @@ interface CreateProps extends CommonProps {
 
 interface EditProps extends CommonProps {
   mode: "edit";
+  /** The rule as read; its digest, when it has one, goes with the save. */
   rule: HARuleEntry;
+  /** Reads the rule again, offered when a save was refused as stale (409). */
+  onReload?: () => void;
 }
 
 type Props = CreateProps | EditProps;
-
-/** Parse "n1:100,n2:50" or "n1,n2" into a name→priority map. */
-function parseNodes(s: string | undefined): Map<string, number> {
-  const out = new Map<string, number>();
-  if (!s) return out;
-  for (const part of s.split(",")) {
-    const trimmed = part.trim();
-    if (!trimmed) continue;
-    const [name, prio] = trimmed.split(":");
-    if (!name) continue;
-    const num = prio ? Number.parseInt(prio, 10) : 0;
-    out.set(name, Number.isFinite(num) ? num : 0);
-  }
-  return out;
-}
-
-/** Serialize selected nodes back to "n1:100,n2:50" form. */
-function serializeNodes(selected: Map<string, number>): string {
-  return Array.from(selected.entries())
-    .map(([name, prio]) => (prio > 0 ? `${name}:${String(prio)}` : name))
-    .join(",");
-}
 
 /** Translate Proxmox HA rule errors into a friendlier message + hint. */
 function describeHARuleError(err: unknown): { title: string; hint?: string } {
@@ -139,6 +128,12 @@ export function HARuleForm(props: Props) {
   const initial = props.mode === "edit" ? props.rule : null;
   const initialType: RuleType =
     (initial?.type as RuleType | undefined) ?? "node-affinity";
+  // A node affinity rule's direction (pve-ha-manager 5.2.5), positive unless
+  // the rule says otherwise.
+  const initialNodeAffinity: Affinity =
+    initialType === "node-affinity" && initial?.affinity === "negative"
+      ? "negative"
+      : "positive";
 
   const [name, setName] = useState(initial?.rule ?? "");
   const [type, setType] = useState<RuleType>(initialType);
@@ -152,14 +147,19 @@ export function HARuleForm(props: Props) {
     );
   });
   const [nodePriorities, setNodePriorities] = useState<Map<string, number>>(
-    () => parseNodes(initial?.nodes),
+    () => parseNodePriorities(initial?.nodes),
   );
+  const [nodeAffinity, setNodeAffinity] =
+    useState<Affinity>(initialNodeAffinity);
   const [strict, setStrict] = useState<boolean>(initial?.strict === 1);
   const [affinity, setAffinity] = useState<"positive" | "negative">(
     (initial?.affinity as "positive" | "negative" | undefined) ?? "positive",
   );
   const [comment, setComment] = useState(initial?.comment ?? "");
-  const [disable, setDisable] = useState<boolean>(initial?.disable === 1);
+  // Proxmox's Enable, on by default for a new rule.
+  const [enabled, setEnabled] = useState<boolean>(initial?.disable !== 1);
+  // The save was refused for a stale digest: Reload is offered.
+  const [stale, setStale] = useState(false);
 
   // Inline HA-management of selected resources Proxmox doesn't track yet.
   // When enabled, those resources are created (with the settings below) before
@@ -176,50 +176,59 @@ export function HARuleForm(props: Props) {
   } | null>(null);
   const [vmFilter, setVmFilter] = useState("");
 
+  // Re-seeds the fields when a DIFFERENT rule is handed in. Keyed on the rule,
+  // not on props, which is a new object on every render of the parent: keyed
+  // on props it reset an unsaved edit whenever the HA tab's polls re-rendered.
   useEffect(() => {
-    if (props.mode === "edit") {
-      setName(props.rule.rule);
-      setType(props.rule.type as RuleType);
-      setSelectedSIDs(
-        new Set(
-          props.rule.resources
-            .split(",")
-            .map((s) => s.trim())
-            .filter(Boolean),
+    if (!initial) return;
+    setName(initial.rule);
+    setType(initial.type as RuleType);
+    setSelectedSIDs(
+      new Set(
+        initial.resources
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    );
+    setNodePriorities(parseNodePriorities(initial.nodes));
+    setNodeAffinity(initialNodeAffinity);
+    setStrict(initial.strict === 1);
+    setAffinity(
+      (initial.affinity as "positive" | "negative" | undefined) ?? "positive",
+    );
+    setComment(initial.comment ?? "");
+    setEnabled(initial.disable !== 1);
+  }, [initial, initialNodeAffinity]);
+
+  // Negative node affinity from pve-ha-manager 5.2.5: offered when no node is
+  // known to be older, or for a rule that already is one.
+  const nodeAffinityOffered =
+    everyNodeAtLeast(
+      props.allNodes.map((n) => n.pve_version),
+      PVE_NODE_FEATURES.HA_NODE_AFFINITY_NEGATIVE,
+    ) || initialNodeAffinity === "negative";
+
+  // As Proxmox's editor: a switch the user makes inverts the checked nodes.
+  const switchNodeAffinity = (next: Affinity) => {
+    if (next === nodeAffinity) return;
+    setNodeAffinity(next);
+    if (nodePriorities.size > 0 && props.allNodes.length > 0) {
+      setNodePriorities(
+        new Map(
+          props.allNodes
+            .filter((n) => !nodePriorities.has(n.name))
+            .map((n) => [n.name, 0]),
         ),
       );
-      setNodePriorities(parseNodes(props.rule.nodes));
-      setStrict(props.rule.strict === 1);
-      setAffinity(
-        (props.rule.affinity as "positive" | "negative" | undefined) ??
-          "positive",
-      );
-      setComment(props.rule.comment ?? "");
-      setDisable(props.rule.disable === 1);
     }
-  }, [props]);
+  };
 
   const toggleSID = (sid: string, checked: boolean) => {
     const next = new Set(selectedSIDs);
     if (checked) next.add(sid);
     else next.delete(sid);
     setSelectedSIDs(next);
-  };
-
-  const toggleNode = (nodeName: string, checked: boolean) => {
-    const next = new Map(nodePriorities);
-    if (checked) {
-      if (!next.has(nodeName)) next.set(nodeName, 0);
-    } else {
-      next.delete(nodeName);
-    }
-    setNodePriorities(next);
-  };
-
-  const setNodePriority = (nodeName: string, priority: number) => {
-    const next = new Map(nodePriorities);
-    next.set(nodeName, priority);
-    setNodePriorities(next);
   };
 
   // Validate the rule name against Proxmox's config-ID format up front (create
@@ -254,8 +263,13 @@ export function HARuleForm(props: Props) {
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    setStale(false);
     const resources = Array.from(selectedSIDs).join(",");
-    const nodesStr = serializeNodes(nodePriorities);
+    // A negative rule takes bare nodes: Proxmox refuses priorities on one.
+    const nodesStr = serializeNodePriorities(
+      nodePriorities,
+      nodeAffinity === "positive",
+    );
 
     // The session this was saved in. The writes below outlive the dialog, and
     // a sign-out with it: once that session has ended, no further write goes
@@ -299,11 +313,17 @@ export function HARuleForm(props: Props) {
             ? {
                 nodes: nodesStr,
                 strict: strict ? 1 : 0,
+                // Positive is the default, which a Proxmox before 9.2.6
+                // would refuse as a key it does not know.
+                ...(nodeAffinity === "negative"
+                  ? { affinity: "negative" }
+                  : {}),
               }
             : {
                 affinity,
               }),
           ...(comment ? { comment } : {}),
+          ...(enabled ? {} : { disable: 1 }),
         });
       } else {
         await updateMut.mutateAsync({
@@ -314,12 +334,19 @@ export function HARuleForm(props: Props) {
             ? {
                 nodes: nodesStr,
                 strict: strict ? 1 : 0,
+                // Sent only when changed; positive leaves as delete=affinity.
+                ...(nodeAffinity !== initialNodeAffinity
+                  ? { affinity: nodeAffinity }
+                  : {}),
               }
             : {
                 affinity,
               }),
           comment,
-          disable: disable ? 1 : 0,
+          disable: enabled ? 0 : 1,
+          ...(props.rule.digest !== undefined
+            ? { digest: props.rule.digest }
+            : {}),
         });
       }
     };
@@ -334,6 +361,7 @@ export function HARuleForm(props: Props) {
       },
       onError: (err) => {
         setSubmitError(describeHARuleError(err));
+        setStale(err instanceof ApiClientError && err.status === 409);
       },
     });
   };
@@ -341,8 +369,11 @@ export function HARuleForm(props: Props) {
   const isPending =
     createResourceMut.isPending || createMut.isPending || updateMut.isPending;
   const groups = groupsQuery.data ?? [];
+  // A save refused as stale stays shut until the rule is read again.
+  const reload = props.mode === "edit" ? props.onReload : undefined;
   const submitDisabled =
     isPending ||
+    (stale && reload !== undefined) ||
     !name ||
     nameError !== null ||
     selectedSIDs.size === 0 ||
@@ -578,68 +609,47 @@ export function HARuleForm(props: Props) {
 
       {type === "node-affinity" && (
         <>
-          <div className="space-y-2">
-            <Label>Nodes and priorities</Label>
-            <p className="text-xs text-muted-foreground">
-              Higher priority wins. Leave at 0 for equal weight.
-            </p>
-            <div className="max-h-48 overflow-y-auto rounded-md border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/40">
-                  <tr>
-                    <th className="px-2 py-1 text-left font-medium w-10"></th>
-                    <th className="px-2 py-1 text-left font-medium">Node</th>
-                    <th className="px-2 py-1 text-left font-medium w-24">
-                      Priority
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {props.allNodes.map((node) => {
-                    const checked = nodePriorities.has(node.name);
-                    const priority = nodePriorities.get(node.name) ?? 0;
-                    return (
-                      <tr key={node.id} className="border-t">
-                        <td className="px-2 py-1">
-                          <Checkbox
-                            checked={checked}
-                            onCheckedChange={(c) => {
-                              toggleNode(node.name, c === true);
-                            }}
-                          />
-                        </td>
-                        <td className="px-2 py-1">{node.name}</td>
-                        <td className="px-2 py-1">
-                          <Input
-                            type="number"
-                            min="0"
-                            value={String(priority)}
-                            disabled={!checked}
-                            className="h-7"
-                            onChange={(e) => {
-                              setNodePriority(
-                                node.name,
-                                Number.parseInt(e.target.value, 10) || 0,
-                              );
-                            }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {props.allNodes.length === 0 && (
-                    <tr>
-                      <td
-                        colSpan={3}
-                        className="px-2 py-2 text-muted-foreground"
-                      >
-                        No nodes found.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+          {nodeAffinityOffered && (
+            <div className="space-y-2">
+              <Label>{t("haRuleForm.affinity")}</Label>
+              <Select
+                value={nodeAffinity}
+                onValueChange={(v) => {
+                  switchNodeAffinity(v as Affinity);
+                }}
+              >
+                <SelectTrigger aria-label={t("haRuleForm.affinity")}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="positive">
+                    {t("haRuleForm.preferNodes")}
+                  </SelectItem>
+                  <SelectItem value="negative">
+                    {t("haRuleForm.avoidNodes")}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
+          )}
+
+          <div className="space-y-2">
+            <Label>
+              {nodeAffinity === "positive"
+                ? "Nodes and priorities"
+                : t("haRuleForm.nodesToAvoid")}
+            </Label>
+            {nodeAffinity === "positive" && (
+              <p className="text-xs text-muted-foreground">
+                Higher priority wins. Leave at 0 for equal weight.
+              </p>
+            )}
+            <NodePriorityGrid
+              nodes={props.allNodes}
+              value={nodePriorities}
+              onChange={setNodePriorities}
+              withPriorities={nodeAffinity === "positive"}
+            />
           </div>
 
           <div className="flex items-center justify-between rounded-md border p-3">
@@ -648,7 +658,9 @@ export function HARuleForm(props: Props) {
                 Strict
               </Label>
               <p className="text-xs text-muted-foreground">
-                VMs may run only on listed nodes (no failover beyond).
+                {nodeAffinity === "positive"
+                  ? "VMs may run only on listed nodes (no failover beyond)."
+                  : t("haRuleForm.strictAvoidHelp")}
               </p>
             </div>
             <Switch id="strict" checked={strict} onCheckedChange={setStrict} />
@@ -688,19 +700,17 @@ export function HARuleForm(props: Props) {
         />
       </div>
 
-      {props.mode === "edit" && (
-        <div className="flex items-center justify-between rounded-md border p-3">
-          <div>
-            <Label htmlFor="disable" className="cursor-pointer">
-              Disabled
-            </Label>
-            <p className="text-xs text-muted-foreground">
-              Rule exists but does not affect placement.
-            </p>
-          </div>
-          <Switch id="disable" checked={disable} onCheckedChange={setDisable} />
+      <div className="flex items-center justify-between rounded-md border p-3">
+        <div>
+          <Label htmlFor="enable" className="cursor-pointer">
+            {t("haRuleForm.enable")}
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            {t("haRuleForm.enableHelp")}
+          </p>
         </div>
-      )}
+        <Switch id="enable" checked={enabled} onCheckedChange={setEnabled} />
+      </div>
 
       {submitError && (
         <div className="flex items-start gap-2 rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive">
@@ -710,6 +720,17 @@ export function HARuleForm(props: Props) {
             {submitError.hint && (
               <div className="mt-1 text-xs opacity-90">{submitError.hint}</div>
             )}
+            {stale && reload !== undefined && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={reload}
+              >
+                {t("haRuleForm.reload")}
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -718,5 +739,44 @@ export function HARuleForm(props: Props) {
         {isPending ? "Saving..." : props.mode === "create" ? "Create" : "Save"}
       </Button>
     </form>
+  );
+}
+
+/**
+ * The HA tab's rule editor: the rules list read again as it opens (staleTime
+ * 0) and pinned (usePinnedRead), so its save sends that read's digest, never
+ * the cached list's. Reload, after a save refused as stale, reads it again and
+ * starts the form over.
+ */
+export function EditHARuleForm({
+  ruleId,
+  ...common
+}: CommonProps & { ruleId: string }) {
+  const { t } = useTranslation("ha");
+  const query = useHARules(common.clusterId, { fresh: true });
+  const { opened, generation, reload } = usePinnedRead(query);
+  if (opened === null) {
+    return query.isError && !query.isFetching ? (
+      <p className="text-sm text-destructive">{t("haRuleForm.readFailed")}</p>
+    ) : (
+      <Skeleton className="h-48" />
+    );
+  }
+  const rule = opened.find((r) => r.rule === ruleId);
+  if (rule === undefined) {
+    return (
+      <p className="text-sm text-muted-foreground">{t("haRuleForm.gone")}</p>
+    );
+  }
+  return (
+    <HARuleForm
+      key={generation}
+      mode="edit"
+      {...common}
+      rule={rule}
+      onReload={() => {
+        void reload();
+      }}
+    />
   );
 }

@@ -64,6 +64,7 @@ function makeNode(name: string): NodeResponse {
     cluster_id: "c1",
     name,
     status: "online",
+    pve_version: "",
   } as unknown as NodeResponse;
 }
 

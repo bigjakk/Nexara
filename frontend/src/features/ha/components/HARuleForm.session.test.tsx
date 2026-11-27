@@ -60,7 +60,13 @@ const VMS = [101, 102, 103].map(
 );
 
 const NODES = [
-  { id: "node-01", cluster_id: CLUSTER, name: "pve-01", status: "online" },
+  {
+    id: "node-01",
+    cluster_id: CLUSTER,
+    name: "pve-01",
+    status: "online",
+    pve_version: "",
+  },
 ] as unknown as NodeResponse[];
 
 let server: FakeServer;

@@ -373,6 +373,9 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 			"strict":   haFlag("Make a node-affinity rule a hard constraint rather than a preference."),
 			"affinity": haAffinityParam(),
 			"comment":  haComment("rule"),
+			// Only 1 is sent: Proxmox's create_rule drops a false disable.
+			"disable": haFlag("Create the rule disabled, so it is kept but applied to nothing. Omitted or 0 " +
+				"creates it enabled."),
 		}),
 		Handler: h.CreateRule,
 	})
@@ -518,12 +521,14 @@ func haResourcesParam() apischema.Property {
 	}
 }
 
-// haAffinityParam is the direction of a resource-affinity rule.
+// haAffinityParam is the direction of a rule.
 //
 // No enum, matching haRuleTypeParam: positive and negative are Proxmox's
 // vocabulary, and handlers/drs.go reads the value back with an if rather
 // than a closed switch.
 func haAffinityParam() apischema.Property {
 	return optString(32, "<positive|negative>",
-		"For a resource-affinity rule: positive keeps the guests together, negative keeps them apart.")
+		"For a resource-affinity rule: positive keeps the guests together, negative keeps them apart. "+
+			"For a node-affinity rule (Proxmox VE 9.2.6): positive prefers its nodes, its default, which "+
+			"is not sent on a create and is unset on an update; negative avoids them.")
 }
