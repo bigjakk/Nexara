@@ -517,6 +517,13 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 	ipam := put("/ipams/:ipam", "/ipams/ipam01", func(h *handlers.NetworkHandler) Handler { return h.UpdateSDNIPAM })
 	zoneCreate := route{fiber.MethodPost, "/zones", "/zones", func(h *handlers.NetworkHandler) Handler { return h.CreateSDNZone }}
 	zoneRead := route{fiber.MethodGet, "/zones/:zone", "/zones/zone01", func(h *handlers.NetworkHandler) Handler { return h.GetSDNZone }}
+	subnetCreate := route{fiber.MethodPost, "/vnets/:vnet/subnets", "/vnets/vnet01/subnets",
+		func(h *handlers.NetworkHandler) Handler { return h.CreateSDNSubnet }}
+	subnetRead := route{fiber.MethodGet, "/vnets/:vnet/subnets/:subnet", "/vnets/vnet01/subnets/zone01-192.0.2.0-24",
+		func(h *handlers.NetworkHandler) Handler { return h.GetSDNSubnet }}
+	// Subnets.pm sdn_subnets_config derives cidr, zone, network and mask from the id.
+	const subnetGet = `{"subnet":"zone01-192.0.2.0-24","vnet":"vnet01","type":"subnet","dnszoneprefix":"adm",` +
+		`"cidr":"192.0.2.0/24","zone":"zone01","network":"192.0.2.0","mask":"24"}`
 	ranges := []string{"start-address=192.0.2.10,end-address=192.0.2.20", "start-address=192.0.2.30,end-address=192.0.2.40"}
 	const evpnRead = `{"zone":"zone01","type":"evpn","exitnodes-primary":"pve-01","exitnodes-local-routing":1,` +
 		`"rt-import":"65000:9901","secondary-controllers":["ctl02","ctl03"],"vxlan-port":4790,"bridge-disable-mac-learning":1}`
@@ -563,6 +570,11 @@ func TestSDNUpdatesClearByName(t *testing.T) {
 		{"a VNet alias up to the API's 256", vnet, `{"alias":"` + strings.Repeat("a", 256) + `"}`, `{"alias":"lab"}`,
 			url.Values{"alias": {strings.Repeat("a", 256)}}, 200, ""},
 		{"an EVPN zone reads back", zoneRead, "", evpnRead, nil, 200, evpnRead},
+		{"a subnet's DNS zone prefix on create", subnetCreate, `{"subnet":"192.0.2.0/24","dnszoneprefix":"adm"}`, `[]`,
+			url.Values{"subnet": {"192.0.2.0/24"}, "type": {"subnet"}, "dnszoneprefix": {"adm"}}, 201, ""},
+		{"a subnet's DNS zone prefix on update", subnet, `{"dnszoneprefix":"adm"}`, `{}`,
+			url.Values{"dnszoneprefix": {"adm"}}, 200, ""},
+		{"a subnet reads back its CIDR", subnetRead, "", subnetGet, nil, 200, subnetGet},
 		{"a simple zone reads back", zoneRead, "", simpleRead, nil, 200, simpleRead},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

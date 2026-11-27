@@ -76,6 +76,7 @@ func TestSDNSubnetCreateSendsSubnetForAnEmptyType(t *testing.T) {
 		"snat":            {Type: apischema.Integer, Optional: true},
 		"dhcp-range":      {Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String}},
 		"dhcp-dns-server": {Type: apischema.String, Optional: true},
+		"dnszoneprefix":   {Type: apischema.String, Optional: true},
 	})
 	handler := NewNetworkHandler(db.New(pathParamDBTX{}), pathParamEncKey, nil)
 	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})

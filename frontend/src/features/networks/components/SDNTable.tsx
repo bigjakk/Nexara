@@ -50,6 +50,7 @@ import { CreateSDNControllerDialog } from "./CreateSDNControllerDialog";
 import { CreateSDNIPAMDialog } from "./CreateSDNIPAMDialog";
 import { CreateSDNDNSDialog } from "./CreateSDNDNSDialog";
 import { PendingNetworkDiff } from "./PendingNetworkChanges";
+import { subnetCIDR } from "../lib/sdn-edit";
 import type { SDNSubnet, SDNVNet } from "../types/network";
 
 interface SDNTableProps {
@@ -243,6 +244,9 @@ function VNetSubnetsRow({
                         <TableHead className="pl-0">Subnet</TableHead>
                         <TableHead>Gateway</TableHead>
                         <TableHead>SNAT</TableHead>
+                        <TableHead className="hidden md:table-cell">
+                          {t("sdnSubnetDialog.columns.dnsPrefix")}
+                        </TableHead>
                         <TableHead className="w-0 pr-0">
                           <span className="sr-only">Actions</span>
                         </TableHead>
@@ -252,7 +256,7 @@ function VNetSubnetsRow({
                       {subnets.map((s) => (
                         <TableRow key={s.subnet}>
                           <TableCell className="pl-0 font-mono text-[12.5px] font-medium">
-                            {s.subnet}
+                            {subnetCIDR(s)}
                             <ClusterHistoryButton
                               history={clusterHistories.sdnSubnet(
                                 clusterId,
@@ -266,6 +270,9 @@ function VNetSubnetsRow({
                             {s.gateway || "-"}
                           </TableCell>
                           <TableCell>{s.snat === 1 ? "Yes" : "No"}</TableCell>
+                          <TableCell className="hidden md:table-cell">
+                            {s.dnszoneprefix || "-"}
+                          </TableCell>
                           <TableCell className="py-1 pr-0 text-right">
                             <div className="flex justify-end gap-1">
                               <CreateSDNSubnetDialog

@@ -408,5 +408,11 @@
       "tag": "Tag",
       "vlanaware": "VLAN Aware"
     }
+  },
+  "sdnSubnetDialog": {
+    "dnsZonePrefix": "DNS Zone Prefix",
+    "columns": {
+      "dnsPrefix": "DNS Prefix"
+    }
   }
 }

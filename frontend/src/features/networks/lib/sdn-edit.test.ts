@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sdnUpdateBody } from "./sdn-edit";
+import { sdnUpdateBody, subnetCIDR } from "./sdn-edit";
 
 describe("sdnUpdateBody", () => {
   const ranges = [
@@ -65,5 +65,18 @@ describe("sdnUpdateBody", () => {
     ).toEqual({
       delete: ["isolate-ports"],
     });
+  });
+});
+
+// The subnet grid shows Proxmox's cidr; without one, the id read as
+// pve-network splits it, colons and all for IPv6.
+describe("subnetCIDR", () => {
+  it.each([
+    [{ subnet: "zone01-192.0.2.0-24", cidr: "192.0.2.0/24" }, "192.0.2.0/24"],
+    [{ subnet: "zone01-192.0.2.0-24" }, "192.0.2.0/24"],
+    [{ subnet: "zone01-2001:db8::-64" }, "2001:db8::/64"],
+    [{ subnet: "odd" }, "odd"],
+  ])("%j reads %s", (subnet, want) => {
+    expect(subnetCIDR(subnet)).toBe(want);
   });
 });

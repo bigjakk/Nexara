@@ -1752,9 +1752,9 @@ Rules are addressed by position, so every rule listing returns a `digest` on eac
 | POST | `/clusters/:id/sdn/vnets` | Create VNet |
 | PUT | `/clusters/:id/sdn/vnets/:vnet` | Update VNet. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/vnets/:vnet` | Delete VNet; Proxmox refuses while it has subnets |
-| GET | `/clusters/:id/sdn/vnets/:vnet/subnets` | List subnets |
+| GET | `/clusters/:id/sdn/vnets/:vnet/subnets` | List subnets, each with the `cidr`, `zone`, `network` and `mask` Proxmox derives from its id |
 | GET | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | One subnet as edited, with its `digest` |
-| POST | `/clusters/:id/sdn/vnets/:vnet/subnets` | Create subnet |
+| POST | `/clusters/:id/sdn/vnets/:vnet/subnets` | Create subnet. `dnszoneprefix`: the prefix of its hosts' DNS names under the zone's domain |
 | PUT | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Update subnet. `digest`: the read's; a stale one is 409 |
 | DELETE | `/clusters/:id/sdn/vnets/:vnet/subnets/:subnet` | Delete subnet |
 | PUT | `/clusters/:id/sdn/apply` | Apply SDN config |

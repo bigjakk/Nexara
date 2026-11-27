@@ -244,7 +244,7 @@ func sdnVNetSettings() apischema.Properties {
 	}
 }
 
-// sdnSubnetSettings are the four settings a subnet create and update share.
+// sdnSubnetSettings are the five settings a subnet create and update share.
 func sdnSubnetSettings() apischema.Properties {
 	return apischema.Properties{
 		"gateway": optString(64, "<ip>", "Gateway address inside the subnet."),
@@ -259,6 +259,8 @@ func sdnSubnetSettings() apischema.Properties {
 				"The list replaces every range the subnet has, and an empty list removes them all; a lone string is one range.",
 		},
 		"dhcp-dns-server": optString(64, "<ip>", "DNS server the built-in DHCP server advertises."),
+		"dnszoneprefix": optString(255, "<prefix>",
+			"Prefix of the zone's DNS domain for this subnet's hosts: adm gives <host>.adm.<dnszone>."),
 	}
 }
 

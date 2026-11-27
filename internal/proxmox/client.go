@@ -631,6 +631,9 @@ func sdnSubnetCreateToForm(p CreateSDNSubnetParams) url.Values {
 	if p.DHCPDNSServer != "" {
 		form.Set("dhcp-dns-server", p.DHCPDNSServer)
 	}
+	if p.DNSZonePrefix != "" {
+		form.Set("dnszoneprefix", p.DNSZonePrefix)
+	}
 	return form
 }
 
@@ -646,6 +649,9 @@ func sdnSubnetUpdateToForm(p UpdateSDNSubnetParams) url.Values {
 	sdnAddRanges(form, p.DHCPRange)
 	if p.DHCPDNSServer != "" {
 		form.Set("dhcp-dns-server", p.DHCPDNSServer)
+	}
+	if p.DNSZonePrefix != "" {
+		form.Set("dnszoneprefix", p.DNSZonePrefix)
 	}
 	sdnSetDigest(form, p.Digest)
 	sdnSetDelete(form, p.Delete)

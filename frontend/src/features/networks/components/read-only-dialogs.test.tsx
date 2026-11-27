@@ -19,6 +19,13 @@ afterEach(() => {
 const close = () => undefined;
 
 const VNET01 = { vnet: "vnet01", zone: "zone01", tag: 100, isolate: 1 };
+const SUBNET01 = {
+  subnet: "zone01-192.0.2.0-26",
+  gateway: "192.0.2.1",
+  "dhcp-range": [
+    { "start-address": "192.0.2.10", "end-address": "192.0.2.20" },
+  ],
+};
 // An EVPN zone, as its own read answers it: its editor fills from that read.
 const ZONE01 = {
   zone: "zone01",
@@ -63,13 +70,7 @@ it.each<{
       <CreateSDNSubnetDialog
         clusterId="c1"
         vnet="vnet01"
-        initialData={{
-          subnet: "zone01-192.0.2.0-26",
-          gateway: "192.0.2.1",
-          "dhcp-range": [
-            { "start-address": "192.0.2.10", "end-address": "192.0.2.20" },
-          ],
-        }}
+        initialData={SUBNET01}
         readOnly
       />
     ),
@@ -188,6 +189,8 @@ it.each<{
       ]),
       "/api/v1/clusters/c1/sdn/zones/zone01": ZONE01,
       "/api/v1/clusters/c1/sdn/vnets/vnet01": VNET01,
+      "/api/v1/clusters/c1/sdn/vnets/vnet01/subnets/zone01-192.0.2.0-26":
+        SUBNET01,
       "/api/v1/clusters/c1/networks/pve-01": listOf([
         { iface: "vmbr1", type: "OVSBridge", active: 1, autostart: 1 },
       ]),

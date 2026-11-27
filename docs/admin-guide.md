@@ -1221,7 +1221,7 @@ A cluster's **Configure** → **Networks** → **SDN** has **Zones** (simple, VL
 
 A zone's editor has Proxmox's fields for its type: a VLAN zone needs a bridge, a QinQ zone a bridge and a service VLAN, an EVPN zone a primary controller and a VRF-VXLAN tag; a simple zone can run **Automatic DHCP**. A new zone's **IPAM** starts as the built-in `pve`, which Proxmox requires; the cluster's token then needs SDN.Use on `/sdn/ipams/pve`, and without it Proxmox answers that it *could not find ipam plugin pve*. IPAM, DNS, controllers and nodes are picked from the cluster's own lists. **Edit** reads the zone afresh; if someone changes the SDN configuration before you save, the save is refused and **Reload** reads it again. A simple zone's dedicated VRF and static routes show here but are edited in Proxmox.
 
-A VNet's **Tag** follows its zone's type, as in Proxmox: none in a simple zone, required in a VLAN, VXLAN or EVPN zone, optional in QinQ; **VLAN Aware** is not offered in an EVPN zone. Saving a VNet whose zone no longer takes its tag or VLAN Aware removes them. Proxmox refuses to delete a VNet that still has subnets.
+A VNet's **Tag** follows its zone's type, as in Proxmox: none in a simple zone, required in a VLAN, VXLAN or EVPN zone, optional in QinQ; **VLAN Aware** is not offered in an EVPN zone. Saving a VNet whose zone no longer takes its tag or VLAN Aware removes them. Proxmox refuses to delete a VNet that still has subnets. A subnet is listed by its network (`192.0.2.0/24`), with its **DNS Prefix**, which puts its hosts under `<host>.<prefix>.<zone's DNS zone>`.
 
 ---
 

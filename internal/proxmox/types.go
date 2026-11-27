@@ -2532,6 +2532,13 @@ type SDNSubnet struct {
 	VNet          string          `json:"vnet,omitempty"`
 	DHCPRange     json.RawMessage `json:"dhcp-range,omitempty"`
 	DHCPDNSServer string          `json:"dhcp-dns-server,omitempty"`
+	DNSZonePrefix string          `json:"dnszoneprefix,omitempty"`
+	// CIDR, Zone, Network and Mask are what pve-network derives from the id
+	// (Subnets.pm sdn_subnets_config: split on "-"), the subnet as created.
+	CIDR    string     `json:"cidr,omitempty"`
+	Zone    string     `json:"zone,omitempty"`
+	Network string     `json:"network,omitempty"`
+	Mask    FlexString `json:"mask,omitempty"`
 	// Digest is subnets.cfg's (Subnets.pm api_get_subnet).
 	Digest string `json:"digest,omitempty"`
 }
@@ -2750,6 +2757,7 @@ type CreateSDNSubnetParams struct {
 	Type          string   `json:"type,omitempty"`
 	DHCPRange     []string `json:"dhcp-range,omitempty"`
 	DHCPDNSServer string   `json:"dhcp-dns-server,omitempty"`
+	DNSZonePrefix string   `json:"dnszoneprefix,omitempty"`
 }
 
 // UpdateSDNSubnetParams holds parameters for updating an SDN subnet.
@@ -2758,6 +2766,7 @@ type UpdateSDNSubnetParams struct {
 	SNAT          int      `json:"snat,omitempty"`
 	DHCPRange     []string `json:"dhcp-range,omitempty"`
 	DHCPDNSServer string   `json:"dhcp-dns-server,omitempty"`
+	DNSZonePrefix string   `json:"dnszoneprefix,omitempty"`
 	// Digest is the digest of the read the change was made from; a stale one
 	// is refused (pve-common assert_if_modified).
 	Digest string `json:"digest,omitempty"`

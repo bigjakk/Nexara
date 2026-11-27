@@ -186,6 +186,12 @@ export interface SDNSubnet {
   vnet?: string;
   "dhcp-range"?: SDNSubnetRange[];
   "dhcp-dns-server"?: string;
+  dnszoneprefix?: string;
+  /** The subnet as created, which Proxmox derives from its id. */
+  cidr?: string;
+  zone?: string;
+  network?: string;
+  mask?: string;
   /** subnets.cfg's digest. */
   digest?: string;
 }
@@ -314,6 +320,7 @@ export interface CreateSDNSubnetRequest {
   /** One "start-address=<ip>,end-address=<ip>" string per range. */
   "dhcp-range"?: string[];
   "dhcp-dns-server"?: string;
+  dnszoneprefix?: string;
 }
 
 export interface UpdateSDNSubnetRequest {
@@ -321,6 +328,7 @@ export interface UpdateSDNSubnetRequest {
   snat?: number;
   "dhcp-range"?: string[];
   "dhcp-dns-server"?: string;
+  dnszoneprefix?: string;
   delete?: string[];
   /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */
   digest?: string;

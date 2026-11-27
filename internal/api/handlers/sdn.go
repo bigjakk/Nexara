@@ -423,7 +423,7 @@ func (h *NetworkHandler) DeleteSDNVNet(c fiber.Ctx, p *apischema.Params) error {
 
 // --- SDN Subnets ---
 
-// sdnSubnetSettingsFromParams reads the four settings a subnet create and
+// sdnSubnetSettingsFromParams reads the five settings a subnet create and
 // update share.
 func sdnSubnetSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNSubnetParams {
 	return proxmox.UpdateSDNSubnetParams{
@@ -431,6 +431,7 @@ func sdnSubnetSettingsFromParams(p *apischema.Params) proxmox.UpdateSDNSubnetPar
 		SNAT:          int(p.Int("snat")),
 		DHCPRange:     p.Strings("dhcp-range"),
 		DHCPDNSServer: p.String("dhcp-dns-server"),
+		DNSZonePrefix: p.String("dnszoneprefix"),
 	}
 }
 
@@ -511,6 +512,7 @@ func (h *NetworkHandler) CreateSDNSubnet(c fiber.Ctx, p *apischema.Params) error
 		SNAT:          settings.SNAT,
 		DHCPRange:     settings.DHCPRange,
 		DHCPDNSServer: settings.DHCPDNSServer,
+		DNSZonePrefix: settings.DNSZonePrefix,
 	}
 
 	if req.Type == "" {

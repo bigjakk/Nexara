@@ -70,6 +70,14 @@ export const sdnOffers = (
 ): boolean =>
   held || !isPVEVersionKnown(pveVersion) || isPVEAtLeast(pveVersion, floor);
 
+/** A subnet as created: Proxmox's cidr, else derived from the id the way
+ *  pve-network does (Subnets.pm: split "<zone>-<network>-<mask>" on "-"). */
+export function subnetCIDR(s: { subnet: string; cidr?: string }): string {
+  if (s.cidr) return s.cidr;
+  const parts = s.subnet.split("-");
+  return parts.length === 3 ? `${parts[1] ?? ""}/${parts[2] ?? ""}` : s.subnet;
+}
+
 /** A DHCP range as the update takes it. */
 export const serializeRange = (start: string, end: string): string =>
   `start-address=${start},end-address=${end}`;

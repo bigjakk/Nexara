@@ -56,6 +56,8 @@ describe("SDNTable — what a role is offered", () => {
     { view: "DNS", create: "Create DNS", kind: "DNS", name: "dns01" },
   ];
   const SUBNET = "zone01-192.0.2.0-26";
+  // The grid shows the subnet as created, not its id.
+  const SUBNET_CIDR = "192.0.2.0/26";
 
   it.each([
     { permissions: [], manage: false, remove: false },
@@ -69,6 +71,7 @@ describe("SDNTable — what a role is offered", () => {
         [`${SDN}/zones`]: listOf(ZONES),
         [`${SDN}/vnets`]: listOf(VNETS),
         [`${SDN}/vnets/vnet01/subnets`]: listOf(VNET01_SUBNETS),
+        [`${SDN}/vnets/vnet01/subnets/${SUBNET}`]: VNET01_SUBNETS[0],
         [`${SDN}/controllers`]: listOf([{ controller: "ctl01", type: "evpn" }]),
         [`${SDN}/ipams`]: listOf([{ ipam: "ipam01", type: "pve" }]),
         [`${SDN}/dns`]: listOf([{ dns: "dns01", type: "powerdns" }]),
@@ -93,7 +96,7 @@ describe("SDNTable — what a role is offered", () => {
       // A VNet's subnets show once it is expanded.
       await user.click(screen.getByRole("button", { name: "VNets" }));
       await user.click(await screen.findByText("vnet01"));
-      await screen.findByText(SUBNET);
+      await screen.findByText(SUBNET_CIDR);
       look("Add subnet", ...row("Subnet", SUBNET));
 
       expect(seen).toEqual(
