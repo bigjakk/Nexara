@@ -566,7 +566,12 @@ func TestBackupJobOptionsAreHeldToProxmoxBounds(t *testing.T) {
 			`"prune-backups":"keep-last=3","fleecing":"enabled=1,storage=local-lvm","performance":"max-workers=8",` +
 			`"bwlimit":0,"zstd":0,"repeat-missed":1,"pbs-change-detection-mode":"metadata","job_id":"nightly-db"}`, fiber.StatusNoContent},
 		{fiber.MethodPut, `{"delete":["prune-backups","bwlimit"]}`, fiber.StatusNoContent},
+		{fiber.MethodPut, `{"delete":["ionice","exclude-path"]}`, fiber.StatusNoContent},
 		{fiber.MethodPut, `{"delete":["vmid"]}`, fiber.StatusBadRequest},
+		// Proxmox's create_job and update_job take no type (additionalProperties 0).
+		{fiber.MethodPost, `{"type":"vzdump"}`, fiber.StatusBadRequest},
+		{fiber.MethodPost, `{"ionice":9}`, fiber.StatusBadRequest},
+		{fiber.MethodPost, `{"protected":true}`, fiber.StatusBadRequest},
 		{fiber.MethodPost, `{"job_id":"1nightly"}`, fiber.StatusBadRequest},
 		{fiber.MethodPost, `{"job_id":"` + strings.Repeat("j", 51) + `"}`, fiber.StatusBadRequest},
 		{fiber.MethodPost, `{"notes-template":""}`, fiber.StatusBadRequest},

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
 // POST /cluster/backup answers null, not the id it gave the job, so a create
@@ -25,16 +27,19 @@ import (
 func TestCreateBackupJobAuditsTheIDItSent(t *testing.T) {
 	t.Parallel()
 	generated := regexp.MustCompile(`^backup-[0-9a-f]{8}-[0-9a-f]{4}$`)
-	options := map[string]string{
-		"notification-mode": "none", "notes-template": `{{guestname}}\n{{vmid}}`, "prune-backups": "keep-last=3",
-		"fleecing": "enabled=1,storage=local-lvm", "performance": "max-workers=8", "bwlimit": "0", "zstd": "2",
-		"repeat-missed": "1", "pbs-change-detection-mode": "data",
+	options := map[string][]string{
+		"notification-mode": {"none"}, "notes-template": {`{{guestname}}\n{{vmid}}`}, "prune-backups": {"keep-last=3"},
+		"fleecing": {"enabled=1,storage=local-lvm"}, "performance": {"max-workers=8"}, "bwlimit": {"0"}, "zstd": {"2"},
+		"repeat-missed": {"1"}, "pbs-change-detection-mode": {"data"},
+		"exclude-path": {"/tmp/hz", "/var/log/hz"}, "ionice": {"5"}, "lockwait": {"30"}, "stopwait": {"0"}, "pigz": {"2"},
+		"stdexcludes": {"0"}, "protected": {"1"}, "remove": {"0"}, "stop": {"1"},
 	}
 	for _, tt := range []struct{ name, body, wantID string }{
 		{"the caller's id, with every option", `{"schedule":"sat 02:00","storage":"store01","all":1,"job_id":"nightly-db",` +
 			`"notification-mode":"none","notes-template":"{{guestname}}\\n{{vmid}}","prune-backups":"keep-last=3",` +
 			`"fleecing":"enabled=1,storage=local-lvm","performance":"max-workers=8","bwlimit":0,"zstd":2,"repeat-missed":1,` +
-			`"pbs-change-detection-mode":"data"}`, "nightly-db"},
+			`"pbs-change-detection-mode":"data","exclude-path":["/tmp/hz","/var/log/hz"],"ionice":5,"lockwait":30,` +
+			`"stopwait":0,"pigz":2,"stdexcludes":false,"protected":true,"remove":false,"stop":true}`, "nightly-db"},
 		{"an id made for it", `{"schedule":"sat 02:00","storage":"store01","all":1}`, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -65,7 +70,7 @@ func TestCreateBackupJobAuditsTheIDItSent(t *testing.T) {
 			}
 			if tt.wantID != "" {
 				for key, want := range options {
-					if got := created[0].Get(key); got != want {
+					if got := created[0][key]; !slices.Equal(got, want) {
 						t.Errorf("form %s = %q, want %q", key, got, want)
 					}
 				}
@@ -177,5 +182,47 @@ func TestBackupJobDeleteRowSaysWhatTheJobWas(t *testing.T) {
 		"selection": "pool pool01", "enabled": false}
 	if resp.StatusCode != http.StatusOK || len(rows) != 1 || !reflect.DeepEqual(rows[0].details, want) {
 		t.Errorf("status %d, rows %+v; want one row with details %v", resp.StatusCode, rows, want)
+	}
+}
+
+// HANDOFF.md §14 decision 1 is open, so a job write that can make vzdump delete
+// backups is held by the handler itself to handlers.BackupPrunePermission, today
+// the route's own manage:backup. The route's gate is lowered to view:backup here,
+// so the handler's check is the one answering.
+func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, method, path, body string
+		handler                  func(*handlers.BackupHandler, fiber.Ctx, *apischema.Params) error
+		prunes                   bool
+	}{
+		// The dialog's create: its runs prune by vzdump's remove=1 and the storage's retention.
+		{"a create naming neither remove nor a retention", fiber.MethodPost, clusterScope + "/backup-jobs",
+			`{"schedule":"sat 02:00","storage":"store01","all":1}`, (*handlers.BackupHandler).CreateBackupJob, true},
+		{"a create that prunes", fiber.MethodPost, clusterScope + "/backup-jobs", `{"remove":true}`,
+			(*handlers.BackupHandler).CreateBackupJob, true},
+		{"a change that clears the retention", fiber.MethodPut, clusterScope + "/backup-jobs/:job_id",
+			`{"delete":["prune-backups"]}`, (*handlers.BackupHandler).UpdateBackupJob, true},
+		{"a create that keeps every backup", fiber.MethodPost, clusterScope + "/backup-jobs",
+			`{"prune-backups":"keep-all=1"}`, (*handlers.BackupHandler).CreateBackupJob, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &backupRunPVE{}
+			dbtx, auth := newPVEStack(t, pve, grantsOf("view:backup"))
+			e := declaredEndpoint(t, tt.method, tt.path)
+			e.Permissions = clusterCheck("view", "backup")
+			backup := handlers.NewBackupHandler(db.New(dbtx), backupRunEncKey, nil)
+			e.Handler = func(c fiber.Ctx, p *apischema.Params) error { return tt.handler(backup, c, p) }
+			req := jsonRequest(tt.method, backupRoute(tt.path), tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			status, env := send(t, newRegistryApp(t, auth, e), req)
+			if tt.prunes && (status != fiber.StatusForbidden || !strings.Contains(env.Message, handlers.BackupPrunePermission)) {
+				t.Errorf("status %d (%q), want 403 naming %s", status, env.Message, handlers.BackupPrunePermission)
+			}
+			if !tt.prunes && (status != fiber.StatusOK || len(pve.createdForms()) != 1) {
+				t.Errorf("status %d (%q), want the create made", status, env.Message)
+			}
+		})
 	}
 }

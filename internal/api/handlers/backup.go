@@ -1552,7 +1552,6 @@ func (h *BackupHandler) ListBackupJobs(c fiber.Ctx, p *apischema.Params) error {
 
 type backupJobRequest struct {
 	Enabled  *int
-	Type     string
 	Schedule string
 	Storage  string
 	// Node and Comment are pointers because "" is a meaningful value for them
@@ -1583,9 +1582,91 @@ type backupJobRequest struct {
 	Zstd                   *int
 	RepeatMissed           *int
 	PBSChangeDetectionMode string
+	// The options no Proxmox editor offers, each nil when the caller sent none.
+	vzdumpOptions
+	Protected *bool
+	Remove    *bool
+	Stop      *bool
 	// Delete is the options an update clears, from the allow-list its route
 	// declares (proxmox.DeletableBackupJobKeys); the update handler reads it.
 	Delete []string
+}
+
+// vzdumpOptions are the values of vzdumpOptionParams (registry_backup.go),
+// which a job and a one-off backup share: each nil, or empty, when the caller
+// sent none, so only what was given reaches Proxmox.
+type vzdumpOptions struct {
+	ExcludePath                      []string
+	IONice, LockWait, StopWait, Pigz *int
+	StdExcludes                      *bool
+}
+
+func vzdumpOptionsFromParams(p *apischema.Params) vzdumpOptions {
+	o := vzdumpOptions{StdExcludes: optBoolPtr(p.OptBool("stdexcludes"))}
+	if p.Has("exclude-path") {
+		o.ExcludePath = p.Strings("exclude-path")
+	}
+	for key, dst := range map[string]**int{
+		"ionice": &o.IONice, "lockwait": &o.LockWait, "stopwait": &o.StopWait, "pigz": &o.Pigz,
+	} {
+		*dst = optIntPtr(p.OptInt(key))
+	}
+	return o
+}
+
+// BackupPrunePermission is what a request needs, on its cluster, when it can
+// make vzdump delete backups (backupPruneNeeds). It is manage:backup, the
+// routes' own, while the operator's decision 1 in HANDOFF.md §14 is open:
+// should configuring that deletion need delete:backup, as whatever makes PBS
+// delete backups does? Answering it is changing this line.
+const BackupPrunePermission = "manage:backup"
+
+// backupPruneNeeds reports whether a request can make vzdump delete backups,
+// the one place that decides it: remove set, which prunes the guest's older
+// backups once its backup is done; a prune-backups keeping fewer than all of
+// them (pruneKeepsAll); or, on a job, either named in cleared, which leaves
+// vzdump's own remove=1 and the storage's retention. remove set to false
+// prunes nothing, and neither does a retention keeping all, which vzdump reads
+// as remove=0 (PVE/VZDump.pm). defaults is whether vzdump's defaults fill what
+// the request leaves out, as for a backup run now or a job created: an omitted
+// remove is then vzdump's 1. On a job update an omitted one stays as it was.
+func backupPruneNeeds(remove *bool, retention string, cleared []string, defaults bool) bool {
+	if remove == nil && defaults {
+		remove = new(true)
+	}
+	if remove != nil && !*remove {
+		return false
+	}
+	if retention != "" {
+		return !pruneKeepsAll(retention)
+	}
+	return remove != nil || slices.Contains(cleared, "remove") || slices.Contains(cleared, "prune-backups")
+}
+
+// pruneKeepsAll is whether a prune-backups property string keeps every backup:
+// no keep count above 0, as pve-storage's validate_prune_backups reads it
+// (keep-all=1, or nothing but zeros). One it cannot read is not.
+func pruneKeepsAll(retention string) bool {
+	opts, ok := pvefield.ParsePropertyString(retention, "")
+	if !ok {
+		return false
+	}
+	for key, value := range opts {
+		if n, err := strconv.Atoi(value); key != "keep-all" && (err != nil || n > 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// requireBackupPrunePerm holds a request that can make vzdump delete backups
+// to BackupPrunePermission on the cluster; any other passes.
+func requireBackupPrunePerm(c fiber.Ctx, clusterID uuid.UUID, prunes bool) error {
+	if !prunes {
+		return nil
+	}
+	action, resource, _ := strings.Cut(BackupPrunePermission, ":")
+	return requireGuestActionPerm(c, action, resource, clusterID, "Pruning older backups")
 }
 
 // backupJobRequestFromParams reads the create/update body.
@@ -1600,7 +1681,6 @@ type backupJobRequest struct {
 // and `comment` clearing them, and for `bwlimit` lifting the node's limit.
 func backupJobRequestFromParams(p *apischema.Params) backupJobRequest {
 	req := backupJobRequest{
-		Type:                   p.String("type"),
 		Schedule:               p.String("schedule"),
 		Storage:                p.String("storage"),
 		VMID:                   p.String("vmid"),
@@ -1616,6 +1696,10 @@ func backupJobRequestFromParams(p *apischema.Params) backupJobRequest {
 		Fleecing:               p.String("fleecing"),
 		Performance:            p.String("performance"),
 		PBSChangeDetectionMode: p.String("pbs-change-detection-mode"),
+		vzdumpOptions:          vzdumpOptionsFromParams(p),
+		Protected:              optBoolPtr(p.OptBool("protected")),
+		Remove:                 optBoolPtr(p.OptBool("remove")),
+		Stop:                   optBoolPtr(p.OptBool("stop")),
 	}
 	for key, dst := range map[string]**int{
 		"enabled": &req.Enabled, "all": &req.All, "bwlimit": &req.BWLimit,
@@ -1692,7 +1776,6 @@ func (r backupJobRequest) clearedProperties() []string {
 func (r backupJobRequest) toParams() proxmox.BackupJobParams {
 	params := proxmox.BackupJobParams{
 		Enabled:                r.Enabled,
-		Type:                   r.Type,
 		Schedule:               r.Schedule,
 		Storage:                r.Storage,
 		Mode:                   r.Mode,
@@ -1708,6 +1791,15 @@ func (r backupJobRequest) toParams() proxmox.BackupJobParams {
 		Zstd:                   r.Zstd,
 		RepeatMissed:           r.RepeatMissed,
 		PBSChangeDetectionMode: r.PBSChangeDetectionMode,
+		ExcludePath:            r.ExcludePath,
+		IONice:                 r.IONice,
+		LockWait:               r.LockWait,
+		StopWait:               r.StopWait,
+		Pigz:                   r.Pigz,
+		StdExcludes:            r.StdExcludes,
+		Protected:              r.Protected,
+		Remove:                 r.Remove,
+		Stop:                   r.Stop,
 	}
 	if r.Node != nil {
 		params.Node = *r.Node
@@ -1800,6 +1892,9 @@ func (h *BackupHandler) CreateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 	}
 
 	req := backupJobRequestFromParams(p)
+	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.PruneBackups, nil, true)); err != nil {
+		return err
+	}
 
 	client, err := h.createPVEClient(c, clusterID)
 	if err != nil {
@@ -1846,6 +1941,9 @@ func (h *BackupHandler) UpdateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 	jobID := p.String("job_id")
 	req := backupJobRequestFromParams(p)
 	req.Delete = p.Strings("delete") // declared on the update alone
+	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.PruneBackups, req.Delete, false)); err != nil {
+		return err
+	}
 
 	client, err := h.createPVEClient(c, clusterID)
 	if err != nil {

@@ -3015,10 +3015,11 @@ func (p *PropertyObject) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// BackupJobParams holds parameters for creating or updating a backup job.
+// BackupJobParams holds parameters for creating or updating a backup job. It
+// has no type: create_job and update_job take none (PVE/API2/Backup.pm,
+// additionalProperties 0), and one sent is refused.
 type BackupJobParams struct {
 	Enabled          *int   `json:"enabled,omitempty"`
-	Type             string `json:"type,omitempty"`
 	Schedule         string `json:"schedule,omitempty"`
 	Storage          string `json:"storage,omitempty"`
 	Node             string `json:"node,omitempty"`
@@ -3042,6 +3043,19 @@ type BackupJobParams struct {
 	RepeatMissed           *int   `json:"repeat-missed,omitempty"`
 	PBSChangeDetectionMode string `json:"pbs-change-detection-mode,omitempty"`
 
+	// The options Proxmox's job editor does not offer (pve-guest-common
+	// VZDump/Common.pm), each sent when set. ExcludePath goes as the key
+	// repeated, one path each, which Proxmox reads as its array.
+	ExcludePath []string `json:"exclude-path,omitempty"`
+	IONice      *int     `json:"ionice,omitempty"`
+	LockWait    *int     `json:"lockwait,omitempty"`
+	StopWait    *int     `json:"stopwait,omitempty"`
+	Pigz        *int     `json:"pigz,omitempty"`
+	StdExcludes *bool    `json:"stdexcludes,omitempty"`
+	Protected   *bool    `json:"protected,omitempty"`
+	Remove      *bool    `json:"remove,omitempty"`
+	Stop        *bool    `json:"stop,omitempty"`
+
 	// ID names a new job (PVE's "id"). Only sent on create.
 	ID string `json:"id,omitempty"`
 	// Delete names job properties to unset (PVE's "delete" parameter). Only
@@ -3050,13 +3064,14 @@ type BackupJobParams struct {
 }
 
 // DeletableBackupJobKeys are the job options a caller may name in an update's
-// delete: the ones Nexara's dialog can empty. The guest selection is cleared by
-// the handler as it switches selections, node and comment by an explicit empty
-// value, and the rest (schedule, storage, mode, …) is nothing a job goes
-// without.
+// delete: the ones Nexara's dialog can empty, and the API-only ones after them.
+// The guest selection is cleared by the handler as it switches selections,
+// node and comment by an explicit empty value, and the rest (schedule,
+// storage, mode, …) is nothing a job goes without.
 var DeletableBackupJobKeys = []string{
 	"notification-mode", "mailto", "mailnotification", "notes-template", "prune-backups",
 	"fleecing", "performance", "bwlimit", "zstd", "repeat-missed", "pbs-change-detection-mode",
+	"exclude-path", "ionice", "lockwait", "stopwait", "pigz", "stdexcludes", "protected", "remove", "stop",
 }
 
 // BackupJobRun is what RunBackupJob did, node by node. Every node it

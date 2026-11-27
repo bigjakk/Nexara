@@ -636,9 +636,9 @@ export interface GuestPVEArchives {
   listings: PVEBackupListing[];
 }
 
+/** A job create or update. There is no type: Proxmox takes none. */
 export interface BackupJobParams {
   enabled?: number;
-  type?: string;
   schedule?: string;
   storage?: string;
   node?: string;

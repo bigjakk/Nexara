@@ -1467,9 +1467,12 @@ func restoreBackupParams() apischema.Properties {
 // (POST /cluster/backup), no stricter, and the three property strings stay
 // strings, as the datacenter options do: apischema checks no object's keys,
 // so Proxmox judges them. Each new string refuses an empty value: delete is
-// how it is cleared.
+// how it is cleared. The API-only options after them (vzdumpOptionParams,
+// protected, remove, stop), which Proxmox's editor does not offer, are cleared
+// the same way and carry no Default either. There is no type: Proxmox's
+// create_job and update_job take none.
 func backupJobParams() apischema.Properties {
-	return apischema.Properties{
+	return withParams(vzdumpOptionParams(), apischema.Properties{
 		"enabled": {
 			Type:     apischema.Integer,
 			Optional: true,
@@ -1479,7 +1482,6 @@ func backupJobParams() apischema.Properties {
 			Typetext:    "<integer>",
 			Description: "1 enables the job's schedule, 0 disables it. Omitted leaves it as it is.",
 		},
-		"type":     optString(32, "<vzdump>", "Job type. Proxmox has only ever had one, and omitting it is normal."),
 		"schedule": optString(256, "<calendar event>", "When the job runs, in Proxmox's calendar-event syntax, e.g. \"mon..fri 02:00\"."),
 		"storage":  optString(100, "<storage>", "Storage to write archives to."),
 		"node": {
@@ -1572,6 +1574,58 @@ func backupJobParams() apischema.Properties {
 			Description: "How container backups to Proxmox Backup Server detect changed files. Proxmox VE 8.3 " +
 				"and later.",
 		},
+		"protected": {
+			Type:        apischema.Boolean,
+			Optional:    true,
+			Requires:    []string{"storage"},
+			Typetext:    "<boolean>",
+			Description: "Mark each backup the job makes protected, kept from pruning and deletion until released.",
+		},
+		"remove": optTristateBool("Prune the guest's older backups by the job's retention, else the storage's, " +
+			"after each backup: Proxmox's default. false keeps them, and Proxmox then refuses a backup once the " +
+			"retention's keep limit is reached."),
+		"stop": optTristateBool("Stop any backup already running on a node before the job's run starts there."),
+	})
+}
+
+// vzdumpOptionParams are vzdump's options that the job routes and the one-off
+// backup share and Proxmox's GUI offers on neither (pve-guest-common
+// VZDump/Common.pm), under Proxmox's names and bounds. Omitted, the node's
+// vzdump.conf or Proxmox's own default applies; each is sent only when given.
+func vzdumpOptionParams() apischema.Properties {
+	minutes := func(description string) apischema.Property {
+		return apischema.Property{Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0),
+			Typetext: "<integer> (0 - N)", Description: description}
+	}
+	return apischema.Properties{
+		"exclude-path": {
+			Type:      apischema.Array,
+			Optional:  true,
+			MinLength: apischema.Ptr(1),
+			Items:     &apischema.Property{Type: apischema.String, MinLength: apischema.Ptr(1)},
+			Typetext:  "<path>[]",
+			Description: "Files or directories a container backup leaves out, as shell globs: one starting with / is " +
+				"anchored at the container's root, any other matches below every directory.",
+		},
+		"ionice": {
+			Type:     apischema.Integer,
+			Optional: true,
+			Minimum:  apischema.Ptr(0.0),
+			Maximum:  apischema.Ptr(8.0),
+			Typetext: "<integer> (0 - 8)",
+			Description: "I/O priority under the BFQ scheduler: 8 is idle, 0 to 7 best-effort at that level " +
+				"(Proxmox's default 7). For a VM in snapshot or suspend mode it applies to the compressor only.",
+		},
+		"lockwait": minutes("Minutes to wait for the node's backup lock (Proxmox's default 180)."),
+		"stopwait": minutes("Minutes to wait for a guest to stop (Proxmox's default 10)."),
+		"pigz": {
+			Type:     apischema.Integer,
+			Optional: true,
+			Typetext: "<integer>",
+			Description: "Compress gzip with pigz when above 0: 1 uses half the cores, more uses that many threads " +
+				"(Proxmox's default 0, gzip itself).",
+		},
+		"stdexcludes": optTristateBool("Leave out temporary files and logs, as Proxmox does by default; false keeps them."),
 	}
 }
 
@@ -1615,7 +1669,7 @@ func backupJobDeleteParam() apischema.Property {
 		},
 		// One entry per clearable option; a longer list can only repeat itself.
 		MaxLength: apischema.Ptr(len(proxmox.DeletableBackupJobKeys)),
-		Typetext:  "<option>[,<option>...]",
+		Typetext:  "<option>[]",
 		Description: "Options to clear: " + strings.Join(proxmox.DeletableBackupJobKeys, ", ") + ". A cleared " +
 			"option falls back to the node's vzdump.conf, the storage's retention or Proxmox's default. " +
 			"Proxmox clears before it sets, so an option both named here and sent keeps the value sent.",

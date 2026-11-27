@@ -311,6 +311,46 @@ func TestBackupJobRequestAuditDetails(t *testing.T) {
 	})
 }
 
+// HANDOFF.md §14 decision 1's keys: what sets or clears remove or a retention
+// that keeps fewer than all can make vzdump delete backups; remove=0 prunes
+// nothing, and keep counts of 0 read back as keep-all (validate_prune_backups).
+func TestBackupPruneNeeds(t *testing.T) {
+	t.Parallel()
+	on, off := true, false
+	for _, tc := range []struct {
+		name      string
+		remove    *bool
+		retention string
+		cleared   []string
+		want      bool
+	}{
+		{"remove", &on, "", nil, true},
+		{"remove off, whatever the retention", &off, "keep-last=3", []string{"prune-backups"}, false},
+		{"a retention keeping some", nil, "keep-last=3,keep-daily=7", nil, true},
+		{"keep all", nil, "keep-all=1", nil, false},
+		{"counts of 0", nil, "keep-last=0", nil, false},
+		{"a retention it cannot read", nil, "keep-last", nil, true},
+		{"remove cleared", nil, "", []string{"bwlimit", "remove"}, true},
+		{"the retention cleared", nil, "", []string{"prune-backups"}, true},
+		{"nothing about pruning", nil, "", []string{"bwlimit"}, false},
+	} {
+		if got := backupPruneNeeds(tc.remove, tc.retention, tc.cleared, false); got != tc.want {
+			t.Errorf("%s: backupPruneNeeds = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// vzdump's defaults fill what a backup run now or a job created leaves out,
+	// so an omitted remove prunes, unless the retention keeps all.
+	for _, tc := range []struct {
+		retention      string
+		defaults, want bool
+	}{{"", true, true}, {"keep-all=1", true, false}, {"", false, false}} {
+		if got := backupPruneNeeds(nil, tc.retention, nil, tc.defaults); got != tc.want {
+			t.Errorf("remove omitted, retention %q, defaults %v: backupPruneNeeds = %v, want %v",
+				tc.retention, tc.defaults, got, tc.want)
+		}
+	}
+}
+
 func TestFilterPruneJobsByStore(t *testing.T) {
 	jobs := []proxmox.PBSPruneJob{
 		{ID: "a", Store: "datastore01"},

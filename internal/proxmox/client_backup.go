@@ -168,7 +168,8 @@ func (c *Client) UpdateBackupJob(ctx context.Context, id string, params BackupJo
 }
 
 // backupJobForm is the form a create and an update both send: each field
-// params sets, a string when it is not empty and a number when it is not nil.
+// params sets, a string when it is not empty, a number or a flag (1 or 0) when
+// it is not nil, and each excluded path as exclude-path repeated.
 func backupJobForm(params BackupJobParams) url.Values {
 	form := url.Values{}
 	for _, f := range []struct{ key, value string }{
@@ -183,7 +184,6 @@ func backupJobForm(params BackupJobParams) url.Values {
 		{"mailnotification", params.MailNotification},
 		{"mailto", params.MailTo},
 		{"comment", params.Comment},
-		{"type", params.Type},
 		{"notification-mode", params.NotificationMode},
 		{"notes-template", params.NotesTemplate},
 		{"prune-backups", params.PruneBackups},
@@ -204,10 +204,30 @@ func backupJobForm(params BackupJobParams) url.Values {
 		{"bwlimit", params.BWLimit},
 		{"zstd", params.Zstd},
 		{"repeat-missed", params.RepeatMissed},
+		{"ionice", params.IONice},
+		{"lockwait", params.LockWait},
+		{"stopwait", params.StopWait},
+		{"pigz", params.Pigz},
 	} {
 		if f.value != nil {
 			form.Set(f.key, strconv.Itoa(*f.value))
 		}
+	}
+	for _, f := range []struct {
+		key   string
+		value *bool
+	}{
+		{"stdexcludes", params.StdExcludes},
+		{"protected", params.Protected},
+		{"remove", params.Remove},
+		{"stop", params.Stop},
+	} {
+		if f.value != nil {
+			form.Set(f.key, boolToPVE(*f.value))
+		}
+	}
+	for _, path := range params.ExcludePath {
+		form.Add("exclude-path", path)
 	}
 	return form
 }

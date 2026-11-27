@@ -211,6 +211,24 @@ func pruneBackups(sent string, _ map[string]string) (json.RawMessage, bool) {
 	return b, true
 }
 
+// excludePaths is a backup job's exclude-path: sent as the key repeated, which
+// an update's form joins with commas, and stored as an array in the order sent,
+// a line each (pve-common SectionConfig.pm format_config_line), which its
+// reading gives back. A path holding a comma reads as two here.
+func excludePaths(sent string, _ map[string]string) (json.RawMessage, bool) {
+	paths := []string{}
+	for _, p := range strings.Split(sent, ",") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, false
+	}
+	b, _ := json.Marshal(paths)
+	return b, true
+}
+
 // propertyObject is sent parsed as parse_property_string parses it, with each
 // of booleans read as parse_boolean reads it.
 func propertyObject(sent, defaultKey string, booleans []string) (map[string]string, bool) {
@@ -360,12 +378,15 @@ var (
 	// remove_vmid_from_backup_jobs), and only that guest's destroy explains it.
 	// create_job writes enabled always, so a job lists it: there is no default
 	// to read it as. fleecing, performance and prune-backups are sent as
-	// property strings and read back parsed (vzdumpProperty, pruneBackups).
+	// property strings and read back parsed (vzdumpProperty, pruneBackups), and
+	// exclude-path as the key repeated, read back as an array (excludePaths).
 	Backup = Kind{Ignore: []string{"next-run"}, Members: []string{"vmid", "exclude"},
-		Stored: with(with(with(numbers("enabled", "all", "bwlimit", "zstd", "repeat-missed"),
+		Stored: with(with(with(with(numbers("enabled", "all", "bwlimit", "zstd", "repeat-missed",
+			"ionice", "lockwait", "stopwait", "pigz", "stdexcludes", "protected", "remove", "stop"),
 			"fleecing", vzdumpProperty("enabled", "enabled")),
 			"performance", vzdumpProperty("")),
-			"prune-backups", pruneBackups)}
+			"prune-backups", pruneBackups),
+			"exclude-path", excludePaths)}
 	// pve-manager API2/Network.pm index (read_file('interfaces', 1), so the
 	// pending interfaces.new): active and exists are the interface's run state,
 	// altnames come from `ip link`, priority is the stanza's place in the file

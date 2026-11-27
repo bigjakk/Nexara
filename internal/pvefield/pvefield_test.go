@@ -45,6 +45,8 @@ func TestKindChanged(t *testing.T) {
 		{"no count kept reads back as keep-all", Backup, "prune-backups", `{"keep-all":1}`, "keep-last=0", nil, false},
 		{"fleecing's default key and boolean", Backup, "fleecing", `{"enabled":1,"storage":"store01"}`, "yes,storage=store01", nil, false},
 		{"a job's bandwidth limit numified", Backup, "bwlimit", `1000`, "01000", nil, false},
+		{"a job's excluded paths re-sent", Backup, "exclude-path", `["/tmp/hz","/var/log/hz"]`, "/tmp/hz,/var/log/hz", nil, false},
+		{"a job's excluded paths reordered", Backup, "exclude-path", `["/tmp/hz","/var/log/hz"]`, "/var/log/hz,/tmp/hz", nil, true},
 		{"autostart off, left out", Network, "autostart", "", "0", nil, false},
 		{"autostart on", Network, "autostart", "", "1", nil, true},
 		{"an OVS port's autostart, an auto line whatever was sent", Network, "autostart", `1`, "0", map[string]string{"type": "OVSPort"}, false},
