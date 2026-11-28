@@ -207,7 +207,18 @@ const SHOWN_IN_PLACE: [
   ],
   [
     "ha: Re-arm HA",
-    () => <HAMaintenanceCard clusterId="c1" pveVersion="9.2.0" />,
+    () => (
+      <HAMaintenanceCard
+        clusterId="c1"
+        pveVersion="9.2.0"
+        fencing={{
+          id: "fencing",
+          type: "fencing",
+          status: "",
+          "armed-state": "disarmed",
+        }}
+      />
+    ),
     async (u) => {
       await u.click(screen.getByRole("button", { name: /Re-arm HA/ }));
       await u.click(last(/Re-arm HA/));
