@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Eye, Pencil, Trash2 } from "lucide-react";
 
 import { Panel } from "@/components/page/Panel";
@@ -24,12 +25,22 @@ import { PendingNetworkChanges } from "@/features/networks/components/PendingNet
 import { InterfaceFormDialog } from "@/features/networks/components/InterfaceFormDialog";
 import { ConfirmInterfaceDeleteDialog } from "@/features/networks/components/ConfirmInterfaceDeleteDialog";
 import {
+  forwardChoiceOf,
   interfaceAddresses,
   interfaceGateways,
   interfacePorts,
   interfaceTypeLabel,
+  nodeOffersVRF,
 } from "@/features/networks/components/interface-fields";
+import { useClusterNodes } from "../../api/cluster-queries";
 import { NoValue, StateText } from "./StateText";
+
+/** Proxmox's grid: Enabled, Disabled, or Default while it is not set. */
+const FORWARD_LABEL_KEYS = {
+  default: "interfaceForm.forwardDefault",
+  "1": "interfaceForm.forwardEnabled",
+  "0": "interfaceForm.forwardDisabled",
+} as const;
 
 /** A cell's text, or the dash when the helper had nothing to say. */
 function orDash(value: string | number | undefined) {
@@ -58,8 +69,14 @@ export function NetworkTab({
   clusterId: string;
   nodeName: string;
 }) {
+  const { t } = useTranslation("networks");
   const interfacesQuery = useNodeNetworkInterfacesLive(clusterId, nodeName);
   const networkInterfaces = interfacesQuery.data;
+  // VRF and IPv4 forwarding are the node's from pve-manager 9.2.34.
+  const nodeVersion =
+    useClusterNodes(clusterId).data?.find((n) => n.name === nodeName)
+      ?.pve_version ?? "";
+  const vrfOffered = nodeOffersVRF(nodeVersion);
   const deleteIface = useDeleteNetworkInterface(clusterId, nodeName);
   const [editIface, setEditIface] = useState<NetworkInterface | null>(null);
   const [pendingDelete, setPendingDelete] = useState<NetworkInterface | null>(
@@ -88,7 +105,11 @@ export function NetworkTab({
               clusterId={clusterId}
               nodeName={nodeName}
             />
-            <CreateInterfaceDialog clusterId={clusterId} nodeName={nodeName} />
+            <CreateInterfaceDialog
+              clusterId={clusterId}
+              nodeName={nodeName}
+              nodeVersion={nodeVersion}
+            />
           </>
         }
       >
@@ -111,6 +132,14 @@ export function NetworkTab({
                 <TableHead>Ports</TableHead>
                 <TableHead>Address</TableHead>
                 <TableHead>Gateway</TableHead>
+                {vrfOffered && (
+                  <>
+                    <TableHead className="hidden lg:table-cell">
+                      {t("interfaceForm.vrf")}
+                    </TableHead>
+                    <TableHead>{t("interfaceForm.ipForward")}</TableHead>
+                  </>
+                )}
                 <TableHead>MTU</TableHead>
                 <TableHead>Comment</TableHead>
                 <TableHead className="w-20" />
@@ -123,6 +152,12 @@ export function NetworkTab({
                     <div className="font-mono text-[13px]">{iface.iface}</div>
                     <div className="text-[12.5px] text-muted-foreground">
                       {interfaceKind(iface)}
+                      {/* The VRF column is folded in here below lg. */}
+                      {vrfOffered && iface.vrf && (
+                        <span className="lg:hidden">
+                          {` · ${t("interfaceForm.vrfInline", { vrf: iface.vrf })}`}
+                        </span>
+                      )}
                     </div>
                   </TableCell>
                   <TableCell>
@@ -146,6 +181,20 @@ export function NetworkTab({
                   <TableCell className="font-mono text-[12.5px]">
                     {orDash(interfaceGateways(iface))}
                   </TableCell>
+                  {vrfOffered && (
+                    <>
+                      <TableCell className="hidden font-mono text-[12.5px] lg:table-cell">
+                        {orDash(iface.vrf)}
+                      </TableCell>
+                      <TableCell>
+                        {t(
+                          FORWARD_LABEL_KEYS[
+                            forwardChoiceOf(iface["ip-forward"])
+                          ],
+                        )}
+                      </TableCell>
+                    </>
+                  )}
                   <TableCell className="tabular-nums">
                     {orDash(iface.mtu)}
                   </TableCell>
@@ -200,6 +249,7 @@ export function NetworkTab({
         <InterfaceFormDialog
           clusterId={clusterId}
           nodeName={nodeName}
+          nodeVersion={nodeVersion}
           existing={editIface}
           readOnly={!canEdit}
           open

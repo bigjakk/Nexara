@@ -20,6 +20,7 @@ import {
 import type { NetworkInterface } from "../types/network";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { CreateInterfaceDialog } from "./CreateInterfaceDialog";
 import { InterfaceFormDialog } from "./InterfaceFormDialog";
 import { NetworkApplyRevertButtons } from "./NetworkApplyRevertButtons";
@@ -50,6 +51,10 @@ export function NetworkInterfaceTable({
   const { canManage, canDelete } = usePermissions();
   const canEdit = canManage("network");
   const canRemove = canDelete("network");
+  // Each node's pve-manager version, which decides its dialogs' VRF fields.
+  const clusterNodes = useClusterNodes(clusterId).data;
+  const versionOf = (node: string) =>
+    clusterNodes?.find((n) => n.name === node)?.pve_version ?? "";
 
   if (isLoading) {
     return (
@@ -114,6 +119,7 @@ export function NetworkInterfaceTable({
                 <CreateInterfaceDialog
                   clusterId={clusterId}
                   nodeName={selectedNode}
+                  nodeVersion={versionOf(selectedNode)}
                 />
               </>
             )}
@@ -152,6 +158,7 @@ export function NetworkInterfaceTable({
                   <InterfaceRow
                     key={`${ni.node}-${iface.iface}`}
                     nodeName={ni.node}
+                    nodeVersion={versionOf(ni.node)}
                     iface={iface}
                     clusterId={clusterId}
                     canEdit={canEdit}
@@ -183,12 +190,14 @@ function portsNote(iface: NetworkInterface): string {
 
 function InterfaceRow({
   nodeName,
+  nodeVersion,
   iface,
   clusterId,
   canEdit,
   canRemove,
 }: {
   nodeName: string;
+  nodeVersion: string;
   iface: NetworkInterface;
   clusterId: string;
   canEdit: boolean;
@@ -277,6 +286,7 @@ function InterfaceRow({
           <InterfaceFormDialog
             clusterId={clusterId}
             nodeName={nodeName}
+            nodeVersion={nodeVersion}
             existing={iface}
             readOnly={!canEdit}
             open

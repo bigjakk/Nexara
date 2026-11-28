@@ -51,7 +51,16 @@ describe("NetworkInterfaceTable — what a role is offered", () => {
     "with $permissions offers manage: $manage, delete: $remove",
     async ({ permissions, manage, remove }) => {
       grantPermissions(...permissions);
-      stubApi({ [NETWORKS_PATH]: listOf(NODES) });
+      stubApi({
+        [NETWORKS_PATH]: listOf(NODES),
+        // The editor opens from the interface's own read.
+        [`${NETWORKS_PATH}/pve-02/vmbr1`]: {
+          iface: "vmbr1",
+          type: "bridge",
+          active: 1,
+          autostart: 1,
+        },
+      });
       const user = setupUser();
       renderWithProviders(<NetworkInterfaceTable clusterId={CLUSTER} />);
       const filter = await screen.findByRole("combobox", {
@@ -86,6 +95,7 @@ describe("NetworkInterfaceTable — what a role is offered", () => {
         }),
       );
       const dialog = await screen.findByRole("dialog");
+      await within(dialog).findByDisplayValue("vmbr1");
       expect(
         within(dialog).queryByRole("button", { name: "Save" }) !== null,
       ).toBe(manage);

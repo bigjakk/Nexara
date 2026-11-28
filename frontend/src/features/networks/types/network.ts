@@ -27,6 +27,10 @@ export interface NetworkInterfaceOptions {
   ovs_tag?: number;
   "vlan-id"?: number;
   "vlan-raw-device"?: string;
+  /** The VRF master (pve-manager 9.2.34 on the node). */
+  vrf?: string;
+  /** IPv4 forwarding, 1 or 0; absent, the interface follows its defaults. */
+  "ip-forward"?: number;
 }
 
 /** An interface as Proxmox reads it back: its settings, and what only a read
@@ -43,6 +47,13 @@ export interface NetworkInterface extends NetworkInterfaceOptions {
    *  `delete` resets them. */
   bridge_stp?: string;
   bridge_fd?: string;
+}
+
+/** One interface's own read (GET …/networks/:node/:iface), which an edit
+ *  opens from. */
+export interface NetworkInterfaceConfig extends NetworkInterface {
+  /** 1 on an SDN fabric's interface: a VRF it has can be removed, none set. */
+  "vrf-readonly"?: number;
 }
 
 export interface NodeInterfaces {

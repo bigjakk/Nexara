@@ -5,6 +5,7 @@ import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
   NodeInterfaces,
   NetworkInterface,
+  NetworkInterfaceConfig,
   CreateNetworkInterfaceRequest,
   UpdateNetworkInterfaceRequest,
   FirewallOptions,
@@ -53,6 +54,25 @@ export function useNodeNetworkInterfaces(clusterId: string, nodeName: string) {
         apiPath`/api/v1/clusters/${clusterId}/networks/${nodeName}`,
       ),
     enabled: clusterId.length > 0 && nodeName.length > 0,
+  });
+}
+
+/** One interface's own read, which an edit opens from (usePinnedRead pins the
+ *  first). Under the node's interfaces key, so a save's invalidation reaches
+ *  it; staleTime 0, so an editor reads afresh. */
+export function useNodeNetworkInterface(
+  clusterId: string,
+  nodeName: string,
+  iface: string,
+) {
+  return useQuery({
+    queryKey: ["networks", "interfaces", clusterId, nodeName, "one", iface],
+    queryFn: () =>
+      apiClient.get<NetworkInterfaceConfig>(
+        apiPath`/api/v1/clusters/${clusterId}/networks/${nodeName}/${keepColons(iface)}`,
+      ),
+    enabled: clusterId.length > 0 && nodeName.length > 0 && iface.length > 0,
+    staleTime: 0,
   });
 }
 

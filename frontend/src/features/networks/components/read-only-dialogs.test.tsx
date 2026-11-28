@@ -32,6 +32,25 @@ const SUBNET01 = {
     { "start-address": "192.0.2.10", "end-address": "192.0.2.20" },
   ],
 };
+const BOND0 = {
+  iface: "bond0",
+  type: "bond",
+  active: 1,
+  autostart: 1,
+  slaves: "eno1 eno2",
+  bond_mode: "802.3ad",
+  bond_xmit_hash_policy: "layer3+4",
+  mtu: 9000,
+  vrf: "vrf01",
+};
+const OVSINT0 = {
+  iface: "ovsint0",
+  type: "OVSIntPort",
+  active: 1,
+  autostart: 0,
+  ovs_bridge: "vmbr1",
+  ovs_tag: 100,
+};
 // An EVPN zone, as its own read answers it: its editor fills from that read.
 const ZONE01 = {
   zone: "zone01",
@@ -128,30 +147,23 @@ it.each<{
     selects: 1,
   },
   // A bond in a mode that takes a hash policy, so only read-only disables
-  // that Select; the MTU sits under Advanced, which read-only shows open.
+  // that Select; the MTU sits under Advanced, which read-only shows open. Its
+  // node has VRF and IPv4 forwarding (a Select).
   {
     name: "bond interface",
     ui: (
       <InterfaceFormDialog
         clusterId="c1"
         nodeName="pve-01"
+        nodeVersion="pve-manager/9.3.1/0123abcd"
         open
         onOpenChange={close}
-        existing={{
-          iface: "bond0",
-          type: "bond",
-          active: 1,
-          autostart: 1,
-          slaves: "eno1 eno2",
-          bond_mode: "802.3ad",
-          bond_xmit_hash_policy: "layer3+4",
-          mtu: 9000,
-        }}
+        existing={BOND0}
         readOnly
       />
     ),
-    shows: ["eno1 eno2", "9000"],
-    selects: 2,
+    shows: ["eno1 eno2", "9000", "vrf01"],
+    selects: 3,
     hides: ["Show advanced", "Changes are staged"],
   },
   // Its bridge is a Select once the node's bridges are read.
@@ -161,21 +173,15 @@ it.each<{
       <InterfaceFormDialog
         clusterId="c1"
         nodeName="pve-01"
+        nodeVersion="pve-manager/9.3.1/0123abcd"
         open
         onOpenChange={close}
-        existing={{
-          iface: "ovsint0",
-          type: "OVSIntPort",
-          active: 1,
-          autostart: 0,
-          ovs_bridge: "vmbr1",
-          ovs_tag: 100,
-        }}
+        existing={OVSINT0}
         readOnly
       />
     ),
     shows: ["100"],
-    selects: 1,
+    selects: 2,
   },
 ])(
   "$name: every field is disabled, the values show and nothing saves",
@@ -192,6 +198,9 @@ it.each<{
       "/api/v1/clusters/c1/networks/pve-01": listOf([
         { iface: "vmbr1", type: "OVSBridge", active: 1, autostart: 1 },
       ]),
+      // An interface's editor opens from its own read.
+      "/api/v1/clusters/c1/networks/pve-01/bond0": BOND0,
+      "/api/v1/clusters/c1/networks/pve-01/ovsint0": OVSINT0,
     });
     const user = setupUser();
     renderWithProviders(ui);

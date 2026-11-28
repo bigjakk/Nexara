@@ -1,3 +1,9 @@
+import {
+  PVE_NODE_FEATURES,
+  isNodePVEAtLeast,
+  isPVEVersionKnown,
+  nodePVEVersion,
+} from "@/lib/pve-version";
 import type {
   NetworkInterface,
   NetworkInterfaceOptions,
@@ -94,13 +100,21 @@ export interface FieldSet {
   bondMode: boolean;
   vlanRawDevice: boolean;
   vlanId: boolean;
+  /** VRF and IPv4 forwarding, on a node that has them (nodeOffersVRF). */
+  vrf: boolean;
+  ipForward: boolean;
 }
 
-/** The fields Proxmox shows for a given interface type. */
-export function fieldsForType(type: string): FieldSet {
+/** The fields Proxmox shows for a given interface type; VRF and IPv4
+ *  forwarding only when the node takes them (`vrfOffered`, nodeOffersVRF). */
+export function fieldsForType(type: string, vrfOffered = false): FieldSet {
   const isOVSAttached =
     type === "OVSBond" || type === "OVSIntPort" || type === "OVSPort";
+  // OVS ports and bonds cannot be VRF members (widget-toolkit NetworkEdit.js).
+  const vrfMember = vrfOffered && type !== "OVSPort" && type !== "OVSBond";
   return {
+    vrf: vrfMember,
+    ipForward: vrfMember,
     // An OVS bond is addressed through its bridge, never directly.
     ip: type !== "OVSBond",
     autostart: !isOVSAttached,
@@ -131,6 +145,8 @@ export function fieldsForType(type: string): FieldSet {
 const OPTION_FIELD_GUARDS: {
   key: keyof NetworkInterfaceOptions;
   guard: keyof FieldSet | null;
+  /** 0 is a value, not a blank: ip-forward 0 is forwarding off. */
+  zeroIsValue?: boolean;
 }[] = [
   { key: "cidr", guard: "ip" },
   { key: "gateway", guard: "ip" },
@@ -152,10 +168,12 @@ const OPTION_FIELD_GUARDS: {
   { key: "ovs_tag", guard: "ovsTag" },
   { key: "vlan-id", guard: "vlanId" },
   { key: "vlan-raw-device", guard: "vlanRawDevice" },
+  { key: "vrf", guard: "vrf" },
+  { key: "ip-forward", guard: "ipForward", zeroIsValue: true },
 ];
 
-function isBlank(value: unknown): boolean {
-  return value === undefined || value === "" || value === 0;
+function isBlank(value: unknown, zeroIsValue = false): boolean {
+  return value === undefined || value === "" || (!zeroIsValue && value === 0);
 }
 
 /**
@@ -166,21 +184,81 @@ function isBlank(value: unknown): boolean {
  *
  * Fields that don't apply to the type are skipped: switching a bond's mode
  * shouldn't try to clear bridge settings it never had a form control for.
+ * Likewise VRF and forwarding unless `vrfOffered`: hidden, they are kept.
  */
 export function clearedSettings(
   existing: NetworkInterface,
   submitted: NetworkInterfaceOptions,
   type: string,
+  vrfOffered = false,
 ): string[] {
-  const fields = fieldsForType(type);
+  const fields = fieldsForType(type, vrfOffered);
   const cleared: string[] = [];
-  for (const { key, guard } of OPTION_FIELD_GUARDS) {
+  for (const { key, guard, zeroIsValue } of OPTION_FIELD_GUARDS) {
     if (guard !== null && !fields[guard]) continue;
-    if (!isBlank(existing[key]) && isBlank(submitted[key])) {
+    if (
+      !isBlank(existing[key], zeroIsValue) &&
+      isBlank(submitted[key], zeroIsValue)
+    ) {
       cleared.push(key);
     }
   }
   return cleared;
+}
+
+/** Whether a node takes vrf and ip-forward: pve-manager 9.2.34. A node whose
+ *  version is not known is offered both, and judges for itself. */
+export function nodeOffersVRF(nodeVersion: string): boolean {
+  return (
+    !isPVEVersionKnown(nodePVEVersion(nodeVersion)) ||
+    isNodePVEAtLeast(nodeVersion, PVE_NODE_FEATURES.NETWORK_VRF)
+  );
+}
+
+/** Proxmox's VRF name: 1 to 15 characters (PVE/API2/Network.pm $confdesc). */
+export const VRF_MAX_LENGTH = 15;
+const VRF_PATTERN = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
+
+export function isValidVRF(vrf: string): boolean {
+  return vrf.length <= VRF_MAX_LENGTH && VRF_PATTERN.test(vrf);
+}
+
+/** IPv4 forwarding as the dialog offers it: Default leaves the key out. */
+export type ForwardChoice = "default" | "1" | "0";
+
+export function forwardChoiceOf(ipForward: number | undefined): ForwardChoice {
+  if (ipForward === undefined) return "default";
+  return ipForward === 0 ? "0" : "1";
+}
+
+export interface ForwardSuggestion {
+  forward: ForwardChoice;
+  /** Forwarding is Enabled because a VRF was picked, not by a choice. */
+  suggested: boolean;
+}
+
+/**
+ * Proxmox's suggestion as the VRF changes (widget-toolkit NetworkEdit.js
+ * watchVrf): a VRF picked while forwarding is at Default turns it on, as an
+ * uplink in a VRF needs; undoing the VRF withdraws it; and forwarding the
+ * operator chose (`chosen`) is never changed.
+ */
+export function forwardAfterVRFChange(
+  current: ForwardSuggestion,
+  chosen: boolean,
+  vrf: string,
+  openedVRF: string,
+): ForwardSuggestion {
+  if (chosen) return current;
+  const hasVRF = vrf !== "";
+  const changed = vrf !== openedVRF;
+  if (hasVRF && changed && current.forward === "default") {
+    return { forward: "1", suggested: true };
+  }
+  if (current.suggested && (!hasVRF || !changed)) {
+    return { forward: "default", suggested: false };
+  }
+  return current;
 }
 
 /** The member interfaces of a bridge or bond, whichever key holds them. */

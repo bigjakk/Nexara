@@ -4,9 +4,11 @@ import {
   clearedSettings,
   defaultBondMode,
   fieldsForType,
+  forwardAfterVRFChange,
   interfaceAddresses,
   interfaceGateways,
   interfacePorts,
+  isValidVRF,
   supportsBondPrimary,
   supportsHashPolicy,
 } from "./interface-fields";
@@ -152,6 +154,111 @@ describe("clearedSettings", () => {
     expect(
       clearedSettings(existing, { bond_mode: "active-backup" }, "bond"),
     ).toEqual(["bond_xmit_hash_policy"]);
+  });
+
+  // On a node that takes them: ip-forward 0 is forwarding off, a value, not a
+  // blank to clear; Default (no key) clears it, and an emptied VRF is cleared.
+  it.each([
+    {
+      name: "0 kept",
+      had: { "ip-forward": 0 },
+      sent: { "ip-forward": 0 },
+      cleared: [],
+    },
+    {
+      name: "0 to Default",
+      had: { "ip-forward": 0 },
+      sent: {},
+      cleared: ["ip-forward"],
+    },
+    {
+      name: "a VRF emptied",
+      had: { vrf: "vrf01" },
+      sent: {},
+      cleared: ["vrf"],
+    },
+  ])("ip-forward and vrf: $name", ({ had, sent, cleared }) => {
+    expect(clearedSettings(iface(had), sent, "bridge", true)).toEqual(cleared);
+  });
+});
+
+// On a node that takes them, Proxmox hides both for an OVS port or bond, which
+// cannot be a VRF member (widget-toolkit NetworkEdit.js).
+it.each([
+  { type: "bridge", offered: true },
+  { type: "eth", offered: true },
+  { type: "OVSIntPort", offered: true },
+  { type: "OVSPort", offered: false },
+  { type: "OVSBond", offered: false },
+])("$type has VRF and IPv4 forwarding: $offered", ({ type, offered }) => {
+  const f = fieldsForType(type, true);
+  expect({ vrf: f.vrf, ipForward: f.ipForward }).toEqual({
+    vrf: offered,
+    ipForward: offered,
+  });
+});
+
+// Proxmox's VRF name: 1 to 15 of [a-zA-Z0-9_.-], not starting with . or -.
+it.each([
+  { vrf: "vrf01", valid: true },
+  { vrf: "_vrf.a-b", valid: true },
+  { vrf: "a".repeat(15), valid: true },
+  { vrf: "a".repeat(16), valid: false },
+  { vrf: ".vrf", valid: false },
+  { vrf: "vrf 01", valid: false },
+])("VRF $vrf valid: $valid", ({ vrf, valid }) => {
+  expect(isValidVRF(vrf)).toBe(valid);
+});
+
+// Proxmox's suggestion (NetworkEdit.js watchVrf): a VRF picked while
+// forwarding is at Default turns it on; undone, it is withdrawn; a choice the
+// operator made is never changed.
+describe("forwardAfterVRFChange", () => {
+  const atDefault = { forward: "default", suggested: false } as const;
+  const suggested = { forward: "1", suggested: true } as const;
+  it.each([
+    {
+      name: "a VRF picked",
+      from: atDefault,
+      chosen: false,
+      vrf: "vrf01",
+      opened: "",
+      want: suggested,
+    },
+    {
+      name: "the VRF emptied",
+      from: suggested,
+      chosen: false,
+      vrf: "",
+      opened: "",
+      want: atDefault,
+    },
+    {
+      name: "the VRF read back",
+      from: suggested,
+      chosen: false,
+      vrf: "vrf01",
+      opened: "vrf01",
+      want: atDefault,
+    },
+    {
+      name: "Default chosen is kept",
+      from: atDefault,
+      chosen: true,
+      vrf: "vrf01",
+      opened: "",
+      want: atDefault,
+    },
+    {
+      name: "forwarding already set",
+      from: { forward: "0", suggested: false } as const,
+      chosen: false,
+      vrf: "vrf01",
+      opened: "",
+      want: { forward: "0", suggested: false },
+    },
+  ])("$name", ({ from, chosen, vrf, opened, want }) => {
+    expect(forwardAfterVRFChange(from, chosen, vrf, opened)).toEqual(want);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -16,16 +17,22 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { QueryFailureNote } from "@/components/QueryStateNotice";
+import {
+  QueryFailureNote,
+  QueryStateNotice,
+} from "@/components/QueryStateNotice";
 import {
   useCreateNetworkInterface,
   useUpdateNetworkInterface,
+  useNodeNetworkInterface,
   useNodeNetworkInterfaces,
 } from "../api/network-queries";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import type {
   CreateNetworkInterfaceRequest,
   NetworkInterface,
+  NetworkInterfaceConfig,
   NetworkInterfaceOptions,
   UpdateNetworkInterfaceRequest,
 } from "../types/network";
@@ -36,9 +43,16 @@ import {
   clearedSettings,
   defaultBondMode,
   fieldsForType,
+  forwardAfterVRFChange,
+  forwardChoiceOf,
   interfaceTypeLabel,
+  isValidVRF,
+  nodeOffersVRF,
   supportsBondPrimary,
   supportsHashPolicy,
+  VRF_MAX_LENGTH,
+  type ForwardChoice,
+  type ForwardSuggestion,
 } from "./interface-fields";
 import { useTranslation } from "react-i18next";
 
@@ -47,11 +61,11 @@ import { useTranslation } from "react-i18next";
 type FormKey = keyof NetworkInterfaceOptions;
 type FormState = Partial<Record<FormKey, string>>;
 
-const EMPTY_FORM: FormState = {};
-
 interface InterfaceFormDialogProps {
   clusterId: string;
   nodeName: string;
+  /** The node's pve-manager version: VRF and IPv4 forwarding need 9.2.34. */
+  nodeVersion: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The interface to edit. Omit to create a new one. */
@@ -61,35 +75,155 @@ interface InterfaceFormDialogProps {
   readOnly?: boolean;
 }
 
+/** The form mounts with the dialog's content, so each opening starts from the
+ *  interface's read (or the create defaults) and a cancelled edit never leaks
+ *  into the next one. */
 export function InterfaceFormDialog({
   clusterId,
   nodeName,
+  nodeVersion,
   open,
   onOpenChange,
   existing,
   readOnly = false,
 }: InterfaceFormDialogProps) {
-  const { t } = useTranslation("networks");
-  const isEdit = existing !== undefined;
+  const close = () => {
+    onOpenChange(false);
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-3xl">
+        {existing ? (
+          <EditInterface
+            clusterId={clusterId}
+            nodeName={nodeName}
+            nodeVersion={nodeVersion}
+            existing={existing}
+            readOnly={readOnly}
+            onClose={close}
+          />
+        ) : (
+          <InterfaceForm
+            clusterId={clusterId}
+            nodeName={nodeName}
+            nodeVersion={nodeVersion}
+            readOnly={false}
+            onClose={close}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
-  const [iface, setIface] = useState("");
-  const [type, setType] = useState("bridge");
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [autostart, setAutostart] = useState(true);
-  const [vlanAware, setVlanAware] = useState(false);
+function editTitle(type: string, iface: string, readOnly: boolean): string {
+  return `${readOnly ? "View" : "Edit"} ${interfaceTypeLabel(type)}: ${iface}`;
+}
+
+/** An edit opens from the interface's own read, as Proxmox's editor loads it:
+ *  fresh, pinned once it lands, and with vrf-readonly, which the list lacks. */
+function EditInterface({
+  clusterId,
+  nodeName,
+  nodeVersion,
+  existing,
+  readOnly,
+  onClose,
+}: {
+  clusterId: string;
+  nodeName: string;
+  nodeVersion: string;
+  existing: NetworkInterface;
+  readOnly: boolean;
+  onClose: () => void;
+}) {
+  const query = useNodeNetworkInterface(clusterId, nodeName, existing.iface);
+  const { opened } = usePinnedRead(query);
+  if (opened !== null) {
+    return (
+      <InterfaceForm
+        clusterId={clusterId}
+        nodeName={nodeName}
+        nodeVersion={nodeVersion}
+        opened={opened}
+        readOnly={readOnly}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {editTitle(existing.type, existing.iface, readOnly)}
+        </DialogTitle>
+      </DialogHeader>
+      {query.isError && !query.isFetching ? (
+        <QueryStateNotice
+          query={query}
+          subject={`the settings of ${existing.iface}`}
+          empty={null}
+        />
+      ) : (
+        <Skeleton className="h-40 w-full" />
+      )}
+      <div className="flex justify-end">
+        <Button variant="outline" onClick={onClose}>
+          {readOnly ? "Close" : "Cancel"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+interface InterfaceFormProps {
+  clusterId: string;
+  nodeName: string;
+  nodeVersion: string;
+  /** The interface's own read; left out, the form creates one. */
+  opened?: NetworkInterfaceConfig;
+  readOnly: boolean;
+  onClose: () => void;
+}
+
+function InterfaceForm({
+  clusterId,
+  nodeName,
+  nodeVersion,
+  opened,
+  readOnly,
+  onClose,
+}: InterfaceFormProps) {
+  const { t } = useTranslation("networks");
+  const isEdit = opened !== undefined;
+  const openedVRF = opened?.vrf ?? "";
+
+  const [iface, setIface] = useState(opened?.iface ?? "");
+  const [type, setType] = useState(opened?.type ?? "bridge");
+  // "bridge" has no bond mode; changeType seeds one when the type changes.
+  const [form, setForm] = useState<FormState>(() =>
+    opened ? toFormState(opened) : {},
+  );
+  const [autostart, setAutostart] = useState(
+    opened ? opened.autostart === 1 : true,
+  );
+  const [vlanAware, setVlanAware] = useState(opened?.bridge_vlan_aware === 1);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [forward, setForward] = useState<ForwardSuggestion>(() => ({
+    forward: forwardChoiceOf(opened?.["ip-forward"]),
+    suggested: false,
+  }));
+  const [forwardChosen, setForwardChosen] = useState(false);
 
   const create = useCreateNetworkInterface(clusterId, nodeName);
-  const settle = useSaveOutcome(open);
+  // Mounted only while the dialog is open, so the default `shown` is right.
+  const settle = useSaveOutcome();
   const update = useUpdateNetworkInterface(clusterId, nodeName);
   const mutation = isEdit ? update : create;
 
   // Populate the OVS bridge picker from the node's existing bridges, the way
   // Proxmox's BridgeSelector does.
-  const nodeInterfacesQuery = useNodeNetworkInterfaces(
-    clusterId,
-    open ? nodeName : "",
-  );
+  const nodeInterfacesQuery = useNodeNetworkInterfaces(clusterId, nodeName);
   const ovsBridges = useMemo(
     () =>
       (nodeInterfacesQuery.data ?? [])
@@ -98,40 +232,40 @@ export function InterfaceFormDialog({
     [nodeInterfacesQuery.data],
   );
 
-  // Reset to the interface under edit (or to create defaults) each time the
-  // dialog opens, so a cancelled edit never leaks into the next one.
-  useEffect(() => {
-    if (!open) return;
-    mutation.reset();
-    if (existing) {
-      setIface(existing.iface);
-      setType(existing.type);
-      setAutostart(existing.autostart === 1);
-      setVlanAware(existing.bridge_vlan_aware === 1);
-      setForm(toFormState(existing));
-    } else {
-      setIface("");
-      setType("bridge");
-      setAutostart(true);
-      setVlanAware(false);
-      // "bridge" has no bond mode; changeType seeds one when the type changes.
-      setForm(EMPTY_FORM);
-    }
-    setShowAdvanced(false);
-    // Keyed on the interface *name*, not the object: the row this dialog was
-    // opened from is re-created by every background refetch of the interface
-    // list, and depending on its identity would wipe what the operator has
-    // typed. `mutation` is likewise a new object each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing?.iface]);
-
-  const fields = fieldsForType(type);
+  // One field set decides what is shown, sent and cleared: VRF and forwarding
+  // only on a node that takes them, so a hidden one is never deleted.
+  const vrfOffered = nodeOffersVRF(nodeVersion);
+  const fields = fieldsForType(type, vrfOffered);
+  const showVRF = fields.vrf;
+  const showForward = fields.ipForward;
+  // What is typed; trimmed, it is what is checked and sent.
+  const vrfInput = form.vrf ?? "";
+  const vrf = vrfInput.trim();
+  const vrfBad = showVRF && vrf !== "" && !isValidVRF(vrf);
+  // Proxmox's load: an SDN fabric's interface takes no VRF, and one it has
+  // stays clearable, which the fabric needs.
+  const vrfReadonly = opened?.["vrf-readonly"] === 1;
+  // Only a VRF the operator picks shows the hint: an interface already in a
+  // VRF may well hold that VRF's gateway (NetworkEdit.js watchVrfGateway).
+  const vrfGatewayHint =
+    showVRF &&
+    fields.ip &&
+    vrf !== "" &&
+    vrf !== openedVRF &&
+    ((form.gateway ?? "") !== "" || (form.gateway6 ?? "") !== "");
   const bondMode = form.bond_mode;
   const errorMessage =
     mutation.error instanceof Error ? mutation.error.message : "";
 
   const set = (key: FormKey) => (value: string) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const changeVRF = (next: string) => {
+    setForm((prev) => ({ ...prev, vrf: next }));
+    setForward((prev) =>
+      forwardAfterVRFChange(prev, forwardChosen, next.trim(), openedVRF),
+    );
   };
 
   // Linux and OVS bonds share the bond_mode key but accept disjoint enums, so
@@ -150,11 +284,13 @@ export function InterfaceFormDialog({
   };
 
   // Proxmox marks these allowBlank:false; without the guard the request goes
-  // out incomplete and comes back as a 500 rather than a form error.
+  // out incomplete and comes back as a 500 rather than a form error. A VRF
+  // Proxmox's pattern refuses is held back the same way.
   const missingRequired =
     iface.trim() === "" ||
     (fields.ovsBridge && (form.ovs_bridge ?? "") === "") ||
-    (fields.bondMode && (form.bond_mode ?? "") === "");
+    (fields.bondMode && (form.bond_mode ?? "") === "") ||
+    vrfBad;
 
   const handleSubmit = () => {
     const options = toOptions(form, fields, {
@@ -164,17 +300,17 @@ export function InterfaceFormDialog({
       // line. On create those types default to off, as Proxmox leaves them.
       autostart: fields.autostart || isEdit ? autostart : false,
       vlanAware,
+      forward: forward.forward,
     });
 
     if (isEdit) {
       const req: UpdateNetworkInterfaceRequest = { type, ...options };
-      const cleared = clearedSettings(existing, options, type);
+      // An emptied VRF and Default forwarding go into delete from here.
+      const cleared = clearedSettings(opened, options, type, vrfOffered);
       if (cleared.length > 0) req.delete = cleared;
-      settle(update.mutateAsync({ iface: existing.iface, params: req }), {
-        action: t("interfaceFormActions.saving", { iface: existing.iface }),
-        onSuccess: () => {
-          onOpenChange(false);
-        },
+      settle(update.mutateAsync({ iface: opened.iface, params: req }), {
+        action: t("interfaceFormActions.saving", { iface: opened.iface }),
+        onSuccess: onClose,
         onError: () => undefined, // shown below from the mutation's state
       });
       return;
@@ -183,445 +319,492 @@ export function InterfaceFormDialog({
     const req: CreateNetworkInterfaceRequest = { iface, type, ...options };
     settle(create.mutateAsync(req), {
       action: t("interfaceFormActions.creating", { iface }),
-      onSuccess: () => {
-        onOpenChange(false);
-      },
+      onSuccess: onClose,
       onError: () => undefined, // shown below from the mutation's state
     });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>
-            {isEdit
-              ? `${readOnly ? "View" : "Edit"} ${interfaceTypeLabel(type)}: ${existing.iface}`
-              : `Create ${interfaceTypeLabel(type)} on ${nodeName}`}
-          </DialogTitle>
-        </DialogHeader>
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {isEdit
+            ? editTitle(type, opened.iface, readOnly)
+            : `Create ${interfaceTypeLabel(type)} on ${nodeName}`}
+        </DialogTitle>
+      </DialogHeader>
 
-        <fieldset
-          disabled={readOnly}
-          className="grid min-w-0 gap-x-6 gap-y-4 sm:grid-cols-2"
-        >
-          {/* --- Identity and addressing --- */}
-          <Field label="Name">
-            <Input
-              placeholder={namePlaceholder(type)}
-              value={iface}
-              disabled={isEdit}
-              onChange={(e) => {
-                setIface(e.target.value);
-              }}
-            />
-          </Field>
+      <fieldset
+        disabled={readOnly}
+        className="grid min-w-0 gap-x-6 gap-y-4 sm:grid-cols-2"
+      >
+        {/* --- Identity and addressing --- */}
+        <Field label="Name">
+          <Input
+            placeholder={namePlaceholder(type)}
+            value={iface}
+            disabled={isEdit}
+            onChange={(e) => {
+              setIface(e.target.value);
+            }}
+          />
+        </Field>
 
-          <Field label="Type">
-            {isEdit ? (
-              <Input value={interfaceTypeLabel(type)} disabled />
-            ) : (
-              <Select value={type} onValueChange={changeType}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {CREATABLE_INTERFACE_TYPES.map((t) => (
-                    <SelectItem key={t.value} value={t.value}>
-                      {t.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </Field>
-
-          {fields.ip && (
-            <>
-              <Field label="IPv4/CIDR">
-                <Input
-                  placeholder="e.g. 10.0.0.2/24"
-                  value={form.cidr ?? ""}
-                  onChange={(e) => {
-                    set("cidr")(e.target.value);
-                  }}
-                />
-              </Field>
-              <Field label="Gateway (IPv4)">
-                <Input
-                  placeholder="e.g. 10.0.0.1"
-                  value={form.gateway ?? ""}
-                  onChange={(e) => {
-                    set("gateway")(e.target.value);
-                  }}
-                />
-              </Field>
-              <Field label="IPv6/CIDR">
-                <Input
-                  placeholder="e.g. fd00::2/64"
-                  value={form.cidr6 ?? ""}
-                  onChange={(e) => {
-                    set("cidr6")(e.target.value);
-                  }}
-                />
-              </Field>
-              <Field label="Gateway (IPv6)">
-                <Input
-                  placeholder="e.g. fd00::1"
-                  value={form.gateway6 ?? ""}
-                  onChange={(e) => {
-                    set("gateway6")(e.target.value);
-                  }}
-                />
-              </Field>
-            </>
+        <Field label="Type">
+          {isEdit ? (
+            <Input value={interfaceTypeLabel(type)} disabled />
+          ) : (
+            <Select value={type} onValueChange={changeType}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CREATABLE_INTERFACE_TYPES.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>
+                    {t.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
+        </Field>
 
-          {/* --- Type-specific --- */}
-          {fields.bridgePorts && (
-            <Field
-              label="Bridge ports"
-              hint="Space-separated, e.g. “eno1 eno2”"
-            >
+        {fields.ip && (
+          <>
+            <Field label="IPv4/CIDR">
               <Input
-                placeholder="e.g. eno1"
-                value={form.bridge_ports ?? ""}
+                placeholder="e.g. 10.0.0.2/24"
+                value={form.cidr ?? ""}
                 onChange={(e) => {
-                  set("bridge_ports")(e.target.value);
+                  set("cidr")(e.target.value);
                 }}
               />
             </Field>
-          )}
-
-          {fields.slaves && (
-            <Field label="Slaves" hint="Space-separated, e.g. “eno1 eno2”">
+            <Field label="Gateway (IPv4)">
               <Input
-                placeholder="e.g. eno1 eno2"
-                value={form.slaves ?? ""}
+                placeholder="e.g. 10.0.0.1"
+                value={form.gateway ?? ""}
                 onChange={(e) => {
-                  set("slaves")(e.target.value);
+                  set("gateway")(e.target.value);
                 }}
               />
             </Field>
-          )}
-
-          {fields.ovsBonds && (
-            <Field label="Slaves" hint="Space-separated, e.g. “eno1 eno2”">
+            <Field label="IPv6/CIDR">
               <Input
-                placeholder="e.g. eno1 eno2"
-                value={form.ovs_bonds ?? ""}
+                placeholder="e.g. fd00::2/64"
+                value={form.cidr6 ?? ""}
                 onChange={(e) => {
-                  set("ovs_bonds")(e.target.value);
+                  set("cidr6")(e.target.value);
                 }}
               />
             </Field>
-          )}
-
-          {fields.bondMode && (
-            <Field label="Mode">
-              <Select
-                value={form.bond_mode ?? ""}
-                disabled={readOnly}
-                onValueChange={(v) => {
-                  setForm((prev) => {
-                    const next = { ...prev, bond_mode: v };
-                    // Both of these are meaningless outside the mode that
-                    // enables them, and Proxmox rejects them there.
-                    if (!supportsHashPolicy(v)) next.bond_xmit_hash_policy = "";
-                    if (!supportsBondPrimary(v)) next["bond-primary"] = "";
-                    return next;
-                  });
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select mode" />
-                </SelectTrigger>
-                <SelectContent>
-                  {bondModesFor(type).map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          )}
-
-          {fields.bondMode && type === "bond" && (
-            <>
-              <Field
-                label="Hash policy"
-                hint={
-                  supportsHashPolicy(bondMode)
-                    ? undefined
-                    : "Only for balance-xor and 802.3ad"
-                }
-              >
-                <Select
-                  value={form.bond_xmit_hash_policy ?? ""}
-                  onValueChange={set("bond_xmit_hash_policy")}
-                  disabled={readOnly || !supportsHashPolicy(bondMode)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="—" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {BOND_HASH_POLICIES.map((p) => (
-                      <SelectItem key={p} value={p}>
-                        {p}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
-
-              <Field
-                label="bond-primary"
-                hint={
-                  supportsBondPrimary(bondMode)
-                    ? undefined
-                    : "Only for active-backup"
-                }
-              >
-                <Input
-                  placeholder="e.g. eno1"
-                  value={form["bond-primary"] ?? ""}
-                  disabled={!supportsBondPrimary(bondMode)}
-                  onChange={(e) => {
-                    set("bond-primary")(e.target.value);
-                  }}
-                />
-              </Field>
-            </>
-          )}
-
-          {fields.ovsBridge && (
-            <Field label="OVS bridge">
-              {ovsBridges.length > 0 ? (
-                <Select
-                  value={form.ovs_bridge ?? ""}
-                  onValueChange={set("ovs_bridge")}
-                  disabled={readOnly}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select bridge" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {ovsBridges.map((b) => (
-                      <SelectItem key={b} value={b}>
-                        {b}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <>
-                  {/* Typing the name is the right fallback for a node that
-                      genuinely has no OVS bridge yet. It is also what a failed
-                      read leaves behind, hence the note. */}
-                  <Input
-                    placeholder="e.g. vmbr1"
-                    value={form.ovs_bridge ?? ""}
-                    onChange={(e) => {
-                      set("ovs_bridge")(e.target.value);
-                    }}
-                  />
-                  <QueryFailureNote
-                    query={nodeInterfacesQuery}
-                    subject="this node's existing bridges"
-                    identity={nodeName}
-                    className="mt-1"
-                  />
-                </>
-              )}
-            </Field>
-          )}
-
-          {fields.ovsPorts && (
-            <Field
-              label="Bridge ports"
-              hint="Space-separated, e.g. “eno1 eno2”"
-            >
+            <Field label="Gateway (IPv6)">
               <Input
-                placeholder="e.g. eno1"
-                value={form.ovs_ports ?? ""}
+                placeholder="e.g. fd00::1"
+                value={form.gateway6 ?? ""}
                 onChange={(e) => {
-                  set("ovs_ports")(e.target.value);
+                  set("gateway6")(e.target.value);
                 }}
               />
             </Field>
-          )}
-
-          {fields.ovsTag && (
-            <Field label="VLAN tag" hint="1–4094, blank for none">
-              <Input
-                inputMode="numeric"
-                placeholder="e.g. 100"
-                value={form.ovs_tag ?? ""}
-                onChange={(e) => {
-                  set("ovs_tag")(e.target.value);
-                }}
-              />
-            </Field>
-          )}
-
-          {fields.ovsOptions && (
-            <Field label="OVS options">
-              <Input
-                placeholder="e.g. tag=100"
-                value={form.ovs_options ?? ""}
-                onChange={(e) => {
-                  set("ovs_options")(e.target.value);
-                }}
-              />
-            </Field>
-          )}
-
-          {fields.vlanRawDevice && (
-            <Field
-              label="VLAN raw device"
-              hint="Leave blank when the name is like “eno1.100”"
-            >
-              <Input
-                placeholder="e.g. eno1"
-                value={form["vlan-raw-device"] ?? ""}
-                onChange={(e) => {
-                  set("vlan-raw-device")(e.target.value);
-                }}
-              />
-            </Field>
-          )}
-
-          {fields.vlanId && (
-            <Field label="VLAN tag" hint="1–4094">
-              <Input
-                inputMode="numeric"
-                placeholder="e.g. 100"
-                value={form["vlan-id"] ?? ""}
-                onChange={(e) => {
-                  set("vlan-id")(e.target.value);
-                }}
-              />
-            </Field>
-          )}
-
-          <Field label="Comment">
-            <Input
-              value={form.comments ?? ""}
-              onChange={(e) => {
-                set("comments")(e.target.value);
-              }}
-            />
-          </Field>
-
-          {/* --- Checkboxes --- */}
-          <div className="flex items-center gap-6 sm:col-span-2">
-            {fields.autostart && (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="iface-autostart"
-                  checked={autostart}
-                  onCheckedChange={(v) => {
-                    setAutostart(v === true);
-                  }}
-                />
-                <Label htmlFor="iface-autostart">Autostart</Label>
-              </div>
-            )}
-            {fields.vlanAware && (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="iface-vlan-aware"
-                  checked={vlanAware}
-                  onCheckedChange={(v) => {
-                    setVlanAware(v === true);
-                  }}
-                />
-                <Label htmlFor="iface-vlan-aware">VLAN aware</Label>
-              </div>
-            )}
-          </div>
-
-          {/* --- Advanced: open when read-only, as its toggle would be
-              disabled with the rest --- */}
-          {!readOnly && (
-            <div className="sm:col-span-2">
-              <button
-                type="button"
-                className="text-sm text-muted-foreground underline-offset-4 hover:underline"
-                onClick={() => {
-                  setShowAdvanced((v) => !v);
-                }}
-              >
-                {showAdvanced ? "Hide advanced" : "Show advanced"}
-              </button>
-            </div>
-          )}
-
-          {(showAdvanced || readOnly) && (
-            <>
-              <Field label="MTU" hint="1280–65520, blank for the default">
-                <Input
-                  inputMode="numeric"
-                  placeholder="1500"
-                  value={form.mtu ?? ""}
-                  onChange={(e) => {
-                    set("mtu")(e.target.value);
-                  }}
-                />
-              </Field>
-              {fields.vlanAware && vlanAware && (
-                <Field label="VLAN IDs" hint="e.g. “2 4 100-200”">
-                  <Input
-                    placeholder="2 4 100-200"
-                    value={form.bridge_vids ?? ""}
-                    onChange={(e) => {
-                      set("bridge_vids")(e.target.value);
-                    }}
-                  />
-                </Field>
-              )}
-            </>
-          )}
-        </fieldset>
-
-        {errorMessage && (
-          <p className="text-sm text-destructive">{errorMessage}</p>
+          </>
         )}
 
-        {!readOnly && (
-          <p className="text-xs text-muted-foreground">
-            Changes are staged as a pending configuration. Use Apply config to
-            activate them, or Revert to discard.
+        {/* --- Type-specific --- */}
+        {fields.bridgePorts && (
+          <Field label="Bridge ports" hint="Space-separated, e.g. “eno1 eno2”">
+            <Input
+              placeholder="e.g. eno1"
+              value={form.bridge_ports ?? ""}
+              onChange={(e) => {
+                set("bridge_ports")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {fields.slaves && (
+          <Field label="Slaves" hint="Space-separated, e.g. “eno1 eno2”">
+            <Input
+              placeholder="e.g. eno1 eno2"
+              value={form.slaves ?? ""}
+              onChange={(e) => {
+                set("slaves")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {fields.ovsBonds && (
+          <Field label="Slaves" hint="Space-separated, e.g. “eno1 eno2”">
+            <Input
+              placeholder="e.g. eno1 eno2"
+              value={form.ovs_bonds ?? ""}
+              onChange={(e) => {
+                set("ovs_bonds")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {fields.bondMode && (
+          <Field label="Mode">
+            <Select
+              value={form.bond_mode ?? ""}
+              disabled={readOnly}
+              onValueChange={(v) => {
+                setForm((prev) => {
+                  const next = { ...prev, bond_mode: v };
+                  // Both of these are meaningless outside the mode that
+                  // enables them, and Proxmox rejects them there.
+                  if (!supportsHashPolicy(v)) next.bond_xmit_hash_policy = "";
+                  if (!supportsBondPrimary(v)) next["bond-primary"] = "";
+                  return next;
+                });
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select mode" />
+              </SelectTrigger>
+              <SelectContent>
+                {bondModesFor(type).map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
+
+        {fields.bondMode && type === "bond" && (
+          <>
+            <Field
+              label="Hash policy"
+              hint={
+                supportsHashPolicy(bondMode)
+                  ? undefined
+                  : "Only for balance-xor and 802.3ad"
+              }
+            >
+              <Select
+                value={form.bond_xmit_hash_policy ?? ""}
+                onValueChange={set("bond_xmit_hash_policy")}
+                disabled={readOnly || !supportsHashPolicy(bondMode)}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="—" />
+                </SelectTrigger>
+                <SelectContent>
+                  {BOND_HASH_POLICIES.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field
+              label="bond-primary"
+              hint={
+                supportsBondPrimary(bondMode)
+                  ? undefined
+                  : "Only for active-backup"
+              }
+            >
+              <Input
+                placeholder="e.g. eno1"
+                value={form["bond-primary"] ?? ""}
+                disabled={!supportsBondPrimary(bondMode)}
+                onChange={(e) => {
+                  set("bond-primary")(e.target.value);
+                }}
+              />
+            </Field>
+          </>
+        )}
+
+        {fields.ovsBridge && (
+          <Field label="OVS bridge">
+            {ovsBridges.length > 0 ? (
+              <Select
+                value={form.ovs_bridge ?? ""}
+                onValueChange={set("ovs_bridge")}
+                disabled={readOnly}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select bridge" />
+                </SelectTrigger>
+                <SelectContent>
+                  {ovsBridges.map((b) => (
+                    <SelectItem key={b} value={b}>
+                      {b}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <>
+                {/* Typing the name is the right fallback for a node that
+                    genuinely has no OVS bridge yet. It is also what a failed
+                    read leaves behind, hence the note. */}
+                <Input
+                  placeholder="e.g. vmbr1"
+                  value={form.ovs_bridge ?? ""}
+                  onChange={(e) => {
+                    set("ovs_bridge")(e.target.value);
+                  }}
+                />
+                <QueryFailureNote
+                  query={nodeInterfacesQuery}
+                  subject="this node's existing bridges"
+                  identity={nodeName}
+                  className="mt-1"
+                />
+              </>
+            )}
+          </Field>
+        )}
+
+        {fields.ovsPorts && (
+          <Field label="Bridge ports" hint="Space-separated, e.g. “eno1 eno2”">
+            <Input
+              placeholder="e.g. eno1"
+              value={form.ovs_ports ?? ""}
+              onChange={(e) => {
+                set("ovs_ports")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {fields.ovsTag && (
+          <Field label="VLAN tag" hint="1–4094, blank for none">
+            <Input
+              inputMode="numeric"
+              placeholder="e.g. 100"
+              value={form.ovs_tag ?? ""}
+              onChange={(e) => {
+                set("ovs_tag")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {fields.ovsOptions && (
+          <Field label="OVS options">
+            <Input
+              placeholder="e.g. tag=100"
+              value={form.ovs_options ?? ""}
+              onChange={(e) => {
+                set("ovs_options")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {fields.vlanRawDevice && (
+          <Field
+            label="VLAN raw device"
+            hint="Leave blank when the name is like “eno1.100”"
+          >
+            <Input
+              placeholder="e.g. eno1"
+              value={form["vlan-raw-device"] ?? ""}
+              onChange={(e) => {
+                set("vlan-raw-device")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {fields.vlanId && (
+          <Field label="VLAN tag" hint="1–4094">
+            <Input
+              inputMode="numeric"
+              placeholder="e.g. 100"
+              value={form["vlan-id"] ?? ""}
+              onChange={(e) => {
+                set("vlan-id")(e.target.value);
+              }}
+            />
+          </Field>
+        )}
+
+        {/* --- VRF (pve-manager 9.2.34), as Proxmox's NetworkEdit.js --- */}
+        {showVRF && (
+          <div className="space-y-2">
+            <Label htmlFor="iface-vrf">{t("interfaceForm.vrf")}</Label>
+            <Input
+              id="iface-vrf"
+              placeholder={t("interfaceForm.vrfNoOverride")}
+              maxLength={VRF_MAX_LENGTH}
+              value={vrfInput}
+              disabled={vrfReadonly && openedVRF === ""}
+              aria-invalid={vrfBad || undefined}
+              onChange={(e) => {
+                changeVRF(e.target.value);
+              }}
+            />
+            {vrfBad && (
+              <p className="text-xs text-destructive">
+                {t("interfaceForm.vrfRefused")}
+              </p>
+            )}
+            {vrfReadonly && (
+              <p className="text-xs text-muted-foreground">
+                {t("interfaceForm.vrfReadonly")}
+              </p>
+            )}
+          </div>
+        )}
+
+        {showForward && (
+          <Field label={t("interfaceForm.ipForward")}>
+            <Select
+              value={forward.forward}
+              disabled={readOnly}
+              onValueChange={(v) => {
+                setForward({ forward: v as ForwardChoice, suggested: false });
+                setForwardChosen(true);
+              }}
+            >
+              <SelectTrigger aria-label={t("interfaceForm.ipForward")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">
+                  {t("interfaceForm.forwardDefault")}
+                </SelectItem>
+                <SelectItem value="1">
+                  {t("interfaceForm.forwardEnabled")}
+                </SelectItem>
+                <SelectItem value="0">
+                  {t("interfaceForm.forwardDisabled")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
+
+        {vrfGatewayHint && (
+          <p className="text-[12.5px] text-amber-700 sm:col-span-2 dark:text-amber-400">
+            {t("interfaceForm.vrfGatewayHint")}
           </p>
         )}
 
-        <div className="flex justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              onOpenChange(false);
+        <Field label="Comment">
+          <Input
+            value={form.comments ?? ""}
+            onChange={(e) => {
+              set("comments")(e.target.value);
             }}
-          >
-            {readOnly ? "Close" : "Cancel"}
-          </Button>
-          {!readOnly && (
-            <Button
-              onClick={handleSubmit}
-              disabled={missingRequired || mutation.isPending}
-            >
-              {mutation.isPending
-                ? isEdit
-                  ? "Saving…"
-                  : "Creating…"
-                : isEdit
-                  ? "Save"
-                  : "Create"}
-            </Button>
+          />
+        </Field>
+
+        {/* --- Checkboxes --- */}
+        <div className="flex items-center gap-6 sm:col-span-2">
+          {fields.autostart && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="iface-autostart"
+                checked={autostart}
+                onCheckedChange={(v) => {
+                  setAutostart(v === true);
+                }}
+              />
+              <Label htmlFor="iface-autostart">Autostart</Label>
+            </div>
+          )}
+          {fields.vlanAware && (
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="iface-vlan-aware"
+                checked={vlanAware}
+                onCheckedChange={(v) => {
+                  setVlanAware(v === true);
+                }}
+              />
+              <Label htmlFor="iface-vlan-aware">VLAN aware</Label>
+            </div>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+
+        {/* --- Advanced: open when read-only, as its toggle would be
+              disabled with the rest --- */}
+        {!readOnly && (
+          <div className="sm:col-span-2">
+            <button
+              type="button"
+              className="text-sm text-muted-foreground underline-offset-4 hover:underline"
+              onClick={() => {
+                setShowAdvanced((v) => !v);
+              }}
+            >
+              {showAdvanced ? "Hide advanced" : "Show advanced"}
+            </button>
+          </div>
+        )}
+
+        {(showAdvanced || readOnly) && (
+          <>
+            <Field label="MTU" hint="1280–65520, blank for the default">
+              <Input
+                inputMode="numeric"
+                placeholder="1500"
+                value={form.mtu ?? ""}
+                onChange={(e) => {
+                  set("mtu")(e.target.value);
+                }}
+              />
+            </Field>
+            {fields.vlanAware && vlanAware && (
+              <Field label="VLAN IDs" hint="e.g. “2 4 100-200”">
+                <Input
+                  placeholder="2 4 100-200"
+                  value={form.bridge_vids ?? ""}
+                  onChange={(e) => {
+                    set("bridge_vids")(e.target.value);
+                  }}
+                />
+              </Field>
+            )}
+          </>
+        )}
+      </fieldset>
+
+      {errorMessage && (
+        <p className="text-sm text-destructive">{errorMessage}</p>
+      )}
+
+      {!readOnly && (
+        <p className="text-xs text-muted-foreground">
+          Changes are staged as a pending configuration. Use Apply config to
+          activate them, or Revert to discard.
+        </p>
+      )}
+
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>
+          {readOnly ? "Close" : "Cancel"}
+        </Button>
+        {!readOnly && (
+          <Button
+            onClick={handleSubmit}
+            disabled={missingRequired || mutation.isPending}
+          >
+            {mutation.isPending
+              ? isEdit
+                ? "Saving…"
+                : "Creating…"
+              : isEdit
+                ? "Save"
+                : "Create"}
+          </Button>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -681,6 +864,7 @@ function toFormState(existing: NetworkInterface): FormState {
   put("ovs_tag", existing.ovs_tag);
   put("vlan-id", existing["vlan-id"]);
   put("vlan-raw-device", existing["vlan-raw-device"]);
+  put("vrf", existing.vrf);
   return state;
 }
 
@@ -689,7 +873,11 @@ function toFormState(existing: NetworkInterface): FormState {
 function toOptions(
   form: FormState,
   fields: ReturnType<typeof fieldsForType>,
-  flags: { autostart: boolean; vlanAware: boolean },
+  flags: {
+    autostart: boolean;
+    vlanAware: boolean;
+    forward: ForwardChoice;
+  },
 ): NetworkInterfaceOptions {
   const options: NetworkInterfaceOptions = {};
   const text = (key: keyof NetworkInterfaceOptions, enabled: boolean) => {
@@ -727,6 +915,11 @@ function toOptions(
   number("ovs_tag", fields.ovsTag);
   number("vlan-id", fields.vlanId);
   text("vlan-raw-device", fields.vlanRawDevice);
+  text("vrf", fields.vrf);
+  // Default is no key: left out on create, named in delete on edit.
+  if (fields.ipForward && flags.forward !== "default") {
+    options["ip-forward"] = Number(flags.forward);
+  }
 
   // Always sent, so the checkbox is what the edit writes: a PUT that left
   // autostart out would keep the interface's own value.

@@ -337,6 +337,18 @@
     "saving": "Saving interface {{iface}}",
     "creating": "Creating interface {{iface}}"
   },
+  "interfaceForm": {
+    "vrf": "VRF",
+    "vrfNoOverride": "No override",
+    "vrfRefused": "Up to 15 letters, digits and _ . -, not starting with . or -.",
+    "vrfGatewayHint": "The gateway of this interface only applies within the VRF. Moving the management or cluster interface into a VRF can make the node unreachable.",
+    "vrfReadonly": "This interface belongs to an SDN fabric; its VRF can only be removed.",
+    "ipForward": "IPv4 forwarding",
+    "forwardDefault": "Default",
+    "forwardEnabled": "Enabled",
+    "forwardDisabled": "Disabled",
+    "vrfInline": "VRF {{vrf}}"
+  },
   "cidr": "CIDR",
   "gateway": "Gateway",
   "ports": "Ports",
