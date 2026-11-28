@@ -682,6 +682,48 @@ func TestNodeDiskRoutesPassProxmoxsOptions(t *testing.T) {
 	}
 }
 
+// The live disk list answers what Proxmox's Disks view shows, in get_disks'
+// shape (pve-storage Diskmanage.pm:744-899): an OSD's osdid and osdid-list are
+// regex captures, so strings, and a partition names its disk in parent.
+func TestNodeLiveDiskListAnswersProxmoxsFields(t *testing.T) {
+	t.Parallel()
+	pve := &accessUpdatePVE{}
+	pve.reply("/api2/json/nodes/"+testNodeName+"/disks/list", `{"data":[`+
+		`{"devpath":"/dev/sda","type":"ssd","size":1000204886016,"gpt":1,"used":"partitions","health":"PASSED",`+
+		`"wearout":98,"rpm":0,"vendor":"ATA","model":"Example SSD","serial":"S0000001","wwn":"0x5000000000000001",`+
+		`"transport":"sata","by_id_link":"/dev/disk/by-id/ata-Example_SSD_S0000001","osdid":-1,"osdid-list":null},`+
+		`{"devpath":"/dev/sda2","parent":"/dev/sda","type":"partition","size":536870912,"gpt":1,"used":"EFI",`+
+		`"mounted":1,"osdid":-1,"osdid-list":null},`+
+		`{"devpath":"/dev/sdb","type":"hdd","size":4000787030016,"gpt":0,"used":"LVM","health":"PASSED",`+
+		`"wearout":"N/A","rpm":"7200","vendor":"ATA","model":"Example HDD","serial":"S0000002","wwn":"unknown",`+
+		`"osdid":"3","osdid-list":["3"],"bluestore":1,"osdencrypted":0,"db":1}]}`)
+	store := newClusterStore(t, pve.serve(t), "", "")
+	h := handlers.NewNodeHandler(db.New(store), accessUpdateEncKey, nil)
+	path := nodeScope + "/:node_name/disks/list"
+	app := mountReal(t, stubAuth(grantsOf("view:node")), realRoute{fiber.MethodGet, path, h.ListLiveDisks})
+
+	req := httptest.NewRequest(http.MethodGet, nodeRoute(path)+"?include-partitions=1", nil)
+	req.Header.Set("X-Test-User", "yes")
+	status, body := sendBody(t, app, req)
+	var got struct{ Items []map[string]any }
+	if err := json.Unmarshal(body, &got); status != fiber.StatusOK || err != nil || len(got.Items) != 3 {
+		t.Fatalf("answered %d %s (%v), want the three entries", status, body, err)
+	}
+	for i, want := range []map[string]any{
+		{"dev_path": "/dev/sda", "wearout": "98", "used": "partitions", "gpt": 1.0, "osdid": -1.0,
+			"osdid_list": []any{}, "transport": "sata", "by_id_link": "/dev/disk/by-id/ata-Example_SSD_S0000001"},
+		{"dev_path": "/dev/sda2", "parent": "/dev/sda", "disk_type": "partition", "mounted": true, "used": "EFI"},
+		{"dev_path": "/dev/sdb", "osdid": 3.0, "osdid_list": []any{3.0}, "db": 1.0, "rpm": 7200.0,
+			"vendor": "ATA", "wwn": "unknown", "mounted": false, "parent": ""},
+	} {
+		for key, value := range want {
+			if !reflect.DeepEqual(got.Items[i][key], value) {
+				t.Errorf("%s: %s = %#v, want %#v", want["dev_path"], key, got.Items[i][key], value)
+			}
+		}
+	}
+}
+
 // The journal's filters reach Proxmox as it spells them, and a structured read
 // decodes though its numbers come as strings; a node known to be older than
 // 9.2.4, which refuses them, is not asked.

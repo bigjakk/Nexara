@@ -1212,7 +1212,7 @@ A node's firewall rule routes are listed with the other rule sets under [Firewal
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/nodes/:node/disks/list` | Live disk inventory from the node. Proxmox's filters, sent only when given: `include-partitions` also lists each disk's partitions, `skipsmart` skips the S.M.A.R.T. reads (health, wearout), `type` `unused` or `journal_disks` lists only those |
+| GET | `/clusters/:id/nodes/:node/disks/list` | Live disk inventory from the node. Proxmox's filters, sent only when given: `include-partitions` also lists each disk's partitions, `skipsmart` skips the S.M.A.R.T. reads (health, wearout), `type` `unused` or `journal_disks` lists only those. Each entry also carries `used` (what uses it, `""` for nothing), `gpt`, `mounted`, `osdid` (`-1` off a Ceph OSD), `osdid_list`, `journals`, `db` and `wal` (the Ceph journals, DBs and WALs on it), `parent` (a partition's disk), `transport` (Proxmox VE 9.3), `by_id_link`, `rpm`, `vendor`, `wwn`, and `wearout`, the endurance left as Proxmox reports it |
 | GET | `/clusters/:id/nodes/:node/disks/smart` | Get S.M.A.R.T. data for a disk. `healthonly` answers the health verdict alone |
 | GET | `/clusters/:id/nodes/:node/disks/zfs` | List ZFS pools |
 | POST | `/clusters/:id/nodes/:node/disks/zfs` | Create ZFS pool. `raidlevel` is one of Proxmox's nine (`single`, `mirror`, `raid10`, `raidz`, `raidz2`, `raidz3`, `draid`, `draid2`, `draid3`); `draid-config` (`data=N,spares=M`) goes with a dRAID level; `add_storage` also adds the pool as a storage (Proxmox then needs `Datastore.Allocate` on `/storage`); `ashift` omitted or 0 uses Proxmox's default, 12 |

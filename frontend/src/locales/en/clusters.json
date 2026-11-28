@@ -279,6 +279,18 @@
     "zfsRules": "A name starts with a letter, and not with mirror, raidz, draid or spare, nor is it log. Disks: Mirror 2, RAID10 an even 4 or more, RAIDZ 3, RAIDZ2 4, RAIDZ3 5, dRAID its parity plus the data devices and spares.",
     "destroyDirectory": "Proxmox unmounts {{path}} and removes its mount unit. With Clean up disks it also wipes {{device}}, or its whole disk when it is that disk's only partition, and everything on it is lost."
   },
+  "nodeDisks": {
+    "device": "Device",
+    "type": "Type",
+    "usage": "Usage",
+    "size": "Size",
+    "gpt": "GPT",
+    "model": "Model",
+    "serial": "Serial",
+    "smart": "S.M.A.R.T.",
+    "mounted": "Mounted",
+    "wearout": "Wearout"
+  },
   "journalView": {
     "title": "System log",
     "loading": "Loading logs…",

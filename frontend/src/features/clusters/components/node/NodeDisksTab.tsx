@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { MoreHorizontal, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { Panel } from "@/components/page/Panel";
@@ -25,8 +26,10 @@ import { cn } from "@/lib/utils";
 import {
   useDiskSMART,
   useInitializeGPT,
+  useLiveDisks,
   useNodeDisks,
   useWipeDisk,
+  type LiveDiskResponse,
 } from "../../api/cluster-queries";
 import {
   DirectorySection,
@@ -57,6 +60,80 @@ function healthLabel(health: string): string {
   return health.charAt(0).toUpperCase() + health.slice(1).toLowerCase();
 }
 
+/** A column folded away below md. */
+const FOLD = "hidden md:table-cell";
+
+/** Proxmox's Type column (widget-toolkit panel/DiskList.js renderDiskType). */
+const DISK_TYPE_LABELS: Record<string, string> = {
+  ssd: "SSD",
+  hdd: "Hard Disk",
+  usb: "USB",
+};
+
+/**
+ * Proxmox's Usage column (DiskList.js renderDiskUsage): what uses the disk,
+ * then the Ceph OSDs, journals, DBs and WALs on it; "" when nothing does.
+ */
+function diskUsage(d: LiveDiskResponse): string {
+  if (d.used === "") return "";
+  const ceph =
+    d.osdid_list.length > 0
+      ? [...d.osdid_list].sort((a, b) => a - b).map((id) => `OSD.${String(id)}`)
+      : d.osdid >= 0
+        ? [`OSD.${String(d.osdid)}`]
+        : [];
+  if (d.journals > 0) ceph.push("Journal");
+  if (d.db > 0) ceph.push("DB");
+  if (d.wal > 0) ceph.push("WAL");
+  return ceph.length > 0 ? `${d.used}, Ceph (${ceph.join(", ")})` : d.used;
+}
+
+/**
+ * Wearout as Proxmox shows it (DiskList.js): the endurance used, 100 less the
+ * share left that the disk reports, or null when it reports none ("N/A").
+ */
+function wearUsed(wearout: string): string | null {
+  const left = Number(wearout);
+  if (wearout.trim() === "" || !Number.isFinite(left)) return null;
+  return `${String(Math.round((100 - left) * 100) / 100)}%`;
+}
+
+/**
+ * Proxmox's tree (DiskList.js onLoad): each disk, then the partitions that
+ * name it as their parent, whatever order the list came in.
+ */
+function nestPartitions(
+  disks: readonly LiveDiskResponse[],
+): LiveDiskResponse[] {
+  const listed = new Set(
+    disks.filter((d) => d.parent === "").map((d) => d.dev_path),
+  );
+  const nested = (d: LiveDiskResponse) =>
+    d.parent !== "" && listed.has(d.parent);
+  return disks
+    .filter((d) => !nested(d))
+    .flatMap((d) => [
+      d,
+      ...disks.filter((p) => nested(p) && p.parent === d.dev_path),
+    ]);
+}
+
+/** A row of the disk table: what both lists hold, and the live entry if read. */
+interface DiskRow {
+  disk: Pick<
+    LiveDiskResponse,
+    | "dev_path"
+    | "disk_type"
+    | "size"
+    | "model"
+    | "serial"
+    | "health"
+    | "wearout"
+  >;
+  /** Null for an offline node's stored disk, whose usage Proxmox cannot say. */
+  live: LiveDiskResponse | null;
+}
+
 export function DisksTab({
   clusterId,
   nodeId,
@@ -68,8 +145,15 @@ export function DisksTab({
   nodeName: string;
   isOnline: boolean;
 }) {
-  const disksQuery = useNodeDisks(clusterId, nodeId);
-  const disks = disksQuery.data;
+  const { t } = useTranslation("clusters");
+  // Online, the list is Proxmox's, read live as its Disks view reads it, with
+  // the partitions; offline, the disks last collected.
+  const liveQuery = useLiveDisks(clusterId, nodeName, isOnline);
+  const storedQuery = useNodeDisks(clusterId, nodeId, !isOnline);
+  const disksQuery = isOnline ? liveQuery : storedQuery;
+  const rows: DiskRow[] = isOnline
+    ? nestPartitions(liveQuery.data ?? []).map((d) => ({ disk: d, live: d }))
+    : (storedQuery.data ?? []).map((d) => ({ disk: d, live: null }));
   const [smartDisk, setSmartDisk] = useState<string | null>(null);
   const initGPT = useInitializeGPT(clusterId, nodeName);
   const wipeDisk = useWipeDisk(clusterId, nodeName);
@@ -82,7 +166,7 @@ export function DisksTab({
     disk: string;
     action: "gpt" | "wipe";
   } | null>(null);
-  const count = disks?.length ?? 0;
+  const count = rows.filter((r) => !r.live?.parent).length;
 
   return (
     <div className="space-y-4">
@@ -95,7 +179,7 @@ export function DisksTab({
             : undefined
         }
       >
-        {!disks || disks.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="px-[18px] pb-1">
             <QueryStateNotice
               query={disksQuery}
@@ -108,97 +192,144 @@ export function DisksTab({
           <Table className="whitespace-nowrap">
             <TableHeader>
               <TableRow>
-                <TableHead>Device</TableHead>
-                <TableHead>Model</TableHead>
-                <TableHead>Serial</TableHead>
-                <TableHead>Size</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Health</TableHead>
-                <TableHead>Wearout</TableHead>
+                <TableHead>{t("nodeDisks.device")}</TableHead>
+                <TableHead>{t("nodeDisks.type")}</TableHead>
+                <TableHead>{t("nodeDisks.usage")}</TableHead>
+                <TableHead>{t("nodeDisks.size")}</TableHead>
+                <TableHead className={FOLD}>{t("nodeDisks.gpt")}</TableHead>
+                <TableHead className={FOLD}>{t("nodeDisks.model")}</TableHead>
+                <TableHead className={FOLD}>{t("nodeDisks.serial")}</TableHead>
+                <TableHead>{t("nodeDisks.smart")}</TableHead>
+                <TableHead className={FOLD}>{t("nodeDisks.mounted")}</TableHead>
+                <TableHead>{t("nodeDisks.wearout")}</TableHead>
                 {rowActions && <TableHead className="w-12" />}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {disks.map((d) => (
-                <TableRow
-                  key={d.id}
-                  data-state={
-                    smartDisk === d.dev_path && isOnline
-                      ? "selected"
-                      : undefined
-                  }
-                >
-                  <TableCell className="font-mono text-[13px]">
-                    <button
-                      type="button"
-                      aria-expanded={smartDisk === d.dev_path}
-                      className="text-primary underline-offset-4 hover:underline"
-                      onClick={() => {
-                        setSmartDisk(
-                          smartDisk === d.dev_path ? null : d.dev_path,
-                        );
-                      }}
+              {rows.map(({ disk: d, live }) => {
+                const partition = live !== null && live.parent !== "";
+                // Proxmox initializes only an unused whole disk (Disks.pm
+                // initgpt; DiskList.js offers its button for no other).
+                const gptAllowed =
+                  live !== null && live.parent === "" && live.used === "";
+                const yesNo = (on: boolean) =>
+                  on ? t("common:yes") : t("common:no");
+                return (
+                  <TableRow
+                    key={d.dev_path}
+                    data-state={
+                      smartDisk === d.dev_path && isOnline
+                        ? "selected"
+                        : undefined
+                    }
+                  >
+                    <TableCell
+                      className={cn(
+                        "font-mono text-[13px]",
+                        partition && "pl-8",
+                      )}
                     >
-                      {d.dev_path}
-                    </button>
-                  </TableCell>
-                  <TableCell>{d.model || <NoValue />}</TableCell>
-                  <TableCell className="font-mono text-[12.5px] text-muted-foreground">
-                    {d.serial || <NoValue />}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap tabular-nums">
-                    {formatBytes(d.size)}
-                  </TableCell>
-                  <TableCell>
-                    {d.disk_type ? d.disk_type.toUpperCase() : "Unknown"}
-                  </TableCell>
-                  <TableCell>
-                    <StateText tone={healthTone(d.health)}>
-                      {healthLabel(d.health)}
-                    </StateText>
-                  </TableCell>
-                  <TableCell className="tabular-nums">
-                    {d.wearout && d.wearout !== "N/A" ? d.wearout : <NoValue />}
-                  </TableCell>
-                  {rowActions && (
-                    <TableCell>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            aria-label={`Actions for ${d.dev_path}`}
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-muted-foreground"
-                          >
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onClick={() => {
-                              setPending({ disk: d.dev_path, action: "gpt" });
-                            }}
-                          >
-                            Initialize with GPT
-                          </DropdownMenuItem>
-                          {/* Proxmox's wipedisk declares no permissions, so only
-                              root@pam passes; a disabled item's title never shows,
-                              so the reason is text in the item. */}
-                          <DropdownMenuItem
-                            disabled
-                            className="flex-col items-start"
-                          >
-                            Wipe disk
-                            <span className="max-w-60 text-xs font-normal text-muted-foreground">
-                              {ROOT_ONLY_REASON}
-                            </span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      {partition ? (
+                        d.dev_path
+                      ) : (
+                        <button
+                          type="button"
+                          aria-expanded={smartDisk === d.dev_path}
+                          className="text-primary underline-offset-4 hover:underline"
+                          onClick={() => {
+                            setSmartDisk(
+                              smartDisk === d.dev_path ? null : d.dev_path,
+                            );
+                          }}
+                        >
+                          {d.dev_path}
+                        </button>
+                      )}
                     </TableCell>
-                  )}
-                </TableRow>
-              ))}
+                    <TableCell>
+                      {DISK_TYPE_LABELS[d.disk_type] ??
+                        (d.disk_type || t("common:unknown"))}
+                    </TableCell>
+                    <TableCell>
+                      {live ? diskUsage(live) || t("common:no") : <NoValue />}
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums">
+                      {formatBytes(d.size)}
+                    </TableCell>
+                    <TableCell className={FOLD}>
+                      {live ? yesNo(live.gpt !== 0) : <NoValue />}
+                    </TableCell>
+                    <TableCell className={FOLD}>
+                      {d.model || <NoValue />}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        FOLD,
+                        "font-mono text-[12.5px] text-muted-foreground",
+                      )}
+                    >
+                      {d.serial || <NoValue />}
+                    </TableCell>
+                    <TableCell>
+                      {partition ? (
+                        <NoValue />
+                      ) : (
+                        <StateText tone={healthTone(d.health)}>
+                          {healthLabel(d.health)}
+                        </StateText>
+                      )}
+                    </TableCell>
+                    <TableCell className={FOLD}>
+                      {live ? yesNo(live.mounted) : <NoValue />}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {wearUsed(d.wearout) ?? <NoValue />}
+                    </TableCell>
+                    {rowActions && (
+                      <TableCell>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              aria-label={`Actions for ${d.dev_path}`}
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-muted-foreground"
+                            >
+                              <MoreHorizontal />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {gptAllowed && (
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setPending({
+                                    disk: d.dev_path,
+                                    action: "gpt",
+                                  });
+                                }}
+                              >
+                                Initialize with GPT
+                              </DropdownMenuItem>
+                            )}
+                            {/* Proxmox's wipedisk declares no permissions, so only
+                                root@pam passes; a disabled item's title never shows,
+                                so the reason is text in the item. */}
+                            <DropdownMenuItem
+                              disabled
+                              className="flex-col items-start"
+                            >
+                              Wipe disk
+                              <span className="max-w-60 text-xs font-normal text-muted-foreground">
+                                {ROOT_ONLY_REASON}
+                              </span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         )}

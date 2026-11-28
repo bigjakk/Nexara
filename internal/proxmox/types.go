@@ -148,6 +148,20 @@ type NodeDisk struct {
 	WWN     string     `json:"wwn"`
 	GPT     int        `json:"gpt"`
 	Used    string     `json:"used"`
+
+	// The rest of Diskmanage.pm get_disks' entry. OSDID is -1 off an OSD; on
+	// one it and OSDIDList are regex captures, so they arrive as strings
+	// ("3", ["3"]; Diskmanage.pm:353-357, 849-852). Journals, DB and WAL count
+	// the Ceph journals, DBs and WALs the disk holds.
+	Mounted   FlexBool  `json:"mounted"`
+	OSDID     FlexInt   `json:"osdid"`
+	OSDIDList []FlexInt `json:"osdid-list"`
+	Transport string    `json:"transport"` // sata, sas, usb, nvme…; not sent before Proxmox VE 9.3
+	ByIDLink  string    `json:"by_id_link"`
+	Parent    string    `json:"parent"` // a partition's disk, with include-partitions
+	Journals  FlexInt   `json:"journals"`
+	DB        FlexInt   `json:"db"`
+	WAL       FlexInt   `json:"wal"`
 }
 
 // DiskSMARTData represents S.M.A.R.T. data from GET /nodes/{node}/disks/smart.

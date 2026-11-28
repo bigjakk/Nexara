@@ -151,14 +151,19 @@ export function useCPUFlags(clusterId: string, nodeName: string) {
   });
 }
 
-export function useNodeDisks(clusterId: string, nodeId: string) {
+/** The disks the collector last stored for a node. */
+export function useNodeDisks(
+  clusterId: string,
+  nodeId: string,
+  enabled = true,
+) {
   return useQuery({
     queryKey: ["clusters", clusterId, "nodes", nodeId, "disks"],
     queryFn: () =>
       apiClient.list<NodeDiskResponse>(
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeId}/disks`,
       ),
-    enabled: clusterId.length > 0 && nodeId.length > 0,
+    enabled: enabled && clusterId.length > 0 && nodeId.length > 0,
   });
 }
 
@@ -231,6 +236,7 @@ export interface LVMThinPoolResponse {
   data_percent: number;
 }
 
+/** A disk, or a partition naming its disk in parent, read from Proxmox. */
 export interface LiveDiskResponse {
   dev_path: string;
   model: string;
@@ -238,9 +244,45 @@ export interface LiveDiskResponse {
   size: number;
   disk_type: string;
   health: string;
+  /** The drive's endurance left in %, or "N/A". */
   wearout: string;
   gpt: number;
+  /** What uses it ("LVM", "ZFS", "partitions", a filesystem…); "" for unused. */
   used: string;
+  rpm: number;
+  vendor: string;
+  wwn: string;
+  mounted: boolean;
+  /** -1 for a disk that is not a Ceph OSD. */
+  osdid: number;
+  osdid_list: number[];
+  transport: string;
+  by_id_link: string;
+  /** A partition's disk; "" for a disk. */
+  parent: string;
+  /** How many Ceph journals, DBs and WALs it holds. */
+  journals: number;
+  db: number;
+  wal: number;
+}
+
+/**
+ * A node's disks with their partitions, read live as Proxmox's Disks view
+ * reads them.
+ */
+export function useLiveDisks(
+  clusterId: string,
+  nodeName: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "nodes", nodeName, "disks", "live"],
+    queryFn: () =>
+      apiClient.list<LiveDiskResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/list?include-partitions=1`,
+      ),
+    enabled: enabled && clusterId.length > 0 && nodeName.length > 0,
+  });
 }
 
 /**

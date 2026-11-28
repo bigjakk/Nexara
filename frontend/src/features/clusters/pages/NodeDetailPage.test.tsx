@@ -26,9 +26,11 @@ afterEach(() => {
   grantPermissions();
 });
 
-/** A physical disk as the node's disk list returns it. */
-const disk = (dev: string) => ({
-  id: dev,
+/** An online node's disk list, read live as Proxmox's Disks view reads it. */
+const LIVE_DISKS = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/disks/list?include-partitions=1`;
+
+/** An unused disk as the live disk list returns it, unless `extra` says. */
+const disk = (dev: string, extra: Record<string, unknown> = {}) => ({
   dev_path: dev,
   model: "Example SSD",
   serial: "",
@@ -36,10 +38,31 @@ const disk = (dev: string) => ({
   disk_type: "ssd",
   health: "PASSED",
   wearout: "",
+  gpt: 0,
+  used: "",
   rpm: 0,
   vendor: "",
   wwn: "",
+  mounted: false,
+  osdid: -1,
+  osdid_list: [],
+  transport: "",
+  by_id_link: "",
+  parent: "",
+  journals: 0,
+  db: 0,
+  wal: 0,
+  ...extra,
 });
+
+/** The disk table's row whose Device cell reads `dev`. */
+function diskRow(dev: string): HTMLElement {
+  const row = screen
+    .getAllByRole("row")
+    .find((r) => within(r).queryAllByRole("cell")[0]?.textContent === dev);
+  if (!row) throw new Error(`no row for ${dev}`);
+  return row;
+}
 
 describe("NodeDetailPage header — More actions", () => {
   beforeEach(() => {
@@ -80,8 +103,6 @@ describe("NodeDetailPage header — More actions", () => {
 });
 
 describe("NodeDetailPage Disks tab — row actions", () => {
-  const DISKS = `/api/v1/clusters/${CLUSTER}/nodes/n1/disks`;
-
   beforeEach(() => {
     grantPermissions("manage:node");
   });
@@ -99,7 +120,9 @@ describe("NodeDetailPage Disks tab — row actions", () => {
   ])(
     "$item asks first, naming the disk, and sends it only on confirm",
     async ({ item, title, confirm, method, path }) => {
-      api = stubApi({ [DISKS]: listOf([disk("/dev/sda"), disk("/dev/sdb")]) });
+      api = stubApi({
+        [LIVE_DISKS]: listOf([disk("/dev/sda"), disk("/dev/sdb")]),
+      });
       const user = setupUser();
       renderWithProviders(
         <DisksTab clusterId={CLUSTER} nodeId="n1" nodeName={NODE} isOnline />,
@@ -123,17 +146,113 @@ describe("NodeDetailPage Disks tab — row actions", () => {
       expect(bodiesOf(method, url)).toEqual([{ disk: "/dev/sdb" }]);
     },
   );
+
+  // Proxmox initializes only an unused whole disk (Disks.pm initgpt refuses a
+  // partition or a disk in use), and DiskList.js offers it for no other.
+  it.each([
+    { dev: "/dev/sda", offered: false, why: "a disk in use" },
+    { dev: "/dev/sda1", offered: false, why: "a partition" },
+    { dev: "/dev/sdb", offered: true, why: "an unused disk" },
+  ])(
+    "offers Initialize with GPT for $why: $offered",
+    async ({ dev, offered }) => {
+      stubApi({
+        [LIVE_DISKS]: listOf([
+          disk("/dev/sda", { used: "partitions", gpt: 1 }),
+          disk("/dev/sda1", { disk_type: "partition", parent: "/dev/sda" }),
+          disk("/dev/sdb"),
+        ]),
+      });
+      const user = setupUser();
+      renderWithProviders(
+        <DisksTab clusterId={CLUSTER} nodeId="n1" nodeName={NODE} isOnline />,
+      );
+
+      await user.click(
+        await screen.findByRole("button", { name: `Actions for ${dev}` }),
+      );
+      await screen.findByRole("menuitem", { name: /Wipe disk/ });
+      expect(
+        screen.queryByRole("menuitem", { name: "Initialize with GPT" }) !==
+          null,
+      ).toBe(offered);
+    },
+  );
+});
+
+describe("NodeDetailPage Disks tab — Proxmox's disk list", () => {
+  // As Proxmox's Disks view (DiskList.js): a partition under its disk whatever
+  // the list's order, Usage with the Ceph OSDs, Wearout as the endurance used.
+  it("nests partitions, names an OSD's usage and shows wear used", async () => {
+    stubApi({
+      [LIVE_DISKS]: listOf([
+        disk("/dev/sda", { used: "partitions", gpt: 1, wearout: "98" }),
+        disk("/dev/sdb", { used: "LVM", osdid: 3, osdid_list: [3] }),
+        disk("/dev/sda1", {
+          disk_type: "partition",
+          parent: "/dev/sda",
+          used: "EFI",
+          mounted: true,
+        }),
+      ]),
+    });
+    renderWithProviders(
+      <DisksTab clusterId={CLUSTER} nodeId="n1" nodeName={NODE} isOnline />,
+    );
+
+    await screen.findByText("/dev/sda1");
+    expect(
+      screen
+        .getAllByRole("row")
+        .slice(1)
+        .map((r) => within(r).getAllByRole("cell")[0]?.textContent),
+    ).toEqual(["/dev/sda", "/dev/sda1", "/dev/sdb"]);
+    expect(within(diskRow("/dev/sda")).getByText("2%")).toBeInTheDocument();
+    expect(
+      within(diskRow("/dev/sdb")).getByText("LVM, Ceph (OSD.3)"),
+    ).toBeInTheDocument();
+  });
+
+  // Offline, the disks last collected: what only Proxmox can say is a dash.
+  it("lists an offline node's stored disks, with a dash for Usage", async () => {
+    stubApi({
+      [`/api/v1/clusters/${CLUSTER}/nodes/n1/disks`]: listOf([
+        {
+          id: "d1",
+          dev_path: "/dev/sda",
+          model: "Example SSD",
+          serial: "",
+          size: 1_000_000_000_000,
+          disk_type: "ssd",
+          health: "PASSED",
+          wearout: "98",
+          rpm: 0,
+          vendor: "",
+          wwn: "",
+        },
+      ]),
+    });
+    renderWithProviders(
+      <DisksTab
+        clusterId={CLUSTER}
+        nodeId="n1"
+        nodeName={NODE}
+        isOnline={false}
+      />,
+    );
+
+    await screen.findByText("/dev/sda");
+    const cells = within(diskRow("/dev/sda")).getAllByRole("cell");
+    expect(cells[2]).toHaveTextContent("—");
+    expect(within(diskRow("/dev/sda")).getByText("2%")).toBeInTheDocument();
+  });
 });
 
 describe("NodeDetailPage Disks tab — Wipe disk", () => {
   // Proxmox allows wipedisk only for root@pam; a token always gets a 403.
   it("is disabled, with the root@pam reason", async () => {
     grantPermissions("manage:node");
-    api = stubApi({
-      [`/api/v1/clusters/${CLUSTER}/nodes/n1/disks`]: listOf([
-        disk("/dev/sda"),
-      ]),
-    });
+    api = stubApi({ [LIVE_DISKS]: listOf([disk("/dev/sda")]) });
     const user = setupUser();
     renderWithProviders(
       <DisksTab clusterId={CLUSTER} nodeId="n1" nodeName={NODE} isOnline />,
@@ -607,9 +726,7 @@ describe("NodeDetailPage tabs — writes offered only with their permission", ()
       tab: "Disks",
       permission: "manage:node",
       reads: {
-        [`/api/v1/clusters/${CLUSTER}/nodes/n1/disks`]: listOf([
-          disk("/dev/sdb"),
-        ]),
+        [LIVE_DISKS]: listOf([disk("/dev/sdb")]),
         [`${NODE_PATH}/disks/zfs`]: listOf([
           {
             name: "store01",

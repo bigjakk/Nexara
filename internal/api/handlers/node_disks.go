@@ -9,16 +9,30 @@ import (
 
 // --- Live Disk List (from Proxmox, not DB) ---
 
+// liveDiskResponse is one entry of Proxmox's disk list: a disk, or with
+// include-partitions a partition, which names its disk in Parent.
 type liveDiskResponse struct {
-	DevPath  string `json:"dev_path"`
-	Model    string `json:"model"`
-	Serial   string `json:"serial"`
-	Size     int64  `json:"size"`
-	DiskType string `json:"disk_type"`
-	Health   string `json:"health"`
-	Wearout  string `json:"wearout"`
-	GPT      int    `json:"gpt"`
-	Used     string `json:"used"`
+	DevPath   string `json:"dev_path"`
+	Model     string `json:"model"`
+	Serial    string `json:"serial"`
+	Size      int64  `json:"size"`
+	DiskType  string `json:"disk_type"`
+	Health    string `json:"health"`
+	Wearout   string `json:"wearout"`
+	GPT       int    `json:"gpt"`
+	Used      string `json:"used"`
+	RPM       int    `json:"rpm"`
+	Vendor    string `json:"vendor"`
+	WWN       string `json:"wwn"`
+	Mounted   bool   `json:"mounted"`
+	OSDID     int    `json:"osdid"` // -1 off an OSD
+	OSDIDList []int  `json:"osdid_list"`
+	Transport string `json:"transport"`
+	ByIDLink  string `json:"by_id_link"`
+	Parent    string `json:"parent"`
+	Journals  int    `json:"journals"`
+	DB        int    `json:"db"`
+	WAL       int    `json:"wal"`
 }
 
 // ListLiveDisks handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/disks/list.
@@ -42,16 +56,32 @@ func (h *NodeHandler) ListLiveDisks(c fiber.Ctx, p *apischema.Params) error {
 	}
 	resp := make([]liveDiskResponse, len(disks))
 	for i, d := range disks {
+		osds := make([]int, len(d.OSDIDList))
+		for j, id := range d.OSDIDList {
+			osds[j] = int(id)
+		}
 		resp[i] = liveDiskResponse{
-			DevPath:  d.DevPath,
-			Model:    d.Model,
-			Serial:   d.Serial,
-			Size:     d.Size,
-			DiskType: d.Type,
-			Health:   d.Health,
-			Wearout:  d.Wearout.String(),
-			GPT:      d.GPT,
-			Used:     d.Used,
+			DevPath:   d.DevPath,
+			Model:     d.Model,
+			Serial:    d.Serial,
+			Size:      d.Size,
+			DiskType:  d.Type,
+			Health:    d.Health,
+			Wearout:   d.Wearout.String(),
+			GPT:       d.GPT,
+			Used:      d.Used,
+			RPM:       int(d.RPM),
+			Vendor:    d.Vendor,
+			WWN:       d.WWN,
+			Mounted:   bool(d.Mounted),
+			OSDID:     int(d.OSDID),
+			OSDIDList: osds,
+			Transport: d.Transport,
+			ByIDLink:  d.ByIDLink,
+			Parent:    d.Parent,
+			Journals:  int(d.Journals),
+			DB:        int(d.DB),
+			WAL:       int(d.WAL),
 		}
 	}
 	return RespondItems(c, resp)
