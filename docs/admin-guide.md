@@ -296,7 +296,7 @@ A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **
 - **Evacuate** — see [Node Evacuation](#node-evacuation)
 - **Reboot** and **Shutdown** (`manage:node`) — they ask first and do not migrate anything
 
-**Summary** shows the node's **Performance**, the **Guests on this node**, its **Hardware** (processor and memory) and its **System**, with a pencil for the **Timezone** and another for the **DNS servers** (**Search domain**, **DNS server 1** to **3**; a save replaces them all, `manage:node`). It also has [Options and Notes](#node-options), [Memory modules](#memory-modules) and **Temperatures**, the node's hardware sensors, read over the cluster's [SSH credentials](#prerequisites) with a pinned host key (`view:node`).
+**Summary** shows the node's **Performance**, the **Guests on this node**, its **Hardware** (processor and memory: **Cores** counts every socket's cores, with the cores per socket, **Threads** is per core, and **KSM sharing** is read from the node) and its **System** (**Kernel** and **Boot mode** as Proxmox shows them, read from the node; while it is offline, the kernel it last reported), with a pencil for the **Timezone** and another for the **DNS servers** (**Search domain**, **DNS server 1** to **3**; a save replaces them all, `manage:node`). It also has [Options and Notes](#node-options), [Memory modules](#memory-modules) and **Temperatures**, the node's hardware sensors, read over the cluster's [SSH credentials](#prerequisites) with a pinned host key (`view:node`).
 
 **Network** — see [Network Interfaces](#network-interfaces). **Firewall** — see [Node Firewall](#node-firewall).
 

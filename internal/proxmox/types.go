@@ -53,6 +53,7 @@ type NodeListEntry struct {
 type NodeStatus struct {
 	Node       string   `json:"node"`
 	Uptime     int64    `json:"uptime"`
+	Idle       int64    `json:"idle"` // every core's idle seconds, summed
 	Kversion   string   `json:"kversion"`
 	PVEVersion string   `json:"pveversion"`
 	CPUInfo    CPUInfo  `json:"cpuinfo"`
@@ -62,6 +63,32 @@ type NodeStatus struct {
 	CPU        float64  `json:"cpu"`
 	Wait       float64  `json:"wait"`
 	LoadAvg    []string `json:"loadavg"`
+	// BootInfo and CurrentKernel (both pve-manager 8.1.0) are nil from an
+	// older node (Nodes.pm status).
+	BootInfo      *NodeBootInfo `json:"boot-info,omitempty"`
+	CurrentKernel *NodeKernel   `json:"current-kernel,omitempty"`
+	KSM           *NodeKSM      `json:"ksm,omitempty"`
+}
+
+// NodeBootInfo is how a node booted: Mode "efi" or "legacy-bios", and on EFI
+// whether Secure Boot is on, which Proxmox sends as 1 or 0 and leaves out
+// when it cannot read it.
+type NodeBootInfo struct {
+	Mode       string   `json:"mode"`
+	SecureBoot FlexBool `json:"secureboot,omitempty"`
+}
+
+// NodeKernel is the running kernel as uname reports it.
+type NodeKernel struct {
+	Sysname string `json:"sysname"`
+	Release string `json:"release"`
+	Version string `json:"version"`
+	Machine string `json:"machine"`
+}
+
+// NodeKSM is the memory kernel same-page merging shares, in bytes.
+type NodeKSM struct {
+	Shared int64 `json:"shared"`
 }
 
 // NodeDNS represents DNS configuration from GET /nodes/{node}/dns.
@@ -309,15 +336,28 @@ type SyslogEntry struct {
 	T string `json:"t"`
 }
 
-// CPUInfo represents CPU information from a node status response.
+// CPUInfo represents CPU information from a node status response. Cores is
+// the physical cores of every socket together and CPUs the logical CPUs; there
+// is no thread count (pve-common ProcFSTools.pm read_cpuinfo).
 type CPUInfo struct {
 	Cores   int        `json:"cores"`
 	CPUs    int        `json:"cpus"`
 	MHz     FlexString `json:"mhz"`
 	Model   string     `json:"model"`
 	Sockets int        `json:"sockets"`
-	Threads int        `json:"threads"`
 	Flags   string     `json:"flags"`
+}
+
+// ThreadsPerCore is CPUs ÷ Cores, or 0 where that is not a thread count: CPUs
+// that do not divide evenly (cores with different thread counts), and a node
+// whose /proc/cpuinfo names no cores (arm64), for which Proxmox answers
+// cores 1 (read_cpuinfo's `|| 1`), so that every CPU would read as a thread
+// of one core. A single core with two threads is still read as 2.
+func (ci CPUInfo) ThreadsPerCore() int {
+	if ci.Cores <= 0 || ci.CPUs%ci.Cores != 0 || (ci.Cores == 1 && ci.CPUs > 2) {
+		return 0
+	}
+	return ci.CPUs / ci.Cores
 }
 
 // Memory represents memory usage from a node status response.
@@ -325,6 +365,8 @@ type Memory struct {
 	Total int64 `json:"total"`
 	Used  int64 `json:"used"`
 	Free  int64 `json:"free"`
+	// Available is MemAvailable, sent for memory (not swap) from pve-manager 9.0.
+	Available int64 `json:"available,omitempty"`
 }
 
 // RootFS represents root filesystem usage from a node status response.

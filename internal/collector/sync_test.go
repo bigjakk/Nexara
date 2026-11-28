@@ -1893,6 +1893,34 @@ func TestSyncCluster_StoresUnreportedIOWaitAsNull(t *testing.T) {
 	}
 }
 
+// The node row's threads are per core, cpus ÷ cores: Proxmox's cores counts every
+// socket's cores and it sends no thread count (pve-common ProcFSTools.pm read_cpuinfo).
+func TestSyncCluster_StoresThreadsPerCore(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/api2/json/nodes": func(w http.ResponseWriter, _ *http.Request) {
+			jsonResponse(w, []proxmox.NodeListEntry{{Node: "pve1", Status: "online", CPU: 0.3, MaxCPU: 48}})
+		},
+		"/api2/json/nodes/pve1/status": func(w http.ResponseWriter, _ *http.Request) {
+			jsonResponse(w, json.RawMessage(`{"cpu":0.1,"cpuinfo":{"cpus":48,"cores":24,"sockets":2,"model":"Example CPU"}}`))
+		},
+		"/api2/json/nodes/pve1/qemu":    func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.VirtualMachine{}) },
+		"/api2/json/nodes/pve1/lxc":     func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.Container{}) },
+		"/api2/json/nodes/pve1/storage": func(w http.ResponseWriter, _ *http.Request) { jsonResponse(w, []proxmox.StoragePool{}) },
+	})
+	defer srv.Close()
+	mq := newMockQueries()
+	if _, err := newTestSyncer(mq).SyncCluster(context.Background(), makeCluster(t, srv.URL)); err != nil {
+		t.Fatalf("SyncCluster: %v", err)
+	}
+	if len(mq.upsertNodeCalls) != 1 {
+		t.Fatalf("node upserts = %d, want 1", len(mq.upsertNodeCalls))
+	}
+	if got := mq.upsertNodeCalls[0]; got.CpuCores != 24 || got.CpuSockets != 2 || got.CpuThreads != 2 {
+		t.Errorf("cores %d, sockets %d, threads %d; want 24, 2, 2", got.CpuCores, got.CpuSockets, got.CpuThreads)
+	}
+}
+
 // --- Inventory change event tests ---
 
 type mockEvent struct {

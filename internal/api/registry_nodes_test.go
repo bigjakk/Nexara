@@ -32,10 +32,10 @@ import (
 // of per-domain constants rather than one number.
 //
 // It is the 38 routes migrated from hand-placed checks
-// (nodeLegacyPermissions) plus the 6 routes declared from the start
+// (nodeLegacyPermissions) plus the 7 routes declared from the start
 // (nodeAddedPermissions): the node options and notes routes, the two
-// memory-module routes and the directory destroy.
-const nodeRouteCount = 44
+// memory-module routes, the directory destroy and the live status read.
+const nodeRouteCount = 45
 
 const (
 	testNodeRowID = "5c4b3a29-1817-4655-9443-000000000038"
@@ -179,6 +179,10 @@ var nodeAddedPermissions = map[string]struct {
 	"DELETE /api/v1/clusters/:cluster_id/nodes/:node_name/disks/directory/:name": {
 		"manage:node",
 		"a directory destroy is gated like the ZFS, LVM and LVM-thin destroys beside it",
+	},
+	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/status": {
+		"view:node",
+		"a node's live status is read like its DNS and time, on the node resource",
 	},
 }
 

@@ -263,6 +263,19 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Handler: h.SetNodeTimezone,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/status",
+		Description: "Read a node's status live from Proxmox, as its Summary does: uptime, idle, cpu, wait, " +
+			"cpuinfo (cores counts the physical cores of every socket together, cpus the logical CPUs; " +
+			"Proxmox sends no thread count), memory (with available from Proxmox VE 9.0), swap, ksm (shared), " +
+			"rootfs, loadavg, kversion, current-kernel and boot-info (mode efi or legacy-bios, and " +
+			"secureboot). boot-info and current-kernel are absent from a node older than Proxmox VE 8.1.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters:  nodeParams(nil),
+		Handler:     h.GetNodeStatus,
+	})
+	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        nodeScope + "/:node_name/shutdown",
 		Description: "Power a node off. Guests on it are not migrated first.",

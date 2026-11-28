@@ -144,18 +144,27 @@ func TestGetNodes(t *testing.T) {
 
 // --- GetNodeStatus ---
 
+// nodeStatusAnswer is GET /nodes/{node}/status as pve-manager PVE/API2/Nodes.pm
+// builds it: cores is every socket's cores together (ProcFSTools.pm
+// read_cpuinfo), there is no threads, and secureboot is 1 or 0.
+const nodeStatusAnswer = `{"uptime":86400,"idle":1987654,"loadavg":["0.25","0.30","0.35"],
+"kversion":"Linux 6.8.12-4-pve #1 SMP PREEMPT_DYNAMIC PMX 6.8.12-4 (2024-11-06T15:04Z)",
+"current-kernel":{"sysname":"Linux","release":"6.8.12-4-pve",
+"version":"#1 SMP PREEMPT_DYNAMIC PMX 6.8.12-4 (2024-11-06T15:04Z)","machine":"x86_64"},
+"boot-info":{"mode":"efi","secureboot":1},
+"cpuinfo":{"user_hz":100,"vendor":"GenuineIntel","family":"6","model":"Example CPU","mhz":"2400.000",
+"cpus":48,"sockets":2,"cores":24,"flags":"fpu vmx","hvm":1},
+"cpu":0.12,"wait":0.01,
+"memory":{"free":12884901888,"total":17179869184,"available":13958643712,"used":3221225472},
+"ksm":{"shared":1073741824},"swap":{"free":8589934592,"total":8589934592,"used":0},
+"pveversion":"pve-manager/9.3.1/0123abcd",
+"rootfs":{"total":107374182400,"avail":80530636800,"used":21474836480,"free":85899345920}}`
+
 func TestGetNodeStatus(t *testing.T) {
+	t.Parallel()
 	srv := newTestServer(t, map[string]http.HandlerFunc{
 		"/api2/json/nodes/pve1/status": func(w http.ResponseWriter, _ *http.Request) {
-			jsonResponse(w, NodeStatus{
-				Node:       "pve1",
-				Uptime:     86400,
-				PVEVersion: "pve-manager/8.1.3/ec5affc9",
-				CPU:        0.12,
-				CPUInfo:    CPUInfo{Cores: 4, CPUs: 8, Model: "Intel Xeon E5-2680", Sockets: 1, Threads: 2},
-				Memory:     Memory{Total: 17179869184, Used: 4294967296, Free: 12884901888},
-				RootFS:     RootFS{Total: 107374182400, Used: 21474836480, Free: 85899345920, Avail: 80530636800},
-			})
+			jsonResponse(w, json.RawMessage(nodeStatusAnswer))
 		},
 	})
 	defer srv.Close()
@@ -165,14 +174,39 @@ func TestGetNodeStatus(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNodeStatus: %v", err)
 	}
-	if status.Node != "pve1" {
-		t.Errorf("Node = %q, want %q", status.Node, "pve1")
+	if status.CPUInfo.Cores != 24 || status.CPUInfo.CPUs != 48 || status.CPUInfo.ThreadsPerCore() != 2 {
+		t.Errorf("cpuinfo = %+v, threads per core %d; want 24 cores, 48 cpus, 2", status.CPUInfo,
+			status.CPUInfo.ThreadsPerCore())
 	}
-	if status.CPUInfo.Cores != 4 {
-		t.Errorf("CPUInfo.Cores = %d, want 4", status.CPUInfo.Cores)
+	if b := status.BootInfo; b == nil || b.Mode != "efi" || !bool(b.SecureBoot) {
+		t.Errorf("boot-info = %+v, want efi with Secure Boot", b)
 	}
-	if status.Memory.Total != 17179869184 {
-		t.Errorf("Memory.Total = %d, want 17179869184", status.Memory.Total)
+	if k := status.CurrentKernel; k == nil || k.Release != "6.8.12-4-pve" || k.Machine != "x86_64" {
+		t.Errorf("current-kernel = %+v", k)
+	}
+	if status.KSM == nil || status.KSM.Shared != 1073741824 || status.Memory.Available != 13958643712 ||
+		status.Idle != 1987654 {
+		t.Errorf("ksm = %+v, memory = %+v, idle = %d", status.KSM, status.Memory, status.Idle)
+	}
+}
+
+// Proxmox sends no thread count: it is cpus ÷ cores where that is one.
+func TestCPUInfoThreadsPerCore(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		cores, cpus int
+		want        int
+	}{
+		{"two threads per core", 24, 48, 2},
+		{"no SMT", 8, 8, 1},
+		{"cores with different thread counts", 12, 20, 0},
+		{"no cores in /proc/cpuinfo (arm64), which Proxmox answers as 1", 1, 80, 0},
+		{"one core with two threads", 1, 2, 2},
+	} {
+		if got := (CPUInfo{Cores: tc.cores, CPUs: tc.cpus}).ThreadsPerCore(); got != tc.want {
+			t.Errorf("%s: ThreadsPerCore() = %d, want %d", tc.name, got, tc.want)
+		}
 	}
 }
 

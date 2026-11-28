@@ -1003,7 +1003,7 @@ func (s *Syncer) syncNode(ctx context.Context, client ProxmoxClient, clusterID u
 		cpuModel = status.CPUInfo.Model
 		cpuCores = safeconv.Int32(status.CPUInfo.Cores)
 		cpuSockets = safeconv.Int32(status.CPUInfo.Sockets)
-		cpuThreads = safeconv.Int32(status.CPUInfo.Threads)
+		cpuThreads = safeconv.Int32(status.CPUInfo.ThreadsPerCore())
 		cpuMhz = status.CPUInfo.MHz.String()
 		// arm64 reports the number 0 for "not read"; keep it empty so the UI shows "—".
 		if v, err := strconv.ParseFloat(strings.TrimSpace(cpuMhz), 64); err == nil && v == 0 {

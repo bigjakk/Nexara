@@ -4,6 +4,10 @@ import { Panel, PropertyList, PropertyRow } from "@/components/page/Panel";
 import { formatUptime } from "@/lib/format";
 import type { NodeResponse } from "@/types/api";
 import {
+  useNodeStatus,
+  type NodeStatusResponse,
+} from "../../api/node-status-queries";
+import {
   DNSReadNote,
   EditDNSDialog,
   EditTimezoneDialog,
@@ -26,8 +30,34 @@ function Value({ children, edit }: { children: string; edit?: ReactNode }) {
 }
 
 /**
+ * The kernel as Proxmox's Summary shows it, "Linux 6.8.12-4-pve (build date)",
+ * from a node that reports current-kernel; else its kversion, live or stored.
+ */
+function kernelText(
+  live: NodeStatusResponse | undefined,
+  stored: string,
+): string {
+  const kernel = live?.["current-kernel"];
+  if (kernel) {
+    const built = /\((.+)\)\s*$/.exec(kernel.version)?.[1] ?? "unknown";
+    return `${kernel.sysname} ${kernel.release} (${built})`;
+  }
+  return live?.kversion || stored || "—";
+}
+
+/** Proxmox's Boot Mode: Legacy BIOS, EFI or EFI (Secure Boot). */
+function bootModeText(boot: NodeStatusResponse["boot-info"]): string {
+  if (boot?.mode === "legacy-bios") return "Legacy BIOS";
+  if (boot?.mode === "efi") {
+    return boot.secureboot ? "EFI (Secure Boot)" : "EFI";
+  }
+  return "—";
+}
+
+/**
  * The software the node runs and how it is set up, as the node list reports
- * them, with the two settings that can be changed from here: its timezone and
+ * them and, while it is online, as the node reports its kernel and boot mode,
+ * with the two settings that can be changed from here: its timezone and
  * its DNS.
  *
  * `canEdit` is who is shown the timezone and DNS dialogs, and who makes the
@@ -45,6 +75,9 @@ export function NodeSystemPanel({
   node: NodeResponse;
   canEdit: boolean;
 }) {
+  const online = node.status === "online";
+  const status = useNodeStatus(clusterId, node.name, online);
+  const live = online ? status.data : undefined;
   return (
     <Panel title="System">
       <PropertyList>
@@ -52,7 +85,10 @@ export function NodeSystemPanel({
           <Value>{node.pve_version || "—"}</Value>
         </PropertyRow>
         <PropertyRow label="Kernel">
-          <Value>{node.kernel_version || "—"}</Value>
+          <Value>{kernelText(live, node.kernel_version)}</Value>
+        </PropertyRow>
+        <PropertyRow label="Boot mode">
+          {bootModeText(live?.["boot-info"])}
         </PropertyRow>
         <PropertyRow label="Uptime">{formatUptime(node.uptime)}</PropertyRow>
         {/* The timezone and DNS dialogs are keyed on the node, like the
