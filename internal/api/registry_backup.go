@@ -654,12 +654,31 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/tasks/:upid/log",
-		Description: "Read one PBS task's log lines. Requires view:backup on the server's cluster, or " +
-			"the instance-wide view:backup when it is standalone.",
+		Description: "Read one PBS task's log lines and its whole line count, total. With neither start nor " +
+			"limit the answer is the log's last 5,000 lines; with either, one page as PBS reads it, each sent " +
+			"only when given (PBS reads 50 lines when limit is left out). Requires view:backup on the server's " +
+			"cluster, or the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
-		Parameters:  pbsParams(apischema.Properties{"upid": pbsTaskUPIDParam}),
-		Handler:     h.GetTaskLog,
+		Parameters: pbsParams(apischema.Properties{
+			"upid": pbsTaskUPIDParam,
+			// PBS's START_PARAM_SCHEMA and LIMIT_PARAM_SCHEMA (src/api2/node/tasks.rs).
+			"start": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(0.0),
+				Typetext:    "<line>",
+				Description: "The line to start at; PBS counts them from 1.",
+			},
+			"limit": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(0.0),
+				Typetext:    "<lines>",
+				Description: "How many lines to read; 0 reads to the end.",
+			},
+		}),
+		Handler: h.GetTaskLog,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,

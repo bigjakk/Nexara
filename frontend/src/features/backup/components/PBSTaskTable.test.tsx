@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { stubObjectUrls } from "@/test/object-url";
 import { apiClient } from "@/lib/api-client";
 import { PBSTaskTable } from "./PBSTaskTable";
 import type { PBSTask } from "../types/backup";
@@ -41,7 +42,13 @@ const render = () =>
 
 beforeEach(() => {
   vi.mocked(apiClient.page).mockReset();
+  vi.mocked(apiClient.get).mockReset();
   vi.mocked(apiClient.list).mockResolvedValue([]);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it("asks PBS for the datastore and result picked, not the browser", async () => {
@@ -143,4 +150,88 @@ it("stops a running task through the PBS route once confirmed", async () => {
       `/api/v1/pbs-servers/pbs-1/tasks/${encodeURIComponent(running.upid)}/stop`,
     );
   });
+});
+
+// A running task's log is followed as PBS's task viewer follows it: once its
+// status reads stopped, the log is read again, now with how the task ended.
+it("reads a running task's log again once the task ends", async () => {
+  const user = userEvent.setup();
+  const running: PBSTask = {
+    upid: "UPID:pbs:00000002::verify::",
+    node: "pbs",
+    pid: 2,
+    starttime: 1_780_000_000,
+    worker_type: "verify",
+    user: "root@pam",
+  };
+  vi.mocked(apiClient.page).mockImplementation((path) =>
+    Promise.resolve(
+      String(path).includes("/log")
+        ? { items: [{ n: 1, t: "TASK OK" }], total: 1 }
+        : { items: [running], total: 1 },
+    ),
+  );
+  vi.mocked(apiClient.get).mockResolvedValue({
+    upid: running.upid,
+    status: "stopped",
+    exitstatus: "OK",
+    type: "verify",
+    starttime: 1_780_000_000,
+    endtime: 1_780_000_060,
+  });
+  render();
+  await user.click(await screen.findByText("root@pam"));
+
+  await waitFor(() => {
+    expect(
+      vi
+        .mocked(apiClient.page)
+        .mock.calls.filter(([path]) => String(path).includes("/log")).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// Download is PBS's task viewer's, offered once the task has stopped: the log's
+// pages joined (PBS counts lines from 1), under PBS's file name for the UPID,
+// task-<node>-<type>-<start in UTC>.log (src/api2/node/tasks.rs).
+it("downloads a stopped task's whole log page by page under PBS's name", async () => {
+  const { blobs } = stubObjectUrls();
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => undefined);
+  const user = userEvent.setup();
+  const upid =
+    "UPID:pbs01:0000A1B2:00C0FFEE:00000001:66F1A2B3:verify:datastore01:nexara@pbs!token01:";
+  const lines = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      n: from + i,
+      t: `line ${String(from + i)}`,
+    }));
+  vi.mocked(apiClient.page).mockImplementation((path) => {
+    const p = String(path);
+    if (p.endsWith("/log?start=1&limit=5000")) {
+      return Promise.resolve({ items: lines(1, 5000), total: 5002 });
+    }
+    if (p.endsWith("/log?start=5001&limit=5000")) {
+      return Promise.resolve({ items: lines(5001, 2), total: 5002 });
+    }
+    return Promise.resolve(
+      p.includes("/log")
+        ? { items: lines(3, 5000), total: 5002 }
+        : { items: [{ ...tasks(1)[0], upid } as PBSTask], total: 1 },
+    );
+  });
+  render();
+  await user.click(await screen.findByText("root@pam"));
+  await user.click(await screen.findByRole("button", { name: "Download" }));
+
+  await waitFor(() => {
+    expect(blobs).toHaveLength(1);
+  });
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe(
+    "task-pbs01-verify-2024-09-23T17:17:39Z.log",
+  );
+  const text = (await blobs[0]?.text()) ?? "";
+  expect(text.split("\n").slice(0, -1)).toHaveLength(5002);
+  expect(text.endsWith("line 5001\nline 5002\n")).toBe(true);
 });

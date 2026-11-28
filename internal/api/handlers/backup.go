@@ -658,7 +658,17 @@ func (h *BackupHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	entries, total, err := client.GetTaskLog(c.Context(), upid)
+	// A caller that pages names start or limit, each sent as given; naming
+	// neither reads the log's tail, so the line saying how the task ended is
+	// never cut off.
+	var entries []proxmox.PBSTaskLogEntry
+	var total int
+	if p.Has("start") || p.Has("limit") {
+		entries, total, err = client.GetTaskLogPage(c.Context(), upid,
+			optIntPtr(p.OptInt("start")), optIntPtr(p.OptInt("limit")))
+	} else {
+		entries, total, err = client.GetTaskLog(c.Context(), upid)
+	}
 	if err != nil {
 		return mapProxmoxError(err)
 	}

@@ -387,6 +387,29 @@ func (c *PBSClient) GetTaskLog(ctx context.Context, upid string) ([]PBSTaskLogEn
 	return entries, total, nil
 }
 
+// GetTaskLogPage reads one page of a PBS task's log as read_task_log takes it:
+// start counts lines from 1 and limit is how many, 0 reading to the end. Each is
+// sent only when set, so PBS's own default (0, and 50 lines) stands in for one
+// left out. total is the log's whole line count.
+func (c *PBSClient) GetTaskLogPage(ctx context.Context, upid string, start, limit *int) ([]PBSTaskLogEntry, int, error) {
+	if err := validatePBSTaskUPID(upid); err != nil {
+		return nil, 0, err
+	}
+	q := url.Values{}
+	setOptInt(q, "start", start)
+	setOptInt(q, "limit", limit)
+	path := "/nodes/localhost/tasks/" + url.PathEscape(upid) + "/log"
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	var entries []PBSTaskLogEntry
+	total, err := c.doWithTotal(ctx, path, &entries)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get PBS task log: %w", err)
+	}
+	return entries, total, nil
+}
+
 // PruneDatastore runs or dry-runs a prune of ONE backup group in a datastore,
 // in namespace params.NS ("" the root).
 func (c *PBSClient) PruneDatastore(ctx context.Context, store string, params PBSPruneParams) ([]PBSPruneResult, error) {

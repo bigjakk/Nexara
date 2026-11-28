@@ -1,4 +1,5 @@
 import { Fragment, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Table,
   TableBody,
@@ -9,7 +10,7 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ChevronRight, ChevronDown, ChevronLeft } from "lucide-react";
+import { ChevronRight, ChevronDown, ChevronLeft, Download } from "lucide-react";
 import { DetailField } from "@/components/DetailField";
 import { ExpandedDetailRow } from "@/components/ExpandedDetailRow";
 import { DefGrid, Panel } from "@/components/page/Panel";
@@ -19,6 +20,10 @@ import {
   usePBSTaskPage,
   type PBSTaskFilters,
 } from "../api/backup-queries";
+import {
+  useDownloadPBSTaskLog,
+  useFollowPBSTask,
+} from "../api/pbs-task-queries";
 import { pbsTaskOutcome, pbsWorkerId } from "../lib/pbs-live-tasks";
 import { StateText } from "./StateText";
 import { DateTime } from "@/components/DateTime";
@@ -74,32 +79,91 @@ function formatDuration(start: number, end?: number): string {
   return `${String(m)}m ${String(s)}s`;
 }
 
-export function TaskLogPanel({ pbsId, upid }: { pbsId: string; upid: string }) {
+/**
+ * A task's log, its last 5,000 lines when longer. Once the task has stopped it
+ * offers Download, the whole log as a file, as PBS's task viewer does.
+ */
+export function TaskLogPanel({
+  pbsId,
+  upid,
+  stopped,
+}: {
+  pbsId: string;
+  upid: string;
+  stopped: boolean;
+}) {
+  const { t } = useTranslation("common");
   const { data, isLoading } = usePBSTaskLog(pbsId, upid);
+  const download = useDownloadPBSTaskLog();
 
   if (isLoading) {
     return <p className="py-2 text-xs text-muted-foreground">Loading log...</p>;
   }
 
   const entries = data?.items ?? [];
+  const downloadButton = stopped && (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={download.isPending}
+      onClick={(e) => {
+        e.stopPropagation();
+        download.mutate({ pbsId, upid });
+      }}
+    >
+      <Download className="mr-1 h-3 w-3" />
+      {t("download")}
+    </Button>
+  );
   if (entries.length === 0) {
-    return <p className="py-2 text-xs text-muted-foreground">No log data.</p>;
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="py-2 text-xs text-muted-foreground">No log data.</p>
+        {downloadButton}
+      </div>
+    );
   }
   const total = data?.total ?? entries.length;
+  const cut = total > entries.length;
 
   return (
     <>
-      {total > entries.length && (
-        <p className="py-1 text-xs text-muted-foreground">
-          Showing the last {entries.length.toLocaleString()} of{" "}
-          {total.toLocaleString()} lines.
-        </p>
+      {(cut || stopped) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="py-1 text-xs text-muted-foreground">
+            {cut && (
+              <>
+                Showing the last {entries.length.toLocaleString()} of{" "}
+                {total.toLocaleString()} lines.
+              </>
+            )}
+          </p>
+          {downloadButton}
+        </div>
       )}
       <pre className="max-h-64 overflow-auto rounded-[7px] bg-foreground/[0.05] p-3 font-mono text-xs leading-relaxed">
         {entries.map((e) => e.t).join("\n")}
       </pre>
     </>
   );
+}
+
+/**
+ * A Tasks row's log. A running task is followed as PBS's task viewer follows
+ * it (useFollowPBSTask), so its log grows until it ends, and the row's status
+ * with it.
+ */
+function TaskRowLog({
+  pbsId,
+  upid,
+  running,
+}: {
+  pbsId: string;
+  upid: string;
+  running: boolean;
+}) {
+  useFollowPBSTask(pbsId, upid, running);
+  return <TaskLogPanel pbsId={pbsId} upid={upid} stopped={!running} />;
 }
 
 interface PBSTaskTableProps {
@@ -379,7 +443,11 @@ export function PBSTaskTable({
                       upid={task.upid}
                       running={outcome === "running"}
                     />
-                    <TaskLogPanel pbsId={pbsId} upid={task.upid} />
+                    <TaskRowLog
+                      pbsId={pbsId}
+                      upid={task.upid}
+                      running={outcome === "running"}
+                    />
                   </ExpandedDetailRow>
                 )}
               </Fragment>

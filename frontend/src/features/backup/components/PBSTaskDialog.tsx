@@ -1,5 +1,3 @@
-import { useEffect, useRef } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -14,7 +12,7 @@ import { DateTime } from "@/components/DateTime";
 import { DetailField } from "@/components/DetailField";
 import { DefGrid } from "@/components/page/Panel";
 import { StopTaskButton } from "@/components/StopTaskButton";
-import { usePBSTaskStatus } from "../api/pbs-task-queries";
+import { useFollowPBSTask } from "../api/pbs-task-queries";
 import { TaskLogPanel } from "./PBSTaskTable";
 import { RunState, StateText } from "./StateText";
 
@@ -78,28 +76,10 @@ function PBSTaskView({
   canStop: boolean;
 }) {
   const { t } = useTranslation("backup");
-  const statusQuery = usePBSTaskStatus(pbsId, upid);
+  // A dry run or a quick prune may be over at the first read: it ends there.
+  const statusQuery = useFollowPBSTask(pbsId, upid);
   const task = statusQuery.data;
   const state = task?.status;
-
-  // While the task runs, each status read re-reads its log (usePBSTaskLog's
-  // key). Once it ends, every read of the server is redone, once, as Proxmox
-  // VE's task dialog does: what the task changed shows there. A task already
-  // over at the first read (a dry run, a quick prune) ends there too.
-  const queryClient = useQueryClient();
-  const previous = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const was = previous.current;
-    previous.current = state;
-    if (was === "running" && state === "running") {
-      void queryClient.invalidateQueries({
-        queryKey: ["pbs-servers", pbsId, "tasks", upid, "log"],
-        exact: true,
-      });
-    } else if (state === "stopped" && was !== "stopped") {
-      void queryClient.invalidateQueries({ queryKey: ["pbs-servers", pbsId] });
-    }
-  }, [statusQuery.dataUpdatedAt, state, pbsId, upid, queryClient]);
 
   return (
     <div className="min-w-0 space-y-3">
@@ -130,7 +110,7 @@ function PBSTaskView({
         upid={upid}
         running={state === "running"}
       />
-      <TaskLogPanel pbsId={pbsId} upid={upid} />
+      <TaskLogPanel pbsId={pbsId} upid={upid} stopped={state === "stopped"} />
     </div>
   );
 }

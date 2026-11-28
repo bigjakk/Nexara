@@ -314,6 +314,16 @@ func pbsTaskUPIDMirror(t *testing.T) apischema.Properties {
 	})
 }
 
+// pbsTaskLogMirror is pbsTaskUPIDMirror with the log route's paging, start and
+// limit, as registry_backup.go declares them.
+func pbsTaskLogMirror(t *testing.T) apischema.Properties {
+	t.Helper()
+	props := pbsTaskUPIDMirror(t)
+	props["start"] = apischema.Property{Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0)}
+	props["limit"] = apischema.Property{Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0)}
+	return compiledMirror(t, props)
+}
+
 // newPBSHarness builds the pipeline with no route on it and PBS answering only
 // GET /version, as 4.2.14. A test mounts the routes it drives (mount), says
 // what PBS answers (answer) and which queries may run (dbtx.allow), and reads
@@ -389,7 +399,7 @@ func newPBSUPIDHarness(t *testing.T) *pbsUPIDHarness {
 
 	mirror := pbsTaskUPIDMirror(t)
 	h.mount(http.MethodGet, "/tasks/:upid", mirror, h.handler.GetTaskStatus)
-	h.mount(http.MethodGet, "/tasks/:upid/log", mirror, h.handler.GetTaskLog)
+	h.mount(http.MethodGet, "/tasks/:upid/log", pbsTaskLogMirror(t), h.handler.GetTaskLog)
 	h.mount(http.MethodPost, "/tasks/:upid/stop", mirror, h.handler.StopTask)
 	h.mount(http.MethodGet, "/node-status", nil, h.handler.GetNodeStatus)
 	mountPBSAuditRoutes(h)
@@ -590,6 +600,33 @@ func TestPBSTaskRoutesReachPBSAsTheTaskTheCallerMeant(t *testing.T) {
 					"— the task whose log is fetched is not the task named", got, want)
 			}
 		})
+	}
+}
+
+// A caller that names start or limit pages the log as PBS's read_task_log does,
+// each sent as given and nothing more (PBS counts lines from 1, limit 0 reads to
+// the end, a limit left out is its 50), and is answered PBS's total.
+func TestPBSTaskLogPagesAsTheCallerAsks(t *testing.T) {
+	t.Parallel()
+	mirror := pbsTaskLogMirror(t)
+	log := "/api2/json/nodes/localhost/tasks/" + url.PathEscape(pbsUPIDSample) + "/log"
+	for _, tt := range []struct{ query, wantTarget string }{
+		{"?start=1&limit=0", log + "?limit=0&start=1"},
+		{"?start=5001", log + "?start=5001"},
+	} {
+		h := newPBSHarness(t)
+		h.mount(http.MethodGet, "/tasks/:upid/log", mirror, h.handler.GetTaskLog)
+		// read_task_log's answer (src/api2/node/tasks.rs): total beside data.
+		h.answer(http.MethodGet, "/log", pbsAnswer{status: http.StatusOK,
+			body: `{"data":[{"n":5001,"t":"TASK OK"}],"total":5001,"success":1}`})
+
+		status, body := h.call(t, http.MethodGet, "/tasks/"+browserEncodeURIComponent(pbsUPIDSample)+"/log"+tt.query, "")
+		if status != http.StatusOK || !jsonEqual(body, `{"items":[{"n":5001,"t":"TASK OK"}],"total":5001}`) {
+			t.Fatalf("%s: %d %s", tt.query, status, body)
+		}
+		if target := h.capture.only(t); target != tt.wantTarget {
+			t.Errorf("%s: PBS was asked for %q, want %q", tt.query, target, tt.wantTarget)
+		}
 	}
 }
 
