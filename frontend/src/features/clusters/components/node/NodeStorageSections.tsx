@@ -38,7 +38,7 @@ import {
   type LVMThinPoolResponse,
   type DirectoryEntryResponse,
   type LiveDiskResponse,
-  useLiveDisks,
+  useUnusedDisks,
   useCreateZFSPool,
   useDeleteZFSPool,
   useCreateLVM,
@@ -262,7 +262,7 @@ export function ZFSPoolsSection({
   const { t } = useTranslation("clusters");
   const poolsQuery = useNodeZFSPools(clusterId, nodeName);
   const pools = poolsQuery.data;
-  const liveDisksQuery = useLiveDisks(clusterId, nodeName);
+  const liveDisksQuery = useUnusedDisks(clusterId, nodeName);
   const liveDisks = liveDisksQuery.data;
   const [showCreate, setShowCreate] = useState(false);
   const [zfsName, setZfsName] = useState("");
@@ -285,7 +285,7 @@ export function ZFSPoolsSection({
   const [cleanupDisks, setCleanupDisks] = useState(true);
   const [cleanupConfig, setCleanupConfig] = useState(true);
 
-  const unusedDisks = liveDisks?.filter((d) => !d.used) ?? [];
+  const unusedDisks = liveDisks ?? [];
 
   const toggleDisk = (devPath: string) => {
     setZfsSelectedDisks((prev) =>
@@ -720,7 +720,7 @@ export function LVMSection({
   const { t } = useTranslation("clusters");
   const vgsQuery = useNodeLVM(clusterId, nodeName);
   const vgs = vgsQuery.data;
-  const liveDisksQuery = useLiveDisks(clusterId, nodeName);
+  const liveDisksQuery = useUnusedDisks(clusterId, nodeName);
   const liveDisks = liveDisksQuery.data;
   const [showCreate, setShowCreate] = useState(false);
   const [lvmName, setLvmName] = useState("");
@@ -736,7 +736,7 @@ export function LVMSection({
     deleteLVM.error instanceof Error ? deleteLVM.error.message : "";
   const [lvmCleanupDisks, setLvmCleanupDisks] = useState(true);
   const [lvmCleanupConfig, setLvmCleanupConfig] = useState(true);
-  const unusedDisks = liveDisks?.filter((d) => !d.used) ?? [];
+  const unusedDisks = liveDisks ?? [];
 
   const handleCreate = () => {
     createLVM.mutate(
@@ -909,7 +909,7 @@ export function LVMThinSection({
   const { t } = useTranslation("clusters");
   const poolsQuery = useNodeLVMThin(clusterId, nodeName);
   const pools = poolsQuery.data;
-  const liveDisksQuery = useLiveDisks(clusterId, nodeName);
+  const liveDisksQuery = useUnusedDisks(clusterId, nodeName);
   const liveDisks = liveDisksQuery.data;
   const [showCreate, setShowCreate] = useState(false);
   const [thinName, setThinName] = useState("");
@@ -925,7 +925,7 @@ export function LVMThinSection({
     deleteThin.error instanceof Error ? deleteThin.error.message : "";
   const [thinCleanupDisks, setThinCleanupDisks] = useState(true);
   const [thinCleanupConfig, setThinCleanupConfig] = useState(true);
-  const unusedDisks = liveDisks?.filter((d) => !d.used) ?? [];
+  const unusedDisks = liveDisks ?? [];
 
   const handleCreate = () => {
     createThin.mutate(
@@ -1099,7 +1099,7 @@ export function DirectorySection({
   const { t } = useTranslation("clusters");
   const dirsQuery = useNodeDirectories(clusterId, nodeName);
   const dirs = dirsQuery.data;
-  const liveDisksQuery = useLiveDisks(clusterId, nodeName);
+  const liveDisksQuery = useUnusedDisks(clusterId, nodeName);
   const liveDisks = liveDisksQuery.data;
   const [showCreate, setShowCreate] = useState(false);
   const [dirName, setDirName] = useState("");
@@ -1116,7 +1116,7 @@ export function DirectorySection({
     deleteDir.error instanceof Error ? deleteDir.error.message : "";
   const [dirCleanupDisks, setDirCleanupDisks] = useState(true);
   const [dirCleanupConfig, setDirCleanupConfig] = useState(true);
-  const unusedDisks = liveDisks?.filter((d) => !d.used) ?? [];
+  const unusedDisks = liveDisks ?? [];
 
   const handleCreate = () => {
     createDir.mutate(

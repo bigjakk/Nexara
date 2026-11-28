@@ -421,8 +421,21 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Description: "List a node's physical disks live from Proxmox, including what each one is currently used for.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
-		Parameters:  nodeParams(nil),
-		Handler:     h.ListLiveDisks,
+		// Proxmox's own filters (pve-storage API2/Disks.pm list), the same on
+		// every release Nexara supports.
+		Parameters: nodeParams(apischema.Properties{
+			"include-partitions": optFlag("Also list each disk's partitions, each naming its disk in parent."),
+			"skipsmart":          optFlag("Skip the S.M.A.R.T. reads, which give each disk's health and wearout."),
+			"type": {
+				Type:     apischema.String,
+				Optional: true,
+				Enum:     []string{"unused", "journal_disks"},
+				Typetext: "<unused|journal_disks>",
+				Description: "List only the unused disks, or the journal_disks: those not an OSD that are unused, " +
+					"GPT-partitioned or LVM, which a Ceph OSD's DB or WAL can go on.",
+			},
+		}),
+		Handler: h.ListLiveDisks,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
@@ -431,7 +444,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters: nodeParams(apischema.Properties{
-			"disk": devicePathParam("Block device to read, as the disk listing reports it, e.g. /dev/sda."),
+			"disk":       devicePathParam("Block device to read, as the disk listing reports it, e.g. /dev/sda."),
+			"healthonly": optFlag("Answer only the health verdict, without the attributes."),
 		}),
 		Handler: h.GetDiskSMART,
 	})
@@ -628,6 +642,16 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(apischema.Properties{
 			"disk": devicePathParam("Block device to initialize."),
+			// Proxmox's rule (pve-storage API2/Disks.pm initgpt); its patterns
+			// are anchored.
+			"uuid": {
+				Type:        apischema.String,
+				Optional:    true,
+				Pattern:     `^[a-fA-F0-9-]+$`,
+				MaxLength:   apischema.Ptr(36),
+				Typetext:    "<uuid>",
+				Description: "GUID for the new GPT. Omitted, Proxmox has sgdisk make a random one.",
+			},
 		}),
 		Handler: h.InitializeGPT,
 	})

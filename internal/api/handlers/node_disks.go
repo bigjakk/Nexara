@@ -32,7 +32,11 @@ func (h *NodeHandler) ListLiveDisks(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	disks, err := pxClient.GetNodeDisks(c.Context(), nodeName)
+	disks, err := pxClient.ListNodeDisks(c.Context(), nodeName, proxmox.NodeDiskListOptions{
+		IncludePartitions: p.Bool("include-partitions"),
+		SkipSMART:         p.Bool("skipsmart"),
+		Type:              p.String("type"),
+	})
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -65,7 +69,7 @@ func (h *NodeHandler) GetDiskSMART(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	smart, err := pxClient.GetDiskSMART(c.Context(), nodeName, p.String("disk"))
+	smart, err := pxClient.GetDiskSMART(c.Context(), nodeName, p.String("disk"), p.Bool("healthonly"))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -423,7 +427,7 @@ func (h *NodeHandler) InitializeGPT(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	upid, err := pxClient.InitializeGPT(c.Context(), nodeName, disk)
+	upid, err := pxClient.InitializeGPT(c.Context(), nodeName, disk, p.String("uuid"))
 	if err != nil {
 		return mapNamedOpError("initialize disk", err)
 	}

@@ -3,9 +3,16 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
 import { fill, setupUser } from "@/test/user";
-import { DirectorySection, ZFSPoolsSection } from "./NodeStorageSections";
+import {
+  DirectorySection,
+  LVMSection,
+  LVMThinSection,
+  ZFSPoolsSection,
+} from "./NodeStorageSections";
 
 const NODE = "/api/v1/clusters/c1/nodes/pve-01";
+// What the create pickers read, as Proxmox's do.
+const UNUSED = `${NODE}/disks/list?type=unused&include-partitions=1`;
 const DISK = {
   model: "",
   serial: "",
@@ -57,7 +64,7 @@ it.each([
   stubApi(
     {
       [`${NODE}/disks/zfs`]: listOf([]),
-      [`${NODE}/disks/list`]: listOf([{ ...DISK, dev_path: "/dev/sdb" }]),
+      [UNUSED]: listOf([{ ...DISK, dev_path: "/dev/sdb" }]),
     },
     { [`POST ${NODE}/disks/zfs`]: { status: "ok", upid: "UPID:x" } },
   );
@@ -85,6 +92,51 @@ it.each([
   });
 });
 
+// Each create picker offers an unused partition, as Proxmox's do; before, they
+// listed whole disks only.
+it.each([
+  {
+    Section: ZFSPoolsSection,
+    create: "Create ZFS",
+    list: "zfs",
+    role: "checkbox",
+  },
+  { Section: LVMSection, create: "Create LVM", list: "lvm", role: "option" },
+  {
+    Section: LVMThinSection,
+    create: "Create LVM-thin",
+    list: "lvmthin",
+    role: "option",
+  },
+  {
+    Section: DirectorySection,
+    create: "Create directory",
+    list: "directory",
+    role: "option",
+  },
+] as const)(
+  "$create offers an unused partition",
+  async ({ Section, create, list, role }) => {
+    stubApi({
+      [`${NODE}/disks/${list}`]: listOf([]),
+      [UNUSED]: listOf([
+        {
+          ...DISK,
+          dev_path: "/dev/sdb1",
+          disk_type: "partition",
+          parent: "/dev/sdb",
+        },
+      ]),
+    });
+    const user = setupUser();
+    renderWithProviders(<Section clusterId="c1" nodeName="pve-01" canEdit />);
+    await user.click(screen.getByRole("button", { name: create }));
+    expect(
+      await screen.findByRole(role, { name: /\/dev\/sdb1/ }),
+    ).toBeInTheDocument();
+  },
+);
+
 // A directory storage made here can be destroyed here, with both cleanups
 // ticked as in Proxmox's dialog, which names the device Clean up disks wipes.
 it("destroys a directory storage with both cleanups", async () => {
@@ -99,7 +151,7 @@ it("destroys a directory storage with both cleanups", async () => {
           unitfile: "/etc/systemd/system/mnt-pve-store05.mount",
         },
       ]),
-      [`${NODE}/disks/list`]: listOf([]),
+      [UNUSED]: listOf([]),
     },
     {
       [`DELETE ${NODE}/disks/directory/store05?cleanup-disks=true&cleanup-config=true`]:

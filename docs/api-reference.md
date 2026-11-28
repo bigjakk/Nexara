@@ -1212,8 +1212,8 @@ A node's firewall rule routes are listed with the other rule sets under [Firewal
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/clusters/:id/nodes/:node/disks/list` | Live disk inventory from the node |
-| GET | `/clusters/:id/nodes/:node/disks/smart` | Get S.M.A.R.T. data for a disk |
+| GET | `/clusters/:id/nodes/:node/disks/list` | Live disk inventory from the node. Proxmox's filters, sent only when given: `include-partitions` also lists each disk's partitions, `skipsmart` skips the S.M.A.R.T. reads (health, wearout), `type` `unused` or `journal_disks` lists only those |
+| GET | `/clusters/:id/nodes/:node/disks/smart` | Get S.M.A.R.T. data for a disk. `healthonly` answers the health verdict alone |
 | GET | `/clusters/:id/nodes/:node/disks/zfs` | List ZFS pools |
 | POST | `/clusters/:id/nodes/:node/disks/zfs` | Create ZFS pool. `raidlevel` is one of Proxmox's nine (`single`, `mirror`, `raid10`, `raidz`, `raidz2`, `raidz3`, `draid`, `draid2`, `draid3`); `draid-config` (`data=N,spares=M`) goes with a dRAID level; `add_storage` also adds the pool as a storage (Proxmox then needs `Datastore.Allocate` on `/storage`); `ashift` omitted or 0 uses Proxmox's default, 12 |
 | DELETE | `/clusters/:id/nodes/:node/disks/zfs/:pool` | Delete ZFS pool |
@@ -1226,7 +1226,7 @@ A node's firewall rule routes are listed with the other rule sets under [Firewal
 | GET | `/clusters/:id/nodes/:node/disks/directory` | List directory storages |
 | POST | `/clusters/:id/nodes/:node/disks/directory` | Create directory storage |
 | DELETE | `/clusters/:id/nodes/:node/disks/directory/:name` | Destroy a directory storage: Proxmox unmounts `/mnt/pve/:name` and removes its mount unit, a task (`dirremove`). `cleanup-disks` also wipes the disk, `cleanup-config` also removes its storage entry (`Datastore.Allocate` on `/storage`) |
-| POST | `/clusters/:id/nodes/:node/disks/initgpt` | Initialize a disk with GPT |
+| POST | `/clusters/:id/nodes/:node/disks/initgpt` | Initialize a disk with GPT. Optional `uuid` (hex digits and dashes, up to 36) is the table's GUID; omitted, Proxmox makes a random one. Proxmox refuses a partition or a disk in use |
 | PUT | `/clusters/:id/nodes/:node/disks/wipe` | Wipe a disk (Proxmox allows this only for root@pam: always 403 for Nexara) |
 
 ### APT Repositories

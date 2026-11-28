@@ -631,6 +631,57 @@ func TestNodeDirectoryDestroySendsItsCleanups(t *testing.T) {
 	}
 }
 
+// The disk routes take the options of Proxmox's own (pve-storage API2/Disks.pm)
+// and hand them on as it spells them: the list's filters, smart's healthonly and
+// initgpt's uuid. Each was an unknown parameter, a 400, before.
+func TestNodeDiskRoutesPassProxmoxsOptions(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pve-01:0000A1B2:00C0FFEE:66F1A2B3:diskinit:sdb:user@pam!test:"
+	for _, tt := range []struct {
+		name, method, path, query, body, reply string
+		handler                                func(*handlers.NodeHandler) Handler
+		wantQuery                              string
+		wantForm                               url.Values
+	}{
+		{name: "list", method: fiber.MethodGet, path: "/disks/list",
+			query: "?include-partitions=1&skipsmart=1&type=unused", reply: `{"data":[]}`,
+			handler:   func(h *handlers.NodeHandler) Handler { return h.ListLiveDisks },
+			wantQuery: "include-partitions=1&skipsmart=1&type=unused"},
+		{name: "smart", method: fiber.MethodGet, path: "/disks/smart",
+			query: "?disk=/dev/sda&healthonly=1", reply: `{"data":{"health":"PASSED"}}`,
+			handler:   func(h *handlers.NodeHandler) Handler { return h.GetDiskSMART },
+			wantQuery: "disk=%2Fdev%2Fsda&healthonly=1"},
+		{name: "initgpt", method: fiber.MethodPost, path: "/disks/initgpt",
+			body: `{"disk":"/dev/sdb","uuid":"0f0f0f0f-0000-4000-8000-00000000000a"}`, reply: `{"data":"` + upid + `"}`,
+			handler:  func(h *handlers.NodeHandler) Handler { return h.InitializeGPT },
+			wantForm: url.Values{"disk": {"/dev/sdb"}, "uuid": {"0f0f0f0f-0000-4000-8000-00000000000a"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.reply("/api2/json/nodes/"+testNodeName+tt.path, tt.reply)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			h := handlers.NewNodeHandler(db.New(store), accessUpdateEncKey, nil)
+			path := nodeScope + "/:node_name" + tt.path
+			app := mountReal(t, stubAuth(grantsOf("view:node", "manage:node")), realRoute{tt.method, path, tt.handler(h)})
+
+			req := httptest.NewRequest(tt.method, nodeRoute(path)+tt.query, strings.NewReader(tt.body))
+			req.Header.Set("X-Test-User", "yes")
+			if tt.body != "" {
+				req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+			}
+			if status, body := sendBody(t, app, req); status != fiber.StatusOK {
+				t.Fatalf("status = %d (%s), want 200", status, body)
+			}
+			sent := pve.requests()
+			if len(sent) != 1 || sent[0].query != tt.wantQuery ||
+				(tt.wantForm != nil && !reflect.DeepEqual(sent[0].form, tt.wantForm)) {
+				t.Fatalf("Proxmox received %+v, want query %q and form %v", sent, tt.wantQuery, tt.wantForm)
+			}
+		})
+	}
+}
+
 // The journal's filters reach Proxmox as it spells them, and a structured read
 // decodes though its numbers come as strings; a node known to be older than
 // 9.2.4, which refuses them, is not asked.

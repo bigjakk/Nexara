@@ -243,12 +243,24 @@ export interface LiveDiskResponse {
   used: string;
 }
 
-export function useLiveDisks(clusterId: string, nodeName: string) {
+/**
+ * What a disk create form may build on, read as Proxmox's disk pickers read
+ * it: the unused disks and the unused partitions.
+ */
+export function useUnusedDisks(clusterId: string, nodeName: string) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "nodes", nodeName, "disks", "live"],
+    queryKey: [
+      "clusters",
+      clusterId,
+      "nodes",
+      nodeName,
+      "disks",
+      "live",
+      "unused",
+    ],
     queryFn: () =>
       apiClient.list<LiveDiskResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/list`,
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/list?type=unused&include-partitions=1`,
       ),
     enabled: clusterId.length > 0 && nodeName.length > 0,
   });

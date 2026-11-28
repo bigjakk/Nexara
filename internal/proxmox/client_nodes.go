@@ -159,22 +159,60 @@ func (c *Client) GetNodeSubscription(ctx context.Context, node string) (*NodeSub
 	}
 	return &sub, nil
 }
+
+// GetNodeDisks lists a node's disks with none of the list's filters: the
+// whole disks, as the collector stores them.
 func (c *Client) GetNodeDisks(ctx context.Context, node string) ([]NodeDisk, error) {
+	return c.ListNodeDisks(ctx, node, NodeDiskListOptions{})
+}
+
+// NodeDiskListOptions are the filters of GET /nodes/{node}/disks/list
+// (pve-storage API2/Disks.pm), each sent only when set.
+type NodeDiskListOptions struct {
+	IncludePartitions bool   // also list partitions, each naming its disk in parent
+	SkipSMART         bool   // skip the S.M.A.R.T. reads behind health and wearout
+	Type              string // "unused" or "journal_disks"; empty lists every disk
+}
+
+// ListNodeDisks reads GET /nodes/{node}/disks/list with opts.
+func (c *Client) ListNodeDisks(ctx context.Context, node string, opts NodeDiskListOptions) ([]NodeDisk, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
+	q := url.Values{}
+	if opts.IncludePartitions {
+		q.Set("include-partitions", "1")
+	}
+	if opts.SkipSMART {
+		q.Set("skipsmart", "1")
+	}
+	if opts.Type != "" {
+		q.Set("type", opts.Type)
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/disks/list"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
 	var disks []NodeDisk
-	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/disks/list", &disks); err != nil {
+	if err := c.do(ctx, path, &disks); err != nil {
 		return nil, fmt.Errorf("get node %s disks: %w", node, err)
 	}
 	return disks, nil
 }
-func (c *Client) GetDiskSMART(ctx context.Context, node, disk string) (*DiskSMARTData, error) {
+
+// GetDiskSMART reads GET /nodes/{node}/disks/smart; healthOnly asks for the
+// verdict alone (healthonly), which Proxmox then answers without attributes.
+func (c *Client) GetDiskSMART(ctx context.Context, node, disk string, healthOnly bool) (*DiskSMARTData, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
+	q := url.Values{}
+	q.Set("disk", disk)
+	if healthOnly {
+		q.Set("healthonly", "1")
+	}
 	var smart DiskSMARTData
-	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/disks/smart?disk="+url.QueryEscape(disk), &smart); err != nil {
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/disks/smart?"+q.Encode(), &smart); err != nil {
 		return nil, fmt.Errorf("get node %s disk %s smart: %w", node, disk, err)
 	}
 	return &smart, nil
@@ -411,12 +449,19 @@ func (c *Client) DeleteNodeDirectory(ctx context.Context, node, name string, cle
 	}
 	return upid, nil
 }
-func (c *Client) InitializeGPT(ctx context.Context, node, disk string) (string, error) {
+
+// InitializeGPT writes a GPT to an unused whole disk (POST
+// /nodes/{node}/disks/initgpt). uuid is the table's GUID, sent when set;
+// without one Proxmox has sgdisk make a random one.
+func (c *Client) InitializeGPT(ctx context.Context, node, disk, uuid string) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
 	form := url.Values{}
 	form.Set("disk", disk)
+	if uuid != "" {
+		form.Set("uuid", uuid)
+	}
 	var upid string
 	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/disks/initgpt", form, &upid); err != nil {
 		return "", fmt.Errorf("initialize gpt on node %s disk %s: %w", node, disk, err)

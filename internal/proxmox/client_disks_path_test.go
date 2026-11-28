@@ -30,7 +30,7 @@ func TestDiskEndpointRequestPaths(t *testing.T) {
 			return c.WipeDisk(context.Background(), node, "/dev/sdz")
 		}},
 		{"InitializeGPT", http.MethodPost, base + "initgpt", func(c *Client) (string, error) {
-			return c.InitializeGPT(context.Background(), node, "/dev/sdz")
+			return c.InitializeGPT(context.Background(), node, "/dev/sdz", "")
 		}},
 		{"CreateNodeZFSPool", http.MethodPost, base + "zfs", func(c *Client) (string, error) {
 			return c.CreateNodeZFSPool(context.Background(), node, CreateZFSPoolParams{Name: "tank", RaidLevel: "single", Devices: "/dev/sdz"})
@@ -117,7 +117,7 @@ func TestGetDiskSMARTUsesTheSmartPath(t *testing.T) {
 	})
 	defer srv.Close()
 
-	if _, err := newTestClient(t, srv.URL).GetDiskSMART(context.Background(), node, "/dev/sdz"); err != nil {
+	if _, err := newTestClient(t, srv.URL).GetDiskSMART(context.Background(), node, "/dev/sdz", false); err != nil {
 		t.Fatalf("GetDiskSMART: %v", err)
 	}
 	if gotMethod != http.MethodGet {
