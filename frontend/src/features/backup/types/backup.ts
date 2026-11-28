@@ -9,12 +9,21 @@ export interface PBSServer {
   updated_at: string;
 }
 
-/** One of a PBS server's datastores, as GET /pbs-servers/:id/datastores lists it. */
+/**
+ * One of a PBS server's datastores, as GET /pbs-servers/:id/datastores lists
+ * it: PBS's DataStoreListItem, which carries no path.
+ */
 export interface PBSDatastore {
   /** The datastore's name: PBS's /admin/datastore calls it `store`. */
   store: string;
-  path?: string;
+  /** The first line of its notes. */
   comment?: string;
+  /** mounted or notmounted for a removable datastore, nonremovable for any other (PBS 3.3). */
+  "mount-status"?: string;
+  /** The maintenance mode as stored, type=…[,message="…"]; absent for none. */
+  maintenance?: string;
+  /** filesystem or s3 (PBS 4.0). */
+  "backend-type"?: string;
 }
 
 export interface PBSDatastoreStatus {

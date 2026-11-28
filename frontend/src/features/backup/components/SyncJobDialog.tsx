@@ -53,6 +53,7 @@ import {
 } from "../lib/sync-job";
 import type { PBSSyncJobRead, SyncDirection } from "../types/pbs-sync";
 import { GroupFilterEditor } from "./GroupFilterEditor";
+import { PBSDatastoreOption } from "./PBSDatastoreOption";
 import { PBSNamespaceSelect } from "./PBSNamespaceSelect";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 
@@ -397,6 +398,14 @@ function SyncJobEditor({
   };
 
   const localStores = (datastores.data ?? []).map((d) => d.store);
+  const localStoreLabel = (name: string): ReactNode => {
+    const datastore = datastores.data?.find((d) => d.store === name);
+    return datastore === undefined ? (
+      name
+    ) : (
+      <PBSDatastoreOption datastore={datastore} />
+    );
+  };
   const limit = maxDepthLimit(form.ns, form.remoteNs);
   const depths = Array.from({ length: limit + 1 }, (_, i) => String(i));
   if (form.maxDepth !== "" && !depths.includes(form.maxDepth)) {
@@ -424,6 +433,7 @@ function SyncJobEditor({
                   <ScanSelect
                     id={`${id}-store`}
                     options={localStores}
+                    label={localStoreLabel}
                     failed={datastores.isError}
                     value={form.store}
                     onChange={(store) => {
@@ -575,6 +585,7 @@ function SyncJobEditor({
                       ? localStores.filter((s) => s !== form.store)
                       : remoteStores.data?.map((s) => s.store)
                   }
+                  label={form.local ? localStoreLabel : undefined}
                   failed={
                     form.local ? datastores.isError : remoteStores.isError
                   }
@@ -925,6 +936,7 @@ function Field({
 function ScanSelect({
   id,
   options,
+  label,
   failed,
   value,
   onChange,
@@ -934,6 +946,8 @@ function ScanSelect({
   id: string;
   /** Undefined while the read runs. */
   options: readonly string[] | undefined;
+  /** How an option shows; its value when left out. */
+  label?: ((option: string) => ReactNode) | undefined;
   failed: boolean;
   value: string;
   onChange: (value: string) => void;
@@ -977,7 +991,7 @@ function ScanSelect({
         {root !== undefined && <SelectItem value={ROOT}>{root}</SelectItem>}
         {shown.map((option) => (
           <SelectItem key={option} value={option}>
-            {option}
+            {label === undefined ? option : label(option)}
           </SelectItem>
         ))}
       </SelectContent>

@@ -6,11 +6,21 @@ import (
 	"strconv"
 )
 
-// PBSDatastore represents a datastore from GET /api2/json/admin/datastore.
+// PBSDatastore is one datastore of GET /api2/json/admin/datastore, pbs-api-types'
+// DataStoreListItem (src/api2/admin/datastore.rs get_datastore_list), which
+// carries no path.
 type PBSDatastore struct {
-	Name    string `json:"store"`
-	Path    string `json:"path,omitempty"`
+	Name string `json:"store"`
+	// Comment is the first non-empty line of the datastore's notes.
 	Comment string `json:"comment,omitempty"`
+	// MountStatus is mounted or notmounted for a removable datastore and
+	// nonremovable for any other (PBS 3.3).
+	MountStatus string `json:"mount-status,omitempty"`
+	// Maintenance is the maintenance mode as stored, type=…[,message="…"];
+	// absent for none.
+	Maintenance string `json:"maintenance,omitempty"`
+	// BackendType is filesystem or s3 (PBS 4.0).
+	BackendType string `json:"backend-type,omitempty"`
 }
 
 // PBSDatastoreStatus represents usage from GET /api2/json/status/datastore-usage.

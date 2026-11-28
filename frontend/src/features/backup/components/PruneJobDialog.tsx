@@ -43,7 +43,9 @@ import {
   type PruneJobDraft,
 } from "../lib/prune-job";
 import { isEmptyJobChange } from "../lib/verify-job";
+import type { PBSDatastore } from "../types/backup";
 import type { PBSPruneJobConfig } from "../types/pbs-jobs";
+import { PBSDatastoreOption } from "./PBSDatastoreOption";
 import { PBSNamespaceSelect } from "./PBSNamespaceSelect";
 import { RetentionFields } from "./RetentionFields";
 import { ScheduleBuilder } from "./ScheduleBuilder";
@@ -102,11 +104,13 @@ function AddPruneJob({
   const settle = useSaveOutcome();
   const [error, setError] = useState("");
   if (storesQuery.isLoading) return <Skeleton className="h-48" />;
-  const stores = (storesQuery.data ?? []).map((ds) => ds.store);
+  const stores = storesQuery.data ?? [];
   return (
     <PruneJobForm
       pbsId={pbsId}
-      initial={newPruneJobDraft(stores.length === 1 ? (stores[0] ?? "") : "")}
+      initial={newPruneJobDraft(
+        stores.length === 1 ? (stores[0]?.store ?? "") : "",
+      )}
       stores={stores}
       pending={create.isPending}
       error={error}
@@ -212,7 +216,7 @@ function EditPruneJob({
       pbsId={pbsId}
       opened={opened.config}
       initial={pruneJobDraft(opened.config)}
-      stores={[opened.config.store]}
+      stores={[{ store: opened.config.store }]}
       pending={update.isPending || reloading}
       error={error}
       stale={stale}
@@ -229,7 +233,7 @@ interface PruneJobFormProps {
   opened?: PBSPruneJobConfig | undefined;
   initial: PruneJobDraft;
   /** The datastores a new job may pick from. */
-  stores: string[];
+  stores: readonly PBSDatastore[];
   pending: boolean;
   error: string;
   /** The save was refused for a stale digest: Save stays shut until Reload. */
@@ -282,9 +286,9 @@ function PruneJobForm({
                 <SelectValue placeholder={t("verifyJobs.chooseDatastore")} />
               </SelectTrigger>
               <SelectContent>
-                {stores.map((store) => (
-                  <SelectItem key={store} value={store}>
-                    {store}
+                {stores.map((datastore) => (
+                  <SelectItem key={datastore.store} value={datastore.store}>
+                    <PBSDatastoreOption datastore={datastore} />
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -695,6 +695,10 @@
     "root": "Root namespace",
     "listFailed": "Could not list the namespaces; type one."
   },
+  "pbsDatastoreOption": {
+    "maintenance": "Maintenance",
+    "notMounted": "Not mounted"
+  },
   "pbsTaskDialog": {
     "started": "Started",
     "ended": "Ended",

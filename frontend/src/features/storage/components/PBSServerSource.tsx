@@ -11,6 +11,7 @@ import {
   usePBSDatastores,
   usePBSServers,
 } from "@/features/backup/api/backup-queries";
+import { PBSDatastoreOption } from "@/features/backup/components/PBSDatastoreOption";
 import type { PBSServer } from "@/features/backup/types/backup";
 import {
   pbsAddress,
@@ -158,9 +159,9 @@ export function PBSDatastoreField({
   onChange,
 }: PBSDatastoreFieldProps) {
   const datastoresQuery = usePBSDatastores(serverId);
-  const names = (datastoresQuery.data ?? []).map((d) => d.store);
+  const datastores = datastoresQuery.data ?? [];
 
-  if (names.length === 0) {
+  if (datastores.length === 0) {
     return (
       <>
         <Input
@@ -188,9 +189,9 @@ export function PBSDatastoreField({
         <SelectValue placeholder="Select a datastore" />
       </SelectTrigger>
       <SelectContent>
-        {names.map((name) => (
-          <SelectItem key={name} value={name}>
-            {name}
+        {datastores.map((datastore) => (
+          <SelectItem key={datastore.store} value={datastore.store}>
+            <PBSDatastoreOption datastore={datastore} />
           </SelectItem>
         ))}
       </SelectContent>

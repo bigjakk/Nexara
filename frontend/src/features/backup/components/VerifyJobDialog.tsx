@@ -48,7 +48,9 @@ import {
   verifyJobDraft,
   type VerifyJobDraft,
 } from "../lib/verify-job";
+import type { PBSDatastore } from "../types/backup";
 import type { PBSVerifyJobConfig } from "../types/pbs-jobs";
+import { PBSDatastoreOption } from "./PBSDatastoreOption";
 import { PBSNamespaceSelect } from "./PBSNamespaceSelect";
 import { ScheduleBuilder } from "./ScheduleBuilder";
 
@@ -111,11 +113,13 @@ function AddVerifyJob({
   const settle = useSaveOutcome();
   const [error, setError] = useState("");
   if (storesQuery.isLoading) return <Skeleton className="h-48" />;
-  const stores = (storesQuery.data ?? []).map((ds) => ds.store);
+  const stores = storesQuery.data ?? [];
   return (
     <VerifyJobForm
       pbsId={pbsId}
-      initial={newVerifyJobDraft(stores.length === 1 ? (stores[0] ?? "") : "")}
+      initial={newVerifyJobDraft(
+        stores.length === 1 ? (stores[0]?.store ?? "") : "",
+      )}
       stores={stores}
       pending={create.isPending}
       error={error}
@@ -224,7 +228,7 @@ function EditVerifyJob({
       pbsId={pbsId}
       opened={opened.config}
       initial={verifyJobDraft(opened.config)}
-      stores={[opened.config.store]}
+      stores={[{ store: opened.config.store }]}
       pending={update.isPending || reloading}
       error={error}
       stale={stale}
@@ -241,7 +245,7 @@ interface VerifyJobFormProps {
   opened?: PBSVerifyJobConfig | undefined;
   initial: VerifyJobDraft;
   /** The datastores a new job may pick from. */
-  stores: string[];
+  stores: readonly PBSDatastore[];
   pending: boolean;
   error: string;
   /** The save was refused for a stale digest: Save stays shut until Reload. */
@@ -314,9 +318,9 @@ function VerifyJobForm({
                 <SelectValue placeholder={t("verifyJobs.chooseDatastore")} />
               </SelectTrigger>
               <SelectContent>
-                {stores.map((store) => (
-                  <SelectItem key={store} value={store}>
-                    {store}
+                {stores.map((datastore) => (
+                  <SelectItem key={datastore.store} value={datastore.store}>
+                    <PBSDatastoreOption datastore={datastore} />
                   </SelectItem>
                 ))}
               </SelectContent>

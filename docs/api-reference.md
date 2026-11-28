@@ -1874,7 +1874,7 @@ true` when the deleted one had a comment — never the comment's text.
 | PUT | `/pbs-servers/:id` | Update PBS server |
 | DELETE | `/pbs-servers/:id` | Remove PBS server |
 | GET | `/clusters/:id/pbs-servers` | List the PBS servers attached to a cluster (requires `view:pbs` on that cluster) |
-| GET | `/pbs-servers/:id/datastores` | List datastores |
+| GET | `/pbs-servers/:id/datastores` | List the datastores PBS lets the server's token see, in PBS's shape: `store`, `comment` (the first line of its notes), `mount-status` (`mounted` or `notmounted` for a removable datastore, `nonremovable` otherwise; PBS 3.3), `maintenance` (the maintenance mode as stored, `type=…[,message="…"]`, absent for none) and `backend-type` (`filesystem` or `s3`; PBS 4.0) |
 | GET | `/pbs-servers/:id/datastores/status` | Get datastore status. A datastore PBS cannot size (unmounted, offline, unreadable) has `total`, `used` and `avail` of `null`, with PBS's `error` or `mount-status` |
 | POST | `/pbs-servers/:id/datastores/:store/gc` | Trigger garbage collection |
 | DELETE | `/pbs-servers/:id/datastores/:store/snapshots` | Delete snapshot (`backup_type`, `backup_id`, `backup_time` in the body; optional `ns`, the snapshot's namespace, empty or omitted for the root, as on each snapshot and group action below) |

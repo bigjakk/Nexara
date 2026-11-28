@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,6 +93,27 @@ func TestPBSClient_GetDatastores(t *testing.T) {
 				t.Errorf("got %d stores, want %d", len(stores), tt.wantCount)
 			}
 		})
+	}
+}
+
+// The list item is PBS's DataStoreListItem (admin/datastore.rs get_datastore_list):
+// what Nexara answers keeps its mount status, maintenance mode and backend.
+func TestPBSClient_GetDatastoresKeepsTheListItem(t *testing.T) {
+	t.Parallel()
+	const list = `[{"store":"datastore01","comment":"first line","mount-status":"nonremovable",` +
+		`"maintenance":"type=read-only,message=\"disk swap\"","backend-type":"filesystem"},` +
+		`{"store":"datastore02","mount-status":"notmounted","backend-type":"filesystem"}]`
+	srv := pbsTestServer(t, map[string]interface{}{"/admin/datastore": json.RawMessage(list)})
+	defer srv.Close()
+
+	stores, err := pbsTestClient(srv).GetDatastores(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var got, want any
+	answered, _ := json.Marshal(stores)
+	if json.Unmarshal(answered, &got) != nil || json.Unmarshal([]byte(list), &want) != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("answered %s, want %s", answered, list)
 	}
 }
 
