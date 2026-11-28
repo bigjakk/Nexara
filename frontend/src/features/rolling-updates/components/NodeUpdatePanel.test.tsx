@@ -32,7 +32,7 @@ vi.mock("@/hooks/useAuth", () => ({
 function pkg(name: string, overrides: Partial<AptPackage> = {}): AptPackage {
   return {
     Package: name,
-    Title: name,
+    Title: `${name} package`,
     Description: "",
     Version: "2.0",
     OldVersion: "1.0",
@@ -88,6 +88,38 @@ describe("NodeUpdatePanel", () => {
 
     expect(await screen.findByText("pve-manager")).toBeInTheDocument();
     expect(screen.getByText("libc6")).toBeInTheDocument();
+  });
+
+  // As Proxmox's Updates grid (widget-toolkit node/APT.js): grouped by origin
+  // with a count, the title as Description, and Show details adding the long
+  // description (pve-manager PVE/API2/APT.pm: LongDesc less its first line).
+  it("groups the packages by origin, and shows their details on request", async () => {
+    serveReady();
+    listMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === PACKAGES_PATH
+          ? [
+              pkg("pve-manager", {
+                Origin: "Proxmox",
+                Description: "The management tools.",
+              }),
+              pkg("libc6", { Description: "The GNU C library." }),
+              pkg("bash"),
+            ]
+          : [],
+      ),
+    );
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByText("libc6 package")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Origin: /).map((e) => e.textContent)).toEqual(
+      ["Origin: Debian (2 items)", "Origin: Proxmox (1 item)"],
+    );
+    expect(screen.queryByText("The GNU C library.")).toBeNull();
+
+    await user.click(screen.getByRole("checkbox", { name: "Show details" }));
+    expect(screen.getByText("The GNU C library.")).toBeInTheDocument();
   });
 
   // Disruptive: it runs apt on a live hypervisor. Nothing may be created on the
