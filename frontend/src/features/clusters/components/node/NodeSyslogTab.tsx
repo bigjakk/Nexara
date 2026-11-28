@@ -47,36 +47,41 @@ const SYSLOG_PAGE_SIZE = 500;
 /**
  * A node's system log: Proxmox's journal view from pve-manager 9.2.4, which
  * brought its filters (and on a node whose version is not known yet); an
- * older node keeps the syslog reader.
+ * older node keeps the syslog reader. With `service`, one service's log.
  */
 export function SyslogTab({
   clusterId,
   nodeName,
   pveVersion,
+  service,
 }: {
   clusterId: string;
   nodeName: string;
   /** The node's own pve-manager version, as the node list carries it. */
   pveVersion: string;
+  service?: string | undefined;
 }) {
   const journal =
     !isPVEVersionKnown(nodePVEVersion(pveVersion)) ||
     isNodePVEAtLeast(pveVersion, PVE_NODE_FEATURES.JOURNAL_FILTERS);
   return journal ? (
-    <JournalView clusterId={clusterId} nodeName={nodeName} />
+    <JournalView clusterId={clusterId} nodeName={nodeName} unit={service} />
   ) : (
-    <SyslogReader clusterId={clusterId} nodeName={nodeName} />
+    <SyslogReader clusterId={clusterId} nodeName={nodeName} service={service} />
   );
 }
 
 function SyslogReader({
   clusterId,
   nodeName,
+  service,
 }: {
   clusterId: string;
   nodeName: string;
+  /** A fixed service filter, which the reader then does not offer to change. */
+  service?: string | undefined;
 }) {
-  const [serviceFilter, setServiceFilter] = useState("");
+  const [serviceFilter, setServiceFilter] = useState(service ?? "");
   const [timespanHours, setTimespanHours] = useState<SyslogTimespan>("24");
   // null page = "newest" (server resolves to last page)
   const [page, setPage] = useState<number | null>(null);
@@ -135,15 +140,17 @@ function SyslogReader({
             onValueChange={handleTimespanChange}
             options={SYSLOG_TIMESPANS}
           />
-          <Input
-            aria-label="Filter by service"
-            className="h-8 w-44"
-            placeholder="Filter by service..."
-            value={serviceFilter}
-            onChange={(e) => {
-              setServiceFilter(e.target.value);
-            }}
-          />
+          {service === undefined && (
+            <Input
+              aria-label="Filter by service"
+              className="h-8 w-44"
+              placeholder="Filter by service..."
+              value={serviceFilter}
+              onChange={(e) => {
+                setServiceFilter(e.target.value);
+              }}
+            />
+          )}
         </>
       }
     >

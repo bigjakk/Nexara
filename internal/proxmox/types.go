@@ -296,6 +296,11 @@ type NodeService struct {
 	Name    string `json:"name"`
 	Desc    string `json:"desc"`
 	State   string `json:"state"`
+	// UnitState is systemd's UnitFileState ("enabled", "masked", …), or
+	// "not-found" for a unit that is not installed; ActiveState is systemd's
+	// ActiveState (pve-manager PVE/API2/Services.pm $service_state).
+	UnitState   string `json:"unit-state,omitempty"`
+	ActiveState string `json:"active-state,omitempty"`
 }
 
 // SyslogEntry represents a single syslog line from GET /nodes/{node}/syslog.

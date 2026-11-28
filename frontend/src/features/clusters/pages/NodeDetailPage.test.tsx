@@ -635,13 +635,22 @@ describe("NodeDetailPage Firewall tab — a rule that drops all inbound traffic"
 
 describe("NodeDetailPage Services tab — Stop and Restart", () => {
   const SERVICES = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/services`;
+  // A service as Proxmox lists it (pve-manager PVE/API2/Services.pm index).
+  const svc = (service: string, state: string, unit = "enabled") => ({
+    service,
+    name: service,
+    desc: `${service} daemon`,
+    state,
+    "unit-state": unit,
+    "active-state": state === "running" ? "active" : "inactive",
+  });
 
   beforeEach(() => {
     grantPermissions("manage:node");
   });
 
   // The second row is the one acted on, so an action sent for the first
-  // shows.
+  // shows. Restart sends reload, as Proxmox's own Restart does.
   it.each([
     {
       button: "Stop",
@@ -650,21 +659,16 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
     },
     {
       button: "Restart",
-      says: "interrupted while it restarts",
-      sends: `POST ${SERVICES}/pvestatd/restart`,
+      says: "or restarts it if it cannot reload",
+      sends: `POST ${SERVICES}/pvestatd/reload`,
     },
   ])(
     "$button asks first and sends only on confirm",
     async ({ button, says, sends }) => {
       api = stubApi({
         [SERVICES]: listOf([
-          { service: "cron", name: "cron", desc: "Cron", state: "running" },
-          {
-            service: "pvestatd",
-            name: "pvestatd",
-            desc: "PVE Status Daemon",
-            state: "running",
-          },
+          svc("cron", "running"),
+          svc("pvestatd", "running"),
         ]),
       });
       const user = setupUser();
@@ -713,6 +717,84 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
       within(row).queryByRole("button", { name: "Stop" }),
     ).not.toBeInTheDocument();
   });
+
+  // As Proxmox's view: a unit that is not installed is hidden while "Show only
+  // installed services" is ticked and left out of the count; neither it nor a
+  // masked one is offered Start.
+  it.each([
+    {
+      unit: "not-found",
+      hidden: true,
+      count: "1 services, all running",
+      label: "not installed",
+    },
+    {
+      unit: "masked",
+      hidden: false,
+      count: "1 of 2 running",
+      label: "disabled",
+    },
+  ])(
+    "shows a $unit unit as $label, with no Start",
+    async ({ unit, hidden, count, label }) => {
+      stubApi({
+        [SERVICES]: listOf([
+          svc("cron", "running"),
+          svc("spiceproxy", "dead", unit),
+        ]),
+      });
+      const user = setupUser();
+      renderWithProviders(<ServicesTab clusterId={CLUSTER} nodeName={NODE} />);
+
+      await screen.findByText("cron");
+      expect(screen.getByText(count)).toBeInTheDocument();
+      expect(screen.queryByText("spiceproxy") === null).toBe(hidden);
+      if (hidden) {
+        await user.click(
+          screen.getByRole("checkbox", {
+            name: "Show only installed services",
+          }),
+        );
+      }
+      const row = (await screen.findByText("spiceproxy")).closest("tr");
+      if (!(row instanceof HTMLElement)) {
+        throw new Error("no row for spiceproxy");
+      }
+      expect(row).toHaveTextContent(label);
+      expect(within(row).queryByRole("button", { name: "Start" })).toBeNull();
+    },
+  );
+
+  // A node from pve-manager 9.2.4 has the journal's unit filter; an older one
+  // has the syslog reader, which takes the service instead.
+  it.each([
+    { version: "pve-manager/9.3.1/0123abcd", route: "journal", param: "unit" },
+    { version: "pve-manager/9.2.3/0123abcd", route: "syslog", param: "service" },
+  ])(
+    "opens a service's System log through the $route, filtered to it",
+    async ({ version, route, param }) => {
+      api = stubApi({
+        [SERVICES]: listOf([svc("pvestatd", "running")]),
+        [`/api/v1/clusters/${CLUSTER}/nodes`]: listOf([
+          { id: "n1", name: NODE, pve_version: version },
+        ]),
+      });
+      const user = setupUser();
+      renderWithProviders(<ServicesTab clusterId={CLUSTER} nodeName={NODE} />);
+
+      const row = (await screen.findByText("pvestatd")).closest("tr");
+      if (!(row instanceof HTMLElement)) throw new Error("no row for pvestatd");
+      await user.click(within(row).getByRole("button", { name: "System log" }));
+      await screen.findByRole("dialog", { name: "System log: pvestatd" });
+      const prefix = `GET /api/v1/clusters/${CLUSTER}/nodes/${NODE}/${route}?`;
+      await waitFor(() => {
+        const read = api.sent.find((r) => r.startsWith(prefix));
+        expect(
+          new URLSearchParams(read?.slice(prefix.length)).get(param),
+        ).toBe("pvestatd");
+      });
+    },
+  );
 });
 
 // Each tab offers its writes only to a role holding what their routes take:

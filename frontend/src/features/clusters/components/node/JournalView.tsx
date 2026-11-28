@@ -76,15 +76,23 @@ function lineTime(timeUS: number): string {
 export function JournalView({
   clusterId,
   nodeName,
+  unit = "",
 }: {
   clusterId: string;
   nodeName: string;
+  /**
+   * A service's log: the Unit filter starts at this unit and Reset returns to
+   * it, as Proxmox's Service System Log presets its view (JournalView.js `unit`).
+   */
+  unit?: string | undefined;
 }) {
   const { t } = useTranslation("clusters");
   const ids = useId();
+  // What Reset returns to: no filter, or the service's unit.
+  const preset: JournalFilters = { ...NO_JOURNAL_FILTERS, unit };
   const [mode, setMode] = useState<Mode>("live");
-  const [filters, setFilters] = useState<JournalFilters>(NO_JOURNAL_FILTERS);
-  const [unitDraft, setUnitDraft] = useState("");
+  const [filters, setFilters] = useState<JournalFilters>(preset);
+  const [unitDraft, setUnitDraft] = useState(unit);
   const [identifierDraft, setIdentifierDraft] = useState("");
   const [sinceDay, setSinceDay] = useState(() => dayValue(3));
   const [untilDay, setUntilDay] = useState(() => dayValue(0));
@@ -127,8 +135,8 @@ export function JournalView({
     if (e.key === "Enter") applyText();
   };
   const filtered =
-    JSON.stringify(filters) !== JSON.stringify(NO_JOURNAL_FILTERS) ||
-    unitDraft !== "" ||
+    JSON.stringify(filters) !== JSON.stringify(preset) ||
+    unitDraft !== unit ||
     identifierDraft !== "";
 
   return (
@@ -277,8 +285,8 @@ export function JournalView({
           size="sm"
           disabled={!filtered}
           onClick={() => {
-            setFilters(NO_JOURNAL_FILTERS);
-            setUnitDraft("");
+            setFilters(preset);
+            setUnitDraft(unit);
             setIdentifierDraft("");
           }}
         >

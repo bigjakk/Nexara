@@ -669,18 +669,21 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 
 	// ── Services ──────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        nodeScope + "/:node_name/services",
-		Description: "List the Proxmox services on a node with each one's running state.",
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/services",
+		Description: "List the Proxmox services on a node with each one's running state, unit-state (systemd's " +
+			"unit file state: enabled, masked, …, or not-found for a service that is not installed) and active-state.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters:  nodeParams(nil),
 		Handler:     h.ListNodeServices,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        nodeScope + "/:node_name/services/:service/:action",
-		Description: "Start, stop, restart or reload one of a node's services.",
+		Method: fiber.MethodPost,
+		Path:   nodeScope + "/:node_name/services/:service/:action",
+		Description: "Start, stop, restart or reload one of a node's services. restart is Proxmox's hard restart; " +
+			"reload reloads the service, or restarts it when it cannot reload, which is what Proxmox's own " +
+			"Restart button sends.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(apischema.Properties{

@@ -695,6 +695,10 @@ export interface NodeServiceResponse {
   name: string;
   desc: string;
   state: string;
+  /** systemd's unit file state ("enabled", "masked", …), "not-found" when not installed. */
+  "unit-state"?: string;
+  /** systemd's ActiveState. */
+  "active-state"?: string;
 }
 
 export function useNodeServices(clusterId: string, nodeName: string) {
