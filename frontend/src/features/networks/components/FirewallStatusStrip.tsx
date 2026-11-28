@@ -21,7 +21,8 @@ export function FirewallStatusStrip({ clusterId }: { clusterId: string }) {
     clusterId,
     id: "",
   }).data;
-  const enabled = opts === undefined ? null : opts.enable === 1;
+  // On at 1 or more: above 1 it is the anti-lockout timestamp.
+  const enabled = opts === undefined ? null : (opts.enable ?? 0) >= 1;
   const disabledRules = (rules ?? []).filter((r) => !r.enable).length;
 
   return (

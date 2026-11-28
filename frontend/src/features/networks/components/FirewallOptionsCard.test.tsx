@@ -45,12 +45,34 @@ it.each([
   },
 );
 
+// A change is sent with the digest of the read on screen, so Proxmox refuses
+// it once the options changed since (lib/firewall-options.ts tests the rest).
+it("sends a forward policy with the digest it read", async () => {
+  grantPermissions("manage:network");
+  stubApi({
+    [OPTIONS_PATH]: { enable: 1, policy_in: "DROP", digest: "d1" },
+  });
+  const user = setupUser();
+  renderWithProviders(<FirewallOptionsCard clusterId="c1" />);
+
+  await user.click(
+    await screen.findByRole("combobox", { name: "Forward policy" }),
+  );
+  await user.click(await screen.findByRole("option", { name: "DROP" }));
+
+  await waitFor(() => {
+    expect(bodiesOf("PUT", OPTIONS_PATH)).toEqual([
+      { policy_forward: "DROP", digest: "d1" },
+    ]);
+  });
+});
+
 describe("FirewallOptionsCard — Disable Firewall", () => {
   // Turning the cluster firewall off stops every rule at once, so it asks
   // first and sends nothing until confirmed.
   it("asks first and turns the firewall off only on confirm", async () => {
     grantPermissions("manage:network");
-    const api = stubApi({ [OPTIONS_PATH]: { enable: 1 } });
+    const api = stubApi({ [OPTIONS_PATH]: { enable: 1, digest: "d1" } });
     const user = setupUser();
     renderWithProviders(<FirewallOptionsCard clusterId="c1" />);
 
@@ -72,7 +94,9 @@ describe("FirewallOptionsCard — Disable Firewall", () => {
       within(dialog).getByRole("button", { name: "Disable firewall" }),
     );
     await waitFor(() => {
-      expect(bodiesOf("PUT", OPTIONS_PATH)).toEqual([{ enable: 0 }]);
+      expect(bodiesOf("PUT", OPTIONS_PATH)).toEqual([
+        { enable: 0, digest: "d1" },
+      ]);
     });
   });
 });

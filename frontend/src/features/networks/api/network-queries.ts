@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { apiClient, ApiClientError } from "@/lib/api-client";
+import { apiClient, ApiClientError, sessionScope } from "@/lib/api-client";
 import { apiPath, keepColons } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
@@ -8,6 +8,7 @@ import type {
   CreateNetworkInterfaceRequest,
   UpdateNetworkInterfaceRequest,
   FirewallOptions,
+  FirewallOptionsUpdate,
   SDNZone,
   SDNVNet,
   SDNSubnet,
@@ -164,7 +165,10 @@ export function useRevertNetworkConfig(clusterId: string, nodeName: string) {
 
 // --- Firewall Options ---
 
-export function useFirewallOptions(clusterId: string) {
+/** The cluster firewall's options. `fresh` is an editor's read (usePinnedRead
+ *  pins it): read afresh as it opens, so the digest it sends back is that
+ *  read's. */
+export function useFirewallOptions(clusterId: string, fresh = false) {
   return useQuery({
     queryKey: ["firewall", "options", clusterId],
     queryFn: () =>
@@ -172,22 +176,53 @@ export function useFirewallOptions(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/firewall/options`,
       ),
     enabled: clusterId.length > 0,
+    ...(fresh ? { staleTime: 0 } : {}),
   });
 }
 
+/**
+ * The options card's inline changes, each with the digest of the read on
+ * screen. A failure is toasted by the app's net; options that changed since
+ * they were read (409) are read again, so the card shows what Proxmox holds.
+ */
 export function useSetFirewallOptions(clusterId: string) {
   const queryClient = useQueryClient();
+  const reload = () =>
+    queryClient.invalidateQueries({
+      queryKey: ["firewall", "options", clusterId],
+    });
   return useMutation({
-    mutationFn: (opts: FirewallOptions) =>
+    mutationFn: (opts: FirewallOptionsUpdate) =>
       apiClient.put<{ status: string }>(
         apiPath`/api/v1/clusters/${clusterId}/firewall/options`,
         opts,
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
+    onMutate: () => sessionScope(),
+    onSuccess: reload,
+    onSettled: (_data, error, _opts, ended) =>
+      error instanceof ApiClientError &&
+      error.status === 409 &&
+      ended !== undefined &&
+      !ended()
+        ? reload()
+        : undefined,
+  });
+}
+
+/** The log rate limit editor's save; the dialog shows a failure itself. */
+export function useSaveFirewallOptions(clusterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (opts: FirewallOptionsUpdate) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/firewall/options`,
+        opts,
+      ),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
         queryKey: ["firewall", "options", clusterId],
-      });
-    },
+      }),
   });
 }
 

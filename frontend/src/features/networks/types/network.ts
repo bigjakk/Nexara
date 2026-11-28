@@ -116,13 +116,32 @@ export interface FirewallMacro {
   descr: string;
 }
 
+/** The cluster firewall's options as Proxmox holds them; an option left out
+ *  is at its default. */
 export interface FirewallOptions {
+  /** On at 1 or more: above 1 it is the anti-lockout timestamp. */
   enable?: number;
+  ebtables?: boolean;
   policy_in?: string;
   policy_out?: string;
-  log_level_in?: string;
-  log_level_out?: string;
+  /** Proxmox VE 8.3 and later. */
+  policy_forward?: string;
+  /** pve-fw-log-ratelimit (lib/firewall-options.ts). */
+  log_ratelimit?: string;
+  digest?: string;
 }
+
+/** A change of some of them (the flags as 0 or 1, delete resetting what it
+ *  names), with the digest read. */
+export type FirewallOptionsUpdate = Partial<
+  Record<"enable" | "ebtables", number> &
+    Record<
+      "policy_in" | "policy_out" | "policy_forward" | "log_ratelimit",
+      string
+    > & {
+      delete: string[];
+    }
+> & { digest: string };
 
 export interface SDNZone {
   zone: string;
