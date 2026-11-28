@@ -2408,13 +2408,40 @@ type FirewallRuleUpdate struct {
 	MoveTo *int
 }
 
-// FirewallOptions represents firewall options for cluster/node/VM.
-type FirewallOptions struct {
-	Enable      *int   `json:"enable,omitempty"`
-	PolicyIn    string `json:"policy_in,omitempty"`
-	PolicyOut   string `json:"policy_out,omitempty"`
-	LogLevelIn  string `json:"log_level_in,omitempty"`
-	LogLevelOut string `json:"log_level_out,omitempty"`
+// ClusterFirewallOptions are the cluster firewall's options, from GET
+// /cluster/firewall/options (pve-firewall API2/Firewall/Cluster.pm
+// get_options), with the digest of those options. An option Proxmox leaves out
+// is at its default. Enable is a count, not a flag: above 1 it is the
+// anti-lockout timestamp a PUT of enable>1 writes, which Proxmox reads as 0 once
+// it is 60 s old (Firewall.pm parse_clusterfw_option).
+type ClusterFirewallOptions struct {
+	Enable        *FlexInt  `json:"enable,omitempty"`
+	Ebtables      *FlexBool `json:"ebtables,omitempty"`
+	PolicyIn      string    `json:"policy_in,omitempty"`
+	PolicyOut     string    `json:"policy_out,omitempty"`
+	PolicyForward string    `json:"policy_forward,omitempty"`
+	LogRatelimit  string    `json:"log_ratelimit,omitempty"`
+	Digest        string    `json:"digest,omitempty"`
+}
+
+// ClusterFirewallOptionKeys are the options the cluster options PUT sets and
+// may reset with delete (Firewall.pm $cluster_option_properties). The log
+// levels are not among them: they are host and guest options only.
+var ClusterFirewallOptionKeys = []string{
+	"enable", "ebtables", "policy_in", "policy_out", "policy_forward", "log_ratelimit",
+}
+
+// ClusterFirewallOptionsUpdate is a cluster options PUT: a nil field is not
+// sent (Proxmox's set_options merges), Delete resets the options it names.
+type ClusterFirewallOptionsUpdate struct {
+	Enable        *int     `json:"enable,omitempty"`
+	Ebtables      *int     `json:"ebtables,omitempty"`
+	PolicyIn      *string  `json:"policy_in,omitempty"`
+	PolicyOut     *string  `json:"policy_out,omitempty"`
+	PolicyForward *string  `json:"policy_forward,omitempty"`
+	LogRatelimit  *string  `json:"log_ratelimit,omitempty"`
+	Delete        []string `json:"delete,omitempty"`
+	Digest        string   `json:"digest,omitempty"`
 }
 
 // FirewallRef is one alias or IP set a rule may name, from GET

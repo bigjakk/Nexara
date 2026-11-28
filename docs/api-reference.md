@@ -1697,8 +1697,8 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | POST | `/clusters/:id/firewall/rules` | Create firewall rule |
 | PUT | `/clusters/:id/firewall/rules/:pos` | Update firewall rule |
 | DELETE | `/clusters/:id/firewall/rules/:pos` | Delete firewall rule |
-| GET | `/clusters/:id/firewall/options` | Get firewall options |
-| PUT | `/clusters/:id/firewall/options` | Set firewall options |
+| GET | `/clusters/:id/firewall/options` | Get the cluster firewall's options and their `digest`: `enable` (above 1, the anti-lockout timestamp Proxmox keeps for 60 seconds), `ebtables` as a boolean, `policy_in`, `policy_out`, `policy_forward` (Proxmox VE 8.3 and later) and `log_ratelimit` |
+| PUT | `/clusters/:id/firewall/options` | Set the cluster firewall's options: `enable` and `ebtables` as `0`/`1`, the three policies, `log_ratelimit` (`enable=<0\|1>,rate=<N>/<second\|minute\|hour\|day>,burst=<0-10000>`; Proxmox refuses a limit iptables cannot apply), `delete` (options to reset) and `digest` (`409` if the options changed); each only when given. `log_level_in`/`log_level_out` are node and guest options and are refused |
 | GET | `/clusters/:id/firewall/refs` | List the aliases and IP sets a rule may name (`type=alias` or `ipset` keeps one kind) |
 | GET | `/clusters/:id/firewall/macros` | List the rule macros, with their descriptions |
 | GET | `/clusters/:id/vms/:vm_id/firewall/rules` | List guest (VM or container) firewall rules — `:vm_id` is the Proxmox VMID |

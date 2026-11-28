@@ -1,6 +1,8 @@
 package api
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"testing"
@@ -135,5 +137,96 @@ func TestFirewallIPSetEntryEditKeepsWhatItRead(t *testing.T) {
 	want := url.Values{"nomatch": {"1"}, "comment": {"new"}, "digest": {fwCurrentDigest}}
 	if got := writes[1].form; !reflect.DeepEqual(got, want) {
 		t.Errorf("Proxmox received form %v, want %v", got, want)
+	}
+}
+
+// The cluster options PUT as pve-firewall's set_options reads it: the options
+// the route lacked reach the form, resets go out as one delete list, a host
+// option (Proxmox refuses the whole PUT for one) is refused before Proxmox,
+// and a stale digest is a 409.
+func TestFirewallOptionsUpdateSendsTheClusterOptions(t *testing.T) {
+	t.Parallel()
+	r := fwRuleRoute{method: fiber.MethodPut, path: firewallScope + "/options",
+		target: "/api/v1/clusters/" + testClusterID + "/firewall/options",
+		pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler {
+			return n.SetFirewallOptions
+		}}
+	for _, tt := range []struct {
+		name       string
+		body       string
+		wantStatus int
+		want       url.Values
+	}{
+		{"forward policy with the digest", `{"policy_forward":"DROP","digest":"` + fwCurrentDigest + `"}`, fiber.StatusOK,
+			url.Values{"policy_forward": {"DROP"}, "digest": {fwCurrentDigest}}},
+		{"log rate limit and ebtables", `{"log_ratelimit":"enable=1,rate=5/minute,burst=10","ebtables":0}`, fiber.StatusOK,
+			url.Values{"log_ratelimit": {"enable=1,rate=5/minute,burst=10"}, "ebtables": {"0"}}},
+		{"resets", `{"delete":["ebtables","log_ratelimit"]}`, fiber.StatusOK, url.Values{"delete": {"ebtables,log_ratelimit"}}},
+		{"a host option", `{"log_level_in":"info"}`, fiber.StatusBadRequest, nil},
+		{"stale digest", `{"policy_in":"DROP","digest":"` + fwStaleDigest + `"}`, fiber.StatusConflict, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &fwRulePVE{}
+			app, _ := newFWRuleApp(t, r, pve)
+			req := jsonRequest(r.method, r.target, tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			if status, env := send(t, app, req); status != tt.wantStatus {
+				t.Fatalf("status = %d (%s: %q), want %d", status, env.Error, env.Message, tt.wantStatus)
+			}
+			// The handler reads the options before and after the PUT.
+			var puts []url.Values
+			pve.mu.Lock()
+			for _, w := range pve.writes {
+				if w.method == fiber.MethodPut {
+					puts = append(puts, w.form)
+				}
+			}
+			pve.mu.Unlock()
+			if tt.wantStatus == fiber.StatusBadRequest {
+				if len(puts) != 0 {
+					t.Errorf("Proxmox received %v, want nothing", puts)
+				}
+				return
+			}
+			if len(puts) != 1 {
+				t.Fatalf("Proxmox received %d PUTs, want 1", len(puts))
+			}
+			if tt.want != nil && !reflect.DeepEqual(puts[0], tt.want) {
+				t.Errorf("Proxmox received form %v, want %v", puts[0], tt.want)
+			}
+		})
+	}
+}
+
+// The options read answers what Proxmox holds, the forward policy, ebtables,
+// the log rate limit and the digest included (they were dropped), with an
+// anti-lockout enable (a timestamp, Firewall.pm parse_clusterfw_option) as is.
+func TestFirewallOptionsReadKeepsEveryOption(t *testing.T) {
+	t.Parallel()
+	r := fwRuleRoute{method: fiber.MethodGet, path: firewallScope + "/options",
+		target: "/api/v1/clusters/" + testClusterID + "/firewall/options",
+		pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler {
+			return n.GetFirewallOptions
+		}}
+	// get_options' copy_opject_with_digest: the parsed options (ints for enable
+	// and ebtables, Firewall.pm parse_clusterfw_option) and the digest.
+	pve := &fwRulePVE{reply: `{"enable":1700000000,"ebtables":0,"policy_in":"DROP","policy_forward":"DROP",` +
+		`"log_ratelimit":"enable=1,rate=2/second,burst=10","digest":"` + fwCurrentDigest + `"}`}
+	app, _ := newFWRuleApp(t, r, pve)
+	req := httptest.NewRequest(r.method, r.target, nil)
+	req.Header.Set("X-Test-User", "yes")
+	status, body := sendBody(t, app, req)
+	if status != fiber.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", status, body)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatalf("the answer is not an object (%s): %v", body, err)
+	}
+	want := map[string]any{"enable": float64(1700000000), "ebtables": false, "policy_in": "DROP",
+		"policy_forward": "DROP", "log_ratelimit": "enable=1,rate=2/second,burst=10", "digest": fwCurrentDigest}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the read answered %v, want %v", got, want)
 	}
 }

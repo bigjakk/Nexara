@@ -225,7 +225,11 @@ func firewallRuleUpdateBody() apischema.Properties {
 	return body
 }
 
-// firewallOptionsParams is the PUT body for the cluster firewall options.
+// firewallOptionsParams is the PUT body for the cluster firewall options,
+// transcribed from pve-firewall's set_options (API2/Firewall/Cluster.pm over
+// Firewall.pm $cluster_option_properties): the log levels are host and guest
+// options, which Proxmox refuses here with the whole PUT, so they are not
+// declared.
 //
 // Every field is optional, which is what the handler did (it checked none)
 // AND what the options card relies on: it sends `{"policy_in": "DROP"}` on
@@ -236,7 +240,7 @@ func firewallOptionsParams() apischema.Properties {
 		"enable": {
 			Type:     apischema.Integer,
 			Optional: true,
-			// NO Default: proxmox.FirewallOptions carries *int and
+			// NO Default: proxmox.ClusterFirewallOptionsUpdate carries *int and
 			// firewallOptionsToForm sends the key only when it is non-nil, so
 			// "the caller never mentioned enable" and "the caller sent 0" are
 			// different requests — one that leaves the firewall as it is, and
@@ -249,10 +253,33 @@ func firewallOptionsParams() apischema.Properties {
 			Typetext:    "<integer>",
 			Description: "1 turns the cluster firewall on, 0 off. Omitted leaves it as it is.",
 		},
-		"policy_in":     optString(32, "<ACCEPT|REJECT|DROP>", "Default policy for inbound traffic. Empty or omitted leaves it as it is."),
-		"policy_out":    optString(32, "<ACCEPT|REJECT|DROP>", "Default policy for outbound traffic. Empty or omitted leaves it as it is."),
-		"log_level_in":  optString(32, "<nolog|emerg|alert|crit|err|warning|notice|info|debug>", "Log level for inbound traffic the default policy handles."),
-		"log_level_out": optString(32, "<nolog|emerg|alert|crit|err|warning|notice|info|debug>", "Log level for outbound traffic the default policy handles."),
+		"ebtables": {
+			Type: apischema.Integer, Optional: true,
+			Minimum: apischema.Ptr(0.0), Maximum: apischema.Ptr(1.0), Typetext: "<0|1>",
+			Description: "1 applies the ebtables rules cluster-wide (Proxmox's default), 0 does not. Omitted leaves it as it is.",
+		},
+		"policy_in":  optString(32, "<ACCEPT|REJECT|DROP>", "Default policy for inbound traffic. Empty or omitted leaves it as it is."),
+		"policy_out": optString(32, "<ACCEPT|REJECT|DROP>", "Default policy for outbound traffic. Empty or omitted leaves it as it is."),
+		"policy_forward": {
+			Type: apischema.String, Optional: true, Enum: []string{"ACCEPT", "DROP"}, Typetext: "<ACCEPT|DROP>",
+			Description: "Default policy for forwarded traffic (Proxmox VE 8.3 and later). Omitted leaves it as it is.",
+		},
+		"log_ratelimit": optString(256, "[enable=]<1|0> [,burst=<integer>] [,rate=<rate>]",
+			"Log rate limit, as Proxmox's property string: rate is N/second, minute, hour or day, burst 0 to "+
+				"10000. Proxmox refuses a limit iptables cannot apply. Empty or omitted leaves it as it is; "+
+				"delete resets it."),
+		"delete": {
+			Type:     apischema.Array,
+			Optional: true,
+			Items:    &apischema.Property{Type: apischema.String, Enum: slices.Clone(proxmox.ClusterFirewallOptionKeys)},
+			// One entry per option; a longer list can only repeat itself.
+			MaxLength:   apischema.Ptr(len(proxmox.ClusterFirewallOptionKeys)),
+			Typetext:    "<option>[,<option>...]",
+			Description: "Options to reset to Proxmox's default: " + strings.Join(proxmox.ClusterFirewallOptionKeys, ", ") + ".",
+		},
+		"digest": optString(64, "<digest>",
+			"Digest of the options as read; the write is refused with 409 if the options changed since. "+
+				"Omitted or empty, the write is unconditional."),
 	}
 }
 
@@ -423,9 +450,10 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 
 	// ── Cluster firewall options ──────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        firewallScope + "/options",
-		Description: "Read the cluster firewall's master switch, default policies and log levels.",
+		Method: fiber.MethodGet,
+		Path:   firewallScope + "/options",
+		Description: "Read the cluster firewall's options — its master switch, ebtables, the inbound, outbound " +
+			"and forward policies and the log rate limit — with their digest.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(nil),
@@ -435,7 +463,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Method: fiber.MethodPut,
 		Path:   firewallScope + "/options",
 		Description: "Change the cluster firewall's options. Every field is optional and a field left " +
-			"out is not sent, so a body carrying one key changes only that setting.",
+			"out is not sent, so a body carrying one key changes only that setting; delete resets the " +
+			"options it names, and a stale digest is a 409.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters:  clusterParams(firewallOptionsParams()),

@@ -470,6 +470,17 @@ func TestClusterObjectAuditRowsFileUnderOneKey(t *testing.T) {
 			wantDetails: map[string]any{"enable": json.Number("1"), "policy_in": "ACCEPT", "fields_unverified": true},
 		},
 		{
+			// A reset is named (as null), so the observer's keys rule explains
+			// the option going; the digest and the delete list are no options.
+			name: "a firewall options reset names the option it reset", method: fiber.MethodPut, path: clusterScope + "/firewall/options",
+			target: "/firewall/options", body: `{"delete":["log_ratelimit"],"digest":"d1"}`,
+			bind: func(q *db.Queries) Handler { return net(q).SetFirewallOptions },
+			sequence: map[string][]string{"GET /api2/json/cluster/firewall/options": {
+				`{"enable":1,"log_ratelimit":"enable=0","digest":"d1"}`, `{"enable":1,"digest":"d2"}`}},
+			wantType: "firewall_options", wantID: "cluster", wantAction: "firewall_options_updated",
+			wantDetails: map[string]any{"log_ratelimit": nil}, wantAbsent: []string{"delete", "digest", "enable", "fields_unverified"},
+		},
+		{
 			name: "an HA resource update records only what it moved", method: fiber.MethodPut, path: haScope + "/resources/:sid",
 			target: "/ha/resources/109", body: `{"state":"started","max_restart":1,"comment":"web"}`,
 			bind:    func(q *db.Queries) Handler { return ha(q).UpdateResource },
@@ -623,6 +634,10 @@ func TestClusterObjectAuditRowsFileUnderOneKey(t *testing.T) {
 				t.Fatalf("the details are not a JSON object (%s): %v", raw, err)
 			}
 			for key, want := range tc.wantDetails {
+				// nil is a detail present as null, which an absent one is not.
+				if _, present := details[key]; !present && want == nil {
+					t.Errorf("detail %s is absent, want it null", key)
+				}
 				if !reflect.DeepEqual(details[key], want) {
 					t.Errorf("detail %s = %v, want %v", key, details[key], want)
 				}

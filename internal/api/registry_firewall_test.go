@@ -216,7 +216,7 @@ func TestFirewallAliasRenameKeepsTheEmptySentinel(t *testing.T) {
 // TestFirewallOptionsKeepEnableTriState is the case that would have broken
 // the cluster firewall silently.
 //
-// proxmox.FirewallOptions.Enable is a *int and firewallOptionsToForm sends
+// proxmox.ClusterFirewallOptionsUpdate.Enable is a *int and firewallOptionsToForm sends
 // the key only when it is non-nil. The options card sends
 // `{"policy_in": "DROP"}` on its own, so enable must reach the handler as
 // omitted — Has and p.OptInt report that, and would with a Default declared

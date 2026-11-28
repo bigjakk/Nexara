@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -498,6 +499,11 @@ func (h *NetworkHandler) GetFirewallOptions(c fiber.Ctx, p *apischema.Params) er
 	return c.JSON(opts)
 }
 
+// firewallOptionsStaleMessage is the 409 a cluster options write answers when
+// the options changed since the digest it carried was read.
+const firewallOptionsStaleMessage = "The cluster firewall options changed since they were loaded, so " +
+	"nothing was changed. Reload them and try again."
+
 // SetFirewallOptions handles PUT /api/v1/clusters/:cluster_id/firewall/options.
 func (h *NetworkHandler) SetFirewallOptions(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
@@ -505,16 +511,26 @@ func (h *NetworkHandler) SetFirewallOptions(c fiber.Ctx, p *apischema.Params) er
 		return err
 	}
 
-	req := proxmox.FirewallOptions{
+	// An empty policy or log rate limit is not sent, as the declaration says:
+	// Proxmox would refuse the one and write the other as a line it cannot parse.
+	nonEmpty := func(key string) *string {
+		v, _ := p.OptString(key)
+		return optStringPtr(v, v != "")
+	}
+	digest, _ := p.OptString("digest")
+	req := proxmox.ClusterFirewallOptionsUpdate{
 		// A POINTER, and the OptInt read is what keeps it one: the options
 		// card sends {"policy_in": "DROP"} with no enable at all, and a plain
 		// read would turn that into enable=0 — silently disabling the
 		// cluster firewall on a policy change.
-		Enable:      optIntPtr(p.OptInt("enable")),
-		PolicyIn:    p.String("policy_in"),
-		PolicyOut:   p.String("policy_out"),
-		LogLevelIn:  p.String("log_level_in"),
-		LogLevelOut: p.String("log_level_out"),
+		Enable:        optIntPtr(p.OptInt("enable")),
+		Ebtables:      optIntPtr(p.OptInt("ebtables")),
+		PolicyIn:      nonEmpty("policy_in"),
+		PolicyOut:     nonEmpty("policy_out"),
+		PolicyForward: nonEmpty("policy_forward"),
+		LogRatelimit:  nonEmpty("log_ratelimit"),
+		Delete:        p.Strings("delete"),
+		Digest:        digest,
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -527,12 +543,21 @@ func (h *NetworkHandler) SetFirewallOptions(c fiber.Ctx, p *apischema.Params) er
 	read := readBefore(c.Context(), pxClient)
 	before := read(proxmox.ObserveFirewall("options"))
 	if err := pxClient.SetClusterFirewallOptions(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return mapProxmoxDieError(fiber.StatusConflict, firewallOptionsStaleMessage, staleDigestPhrases, err)
 	}
 	moved, ok := movedFields(before, read(proxmox.ObserveFirewall("options")), pvefield.FirewallOptions)
-	var set map[string]any
-	sent, _ := json.Marshal(req)
-	_ = json.Unmarshal(sent, &set)
+	// Each option sent by its value, and each one reset as null: the observer's
+	// keys rule names an option by its key, a reset one included.
+	set := map[string]any{}
+	for _, key := range req.Delete {
+		set[key] = nil
+	}
+	var sent map[string]any
+	fields, _ := json.Marshal(req)
+	_ = json.Unmarshal(fields, &sent)
+	delete(sent, "delete")
+	delete(sent, "digest")
+	maps.Copy(set, sent)
 	details, _ := json.Marshal(keepMoved(map[string]any{}, set, moved, ok))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_options", "cluster", "firewall_options_updated", details)
 

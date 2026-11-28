@@ -265,14 +265,20 @@ func (c *Client) SetGuestFirewallOptions(ctx context.Context, node, guestType st
 	return nil
 }
 
-func (c *Client) GetClusterFirewallOptions(ctx context.Context) (*FirewallOptions, error) {
-	var opts FirewallOptions
+// GetClusterFirewallOptions reads the cluster firewall's options, with their
+// digest.
+func (c *Client) GetClusterFirewallOptions(ctx context.Context) (*ClusterFirewallOptions, error) {
+	var opts ClusterFirewallOptions
 	if err := c.do(ctx, "/cluster/firewall/options", &opts); err != nil {
 		return nil, fmt.Errorf("get cluster firewall options: %w", err)
 	}
 	return &opts, nil
 }
-func (c *Client) SetClusterFirewallOptions(ctx context.Context, opts FirewallOptions) error {
+
+// SetClusterFirewallOptions changes the cluster firewall's options: only the
+// fields given are sent, Delete resets the options it names, and a digest
+// makes Proxmox refuse the write once the options changed since it was read.
+func (c *Client) SetClusterFirewallOptions(ctx context.Context, opts ClusterFirewallOptionsUpdate) error {
 	form := firewallOptionsToForm(opts)
 	if err := c.doPut(ctx, "/cluster/firewall/options", form, nil); err != nil {
 		return fmt.Errorf("set cluster firewall options: %w", err)

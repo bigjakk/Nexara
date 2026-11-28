@@ -767,23 +767,35 @@ func firewallRuleUpdateForm(rule FirewallRuleUpdate, digest string) url.Values {
 	return firewallRuleDigestForm(form, digest)
 }
 
-// firewallOptionsToForm converts FirewallOptions to url.Values.
-func firewallOptionsToForm(opts FirewallOptions) url.Values {
+// firewallOptionsToForm is the cluster options PUT as pve-firewall's
+// set_options reads it: each option given, the options to reset as one delete
+// list, and the digest when there is one.
+func firewallOptionsToForm(opts ClusterFirewallOptionsUpdate) url.Values {
 	form := url.Values{}
-	if opts.Enable != nil {
-		form.Set("enable", strconv.Itoa(*opts.Enable))
+	for _, f := range []struct {
+		key string
+		v   *int
+	}{{"enable", opts.Enable}, {"ebtables", opts.Ebtables}} {
+		if f.v != nil {
+			form.Set(f.key, strconv.Itoa(*f.v))
+		}
 	}
-	if opts.PolicyIn != "" {
-		form.Set("policy_in", opts.PolicyIn)
+	for _, f := range []struct {
+		key string
+		v   *string
+	}{
+		{"policy_in", opts.PolicyIn}, {"policy_out", opts.PolicyOut},
+		{"policy_forward", opts.PolicyForward}, {"log_ratelimit", opts.LogRatelimit},
+	} {
+		if f.v != nil {
+			form.Set(f.key, *f.v)
+		}
 	}
-	if opts.PolicyOut != "" {
-		form.Set("policy_out", opts.PolicyOut)
+	if len(opts.Delete) > 0 {
+		form.Set("delete", strings.Join(opts.Delete, ","))
 	}
-	if opts.LogLevelIn != "" {
-		form.Set("log_level_in", opts.LogLevelIn)
-	}
-	if opts.LogLevelOut != "" {
-		form.Set("log_level_out", opts.LogLevelOut)
+	if opts.Digest != "" {
+		form.Set("digest", opts.Digest)
 	}
 	return form
 }
