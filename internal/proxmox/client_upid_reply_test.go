@@ -22,7 +22,7 @@ func TestTaskStartingCallsTolerateAReplyWithoutAUPID(t *testing.T) {
 		},
 		"DeleteACMEAccount":  func(c *Client) (string, error) { return c.DeleteACMEAccount(ctx, "default") },
 		"ApplySDN":           func(c *Client) (string, error) { return c.ApplySDN(ctx) },
-		"ApplyNetworkConfig": func(c *Client) (string, error) { return c.ApplyNetworkConfig(ctx, "pve-01") },
+		"ApplyNetworkConfig": func(c *Client) (string, error) { return c.ApplyNetworkConfig(ctx, "pve-01", nil) },
 	}
 	for _, reply := range []struct{ name, data, want string }{
 		{"a UPID", `"` + upid + `"`, upid},

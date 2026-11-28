@@ -1681,12 +1681,12 @@ request set the comment (`""` clears it) — never the comment's text.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/clusters/:id/networks` | List all network interfaces |
-| GET | `/clusters/:id/networks/:node` | List node network interfaces |
+| GET | `/clusters/:id/networks/:node` | List node network interfaces. `?type=` lists only those Proxmox's filter gives: an interface type (`bridge`, `bond`, `eth`, `alias`, `vlan`, `fabric`, `OVSBridge`, `OVSBond`, `OVSPort`, `OVSIntPort`, `vnet`), `any_bridge` (the Linux and OVS bridges and the SDN VNets the token may use), `any_local_bridge` (the bridges alone) or `include_sdn` (every interface, with the VNets and SDN fabrics) |
 | GET | `/clusters/:id/networks/:node/pending` | The node's pending network changes: `{pending, diff}`, `diff` being Proxmox's diff of the staged configuration against the running one (`view:network`; the read is bounded at 10 seconds) |
-| POST | `/clusters/:id/networks/:node` | Create network interface |
-| PUT | `/clusters/:id/networks/:node/:iface` | Update network interface. A setting left out keeps its value, `autostart` and the IPv4/IPv6 addresses included (Nexara reads the interface first and re-sends the addresses; a failed read writes nothing and its error status passes through: 400 or 403, 502 for a Proxmox failure). A DHCP or SLAAC family still becomes manual on any edit, as Proxmox sets the method from the addresses sent. Clear a setting by naming it in `delete` |
+| POST | `/clusters/:id/networks/:node` | Create network interface. Proxmox's create takes no `method`, `method6`, `bridge_stp` or `bridge_fd` (it sets the methods from the addresses), so they are a 400 here, before anything is sent |
+| PUT | `/clusters/:id/networks/:node/:iface` | Update network interface. A setting left out keeps its value, `autostart` and the IPv4/IPv6 addresses included (Nexara reads the interface first and re-sends the addresses; a failed read writes nothing and its error status passes through: 400 or 403, 502 for a Proxmox failure). A DHCP or SLAAC family still becomes manual on any edit, as Proxmox sets the method from the addresses sent. Clear a setting by naming it in `delete`, which also resets `bridge_stp` and `bridge_fd`; as on create, they and `method`, `method6` cannot be set |
 | DELETE | `/clusters/:id/networks/:node/:iface` | Delete network interface |
-| POST | `/clusters/:id/networks/:node/apply` | Apply network config |
+| POST | `/clusters/:id/networks/:node/apply` | Apply network config. `regenerate-frr` (boolean): whether the reload regenerates the node's FRR configuration; left out, Proxmox regenerates it when the running SDN configuration has FRR parts |
 | POST | `/clusters/:id/networks/:node/revert` | Revert network config |
 
 ### Firewall

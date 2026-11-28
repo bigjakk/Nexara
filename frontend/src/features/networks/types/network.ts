@@ -1,5 +1,5 @@
-/** Settings shared by an interface as read, created and updated. Field names
- *  mirror the Proxmox API parameters exactly. */
+/** Settings an interface is created or updated with. Field names mirror the
+ *  Proxmox API parameters exactly. */
 export interface NetworkInterfaceOptions {
   address?: string;
   netmask?: string;
@@ -13,11 +13,7 @@ export interface NetworkInterfaceOptions {
   comments?: string;
   comments6?: string;
   mtu?: number;
-  method?: string;
-  method6?: string;
   bridge_ports?: string;
-  bridge_stp?: string;
-  bridge_fd?: string;
   bridge_vlan_aware?: number;
   bridge_vids?: string;
   slaves?: string;
@@ -33,11 +29,20 @@ export interface NetworkInterfaceOptions {
   "vlan-raw-device"?: string;
 }
 
+/** An interface as Proxmox reads it back: its settings, and what only a read
+ *  carries. */
 export interface NetworkInterface extends NetworkInterfaceOptions {
   iface: string;
   type: string;
   active: number;
   autostart: number;
+  /** Set by Proxmox from the addresses a write sends; no write takes them. */
+  method?: string;
+  method6?: string;
+  /** Kept from the file: Proxmox's create and update take neither, and
+   *  `delete` resets them. */
+  bridge_stp?: string;
+  bridge_fd?: string;
 }
 
 export interface NodeInterfaces {

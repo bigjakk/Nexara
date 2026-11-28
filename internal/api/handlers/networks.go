@@ -85,7 +85,8 @@ func (h *NetworkHandler) ListNodeNetworkInterfaces(c fiber.Ctx, p *apischema.Par
 		return err
 	}
 
-	ifaces, err := pxClient.GetNetworkInterfaces(c.Context(), nodeName)
+	ifaceType, _ := p.OptString("type")
+	ifaces, err := pxClient.GetNetworkInterfacesOfType(c.Context(), nodeName, ifaceType)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -138,9 +139,7 @@ func networkAuditSettings(o proxmox.NetworkInterfaceOptions) []string {
 	add("bond-primary", o.BondPrimary != "")
 	add("bond_mode", o.BondMode != "")
 	add("bond_xmit_hash_policy", o.BondXmitHashPolicy != "")
-	add("bridge_fd", o.BridgeFD != "")
 	add("bridge_ports", o.BridgePorts != "")
-	add("bridge_stp", o.BridgeSTP != "")
 	add("bridge_vids", o.BridgeVIDs != "")
 	add("bridge_vlan_aware", o.BridgeVLANAware != 0)
 	add("cidr", o.CIDR != "")
@@ -163,8 +162,8 @@ func networkAuditSettings(o proxmox.NetworkInterfaceOptions) []string {
 	return set
 }
 
-// networkInterfaceOptionsFromParams reads the thirty settings the create and
-// the update body share, in the shape the Proxmox client takes. The
+// networkInterfaceOptionsFromParams reads the settings the create and the
+// update body share, in the shape the Proxmox client takes. The
 // declaration is networkInterfaceOptionParams in
 // internal/api/registry_networks.go.
 //
@@ -196,12 +195,8 @@ func networkInterfaceOptionsFromParams(p *apischema.Params) proxmox.NetworkInter
 		Comments:  p.String("comments"),
 		Comments6: p.String("comments6"),
 		MTU:       int(p.Int("mtu")),
-		Method:    p.String("method"),
-		Method6:   p.String("method6"),
 
 		BridgePorts:     p.String("bridge_ports"),
-		BridgeSTP:       p.String("bridge_stp"),
-		BridgeFD:        p.String("bridge_fd"),
 		BridgeVLANAware: boolToInt(p.Bool("bridge_vlan_aware")),
 		BridgeVIDs:      p.String("bridge_vids"),
 
@@ -387,7 +382,7 @@ func (h *NetworkHandler) ApplyNetworkConfig(c fiber.Ctx, p *apischema.Params) er
 	// The reload runs as a Proxmox task (srvreload, service "networking") whose
 	// UPID comes back; tracked, so the collector does not ingest it again as one
 	// Nexara never dispatched.
-	upid, err := pxClient.ApplyNetworkConfig(c.Context(), nodeName)
+	upid, err := pxClient.ApplyNetworkConfig(c.Context(), nodeName, optBoolPtr(p.OptBool("regenerate-frr")))
 	if err != nil {
 		return mapNamedOpError("apply network configuration", err)
 	}

@@ -1941,12 +1941,17 @@ type CreateCTParams struct {
 
 // NetworkInterface represents a network interface from GET /nodes/{node}/network.
 type NetworkInterface struct {
-	Iface     string `json:"iface"`
-	Type      string `json:"type"`
-	Active    int    `json:"active"`
-	Autostart int    `json:"autostart"`
-	Method    string `json:"method,omitempty"`
-	Method6   string `json:"method6,omitempty"`
+	Iface string `json:"iface"`
+	Type  string `json:"type"`
+	// Active is a FlexInt for the SDN VNets a type filter lists: Proxmox
+	// gives their active as the string "1" (pve-network SDN.pm
+	// get_local_vnets).
+	Active    FlexInt `json:"active"`
+	Autostart int     `json:"autostart"`
+	// Method and Method6, like BridgeSTP and BridgeFD, are read only:
+	// Proxmox's create and update take none of the four.
+	Method  string `json:"method,omitempty"`
+	Method6 string `json:"method6,omitempty"`
 
 	Address  string `json:"address,omitempty"`
 	Netmask  string `json:"netmask,omitempty"`
@@ -3004,7 +3009,9 @@ type UpdateHARuleParams struct {
 
 // NetworkInterfaceOptions holds the settings shared by the create and update
 // forms of POST/PUT /nodes/{node}/network. Every field maps 1:1 to a Proxmox
-// parameter; which ones apply depends on the interface type.
+// parameter; which ones apply depends on the interface type. method, method6,
+// bridge_stp and bridge_fd are not among them: Proxmox's $confdesc has none of
+// the four (PVE/API2/Network.pm, additionalProperties 0).
 type NetworkInterfaceOptions struct {
 	Address  string `json:"address,omitempty"`
 	Netmask  string `json:"netmask,omitempty"`
@@ -3021,12 +3028,8 @@ type NetworkInterfaceOptions struct {
 	Comments  string `json:"comments,omitempty"`
 	Comments6 string `json:"comments6,omitempty"`
 	MTU       int    `json:"mtu,omitempty"`
-	Method    string `json:"method,omitempty"`
-	Method6   string `json:"method6,omitempty"`
 
 	BridgePorts     string `json:"bridge_ports,omitempty"`
-	BridgeSTP       string `json:"bridge_stp,omitempty"`
-	BridgeFD        string `json:"bridge_fd,omitempty"`
 	BridgeVLANAware int    `json:"bridge_vlan_aware,omitempty"`
 	BridgeVIDs      string `json:"bridge_vids,omitempty"`
 

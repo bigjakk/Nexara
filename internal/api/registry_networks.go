@@ -145,13 +145,16 @@ func interfaceTagParam(description string) apischema.Property {
 	}
 }
 
-// networkInterfaceOptionParams are the thirty settings the create and the
+// networkInterfaceOptionParams are the twenty-six settings the create and the
 // update body share, one per field of proxmox.NetworkInterfaceOptions.
 //
-// All thirty are declared even though Nexara's own dialog sends fewer: the
-// layer this replaces bound the body to that struct with c.Bind().Body, so
-// every JSON tag on it has always been an accepted key, and a schema that
-// left one out would turn a working request into "unknown parameter".
+// All are declared even though Nexara's own dialog sends fewer: the layer
+// this replaces bound the body to that struct with c.Bind().Body, so every
+// JSON tag on it has always been an accepted key, and a schema that left one
+// out would turn a working request into "unknown parameter". method, method6,
+// bridge_stp and bridge_fd were declared too and are not: Proxmox's create and
+// update take none of them (PVE/API2/Network.pm $confdesc, additionalProperties
+// 0), so each was Proxmox's 400 and is now Nexara's, before anything is sent.
 //
 // None of the string settings carries a FORMAT, and that is deliberate
 // rather than lazy. Three reasons, in order of how much they would cost:
@@ -210,13 +213,9 @@ func networkInterfaceOptionParams() apischema.Properties {
 			Description: "Interface MTU, " + strconv.Itoa(proxmox.MinInterfaceMTU) + " to " +
 				strconv.Itoa(proxmox.MaxInterfaceMTU) + ". 0 or omitted leaves Proxmox's default.",
 		},
-		"method":  optString(32, "<static|dhcp|manual|auto>", "IPv4 configuration method. Empty leaves it unset."),
-		"method6": optString(32, "<static|dhcp|manual|auto>", "IPv6 configuration method. Empty leaves it unset."),
 
 		// ── Linux bridge ──────────────────────────────────────────────
 		"bridge_ports": optString(512, "<iface>[ <iface>...]", "Space-separated member interfaces of a Linux bridge."),
-		"bridge_stp":   optString(16, "<on|off>", "Spanning tree on a Linux bridge."),
-		"bridge_fd":    optString(16, "<seconds>", "Bridge forward delay in seconds."),
 		"bridge_vlan_aware": {
 			Type:     apischema.Boolean,
 			Optional: true,
@@ -354,8 +353,18 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 		Description: "List one node's live network interfaces, including any pending, unapplied changes.",
 		Group:       "Networks",
 		Permissions: clusterCheck("view", "network"),
-		Parameters:  nodeParams(nil),
-		Handler:     h.ListNodeNetworkInterfaces,
+		Parameters: nodeParams(apischema.Properties{
+			"type": {
+				Type:     apischema.String,
+				Optional: true,
+				Enum:     slices.Clone(proxmox.NetworkInterfaceListTypes),
+				Typetext: "<type|any_bridge|any_local_bridge|include_sdn>",
+				Description: "Only interfaces of this type, as Proxmox filters them: any_bridge is the Linux and OVS " +
+					"bridges and the SDN VNets the token may use, any_local_bridge the bridges alone, include_sdn " +
+					"every interface with the VNets and SDN fabrics.",
+			},
+		}),
+		Handler: h.ListNodeNetworkInterfaces,
 	})
 	// Declared ahead of any GET of /:node_name/:iface, which would otherwise
 	// read "pending" as an interface name.
@@ -411,8 +420,16 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 			"and can cut the node off if the pending change is wrong.",
 		Group:       "Networks",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters:  nodeParams(nil),
-		Handler:     h.ApplyNetworkConfig,
+		Parameters: nodeParams(apischema.Properties{
+			"regenerate-frr": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Typetext: "<boolean>",
+				Description: "Whether the reload regenerates the node's FRR configuration. Left out, Proxmox " +
+					"regenerates it when the running SDN configuration has FRR parts.",
+			},
+		}),
+		Handler: h.ApplyNetworkConfig,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,

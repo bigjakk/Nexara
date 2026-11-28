@@ -13,7 +13,9 @@ import (
 // An interface PUT keeps what it leaves out: Proxmox rebuilds the stanza from
 // the request, so a comment-only edit used to send autostart=0 and drop both
 // addresses. They are filled from a read of the interface; if it fails,
-// nothing is written. Driven through the real declaration, handler and client.
+// nothing is written. method, which Proxmox's update does not take (Network.pm
+// $confdesc), is refused before anything is sent. Driven through the real
+// declaration, handler and client.
 func TestNetworkInterfaceUpdateKeepsWhatItLeavesOut(t *testing.T) {
 	t.Parallel()
 	r := fwRuleRoute{method: fiber.MethodPut, path: networkScope + "/:node_name/:iface",
@@ -36,6 +38,7 @@ func TestNetworkInterfaceUpdateKeepsWhatItLeavesOut(t *testing.T) {
 			fiber.StatusOK, url.Values{"type": {"bridge"}, "autostart": {"0"}, "cidr6": {"2001:db8::98/64"},
 				"delete": {"cidr"}}},
 		{"read failed", `{"type":"bridge","comments":"uplink"}`, true, fiber.StatusBadGateway, nil},
+		{"method refused", `{"type":"bridge","method":"static"}`, false, fiber.StatusBadRequest, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

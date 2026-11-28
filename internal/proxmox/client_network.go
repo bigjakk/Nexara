@@ -24,10 +24,28 @@ func (c *Client) GetNetworkBridges(ctx context.Context, node string) ([]NetworkI
 	return bridges, nil
 }
 func (c *Client) GetNetworkInterfaces(ctx context.Context, node string) ([]NetworkInterface, error) {
+	return c.GetNetworkInterfacesOfType(ctx, node, "")
+}
+
+// NetworkInterfaceListTypes are the type filters the interface list takes
+// (PVE/API2/Network.pm index): an interface type, any_bridge (Linux and OVS
+// bridges, and the SDN VNets the caller may use), any_local_bridge (the bridges
+// alone) and include_sdn (every interface, the VNets and the fabrics).
+var NetworkInterfaceListTypes = []string{
+	"bridge", "bond", "eth", "alias", "vlan", "fabric", "OVSBridge", "OVSBond", "OVSPort",
+	"OVSIntPort", "vnet", "any_bridge", "any_local_bridge", "include_sdn",
+}
+
+// GetNetworkInterfacesOfType lists a node's interfaces, only those of
+// ifaceType when it is not empty, which Proxmox filters.
+func (c *Client) GetNetworkInterfacesOfType(ctx context.Context, node, ifaceType string) ([]NetworkInterface, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/network"
+	if ifaceType != "" {
+		path += "?" + url.Values{"type": {ifaceType}}.Encode()
+	}
 	var ifaces []NetworkInterface
 	if err := c.do(ctx, path, &ifaces); err != nil {
 		return nil, fmt.Errorf("get network interfaces on %s: %w", node, err)
@@ -449,11 +467,7 @@ func networkIfaceOptionsToForm(form url.Values, o NetworkInterfaceOptions) {
 		"cidr6":                 o.CIDR6,
 		"comments":              o.Comments,
 		"comments6":             o.Comments6,
-		"method":                o.Method,
-		"method6":               o.Method6,
 		"bridge_ports":          o.BridgePorts,
-		"bridge_stp":            o.BridgeSTP,
-		"bridge_fd":             o.BridgeFD,
 		"bridge_vids":           o.BridgeVIDs,
 		"slaves":                o.Slaves,
 		"bond_mode":             o.BondMode,
@@ -572,13 +586,20 @@ func (c *Client) DeleteNetworkInterface(ctx context.Context, node string, iface 
 
 // ApplyNetworkConfig reloads a node's pending network configuration. Proxmox
 // does it in a srvreload task (service "networking") and returns its UPID.
-func (c *Client) ApplyNetworkConfig(ctx context.Context, node string) (string, error) {
+// regenerateFRR, when set, is regenerate-frr: whether the task regenerates the
+// FRR configuration; left out, Proxmox does when the running SDN configuration
+// has FRR parts.
+func (c *Client) ApplyNetworkConfig(ctx context.Context, node string, regenerateFRR *bool) (string, error) {
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/network"
+	var form url.Values
+	if regenerateFRR != nil {
+		form = url.Values{"regenerate-frr": {boolToPVE(*regenerateFRR)}}
+	}
 	var upid optionalUPID
-	if err := c.doPut(ctx, path, nil, &upid); err != nil {
+	if err := c.doPut(ctx, path, form, &upid); err != nil {
 		return "", fmt.Errorf("apply network config on %s: %w", node, err)
 	}
 	return string(upid), nil
@@ -659,6 +680,8 @@ func validateEditableNetworkInterfaceType(t string) error {
 // deletableNetworkInterfaceKeys are the settings PUT may unset. Proxmox's
 // `delete` parameter takes raw option names, so it is allow-listed rather than
 // passed through: `delete=type` or `delete=iface` would corrupt the interface.
+// bridge_stp and bridge_fd stay although no create or update sets them: a file
+// can hold them, and delete takes any key (delete=bridge_stp turns STP off).
 var deletableNetworkInterfaceKeys = map[string]bool{
 	"address": true, "netmask": true, "gateway": true, "cidr": true,
 	"address6": true, "netmask6": true, "gateway6": true, "cidr6": true,

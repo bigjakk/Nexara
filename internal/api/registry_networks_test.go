@@ -4,6 +4,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -449,6 +451,53 @@ func TestNetworkInterfaceRoutesRejectAnUndeclaredQueryKey(t *testing.T) {
 	}
 	if !strings.Contains(env.Message, "verbose") {
 		t.Errorf("the rejection does not name the offending key: %q", env.Message)
+	}
+}
+
+// The node list forwards Proxmox's type filter, and its VNets, which Proxmox
+// lists with active "1" (pve-network SDN.pm get_local_vnets), decode; the apply
+// forwards regenerate-frr, and left out sends none, so Proxmox decides
+// (Network.pm reload_network_config).
+func TestNodeNetworkListAndApplyForwardProxmoxsOptions(t *testing.T) {
+	t.Parallel()
+	node := "/api/v1/clusters/" + testClusterID + "/networks/pve-01"
+	list := func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.ListNodeNetworkInterfaces }
+	apply := func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.ApplyNetworkConfig }
+	const listed = `[{"iface":"vmbr0","type":"bridge","active":1,"autostart":1,"bridge_ports":"eno1"},` +
+		`{"iface":"vnet01","type":"vnet","active":"1","ipam":1,"vlanaware":0,"comments":"web"}]`
+	for _, tt := range []struct {
+		name        string
+		r           fwRuleRoute
+		body        string
+		query, form url.Values
+		wantInBody  string
+	}{
+		{"list any_bridge", fwRuleRoute{method: fiber.MethodGet, path: networkScope + "/:node_name",
+			target: node + "?type=any_bridge", pick: list}, "",
+			url.Values{"type": {"any_bridge"}}, url.Values{}, `{"iface":"vnet01","type":"vnet","active":1,`},
+		{"apply skipping FRR", fwRuleRoute{method: fiber.MethodPost, path: networkScope + "/:node_name/apply",
+			target: node + "/apply", pick: apply}, `{"regenerate-frr":false}`,
+			url.Values{}, url.Values{"regenerate-frr": {"0"}}, `"status":"ok"`},
+		{"apply left to Proxmox", fwRuleRoute{method: fiber.MethodPost, path: networkScope + "/:node_name/apply",
+			target: node + "/apply", pick: apply}, "", url.Values{}, url.Values{}, `"status":"ok"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &fwRulePVE{reply: listed}
+			app, _ := newFWRuleApp(t, tt.r, pve)
+			req := httptest.NewRequest(tt.r.method, tt.r.target, nil)
+			if tt.body != "" {
+				req = jsonRequest(tt.r.method, tt.r.target, tt.body)
+			}
+			req.Header.Set("X-Test-User", "yes")
+			status, body := sendBody(t, app, req)
+			if status != fiber.StatusOK || !strings.Contains(string(body), tt.wantInBody) {
+				t.Fatalf("answered %d %s, want 200 with %s", status, body, tt.wantInBody)
+			}
+			if got := pve.only(t); !reflect.DeepEqual(got.query, tt.query) || !reflect.DeepEqual(got.form, tt.form) {
+				t.Errorf("Proxmox received query %v form %v, want %v and %v", got.query, got.form, tt.query, tt.form)
+			}
+		})
 	}
 }
 
