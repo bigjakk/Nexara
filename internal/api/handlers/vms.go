@@ -2045,8 +2045,10 @@ func (h *VMHandler) ListBridges(c fiber.Ctx, p *apischema.Params) error {
 // --- Guest Agent ---
 
 type guestAgentResponse struct {
-	Running           bool                            `json:"running"`
-	OSInfo            *proxmox.GuestOSInfo            `json:"os_info,omitempty"`
+	Running bool                 `json:"running"`
+	OSInfo  *proxmox.GuestOSInfo `json:"os_info,omitempty"`
+	// Hostname is the agent's get-host-name answer; os_info.name is the OS.
+	Hostname          string                          `json:"hostname,omitempty"`
 	NetworkInterfaces []proxmox.GuestNetworkInterface `json:"network_interfaces,omitempty"`
 }
 
@@ -2062,25 +2064,39 @@ func (h *VMHandler) GetGuestAgentInfo(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	osInfo, err := pxClient.GetGuestAgentOSInfo(c.Context(), node.Name, int(vm.Vmid))
+	info, err := readGuestAgent(c.Context(), pxClient, node.Name, int(vm.Vmid))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
+	return c.JSON(info)
+}
 
-	if osInfo == nil {
-		return c.JSON(guestAgentResponse{Running: false})
+// readGuestAgent is what a VM's guest agent reports, or running=false when the
+// agent is not answering.
+func readGuestAgent(ctx context.Context, px *proxmox.Client, node string, vmid int) (guestAgentResponse, error) {
+	osInfo, err := px.GetGuestAgentOSInfo(ctx, node, vmid)
+	if err != nil || osInfo == nil {
+		return guestAgentResponse{}, err
 	}
 
-	ifaces, err := pxClient.GetGuestAgentNetworkInterfaces(c.Context(), node.Name, int(vm.Vmid))
+	ifaces, err := px.GetGuestAgentNetworkInterfaces(ctx, node, vmid)
 	if err != nil {
-		return mapProxmoxError(err)
+		return guestAgentResponse{}, err
 	}
 
-	return c.JSON(guestAgentResponse{
+	// The hostname is one row of the card, so an agent that refuses the
+	// command (qemu-ga --block-rpcs) loses that row, not the whole card.
+	hostname, err := px.GetGuestAgentHostName(ctx, node, vmid)
+	if err != nil {
+		slog.Debug("guest agent hostname unread", "node", node, "vmid", vmid, "error", err)
+	}
+
+	return guestAgentResponse{
 		Running:           true,
 		OSInfo:            osInfo,
+		Hostname:          hostname,
 		NetworkInterfaces: ifaces,
-	})
+	}, nil
 }
 
 // --- Block Jobs ---

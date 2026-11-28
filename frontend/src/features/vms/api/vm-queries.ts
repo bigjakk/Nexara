@@ -875,6 +875,8 @@ export interface GuestOSInfo {
 export interface GuestAgentResponse {
   running: boolean;
   os_info?: GuestOSInfo;
+  /** The agent's get-host-name answer; os_info.name is the OS, not this. */
+  hostname?: string;
   network_interfaces?: GuestNetworkInterface[];
 }
 

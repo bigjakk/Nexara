@@ -736,7 +736,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        clusterScope + "/vms/:vm_id/agent",
-		Description: "Read the guest agent's reported OS and network interfaces. Answers running=false when no agent responds.",
+		Description: "Read the guest agent's reported OS, hostname and network interfaces. Answers running=false when no agent responds.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),

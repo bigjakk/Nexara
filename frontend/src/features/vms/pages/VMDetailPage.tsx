@@ -846,8 +846,8 @@ function GuestAgentSection({
                 {data.os_info.machine}
               </DetailField>
             )}
-            {data.os_info?.name && (
-              <DetailField label="Hostname">{data.os_info.name}</DetailField>
+            {data.hostname && (
+              <DetailField label="Hostname">{data.hostname}</DetailField>
             )}
             {/* Read-only status so "is an update waiting?" is answerable from
                 Overview. The controls live on the Guest tools tab. */}

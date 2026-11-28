@@ -8,6 +8,7 @@ import { GUEST_ACTION_PERMISSIONS, grantPermissions } from "@/test/permissions";
 import { formatExactDateTime } from "@/lib/format";
 import { VMDetailPage } from "./VMDetailPage";
 import type { VMResponse } from "@/types/api";
+import type { GuestAgentResponse } from "../api/vm-queries";
 
 const mockVM: VMResponse = {
   id: "vm-uuid-1",
@@ -34,6 +35,8 @@ const mockVM: VMResponse = {
 
 // What useVM serves for the current test; renderPage sets it.
 let mockCurrentVM: VMResponse = mockVM;
+// What useGuestAgentInfo serves for the current test.
+let mockAgent: GuestAgentResponse = { running: false };
 
 vi.mock("@/features/tasks/api/tasks-queries", async (importOriginal) => ({
   ...(await importOriginal<
@@ -179,7 +182,7 @@ vi.mock("../api/vm-queries", () => ({
     isPending: false,
   }),
   useGuestAgentInfo: () => ({
-    data: { running: false },
+    data: mockAgent,
     isLoading: false,
   }),
   useConvertToTemplate: () => ({
@@ -275,7 +278,31 @@ describe("VMDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCurrentVM = mockVM;
+    mockAgent = { running: false };
     grantPermissions(...GUEST_ACTION_PERMISSIONS);
+  });
+
+  // get-osinfo's name is the OS, which the Guest agent card showed as the
+  // Hostname; the hostname is the route's own field.
+  it("shows the guest agent's hostname, not the OS name, as Hostname", () => {
+    mockAgent = {
+      running: true,
+      os_info: {
+        name: "Ubuntu",
+        "kernel-version": "#1 SMP",
+        "kernel-release": "6.8.0-1-generic",
+        machine: "x86_64",
+        id: "ubuntu",
+        "pretty-name": "Ubuntu 24.04 LTS",
+        version: "24.04 LTS",
+        "version-id": "24.04",
+      },
+      hostname: "linux01",
+    };
+    renderPage();
+    expect(screen.getByText("Hostname").nextElementSibling).toHaveTextContent(
+      /^linux01$/,
+    );
   });
 
   // Proxmox shows a running container's addresses on its Summary; the

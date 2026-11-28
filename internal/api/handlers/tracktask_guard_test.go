@@ -99,6 +99,8 @@ var nonUPIDStringMethods = map[string]bool{
 	"GetNodeConfigDigest": true,
 	// returns a realm's sync_attributes, read for what its sync maps
 	"GetRealmSyncAttributes": true,
+	// returns the guest's hostname as its agent reports it
+	"GetGuestAgentHostName": true,
 }
 
 // parseGoFiles parses every non-test .go file in dir into *ast.File. It uses

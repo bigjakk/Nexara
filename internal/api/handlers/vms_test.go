@@ -2,8 +2,11 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -12,6 +15,53 @@ import (
 
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
+
+// The card's Hostname is get-host-name's answer, not get-osinfo's name (the
+// OS), and an agent that refuses get-host-name still gets the rest of the card.
+func TestReadGuestAgentHostname(t *testing.T) {
+	t.Parallel()
+	const agent = "/api2/json/nodes/pve-01/qemu/100/agent/"
+	tests := []struct {
+		name string
+		code int
+		body string
+		want string
+	}{
+		{"answered", http.StatusOK, `{"data":{"result":{"host-name":"linux01"}}}`, "linux01"},
+		{"refused", http.StatusInternalServerError, `{"data":null,"message":"The command guest-get-host-name has been disabled for this instance"}`, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case agent + "get-osinfo":
+					_, _ = w.Write([]byte(`{"data":{"result":{"name":"Ubuntu","pretty-name":"Ubuntu 24.04 LTS"}}}`))
+				case agent + "network-get-interfaces":
+					_, _ = w.Write([]byte(`{"data":{"result":[{"name":"eth0","hardware-address":"02:00:00:00:00:01"}]}}`))
+				case agent + "get-host-name":
+					w.WriteHeader(tt.code)
+					_, _ = w.Write([]byte(tt.body))
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			client, err := proxmox.NewClient(proxmox.ClientConfig{BaseURL: srv.URL, TokenID: "user@pam!test", TokenSecret: "secret"})
+			if err != nil {
+				t.Fatalf("NewClient: %v", err)
+			}
+			got, err := readGuestAgent(context.Background(), client, "pve-01", 100)
+			if err != nil {
+				t.Fatalf("readGuestAgent: %v", err)
+			}
+			if !got.Running || got.Hostname != tt.want || len(got.NetworkInterfaces) != 1 {
+				t.Errorf("running=%v hostname=%q interfaces=%d, want running, %q, 1",
+					got.Running, got.Hostname, len(got.NetworkInterfaces), tt.want)
+			}
+		})
+	}
+}
 
 func TestExtractNodeFromUPID(t *testing.T) {
 	tests := []struct {

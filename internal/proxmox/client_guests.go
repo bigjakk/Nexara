@@ -1585,6 +1585,31 @@ func (c *Client) GetGuestAgentOSInfo(ctx context.Context, node string, vmid int)
 	}
 	return &wrapper.Result, nil
 }
+
+// GetGuestAgentHostName returns the guest's hostname as its agent reports it
+// (get-host-name), or "" when the agent is not running. get-osinfo's name is
+// the OS ("Ubuntu"), not the hostname.
+func (c *Client) GetGuestAgentHostName(ctx context.Context, node string, vmid int) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	if err := validateVMID(vmid); err != nil {
+		return "", err
+	}
+	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/agent/get-host-name"
+	var wrapper struct {
+		Result struct {
+			HostName string `json:"host-name"`
+		} `json:"result"`
+	}
+	if err := c.do(ctx, path, &wrapper); err != nil {
+		if isAgentNotRunning(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("get guest agent host name for VM %d on %s: %w", vmid, node, err)
+	}
+	return wrapper.Result.HostName, nil
+}
 func (c *Client) GetGuestAgentNetworkInterfaces(ctx context.Context, node string, vmid int) ([]GuestNetworkInterface, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
