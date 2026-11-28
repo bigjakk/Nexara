@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { ApiClientError, apiClient, sessionScope } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
+import { isStaleRuleList } from "./firewall-rule-digest";
 
 export interface FirewallAlias {
   name: string;
@@ -102,18 +103,39 @@ export function useUpdateFirewallAlias(clusterId: string) {
   });
 }
 
+/** A delete refused because its list changed since it was read (409). */
+function isStale(error: Error | null): boolean {
+  return error !== null && isStaleRuleList(error);
+}
+
+/**
+ * Deletes an alias with the digest of the list it was listed in (decision 8;
+ * Proxmox's own GUI sends none). A failure is toasted by the app's net; on a
+ * stale list (409) the list is read again.
+ */
 export function useDeleteFirewallAlias(clusterId: string) {
   const qc = useQueryClient();
+  const reload = () =>
+    qc.invalidateQueries({
+      queryKey: ["clusters", clusterId, "firewall", "aliases"],
+    });
   return useMutation({
-    mutationFn: (name: string) =>
+    mutationFn: ({
+      name,
+      digest,
+    }: {
+      name: string;
+      digest?: string | undefined;
+    }) =>
       apiClient.delete(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/aliases/${name}`,
+        digest
+          ? apiPath`/api/v1/clusters/${clusterId}/firewall/aliases/${name}?digest=${digest}`
+          : apiPath`/api/v1/clusters/${clusterId}/firewall/aliases/${name}`,
       ),
-    onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "aliases"],
-      });
-    },
+    onMutate: () => sessionScope(),
+    onSuccess: reload,
+    onSettled: (_data, error, _vars, ended) =>
+      isStale(error) && ended !== undefined && !ended() ? reload() : undefined,
   });
 }
 
@@ -246,21 +268,34 @@ export function useUpdateFirewallIPSetEntry(
   });
 }
 
+/** Removes an entry with the digest of the set's entries as listed; see
+ *  useDeleteFirewallAlias. */
 export function useDeleteFirewallIPSetEntry(
   clusterId: string,
   setName: string,
 ) {
   const qc = useQueryClient();
+  const reload = () =>
+    qc.invalidateQueries({
+      queryKey: ["clusters", clusterId, "firewall", "ipset", setName],
+    });
   return useMutation({
-    mutationFn: (cidr: string) =>
+    mutationFn: ({
+      cidr,
+      digest,
+    }: {
+      cidr: string;
+      digest?: string | undefined;
+    }) =>
       apiClient.delete(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries/${cidr}`,
+        digest
+          ? apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries/${cidr}?digest=${digest}`
+          : apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries/${cidr}`,
       ),
-    onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "ipset", setName],
-      });
-    },
+    onMutate: () => sessionScope(),
+    onSuccess: reload,
+    onSettled: (_data, error, _vars, ended) =>
+      isStale(error) && ended !== undefined && !ended() ? reload() : undefined,
   });
 }
 

@@ -1506,7 +1506,7 @@ func TestDeleteFirewallIPSetEntry_RejectsDotDot(t *testing.T) {
 	srv, seen := newCaptureServer(t, `{"data":null}`)
 	c := newTestClient(t, srv.URL)
 
-	if err := c.DeleteFirewallIPSetEntry(context.Background(), "blocklist", ".."); err == nil {
+	if err := c.DeleteFirewallIPSetEntry(context.Background(), "blocklist", "..", ""); err == nil {
 		t.Fatal("DeleteFirewallIPSetEntry(\"..\") succeeded, want rejection")
 	}
 	if len(*seen) != 0 {

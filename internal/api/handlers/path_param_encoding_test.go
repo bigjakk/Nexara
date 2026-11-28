@@ -313,8 +313,8 @@ func cephPoolNameMirror(t *testing.T) apischema.Properties {
 	})
 }
 
-// ipSetEntryMirror mirrors the :name and :cidr parameters of the IP set entry
-// delete route in internal/api/registry_firewall.go.
+// ipSetEntryMirror mirrors the :name, :cidr and digest parameters of the IP
+// set entry delete route in internal/api/registry_firewall.go.
 func ipSetEntryMirror(t *testing.T) apischema.Properties {
 	t.Helper()
 	return compiledMirror(t, apischema.Properties{
@@ -325,6 +325,7 @@ func ipSetEntryMirror(t *testing.T) apischema.Properties {
 			Pattern:   `^[0-9A-Za-z:%][0-9A-Za-z.:%_-]*$`,
 			MaxLength: apischema.Ptr(64),
 		},
+		"digest": {Type: apischema.String, Optional: true, MaxLength: apischema.Ptr(64)},
 	})
 }
 

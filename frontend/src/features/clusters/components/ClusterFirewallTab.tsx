@@ -372,7 +372,7 @@ function FirewallAliasesSection({
             setPendingDelete(null);
           }}
           onConfirm={(a) => {
-            deleteAlias.mutate(a.name);
+            deleteAlias.mutate({ name: a.name, digest: a.digest });
           }}
           title={(a) => `Delete alias ${a.name}?`}
           description={(a) =>
@@ -747,7 +747,7 @@ function IPSetEntriesCard({
             setPendingDelete(null);
           }}
           onConfirm={(e) => {
-            deleteEntry.mutate(e.cidr);
+            deleteEntry.mutate({ cidr: e.cidr, digest: e.digest });
           }}
           title={(e) =>
             `Remove ${e.nomatch ? "!" : ""}${e.cidr} from IP set ${setName}?`

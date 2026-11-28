@@ -1716,15 +1716,15 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | GET | `/clusters/:id/firewall/aliases` | List firewall aliases |
 | POST | `/clusters/:id/firewall/aliases` | Create alias |
 | PUT | `/clusters/:id/firewall/aliases/:name` | Update alias |
-| DELETE | `/clusters/:id/firewall/aliases/:name` | Delete alias |
+| DELETE | `/clusters/:id/firewall/aliases/:name` | Delete alias; an optional `digest` of the alias list in the query (`409` if it changed) |
 | GET | `/clusters/:id/firewall/ipset` | List IP sets |
 | POST | `/clusters/:id/firewall/ipset` | Create IP set |
 | PUT | `/clusters/:id/firewall/ipset/:name` | Rename an IP set (`rename`, the new name) or change its `comment`, with an optional `digest`; rules that name the old set are not updated |
-| DELETE | `/clusters/:id/firewall/ipset/:name` | Delete an empty IP set (Proxmox refuses one with entries) |
+| DELETE | `/clusters/:id/firewall/ipset/:name` | Delete an IP set: Proxmox refuses one with entries unless `force=true`, which deletes them too |
 | GET | `/clusters/:id/firewall/ipset/:name/entries` | List IP set entries |
 | POST | `/clusters/:id/firewall/ipset/:name/entries` | Add IP set entry |
 | PUT | `/clusters/:id/firewall/ipset/:name/entries/:cidr` | Change an entry's `nomatch` and `comment`; Proxmox replaces both, so one left out is sent as the entry has it (`digest` optional) |
-| DELETE | `/clusters/:id/firewall/ipset/:name/entries/:cidr` | Delete IP set entry |
+| DELETE | `/clusters/:id/firewall/ipset/:name/entries/:cidr` | Delete IP set entry; an optional `digest` of the set's entries in the query (`409` if they changed) |
 | GET | `/clusters/:id/firewall/groups` | List security groups |
 | POST | `/clusters/:id/firewall/groups` | Create security group |
 | PUT | `/clusters/:id/firewall/groups/:group` | Rename a security group (`rename`, the new name) or change its `comment`, with an optional `digest` of the group list (`409` if it changed); Proxmox renames the group in every rule that uses it, the cluster's, the nodes' and the guests' |

@@ -366,8 +366,8 @@ var firewallRefTypeParam = apischema.Property{
 // a normalising proxy in front of pveproxy (pveproxy itself would read the dot
 // as a cidr and refuse it; see proxmox.validatePathSegment): there cidr="."
 // addresses the IP SET itself, where a DELETE removes the whole set if it is
-// empty (Proxmox's delete_ipset refuses one that still has entries, and the
-// client never sends force) while the audit row still reads as a single-entry
+// empty (Proxmox's delete_ipset refuses one that still has entries, and an
+// entry DELETE never sends force) while the audit row still reads as a single-entry
 // change; ".." lands on the IP-set collection, which has no DELETE. Do not
 // loosen the client guard on the strength of this pattern.
 var firewallIPSetEntryCIDRParam = apischema.Property{
@@ -643,8 +643,13 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Delete a firewall alias. Requires delete:network, as every firewall delete does.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters:  clusterParams(apischema.Properties{"name": pveObjectNameParam("Alias to delete.")}),
-		Handler:     h.DeleteFirewallAlias,
+		Parameters: clusterParams(apischema.Properties{
+			"name": pveObjectNameParam("Alias to delete."),
+			"digest": optString(64, "<digest>",
+				"Digest of the alias list as you read it; the delete is refused with 409 if it changed since. "+
+					"Omitted or empty, the delete is unconditional."),
+		}),
+		Handler: h.DeleteFirewallAlias,
 	})
 
 	// ── IP sets ───────────────────────────────────────────────────────
@@ -689,12 +694,19 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,
 		Path:   firewallScope + "/ipset/:name",
-		Description: "Delete an empty firewall IP set: Proxmox refuses one that still has entries, and this " +
-			"route sends no force. Requires delete:network.",
+		Description: "Delete a firewall IP set. Proxmox refuses one that still has entries unless force is " +
+			"sent, which deletes the entries too. Requires delete:network.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters:  clusterParams(apischema.Properties{"name": pveObjectNameParam("IP set to delete.")}),
-		Handler:     h.DeleteFirewallIPSet,
+		Parameters: clusterParams(apischema.Properties{
+			"name": pveObjectNameParam("IP set to delete."),
+			"force": {
+				Type: apischema.Boolean, Optional: true, Typetext: "<boolean>",
+				Description: "Delete the set's entries with it (Proxmox's force). Omitted, a set that still has " +
+					"entries is refused.",
+			},
+		}),
+		Handler: h.DeleteFirewallIPSet,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
@@ -773,6 +785,9 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Parameters: clusterParams(apischema.Properties{
 			"name": pveObjectNameParam("IP set to remove from."),
 			"cidr": firewallIPSetEntryCIDRParam,
+			"digest": optString(64, "<digest>",
+				"Digest of the set's entries as you read them; the delete is refused with 409 if they changed "+
+					"since. Omitted or empty, the delete is unconditional."),
 		}),
 		Handler: h.DeleteFirewallIPSetEntry,
 	})

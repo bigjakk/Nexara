@@ -344,6 +344,49 @@ describe("ClusterFirewallTab — every delete asks first", () => {
   });
 });
 
+// An alias's or an entry's delete sends the digest of the list it was listed
+// in, so Proxmox refuses it once that list changed (decision 8).
+it.each([
+  {
+    tab: "Aliases",
+    set: null,
+    button: "Delete alias net02",
+    confirm: "Delete alias",
+    request: `DELETE ${FW}/aliases/net02?digest=a1`,
+  },
+  {
+    tab: "IP sets",
+    set: "set02",
+    button: "Delete entry 192.0.2.0/24",
+    confirm: "Remove entry",
+    request: `DELETE ${FW}/ipset/set02/entries/192.0.2.0%2F24?digest=e1`,
+  },
+])(
+  "$button sends the listed digest",
+  async ({ tab, set, button, confirm, request }) => {
+    api = stubApi({
+      ...LISTS,
+      [`${FW}/aliases`]: listOf([
+        { name: "net02", cidr: "192.0.2.128/25", comment: "", digest: "a1" },
+      ]),
+      [`${FW}/ipset/set02/entries`]: listOf([
+        { cidr: "192.0.2.0/24", comment: "", digest: "e1" },
+      ]),
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<ClusterFirewallTab clusterId={CLUSTER} />);
+    await user.click(await screen.findByRole("button", { name: tab }));
+    if (set !== null) await user.click(await screen.findByText(set));
+    await user.click(await screen.findByRole("button", { name: button }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: confirm }));
+
+    await waitFor(() => {
+      expect(api.writes()).toEqual([request]);
+    });
+  },
+);
+
 // Radix alone left focus on <body> after every one of these: the row's Delete
 // button opened the confirmation by state, then went with its row.
 describe("ClusterFirewallTab — focus after a delete", () => {

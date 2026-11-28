@@ -721,12 +721,13 @@ func (h *NetworkHandler) DeleteFirewallAlias(c fiber.Ctx, p *apischema.Params) e
 		return err
 	}
 	name := p.String("name")
+	digest, _ := p.OptString("digest")
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteFirewallAlias(c.Context(), name); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteFirewallAlias(c.Context(), name, digest); err != nil {
+		return mapProxmoxDieError(fiber.StatusConflict, firewallAliasStaleMessage, staleDigestPhrases, err)
 	}
 	details, _ := json.Marshal(map[string]string{"name": name})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_alias", auditkey.FirewallName(name), "deleted", details)
@@ -816,14 +817,20 @@ func (h *NetworkHandler) DeleteFirewallIPSet(c fiber.Ctx, p *apischema.Params) e
 		return err
 	}
 	name := p.String("name")
+	force, _ := p.OptBool("force")
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteFirewallIPSet(c.Context(), name); err != nil {
+	if err := pxClient.DeleteFirewallIPSet(c.Context(), name, force); err != nil {
 		return mapProxmoxError(err)
 	}
-	details, _ := json.Marshal(map[string]string{"name": name})
+	detailMap := map[string]any{"name": name}
+	if force {
+		// Its entries went with it.
+		detailMap["force"] = true
+	}
+	details, _ := json.Marshal(detailMap)
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset", auditkey.FirewallName(name), "deleted", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
@@ -938,12 +945,13 @@ func (h *NetworkHandler) DeleteFirewallIPSetEntry(c fiber.Ctx, p *apischema.Para
 	if err != nil {
 		return err
 	}
+	digest, _ := p.OptString("digest")
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteFirewallIPSetEntry(c.Context(), name, cidr); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteFirewallIPSetEntry(c.Context(), name, cidr, digest); err != nil {
+		return mapProxmoxDieError(fiber.StatusConflict, firewallIPSetStaleMessage, staleDigestPhrases, err)
 	}
 	details, _ := json.Marshal(map[string]string{"set": auditkey.FirewallName(name), "cidr": cidr})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset_entry", auditkey.IPSetListed(name, cidr), "deleted", details)

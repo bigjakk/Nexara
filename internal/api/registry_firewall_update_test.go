@@ -271,3 +271,46 @@ func TestFirewallOptionsReadKeepsEveryOption(t *testing.T) {
 		t.Errorf("the read answered %v, want %v", got, want)
 	}
 }
+
+// What the deletes take beyond the name (IPSet.pm, Aliases.pm): a set's force,
+// which deletes its entries too, and the digest of the list an alias or an
+// entry was read from, in the DELETE's query; a stale one is a 409.
+func TestFirewallDeletesSendForceAndTheListDigest(t *testing.T) {
+	t.Parallel()
+	fw := "/api/v1/clusters/" + testClusterID + "/firewall"
+	alias := func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteFirewallAlias }
+	for _, tt := range []struct {
+		name       string
+		r          fwRuleRoute
+		query      string
+		wantStatus int
+	}{
+		{"IP set with force", fwRuleRoute{path: firewallScope + "/ipset/:name", target: fw + "/ipset/set01",
+			pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteFirewallIPSet }},
+			"force=1", fiber.StatusOK},
+		{"alias with its digest", fwRuleRoute{path: firewallScope + "/aliases/:name", target: fw + "/aliases/alias01",
+			pick: alias}, "digest=" + fwCurrentDigest, fiber.StatusOK},
+		{"alias with a stale digest", fwRuleRoute{path: firewallScope + "/aliases/:name", target: fw + "/aliases/alias01",
+			pick: alias}, "digest=" + fwStaleDigest, fiber.StatusConflict},
+		{"entry with its digest", fwRuleRoute{path: firewallScope + "/ipset/:name/entries/:cidr",
+			target: fw + "/ipset/set01/entries/192.0.2.0%2F24",
+			pick:   func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteFirewallIPSetEntry }},
+			"digest=" + fwCurrentDigest, fiber.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tt.r.method = fiber.MethodDelete
+			pve := &fwRulePVE{}
+			app, _ := newFWRuleApp(t, tt.r, pve)
+			req := httptest.NewRequest(fiber.MethodDelete, tt.r.target+"?"+tt.query, nil)
+			req.Header.Set("X-Test-User", "yes")
+			if status, env := send(t, app, req); status != tt.wantStatus {
+				t.Fatalf("status = %d (%s: %q), want %d", status, env.Error, env.Message, tt.wantStatus)
+			}
+			want, _ := url.ParseQuery(tt.query)
+			if got := pve.only(t).query; !reflect.DeepEqual(got, want) {
+				t.Errorf("Proxmox received query %v, want %v", got, want)
+			}
+		})
+	}
+}

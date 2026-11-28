@@ -84,7 +84,7 @@ func TestIPSetEntryPathEscapesTheValueExactlyOnce(t *testing.T) {
 			srv, seen := newCaptureServer(t, `{"data":null}`)
 			c := newTestClient(t, srv.URL)
 
-			if err := c.DeleteFirewallIPSetEntry(context.Background(), set, entry); err != nil {
+			if err := c.DeleteFirewallIPSetEntry(context.Background(), set, entry, ""); err != nil {
 				t.Fatalf("DeleteFirewallIPSetEntry(%q): %v", entry, err)
 			}
 			if err := c.UpdateFirewallIPSetEntry(context.Background(), set, entry, FirewallIPSetEntryUpdate{Comment: "x"}); err != nil {
@@ -141,7 +141,7 @@ func TestIPSetEntryRefusesTraversalThroughTheSlashItAllows(t *testing.T) {
 			srv, seen := newCaptureServer(t, `{"data":null}`)
 			c := newTestClient(t, srv.URL)
 
-			if err := c.DeleteFirewallIPSetEntry(context.Background(), tt.set, tt.entry); err == nil {
+			if err := c.DeleteFirewallIPSetEntry(context.Background(), tt.set, tt.entry, ""); err == nil {
 				t.Errorf("DeleteFirewallIPSetEntry(%q, %q) succeeded, want rejection", tt.set, tt.entry)
 			}
 			if err := c.UpdateFirewallIPSetEntry(context.Background(), tt.set, tt.entry, FirewallIPSetEntryUpdate{}); err == nil {

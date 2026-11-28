@@ -336,8 +336,12 @@ func (c *Client) UpdateFirewallAlias(ctx context.Context, name string, params Fi
 	}
 	return nil
 }
-func (c *Client) DeleteFirewallAlias(ctx context.Context, name string) error {
-	path := "/cluster/firewall/aliases/" + url.PathEscape(name)
+
+// DeleteFirewallAlias deletes an alias. A digest, when there is one, is the
+// alias list's: Proxmox's remove_alias refuses the delete once the list changed
+// since it was read (Aliases.pm).
+func (c *Client) DeleteFirewallAlias(ctx context.Context, name, digest string) error {
+	path := firewallRuleDeletePath("/cluster/firewall/aliases/"+url.PathEscape(name), digest)
 	if err := c.doDelete(ctx, path, nil); err != nil {
 		return fmt.Errorf("delete firewall alias %s: %w", name, err)
 	}
@@ -387,8 +391,15 @@ func (c *Client) UpdateFirewallIPSet(ctx context.Context, name string, params Fi
 	}
 	return nil
 }
-func (c *Client) DeleteFirewallIPSet(ctx context.Context, name string) error {
+
+// DeleteFirewallIPSet deletes an IP set. Without force Proxmox's delete_ipset
+// refuses one that still has entries ("IPSet '<name>' is not empty"); with it
+// the entries go too (IPSet.pm).
+func (c *Client) DeleteFirewallIPSet(ctx context.Context, name string, force bool) error {
 	path := "/cluster/firewall/ipset/" + url.PathEscape(name)
+	if force {
+		path += "?" + url.Values{"force": {"1"}}.Encode()
+	}
 	if err := c.doDelete(ctx, path, nil); err != nil {
 		return fmt.Errorf("delete firewall IP set %s: %w", name, err)
 	}
@@ -455,7 +466,11 @@ func (c *Client) UpdateFirewallIPSetEntry(ctx context.Context, setName, cidr str
 	}
 	return nil
 }
-func (c *Client) DeleteFirewallIPSetEntry(ctx context.Context, setName, cidr string) error {
+
+// DeleteFirewallIPSetEntry removes one entry from an IP set. A digest, when
+// there is one, is the set's entries': Proxmox's remove_ip refuses the delete
+// once they changed since they were read (IPSet.pm).
+func (c *Client) DeleteFirewallIPSetEntry(ctx context.Context, setName, cidr, digest string) error {
 	// Both halves of the path, because both are caller-supplied and only one of
 	// them used to be checked. pveproxy would read a dot in either half
 	// literally, as a value PVE's ipset-name or cidr schema refuses (see
@@ -465,17 +480,18 @@ func (c *Client) DeleteFirewallIPSetEntry(ctx context.Context, setName, cidr str
 	// addresses the set itself, and cidr=".." the IP-set collection, which has
 	// no DELETE. Where one lands on a set there — cidr=".", or setName="." —
 	// the DELETE removes that whole set if it is empty (Proxmox's delete_ipset
-	// refuses one that still has entries, and this client never sends force),
-	// while the audit row still reads as a single-entry change. The entry takes
-	// the slash-tolerant guard because the caller hands it in decoded and an
-	// entry id is a CIDR: "192.0.2.0/24" is a name rather than a traversal.
+	// refuses one that still has entries, and an entry DELETE never sends
+	// force), while the audit row still reads as a single-entry change. The
+	// entry takes the slash-tolerant guard because the caller hands it in
+	// decoded and an entry id is a CIDR: "192.0.2.0/24" is a name rather than a
+	// traversal.
 	if err := validatePathSegment("IP set name", setName); err != nil {
 		return err
 	}
 	if err := validatePathSegmentAllowingSlash("IP set entry", cidr); err != nil {
 		return err
 	}
-	path := "/cluster/firewall/ipset/" + url.PathEscape(setName) + "/" + url.PathEscape(cidr)
+	path := firewallRuleDeletePath("/cluster/firewall/ipset/"+url.PathEscape(setName)+"/"+url.PathEscape(cidr), digest)
 	if err := c.doDelete(ctx, path, nil); err != nil {
 		return fmt.Errorf("delete entry %s from IP set %s: %w", cidr, setName, err)
 	}
