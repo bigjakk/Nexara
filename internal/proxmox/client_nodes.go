@@ -289,12 +289,17 @@ func (c *Client) GetNodeLVM(ctx context.Context, node string) ([]LVMVolumeGroup,
 	}
 	vgs := make([]LVMVolumeGroup, 0, len(wrapper.Children))
 	for _, raw := range wrapper.Children {
+		pvs := make([]LVMPhysicalVolume, 0, len(raw.Children))
+		for _, pv := range raw.Children {
+			pvs = append(pvs, LVMPhysicalVolume{Name: pv.Name, Size: pv.Size, Free: pv.Free})
+		}
 		vgs = append(vgs, LVMVolumeGroup{
 			Name:    raw.Name,
 			Size:    raw.Size,
 			Free:    raw.Free,
 			PVCount: len(raw.Children),
 			LVCount: raw.LVCount,
+			PVs:     pvs,
 		})
 	}
 	return vgs, nil

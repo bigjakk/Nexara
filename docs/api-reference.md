@@ -1217,7 +1217,7 @@ A node's firewall rule routes are listed with the other rule sets under [Firewal
 | GET | `/clusters/:id/nodes/:node/disks/zfs` | List ZFS pools |
 | POST | `/clusters/:id/nodes/:node/disks/zfs` | Create ZFS pool. `raidlevel` is one of Proxmox's nine (`single`, `mirror`, `raid10`, `raidz`, `raidz2`, `raidz3`, `draid`, `draid2`, `draid3`); `draid-config` (`data=N,spares=M`) goes with a dRAID level; `add_storage` also adds the pool as a storage (Proxmox then needs `Datastore.Allocate` on `/storage`); `ashift` omitted or 0 uses Proxmox's default, 12 |
 | DELETE | `/clusters/:id/nodes/:node/disks/zfs/:pool` | Delete ZFS pool |
-| GET | `/clusters/:id/nodes/:node/disks/lvm` | List LVM volume groups |
+| GET | `/clusters/:id/nodes/:node/disks/lvm` | List LVM volume groups, each with `pvs`, its physical volumes (`name`, `size`, `free`, in bytes) |
 | POST | `/clusters/:id/nodes/:node/disks/lvm` | Create LVM volume group |
 | DELETE | `/clusters/:id/nodes/:node/disks/lvm/:vg` | Delete LVM volume group |
 | GET | `/clusters/:id/nodes/:node/disks/lvmthin` | List LVM-thin pools |

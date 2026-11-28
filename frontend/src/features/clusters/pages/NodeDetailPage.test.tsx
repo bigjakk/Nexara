@@ -739,7 +739,14 @@ describe("NodeDetailPage tabs — writes offered only with their permission", ()
           },
         ]),
         [`${NODE_PATH}/disks/lvm`]: listOf([
-          { name: "store02", size: 1, free: 1, pv_count: 1, lv_count: 0 },
+          {
+            name: "store02",
+            size: 1,
+            free: 1,
+            pv_count: 0,
+            lv_count: 0,
+            pvs: [],
+          },
         ]),
         [`${NODE_PATH}/disks/lvmthin`]: listOf([
           {

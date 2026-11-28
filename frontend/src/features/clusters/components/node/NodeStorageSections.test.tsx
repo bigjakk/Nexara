@@ -137,6 +137,47 @@ it.each([
   },
 );
 
+// A volume group lists its physical volumes under it, each with the share
+// logical volumes hold, as Proxmox's LVM view (node/LVM.js); before, a count.
+it("lists a volume group's physical volumes under it", async () => {
+  stubApi({
+    [`${NODE}/disks/lvm`]: listOf([
+      {
+        name: "store02",
+        size: 1000,
+        free: 400,
+        pv_count: 2,
+        lv_count: 2,
+        pvs: [
+          { name: "/dev/sdb", size: 600, free: 0 },
+          { name: "/dev/sdc1", size: 400, free: 400 },
+        ],
+      },
+    ]),
+    [UNUSED]: listOf([]),
+  });
+  renderWithProviders(
+    <LVMSection clusterId="c1" nodeName="pve-01" canEdit={false} />,
+  );
+
+  await screen.findByText("/dev/sdc1");
+  expect(
+    screen
+      .getAllByRole("row")
+      .slice(1)
+      .map((r) =>
+        within(r)
+          .getAllByRole("cell")
+          .slice(0, 3)
+          .map((c) => c.textContent),
+      ),
+  ).toEqual([
+    ["store02", "2", "60%"],
+    ["/dev/sdb", "", "100%"],
+    ["/dev/sdc1", "", "0%"],
+  ]);
+});
+
 // A directory storage made here can be destroyed here, with both cleanups
 // ticked as in Proxmox's dialog, which names the device Clean up disks wipes.
 it("destroys a directory storage with both cleanups", async () => {

@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Panel } from "@/components/page/Panel";
+import { UsageBar } from "@/components/UsageBar";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -680,6 +681,22 @@ function SingleDiskFields({
   );
 }
 
+/**
+ * Proxmox's "Assigned to LVs" (node/LVM.js): the share of a volume group or
+ * physical volume that logical volumes hold, (size - free) / size.
+ */
+function AssignedToLVs({ size, free }: { size: number; free: number }) {
+  const percent = size > 0 ? ((size - free) / size) * 100 : null;
+  return (
+    <div className="flex items-center gap-1.5">
+      <UsageBar percent={percent} className="w-16 shrink-0" />
+      <span className="text-[12.5px] tabular-nums text-muted-foreground">
+        {percent === null ? <NoValue /> : `${String(Math.round(percent))}%`}
+      </span>
+    </div>
+  );
+}
+
 function AddStorageCheckbox({
   id,
   checked,
@@ -801,93 +818,115 @@ export function LVMSection({
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
+              <TableHead>{t("nodeStorageSections.lvCount")}</TableHead>
+              <TableHead>{t("nodeStorageSections.assignedToLVs")}</TableHead>
               <TableHead>Size</TableHead>
               <TableHead>Free</TableHead>
-              <TableHead>Physical volumes</TableHead>
-              <TableHead>Logical volumes</TableHead>
               {canEdit && <TableHead className="w-12" />}
             </TableRow>
           </TableHeader>
           <TableBody>
             {vgs.map((vg: LVMVolumeGroupResponse) => (
-              <TableRow key={vg.name}>
-                <TableCell className="font-mono text-[13px]">
-                  {vg.name}
-                </TableCell>
-                <TableCell className="tabular-nums">
-                  {formatBytes(vg.size)}
-                </TableCell>
-                <TableCell className="tabular-nums">
-                  {formatBytes(vg.free)}
-                </TableCell>
-                <TableCell className="tabular-nums">{vg.pv_count}</TableCell>
-                <TableCell className="tabular-nums">{vg.lv_count}</TableCell>
-                {canEdit && (
-                  <TableCell className="text-right">
-                    <AlertDialog
-                      onOpenChange={(open) => {
-                        setDestroying(open ? vg.name : null);
-                      }}
-                    >
-                      <DestroyTrigger
-                        label={`Destroy volume group ${vg.name}`}
-                      />
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>
-                            Destroy LVM volume group
-                          </AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Are you sure you want to destroy{" "}
-                            <span className="font-mono font-semibold">
-                              {vg.name}
-                            </span>
-                            ? This will permanently delete the volume group and
-                            all data on it. This action cannot be undone.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <CleanupOptions
-                          disks={lvmCleanupDisks}
-                          onDisksChange={setLvmCleanupDisks}
-                          config={lvmCleanupConfig}
-                          onConfigChange={setLvmCleanupConfig}
-                        />
-                        {deleteError && (
-                          <p className="text-sm text-destructive">
-                            {deleteError}
-                          </p>
-                        )}
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                            disabled={deleteLVM.isPending}
-                            onClick={(e) => {
-                              e.preventDefault();
-                              settle(
-                                deleteLVM.mutateAsync({
-                                  name: vg.name,
-                                  cleanupDisks: lvmCleanupDisks,
-                                  cleanupConfig: lvmCleanupConfig,
-                                }),
-                                {
-                                  action: t(
-                                    "nodeStorageSectionsActions.destroyingVolumeGroupName",
-                                    { name: vg.name },
-                                  ),
-                                  onError: () => undefined, // shown above from the mutation's state
-                                },
-                              );
-                            }}
-                          >
-                            {deleteLVM.isPending ? "Destroying…" : "Destroy"}
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
+              <Fragment key={vg.name}>
+                <TableRow>
+                  <TableCell className="font-mono text-[13px]">
+                    {vg.name}
                   </TableCell>
-                )}
-              </TableRow>
+                  <TableCell className="tabular-nums">{vg.lv_count}</TableCell>
+                  <TableCell>
+                    <AssignedToLVs size={vg.size} free={vg.free} />
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {formatBytes(vg.size)}
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {formatBytes(vg.free)}
+                  </TableCell>
+                  {canEdit && (
+                    <TableCell className="text-right">
+                      <AlertDialog
+                        onOpenChange={(open) => {
+                          setDestroying(open ? vg.name : null);
+                        }}
+                      >
+                        <DestroyTrigger
+                          label={`Destroy volume group ${vg.name}`}
+                        />
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>
+                              Destroy LVM volume group
+                            </AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Are you sure you want to destroy{" "}
+                              <span className="font-mono font-semibold">
+                                {vg.name}
+                              </span>
+                              ? This will permanently delete the volume group
+                              and all data on it. This action cannot be undone.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <CleanupOptions
+                            disks={lvmCleanupDisks}
+                            onDisksChange={setLvmCleanupDisks}
+                            config={lvmCleanupConfig}
+                            onConfigChange={setLvmCleanupConfig}
+                          />
+                          {deleteError && (
+                            <p className="text-sm text-destructive">
+                              {deleteError}
+                            </p>
+                          )}
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              disabled={deleteLVM.isPending}
+                              onClick={(e) => {
+                                e.preventDefault();
+                                settle(
+                                  deleteLVM.mutateAsync({
+                                    name: vg.name,
+                                    cleanupDisks: lvmCleanupDisks,
+                                    cleanupConfig: lvmCleanupConfig,
+                                  }),
+                                  {
+                                    action: t(
+                                      "nodeStorageSectionsActions.destroyingVolumeGroupName",
+                                      { name: vg.name },
+                                    ),
+                                    onError: () => undefined, // shown above from the mutation's state
+                                  },
+                                );
+                              }}
+                            >
+                              {deleteLVM.isPending ? "Destroying…" : "Destroy"}
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </TableCell>
+                  )}
+                </TableRow>
+                {vg.pvs.map((pv) => (
+                  <TableRow key={`${vg.name}/${pv.name}`}>
+                    <TableCell className="pl-8 font-mono text-[13px]">
+                      {pv.name}
+                    </TableCell>
+                    <TableCell />
+                    <TableCell>
+                      <AssignedToLVs size={pv.size} free={pv.free} />
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatBytes(pv.size)}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatBytes(pv.free)}
+                    </TableCell>
+                    {canEdit && <TableCell />}
+                  </TableRow>
+                ))}
+              </Fragment>
             ))}
           </TableBody>
         </Table>

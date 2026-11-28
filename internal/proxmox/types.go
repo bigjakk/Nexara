@@ -235,6 +235,17 @@ type LVMVolumeGroup struct {
 	Free    int64  `json:"free"`
 	PVCount int    `json:"pv_count"`
 	LVCount int    `json:"lv_count"`
+	// PVs are the group's physical volumes, Proxmox's children of the group
+	// (pve-storage API2/Disks/LVM.pm index).
+	PVs []LVMPhysicalVolume `json:"pvs"`
+}
+
+// LVMPhysicalVolume is one physical volume of an LVM volume group: its
+// device, its size and what of it no logical volume holds, in bytes.
+type LVMPhysicalVolume struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	Free int64  `json:"free"`
 }
 
 // CreateLVMParams are the parameters for creating an LVM volume group.

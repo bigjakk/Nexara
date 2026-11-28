@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"testing"
 )
 
@@ -184,4 +185,30 @@ func segLabel(seg string) string {
 		return "empty"
 	}
 	return seg
+}
+
+// A volume group's physical volumes are its children in Proxmox's answer
+// (pve-storage API2/Disks/LVM.pm index, from vgs' pv_name, pv_size and
+// pv_free); they were kept only as a count.
+func TestGetNodeLVMKeepsThePhysicalVolumes(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/api2/json/nodes/pve-01/disks/lvm": func(w http.ResponseWriter, _ *http.Request) {
+			jsonResponse(w, map[string]any{"leaf": 0, "children": []any{map[string]any{
+				"name": "store02", "size": 1000, "free": 400, "lvcount": 2, "leaf": 0,
+				"children": []any{
+					map[string]any{"name": "/dev/sdb", "size": 600, "free": 0, "leaf": 1},
+					map[string]any{"name": "/dev/sdc1", "size": 400, "free": 400, "leaf": 1},
+				},
+			}}})
+		},
+	})
+	defer srv.Close()
+
+	got, err := newTestClient(t, srv.URL).GetNodeLVM(context.Background(), "pve-01")
+	want := []LVMVolumeGroup{{Name: "store02", Size: 1000, Free: 400, PVCount: 2, LVCount: 2,
+		PVs: []LVMPhysicalVolume{{Name: "/dev/sdb", Size: 600}, {Name: "/dev/sdc1", Size: 400, Free: 400}}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("GetNodeLVM = %+v, %v; want %+v", got, err, want)
+	}
 }

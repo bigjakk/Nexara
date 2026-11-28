@@ -224,6 +224,14 @@ export interface LVMVolumeGroupResponse {
   free: number;
   pv_count: number;
   lv_count: number;
+  pvs: LVMPhysicalVolumeResponse[];
+}
+
+/** One physical volume of a volume group; sizes in bytes. */
+export interface LVMPhysicalVolumeResponse {
+  name: string;
+  size: number;
+  free: number;
 }
 
 export interface LVMThinPoolResponse {
