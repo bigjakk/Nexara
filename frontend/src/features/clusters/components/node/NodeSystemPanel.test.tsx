@@ -75,4 +75,40 @@ describe("NodeSystemPanel", () => {
       expect(value("Boot mode")).toHaveTextContent(boot);
     },
   );
+
+  // The subscription as Proxmox's Subscription panel shows it (pve-manager
+  // node/Subscription.js), Proxmox's message saying why one is not active.
+  // A node without one answers only status, message and url.
+  const DETAILS = ["Type", "Sockets", "Next due date", "Last checked"];
+  it.each([
+    {
+      name: "an active subscription",
+      answer: {
+        status: "active",
+        level: "c",
+        productname: "Proxmox VE Community Subscription 2 CPUs/year",
+        sockets: 2,
+        checktime: 1767225600,
+        nextduedate: "2027-01-01",
+        regdate: "2026-01-01 00:00:00",
+      },
+      shows: /^active \(c\)$/,
+      details: DETAILS,
+    },
+    {
+      name: "no subscription",
+      answer: { status: "notfound", message: "There is no subscription key" },
+      shows: /^notfound\s*There is no subscription key$/,
+      details: [],
+    },
+  ])("shows $name", async ({ answer, shows, details }) => {
+    renderPanel({ [`${NODE}/subscription`]: answer });
+
+    await waitFor(() => {
+      expect(value("Subscription")).toHaveTextContent(shows);
+    });
+    expect(
+      DETAILS.filter((l) => screen.queryByText(l, { selector: "dt" })),
+    ).toEqual(details);
+  });
 });

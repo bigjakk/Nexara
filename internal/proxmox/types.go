@@ -107,15 +107,22 @@ type NodeTime struct {
 }
 
 // NodeSubscription represents subscription status from GET /nodes/{node}/subscription.
+// Key and ServerID are the login of the enterprise repository (pve-manager
+// PVE/API2/Subscription.pm write_etc_subscription) and Signature signs an
+// offline key: Nexara returns none of the three (handlers.nodeSubscriptionForRead).
 type NodeSubscription struct {
-	Status      string `json:"status"`
-	Level       string `json:"level"`
-	ServerID    string `json:"serverid"`
-	ProductName string `json:"productname"`
-	RegDate     string `json:"regdate"`
-	NextDue     string `json:"nextduedate"`
-	URL         string `json:"url"`
-	Key         string `json:"key"`
+	Status      string  `json:"status"`
+	Level       string  `json:"level"`
+	Message     string  `json:"message"`
+	ProductName string  `json:"productname"`
+	Sockets     FlexInt `json:"sockets"`
+	CheckTime   FlexInt `json:"checktime"`
+	RegDate     string  `json:"regdate"`
+	NextDue     string  `json:"nextduedate"`
+	URL         string  `json:"url"`
+	ServerID    string  `json:"serverid"`
+	Key         string  `json:"key"`
+	Signature   string  `json:"signature"`
 }
 
 // FlexString handles JSON fields that may be a string or a number.

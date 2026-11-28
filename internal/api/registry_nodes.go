@@ -276,6 +276,17 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Handler:     h.GetNodeStatus,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/subscription",
+		Description: "Read a node's subscription live from Proxmox: status, level, message, productname, sockets, " +
+			"checktime, nextduedate, regdate and url. The subscription key, server ID and signature are never " +
+			"returned: the key and server ID are the enterprise repository's login.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters:  nodeParams(nil),
+		Handler:     h.GetNodeSubscription,
+	})
+	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        nodeScope + "/:node_name/shutdown",
 		Description: "Power a node off. Guests on it are not migrated first.",

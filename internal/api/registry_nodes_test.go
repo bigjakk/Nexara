@@ -32,10 +32,11 @@ import (
 // of per-domain constants rather than one number.
 //
 // It is the 38 routes migrated from hand-placed checks
-// (nodeLegacyPermissions) plus the 7 routes declared from the start
+// (nodeLegacyPermissions) plus the 8 routes declared from the start
 // (nodeAddedPermissions): the node options and notes routes, the two
-// memory-module routes, the directory destroy and the live status read.
-const nodeRouteCount = 45
+// memory-module routes, the directory destroy and the live status and
+// subscription reads.
+const nodeRouteCount = 46
 
 const (
 	testNodeRowID = "5c4b3a29-1817-4655-9443-000000000038"
@@ -183,6 +184,10 @@ var nodeAddedPermissions = map[string]struct {
 	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/status": {
 		"view:node",
 		"a node's live status is read like its DNS and time, on the node resource",
+	},
+	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/subscription": {
+		"view:node",
+		"the subscription is read like the status beside it; the read never carries the key, server ID or signature",
 	},
 }
 

@@ -35,7 +35,7 @@ import (
 // Pinned rather than derived, so that a declaration that stops being recognised moves
 // a number somebody has to update deliberately.
 const (
-	nodeNamePathRouteCount  = 77
+	nodeNamePathRouteCount  = 78
 	nodeNameQueryRouteCount = 13
 )
 

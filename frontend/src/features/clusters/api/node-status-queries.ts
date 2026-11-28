@@ -38,3 +38,36 @@ export function useNodeStatus(
     refetchInterval,
   });
 }
+
+/**
+ * A node's subscription as GET …/subscription answers it: Proxmox's read
+ * without the key, server ID and signature, which are never returned.
+ * checktime is in unix seconds.
+ */
+export interface NodeSubscriptionResponse {
+  status: string;
+  level?: string;
+  message?: string;
+  productname?: string;
+  sockets?: number;
+  checktime?: number;
+  nextduedate?: string;
+  regdate?: string;
+  url?: string;
+}
+
+/** A node's subscription, read live while it is online. */
+export function useNodeSubscription(
+  clusterId: string,
+  nodeName: string,
+  online: boolean,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "nodes", nodeName, "subscription"],
+    queryFn: () =>
+      apiClient.get<NodeSubscriptionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/subscription`,
+      ),
+    enabled: online && clusterId.length > 0 && nodeName.length > 0,
+  });
+}

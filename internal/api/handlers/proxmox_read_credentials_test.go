@@ -13,14 +13,15 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// Five GET handlers return a Proxmox struct with credential-shaped fields and keep them out of the
+// Six GET handlers return a Proxmox struct with credential-shaped fields and keep them out of the
 // response: storage/:storage_id/config StorageConfig{password,keyring}, sdn/ipams SDNIPAM{token},
 // sdn/dns SDNDNS{key}, access/users and access/users/:userid AccessUser{keys} (a has_keys bool says
-// whether it is set), all gated on view:* every Viewer holds. Three layers: TestReadStructsStripCredentials
+// whether it is set), nodes/:node_name/subscription NodeSubscription{key,serverid,signature}, all
+// gated on view:* every Viewer holds. Three layers: TestReadStructsStripCredentials
 // fills every string field with a probe and checks what survives into the JSON (it fails when a strip
 // is removed and on a NEW credential-shaped field nobody classified); the ...HasOneConstructor guards pin
 // the bodies to their constructors; TestGuard_CredentialReadsAreShapedBeforeResponding requires every
-// reading handler to call its shaper. Limits: THIS package and the five readStructs only, and the walk
+// reading handler to call its shaper. Limits: THIS package and the six readStructs only, and the walk
 // is flat and string-only: a credential-bearing struct held as a field is never opened (exporting a
 // field buys no coverage; the fix is redaction on the TYPE).
 
@@ -49,11 +50,11 @@ type readStruct struct {
 	keptNonString []string
 }
 
-// readStructs lists the five response structs. Every other internal/proxmox struct with a
+// readStructs lists the six response structs. Every other internal/proxmox struct with a
 // credential-shaped field was reviewed and is not enforced here: AccessToken carries no secret (PVE
 // returns a token's value once, at creation); AccessTokenCreated.Value IS the secret, returned on
 // purpose and kept out of the audit row; TermProxyResponse.Password is never read (Ticket is noVNC's
-// password, logged by length only); NodeSubscription.Key is discarded by the collector; TargetEndpoint.
+// password, logged by length only); TargetEndpoint.
 // APIToken and ClientConfig.TokenSecret are never returned by a handler and redact on the TYPE
 // (TestGuard_TargetEndpointNeverPrintsItsToken, TestGuard_ClientConfigNeverPrintsItsTokenSecret in
 // internal/proxmox); TLS fingerprints are public; VMConfig is a bare map no field list can guard;
@@ -140,6 +141,21 @@ func readStructs() []readStruct {
 				return accessUserDetailForRead(user)
 			},
 			stripped:   []string{"keys"},
+			keptFields: map[string]string{},
+		},
+		{
+			// key and serverid are the enterprise repository's login and
+			// signature signs an offline key (pve-manager Subscription.pm).
+			name: "proxmox.NodeSubscription",
+			typ:  reflect.TypeOf(proxmox.NodeSubscription{}),
+			respond: func(v reflect.Value) any {
+				sub, ok := v.Interface().(proxmox.NodeSubscription)
+				if !ok {
+					panic("readStructs: NodeSubscription probe built the wrong type")
+				}
+				return nodeSubscriptionForRead(sub)
+			},
+			stripped:   []string{"key", "serverid", "signature"},
 			keptFields: map[string]string{},
 		},
 	}
@@ -452,6 +468,7 @@ func TestGuard_CredentialReadsAreShapedBeforeResponding(t *testing.T) {
 				"userGroupsOf": "returns only the user's groups to the self-credential guard; never the user, never keys",
 			},
 		},
+		{clientCall: "GetNodeSubscription", shaper: "nodeSubscriptionForRead"},
 		{clientCall: "GetAccessDomains", shaper: "accessDomainsForRead"},
 		{clientCall: "GetAccessDomain", shaper: "accessDomainForRead"},
 		{

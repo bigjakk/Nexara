@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 
 import { Panel, PropertyList, PropertyRow } from "@/components/page/Panel";
-import { formatUptime } from "@/lib/format";
+import { formatDate, formatDateTime, formatUptime } from "@/lib/format";
 import type { NodeResponse } from "@/types/api";
 import {
   useNodeStatus,
+  useNodeSubscription,
   type NodeStatusResponse,
 } from "../../api/node-status-queries";
 import {
@@ -56,9 +57,9 @@ function bootModeText(boot: NodeStatusResponse["boot-info"]): string {
 
 /**
  * The software the node runs and how it is set up, as the node list reports
- * them and, while it is online, as the node reports its kernel and boot mode,
- * with the two settings that can be changed from here: its timezone and
- * its DNS.
+ * them and, while it is online, as the node reports its kernel, boot mode and
+ * subscription, with the two settings that can be changed from here: its
+ * timezone and its DNS.
  *
  * `canEdit` is who is shown the timezone and DNS dialogs, and who makes the
  * reads they edit from. It gates what is DRAWN, not a flag the dialogs take:
@@ -78,6 +79,11 @@ export function NodeSystemPanel({
   const online = node.status === "online";
   const status = useNodeStatus(clusterId, node.name, online);
   const live = online ? status.data : undefined;
+  const subscription = useNodeSubscription(clusterId, node.name, online);
+  const sub = online ? subscription.data : undefined;
+  // The subscription the node reports, or the node list's copy without it.
+  const subStatus = sub?.status ?? node.subscription_status;
+  const subLevel = sub ? (sub.level ?? "") : node.subscription_level;
   return (
     <Panel title="System">
       <PropertyList>
@@ -128,11 +134,33 @@ export function NodeSystemPanel({
         <PropertyRow label="Search domain">
           <Value>{node.dns_search || "—"}</Value>
         </PropertyRow>
-        {node.subscription_status && (
+        {subStatus && (
           <PropertyRow label="Subscription">
-            <Value>
-              {`${node.subscription_status}${node.subscription_level ? ` (${node.subscription_level})` : ""}`}
-            </Value>
+            <Value>{`${subStatus}${subLevel ? ` (${subLevel})` : ""}`}</Value>
+            {/* Proxmox's Status row says why a subscription is not active. */}
+            {sub && sub.status !== "active" && sub.message && (
+              <span className="block text-xs text-muted-foreground">
+                {sub.message}
+              </span>
+            )}
+          </PropertyRow>
+        )}
+        {sub?.productname && (
+          <PropertyRow label="Type">
+            <Value>{sub.productname}</Value>
+          </PropertyRow>
+        )}
+        {sub?.sockets !== undefined && (
+          <PropertyRow label="Sockets">{String(sub.sockets)}</PropertyRow>
+        )}
+        {sub?.nextduedate && (
+          <PropertyRow label="Next due date">
+            {formatDate(sub.nextduedate)}
+          </PropertyRow>
+        )}
+        {sub?.checktime !== undefined && (
+          <PropertyRow label="Last checked">
+            {formatDateTime(sub.checktime * 1000)}
           </PropertyRow>
         )}
       </PropertyList>
