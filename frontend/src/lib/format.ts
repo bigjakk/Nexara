@@ -409,3 +409,22 @@ export function formatRelativeTime(iso: string): string {
   if (ago < 86400) return `${String(Math.floor(ago / 3600))}h ago`;
   return `${String(Math.floor(ago / 86400))}d ago`;
 }
+
+/**
+ * A node's wall clock, from the `localtime` of its time read: Proxmox sends the
+ * node's local time written as UTC seconds, so it is read in UTC, as its own
+ * Time panel renders it (widget-toolkit node/TimeView.js). A clock, never
+ * relative: the locale's form under the locale format, else YYYY-MM-DD HH:MM:SS.
+ */
+export function formatNodeWallClock(
+  epochSeconds: number,
+  fallback = "—",
+): string {
+  if (!Number.isFinite(epochSeconds) || epochSeconds <= 0) return fallback;
+  const d = new Date(epochSeconds * 1000);
+  if (dateFormat() === "locale") {
+    return d.toLocaleString(undefined, { timeZone: "UTC" });
+  }
+  const day = `${String(d.getUTCFullYear())}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+  return `${day} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
+}

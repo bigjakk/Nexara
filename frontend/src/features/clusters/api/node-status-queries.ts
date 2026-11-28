@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { useRefreshInterval } from "@/lib/refresh-interval";
+import type { NodeTimeResponse } from "./cluster-queries";
 
 /**
  * What the node pages read of a node's status, as Proxmox's Summary does
@@ -69,5 +70,27 @@ export function useNodeSubscription(
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/subscription`,
       ),
     enabled: online && clusterId.length > 0 && nodeName.length > 0,
+  });
+}
+
+/**
+ * A node's time read for the System panel's Server time, polled. It is the
+ * query the timezone editor reads (useNodeTime), so the two share one read and
+ * the clock follows a time zone saved from here.
+ */
+export function useNodeClock(
+  clusterId: string,
+  nodeName: string,
+  online: boolean,
+) {
+  const refetchInterval = useRefreshInterval(10_000);
+  return useQuery({
+    queryKey: ["clusters", clusterId, "nodes", nodeName, "time"],
+    queryFn: () =>
+      apiClient.get<NodeTimeResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/time`,
+      ),
+    enabled: online && clusterId.length > 0 && nodeName.length > 0,
+    refetchInterval,
   });
 }

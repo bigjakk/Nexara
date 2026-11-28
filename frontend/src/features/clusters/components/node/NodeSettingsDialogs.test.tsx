@@ -792,6 +792,28 @@ describe("the timezone dialog", () => {
     });
     expect(putBody()).toEqual({ timezone: "Etc/UTC" });
   });
+
+  // Typing searches Proxmox's own zones (widget-toolkit TimezoneStore.js),
+  // which lack Etc/UTC: a node on it keeps it on offer, and a zone outside
+  // both is warned of, for the node to refuse if it has no such zone.
+  it("offers Proxmox's zones and the node's own, and warns of any other", async () => {
+    const user = userEvent.setup();
+    serve({ [TIME_URL]: [time("Etc/UTC")] });
+    renderTimezone();
+
+    const dialog = await openDialog(user, TIMEZONE_KIND);
+    const offered = [
+      ...dialog.querySelectorAll<HTMLOptionElement>("datalist option"),
+    ].map((o) => o.value);
+    expect(offered).toEqual(
+      expect.arrayContaining(["Europe/London", "UTC", "Etc/UTC"]),
+    );
+    expect(dialog).not.toHaveTextContent("Not one of Proxmox's time zones");
+
+    await setField(user, dialog, "Timezone", "Europe/Londn");
+    expect(dialog).toHaveTextContent("Not one of Proxmox's time zones");
+    expect(saveButton(dialog)).toBeEnabled();
+  });
 });
 
 // ── The button itself, which both dialogs share: tested through DNS ─────────

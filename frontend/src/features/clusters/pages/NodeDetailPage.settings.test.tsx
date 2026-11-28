@@ -239,8 +239,8 @@ describe("NodeDetailPage timezone and DNS Edit buttons", () => {
   });
 
   // A write needs manage:node, so for a viewer there is no dialog to open, and
-  // neither read has any use.
-  it("are not offered to someone who may only view nodes, who read neither", async () => {
+  // the DNS read has no use; the time is read once, for the Server time row.
+  it("are not offered to someone who may only view nodes, who reads only the node's clock", async () => {
     useAuthStore.setState({ permissions: ["view:node"] });
     api = stubApi({
       [NODES]: listOf([node("n1", "pve-01")]),
@@ -259,7 +259,7 @@ describe("NodeDetailPage timezone and DNS Edit buttons", () => {
     expect(screen.queryByRole("button", EDIT_TIMEZONE)).toBeNull();
     expect(screen.queryByText(SETTINGS_NOTE)).toBeNull();
     expect(reads(dnsUrl("pve-01"))).toBe(0);
-    expect(reads(timeUrl("pve-01"))).toBe(0);
+    expect(reads(timeUrl("pve-01"))).toBe(1);
   });
 
   it("are not offered on an offline node, which is read from neither", async () => {

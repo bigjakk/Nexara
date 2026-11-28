@@ -13,6 +13,7 @@ import {
   formatDateValue,
   formatExactDate,
   formatExactDateTime,
+  formatNodeWallClock,
   formatPercent,
   formatRelativeTime,
   formatTime,
@@ -237,5 +238,27 @@ describe("formatRelativeTime", () => {
 
   it("keeps the coarsest unit for old entries", () => {
     expect(agoBy(30 * 86_400_000)).toBe("30d ago");
+  });
+});
+
+describe("formatNodeWallClock", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    usePreferencesStore.getState().setPreferences({ dateDisplay: "auto" });
+  });
+
+  // localtime is the node's wall clock as an epoch, so it reads in UTC whatever
+  // the browser's zone: Etc/GMT-14, UTC+14, tells the two apart.
+  it.each<DateDisplay>(["auto", "iso", "relative"])(
+    "reads the node's clock in UTC under %s",
+    (dateDisplay) => {
+      vi.stubEnv("TZ", "Etc/GMT-14");
+      usePreferencesStore.getState().setPreferences({ dateDisplay });
+      expect(formatNodeWallClock(1_767_272_645)).toBe("2026-01-01 13:04:05");
+    },
+  );
+
+  it("is the fallback without a clock", () => {
+    expect(formatNodeWallClock(0)).toBe("—");
   });
 });

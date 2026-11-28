@@ -34,6 +34,7 @@ import {
   type NodeDNSResponse,
   type NodeTimeResponse,
 } from "../../api/cluster-queries";
+import { timezoneChoices } from "../../lib/timezones";
 
 /**
  * The Edit button beside the DNS servers in the node page's System panel, and
@@ -477,6 +478,12 @@ function DNSDialog({
 /**
  * Edits one node's timezone. Mounted by EditFromRead for ONE open and seeded
  * once from `opened`, as DNSDialog is. An empty timezone cannot be saved.
+ *
+ * Typing searches the zones Proxmox's own editor offers (widget-toolkit
+ * TimezoneStore.js), the node's current zone among them when the list lacks
+ * it. A zone outside them is warned of, not refused: the node accepts any
+ * zone its own database has (`timedatectl list-timezones`), Etc/UTC included,
+ * and refuses the rest itself.
  */
 function TimezoneDialog({
   clusterId,
@@ -494,6 +501,8 @@ function TimezoneDialog({
   const uid = useId();
   const [timezone, setTimezone] = useState(opened.timezone);
   const setNodeTimezone = useSetNodeTimezone(clusterId, nodeName);
+  const choices = timezoneChoices(opened.timezone);
+  const unlisted = timezone !== "" && !choices.includes(timezone);
 
   const handleSave = () => {
     setNodeTimezone.mutate(
@@ -522,15 +531,29 @@ function TimezoneDialog({
             <Label htmlFor={`${uid}-timezone`}>Timezone</Label>
             <Input
               id={`${uid}-timezone`}
+              list={`${uid}-zones`}
+              autoComplete="off"
               value={timezone}
               onChange={(e) => {
                 setTimezone(e.target.value);
               }}
               placeholder="e.g. Europe/London"
             />
-            <p className="text-xs text-muted-foreground">
-              Enter an IANA timezone (e.g. UTC, Europe/London)
-            </p>
+            <datalist id={`${uid}-zones`}>
+              {choices.map((zone) => (
+                <option key={zone} value={zone} />
+              ))}
+            </datalist>
+            {unlisted ? (
+              <p className="text-xs text-amber-700 dark:text-amber-400">
+                Not one of Proxmox&apos;s time zones: the node refuses it unless
+                its own zone database has it.
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Type to search Proxmox&apos;s time zones.
+              </p>
+            )}
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={onClose}>

@@ -111,4 +111,19 @@ describe("NodeSystemPanel", () => {
       DETAILS.filter((l) => screen.queryByText(l, { selector: "dt" })),
     ).toEqual(details);
   });
+
+  // Server time is the node's own clock, its time read's localtime.
+  it("shows the node's clock as its Server time", async () => {
+    renderPanel({
+      [`${NODE}/time`]: {
+        timezone: "Etc/UTC",
+        time: 1_767_272_645,
+        localtime: 1_767_272_645,
+      },
+    });
+
+    await waitFor(() => {
+      expect(value("Server time")).toHaveTextContent("2026-01-01 13:04:05");
+    });
+  });
 });
