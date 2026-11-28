@@ -891,26 +891,46 @@ func (c *Client) RebootNode(ctx context.Context, node string) error {
 	}
 	return nil
 }
-func (c *Client) GetNodeFirewallLog(ctx context.Context, node string, limit, start int) ([]FirewallLogEntry, error) {
+
+// FirewallLogQuery is a page of a node's firewall log. A Limit or Start of 0
+// is not sent, which leaves Proxmox's own (50 lines from the first). A Since
+// or Until given is sent, epoch seconds, and with either Proxmox reads the
+// rotated logs as well (pve-firewall Helpers.pm dump_fw_logfile).
+type FirewallLogQuery struct {
+	Limit, Start int
+	Since, Until *int64
+}
+
+// GetNodeFirewallLog reads a page of a node's firewall log, with the number of
+// lines the log (or the window) holds: Proxmox's total, which counts from the
+// first line (API2/Firewall/Host.pm log).
+func (c *Client) GetNodeFirewallLog(ctx context.Context, node string, query FirewallLogQuery) ([]FirewallLogEntry, int, error) {
 	if err := validateNodeName(node); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/firewall/log"
 	q := url.Values{}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
+	if query.Limit > 0 {
+		q.Set("limit", strconv.Itoa(query.Limit))
 	}
-	if start > 0 {
-		q.Set("start", strconv.Itoa(start))
+	if query.Start > 0 {
+		q.Set("start", strconv.Itoa(query.Start))
+	}
+	if query.Since != nil {
+		q.Set("since", strconv.FormatInt(*query.Since, 10))
+	}
+	if query.Until != nil {
+		q.Set("until", strconv.FormatInt(*query.Until, 10))
 	}
 	if len(q) > 0 {
 		path += "?" + q.Encode()
 	}
 	var entries []FirewallLogEntry
-	if err := c.do(ctx, path, &entries); err != nil {
-		return nil, fmt.Errorf("get firewall log for node %s: %w", node, err)
+	total, err := c.doWithTotal(ctx, path, &entries)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get firewall log for node %s: %w", node, err)
 	}
-	return entries, nil
+	return entries, total, nil
 }
 func (c *Client) GetNodeACMEConfig(ctx context.Context, node string) (*NodeACMEConfig, error) {
 	if err := validateNodeName(node); err != nil {

@@ -1,10 +1,8 @@
 import { useState } from "react";
 
-import { Panel } from "@/components/page/Panel";
-import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { Button } from "@/components/ui/button";
+import { FirewallLogView } from "@/features/networks/components/FirewallLogView";
 import { FirewallRulesGrid } from "@/features/networks/components/FirewallRulesGrid";
-import { useNodeFirewallLog } from "../../api/cluster-queries";
 
 export function FirewallTab({
   clusterId,
@@ -14,8 +12,6 @@ export function FirewallTab({
   nodeName: string;
 }) {
   const [showLog, setShowLog] = useState(false);
-  const logQuery = useNodeFirewallLog(clusterId, nodeName);
-  const logEntries = logQuery.data;
 
   return (
     <div className="space-y-4">
@@ -39,25 +35,9 @@ export function FirewallTab({
         }
       />
 
+      {/* Read only while shown, as Proxmox's log view. */}
       {showLog && (
-        <Panel title="Firewall log">
-          {!logEntries || logEntries.length === 0 ? (
-            <QueryStateNotice
-              query={logQuery}
-              subject="this node's firewall log"
-              empty="No log entries."
-              skeletonClassName="h-32 w-full"
-            />
-          ) : (
-            <div className="max-h-[400px] overflow-auto rounded-md bg-foreground/[0.05] p-3">
-              <pre className="text-xs leading-relaxed">
-                {logEntries.map((entry) => (
-                  <div key={entry.n}>{entry.t}</div>
-                ))}
-              </pre>
-            </div>
-          )}
-        </Panel>
+        <FirewallLogView clusterId={clusterId} node={nodeName} scope="node" />
       )}
     </div>
   );

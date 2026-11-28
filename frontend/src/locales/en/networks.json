@@ -305,6 +305,26 @@
     "groupReadFailed": "Could not read the security groups from Proxmox.",
     "reloadGroups": "Reload the security groups"
   },
+  "firewallLogView": {
+    "title": "Firewall log",
+    "selectNode": "Select a node to view logs.",
+    "loading": "Loading the log…",
+    "lineCount_one": "{{count}} line",
+    "lineCount_other": "{{count}} lines",
+    "mode": "Log view",
+    "live": "Live",
+    "range": "Time range",
+    "since": "Since",
+    "until": "Until",
+    "sinceAfterUntil": "Since must not be after Until.",
+    "subject": "the firewall log",
+    "empty": "No log entries.",
+    "pageLines": "Lines {{first}}–{{last}} of {{total}}",
+    "oldest": "Oldest lines",
+    "previous": "Previous page",
+    "next": "Next page",
+    "newest": "Newest lines"
+  },
   "networkInterfaces": "Network interfaces",
   "noInterfaces": "No network interfaces found.",
   "pendingNetworkChanges": {

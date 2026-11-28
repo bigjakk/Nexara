@@ -894,11 +894,11 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   firewallScope + "/log",
-		Description: "Read one node's firewall log. The firewall is cluster-wide but the log is not, so " +
-			"node says which host's to read and is required.",
+		Description: "Read a page of one node's firewall log, with total, the lines it holds. The firewall " +
+			"is cluster-wide but the log is not, so node says which host's to read and is required.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("view", "network"),
-		Parameters: clusterParams(apischema.Properties{
+		Parameters: clusterParams(withParams(firewallLogWindowParams(), apischema.Properties{
 			// Required, which is what the handler enforced — it answered 400
 			// for an absent ?node=. The node-name format additionally rejects
 			// the empty string, which c.Query could not tell from absent.
@@ -940,7 +940,25 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 				Typetext:    "<integer>",
 				Description: "Line offset into the log.",
 			},
-		}),
+		})),
 		Handler: h.GetFirewallLog,
 	})
+}
+
+// firewallLogWindowParams are a firewall log read's since and until, as
+// pve-firewall's log method declares them (API2/Firewall/Host.pm): epoch
+// seconds, 0 or more, each sent only when given. Shared by the cluster and the
+// node firewall log routes, which both read Proxmox's node log.
+func firewallLogWindowParams() apischema.Properties {
+	bound := func(description string) apischema.Property {
+		return apischema.Property{
+			Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0),
+			Typetext: "<integer>", Description: description,
+		}
+	}
+	return apischema.Properties{
+		"since": bound("Only lines logged at or after this Unix time. With since or until, Proxmox reads " +
+			"the rotated logs as well as the current one."),
+		"until": bound("Only lines logged at or before this Unix time."),
+	}
 }

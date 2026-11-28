@@ -697,6 +697,14 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"GET " + pbsBackupScope + "/tasks": {values: map[string]any{
 		"since": int64(1700000000), "until": int64(1700003600), "statusfilter": "ok",
 	}},
+	// The firewall logs take since and until as Unix seconds too (pve-firewall
+	// API2/Firewall/Host.pm log).
+	"GET " + firewallScope + "/log": {values: map[string]any{
+		"since": int64(1700000000), "until": int64(1700003600),
+	}},
+	"GET " + nodeScope + "/:node_name/firewall/log": {values: map[string]any{
+		"since": int64(1700000000), "until": int64(1700003600),
+	}},
 	// A PBS config digest, a SHA-256 in hex, which nothing in
 	// stringCandidatePool is.
 	"PUT " + pbsBackupScope + "/verify-jobs/:job_id":    pbsDigestSweepOverride,

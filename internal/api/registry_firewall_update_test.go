@@ -314,3 +314,42 @@ func TestFirewallDeletesSendForceAndTheListDigest(t *testing.T) {
 		})
 	}
 }
+
+// Both log routes read Proxmox's node log: since and until reach it, and its
+// total comes back (the page's length used to), which is what a pager needs.
+func TestFirewallLogsTakeAWindowAndAnswerProxmoxsTotal(t *testing.T) {
+	t.Parallel()
+	c := "/api/v1/clusters/" + testClusterID
+	for _, r := range []fwRuleRoute{
+		{name: "cluster log", method: fiber.MethodGet, path: firewallScope + "/log",
+			target: c + "/firewall/log?node=pve-01&",
+			pick:   func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.GetFirewallLog }},
+		{name: "node log", method: fiber.MethodGet, path: nodeScope + "/:node_name/firewall/log",
+			target: c + "/nodes/pve-01/firewall/log?",
+			pick:   func(_ *handlers.NetworkHandler, n *handlers.NodeHandler) Handler { return n.GetNodeFirewallLog }},
+	} {
+		t.Run(r.name, func(t *testing.T) {
+			t.Parallel()
+			// Host.pm log: the page's {n, t} lines, and the window's count as total.
+			pve := &fwRulePVE{reply: `[{"n":701,"t":"line 701"},{"n":702,"t":"line 702"}]`, total: "1200"}
+			app, _ := newFWRuleApp(t, r, pve)
+			req := httptest.NewRequest(r.method, r.target+"start=700&limit=500&since=1700000000&until=1700086400", nil)
+			req.Header.Set("X-Test-User", "yes")
+			status, body := sendBody(t, app, req)
+			if status != fiber.StatusOK {
+				t.Fatalf("status = %d (%s), want 200", status, body)
+			}
+			want := url.Values{"start": {"700"}, "limit": {"500"}, "since": {"1700000000"}, "until": {"1700086400"}}
+			if got := pve.only(t).query; !reflect.DeepEqual(got, want) {
+				t.Errorf("Proxmox received query %v, want %v", got, want)
+			}
+			var page struct {
+				Items []map[string]any `json:"items"`
+				Total int              `json:"total"`
+			}
+			if err := json.Unmarshal(body, &page); err != nil || page.Total != 1200 || len(page.Items) != 2 {
+				t.Errorf("the answer is %s, want the two lines with Proxmox's total 1200", body)
+			}
+		})
+	}
+}

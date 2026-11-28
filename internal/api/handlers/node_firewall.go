@@ -107,14 +107,13 @@ func (h *NodeHandler) GetNodeFirewallLog(c fiber.Ctx, p *apischema.Params) error
 	// here at 5000 and floored nowhere — a negative one reached
 	// GetNodeFirewallLog, which drops any limit that is not positive, so it
 	// read like 0; the declaration bounds it at both ends instead.
-	limit, start := int(p.Int("limit")), int(p.Int("start"))
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	entries, err := pxClient.GetNodeFirewallLog(c.Context(), nodeName, limit, start)
+	entries, total, err := pxClient.GetNodeFirewallLog(c.Context(), nodeName, firewallLogQuery(p))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	return RespondItems(c, entries)
+	return RespondList(c, entries, int64(total))
 }

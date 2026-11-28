@@ -32,6 +32,7 @@ import { FirewallRulesTable } from "@/features/networks/components/FirewallRules
 import { FirewallRulesGrid } from "@/features/networks/components/FirewallRulesGrid";
 import { FirewallOptionsCard } from "@/features/networks/components/FirewallOptionsCard";
 import { FirewallTemplatesTable } from "@/features/networks/components/FirewallTemplatesTable";
+import { FirewallLogView } from "@/features/networks/components/FirewallLogView";
 import {
   useFirewallAliases,
   useCreateFirewallAlias,
@@ -44,7 +45,6 @@ import {
   useFirewallSecurityGroups,
   useCreateFirewallSecurityGroup,
   useDeleteFirewallSecurityGroup,
-  useFirewallLog,
   type FirewallAlias,
   type FirewallIPSet,
   type FirewallIPSetEntry,
@@ -998,60 +998,42 @@ function FirewallSecurityGroupsSection({
 }
 
 function FirewallLogSection({ clusterId }: { clusterId: string }) {
+  const { t } = useTranslation("networks");
   const nodesQuery = useClusterNodes(clusterId);
   const nodes = nodesQuery.data ?? [];
   const [selectedNode, setSelectedNode] = useState("");
-  const logQuery = useFirewallLog(clusterId, selectedNode);
 
   // Auto-select first node
   if (!selectedNode && nodes.length > 0 && nodes[0]) {
     setSelectedNode(nodes[0].name);
   }
 
+  const picker =
+    nodes.length > 0 ? (
+      <Segmented
+        aria-label="Node"
+        value={selectedNode}
+        onValueChange={setSelectedNode}
+        options={nodes.map((n) => ({ value: n.name, label: n.name }))}
+      />
+    ) : undefined;
+  if (!selectedNode) {
+    return (
+      <Panel flush title={t("firewallLogView.title")} actions={picker}>
+        <p className="px-[18px] pb-1 text-sm text-muted-foreground">
+          {t("firewallLogView.selectNode")}
+        </p>
+      </Panel>
+    );
+  }
+  // Keyed on the node: a page and a range are one node's log's.
   return (
-    <Panel
-      flush
-      title="Firewall log"
-      aside={
-        selectedNode !== "" && logQuery.data && logQuery.data.length > 0
-          ? `${String(logQuery.data.length)} ${logQuery.data.length === 1 ? "line" : "lines"} on ${selectedNode}`
-          : undefined
-      }
-      actions={
-        nodes.length > 0 ? (
-          <Segmented
-            aria-label="Node"
-            value={selectedNode}
-            onValueChange={setSelectedNode}
-            options={nodes.map((n) => ({ value: n.name, label: n.name }))}
-          />
-        ) : undefined
-      }
-    >
-      {!selectedNode ? (
-        <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-          Select a node to view logs.
-        </p>
-      ) : logQuery.isLoading ? (
-        <div className="px-[18px] pb-1">
-          <Skeleton className="h-32 w-full" />
-        </div>
-      ) : logQuery.data && logQuery.data.length > 0 ? (
-        <div className="max-h-[28rem] overflow-y-auto border-t px-[18px] pt-3 font-mono text-[12.5px] leading-relaxed">
-          {logQuery.data.map((entry, i) => (
-            <div
-              key={i}
-              className="whitespace-pre-wrap [overflow-wrap:anywhere]"
-            >
-              {entry.t}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-          No log entries.
-        </p>
-      )}
-    </Panel>
+    <FirewallLogView
+      key={selectedNode}
+      clusterId={clusterId}
+      node={selectedNode}
+      scope="cluster"
+      actions={picker}
+    />
   );
 }

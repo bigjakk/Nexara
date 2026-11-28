@@ -898,12 +898,13 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Handler: h.DeleteNodeFirewallRule,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        nodeScope + "/:node_name/firewall/log",
-		Description: "Read a node's firewall log. Requires view:network, not view:node — see the resource note above.",
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/firewall/log",
+		Description: "Read a page of a node's firewall log, with total, the lines it holds. Requires " +
+			"view:network, not view:node — see the resource note above.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "network"),
-		Parameters: nodeParams(apischema.Properties{
+		Parameters: nodeParams(withParams(firewallLogWindowParams(), apischema.Properties{
 			"limit": {
 				Type:     apischema.Integer,
 				Optional: true,
@@ -934,7 +935,7 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 				Typetext:    "<integer>",
 				Description: "Line offset into the log.",
 			},
-		}),
+		})),
 		Handler: h.GetNodeFirewallLog,
 	})
 }

@@ -56,6 +56,9 @@ type fwRulePVE struct {
 	// reply, when set, is the data a recorded GET answers with, in the shape
 	// Proxmox reads it back: a guest's options, an IP set's entries.
 	reply string
+	// total, when set, goes beside reply as Proxmox's total result attribute
+	// (a firewall log's, set_result_attrib in API2/Firewall/Host.pm).
+	total string
 }
 
 // fwRuleWrite is one write the stand-in received: where it went, and the
@@ -107,6 +110,10 @@ func (p *fwRulePVE) serve(t *testing.T) string {
 		if sent != "" && sent != fwCurrentDigest {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"data":null,"message":"detected modified configuration - file changed by other user? Try again.\n"}`))
+			return
+		}
+		if r.Method == http.MethodGet && p.reply != "" && p.total != "" {
+			_, _ = w.Write([]byte(`{"data":` + p.reply + `,"total":` + p.total + `}`))
 			return
 		}
 		if r.Method == http.MethodGet && p.reply != "" {

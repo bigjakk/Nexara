@@ -1179,6 +1179,8 @@ other's common case.
 > first asks Proxmox to *count* every matching line, so the cost lands on the
 > hypervisor.
 
+**`GET /clusters/:id/nodes/:node/firewall/log`** (and `GET /clusters/:id/firewall/log?node=`) — the firewall log, `pve-firewall.log`. `start` and `limit` page it (`limit` defaults to 500), and `total` is the lines the log holds, counted from the oldest, so the newest page starts at `total - limit`. `since` and `until` (Unix times) keep the lines logged between them, and with either Proxmox reads the rotated logs too.
+
 **`GET /clusters/:id/nodes/:node/journal`** — a line count or a cursor.
 
 | Parameter | Description |
@@ -1712,7 +1714,7 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | POST | `/clusters/:id/nodes/:node/firewall/rules` | Create node firewall rule |
 | PUT | `/clusters/:id/nodes/:node/firewall/rules/:pos` | Update node firewall rule |
 | DELETE | `/clusters/:id/nodes/:node/firewall/rules/:pos` | Delete node firewall rule |
-| GET | `/clusters/:id/nodes/:node/firewall/log` | Get node firewall log |
+| GET | `/clusters/:id/nodes/:node/firewall/log` | Get a page of the node's firewall log, with `total` — see [Reading node logs](#reading-node-logs) |
 | GET | `/clusters/:id/firewall/aliases` | List firewall aliases |
 | POST | `/clusters/:id/firewall/aliases` | Create alias |
 | PUT | `/clusters/:id/firewall/aliases/:name` | Update alias |
@@ -1733,7 +1735,7 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | POST | `/clusters/:id/firewall/groups/:group/rules` | Create group rule |
 | PUT | `/clusters/:id/firewall/groups/:group/rules/:pos` | Update group rule |
 | DELETE | `/clusters/:id/firewall/groups/:group/rules/:pos` | Delete group rule |
-| GET | `/clusters/:id/firewall/log` | Get firewall log |
+| GET | `/clusters/:id/firewall/log` | Get a page of one node's (`node`) firewall log, with `total`, as the node route |
 
 A firewall rule create's or update's audit row records the rule it sent, with
 `comment_set` (whether the rule has a comment) in place of the comment's text.

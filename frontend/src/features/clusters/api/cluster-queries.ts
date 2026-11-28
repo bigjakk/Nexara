@@ -13,6 +13,10 @@ import type {
   VMResponse,
 } from "@/types/api";
 import { useRefreshInterval } from "@/lib/refresh-interval";
+import {
+  readFirewallLog,
+  type FirewallLogPage,
+} from "@/features/networks/api/firewall-extra-queries";
 import type { JournalRecords } from "../lib/journal";
 
 export function useCluster(id: string) {
@@ -593,19 +597,32 @@ export function useEvacuateNode(clusterId: string, nodeName: string) {
 
 // --- Node Firewall ---
 
-export interface FirewallLogEntryResponse {
-  n: number;
-  t: string;
-}
-
-export function useNodeFirewallLog(clusterId: string, nodeName: string) {
+/** A node's firewall log through the node's log route; see useFirewallLog. */
+export function useNodeFirewallLog(
+  clusterId: string,
+  nodeName: string,
+  page: FirewallLogPage,
+  live: boolean,
+) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "nodes", nodeName, "firewall", "log"],
+    queryKey: [
+      "clusters",
+      clusterId,
+      "nodes",
+      nodeName,
+      "firewall",
+      "log",
+      page,
+    ],
     queryFn: () =>
-      apiClient.list<FirewallLogEntryResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/firewall/log?limit=500`,
+      readFirewallLog(
+        (params) =>
+          apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/firewall/log?${params}`,
+        page,
       ),
     enabled: clusterId.length > 0 && nodeName.length > 0,
+    refetchInterval: live ? 10_000 : false,
+    placeholderData: (prev) => prev,
   });
 }
 

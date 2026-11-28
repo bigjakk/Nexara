@@ -1143,6 +1143,18 @@ func (h *NetworkHandler) DeleteSecurityGroupRule(c fiber.Ctx, p *apischema.Param
 
 // --- Firewall Log ---
 
+// firewallLogQuery is a firewall log read's page and window, as the cluster's
+// and the node's log routes both declare them: since and until are sent only
+// when the caller gave them.
+func firewallLogQuery(p *apischema.Params) proxmox.FirewallLogQuery {
+	return proxmox.FirewallLogQuery{
+		Limit: int(p.Int("limit")),
+		Start: int(p.Int("start")),
+		Since: optInt64Ptr(p.OptInt("since")),
+		Until: optInt64Ptr(p.OptInt("until")),
+	}
+}
+
 // GetFirewallLog handles GET /api/v1/clusters/:cluster_id/firewall/log.
 func (h *NetworkHandler) GetFirewallLog(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
@@ -1155,14 +1167,14 @@ func (h *NetworkHandler) GetFirewallLog(c fiber.Ctx, p *apischema.Params) error 
 	// now; a negative one used to reach GetNodeFirewallLog, which drops any
 	// value that is not positive, so it read like 0.
 	nodeName := p.String("node")
-	limit, start := int(p.Int("limit")), int(p.Int("start"))
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
-	entries, err := pxClient.GetNodeFirewallLog(c.Context(), nodeName, limit, start)
+	entries, total, err := pxClient.GetNodeFirewallLog(c.Context(), nodeName, firewallLogQuery(p))
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	return RespondItems(c, entries)
+	// Proxmox's total, which a pager needs: a page holds limit lines of it.
+	return RespondList(c, entries, int64(total))
 }

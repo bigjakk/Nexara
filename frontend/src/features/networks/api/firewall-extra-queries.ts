@@ -1,7 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ApiClientError, apiClient, sessionScope } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import {
+  ApiClientError,
+  apiClient,
+  sessionScope,
+  type ListResponse,
+} from "@/lib/api-client";
+import { apiPath, type ApiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { isStaleRuleList } from "./firewall-rule-digest";
 
@@ -459,14 +464,64 @@ export function useSetGuestFirewallOptions(clusterId: string, vmid: string) {
 }
 
 // Firewall Log
-export function useFirewallLog(clusterId: string, node: string) {
+
+/** The lines a page of a firewall log holds. */
+export const FIREWALL_LOG_PAGE = 500;
+
+/** A page of a node's firewall log: its first line's offset (null for the
+ *  newest lines), and a window in epoch seconds (Proxmox then reads the
+ *  rotated logs too). */
+export interface FirewallLogPage {
+  start: number | null;
+  since?: number | undefined;
+  until?: number | undefined;
+}
+
+/**
+ * Reads a page through `path`, the route's path with these parameters. Proxmox
+ * counts lines from the oldest (pve-common dump_logfile), so the newest page
+ * needs the total first: the first page is read, and past one page the last
+ * FIREWALL_LOG_PAGE lines, as Proxmox's live log view does (LogView.js).
+ */
+export async function readFirewallLog(
+  path: (params: URLSearchParams) => ApiPath,
+  page: FirewallLogPage,
+): Promise<ListResponse<FirewallLogEntry>> {
+  const read = (start: number) => {
+    const params = new URLSearchParams({
+      start: String(start),
+      limit: String(FIREWALL_LOG_PAGE),
+    });
+    if (page.since !== undefined) params.set("since", String(page.since));
+    if (page.until !== undefined) params.set("until", String(page.until));
+    return apiClient.page<FirewallLogEntry>(path(params));
+  };
+  if (page.start !== null) return read(page.start);
+  const first = await read(0);
+  return first.total <= FIREWALL_LOG_PAGE
+    ? first
+    : read(first.total - FIREWALL_LOG_PAGE);
+}
+
+/**
+ * A node's firewall log through the cluster's log route. `live` polls the
+ * newest page every 10 s, a log tail's own rate (lib/refresh-interval.ts).
+ */
+export function useFirewallLog(
+  clusterId: string,
+  node: string,
+  page: FirewallLogPage,
+  live: boolean,
+) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "firewall", "log", node],
+    queryKey: ["clusters", clusterId, "firewall", "log", node, page],
     queryFn: () =>
-      apiClient.list<FirewallLogEntry>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/log?node=${node}`,
-      ),
+      readFirewallLog((params) => {
+        params.set("node", node);
+        return apiPath`/api/v1/clusters/${clusterId}/firewall/log?${params}`;
+      }, page),
     enabled: clusterId.length > 0 && node.length > 0,
-    refetchInterval: 10_000,
+    refetchInterval: live ? 10_000 : false,
+    placeholderData: (prev) => prev,
   });
 }
