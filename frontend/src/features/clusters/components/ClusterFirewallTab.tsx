@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -54,6 +55,7 @@ import {
   AliasEditDialog,
   IPSetEditDialog,
   IPSetEntryDialog,
+  SecurityGroupEditDialog,
   type EntryDialogState,
 } from "./FirewallSetDialogs";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
@@ -780,11 +782,13 @@ function FirewallSecurityGroupsSection({
   canManage: boolean;
   canRemove: boolean;
 }) {
+  const { t } = useTranslation("networks");
   const groupsQuery = useFirewallSecurityGroups(clusterId);
   const createGroup = useCreateFirewallSecurityGroup(clusterId);
   const deleteGroup = useDeleteFirewallSecurityGroup(clusterId);
   const [pendingDelete, setPendingDelete] =
     useState<FirewallSecurityGroup | null>(null);
+  const [editing, setEditing] = useState<FirewallSecurityGroup | null>(null);
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState("");
   const [comment, setComment] = useState("");
@@ -907,6 +911,22 @@ function FirewallSecurityGroupsSection({
                       {g.comment}
                     </TableCell>
                     <TableCell className="py-1 text-right">
+                      {canManage && (
+                        <Button
+                          aria-label={t("firewallSetDialogs.editGroupLabel", {
+                            group: g.group,
+                          })}
+                          variant="ghost"
+                          size="icon"
+                          className={ROW_EDIT_CLASS}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditing(g);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
                       {canRemove && (
                         <Button
                           aria-label={`Delete security group ${g.group}`}
@@ -950,6 +970,19 @@ function FirewallSecurityGroupsSection({
               `Proxmox deletes the security group ${g.group} only if it has no rules left — delete its rules first. It does not check whether any rule still refers to the group. It cannot be undone: to get it back, create it again.`
             }
             confirmLabel="Delete group"
+          />
+          <SecurityGroupEditDialog
+            clusterId={clusterId}
+            target={editing}
+            onClose={() => {
+              setEditing(null);
+            }}
+            onRenamed={(from, to) => {
+              // The selection follows the group, whose rules go by its new
+              // name, which Proxmox lists lower-cased (Firewall.pm reads
+              // [group <name>] as lc).
+              if (selectedGroup === from) setSelectedGroup(to.toLowerCase());
+            }}
           />
         </>
       </Panel>

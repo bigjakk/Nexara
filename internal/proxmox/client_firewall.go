@@ -499,6 +499,34 @@ func (c *Client) CreateFirewallSecurityGroup(ctx context.Context, params Firewal
 	}
 	return nil
 }
+
+// UpdateFirewallSecurityGroup renames a security group or changes its comment,
+// through create_security_group given rename (pve-firewall
+// API2/Firewall/Groups.pm): group is the new name and rename the current one,
+// the same for a comment edit. A rename copies the group, rewrites every group
+// rule naming it in cluster.fw, each host.fw and each guest's .fw, and drops the
+// old one; the digest is that of the group list.
+func (c *Client) UpdateFirewallSecurityGroup(ctx context.Context, group string, params FirewallSecurityGroupUpdate) error {
+	if err := validatePathSegment("security group name", group); err != nil {
+		return err
+	}
+	form := url.Values{}
+	form.Set("group", group)
+	if params.Rename != "" {
+		form.Set("group", params.Rename)
+	}
+	form.Set("rename", group)
+	if params.Comment != nil {
+		form.Set("comment", *params.Comment)
+	}
+	if params.Digest != "" {
+		form.Set("digest", params.Digest)
+	}
+	if err := c.doPost(ctx, "/cluster/firewall/groups", form, nil); err != nil {
+		return fmt.Errorf("update security group %s: %w", group, err)
+	}
+	return nil
+}
 func (c *Client) DeleteFirewallSecurityGroup(ctx context.Context, group string) error {
 	path := "/cluster/firewall/groups/" + url.PathEscape(group)
 	if err := c.doDelete(ctx, path, nil); err != nil {

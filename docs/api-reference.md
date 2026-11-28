@@ -1727,6 +1727,7 @@ Reads take `view:network`, adds and edits `manage:network`, and every delete `de
 | DELETE | `/clusters/:id/firewall/ipset/:name/entries/:cidr` | Delete IP set entry |
 | GET | `/clusters/:id/firewall/groups` | List security groups |
 | POST | `/clusters/:id/firewall/groups` | Create security group |
+| PUT | `/clusters/:id/firewall/groups/:group` | Rename a security group (`rename`, the new name) or change its `comment`, with an optional `digest` of the group list (`409` if it changed); Proxmox renames the group in every rule that uses it, the cluster's, the nodes' and the guests' |
 | DELETE | `/clusters/:id/firewall/groups/:group` | Delete an empty security group (Proxmox refuses one with rules) |
 | GET | `/clusters/:id/firewall/groups/:group/rules` | List group rules |
 | POST | `/clusters/:id/firewall/groups/:group/rules` | Create group rule |

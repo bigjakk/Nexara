@@ -991,6 +991,44 @@ func (h *NetworkHandler) CreateSecurityGroup(c fiber.Ctx, p *apischema.Params) e
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
 }
 
+// firewallGroupStaleMessage is the 409 a security group edit answers when the
+// group list changed since the digest it carried was read.
+const firewallGroupStaleMessage = "The security group list changed since it was loaded, so nothing was " +
+	"changed. Reload it and try again."
+
+// UpdateSecurityGroup handles PUT /api/v1/clusters/:cluster_id/firewall/groups/:group.
+func (h *NetworkHandler) UpdateSecurityGroup(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	group := p.String("group")
+	digest, _ := p.OptString("digest")
+	req := proxmox.FirewallSecurityGroupUpdate{
+		Rename:  p.String("rename"),
+		Comment: optStringPtr(p.OptString("comment")),
+		Digest:  digest,
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	if err := pxClient.UpdateFirewallSecurityGroup(c.Context(), group, req); err != nil {
+		if proxmox.IsAlreadyExistsError(err) {
+			return fiber.NewError(fiber.StatusConflict, "A security group with that name already exists")
+		}
+		return mapProxmoxDieError(fiber.StatusConflict, firewallGroupStaleMessage, staleDigestPhrases, err)
+	}
+	// As an IP set's: a rename is filed under the old name, naming the new.
+	detailMap := map[string]any{"group": group, "fields": auditFieldNames(req)}
+	if req.Rename != "" && auditkey.FirewallName(req.Rename) != auditkey.FirewallName(group) {
+		detailMap["rename"] = auditkey.FirewallName(req.Rename)
+	}
+	details, _ := json.Marshal(detailMap)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_security_group", auditkey.FirewallName(group), "updated", details)
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
 // DeleteSecurityGroup handles DELETE /api/v1/clusters/:cluster_id/firewall/groups/:group.
 func (h *NetworkHandler) DeleteSecurityGroup(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))

@@ -76,7 +76,11 @@ describe("ClusterFirewallTab — what a role is offered", () => {
       );
       await user.click(screen.getByRole("button", { name: "Security groups" }));
       await screen.findByText("grp01");
-      look("Add group", "Delete security group grp01");
+      look(
+        "Add group",
+        "Edit security group grp01",
+        "Delete security group grp01",
+      );
 
       expect(seen).toEqual(
         Object.fromEntries(
@@ -107,6 +111,47 @@ it("lists a selected security group's rules, and Add rule there offers no interf
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByLabelText("Source")).toBeInTheDocument();
   expect(within(dialog).queryByLabelText("Interface")).not.toBeInTheDocument();
+});
+
+// A group's Edit reads the group list afresh and sends that list's digest. A
+// rename asks first: Proxmox re-saves every node's and guest's firewall file
+// to rename the group in their rules (Groups.pm).
+it("renames a security group, once confirmed, with the digest of the list it read", async () => {
+  api = stubApi({
+    ...LISTS,
+    [`${FW}/groups`]: listOf([
+      { group: "grp01", comment: "", digest: "g1" },
+      { group: "grp02", comment: "web", digest: "g1" },
+    ]),
+  });
+  const user = userEvent.setup();
+  renderWithProviders(<ClusterFirewallTab clusterId={CLUSTER} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Security groups" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Edit security group grp02" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  const name = await within(dialog).findByLabelText("Name");
+  await user.clear(name);
+  await user.type(name, "grp03");
+  expect(dialog).toHaveTextContent(
+    "Proxmox renames the group in every rule that uses it.",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  const confirm = await screen.findByRole("alertdialog");
+  expect(confirm).toHaveTextContent("dropping comment lines");
+  expect(api.writes()).toEqual([]);
+  await user.click(
+    within(confirm).getByRole("button", { name: "Rename group" }),
+  );
+
+  await waitFor(() => {
+    expect(bodiesOf("PUT", `${FW}/groups/grp02`)).toEqual([
+      { rename: "grp03", comment: "web", digest: "g1" },
+    ]);
+  });
 });
 
 // An entry is an address with nomatch and a comment, as in Proxmox's IP set

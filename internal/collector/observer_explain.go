@@ -477,7 +477,22 @@ var observedChangeRules = slices.Concat(
 			ActionRe: `^updated$`, FieldRe: `^(nomatch|comment)$`},
 	},
 	byAction("firewall_ipset_entry", []string{"created"}, []string{"deleted"}),
-	byAction("firewall_security_group", []string{"created"}, []string{"deleted"}),
+	// A security group's edit (create_security_group given rename) names the
+	// fields it sent, and a rename is filed as an IP set's is: the group and its
+	// rules come under the new name. Proxmox also rewrites every rule naming
+	// the group in cluster.fw and each host.fw (Groups.pm), so the cluster's and
+	// the nodes' rule sets change with it; guests' are not observed.
+	sentFields("firewall_security_group", "created", "updated", "deleted", nil),
+	[]explainRule{
+		{Kind: "firewall_security_group", Change: "added", AuditType: "firewall_security_group",
+			MatchKey: "details:rename", ActionRe: `^updated$`},
+		{Kind: "firewall_security_group", Change: "removed", AuditType: "firewall_security_group", MatchKey: "id",
+			ActionRe: `^updated$`, DetailKey: "rename"},
+		{Kind: "firewall_security_group_rule", Change: "added", AuditType: "firewall_security_group",
+			MatchKey: "details:rename", ActionRe: `^updated$`},
+		{Kind: "firewall_rule", Change: "changed", AuditType: "firewall_security_group", MatchKey: "cluster",
+			ActionRe: `^updated$`, DetailKey: "rename", FieldRe: `^rules$`},
+	},
 	ruleSetRules("firewall_security_group_rule", "firewall_security_group_rule", "^rules$",
 		"rule_created", "rule_updated", "rule_deleted"),
 

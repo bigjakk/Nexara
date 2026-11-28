@@ -166,7 +166,7 @@ func TestClusterPageHistoryRoutes(t *testing.T) {
 		{"firewall/aliases/:name", "firewall/aliases/Web", firewallScope + "/aliases", "firewall_alias=web firewall_alias.rename=web"},
 		{"firewall/ipsets/:name", "firewall/ipsets/Mgmt", firewallScope + "/ipset", "firewall_ipset=mgmt firewall_ipset.rename=mgmt firewall_ipset_entry.set=mgmt"},
 		{"firewall/groups/:group", "firewall/groups/Admins", firewallScope + "/groups",
-			"firewall_security_group=admins firewall_security_group_rule=admins"},
+			"firewall_security_group=admins firewall_security_group.rename=admins firewall_security_group_rule=admins"},
 		{"certificates", "certificates", acmeScope + "/accounts", "acme_account* acme_plugin* acme_config* certificate*"},
 		{"certificates/accounts/:name", "certificates/accounts/account01", acmeScope + "/accounts", "acme_account=account01"},
 		{"certificates/plugins/:plugin_id", "certificates/plugins/plugin01", acmeScope + "/plugins", "acme_plugin=plugin01"},

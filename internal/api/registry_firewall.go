@@ -378,11 +378,11 @@ var firewallIPSetEntryCIDRParam = apischema.Property{
 	Description: "Entry to remove, exactly as the entry listing reports it. Percent-encode the slash of a CIDR.",
 }
 
-// registerFirewallEndpoints declares the 35 firewall routes served by
+// registerFirewallEndpoints declares the 36 firewall routes served by
 // NetworkHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 35 declare a plain
+// then one static requireClusterPerm. So all 36 declare a plain
 // cluster-scoped Check — nothing here is Deferred, Advisory, Public,
 // SelfService or global.
 //
@@ -798,6 +798,23 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"comment": optString(512, "<string>", "Free-text note stored with the group."),
 		}),
 		Handler: h.CreateSecurityGroup,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   firewallScope + "/groups/:group",
+		Description: "Rename a security group or change its comment, as Proxmox's security group edit does. " +
+			"Proxmox renames the group in every rule that uses it: the cluster's, each node's and each guest's.",
+		Group:       "Firewall",
+		Permissions: clusterCheck("manage", "network"),
+		Parameters: clusterParams(apischema.Properties{
+			"group":   pveObjectNameParam("Security group to change."),
+			"rename":  pveObjectNameOrEmptyParam("New name for the group. Empty or omitted keeps the current one."),
+			"comment": optString(512, "<string>", "New comment; an empty string clears it. Omitted keeps the current one."),
+			"digest": optString(64, "<digest>",
+				"Digest of the security group list as you read it; the change is refused with 409 if it changed "+
+					"since. Omitted or empty, the change is unconditional."),
+		}),
+		Handler: h.UpdateSecurityGroup,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodDelete,

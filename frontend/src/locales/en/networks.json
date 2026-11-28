@@ -294,7 +294,16 @@
     "renameSetWarning": "Rules that name the old set are not updated.",
     "editAliasTitle": "Edit alias {{alias}}",
     "saveAliasAction": "Saving alias {{alias}}",
-    "renameAliasWarning": "Rules and IP sets that name the old alias are not updated."
+    "renameAliasWarning": "Rules and IP sets that name the old alias are not updated.",
+    "editGroupLabel": "Edit security group {{group}}",
+    "editGroupTitle": "Edit security group {{group}}",
+    "saveGroupAction": "Saving security group {{group}}",
+    "renameGroupWarning": "Proxmox renames the group in every rule that uses it. To do so it re-saves every node's and guest's firewall file, dropping comment lines and any line its version cannot read, and deletes a file left empty.",
+    "renameGroupTitle": "Rename security group {{group}} to {{to}}?",
+    "renameGroupConfirm": "Rename group",
+    "groupGone": "Proxmox no longer lists the security group {{group}}.",
+    "groupReadFailed": "Could not read the security groups from Proxmox.",
+    "reloadGroups": "Reload the security groups"
   },
   "networkInterfaces": "Network interfaces",
   "noInterfaces": "No network interfaces found.",

@@ -92,7 +92,8 @@ func FirewallIPSetHistory() HistoryKind {
 }
 
 // FirewallGroupHistory is one security group's kind: its own rows and its
-// rules', which are filed under the group.
+// rules', which are filed under the group. A rename is a row of the old name
+// that names the new one, as an IP set's is.
 func FirewallGroupHistory() HistoryKind {
 	return HistoryKind{
 		Name:       "firewall-group",
@@ -106,6 +107,7 @@ func FirewallGroupHistory() HistoryKind {
 			group := auditkey.FirewallName(r.Params.String("group"))
 			return HistorySelection{Objects: []HistoryObject{
 				{ResourceType: "firewall_security_group", Value: group},
+				{ResourceType: "firewall_security_group", DetailKey: "rename", Value: group},
 				{ResourceType: "firewall_security_group_rule", Value: group},
 			}}, nil
 		},

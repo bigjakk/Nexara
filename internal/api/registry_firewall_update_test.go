@@ -103,12 +103,53 @@ func TestFirewallAliasUpdateRouteFillsFromTheRead(t *testing.T) {
 	}
 }
 
-// The IP set edits are among the cluster page's object mutations
+// The IP set and security group edits are among the cluster page's object mutations
 // (clusterObjectAudits, registry_history_guard_test.go); their rows are added
 // here, as the catch-all rule for shared tables asks.
 func init() {
 	clusterObjectAudits["NetworkHandler.UpdateFirewallIPSet"] = []string{"firewall_ipset"}
 	clusterObjectAudits["NetworkHandler.UpdateFirewallIPSetEntry"] = []string{"firewall_ipset_entry"}
+	clusterObjectAudits["NetworkHandler.UpdateSecurityGroup"] = []string{"firewall_security_group"}
+}
+
+// A security group's edit is create_security_group given rename (Groups.pm):
+// group is the new name and rename the current one, the same name for a
+// comment edit; the digest is the group list's.
+func TestFirewallSecurityGroupEditSendsGroupAndRename(t *testing.T) {
+	t.Parallel()
+	r := fwRuleRoute{method: fiber.MethodPut, path: firewallScope + "/groups/:group",
+		target: "/api/v1/clusters/" + testClusterID + "/firewall/groups/group01",
+		pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler {
+			return n.UpdateSecurityGroup
+		}}
+	for _, tt := range []struct {
+		name string
+		body string
+		want url.Values
+	}{
+		{"rename", `{"rename":"group02","digest":"` + fwCurrentDigest + `"}`, url.Values{
+			"group": {"group02"}, "rename": {"group01"}, "digest": {fwCurrentDigest}}},
+		{"comment edit", `{"comment":"web"}`, url.Values{
+			"group": {"group01"}, "rename": {"group01"}, "comment": {"web"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &fwRulePVE{}
+			app, _ := newFWRuleApp(t, r, pve)
+			req := jsonRequest(r.method, r.target, tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			if status, env := send(t, app, req); status != fiber.StatusOK {
+				t.Fatalf("status = %d (%s: %q), want 200", status, env.Error, env.Message)
+			}
+			w := pve.only(t)
+			if w.method != fiber.MethodPost || w.path != "/api2/json/cluster/firewall/groups" {
+				t.Errorf("Proxmox received %s %s, want POST /cluster/firewall/groups", w.method, w.path)
+			}
+			if !reflect.DeepEqual(w.form, tt.want) {
+				t.Errorf("Proxmox received form %v, want %v", w.form, tt.want)
+			}
+		})
+	}
 }
 
 // Proxmox's update_ip replaces both nomatch and comment, so an entry's edit

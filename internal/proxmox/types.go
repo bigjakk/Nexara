@@ -3694,6 +3694,14 @@ type FirewallSecurityGroupParams struct {
 	Comment string `json:"comment,omitempty"`
 }
 
+// FirewallSecurityGroupUpdate is a security group's rename or comment edit. An
+// empty Rename keeps the name, and a nil Comment is not sent (Proxmox keeps it).
+type FirewallSecurityGroupUpdate struct {
+	Rename  string  `json:"rename,omitempty"`
+	Comment *string `json:"comment,omitempty"`
+	Digest  string  `json:"digest,omitempty"`
+}
+
 // FirewallLogEntry represents a log entry from GET /nodes/{node}/firewall/log.
 type FirewallLogEntry struct {
 	N int    `json:"n"`

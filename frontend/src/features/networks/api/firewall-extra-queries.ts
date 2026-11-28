@@ -35,6 +35,8 @@ export interface FirewallIPSetEntry {
 export interface FirewallSecurityGroup {
   group: string;
   comment?: string;
+  /** Digest of the security group list. */
+  digest?: string;
   [key: string]: unknown;
 }
 
@@ -263,7 +265,10 @@ export function useDeleteFirewallIPSetEntry(
 }
 
 // Security Groups
-export function useFirewallSecurityGroups(clusterId: string) {
+
+/** The security groups. `fresh` is an editor's read (usePinnedRead pins it):
+ *  read afresh as it opens, so the list digest it sends back is that read's. */
+export function useFirewallSecurityGroups(clusterId: string, fresh = false) {
   return useQuery({
     queryKey: ["clusters", clusterId, "firewall", "groups"],
     queryFn: () =>
@@ -271,6 +276,48 @@ export function useFirewallSecurityGroups(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/firewall/groups`,
       ),
     enabled: clusterId.length > 0,
+    ...(fresh ? { staleTime: 0 } : {}),
+  });
+}
+
+/** A security group's rename or comment edit, with the list's digest. Proxmox
+ *  renames the group in every rule naming it, so every rule list of the cluster
+ *  is read again. The dialog shows a failure itself. */
+export function useUpdateFirewallSecurityGroup(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      group,
+      ...data
+    }: {
+      group: string;
+      rename?: string;
+      comment: string;
+      digest: string;
+    }) =>
+      apiClient.put(
+        apiPath`/api/v1/clusters/${clusterId}/firewall/groups/${group}`,
+        data,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({
+        queryKey: ["clusters", clusterId, "firewall", "groups"],
+      });
+      // The rule lists' keys (firewall-rule-queries.ts rulesKey): the
+      // cluster's, the guests' and each node's.
+      void qc.invalidateQueries({
+        predicate: ({ queryKey: [a, b, c, , e, f] }) =>
+          (a === "firewall" &&
+            (b === "rules" || b === "vm-rules") &&
+            c === clusterId) ||
+          (a === "clusters" &&
+            b === clusterId &&
+            c === "nodes" &&
+            e === "firewall" &&
+            f === "rules"),
+      });
+    },
   });
 }
 

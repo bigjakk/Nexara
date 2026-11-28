@@ -7,28 +7,37 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { ApiClientError } from "@/lib/api-client";
 import {
   useAddFirewallIPSetEntry,
+  useFirewallSecurityGroups,
   useUpdateFirewallAlias,
   useUpdateFirewallIPSet,
   useUpdateFirewallIPSetEntry,
+  useUpdateFirewallSecurityGroup,
   type FirewallAlias,
   type FirewallIPSet,
   type FirewallIPSetEntry,
+  type FirewallSecurityGroup,
 } from "@/features/networks/api/firewall-extra-queries";
 import { useFirewallRefs } from "@/features/networks/api/firewall-rule-queries";
 import { scopedRef } from "@/features/networks/lib/firewall-rules";
 
 /**
  * The cluster firewall's edit dialogs, as Proxmox's (panel/IPSet.js,
- * grid/FirewallAliases.js): an IP set's name and comment, an entry's address,
- * nomatch and comment, and an alias's name, address and comment. A rename does
- * not rewrite the rules that name the old name, in Proxmox either.
+ * grid/FirewallAliases.js, dc/SecurityGroups.js): an IP set's name and comment,
+ * an entry's address, nomatch and comment, an alias's name, address and
+ * comment, and a security group's name and comment. Renaming an alias or an IP
+ * set does not rewrite the rules that name the old name, in Proxmox either;
+ * renaming a security group does.
  */
 
 function errorText(e: unknown): string {
@@ -516,6 +525,225 @@ function AliasForm({
         }
         label={t("firewallSetDialogs.save")}
         error={error}
+      />
+    </>
+  );
+}
+
+/** A security group's rename and comment edit (Proxmox's SecurityGroupEdit),
+ *  from the group list read afresh as it opens. */
+export function SecurityGroupEditDialog({
+  clusterId,
+  target,
+  onClose,
+  onRenamed,
+}: {
+  clusterId: string;
+  target: FirewallSecurityGroup | null;
+  onClose: () => void;
+  /** A rename went through: the group's old name and its new one. */
+  onRenamed: (from: string, to: string) => void;
+}) {
+  return (
+    <StateDialog target={target} identity={(g) => g.group} onClose={onClose}>
+      {(g) => (
+        <GroupEditor
+          clusterId={clusterId}
+          group={g.group}
+          onClose={onClose}
+          onRenamed={onRenamed}
+        />
+      )}
+    </StateDialog>
+  );
+}
+
+function GroupEditor({
+  clusterId,
+  group,
+  onClose,
+  onRenamed,
+}: {
+  clusterId: string;
+  group: string;
+  onClose: () => void;
+  onRenamed: (from: string, to: string) => void;
+}) {
+  const { t } = useTranslation("networks");
+  const query = useFirewallSecurityGroups(clusterId, true);
+  const { opened, generation, reload } = usePinnedRead(query);
+  const current = opened?.find((g) => g.group === group);
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>
+          {t("firewallSetDialogs.editGroupTitle", { group })}
+        </DialogTitle>
+      </DialogHeader>
+      {opened === null ? (
+        query.isError && !query.isFetching ? (
+          <Footer
+            onClose={onClose}
+            onSubmit={() => {
+              void query.refetch();
+            }}
+            disabled={false}
+            label={t("common:refresh")}
+            error={t("firewallSetDialogs.groupReadFailed")}
+          />
+        ) : (
+          <Skeleton className="h-32" />
+        )
+      ) : current === undefined ? (
+        <Footer
+          onClose={onClose}
+          onSubmit={onClose}
+          disabled
+          label={t("firewallSetDialogs.save")}
+          error={t("firewallSetDialogs.groupGone", { group })}
+        />
+      ) : (
+        <GroupForm
+          key={generation}
+          clusterId={clusterId}
+          group={current}
+          reload={reload}
+          onClose={onClose}
+          onRenamed={onRenamed}
+        />
+      )}
+    </>
+  );
+}
+
+function GroupForm({
+  clusterId,
+  group,
+  reload,
+  onClose,
+  onRenamed,
+}: {
+  clusterId: string;
+  group: FirewallSecurityGroup;
+  reload: () => Promise<boolean>;
+  onClose: () => void;
+  onRenamed: (from: string, to: string) => void;
+}) {
+  const { t } = useTranslation("networks");
+  const id = useId();
+  const update = useUpdateFirewallSecurityGroup(clusterId);
+  const settle = useSaveOutcome();
+  const [name, setName] = useState(group.group);
+  const [comment, setComment] = useState(group.comment ?? "");
+  const [error, setError] = useState("");
+  // A 409: the list changed since it was read, or the new name is taken.
+  const [conflict, setConflict] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  // The new name while its rename waits on the confirmation: a rename
+  // re-saves every node's and guest's firewall file (Groups.pm), where a
+  // comment edit re-saves cluster.fw alone.
+  const [confirmRename, setConfirmRename] = useState<string | null>(null);
+  const renamed = name.trim() !== group.group;
+
+  const save = () => {
+    setError("");
+    const to = name.trim();
+    const body: {
+      group: string;
+      rename?: string;
+      comment: string;
+      digest: string;
+    } = { group: group.group, comment, digest: group.digest ?? "" };
+    if (renamed) body.rename = to;
+    settle(update.mutateAsync(body), {
+      action: t("firewallSetDialogs.saveGroupAction", { group: group.group }),
+      onSuccess: () => {
+        if (renamed) onRenamed(group.group, to);
+        onClose();
+      },
+      onError: (e) => {
+        setError(errorText(e));
+        setConflict(e instanceof ApiClientError && e.status === 409);
+      },
+    });
+  };
+  const submit = () => {
+    if (renamed) setConfirmRename(name.trim());
+    else save();
+  };
+  const onReload = () => {
+    setReloading(true);
+    void reload().then((ok) => {
+      setReloading(false);
+      if (!ok) setError(t("firewallSetDialogs.groupReadFailed"));
+    });
+  };
+
+  return (
+    <>
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-name`}>{t("firewallSetDialogs.name")}</Label>
+          <Input
+            id={`${id}-name`}
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+            }}
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-comment`}>
+            {t("firewallSetDialogs.comment")}
+          </Label>
+          <Input
+            id={`${id}-comment`}
+            value={comment}
+            onChange={(e) => {
+              setComment(e.target.value);
+            }}
+          />
+        </div>
+        {renamed && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            {t("firewallSetDialogs.renameGroupWarning")}
+          </p>
+        )}
+        {conflict && (
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0"
+            disabled={reloading}
+            onClick={onReload}
+          >
+            {t("firewallSetDialogs.reloadGroups")}
+          </Button>
+        )}
+      </div>
+      <Footer
+        onClose={onClose}
+        onSubmit={submit}
+        disabled={
+          update.isPending ||
+          reloading ||
+          name.trim() === "" ||
+          (!renamed && comment === (group.comment ?? ""))
+        }
+        label={t("firewallSetDialogs.save")}
+        error={error}
+      />
+      <ConfirmDeleteDialog
+        target={confirmRename}
+        onClose={() => {
+          setConfirmRename(null);
+        }}
+        onConfirm={save}
+        title={(to) =>
+          t("firewallSetDialogs.renameGroupTitle", { group: group.group, to })
+        }
+        description={() => t("firewallSetDialogs.renameGroupWarning")}
+        confirmLabel={t("firewallSetDialogs.renameGroupConfirm")}
       />
     </>
   );
