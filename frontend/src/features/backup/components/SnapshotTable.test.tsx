@@ -196,6 +196,60 @@ describe("SnapshotTable — actions", () => {
   });
 });
 
+// An opened snapshot lists its files and their sizes, read live from PBS (the
+// collected list keeps neither), and its key by the fingerprint's first 23
+// characters, as PBS's Content view names it.
+describe("SnapshotTable — files", () => {
+  it("lists an encrypted snapshot's files, their sizes and its key", async () => {
+    const user = setupUser();
+    const groupSnapshots =
+      "/api/v1/pbs-servers/pbs-1/datastores/datastore01/groups/snapshots?backup_type=vm&backup_id=121";
+    vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
+      Promise.resolve(
+        String(path) === groupSnapshots
+          ? [
+              {
+                "backup-type": "vm",
+                "backup-id": "121",
+                "backup-time": 1700000000,
+                fingerprint:
+                  "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
+                files: [
+                  {
+                    filename: "drive-scsi0.img.fidx",
+                    "crypt-mode": "encrypt",
+                    size: 34359738368,
+                  },
+                  {
+                    filename: "index.json.blob",
+                    "crypt-mode": "sign-only",
+                    size: 512,
+                  },
+                ],
+              },
+            ]
+          : [],
+      ),
+    );
+    renderTable([{ ...snapshot(1700000000), crypt_mode: "encrypt" }], {});
+    await user.click(screen.getByText("121"));
+
+    const files = await screen.findByRole("table", { name: "Files" });
+    expect(
+      within(files)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => row.textContent),
+    ).toEqual([
+      "drive-scsi0.img.fidx32.0 GiBEncrypted",
+      "index.json.blob512 BSigned",
+    ]);
+    expect(
+      screen.getByText("Encryption key: aa:bb:cc:dd:ee:ff:00:11"),
+    ).toBeInTheDocument();
+  });
+});
+
 // PBS's Content columns: a namespace picked narrows the table to it, a failed
 // verification is not "Not verified", and the crypt mode is shown as PBS words it.
 describe("SnapshotTable — namespaces, verification and encryption", () => {

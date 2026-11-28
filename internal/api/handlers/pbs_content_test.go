@@ -198,10 +198,16 @@ func TestBackupGroupCallsReachPBSInTheirNamespace(t *testing.T) {
 		h.mount(http.MethodGet, "/datastores/:store/groups/notes", mirror, h.handler.GetGroupNotes)
 		h.mount(http.MethodPut, "/datastores/:store/groups/notes", mirror, h.handler.UpdateGroupNotes)
 		h.mount(http.MethodPost, "/datastores/:store/groups/move", mirror, h.handler.MoveBackupGroup)
+		h.mount(http.MethodGet, "/datastores/:store/groups/snapshots", mirror, h.handler.ListGroupSnapshots)
 	}
 	const base = "/api2/json/admin/datastore/datastore01"
 	const group = `{"backup-type":"vm","backup-id":"101","last-backup":1700000000,"backup-count":2,` +
 		`"owner":"alice@pbs","files":["index.json.blob"],"comment":"note01"}`
+	// A SnapshotListItem as PBS answers it (src/tools/mod.rs backup_info_to_snapshot_list_item).
+	const snapshot = `{"backup-type":"vm","backup-id":"101","backup-time":1700000000,"size":34359738880,` +
+		`"protected":true,"owner":"alice@pbs","fingerprint":"aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:` +
+		`aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99","files":[{"filename":"drive-scsi0.img.fidx",` +
+		`"crypt-mode":"encrypt","size":34359738368},{"filename":"index.json.blob","crypt-mode":"sign-only","size":512}]}`
 	runPBSContentWrites(t, mount, []pbsContentWriteCase{
 		{name: "list a namespace's groups", method: http.MethodGet, path: "/datastores/datastore01/groups?ns=ns01",
 			answer: "[" + group + "]", wantStatus: http.StatusOK, wantTarget: base + "/groups?ns=ns01",
@@ -219,6 +225,11 @@ func TestBackupGroupCallsReachPBSInTheirNamespace(t *testing.T) {
 			answer: `"line 1\nline 2"`, wantStatus: http.StatusOK,
 			wantTarget: base + "/group-notes?backup-id=101&backup-type=vm&ns=ns01",
 			wantBody:   `{"comment":"line 1\nline 2"}`},
+		{name: "read a group's snapshots with their files and key", method: http.MethodGet,
+			path:   "/datastores/datastore01/groups/snapshots?ns=ns01&backup_type=vm&backup_id=101",
+			answer: "[" + snapshot + "]", wantStatus: http.StatusOK,
+			wantTarget: base + "/snapshots?backup-id=101&backup-type=vm&ns=ns01",
+			wantBody:   `{"items":[` + snapshot + `],"total":1}`},
 		{name: "replace a group's note", method: http.MethodPut, path: "/datastores/datastore01/groups/notes",
 			body:   `{"ns":"ns01","backup_type":"vm","backup_id":"101","comment":"line 1"}`,
 			answer: "null", wantStatus: http.StatusOK, wantTarget: base + "/group-notes",

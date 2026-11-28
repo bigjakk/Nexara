@@ -152,6 +152,18 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Handler:     h.GetGroupNotes,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/datastores/:store/groups/snapshots",
+		Description: "List one backup group's snapshots, read live from PBS and answered in PBS's shape: each " +
+			"one's files (filename, size, crypt-mode) and the fingerprint of the key that encrypted or signed it, " +
+			"which the collected snapshot list does not keep. Requires view:backup on the server's cluster, or " +
+			"the instance-wide view:backup when it is standalone.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(groupRefParams()),
+		Handler:     h.ListGroupSnapshots,
+	})
+	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   pbsBackupScope + "/datastores/:store/groups/notes",
 		Description: "Replace a backup group's whole free-text note. Requires manage:backup on the server's " +

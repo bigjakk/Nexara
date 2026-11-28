@@ -82,6 +82,9 @@ type PBSSnapshot struct {
 	Comment      string                 `json:"comment,omitempty"`
 	Owner        string                 `json:"owner,omitempty"`
 	Files        []PBSSnapshotFile      `json:"files,omitempty"`
+	// Fingerprint is that of the key that encrypted or signed the snapshot,
+	// 32 bytes in hex joined by ":"; PBS's GUI names a key by the first eight.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // PBSSnapshotFile is one archive of a snapshot (pbs-api-types BackupContent).
@@ -90,6 +93,9 @@ type PBSSnapshot struct {
 type PBSSnapshotFile struct {
 	Filename  string `json:"filename"`
 	CryptMode string `json:"crypt-mode,omitempty"`
+	// Size is in bytes; PBS has none for a file its manifest does not list
+	// (src/tools/mod.rs get_all_snapshot_files).
+	Size *int64 `json:"size,omitempty"`
 }
 
 // UnmarshalJSON takes the object PBS sends, or a bare file name.

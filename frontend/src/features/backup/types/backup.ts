@@ -79,6 +79,28 @@ export interface PBSSnapshot {
   crypt_mode: string;
 }
 
+/** One archive of a snapshot as PBS lists it; no size for one its manifest lacks. */
+export interface PBSSnapshotFile {
+  filename: string;
+  "crypt-mode"?: string;
+  size?: number;
+}
+
+/**
+ * A snapshot as GET …/datastores/:store/groups/snapshots reads it live, in
+ * PBS's shape: its files, and the fingerprint of the key that encrypted or
+ * signed it, which the collected snapshots do not keep.
+ */
+export interface PBSGroupSnapshot {
+  "backup-type": string;
+  "backup-id": string;
+  "backup-time": number;
+  size?: number;
+  files?: PBSSnapshotFile[];
+  /** 32 bytes in hex joined by ":". */
+  fingerprint?: string;
+}
+
 export interface PBSSyncJob {
   id: string;
   pbs_server_id: string;

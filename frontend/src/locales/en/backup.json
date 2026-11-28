@@ -387,7 +387,14 @@
     "cryptNone": "No",
     "cryptMixed": "Mixed",
     "cryptSigned": "Signed",
-    "cryptEncrypted": "Encrypted"
+    "cryptEncrypted": "Encrypted",
+    "files": "Files",
+    "fileName": "File",
+    "fileSize": "Size",
+    "filesLoading": "Reading the files from PBS...",
+    "filesFailed": "Could not read this snapshot's files from PBS.",
+    "filesGone": "PBS no longer lists this snapshot.",
+    "encryptionKey": "Encryption key: {{key}}"
   },
   "namespaceDialogs": {
     "add": "Add namespace",

@@ -93,6 +93,21 @@ func (c *PBSClient) GetSnapshots(ctx context.Context, store, ns string) ([]PBSSn
 	return snaps, nil
 }
 
+// GetGroupSnapshots returns one backup group's snapshots, of namespace ns (""
+// the root), with each one's files, their sizes, and its key's fingerprint, as
+// PBS's snapshot list filters by backup-type and backup-id (list_snapshots).
+func (c *PBSClient) GetGroupSnapshots(ctx context.Context, store, ns, backupType, backupID string) ([]PBSSnapshot, error) {
+	if store == "" {
+		return nil, fmt.Errorf("store name is required")
+	}
+	path := "/admin/datastore/" + url.PathEscape(store) + "/snapshots?" + groupQuery(ns, backupType, backupID).Encode()
+	var snaps []PBSSnapshot
+	if err := c.do(ctx, path, &snaps); err != nil {
+		return nil, fmt.Errorf("get the snapshots of %s/%s on %s: %w", backupType, backupID, store, err)
+	}
+	return snaps, nil
+}
+
 // DeleteSnapshot deletes a specific snapshot of namespace ns ("" the root).
 func (c *PBSClient) DeleteSnapshot(ctx context.Context, store, ns, backupType, backupID string, backupTime int64) error {
 	if store == "" {

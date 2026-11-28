@@ -45,6 +45,7 @@ import {
   useStartVerify,
   type VerifyRequest,
 } from "../api/pbs-namespace-queries";
+import { usePBSGroupSnapshots } from "../api/pbs-group-snapshot-queries";
 import { PBS_FEATURES, pbsOffers, usePBSVersion } from "../lib/pbs-version";
 import { nsLabel, pbsSnapshotKey } from "../lib/pbs-namespace";
 import {
@@ -61,6 +62,59 @@ import { DateTime } from "@/components/DateTime";
 
 function formatUnixTime(ts: number) {
   return <DateTime value={ts * 1000} />;
+}
+
+/**
+ * A snapshot's files with their sizes and crypt modes, and the key that
+ * encrypted or signed it, as PBS's Content view lists them under it, read
+ * from PBS as the row opens. A key is named by its fingerprint's first 23
+ * characters, eight bytes (Utils.js renderKeyID).
+ */
+function SnapshotFiles({ pbsId, snap }: { pbsId: string; snap: PBSSnapshot }) {
+  const { t } = useTranslation("backup");
+  const { data, isLoading, isError } = usePBSGroupSnapshots(pbsId, snap);
+  const note = (text: string) => (
+    <p className="text-xs text-muted-foreground">{text}</p>
+  );
+  if (isLoading) return note(t("pbsContent.filesLoading"));
+  if (isError) return note(t("pbsContent.filesFailed"));
+  const live = data?.find((s) => s["backup-time"] === snap.backup_time);
+  if (live === undefined) return note(t("pbsContent.filesGone"));
+  return (
+    <div className="space-y-1.5">
+      <Table aria-label={t("pbsContent.files")}>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t("pbsContent.fileName")}</TableHead>
+            <TableHead className="text-right">
+              {t("pbsContent.fileSize")}
+            </TableHead>
+            <TableHead>{t("pbsContent.encrypted")}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {(live.files ?? []).map((file) => (
+            <TableRow key={file.filename}>
+              <TableCell className="break-all font-mono text-[12.5px]">
+                {file.filename}
+              </TableCell>
+              <TableCell className="whitespace-nowrap text-right tabular-nums">
+                {file.size === undefined ? "-" : formatBytes(file.size)}
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                {cryptLabel(file["crypt-mode"] ?? "")}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {/* PBS records a key's fingerprint only for a backup made with one. */}
+      {live.fingerprint !== undefined &&
+        note(
+          t("pbsContent.encryptionKey", { key: live.fingerprint.slice(0, 23) }),
+        )}
+    </div>
+  );
 }
 
 /** A snapshot as a control's label names it, its namespace first unless root. */
@@ -517,6 +571,7 @@ export function SnapshotTable({
                                   {isProtected(snap) ? "Yes" : "No"}
                                 </DetailField>
                               </DefGrid>
+                              <SnapshotFiles pbsId={pbsId} snap={snap} />
                               <div className="flex flex-wrap items-center gap-2 text-sm">
                                 <span className="text-muted-foreground">
                                   Comment

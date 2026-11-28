@@ -307,6 +307,29 @@ func (h *BackupHandler) GetGroupNotes(c fiber.Ctx, p *apischema.Params) error {
 	return c.JSON(fiber.Map{"comment": notes})
 }
 
+// ListGroupSnapshots handles GET /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/snapshots:
+// one backup group's snapshots, read live, with the files and key fingerprint
+// the collected list does not keep, as PBS's Content view lists them.
+func (h *BackupHandler) ListGroupSnapshots(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	snapshots, err := client.GetGroupSnapshots(c.Context(), p.String("store"), p.String("ns"),
+		p.String("backup_type"), p.String("backup_id"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondItems(c, snapshots)
+}
+
 // UpdateGroupNotes handles PUT /api/v1/pbs-servers/:pbs_id/datastores/:store/groups/notes:
 // a backup group's whole note replaced.
 func (h *BackupHandler) UpdateGroupNotes(c fiber.Ctx, p *apischema.Params) error {
