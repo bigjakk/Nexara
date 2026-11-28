@@ -1397,7 +1397,7 @@ After adding a PBS server, Nexara syncs its datastores. For each datastore you c
 - Edit a snapshot's **note** (`manage:backup`): the pencil beside Comment opens the whole note, every line, read from PBS when it opens
 - **Prune** one backup group by retention rules: pick the group, set the counts you want kept (empty keeps everything) and **Preview**; Remove is offered only while the preview matches what is on screen, and needs `delete:backup` (a Preview, `manage:backup`)
 - A datastore PBS cannot size (an unmounted removable one, or one that is offline or unreadable) shows a dash and the reason instead of 0 B, and is left out of capacity history, the forecast and reports
-- View **datastore metrics** over time
+- View **datastore metrics** over time. The **I/O** chart reads PBS's own RRD over an hour, a day, a week, a month or a year, as PBS's Summary does: transfer rate and IOPS, and the **IO delay** in milliseconds once PBS reports the time its I/O took
 
 ### Sync, Verify and Coverage
 

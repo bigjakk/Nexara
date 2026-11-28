@@ -11,6 +11,7 @@ import {
 import { Stat, StatStrip } from "@/components/page/StatStrip";
 import { DATA_COLOR } from "@/lib/chart-colors";
 import { usePBSDatastoreRRD } from "../api/backup-queries";
+import { ioDelay } from "../lib/datastore-facts";
 import type { PBSDatastoreRRDEntry } from "../types/backup";
 import {
   formatAxisClock,
@@ -34,8 +35,12 @@ function formatIOPS(value: number): string {
   return Math.round(value).toString();
 }
 
+function formatDelay(ms: number): string {
+  return `${formatIOPS(ms)} ms`;
+}
+
 function formatTime(ts: number, timeframe: string): string {
-  if (timeframe === "week" || timeframe === "month") {
+  if (timeframe === "week" || timeframe === "month" || timeframe === "year") {
     return formatAxisDay(ts * 1000);
   }
   return formatAxisClock(ts * 1000);
@@ -85,9 +90,14 @@ interface IORow {
   writeBytes: number;
   readIOs: number;
   writeIOs: number;
+  /** Milliseconds; null for a sample without io_ticks. */
+  ioDelay: number | null;
 }
 
-/** Read drawn solid in the data colour, write as a neutral dashed line. */
+/**
+ * Read drawn solid in the data colour, write as a neutral dashed line. Without
+ * writeKey the one series is drawn as read is, named by the title.
+ */
 function ReadWriteChart({
   title,
   data,
@@ -98,15 +108,19 @@ function ReadWriteChart({
   title: string;
   data: IORow[];
   readKey: keyof IORow;
-  writeKey: keyof IORow;
+  writeKey?: keyof IORow;
   format: (value: number) => string;
 }) {
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pb-2 text-xs text-muted-foreground">
         <span className="font-medium">{title}</span>
-        <LegendKey solid>Read</LegendKey>
-        <LegendKey>Write</LegendKey>
+        {writeKey !== undefined && (
+          <>
+            <LegendKey solid>Read</LegendKey>
+            <LegendKey>Write</LegendKey>
+          </>
+        )}
       </div>
       <div className="h-48">
         <ResponsiveContainer width="100%" height="100%">
@@ -144,7 +158,7 @@ function ReadWriteChart({
             <Area
               type="monotone"
               dataKey={readKey}
-              name="Read"
+              name={writeKey === undefined ? title : "Read"}
               stroke={DATA_COLOR}
               strokeWidth={2}
               fill={DATA_COLOR}
@@ -152,17 +166,19 @@ function ReadWriteChart({
               isAnimationActive={false}
               activeDot={{ r: 3, strokeWidth: 0 }}
             />
-            <Area
-              type="monotone"
-              dataKey={writeKey}
-              name="Write"
-              stroke={SECOND_SERIES_COLOR}
-              strokeWidth={1.5}
-              strokeDasharray={SECOND_SERIES_DASH}
-              fill="none"
-              isAnimationActive={false}
-              activeDot={{ r: 3, strokeWidth: 0 }}
-            />
+            {writeKey !== undefined && (
+              <Area
+                type="monotone"
+                dataKey={writeKey}
+                name="Write"
+                stroke={SECOND_SERIES_COLOR}
+                strokeWidth={1.5}
+                strokeDasharray={SECOND_SERIES_DASH}
+                fill="none"
+                isAnimationActive={false}
+                activeDot={{ r: 3, strokeWidth: 0 }}
+              />
+            )}
           </AreaChart>
         </ResponsiveContainer>
       </div>
@@ -195,7 +211,8 @@ function LegendKey({
 /**
  * A datastore's read and write activity over a window, from the Proxmox
  * Backup Server's own RRD: the averages as one strip, then transfer rate and
- * IOPS side by side. The panel it sits in owns the window.
+ * IOPS side by side, and the IO delay once a sample has io_ticks, as PBS's
+ * Summary shows it. The panel it sits in owns the window.
  */
 export function DatastoreIOView({
   pbsId,
@@ -230,7 +247,9 @@ export function DatastoreIOView({
     writeBytes: e.write_bytes ?? 0,
     readIOs: e.read_ios ?? 0,
     writeIOs: e.write_ios ?? 0,
+    ioDelay: ioDelay(e) ?? null,
   }));
+  const hasDelay = rrdData.some((e) => e.io_ticks != null);
 
   return (
     <div className="space-y-5">
@@ -275,6 +294,14 @@ export function DatastoreIOView({
           writeKey="writeIOs"
           format={formatIOPS}
         />
+        {hasDelay && (
+          <ReadWriteChart
+            title="IO delay"
+            data={chartData}
+            readKey="ioDelay"
+            format={formatDelay}
+          />
+        )}
       </div>
     </div>
   );

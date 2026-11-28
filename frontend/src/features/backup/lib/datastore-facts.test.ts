@@ -10,6 +10,7 @@ import {
   capacityForecast,
   dedupFactor,
   estimatedFull,
+  ioDelay,
   lastGarbageCollection,
   runStateTone,
   snapshotFacts,
@@ -17,6 +18,16 @@ import {
 } from "./datastore-facts";
 
 const STORE = "datastore01";
+
+// PBS's IO delay (datastore/Summary.js): io_ticks over the operations, in ms;
+// 0 without any, and none, so no point drawn, for a sample without io_ticks.
+it.each([
+  { entry: { time: 0, io_ticks: 0.5, read_ios: 100, write_ios: 150 }, ms: 2 },
+  { entry: { time: 0, io_ticks: 0.5, read_ios: 0, write_ios: 0 }, ms: 0 },
+  { entry: { time: 0, read_ios: 100, write_ios: 150 }, ms: undefined },
+])("io_delay of $entry is $ms", ({ entry, ms }) => {
+  expect(ioDelay(entry)).toBe(ms);
+});
 
 describe("runStateTone", () => {
   it.each([

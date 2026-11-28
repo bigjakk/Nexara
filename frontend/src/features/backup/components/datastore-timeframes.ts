@@ -6,10 +6,13 @@
 export const USAGE_TIMEFRAMES = ["1h", "6h", "24h", "7d"] as const;
 export type UsageTimeframe = (typeof USAGE_TIMEFRAMES)[number];
 
+// PBS's own windows (widget-toolkit form/RRDTypeSelector.js); its RRD also
+// keeps a decade, which only its API offers.
 export const IO_TIMEFRAMES = [
   { value: "hour", label: "1h" },
   { value: "day", label: "24h" },
   { value: "week", label: "7d" },
   { value: "month", label: "30d" },
+  { value: "year", label: "1y" },
 ] as const;
 export type IOTimeframe = (typeof IO_TIMEFRAMES)[number]["value"];

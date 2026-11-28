@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
@@ -133,4 +133,26 @@ it("shows PBS's estimate under Free and the bad chunks the last GC left", async 
   expect(screen.getByText("Bad chunks").nextElementSibling).toHaveTextContent(
     "2",
   );
+});
+
+// The I/O windows are PBS's own, a year included (RRDTypeSelector.js).
+it("reads a year of I/O from PBS's RRD", async () => {
+  const user = setupUser();
+  vi.mocked(apiClient.list).mockResolvedValue([]);
+  vi.mocked(apiClient.get).mockResolvedValue({});
+  renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[{ store: "datastore01", total: 100, used: 10, avail: 90 }]}
+      canManage={false}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "I/O" }));
+  await user.click(screen.getByRole("button", { name: "1y" }));
+  await waitFor(() => {
+    expect(apiClient.list).toHaveBeenCalledWith(
+      "/api/v1/pbs-servers/p1/datastores/datastore01/rrd?timeframe=year&cf=AVERAGE",
+    );
+  });
 });

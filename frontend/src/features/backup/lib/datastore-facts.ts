@@ -1,5 +1,6 @@
 import type {
   PBSDatastoreMetric,
+  PBSDatastoreRRDEntry,
   PBSDatastoreStatus,
   PBSSnapshot,
   PBSVerifyJob,
@@ -125,6 +126,17 @@ export function estimatedFull(
   const left = estimate - nowSeconds;
   if (!(left > 0)) return { text: "Never", inSeconds: null };
   return { text: `in ${formatRunDuration(left)}`, inSeconds: left };
+}
+
+/**
+ * A datastore's IO delay in milliseconds, as PBS's Summary reckons it from an
+ * RRD sample (www/datastore/Summary.js io_delay): the time spent on I/O over
+ * the operations, 0 without any, and none for a sample without io_ticks.
+ */
+export function ioDelay(entry: PBSDatastoreRRDEntry): number | undefined {
+  if (entry.io_ticks == null) return undefined;
+  const ios = (entry.read_ios ?? 0) + (entry.write_ios ?? 0);
+  return ios === 0 ? 0 : (entry.io_ticks * 1000) / ios;
 }
 
 export interface VerifyFacts {
