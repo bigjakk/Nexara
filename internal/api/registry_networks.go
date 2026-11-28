@@ -19,7 +19,7 @@ import (
 // so they are declared across four files rather than one, grouped by the
 // resource they act on:
 //
-//	registry_networks.go            8   a node's own interfaces
+//	registry_networks.go            9   a node's own interfaces
 //	registry_firewall.go           28   cluster + guest firewall, aliases,
 //	                                    IP sets, security groups, the log
 //	registry_sdn.go                25   zones, VNets, subnets, controllers,
@@ -145,7 +145,7 @@ func interfaceTagParam(description string) apischema.Property {
 	}
 }
 
-// networkInterfaceOptionParams are the twenty-six settings the create and the
+// networkInterfaceOptionParams are the twenty-eight settings the create and the
 // update body share, one per field of proxmox.NetworkInterfaceOptions.
 //
 // All are declared even though Nexara's own dialog sends fewer: the layer
@@ -247,6 +247,31 @@ func networkInterfaceOptionParams() apischema.Properties {
 		// ── Linux VLAN ────────────────────────────────────────────────
 		"vlan-id":         interfaceTagParam("VLAN ID for a Linux VLAN interface."),
 		"vlan-raw-device": optString(64, "<iface>", "Interface a Linux VLAN is built on."),
+
+		// ── VRF (pve-manager 9.2.34 on the node) ──────────────────────
+		// Proxmox's own bounds and pattern (PVE/API2/Network.pm $confdesc),
+		// anchored as its JSONSchema anchors every pattern. An empty value is
+		// no VRF to Proxmox's minLength; clearing one is delete.
+		"vrf": {
+			Type:      apischema.String,
+			Optional:  true,
+			MinLength: apischema.Ptr(1),
+			MaxLength: apischema.Ptr(15),
+			Pattern:   `^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$`,
+			Typetext:  "<vrf>",
+			Description: "VRF master interface. Refused (400) on a node known to run a pve-manager older " +
+				"than " + proxmox.CapNodeNetworkVRF + ". Proxmox refuses one on an OVS port or bond, on a " +
+				"bridge, bond or OVS bond member, and a new one on an SDN fabric's interface.",
+		},
+		"ip-forward": {
+			Type:     apischema.Boolean,
+			Optional: true,
+			Typetext: "<boolean>",
+			Description: "IPv4 forwarding on the interface, as for the uplinks of an SDN zone with a dedicated " +
+				"VRF. false is the explicit off; omitted, it follows the interface's defaults on a create and " +
+				"is kept on an edit. Refused (400) on a node known to run a pve-manager older than " +
+				proxmox.CapNodeNetworkVRF + ".",
+		},
 	}
 }
 
@@ -321,11 +346,11 @@ func updateNetworkInterfaceParams() apischema.Properties {
 	})
 }
 
-// registerNetworkInterfaceEndpoints declares the 8 routes that act on a
+// registerNetworkInterfaceEndpoints declares the 9 routes that act on a
 // node's own network configuration.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 8 declare a plain
+// then one static requireClusterPerm. So all 9 declare a plain
 // cluster-scoped Check and every hand-placed call is gone from the handler
 // bodies — nothing here is Deferred, Advisory, Public, SelfService or
 // global.
@@ -333,7 +358,7 @@ func updateNetworkInterfaceParams() apischema.Properties {
 // The permission split is the one the handlers already had and is worth
 // naming because it is not uniform: reading is view:network, creating and
 // editing are manage:network, and DELETE is delete:network — the only route
-// of the eight that needs the third verb. apply and revert are manage rather
+// of the nine that needs the third verb. apply and revert are manage rather
 // than delete even though revert DISCARDS the pending configuration: what it
 // throws away is an unapplied edit, not an interface.
 func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler) {
@@ -378,6 +403,17 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  nodeParams(nil),
 		Handler:     h.NodeNetworkPending,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   networkScope + "/:node_name/:iface",
+		Description: "One interface as Proxmox's editor loads it, from the pending configuration if there is " +
+			"one. vrf-readonly is 1 on an SDN fabric's interface (pve-manager 9.2.34): a VRF it has can be " +
+			"removed, none can be set.",
+		Group:       "Networks",
+		Permissions: clusterCheck("view", "network"),
+		Parameters:  nodeParams(apischema.Properties{"iface": ifaceParam}),
+		Handler:     h.GetNetworkInterface,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
@@ -426,7 +462,8 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 				Optional: true,
 				Typetext: "<boolean>",
 				Description: "Whether the reload regenerates the node's FRR configuration. Left out, Proxmox " +
-					"regenerates it when the running SDN configuration has FRR parts.",
+					"regenerates it when the running SDN configuration has FRR parts. Refused (400) on a node " +
+					"known to run a pve-manager older than " + proxmox.CapNodeNetworkRegenerateFRR + ".",
 			},
 		}),
 		Handler: h.ApplyNetworkConfig,

@@ -3,12 +3,15 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -94,6 +97,56 @@ func (h *NetworkHandler) ListNodeNetworkInterfaces(c fiber.Ctx, p *apischema.Par
 	return RespondItems(c, ifaces)
 }
 
+// GetNetworkInterface handles GET /api/v1/clusters/:cluster_id/networks/:node_name/:iface:
+// one interface as Proxmox's editor loads it, with vrf-readonly.
+func (h *NetworkHandler) GetNetworkInterface(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, nodeName, err := clusterAndNodeName(p)
+	if err != nil {
+		return err
+	}
+
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+
+	iface, err := pxClient.GetNetworkInterface(c.Context(), nodeName, p.String("iface"))
+	if err != nil {
+		return mapNamedOpError("read network interface", err)
+	}
+	return c.JSON(iface)
+}
+
+// refuseVRFOnOlderNode refuses vrf and ip-forward on a node known to be older
+// than CapNodeNetworkVRF (refuseParamsOnOlderNode).
+func (h *NetworkHandler) refuseVRFOnOlderNode(c fiber.Ctx, clusterID uuid.UUID, nodeName string, o proxmox.NetworkInterfaceOptions) error {
+	var sent []string
+	if o.VRF != "" {
+		sent = append(sent, "vrf")
+	}
+	if o.IPForward != nil {
+		sent = append(sent, "ip-forward")
+	}
+	if len(sent) == 0 {
+		return nil
+	}
+	return h.refuseParamsOnOlderNode(c, clusterID, nodeName, strings.Join(sent, ", "), proxmox.CapNodeNetworkVRF)
+}
+
+// refuseParamsOnOlderNode is the 400, before Proxmox is asked, for params sent
+// to a node known to run a pve-manager older than minVer, which refuses the
+// whole request. A node of no known version is asked.
+func (h *NetworkHandler) refuseParamsOnOlderNode(c fiber.Ctx, clusterID uuid.UUID, nodeName, params, minVer string) error {
+	node, err := h.queries.GetNodeByClusterAndName(c.Context(), db.GetNodeByClusterAndNameParams{ClusterID: clusterID, Name: nodeName})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
+	}
+	return refuseOnOlderNode(params, minVer, node)
+}
+
 // nodeNetworkPendingTimeout bounds the read of a node's pending network
 // changes, so a node that does not answer cannot hold the Network tab.
 const nodeNetworkPendingTimeout = 10 * time.Second
@@ -148,6 +201,7 @@ func networkAuditSettings(o proxmox.NetworkInterfaceOptions) []string {
 	add("comments6", o.Comments6 != "")
 	add("gateway", o.Gateway != "")
 	add("gateway6", o.Gateway6 != "")
+	add("ip-forward", o.IPForward != nil)
 	add("mtu", o.MTU != 0)
 	add("netmask", o.Netmask != "")
 	add("netmask6", o.Netmask6 != "")
@@ -159,6 +213,7 @@ func networkAuditSettings(o proxmox.NetworkInterfaceOptions) []string {
 	add("slaves", o.Slaves != "")
 	add("vlan-id", o.VLANID != 0)
 	add("vlan-raw-device", o.VLANRawDevice != "")
+	add("vrf", o.VRF != "")
 	return set
 }
 
@@ -180,6 +235,7 @@ func networkAuditSettings(o proxmox.NetworkInterfaceOptions) []string {
 // it, so false means "autostart=0" and an omitted one keeps the interface's
 // own; bridge_vlan_aware is omitted when false, so false means "say
 // nothing" and clearing it on an existing bridge goes through delete.
+// ip-forward is autostart's kind: sent when given, false as ip-forward=0.
 func networkInterfaceOptionsFromParams(p *apischema.Params) proxmox.NetworkInterfaceOptions {
 	return proxmox.NetworkInterfaceOptions{
 		Address:  p.String("address"),
@@ -213,6 +269,9 @@ func networkInterfaceOptionsFromParams(p *apischema.Params) proxmox.NetworkInter
 
 		VLANID:        int(p.Int("vlan-id")),
 		VLANRawDevice: p.String("vlan-raw-device"),
+
+		VRF:       p.String("vrf"),
+		IPForward: optIntPtr(autostartValue(p.OptBool("ip-forward"))),
 	}
 }
 
@@ -267,6 +326,9 @@ func (h *NetworkHandler) CreateNetworkInterface(c fiber.Ctx, p *apischema.Params
 		Type:                    p.String("type"),
 		NetworkInterfaceOptions: networkInterfaceOptionsFromParams(p),
 	}
+	if err := h.refuseVRFOnOlderNode(c, clusterID, nodeName, req.NetworkInterfaceOptions); err != nil {
+		return err
+	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -304,6 +366,10 @@ func (h *NetworkHandler) UpdateNetworkInterface(c fiber.Ctx, p *apischema.Params
 		// runs. validateNetworkInterfaceDeleteKeys still runs inside
 		// UpdateNetworkInterface, which is what keeps it a choke point.
 		Delete: p.Strings("delete"),
+	}
+	// Before the read below: an older node is not asked anything.
+	if err := h.refuseVRFOnOlderNode(c, clusterID, nodeName, req.NetworkInterfaceOptions); err != nil {
+		return err
 	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
@@ -373,6 +439,12 @@ func (h *NetworkHandler) ApplyNetworkConfig(c fiber.Ctx, p *apischema.Params) er
 	if err != nil {
 		return err
 	}
+	regenerateFRR := optBoolPtr(p.OptBool("regenerate-frr"))
+	if regenerateFRR != nil {
+		if err := h.refuseParamsOnOlderNode(c, clusterID, nodeName, "regenerate-frr", proxmox.CapNodeNetworkRegenerateFRR); err != nil {
+			return err
+		}
+	}
 
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
@@ -382,7 +454,7 @@ func (h *NetworkHandler) ApplyNetworkConfig(c fiber.Ctx, p *apischema.Params) er
 	// The reload runs as a Proxmox task (srvreload, service "networking") whose
 	// UPID comes back; tracked, so the collector does not ingest it again as one
 	// Nexara never dispatched.
-	upid, err := pxClient.ApplyNetworkConfig(c.Context(), nodeName, optBoolPtr(p.OptBool("regenerate-frr")))
+	upid, err := pxClient.ApplyNetworkConfig(c.Context(), nodeName, regenerateFRR)
 	if err != nil {
 		return mapNamedOpError("apply network configuration", err)
 	}

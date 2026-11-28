@@ -1986,6 +1986,21 @@ type NetworkInterface struct {
 
 	VLANID        FlexInt `json:"vlan-id,omitempty"`
 	VLANRawDevice string  `json:"vlan-raw-device,omitempty"`
+
+	// VRF and IPForward come with pve-manager 9.2.34 (CapNodeNetworkVRF): the
+	// VRF master, and ip-forward read back as 1 or 0, absent while the
+	// interface follows its defaults (pve-common Network/Interfaces.pm).
+	VRF       string   `json:"vrf,omitempty"`
+	IPForward *FlexInt `json:"ip-forward,omitempty"`
+}
+
+// NetworkInterfaceConfig is one interface as GET /nodes/{node}/network/{iface}
+// answers it: the list's fields and, on an SDN fabric's interface,
+// vrf-readonly, a VRF it has removable and none settable (PVE/API2/Network.pm
+// network_config, pve-manager 9.2.34).
+type NetworkInterfaceConfig struct {
+	NetworkInterface
+	VRFReadonly FlexInt `json:"vrf-readonly,omitempty"`
 }
 
 // DiskAttachParams holds parameters for attaching a new disk to a VM.
@@ -3046,6 +3061,11 @@ type NetworkInterfaceOptions struct {
 
 	VLANID        int    `json:"vlan-id,omitempty"`
 	VLANRawDevice string `json:"vlan-raw-device,omitempty"`
+
+	// VRF and IPForward need pve-manager 9.2.34 on the node
+	// (CapNodeNetworkVRF). IPForward is sent only when set, 0 the explicit off.
+	VRF       string `json:"vrf,omitempty"`
+	IPForward *int   `json:"ip-forward,omitempty"`
 }
 
 // CreateNetworkInterfaceParams holds parameters for creating a network interface.

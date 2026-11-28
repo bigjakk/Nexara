@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -165,6 +166,35 @@ func TestUpdateNetworkInterface_SendsDeleteList(t *testing.T) {
 	}
 	if got := (*seen)[0].Get("delete"); got != "gateway,comments" {
 		t.Errorf("delete = %q, want %q", got, "gateway,comments")
+	}
+}
+
+// vrf and ip-forward (pve-manager 9.2.34) go as Proxmox takes them: ip-forward
+// whenever it is set, 0 being forwarding off, and delete clears either.
+func TestUpdateNetworkInterface_SendsVRFAndIPForward(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		params UpdateNetworkInterfaceParams
+		want   url.Values
+	}{
+		{"a VRF and forwarding on", UpdateNetworkInterfaceParams{Type: "bridge",
+			NetworkInterfaceOptions: NetworkInterfaceOptions{VRF: "vrf01", IPForward: intPtr(1)}},
+			url.Values{"type": {"bridge"}, "vrf": {"vrf01"}, "ip-forward": {"1"}}},
+		{"forwarding off", UpdateNetworkInterfaceParams{Type: "bridge",
+			NetworkInterfaceOptions: NetworkInterfaceOptions{IPForward: intPtr(0)}},
+			url.Values{"type": {"bridge"}, "ip-forward": {"0"}}},
+		{"both cleared", UpdateNetworkInterfaceParams{Type: "bridge", Delete: []string{"vrf", "ip-forward"}},
+			url.Values{"type": {"bridge"}, "delete": {"vrf,ip-forward"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv, seen := newFormCaptureServer(t)
+			err := newTestClient(t, srv.URL).UpdateNetworkInterface(context.Background(), "pve-01", "vmbr0", tt.params)
+			if err != nil || len(*seen) != 1 || !reflect.DeepEqual((*seen)[0], tt.want) {
+				t.Errorf("UpdateNetworkInterface = %v, sent %v; want %v", err, *seen, tt.want)
+			}
+		})
 	}
 }
 

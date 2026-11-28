@@ -65,6 +65,11 @@ const (
 	// CapNodeNetworkVRF — vrf and ip-forward on a node network interface
 	// (pve-manager 9.2.34, libpve-common-perl 9.2.13).
 	CapNodeNetworkVRF = "9.2.34"
+	// CapNodeNetworkRegenerateFRR — regenerate-frr on a node network apply
+	// (pve-manager 9.0.0~21, "api: network: default to not regenerating the frr
+	// configuration using new parameter from SDN stack"); a PVE 8 node's schema
+	// refuses it.
+	CapNodeNetworkRegenerateFRR = "9.0.0"
 	// CapNodeRollbackSyncTime — sync-time-on-resume on a VM rollback
 	// (qemu-server 9.2.19); the first pve-manager with it is 9.2.33, as for
 	// CapNodeMigrateSkipConfigCheck.

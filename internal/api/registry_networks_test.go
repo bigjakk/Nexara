@@ -8,12 +8,15 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -25,7 +28,7 @@ import (
 // registerNetworkInterfaceEndpoints declares. See vmRouteCount in
 // registry_vms_test.go for why the registry total is a sum of per-domain
 // constants rather than one number.
-const networkInterfaceRouteCount = 8
+const networkInterfaceRouteCount = 9
 
 const testIfaceName = "vmbr0"
 
@@ -40,6 +43,7 @@ var networkInterfaceLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/networks":                      "view:network",
 	"GET /api/v1/clusters/:cluster_id/networks/:node_name":           "view:network",
 	"GET /api/v1/clusters/:cluster_id/networks/:node_name/pending":   "view:network",
+	"GET /api/v1/clusters/:cluster_id/networks/:node_name/:iface":    "view:network",
 	"POST /api/v1/clusters/:cluster_id/networks/:node_name":          "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/networks/:node_name/:iface":    "manage:network",
 	"DELETE /api/v1/clusters/:cluster_id/networks/:node_name/:iface": "delete:network",
@@ -116,7 +120,7 @@ func TestNetworkInterfaceRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T
 	// The per-permission breakdown, so a failure says WHICH pair drifted
 	// rather than only that the total moved.
 	assertNetworkTally(t, networkInterfaceLegacyPermissions, networkInterfaceRouteCount, ScopeCluster, map[string]int{
-		"view:network":   3,
+		"view:network":   4,
 		"manage:network": 4,
 		"delete:network": 1,
 	})
@@ -496,6 +500,84 @@ func TestNodeNetworkListAndApplyForwardProxmoxsOptions(t *testing.T) {
 			}
 			if got := pve.only(t); !reflect.DeepEqual(got.query, tt.query) || !reflect.DeepEqual(got.form, tt.form) {
 				t.Errorf("Proxmox received query %v form %v, want %v and %v", got.query, got.form, tt.query, tt.form)
+			}
+		})
+	}
+}
+
+// vrf and ip-forward reach only a node at pve-manager 9.2.34, regenerate-frr
+// one at 9.0: a node known older is refused before Proxmox is asked anything,
+// the update's read included. The one-interface read answers vrf-readonly;
+// Proxmox's has no name, ip-forward is 1 or 0 (Network.pm:932-940, pve-common
+// Network/Interfaces.pm:275-278).
+func TestNodeNetworkParamsNeedTheNodeFloor(t *testing.T) {
+	t.Parallel()
+	const older, floor = "pve-manager/9.2.33/0123abcd", "pve-manager/9.2.34/0123abcd"
+	const read = `{"type":"bridge","method":"static","method6":"manual","families":["inet"],"priority":3,` +
+		`"active":1,"exists":1,"autostart":1,"address":"192.0.2.10","netmask":"24","cidr":"192.0.2.10/24",` +
+		`"bridge_ports":"eno1","bridge_stp":"off","bridge_fd":"0","vrf":"vrf01","ip-forward":1,"vrf-readonly":1}`
+	node := "/api/v1/clusters/" + testClusterID + "/networks/pve-01"
+	create := func(n *handlers.NetworkHandler) Handler { return n.CreateNetworkInterface }
+	update := func(n *handlers.NetworkHandler) Handler { return n.UpdateNetworkInterface }
+	get := func(n *handlers.NetworkHandler) Handler { return n.GetNetworkInterface }
+	apply := func(n *handlers.NetworkHandler) Handler { return n.ApplyNetworkConfig }
+	for _, tt := range []struct {
+		name, method, path, target, body, version string
+		pick                                      func(*handlers.NetworkHandler) Handler
+		wantStatus                                int
+		wantAsked                                 []string
+		wantInBody                                []string
+	}{
+		{"a VRF on an older node", fiber.MethodPost, networkScope + "/:node_name", node,
+			`{"iface":"vmbr9","type":"bridge","vrf":"vrf01"}`, older, create, fiber.StatusBadRequest, nil,
+			[]string{"vrf requires Proxmox VE 9.2.34 or newer on pve-01"}},
+		{"forwarding off on an older node", fiber.MethodPut, networkScope + "/:node_name/:iface", node + "/vmbr0",
+			`{"type":"bridge","ip-forward":false}`, older, update, fiber.StatusBadRequest, nil,
+			[]string{"ip-forward requires Proxmox VE 9.2.34 or newer on pve-01"}},
+		{"both at the floor", fiber.MethodPost, networkScope + "/:node_name", node,
+			`{"iface":"vmbr9","type":"bridge","vrf":"vrf01","ip-forward":true}`, floor, create, fiber.StatusCreated,
+			[]string{"POST /api2/json/nodes/pve-01/network iface=vmbr9&ip-forward=1&type=bridge&vrf=vrf01"},
+			[]string{`"status":"ok"`}},
+		{"regenerate-frr on a PVE 8 node", fiber.MethodPost, networkScope + "/:node_name/apply", node + "/apply",
+			`{"regenerate-frr":false}`, "pve-manager/8.4.1/0123abcd", apply, fiber.StatusBadRequest, nil,
+			[]string{"regenerate-frr requires Proxmox VE 9.0.0 or newer on pve-01"}},
+		{"the read", fiber.MethodGet, networkScope + "/:node_name/:iface", node + "/vmbr0", "", older, get,
+			fiber.StatusOK, []string{"GET /api2/json/nodes/pve-01/network/vmbr0 "},
+			[]string{`{"iface":"vmbr0","type":"bridge",`, `"vrf":"vrf01","ip-forward":1,"vrf-readonly":1}`}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var asked []string
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				_ = r.ParseForm()
+				mu.Lock()
+				asked = append(asked, r.Method+" "+r.URL.Path+" "+r.PostForm.Encode())
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					_, _ = w.Write([]byte(`{"data":` + read + `}`))
+				} else {
+					_, _ = w.Write([]byte(`{"data":null}`))
+				}
+				return true
+			}}
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("view:network", "manage:network"), tt.method, tt.path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return tt.pick(handlers.NewNetworkHandler(q, backupRunEncKey, nil))
+				})
+			dbtx.lookups = map[string]any{"GetNodeByClusterAndName": db.Node{
+				ClusterID: uuid.MustParse(testClusterID), Name: "pve-01", PveVersion: tt.version}}
+			status, body := sendAs(t, app, tt.method, tt.target, tt.body)
+			mu.Lock()
+			defer mu.Unlock()
+			if status != tt.wantStatus || !slices.Equal(asked, tt.wantAsked) {
+				t.Fatalf("answered %d %s after asking %q; want %d after %q", status, body, asked, tt.wantStatus, tt.wantAsked)
+			}
+			for _, piece := range tt.wantInBody {
+				if !strings.Contains(string(body), piece) {
+					t.Errorf("answered %s, want it to hold %s", body, piece)
+				}
 			}
 		})
 	}

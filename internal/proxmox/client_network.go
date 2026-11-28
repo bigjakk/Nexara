@@ -478,6 +478,7 @@ func networkIfaceOptionsToForm(form url.Values, o NetworkInterfaceOptions) {
 		"ovs_bonds":             o.OVSBonds,
 		"ovs_options":           o.OVSOptions,
 		"vlan-raw-device":       o.VLANRawDevice,
+		"vrf":                   o.VRF,
 	}
 	for k, v := range strs {
 		if v != "" {
@@ -506,6 +507,12 @@ func networkIfaceOptionsToForm(form url.Values, o NetworkInterfaceOptions) {
 	if o.Autostart != nil {
 		form.Set("autostart", strconv.Itoa(*o.Autostart))
 	}
+	// ip-forward likewise: 0 is forwarding off. Left out, a create follows the
+	// interface's defaults and an update keeps what it has; back to the
+	// defaults (Proxmox's Default) is delete.
+	if o.IPForward != nil {
+		form.Set("ip-forward", strconv.Itoa(*o.IPForward))
+	}
 }
 
 func (c *Client) CreateNetworkInterface(ctx context.Context, node string, params CreateNetworkInterfaceParams) error {
@@ -527,6 +534,27 @@ func (c *Client) CreateNetworkInterface(ctx context.Context, node string, params
 		return fmt.Errorf("create network interface %s on %s: %w", params.Iface, node, err)
 	}
 	return nil
+}
+
+// GetNetworkInterface reads one interface as Proxmox's editor loads it, with
+// vrf-readonly on an SDN fabric's interface. Proxmox answers the interface's
+// keys without its name, which is filled in.
+func (c *Client) GetNetworkInterface(ctx context.Context, node, iface string) (*NetworkInterfaceConfig, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	if err := validatePathSegment("interface name", iface); err != nil {
+		return nil, err
+	}
+	var out NetworkInterfaceConfig
+	path := "/nodes/" + url.PathEscape(node) + "/network/" + url.PathEscape(iface)
+	if err := c.do(ctx, path, &out); err != nil {
+		return nil, fmt.Errorf("get network interface %s on %s: %w", iface, node, err)
+	}
+	if out.Iface == "" {
+		out.Iface = iface
+	}
+	return &out, nil
 }
 
 func (c *Client) UpdateNetworkInterface(ctx context.Context, node string, iface string, params UpdateNetworkInterfaceParams) error {
@@ -691,6 +719,7 @@ var deletableNetworkInterfaceKeys = map[string]bool{
 	"slaves": true, "bond_mode": true, "bond_xmit_hash_policy": true, "bond-primary": true,
 	"ovs_bridge": true, "ovs_ports": true, "ovs_bonds": true, "ovs_options": true, "ovs_tag": true,
 	"vlan-id": true, "vlan-raw-device": true,
+	"vrf": true, "ip-forward": true,
 }
 
 // CreatableNetworkInterfaceTypes, EditableNetworkInterfaceTypes and
