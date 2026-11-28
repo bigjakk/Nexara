@@ -23,7 +23,8 @@ type PBSDatastore struct {
 	BackendType string `json:"backend-type,omitempty"`
 }
 
-// PBSDatastoreStatus represents usage from GET /api2/json/status/datastore-usage.
+// PBSDatastoreStatus is one datastore of GET /api2/json/status/datastore-usage,
+// pbs-api-types' DataStoreStatusListItem (src/api2/status/mod.rs datastore_status).
 type PBSDatastoreStatus struct {
 	Store string `json:"store"`
 	// Total, Used and Avail are absent for a datastore PBS cannot size (an
@@ -35,6 +36,20 @@ type PBSDatastoreStatus struct {
 	Avail       *int64 `json:"avail"`
 	Error       string `json:"error,omitempty"`
 	MountStatus string `json:"mount-status,omitempty"`
+	// History is a month of usage, used over total, a sample every
+	// HistoryDelta seconds from HistoryStart (Unix seconds), null where the RRD
+	// holds none. EstimatedFullDate is when PBS's regression over at least
+	// seven of them reaches full, in Unix seconds; 0, or a time already past,
+	// is never. PBS sends neither for a datastore it did not size.
+	History           []*float64 `json:"history,omitempty"`
+	HistoryStart      *int64     `json:"history-start,omitempty"`
+	HistoryDelta      *int64     `json:"history-delta,omitempty"`
+	EstimatedFullDate *int64     `json:"estimated-full-date,omitempty"`
+	// GCStatus is the last garbage collection's figures, the chunks still
+	// marked bad among them (still-bad).
+	GCStatus *PBSGarbageCollectionStatus `json:"gc-status,omitempty"`
+	// BackendType is filesystem or s3 (PBS 4.0).
+	BackendType string `json:"backend-type,omitempty"`
 }
 
 // Sized reports whether PBS gave all three sizes.

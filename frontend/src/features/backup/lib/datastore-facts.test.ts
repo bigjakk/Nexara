@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type {
   PBSDatastoreMetric,
+  PBSDatastoreStatus,
   PBSSnapshot,
   PBSVerifyJob,
 } from "../types/backup";
@@ -8,6 +9,7 @@ import type { PBSGCStatus } from "../types/pbs-datastore";
 import {
   capacityForecast,
   dedupFactor,
+  estimatedFull,
   lastGarbageCollection,
   runStateTone,
   snapshotFacts,
@@ -96,6 +98,54 @@ describe("lastGarbageCollection", () => {
     ["none before any run", { ...running, upid: null }, null],
   ])("deduplication factor: %s", (_, gc, expected) => {
     expect(dedupFactor(gc)).toBe(expected);
+  });
+});
+
+// PBS's Estimated Full (Utils.js render_estimate): 0 is its flat trend, a
+// time past a falling one, and no estimate fewer than seven samples.
+describe("estimatedFull", () => {
+  const NOW = 1_790_000_000;
+  const ds = (over: Partial<PBSDatastoreStatus>): PBSDatastoreStatus => ({
+    store: STORE,
+    total: 1_000,
+    used: 400,
+    avail: 600,
+    ...over,
+  });
+  const AHEAD = 3 * 86_400 + 2 * 3_600 + 60;
+  it.each([
+    {
+      when: "nothing free",
+      status: ds({ avail: 0, "estimated-full-date": NOW + AHEAD }),
+      text: "Full",
+      inSeconds: null,
+    },
+    {
+      when: "no estimate",
+      status: ds({}),
+      text: "Not enough data",
+      inSeconds: null,
+    },
+    {
+      when: "a flat trend",
+      status: ds({ "estimated-full-date": 0 }),
+      text: "Never",
+      inSeconds: null,
+    },
+    {
+      when: "a falling one",
+      status: ds({ "estimated-full-date": NOW - 60 }),
+      text: "Never",
+      inSeconds: null,
+    },
+    {
+      when: "a time ahead",
+      status: ds({ "estimated-full-date": NOW + AHEAD }),
+      text: "in 3d 2h 1m",
+      inSeconds: AHEAD,
+    },
+  ])("$when reads $text", ({ status, text, inSeconds }) => {
+    expect(estimatedFull(status, NOW)).toEqual({ text, inSeconds });
   });
 });
 

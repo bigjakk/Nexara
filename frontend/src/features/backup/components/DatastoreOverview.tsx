@@ -6,12 +6,7 @@ import { Stat, StatStrip, type StatTone } from "@/components/page/StatStrip";
 import { Segmented } from "@/components/ui/segmented";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { backupHistories } from "@/features/history/lib/backup-histories";
-import {
-  formatBytes,
-  formatDateTime,
-  formatExactDate,
-  formatPercent,
-} from "@/lib/format";
+import { formatBytes, formatDateTime, formatPercent } from "@/lib/format";
 import { usageLevel } from "@/lib/usage-level";
 import {
   useDatastoreConfig,
@@ -24,6 +19,7 @@ import { maintenanceLabel } from "../lib/datastore-options";
 import {
   FORECAST_HORIZON_DAYS,
   capacityForecast,
+  estimatedFull,
   lastGarbageCollection,
   snapshotFacts,
   verifyFacts,
@@ -174,6 +170,18 @@ function DatastorePanel({
         ? ds.error
         : "Size not reported";
   const level = usageLevel(usedPct);
+  // PBS's own estimate, from a month of its RRD; Nexara's projection from its
+  // week of samples stays in the Forecast chart.
+  const full = estimatedFull(ds, Date.now() / 1000);
+  const freeTone: StatTone =
+    ds.avail === 0
+      ? "bad"
+      : full.inSeconds !== null &&
+          full.inSeconds <= FORECAST_HORIZON_DAYS * 86_400
+        ? "warn"
+        : "default";
+  // Chunks a verify marked bad that garbage collection still keeps.
+  const stillBad = ds["gc-status"]?.["still-bad"] ?? 0;
   const snaps = snapshotFacts(snapshots ?? [], ds.store);
   const lastGC = gc === undefined ? null : lastGarbageCollection(gc);
   const verify = verifyFacts(verifyJobs ?? [], ds.store);
@@ -262,16 +270,8 @@ function DatastorePanel({
         <Stat
           label="Free"
           value={sized ? formatBytes(ds.avail ?? 0) : "—"}
-          sub={
-            !sized
-              ? undefined
-              : forecast.fullDate
-                ? `Full around ${formatExactDate(forecast.fullDate)}`
-                : forecast.points.length > 0
-                  ? `Not full within ${String(FORECAST_HORIZON_DAYS)} days`
-                  : undefined
-          }
-          tone={forecast.fullDate ? "warn" : "default"}
+          sub={sized ? `Estimated full: ${full.text}` : undefined}
+          tone={freeTone}
         />
         <Stat
           label="Snapshots"
@@ -297,6 +297,9 @@ function DatastorePanel({
           sub={gcSub(lastGC)}
           tone={gcTone}
         />
+        {stillBad > 0 && (
+          <Stat label="Bad chunks" value={String(stillBad)} tone="bad" />
+        )}
         <Stat
           label="Verification"
           value={

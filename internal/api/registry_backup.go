@@ -284,8 +284,10 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/datastores/status",
-		Description: "Read every datastore's usage and deduplication figures in one call. Requires " +
-			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone.",
+		Description: "Read every datastore's usage in one call, as PBS answers it: the sizes, a month of usage " +
+			"history, PBS's estimate of when it is full, and the last garbage collection's figures, the " +
+			"deduplication and the bad chunks among them. Requires view:backup on the server's cluster, or the " +
+			"instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(nil),

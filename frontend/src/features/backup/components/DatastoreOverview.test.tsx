@@ -93,3 +93,44 @@ it("reads the last garbage collection from the GC status", async () => {
   expect(await screen.findByText(/^Last run OK/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "GC log" })).toBeInTheDocument();
 });
+
+// Free says PBS's own estimate (0: its flat trend), and the chunks the last GC
+// left marked bad are counted, as PBS's datastore summary shows both.
+it("shows PBS's estimate under Free and the bad chunks the last GC left", async () => {
+  vi.mocked(apiClient.list).mockResolvedValue([]);
+  vi.mocked(apiClient.get).mockResolvedValue({});
+  const gc = {
+    upid: null,
+    "index-file-count": 2,
+    "index-data-bytes": 4096,
+    "disk-bytes": 1024,
+    "disk-chunks": 3,
+    "removed-bytes": 0,
+    "removed-chunks": 0,
+    "pending-bytes": 0,
+    "pending-chunks": 0,
+    "removed-bad": 0,
+    "still-bad": 2,
+  };
+  renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[
+        {
+          store: "datastore01",
+          total: 100,
+          used: 10,
+          avail: 90,
+          "estimated-full-date": 0,
+          "gc-status": gc,
+        },
+      ]}
+      canManage={false}
+    />,
+  );
+
+  expect(await screen.findByText("Estimated full: Never")).toBeInTheDocument();
+  expect(screen.getByText("Bad chunks").nextElementSibling).toHaveTextContent(
+    "2",
+  );
+});

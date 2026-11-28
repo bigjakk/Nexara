@@ -1,11 +1,13 @@
 import type {
   PBSDatastoreMetric,
+  PBSDatastoreStatus,
   PBSSnapshot,
   PBSVerifyJob,
 } from "../types/backup";
 import type { PBSGCStatus } from "../types/pbs-datastore";
 import { pbsUpidStart, type PBSTaskOutcome } from "./pbs-live-tasks";
 import { pbsGroupKey } from "./pbs-namespace";
+import { formatRunDuration } from "./verify-job";
 
 // What the overview says about one datastore, derived from what the page
 // already reads: its snapshots, its garbage collection status, its verify jobs
@@ -96,6 +98,33 @@ export function lastGarbageCollection(gc: PBSGCStatus): LastRun | null {
 export function dedupFactor(gc: PBSGCStatus): number | null {
   if (gc.upid === null) return null;
   return gc["disk-bytes"] > 0 ? gc["index-data-bytes"] / gc["disk-bytes"] : 1;
+}
+
+export interface FullEstimate {
+  /** PBS's words: Full, Not enough data, Never, or "in <duration>". */
+  text: string;
+  /** Seconds until then, for the last; null for the other three. */
+  inSeconds: number | null;
+}
+
+/**
+ * PBS's Estimated Full for a datastore it sized (Utils.js render_estimate):
+ * Full with nothing free, Not enough data without an estimate (PBS makes one
+ * from seven samples up), Never for a time not ahead (0 is PBS's flat trend),
+ * else how long until then, as PBS words a duration.
+ */
+export function estimatedFull(
+  ds: PBSDatastoreStatus,
+  nowSeconds: number,
+): FullEstimate {
+  if (ds.avail === 0) return { text: "Full", inSeconds: null };
+  const estimate = ds["estimated-full-date"];
+  if (estimate === undefined) {
+    return { text: "Not enough data", inSeconds: null };
+  }
+  const left = estimate - nowSeconds;
+  if (!(left > 0)) return { text: "Never", inSeconds: null };
+  return { text: `in ${formatRunDuration(left)}`, inSeconds: left };
 }
 
 export interface VerifyFacts {

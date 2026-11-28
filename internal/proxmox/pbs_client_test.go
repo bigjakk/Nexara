@@ -141,6 +141,30 @@ func TestPBSClient_GetDatastoreStatus(t *testing.T) {
 	}
 }
 
+// What Nexara answers keeps what PBS reckons from a month of the datastore's
+// RRD (status/mod.rs datastore_status): the usage history, null where it has no
+// sample, the estimated full date, and the last GC's figures, bad chunks among them.
+func TestPBSClient_GetDatastoreStatusKeepsPBSsEstimate(t *testing.T) {
+	t.Parallel()
+	const list = `[{"store":"datastore01","total":1000,"used":400,"avail":600,"mount-status":"nonremovable",` +
+		`"history":[0.38,null,0.4],"history-start":1764000000,"history-delta":1800,"estimated-full-date":1790000000,` +
+		`"gc-status":{"upid":null,"index-file-count":2,"index-data-bytes":4096,"disk-bytes":1024,"disk-chunks":3,` +
+		`"removed-bytes":0,"removed-chunks":0,"pending-bytes":0,"pending-chunks":0,"removed-bad":1,"still-bad":2},` +
+		`"backend-type":"filesystem"}]`
+	srv := pbsTestServer(t, map[string]interface{}{"/status/datastore-usage": json.RawMessage(list)})
+	defer srv.Close()
+
+	status, err := pbsTestClient(srv).GetDatastoreStatus(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var got, want any
+	answered, _ := json.Marshal(status)
+	if json.Unmarshal(answered, &got) != nil || json.Unmarshal([]byte(list), &want) != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("answered %s, want %s", answered, list)
+	}
+}
+
 // PBS lists one namespace a call, the one ns names (none: the root).
 func TestPBSClient_GetSnapshots(t *testing.T) {
 	data := []PBSSnapshot{

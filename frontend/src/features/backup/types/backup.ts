@@ -1,3 +1,5 @@
+import type { PBSGCStatus } from "./pbs-datastore";
+
 export interface PBSServer {
   id: string;
   name: string;
@@ -36,6 +38,22 @@ export interface PBSDatastoreStatus {
   error?: string;
   /** E.g. "notmounted" for a removable datastore. */
   "mount-status"?: string;
+  /**
+   * A month of usage, used over total, a sample every `history-delta` seconds
+   * from `history-start` (Unix seconds), null where PBS's RRD holds none.
+   */
+  history?: (number | null)[];
+  "history-start"?: number;
+  "history-delta"?: number;
+  /**
+   * When PBS's regression over at least seven of those samples reaches full,
+   * Unix seconds; 0 or a time already past is never. Absent: not enough data.
+   */
+  "estimated-full-date"?: number;
+  /** The last garbage collection's figures, the chunks still marked bad among them. */
+  "gc-status"?: PBSGCStatus;
+  /** filesystem or s3 (PBS 4.0). */
+  "backend-type"?: string;
 }
 
 export interface PBSSnapshot {
