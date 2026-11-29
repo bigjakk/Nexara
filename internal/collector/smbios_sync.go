@@ -57,7 +57,7 @@ func (s *Syncer) SyncAllGuestSmbios(ctx context.Context) {
 	}
 	defer s.smbiosSyncInFlight.Store(false)
 
-	clusters, err := s.queries.ListClustersWithVeeamPlatform(ctx)
+	clusters, err := s.queries.ListClustersWithVeeamCluster(ctx)
 	if err != nil {
 		s.logger.Warn("smbios sync: failed to list Veeam-linked clusters", "error", err)
 		return

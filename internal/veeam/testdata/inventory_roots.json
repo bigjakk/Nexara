@@ -1,0 +1,36 @@
+{
+  "data": [
+    {
+      "type": "Cluster",
+      "name": "cluster02",
+      "objectId": "5d2b7c41-8e9a-4f30-b6d2-0c1e3a5f7b92",
+      "hostName": "5d2b7c41-8e9a-4f30-b6d2-0c1e3a5f7b92",
+      "clusterId": "5d2b7c41-8e9a-4f30-b6d2-0c1e3a5f7b92",
+      "platform": "Proxmox",
+      "size": "195 GB"
+    },
+    {
+      "type": "Cluster",
+      "name": "cluster01",
+      "objectId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "hostName": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "clusterId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "platform": "Proxmox",
+      "size": "8.2 TB"
+    },
+    {
+      "type": "VCenterServer",
+      "name": "vcenter01.example.com",
+      "objectId": "vcenter01.example.com",
+      "hostName": "vcenter01.example.com",
+      "platform": "VMware",
+      "size": "1.1 TB"
+    }
+  ],
+  "pagination": {
+    "total": 3,
+    "count": 3,
+    "skip": 0,
+    "limit": 200
+  }
+}

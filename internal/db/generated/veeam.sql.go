@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,16 +15,18 @@ import (
 )
 
 const correlateVeeamBackupObjects = `-- name: CorrelateVeeamBackupObjects :execrows
+
 WITH candidate AS (
     SELECT
         o.id,
         o.name,
         lower(o.smbios_uuid) AS smbios_uuid,
-        p.cluster_id
+        vc.cluster_id
     FROM veeam_backup_objects o
-    LEFT JOIN veeam_platforms p
-           ON p.veeam_server_id = o.veeam_server_id
-          AND p.platform_id     = o.platform_id
+    -- The object's Veeam cluster is the only place it can belong: one Proxmox
+    -- cluster as Veeam's inventory knows it, or a placeholder carrying an old
+    -- platform mapping. Correlation never looks outside it.
+    LEFT JOIN veeam_clusters vc ON vc.id = o.veeam_cluster_ref
     WHERE o.veeam_server_id = $1
       -- Manual mappings are exempt — that is what makes an operator's
       -- decision stick — EXCEPT when the pin has become a lie. A stale pin
@@ -34,16 +37,16 @@ WITH candidate AS (
       -- nothing else would ever correct:
       AND (
           o.match_method <> 'manual'
-          -- The platform is no longer mapped to a cluster. Unmapping is how an
-          -- operator REVOKES cluster-scoped visibility of a server's data, and
-          -- a pin that kept its cluster_id would go on feeding the coverage
-          -- view and the VM detail card of a viewer whose grant was withdrawn.
-          OR p.cluster_id IS NULL
-          -- The pin names a different cluster than the object's platform does.
-          -- A Veeam platformId IS one Proxmox connection, so its objects
-          -- cannot belong anywhere else; this catches a platform remapped
-          -- underneath an existing pin.
-          OR o.cluster_id IS DISTINCT FROM p.cluster_id
+          -- The Veeam cluster is no longer mapped to a cluster. Unmapping is
+          -- how an operator REVOKES cluster-scoped visibility of a server's
+          -- data, and a pin that kept its cluster_id would go on feeding the
+          -- coverage view and the VM detail card of a viewer whose grant was
+          -- withdrawn.
+          OR vc.cluster_id IS NULL
+          -- The pin names a different cluster than the object's Veeam cluster
+          -- does. Its objects cannot belong anywhere else; this catches a Veeam
+          -- cluster remapped, or an object moved, underneath an existing pin.
+          OR o.cluster_id IS DISTINCT FROM vc.cluster_id
           -- The guest holding that VMID is not the guest that was pinned.
           -- Proxmox reuses a VMID once its guest is destroyed, and without
           -- this the replacement silently inherits the old machine's restore
@@ -121,6 +124,9 @@ WHERE o.id = r.id
     OR o.match_method IS DISTINCT FROM r.match_method)
 `
 
+// ---------------------------------------------------------------------------
+// Phase 3: platform mapping and guest correlation.
+// ---------------------------------------------------------------------------
 // CorrelateVeeamBackupObjects resolves every backup object on one server to a
 // (cluster_id, vmid) guest, in one statement.
 //
@@ -160,10 +166,10 @@ WHERE o.id = r.id
 //
 //	         An AMBIGUOUS name (two guests, which the lab already has)
 //	         resolves to nothing rather than to whichever row sorted first.
-//	none   — unresolved. Either the platform is not mapped to a cluster yet,
-//	         or the object is orphaned: its guest no longer exists in the form
-//	         that was backed up. That is a feature, not a gap — see the
-//	         orphaned-objects listing.
+//	none   — unresolved. Either the object's Veeam cluster is not mapped to a
+//	         cluster yet (or the object has none), or the object is orphaned:
+//	         its guest no longer exists in the form that was backed up. That is
+//	         a feature, not a gap — see the orphaned-objects listing.
 //
 // Rows an operator has mapped by hand (match_method 'manual') are excluded
 // entirely, and the final predicate skips rows whose resolution has not
@@ -182,6 +188,17 @@ SELECT count(*) FROM veeam_backups WHERE veeam_server_id = $1
 
 func (q *Queries) CountVeeamBackupsByServer(ctx context.Context, veeamServerID uuid.UUID) (int64, error) {
 	row := q.db.QueryRow(ctx, countVeeamBackupsByServer, veeamServerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countVeeamInventoryVMs = `-- name: CountVeeamInventoryVMs :one
+SELECT count(*) FROM veeam_inventory_vms WHERE veeam_cluster_ref = $1
+`
+
+func (q *Queries) CountVeeamInventoryVMs(ctx context.Context, veeamClusterRef uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countVeeamInventoryVMs, veeamClusterRef)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -337,6 +354,22 @@ func (q *Queries) DeleteStaleVeeamInfrastructure(ctx context.Context, arg Delete
 	return err
 }
 
+const deleteStaleVeeamInventoryVMs = `-- name: DeleteStaleVeeamInventoryVMs :exec
+DELETE FROM veeam_inventory_vms
+WHERE veeam_cluster_ref = $1::uuid
+  AND vmid <> ALL($2::int[])
+`
+
+type DeleteStaleVeeamInventoryVMsParams struct {
+	VeeamClusterRef uuid.UUID `json:"veeam_cluster_ref"`
+	Vmids           []int32   `json:"vmids"`
+}
+
+func (q *Queries) DeleteStaleVeeamInventoryVMs(ctx context.Context, arg DeleteStaleVeeamInventoryVMsParams) error {
+	_, err := q.db.Exec(ctx, deleteStaleVeeamInventoryVMs, arg.VeeamClusterRef, arg.Vmids)
+	return err
+}
+
 const deleteStaleVeeamJobs = `-- name: DeleteStaleVeeamJobs :exec
 DELETE FROM veeam_jobs
 WHERE veeam_server_id = $1
@@ -379,6 +412,36 @@ func (q *Queries) DeleteStaleVeeamRepositories(ctx context.Context, arg DeleteSt
 	return err
 }
 
+const deleteVeeamInventoryOfUnlistedClusters = `-- name: DeleteVeeamInventoryOfUnlistedClusters :execrows
+DELETE FROM veeam_inventory_vms iv
+USING veeam_clusters vc
+WHERE iv.veeam_cluster_ref = vc.id
+  AND vc.veeam_server_id = $1
+  AND NOT vc.is_placeholder
+  AND NOT (vc.id = ANY($2::uuid[]))
+  AND vc.last_seen_at < now() - make_interval(secs => $3::int)
+`
+
+type DeleteVeeamInventoryOfUnlistedClustersParams struct {
+	VeeamServerID uuid.UUID   `json:"veeam_server_id"`
+	Listed        []uuid.UUID `json:"listed"`
+	GraceSeconds  int32       `json:"grace_seconds"`
+}
+
+// Forgets the stored VMs of a real Veeam cluster that Veeam's inventory has
+// stopped listing (the cluster was removed from VBR, or came back under a new
+// clusterId), once a grace window has passed since it was last listed. Kept,
+// a guest migrated off it would carry its name in two inventories forever, and
+// every job that backs it up would read as reaching an unknown cluster. Only
+// run in a pass whose root listing succeeded; a placeholder has no inventory.
+func (q *Queries) DeleteVeeamInventoryOfUnlistedClusters(ctx context.Context, arg DeleteVeeamInventoryOfUnlistedClustersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteVeeamInventoryOfUnlistedClusters, arg.VeeamServerID, arg.Listed, arg.GraceSeconds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteVeeamServer = `-- name: DeleteVeeamServer :exec
 DELETE FROM veeam_servers WHERE id = $1
 `
@@ -418,27 +481,113 @@ func (q *Queries) DeleteVeeamSession(ctx context.Context, arg DeleteVeeamSession
 	return err
 }
 
-const deriveVeeamJobPlatforms = `-- name: DeriveVeeamJobPlatforms :exec
-UPDATE veeam_jobs j
-SET platform_id = s.platform_id
-FROM (
-    SELECT DISTINCT ON (job_veeam_id) job_veeam_id, platform_id
-    FROM veeam_sessions
-    WHERE veeam_server_id = $1
-      AND job_veeam_id IS NOT NULL
-      AND platform_id IS NOT NULL
-    ORDER BY job_veeam_id, creation_time DESC
-) s
-WHERE j.veeam_server_id = $1
-  AND j.veeam_id = s.job_veeam_id
-  AND j.platform_id IS NULL
+const deriveVeeamJobClusters = `-- name: DeriveVeeamJobClusters :exec
+WITH jobs AS (
+    SELECT j.veeam_id, j.last_run_guests, j.clusters_unresolved
+    FROM veeam_jobs j
+    WHERE j.veeam_server_id = $1
+),
+by_points AS (
+    SELECT DISTINCT b.job_veeam_id AS job, o.veeam_cluster_ref AS ref
+    FROM veeam_restore_points rp
+    JOIN veeam_backups b
+      ON b.veeam_server_id = rp.veeam_server_id AND b.veeam_id = rp.backup_id
+    JOIN jobs ON jobs.veeam_id = b.job_veeam_id
+    JOIN veeam_backup_objects o ON o.id = rp.backup_object_id
+    WHERE rp.veeam_server_id = $1
+      AND o.veeam_cluster_ref IS NOT NULL
+),
+guest_places AS (
+    SELECT j.veeam_id AS job,
+           COALESCE(
+               (SELECT array_agg(DISTINCT iv.veeam_cluster_ref)
+                  FROM veeam_inventory_vms iv
+                  JOIN veeam_clusters vc ON vc.id = iv.veeam_cluster_ref
+                 WHERE vc.veeam_server_id = $1
+                   AND lower(iv.name) = g.name),
+               (SELECT array_agg(DISTINCT o.veeam_cluster_ref)
+                  FROM veeam_backup_objects o
+                 WHERE o.veeam_server_id = $1
+                   AND o.veeam_cluster_ref IS NOT NULL
+                   AND lower(o.name) = g.name),
+               '{}'::uuid[]) AS refs
+    FROM jobs j
+    CROSS JOIN LATERAL unnest(COALESCE(j.last_run_guests, '{}'::text[])) AS g(name)
+),
+evidence AS (
+    SELECT jobs.veeam_id AS job, $2::uuid AS ref
+    FROM jobs
+    WHERE $2::uuid IS NOT NULL
+    UNION
+    SELECT job, ref FROM by_points
+    WHERE $2::uuid IS NULL
+    UNION
+    SELECT job, refs[1] FROM guest_places
+    WHERE $2::uuid IS NULL AND cardinality(refs) = 1
+),
+derived AS (
+    SELECT e.job, e.ref
+    FROM evidence e
+    JOIN veeam_clusters vc ON vc.id = e.ref
+    WHERE NOT vc.is_placeholder
+       OR NOT EXISTS (
+           SELECT 1 FROM evidence e2
+           JOIN veeam_clusters r ON r.id = e2.ref AND NOT r.is_placeholder
+           WHERE e2.job = e.job
+       )
+),
+unresolved AS (
+    SELECT jobs.veeam_id AS job,
+           ($2::uuid IS NULL
+            AND EXISTS (SELECT 1 FROM guest_places gp
+                         WHERE gp.job = jobs.veeam_id AND cardinality(gp.refs) <> 1)) AS flag,
+           jobs.clusters_unresolved AS was
+    FROM jobs
+),
+flagged AS (
+    UPDATE veeam_jobs j
+    SET clusters_unresolved = u.flag
+    FROM unresolved u
+    WHERE j.veeam_server_id = $1
+      AND j.veeam_id = u.job
+      AND u.flag IS DISTINCT FROM u.was
+    RETURNING j.veeam_id
+),
+removed AS (
+    DELETE FROM veeam_job_clusters jc
+    WHERE jc.veeam_server_id = $1
+      AND jc.job_veeam_id IN (SELECT job FROM derived)
+      AND NOT EXISTS (SELECT 1 FROM derived d
+                       WHERE d.job = jc.job_veeam_id AND d.ref = jc.veeam_cluster_ref)
+    RETURNING jc.job_veeam_id
+)
+INSERT INTO veeam_job_clusters (veeam_server_id, job_veeam_id, veeam_cluster_ref)
+SELECT $1, job, ref FROM derived
+ON CONFLICT DO NOTHING
 `
 
-// Job states carry no platformId; sessions are the only bridge. STICKY by
-// construction — the WHERE clause only touches rows that have none yet, so a
-// pruned session cannot un-attribute a job that was already resolved.
-func (q *Queries) DeriveVeeamJobPlatforms(ctx context.Context, veeamServerID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deriveVeeamJobPlatforms, veeamServerID)
+type DeriveVeeamJobClustersParams struct {
+	VeeamServerID uuid.UUID   `json:"veeam_server_id"`
+	SingleRoot    pgtype.UUID `json:"single_root"`
+}
+
+// Rebuilds each job's Veeam clusters. Job states carry no cluster, so this is
+// the only source, and one statement so no reader sees a job mid-replace.
+//
+// @single_root is set when this pass's listing had exactly one Proxmox root:
+// every job can only have run against it. Otherwise a job reached the clusters
+// its backups' restore points belong to, and those its last counted run's
+// guests are placed in by name (the stored inventories, then the backup
+// objects). A name that places in no cluster or in several marks the job
+// clusters_unresolved, which makes controlling it a global-only action. A job
+// whose derivation comes back empty keeps what it had: a job that has not run
+// yet, or whose runs have aged out, must not drop out of a scoped view.
+// A placeholder counts only for a job with no real cluster beside it. Its
+// objects are backups no evidence could place, typically of guests deleted
+// long ago, and kept beside a real cluster they would hand the job to the
+// placeholder's cluster for as long as those restore points are retained.
+func (q *Queries) DeriveVeeamJobClusters(ctx context.Context, arg DeriveVeeamJobClustersParams) error {
+	_, err := q.db.Exec(ctx, deriveVeeamJobClusters, arg.VeeamServerID, arg.SingleRoot)
 	return err
 }
 
@@ -450,11 +599,14 @@ WITH latest AS (
         s.result,
         s.nexara_stopped
     FROM veeam_sessions s
-    JOIN veeam_platforms p
-      ON p.veeam_server_id = s.veeam_server_id
-     AND p.platform_id = s.platform_id
-    WHERE p.cluster_id = $1::uuid
-      AND s.job_veeam_id IS NOT NULL
+    WHERE s.job_veeam_id IS NOT NULL
+      AND EXISTS (
+          SELECT 1 FROM veeam_job_clusters jc
+          JOIN veeam_clusters vc ON vc.id = jc.veeam_cluster_ref
+          WHERE jc.veeam_server_id = s.veeam_server_id
+            AND jc.job_veeam_id = s.job_veeam_id
+            AND vc.cluster_id = $1::uuid
+      )
     ORDER BY s.veeam_server_id, s.job_veeam_id, s.creation_time DESC
 ),
 failed AS (
@@ -477,10 +629,10 @@ type GetClusterVeeamJobFailureStatsRow struct {
 
 // veeam_job_failed: how many of a cluster's Veeam jobs last ran badly.
 //
-// Scoped through SESSIONS rather than veeam_jobs.platform_id. Both carry a
-// platform, but a session carries it natively while a job's is derived from
-// sessions in the first place — and a job with no session has no last run to
-// judge, so reading from sessions loses nothing and skips a hop.
+// A job belongs to every cluster its Veeam clusters (veeam_job_clusters) map
+// to: a failed run of a job that backs up this cluster's guests is this
+// cluster's failure, even when the job reaches another cluster too. A job with
+// no session has no last run to judge, so reading from sessions loses nothing.
 //
 // "Latest run per job", not "every failed run in the window": a job that
 // failed on Tuesday and succeeded since is not failing, and counting history
@@ -732,7 +884,7 @@ func (q *Queries) GetGuestVeeamRPO(ctx context.Context, arg GetGuestVeeamRPOPara
 }
 
 const getVeeamBackupObject = `-- name: GetVeeamBackupObject :one
-SELECT id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key FROM veeam_backup_objects WHERE veeam_server_id = $1 AND id = $2
+SELECT id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key, veeam_cluster_ref FROM veeam_backup_objects WHERE veeam_server_id = $1 AND id = $2
 `
 
 type GetVeeamBackupObjectParams struct {
@@ -764,6 +916,7 @@ func (q *Queries) GetVeeamBackupObject(ctx context.Context, arg GetVeeamBackupOb
 		&i.Vmid,
 		&i.MatchMethod,
 		&i.ManualGuestKey,
+		&i.VeeamClusterRef,
 	)
 	return i, err
 }
@@ -867,7 +1020,7 @@ func (q *Queries) GetVeeamGuestProtection(ctx context.Context, arg GetVeeamGuest
 
 const getVeeamJobByVeeamID = `-- name: GetVeeamJobByVeeamID :one
 
-SELECT id, veeam_server_id, veeam_id, name, job_type, workload, description, status, last_result, last_run, next_run, next_run_policy, repository_veeam_id, repository_name, objects_count, last_session_id, progress_percent, bottleneck, duration, processing_rate, processed_size, read_size, transferred_size, platform_id, last_seen_at, created_at, updated_at, guests_count, guests_session_id FROM veeam_jobs WHERE veeam_server_id = $1 AND veeam_id = $2
+SELECT id, veeam_server_id, veeam_id, name, job_type, workload, description, status, last_result, last_run, next_run, next_run_policy, repository_veeam_id, repository_name, objects_count, last_session_id, progress_percent, bottleneck, duration, processing_rate, processed_size, read_size, transferred_size, platform_id, last_seen_at, created_at, updated_at, guests_count, guests_session_id, last_run_guests, clusters_unresolved FROM veeam_jobs WHERE veeam_server_id = $1 AND veeam_id = $2
 `
 
 type GetVeeamJobByVeeamIDParams struct {
@@ -880,10 +1033,9 @@ type GetVeeamJobByVeeamIDParams struct {
 // ---------------------------------------------------------------------------
 // The job a control call names, looked up by Veeam's own id.
 //
-// Job control is authorized against this row's platform_id, which is DERIVED
-// from sessions and STICKY. A job that has never run has no platform, and an
-// unattributable job is global-only — the same fail-closed posture the read
-// endpoints take.
+// Job control is authorized against the Veeam clusters the job reached
+// (ListVeeamJobClusterRefs). A job Nexara cannot place is global-only — the
+// same fail-closed posture the read endpoints take.
 func (q *Queries) GetVeeamJobByVeeamID(ctx context.Context, arg GetVeeamJobByVeeamIDParams) (VeeamJob, error) {
 	row := q.db.QueryRow(ctx, getVeeamJobByVeeamID, arg.VeeamServerID, arg.VeeamID)
 	var i VeeamJob
@@ -917,6 +1069,8 @@ func (q *Queries) GetVeeamJobByVeeamID(ctx context.Context, arg GetVeeamJobByVee
 		&i.UpdatedAt,
 		&i.GuestsCount,
 		&i.GuestsSessionID,
+		&i.LastRunGuests,
+		&i.ClustersUnresolved,
 	)
 	return i, err
 }
@@ -1111,6 +1265,71 @@ func (q *Queries) GetVeeamSessionWatermark(ctx context.Context, veeamServerID uu
 	return creation_time, err
 }
 
+const identifyVeeamCluster = `-- name: IdentifyVeeamCluster :many
+SELECT c.id,
+       EXISTS (
+           SELECT 1 FROM unnest($1::text[]) AS va(node_name)
+           JOIN nodes n ON n.cluster_id = c.id
+                       AND n.address <> ''
+                       AND lower(n.address) = lower(va.node_name)
+       ) AS by_address
+FROM clusters c
+WHERE c.is_active
+  AND c.corosync_name <> ''
+  AND lower(c.corosync_name) = lower($2::text)
+  AND cardinality($1::text[]) > 0
+  AND NOT EXISTS (
+      SELECT 1 FROM unnest($1::text[]) AS vn(node_name)
+      WHERE NOT EXISTS (
+          SELECT 1 FROM nodes n
+          WHERE n.cluster_id = c.id
+            AND (
+                (n.address <> '' AND lower(n.address) = lower(vn.node_name))
+                -- An address's first "label" is an octet, never a node name.
+                OR (vn.node_name !~ '^[0-9.:\[\]]+$'
+                    AND lower(n.name) = lower(split_part(vn.node_name, '.', 1)))
+            )
+      )
+  )
+ORDER BY c.id
+`
+
+type IdentifyVeeamClusterParams struct {
+	NodeNames []string `json:"node_names"`
+	Name      string   `json:"name"`
+}
+
+type IdentifyVeeamClusterRow struct {
+	ID        uuid.UUID `json:"id"`
+	ByAddress bool      `json:"by_address"`
+}
+
+// The active Nexara clusters that may BE this Veeam cluster: the corosync name
+// matches, and every node Veeam lists is one of its nodes — by address, or by
+// an FQDN whose first label is the node's name. by_address says a node matched
+// by its address. Names alone are weak (Proxmox's defaults are "pve" and
+// pve1..3, so two unrelated clusters can share them), and the caller acts only
+// on a single answer that is confirmed by an address or by the guests.
+func (q *Queries) IdentifyVeeamCluster(ctx context.Context, arg IdentifyVeeamClusterParams) ([]IdentifyVeeamClusterRow, error) {
+	rows, err := q.db.Query(ctx, identifyVeeamCluster, arg.NodeNames, arg.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IdentifyVeeamClusterRow{}
+	for rows.Next() {
+		var i IdentifyVeeamClusterRow
+		if err := rows.Scan(&i.ID, &i.ByAddress); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertVeeamRepositoryMetric = `-- name: InsertVeeamRepositoryMetric :exec
 INSERT INTO veeam_repository_metrics (
     time, veeam_server_id, repository_veeam_id, capacity_bytes, free_bytes, used_bytes
@@ -1179,7 +1398,7 @@ func (q *Queries) ListActiveVeeamServers(ctx context.Context) ([]VeeamServer, er
 }
 
 const listVeeamBackupObjectsByServer = `-- name: ListVeeamBackupObjectsByServer :many
-SELECT id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key FROM veeam_backup_objects WHERE veeam_server_id = $1 ORDER BY name
+SELECT id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key, veeam_cluster_ref FROM veeam_backup_objects WHERE veeam_server_id = $1 ORDER BY name
 `
 
 func (q *Queries) ListVeeamBackupObjectsByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamBackupObject, error) {
@@ -1210,6 +1429,179 @@ func (q *Queries) ListVeeamBackupObjectsByServer(ctx context.Context, veeamServe
 			&i.Vmid,
 			&i.MatchMethod,
 			&i.ManualGuestKey,
+			&i.VeeamClusterRef,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVeeamClustersByServer = `-- name: ListVeeamClustersByServer :many
+SELECT id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at FROM veeam_clusters WHERE veeam_server_id = $1 ORDER BY is_placeholder, name, veeam_ref
+`
+
+func (q *Queries) ListVeeamClustersByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamCluster, error) {
+	rows, err := q.db.Query(ctx, listVeeamClustersByServer, veeamServerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []VeeamCluster{}
+	for rows.Next() {
+		var i VeeamCluster
+		if err := rows.Scan(
+			&i.ID,
+			&i.VeeamServerID,
+			&i.VeeamRef,
+			&i.IsPlaceholder,
+			&i.Name,
+			&i.ClusterID,
+			&i.SuggestedClusterID,
+			&i.SuggestionMatches,
+			&i.InventoryGuests,
+			&i.NodeNames,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVeeamClustersForCluster = `-- name: ListVeeamClustersForCluster :many
+
+SELECT
+    vc.veeam_server_id,
+    vc.id             AS veeam_cluster_ref,
+    vc.name,
+    v.name            AS server_name,
+    v.product_version AS server_version,
+    v.enabled         AS server_enabled,
+    v.last_sync_at    AS server_last_sync_at
+FROM veeam_clusters vc
+JOIN veeam_servers v ON v.id = vc.veeam_server_id
+WHERE vc.cluster_id = $1::uuid
+ORDER BY v.name, vc.name, vc.id
+`
+
+type ListVeeamClustersForClusterRow struct {
+	VeeamServerID    uuid.UUID          `json:"veeam_server_id"`
+	VeeamClusterRef  uuid.UUID          `json:"veeam_cluster_ref"`
+	Name             string             `json:"name"`
+	ServerName       string             `json:"server_name"`
+	ServerVersion    string             `json:"server_version"`
+	ServerEnabled    bool               `json:"server_enabled"`
+	ServerLastSyncAt pgtype.Timestamptz `json:"server_last_sync_at"`
+}
+
+// ---------------------------------------------------------------------------
+// Reports.
+// ---------------------------------------------------------------------------
+// ListVeeamClustersForCluster answers "which Veeam servers protect this
+// cluster": every Veeam cluster mapped to it, with the server it belongs to.
+// The backup compliance report reads repositories and orphaned objects per
+// server from this list, and names the servers in its masthead; Coverage
+// counts Veeam as asked only through a server that is enabled and whose
+// inventory pass has worked lately.
+func (q *Queries) ListVeeamClustersForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListVeeamClustersForClusterRow, error) {
+	rows, err := q.db.Query(ctx, listVeeamClustersForCluster, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVeeamClustersForClusterRow{}
+	for rows.Next() {
+		var i ListVeeamClustersForClusterRow
+		if err := rows.Scan(
+			&i.VeeamServerID,
+			&i.VeeamClusterRef,
+			&i.Name,
+			&i.ServerName,
+			&i.ServerVersion,
+			&i.ServerEnabled,
+			&i.ServerLastSyncAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVeeamClustersWithCluster = `-- name: ListVeeamClustersWithCluster :many
+SELECT
+    vc.id,
+    vc.veeam_ref,
+    vc.is_placeholder,
+    vc.name,
+    vc.cluster_id,
+    vc.suggested_cluster_id,
+    vc.suggestion_matches,
+    vc.inventory_guests,
+    vc.last_seen_at,
+    c.name  AS cluster_name,
+    sc.name AS suggested_cluster_name,
+    (SELECT count(*) FROM veeam_backup_objects o WHERE o.veeam_cluster_ref = vc.id) AS object_count
+FROM veeam_clusters vc
+LEFT JOIN clusters c  ON c.id = vc.cluster_id
+LEFT JOIN clusters sc ON sc.id = vc.suggested_cluster_id
+WHERE vc.veeam_server_id = $1
+ORDER BY vc.is_placeholder, vc.name, vc.veeam_ref
+`
+
+type ListVeeamClustersWithClusterRow struct {
+	ID                   uuid.UUID   `json:"id"`
+	VeeamRef             string      `json:"veeam_ref"`
+	IsPlaceholder        bool        `json:"is_placeholder"`
+	Name                 string      `json:"name"`
+	ClusterID            pgtype.UUID `json:"cluster_id"`
+	SuggestedClusterID   pgtype.UUID `json:"suggested_cluster_id"`
+	SuggestionMatches    int32       `json:"suggestion_matches"`
+	InventoryGuests      int32       `json:"inventory_guests"`
+	LastSeenAt           time.Time   `json:"last_seen_at"`
+	ClusterName          pgtype.Text `json:"cluster_name"`
+	SuggestedClusterName pgtype.Text `json:"suggested_cluster_name"`
+	ObjectCount          int64       `json:"object_count"`
+}
+
+// Feeds the mapping UI: every Veeam cluster of the server with the Nexara
+// cluster it is attributed to and the suggested one. object_count, the guests
+// whose backups it holds, is what makes an unmapped row legible.
+func (q *Queries) ListVeeamClustersWithCluster(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamClustersWithClusterRow, error) {
+	rows, err := q.db.Query(ctx, listVeeamClustersWithCluster, veeamServerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVeeamClustersWithClusterRow{}
+	for rows.Next() {
+		var i ListVeeamClustersWithClusterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VeeamRef,
+			&i.IsPlaceholder,
+			&i.Name,
+			&i.ClusterID,
+			&i.SuggestedClusterID,
+			&i.SuggestionMatches,
+			&i.InventoryGuests,
+			&i.LastSeenAt,
+			&i.ClusterName,
+			&i.SuggestedClusterName,
+			&i.ObjectCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1448,10 +1840,81 @@ func (q *Queries) ListVeeamInfrastructureGuestsForCluster(ctx context.Context, c
 	return items, nil
 }
 
+const listVeeamInventorySmbios = `-- name: ListVeeamInventorySmbios :many
+SELECT iv.smbios_uuid, iv.veeam_cluster_ref
+FROM veeam_inventory_vms iv
+JOIN veeam_clusters vc ON vc.id = iv.veeam_cluster_ref
+WHERE vc.veeam_server_id = $1
+  AND iv.smbios_uuid <> ''
+`
+
+type ListVeeamInventorySmbiosRow struct {
+	SmbiosUuid      string    `json:"smbios_uuid"`
+	VeeamClusterRef uuid.UUID `json:"veeam_cluster_ref"`
+}
+
+// Every smbios uuid this server's stored inventories hold, with the Veeam
+// cluster holding it. Placement uses a uuid only when exactly one does.
+func (q *Queries) ListVeeamInventorySmbios(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamInventorySmbiosRow, error) {
+	rows, err := q.db.Query(ctx, listVeeamInventorySmbios, veeamServerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVeeamInventorySmbiosRow{}
+	for rows.Next() {
+		var i ListVeeamInventorySmbiosRow
+		if err := rows.Scan(&i.SmbiosUuid, &i.VeeamClusterRef); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVeeamJobClusterRefs = `-- name: ListVeeamJobClusterRefs :many
+SELECT veeam_cluster_ref FROM veeam_job_clusters
+WHERE veeam_server_id = $1 AND job_veeam_id = $2
+ORDER BY veeam_cluster_ref
+`
+
+type ListVeeamJobClusterRefsParams struct {
+	VeeamServerID uuid.UUID `json:"veeam_server_id"`
+	JobVeeamID    uuid.UUID `json:"job_veeam_id"`
+}
+
+// The Veeam clusters one job reached. Its runs inherit them.
+func (q *Queries) ListVeeamJobClusterRefs(ctx context.Context, arg ListVeeamJobClusterRefsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listVeeamJobClusterRefs, arg.VeeamServerID, arg.JobVeeamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var veeam_cluster_ref uuid.UUID
+		if err := rows.Scan(&veeam_cluster_ref); err != nil {
+			return nil, err
+		}
+		items = append(items, veeam_cluster_ref)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVeeamJobsByServer = `-- name: ListVeeamJobsByServer :many
-SELECT j.id, j.veeam_server_id, j.veeam_id, j.name, j.job_type, j.workload, j.description, j.status, j.last_result, j.last_run, j.next_run, j.next_run_policy, j.repository_veeam_id, j.repository_name, j.objects_count, j.last_session_id, j.progress_percent, j.bottleneck, j.duration, j.processing_rate, j.processed_size, j.read_size, j.transferred_size, j.platform_id, j.last_seen_at, j.created_at, j.updated_at, j.guests_count, j.guests_session_id,
+SELECT j.id, j.veeam_server_id, j.veeam_id, j.name, j.job_type, j.workload, j.description, j.status, j.last_result, j.last_run, j.next_run, j.next_run_policy, j.repository_veeam_id, j.repository_name, j.objects_count, j.last_session_id, j.progress_percent, j.bottleneck, j.duration, j.processing_rate, j.processed_size, j.read_size, j.transferred_size, j.platform_id, j.last_seen_at, j.created_at, j.updated_at, j.guests_count, j.guests_session_id, j.last_run_guests, j.clusters_unresolved,
        COALESCE(s.veeam_id::text, '')::text AS running_session_id,
-       COALESCE(s.state, '')::text          AS running_session_state
+       COALESCE(s.state, '')::text          AS running_session_state,
+       ARRAY(SELECT jc.veeam_cluster_ref FROM veeam_job_clusters jc
+              WHERE jc.veeam_server_id = j.veeam_server_id
+                AND jc.job_veeam_id = j.veeam_id
+              ORDER BY jc.veeam_cluster_ref)::uuid[] AS veeam_cluster_refs
 FROM veeam_jobs j
 LEFT JOIN LATERAL (
     SELECT veeam_id, state
@@ -1497,8 +1960,11 @@ type ListVeeamJobsByServerRow struct {
 	UpdatedAt           time.Time          `json:"updated_at"`
 	GuestsCount         pgtype.Int4        `json:"guests_count"`
 	GuestsSessionID     pgtype.UUID        `json:"guests_session_id"`
+	LastRunGuests       []string           `json:"last_run_guests"`
+	ClustersUnresolved  bool               `json:"clusters_unresolved"`
 	RunningSessionID    string             `json:"running_session_id"`
 	RunningSessionState string             `json:"running_session_state"`
+	VeeamClusterRefs    []uuid.UUID        `json:"veeam_cluster_refs"`
 }
 
 // Carries the job's LIVE run alongside its stored state.
@@ -1520,6 +1986,9 @@ type ListVeeamJobsByServerRow struct {
 // operator most wants to kill. A session wedged in one of them after the poll
 // stopped shows a Stop that answers 409 "not currently running", which is a
 // better answer than no button.
+//
+// veeam_cluster_refs are the Veeam clusters the job reached, which is what the
+// caller scopes it by.
 func (q *Queries) ListVeeamJobsByServer(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamJobsByServerRow, error) {
 	rows, err := q.db.Query(ctx, listVeeamJobsByServer, veeamServerID)
 	if err != nil {
@@ -1559,8 +2028,11 @@ func (q *Queries) ListVeeamJobsByServer(ctx context.Context, veeamServerID uuid.
 			&i.UpdatedAt,
 			&i.GuestsCount,
 			&i.GuestsSessionID,
+			&i.LastRunGuests,
+			&i.ClustersUnresolved,
 			&i.RunningSessionID,
 			&i.RunningSessionState,
+			&i.VeeamClusterRefs,
 		); err != nil {
 			return nil, err
 		}
@@ -1574,20 +2046,22 @@ func (q *Queries) ListVeeamJobsByServer(ctx context.Context, veeamServerID uuid.
 
 const listVeeamOrphanedObjects = `-- name: ListVeeamOrphanedObjects :many
 WITH orphan AS (
-    SELECT o.id, o.veeam_object_id, o.smbios_uuid, o.platform_id, o.name,
+    SELECT o.id, o.veeam_object_id, o.smbios_uuid, o.veeam_cluster_ref, o.name,
            o.object_type, o.restore_points_count, o.size_bytes,
-           o.last_run_failed, o.last_seen_at, p.cluster_id,
-           p.display_name AS platform_name
+           o.last_run_failed, o.last_seen_at, vc.cluster_id,
+           vc.name AS veeam_cluster_name
     FROM veeam_backup_objects o
-    JOIN veeam_platforms p
-      ON p.veeam_server_id = o.veeam_server_id
-     AND p.platform_id     = o.platform_id
-     -- Objects on an UNMAPPED platform are excluded: nothing is known about
-     -- where they should live, so calling them orphaned would blame the
-     -- operator's missing mapping on the data.
-     AND p.cluster_id IS NOT NULL
+    JOIN veeam_clusters vc
+      ON vc.id = o.veeam_cluster_ref
+     AND vc.cluster_id IS NOT NULL
     WHERE o.veeam_server_id = $1
       AND o.match_method = 'none'
+      AND NOT EXISTS (
+          SELECT 1 FROM veeam_inventory_vms iv
+          WHERE iv.veeam_cluster_ref = o.veeam_cluster_ref
+            AND o.smbios_uuid <> ''
+            AND iv.smbios_uuid = lower(o.smbios_uuid)
+      )
 ),
 newest AS (
     SELECT DISTINCT ON (rp.backup_object_id)
@@ -1607,7 +2081,7 @@ SELECT
     o.id,
     o.veeam_object_id,
     o.smbios_uuid,
-    o.platform_id,
+    o.veeam_cluster_ref,
     o.name,
     o.object_type,
     o.restore_points_count,
@@ -1615,7 +2089,7 @@ SELECT
     o.last_run_failed,
     o.last_seen_at,
     o.cluster_id,
-    o.platform_name,
+    o.veeam_cluster_name,
     c.name AS cluster_name,
     n.creation_time                              AS latest_restore_point,
     COALESCE(sz.restore_point_bytes, 0)::bigint  AS restore_point_bytes
@@ -1630,7 +2104,7 @@ type ListVeeamOrphanedObjectsRow struct {
 	ID                 uuid.UUID          `json:"id"`
 	VeeamObjectID      uuid.UUID          `json:"veeam_object_id"`
 	SmbiosUuid         string             `json:"smbios_uuid"`
-	PlatformID         pgtype.UUID        `json:"platform_id"`
+	VeeamClusterRef    pgtype.UUID        `json:"veeam_cluster_ref"`
 	Name               string             `json:"name"`
 	ObjectType         string             `json:"object_type"`
 	RestorePointsCount int32              `json:"restore_points_count"`
@@ -1638,14 +2112,14 @@ type ListVeeamOrphanedObjectsRow struct {
 	LastRunFailed      bool               `json:"last_run_failed"`
 	LastSeenAt         time.Time          `json:"last_seen_at"`
 	ClusterID          pgtype.UUID        `json:"cluster_id"`
-	PlatformName       string             `json:"platform_name"`
+	VeeamClusterName   string             `json:"veeam_cluster_name"`
 	ClusterName        pgtype.Text        `json:"cluster_name"`
 	LatestRestorePoint pgtype.Timestamptz `json:"latest_restore_point"`
 	RestorePointBytes  int64              `json:"restore_point_bytes"`
 }
 
-// ListVeeamOrphanedObjects returns backup objects whose platform IS mapped to
-// a cluster but which resolve to no guest on it.
+// ListVeeamOrphanedObjects returns backup objects whose Veeam cluster IS
+// mapped to a cluster but which resolve to no guest on it.
 //
 // Not an edge case, a feature. These are restore points consuming repository
 // space for machines that no longer exist in the form that was backed up — a
@@ -1654,9 +2128,11 @@ type ListVeeamOrphanedObjectsRow struct {
 // view built on name matching would instead report the rebuilt host as
 // protected by its predecessor's backup.
 //
-// Objects whose platform is UNMAPPED are deliberately excluded: nothing is
-// known about where they should live, so calling them orphaned would blame the
-// operator's missing mapping on the data.
+// Objects whose Veeam cluster is UNMAPPED are deliberately excluded: nothing
+// is known about where they should live, so calling them orphaned would blame
+// the operator's missing mapping on the data. So are objects whose smbios uuid
+// that cluster's inventory still lists: the guest exists, and Nexara has only
+// not scanned it yet (the SMBIOS pass runs on its own cadence after a mapping).
 //
 // The CTEs exist for two reasons. sqlc types a bare scalar subquery as
 // interface{}, and types an AGGREGATE — including through a LATERAL — as NOT
@@ -1683,7 +2159,7 @@ func (q *Queries) ListVeeamOrphanedObjects(ctx context.Context, veeamServerID uu
 			&i.ID,
 			&i.VeeamObjectID,
 			&i.SmbiosUuid,
-			&i.PlatformID,
+			&i.VeeamClusterRef,
 			&i.Name,
 			&i.ObjectType,
 			&i.RestorePointsCount,
@@ -1691,167 +2167,10 @@ func (q *Queries) ListVeeamOrphanedObjects(ctx context.Context, veeamServerID uu
 			&i.LastRunFailed,
 			&i.LastSeenAt,
 			&i.ClusterID,
-			&i.PlatformName,
+			&i.VeeamClusterName,
 			&i.ClusterName,
 			&i.LatestRestorePoint,
 			&i.RestorePointBytes,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listVeeamPlatformsByServer = `-- name: ListVeeamPlatformsByServer :many
-SELECT veeam_server_id, platform_id, display_name, cluster_id, last_seen_at, created_at FROM veeam_platforms WHERE veeam_server_id = $1 ORDER BY display_name, platform_id
-`
-
-func (q *Queries) ListVeeamPlatformsByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamPlatform, error) {
-	rows, err := q.db.Query(ctx, listVeeamPlatformsByServer, veeamServerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []VeeamPlatform{}
-	for rows.Next() {
-		var i VeeamPlatform
-		if err := rows.Scan(
-			&i.VeeamServerID,
-			&i.PlatformID,
-			&i.DisplayName,
-			&i.ClusterID,
-			&i.LastSeenAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listVeeamPlatformsForCluster = `-- name: ListVeeamPlatformsForCluster :many
-
-SELECT
-    p.veeam_server_id,
-    p.platform_id,
-    p.display_name,
-    v.name            AS server_name,
-    v.product_version AS server_version,
-    v.enabled         AS server_enabled,
-    v.last_sync_at    AS server_last_sync_at
-FROM veeam_platforms p
-JOIN veeam_servers v ON v.id = p.veeam_server_id
-WHERE p.cluster_id = $1::uuid
-ORDER BY v.name, p.display_name, p.platform_id
-`
-
-type ListVeeamPlatformsForClusterRow struct {
-	VeeamServerID    uuid.UUID          `json:"veeam_server_id"`
-	PlatformID       uuid.UUID          `json:"platform_id"`
-	DisplayName      string             `json:"display_name"`
-	ServerName       string             `json:"server_name"`
-	ServerVersion    string             `json:"server_version"`
-	ServerEnabled    bool               `json:"server_enabled"`
-	ServerLastSyncAt pgtype.Timestamptz `json:"server_last_sync_at"`
-}
-
-// ---------------------------------------------------------------------------
-// Reports.
-// ---------------------------------------------------------------------------
-// ListVeeamPlatformsForCluster answers "which Veeam servers protect this
-// cluster": every platform an operator has mapped to it, with the server it
-// belongs to. The backup compliance report reads repositories and orphaned
-// objects per server from this list, and names the servers in its masthead;
-// Coverage counts Veeam as asked only through a server that is enabled and
-// whose inventory pass has worked lately.
-func (q *Queries) ListVeeamPlatformsForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListVeeamPlatformsForClusterRow, error) {
-	rows, err := q.db.Query(ctx, listVeeamPlatformsForCluster, clusterID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListVeeamPlatformsForClusterRow{}
-	for rows.Next() {
-		var i ListVeeamPlatformsForClusterRow
-		if err := rows.Scan(
-			&i.VeeamServerID,
-			&i.PlatformID,
-			&i.DisplayName,
-			&i.ServerName,
-			&i.ServerVersion,
-			&i.ServerEnabled,
-			&i.ServerLastSyncAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listVeeamPlatformsWithCluster = `-- name: ListVeeamPlatformsWithCluster :many
-
-SELECT
-    p.veeam_server_id,
-    p.platform_id,
-    p.display_name,
-    p.cluster_id,
-    p.last_seen_at,
-    c.name AS cluster_name,
-    (SELECT count(*) FROM veeam_backup_objects o
-      WHERE o.veeam_server_id = p.veeam_server_id
-        AND o.platform_id = p.platform_id) AS object_count
-FROM veeam_platforms p
-LEFT JOIN clusters c ON c.id = p.cluster_id
-WHERE p.veeam_server_id = $1
-ORDER BY p.display_name, p.platform_id
-`
-
-type ListVeeamPlatformsWithClusterRow struct {
-	VeeamServerID uuid.UUID   `json:"veeam_server_id"`
-	PlatformID    uuid.UUID   `json:"platform_id"`
-	DisplayName   string      `json:"display_name"`
-	ClusterID     pgtype.UUID `json:"cluster_id"`
-	LastSeenAt    time.Time   `json:"last_seen_at"`
-	ClusterName   pgtype.Text `json:"cluster_name"`
-	ObjectCount   int64       `json:"object_count"`
-}
-
-// ---------------------------------------------------------------------------
-// Phase 3: platform mapping and guest correlation.
-// ---------------------------------------------------------------------------
-// ListVeeamPlatformsWithCluster feeds the mapping UI: every Proxmox connection
-// the server has been seen protecting, with the Nexara cluster (if any) an
-// operator has attached it to. object_count is what makes an unmapped platform
-// legible — "18 guests you cannot see yet" rather than a bare UUID.
-func (q *Queries) ListVeeamPlatformsWithCluster(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamPlatformsWithClusterRow, error) {
-	rows, err := q.db.Query(ctx, listVeeamPlatformsWithCluster, veeamServerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListVeeamPlatformsWithClusterRow{}
-	for rows.Next() {
-		var i ListVeeamPlatformsWithClusterRow
-		if err := rows.Scan(
-			&i.VeeamServerID,
-			&i.PlatformID,
-			&i.DisplayName,
-			&i.ClusterID,
-			&i.LastSeenAt,
-			&i.ClusterName,
-			&i.ObjectCount,
 		); err != nil {
 			return nil, err
 		}
@@ -2072,22 +2391,69 @@ func (q *Queries) ListVeeamServers(ctx context.Context) ([]VeeamServer, error) {
 }
 
 const listVeeamSessionsByServer = `-- name: ListVeeamSessionsByServer :many
-SELECT id, veeam_server_id, veeam_id, job_veeam_id, name, session_type, platform_name, platform_id, state, result, result_message, is_canceled, algorithm, bottleneck, duration, processing_rate, processed_size, read_size, transferred_size, progress_percent, creation_time, end_time, initiated_by, nexara_initiated, last_seen_at, created_at, nexara_stopped FROM veeam_sessions
-WHERE veeam_server_id = $1
+SELECT s.id, s.veeam_server_id, s.veeam_id, s.job_veeam_id, s.name, s.session_type, s.platform_name, s.platform_id, s.state, s.result, s.result_message, s.is_canceled, s.algorithm, s.bottleneck, s.duration, s.processing_rate, s.processed_size, s.read_size, s.transferred_size, s.progress_percent, s.creation_time, s.end_time, s.initiated_by, s.nexara_initiated, s.last_seen_at, s.created_at, s.nexara_stopped,
+       ARRAY(SELECT jc.veeam_cluster_ref FROM veeam_job_clusters jc
+              WHERE jc.veeam_server_id = s.veeam_server_id
+                AND jc.job_veeam_id = s.job_veeam_id
+              ORDER BY jc.veeam_cluster_ref)::uuid[] AS veeam_cluster_refs,
+       -- A job Veeam no longer has keeps its clusters but not its flag, so
+       -- its runs read as unresolved: their messages stay with global holders.
+       COALESCE((SELECT j.clusters_unresolved FROM veeam_jobs j
+                  WHERE j.veeam_server_id = s.veeam_server_id
+                    AND j.veeam_id = s.job_veeam_id), true)::boolean AS job_clusters_unresolved
+FROM veeam_sessions s
+WHERE s.veeam_server_id = $1
   AND (
     $2::uuid[] IS NULL
-    OR (platform_id IS NOT NULL AND platform_id = ANY($2::uuid[]))
+    OR EXISTS (
+        SELECT 1 FROM veeam_job_clusters jc
+        WHERE jc.veeam_server_id = s.veeam_server_id
+          AND jc.job_veeam_id = s.job_veeam_id
+          AND jc.veeam_cluster_ref = ANY($2::uuid[])
+    )
   )
-  AND ($3::uuid IS NULL OR job_veeam_id = $3::uuid)
-ORDER BY creation_time DESC
+  AND ($3::uuid IS NULL OR s.job_veeam_id = $3::uuid)
+ORDER BY s.creation_time DESC
 LIMIT $4
 `
 
 type ListVeeamSessionsByServerParams struct {
-	VeeamServerID uuid.UUID   `json:"veeam_server_id"`
-	PlatformIds   []uuid.UUID `json:"platform_ids"`
-	JobVeeamID    pgtype.UUID `json:"job_veeam_id"`
-	RowLimit      int32       `json:"row_limit"`
+	VeeamServerID    uuid.UUID   `json:"veeam_server_id"`
+	VeeamClusterRefs []uuid.UUID `json:"veeam_cluster_refs"`
+	JobVeeamID       pgtype.UUID `json:"job_veeam_id"`
+	RowLimit         int32       `json:"row_limit"`
+}
+
+type ListVeeamSessionsByServerRow struct {
+	ID                    uuid.UUID          `json:"id"`
+	VeeamServerID         uuid.UUID          `json:"veeam_server_id"`
+	VeeamID               uuid.UUID          `json:"veeam_id"`
+	JobVeeamID            pgtype.UUID        `json:"job_veeam_id"`
+	Name                  string             `json:"name"`
+	SessionType           string             `json:"session_type"`
+	PlatformName          string             `json:"platform_name"`
+	PlatformID            pgtype.UUID        `json:"platform_id"`
+	State                 string             `json:"state"`
+	Result                string             `json:"result"`
+	ResultMessage         string             `json:"result_message"`
+	IsCanceled            bool               `json:"is_canceled"`
+	Algorithm             string             `json:"algorithm"`
+	Bottleneck            string             `json:"bottleneck"`
+	Duration              string             `json:"duration"`
+	ProcessingRate        string             `json:"processing_rate"`
+	ProcessedSize         int64              `json:"processed_size"`
+	ReadSize              int64              `json:"read_size"`
+	TransferredSize       int64              `json:"transferred_size"`
+	ProgressPercent       int32              `json:"progress_percent"`
+	CreationTime          time.Time          `json:"creation_time"`
+	EndTime               pgtype.Timestamptz `json:"end_time"`
+	InitiatedBy           string             `json:"initiated_by"`
+	NexaraInitiated       bool               `json:"nexara_initiated"`
+	LastSeenAt            time.Time          `json:"last_seen_at"`
+	CreatedAt             time.Time          `json:"created_at"`
+	NexaraStopped         bool               `json:"nexara_stopped"`
+	VeeamClusterRefs      []uuid.UUID        `json:"veeam_cluster_refs"`
+	JobClustersUnresolved bool               `json:"job_clusters_unresolved"`
 }
 
 // Scoped in SQL, not in Go, because of the LIMIT: filtering after the limit
@@ -2095,20 +2461,22 @@ type ListVeeamSessionsByServerParams struct {
 // caller cannot see, so a busy cluster's runs would crowd out a quiet
 // cluster's entirely and the caller would see an empty list.
 //
-// A NULL platform_ids means "no restriction" (a global holder). A non-NULL
-// array restricts to those platforms AND excludes rows with no platform at
-// all — an unattributable row could belong to any cluster, so it is
-// global-only. pgx sends a nil slice as NULL and a non-nil empty slice as
-// '{}', and that distinction is what makes both cases work.
+// A NULL veeam_cluster_refs means "no restriction" (a global holder). A
+// non-NULL array keeps a run whose job reached ANY of those Veeam clusters and
+// drops a run whose job reached none at all — an unattributable run could
+// belong to any cluster, so it is global-only. pgx sends a nil slice as NULL
+// and a non-nil empty slice as '{}', and that distinction is what makes both
+// cases work. The run's own refs come back so the caller's re-check after the
+// LIMIT applies this same rule, never a stricter one.
 //
 // A job_veeam_id restricts the listing to that job's runs, before the LIMIT for
 // the reason above: a job that runs rarely would otherwise have no run among a
 // busy server's newest few hundred. NULL is every run. It is served by
 // idx_veeam_sessions_job.
-func (q *Queries) ListVeeamSessionsByServer(ctx context.Context, arg ListVeeamSessionsByServerParams) ([]VeeamSession, error) {
+func (q *Queries) ListVeeamSessionsByServer(ctx context.Context, arg ListVeeamSessionsByServerParams) ([]ListVeeamSessionsByServerRow, error) {
 	rows, err := q.db.Query(ctx, listVeeamSessionsByServer,
 		arg.VeeamServerID,
-		arg.PlatformIds,
+		arg.VeeamClusterRefs,
 		arg.JobVeeamID,
 		arg.RowLimit,
 	)
@@ -2116,9 +2484,9 @@ func (q *Queries) ListVeeamSessionsByServer(ctx context.Context, arg ListVeeamSe
 		return nil, err
 	}
 	defer rows.Close()
-	items := []VeeamSession{}
+	items := []ListVeeamSessionsByServerRow{}
 	for rows.Next() {
-		var i VeeamSession
+		var i ListVeeamSessionsByServerRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.VeeamServerID,
@@ -2147,6 +2515,8 @@ func (q *Queries) ListVeeamSessionsByServer(ctx context.Context, arg ListVeeamSe
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.NexaraStopped,
+			&i.VeeamClusterRefs,
+			&i.JobClustersUnresolved,
 		); err != nil {
 			return nil, err
 		}
@@ -2159,12 +2529,25 @@ func (q *Queries) ListVeeamSessionsByServer(ctx context.Context, arg ListVeeamSe
 }
 
 const listVeeamSessionsForClusterInWindow = `-- name: ListVeeamSessionsForClusterInWindow :many
-SELECT s.id, s.veeam_server_id, s.veeam_id, s.job_veeam_id, s.name, s.session_type, s.platform_name, s.platform_id, s.state, s.result, s.result_message, s.is_canceled, s.algorithm, s.bottleneck, s.duration, s.processing_rate, s.processed_size, s.read_size, s.transferred_size, s.progress_percent, s.creation_time, s.end_time, s.initiated_by, s.nexara_initiated, s.last_seen_at, s.created_at, s.nexara_stopped
+SELECT s.id, s.veeam_server_id, s.veeam_id, s.job_veeam_id, s.name, s.session_type, s.platform_name, s.platform_id, s.state, s.result, s.result_message, s.is_canceled, s.algorithm, s.bottleneck, s.duration, s.processing_rate, s.processed_size, s.read_size, s.transferred_size, s.progress_percent, s.creation_time, s.end_time, s.initiated_by, s.nexara_initiated, s.last_seen_at, s.created_at, s.nexara_stopped,
+       (EXISTS (
+            SELECT 1 FROM veeam_job_clusters jc
+            LEFT JOIN veeam_clusters vc ON vc.id = jc.veeam_cluster_ref
+            WHERE jc.veeam_server_id = s.veeam_server_id
+              AND jc.job_veeam_id = s.job_veeam_id
+              AND vc.cluster_id IS DISTINCT FROM $1::uuid
+        )
+        OR COALESCE((SELECT j.clusters_unresolved FROM veeam_jobs j
+                      WHERE j.veeam_server_id = s.veeam_server_id
+                        AND j.veeam_id = s.job_veeam_id), true))::boolean AS reaches_other_clusters
 FROM veeam_sessions s
-JOIN veeam_platforms p
-  ON p.veeam_server_id = s.veeam_server_id
- AND p.platform_id = s.platform_id
-WHERE p.cluster_id = $1::uuid
+WHERE EXISTS (
+      SELECT 1 FROM veeam_job_clusters jc
+      JOIN veeam_clusters vc ON vc.id = jc.veeam_cluster_ref
+      WHERE jc.veeam_server_id = s.veeam_server_id
+        AND jc.job_veeam_id = s.job_veeam_id
+        AND vc.cluster_id = $1::uuid
+  )
   AND COALESCE(s.end_time, s.creation_time) >= $2::timestamptz
   AND COALESCE(s.end_time, s.creation_time) < $3::timestamptz
 ORDER BY COALESCE(s.end_time, s.creation_time) DESC
@@ -2178,15 +2561,52 @@ type ListVeeamSessionsForClusterInWindowParams struct {
 	RowLimit  int32     `json:"row_limit"`
 }
 
+type ListVeeamSessionsForClusterInWindowRow struct {
+	ID                   uuid.UUID          `json:"id"`
+	VeeamServerID        uuid.UUID          `json:"veeam_server_id"`
+	VeeamID              uuid.UUID          `json:"veeam_id"`
+	JobVeeamID           pgtype.UUID        `json:"job_veeam_id"`
+	Name                 string             `json:"name"`
+	SessionType          string             `json:"session_type"`
+	PlatformName         string             `json:"platform_name"`
+	PlatformID           pgtype.UUID        `json:"platform_id"`
+	State                string             `json:"state"`
+	Result               string             `json:"result"`
+	ResultMessage        string             `json:"result_message"`
+	IsCanceled           bool               `json:"is_canceled"`
+	Algorithm            string             `json:"algorithm"`
+	Bottleneck           string             `json:"bottleneck"`
+	Duration             string             `json:"duration"`
+	ProcessingRate       string             `json:"processing_rate"`
+	ProcessedSize        int64              `json:"processed_size"`
+	ReadSize             int64              `json:"read_size"`
+	TransferredSize      int64              `json:"transferred_size"`
+	ProgressPercent      int32              `json:"progress_percent"`
+	CreationTime         time.Time          `json:"creation_time"`
+	EndTime              pgtype.Timestamptz `json:"end_time"`
+	InitiatedBy          string             `json:"initiated_by"`
+	NexaraInitiated      bool               `json:"nexara_initiated"`
+	LastSeenAt           time.Time          `json:"last_seen_at"`
+	CreatedAt            time.Time          `json:"created_at"`
+	NexaraStopped        bool               `json:"nexara_stopped"`
+	ReachesOtherClusters bool               `json:"reaches_other_clusters"`
+}
+
 // ListVeeamSessionsForClusterInWindow is the cluster's Veeam job history for
-// one reporting period, newest first. Scoped through the platform mapping,
-// like every other cluster-scoped Veeam read: a session whose platform is
-// unmapped belongs to no cluster's report.
+// one reporting period, newest first. A run belongs to every cluster its
+// job's Veeam clusters map to, like every other cluster-scoped Veeam read: a
+// run whose job reached no mapped Veeam cluster belongs to no cluster's report.
+// reaches_other_clusters says the run's job may also have reached another
+// cluster: one of its Veeam clusters is mapped elsewhere or not at all, a guest
+// of its last counted run could not be placed, or Veeam no longer has the job.
+// The report then leaves its message out, which can name that cluster's
+// guests; it is the same rule the run listing applies to a caller who cannot
+// see every cluster.
 //
 // Windowed on when the run ENDED (falling back to its start while it runs),
 // the same rule the vzdump listing applies, so a job that started before the
 // period and failed inside it is this period's failure.
-func (q *Queries) ListVeeamSessionsForClusterInWindow(ctx context.Context, arg ListVeeamSessionsForClusterInWindowParams) ([]VeeamSession, error) {
+func (q *Queries) ListVeeamSessionsForClusterInWindow(ctx context.Context, arg ListVeeamSessionsForClusterInWindowParams) ([]ListVeeamSessionsForClusterInWindowRow, error) {
 	rows, err := q.db.Query(ctx, listVeeamSessionsForClusterInWindow,
 		arg.ClusterID,
 		arg.Since,
@@ -2197,9 +2617,9 @@ func (q *Queries) ListVeeamSessionsForClusterInWindow(ctx context.Context, arg L
 		return nil, err
 	}
 	defer rows.Close()
-	items := []VeeamSession{}
+	items := []ListVeeamSessionsForClusterInWindowRow{}
 	for rows.Next() {
-		var i VeeamSession
+		var i ListVeeamSessionsForClusterInWindowRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.VeeamServerID,
@@ -2228,6 +2648,7 @@ func (q *Queries) ListVeeamSessionsForClusterInWindow(ctx context.Context, arg L
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.NexaraStopped,
+			&i.ReachesOtherClusters,
 		); err != nil {
 			return nil, err
 		}
@@ -2314,6 +2735,61 @@ func (q *Queries) MarkVeeamSessionStopped(ctx context.Context, arg MarkVeeamSess
 	return result.RowsAffected(), nil
 }
 
+const matchVeeamInventoryGuests = `-- name: MatchVeeamInventoryGuests :many
+SELECT v.cluster_id, count(DISTINCT g.vmid)::int AS matches
+FROM jsonb_to_recordset($1::jsonb) AS g(vmid int, name text)
+JOIN vms v ON v.vmid = g.vmid AND lower(v.name) = lower(g.name) AND v.type = 'qemu'
+JOIN clusters c ON c.id = v.cluster_id AND c.is_active
+GROUP BY v.cluster_id
+ORDER BY matches DESC, v.cluster_id
+`
+
+type MatchVeeamInventoryGuestsRow struct {
+	ClusterID uuid.UUID `json:"cluster_id"`
+	Matches   int32     `json:"matches"`
+}
+
+// How many of a Veeam cluster's inventory VMs each active Nexara cluster
+// holds, matched on (vmid, name). Only ever a suggestion for the operator: a
+// standby cluster mirroring VMIDs and names would win it.
+func (q *Queries) MatchVeeamInventoryGuests(ctx context.Context, guests json.RawMessage) ([]MatchVeeamInventoryGuestsRow, error) {
+	rows, err := q.db.Query(ctx, matchVeeamInventoryGuests, guests)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MatchVeeamInventoryGuestsRow{}
+	for rows.Next() {
+		var i MatchVeeamInventoryGuestsRow
+		if err := rows.Scan(&i.ClusterID, &i.Matches); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mirrorVeeamPlaceholderMapping = `-- name: MirrorVeeamPlaceholderMapping :exec
+UPDATE veeam_platforms p
+SET cluster_id = vc.cluster_id
+FROM veeam_clusters vc
+WHERE vc.id = $1
+  AND vc.is_placeholder
+  AND p.veeam_server_id = vc.veeam_server_id
+  AND 'platform:' || p.platform_id::text = vc.veeam_ref
+`
+
+// A placeholder IS an old veeam_platforms row, so mapping it writes that row
+// too: a rollback to a release that reads veeam_platforms then finds the
+// operator's latest decision, not the one in force at the upgrade.
+func (q *Queries) MirrorVeeamPlaceholderMapping(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, mirrorVeeamPlaceholderMapping, id)
+	return err
+}
+
 const pruneVeeamRestorePoints = `-- name: PruneVeeamRestorePoints :exec
 DELETE FROM veeam_restore_points
 WHERE veeam_server_id = $1
@@ -2384,9 +2860,45 @@ func (q *Queries) RefreshVeeamServerInfo(ctx context.Context, arg RefreshVeeamSe
 	return result.RowsAffected(), nil
 }
 
+const resolveVeeamInfrastructureClusters = `-- name: ResolveVeeamInfrastructureClusters :execrows
+WITH candidate AS (
+    SELECT i.id,
+           (SELECT array_agg(vc.id) FROM veeam_clusters vc
+             WHERE vc.veeam_server_id = i.veeam_server_id
+               AND NOT vc.is_placeholder
+               AND lower(i.host_name) = ANY(vc.node_names)) AS refs
+    FROM veeam_infrastructure i
+    WHERE i.veeam_server_id = $1
+      AND i.role = 'worker'
+      AND i.host_name <> ''
+)
+UPDATE veeam_infrastructure i
+SET veeam_cluster_ref = c.refs[1]
+FROM candidate c
+WHERE i.id = c.id
+  AND cardinality(c.refs) = 1
+  AND i.veeam_cluster_ref IS DISTINCT FROM c.refs[1]
+`
+
+// Ties each worker appliance to the Veeam cluster whose inventory lists the
+// node it runs on (a PVE proxy's hostName is a Node name there, as Veeam
+// registered it). Only a unique answer is taken, and nothing is cleared: a
+// worker whose node no root names keeps the reference it had, so one failed
+// listing cannot put Veeam's own guests back into coverage as unprotected or
+// let DRS move them.
+func (q *Queries) ResolveVeeamInfrastructureClusters(ctx context.Context, veeamServerID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, resolveVeeamInfrastructureClusters, veeamServerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const resolveVeeamInfrastructureGuests = `-- name: ResolveVeeamInfrastructureGuests :execrows
 WITH candidate AS (
-    SELECT i.id, lower(i.name) AS name
+    SELECT i.id, lower(i.name) AS name,
+           i.veeam_cluster_ref IS NOT NULL AS tied,
+           (SELECT vc.cluster_id FROM veeam_clusters vc WHERE vc.id = i.veeam_cluster_ref) AS tied_cluster
     FROM veeam_infrastructure i
     WHERE i.veeam_server_id = $1
       -- vms.name is NOT NULL DEFAULT '', so a blank name here would match
@@ -2411,13 +2923,16 @@ resolved AS (
         FROM vms v
         WHERE lower(v.name) = c.name
           AND v.type = 'qemu'
-          -- EXISTS rather than a join: a Veeam server can map several
-          -- platforms onto ONE cluster, and joining would then count the same
-          -- guest twice and fail the uniqueness test above for no reason.
-          AND EXISTS (
-              SELECT 1 FROM veeam_platforms p
-              WHERE p.veeam_server_id = $1 AND p.cluster_id = v.cluster_id
-          )
+          AND CASE
+                WHEN c.tied THEN v.cluster_id = c.tied_cluster
+                -- EXISTS rather than a join: a Veeam server can map several
+                -- Veeam clusters onto ONE cluster, and joining would then count
+                -- the same guest twice and fail the uniqueness test for no reason.
+                ELSE EXISTS (
+                    SELECT 1 FROM veeam_clusters vc
+                    WHERE vc.veeam_server_id = $1 AND vc.cluster_id = v.cluster_id
+                )
+              END
     ) m
 )
 UPDATE veeam_infrastructure i
@@ -2438,8 +2953,11 @@ WHERE i.id = r.id
 // commonly shares a prefix with the VBR server's own guest, and would with
 // any unrelated guest an operator happened to name that way.
 //
-// The search is confined to clusters this Veeam server has a mapped platform
-// on, and the match must be UNIQUE across all of them: two guests sharing the
+// A worker tied to a Veeam cluster (ResolveVeeamInfrastructureClusters) is
+// looked for in that cluster's Nexara cluster only, and not at all while it is
+// unmapped. Any other row — the VBR server, or a worker whose node no root
+// names — is looked for across every cluster this server has a mapped Veeam
+// cluster on. Either way the match must be UNIQUE: two guests sharing the
 // name means the key does not identify one, and excluding a guest from
 // coverage on a coin flip would hide a real machine's lack of backups.
 func (q *Queries) ResolveVeeamInfrastructureGuests(ctx context.Context, veeamServerID uuid.UUID) (int64, error) {
@@ -2451,56 +2969,77 @@ func (q *Queries) ResolveVeeamInfrastructureGuests(ctx context.Context, veeamSer
 }
 
 const resolveVeeamTaskGuests = `-- name: ResolveVeeamTaskGuests :many
-WITH named AS (
-    SELECT DISTINCT lower(name) AS guest_name, cluster_id, vmid
-    FROM veeam_backup_objects
-    WHERE veeam_server_id = $1
-      AND platform_id = $2::uuid
-      AND cluster_id IS NOT NULL
-      AND vmid IS NOT NULL
+WITH placed AS (
+    SELECT lower(iv.name) AS guest_name, iv.veeam_cluster_ref
+    FROM veeam_inventory_vms iv
+    JOIN veeam_clusters vc ON vc.id = iv.veeam_cluster_ref
+    WHERE vc.veeam_server_id = $1
+    UNION
+    SELECT lower(o.name), o.veeam_cluster_ref
+    FROM veeam_backup_objects o
+    WHERE o.veeam_server_id = $1
+      AND o.veeam_cluster_ref IS NOT NULL
+),
+place AS (
+    SELECT p1.guest_name, p1.veeam_cluster_ref
+    FROM placed p1
+    WHERE NOT EXISTS (
+        SELECT 1 FROM placed p2
+        WHERE p2.guest_name = p1.guest_name
+          AND p2.veeam_cluster_ref IS DISTINCT FROM p1.veeam_cluster_ref
+    )
+),
+linked AS (
+    SELECT DISTINCT lower(o.name) AS guest_name, o.cluster_id, o.vmid
+    FROM veeam_backup_objects o
+    WHERE o.veeam_server_id = $1
+      AND o.cluster_id IS NOT NULL
+      AND o.vmid IS NOT NULL
+),
+link AS (
+    SELECT l1.guest_name, l1.cluster_id, l1.vmid
+    FROM linked l1
+    WHERE NOT EXISTS (
+        SELECT 1 FROM linked l2
+        WHERE l2.guest_name = l1.guest_name
+          AND (l2.cluster_id IS DISTINCT FROM l1.cluster_id OR l2.vmid IS DISTINCT FROM l1.vmid)
+    )
 )
-SELECT guest_name::text AS guest_name, cluster_id, vmid
-FROM named
-WHERE guest_name IN (
-    SELECT guest_name FROM named GROUP BY guest_name HAVING count(*) = 1
-)
+SELECT COALESCE(pl.guest_name, lk.guest_name)::text AS guest_name,
+       pl.veeam_cluster_ref,
+       lk.cluster_id,
+       lk.vmid
+FROM place pl
+FULL JOIN link lk ON lk.guest_name = pl.guest_name
 `
 
-type ResolveVeeamTaskGuestsParams struct {
-	VeeamServerID uuid.UUID `json:"veeam_server_id"`
-	PlatformID    uuid.UUID `json:"platform_id"`
-}
-
 type ResolveVeeamTaskGuestsRow struct {
-	GuestName string      `json:"guest_name"`
-	ClusterID pgtype.UUID `json:"cluster_id"`
-	Vmid      pgtype.Int4 `json:"vmid"`
+	GuestName       string      `json:"guest_name"`
+	VeeamClusterRef pgtype.UUID `json:"veeam_cluster_ref"`
+	ClusterID       pgtype.UUID `json:"cluster_id"`
+	Vmid            pgtype.Int4 `json:"vmid"`
 }
 
-// Maps guest NAMES on one platform to the guests they resolve to.
+// Maps the guest NAMES a run's tasks carry to where they belong. A task session
+// carries a name and nothing else — no smbios uuid, no objectId.
 //
-// For the per-guest breakdown of a run. A task session carries a name and
-// nothing else — no smbios uuid, no objectId — so it cannot use the
-// deterministic tier the correlation is built on. Rather than fork a second,
-// weaker name match beside it, this INHERITS the answer already computed on
-// backup objects, which resolved via smbios where they could. A task row
-// linked this way is as good as the object's own link and no better, which is
-// the honest ceiling.
+// Across the whole server, never just the run's own clusters: a name another
+// cluster also holds must come out ambiguous here, as it does when the job's
+// clusters are derived, or a caller who sees one cluster would be shown the
+// other cluster's guest under their own guest's name.
 //
-// Ambiguity resolves to NOTHING, and it is reachable: two backup objects can
-// share a name without being the same guest — a rebuilt machine whose
-// replacement reused its name is exactly the case §2A calls out, and the lab
-// has one. Unresolved rows are rendered as a bare name, never guessed at.
+// veeam_cluster_ref PLACES the name: the stored inventories, then the backup
+// objects. It decides which callers may see the row, so it is answered only
+// when exactly one Veeam cluster claims the name.
 //
-// Unlinked objects are excluded first, so an orphan sharing a live guest's
-// name does not make that name ambiguous — the orphan is by definition not a
-// guest on this cluster, so it cannot be what a current run processed.
-//
-// DISTINCT on the triple rather than count(*) = 1 over rows: one guest can
-// legitimately appear as several objects, and counting rows would drop every
-// guest covered by more than one backup.
-func (q *Queries) ResolveVeeamTaskGuests(ctx context.Context, arg ResolveVeeamTaskGuestsParams) ([]ResolveVeeamTaskGuestsRow, error) {
-	rows, err := q.db.Query(ctx, resolveVeeamTaskGuests, arg.VeeamServerID, arg.PlatformID)
+// cluster_id/vmid LINK the name to a Nexara guest, inherited from a backup
+// object the correlation already resolved, via smbios where it could. A task
+// row linked this way is as good as the object's own link and no better.
+// Unlinked objects are left out first, so an orphan sharing a live guest's name
+// does not make that name ambiguous, and one guest appearing as several
+// objects still links once.
+func (q *Queries) ResolveVeeamTaskGuests(ctx context.Context, veeamServerID uuid.UUID) ([]ResolveVeeamTaskGuestsRow, error) {
+	rows, err := q.db.Query(ctx, resolveVeeamTaskGuests, veeamServerID)
 	if err != nil {
 		return nil, err
 	}
@@ -2508,7 +3047,12 @@ func (q *Queries) ResolveVeeamTaskGuests(ctx context.Context, arg ResolveVeeamTa
 	items := []ResolveVeeamTaskGuestsRow{}
 	for rows.Next() {
 		var i ResolveVeeamTaskGuestsRow
-		if err := rows.Scan(&i.GuestName, &i.ClusterID, &i.Vmid); err != nil {
+		if err := rows.Scan(
+			&i.GuestName,
+			&i.VeeamClusterRef,
+			&i.ClusterID,
+			&i.Vmid,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2517,6 +3061,50 @@ func (q *Queries) ResolveVeeamTaskGuests(ctx context.Context, arg ResolveVeeamTa
 		return nil, err
 	}
 	return items, nil
+}
+
+const retireVeeamPlaceholders = `-- name: RetireVeeamPlaceholders :execrows
+DELETE FROM veeam_clusters vc
+WHERE vc.veeam_server_id = $1
+  AND vc.is_placeholder
+  AND vc.cluster_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM veeam_backup_objects o WHERE o.veeam_cluster_ref = vc.id)
+  AND NOT EXISTS (SELECT 1 FROM veeam_infrastructure i WHERE i.veeam_cluster_ref = vc.id)
+  AND NOT EXISTS (SELECT 1 FROM veeam_job_clusters jc WHERE jc.veeam_cluster_ref = vc.id)
+`
+
+// Deletes a mapped placeholder nothing points at any more. Unlike a real row
+// this is safe: Veeam never lists a placeholder, so it is never re-inserted
+// and its mapping is never decided again. An UNMAPPED one stays: it records
+// that the server's old mapping was revoked (or never made), which keeps a
+// newly discovered cluster from being mapped automatically.
+func (q *Queries) RetireVeeamPlaceholders(ctx context.Context, veeamServerID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, retireVeeamPlaceholders, veeamServerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setVeeamBackupObjectClusters = `-- name: SetVeeamBackupObjectClusters :exec
+UPDATE veeam_backup_objects o
+SET veeam_cluster_ref = x.ref
+FROM jsonb_to_recordset($2::jsonb) AS x(id uuid, ref uuid)
+WHERE o.veeam_server_id = $1
+  AND o.id = x.id
+  AND x.ref IS NOT NULL
+`
+
+type SetVeeamBackupObjectClustersParams struct {
+	VeeamServerID uuid.UUID       `json:"veeam_server_id"`
+	Placements    json.RawMessage `json:"placements"`
+}
+
+// The Veeam cluster placeVeeamObject chose for each object that moved this
+// pass. Never NULL: placement only ever moves an object onto a cluster.
+func (q *Queries) SetVeeamBackupObjectClusters(ctx context.Context, arg SetVeeamBackupObjectClustersParams) error {
+	_, err := q.db.Exec(ctx, setVeeamBackupObjectClusters, arg.VeeamServerID, arg.Placements)
+	return err
 }
 
 const setVeeamBackupObjectGuest = `-- name: SetVeeamBackupObjectGuest :one
@@ -2529,7 +3117,7 @@ SET cluster_id   = $3,
           WHERE g.cluster_id = $3::uuid AND g.vmid = $4::int), '')
 WHERE veeam_server_id = $1
   AND id = $2
-RETURNING id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key
+RETURNING id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key, veeam_cluster_ref
 `
 
 type SetVeeamBackupObjectGuestParams struct {
@@ -2577,6 +3165,43 @@ func (q *Queries) SetVeeamBackupObjectGuest(ctx context.Context, arg SetVeeamBac
 		&i.Vmid,
 		&i.MatchMethod,
 		&i.ManualGuestKey,
+		&i.VeeamClusterRef,
+	)
+	return i, err
+}
+
+const setVeeamClusterCluster = `-- name: SetVeeamClusterCluster :one
+UPDATE veeam_clusters
+SET cluster_id = $1
+WHERE veeam_server_id = $2 AND id = $3
+RETURNING id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at
+`
+
+type SetVeeamClusterClusterParams struct {
+	ClusterID     pgtype.UUID `json:"cluster_id"`
+	VeeamServerID uuid.UUID   `json:"veeam_server_id"`
+	ID            uuid.UUID   `json:"id"`
+}
+
+// Attaches (or, with NULL, detaches) a Veeam cluster from a Nexara cluster:
+// the operator-confirmed mapping every cluster-scoped Veeam permission
+// resolves through.
+func (q *Queries) SetVeeamClusterCluster(ctx context.Context, arg SetVeeamClusterClusterParams) (VeeamCluster, error) {
+	row := q.db.QueryRow(ctx, setVeeamClusterCluster, arg.ClusterID, arg.VeeamServerID, arg.ID)
+	var i VeeamCluster
+	err := row.Scan(
+		&i.ID,
+		&i.VeeamServerID,
+		&i.VeeamRef,
+		&i.IsPlaceholder,
+		&i.Name,
+		&i.ClusterID,
+		&i.SuggestedClusterID,
+		&i.SuggestionMatches,
+		&i.InventoryGuests,
+		&i.NodeNames,
+		&i.LastSeenAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -2585,14 +3210,17 @@ const setVeeamJobGuests = `-- name: SetVeeamJobGuests :exec
 UPDATE veeam_jobs
 SET guests_count = CASE WHEN $1::boolean THEN $2
                         ELSE COALESCE(guests_count, NULLIF($2, 0)) END,
-    guests_session_id = $3::uuid
-WHERE veeam_server_id = $4 AND veeam_id = $5
+    guests_session_id = $3::uuid,
+    last_run_guests = CASE WHEN cardinality($4::text[]) > 0
+                           THEN $4::text[] ELSE last_run_guests END
+WHERE veeam_server_id = $5 AND veeam_id = $6
 `
 
 type SetVeeamJobGuestsParams struct {
 	Whole           bool        `json:"whole"`
 	GuestsCount     pgtype.Int4 `json:"guests_count"`
 	GuestsSessionID uuid.UUID   `json:"guests_session_id"`
+	GuestNames      []string    `json:"guest_names"`
 	VeeamServerID   uuid.UUID   `json:"veeam_server_id"`
 	VeeamID         uuid.UUID   `json:"veeam_id"`
 }
@@ -2602,47 +3230,20 @@ type SetVeeamJobGuestsParams struct {
 // failed or stopped one lists only the guests it reached, so it fills an empty
 // count if it reached any, and no count (a run Veeam no longer has) keeps the
 // one before.
+//
+// last_run_guests are the lower-cased names that run's tasks carried, failed
+// guests included, which DeriveVeeamJobClusters places. A run that listed none
+// keeps the names before it.
 func (q *Queries) SetVeeamJobGuests(ctx context.Context, arg SetVeeamJobGuestsParams) error {
 	_, err := q.db.Exec(ctx, setVeeamJobGuests,
 		arg.Whole,
 		arg.GuestsCount,
 		arg.GuestsSessionID,
+		arg.GuestNames,
 		arg.VeeamServerID,
 		arg.VeeamID,
 	)
 	return err
-}
-
-const setVeeamPlatformCluster = `-- name: SetVeeamPlatformCluster :one
-UPDATE veeam_platforms
-SET cluster_id = $3
-WHERE veeam_server_id = $1 AND platform_id = $2
-RETURNING veeam_server_id, platform_id, display_name, cluster_id, last_seen_at, created_at
-`
-
-type SetVeeamPlatformClusterParams struct {
-	VeeamServerID uuid.UUID   `json:"veeam_server_id"`
-	PlatformID    uuid.UUID   `json:"platform_id"`
-	ClusterID     pgtype.UUID `json:"cluster_id"`
-}
-
-// SetVeeamPlatformCluster attaches (or, with NULL, detaches) a Proxmox
-// connection from a Nexara cluster. This is the operator-confirmed mapping
-// every cluster-scoped Veeam permission resolves through, which is why it is
-// deliberately not derived: Veeam exposes no field that names the Nexara
-// cluster, and guessing wrong would show one tenant's backups to another.
-func (q *Queries) SetVeeamPlatformCluster(ctx context.Context, arg SetVeeamPlatformClusterParams) (VeeamPlatform, error) {
-	row := q.db.QueryRow(ctx, setVeeamPlatformCluster, arg.VeeamServerID, arg.PlatformID, arg.ClusterID)
-	var i VeeamPlatform
-	err := row.Scan(
-		&i.VeeamServerID,
-		&i.PlatformID,
-		&i.DisplayName,
-		&i.ClusterID,
-		&i.LastSeenAt,
-		&i.CreatedAt,
-	)
-	return i, err
 }
 
 const setVeeamServerSyncCompleted = `-- name: SetVeeamServerSyncCompleted :exec
@@ -2767,29 +3368,33 @@ func (q *Queries) UpdateVeeamServer(ctx context.Context, arg UpdateVeeamServerPa
 }
 
 const upsertVeeamBackup = `-- name: UpsertVeeamBackup :exec
-INSERT INTO veeam_backups (veeam_server_id, veeam_id, name, repository_name, last_seen_at)
-VALUES ($1, $2, $3, $4, now())
+INSERT INTO veeam_backups (veeam_server_id, veeam_id, name, repository_name, job_veeam_id, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, now())
 ON CONFLICT (veeam_server_id, veeam_id)
 DO UPDATE SET
     name = EXCLUDED.name,
     repository_name = EXCLUDED.repository_name,
+    job_veeam_id = EXCLUDED.job_veeam_id,
     last_seen_at = now()
 `
 
 type UpsertVeeamBackupParams struct {
-	VeeamServerID  uuid.UUID `json:"veeam_server_id"`
-	VeeamID        uuid.UUID `json:"veeam_id"`
-	Name           string    `json:"name"`
-	RepositoryName string    `json:"repository_name"`
+	VeeamServerID  uuid.UUID   `json:"veeam_server_id"`
+	VeeamID        uuid.UUID   `json:"veeam_id"`
+	Name           string      `json:"name"`
+	RepositoryName string      `json:"repository_name"`
+	JobVeeamID     pgtype.UUID `json:"job_veeam_id"`
 }
 
-// One of Veeam's backups, for the name a restore point's backup_id resolves to.
+// One of Veeam's backups, for the name a restore point's backup_id resolves to,
+// and the job that wrote it, which is how a job learns its clusters.
 func (q *Queries) UpsertVeeamBackup(ctx context.Context, arg UpsertVeeamBackupParams) error {
 	_, err := q.db.Exec(ctx, upsertVeeamBackup,
 		arg.VeeamServerID,
 		arg.VeeamID,
 		arg.Name,
 		arg.RepositoryName,
+		arg.JobVeeamID,
 	)
 	return err
 }
@@ -2811,7 +3416,7 @@ DO UPDATE SET
     size_bytes = EXCLUDED.size_bytes,
     last_run_failed = EXCLUDED.last_run_failed,
     last_seen_at = now()
-RETURNING id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key
+RETURNING id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name, object_type, backup_ref, restore_points_count, size_bytes, last_run_failed, last_seen_at, created_at, updated_at, cluster_id, vmid, match_method, manual_guest_key, veeam_cluster_ref
 `
 
 type UpsertVeeamBackupObjectParams struct {
@@ -2860,6 +3465,80 @@ func (q *Queries) UpsertVeeamBackupObject(ctx context.Context, arg UpsertVeeamBa
 		&i.Vmid,
 		&i.MatchMethod,
 		&i.ManualGuestKey,
+		&i.VeeamClusterRef,
+	)
+	return i, err
+}
+
+const upsertVeeamCluster = `-- name: UpsertVeeamCluster :one
+
+INSERT INTO veeam_clusters (
+    veeam_server_id, veeam_ref, name, cluster_id, suggested_cluster_id,
+    suggestion_matches, inventory_guests, node_names, last_seen_at
+)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8::text[], now())
+ON CONFLICT (veeam_server_id, veeam_ref)
+DO UPDATE SET
+    name = EXCLUDED.name,
+    suggested_cluster_id = EXCLUDED.suggested_cluster_id,
+    suggestion_matches = EXCLUDED.suggestion_matches,
+    inventory_guests = EXCLUDED.inventory_guests,
+    node_names = EXCLUDED.node_names,
+    last_seen_at = now()
+RETURNING id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at
+`
+
+type UpsertVeeamClusterParams struct {
+	VeeamServerID      uuid.UUID   `json:"veeam_server_id"`
+	VeeamRef           string      `json:"veeam_ref"`
+	Name               string      `json:"name"`
+	InitialClusterID   pgtype.UUID `json:"initial_cluster_id"`
+	SuggestedClusterID pgtype.UUID `json:"suggested_cluster_id"`
+	SuggestionMatches  int32       `json:"suggestion_matches"`
+	InventoryGuests    int32       `json:"inventory_guests"`
+	NodeNames          []string    `json:"node_names"`
+}
+
+// ---------------------------------------------------------------------------
+// Veeam clusters: what every cluster-scoped Veeam row is attributed through.
+// ---------------------------------------------------------------------------
+//
+// A Veeam cluster is one Proxmox root of Veeam's inventory browser, keyed by
+// the clusterId Veeam gives it, or a placeholder carrying an old
+// veeam_platforms mapping (000168). Veeam's platformId cannot tell clusters
+// apart: it names the Proxmox plug-in, and every cluster on a server shares it.
+// One Proxmox root, recorded by a pass that listed it.
+//
+// cluster_id is written on INSERT only, from @initial_cluster_id, which the
+// collector decides (initialVeeamClusterMapping). The ON CONFLICT branch never
+// touches it: once the row exists the mapping is the operator's, and an unmap
+// must survive every later pass, which is how cluster-scoped access is revoked.
+func (q *Queries) UpsertVeeamCluster(ctx context.Context, arg UpsertVeeamClusterParams) (VeeamCluster, error) {
+	row := q.db.QueryRow(ctx, upsertVeeamCluster,
+		arg.VeeamServerID,
+		arg.VeeamRef,
+		arg.Name,
+		arg.InitialClusterID,
+		arg.SuggestedClusterID,
+		arg.SuggestionMatches,
+		arg.InventoryGuests,
+		arg.NodeNames,
+	)
+	var i VeeamCluster
+	err := row.Scan(
+		&i.ID,
+		&i.VeeamServerID,
+		&i.VeeamRef,
+		&i.IsPlaceholder,
+		&i.Name,
+		&i.ClusterID,
+		&i.SuggestedClusterID,
+		&i.SuggestionMatches,
+		&i.InventoryGuests,
+		&i.NodeNames,
+		&i.LastSeenAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -3021,6 +3700,28 @@ func (q *Queries) UpsertVeeamInfrastructure(ctx context.Context, arg UpsertVeeam
 	return err
 }
 
+const upsertVeeamInventoryVMs = `-- name: UpsertVeeamInventoryVMs :exec
+INSERT INTO veeam_inventory_vms (veeam_cluster_ref, vmid, name, smbios_uuid, last_seen_at)
+SELECT $1::uuid, l.vmid, l.name, lower(l.smbios_uuid), now()
+FROM jsonb_to_recordset($2::jsonb) AS l(vmid int, name text, smbios_uuid text)
+ON CONFLICT (veeam_cluster_ref, vmid)
+DO UPDATE SET name = EXCLUDED.name, smbios_uuid = EXCLUDED.smbios_uuid, last_seen_at = now()
+`
+
+type UpsertVeeamInventoryVMsParams struct {
+	VeeamClusterRef uuid.UUID       `json:"veeam_cluster_ref"`
+	Vms             json.RawMessage `json:"vms"`
+}
+
+// One root's VMs as this pass listed them. The caller passes each vmid once
+// (an ON CONFLICT DO UPDATE may not touch one row twice), then deletes the
+// rows it did not list with DeleteStaleVeeamInventoryVMs, and refuses both on
+// an empty listing while rows are stored, as every catalog section does.
+func (q *Queries) UpsertVeeamInventoryVMs(ctx context.Context, arg UpsertVeeamInventoryVMsParams) error {
+	_, err := q.db.Exec(ctx, upsertVeeamInventoryVMs, arg.VeeamClusterRef, arg.Vms)
+	return err
+}
+
 const upsertVeeamJob = `-- name: UpsertVeeamJob :one
 INSERT INTO veeam_jobs (
     veeam_server_id, veeam_id, name, job_type, workload, description,
@@ -3082,10 +3783,9 @@ type UpsertVeeamJobParams struct {
 	TransferredSize   int64              `json:"transferred_size"`
 }
 
-// platform_id is deliberately absent from the UPDATE below: it is derived from
-// sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh. So
-// are guests_count and guests_session_id (SetVeeamJobGuests); the run the count
-// came from is returned, so the caller counts each run once.
+// guests_count, guests_session_id and last_run_guests are deliberately absent
+// from the UPDATE below (SetVeeamJobGuests writes them); the run the count came
+// from is returned, so the caller counts each run once.
 func (q *Queries) UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) (pgtype.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertVeeamJob,
 		arg.VeeamServerID,
@@ -3114,49 +3814,6 @@ func (q *Queries) UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) 
 	var guests_session_id pgtype.UUID
 	err := row.Scan(&guests_session_id)
 	return guests_session_id, err
-}
-
-const upsertVeeamPlatform = `-- name: UpsertVeeamPlatform :exec
-INSERT INTO veeam_platforms (veeam_server_id, platform_id, display_name, cluster_id, last_seen_at)
-VALUES (
-    $1, $2, $3,
-    (SELECT c.id FROM clusters c
-      WHERE c.is_active
-        AND (SELECT count(*) FROM clusters WHERE is_active) = 1),
-    now())
-ON CONFLICT (veeam_server_id, platform_id)
-DO UPDATE SET
-    -- display_name only ever moves forward: the license workload list is the
-    -- only source of a human label, and a sync that could not read it must not
-    -- blank out one an earlier sync found.
-    display_name = CASE WHEN EXCLUDED.display_name <> '' THEN EXCLUDED.display_name
-                        ELSE veeam_platforms.display_name END,
-    last_seen_at = now()
-`
-
-type UpsertVeeamPlatformParams struct {
-	VeeamServerID uuid.UUID `json:"veeam_server_id"`
-	PlatformID    uuid.UUID `json:"platform_id"`
-	DisplayName   string    `json:"display_name"`
-}
-
-// cluster_id is set ONLY on first discovery, and only when the install has
-// exactly one active cluster — there is then no second cluster whose data a
-// wrong guess could expose.
-//
-// Doing it here rather than as a recurring "map anything still NULL" sweep is
-// the point: unmapping a platform sets cluster_id back to NULL, so a sweep
-// would silently re-map it on the next tick and undo an operator's deliberate
-// revocation of cluster-scoped access within minutes. The ON CONFLICT branch
-// below never touches cluster_id, so once the row exists the mapping is the
-// operator's alone.
-//
-// The subquery cannot error on a multi-cluster install: the count guard is
-// inside it, so it yields no rows — and therefore NULL — rather than "more
-// than one row returned by a subquery".
-func (q *Queries) UpsertVeeamPlatform(ctx context.Context, arg UpsertVeeamPlatformParams) error {
-	_, err := q.db.Exec(ctx, upsertVeeamPlatform, arg.VeeamServerID, arg.PlatformID, arg.DisplayName)
-	return err
 }
 
 const upsertVeeamRepository = `-- name: UpsertVeeamRepository :exec

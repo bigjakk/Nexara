@@ -2,12 +2,13 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -40,7 +41,6 @@ type fakeVeeamQueries struct {
 	sessions      []db.UpsertVeeamSessionParams
 	unfinished    []uuid.UUID
 	deletedSess   []db.DeleteVeeamSessionParams
-	platforms     []db.UpsertVeeamPlatformParams
 	syncErrors    []db.SetVeeamServerSyncErrorParams
 	syncSuccesses []uuid.UUID
 	// serverNote is the FINAL value written to last_sync_error, as opposed to
@@ -48,11 +48,28 @@ type fakeVeeamQueries struct {
 	serverNote     string
 	prunedPoints   []db.PruneVeeamRestorePointsParams
 	prunedSessions []db.PruneVeeamSessionsParams
-	derived        []uuid.UUID
+	derived        []db.DeriveVeeamJobClustersParams
+
+	// Veeam clusters. veeamClusters is the table: UpsertVeeamCluster adds to
+	// it (cluster_id on insert only, as the query does) and
+	// ListVeeamClustersByServer reads it. inventoryVMs is what each row's
+	// stored inventory holds; identity answers IdentifyVeeamCluster by name.
+	veeamClusters  []db.VeeamCluster
+	clusterUpserts []db.UpsertVeeamClusterParams
+	inventoryVMs   map[uuid.UUID][]inventoryVM
+	identity       map[string][]db.IdentifyVeeamClusterRow
+	activeClusters []db.Cluster
+	// matchErr fails MatchVeeamInventoryGuests, a read a first mapping needs.
+	matchErr       error
+	placements     map[uuid.UUID]uuid.UUID
+	infraClustered []uuid.UUID
+	retired        []uuid.UUID
 
 	staleRepos   []db.DeleteStaleVeeamRepositoriesParams
 	staleJobs    []db.DeleteStaleVeeamJobsParams
 	staleObjects []db.DeleteStaleVeeamBackupObjectsParams
+	// inventorySweeps counts DeleteVeeamInventoryOfUnlistedClusters calls.
+	inventorySweeps int
 
 	// Veeam's backups, the names restore points carry. existingBackups is
 	// what CountVeeamBackupsByServer answers.
@@ -162,11 +179,125 @@ func (q *fakeVeeamQueries) CorrelateVeeamBackupObjects(_ context.Context, server
 	return 0, q.correlateErr
 }
 
-func (q *fakeVeeamQueries) UpsertVeeamPlatform(_ context.Context, arg db.UpsertVeeamPlatformParams) error {
+func (q *fakeVeeamQueries) ListVeeamClustersByServer(context.Context, uuid.UUID) ([]db.VeeamCluster, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.platforms = append(q.platforms, arg)
+	return append([]db.VeeamCluster(nil), q.veeamClusters...), nil
+}
+
+func (q *fakeVeeamQueries) UpsertVeeamCluster(_ context.Context, arg db.UpsertVeeamClusterParams) (db.VeeamCluster, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.clusterUpserts = append(q.clusterUpserts, arg)
+	for i, r := range q.veeamClusters {
+		if r.VeeamRef == arg.VeeamRef {
+			q.veeamClusters[i].Name, q.veeamClusters[i].NodeNames = arg.Name, arg.NodeNames
+			return q.veeamClusters[i], nil
+		}
+	}
+	row := db.VeeamCluster{ID: uuid.NewSHA1(uuid.Nil, []byte(arg.VeeamRef)), VeeamServerID: arg.VeeamServerID,
+		VeeamRef: arg.VeeamRef, Name: arg.Name, ClusterID: arg.InitialClusterID, NodeNames: arg.NodeNames}
+	q.veeamClusters = append(q.veeamClusters, row)
+	return row, nil
+}
+
+func (q *fakeVeeamQueries) IdentifyVeeamCluster(_ context.Context, arg db.IdentifyVeeamClusterParams) ([]db.IdentifyVeeamClusterRow, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.identity[arg.Name], nil
+}
+
+func (q *fakeVeeamQueries) ListActiveClusters(context.Context) ([]db.Cluster, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.activeClusters, nil
+}
+
+func (q *fakeVeeamQueries) MatchVeeamInventoryGuests(context.Context, json.RawMessage) ([]db.MatchVeeamInventoryGuestsRow, error) {
+	return nil, q.matchErr
+}
+
+func (q *fakeVeeamQueries) DeleteVeeamInventoryOfUnlistedClusters(context.Context, db.DeleteVeeamInventoryOfUnlistedClustersParams) (int64, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.inventorySweeps++
+	return 0, nil
+}
+
+func (q *fakeVeeamQueries) CountVeeamInventoryVMs(_ context.Context, ref uuid.UUID) (int64, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return int64(len(q.inventoryVMs[ref])), nil
+}
+
+func (q *fakeVeeamQueries) UpsertVeeamInventoryVMs(_ context.Context, arg db.UpsertVeeamInventoryVMsParams) error {
+	var vms []inventoryVM
+	if err := json.Unmarshal(arg.Vms, &vms); err != nil {
+		return err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.inventoryVMs == nil {
+		q.inventoryVMs = map[uuid.UUID][]inventoryVM{}
+	}
+	q.inventoryVMs[arg.VeeamClusterRef] = vms
 	return nil
+}
+
+func (q *fakeVeeamQueries) DeleteStaleVeeamInventoryVMs(context.Context, db.DeleteStaleVeeamInventoryVMsParams) error {
+	return nil
+}
+
+func (q *fakeVeeamQueries) ListVeeamInventorySmbios(context.Context, uuid.UUID) ([]db.ListVeeamInventorySmbiosRow, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out []db.ListVeeamInventorySmbiosRow
+	for ref, vms := range q.inventoryVMs {
+		for _, vm := range vms {
+			out = append(out, db.ListVeeamInventorySmbiosRow{SmbiosUuid: vm.Smbios, VeeamClusterRef: ref})
+		}
+	}
+	return out, nil
+}
+
+func (q *fakeVeeamQueries) SetVeeamBackupObjectClusters(_ context.Context, arg db.SetVeeamBackupObjectClustersParams) error {
+	var moves []struct {
+		ID  uuid.UUID `json:"id"`
+		Ref uuid.UUID `json:"ref"`
+	}
+	if err := json.Unmarshal(arg.Placements, &moves); err != nil {
+		return err
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.placements == nil {
+		q.placements = map[uuid.UUID]uuid.UUID{}
+	}
+	for _, m := range moves {
+		q.placements[m.ID] = m.Ref
+	}
+	return nil
+}
+
+func (q *fakeVeeamQueries) ResolveVeeamInfrastructureClusters(_ context.Context, serverID uuid.UUID) (int64, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.infraClustered = append(q.infraClustered, serverID)
+	return 0, nil
+}
+
+func (q *fakeVeeamQueries) DeriveVeeamJobClusters(_ context.Context, arg db.DeriveVeeamJobClustersParams) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.derived = append(q.derived, arg)
+	return nil
+}
+
+func (q *fakeVeeamQueries) RetireVeeamPlaceholders(_ context.Context, serverID uuid.UUID) (int64, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.retired = append(q.retired, serverID)
+	return 0, nil
 }
 
 func (q *fakeVeeamQueries) UpsertVeeamRepository(_ context.Context, arg db.UpsertVeeamRepositoryParams) error {
@@ -215,13 +346,6 @@ func (q *fakeVeeamQueries) DeleteStaleVeeamJobs(_ context.Context, arg db.Delete
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.staleJobs = append(q.staleJobs, arg)
-	return nil
-}
-
-func (q *fakeVeeamQueries) DeriveVeeamJobPlatforms(_ context.Context, id uuid.UUID) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.derived = append(q.derived, id)
 	return nil
 }
 
@@ -378,6 +502,13 @@ type fakeVeeamClient struct {
 
 	backups    []veeam.Backup
 	backupsErr error
+
+	// Veeam's inventory browser: the Proxmox roots, and each root's objects
+	// by the hostName they are listed under. inventoryErr makes the root
+	// listing fail, a server whose inventory cannot be read.
+	inventoryRoots []veeam.InventoryObject
+	inventory      map[string][]veeam.InventoryObject
+	inventoryErr   error
 }
 
 func (c *fakeVeeamClient) Repositories(context.Context) ([]veeam.Repository, error) {
@@ -472,6 +603,18 @@ func (c *fakeVeeamClient) ServerInfo(context.Context) (*veeam.ServerInfo, error)
 	return c.serverInfo, nil
 }
 
+func (c *fakeVeeamClient) ProxmoxInventoryRoots(context.Context) ([]veeam.InventoryObject, error) {
+	return c.inventoryRoots, c.inventoryErr
+}
+
+func (c *fakeVeeamClient) ProxmoxInventory(_ context.Context, hostName string) ([]veeam.InventoryObject, error) {
+	objects, ok := c.inventory[hostName]
+	if !ok {
+		return nil, errors.New("no such inventory host")
+	}
+	return objects, nil
+}
+
 func (c *fakeVeeamClient) Logout(context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -557,16 +700,10 @@ func TestVeeamSync_Inventory(t *testing.T) {
 			{ID: uuid.NewString(), Name: "Backup-Copy-01", JobType: "BackupCopy", PlatformName: "CustomPlatform", RepositoryName: "example-bucket"},
 		},
 	}
-	// One Proxmox cluster on the licence labels the platform the pass found.
-	c.license = &veeam.License{}
-	c.license.Summary.Workload = []veeam.LicenseWorkload{{PlatformType: veeam.ProxmoxPlatformName, HostName: "cluster01"}}
 	syncer := newVeeamTestSyncer(t, q, c)
 
 	syncer.SyncInventory(context.Background())
 
-	if len(q.platforms) != 1 || q.platforms[0].DisplayName != "cluster01" {
-		t.Errorf("platforms = %+v, want one labelled from the licence", q.platforms)
-	}
 	if len(q.repositories) != 1 {
 		t.Fatalf("repositories upserted = %d, want 1", len(q.repositories))
 	}
@@ -642,19 +779,23 @@ func TestVeeamSync_CountsAJobsGuestsFromItsLastRun(t *testing.T) {
 		wantSet   bool
 		wantCount pgtype.Int4
 		wantWhole bool
+		// wantNames are the guest names stored with the count, which place
+		// the job in its guests' Veeam clusters: lower-cased, sorted, the
+		// other platform's and the restore's rows left out.
+		wantNames []string
 	}{
-		{"a finished run", run.String(), ended("Success", run.String()), finished, nil, 1, true, pgtype.Int4{Int32: 2, Valid: true}, true},
+		{"a finished run", run.String(), ended("Success", run.String()), finished, nil, 1, true, pgtype.Int4{Int32: 2, Valid: true}, true, []string{"db01", "web01"}},
 		{"a retry, with the run it retried", run.String(), ended("Success", original.String()), map[string][]veeam.TaskSession{
 			run.String():      {task("db01", testPlatformID)},
 			original.String(): {task("web01", testPlatformID), task("db01", testPlatformID), task("app01", testPlatformID)},
-		}, nil, 1, true, pgtype.Int4{Int32: 3, Valid: true}, true},
+		}, nil, 1, true, pgtype.Int4{Int32: 3, Valid: true}, true, []string{"app01", "db01", "web01"}},
 		{"a failed or stopped run", run.String(), ended("Failed", run.String()), map[string][]veeam.TaskSession{
 			run.String(): {task("db01", testPlatformID)},
-		}, nil, 1, true, pgtype.Int4{Int32: 1, Valid: true}, false},
-		{"a run still going", run.String(), map[string]veeam.Session{run.String(): {ID: run.String(), State: "Working"}}, finished, nil, 2, false, pgtype.Int4{}, false},
-		{"a run Veeam no longer has", run.String(), nil, nil, nil, 1, true, pgtype.Int4{}, false},
-		{"a failed read", run.String(), ended("Success", run.String()), finished, errors.New("connection reset"), 2, false, pgtype.Int4{}, false},
-		{"a job that never ran", uuid.Nil.String(), nil, nil, nil, 0, false, pgtype.Int4{}, false},
+		}, nil, 1, true, pgtype.Int4{Int32: 1, Valid: true}, false, []string{"db01"}},
+		{"a run still going", run.String(), map[string]veeam.Session{run.String(): {ID: run.String(), State: "Working"}}, finished, nil, 2, false, pgtype.Int4{}, false, nil},
+		{"a run Veeam no longer has", run.String(), nil, nil, nil, 1, true, pgtype.Int4{}, false, nil},
+		{"a failed read", run.String(), ended("Success", run.String()), finished, errors.New("connection reset"), 2, false, pgtype.Int4{}, false, nil},
+		{"a job that never ran", uuid.Nil.String(), nil, nil, nil, 0, false, pgtype.Int4{}, false, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -680,9 +821,9 @@ func TestVeeamSync_CountsAJobsGuestsFromItsLastRun(t *testing.T) {
 			if tc.wantSet {
 				jobID, _ := parseUUID(testJobID)
 				want = []db.SetVeeamJobGuestsParams{{Whole: tc.wantWhole, GuestsCount: tc.wantCount, GuestsSessionID: run,
-					VeeamServerID: q.servers[0].ID, VeeamID: jobID}}
+					GuestNames: tc.wantNames, VeeamServerID: q.servers[0].ID, VeeamID: jobID}}
 			}
-			if !slices.Equal(q.jobGuests, want) {
+			if !reflect.DeepEqual(q.jobGuests, want) {
 				t.Errorf("guests stored %+v, want %+v", q.jobGuests, want)
 			}
 		})
@@ -948,6 +1089,9 @@ func TestVeeamSync_EmptyListingDoesNotWipeInventory(t *testing.T) {
 	if len(q.staleRepos) != 0 {
 		t.Error("an empty repository listing swept every repository")
 	}
+	if q.inventorySweeps != 0 {
+		t.Error("an empty Proxmox root listing forgot every cluster's stored guests")
+	}
 	// And it SURVIVES the pass's own success. Asserting an append here is
 	// what let the original bug through: the warning was written and then
 	// cleared moments later by the same pass completing.
@@ -1128,11 +1272,6 @@ func TestVeeamSync_StoresOnlyProxmoxSessions(t *testing.T) {
 
 	if len(q.sessions) != 1 || q.sessions[0].Name != "Daily-Backup" {
 		t.Errorf("sessions stored = %+v, want only the Proxmox run", q.sessions)
-	}
-	// Sessions are the only bridge from a job to its platform, so derivation
-	// runs as soon as they land.
-	if len(q.derived) != 1 {
-		t.Errorf("job platform derivation ran %d times, want 1", len(q.derived))
 	}
 	if len(q.prunedSessions) != 1 {
 		t.Errorf("session prune ran %d times, want 1", len(q.prunedSessions))

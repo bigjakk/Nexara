@@ -175,12 +175,13 @@ function pbsSummary(entry: HistoryEntry, t: TFunction): string | undefined {
 
 /**
  * A Veeam row's Summary: the job or run it is about, and, of a mapping, what
- * was mapped to what — a platform to a cluster, a backup object to a guest.
+ * was mapped to what — a Veeam cluster (or, in older rows, a platform) to a
+ * cluster, a backup object to a guest.
  */
 function veeamSummary(entry: HistoryEntry, t: TFunction): string | undefined {
   if (entry.kind !== "audit") return undefined;
   const d = parseDetails(entry.details);
-  const platform = str(d, "platform");
+  const platform = str(d, "veeam_cluster") || str(d, "platform");
   const cluster = str(d, "cluster_name");
   const object = str(d, "object");
   const guest = str(d, "guest_name");

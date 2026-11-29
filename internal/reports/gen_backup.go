@@ -219,15 +219,15 @@ func (g *Generator) fetchBackupInput(ctx context.Context, gc genCtx) (backupInpu
 		}
 	}
 
-	// Veeam: the servers whose platforms map to this cluster, their
+	// Veeam: the servers with a Veeam cluster mapped to this cluster, their
 	// repositories, and the guests they hold backups for that no longer exist.
 	if in.includeVeeam {
-		platforms, pErr := g.queries.ListVeeamPlatformsForCluster(ctx, gc.cluster.ID)
+		mapped, pErr := g.queries.ListVeeamClustersForCluster(ctx, gc.cluster.ID)
 		if pErr != nil {
-			return in, fmt.Errorf("list Veeam platforms: %w", pErr)
+			return in, fmt.Errorf("list Veeam clusters: %w", pErr)
 		}
 		seen := map[uuid.UUID]bool{}
-		for _, p := range platforms {
+		for _, p := range mapped {
 			if seen[p.VeeamServerID] {
 				continue
 			}
@@ -360,12 +360,18 @@ func pveBackupRun(t db.TaskHistory, entries []backupcoverage.Entry) backupRun {
 // veeamBackupRun classifies one Veeam session. A run Nexara itself stopped is
 // recorded by Veeam as Failed with nothing to distinguish it from a real
 // failure, so nexara_stopped is the only signal and it wins.
-func veeamBackupRun(s db.VeeamSession) backupRun {
+func veeamBackupRun(s db.ListVeeamSessionsForClusterInWindowRow) backupRun {
 	when := s.CreationTime
 	if s.EndTime.Valid {
 		when = s.EndTime.Time
 	}
 	run := backupRun{When: when, Job: s.Name, Provider: providerVeeam, Detail: "Veeam backup", Message: s.ResultMessage}
+	// Veeam's message can name the guests that failed, and a job that also
+	// reached another cluster's guests must not hand their names to this
+	// cluster's report.
+	if s.ReachesOtherClusters {
+		run.Message = ""
+	}
 	switch {
 	case s.NexaraStopped:
 		run.Outcome = "cancelled"

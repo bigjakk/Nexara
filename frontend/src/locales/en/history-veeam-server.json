@@ -14,6 +14,8 @@
     "veeam_server_tested": "Connection tested",
     "veeam_server_connect_failed": "Connection failed",
     "veeam_server_credential_redirect_refused": "Address change refused",
+    "veeam_cluster_mapped": "Veeam cluster mapped to a cluster",
+    "veeam_cluster_unmapped": "Veeam cluster unmapped",
     "veeam_platform_mapped": "Platform mapped to a cluster",
     "veeam_platform_unmapped": "Platform unmapped",
     "veeam_object_mapped": "Backup object mapped to a guest",

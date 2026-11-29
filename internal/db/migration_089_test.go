@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	gen "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -17,7 +18,10 @@ var (
 	m089ClusterB = uuid.MustParse("89000000-0000-4000-8000-000000000002")
 	m089Node     = uuid.MustParse("89000000-0000-4000-8000-000000000003")
 	m089Server   = uuid.MustParse("89000000-0000-4000-8000-000000000004")
-	m089Platform = uuid.MustParse("89000000-0000-4000-8000-000000000005")
+	// m089Veeam is the Veeam cluster the objects are placed on, mapped to
+	// cluster A; m089VeeamUnmapped is one nobody has mapped.
+	m089Veeam         = uuid.MustParse("89000000-0000-4000-8000-000000000005")
+	m089VeeamUnmapped = uuid.MustParse("89000000-0000-4000-8000-000000000006")
 )
 
 // TestMigration089_CorrelatesBackupObjectsToGuests locks CorrelateVeeamBackupObjects: only
@@ -33,7 +37,7 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 	purge := func() {
 		pctx, pcancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer pcancel()
-		// veeam_backup_objects, veeam_platforms, nodes and vms all cascade
+		// veeam_backup_objects, veeam_clusters, nodes and vms all cascade
 		// from their parents, so dropping the server and the clusters is
 		// enough.
 		_, _ = pool.Exec(pctx, `DELETE FROM veeam_servers WHERE id = $1`, m089Server)
@@ -68,10 +72,10 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 		t.Fatalf("seed veeam server: %v", err)
 	}
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO veeam_platforms (veeam_server_id, platform_id, display_name, cluster_id)
-		 VALUES ($1, $2, 'cluster01', $3)`,
-		m089Server, m089Platform, m089ClusterA); err != nil {
-		t.Fatalf("seed veeam platform: %v", err)
+		`INSERT INTO veeam_clusters (id, veeam_server_id, veeam_ref, name, cluster_id)
+		 VALUES ($1, $3, 'ref-cluster01', 'cluster01', $4), ($2, $3, 'ref-cluster02', 'cluster02', NULL)`,
+		m089Veeam, m089VeeamUnmapped, m089Server, m089ClusterA); err != nil {
+		t.Fatalf("seed veeam clusters: %v", err)
 	}
 
 	// --- guests -------------------------------------------------------------
@@ -127,7 +131,7 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 	seedGuest(108, "twin-b", "qemu", m089ClusterA)
 	seedSmbios(108, uuidTwin, m089ClusterA)
 	// A guest on the OTHER cluster whose uuid is the one the object carries.
-	// Nothing may match across the platform mapping.
+	// Nothing may match across the Veeam cluster's mapping.
 	seedGuest(200, "leak", "qemu", m089ClusterB)
 	seedSmbios(200, uuidDB01, m089ClusterB)
 
@@ -136,7 +140,7 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 		key         string
 		smbios      string
 		name        string
-		platform    *uuid.UUID
+		veeam       *uuid.UUID
 		matchMethod string
 		vmid        *int32
 		manualKey   string
@@ -144,52 +148,52 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 	i32 := func(n int32) *int32 { return &n }
 
 	objects := []objSpec{
-		{key: "smbios-hit", smbios: uuidWeb01, name: "web01", platform: &m089Platform},
+		{key: "smbios-hit", smbios: uuidWeb01, name: "web01", veeam: &m089Veeam},
 		// Stored uppercase. Proxmox and Veeam both emit lowercase today, but a
 		// case difference must not silently demote a deterministic match to
 		// the name tier.
-		{key: "smbios-case", smbios: "413BABD1-94DB-4F46-83ED-7C1BA5AB644E", name: "web01", platform: &m089Platform},
-		{key: "name-hit", smbios: "", name: "db01", platform: &m089Platform},
-		{key: "name-ambiguous", smbios: "", name: "app", platform: &m089Platform},
+		{key: "smbios-case", smbios: "413BABD1-94DB-4F46-83ED-7C1BA5AB644E", name: "web01", veeam: &m089Veeam},
+		{key: "name-hit", smbios: "", name: "db01", veeam: &m089Veeam},
+		{key: "name-ambiguous", smbios: "", name: "app", veeam: &m089Veeam},
 		// The container's name matches a guest, but Veeam cannot back up LXC
 		// at all — matching it would invent a protected container.
-		{key: "name-lxc", smbios: "", name: "ct01", platform: &m089Platform},
+		{key: "name-lxc", smbios: "", name: "ct01", veeam: &m089Veeam},
 		// The headline orphan: a rebuilt host. Veeam still holds the OLD
 		// machine's backup under the old uuid; the live guest carries a new
 		// one. A name match would report the replacement as protected by a
 		// backup of the machine it replaced.
-		{key: "orphan-rebuilt", smbios: uuidGone, name: "linux03", platform: &m089Platform},
-		// Right uuid, but its platform belongs to a cluster nobody mapped.
-		{key: "unmapped-platform", smbios: uuidDB01, name: "db01", platform: ptrUUID(uuid.New())},
-		// A job that has never run has no platform at all.
-		{key: "no-platform", smbios: uuidWeb01, name: "web01", platform: nil},
+		{key: "orphan-rebuilt", smbios: uuidGone, name: "linux03", veeam: &m089Veeam},
+		// Right uuid, but placed on a Veeam cluster nobody mapped.
+		{key: "unmapped-veeam-cluster", smbios: uuidDB01, name: "db01", veeam: &m089VeeamUnmapped},
+		// Placed on no Veeam cluster at all.
+		{key: "unplaced", smbios: uuidWeb01, name: "web01", veeam: nil},
 		// No objectId at all, sharing a name with a guest whose uuid IS
 		// known. The object's identity is unknown, the guest's is known and
 		// unmatched — matching them would be a guess dressed as a fact, so
 		// this stays unresolved. (Every Proxmox backup object on 13.1 carries
 		// an objectId, so this is a lock on the rule rather than a live case.)
-		{key: "no-smbios-known-guest", smbios: "", name: "web01", platform: &m089Platform},
+		{key: "no-smbios-known-guest", smbios: "", name: "web01", veeam: &m089Veeam},
 		// The name matches a guest the collector has never scanned. Nothing is
 		// known about that guest's identity, so the honest answer is "not
 		// resolved" — NOT a name match. This is the lock on the window right
-		// after an operator maps a platform: if unscanned guests were treated
+		// after an operator maps a Veeam cluster: if unscanned guests were treated
 		// as uuid-less, every object on the cluster would name-match at once,
 		// orphans included, and the coverage view would announce protection
 		// that does not exist.
-		{key: "name-unscanned-guest", smbios: "", name: "unscanned", platform: &m089Platform},
+		{key: "name-unscanned-guest", smbios: "", name: "unscanned", veeam: &m089Veeam},
 		// The uuid identifies two guests, so it identifies neither. Picking
 		// one would be a coin flip presented as the deterministic tier — the
 		// one tier the UI tells operators to trust without qualification.
-		{key: "smbios-duplicate", smbios: uuidTwin, name: "twin-a", platform: &m089Platform},
+		{key: "smbios-duplicate", smbios: uuidTwin, name: "twin-a", veeam: &m089Veeam},
 		// An operator's own mapping. Deliberately WRONG on every automatic
 		// tier, so a pass that overwrote it would be unmistakable.
-		{key: "manual", smbios: uuidWeb01, name: "web01", platform: &m089Platform,
+		{key: "manual", smbios: uuidWeb01, name: "web01", veeam: &m089Veeam,
 			matchMethod: "manual", vmid: i32(999)},
 		// A pin onto guest 100, recorded when that guest's SMBIOS uuid was
 		// something else — i.e. Proxmox destroyed the pinned guest and handed
 		// VMID 100 to a new one. The pin must fall back to automatic
 		// resolution, which here finds the real owner of uuidWeb01.
-		{key: "manual-stale-guest", smbios: uuidWeb01, name: "web01", platform: &m089Platform,
+		{key: "manual-stale-guest", smbios: uuidWeb01, name: "web01", veeam: &m089Veeam,
 			matchMethod: "manual", vmid: i32(100), manualKey: uuidGone},
 	}
 
@@ -207,10 +211,10 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 		}
 		if _, err := pool.Exec(ctx,
 			`INSERT INTO veeam_backup_objects
-			   (id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name,
+			   (id, veeam_server_id, veeam_object_id, smbios_uuid, veeam_cluster_ref, name,
 			    object_type, cluster_id, vmid, match_method, manual_guest_key)
 			 VALUES ($1, $2, $3, $4, $5, $6, 'VM', $7, $8, $9, $10)`,
-			id, m089Server, uuid.New(), o.smbios, o.platform, o.name, cluster, o.vmid, method, o.manualKey); err != nil {
+			id, m089Server, uuid.New(), o.smbios, o.veeam, o.name, cluster, o.vmid, method, o.manualKey); err != nil {
 			t.Fatalf("seed backup object %s: %v", o.key, err)
 		}
 	}
@@ -268,12 +272,12 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 	assert("name-ambiguous", "none", nil, nil)
 	assert("name-lxc", "none", nil, nil)
 	assert("orphan-rebuilt", "none", nil, nil)
-	// Its platform is mapped to no cluster, so the uuid on the OTHER cluster
-	// must not be reachable. This is the authorization boundary, not a
-	// nicety: matching here would attribute cluster B's backup to a caller
+	// Its Veeam cluster is mapped to no cluster, so the uuid on the OTHER
+	// cluster must not be reachable. This is the authorization boundary, not
+	// a nicety: matching here would attribute cluster B's backup to a caller
 	// scoped to cluster A.
-	assert("unmapped-platform", "none", nil, nil)
-	assert("no-platform", "none", nil, nil)
+	assert("unmapped-veeam-cluster", "none", nil, nil)
+	assert("unplaced", "none", nil, nil)
 	assert("no-smbios-known-guest", "none", nil, nil)
 	assert("name-unscanned-guest", "none", nil, nil)
 	assert("smbios-duplicate", "none", nil, nil)
@@ -288,13 +292,11 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 
 	// --- unmapping must un-attribute ---------------------------------------
 	//
-	// An admin who detaches a platform is revoking an attribution. Leaving the
+	// An admin who detaches a Veeam cluster is revoking an attribution. Leaving the
 	// old cluster_id on the rows would keep a cluster-scoped viewer's coverage
 	// numbers built on data they no longer have any grant over.
-	if _, err := pool.Exec(ctx,
-		`UPDATE veeam_platforms SET cluster_id = NULL WHERE veeam_server_id = $1 AND platform_id = $2`,
-		m089Server, m089Platform); err != nil {
-		t.Fatalf("unmap platform: %v", err)
+	if _, err := pool.Exec(ctx, `UPDATE veeam_clusters SET cluster_id = NULL WHERE id = $1`, m089Veeam); err != nil {
+		t.Fatalf("unmap veeam cluster: %v", err)
 	}
 	if _, err := q.CorrelateVeeamBackupObjects(ctx, m089Server); err != nil {
 		t.Fatalf("CorrelateVeeamBackupObjects after unmap: %v", err)
@@ -305,7 +307,7 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 	// cluster-scoped visibility of a server's data, and a pin that kept its
 	// cluster_id would go on feeding the coverage view and the VM detail card
 	// of a viewer whose grant was just withdrawn — the coverage read keys on
-	// veeam_backup_objects.cluster_id directly, bypassing the platform scope
+	// veeam_backup_objects.cluster_id directly, bypassing the Veeam-cluster scope
 	// that protects every other listing.
 	assert("manual", "none", nil, nil)
 
@@ -315,10 +317,8 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 	// every sync tick and fires an updated_at trigger for every row it
 	// touches, so a statement that "changed" everything each pass would churn
 	// the table forever and make updated_at meaningless.
-	if _, err := pool.Exec(ctx,
-		`UPDATE veeam_platforms SET cluster_id = $3 WHERE veeam_server_id = $1 AND platform_id = $2`,
-		m089Server, m089Platform, m089ClusterA); err != nil {
-		t.Fatalf("remap platform: %v", err)
+	if _, err := pool.Exec(ctx, `UPDATE veeam_clusters SET cluster_id = $2 WHERE id = $1`, m089Veeam, m089ClusterA); err != nil {
+		t.Fatalf("remap veeam cluster: %v", err)
 	}
 	if _, err := q.CorrelateVeeamBackupObjects(ctx, m089Server); err != nil {
 		t.Fatalf("CorrelateVeeamBackupObjects remap: %v", err)
@@ -332,20 +332,17 @@ func TestMigration089_CorrelatesBackupObjectsToGuests(t *testing.T) {
 	}
 }
 
-func ptrUUID(id uuid.UUID) *uuid.UUID { return &id }
-
 var (
-	m089SoloCluster   = uuid.MustParse("89000000-0000-4000-8000-000000000011")
-	m089SoloServer    = uuid.MustParse("89000000-0000-4000-8000-000000000012")
-	m089SoloPlat      = uuid.MustParse("89000000-0000-4000-8000-000000000013")
-	m089SecondCluster = uuid.MustParse("89000000-0000-4000-8000-000000000014")
+	m089SoloCluster = uuid.MustParse("89000000-0000-4000-8000-000000000011")
+	m089SoloServer  = uuid.MustParse("89000000-0000-4000-8000-000000000012")
 )
 
-// TestVeeamPlatform_AutoMapsOnDiscoveryOnly: a platform maps itself when first seen, and a sync
-// NEVER re-maps one an operator unmapped: the mapping is what cluster-scoped Veeam permissions
-// resolve through, so unmapping revokes access. An earlier draft's "fill anything NULL" sweep put
-// it back within minutes, silently. Skipped without NEXARA_TEST_DB_URL.
-func TestVeeamPlatform_AutoMapsOnDiscoveryOnly(t *testing.T) {
+// TestVeeamCluster_MappedOnInsertOnly: a Veeam cluster takes its initial mapping
+// when first recorded, and a sync NEVER re-maps one an operator unmapped: the
+// mapping is what cluster-scoped Veeam permissions resolve through, so
+// unmapping revokes access. Which cluster the insert names is decided in Go
+// (initialVeeamClusterMapping). Skipped without NEXARA_TEST_DB_URL.
+func TestVeeamCluster_MappedOnInsertOnly(t *testing.T) {
 	env := setupMigration(t)
 	defer env.Cleanup()
 
@@ -355,28 +352,12 @@ func TestVeeamPlatform_AutoMapsOnDiscoveryOnly(t *testing.T) {
 		pctx, pcancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer pcancel()
 		_, _ = pool.Exec(pctx, `DELETE FROM veeam_servers WHERE id = $1`, m089SoloServer)
-		_, _ = pool.Exec(pctx, `DELETE FROM clusters WHERE id = ANY($1)`,
-			[]uuid.UUID{m089SoloCluster, m089SecondCluster})
+		_, _ = pool.Exec(pctx, `DELETE FROM clusters WHERE id = $1`, m089SoloCluster)
 	}
 	purge()
 	defer purge()
 
 	migrateUp(t, env.Migrate)
-
-	// Any cluster left active by another test would make this install
-	// multi-cluster and the convenience would correctly decline to fire, so
-	// the fixture owns the whole active set for the duration.
-	var parked []uuid.UUID
-	if err := pool.QueryRow(ctx,
-		`WITH off AS (UPDATE clusters SET is_active = false WHERE is_active RETURNING id)
-		 SELECT coalesce(array_agg(id), '{}') FROM off`).Scan(&parked); err != nil {
-		t.Fatalf("park existing clusters: %v", err)
-	}
-	defer func() {
-		rctx, rcancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer rcancel()
-		_, _ = pool.Exec(rctx, `UPDATE clusters SET is_active = true WHERE id = ANY($1)`, parked)
-	}()
 
 	if _, err := pool.Exec(ctx,
 		`INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
@@ -392,61 +373,30 @@ func TestVeeamPlatform_AutoMapsOnDiscoveryOnly(t *testing.T) {
 	}
 
 	q := gen.New(pool)
-	upsert := func() {
+	upsert := func() gen.VeeamCluster {
 		t.Helper()
-		if err := q.UpsertVeeamPlatform(ctx, gen.UpsertVeeamPlatformParams{
-			VeeamServerID: m089SoloServer,
-			PlatformID:    m089SoloPlat,
-			DisplayName:   "cluster01",
-		}); err != nil {
-			t.Fatalf("UpsertVeeamPlatform: %v", err)
+		row, err := q.UpsertVeeamCluster(ctx, gen.UpsertVeeamClusterParams{
+			VeeamServerID:    m089SoloServer,
+			VeeamRef:         "ref-cluster01",
+			Name:             "cluster01",
+			InitialClusterID: pgtype.UUID{Bytes: m089SoloCluster, Valid: true},
+			NodeNames:        []string{},
+		})
+		if err != nil {
+			t.Fatalf("UpsertVeeamCluster: %v", err)
 		}
-	}
-	mapping := func() *uuid.UUID {
-		t.Helper()
-		var got *uuid.UUID
-		if err := pool.QueryRow(ctx,
-			`SELECT cluster_id FROM veeam_platforms WHERE veeam_server_id = $1 AND platform_id = $2`,
-			m089SoloServer, m089SoloPlat).Scan(&got); err != nil {
-			t.Fatalf("read mapping: %v", err)
-		}
-		return got
+		return row
 	}
 
-	// Discovery maps it.
-	upsert()
-	if got := mapping(); got == nil || *got != m089SoloCluster {
-		t.Fatalf("after discovery, cluster_id = %v, want %v", got, m089SoloCluster)
+	if row := upsert(); !row.ClusterID.Valid || uuid.UUID(row.ClusterID.Bytes) != m089SoloCluster {
+		t.Fatalf("after discovery, cluster_id = %v, want %v", row.ClusterID, m089SoloCluster)
 	}
-
-	// An operator revokes it, and sync ticks keep arriving.
-	if _, err := pool.Exec(ctx,
-		`UPDATE veeam_platforms SET cluster_id = NULL WHERE veeam_server_id = $1 AND platform_id = $2`,
-		m089SoloServer, m089SoloPlat); err != nil {
+	row := upsert()
+	if _, err := q.SetVeeamClusterCluster(ctx, gen.SetVeeamClusterClusterParams{VeeamServerID: m089SoloServer, ID: row.ID}); err != nil {
 		t.Fatalf("unmap: %v", err)
 	}
 	upsert()
-	upsert()
-	if got := mapping(); got != nil {
-		t.Errorf("a sync re-mapped a platform the operator unmapped: cluster_id = %v", *got)
-	}
-
-	// A second active cluster makes the choice ambiguous. The subquery must
-	// then yield NULL rather than erroring with "more than one row returned
-	// by a subquery" — which would fail every platform upsert, and so every
-	// inventory pass, on the multi-cluster installs this product is for.
-	if _, err := pool.Exec(ctx,
-		`INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
-		 VALUES ($1, 'migration-089-second', 'https://second.invalid:8006', 'test@pam!t', 'x')`,
-		m089SecondCluster); err != nil {
-		t.Fatalf("seed second cluster: %v", err)
-	}
-	if _, err := pool.Exec(ctx,
-		`DELETE FROM veeam_platforms WHERE veeam_server_id = $1`, m089SoloServer); err != nil {
-		t.Fatalf("clear platform: %v", err)
-	}
-	upsert()
-	if got := mapping(); got != nil {
-		t.Errorf("a multi-cluster install auto-mapped to %v; the choice is the operator's", *got)
+	if row := upsert(); row.ClusterID.Valid {
+		t.Errorf("a sync re-mapped a Veeam cluster the operator unmapped: cluster_id = %v", row.ClusterID)
 	}
 }

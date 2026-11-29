@@ -24,7 +24,7 @@ import (
 //
 // Safe for the same reason newVeeamTestApp is: every path exercised here
 // returns before the first database call. The permission refusal in
-// veeamScopeForAction runs BEFORE ListVeeamPlatformsByServer, which is exactly
+// veeamScopeForAction runs BEFORE ListVeeamClustersByServer, which is exactly
 // the ordering these tests exist to pin — a nil-pointer panic would be the
 // failure signal if that ordering ever inverted.
 func newVeeamControlTestApp(t *testing.T) *fiber.App {
@@ -209,26 +209,26 @@ func TestRenderVeeamControlError(t *testing.T) {
 	}
 }
 
-// The cluster an action is filed under. A cluster-scoped operator reads
-// audit_log filtered by cluster, so an unattributable row must be NULL rather
-// than a zero uuid — a zero uuid matches no cluster and would look like a
-// deliberate attribution to one that does not exist.
-func TestVeeamScope_ClusterFor(t *testing.T) {
-	clusterA := uuid.New()
-	platformA := uuid.New()
-	platformUnmapped := uuid.New()
+// The clusters an action is filed under: one row per cluster the job reached,
+// so each cluster's scoped readers see it, and a NULL row when it also reached
+// an unattributable one — never a zero uuid, which matches no cluster.
+func TestAuditClustersFor(t *testing.T) {
+	t.Parallel()
+	clusterA, clusterB := uuid.New(), uuid.New()
+	refA, refA2, refB, unmapped := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	scope := veeamScope{clusterOf: map[uuid.UUID]uuid.UUID{refA: clusterA, refA2: clusterA, refB: clusterB}}
 
-	scope := veeamScope{platformCluster: map[uuid.UUID]uuid.UUID{platformA: clusterA}}
-
-	if got := scope.clusterFor(platformA, true); !got.Valid || uuid.UUID(got.Bytes) != clusterA {
-		t.Errorf("clusterFor(mapped) = %+v, want %s", got, clusterA)
+	if got := auditClustersFor(scope, []uuid.UUID{refA, refA2}); len(got) != 1 || uuid.UUID(got[0].Bytes) != clusterA {
+		t.Errorf("two Veeam clusters on one cluster = %+v, want one row under it", got)
 	}
-	if got := scope.clusterFor(platformUnmapped, true); got.Valid {
-		t.Errorf("clusterFor(unmapped platform) = %+v, want NULL", got)
+	if got := auditClustersFor(scope, []uuid.UUID{refA, refB}); len(got) != 2 {
+		t.Errorf("a job on two clusters = %+v, want a row under each", got)
 	}
-	// A job that has never run has no platform at all.
-	if got := scope.clusterFor(uuid.Nil, false); got.Valid {
-		t.Errorf("clusterFor(no platform) = %+v, want NULL", got)
+	for name, refs := range map[string][]uuid.UUID{"unmapped": {refA, unmapped}, "never placed": nil} {
+		got := auditClustersFor(scope, refs)
+		if len(got) == 0 || got[len(got)-1].Valid {
+			t.Errorf("%s: %+v, want a global (NULL) row", name, got)
+		}
 	}
 }
 
@@ -264,49 +264,6 @@ func TestOptionalUUIDFromString(t *testing.T) {
 	}
 }
 
-// Task rows are served only when they provably belong to the cluster the
-// request was authorized for.
-//
-// The request is permitted against the SESSION's platform, but each task row
-// carries a platformId of its own — that is what makes it independently
-// cluster-attributable, and therefore what has to agree. A row naming another
-// platform is a guest name and backup result from a cluster the caller may
-// hold no grant on.
-func TestSameVeeamPlatform(t *testing.T) {
-	authorized := uuid.New()
-	other := uuid.New()
-	valid := pgtype.UUID{Bytes: authorized, Valid: true}
-
-	tests := []struct {
-		name       string
-		upstream   string
-		authorized pgtype.UUID
-		want       bool
-	}{
-		{"same platform", authorized.String(), valid, true},
-		{"different platform", other.String(), valid, false},
-		{"no platform on the row", "", valid, false},
-		{"unparseable platform on the row", "not-a-uuid", valid, false},
-		{
-			// NOT a hole: permitsPlatform answers a NULL session platform with
-			// HasGlobal alone, so a caller who gets this far holds global
-			// view:veeam and is entitled to every cluster's rows already.
-			// Filtering here would hide data from the only person who can see
-			// all of it.
-			name:     "unattributable session serves everything, because only a global holder reaches it",
-			upstream: other.String(), authorized: pgtype.UUID{}, want: true,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := sameVeeamPlatform(tc.upstream, tc.authorized); got != tc.want {
-				t.Errorf("sameVeeamPlatform(%q, valid=%v) = %v, want %v",
-					tc.upstream, tc.authorized.Valid, got, tc.want)
-			}
-		})
-	}
-}
-
 // A session's audit row names the job it ran for, so that the job's History
 // finds it: veeam_sessions could say so too, but its rows are pruned with the
 // retention sweep and the audit row stays. A session with no job names none.
@@ -332,8 +289,9 @@ func TestVeeamSessionAuditNamesTheJobItRanFor(t *testing.T) {
 			app.Get("/", func(c fiber.Ctx) error {
 				c.Locals("user_id", uuid.New())
 				h.auditSession(c, veeamSessionTarget{
-					server:  server,
-					session: db.VeeamSession{VeeamID: sessionID, Name: "session01", JobVeeamID: tt.job},
+					server:        server,
+					session:       db.VeeamSession{VeeamID: sessionID, Name: "session01", JobVeeamID: tt.job},
+					auditClusters: auditClustersFor(veeamScope{}, nil),
 				}, "veeam_session_stopped", nil)
 				return nil
 			})

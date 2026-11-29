@@ -110,16 +110,16 @@ func TestVerdict(t *testing.T) {
 
 // fakeStore is the in-memory Querier the Compute tests run against.
 type fakeStore struct {
-	vms       []db.ListAllVMsRow
-	clusters  []db.Cluster
-	pools     map[uuid.UUID][]db.StoragePool
-	servers   []db.PbsServer
-	snaps     map[uuid.UUID][]db.PbsSnapshot
-	veeam     map[uuid.UUID][]db.ListVeeamGuestProtectionForClusterRow
-	infra     map[uuid.UUID][]db.ListVeeamInfrastructureGuestsForClusterRow
-	pve       map[uuid.UUID][]db.ListPVEBackupArchiveSummaryForClusterRow
-	listings  map[uuid.UUID][]db.PveBackupListing
-	platforms map[uuid.UUID][]db.ListVeeamPlatformsForClusterRow
+	vms           []db.ListAllVMsRow
+	clusters      []db.Cluster
+	pools         map[uuid.UUID][]db.StoragePool
+	servers       []db.PbsServer
+	snaps         map[uuid.UUID][]db.PbsSnapshot
+	veeam         map[uuid.UUID][]db.ListVeeamGuestProtectionForClusterRow
+	infra         map[uuid.UUID][]db.ListVeeamInfrastructureGuestsForClusterRow
+	pve           map[uuid.UUID][]db.ListPVEBackupArchiveSummaryForClusterRow
+	listings      map[uuid.UUID][]db.PveBackupListing
+	veeamClusters map[uuid.UUID][]db.ListVeeamClustersForClusterRow
 
 	veeamErr, infraErr, poolsErr, snapsErr error
 
@@ -168,8 +168,8 @@ func (f *fakeStore) ListVeeamGuestProtectionForCluster(_ context.Context, id uui
 	}
 	return f.veeam[id], nil
 }
-func (f *fakeStore) ListVeeamPlatformsForCluster(_ context.Context, id uuid.UUID) ([]db.ListVeeamPlatformsForClusterRow, error) {
-	return f.platforms[id], nil
+func (f *fakeStore) ListVeeamClustersForCluster(_ context.Context, id uuid.UUID) ([]db.ListVeeamClustersForClusterRow, error) {
+	return f.veeamClusters[id], nil
 }
 func (f *fakeStore) ListVeeamInfrastructureGuestsForCluster(_ context.Context, id uuid.UUID) ([]db.ListVeeamInfrastructureGuestsForClusterRow, error) {
 	if f.infraErr != nil {
@@ -193,9 +193,9 @@ func vm(cluster uuid.UUID, vmid int32, name, kind string) db.ListAllVMsRow {
 	return db.ListAllVMsRow{ID: uuid.New(), ClusterID: cluster, NodeID: nodeA, Vmid: vmid, Name: name, Type: kind, Status: "running", ClusterName: clusterName}
 }
 
-// veeamPlatform is a mapping to an enabled server last inventoried at synced.
-func veeamPlatform(synced time.Time) db.ListVeeamPlatformsForClusterRow {
-	return db.ListVeeamPlatformsForClusterRow{PlatformID: uuid.New(), ServerEnabled: true,
+// veeamCluster is a Veeam cluster mapped to the cluster, its server enabled and last inventoried at synced.
+func veeamCluster(synced time.Time) db.ListVeeamClustersForClusterRow {
+	return db.ListVeeamClustersForClusterRow{VeeamClusterRef: uuid.New(), ServerEnabled: true,
 		ServerLastSyncAt: pgtype.Timestamptz{Time: synced, Valid: true}}
 }
 
@@ -227,9 +227,9 @@ func newEstate(now time.Time) *fakeStore {
 			clusterA: {pool(clusterA, "store01", "pbs"), pool(clusterA, "local-zfs", "zfspool")},
 			clusterB: {pool(clusterB, "store02", "pbs")},
 		},
-		platforms: map[uuid.UUID][]db.ListVeeamPlatformsForClusterRow{
-			clusterA: {veeamPlatform(now.Add(-10 * time.Minute))},
-			clusterB: {veeamPlatform(now.Add(-10 * time.Minute))},
+		veeamClusters: map[uuid.UUID][]db.ListVeeamClustersForClusterRow{
+			clusterA: {veeamCluster(now.Add(-10 * time.Minute))},
+			clusterB: {veeamCluster(now.Add(-10 * time.Minute))},
 		},
 		servers: []db.PbsServer{{ID: pbs01, Name: "pbs01"}},
 		snaps: map[uuid.UUID][]db.PbsSnapshot{
@@ -375,12 +375,12 @@ func TestCompute_VeeamProtectionAndEligibility(t *testing.T) {
 	}
 	// Veeam answers for a cluster only through a server mapped to it, enabled,
 	// and inventoried lately: an empty read through any other says nothing.
-	for name, platforms := range map[string][]db.ListVeeamPlatformsForClusterRow{
+	for name, mapped := range map[string][]db.ListVeeamClustersForClusterRow{
 		"unmapped":               nil,
-		"disabled":               {{ServerEnabled: false, ServerLastSyncAt: veeamPlatform(now).ServerLastSyncAt}},
-		"not inventoried lately": {veeamPlatform(now.Add(-3 * time.Hour))},
+		"disabled":               {{ServerEnabled: false, ServerLastSyncAt: veeamCluster(now).ServerLastSyncAt}},
+		"not inventoried lately": {veeamCluster(now.Add(-3 * time.Hour))},
 	} {
-		store.platforms[clusterB] = platforms
+		store.veeamClusters[clusterB] = mapped
 		entries, err = Compute(context.Background(), store, Scope{Veeam: allVeeam}, Options{Now: now})
 		if err != nil {
 			t.Fatalf("Compute: %v", err)

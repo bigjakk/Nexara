@@ -2,10 +2,12 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -99,8 +101,21 @@ type VeeamSyncQueries interface {
 	SetVeeamServerSyncError(ctx context.Context, arg db.SetVeeamServerSyncErrorParams) error
 	RefreshVeeamServerInfo(ctx context.Context, arg db.RefreshVeeamServerInfoParams) (int64, error)
 
-	UpsertVeeamPlatform(ctx context.Context, arg db.UpsertVeeamPlatformParams) error
 	CorrelateVeeamBackupObjects(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
+
+	ListVeeamClustersByServer(ctx context.Context, veeamServerID uuid.UUID) ([]db.VeeamCluster, error)
+	UpsertVeeamCluster(ctx context.Context, arg db.UpsertVeeamClusterParams) (db.VeeamCluster, error)
+	IdentifyVeeamCluster(ctx context.Context, arg db.IdentifyVeeamClusterParams) ([]db.IdentifyVeeamClusterRow, error)
+	ListActiveClusters(ctx context.Context) ([]db.Cluster, error)
+	MatchVeeamInventoryGuests(ctx context.Context, guests json.RawMessage) ([]db.MatchVeeamInventoryGuestsRow, error)
+	CountVeeamInventoryVMs(ctx context.Context, veeamClusterRef uuid.UUID) (int64, error)
+	UpsertVeeamInventoryVMs(ctx context.Context, arg db.UpsertVeeamInventoryVMsParams) error
+	DeleteStaleVeeamInventoryVMs(ctx context.Context, arg db.DeleteStaleVeeamInventoryVMsParams) error
+	ListVeeamInventorySmbios(ctx context.Context, veeamServerID uuid.UUID) ([]db.ListVeeamInventorySmbiosRow, error)
+	DeleteVeeamInventoryOfUnlistedClusters(ctx context.Context, arg db.DeleteVeeamInventoryOfUnlistedClustersParams) (int64, error)
+	SetVeeamBackupObjectClusters(ctx context.Context, arg db.SetVeeamBackupObjectClustersParams) error
+	DeriveVeeamJobClusters(ctx context.Context, arg db.DeriveVeeamJobClustersParams) error
+	RetireVeeamPlaceholders(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
 
 	ListVeeamRepositoriesByServer(ctx context.Context, veeamServerID uuid.UUID) ([]db.VeeamRepository, error)
 	UpsertVeeamRepository(ctx context.Context, arg db.UpsertVeeamRepositoryParams) error
@@ -111,10 +126,10 @@ type VeeamSyncQueries interface {
 	UpsertVeeamJob(ctx context.Context, arg db.UpsertVeeamJobParams) (pgtype.UUID, error)
 	SetVeeamJobGuests(ctx context.Context, arg db.SetVeeamJobGuestsParams) error
 	DeleteStaleVeeamJobs(ctx context.Context, arg db.DeleteStaleVeeamJobsParams) error
-	DeriveVeeamJobPlatforms(ctx context.Context, veeamServerID uuid.UUID) error
 
 	UpsertVeeamInfrastructure(ctx context.Context, arg db.UpsertVeeamInfrastructureParams) error
 	DeleteStaleVeeamInfrastructure(ctx context.Context, arg db.DeleteStaleVeeamInfrastructureParams) error
+	ResolveVeeamInfrastructureClusters(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
 	ResolveVeeamInfrastructureGuests(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
 
 	ListVeeamBackupObjectsByServer(ctx context.Context, veeamServerID uuid.UUID) ([]db.VeeamBackupObject, error)
@@ -153,6 +168,8 @@ type VeeamClient interface {
 	TaskSessions(ctx context.Context, sessionID string) ([]veeam.TaskSession, error)
 	ServerInfo(ctx context.Context) (*veeam.ServerInfo, error)
 	License(ctx context.Context) (*veeam.License, error)
+	ProxmoxInventoryRoots(ctx context.Context) ([]veeam.InventoryObject, error)
+	ProxmoxInventory(ctx context.Context, hostName string) ([]veeam.InventoryObject, error)
 	Logout(ctx context.Context) error
 }
 
@@ -407,7 +424,6 @@ func (v *VeeamSyncer) clientFor(server db.VeeamServer) (VeeamClient, error) {
 // must not look like "everything was deleted".
 func (v *VeeamSyncer) syncServerInventory(ctx context.Context, server db.VeeamServer, client VeeamClient) (passResult, error) {
 	var res passResult
-	platforms := map[string]struct{}{}
 
 	if err := v.syncRepositories(ctx, server, client, &res); err != nil {
 		return res, err
@@ -415,12 +431,15 @@ func (v *VeeamSyncer) syncServerInventory(ctx context.Context, server db.VeeamSe
 	if err := v.syncJobs(ctx, server, client, &res); err != nil {
 		return res, err
 	}
-	if err := v.syncBackupObjects(ctx, server, client, &res, platforms); err != nil {
+	// Before the backup catalog, on its own budget: a few requests that the
+	// restore-point fan-out below must not starve. Warn-only.
+	inv := v.syncVeeamInventory(ctx, server, client, &res)
+	if err := v.syncBackupObjects(ctx, server, client, &res); err != nil {
 		return res, err
 	}
 	// Deliberately not error-returning. A failure here must not discard the
 	// repositories, jobs and backup objects this pass has ALREADY written, nor
-	// skip the platform recording and correlation that follow — the least
+	// skip the placement and correlation that follow — the least
 	// valuable listing on the server would otherwise throw away the most
 	// valuable enrichment of an otherwise good pass, and put the server into
 	// backoff besides. It raises a warning instead, which reaches
@@ -430,25 +449,22 @@ func (v *VeeamSyncer) syncServerInventory(ctx context.Context, server db.VeeamSe
 	v.syncBackups(ctx, server, client, &res)
 
 	lic := v.refreshServerInfo(ctx, server, client)
-	v.recordPlatforms(ctx, server, lic, platforms)
-
-	// Sticky by construction — see the query. Run here as well as after the
-	// session poll so a job learns its platform on the first inventory pass
-	// after sessions have landed.
-	if err := v.queries.DeriveVeeamJobPlatforms(ctx, server.ID); err != nil {
-		v.logger.Warn("veeam sync: deriving job platforms failed",
-			"veeam_server_id", server.ID, "error", err)
-	}
+	// Every object on a Veeam cluster, from the licence and the inventories,
+	// before correlation reads where each one belongs.
+	v.placeVeeamObjects(ctx, server, lic, inv)
 
 	// Above the prune's early return, deliberately. Correlation reads the
 	// object set as it stands — including one a refused sweep chose to keep —
 	// and has nothing to do with restore-point retention, so inheriting that
-	// guard would strand a freshly mapped platform uncorrelated for as long
+	// guard would strand a freshly mapped cluster uncorrelated for as long
 	// as a VBR server took to finish loading its catalog.
 	v.correlate(ctx, server)
 
 	// After everything else that reads Veeam, as it may spend its own minute.
 	v.countJobGuests(ctx, server, client, res.uncounted)
+	// After the guest counts, whose names place a job whose runs left no
+	// restore point; the restore points themselves were stored above.
+	v.deriveJobClusters(ctx, server, inv)
 
 	// The prune is gated on the SAME verdict as the sweeps, not merely on the
 	// pass not erroring. A pass that refused to sweep because the catalog came
@@ -588,9 +604,8 @@ func (v *VeeamSyncer) syncInfrastructure(ctx context.Context, server db.VeeamSer
 	}
 
 	// Resolving these rows to guests happens in correlate(), not here: it
-	// searches the clusters this server has MAPPED platforms on, and
-	// recordPlatforms has not run yet at this point in the pass. Doing it
-	// here would resolve nothing on the very first sync of a new server.
+	// searches the clusters this server's Veeam clusters are mapped to, after
+	// the pass has placed everything on them.
 }
 
 // syncBackups records the name and repository of each of Veeam's backups,
@@ -622,6 +637,7 @@ func (v *VeeamSyncer) syncBackups(ctx context.Context, server db.VeeamServer, cl
 			VeeamID:        veeamID,
 			Name:           b.Name,
 			RepositoryName: b.RepositoryName,
+			JobVeeamID:     optionalUUID(b.JobID),
 		}); uErr != nil {
 			// One row failing to store is no reason to drop the rest; its
 			// last name stays until the grace window passes.
@@ -662,9 +678,9 @@ const veeamManagedServerAvailable = "Available"
 // correlate resolves this server's backup objects, and Veeam's own guests, to
 // Nexara guests.
 //
-// Runs after recordPlatforms, so a platform discovered by this very pass — and
-// auto-mapped by its own INSERT when the install has a single cluster — is
-// correlated in the same tick rather than the next one.
+// Runs after placement, so a Veeam cluster discovered by this very pass — and
+// mapped by its own INSERT — is correlated in the same tick rather than the
+// next one.
 //
 // It cannot fail the pass. The inventory is correct without it: correlation is
 // an enrichment, and refusing to record a successful sync because a follow-up
@@ -672,8 +688,8 @@ const veeamManagedServerAvailable = "Available"
 // very data the correlation decorates.
 //
 // The guest side of the join is filled by the collector's own SMBIOS pass,
-// which only visits clusters a platform is already mapped to. A freshly mapped
-// platform therefore converges over two ticks: everything reads as unresolved
+// which only visits clusters a Veeam cluster is already mapped to. A freshly
+// mapped one therefore converges over two ticks: everything reads as unresolved
 // until that pass has recorded what each guest's SMBIOS uuid is (or that it
 // has none), which is the honest answer — the alternative, name-matching
 // guests nothing is known about, reports orphaned backups as live protection.
@@ -684,6 +700,13 @@ func (v *VeeamSyncer) correlate(ctx context.Context, server db.VeeamServer) {
 	} else if changed > 0 {
 		v.logger.Info("veeam sync: guest correlation updated",
 			"veeam_server_id", server.ID, "objects", changed)
+	}
+
+	// Which Veeam cluster each worker runs on, from the node names the
+	// inventory listed: the guest search below then stays inside it.
+	if _, err := v.queries.ResolveVeeamInfrastructureClusters(ctx, server.ID); err != nil {
+		v.logger.Warn("veeam sync: tying worker appliances to Veeam clusters failed",
+			"veeam_server_id", server.ID, "error", err)
 	}
 
 	// Run unconditionally rather than only when a row was just written: a
@@ -896,7 +919,7 @@ func (v *VeeamSyncer) countJobGuests(ctx context.Context, server db.VeeamServer,
 		}
 		if err := v.queries.SetVeeamJobGuests(ctx, db.SetVeeamJobGuestsParams{
 			VeeamServerID: server.ID, VeeamID: r.job, GuestsSessionID: r.run,
-			GuestsCount: count.n, Whole: count.whole,
+			GuestsCount: count.n, Whole: count.whole, GuestNames: count.names,
 		}); err != nil {
 			v.logger.Warn("veeam sync: storing a job's guest count failed",
 				"veeam_server_id", server.ID, "name", r.name, "error", err)
@@ -906,9 +929,12 @@ func (v *VeeamSyncer) countJobGuests(ctx context.Context, server db.VeeamServer,
 
 // runCount is what one run says about its job's guests: n, if anything, and
 // whether the run reached every guest, so that n replaces the job's count.
+// names are the guests' lower-cased names, sorted, which place the job in the
+// Veeam clusters its guests are on (DeriveVeeamJobClusters).
 type runCount struct {
 	n     pgtype.Int4
 	whole bool
+	names []string
 }
 
 // countRun counts the distinct guests among a stopped run's backup tasks on
@@ -945,9 +971,15 @@ func countRun(ctx context.Context, client VeeamClient, runID uuid.UUID) (count r
 			guests[strings.ToLower(t.Name)] = struct{}{}
 		}
 	}
+	names := make([]string, 0, len(guests))
+	for name := range guests {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	return runCount{
 		n:     pgtype.Int4{Int32: int32(len(guests)), Valid: true}, //nolint:gosec // bounded by maxInventoryRows
 		whole: run.Result.Result == "Success" || run.Result.Result == "Warning",
+		names: names,
 	}, true, nil
 }
 
@@ -977,7 +1009,6 @@ func (v *VeeamSyncer) syncBackupObjects(
 	server db.VeeamServer,
 	client VeeamClient,
 	res *passResult,
-	platforms map[string]struct{},
 ) error {
 	objects, err := client.BackupObjects(ctx)
 	if err != nil {
@@ -989,7 +1020,7 @@ func (v *VeeamSyncer) syncBackupObjects(
 		return fmt.Errorf("list existing backup objects: %w", err)
 	}
 
-	guests := foldBackupObjects(objects, platforms, func(name string) {
+	guests := foldBackupObjects(objects, func(name string) {
 		v.logger.Warn("veeam sync: backup object has an unparseable id",
 			"veeam_server_id", server.ID, "name", name)
 	})
@@ -1044,7 +1075,6 @@ type foldedObject struct {
 // backup of a guest is worth surfacing.
 func foldBackupObjects(
 	objects []veeam.BackupObject,
-	platforms map[string]struct{},
 	onBadID func(name string),
 ) []foldedObject {
 	index := make(map[uuid.UUID]int, len(objects))
@@ -1059,10 +1089,6 @@ func foldBackupObjects(
 			onBadID(o.Name)
 			continue
 		}
-		if o.PlatformID != "" {
-			platforms[o.PlatformID] = struct{}{}
-		}
-
 		count := int32(min(o.RestorePointsCount, math.MaxInt32)) //nolint:gosec // clamped on this line
 		if at, seen := index[objectID]; seen {
 			folded[at].restorePoints += count
@@ -1237,7 +1263,7 @@ func (v *VeeamSyncer) syncServerSessions(ctx context.Context, server db.VeeamSer
 		return res, fmt.Errorf("sessions: %w", err)
 	}
 
-	platforms := map[string]struct{}{}
+	stored := 0
 	// What this poll already brought up to date, so the reconcile below does
 	// not spend a request re-reading a row that is current as of a moment ago.
 	refreshed := map[uuid.UUID]struct{}{}
@@ -1268,25 +1294,15 @@ func (v *VeeamSyncer) syncServerSessions(ctx context.Context, server db.VeeamSer
 				"veeam_server_id", server.ID, "session", s.Name)
 			continue
 		}
-		if s.PlatformID != "" {
-			platforms[s.PlatformID] = struct{}{}
-		}
-
 		if err := v.queries.UpsertVeeamSession(ctx, veeamSessionParams(server.ID, sessionID, s)); err != nil {
 			return res, fmt.Errorf("upsert session %s: %w", s.Name, err)
 		}
 		refreshed[sessionID] = struct{}{}
+		stored++
 	}
 
 	// Catches up the in-flight runs the window above can no longer reach.
 	v.reconcileUnfinishedSessions(ctx, server, client, refreshed)
-
-	// Sessions are the only bridge from a job to its platform, so this runs
-	// immediately after they land rather than waiting for the slower pass.
-	if err := v.queries.DeriveVeeamJobPlatforms(ctx, server.ID); err != nil {
-		v.logger.Warn("veeam sync: deriving job platforms failed",
-			"veeam_server_id", server.ID, "error", err)
-	}
 
 	if err := v.queries.PruneVeeamSessions(ctx, db.PruneVeeamSessionsParams{
 		VeeamServerID: server.ID,
@@ -1304,7 +1320,7 @@ func (v *VeeamSyncer) syncServerSessions(ctx context.Context, server db.VeeamSer
 			"veeam_server_id", server.ID, "error", err)
 	}
 
-	if len(platforms) > 0 {
+	if stored > 0 {
 		v.publishChange(ctx, "sessions_synced")
 	}
 	return res, nil
@@ -1474,7 +1490,7 @@ func (v *VeeamSyncer) sessionWatermark(ctx context.Context, server db.VeeamServe
 // required listings succeeded: a failed token grant is not cached, so running
 // first would turn a wrong password's one failed logon per pass into three.
 // Returns the licence (nil if unreadable) so
-// recordPlatforms labels from it without a second request.
+// placeVeeamObjects reads it without a second request.
 func (v *VeeamSyncer) refreshServerInfo(ctx context.Context, server db.VeeamServer, client VeeamClient) *veeam.License {
 	version, edition := server.ProductVersion, server.LicenseEdition
 
@@ -1525,45 +1541,6 @@ func changedText(next, stored string) pgtype.Text {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: next, Valid: true}
-}
-
-// recordPlatforms upserts the Veeam platforms this pass observed, labelling
-// them from the licence workload list.
-//
-// The licence is the only place a human-readable name for a Proxmox connection
-// appears anywhere in the API. lic is nil when this pass could not read it,
-// which is not a sync failure: the platform rows still matter, they are just
-// unlabelled until the next pass.
-func (v *VeeamSyncer) recordPlatforms(ctx context.Context, server db.VeeamServer, lic *veeam.License, platforms map[string]struct{}) {
-	if len(platforms) == 0 {
-		return
-	}
-
-	label := ""
-	if lic != nil {
-		if clusters := lic.ProxmoxClusters(); len(clusters) == 1 {
-			// Only when the licence describes exactly one Proxmox cluster. With
-			// several there is no way to tell which platformId is which, and a
-			// wrong label is worse than none — an operator confirms the
-			// cluster mapping anyway.
-			label = clusters[0].Name
-		}
-	}
-
-	for raw := range platforms {
-		platformID, ok := parseUUID(raw)
-		if !ok {
-			continue
-		}
-		if err := v.queries.UpsertVeeamPlatform(ctx, db.UpsertVeeamPlatformParams{
-			VeeamServerID: server.ID,
-			PlatformID:    platformID,
-			DisplayName:   label,
-		}); err != nil {
-			v.logger.Warn("veeam sync: upserting platform failed",
-				"veeam_server_id", server.ID, "error", err)
-		}
-	}
 }
 
 // backoffKey scopes failure state to one server AND one pass.

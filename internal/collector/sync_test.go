@@ -204,7 +204,7 @@ func (m *mockQueries) DeleteGuestSnapshotsForVanishedGuests(_ context.Context, a
 	return m.guestSnapVanishedRemoved, nil
 }
 
-func (m *mockQueries) ListClustersWithVeeamPlatform(_ context.Context) ([]db.Cluster, error) {
+func (m *mockQueries) ListClustersWithVeeamCluster(_ context.Context) ([]db.Cluster, error) {
 	return m.veeamLinkedClusters, nil
 }
 

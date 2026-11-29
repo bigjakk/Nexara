@@ -94,7 +94,7 @@ type Entry struct {
 	// hide a container that genuinely has no backups.
 	VeeamCapable bool `json:"veeam_capable"`
 	// Veeam is nil when no Veeam data applies: no server configured, the
-	// cluster's platform is unmapped, or the caller holds no view:veeam.
+	// cluster has no Veeam cluster mapped to it, or the caller holds no view:veeam.
 	Veeam *Veeam `json:"veeam"`
 	// VeeamChecked says Veeam was asked about this guest and answered: a Veeam
 	// server protects its cluster, the caller may see that, and the read
@@ -175,7 +175,7 @@ type Querier interface {
 	ListPVEBackupListingsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.PveBackupListing, error)
 	ListVeeamGuestProtectionForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamGuestProtectionForClusterRow, error)
 	ListVeeamInfrastructureGuestsForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamInfrastructureGuestsForClusterRow, error)
-	ListVeeamPlatformsForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamPlatformsForClusterRow, error)
+	ListVeeamClustersForCluster(ctx context.Context, clusterID uuid.UUID) ([]db.ListVeeamClustersForClusterRow, error)
 }
 
 // Scope limits the computation to what the caller may see.
@@ -230,9 +230,9 @@ type Options struct {
 // pass failing, and an answer frozen since then says nothing of today.
 const veeamFreshFor = time.Hour
 
-// veeamAnswers reports whether a platform's server answers for the cluster:
-// enabled, and inventoried within veeamFreshFor.
-func veeamAnswers(p db.ListVeeamPlatformsForClusterRow, now time.Time) bool {
+// veeamAnswers reports whether a Veeam cluster's server answers for the
+// cluster it is mapped to: enabled, and inventoried within veeamFreshFor.
+func veeamAnswers(p db.ListVeeamClustersForClusterRow, now time.Time) bool {
 	return p.ServerEnabled && p.ServerLastSyncAt.Valid && now.Sub(p.ServerLastSyncAt.Time) < veeamFreshFor
 }
 
@@ -476,16 +476,16 @@ func Compute(ctx context.Context, q Querier, scope Scope, opts Options) ([]Entry
 				byVmid[r.Vmid] = r
 			}
 			veeamByCluster[cl.ID] = byVmid
-			platforms, pErr := q.ListVeeamPlatformsForCluster(ctx, cl.ID)
+			mapped, pErr := q.ListVeeamClustersForCluster(ctx, cl.ID)
 			switch {
 			case pErr == nil:
-				veeamChecked[cl.ID] = slices.ContainsFunc(platforms, func(p db.ListVeeamPlatformsForClusterRow) bool {
+				veeamChecked[cl.ID] = slices.ContainsFunc(mapped, func(p db.ListVeeamClustersForClusterRow) bool {
 					return veeamAnswers(p, now)
 				})
 			case opts.VeeamStrict:
-				return nil, fmt.Errorf("list Veeam platforms for cluster %s: %w", cl.ID, pErr)
+				return nil, fmt.Errorf("list Veeam clusters for cluster %s: %w", cl.ID, pErr)
 			default:
-				logger.Warn("backup coverage: Veeam platforms unreadable", "cluster_id", cl.ID, "error", pErr)
+				logger.Warn("backup coverage: Veeam clusters unreadable", "cluster_id", cl.ID, "error", pErr)
 			}
 		} else if opts.VeeamStrict {
 			return nil, fmt.Errorf("list Veeam protection for cluster %s: %w", cl.ID, vErr)

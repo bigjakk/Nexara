@@ -1,0 +1,69 @@
+{
+  "data": [
+    {
+      "type": "Pool",
+      "name": "Daily-Backup-Linux",
+      "objectId": "Daily-Backup-Linux",
+      "hostName": "",
+      "nodeId": null,
+      "clusterId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "platform": "Proxmox"
+    },
+    {
+      "type": "VirtualMachine",
+      "name": "linux01.example.com",
+      "objectId": "3c9e1a7b-5d2f-4e8a-9b6c-0d4f2a8e6c1b:101",
+      "hostName": "pve-01.example.com",
+      "nodeId": "0a0a0a0a-0001-4000-8000-000000000001",
+      "clusterId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "platform": "Proxmox",
+      "size": "100 GB"
+    },
+    {
+      "type": "VirtualMachine",
+      "name": "win01.example.com",
+      "objectId": "8f2d6b4a-1c3e-4d5f-a7b9-2e4c6a8d0f3e:102",
+      "hostName": "pve-02.example.com",
+      "nodeId": "0a0a0a0a-0002-4000-8000-000000000002",
+      "clusterId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "platform": "Proxmox",
+      "size": "80 GB"
+    },
+    {
+      "type": "Node",
+      "name": "pve-01.example.com",
+      "objectId": "0a0a0a0a-0001-4000-8000-000000000001",
+      "hostName": "pve-01.example.com",
+      "nodeId": "0a0a0a0a-0001-4000-8000-000000000001",
+      "clusterId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "platform": "Proxmox",
+      "size": "100 GB"
+    },
+    {
+      "type": "Node",
+      "name": "pve-02.example.com",
+      "objectId": "0a0a0a0a-0002-4000-8000-000000000002",
+      "hostName": "pve-02.example.com",
+      "nodeId": "0a0a0a0a-0002-4000-8000-000000000002",
+      "clusterId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "platform": "Proxmox",
+      "size": "80 GB"
+    },
+    {
+      "type": "Cluster",
+      "name": "cluster01",
+      "objectId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "hostName": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "nodeId": null,
+      "clusterId": "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+      "platform": "Proxmox",
+      "size": "180 GB"
+    }
+  ],
+  "pagination": {
+    "total": 6,
+    "count": 6,
+    "skip": 0,
+    "limit": 500
+  }
+}

@@ -1505,11 +1505,12 @@ type UserRole struct {
 }
 
 type VeeamBackup struct {
-	VeeamServerID  uuid.UUID `json:"veeam_server_id"`
-	VeeamID        uuid.UUID `json:"veeam_id"`
-	Name           string    `json:"name"`
-	RepositoryName string    `json:"repository_name"`
-	LastSeenAt     time.Time `json:"last_seen_at"`
+	VeeamServerID  uuid.UUID   `json:"veeam_server_id"`
+	VeeamID        uuid.UUID   `json:"veeam_id"`
+	Name           string      `json:"name"`
+	RepositoryName string      `json:"repository_name"`
+	LastSeenAt     time.Time   `json:"last_seen_at"`
+	JobVeeamID     pgtype.UUID `json:"job_veeam_id"`
 }
 
 type VeeamBackupObject struct {
@@ -1539,6 +1540,28 @@ type VeeamBackupObject struct {
 	MatchMethod string `json:"match_method"`
 	// The pinned guest's smbios1 uuid as it stood when an operator created the manual mapping. Empty means the guest had none to record (or the row is not manually mapped), in which case the pin cannot be identity-checked and is trusted as given. Read ONLY while match_method = 'manual' — a leftover value on a row that has since been re-resolved automatically is inert
 	ManualGuestKey string `json:"manual_guest_key"`
+	// The Veeam cluster this guest's backups belong to. Set from the licence (instanceId = this object's id), else from the inventory (smbios uuid), and kept once set. NULL is unattributable: global view:veeam only
+	VeeamClusterRef pgtype.UUID `json:"veeam_cluster_ref"`
+}
+
+type VeeamCluster struct {
+	ID            uuid.UUID `json:"id"`
+	VeeamServerID uuid.UUID `json:"veeam_server_id"`
+	// Veeam's inventory clusterId (its objectId for a root that has none). A placeholder's is 'platform:' || the old platformId, which no inventory id can equal
+	VeeamRef string `json:"veeam_ref"`
+	// Carries an old veeam_platforms mapping until inventory evidence has moved everything off it; then it is deleted. Never listed by Veeam, so never matched by name
+	IsPlaceholder bool   `json:"is_placeholder"`
+	Name          string `json:"name"`
+	// The Nexara cluster an operator, or the INSERT-time rule, attributed this Veeam cluster to. NULL rows are visible to holders of global view:veeam only
+	ClusterID pgtype.UUID `json:"cluster_id"`
+	// Display only: the active cluster with the most (vmid, name) matches among this root's inventory VMs. Never applied automatically
+	SuggestedClusterID pgtype.UUID `json:"suggested_cluster_id"`
+	SuggestionMatches  int32       `json:"suggestion_matches"`
+	InventoryGuests    int32       `json:"inventory_guests"`
+	// Lower-cased names of the Nodes Veeam lists under this root, as Veeam registered them (an address or an FQDN). What ties a worker appliance's hostName to its cluster
+	NodeNames  []string  `json:"node_names"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 // Guests that belong to the Veeam deployment rather than to the workload it protects: worker appliances (EProxyType "PVE") and the VBR server itself. Sourced from the API, never from a name prefix — "Veeam" appears in the lab worker names and would also match an unrelated guest
@@ -1561,6 +1584,16 @@ type VeeamInfrastructure struct {
 	LastSeenAt time.Time   `json:"last_seen_at"`
 	CreatedAt  time.Time   `json:"created_at"`
 	UpdatedAt  time.Time   `json:"updated_at"`
+	// For a worker appliance, the Veeam cluster whose inventory lists the node it runs on; kept when a pass cannot tell. Its guest is looked for inside that cluster only
+	VeeamClusterRef pgtype.UUID `json:"veeam_cluster_ref"`
+}
+
+type VeeamInventoryVm struct {
+	VeeamClusterRef uuid.UUID `json:"veeam_cluster_ref"`
+	Vmid            int32     `json:"vmid"`
+	Name            string    `json:"name"`
+	SmbiosUuid      string    `json:"smbios_uuid"`
+	LastSeenAt      time.Time `json:"last_seen_at"`
 }
 
 type VeeamJob struct {
@@ -1596,6 +1629,16 @@ type VeeamJob struct {
 	UpdatedAt       time.Time   `json:"updated_at"`
 	GuestsCount     pgtype.Int4 `json:"guests_count"`
 	GuestsSessionID pgtype.UUID `json:"guests_session_id"`
+	// Lower-cased names of the guests the counted run (guests_session_id) processed. NULL until a run is counted
+	LastRunGuests []string `json:"last_run_guests"`
+	// A guest of the last counted run could not be placed in exactly one Veeam cluster, so the job may reach a cluster veeam_job_clusters does not name: controlling it then needs a global grant
+	ClustersUnresolved bool `json:"clusters_unresolved"`
+}
+
+type VeeamJobCluster struct {
+	VeeamServerID   uuid.UUID `json:"veeam_server_id"`
+	JobVeeamID      uuid.UUID `json:"job_veeam_id"`
+	VeeamClusterRef uuid.UUID `json:"veeam_cluster_ref"`
 }
 
 // Maps a Veeam platformId (one Proxmox connection) to a Nexara cluster. The join that makes every other Veeam table cluster-scopable for RBAC

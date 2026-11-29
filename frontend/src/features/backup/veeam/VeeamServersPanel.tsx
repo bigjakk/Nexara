@@ -13,7 +13,7 @@ import {
   useVeeamJobs,
   useVeeamSessions,
   useVeeamRepositories,
-  useVeeamPlatforms,
+  useVeeamClusters,
   useVeeamOrphanedObjects,
   useVeeamInfrastructure,
 } from "../api/backup-queries";
@@ -25,7 +25,8 @@ import { VeeamServerTable } from "./VeeamServerTable";
 import { VeeamJobTable } from "./VeeamJobTable";
 import { VeeamSessionTable } from "./VeeamSessionTable";
 import { VeeamRepositoryPanels } from "./VeeamRepositoryPanels";
-import { VeeamPlatformMapping } from "./VeeamPlatformMapping";
+import { VeeamClusterMapping } from "./VeeamClusterMapping";
+import { needsMapping } from "../lib/veeam-clusters";
 import { VeeamOrphanTable } from "./VeeamOrphanTable";
 import { VeeamServerStatusBadge } from "./VeeamServerStatusBadge";
 import { veeamServerStatus } from "./veeam-server-status";
@@ -44,7 +45,7 @@ import { ServerActions } from "../components/ServerActions";
  *
  * `resource` names what the tab was actually asking for. Without it every tab
  * inherited the copy written for the first one and explained a 403 on the
- * platform list in terms of repositories.
+ * cluster list in terms of repositories.
  */
 function VeeamTabBody({
   query,
@@ -109,20 +110,20 @@ export function VeeamServersPanel() {
   const jobsQuery = useVeeamJobs(activeServerId);
   const sessionsQuery = useVeeamSessions(activeServerId);
   const reposQuery = useVeeamRepositories(activeServerId);
-  const platformsQuery = useVeeamPlatforms(activeServerId);
+  const veeamClustersQuery = useVeeamClusters(activeServerId);
   const orphansQuery = useVeeamOrphanedObjects(activeServerId);
   const infrastructureQuery = useVeeamInfrastructure(activeServerId);
 
   const jobs = jobsQuery.data ?? [];
   const sessions = sessionsQuery.data ?? [];
   const repositories = reposQuery.data ?? [];
-  const platforms = platformsQuery.data ?? [];
+  const veeamClusters = veeamClustersQuery.data ?? [];
   const orphans = orphansQuery.data ?? [];
   const infrastructure = infrastructureQuery.data ?? [];
-  // Surfaced on the tab itself: an unmapped connection is not a cosmetic gap.
+  // Surfaced on the tab itself: an unmapped Veeam cluster is not a cosmetic gap.
   // Its guests are absent from backup coverage entirely and invisible to
   // anyone without global Veeam access, and nothing else on this page says so.
-  const unmappedCount = platforms.filter((p) => p.cluster_id === null).length;
+  const unmappedCount = veeamClusters.filter(needsMapping).length;
 
   if (serversQuery.isLoading) {
     return (
@@ -278,17 +279,20 @@ export function VeeamServersPanel() {
           </TabsContent>
 
           <TabsContent value="clusters" className="space-y-4">
-            <VeeamTabBody query={platformsQuery} resource="cluster mappings">
+            <VeeamTabBody
+              query={veeamClustersQuery}
+              resource="cluster mappings"
+            >
               {/*
                 Keyed on the server, so switching servers remounts and drops
-                the previous one's in-flight/error state. The platforms query
+                the previous one's in-flight/error state. The clusters query
                 is cached for minutes, so a failure from server A would
                 otherwise stay rendered under server B's table.
               */}
-              <VeeamPlatformMapping
+              <VeeamClusterMapping
                 key={activeServerId}
                 serverId={activeServerId}
-                platforms={platforms}
+                veeamClusters={veeamClusters}
                 infrastructure={infrastructure}
               />
             </VeeamTabBody>

@@ -13,7 +13,7 @@ function orphan(over: Partial<VeeamOrphanedObject> = {}): VeeamOrphanedObject {
     smbios_uuid: "316e531d-55c0-4fef-adc2-f1bb9c4e1873",
     name: "linux03",
     object_type: "VM",
-    platform_name: "cluster01",
+    veeam_cluster_name: "cluster01",
     cluster_id: "c0000000-0000-4000-8000-000000000001",
     cluster_name: "cluster02",
     restore_points_count: 12,

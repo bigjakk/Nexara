@@ -72,39 +72,196 @@ SET product_version = COALESCE(sqlc.narg(product_version), product_version),
     license_edition = COALESCE(sqlc.narg(license_edition), license_edition)
 WHERE id = @id AND base_url = @base_url;
 
--- name: UpsertVeeamPlatform :exec
--- cluster_id is set ONLY on first discovery, and only when the install has
--- exactly one active cluster — there is then no second cluster whose data a
--- wrong guess could expose.
+-- ---------------------------------------------------------------------------
+-- Veeam clusters: what every cluster-scoped Veeam row is attributed through.
+-- ---------------------------------------------------------------------------
 --
--- Doing it here rather than as a recurring "map anything still NULL" sweep is
--- the point: unmapping a platform sets cluster_id back to NULL, so a sweep
--- would silently re-map it on the next tick and undo an operator's deliberate
--- revocation of cluster-scoped access within minutes. The ON CONFLICT branch
--- below never touches cluster_id, so once the row exists the mapping is the
--- operator's alone.
---
--- The subquery cannot error on a multi-cluster install: the count guard is
--- inside it, so it yields no rows — and therefore NULL — rather than "more
--- than one row returned by a subquery".
-INSERT INTO veeam_platforms (veeam_server_id, platform_id, display_name, cluster_id, last_seen_at)
-VALUES (
-    $1, $2, $3,
-    (SELECT c.id FROM clusters c
-      WHERE c.is_active
-        AND (SELECT count(*) FROM clusters WHERE is_active) = 1),
-    now())
-ON CONFLICT (veeam_server_id, platform_id)
-DO UPDATE SET
-    -- display_name only ever moves forward: the license workload list is the
-    -- only source of a human label, and a sync that could not read it must not
-    -- blank out one an earlier sync found.
-    display_name = CASE WHEN EXCLUDED.display_name <> '' THEN EXCLUDED.display_name
-                        ELSE veeam_platforms.display_name END,
-    last_seen_at = now();
+-- A Veeam cluster is one Proxmox root of Veeam's inventory browser, keyed by
+-- the clusterId Veeam gives it, or a placeholder carrying an old
+-- veeam_platforms mapping (000168). Veeam's platformId cannot tell clusters
+-- apart: it names the Proxmox plug-in, and every cluster on a server shares it.
 
--- name: ListVeeamPlatformsByServer :many
-SELECT * FROM veeam_platforms WHERE veeam_server_id = $1 ORDER BY display_name, platform_id;
+-- name: UpsertVeeamCluster :one
+-- One Proxmox root, recorded by a pass that listed it.
+--
+-- cluster_id is written on INSERT only, from @initial_cluster_id, which the
+-- collector decides (initialVeeamClusterMapping). The ON CONFLICT branch never
+-- touches it: once the row exists the mapping is the operator's, and an unmap
+-- must survive every later pass, which is how cluster-scoped access is revoked.
+INSERT INTO veeam_clusters (
+    veeam_server_id, veeam_ref, name, cluster_id, suggested_cluster_id,
+    suggestion_matches, inventory_guests, node_names, last_seen_at
+)
+VALUES (@veeam_server_id, @veeam_ref, @name, sqlc.narg(initial_cluster_id), sqlc.narg(suggested_cluster_id),
+        @suggestion_matches, @inventory_guests, @node_names::text[], now())
+ON CONFLICT (veeam_server_id, veeam_ref)
+DO UPDATE SET
+    name = EXCLUDED.name,
+    suggested_cluster_id = EXCLUDED.suggested_cluster_id,
+    suggestion_matches = EXCLUDED.suggestion_matches,
+    inventory_guests = EXCLUDED.inventory_guests,
+    node_names = EXCLUDED.node_names,
+    last_seen_at = now()
+RETURNING *;
+
+-- name: ListVeeamClustersByServer :many
+SELECT * FROM veeam_clusters WHERE veeam_server_id = $1 ORDER BY is_placeholder, name, veeam_ref;
+
+-- name: ListVeeamClustersWithCluster :many
+-- Feeds the mapping UI: every Veeam cluster of the server with the Nexara
+-- cluster it is attributed to and the suggested one. object_count, the guests
+-- whose backups it holds, is what makes an unmapped row legible.
+SELECT
+    vc.id,
+    vc.veeam_ref,
+    vc.is_placeholder,
+    vc.name,
+    vc.cluster_id,
+    vc.suggested_cluster_id,
+    vc.suggestion_matches,
+    vc.inventory_guests,
+    vc.last_seen_at,
+    c.name  AS cluster_name,
+    sc.name AS suggested_cluster_name,
+    (SELECT count(*) FROM veeam_backup_objects o WHERE o.veeam_cluster_ref = vc.id) AS object_count
+FROM veeam_clusters vc
+LEFT JOIN clusters c  ON c.id = vc.cluster_id
+LEFT JOIN clusters sc ON sc.id = vc.suggested_cluster_id
+WHERE vc.veeam_server_id = $1
+ORDER BY vc.is_placeholder, vc.name, vc.veeam_ref;
+
+-- name: SetVeeamClusterCluster :one
+-- Attaches (or, with NULL, detaches) a Veeam cluster from a Nexara cluster:
+-- the operator-confirmed mapping every cluster-scoped Veeam permission
+-- resolves through.
+UPDATE veeam_clusters
+SET cluster_id = sqlc.narg(cluster_id)
+WHERE veeam_server_id = @veeam_server_id AND id = @id
+RETURNING *;
+
+-- name: MirrorVeeamPlaceholderMapping :exec
+-- A placeholder IS an old veeam_platforms row, so mapping it writes that row
+-- too: a rollback to a release that reads veeam_platforms then finds the
+-- operator's latest decision, not the one in force at the upgrade.
+UPDATE veeam_platforms p
+SET cluster_id = vc.cluster_id
+FROM veeam_clusters vc
+WHERE vc.id = @id
+  AND vc.is_placeholder
+  AND p.veeam_server_id = vc.veeam_server_id
+  AND 'platform:' || p.platform_id::text = vc.veeam_ref;
+
+-- name: IdentifyVeeamCluster :many
+-- The active Nexara clusters that may BE this Veeam cluster: the corosync name
+-- matches, and every node Veeam lists is one of its nodes — by address, or by
+-- an FQDN whose first label is the node's name. by_address says a node matched
+-- by its address. Names alone are weak (Proxmox's defaults are "pve" and
+-- pve1..3, so two unrelated clusters can share them), and the caller acts only
+-- on a single answer that is confirmed by an address or by the guests.
+SELECT c.id,
+       EXISTS (
+           SELECT 1 FROM unnest(@node_names::text[]) AS va(node_name)
+           JOIN nodes n ON n.cluster_id = c.id
+                       AND n.address <> ''
+                       AND lower(n.address) = lower(va.node_name)
+       ) AS by_address
+FROM clusters c
+WHERE c.is_active
+  AND c.corosync_name <> ''
+  AND lower(c.corosync_name) = lower(@name::text)
+  AND cardinality(@node_names::text[]) > 0
+  AND NOT EXISTS (
+      SELECT 1 FROM unnest(@node_names::text[]) AS vn(node_name)
+      WHERE NOT EXISTS (
+          SELECT 1 FROM nodes n
+          WHERE n.cluster_id = c.id
+            AND (
+                (n.address <> '' AND lower(n.address) = lower(vn.node_name))
+                -- An address's first "label" is an octet, never a node name.
+                OR (vn.node_name !~ '^[0-9.:\[\]]+$'
+                    AND lower(n.name) = lower(split_part(vn.node_name, '.', 1)))
+            )
+      )
+  )
+ORDER BY c.id;
+
+-- name: MatchVeeamInventoryGuests :many
+-- How many of a Veeam cluster's inventory VMs each active Nexara cluster
+-- holds, matched on (vmid, name). Only ever a suggestion for the operator: a
+-- standby cluster mirroring VMIDs and names would win it.
+SELECT v.cluster_id, count(DISTINCT g.vmid)::int AS matches
+FROM jsonb_to_recordset(@guests::jsonb) AS g(vmid int, name text)
+JOIN vms v ON v.vmid = g.vmid AND lower(v.name) = lower(g.name) AND v.type = 'qemu'
+JOIN clusters c ON c.id = v.cluster_id AND c.is_active
+GROUP BY v.cluster_id
+ORDER BY matches DESC, v.cluster_id;
+
+-- name: CountVeeamInventoryVMs :one
+SELECT count(*) FROM veeam_inventory_vms WHERE veeam_cluster_ref = $1;
+
+-- name: UpsertVeeamInventoryVMs :exec
+-- One root's VMs as this pass listed them. The caller passes each vmid once
+-- (an ON CONFLICT DO UPDATE may not touch one row twice), then deletes the
+-- rows it did not list with DeleteStaleVeeamInventoryVMs, and refuses both on
+-- an empty listing while rows are stored, as every catalog section does.
+INSERT INTO veeam_inventory_vms (veeam_cluster_ref, vmid, name, smbios_uuid, last_seen_at)
+SELECT @veeam_cluster_ref::uuid, l.vmid, l.name, lower(l.smbios_uuid), now()
+FROM jsonb_to_recordset(@vms::jsonb) AS l(vmid int, name text, smbios_uuid text)
+ON CONFLICT (veeam_cluster_ref, vmid)
+DO UPDATE SET name = EXCLUDED.name, smbios_uuid = EXCLUDED.smbios_uuid, last_seen_at = now();
+
+-- name: DeleteStaleVeeamInventoryVMs :exec
+DELETE FROM veeam_inventory_vms
+WHERE veeam_cluster_ref = @veeam_cluster_ref::uuid
+  AND vmid <> ALL(@vmids::int[]);
+
+-- name: DeleteVeeamInventoryOfUnlistedClusters :execrows
+-- Forgets the stored VMs of a real Veeam cluster that Veeam's inventory has
+-- stopped listing (the cluster was removed from VBR, or came back under a new
+-- clusterId), once a grace window has passed since it was last listed. Kept,
+-- a guest migrated off it would carry its name in two inventories forever, and
+-- every job that backs it up would read as reaching an unknown cluster. Only
+-- run in a pass whose root listing succeeded; a placeholder has no inventory.
+DELETE FROM veeam_inventory_vms iv
+USING veeam_clusters vc
+WHERE iv.veeam_cluster_ref = vc.id
+  AND vc.veeam_server_id = @veeam_server_id
+  AND NOT vc.is_placeholder
+  AND NOT (vc.id = ANY(@listed::uuid[]))
+  AND vc.last_seen_at < now() - make_interval(secs => @grace_seconds::int);
+
+-- name: ListVeeamInventorySmbios :many
+-- Every smbios uuid this server's stored inventories hold, with the Veeam
+-- cluster holding it. Placement uses a uuid only when exactly one does.
+SELECT iv.smbios_uuid, iv.veeam_cluster_ref
+FROM veeam_inventory_vms iv
+JOIN veeam_clusters vc ON vc.id = iv.veeam_cluster_ref
+WHERE vc.veeam_server_id = $1
+  AND iv.smbios_uuid <> '';
+
+-- name: SetVeeamBackupObjectClusters :exec
+-- The Veeam cluster placeVeeamObject chose for each object that moved this
+-- pass. Never NULL: placement only ever moves an object onto a cluster.
+UPDATE veeam_backup_objects o
+SET veeam_cluster_ref = x.ref
+FROM jsonb_to_recordset(@placements::jsonb) AS x(id uuid, ref uuid)
+WHERE o.veeam_server_id = @veeam_server_id
+  AND o.id = x.id
+  AND x.ref IS NOT NULL;
+
+-- name: RetireVeeamPlaceholders :execrows
+-- Deletes a mapped placeholder nothing points at any more. Unlike a real row
+-- this is safe: Veeam never lists a placeholder, so it is never re-inserted
+-- and its mapping is never decided again. An UNMAPPED one stays: it records
+-- that the server's old mapping was revoked (or never made), which keeps a
+-- newly discovered cluster from being mapped automatically.
+DELETE FROM veeam_clusters vc
+WHERE vc.veeam_server_id = $1
+  AND vc.is_placeholder
+  AND vc.cluster_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM veeam_backup_objects o WHERE o.veeam_cluster_ref = vc.id)
+  AND NOT EXISTS (SELECT 1 FROM veeam_infrastructure i WHERE i.veeam_cluster_ref = vc.id)
+  AND NOT EXISTS (SELECT 1 FROM veeam_job_clusters jc WHERE jc.veeam_cluster_ref = vc.id);
 
 -- name: UpsertVeeamRepository :exec
 INSERT INTO veeam_repositories (
@@ -153,10 +310,9 @@ WHERE veeam_server_id = $1
 ORDER BY bucket;
 
 -- name: UpsertVeeamJob :one
--- platform_id is deliberately absent from the UPDATE below: it is derived from
--- sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh. So
--- are guests_count and guests_session_id (SetVeeamJobGuests); the run the count
--- came from is returned, so the caller counts each run once.
+-- guests_count, guests_session_id and last_run_guests are deliberately absent
+-- from the UPDATE below (SetVeeamJobGuests writes them); the run the count came
+-- from is returned, so the caller counts each run once.
 INSERT INTO veeam_jobs (
     veeam_server_id, veeam_id, name, job_type, workload, description,
     status, last_result, last_run, next_run, next_run_policy,
@@ -197,29 +353,122 @@ RETURNING guests_session_id;
 -- failed or stopped one lists only the guests it reached, so it fills an empty
 -- count if it reached any, and no count (a run Veeam no longer has) keeps the
 -- one before.
+--
+-- last_run_guests are the lower-cased names that run's tasks carried, failed
+-- guests included, which DeriveVeeamJobClusters places. A run that listed none
+-- keeps the names before it.
 UPDATE veeam_jobs
 SET guests_count = CASE WHEN sqlc.arg('whole')::boolean THEN sqlc.narg('guests_count')
                         ELSE COALESCE(guests_count, NULLIF(sqlc.narg('guests_count'), 0)) END,
-    guests_session_id = sqlc.arg('guests_session_id')::uuid
+    guests_session_id = sqlc.arg('guests_session_id')::uuid,
+    last_run_guests = CASE WHEN cardinality(sqlc.arg('guest_names')::text[]) > 0
+                           THEN sqlc.arg('guest_names')::text[] ELSE last_run_guests END
 WHERE veeam_server_id = sqlc.arg('veeam_server_id') AND veeam_id = sqlc.arg('veeam_id');
 
--- name: DeriveVeeamJobPlatforms :exec
--- Job states carry no platformId; sessions are the only bridge. STICKY by
--- construction — the WHERE clause only touches rows that have none yet, so a
--- pruned session cannot un-attribute a job that was already resolved.
-UPDATE veeam_jobs j
-SET platform_id = s.platform_id
-FROM (
-    SELECT DISTINCT ON (job_veeam_id) job_veeam_id, platform_id
-    FROM veeam_sessions
-    WHERE veeam_server_id = $1
-      AND job_veeam_id IS NOT NULL
-      AND platform_id IS NOT NULL
-    ORDER BY job_veeam_id, creation_time DESC
-) s
-WHERE j.veeam_server_id = $1
-  AND j.veeam_id = s.job_veeam_id
-  AND j.platform_id IS NULL;
+-- name: DeriveVeeamJobClusters :exec
+-- Rebuilds each job's Veeam clusters. Job states carry no cluster, so this is
+-- the only source, and one statement so no reader sees a job mid-replace.
+--
+-- @single_root is set when this pass's listing had exactly one Proxmox root:
+-- every job can only have run against it. Otherwise a job reached the clusters
+-- its backups' restore points belong to, and those its last counted run's
+-- guests are placed in by name (the stored inventories, then the backup
+-- objects). A name that places in no cluster or in several marks the job
+-- clusters_unresolved, which makes controlling it a global-only action. A job
+-- whose derivation comes back empty keeps what it had: a job that has not run
+-- yet, or whose runs have aged out, must not drop out of a scoped view.
+WITH jobs AS (
+    SELECT j.veeam_id, j.last_run_guests, j.clusters_unresolved
+    FROM veeam_jobs j
+    WHERE j.veeam_server_id = @veeam_server_id
+),
+by_points AS (
+    SELECT DISTINCT b.job_veeam_id AS job, o.veeam_cluster_ref AS ref
+    FROM veeam_restore_points rp
+    JOIN veeam_backups b
+      ON b.veeam_server_id = rp.veeam_server_id AND b.veeam_id = rp.backup_id
+    JOIN jobs ON jobs.veeam_id = b.job_veeam_id
+    JOIN veeam_backup_objects o ON o.id = rp.backup_object_id
+    WHERE rp.veeam_server_id = @veeam_server_id
+      AND o.veeam_cluster_ref IS NOT NULL
+),
+guest_places AS (
+    SELECT j.veeam_id AS job,
+           COALESCE(
+               (SELECT array_agg(DISTINCT iv.veeam_cluster_ref)
+                  FROM veeam_inventory_vms iv
+                  JOIN veeam_clusters vc ON vc.id = iv.veeam_cluster_ref
+                 WHERE vc.veeam_server_id = @veeam_server_id
+                   AND lower(iv.name) = g.name),
+               (SELECT array_agg(DISTINCT o.veeam_cluster_ref)
+                  FROM veeam_backup_objects o
+                 WHERE o.veeam_server_id = @veeam_server_id
+                   AND o.veeam_cluster_ref IS NOT NULL
+                   AND lower(o.name) = g.name),
+               '{}'::uuid[]) AS refs
+    FROM jobs j
+    CROSS JOIN LATERAL unnest(COALESCE(j.last_run_guests, '{}'::text[])) AS g(name)
+),
+evidence AS (
+    SELECT jobs.veeam_id AS job, sqlc.narg(single_root)::uuid AS ref
+    FROM jobs
+    WHERE sqlc.narg(single_root)::uuid IS NOT NULL
+    UNION
+    SELECT job, ref FROM by_points
+    WHERE sqlc.narg(single_root)::uuid IS NULL
+    UNION
+    SELECT job, refs[1] FROM guest_places
+    WHERE sqlc.narg(single_root)::uuid IS NULL AND cardinality(refs) = 1
+),
+-- A placeholder counts only for a job with no real cluster beside it. Its
+-- objects are backups no evidence could place, typically of guests deleted
+-- long ago, and kept beside a real cluster they would hand the job to the
+-- placeholder's cluster for as long as those restore points are retained.
+derived AS (
+    SELECT e.job, e.ref
+    FROM evidence e
+    JOIN veeam_clusters vc ON vc.id = e.ref
+    WHERE NOT vc.is_placeholder
+       OR NOT EXISTS (
+           SELECT 1 FROM evidence e2
+           JOIN veeam_clusters r ON r.id = e2.ref AND NOT r.is_placeholder
+           WHERE e2.job = e.job
+       )
+),
+unresolved AS (
+    SELECT jobs.veeam_id AS job,
+           (sqlc.narg(single_root)::uuid IS NULL
+            AND EXISTS (SELECT 1 FROM guest_places gp
+                         WHERE gp.job = jobs.veeam_id AND cardinality(gp.refs) <> 1)) AS flag,
+           jobs.clusters_unresolved AS was
+    FROM jobs
+),
+flagged AS (
+    UPDATE veeam_jobs j
+    SET clusters_unresolved = u.flag
+    FROM unresolved u
+    WHERE j.veeam_server_id = @veeam_server_id
+      AND j.veeam_id = u.job
+      AND u.flag IS DISTINCT FROM u.was
+    RETURNING j.veeam_id
+),
+removed AS (
+    DELETE FROM veeam_job_clusters jc
+    WHERE jc.veeam_server_id = @veeam_server_id
+      AND jc.job_veeam_id IN (SELECT job FROM derived)
+      AND NOT EXISTS (SELECT 1 FROM derived d
+                       WHERE d.job = jc.job_veeam_id AND d.ref = jc.veeam_cluster_ref)
+    RETURNING jc.job_veeam_id
+)
+INSERT INTO veeam_job_clusters (veeam_server_id, job_veeam_id, veeam_cluster_ref)
+SELECT @veeam_server_id, job, ref FROM derived
+ON CONFLICT DO NOTHING;
+
+-- name: ListVeeamJobClusterRefs :many
+-- The Veeam clusters one job reached. Its runs inherit them.
+SELECT veeam_cluster_ref FROM veeam_job_clusters
+WHERE veeam_server_id = $1 AND job_veeam_id = $2
+ORDER BY veeam_cluster_ref;
 
 -- name: CountVeeamJobsByServer :one
 -- How many jobs are stored for this server, for the empty-listing sweep guard.
@@ -251,9 +500,16 @@ SELECT count(*) FROM veeam_jobs WHERE veeam_server_id = $1;
 -- operator most wants to kill. A session wedged in one of them after the poll
 -- stopped shows a Stop that answers 409 "not currently running", which is a
 -- better answer than no button.
+--
+-- veeam_cluster_refs are the Veeam clusters the job reached, which is what the
+-- caller scopes it by.
 SELECT j.*,
        COALESCE(s.veeam_id::text, '')::text AS running_session_id,
-       COALESCE(s.state, '')::text          AS running_session_state
+       COALESCE(s.state, '')::text          AS running_session_state,
+       ARRAY(SELECT jc.veeam_cluster_ref FROM veeam_job_clusters jc
+              WHERE jc.veeam_server_id = j.veeam_server_id
+                AND jc.job_veeam_id = j.veeam_id
+              ORDER BY jc.veeam_cluster_ref)::uuid[] AS veeam_cluster_refs
 FROM veeam_jobs j
 LEFT JOIN LATERAL (
     SELECT veeam_id, state
@@ -311,13 +567,15 @@ WHERE veeam_server_id = $1
   AND last_seen_at < now() - make_interval(secs => @grace_seconds::int);
 
 -- name: UpsertVeeamBackup :exec
--- One of Veeam's backups, for the name a restore point's backup_id resolves to.
-INSERT INTO veeam_backups (veeam_server_id, veeam_id, name, repository_name, last_seen_at)
-VALUES (@veeam_server_id, @veeam_id, @name, @repository_name, now())
+-- One of Veeam's backups, for the name a restore point's backup_id resolves to,
+-- and the job that wrote it, which is how a job learns its clusters.
+INSERT INTO veeam_backups (veeam_server_id, veeam_id, name, repository_name, job_veeam_id, last_seen_at)
+VALUES (@veeam_server_id, @veeam_id, @name, @repository_name, sqlc.narg(job_veeam_id), now())
 ON CONFLICT (veeam_server_id, veeam_id)
 DO UPDATE SET
     name = EXCLUDED.name,
     repository_name = EXCLUDED.repository_name,
+    job_veeam_id = EXCLUDED.job_veeam_id,
     last_seen_at = now();
 
 -- name: CountVeeamBackupsByServer :one
@@ -460,24 +718,41 @@ WHERE veeam_server_id = $1 AND veeam_id = $2;
 -- caller cannot see, so a busy cluster's runs would crowd out a quiet
 -- cluster's entirely and the caller would see an empty list.
 --
--- A NULL platform_ids means "no restriction" (a global holder). A non-NULL
--- array restricts to those platforms AND excludes rows with no platform at
--- all — an unattributable row could belong to any cluster, so it is
--- global-only. pgx sends a nil slice as NULL and a non-nil empty slice as
--- '{}', and that distinction is what makes both cases work.
+-- A NULL veeam_cluster_refs means "no restriction" (a global holder). A
+-- non-NULL array keeps a run whose job reached ANY of those Veeam clusters and
+-- drops a run whose job reached none at all — an unattributable run could
+-- belong to any cluster, so it is global-only. pgx sends a nil slice as NULL
+-- and a non-nil empty slice as '{}', and that distinction is what makes both
+-- cases work. The run's own refs come back so the caller's re-check after the
+-- LIMIT applies this same rule, never a stricter one.
 --
 -- A job_veeam_id restricts the listing to that job's runs, before the LIMIT for
 -- the reason above: a job that runs rarely would otherwise have no run among a
 -- busy server's newest few hundred. NULL is every run. It is served by
 -- idx_veeam_sessions_job.
-SELECT * FROM veeam_sessions
-WHERE veeam_server_id = $1
+SELECT s.*,
+       ARRAY(SELECT jc.veeam_cluster_ref FROM veeam_job_clusters jc
+              WHERE jc.veeam_server_id = s.veeam_server_id
+                AND jc.job_veeam_id = s.job_veeam_id
+              ORDER BY jc.veeam_cluster_ref)::uuid[] AS veeam_cluster_refs,
+       -- A job Veeam no longer has keeps its clusters but not its flag, so
+       -- its runs read as unresolved: their messages stay with global holders.
+       COALESCE((SELECT j.clusters_unresolved FROM veeam_jobs j
+                  WHERE j.veeam_server_id = s.veeam_server_id
+                    AND j.veeam_id = s.job_veeam_id), true)::boolean AS job_clusters_unresolved
+FROM veeam_sessions s
+WHERE s.veeam_server_id = $1
   AND (
-    sqlc.narg(platform_ids)::uuid[] IS NULL
-    OR (platform_id IS NOT NULL AND platform_id = ANY(sqlc.narg(platform_ids)::uuid[]))
+    sqlc.narg(veeam_cluster_refs)::uuid[] IS NULL
+    OR EXISTS (
+        SELECT 1 FROM veeam_job_clusters jc
+        WHERE jc.veeam_server_id = s.veeam_server_id
+          AND jc.job_veeam_id = s.job_veeam_id
+          AND jc.veeam_cluster_ref = ANY(sqlc.narg(veeam_cluster_refs)::uuid[])
+    )
   )
-  AND (sqlc.narg(job_veeam_id)::uuid IS NULL OR job_veeam_id = sqlc.narg(job_veeam_id)::uuid)
-ORDER BY creation_time DESC
+  AND (sqlc.narg(job_veeam_id)::uuid IS NULL OR s.job_veeam_id = sqlc.narg(job_veeam_id)::uuid)
+ORDER BY s.creation_time DESC
 LIMIT sqlc.arg(row_limit);
 
 -- name: PruneVeeamSessions :exec
@@ -490,37 +765,6 @@ WHERE veeam_server_id = $1 AND creation_time < $2;
 -- ---------------------------------------------------------------------------
 -- Phase 3: platform mapping and guest correlation.
 -- ---------------------------------------------------------------------------
-
--- ListVeeamPlatformsWithCluster feeds the mapping UI: every Proxmox connection
--- the server has been seen protecting, with the Nexara cluster (if any) an
--- operator has attached it to. object_count is what makes an unmapped platform
--- legible — "18 guests you cannot see yet" rather than a bare UUID.
--- name: ListVeeamPlatformsWithCluster :many
-SELECT
-    p.veeam_server_id,
-    p.platform_id,
-    p.display_name,
-    p.cluster_id,
-    p.last_seen_at,
-    c.name AS cluster_name,
-    (SELECT count(*) FROM veeam_backup_objects o
-      WHERE o.veeam_server_id = p.veeam_server_id
-        AND o.platform_id = p.platform_id) AS object_count
-FROM veeam_platforms p
-LEFT JOIN clusters c ON c.id = p.cluster_id
-WHERE p.veeam_server_id = $1
-ORDER BY p.display_name, p.platform_id;
-
--- SetVeeamPlatformCluster attaches (or, with NULL, detaches) a Proxmox
--- connection from a Nexara cluster. This is the operator-confirmed mapping
--- every cluster-scoped Veeam permission resolves through, which is why it is
--- deliberately not derived: Veeam exposes no field that names the Nexara
--- cluster, and guessing wrong would show one tenant's backups to another.
--- name: SetVeeamPlatformCluster :one
-UPDATE veeam_platforms
-SET cluster_id = $3
-WHERE veeam_server_id = $1 AND platform_id = $2
-RETURNING *;
 
 -- CorrelateVeeamBackupObjects resolves every backup object on one server to a
 -- (cluster_id, vmid) guest, in one statement.
@@ -561,10 +805,10 @@ RETURNING *;
 --
 --            An AMBIGUOUS name (two guests, which the lab already has)
 --            resolves to nothing rather than to whichever row sorted first.
---   none   — unresolved. Either the platform is not mapped to a cluster yet,
---            or the object is orphaned: its guest no longer exists in the form
---            that was backed up. That is a feature, not a gap — see the
---            orphaned-objects listing.
+--   none   — unresolved. Either the object's Veeam cluster is not mapped to a
+--            cluster yet (or the object has none), or the object is orphaned:
+--            its guest no longer exists in the form that was backed up. That is
+--            a feature, not a gap — see the orphaned-objects listing.
 --
 -- Rows an operator has mapped by hand (match_method 'manual') are excluded
 -- entirely, and the final predicate skips rows whose resolution has not
@@ -575,11 +819,12 @@ WITH candidate AS (
         o.id,
         o.name,
         lower(o.smbios_uuid) AS smbios_uuid,
-        p.cluster_id
+        vc.cluster_id
     FROM veeam_backup_objects o
-    LEFT JOIN veeam_platforms p
-           ON p.veeam_server_id = o.veeam_server_id
-          AND p.platform_id     = o.platform_id
+    -- The object's Veeam cluster is the only place it can belong: one Proxmox
+    -- cluster as Veeam's inventory knows it, or a placeholder carrying an old
+    -- platform mapping. Correlation never looks outside it.
+    LEFT JOIN veeam_clusters vc ON vc.id = o.veeam_cluster_ref
     WHERE o.veeam_server_id = $1
       -- Manual mappings are exempt — that is what makes an operator's
       -- decision stick — EXCEPT when the pin has become a lie. A stale pin
@@ -590,16 +835,16 @@ WITH candidate AS (
       -- nothing else would ever correct:
       AND (
           o.match_method <> 'manual'
-          -- The platform is no longer mapped to a cluster. Unmapping is how an
-          -- operator REVOKES cluster-scoped visibility of a server's data, and
-          -- a pin that kept its cluster_id would go on feeding the coverage
-          -- view and the VM detail card of a viewer whose grant was withdrawn.
-          OR p.cluster_id IS NULL
-          -- The pin names a different cluster than the object's platform does.
-          -- A Veeam platformId IS one Proxmox connection, so its objects
-          -- cannot belong anywhere else; this catches a platform remapped
-          -- underneath an existing pin.
-          OR o.cluster_id IS DISTINCT FROM p.cluster_id
+          -- The Veeam cluster is no longer mapped to a cluster. Unmapping is
+          -- how an operator REVOKES cluster-scoped visibility of a server's
+          -- data, and a pin that kept its cluster_id would go on feeding the
+          -- coverage view and the VM detail card of a viewer whose grant was
+          -- withdrawn.
+          OR vc.cluster_id IS NULL
+          -- The pin names a different cluster than the object's Veeam cluster
+          -- does. Its objects cannot belong anywhere else; this catches a Veeam
+          -- cluster remapped, or an object moved, underneath an existing pin.
+          OR o.cluster_id IS DISTINCT FROM vc.cluster_id
           -- The guest holding that VMID is not the guest that was pinned.
           -- Proxmox reuses a VMID once its guest is destroyed, and without
           -- this the replacement silently inherits the old machine's restore
@@ -763,6 +1008,31 @@ WHERE veeam_server_id = $1
   AND role = ANY(@roles::text[])
   AND last_seen_at < now() - make_interval(secs => @grace_seconds::int);
 
+-- name: ResolveVeeamInfrastructureClusters :execrows
+-- Ties each worker appliance to the Veeam cluster whose inventory lists the
+-- node it runs on (a PVE proxy's hostName is a Node name there, as Veeam
+-- registered it). Only a unique answer is taken, and nothing is cleared: a
+-- worker whose node no root names keeps the reference it had, so one failed
+-- listing cannot put Veeam's own guests back into coverage as unprotected or
+-- let DRS move them.
+WITH candidate AS (
+    SELECT i.id,
+           (SELECT array_agg(vc.id) FROM veeam_clusters vc
+             WHERE vc.veeam_server_id = i.veeam_server_id
+               AND NOT vc.is_placeholder
+               AND lower(i.host_name) = ANY(vc.node_names)) AS refs
+    FROM veeam_infrastructure i
+    WHERE i.veeam_server_id = $1
+      AND i.role = 'worker'
+      AND i.host_name <> ''
+)
+UPDATE veeam_infrastructure i
+SET veeam_cluster_ref = c.refs[1]
+FROM candidate c
+WHERE i.id = c.id
+  AND cardinality(c.refs) = 1
+  AND i.veeam_cluster_ref IS DISTINCT FROM c.refs[1];
+
 -- ResolveVeeamInfrastructureGuests matches each row to a Proxmox guest.
 --
 -- Name is the only key there is: neither the proxy state model nor the
@@ -772,13 +1042,18 @@ WHERE veeam_server_id = $1
 -- commonly shares a prefix with the VBR server's own guest, and would with
 -- any unrelated guest an operator happened to name that way.
 --
--- The search is confined to clusters this Veeam server has a mapped platform
--- on, and the match must be UNIQUE across all of them: two guests sharing the
+-- A worker tied to a Veeam cluster (ResolveVeeamInfrastructureClusters) is
+-- looked for in that cluster's Nexara cluster only, and not at all while it is
+-- unmapped. Any other row — the VBR server, or a worker whose node no root
+-- names — is looked for across every cluster this server has a mapped Veeam
+-- cluster on. Either way the match must be UNIQUE: two guests sharing the
 -- name means the key does not identify one, and excluding a guest from
 -- coverage on a coin flip would hide a real machine's lack of backups.
 -- name: ResolveVeeamInfrastructureGuests :execrows
 WITH candidate AS (
-    SELECT i.id, lower(i.name) AS name
+    SELECT i.id, lower(i.name) AS name,
+           i.veeam_cluster_ref IS NOT NULL AS tied,
+           (SELECT vc.cluster_id FROM veeam_clusters vc WHERE vc.id = i.veeam_cluster_ref) AS tied_cluster
     FROM veeam_infrastructure i
     WHERE i.veeam_server_id = $1
       -- vms.name is NOT NULL DEFAULT '', so a blank name here would match
@@ -803,13 +1078,16 @@ resolved AS (
         FROM vms v
         WHERE lower(v.name) = c.name
           AND v.type = 'qemu'
-          -- EXISTS rather than a join: a Veeam server can map several
-          -- platforms onto ONE cluster, and joining would then count the same
-          -- guest twice and fail the uniqueness test above for no reason.
-          AND EXISTS (
-              SELECT 1 FROM veeam_platforms p
-              WHERE p.veeam_server_id = $1 AND p.cluster_id = v.cluster_id
-          )
+          AND CASE
+                WHEN c.tied THEN v.cluster_id = c.tied_cluster
+                -- EXISTS rather than a join: a Veeam server can map several
+                -- Veeam clusters onto ONE cluster, and joining would then count
+                -- the same guest twice and fail the uniqueness test for no reason.
+                ELSE EXISTS (
+                    SELECT 1 FROM veeam_clusters vc
+                    WHERE vc.veeam_server_id = $1 AND vc.cluster_id = v.cluster_id
+                )
+              END
     ) m
 )
 UPDATE veeam_infrastructure i
@@ -891,8 +1169,8 @@ FROM totals t
 LEFT JOIN newest n ON n.vmid = t.vmid
 ORDER BY t.vmid;
 
--- ListVeeamOrphanedObjects returns backup objects whose platform IS mapped to
--- a cluster but which resolve to no guest on it.
+-- ListVeeamOrphanedObjects returns backup objects whose Veeam cluster IS
+-- mapped to a cluster but which resolve to no guest on it.
 --
 -- Not an edge case, a feature. These are restore points consuming repository
 -- space for machines that no longer exist in the form that was backed up — a
@@ -901,9 +1179,11 @@ ORDER BY t.vmid;
 -- view built on name matching would instead report the rebuilt host as
 -- protected by its predecessor's backup.
 --
--- Objects whose platform is UNMAPPED are deliberately excluded: nothing is
--- known about where they should live, so calling them orphaned would blame the
--- operator's missing mapping on the data.
+-- Objects whose Veeam cluster is UNMAPPED are deliberately excluded: nothing
+-- is known about where they should live, so calling them orphaned would blame
+-- the operator's missing mapping on the data. So are objects whose smbios uuid
+-- that cluster's inventory still lists: the guest exists, and Nexara has only
+-- not scanned it yet (the SMBIOS pass runs on its own cadence after a mapping).
 -- name: ListVeeamOrphanedObjects :many
 --
 -- The CTEs exist for two reasons. sqlc types a bare scalar subquery as
@@ -919,20 +1199,22 @@ ORDER BY t.vmid;
 -- install — before discarding all but the handful of rows this listing
 -- typically returns, on every page load.
 WITH orphan AS (
-    SELECT o.id, o.veeam_object_id, o.smbios_uuid, o.platform_id, o.name,
+    SELECT o.id, o.veeam_object_id, o.smbios_uuid, o.veeam_cluster_ref, o.name,
            o.object_type, o.restore_points_count, o.size_bytes,
-           o.last_run_failed, o.last_seen_at, p.cluster_id,
-           p.display_name AS platform_name
+           o.last_run_failed, o.last_seen_at, vc.cluster_id,
+           vc.name AS veeam_cluster_name
     FROM veeam_backup_objects o
-    JOIN veeam_platforms p
-      ON p.veeam_server_id = o.veeam_server_id
-     AND p.platform_id     = o.platform_id
-     -- Objects on an UNMAPPED platform are excluded: nothing is known about
-     -- where they should live, so calling them orphaned would blame the
-     -- operator's missing mapping on the data.
-     AND p.cluster_id IS NOT NULL
+    JOIN veeam_clusters vc
+      ON vc.id = o.veeam_cluster_ref
+     AND vc.cluster_id IS NOT NULL
     WHERE o.veeam_server_id = $1
       AND o.match_method = 'none'
+      AND NOT EXISTS (
+          SELECT 1 FROM veeam_inventory_vms iv
+          WHERE iv.veeam_cluster_ref = o.veeam_cluster_ref
+            AND o.smbios_uuid <> ''
+            AND iv.smbios_uuid = lower(o.smbios_uuid)
+      )
 ),
 newest AS (
     SELECT DISTINCT ON (rp.backup_object_id)
@@ -952,7 +1234,7 @@ SELECT
     o.id,
     o.veeam_object_id,
     o.smbios_uuid,
-    o.platform_id,
+    o.veeam_cluster_ref,
     o.name,
     o.object_type,
     o.restore_points_count,
@@ -960,7 +1242,7 @@ SELECT
     o.last_run_failed,
     o.last_seen_at,
     o.cluster_id,
-    o.platform_name,
+    o.veeam_cluster_name,
     c.name AS cluster_name,
     n.creation_time                              AS latest_restore_point,
     COALESCE(sz.restore_point_bytes, 0)::bigint  AS restore_point_bytes
@@ -1250,10 +1532,9 @@ SELECT
 -- name: GetVeeamJobByVeeamID :one
 -- The job a control call names, looked up by Veeam's own id.
 --
--- Job control is authorized against this row's platform_id, which is DERIVED
--- from sessions and STICKY. A job that has never run has no platform, and an
--- unattributable job is global-only — the same fail-closed posture the read
--- endpoints take.
+-- Job control is authorized against the Veeam clusters the job reached
+-- (ListVeeamJobClusterRefs). A job Nexara cannot place is global-only — the
+-- same fail-closed posture the read endpoints take.
 SELECT * FROM veeam_jobs WHERE veeam_server_id = $1 AND veeam_id = $2;
 
 -- name: GetVeeamSessionByVeeamID :one
@@ -1330,49 +1611,74 @@ SET nexara_stopped = true
 WHERE veeam_server_id = $1 AND veeam_id = $2;
 
 -- name: ResolveVeeamTaskGuests :many
--- Maps guest NAMES on one platform to the guests they resolve to.
+-- Maps the guest NAMES a run's tasks carry to where they belong. A task session
+-- carries a name and nothing else — no smbios uuid, no objectId.
 --
--- For the per-guest breakdown of a run. A task session carries a name and
--- nothing else — no smbios uuid, no objectId — so it cannot use the
--- deterministic tier the correlation is built on. Rather than fork a second,
--- weaker name match beside it, this INHERITS the answer already computed on
--- backup objects, which resolved via smbios where they could. A task row
--- linked this way is as good as the object's own link and no better, which is
--- the honest ceiling.
+-- Across the whole server, never just the run's own clusters: a name another
+-- cluster also holds must come out ambiguous here, as it does when the job's
+-- clusters are derived, or a caller who sees one cluster would be shown the
+-- other cluster's guest under their own guest's name.
 --
--- Ambiguity resolves to NOTHING, and it is reachable: two backup objects can
--- share a name without being the same guest — a rebuilt machine whose
--- replacement reused its name is exactly the case §2A calls out, and the lab
--- has one. Unresolved rows are rendered as a bare name, never guessed at.
+-- veeam_cluster_ref PLACES the name: the stored inventories, then the backup
+-- objects. It decides which callers may see the row, so it is answered only
+-- when exactly one Veeam cluster claims the name.
 --
--- Unlinked objects are excluded first, so an orphan sharing a live guest's
--- name does not make that name ambiguous — the orphan is by definition not a
--- guest on this cluster, so it cannot be what a current run processed.
---
--- DISTINCT on the triple rather than count(*) = 1 over rows: one guest can
--- legitimately appear as several objects, and counting rows would drop every
--- guest covered by more than one backup.
-WITH named AS (
-    SELECT DISTINCT lower(name) AS guest_name, cluster_id, vmid
-    FROM veeam_backup_objects
-    WHERE veeam_server_id = $1
-      AND platform_id = sqlc.arg(platform_id)::uuid
-      AND cluster_id IS NOT NULL
-      AND vmid IS NOT NULL
+-- cluster_id/vmid LINK the name to a Nexara guest, inherited from a backup
+-- object the correlation already resolved, via smbios where it could. A task
+-- row linked this way is as good as the object's own link and no better.
+-- Unlinked objects are left out first, so an orphan sharing a live guest's name
+-- does not make that name ambiguous, and one guest appearing as several
+-- objects still links once.
+WITH placed AS (
+    SELECT lower(iv.name) AS guest_name, iv.veeam_cluster_ref
+    FROM veeam_inventory_vms iv
+    JOIN veeam_clusters vc ON vc.id = iv.veeam_cluster_ref
+    WHERE vc.veeam_server_id = @veeam_server_id
+    UNION
+    SELECT lower(o.name), o.veeam_cluster_ref
+    FROM veeam_backup_objects o
+    WHERE o.veeam_server_id = @veeam_server_id
+      AND o.veeam_cluster_ref IS NOT NULL
+),
+place AS (
+    SELECT p1.guest_name, p1.veeam_cluster_ref
+    FROM placed p1
+    WHERE NOT EXISTS (
+        SELECT 1 FROM placed p2
+        WHERE p2.guest_name = p1.guest_name
+          AND p2.veeam_cluster_ref IS DISTINCT FROM p1.veeam_cluster_ref
+    )
+),
+linked AS (
+    SELECT DISTINCT lower(o.name) AS guest_name, o.cluster_id, o.vmid
+    FROM veeam_backup_objects o
+    WHERE o.veeam_server_id = @veeam_server_id
+      AND o.cluster_id IS NOT NULL
+      AND o.vmid IS NOT NULL
+),
+link AS (
+    SELECT l1.guest_name, l1.cluster_id, l1.vmid
+    FROM linked l1
+    WHERE NOT EXISTS (
+        SELECT 1 FROM linked l2
+        WHERE l2.guest_name = l1.guest_name
+          AND (l2.cluster_id IS DISTINCT FROM l1.cluster_id OR l2.vmid IS DISTINCT FROM l1.vmid)
+    )
 )
-SELECT guest_name::text AS guest_name, cluster_id, vmid
-FROM named
-WHERE guest_name IN (
-    SELECT guest_name FROM named GROUP BY guest_name HAVING count(*) = 1
-);
+SELECT COALESCE(pl.guest_name, lk.guest_name)::text AS guest_name,
+       pl.veeam_cluster_ref,
+       lk.cluster_id,
+       lk.vmid
+FROM place pl
+FULL JOIN link lk ON lk.guest_name = pl.guest_name;
 
 -- name: GetClusterVeeamJobFailureStats :one
 -- veeam_job_failed: how many of a cluster's Veeam jobs last ran badly.
 --
--- Scoped through SESSIONS rather than veeam_jobs.platform_id. Both carry a
--- platform, but a session carries it natively while a job's is derived from
--- sessions in the first place — and a job with no session has no last run to
--- judge, so reading from sessions loses nothing and skips a hop.
+-- A job belongs to every cluster its Veeam clusters (veeam_job_clusters) map
+-- to: a failed run of a job that backs up this cluster's guests is this
+-- cluster's failure, even when the job reaches another cluster too. A job with
+-- no session has no last run to judge, so reading from sessions loses nothing.
 --
 -- "Latest run per job", not "every failed run in the window": a job that
 -- failed on Tuesday and succeeded since is not failing, and counting history
@@ -1394,11 +1700,14 @@ WITH latest AS (
         s.result,
         s.nexara_stopped
     FROM veeam_sessions s
-    JOIN veeam_platforms p
-      ON p.veeam_server_id = s.veeam_server_id
-     AND p.platform_id = s.platform_id
-    WHERE p.cluster_id = @cluster_id::uuid
-      AND s.job_veeam_id IS NOT NULL
+    WHERE s.job_veeam_id IS NOT NULL
+      AND EXISTS (
+          SELECT 1 FROM veeam_job_clusters jc
+          JOIN veeam_clusters vc ON vc.id = jc.veeam_cluster_ref
+          WHERE jc.veeam_server_id = s.veeam_server_id
+            AND jc.job_veeam_id = s.job_veeam_id
+            AND vc.cluster_id = @cluster_id::uuid
+      )
     ORDER BY s.veeam_server_id, s.job_veeam_id, s.creation_time DESC
 ),
 failed AS (
@@ -1420,41 +1729,60 @@ SELECT
 -- Reports.
 -- ---------------------------------------------------------------------------
 
--- ListVeeamPlatformsForCluster answers "which Veeam servers protect this
--- cluster": every platform an operator has mapped to it, with the server it
--- belongs to. The backup compliance report reads repositories and orphaned
--- objects per server from this list, and names the servers in its masthead;
--- Coverage counts Veeam as asked only through a server that is enabled and
--- whose inventory pass has worked lately.
--- name: ListVeeamPlatformsForCluster :many
+-- ListVeeamClustersForCluster answers "which Veeam servers protect this
+-- cluster": every Veeam cluster mapped to it, with the server it belongs to.
+-- The backup compliance report reads repositories and orphaned objects per
+-- server from this list, and names the servers in its masthead; Coverage
+-- counts Veeam as asked only through a server that is enabled and whose
+-- inventory pass has worked lately.
+-- name: ListVeeamClustersForCluster :many
 SELECT
-    p.veeam_server_id,
-    p.platform_id,
-    p.display_name,
+    vc.veeam_server_id,
+    vc.id             AS veeam_cluster_ref,
+    vc.name,
     v.name            AS server_name,
     v.product_version AS server_version,
     v.enabled         AS server_enabled,
     v.last_sync_at    AS server_last_sync_at
-FROM veeam_platforms p
-JOIN veeam_servers v ON v.id = p.veeam_server_id
-WHERE p.cluster_id = @cluster_id::uuid
-ORDER BY v.name, p.display_name, p.platform_id;
+FROM veeam_clusters vc
+JOIN veeam_servers v ON v.id = vc.veeam_server_id
+WHERE vc.cluster_id = @cluster_id::uuid
+ORDER BY v.name, vc.name, vc.id;
 
 -- ListVeeamSessionsForClusterInWindow is the cluster's Veeam job history for
--- one reporting period, newest first. Scoped through the platform mapping,
--- like every other cluster-scoped Veeam read: a session whose platform is
--- unmapped belongs to no cluster's report.
+-- one reporting period, newest first. A run belongs to every cluster its
+-- job's Veeam clusters map to, like every other cluster-scoped Veeam read: a
+-- run whose job reached no mapped Veeam cluster belongs to no cluster's report.
+-- reaches_other_clusters says the run's job may also have reached another
+-- cluster: one of its Veeam clusters is mapped elsewhere or not at all, a guest
+-- of its last counted run could not be placed, or Veeam no longer has the job.
+-- The report then leaves its message out, which can name that cluster's
+-- guests; it is the same rule the run listing applies to a caller who cannot
+-- see every cluster.
 --
 -- Windowed on when the run ENDED (falling back to its start while it runs),
 -- the same rule the vzdump listing applies, so a job that started before the
 -- period and failed inside it is this period's failure.
 -- name: ListVeeamSessionsForClusterInWindow :many
-SELECT s.*
+SELECT s.*,
+       (EXISTS (
+            SELECT 1 FROM veeam_job_clusters jc
+            LEFT JOIN veeam_clusters vc ON vc.id = jc.veeam_cluster_ref
+            WHERE jc.veeam_server_id = s.veeam_server_id
+              AND jc.job_veeam_id = s.job_veeam_id
+              AND vc.cluster_id IS DISTINCT FROM @cluster_id::uuid
+        )
+        OR COALESCE((SELECT j.clusters_unresolved FROM veeam_jobs j
+                      WHERE j.veeam_server_id = s.veeam_server_id
+                        AND j.veeam_id = s.job_veeam_id), true))::boolean AS reaches_other_clusters
 FROM veeam_sessions s
-JOIN veeam_platforms p
-  ON p.veeam_server_id = s.veeam_server_id
- AND p.platform_id = s.platform_id
-WHERE p.cluster_id = @cluster_id::uuid
+WHERE EXISTS (
+      SELECT 1 FROM veeam_job_clusters jc
+      JOIN veeam_clusters vc ON vc.id = jc.veeam_cluster_ref
+      WHERE jc.veeam_server_id = s.veeam_server_id
+        AND jc.job_veeam_id = s.job_veeam_id
+        AND vc.cluster_id = @cluster_id::uuid
+  )
   AND COALESCE(s.end_time, s.creation_time) >= @since::timestamptz
   AND COALESCE(s.end_time, s.creation_time) < @until::timestamptz
 ORDER BY COALESCE(s.end_time, s.creation_time) DESC

@@ -123,8 +123,8 @@ func (f *fakeQuerier) GetLatestPBSDatastoreMetrics(context.Context, uuid.UUID) (
 func (f *fakeQuerier) GetPBSDatastoreMetricsHistory(context.Context, db.GetPBSDatastoreMetricsHistoryParams) ([]db.GetPBSDatastoreMetricsHistoryRow, error) {
 	return nil, nil
 }
-func (f *fakeQuerier) ListVeeamPlatformsForCluster(context.Context, uuid.UUID) ([]db.ListVeeamPlatformsForClusterRow, error) {
-	return []db.ListVeeamPlatformsForClusterRow{{VeeamServerID: testVeeam, PlatformID: uuid.New(), ServerName: "vbr01", ServerVersion: "13.1.0.411"}}, nil
+func (f *fakeQuerier) ListVeeamClustersForCluster(context.Context, uuid.UUID) ([]db.ListVeeamClustersForClusterRow, error) {
+	return []db.ListVeeamClustersForClusterRow{{VeeamServerID: testVeeam, VeeamClusterRef: uuid.New(), ServerName: "vbr01", ServerVersion: "13.1.0.411"}}, nil
 }
 func (f *fakeQuerier) ListVeeamRepositoriesByServer(context.Context, uuid.UUID) ([]db.VeeamRepository, error) {
 	return nil, nil
@@ -135,7 +135,7 @@ func (f *fakeQuerier) ListVeeamOrphanedObjects(context.Context, uuid.UUID) ([]db
 func (f *fakeQuerier) ListTaskHistoryByTypeInWindow(context.Context, db.ListTaskHistoryByTypeInWindowParams) ([]db.TaskHistory, error) {
 	return nil, nil
 }
-func (f *fakeQuerier) ListVeeamSessionsForClusterInWindow(context.Context, db.ListVeeamSessionsForClusterInWindowParams) ([]db.VeeamSession, error) {
+func (f *fakeQuerier) ListVeeamSessionsForClusterInWindow(context.Context, db.ListVeeamSessionsForClusterInWindowParams) ([]db.ListVeeamSessionsForClusterInWindowRow, error) {
 	return nil, nil
 }
 

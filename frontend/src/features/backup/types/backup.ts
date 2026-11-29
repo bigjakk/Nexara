@@ -967,18 +967,34 @@ export interface VeeamBackupObject {
 }
 
 /**
- * A Veeam "platform" is one Proxmox connection — a platformId that every
- * backup object, restore point and session from that cluster carries. The
- * mapping to a Nexara cluster is operator-confirmed and load-bearing for
- * authorization: until it exists, that platform's rows are visible only to a
- * holder of global view:veeam.
+ * One Proxmox cluster as a Veeam server's inventory names it. Veeam's own
+ * platformId cannot tell clusters apart (every Proxmox cluster on a server
+ * shares it), so each one Veeam lists gets a row of its own, mapped to a Nexara
+ * cluster. The mapping is load-bearing for authorization: until it exists,
+ * that cluster's backups, jobs and runs are visible only to a holder of global
+ * view:veeam.
  */
-export interface VeeamPlatform {
-  platform_id: string;
-  /** From the licence workload list, e.g. "cluster01". Often empty. */
-  display_name: string;
+export interface VeeamCluster {
+  id: string;
+  /** Veeam's id for the cluster; "platform:<id>" for a placeholder. */
+  veeam_ref: string;
+  /**
+   * The row carrying the mapping from before Nexara could tell Veeam's
+   * clusters apart. It holds the backups no evidence has placed yet, and goes
+   * once it holds none.
+   */
+  is_placeholder: boolean;
+  /** The cluster's name in Veeam, its corosync name. */
+  name: string;
   cluster_id: string | null;
   cluster_name: string;
+  /** The cluster holding the most of its guests by VMID and name; a hint only. */
+  suggested_cluster_id: string | null;
+  suggested_cluster_name: string;
+  suggestion_matches: number;
+  /** Guests Veeam's inventory lists in it. */
+  inventory_guests: number;
+  /** Guests whose backups are placed on it. */
   object_count: number;
   last_seen_at: string;
 }
@@ -1002,7 +1018,7 @@ export interface VeeamInfrastructureGuest {
 }
 
 /**
- * A backup object whose platform IS mapped to a cluster but which matches no
+ * A backup object whose Veeam cluster IS mapped to a cluster but which matches no
  * guest on it — a deleted VM, a template whose name was reused under a new
  * uuid, a host rebuilt in place. Restore points held for a machine that no
  * longer exists in the form that was backed up.
@@ -1013,7 +1029,8 @@ export interface VeeamOrphanedObject {
   smbios_uuid: string;
   name: string;
   object_type: string;
-  platform_name: string;
+  /** The Proxmox cluster as Veeam names it, the one its backups were placed in. */
+  veeam_cluster_name: string;
   cluster_id: string | null;
   cluster_name: string;
   restore_points_count: number;

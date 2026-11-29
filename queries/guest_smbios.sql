@@ -32,14 +32,14 @@ DELETE FROM guest_smbios
 WHERE cluster_id = $1
   AND NOT (vmid = ANY(@vmids::int[]));
 
--- ListClustersWithVeeamPlatform returns the clusters an operator has mapped a
--- Veeam platform to. The per-guest config fetch that fills guest_smbios runs
--- only for these: a deployment with no Veeam server, or one whose platform is
--- not mapped yet, pays nothing for a correlation it cannot use.
--- name: ListClustersWithVeeamPlatform :many
+-- ListClustersWithVeeamCluster returns the clusters a Veeam cluster is mapped
+-- to. The per-guest config fetch that fills guest_smbios runs only for these:
+-- a deployment with no Veeam server, or one whose Veeam clusters are not mapped
+-- yet, pays nothing for a correlation it cannot use.
+-- name: ListClustersWithVeeamCluster :many
 SELECT DISTINCT c.*
 FROM clusters c
-JOIN veeam_platforms p ON p.cluster_id = c.id
-JOIN veeam_servers s ON s.id = p.veeam_server_id AND s.enabled
+JOIN veeam_clusters vc ON vc.cluster_id = c.id
+JOIN veeam_servers s ON s.id = vc.veeam_server_id AND s.enabled
 WHERE c.is_active
 ORDER BY c.name;

@@ -37,21 +37,21 @@ func (q *Queries) DeleteGuestSmbiosForVanishedGuests(ctx context.Context, arg De
 	return result.RowsAffected(), nil
 }
 
-const listClustersWithVeeamPlatform = `-- name: ListClustersWithVeeamPlatform :many
+const listClustersWithVeeamCluster = `-- name: ListClustersWithVeeamCluster :many
 SELECT DISTINCT c.id, c.name, c.api_url, c.token_id, c.token_secret_encrypted, c.tls_fingerprint, c.sync_interval_seconds, c.is_active, c.created_at, c.updated_at, c.pve_version, c.quorate, c.credential_source, c.bootstrap_user_id, c.bootstrap_token_name, c.bootstrap_created_user, c.bootstrap_created_acl, c.bootstrap_created_at, c.corosync_name, c.corosync_name_reported, c.corosync_name_accepted, c.token_expires_at, c.pve_cluster_id
 FROM clusters c
-JOIN veeam_platforms p ON p.cluster_id = c.id
-JOIN veeam_servers s ON s.id = p.veeam_server_id AND s.enabled
+JOIN veeam_clusters vc ON vc.cluster_id = c.id
+JOIN veeam_servers s ON s.id = vc.veeam_server_id AND s.enabled
 WHERE c.is_active
 ORDER BY c.name
 `
 
-// ListClustersWithVeeamPlatform returns the clusters an operator has mapped a
-// Veeam platform to. The per-guest config fetch that fills guest_smbios runs
-// only for these: a deployment with no Veeam server, or one whose platform is
-// not mapped yet, pays nothing for a correlation it cannot use.
-func (q *Queries) ListClustersWithVeeamPlatform(ctx context.Context) ([]Cluster, error) {
-	rows, err := q.db.Query(ctx, listClustersWithVeeamPlatform)
+// ListClustersWithVeeamCluster returns the clusters a Veeam cluster is mapped
+// to. The per-guest config fetch that fills guest_smbios runs only for these:
+// a deployment with no Veeam server, or one whose Veeam clusters are not mapped
+// yet, pays nothing for a correlation it cannot use.
+func (q *Queries) ListClustersWithVeeamCluster(ctx context.Context) ([]Cluster, error) {
+	rows, err := q.db.Query(ctx, listClustersWithVeeamCluster)
 	if err != nil {
 		return nil, err
 	}

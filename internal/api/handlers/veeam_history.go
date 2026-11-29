@@ -4,7 +4,7 @@ import "context"
 
 // The Veeam kinds: a Veeam Backup & Replication server's History, a job's and
 // one run's. All global: a Veeam server is Nexara's own row, and its job and
-// session rows carry the cluster the job's platform maps to, or none. The ids
+// session rows carry the clusters the job reached, or none. The ids
 // Veeam gives its jobs and sessions are its own, not Nexara's: a restored copy
 // of one server, added as a second, repeats every one. So a job's and a run's
 // own rows are read within the server the path names (veeam_server_id, which
@@ -15,9 +15,9 @@ import "context"
 // done to it.
 
 // VeeamServerHistory is a Veeam server's: its own rows — added, changed,
-// removed, tested, a platform mapped to a cluster, a backup object mapped to a
-// guest — and every job and session control action taken on it, which name the
-// server in details.
+// removed, tested, a Veeam cluster (or, before this release, a platform) mapped
+// to a cluster, a backup object mapped to a guest — and every job and session
+// control action taken on it, which name the server in details.
 func VeeamServerHistory() HistoryKind {
 	return HistoryKind{
 		Name:       "veeam-server",
@@ -28,7 +28,7 @@ func VeeamServerHistory() HistoryKind {
 				"veeam_server_created", "veeam_server_updated", "veeam_server_deleted"}},
 			{Category: "connection", Field: HistoryFieldAction, Equals: []string{
 				"veeam_server_tested", "veeam_server_connect_failed", "veeam_server_credential_redirect_refused"}},
-			{Category: "mapping", Field: HistoryFieldAction, Like: []string{`veeam\_platform\_%`, `veeam\_object\_%`}},
+			{Category: "mapping", Field: HistoryFieldAction, Like: []string{`veeam\_cluster\_%`, `veeam\_platform\_%`, `veeam\_object\_%`}},
 			{Category: "jobs", Field: HistoryFieldAction, Like: veeamControlActions},
 		},
 		Select: SelectObjects("id",

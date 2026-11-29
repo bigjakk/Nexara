@@ -33,12 +33,7 @@ function toEpoch(value: string | null): number | null {
 }
 
 type OrphanSortKey =
-  | "expand"
-  | "name"
-  | "cluster"
-  | "points"
-  | "size"
-  | "newest";
+  "expand" | "name" | "cluster" | "points" | "size" | "newest";
 
 /** Which row is open, for the chevron cell. */
 interface OrphanCtx {
@@ -70,9 +65,10 @@ const COLUMNS: ColumnDef<VeeamOrphanedObject, OrphanSortKey, OrphanCtx>[] = [
     key: "cluster",
     label: "Cluster",
     width: 180,
-    // The cell falls back to the platform name, so the column must too.
-    sortValue: (object) => object.cluster_name || object.platform_name || null,
-    cell: (object) => object.cluster_name || object.platform_name,
+    // The cell falls back to Veeam's name for the cluster, so the column must too.
+    sortValue: (object) =>
+      object.cluster_name || object.veeam_cluster_name || null,
+    cell: (object) => object.cluster_name || object.veeam_cluster_name,
   },
   {
     key: "points",
@@ -108,7 +104,7 @@ const COLUMNS: ColumnDef<VeeamOrphanedObject, OrphanSortKey, OrphanCtx>[] = [
 ];
 
 /**
- * Backup objects whose Veeam platform IS mapped to a cluster but which match
+ * Backup objects whose Veeam cluster IS mapped to a cluster but which match
  * no guest on it.
  *
  * Not an error list — a feature. These are restore points consuming repository
@@ -137,7 +133,7 @@ export function VeeamOrphanTable({
 
   const [expanded, setExpanded] = useState<string | null>(null);
   // Pinning an object to a guest takes manage:veeam on the cluster its
-  // platform maps to.
+  // Veeam cluster maps to.
   const canMap = usePermissions().hasPermission("manage", "veeam");
 
   // Switching servers must not leave a row from the previous one expanded.
@@ -294,8 +290,8 @@ function OrphanDetail({
           </div>
           {/*
             No cluster picker, deliberately. The cluster is not the operator's
-            choice: a Veeam platformId IS one Proxmox connection, so the object
-            can only belong to the cluster that platform is mapped to, and
+            choice: the object's backups were placed in one Proxmox cluster, so
+            it can only belong to the cluster that one is mapped to, and
             offering a picker would invite a cross-cluster mapping the API
             rejects — and that the API rejects precisely because it would let a
             holder on one cluster read another's restore-point history.

@@ -57,7 +57,7 @@ import type {
   VeeamInfrastructureGuest,
   VeeamJob,
   VeeamOrphanedObject,
-  VeeamPlatform,
+  VeeamCluster,
   VeeamProbeResult,
   VeeamRepository,
   VeeamRepositoryMetric,
@@ -1342,48 +1342,48 @@ export function useVeeamRestorePoints(serverId: string, objectId: string) {
 }
 
 /**
- * The Proxmox connections a Veeam server has been seen protecting, with the
- * Nexara cluster an operator has mapped each to.
+ * The Proxmox clusters a Veeam server protects, as its inventory names them,
+ * with the Nexara cluster each is mapped to.
  */
-export function useVeeamPlatforms(serverId: string) {
+export function useVeeamClusters(serverId: string) {
   return useQuery({
-    queryKey: ["veeam-servers", serverId, "platforms"],
+    queryKey: ["veeam-servers", serverId, "clusters"],
     queryFn: () =>
-      apiClient.list<VeeamPlatform>(
-        apiPath`/api/v1/veeam-servers/${serverId}/platforms`,
+      apiClient.list<VeeamCluster>(
+        apiPath`/api/v1/veeam-servers/${serverId}/clusters`,
       ),
     enabled: serverId.length > 0,
   });
 }
 
 /**
- * Attaches a Veeam platform to a Nexara cluster, or detaches it with a null
- * cluster.
+ * Attaches one of a server's Veeam clusters to a Nexara cluster, or detaches
+ * it with a null cluster.
  *
- * Invalidates every listing for the server, not just the platform one: the
+ * Invalidates every listing for the server, not just the cluster one: the
  * mapping is what makes jobs, sessions, backup objects and coverage
  * attributable, so all of them change meaning the moment it does.
  */
-export function useMapVeeamPlatform(serverId: string) {
+export function useMapVeeamCluster(serverId: string) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: ({
-      platformId,
+      veeamClusterId,
       clusterId,
     }: {
-      platformId: string;
+      veeamClusterId: string;
       clusterId: string | null;
     }) =>
-      apiClient.put<VeeamPlatform>(
-        apiPath`/api/v1/veeam-servers/${serverId}/platforms/${platformId}`,
+      apiClient.put<VeeamCluster>(
+        apiPath`/api/v1/veeam-servers/${serverId}/clusters/${veeamClusterId}`,
         { cluster_id: clusterId },
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["veeam-servers"] });
       void queryClient.invalidateQueries({ queryKey: ["backup-coverage"] });
-      // A platform mapping changes protection for every guest on the cluster
-      // at once, so every VM detail card is now wrong.
+      // A mapping changes protection for every guest on the cluster at once,
+      // so every VM detail card is now wrong.
       void queryClient.invalidateQueries({
         queryKey: ["veeam-guest-protection"],
       });

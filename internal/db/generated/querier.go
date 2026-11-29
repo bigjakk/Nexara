@@ -6,6 +6,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -415,6 +416,9 @@ type Querier interface {
 	// request carries): 1 row, the proof held and is gone; 0, there was none to use, and a
 	// proof bound to another browser is left for that browser.
 	ConsumeTOTPStepUpProof(ctx context.Context, arg ConsumeTOTPStepUpProofParams) (int64, error)
+	// ---------------------------------------------------------------------------
+	// Phase 3: platform mapping and guest correlation.
+	// ---------------------------------------------------------------------------
 	// CorrelateVeeamBackupObjects resolves every backup object on one server to a
 	// (cluster_id, vmid) guest, in one statement.
 	//
@@ -454,10 +458,10 @@ type Querier interface {
 	//
 	//            An AMBIGUOUS name (two guests, which the lab already has)
 	//            resolves to nothing rather than to whichever row sorted first.
-	//   none   — unresolved. Either the platform is not mapped to a cluster yet,
-	//            or the object is orphaned: its guest no longer exists in the form
-	//            that was backed up. That is a feature, not a gap — see the
-	//            orphaned-objects listing.
+	//   none   — unresolved. Either the object's Veeam cluster is not mapped to a
+	//            cluster yet (or the object has none), or the object is orphaned:
+	//            its guest no longer exists in the form that was backed up. That is
+	//            a feature, not a gap — see the orphaned-objects listing.
 	//
 	// Rows an operator has mapped by hand (match_method 'manual') are excluded
 	// entirely, and the final predicate skips rows whose resolution has not
@@ -563,6 +567,7 @@ type Querier interface {
 	// a configuration's issuer would leave refused at sign-in.
 	CountUsersLinkedToIssuer(ctx context.Context, oidcIssuer string) (int64, error)
 	CountVeeamBackupsByServer(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
+	CountVeeamInventoryVMs(ctx context.Context, veeamClusterRef uuid.UUID) (int64, error)
 	// How many jobs are stored for this server, for the empty-listing sweep guard.
 	//
 	// Its own query rather than len(ListVeeamJobsByServer): that listing carries a
@@ -888,6 +893,7 @@ type Querier interface {
 	// it. The list must be non-nil: pgx encodes nil as SQL NULL, and
 	// role = ANY(NULL) is NULL, which would delete nothing at all.
 	DeleteStaleVeeamInfrastructure(ctx context.Context, arg DeleteStaleVeeamInfrastructureParams) error
+	DeleteStaleVeeamInventoryVMs(ctx context.Context, arg DeleteStaleVeeamInventoryVMsParams) error
 	// Grace-windowed, DB-clock prune (mirrors DeleteStalePBSSnapshots).
 	//
 	// Both sides of the comparison come from now(), so a Postgres running even a
@@ -915,6 +921,13 @@ type Querier interface {
 	// is valid (a genuinely empty cluster prunes everything); callers must verify
 	// the resources payload was well-formed before treating it as authoritative.
 	DeleteVMsAbsentFromCluster(ctx context.Context, arg DeleteVMsAbsentFromClusterParams) (int64, error)
+	// Forgets the stored VMs of a real Veeam cluster that Veeam's inventory has
+	// stopped listing (the cluster was removed from VBR, or came back under a new
+	// clusterId), once a grace window has passed since it was last listed. Kept,
+	// a guest migrated off it would carry its name in two inventories forever, and
+	// every job that backs it up would read as reaching an unknown cluster. Only
+	// run in a pass whose root listing succeeded; a placeholder has no inventory.
+	DeleteVeeamInventoryOfUnlistedClusters(ctx context.Context, arg DeleteVeeamInventoryOfUnlistedClustersParams) (int64, error)
 	DeleteVeeamServer(ctx context.Context, id uuid.UUID) error
 	// Drops one session the upstream server no longer has.
 	//
@@ -932,10 +945,22 @@ type Querier interface {
 	// Nothing references veeam_sessions by foreign key; veeam_jobs.last_session_id
 	// and veeam_restore_points.session_id carry Veeam's own UUID, not a row id.
 	DeleteVeeamSession(ctx context.Context, arg DeleteVeeamSessionParams) error
-	// Job states carry no platformId; sessions are the only bridge. STICKY by
-	// construction — the WHERE clause only touches rows that have none yet, so a
-	// pruned session cannot un-attribute a job that was already resolved.
-	DeriveVeeamJobPlatforms(ctx context.Context, veeamServerID uuid.UUID) error
+	// Rebuilds each job's Veeam clusters. Job states carry no cluster, so this is
+	// the only source, and one statement so no reader sees a job mid-replace.
+	//
+	// @single_root is set when this pass's listing had exactly one Proxmox root:
+	// every job can only have run against it. Otherwise a job reached the clusters
+	// its backups' restore points belong to, and those its last counted run's
+	// guests are placed in by name (the stored inventories, then the backup
+	// objects). A name that places in no cluster or in several marks the job
+	// clusters_unresolved, which makes controlling it a global-only action. A job
+	// whose derivation comes back empty keeps what it had: a job that has not run
+	// yet, or whose runs have aged out, must not drop out of a scoped view.
+	// A placeholder counts only for a job with no real cluster beside it. Its
+	// objects are backups no evidence could place, typically of guests deleted
+	// long ago, and kept beside a real cluster they would hand the job to the
+	// placeholder's cluster for as long as those restore points are retained.
+	DeriveVeeamJobClusters(ctx context.Context, arg DeriveVeeamJobClustersParams) error
 	// Turns off the node-scoped rules of a node row the collector is about to
 	// remove (with no node left they can evaluate nothing, and an edit that keeps
 	// one enabled is refused for its unknown node_id), and keeps the node's name and
@@ -1144,10 +1169,10 @@ type Querier interface {
 	GetClusterSnapshotAgeStats(ctx context.Context, arg GetClusterSnapshotAgeStatsParams) (GetClusterSnapshotAgeStatsRow, error)
 	// veeam_job_failed: how many of a cluster's Veeam jobs last ran badly.
 	//
-	// Scoped through SESSIONS rather than veeam_jobs.platform_id. Both carry a
-	// platform, but a session carries it natively while a job's is derived from
-	// sessions in the first place — and a job with no session has no last run to
-	// judge, so reading from sessions loses nothing and skips a hop.
+	// A job belongs to every cluster its Veeam clusters (veeam_job_clusters) map
+	// to: a failed run of a job that backs up this cluster's guests is this
+	// cluster's failure, even when the job reaches another cluster too. A job with
+	// no session has no last run to judge, so reading from sessions loses nothing.
 	//
 	// "Latest run per job", not "every failed run in the window": a job that
 	// failed on Tuesday and succeeded since is not failing, and counting history
@@ -1476,10 +1501,9 @@ type Querier interface {
 	// ---------------------------------------------------------------------------
 	// The job a control call names, looked up by Veeam's own id.
 	//
-	// Job control is authorized against this row's platform_id, which is DERIVED
-	// from sessions and STICKY. A job that has never run has no platform, and an
-	// unattributable job is global-only — the same fail-closed posture the read
-	// endpoints take.
+	// Job control is authorized against the Veeam clusters the job reached
+	// (ListVeeamJobClusterRefs). A job Nexara cannot place is global-only — the
+	// same fail-closed posture the read endpoints take.
 	GetVeeamJobByVeeamID(ctx context.Context, arg GetVeeamJobByVeeamIDParams) (VeeamJob, error)
 	GetVeeamRepositoryMetrics(ctx context.Context, arg GetVeeamRepositoryMetricsParams) ([]GetVeeamRepositoryMetricsRow, error)
 	// GetVeeamRepositoryUsageStats reports the fullest repository across every
@@ -1508,6 +1532,13 @@ type Querier interface {
 	GetVirtioWinRelease(ctx context.Context, version string) (VirtioWinRelease, error)
 	HasClusterSSHCredentials(ctx context.Context, clusterID uuid.UUID) (bool, error)
 	HasRunningJobForCluster(ctx context.Context, clusterID uuid.UUID) (bool, error)
+	// The active Nexara clusters that may BE this Veeam cluster: the corosync name
+	// matches, and every node Veeam lists is one of its nodes — by address, or by
+	// an FQDN whose first label is the node's name. by_address says a node matched
+	// by its address. Names alone are weak (Proxmox's defaults are "pve" and
+	// pve1..3, so two unrelated clusters can share them), and the caller acts only
+	// on a single answer that is confirmed by an address or by the guests.
+	IdentifyVeeamCluster(ctx context.Context, arg IdentifyVeeamClusterParams) ([]IdentifyVeeamClusterRow, error)
 	IncrementJobCleanupAttempts(ctx context.Context, id uuid.UUID) (int32, error)
 	// Alert History
 	// vm_vmid is the stable Proxmox guest identity (from alert_rules.vm_vmid) —
@@ -1924,11 +1955,11 @@ type Querier interface {
 	// has an expiration date (000163). Whether it is near is decided in Go.
 	ListClusterTokenExpiries(ctx context.Context) ([]ListClusterTokenExpiriesRow, error)
 	ListClusters(ctx context.Context) ([]Cluster, error)
-	// ListClustersWithVeeamPlatform returns the clusters an operator has mapped a
-	// Veeam platform to. The per-guest config fetch that fills guest_smbios runs
-	// only for these: a deployment with no Veeam server, or one whose platform is
-	// not mapped yet, pays nothing for a correlation it cannot use.
-	ListClustersWithVeeamPlatform(ctx context.Context) ([]Cluster, error)
+	// ListClustersWithVeeamCluster returns the clusters a Veeam cluster is mapped
+	// to. The per-guest config fetch that fills guest_smbios runs only for these:
+	// a deployment with no Veeam server, or one whose Veeam clusters are not mapped
+	// yet, pays nothing for a correlation it cannot use.
+	ListClustersWithVeeamCluster(ctx context.Context) ([]Cluster, error)
 	ListContainersByCluster(ctx context.Context, clusterID uuid.UUID) ([]Vm, error)
 	// ListCrossClusterMigrationUPIDs is the third dedup layer, and unlike its two
 	// siblings it is a CREDENTIAL boundary rather than a duplicate-row guard.
@@ -2859,6 +2890,21 @@ type Querier interface {
 	ListVMsByCluster(ctx context.Context, clusterID uuid.UUID) ([]Vm, error)
 	ListVMsByNode(ctx context.Context, nodeID uuid.UUID) ([]Vm, error)
 	ListVeeamBackupObjectsByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamBackupObject, error)
+	ListVeeamClustersByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamCluster, error)
+	// ---------------------------------------------------------------------------
+	// Reports.
+	// ---------------------------------------------------------------------------
+	// ListVeeamClustersForCluster answers "which Veeam servers protect this
+	// cluster": every Veeam cluster mapped to it, with the server it belongs to.
+	// The backup compliance report reads repositories and orphaned objects per
+	// server from this list, and names the servers in its masthead; Coverage
+	// counts Veeam as asked only through a server that is enabled and whose
+	// inventory pass has worked lately.
+	ListVeeamClustersForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListVeeamClustersForClusterRow, error)
+	// Feeds the mapping UI: every Veeam cluster of the server with the Nexara
+	// cluster it is attributed to and the suggested one. object_count, the guests
+	// whose backups it holds, is what makes an unmapped row legible.
+	ListVeeamClustersWithCluster(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamClustersWithClusterRow, error)
 	// ---------------------------------------------------------------------------
 	// Coverage: what Veeam protection a cluster's guests actually have.
 	// ---------------------------------------------------------------------------
@@ -2894,6 +2940,11 @@ type Querier interface {
 	// key the reported reason flips between requests. 'backup_server' sorts first
 	// and is the more specific fact, which is the one worth showing.
 	ListVeeamInfrastructureGuestsForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListVeeamInfrastructureGuestsForClusterRow, error)
+	// Every smbios uuid this server's stored inventories hold, with the Veeam
+	// cluster holding it. Placement uses a uuid only when exactly one does.
+	ListVeeamInventorySmbios(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamInventorySmbiosRow, error)
+	// The Veeam clusters one job reached. Its runs inherit them.
+	ListVeeamJobClusterRefs(ctx context.Context, arg ListVeeamJobClusterRefsParams) ([]uuid.UUID, error)
 	// Carries the job's LIVE run alongside its stored state.
 	//
 	// veeam_jobs.status is refreshed by the inventory pass, which runs every few
@@ -2913,9 +2964,12 @@ type Querier interface {
 	// operator most wants to kill. A session wedged in one of them after the poll
 	// stopped shows a Stop that answers 409 "not currently running", which is a
 	// better answer than no button.
+	//
+	// veeam_cluster_refs are the Veeam clusters the job reached, which is what the
+	// caller scopes it by.
 	ListVeeamJobsByServer(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamJobsByServerRow, error)
-	// ListVeeamOrphanedObjects returns backup objects whose platform IS mapped to
-	// a cluster but which resolve to no guest on it.
+	// ListVeeamOrphanedObjects returns backup objects whose Veeam cluster IS
+	// mapped to a cluster but which resolve to no guest on it.
 	//
 	// Not an edge case, a feature. These are restore points consuming repository
 	// space for machines that no longer exist in the form that was backed up — a
@@ -2924,9 +2978,11 @@ type Querier interface {
 	// view built on name matching would instead report the rebuilt host as
 	// protected by its predecessor's backup.
 	//
-	// Objects whose platform is UNMAPPED are deliberately excluded: nothing is
-	// known about where they should live, so calling them orphaned would blame the
-	// operator's missing mapping on the data.
+	// Objects whose Veeam cluster is UNMAPPED are deliberately excluded: nothing
+	// is known about where they should live, so calling them orphaned would blame
+	// the operator's missing mapping on the data. So are objects whose smbios uuid
+	// that cluster's inventory still lists: the guest exists, and Nexara has only
+	// not scanned it yet (the SMBIOS pass runs on its own cadence after a mapping).
 	//
 	// The CTEs exist for two reasons. sqlc types a bare scalar subquery as
 	// interface{}, and types an AGGREGATE — including through a LATERAL — as NOT
@@ -2941,25 +2997,6 @@ type Querier interface {
 	// install — before discarding all but the handful of rows this listing
 	// typically returns, on every page load.
 	ListVeeamOrphanedObjects(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamOrphanedObjectsRow, error)
-	ListVeeamPlatformsByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamPlatform, error)
-	// ---------------------------------------------------------------------------
-	// Reports.
-	// ---------------------------------------------------------------------------
-	// ListVeeamPlatformsForCluster answers "which Veeam servers protect this
-	// cluster": every platform an operator has mapped to it, with the server it
-	// belongs to. The backup compliance report reads repositories and orphaned
-	// objects per server from this list, and names the servers in its masthead;
-	// Coverage counts Veeam as asked only through a server that is enabled and
-	// whose inventory pass has worked lately.
-	ListVeeamPlatformsForCluster(ctx context.Context, clusterID uuid.UUID) ([]ListVeeamPlatformsForClusterRow, error)
-	// ---------------------------------------------------------------------------
-	// Phase 3: platform mapping and guest correlation.
-	// ---------------------------------------------------------------------------
-	// ListVeeamPlatformsWithCluster feeds the mapping UI: every Proxmox connection
-	// the server has been seen protecting, with the Nexara cluster (if any) an
-	// operator has attached it to. object_count is what makes an unmapped platform
-	// legible — "18 guests you cannot see yet" rather than a bare UUID.
-	ListVeeamPlatformsWithCluster(ctx context.Context, veeamServerID uuid.UUID) ([]ListVeeamPlatformsWithClusterRow, error)
 	ListVeeamRepositoriesByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamRepository, error)
 	ListVeeamRestorePointsByObject(ctx context.Context, backupObjectID uuid.UUID) ([]VeeamRestorePoint, error)
 	// ListVeeamRestorePointsForGuest is the guest's recovery history across every
@@ -2974,26 +3011,34 @@ type Querier interface {
 	// caller cannot see, so a busy cluster's runs would crowd out a quiet
 	// cluster's entirely and the caller would see an empty list.
 	//
-	// A NULL platform_ids means "no restriction" (a global holder). A non-NULL
-	// array restricts to those platforms AND excludes rows with no platform at
-	// all — an unattributable row could belong to any cluster, so it is
-	// global-only. pgx sends a nil slice as NULL and a non-nil empty slice as
-	// '{}', and that distinction is what makes both cases work.
+	// A NULL veeam_cluster_refs means "no restriction" (a global holder). A
+	// non-NULL array keeps a run whose job reached ANY of those Veeam clusters and
+	// drops a run whose job reached none at all — an unattributable run could
+	// belong to any cluster, so it is global-only. pgx sends a nil slice as NULL
+	// and a non-nil empty slice as '{}', and that distinction is what makes both
+	// cases work. The run's own refs come back so the caller's re-check after the
+	// LIMIT applies this same rule, never a stricter one.
 	//
 	// A job_veeam_id restricts the listing to that job's runs, before the LIMIT for
 	// the reason above: a job that runs rarely would otherwise have no run among a
 	// busy server's newest few hundred. NULL is every run. It is served by
 	// idx_veeam_sessions_job.
-	ListVeeamSessionsByServer(ctx context.Context, arg ListVeeamSessionsByServerParams) ([]VeeamSession, error)
+	ListVeeamSessionsByServer(ctx context.Context, arg ListVeeamSessionsByServerParams) ([]ListVeeamSessionsByServerRow, error)
 	// ListVeeamSessionsForClusterInWindow is the cluster's Veeam job history for
-	// one reporting period, newest first. Scoped through the platform mapping,
-	// like every other cluster-scoped Veeam read: a session whose platform is
-	// unmapped belongs to no cluster's report.
+	// one reporting period, newest first. A run belongs to every cluster its
+	// job's Veeam clusters map to, like every other cluster-scoped Veeam read: a
+	// run whose job reached no mapped Veeam cluster belongs to no cluster's report.
+	// reaches_other_clusters says the run's job may also have reached another
+	// cluster: one of its Veeam clusters is mapped elsewhere or not at all, a guest
+	// of its last counted run could not be placed, or Veeam no longer has the job.
+	// The report then leaves its message out, which can name that cluster's
+	// guests; it is the same rule the run listing applies to a caller who cannot
+	// see every cluster.
 	//
 	// Windowed on when the run ENDED (falling back to its start while it runs),
 	// the same rule the vzdump listing applies, so a job that started before the
 	// period and failed inside it is this period's failure.
-	ListVeeamSessionsForClusterInWindow(ctx context.Context, arg ListVeeamSessionsForClusterInWindowParams) ([]VeeamSession, error)
+	ListVeeamSessionsForClusterInWindow(ctx context.Context, arg ListVeeamSessionsForClusterInWindowParams) ([]ListVeeamSessionsForClusterInWindowRow, error)
 	// The stored runs that have not reached a terminal state, newest first.
 	//
 	// Deliberately the SAME predicate as the live-run LATERAL in
@@ -3076,7 +3121,15 @@ type Querier interface {
 	// statement. Splitting them would let a crash between the two leave a row whose
 	// next_check_at is still in the past, i.e. one that re-checks on every tick.
 	MarkVirtioWinConfigChecked(ctx context.Context, arg MarkVirtioWinConfigCheckedParams) error
+	// How many of a Veeam cluster's inventory VMs each active Nexara cluster
+	// holds, matched on (vmid, name). Only ever a suggestion for the operator: a
+	// standby cluster mirroring VMIDs and names would win it.
+	MatchVeeamInventoryGuests(ctx context.Context, guests json.RawMessage) ([]MatchVeeamInventoryGuestsRow, error)
 	MergeUpsVarDescriptions(ctx context.Context, arg MergeUpsVarDescriptionsParams) error
+	// A placeholder IS an old veeam_platforms row, so mapping it writes that row
+	// too: a rollback to a release that reads veeam_platforms then finds the
+	// operator's latest decision, not the one in force at the upgrade.
+	MirrorVeeamPlaceholderMapping(ctx context.Context, id uuid.UUID) error
 	// MoveVMFolder moves the folder under parent_id (null for the top level),
 	// unless that is the folder itself or below it, or the tree above it runs past
 	// 1,024 levels (handlers.folderDepthCap): then no row. Run under
@@ -3268,6 +3321,13 @@ type Querier interface {
 	// run is (AbandonMigrationJobCheck).
 	ResetLapsedMigrationChecks(ctx context.Context, lapseSecs float64) (int64, error)
 	ResolveAlert(ctx context.Context, arg ResolveAlertParams) (int64, error)
+	// Ties each worker appliance to the Veeam cluster whose inventory lists the
+	// node it runs on (a PVE proxy's hostName is a Node name there, as Veeam
+	// registered it). Only a unique answer is taken, and nothing is cleared: a
+	// worker whose node no root names keeps the reference it had, so one failed
+	// listing cannot put Veeam's own guests back into coverage as unprotected or
+	// let DRS move them.
+	ResolveVeeamInfrastructureClusters(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
 	// ResolveVeeamInfrastructureGuests matches each row to a Proxmox guest.
 	//
 	// Name is the only key there is: neither the proxy state model nor the
@@ -3277,36 +3337,41 @@ type Querier interface {
 	// commonly shares a prefix with the VBR server's own guest, and would with
 	// any unrelated guest an operator happened to name that way.
 	//
-	// The search is confined to clusters this Veeam server has a mapped platform
-	// on, and the match must be UNIQUE across all of them: two guests sharing the
+	// A worker tied to a Veeam cluster (ResolveVeeamInfrastructureClusters) is
+	// looked for in that cluster's Nexara cluster only, and not at all while it is
+	// unmapped. Any other row — the VBR server, or a worker whose node no root
+	// names — is looked for across every cluster this server has a mapped Veeam
+	// cluster on. Either way the match must be UNIQUE: two guests sharing the
 	// name means the key does not identify one, and excluding a guest from
 	// coverage on a coin flip would hide a real machine's lack of backups.
 	ResolveVeeamInfrastructureGuests(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
-	// Maps guest NAMES on one platform to the guests they resolve to.
+	// Maps the guest NAMES a run's tasks carry to where they belong. A task session
+	// carries a name and nothing else — no smbios uuid, no objectId.
 	//
-	// For the per-guest breakdown of a run. A task session carries a name and
-	// nothing else — no smbios uuid, no objectId — so it cannot use the
-	// deterministic tier the correlation is built on. Rather than fork a second,
-	// weaker name match beside it, this INHERITS the answer already computed on
-	// backup objects, which resolved via smbios where they could. A task row
-	// linked this way is as good as the object's own link and no better, which is
-	// the honest ceiling.
+	// Across the whole server, never just the run's own clusters: a name another
+	// cluster also holds must come out ambiguous here, as it does when the job's
+	// clusters are derived, or a caller who sees one cluster would be shown the
+	// other cluster's guest under their own guest's name.
 	//
-	// Ambiguity resolves to NOTHING, and it is reachable: two backup objects can
-	// share a name without being the same guest — a rebuilt machine whose
-	// replacement reused its name is exactly the case §2A calls out, and the lab
-	// has one. Unresolved rows are rendered as a bare name, never guessed at.
+	// veeam_cluster_ref PLACES the name: the stored inventories, then the backup
+	// objects. It decides which callers may see the row, so it is answered only
+	// when exactly one Veeam cluster claims the name.
 	//
-	// Unlinked objects are excluded first, so an orphan sharing a live guest's
-	// name does not make that name ambiguous — the orphan is by definition not a
-	// guest on this cluster, so it cannot be what a current run processed.
-	//
-	// DISTINCT on the triple rather than count(*) = 1 over rows: one guest can
-	// legitimately appear as several objects, and counting rows would drop every
-	// guest covered by more than one backup.
-	ResolveVeeamTaskGuests(ctx context.Context, arg ResolveVeeamTaskGuestsParams) ([]ResolveVeeamTaskGuestsRow, error)
+	// cluster_id/vmid LINK the name to a Nexara guest, inherited from a backup
+	// object the correlation already resolved, via smbios where it could. A task
+	// row linked this way is as good as the object's own link and no better.
+	// Unlinked objects are left out first, so an orphan sharing a live guest's name
+	// does not make that name ambiguous, and one guest appearing as several
+	// objects still links once.
+	ResolveVeeamTaskGuests(ctx context.Context, veeamServerID uuid.UUID) ([]ResolveVeeamTaskGuestsRow, error)
 	// resumed_at restarts the step timeouts of the nodes in flight; see stepElapsed.
 	ResumeRollingUpdateJob(ctx context.Context, id uuid.UUID) error
+	// Deletes a mapped placeholder nothing points at any more. Unlike a real row
+	// this is safe: Veeam never lists a placeholder, so it is never re-inserted
+	// and its mapping is never decided again. An UNMAPPED one stays: it records
+	// that the server's old mapping was revoked (or never made), which keeps a
+	// newly discovered cluster from being mapped automatically.
+	RetireVeeamPlaceholders(ctx context.Context, veeamServerID uuid.UUID) (int64, error)
 	RevokeAPIKey(ctx context.Context, id uuid.UUID) error
 	RevokeAllUserAPIKeys(ctx context.Context, userID uuid.UUID) error
 	RevokeAllUserRoles(ctx context.Context, userID uuid.UUID) error
@@ -3516,6 +3581,9 @@ type Querier interface {
 	SetVMIdentity(ctx context.Context, arg SetVMIdentityParams) (int64, error)
 	SetVMImportJobUPID(ctx context.Context, arg SetVMImportJobUPIDParams) error
 	SetVMOSType(ctx context.Context, arg SetVMOSTypeParams) error
+	// The Veeam cluster placeVeeamObject chose for each object that moved this
+	// pass. Never NULL: placement only ever moves an object onto a cluster.
+	SetVeeamBackupObjectClusters(ctx context.Context, arg SetVeeamBackupObjectClustersParams) error
 	// SetVeeamBackupObjectGuest records an operator's own mapping for one backup
 	// object, or clears it back to automatic resolution.
 	//
@@ -3528,18 +3596,20 @@ type Querier interface {
 	// here rather than passed in, so a caller cannot supply one that does not
 	// match the guest they named.
 	SetVeeamBackupObjectGuest(ctx context.Context, arg SetVeeamBackupObjectGuestParams) (VeeamBackupObject, error)
+	// Attaches (or, with NULL, detaches) a Veeam cluster from a Nexara cluster:
+	// the operator-confirmed mapping every cluster-scoped Veeam permission
+	// resolves through.
+	SetVeeamClusterCluster(ctx context.Context, arg SetVeeamClusterClusterParams) (VeeamCluster, error)
 	// How many guests the job's last finished run processed, and that run
 	// (countJobGuests). Only a whole run (Success or Warning) replaces the count: a
 	// failed or stopped one lists only the guests it reached, so it fills an empty
 	// count if it reached any, and no count (a run Veeam no longer has) keeps the
 	// one before.
+	//
+	// last_run_guests are the lower-cased names that run's tasks carried, failed
+	// guests included, which DeriveVeeamJobClusters places. A run that listed none
+	// keeps the names before it.
 	SetVeeamJobGuests(ctx context.Context, arg SetVeeamJobGuestsParams) error
-	// SetVeeamPlatformCluster attaches (or, with NULL, detaches) a Proxmox
-	// connection from a Nexara cluster. This is the operator-confirmed mapping
-	// every cluster-scoped Veeam permission resolves through, which is why it is
-	// deliberately not derived: Veeam exposes no field that names the Nexara
-	// cluster, and guessing wrong would show one tenant's backups to another.
-	SetVeeamPlatformCluster(ctx context.Context, arg SetVeeamPlatformClusterParams) (VeeamPlatform, error)
 	// Stamps a completed sync and sets the note in one statement.
 	//
 	// The note is usually empty, but a pass can succeed WITH a caveat — it read
@@ -3887,9 +3957,25 @@ type Querier interface {
 	// "running" status (migrations/000143); a change to it alone is not a status
 	// change and records nothing there.
 	UpsertVM(ctx context.Context, arg UpsertVMParams) (Vm, error)
-	// One of Veeam's backups, for the name a restore point's backup_id resolves to.
+	// One of Veeam's backups, for the name a restore point's backup_id resolves to,
+	// and the job that wrote it, which is how a job learns its clusters.
 	UpsertVeeamBackup(ctx context.Context, arg UpsertVeeamBackupParams) error
 	UpsertVeeamBackupObject(ctx context.Context, arg UpsertVeeamBackupObjectParams) (VeeamBackupObject, error)
+	// ---------------------------------------------------------------------------
+	// Veeam clusters: what every cluster-scoped Veeam row is attributed through.
+	// ---------------------------------------------------------------------------
+	//
+	// A Veeam cluster is one Proxmox root of Veeam's inventory browser, keyed by
+	// the clusterId Veeam gives it, or a placeholder carrying an old
+	// veeam_platforms mapping (000168). Veeam's platformId cannot tell clusters
+	// apart: it names the Proxmox plug-in, and every cluster on a server shares it.
+	// One Proxmox root, recorded by a pass that listed it.
+	//
+	// cluster_id is written on INSERT only, from @initial_cluster_id, which the
+	// collector decides (initialVeeamClusterMapping). The ON CONFLICT branch never
+	// touches it: once the row exists the mapping is the operator's, and an unmap
+	// must survive every later pass, which is how cluster-scoped access is revoked.
+	UpsertVeeamCluster(ctx context.Context, arg UpsertVeeamClusterParams) (VeeamCluster, error)
 	// Writes the session a start or stop returned inline, immediately.
 	//
 	// Separate from UpsertVeeamSession because of the two flag columns, which that
@@ -3914,26 +4000,15 @@ type Querier interface {
 	// by ResolveVeeamInfrastructureGuests and must survive a refresh of the state
 	// fields, exactly as veeam_jobs.platform_id does.
 	UpsertVeeamInfrastructure(ctx context.Context, arg UpsertVeeamInfrastructureParams) error
-	// platform_id is deliberately absent from the UPDATE below: it is derived from
-	// sessions by DeriveVeeamJobPlatforms and must survive a job-state refresh. So
-	// are guests_count and guests_session_id (SetVeeamJobGuests); the run the count
-	// came from is returned, so the caller counts each run once.
+	// One root's VMs as this pass listed them. The caller passes each vmid once
+	// (an ON CONFLICT DO UPDATE may not touch one row twice), then deletes the
+	// rows it did not list with DeleteStaleVeeamInventoryVMs, and refuses both on
+	// an empty listing while rows are stored, as every catalog section does.
+	UpsertVeeamInventoryVMs(ctx context.Context, arg UpsertVeeamInventoryVMsParams) error
+	// guests_count, guests_session_id and last_run_guests are deliberately absent
+	// from the UPDATE below (SetVeeamJobGuests writes them); the run the count came
+	// from is returned, so the caller counts each run once.
 	UpsertVeeamJob(ctx context.Context, arg UpsertVeeamJobParams) (pgtype.UUID, error)
-	// cluster_id is set ONLY on first discovery, and only when the install has
-	// exactly one active cluster — there is then no second cluster whose data a
-	// wrong guess could expose.
-	//
-	// Doing it here rather than as a recurring "map anything still NULL" sweep is
-	// the point: unmapping a platform sets cluster_id back to NULL, so a sweep
-	// would silently re-map it on the next tick and undo an operator's deliberate
-	// revocation of cluster-scoped access within minutes. The ON CONFLICT branch
-	// below never touches cluster_id, so once the row exists the mapping is the
-	// operator's alone.
-	//
-	// The subquery cannot error on a multi-cluster install: the count guard is
-	// inside it, so it yields no rows — and therefore NULL — rather than "more
-	// than one row returned by a subquery".
-	UpsertVeeamPlatform(ctx context.Context, arg UpsertVeeamPlatformParams) error
 	UpsertVeeamRepository(ctx context.Context, arg UpsertVeeamRepositoryParams) error
 	UpsertVeeamRestorePoint(ctx context.Context, arg UpsertVeeamRestorePointParams) error
 	// nexara_initiated is absent from the UPDATE below: it is set once by the

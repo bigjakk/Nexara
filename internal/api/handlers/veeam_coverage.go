@@ -18,12 +18,15 @@ import (
 // Orphaned objects, operator overrides, and the per-guest protection card.
 
 type veeamOrphanResponse struct {
-	ID                 uuid.UUID  `json:"id"`
-	VeeamObjectID      uuid.UUID  `json:"veeam_object_id"`
-	SmbiosUUID         string     `json:"smbios_uuid"`
-	Name               string     `json:"name"`
-	ObjectType         string     `json:"object_type"`
-	PlatformName       string     `json:"platform_name"`
+	ID            uuid.UUID `json:"id"`
+	VeeamObjectID uuid.UUID `json:"veeam_object_id"`
+	SmbiosUUID    string    `json:"smbios_uuid"`
+	Name          string    `json:"name"`
+	ObjectType    string    `json:"object_type"`
+	// VeeamClusterName is the Proxmox cluster as Veeam names it, the one the
+	// object's backups were placed in; ClusterID is the Nexara cluster that is
+	// mapped to, and the one a guest pin must name.
+	VeeamClusterName   string     `json:"veeam_cluster_name"`
 	ClusterID          *uuid.UUID `json:"cluster_id"`
 	ClusterName        string     `json:"cluster_name"`
 	RestorePointsCount int32      `json:"restore_points_count"`
@@ -36,7 +39,7 @@ type veeamOrphanResponse struct {
 
 // ListOrphanedObjects handles GET /api/v1/veeam-servers/:id/orphaned-objects.
 //
-// Backup objects whose platform IS mapped to a cluster but which match no
+// Backup objects whose Veeam cluster IS mapped to a cluster but which match no
 // guest on it: a deleted VM, a template whose name was reused under a new
 // uuid, a host rebuilt in place. They are restore points consuming repository
 // space for machines that no longer exist in the form that was backed up, and
@@ -69,10 +72,10 @@ func (h *VeeamHandler) ListOrphanedObjects(c fiber.Ctx, p *apischema.Params) err
 
 	resp := make([]veeamOrphanResponse, 0, len(rows))
 	for _, r := range rows {
-		// Every row here has a MAPPED platform by construction, so the scope
-		// resolves to a real cluster and a caller scoped elsewhere sees none
-		// of it.
-		if !scope.permitsPlatform(uuid.UUID(r.PlatformID.Bytes), r.PlatformID.Valid) {
+		// Every row here has a MAPPED Veeam cluster by construction, so the
+		// scope resolves to a real cluster and a caller scoped elsewhere sees
+		// none of it.
+		if !scope.permitsVeeamCluster(r.VeeamClusterRef) {
 			continue
 		}
 		row := veeamOrphanResponse{
@@ -81,7 +84,7 @@ func (h *VeeamHandler) ListOrphanedObjects(c fiber.Ctx, p *apischema.Params) err
 			SmbiosUUID:         r.SmbiosUuid,
 			Name:               r.Name,
 			ObjectType:         r.ObjectType,
-			PlatformName:       r.PlatformName,
+			VeeamClusterName:   r.VeeamClusterName,
 			ClusterName:        r.ClusterName.String,
 			RestorePointsCount: r.RestorePointsCount,
 			RestorePointBytes:  r.RestorePointBytes,
@@ -108,13 +111,13 @@ func (h *VeeamHandler) ListOrphanedObjects(c fiber.Ctx, p *apischema.Params) err
 // sync overwrites it — until the pin goes stale, which
 // CorrelateVeeamBackupObjects defines and detects.
 //
-// The target guest MUST be on the cluster the object's platform is mapped to.
-// That is not a convenience restriction: a Veeam platformId IS one Proxmox
-// connection, so an object from it cannot belong to a different cluster, and
-// allowing one would let a holder scoped to cluster A pull an object carrying
-// cluster B's restore-point history onto a guest they can read. It also
-// collapses authorization to a single question — manage:veeam on that one
-// cluster — instead of a source check and a destination check that can
+// The target guest MUST be on the cluster the object's Veeam cluster is
+// mapped to. That is not a convenience restriction: the object's backups were
+// placed in that one Proxmox cluster, so it cannot belong to a different one,
+// and allowing one would let a holder scoped to cluster A pull an object
+// carrying cluster B's restore-point history onto a guest they can read. It
+// also collapses authorization to a single question — manage:veeam on that
+// one cluster — instead of a source check and a destination check that can
 // disagree.
 func (h *VeeamHandler) MapBackupObjectGuest(c fiber.Ctx, p *apischema.Params) error {
 	serverID, err := veeamServerID(p)
@@ -166,26 +169,25 @@ func (h *VeeamHandler) MapBackupObjectGuest(c fiber.Ctx, p *apischema.Params) er
 		}
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the backup object")
 	}
-	if !scope.permitsPlatform(uuid.UUID(object.PlatformID.Bytes), object.PlatformID.Valid) {
+	if !scope.permitsVeeamCluster(object.VeeamClusterRef) {
 		return fiber.NewError(fiber.StatusNotFound, "Backup object not found")
 	}
 
-	// The object's OWN cluster, from its platform mapping — never from its
-	// current cluster_id, which a previous manual mapping may itself have set.
-	platformCluster, mapped := uuid.Nil, false
-	if object.PlatformID.Valid {
-		platformCluster, mapped = scope.platformCluster[uuid.UUID(object.PlatformID.Bytes)]
-	}
-	if !mapped {
+	// The object's OWN cluster, from its Veeam cluster's mapping — never from
+	// its current cluster_id, which a previous manual mapping may itself have
+	// set.
+	ownCluster := scope.clusterForRef(object.VeeamClusterRef)
+	if ownCluster == nil {
 		// Nothing is known about which cluster this object belongs to, so
 		// there is no cluster-scoped permission to check and no guest that
 		// could legitimately be named. 422, not 401 or 403: the request is
 		// well-formed and authorized, the server is simply not in a state
 		// where it can be honoured.
 		return fiber.NewError(fiber.StatusUnprocessableEntity,
-			"This backup object's Veeam platform is not mapped to a cluster yet. Map the platform first.")
+			"This backup object's Veeam cluster is not mapped to a cluster yet. Map it on the server's Clusters tab first.")
 	}
-	if err := requireClusterPerm(c, "manage", "veeam", platformCluster); err != nil {
+	objectCluster := *ownCluster
+	if err := requireClusterPerm(c, "manage", "veeam", objectCluster); err != nil {
 		return err
 	}
 
@@ -197,9 +199,9 @@ func (h *VeeamHandler) MapBackupObjectGuest(c fiber.Ctx, p *apischema.Params) er
 	// int64 to an int32 by hand.
 	vmid := safeconv.Int32(int(requestedVMID))
 	if targetCluster != nil {
-		if *targetCluster != platformCluster {
+		if *targetCluster != objectCluster {
 			return fiber.NewError(fiber.StatusBadRequest,
-				"The guest must be on the cluster this backup object's Veeam platform is mapped to")
+				"The guest must be on the cluster this backup object's Veeam cluster is mapped to")
 		}
 		guest, gErr := h.queries.GetVMByClusterAndVmid(c.Context(), db.GetVMByClusterAndVmidParams{
 			ClusterID: *targetCluster,

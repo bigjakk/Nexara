@@ -13,10 +13,11 @@ import (
 )
 
 var (
-	vcCluster  = uuid.MustParse("9c000000-0000-4000-8000-000000000001")
-	vcNode     = uuid.MustParse("9c000000-0000-4000-8000-000000000002")
-	vcServer   = uuid.MustParse("9c000000-0000-4000-8000-000000000003")
-	vcPlatform = uuid.MustParse("9c000000-0000-4000-8000-000000000004")
+	vcCluster = uuid.MustParse("9c000000-0000-4000-8000-000000000001")
+	vcNode    = uuid.MustParse("9c000000-0000-4000-8000-000000000002")
+	vcServer  = uuid.MustParse("9c000000-0000-4000-8000-000000000003")
+	// The Veeam clusters the objects are placed on: one mapped, one not.
+	vcVeeam    = uuid.MustParse("9c000000-0000-4000-8000-000000000004")
 	vcUnmapped = uuid.MustParse("9c000000-0000-4000-8000-000000000005")
 )
 
@@ -57,10 +58,10 @@ func TestVeeamCoverageQueries(t *testing.T) {
 		t.Fatalf("seed veeam server: %v", err)
 	}
 	if _, err := pool.Exec(ctx,
-		`INSERT INTO veeam_platforms (veeam_server_id, platform_id, display_name, cluster_id)
-		 VALUES ($1, $2, 'cluster01', $3), ($1, $4, 'OTHER', NULL)`,
-		vcServer, vcPlatform, vcCluster, vcUnmapped); err != nil {
-		t.Fatalf("seed platforms: %v", err)
+		`INSERT INTO veeam_clusters (id, veeam_server_id, veeam_ref, name, cluster_id)
+		 VALUES ($2, $1, 'ref-cluster01', 'cluster01', $3), ($4, $1, 'ref-other', 'OTHER', NULL)`,
+		vcServer, vcVeeam, vcCluster, vcUnmapped); err != nil {
+		t.Fatalf("seed veeam clusters: %v", err)
 	}
 	for _, g := range []struct {
 		vmid int32
@@ -75,7 +76,7 @@ func TestVeeamCoverageQueries(t *testing.T) {
 	}
 
 	base := time.Now().UTC().Truncate(time.Second).Add(-72 * time.Hour)
-	newObject := func(name, method string, vmid *int32, platform uuid.UUID) uuid.UUID {
+	newObject := func(name, method string, vmid *int32, veeamCluster uuid.UUID) uuid.UUID {
 		t.Helper()
 		id := uuid.New()
 		var cluster *uuid.UUID
@@ -84,10 +85,10 @@ func TestVeeamCoverageQueries(t *testing.T) {
 		}
 		if _, err := pool.Exec(ctx,
 			`INSERT INTO veeam_backup_objects
-			   (id, veeam_server_id, veeam_object_id, smbios_uuid, platform_id, name,
+			   (id, veeam_server_id, veeam_object_id, smbios_uuid, veeam_cluster_ref, name,
 			    object_type, cluster_id, vmid, match_method)
 			 VALUES ($1, $2, $3, '', $4, $5, 'VM', $6, $7, $8)`,
-			id, vcServer, uuid.New(), platform, name, cluster, vmid, method); err != nil {
+			id, vcServer, uuid.New(), veeamCluster, name, cluster, vmid, method); err != nil {
 			t.Fatalf("seed object %s: %v", name, err)
 		}
 		return id
@@ -106,9 +107,9 @@ func TestVeeamCoverageQueries(t *testing.T) {
 
 	// web01 appears in three backups — daily, weekly, offsite — exactly as a
 	// real guest does. 2 + 1 + 1 points, and the newest is in the weekly.
-	daily := newObject("web01", "smbios", i32(100), vcPlatform)
-	weekly := newObject("web01", "name", i32(100), vcPlatform)
-	offsite := newObject("web01", "smbios", i32(100), vcPlatform)
+	daily := newObject("web01", "smbios", i32(100), vcVeeam)
+	weekly := newObject("web01", "name", i32(100), vcVeeam)
+	offsite := newObject("web01", "smbios", i32(100), vcVeeam)
 	addPoint(daily, base, 100, "Clean")
 	addPoint(daily, base.Add(24*time.Hour), 200, "Suspicious")
 	addPoint(weekly, base.Add(48*time.Hour), 300, "Clean")
@@ -116,20 +117,20 @@ func TestVeeamCoverageQueries(t *testing.T) {
 
 	// A guest Veeam still knows about but whose points are all gone. "Can
 	// restore nothing" is worse than "never backed up" and must not vanish.
-	newObject("pruned", "smbios", i32(101), vcPlatform)
+	newObject("pruned", "smbios", i32(101), vcVeeam)
 
 	// An operator's own mapping, alongside a weaker automatic one.
-	newObject("manualguest", "name", i32(102), vcPlatform)
-	newObject("manualguest", "manual", i32(102), vcPlatform)
+	newObject("manualguest", "name", i32(102), vcVeeam)
+	newObject("manualguest", "manual", i32(102), vcVeeam)
 
-	// Orphans: mapped platform, resolved to no guest. One still holds points,
+	// Orphans: mapped Veeam cluster, resolved to no guest. One still holds points,
 	// one has had them all pruned — the NULL case.
-	withPoints := newObject("deleted-vm", "none", nil, vcPlatform)
+	withPoints := newObject("deleted-vm", "none", nil, vcVeeam)
 	addPoint(withPoints, base, 500, "Clean")
-	newObject("emptied-orphan", "none", nil, vcPlatform)
+	newObject("emptied-orphan", "none", nil, vcVeeam)
 	// Unattributable rather than orphaned: nothing is known about where it
 	// should live, so blaming the missing mapping on the data would be wrong.
-	newObject("unmapped-platform-object", "none", nil, vcUnmapped)
+	newObject("unmapped-veeam-cluster-object", "none", nil, vcUnmapped)
 
 	q := gen.New(pool)
 
@@ -220,10 +221,10 @@ func TestVeeamCoverageQueries(t *testing.T) {
 		names[o.Name] = o
 	}
 	if len(names) != 2 {
-		t.Fatalf("orphans = %v, want exactly the two on the mapped platform", names)
+		t.Fatalf("orphans = %v, want exactly the two on the mapped Veeam cluster", names)
 	}
-	if _, ok := names["unmapped-platform-object"]; ok {
-		t.Error("an object on an UNMAPPED platform was reported as orphaned; it is merely unattributed")
+	if _, ok := names["unmapped-veeam-cluster-object"]; ok {
+		t.Error("an object on an UNMAPPED Veeam cluster was reported as orphaned; it is merely unattributed")
 	}
 	if o := names["deleted-vm"]; !o.LatestRestorePoint.Valid || o.RestorePointBytes != 500 {
 		t.Errorf("deleted-vm = %+v, want a latest point and 500 bytes", o)

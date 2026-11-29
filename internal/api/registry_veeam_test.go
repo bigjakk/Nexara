@@ -33,7 +33,7 @@ func veeamRoute(path string) string {
 		":vm_id", testVMID,
 		":id", testVeeamServerID,
 		":repository_id", testVeeamUpstreamID,
-		":platform_id", testVeeamUpstreamID,
+		":veeam_cluster_id", testVeeamUpstreamID,
 		":object_id", testVeeamSecondaryID,
 		":job_id", testVeeamUpstreamID,
 		":session_id", testVeeamSessionIDVal,
@@ -44,18 +44,18 @@ func veeamRoute(path string) string {
 // registry_vms_test.go. TWENTY-FOUR of the 25 are here, the domain's own shape: a Veeam server can protect
 // SEVERAL Proxmox clusters (unlike a PBS server, which maps to at most one), so the server registry is
 // instance-wide and its path names no cluster; the data it produces IS per-cluster, resolved at request
-// time through the veeam_platforms mapping. The one route not here is the VM detail page's Veeam card,
+// time through the veeam_clusters mapping. The one route not here is the VM detail page's Veeam card,
 // whose path starts with /clusters/:cluster_id and gates on that cluster like any per-guest route. The map
 // is built rather than written out because the 24 share only THREE reasons (11 global, 4 filtered, 9
 // deferred), and twenty-four copies of three sentences is a list nobody re-reads.
 var veeamRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	const global = "global: a Veeam server can protect several clusters, so the registry and the " +
 		"answers that span every one of them are instance-wide; the path names no cluster"
-	const filtered = "Advisory: accessibleClusters builds the scope and permitsPlatform applies it per " +
-		"row through the server's veeam_platforms mapping; the listing spans every cluster the server " +
+	const filtered = "Advisory: accessibleClusters builds the scope and permitsVeeamCluster applies it per " +
+		"row through the server's veeam_clusters mapping; the listing spans every cluster the server " +
 		"protects, so there is no single cluster to gate on"
 	const deferred = "Deferred: the cluster comes from the row — the handler loads the object, job or " +
-		"session and gates on the cluster its Veeam platform maps to, or instance-wide when unmapped"
+		"session and gates on the clusters its Veeam clusters map to, or instance-wide when unmapped"
 
 	out := map[string]string{}
 	for _, r := range []string{
@@ -67,8 +67,8 @@ var veeamRoutesOutsideTheClusterCheckShape = func() map[string]string {
 		"POST /api/v1/veeam-servers/:id/test",
 		"GET /api/v1/veeam-servers/:id/repositories",
 		"GET /api/v1/veeam-servers/:id/repositories/:repository_id/metrics",
-		"GET /api/v1/veeam-servers/:id/platforms",
-		"PUT /api/v1/veeam-servers/:id/platforms/:platform_id",
+		"GET /api/v1/veeam-servers/:id/clusters",
+		"PUT /api/v1/veeam-servers/:id/clusters/:veeam_cluster_id",
 		"GET /api/v1/veeam-servers/:id/infrastructure",
 	} {
 		out[r] = global
@@ -103,7 +103,7 @@ var veeamRoutesOutsideTheClusterCheckShape = func() map[string]string {
 // Get run requirePerm("view","veeam") as the gate AND hasGlobalPerm("manage","veeam") through
 // callerSeesUsername (whether the configured account name is serialized; only the first hoists, the second
 // is a rendering decision no middleware can make); MapBackupObjectGuest runs accessibleClusters("view",
-// "veeam") to resolve the object, then requireClusterPerm("manage","veeam", ...) on its platform's cluster.
+// "veeam") to resolve the object, then requireClusterPerm("manage","veeam", ...) on its Veeam cluster's cluster.
 var veeamLegacyPermissions = map[string]struct {
 	permission string
 	shape      string
@@ -121,8 +121,8 @@ var veeamLegacyPermissions = map[string]struct {
 	"POST /api/v1/veeam-servers/:id/test":                               {"manage:veeam", "Check", 1, 1},
 	"GET /api/v1/veeam-servers/:id/repositories":                        {"view:veeam", "Check", 1, 1},
 	"GET /api/v1/veeam-servers/:id/repositories/:repository_id/metrics": {"view:veeam", "Check", 1, 1},
-	"GET /api/v1/veeam-servers/:id/platforms":                           {"view:veeam", "Check", 1, 1},
-	"PUT /api/v1/veeam-servers/:id/platforms/:platform_id":              {"manage:veeam", "Check", 1, 1},
+	"GET /api/v1/veeam-servers/:id/clusters":                            {"view:veeam", "Check", 1, 1},
+	"PUT /api/v1/veeam-servers/:id/clusters/:veeam_cluster_id":          {"manage:veeam", "Check", 1, 1},
 	"GET /api/v1/veeam-servers/:id/infrastructure":                      {"view:veeam", "Check", 1, 1},
 	"GET /api/v1/clusters/:cluster_id/vms/:vm_id/veeam":                 {"view:veeam", "Check", 1, 1},
 
@@ -211,7 +211,7 @@ func TestVeeamRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 			if got := e.Permissions.Advisory.String(); got != want.permission {
 				t.Errorf("%s filters on %q but the handler used %q", key, got, want.permission)
 			}
-			for _, phrase := range []string{"accessibleClusters", "permitsPlatform"} {
+			for _, phrase := range []string{"accessibleClusters", "permitsVeeamCluster"} {
 				if !strings.Contains(e.Permissions.Advisory.Reason, phrase) {
 					t.Errorf("%s: the Advisory reason does not name %q, which is half of what does the "+
 						"filtering: %q", key, phrase, e.Permissions.Advisory.Reason)
@@ -231,8 +231,8 @@ func TestVeeamRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 			}
 			// And the reason has to name the mapping the decision runs through,
 			// not merely say that the handler looks at something.
-			if !strings.Contains(e.Permissions.Deferred, "veeam_platforms") {
-				t.Errorf("%s: the Deferred reason does not name veeam_platforms, which is what resolves "+
+			if !strings.Contains(e.Permissions.Deferred, "veeam_clusters") {
+				t.Errorf("%s: the Deferred reason does not name veeam_clusters, which is what resolves "+
 					"the cluster: %q", key, e.Permissions.Deferred)
 			}
 		default:
@@ -552,7 +552,7 @@ func TestMapBackupObjectGuestKeepsItsBothOrNeitherShape(t *testing.T) {
 //
 // checkPathParams refuses a parameter NAMED cluster_id that resolves to
 // anything but the path, so both bodies declare a name of their own. The alias
-// is what keeps the existing callers working — the platform dropdown and the
+// is what keeps the existing callers working — the cluster dropdown and the
 // object-mapping dialog both send {"cluster_id": …} — and without this test
 // the rename would be a silent break of two working requests.
 func TestVeeamClusterAliasesBindTheBodyKeyCallersSend(t *testing.T) {
@@ -564,8 +564,8 @@ func TestVeeamClusterAliasesBindTheBodyKeyCallersSend(t *testing.T) {
 		wantKey string
 	}{
 		{
-			fiber.MethodPut, veeamScope + "/:id/platforms/:platform_id", "platform_cluster_id",
-			`{"cluster_id":"` + testClusterID + `"}`, "platform_cluster_id",
+			fiber.MethodPut, veeamScope + "/:id/clusters/:veeam_cluster_id", "mapped_cluster_id",
+			`{"cluster_id":"` + testClusterID + `"}`, "mapped_cluster_id",
 		},
 		{
 			fiber.MethodPut, veeamScope + "/:id/backup-objects/:object_id/guest", "guest_cluster_id",

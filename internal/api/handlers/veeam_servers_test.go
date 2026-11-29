@@ -481,14 +481,14 @@ func TestToVeeamSessionResponse(t *testing.T) {
 	job := uuid.New()
 	for _, tt := range []struct {
 		name    string
-		row     db.VeeamSession
+		row     db.ListVeeamSessionsByServerRow
 		stopped bool
 		jobID   any
 	}{
 		{"a run of a job that Nexara stopped",
-			db.VeeamSession{Result: "Failed", NexaraStopped: true, JobVeeamID: pgtype.UUID{Bytes: job, Valid: true}},
+			db.ListVeeamSessionsByServerRow{Result: "Failed", NexaraStopped: true, JobVeeamID: pgtype.UUID{Bytes: job, Valid: true}},
 			true, job.String()},
-		{"a run that names no job and was not stopped", db.VeeamSession{Result: "Failed"}, false, nil},
+		{"a run that names no job and was not stopped", db.ListVeeamSessionsByServerRow{Result: "Failed"}, false, nil},
 	} {
 		encoded, err := json.Marshal(toVeeamSessionResponse(tt.row))
 		if err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -280,8 +281,9 @@ type veeamSessionLogResponse struct {
 // GetSessionLogs handles GET /api/v1/veeam-servers/:id/sessions/:session_id/logs.
 //
 // Read-through to Veeam rather than stored: logs are large, per-run, and
-// wanted only when someone opens one run. view:veeam, cluster-scoped through
-// the session's platform like every other read.
+// wanted only when someone opens one run. view:veeam on EVERY cluster the run's
+// job reached: a log names the guests it processed, so a caller who can see
+// only some of them gets the run's summary and its per-guest rows, not this.
 //
 // AN EMPTY LOG IS NORMAL for a stopped run — Veeam returns no records at all
 // for a killed session. The UI says so rather than showing a bare "no data",
@@ -291,6 +293,10 @@ func (h *VeeamHandler) GetSessionLogs(c fiber.Ctx, p *apischema.Params) error {
 	target, err := h.resolveSessionForControl(c, p, "view")
 	if err != nil {
 		return err
+	}
+	if !target.view.permitsAllOf(target.refs, target.unresolved) {
+		return fiber.NewError(fiber.StatusForbidden,
+			"This run's job also backs up guests on clusters you cannot view, so its log is not shown")
 	}
 
 	client, release, err := h.controlClient(c.Context(), target.server)
@@ -396,6 +402,17 @@ func (h *VeeamHandler) GetSessionTasks(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	guests := h.resolveTaskGuests(c, target)
+	// Which rows this caller may see. All of them when they may see every
+	// cluster the job reached, or when it reached one and every guest was
+	// placed (the caller passed the view check, so it is theirs). Otherwise
+	// only the rows whose guest is placed on a cluster they can see: a name
+	// that places nowhere could be any cluster's guest.
+	everyRow := target.view.permitsAllOf(target.refs, target.unresolved) ||
+		(!target.unresolved && target.view.soleCluster(target.refs) != nil)
+	// A guest is linked only to a guest on a cluster the job reached: names
+	// are placed across the server, and another cluster's guest of the same
+	// name is not the one this run processed.
+	jobClusters, _ := target.view.jobClusters(target.refs)
 
 	resp := make([]veeamTaskSessionResponse, 0, len(tasks))
 	for _, t := range tasks {
@@ -404,19 +421,8 @@ func (h *VeeamHandler) GetSessionTasks(c fiber.Ctx, p *apischema.Params) error {
 		if !t.IsBackup() {
 			continue
 		}
-		// And only tasks on the platform this caller was authorized for.
-		//
-		// The request was permitted against the SESSION's platform, but a task
-		// row carries a platformId of its own — which is what makes it
-		// independently cluster-attributable, and therefore what has to agree.
-		// A row naming a different platform would be a guest name and backup
-		// result from a cluster the caller may hold no grant on. It should not
-		// happen (a run targets one platform), which is exactly why it is
-		// dropped silently rather than reasoned about: everything else in this
-		// integration answers "could this belong to another cluster?" with
-		// fail-closed, and a row that cannot be proved to belong here does not
-		// get served from here.
-		if !sameVeeamPlatform(t.PlatformID, target.session.PlatformID) {
+		g, placed := guests[strings.ToLower(t.Name)]
+		if !everyRow && (!placed || !target.view.permitsVeeamCluster(g.ref)) {
 			continue
 		}
 		row := veeamTaskSessionResponse{
@@ -433,9 +439,9 @@ func (h *VeeamHandler) GetSessionTasks(c fiber.Ctx, p *apischema.Params) error {
 			TransferredSize: t.Progress.TransferredSize,
 		}
 		row.CreationTime, row.EndTime = veeamTaskTimes(t, zone)
-		if g, ok := guests[strings.ToLower(t.Name)]; ok {
-			cluster := g.cluster
-			vmid := g.vmid
+		if placed && g.cluster.Valid && g.vmid.Valid && slices.Contains(jobClusters, uuid.UUID(g.cluster.Bytes)) {
+			cluster := uuid.UUID(g.cluster.Bytes)
+			vmid := g.vmid.Int32
 			row.ClusterID = &cluster
 			row.Vmid = &vmid
 		}
@@ -449,49 +455,23 @@ func (h *VeeamHandler) GetSessionTasks(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, resp)
 }
 
-// sameVeeamPlatform reports whether an upstream platform id may be served to a
-// caller authorized against `authorized`.
-//
-// A task row naming a DIFFERENT platform, or none at all, cannot be shown to
-// belong to the cluster the request was permitted for, so it is not served.
-//
-// An unattributable SESSION is the one case that opens up rather than closes
-// down, and it is not a hole: permitsPlatform answers a NULL platform with
-// HasGlobal alone, so reaching here with `authorized` invalid means the caller
-// holds global view:veeam and is entitled to every cluster's rows already.
-// Filtering there would hide data from the only person who can see all of it,
-// and buy nothing.
-func sameVeeamPlatform(upstream string, authorized pgtype.UUID) bool {
-	if !authorized.Valid {
-		return true
-	}
-	id, err := uuid.Parse(upstream)
-	if err != nil {
-		return false
-	}
-	return id == uuid.UUID(authorized.Bytes)
-}
-
-// taskGuest is a resolved (cluster, vmid) for one guest name.
+// taskGuest is where one guest name of a run belongs: the Veeam cluster it is
+// placed on, which decides who may see its row, and the Nexara guest it links
+// to. Either can be NULL when the name does not resolve to exactly one.
 type taskGuest struct {
-	cluster uuid.UUID
-	vmid    int32
+	ref     pgtype.UUID
+	cluster pgtype.UUID
+	vmid    pgtype.Int4
 }
 
-// resolveTaskGuests maps lowercased guest names on this session's platform to
-// the guests they resolve to.
+// resolveTaskGuests maps lowercased guest names to where they belong, across
+// every Veeam cluster of the server (see the query for why not just the job's).
 //
-// Best-effort: a failure here costs the guest links, not the breakdown, and
-// the breakdown is what the caller came for. An unresolvable name renders as a
-// bare name, which is also what an ambiguous one does.
+// Best-effort: a failure here costs the guest links, and for a caller who sees
+// only part of a shared job the rows themselves, but never the breakdown a
+// caller who may see all of it came for.
 func (h *VeeamHandler) resolveTaskGuests(c fiber.Ctx, target veeamSessionTarget) map[string]taskGuest {
-	if !target.session.PlatformID.Valid {
-		return nil
-	}
-	rows, err := h.queries.ResolveVeeamTaskGuests(c.Context(), db.ResolveVeeamTaskGuestsParams{
-		VeeamServerID: target.server.ID,
-		PlatformID:    uuid.UUID(target.session.PlatformID.Bytes),
-	})
+	rows, err := h.queries.ResolveVeeamTaskGuests(c.Context(), target.server.ID)
 	if err != nil {
 		slog.Warn("veeam: resolving task guests failed; the breakdown will show bare names",
 			"veeam_server_id", target.server.ID, "session", target.session.VeeamID, "error", err)
@@ -500,10 +480,7 @@ func (h *VeeamHandler) resolveTaskGuests(c fiber.Ctx, target veeamSessionTarget)
 
 	guests := make(map[string]taskGuest, len(rows))
 	for _, r := range rows {
-		if !r.ClusterID.Valid || !r.Vmid.Valid {
-			continue
-		}
-		guests[r.GuestName] = taskGuest{cluster: uuid.UUID(r.ClusterID.Bytes), vmid: r.Vmid.Int32}
+		guests[r.GuestName] = taskGuest{ref: r.VeeamClusterRef, cluster: r.ClusterID, vmid: r.Vmid}
 	}
 	return guests
 }
@@ -512,22 +489,79 @@ func (h *VeeamHandler) resolveTaskGuests(c fiber.Ctx, target veeamSessionTarget)
 // Resolution and authorization
 // ---------------------------------------------------------------------------
 
-// veeamJobTarget is a job resolved for a control call, with the cluster it was
-// authorized against.
+// veeamJobTarget is a job resolved for a control call.
 type veeamJobTarget struct {
 	server db.VeeamServer
 	job    db.VeeamJob
-	// cluster is the Nexara cluster the job's Veeam platform maps to, or the
-	// NULL pgtype.UUID for a job that is unattributable. It is what the audit
-	// row is filed under, so a cluster-scoped reader can see the action that
-	// happened on their cluster.
-	cluster pgtype.UUID
+	// auditClusters are the clusters the audit row is filed under: one per
+	// Nexara cluster the job reached, plus the NULL (global) one when it also
+	// reached an unattributable Veeam cluster. A cluster-scoped reader sees
+	// only rows filed under their cluster, so filing a shared job's action
+	// globally alone would hide it from every cluster whose guests it touched.
+	auditClusters []pgtype.UUID
 }
 
 type veeamSessionTarget struct {
 	server  db.VeeamServer
 	session db.VeeamSession
-	cluster pgtype.UUID
+	// refs are the Veeam clusters the run's job reached, and unresolved says a
+	// guest of its last counted run could not be placed. view is the caller's
+	// view:veeam scope, which decides what of the run they may read.
+	refs          []uuid.UUID
+	unresolved    bool
+	view          veeamScope
+	auditClusters []pgtype.UUID
+}
+
+// auditClustersFor is where an action on a job that reached refs is filed.
+func auditClustersFor(scope veeamScope, refs []uuid.UUID) []pgtype.UUID {
+	clusters, unattributable := scope.jobClusters(refs)
+	out := make([]pgtype.UUID, 0, len(clusters)+1)
+	for _, clusterID := range clusters {
+		out = append(out, pgtype.UUID{Bytes: clusterID, Valid: true})
+	}
+	if unattributable {
+		out = append(out, pgtype.UUID{})
+	}
+	return out
+}
+
+// viewScopeLike is the caller's view:veeam scope over a mapping already read.
+// Control resolves the caller's execute scope first and needs both.
+func (h *VeeamHandler) viewScopeLike(c fiber.Ctx, scope veeamScope) (veeamScope, error) {
+	access, err := accessibleClusters(c, "view", "veeam")
+	if err != nil {
+		return veeamScope{}, err
+	}
+	return veeamScope{access: access, clusterOf: scope.clusterOf}, nil
+}
+
+// jobClusterRefs reads the Veeam clusters a job reached, and whether its last
+// counted run had a guest that could not be placed. A job Veeam no longer has
+// keeps its clusters but not that flag, so it reads as unresolved: its runs'
+// logs and messages then stay with the callers who may see everything.
+func (h *VeeamHandler) jobClusterRefs(c fiber.Ctx, serverID uuid.UUID, jobID pgtype.UUID) ([]uuid.UUID, bool, error) {
+	if !jobID.Valid {
+		return nil, false, nil
+	}
+	refs, err := h.queries.ListVeeamJobClusterRefs(c.Context(), db.ListVeeamJobClusterRefsParams{
+		VeeamServerID: serverID,
+		JobVeeamID:    uuid.UUID(jobID.Bytes),
+	})
+	if err != nil {
+		return nil, false, fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the job's clusters")
+	}
+	job, err := h.queries.GetVeeamJobByVeeamID(c.Context(), db.GetVeeamJobByVeeamIDParams{
+		VeeamServerID: serverID,
+		VeeamID:       uuid.UUID(jobID.Bytes),
+	})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return refs, true, nil
+	case err != nil:
+		return nil, false, fiber.NewError(fiber.StatusInternalServerError, "Failed to get Veeam job")
+	}
+	return refs, job.ClustersUnresolved, nil
 }
 
 // resolveJobForControl parses, loads and authorizes the job a control call
@@ -536,8 +570,13 @@ type veeamSessionTarget struct {
 // ORDER MATTERS. The coarse "does this caller hold execute:veeam anywhere"
 // gate runs BEFORE the row is loaded, so a caller with no grant at all cannot
 // tell a job that exists from one that does not — the same 404-vs-403 oracle
-// the read endpoints close. The precise per-cluster check can only run after
-// the row is loaded, because the job's platform is what names the cluster.
+// the read endpoints close. Once loaded, a job the caller cannot even view is
+// a 404 for the same reason; one they can view but not control is a 403.
+//
+// Control needs execute:veeam on EVERY cluster the job reached, with none of
+// them unattributable and every guest of its last run placed: starting,
+// stopping or disabling a job acts on all of its guests. A job that has reached
+// nothing Nexara can name is global-only, as before.
 func (h *VeeamHandler) resolveJobForControl(c fiber.Ctx, p *apischema.Params) (veeamJobTarget, error) {
 	serverID, err := veeamServerID(p)
 	if err != nil {
@@ -568,21 +607,32 @@ func (h *VeeamHandler) resolveJobForControl(c fiber.Ctx, p *apischema.Params) (v
 		}
 		return veeamJobTarget{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get Veeam job")
 	}
+	refs, err := h.queries.ListVeeamJobClusterRefs(c.Context(), db.ListVeeamJobClusterRefsParams{
+		VeeamServerID: server.ID,
+		JobVeeamID:    job.VeeamID,
+	})
+	if err != nil {
+		return veeamJobTarget{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve the job's clusters")
+	}
 
-	platform := uuid.UUID(job.PlatformID.Bytes)
-	// A job that has never run has no platform, so it could belong to any
-	// cluster this server protects. Global-only is the honest answer, and it
-	// is the same fail-closed posture the read endpoints take.
-	if !scope.permitsPlatform(platform, job.PlatformID.Valid) {
+	view, err := h.viewScopeLike(c, scope)
+	if err != nil {
+		return veeamJobTarget{}, err
+	}
+	if !view.permitsAnyOf(refs) {
+		return veeamJobTarget{}, fiber.NewError(fiber.StatusNotFound, "Veeam job not found")
+	}
+	if !scope.permitsAllOf(refs, job.ClustersUnresolved) {
 		return veeamJobTarget{}, fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")
 	}
 
-	return veeamJobTarget{server: server, job: job, cluster: scope.clusterFor(platform, job.PlatformID.Valid)}, nil
+	return veeamJobTarget{server: server, job: job, auditClusters: auditClustersFor(scope, refs)}, nil
 }
 
-// resolveSessionForControl is resolveJobForControl for a session. The action
-// differs by endpoint: stopping a run is execute:veeam, reading its log is
-// view:veeam.
+// resolveSessionForControl is resolveJobForControl for a session, which
+// belongs to its job's clusters. The action differs by endpoint: stopping a
+// run is execute:veeam on all of them; reading its tasks or log is view:veeam,
+// and the endpoint decides how much of the run that shows.
 func (h *VeeamHandler) resolveSessionForControl(c fiber.Ctx, p *apischema.Params, action string) (veeamSessionTarget, error) {
 	serverID, err := veeamServerID(p)
 	if err != nil {
@@ -613,16 +663,31 @@ func (h *VeeamHandler) resolveSessionForControl(c fiber.Ctx, p *apischema.Params
 		}
 		return veeamSessionTarget{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to get Veeam session")
 	}
+	refs, unresolved, err := h.jobClusterRefs(c, server.ID, session.JobVeeamID)
+	if err != nil {
+		return veeamSessionTarget{}, err
+	}
 
-	platform := uuid.UUID(session.PlatformID.Bytes)
-	if !scope.permitsPlatform(platform, session.PlatformID.Valid) {
+	view := scope
+	if action != "view" {
+		if view, err = h.viewScopeLike(c, scope); err != nil {
+			return veeamSessionTarget{}, err
+		}
+	}
+	if !view.permitsAnyOf(refs) {
+		return veeamSessionTarget{}, fiber.NewError(fiber.StatusNotFound, "Veeam session not found")
+	}
+	if action != "view" && !scope.permitsAllOf(refs, unresolved) {
 		return veeamSessionTarget{}, fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")
 	}
 
 	return veeamSessionTarget{
-		server:  server,
-		session: session,
-		cluster: scope.clusterFor(platform, session.PlatformID.Valid),
+		server:        server,
+		session:       session,
+		refs:          refs,
+		unresolved:    unresolved,
+		view:          view,
+		auditClusters: auditClustersFor(scope, refs),
 	}, nil
 }
 
@@ -761,7 +826,8 @@ func detachedWriteContext(c fiber.Ctx) (context.Context, context.CancelFunc) {
 // well past the request that spawned it.
 const veeamControlWriteTimeout = 10 * time.Second
 
-// auditJob records a job control action against the cluster it happened on.
+// auditJob records a job control action against every cluster it happened on
+// (veeamJobTarget.auditClusters).
 //
 // Never through VeeamHandler.audit: that files under a NULL cluster because a
 // Veeam SERVER is not a per-cluster resource, but a job run is — filing it
@@ -776,8 +842,10 @@ func (h *VeeamHandler) auditJob(c fiber.Ctx, target veeamJobTarget, action strin
 	for k, v := range extra {
 		details[k] = v
 	}
-	AuditLog(c, h.queries, h.eventPub, target.cluster,
-		"veeam_job", target.job.VeeamID.String(), action, marshalAuditDetails(details))
+	encoded := marshalAuditDetails(details)
+	for _, cluster := range target.auditClusters {
+		AuditLog(c, h.queries, h.eventPub, cluster, "veeam_job", target.job.VeeamID.String(), action, encoded)
+	}
 }
 
 func (h *VeeamHandler) auditSession(c fiber.Ctx, target veeamSessionTarget, action string, extra map[string]any) {
@@ -795,8 +863,10 @@ func (h *VeeamHandler) auditSession(c fiber.Ctx, target veeamSessionTarget, acti
 	for k, v := range extra {
 		details[k] = v
 	}
-	AuditLog(c, h.queries, h.eventPub, target.cluster,
-		"veeam_session", target.session.VeeamID.String(), action, marshalAuditDetails(details))
+	encoded := marshalAuditDetails(details)
+	for _, cluster := range target.auditClusters {
+		AuditLog(c, h.queries, h.eventPub, cluster, "veeam_session", target.session.VeeamID.String(), action, encoded)
+	}
 }
 
 func (h *VeeamHandler) publishVeeamChange(c fiber.Ctx, action string) {

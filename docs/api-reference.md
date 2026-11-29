@@ -2078,8 +2078,8 @@ IP** for job control, session logs and session tasks.
 | PUT | `/veeam-servers/:id` | Update a Veeam server. Changing the URL, credentials or TLS handling re-tests the connection; renaming or disabling does not |
 | DELETE | `/veeam-servers/:id` | Remove a Veeam server and its stored credential |
 | POST | `/veeam-servers/:id/test` | Test the stored connection and report version, licence edition and covered Proxmox clusters. Persists nothing |
-| GET | `/veeam-servers/:id/platforms` | List the Veeam platforms (Proxmox connections) this server protects, and the Nexara cluster each is mapped to |
-| PUT | `/veeam-servers/:id/platforms/:platform_id` | Map a Veeam platform to a Nexara cluster. Every cluster-scoped Veeam permission resolves through this mapping, so the write needs global manage:veeam |
+| GET | `/veeam-servers/:id/clusters` | List the Proxmox clusters this server protects, as Veeam's inventory names them, with the Nexara cluster each is mapped to, a suggested one, and how many guests' backups each holds |
+| PUT | `/veeam-servers/:id/clusters/:veeam_cluster_id` | Map a Veeam cluster to a Nexara cluster (`{"cluster_id": …}`, or `null` to detach). Every cluster-scoped Veeam permission resolves through this mapping, so the write needs global manage:veeam |
 | GET | `/veeam-servers/:id/repositories` | List Veeam backup repositories with capacity. Global scope — one repository holds every cluster's backups |
 | GET | `/veeam-servers/:id/repositories/:repository_id/metrics` | Repository capacity over time. `?range=` accepts `24h`, `7d`, `30d` or `90d` (default `7d`) |
 | GET | `/veeam-servers/:id/jobs` | List Veeam Proxmox backup jobs with their last result and progress |
@@ -2094,17 +2094,21 @@ IP** for job control, session logs and session tasks.
 | GET | `/veeam-servers/:id/backup-objects` | List backed-up guests. One row per (guest x backup), so a guest covered by several jobs appears more than once |
 | GET | `/veeam-servers/:id/backup-objects/:object_id/restore-points` | List a backup object's restore points, with malware status and file-level-restore availability |
 | PUT | `/veeam-servers/:id/backup-objects/:object_id/guest` | Pin a backup object to a guest by VMID, overriding automatic correlation |
-| GET | `/veeam-servers/:id/orphaned-objects` | List backup objects whose platform is mapped but which match no guest on it — restore points held for machines that no longer exist in the form that was backed up |
+| GET | `/veeam-servers/:id/orphaned-objects` | List backup objects whose Veeam cluster is mapped but which match no guest on it — restore points held for machines that no longer exist in the form that was backed up |
 | GET | `/veeam-servers/:id/infrastructure` | List Veeam's own guests on the cluster — worker appliances and the VBR server. Coverage excludes these |
 | GET | `/clusters/:id/vms/:vm_id/veeam` | Per-guest Veeam protection: correlated backup object, restore points, malware verdict, and the job protecting it |
 
-**Map platforms before expecting data.** Everything Veeam returns carries a
-`platformId` identifying one Proxmox connection — the only cluster discriminator
-the REST API exposes. `cluster_id` stays `NULL` until an operator confirms the
-mapping, and rows hanging off an unmapped platform cannot be attributed to a
-cluster, so they require *global* `view:veeam` rather than a cluster-scoped
-grant. Until a platform is mapped, its jobs and backup objects do not appear on
-the cluster pages.
+**Each Veeam cluster is mapped to a Nexara cluster.** Veeam's `platformId` names
+its Proxmox plug-in, so every Proxmox cluster one server protects carries the
+same one; Nexara reads Veeam's inventory instead, where each Proxmox cluster has
+an id of its own, and places each guest's backups in one by the licence or by the
+guest's SMBIOS UUID. A newly found cluster is mapped automatically when its
+corosync name and every node Veeam lists match a Nexara cluster. Rows of an
+unmapped Veeam cluster cannot be attributed to a cluster, so they require
+*global* `view:veeam` rather than a cluster-scoped grant. A job belongs to every
+cluster its backups reached: it is listed to a caller who can see any of them,
+its runs' messages and logs need all of them, and controlling it needs
+`execute:veeam` on all of them.
 
 **Correlation is on the SMBIOS UUID, not the name.** Veeam's backup-object
 `objectId` *is* the guest's `smbios1` UUID, which makes the match deterministic
@@ -2564,7 +2568,7 @@ Each answers one object's timeline, newest first, in the shape of a guest's Hist
 |--------|------|-------------|
 | GET | `/clusters/:id/storages/:storage/history` | A storage, by its name as Proxmox calls it (`view:storage`). `node` leaves out what ran on another node, for a storage that is not shared |
 | GET | `/pbs-servers/:id/history` | A PBS server: its configuration, datastore maintenance, jobs run from Nexara and the restores from it. `datastore` narrows it to what names that datastore, and the restores from it (`view:pbs` and `view:backup`, instance-wide) |
-| GET | `/veeam-servers/:id/history` | A Veeam server, with its connection tests, its platform and backup-object mappings, and every job and run control action taken on it (`view:veeam`, instance-wide) |
+| GET | `/veeam-servers/:id/history` | A Veeam server, with its connection tests, its cluster and backup-object mappings, and every job and run control action taken on it (`view:veeam`, instance-wide) |
 | GET | `/veeam-servers/:id/jobs/:job_id/history` | A Veeam job of that server, by Veeam's own id, with its runs stopped; a second server that repeats the id is not this job (`view:veeam`, instance-wide) |
 | GET | `/veeam-servers/:id/sessions/:session_id/history` | A Veeam run of that server, by Veeam's own id (`view:veeam`, instance-wide) |
 | GET | `/clusters/:id/backup-jobs/:job_id/history` | A Proxmox backup job, by the id Proxmox gave it, taken as the job's update, delete and run routes take it (a job made without an id is named by a UUID, which may start with a digit). Only the job's own rows are read (`backup_job_*` actions), so an id that is also a guest's VMID or a node's name reads none of that guest's or node's backups. The id `backup-job`, which a create filed its row under when it could not find which job it made, before creates named their jobs, reads only the rows that name it as `job_id`: those creates are in no job's History (`view:backup`) |

@@ -19,7 +19,7 @@ import (
 // several Proxmox clusters, so knowing a server exists reveals infrastructure
 // spanning clusters the caller may hold nothing on. The per-cluster scoping
 // applies to the DATA those servers produce — jobs, sessions, backup objects —
-// which is resolved through the veeam_platforms mapping at request time and is
+// which is resolved through the veeam_clusters mapping at request time and is
 // why a third of this domain is Advisory or Deferred.
 const veeamScope = pathPrefix + "veeam-servers"
 
@@ -48,7 +48,8 @@ var veeamServerIDParam = apischema.Property{
 }
 
 // veeamUpstreamIDParam builds a PATH parameter for one of the ids VEEAM
-// assigns — a repository, a platform, a backup object, a job or a session.
+// assigns — a repository, a backup object, a job or a session — and for
+// Nexara's own row id of a Veeam cluster.
 //
 // Every one of them is a uuid that the handlers parsed with uuid.Parse and
 // answered 400 for; the format states the same rule one layer earlier and
@@ -71,7 +72,7 @@ func veeamServerParams(extra apischema.Properties) apischema.Properties {
 	return withParams(apischema.Properties{"id": veeamServerIDParam}, extra)
 }
 
-// veeamPlatformClusterParam is the Nexara cluster a Veeam platform or backup
+// veeamAttachedClusterParam is the Nexara cluster a Veeam cluster or backup
 // object is attached to, in the two BODIES that carry one.
 //
 // It is declared under a name of its own with "cluster_id" as an ALIAS, for
@@ -80,7 +81,7 @@ func veeamServerParams(extra apischema.Properties) apischema.Properties {
 // parameter NAMED cluster_id that resolves to anything but the path, because
 // clusterIDFromParam reads that name to decide which cluster a gate
 // authorizes. Neither of these two routes runs a cluster-scoped gate —
-// MapPlatform is a global Check and MapBackupObjectGuest is Deferred — but the
+// MapVeeamCluster is a global Check and MapBackupObjectGuest is Deferred — but the
 // refusal is deliberately about the NAME rather than about whether today's
 // path happens to make it safe. The alias is what keeps every existing caller
 // working: both dialogs send {"cluster_id": …}.
@@ -90,7 +91,7 @@ func veeamServerParams(extra apischema.Properties) apischema.Properties {
 // exactly how both handlers already read `*uuid.UUID == nil` — "detach", or
 // "hand this object back to automatic resolution". So the uuid FORMAT is
 // right, unlike the PBS create body's empty-string sentinel.
-func veeamPlatformClusterParam(description string) apischema.Property {
+func veeamAttachedClusterParam(description string) apischema.Property {
 	return apischema.Property{
 		Type:     apischema.String,
 		Alias:    "cluster_id",
@@ -108,22 +109,23 @@ func veeamPlatformClusterParam(description string) apischema.Property {
 //
 // Every one of them serves a caller holding view:veeam ANYWHERE and then drops
 // the rows they may not see, resolving each row's cluster through the server's
-// veeam_platforms mapping. A gate cannot stand in for that: a listing spans
+// veeam_clusters mapping. A gate cannot stand in for that: a listing spans
 // every cluster one Veeam server protects, so there is no single cluster for
 // middleware to resolve, and requirePerm would 403 every cluster-scoped Veeam
 // viewer before the filtering ever ran — which is what veeamScopeFor's own doc
 // comment says out loud.
 const veeamScopeReason = "accessibleClusters(\"view\", \"veeam\") builds the scope and " +
-	"veeamScope.permitsPlatform applies it per row, resolving each row's cluster through the server's " +
-	"veeam_platforms mapping and answering an UNMAPPED platform with the instance-wide grant alone; " +
-	"the listing spans every cluster the server protects, so there is none for a gate to resolve"
+	"veeamScope.permitsVeeamCluster (a backup object) or permitsAnyOf (a job or run) applies it per row, " +
+	"resolving each row's cluster through the server's veeam_clusters mapping and answering an UNMAPPED " +
+	"Veeam cluster, or a row placed on none, with the instance-wide grant alone; the listing spans every " +
+	"cluster the server protects, so there is none for a gate to resolve"
 
 // veeamRowScopeReason is the Deferred justification for a route that reaches
 // the decision about ONE row rather than about a listing.
 //
 // It loads the object, job or session by id — always narrowed to the server in
 // the path, so a caller can never pair an id from one server with another — and
-// then gates on the cluster that row's platform maps to. Middleware runs before
+// then gates on the cluster that row's Veeam cluster maps to. Middleware runs before
 // any query, so it cannot make that decision.
 //
 // It is the BASE rule, stated once: the restore-points read uses it verbatim,
@@ -132,7 +134,7 @@ const veeamScopeReason = "accessibleClusters(\"view\", \"veeam\") builds the sco
 // those three say what they add instead of restating the whole thing.
 const veeamRowScopeReason = "the cluster to authorize is resolved from the row: the handler loads the " +
 	"object, job or session (always scoped to the server in the path) and gates on the cluster its " +
-	"veeam_platforms mapping names, falling back to the instance-wide grant when the platform is " +
+	"veeam_clusters mapping names, falling back to the instance-wide grant when that Veeam cluster is " +
 	"unmapped — which middleware cannot do because it runs before any query"
 
 // veeamSessionScopeReason is veeamRowScopeReason for the three per-session
@@ -147,27 +149,28 @@ const veeamRowScopeReason = "the cluster to authorize is resolved from the row: 
 const veeamSessionScopeReason = "the cluster to authorize is resolved from the row, under a verb the ROUTE " +
 	"chooses: resolveSessionForControl runs accessibleClusters with \"execute\" for the stop and \"view\" " +
 	"for the log and task reads, BEFORE loading the session — so a caller holding no grant at all cannot " +
-	"tell a session that exists from one that does not — and then gates on the cluster the session's " +
-	"veeam_platforms mapping names, falling back to the instance-wide grant when the platform is unmapped"
+	"tell a session that exists from one that does not — and then gates on the clusters the veeam_clusters " +
+	"mapping names for the session's job: any of them to read its tasks (rows filtered per guest), all " +
+	"of them to read its log or stop it, the instance-wide grant when one is unmapped"
 
 // veeamMapObjectReason is MapBackupObjectGuest's own Deferred justification,
 // which is the row-scoped rule PLUS a second step worth naming.
 const veeamMapObjectReason = "the cluster to authorize is resolved through TWO reads: the handler loads " +
-	"the backup object (scoped to the server in the path), resolves its platform through veeam_platforms " +
-	"to a cluster, and then requires manage:veeam on THAT cluster — never on the cluster_id the body " +
-	"names, which must equal it. An unmapped platform is a 422 rather than a permission decision, " +
-	"because there is no cluster to check against yet"
+	"the backup object (scoped to the server in the path), resolves its Veeam cluster through " +
+	"veeam_clusters to a cluster, and then requires manage:veeam on THAT cluster — never on the " +
+	"cluster_id the body names, which must equal it. An unmapped Veeam cluster is a 422 rather than a " +
+	"permission decision, because there is no cluster to check against yet"
 
 // registerVeeamEndpoints declares the 25 routes served by VeeamHandler.
 //
 // The split is the domain's own shape:
 //
-//	12  Check     the server registry, the repository/platform/infrastructure
-//	              listings and the platform mapping — all GLOBAL, because a
+//	12  Check     the server registry, the repository/cluster/infrastructure
+//	              listings and the cluster mapping — all GLOBAL, because a
 //	              Veeam server is not a per-cluster resource — plus the one
 //	              cluster-scoped route, the VM detail page's Veeam card
 //	 4  Advisory  the collected-inventory listings, which filter per row
-//	              through the platform mapping (veeamScopeReason)
+//	              through the cluster mapping (veeamScopeReason)
 //	 9  Deferred  the per-row reads and the job/session control calls, whose
 //	              cluster comes out of a DB lookup — veeamRowScopeReason and the
 //	              three reasons that specialise it
@@ -297,38 +300,40 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
-		Path:   veeamScope + "/:id/platforms",
-		Description: "List the Veeam platforms (Proxmox connections) this server protects and the " +
-			"Nexara cluster each is mapped to. Global view:veeam: the answer spans clusters by " +
-			"construction, and a partial one would make the mapping UI silently incomplete.",
+		Path:   veeamScope + "/:id/clusters",
+		Description: "List the Proxmox clusters this server protects, as Veeam's inventory names them, " +
+			"with the Nexara cluster each is mapped to, a suggested one, and how many guests' backups " +
+			"each holds. A placeholder row carries the mapping from before Nexara could tell them apart. " +
+			"Global view:veeam: the answer spans clusters by construction, and a partial one would make " +
+			"the mapping UI silently incomplete.",
 		Group:       "Backup",
 		Permissions: globalCheck("view", "veeam"),
 		Parameters:  veeamServerParams(nil),
-		Handler:     h.ListPlatforms,
+		Handler:     h.ListVeeamClusters,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
-		Path:   veeamScope + "/:id/platforms/:platform_id",
-		Description: "Map a Veeam platform to a Nexara cluster, or detach it. Every cluster-scoped " +
-			"Veeam permission resolves through this mapping, so the write needs GLOBAL manage:veeam — " +
-			"not a grant on the cluster being attached, which would let a holder scoped to cluster A " +
-			"point a platform holding cluster B's guests at A and read it.",
+		Path:   veeamScope + "/:id/clusters/:veeam_cluster_id",
+		Description: "Map one of the server's Veeam clusters to a Nexara cluster, or detach it. Every " +
+			"cluster-scoped Veeam permission resolves through this mapping, so the write needs GLOBAL " +
+			"manage:veeam — not a grant on the cluster being attached, which would let a holder scoped " +
+			"to cluster A point a Veeam cluster holding cluster B's guests at A and read it.",
 		Group:       "Backup",
 		Permissions: globalCheck("manage", "veeam"),
 		Parameters: veeamServerParams(apischema.Properties{
-			"platform_id": veeamUpstreamIDParam(
-				"Veeam platform id, as GET /veeam-servers/{id}/platforms reports it."),
-			"platform_cluster_id": veeamPlatformClusterParam(
-				"Nexara cluster this platform's guests belong to."),
+			"veeam_cluster_id": veeamUpstreamIDParam(
+				"Nexara's id for the Veeam cluster, as GET /veeam-servers/{id}/clusters reports it."),
+			"mapped_cluster_id": veeamAttachedClusterParam(
+				"Nexara cluster this Veeam cluster's guests belong to."),
 		}),
-		Handler: h.MapPlatform,
+		Handler: h.MapVeeamCluster,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   veeamScope + "/:id/infrastructure",
 		Description: "List Veeam's own guests on the protected clusters — worker appliances and the VBR " +
 			"server itself. Backup coverage excludes these, and an exclusion nobody can inspect is " +
-			"indistinguishable from a coverage bug. Global view:veeam, like the repository and platform " +
+			"indistinguishable from a coverage bug. Global view:veeam, like the repository and cluster " +
 			"listings: the answer spans every cluster the server protects.",
 		Group:       "Backup",
 		Permissions: globalCheck("view", "veeam"),
@@ -343,9 +348,9 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Description: "List the server's Proxmox backup jobs with their last result and progress. " +
 			"guests_count is how many guests a job's last finished run processed (null until one is " +
 			"counted); objects_count is Veeam's count of what the job includes, where a resource pool is one. " +
-			"Filtered rather than gated: a job appears only when the caller holds view:veeam on the " +
-			"cluster its Veeam platform maps to, and a job that has never run has no platform yet — so " +
-			"it needs the instance-wide grant.",
+			"Filtered rather than gated: a job appears when the caller holds view:veeam on a cluster " +
+			"its backups reached, and a job Nexara cannot place yet needs the instance-wide grant. " +
+			"cluster_id is the cluster when the job reached exactly one, else null.",
 		Group: "Backup",
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
 			Check:  Check{Action: "view", Resource: "veeam", Scope: ScopeCluster},
@@ -358,9 +363,9 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Method: fiber.MethodGet,
 		Path:   veeamScope + "/:id/sessions",
 		Description: "List the server's recent Proxmox backup runs. Filtered the same way the job " +
-			"listing is: view:veeam on the cluster the run's platform maps to, or instance-wide for an " +
-			"unattributable run. With job_id, only that job's runs — its newest, however busy the " +
-			"server is.",
+			"listing is: view:veeam on a cluster the run's job reached, or instance-wide for an " +
+			"unattributable run; result_message is blank unless the caller may see every cluster the " +
+			"job reached. With job_id, only that job's runs — its newest, however busy the server is.",
 		Group: "Backup",
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
 			Check:  Check{Action: "view", Resource: "veeam", Scope: ScopeCluster},
@@ -394,9 +399,9 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   veeamScope + "/:id/orphaned-objects",
-		Description: "List backup objects whose Veeam platform IS mapped but which match no guest on " +
+		Description: "List backup objects whose Veeam cluster IS mapped but which match no guest on " +
 			"it — restore points held for machines that no longer exist in the form that was backed up. " +
-			"Filtered on view:veeam per cluster, and every row here has a mapped platform by " +
+			"Filtered on view:veeam per cluster, and every row here has a mapped Veeam cluster by " +
 			"construction, so a caller scoped elsewhere sees none of it.",
 		Group: "Backup",
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
@@ -413,7 +418,7 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		// operator building a role needs is spelled out here. Every Deferred
 		// route in this file says it the same way.
 		Description: "List one backup object's restore points, with malware status and file-level " +
-			"restore availability. Requires view:veeam on the cluster the object's Veeam platform maps " +
+			"restore availability. Requires view:veeam on the cluster the object's Veeam cluster maps " +
 			"to, or the instance-wide view:veeam when it is unmapped. A caller who may not see the " +
 			"object gets 404 rather than 403, so the answer cannot confirm that a guest exists on a " +
 			"cluster they have no access to.",
@@ -430,15 +435,15 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Path:   veeamScope + "/:id/backup-objects/:object_id/guest",
 		Description: "Pin a backup object to a guest by VMID, overriding automatic correlation, or " +
 			"clear the pin and hand the object back to it. Requires manage:veeam on the cluster the " +
-			"object's Veeam platform is mapped to; the guest must be on that same cluster, because a " +
-			"platform IS one Proxmox connection and an object from it cannot belong to another.",
+			"object's Veeam cluster is mapped to; the guest must be on that same cluster, because the " +
+			"object's backups were placed in that one Proxmox cluster and cannot belong to another.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: veeamMapObjectReason},
 		Parameters: veeamServerParams(apischema.Properties{
 			"object_id": veeamUpstreamIDParam(
 				"Nexara's row id for the backup object."),
-			"guest_cluster_id": veeamPlatformClusterParam(
-				"Cluster the guest lives on, which must be the one this object's platform is mapped to."),
+			"guest_cluster_id": veeamAttachedClusterParam(
+				"Cluster the guest lives on, which must be the one this object's Veeam cluster is mapped to."),
 			// NO Default: the handler requires cluster and vmid to be set
 			// together or both absent, reading both with Opt accessors, which
 			// a default cannot fool (apischema.Property.Default); a declared
@@ -485,8 +490,9 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 			Method: fiber.MethodPost,
 			Path:   veeamScope + "/:id/jobs/:job_id/" + job.action,
 			Description: job.description +
-				" Requires execute:veeam on the cluster the job's Veeam platform maps to, or the " +
-				"instance-wide execute:veeam when the job has never run and so has no platform yet.",
+				" Requires execute:veeam on every cluster the job's backups reached, or the " +
+				"instance-wide execute:veeam when Nexara cannot place all of them. A job the caller " +
+				"cannot view answers 404.",
 			Group:       "Backup",
 			Permissions: Permissions{Deferred: veeamJobControlReason},
 			RateLimiter: control,
@@ -501,8 +507,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Method: fiber.MethodPost,
 		Path:   veeamScope + "/:id/sessions/:session_id/stop",
 		Description: "Stop one running Veeam session. Recorded as Nexara-initiated, as the job stop " +
-			"is. Requires execute:veeam on the cluster the session's Veeam platform maps to, or the " +
-			"instance-wide execute:veeam when it is unattributable.",
+			"is. Requires execute:veeam on every cluster the session's job reached, or the " +
+			"instance-wide execute:veeam when Nexara cannot place all of them.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: veeamSessionScopeReason},
 		RateLimiter: control,
@@ -514,8 +520,9 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Path:   veeamScope + "/:id/sessions/:session_id/logs",
 		Description: "Read one run's log, live from Veeam rather than from a stored copy. AN EMPTY LOG " +
 			"IS NORMAL for a stopped run — Veeam keeps no records for a killed session. Requires " +
-			"view:veeam on the cluster the session's Veeam platform maps to, or the instance-wide " +
-			"view:veeam when it is unattributable. It costs a logon, so it shares the control limiter.",
+			"view:veeam on every cluster the session's job reached, since a log names its guests, or the " +
+			"instance-wide view:veeam when one is unattributable. It costs a logon, so it shares the " +
+			"control limiter.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: veeamSessionScopeReason},
 		RateLimiter: control,
@@ -528,9 +535,9 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Description: "Per-guest breakdown of one run: which guests it processed and which failed, " +
 			"linked to their Nexara guest where the name resolves unambiguously. An empty list is TWO " +
 			"different facts — a run still in flight has no task rows yet, and a finished run may have " +
-			"kept none — so read it against the run's own state. Requires view:veeam on the cluster " +
-			"the session's Veeam platform maps to, or the instance-wide view:veeam when it is " +
-			"unattributable.",
+			"kept none — so read it against the run's own state. Requires view:veeam on a cluster the " +
+			"session's job reached; a caller who cannot see all of them gets only the rows of guests " +
+			"placed on a cluster they can see.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: veeamSessionScopeReason},
 		RateLimiter: control,
@@ -561,8 +568,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 const veeamJobControlReason = "the cluster to authorize is resolved from the row, under a different " +
 	"verb: resolveJobForControl runs accessibleClusters(\"execute\", \"veeam\") BEFORE loading the job " +
 	"— so a caller holding no execute grant anywhere cannot tell a job that exists from one that does " +
-	"not — and then gates on the cluster the job's veeam_platforms mapping names, falling back to the " +
-	"instance-wide grant for a job that has never run and so has no platform"
+	"not — and then requires the grant on every cluster the veeam_clusters mapping names for the job, " +
+	"falling back to the instance-wide grant for a job Nexara cannot place in full"
 
 // veeamSessionParams is the pair the three per-session routes carry.
 func veeamSessionParams() apischema.Properties {

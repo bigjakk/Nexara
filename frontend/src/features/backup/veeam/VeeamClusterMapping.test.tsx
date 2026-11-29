@@ -1,25 +1,33 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
-import { VeeamPlatformMapping } from "./VeeamPlatformMapping";
-import type { VeeamPlatform, VeeamInfrastructureGuest } from "../types/backup";
+import { VeeamClusterMapping } from "./VeeamClusterMapping";
+import type { VeeamCluster, VeeamInfrastructureGuest } from "../types/backup";
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
 );
 
 const mockedList = vi.mocked(apiClient.list);
+const mockedPut = vi.mocked(apiClient.put);
 
 const C02 = "c0000000-0000-4000-8000-000000000001";
 
-function platform(over: Partial<VeeamPlatform> = {}): VeeamPlatform {
+function veeamCluster(over: Partial<VeeamCluster> = {}): VeeamCluster {
   return {
-    platform_id: "01208ee8-47fe-4ea8-8727-5115874da1ad",
-    display_name: "cluster01",
+    id: "vc-1",
+    veeam_ref: "a7e1c3d5-2b4f-4a6c-8e0d-1f3b5d7e9a1c",
+    is_placeholder: false,
+    name: "cluster01",
     cluster_id: null,
     cluster_name: "",
+    suggested_cluster_id: null,
+    suggested_cluster_name: "",
+    suggestion_matches: 0,
+    inventory_guests: 18,
     object_count: 18,
     last_seen_at: "2026-08-27T02:00:00Z",
     ...over,
@@ -46,14 +54,14 @@ function guest(
   };
 }
 
-describe("VeeamPlatformMapping", () => {
+describe("VeeamClusterMapping", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockedList.mockResolvedValue([{ id: C02, name: "cluster02" }]);
   });
 
-  // Mapping a platform is an install-wide manage:veeam check: anyone else is
-  // shown the mapping, read-only.
+  // Mapping is an install-wide manage:veeam check: anyone else is shown the
+  // mapping, read-only.
   it.each<[string, string[], string[], boolean]>([
     ["view:veeam", ["view:veeam"], ["view:veeam"], false],
     ["manage:veeam on a cluster", ["manage:veeam"], [], false],
@@ -63,9 +71,9 @@ describe("VeeamPlatformMapping", () => {
     (_, permissions, globalPermissions, offered) => {
       useAuthStore.setState({ user: null, permissions, globalPermissions });
       renderWithProviders(
-        <VeeamPlatformMapping
+        <VeeamClusterMapping
           serverId="srv-1"
-          platforms={[platform()]}
+          veeamClusters={[veeamCluster()]}
           infrastructure={[]}
         />,
       );
@@ -76,11 +84,11 @@ describe("VeeamPlatformMapping", () => {
     },
   );
 
-  it("warns that an unmapped connection is invisible, not merely untidy", () => {
+  it("warns that an unmapped cluster is invisible, not merely untidy", () => {
     renderWithProviders(
-      <VeeamPlatformMapping
+      <VeeamClusterMapping
         serverId="srv-1"
-        platforms={[platform()]}
+        veeamClusters={[veeamCluster()]}
         infrastructure={[]}
       />,
     );
@@ -91,11 +99,13 @@ describe("VeeamPlatformMapping", () => {
     ).toBeInTheDocument();
   });
 
-  it("says nothing when every connection is mapped", () => {
+  it("says nothing when every cluster is mapped", () => {
     renderWithProviders(
-      <VeeamPlatformMapping
+      <VeeamClusterMapping
         serverId="srv-1"
-        platforms={[platform({ cluster_id: C02, cluster_name: "cluster02" })]}
+        veeamClusters={[
+          veeamCluster({ cluster_id: C02, cluster_name: "cluster02" }),
+        ]}
         infrastructure={[]}
       />,
     );
@@ -103,6 +113,24 @@ describe("VeeamPlatformMapping", () => {
       screen.queryByText(/missing from backup coverage/i),
     ).not.toBeInTheDocument();
     expect(screen.getByText("Mapped")).toBeInTheDocument();
+  });
+
+  it("does not ask to map an empty earlier mapping that was never set", () => {
+    // Kept on purpose: it is what stops new clusters being mapped
+    // automatically, and mapping it to clear a warning would undo that.
+    renderWithProviders(
+      <VeeamClusterMapping
+        serverId="srv-1"
+        veeamClusters={[
+          veeamCluster({ is_placeholder: true, name: "", object_count: 0 }),
+        ]}
+        infrastructure={[]}
+      />,
+    );
+    expect(
+      screen.queryByText(/missing from backup coverage/i),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/Kept so new clusters/)).toBeInTheDocument();
   });
 
   it("names the mapped cluster even when it is absent from the caller's cluster list", async () => {
@@ -113,9 +141,11 @@ describe("VeeamPlatformMapping", () => {
     // must never get wrong.
     mockedList.mockResolvedValue([]);
     renderWithProviders(
-      <VeeamPlatformMapping
+      <VeeamClusterMapping
         serverId="srv-1"
-        platforms={[platform({ cluster_id: C02, cluster_name: "cluster02" })]}
+        veeamClusters={[
+          veeamCluster({ cluster_id: C02, cluster_name: "cluster02" }),
+        ]}
         infrastructure={[]}
       />,
     );
@@ -124,9 +154,11 @@ describe("VeeamPlatformMapping", () => {
 
   it("lists the guests coverage excludes, so the exclusion can be inspected", () => {
     renderWithProviders(
-      <VeeamPlatformMapping
+      <VeeamClusterMapping
         serverId="srv-1"
-        platforms={[platform({ cluster_id: C02, cluster_name: "cluster02" })]}
+        veeamClusters={[
+          veeamCluster({ cluster_id: C02, cluster_name: "cluster02" }),
+        ]}
         infrastructure={[guest()]}
       />,
     );
@@ -139,9 +171,11 @@ describe("VeeamPlatformMapping", () => {
 
   it("flags a Veeam-owned machine that matched no guest", () => {
     renderWithProviders(
-      <VeeamPlatformMapping
+      <VeeamClusterMapping
         serverId="srv-1"
-        platforms={[platform({ cluster_id: C02, cluster_name: "cluster02" })]}
+        veeamClusters={[
+          veeamCluster({ cluster_id: C02, cluster_name: "cluster02" }),
+        ]}
         infrastructure={[
           guest({ vmid: null, cluster_id: null, cluster_name: "" }),
         ]}
@@ -151,6 +185,61 @@ describe("VeeamPlatformMapping", () => {
     // noise this whole eligibility model exists to remove.
     expect(
       screen.getByText(/no guest on a mapped cluster/i),
+    ).toBeInTheDocument();
+  });
+
+  it("applies the suggested cluster in one click, through the mapping route", async () => {
+    useAuthStore.setState({
+      user: null,
+      permissions: ["manage:veeam"],
+      globalPermissions: ["manage:veeam"],
+    });
+    mockedPut.mockResolvedValue(veeamCluster({ cluster_id: C02 }));
+    renderWithProviders(
+      <VeeamClusterMapping
+        serverId="srv-1"
+        veeamClusters={[
+          veeamCluster({
+            suggested_cluster_id: C02,
+            suggested_cluster_name: "cluster02",
+            suggestion_matches: 4,
+            inventory_guests: 4,
+          }),
+        ]}
+        infrastructure={[]}
+      />,
+    );
+    expect(
+      screen.getByText("Suggested: cluster02, 4 of 4 guests match"),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Use" }));
+    expect(mockedPut).toHaveBeenCalledWith(
+      "/api/v1/veeam-servers/srv-1/clusters/vc-1",
+      { cluster_id: C02 },
+    );
+  });
+
+  it("says when a mapped cluster's guests match a different one", () => {
+    renderWithProviders(
+      <VeeamClusterMapping
+        serverId="srv-1"
+        veeamClusters={[
+          veeamCluster({
+            cluster_id: "c0000000-0000-4000-8000-000000000009",
+            cluster_name: "cluster09",
+            suggested_cluster_id: C02,
+            suggested_cluster_name: "cluster02",
+            suggestion_matches: 4,
+            inventory_guests: 4,
+          }),
+        ]}
+        infrastructure={[]}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /Its guests match cluster02 \(4 of 4 guests match\), not cluster09/,
+      ),
     ).toBeInTheDocument();
   });
 });

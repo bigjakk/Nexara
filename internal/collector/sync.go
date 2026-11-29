@@ -236,7 +236,7 @@ type SyncQueries interface {
 	DeleteGuestSnapshotsNotInSet(ctx context.Context, arg db.DeleteGuestSnapshotsNotInSetParams) (int64, error)
 	DeleteGuestSnapshotsForVanishedGuests(ctx context.Context, arg db.DeleteGuestSnapshotsForVanishedGuestsParams) (int64, error)
 	// Guest SMBIOS cache (the Veeam correlation key)
-	ListClustersWithVeeamPlatform(ctx context.Context) ([]db.Cluster, error)
+	ListClustersWithVeeamCluster(ctx context.Context) ([]db.Cluster, error)
 	ListGuestSmbiosByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.GuestSmbios, error)
 	UpsertGuestSmbios(ctx context.Context, arg db.UpsertGuestSmbiosParams) error
 	DeleteGuestSmbiosForVanishedGuests(ctx context.Context, arg db.DeleteGuestSmbiosForVanishedGuestsParams) (int64, error)

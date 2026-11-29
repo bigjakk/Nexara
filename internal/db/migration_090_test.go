@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -69,21 +70,16 @@ func TestMigration090_ResolvesVeeamOwnGuests(t *testing.T) {
 		m090Server); err != nil {
 		t.Fatalf("seed veeam server: %v", err)
 	}
-	// TWO platforms onto the SAME cluster A. A Veeam server can genuinely
-	// protect one cluster through more than one connection, and joining the
-	// platform table instead of testing EXISTS would count every guest on A
-	// twice and fail the uniqueness test for no reason.
-	for _, plat := range []uuid.UUID{uuid.New(), uuid.New()} {
+	// TWO Veeam clusters onto the SAME cluster A (a placeholder beside the
+	// real one, after an upgrade), and joining the table instead of testing
+	// EXISTS would count every guest on A twice and fail the uniqueness test
+	// for no reason.
+	for i, cluster := range []uuid.UUID{m090ClusterA, m090ClusterA, m090ClusterB} {
 		if _, err := pool.Exec(ctx,
-			`INSERT INTO veeam_platforms (veeam_server_id, platform_id, cluster_id) VALUES ($1, $2, $3)`,
-			m090Server, plat, m090ClusterA); err != nil {
-			t.Fatalf("seed platform: %v", err)
+			`INSERT INTO veeam_clusters (veeam_server_id, veeam_ref, cluster_id) VALUES ($1, $2, $3)`,
+			m090Server, fmt.Sprintf("ref-%d", i), cluster); err != nil {
+			t.Fatalf("seed veeam cluster: %v", err)
 		}
-	}
-	if _, err := pool.Exec(ctx,
-		`INSERT INTO veeam_platforms (veeam_server_id, platform_id, cluster_id) VALUES ($1, $2, $3)`,
-		m090Server, uuid.New(), m090ClusterB); err != nil {
-		t.Fatalf("seed platform B: %v", err)
 	}
 
 	seedGuest := func(vmid int32, name, guestType string, cluster uuid.UUID) {
@@ -101,7 +97,7 @@ func TestMigration090_ResolvesVeeamOwnGuests(t *testing.T) {
 	// Ambiguous: the same name on two clusters the server is mapped to.
 	seedGuest(132, "vbr01-worker02", "qemu", m090ClusterA)
 	seedGuest(232, "vbr01-worker02", "qemu", m090ClusterB)
-	// On a cluster with no mapped platform.
+	// On a cluster no Veeam cluster is mapped to.
 	seedGuest(333, "vbr01-worker03", "qemu", m090ClusterC)
 	// A container that shares the backup server's name.
 	seedGuest(124, "vbr01.example.com", "lxc", m090ClusterA)
@@ -169,12 +165,12 @@ func TestMigration090_ResolvesVeeamOwnGuests(t *testing.T) {
 	i32 := func(n int32) *int32 { return &n }
 
 	// Matched despite the case difference, and despite cluster A carrying two
-	// platform mappings.
+	// Veeam cluster mappings.
 	assert("worker-hit", &m090ClusterA, i32(103))
 	// The name identifies two guests, so it identifies neither. Excluding one
 	// on a coin flip would hide a real guest's lack of backups.
 	assert("worker-ambiguous", nil, nil)
-	// Cluster C has no mapped platform, so its guests are out of scope.
+	// No Veeam cluster is mapped to cluster C, so its guests are out of scope.
 	assert("worker-unmapped-cluster", nil, nil)
 	assert("worker-absent", nil, nil)
 	// Veeam cannot run on an LXC container, and a container that happens to

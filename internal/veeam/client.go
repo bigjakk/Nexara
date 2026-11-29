@@ -17,6 +17,7 @@
 package veeam
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -280,7 +281,14 @@ func (c *Client) get(ctx context.Context, path string, dst any) error {
 // 204 with no body at all when the job has nothing to process, and the two
 // mean different things to an operator.
 func (c *Client) do(ctx context.Context, method, path string) (body []byte, status int, err error) {
-	body, status, access, err := c.attempt(ctx, method, path)
+	return c.doPayload(ctx, method, path, nil)
+}
+
+// doPayload is do with a JSON request body, which the inventory browser's
+// POST-shaped reads take. The same bytes are sent again on the one retry after
+// a 401; a nil payload sends no body at all, which the control endpoints need.
+func (c *Client) doPayload(ctx context.Context, method, path string, payload []byte) (body []byte, status int, err error) {
+	body, status, access, err := c.attempt(ctx, method, path, payload)
 	if err != nil {
 		return nil, status, err
 	}
@@ -289,34 +297,59 @@ func (c *Client) do(ctx context.Context, method, path string) (body []byte, stat
 	}
 
 	c.invalidate(access)
-	body, status, _, err = c.attempt(ctx, method, path)
+	body, status, _, err = c.attempt(ctx, method, path, payload)
 	if err != nil {
 		return nil, status, err
 	}
 	return body, status, checkStatus(status, body)
 }
 
+// postJSON sends reqBody as JSON to a POST-shaped read and decodes the answer
+// into dst, with get's single-retry rule.
+func (c *Client) postJSON(ctx context.Context, path string, reqBody, dst any) error {
+	payload, err := json.Marshal(reqBody)
+	if err != nil {
+		return fmt.Errorf("veeam: encode %s request: %w", path, err)
+	}
+	body, _, err := c.doPayload(ctx, http.MethodPost, path, payload)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
+		return fmt.Errorf("veeam: decode %s response: %w", path, err)
+	}
+	return nil
+}
+
 // attempt performs one authenticated request, returning the body, status and
 // the access token it used (so the caller can invalidate precisely that one).
-func (c *Client) attempt(ctx context.Context, method, path string) (body []byte, status int, access string, err error) {
+func (c *Client) attempt(ctx context.Context, method, path string, payload []byte) (body []byte, status int, access string, err error) {
 	access, err = c.accessToken(ctx)
 	if err != nil {
 		return nil, 0, "", err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, nil)
+	var reqBody io.Reader
+	if payload != nil {
+		reqBody = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reqBody)
 	if err != nil {
 		return nil, 0, access, fmt.Errorf("veeam: build request for %s: %w", path, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Accept", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	// The control endpoints need `Content-Length: 0` — VBR rejects a bodiless
 	// POST without it. net/http emits it for us: a nil Body gives
 	// outgoingLength() == 0, and shouldSendContentLength() sends a zero length
 	// for POST/PUT/PATCH specifically because so many servers require it. A
 	// manually-set Content-Length header would be ignored (the transport reads
 	// req.ContentLength, not the header map), so there is deliberately nothing
-	// to set here — only something to not break by attaching an empty body.
+	// to set here — only something to not break by attaching an empty body,
+	// which is why a nil payload leaves Body nil rather than an empty reader.
 	c.setRevisionHeader(req)
 
 	resp, err := c.httpClient.Do(req)

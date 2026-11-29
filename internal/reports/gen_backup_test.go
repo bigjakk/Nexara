@@ -297,14 +297,14 @@ func TestRunClassification(t *testing.T) {
 
 	veeam := []struct {
 		name string
-		s    db.VeeamSession
+		s    db.ListVeeamSessionsForClusterInWindowRow
 		want string
 	}{
-		{"success", db.VeeamSession{State: "Stopped", Result: "Success"}, "ok"},
-		{"warning", db.VeeamSession{State: "Stopped", Result: "Warning"}, "warn"},
-		{"failed", db.VeeamSession{State: "Stopped", Result: "Failed"}, "fail"},
-		{"stopped from Nexara reads as cancelled, not failed", db.VeeamSession{State: "Stopped", Result: "Failed", NexaraStopped: true}, "cancelled"},
-		{"in flight", db.VeeamSession{State: "Working", Result: "None"}, "running"},
+		{"success", db.ListVeeamSessionsForClusterInWindowRow{State: "Stopped", Result: "Success"}, "ok"},
+		{"warning", db.ListVeeamSessionsForClusterInWindowRow{State: "Stopped", Result: "Warning"}, "warn"},
+		{"failed", db.ListVeeamSessionsForClusterInWindowRow{State: "Stopped", Result: "Failed"}, "fail"},
+		{"stopped from Nexara reads as cancelled, not failed", db.ListVeeamSessionsForClusterInWindowRow{State: "Stopped", Result: "Failed", NexaraStopped: true}, "cancelled"},
+		{"in flight", db.ListVeeamSessionsForClusterInWindowRow{State: "Working", Result: "None"}, "running"},
 	}
 	for _, c := range veeam {
 		if r := veeamBackupRun(c.s); r.Outcome != c.want {
@@ -387,11 +387,21 @@ func TestProjectFull_NearFlatGrowthIsFlat(t *testing.T) {
 
 func TestVeeamRun_NoResultIsNotASuccess(t *testing.T) {
 	t.Parallel()
-	if r := veeamBackupRun(db.VeeamSession{State: "Stopped", Result: "None"}); r.Outcome != "unknown" {
+	if r := veeamBackupRun(db.ListVeeamSessionsForClusterInWindowRow{State: "Stopped", Result: "None"}); r.Outcome != "unknown" {
 		t.Errorf("result None = %q, want unknown", r.Outcome)
 	}
 	if c := outcomePill("unknown"); c.Text != "No result" || c.Tone != ToneNeutral {
 		t.Errorf("pill = %+v", c)
+	}
+}
+
+// A run whose job may reach another cluster's guests: Veeam's message can
+// name them, and this cluster's report must not carry it.
+func TestVeeamRun_MessageLeftOutWhenTheJobReachesOtherClusters(t *testing.T) {
+	t.Parallel()
+	shared := db.ListVeeamSessionsForClusterInWindowRow{State: "Stopped", Result: "Failed", ResultMessage: "linux02 failed", ReachesOtherClusters: true}
+	if r := veeamBackupRun(shared); r.Message != "" {
+		t.Errorf("message of a run reaching another cluster = %q, want it left out", r.Message)
 	}
 }
 

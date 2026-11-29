@@ -291,6 +291,25 @@ func (f *fakeVBR) serveAPI(w http.ResponseWriter, r *http.Request) {
 
 	if isList || f.repeatFullPages {
 		q := r.URL.Query()
+		// The inventory browser's listings are POSTs carrying their
+		// pagination in the body; read it into the same limit/skip shape.
+		if r.Method == http.MethodPost {
+			var page struct {
+				Pagination struct {
+					Skip  int `json:"skip"`
+					Limit int `json:"limit"`
+				} `json:"pagination"`
+			}
+			if ct := r.Header.Get("Content-Type"); ct != "application/json" {
+				f.t.Errorf("POST %s: Content-Type = %q, want application/json", r.URL.Path, ct)
+			}
+			if err := json.NewDecoder(r.Body).Decode(&page); err != nil {
+				f.t.Errorf("POST %s: body did not decode: %v", r.URL.Path, err)
+			}
+			q = url.Values{}
+			q.Set("skip", strconv.Itoa(page.Pagination.Skip))
+			q.Set("limit", strconv.Itoa(page.Pagination.Limit))
+		}
 		if f.repeatFullPages {
 			full := make([]json.RawMessage, pageSize)
 			for i := range full {

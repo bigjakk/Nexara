@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -15,59 +17,125 @@ import (
 //
 // SCOPING. Repositories are GLOBAL: one repository holds every cluster's
 // backups, so there is no cluster to attribute it to. Everything else is
-// per-cluster, resolved through veeam_platforms — a Veeam platformId is one
-// Proxmox connection, and it is the only cluster discriminator the API
-// exposes.
+// per-cluster, resolved through veeam_clusters: a backup object (and its
+// restore points) belongs to the Veeam cluster the collector placed it on, and
+// a job, with its runs, to every Veeam cluster it reached. Veeam's platformId
+// cannot do this — it names the Proxmox plug-in, which every cluster shares.
 //
-// Until an operator confirms a platform's cluster mapping, cluster_id is NULL
-// and those rows are UNATTRIBUTABLE. Unattributable means global-only, not
+// A Veeam cluster that is not mapped to a Nexara cluster, and a row placed on
+// none, is UNATTRIBUTABLE. Unattributable means global-only, not
 // visible-to-all: a caller scoped to one cluster must not see rows that might
-// belong to another. That is the same posture a standalone PBS server takes,
-// and it is what makes this fail closed today — before the mapping exists,
-// only a holder of global view:veeam sees any of it.
+// belong to another. That is the same posture a standalone PBS server takes.
 
 // veeamScope decides which Veeam rows a caller may see on one server.
 type veeamScope struct {
 	access clusterAccess
-	// platformCluster maps a Veeam platformId to the Nexara cluster an
-	// operator mapped it to. A platform absent from the map, or present with
-	// no cluster, is unattributable.
-	platformCluster map[uuid.UUID]uuid.UUID
+	// clusterOf maps a veeam_clusters row id to the Nexara cluster it is mapped
+	// to. A row absent from the map is unmapped: unattributable.
+	clusterOf map[uuid.UUID]uuid.UUID
 }
 
-// permitsPlatform reports whether the caller may see rows carrying this
-// platform.
+// permitsVeeamCluster reports whether the caller may see rows placed on this
+// Veeam cluster: a backup object, its restore points, an orphan.
 //
-// A NULL platform is not "harmless metadata" — a job that has never run has no
-// platform yet, and could belong to any cluster. Global-only is the honest
-// answer.
-func (s veeamScope) permitsPlatform(platform uuid.UUID, valid bool) bool {
-	if !valid {
+// A NULL placement is not "harmless metadata" — it could belong to any cluster
+// this server protects. Global-only is the honest answer.
+func (s veeamScope) permitsVeeamCluster(ref pgtype.UUID) bool {
+	if !ref.Valid {
 		return s.access.HasGlobal
 	}
-	clusterID, mapped := s.platformCluster[platform]
+	clusterID, mapped := s.clusterOf[uuid.UUID(ref.Bytes)]
 	if !mapped {
 		return s.access.HasGlobal
 	}
 	return s.access.PermitsCluster(clusterID)
 }
 
-// clusterFor resolves the cluster a platform maps to, as a nullable column
-// value — the NULL pgtype.UUID for an unattributable row.
-//
-// Used to file an audit row under the cluster whose workload an action
-// touched. A cluster-scoped operator reads audit_log filtered by cluster, so a
-// job run filed globally is invisible to exactly the person whose guests it
-// just affected.
-func (s veeamScope) clusterFor(platform uuid.UUID, valid bool) pgtype.UUID {
-	if !valid {
-		return pgtype.UUID{}
+// clusterForRef is the Nexara cluster a Veeam cluster maps to, or nil.
+func (s veeamScope) clusterForRef(ref pgtype.UUID) *uuid.UUID {
+	if !ref.Valid {
+		return nil
 	}
-	clusterID, mapped := s.platformCluster[platform]
+	clusterID, mapped := s.clusterOf[uuid.UUID(ref.Bytes)]
 	if !mapped {
-		return pgtype.UUID{}
+		return nil
 	}
-	return pgtype.UUID{Bytes: clusterID, Valid: true}
+	return &clusterID
+}
+
+// jobClusters resolves the Veeam clusters a job reached to the distinct Nexara
+// clusters they map to, in a stable order. unattributable is true when the set
+// is empty or one of them is unmapped: the job may then reach a cluster nobody
+// can name, which only a global holder may see.
+func (s veeamScope) jobClusters(refs []uuid.UUID) (clusters []uuid.UUID, unattributable bool) {
+	if len(refs) == 0 {
+		return nil, true
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, ref := range refs {
+		clusterID, mapped := s.clusterOf[ref]
+		if !mapped {
+			unattributable = true
+			continue
+		}
+		if !seen[clusterID] {
+			seen[clusterID] = true
+			clusters = append(clusters, clusterID)
+		}
+	}
+	slices.SortFunc(clusters, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+	return clusters, unattributable
+}
+
+// permitsAnyOf reports whether the caller may see a job or run that reached
+// these Veeam clusters: a global holder always, anyone else when they may see
+// one of the Nexara clusters it reached. The job row and run summaries follow
+// this rule — hiding a shared job from one of its clusters would hide that
+// cluster's own protection status.
+func (s veeamScope) permitsAnyOf(refs []uuid.UUID) bool {
+	if s.access.HasGlobal {
+		return true
+	}
+	clusters, _ := s.jobClusters(refs)
+	for _, clusterID := range clusters {
+		if s.access.PermitsCluster(clusterID) {
+			return true
+		}
+	}
+	return false
+}
+
+// permitsAllOf reports whether the caller may see — or, in an execute scope,
+// act on — everything a job reached: every Nexara cluster it maps to, with
+// nothing unattributable and, when unresolved is set, no guest the collector
+// could not place. A run's log and result message follow this rule, since
+// they can name any of its guests, and so does job control, since it acts on
+// all of them. "All of an empty set" is never enough: that is global-only.
+func (s veeamScope) permitsAllOf(refs []uuid.UUID, unresolved bool) bool {
+	if s.access.HasGlobal {
+		return true
+	}
+	clusters, unattributable := s.jobClusters(refs)
+	if unattributable || unresolved || len(clusters) == 0 {
+		return false
+	}
+	for _, clusterID := range clusters {
+		if !s.access.PermitsCluster(clusterID) {
+			return false
+		}
+	}
+	return true
+}
+
+// soleCluster is the one Nexara cluster a job reached, or nil when it reached
+// several, or an unattributable one. The API's cluster_id: the UI offers job
+// control on that cluster's grant, and to global holders when it is nil.
+func (s veeamScope) soleCluster(refs []uuid.UUID) *uuid.UUID {
+	clusters, unattributable := s.jobClusters(refs)
+	if unattributable || len(clusters) != 1 {
+		return nil
+	}
+	return &clusters[0]
 }
 
 // veeamServerID reads :id without touching the database, so the permission
@@ -81,23 +149,23 @@ func veeamServerID(p *apischema.Params) (uuid.UUID, error) {
 	return parseParamUUID(p.String("id"))
 }
 
-// scopedPlatforms returns the platform ids a caller may see, and whether the
-// listing should be restricted at all.
+// scopedRefs returns the Veeam clusters a caller may see, for a query that
+// filters in SQL.
 //
 // nil means unrestricted (a global holder). A non-nil slice — including an
-// empty one — restricts to exactly those platforms. The nil/non-nil split
-// matters: pgx sends a nil slice as SQL NULL, which the query reads as "no
-// restriction", while an empty non-nil slice becomes '{}' and matches nothing.
-// Returning nil for a caller with no grants would lift the filter for exactly
-// the caller who should see least.
-func (s veeamScope) scopedPlatforms() []uuid.UUID {
+// empty one — restricts to exactly those. The nil/non-nil split matters: pgx
+// sends a nil slice as SQL NULL, which the query reads as "no restriction",
+// while an empty non-nil slice becomes '{}' and matches nothing. Returning nil
+// for a caller with no grants would lift the filter for exactly the caller who
+// should see least.
+func (s veeamScope) scopedRefs() []uuid.UUID {
 	if s.access.HasGlobal {
 		return nil
 	}
-	ids := make([]uuid.UUID, 0, len(s.platformCluster))
-	for platformID, clusterID := range s.platformCluster {
+	ids := make([]uuid.UUID, 0, len(s.clusterOf))
+	for ref, clusterID := range s.clusterOf {
 		if s.access.PermitsCluster(clusterID) {
-			ids = append(ids, platformID)
+			ids = append(ids, ref)
 		}
 	}
 	return ids
@@ -108,16 +176,16 @@ func (s veeamScope) scopedPlatforms() []uuid.UUID {
 // accessibleClusters IS the permission gate here — there is deliberately no
 // requirePerm in front of it. requirePerm resolves a GLOBAL grant only, so
 // putting it first would 403 every cluster-scoped Veeam viewer before the
-// scoping below ever ran, and would leave permitsPlatform as dead code that
-// could only ever answer "yes". PBSHandler.List and TaskHandler.List take the
-// same shape for the same reason.
+// scoping below ever ran, and would leave permitsVeeamCluster as dead code
+// that could only ever answer "yes". PBSHandler.List and TaskHandler.List take
+// the same shape for the same reason.
 func (h *VeeamHandler) veeamScopeFor(c fiber.Ctx, serverID uuid.UUID) (veeamScope, error) {
 	return h.veeamScopeForAction(c, "view", serverID)
 }
 
 // veeamScopeForAction is veeamScopeFor for a verb other than view. Job control
-// resolves "execute" through exactly the same platform mapping, so the two
-// share one implementation rather than growing a second copy of the
+// resolves "execute" through exactly the same mapping, so the two share one
+// implementation rather than growing a second copy of the
 // unattributable-is-global rule that could drift from it.
 func (h *VeeamHandler) veeamScopeForAction(c fiber.Ctx, action string, serverID uuid.UUID) (veeamScope, error) {
 	access, err := accessibleClusters(c, action, "veeam")
@@ -130,19 +198,27 @@ func (h *VeeamHandler) veeamScopeForAction(c fiber.Ctx, action string, serverID 
 	if !access.HasGlobal && len(access.Allowed) == 0 {
 		return veeamScope{}, fiber.NewError(fiber.StatusForbidden, "Insufficient permissions")
 	}
-
-	platforms, err := h.queries.ListVeeamPlatformsByServer(c.Context(), serverID)
+	clusterOf, err := h.veeamClusterMap(c, serverID)
 	if err != nil {
-		return veeamScope{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve Veeam platforms")
+		return veeamScope{}, err
 	}
+	return veeamScope{access: access, clusterOf: clusterOf}, nil
+}
 
-	mapping := make(map[uuid.UUID]uuid.UUID, len(platforms))
-	for _, p := range platforms {
-		if p.ClusterID.Valid {
-			mapping[p.PlatformID] = uuid.UUID(p.ClusterID.Bytes)
+// veeamClusterMap reads which Nexara cluster each of the server's Veeam
+// clusters is mapped to.
+func (h *VeeamHandler) veeamClusterMap(c fiber.Ctx, serverID uuid.UUID) (map[uuid.UUID]uuid.UUID, error) {
+	rows, err := h.queries.ListVeeamClustersByServer(c.Context(), serverID)
+	if err != nil {
+		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to resolve Veeam clusters")
+	}
+	clusterOf := make(map[uuid.UUID]uuid.UUID, len(rows))
+	for _, r := range rows {
+		if r.ClusterID.Valid {
+			clusterOf[r.ID] = uuid.UUID(r.ClusterID.Bytes)
 		}
 	}
-	return veeamScope{access: access, platformCluster: mapping}, nil
+	return clusterOf, nil
 }
 
 type veeamRepositoryResponse struct {
@@ -321,8 +397,7 @@ func (h *VeeamHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error {
 
 	resp := make([]veeamJobResponse, 0, len(jobs))
 	for _, j := range jobs {
-		platform := uuid.UUID(j.PlatformID.Bytes)
-		if !scope.permitsPlatform(platform, j.PlatformID.Valid) {
+		if !scope.permitsAnyOf(j.VeeamClusterRefs) {
 			continue
 		}
 		row := veeamJobResponse{
@@ -358,10 +433,10 @@ func (h *VeeamHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error {
 		if j.LastSessionID.Valid {
 			row.LastSessionID = uuid.UUID(j.LastSessionID.Bytes).String()
 		}
-		if j.PlatformID.Valid {
-			if clusterID, ok := scope.platformCluster[platform]; ok {
-				row.ClusterID = &clusterID
-			}
+		// A job with a guest Nexara could not place has no single cluster: its
+		// control is global-only, and the UI offers it on cluster_id.
+		if !j.ClustersUnresolved {
+			row.ClusterID = scope.soleCluster(j.VeeamClusterRefs)
 		}
 		resp = append(resp, row)
 	}
@@ -398,8 +473,8 @@ type veeamSessionResponse struct {
 }
 
 // toVeeamSessionResponse is a stored run as the listing sends it, without the
-// cluster its platform maps to, which only the caller's scope knows.
-func toVeeamSessionResponse(s db.VeeamSession) veeamSessionResponse {
+// cluster its job maps to, which only the caller's scope knows.
+func toVeeamSessionResponse(s db.ListVeeamSessionsByServerRow) veeamSessionResponse {
 	row := veeamSessionResponse{
 		ID:              s.ID,
 		VeeamID:         s.VeeamID,
@@ -461,10 +536,10 @@ func (h *VeeamHandler) ListSessions(c fiber.Ctx, p *apischema.Params) error {
 		jobID = pgtype.UUID{Bytes: parsed, Valid: true}
 	}
 	sessions, err := h.queries.ListVeeamSessionsByServer(c.Context(), db.ListVeeamSessionsByServerParams{
-		VeeamServerID: server.ID,
-		PlatformIds:   scope.scopedPlatforms(),
-		JobVeeamID:    jobID,
-		RowLimit:      maxVeeamSessionRows,
+		VeeamServerID:    server.ID,
+		VeeamClusterRefs: scope.scopedRefs(),
+		JobVeeamID:       jobID,
+		RowLimit:         maxVeeamSessionRows,
 	})
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to list Veeam sessions")
@@ -472,15 +547,21 @@ func (h *VeeamHandler) ListSessions(c fiber.Ctx, p *apischema.Params) error {
 
 	resp := make([]veeamSessionResponse, 0, len(sessions))
 	for _, s := range sessions {
-		platform := uuid.UUID(s.PlatformID.Bytes)
-		if !scope.permitsPlatform(platform, s.PlatformID.Valid) {
+		// The same rule the SQL filtered by, on the refs it returned: a
+		// stricter check here would drop rows after the LIMIT and let a busy
+		// cluster's runs crowd out a quiet one's.
+		if !scope.permitsAnyOf(s.VeeamClusterRefs) {
 			continue
 		}
 		row := toVeeamSessionResponse(s)
-		if s.PlatformID.Valid {
-			if clusterID, ok := scope.platformCluster[platform]; ok {
-				row.ClusterID = &clusterID
-			}
+		if !s.JobClustersUnresolved {
+			row.ClusterID = scope.soleCluster(s.VeeamClusterRefs)
+		}
+		// Veeam's message can name the guests that failed. A caller who
+		// cannot see every cluster the run's job reached gets the run, not
+		// the names in it.
+		if !scope.permitsAllOf(s.VeeamClusterRefs, s.JobClustersUnresolved) {
+			row.ResultMessage = ""
 		}
 		resp = append(resp, row)
 	}
@@ -530,8 +611,7 @@ func (h *VeeamHandler) ListBackupObjects(c fiber.Ctx, p *apischema.Params) error
 
 	resp := make([]veeamBackupObjectResponse, 0, len(objects))
 	for _, o := range objects {
-		platform := uuid.UUID(o.PlatformID.Bytes)
-		if !scope.permitsPlatform(platform, o.PlatformID.Valid) {
+		if !scope.permitsVeeamCluster(o.VeeamClusterRef) {
 			continue
 		}
 		row := veeamBackupObjectResponse{
@@ -544,11 +624,7 @@ func (h *VeeamHandler) ListBackupObjects(c fiber.Ctx, p *apischema.Params) error
 			SizeBytes:          o.SizeBytes,
 			LastRunFailed:      o.LastRunFailed,
 			LastSeenAt:         o.LastSeenAt,
-		}
-		if o.PlatformID.Valid {
-			if clusterID, ok := scope.platformCluster[platform]; ok {
-				row.ClusterID = &clusterID
-			}
+			ClusterID:          scope.clusterForRef(o.VeeamClusterRef),
 		}
 		resp = append(resp, row)
 	}
@@ -611,7 +687,7 @@ func (h *VeeamHandler) ListRestorePoints(c fiber.Ctx, p *apischema.Params) error
 	}
 	// 404 rather than 403 for a caller who may not see it: distinguishing the
 	// two would confirm the guest exists on a cluster they have no access to.
-	if !scope.permitsPlatform(uuid.UUID(parent.PlatformID.Bytes), parent.PlatformID.Valid) {
+	if !scope.permitsVeeamCluster(parent.VeeamClusterRef) {
 		return fiber.NewError(fiber.StatusNotFound, "Backup object not found")
 	}
 

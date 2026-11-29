@@ -177,3 +177,12 @@ committed unused rather than left in a scratch directory to rot.
 - `swagger_index.js` lists revisions as `V1.3-REV2` (uppercase) in `name` but
   `/swagger/v1.3-rev2/swagger.json` in `url`. The `x-api-version` header takes
   the bare lowercase form with no `v` prefix.
+
+## Inventory browser (hand-built)
+
+`inventory_roots.json` (`POST /api/v1/inventory`) and `inventory_cluster01.json`
+(`POST /api/v1/inventory/{hostName}`) are hand-built in the shape VBR 13.1.2
+returned on 2026-11-29 with two Proxmox clusters attached, with synthetic ids
+and the placeholder names throughout: nothing in them came from a capture. A
+Proxmox root's `hostName` is its `clusterId`; a VM's `objectId` is
+`<smbios uuid>:<vmid>`; a Node is named by the address or FQDN Veeam registered.
