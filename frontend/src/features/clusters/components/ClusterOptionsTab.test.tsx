@@ -320,3 +320,32 @@ describe("ClusterOptionsTab cluster info", () => {
     expect(await screen.findByText("AA:BB:CC:02")).toBeInTheDocument();
   });
 });
+
+// The datacenter's notes are read under manage:cluster: a viewer's tab must
+// not ask for them, and says who can read them.
+describe("ClusterOptionsTab notes", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("a viewer is told who can read the notes and never requests them", async () => {
+    grantPermissions("view:cluster");
+    const { sent } = stubApi({
+      [OPTIONS]: {},
+      [`/api/v1/clusters/${CLUSTER}/tags`]: {},
+    });
+    renderWithProviders(
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.3" />,
+    );
+    expect(
+      await screen.findByText(
+        "Notes are visible to users who can manage this cluster.",
+      ),
+    ).toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(sent).toContain(`GET ${OPTIONS}`);
+    });
+    expect(sent).not.toContain(`GET /api/v1/clusters/${CLUSTER}/description`);
+  });
+});

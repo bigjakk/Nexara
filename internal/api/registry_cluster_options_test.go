@@ -70,11 +70,12 @@ var clusterOptionsPaths = map[string]bool{
 // with a hand-placed requireClusterPerm call BEFORE Phase 6c, transcribed
 // from internal/api/handlers/cluster_options.go at commit 3099aa8 — 9
 // handlers, 9 calls, every one of them cluster-scoped on the "cluster"
-// resource.
+// resource. One deliberate change since: the notes read (GET description)
+// was view:cluster and is manage:cluster, as a node's notes are.
 var clusterOptionsLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/options":      "view:cluster",
 	"PUT /api/v1/clusters/:cluster_id/options":      "manage:cluster",
-	"GET /api/v1/clusters/:cluster_id/description":  "view:cluster",
+	"GET /api/v1/clusters/:cluster_id/description":  "manage:cluster",
 	"PUT /api/v1/clusters/:cluster_id/description":  "manage:cluster",
 	"GET /api/v1/clusters/:cluster_id/tags":         "view:cluster",
 	"PUT /api/v1/clusters/:cluster_id/tags":         "manage:cluster",
@@ -129,8 +130,8 @@ func TestClusterOptionsRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) 
 				"declaration has to as well", key, e.Permissions.Check.Scope)
 		}
 	}
-	if view != 6 || manage != 3 {
-		t.Errorf("the tally splits %d view:cluster / %d manage:cluster, want 6 / 3", view, manage)
+	if view != 5 || manage != 4 {
+		t.Errorf("the tally splits %d view:cluster / %d manage:cluster, want 5 / 4", view, manage)
 	}
 
 	for key := range declared {
@@ -394,26 +395,29 @@ func TestEveryClusterOptionsEndpointIsDocumented(t *testing.T) {
 	}
 }
 
-// A Viewer (view:cluster) reads the options without http_proxy's credentials;
-// a manager, who edits it, gets the value as Proxmox holds it.
+// A Viewer (view:cluster) reads the options without http_proxy's credentials
+// and without the datacenter's notes; a manager, who edits both, gets them as
+// Proxmox holds them.
 func TestGetClusterOptionsMasksProxyCredentialsForViewers(t *testing.T) {
 	t.Parallel()
 	const proxy = "http://user:secret@192.0.2.40:3128/"
+	const notes = "backup key: hunter2"
 	const otherClusterID = "9f2504e0-4f89-11d3-9a0c-0305e82c3309"
 	const digest = "0123456789abcdef"
 	for _, tt := range []struct {
-		name   string
-		grants map[string]bool
-		want   string
+		name      string
+		grants    map[string]bool
+		want      string
+		wantNotes string
 	}{
-		{"viewer", map[string]bool{"view:cluster": true}, "http://(set)@192.0.2.40:3128/"},
-		{"manage on another cluster", map[string]bool{"view:cluster": true, "manage:cluster@" + otherClusterID: true}, "http://(set)@192.0.2.40:3128/"},
-		{"manager", map[string]bool{"view:cluster": true, "manage:cluster": true}, proxy},
+		{"viewer", map[string]bool{"view:cluster": true}, "http://(set)@192.0.2.40:3128/", ""},
+		{"manage on another cluster", map[string]bool{"view:cluster": true, "manage:cluster@" + otherClusterID: true}, "http://(set)@192.0.2.40:3128/", ""},
+		{"manager", map[string]bool{"view:cluster": true, "manage:cluster": true}, proxy, notes},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			pve := &haCreatePVE{replies: map[string]string{
-				"GET /api2/json/cluster/options": `{"http_proxy":"` + proxy + `","digest":"` + digest + `"}`,
+				"GET /api2/json/cluster/options": `{"http_proxy":"` + proxy + `","description":"` + notes + `","digest":"` + digest + `"}`,
 			}}
 			e := declaredEndpoint(t, fiber.MethodGet, clusterScope+"/options")
 			e.Handler = handlers.NewClusterOptionsHandler(db.New(&haCreateDBTX{}), haCreateEncKey, nil).GetOptions
@@ -424,8 +428,9 @@ func TestGetClusterOptionsMasksProxyCredentialsForViewers(t *testing.T) {
 			}
 			defer resp.Body.Close()
 			var got struct {
-				HTTPProxy string `json:"http_proxy"`
-				Digest    string `json:"digest"`
+				HTTPProxy   string `json:"http_proxy"`
+				Description string `json:"description"`
+				Digest      string `json:"digest"`
 			}
 			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 				t.Fatalf("decode: %v", err)
@@ -435,6 +440,9 @@ func TestGetClusterOptionsMasksProxyCredentialsForViewers(t *testing.T) {
 			}
 			if got.HTTPProxy != tt.want {
 				t.Fatalf("http_proxy = %q, want %q", got.HTTPProxy, tt.want)
+			}
+			if got.Description != tt.wantNotes {
+				t.Fatalf("description = %q, want %q", got.Description, tt.wantNotes)
 			}
 		})
 	}

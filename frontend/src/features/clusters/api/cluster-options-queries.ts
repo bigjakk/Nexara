@@ -109,14 +109,19 @@ export function useUpdateClusterOptions(clusterId: string) {
   });
 }
 
-export function useClusterDescription(clusterId: string) {
+/**
+ * Reads the datacenter's notes. The route answers 403 to anyone who cannot
+ * manage the cluster (notes often hold credentials), so `enabled` is that
+ * permission: a viewer's Notes view must not ask at all.
+ */
+export function useClusterDescription(clusterId: string, enabled = true) {
   return useQuery({
     queryKey: ["clusters", clusterId, "description"],
     queryFn: () =>
       apiClient.get<{ description: string }>(
         apiPath`/api/v1/clusters/${clusterId}/description`,
       ),
-    enabled: clusterId.length > 0,
+    enabled: enabled && clusterId.length > 0,
   });
 }
 

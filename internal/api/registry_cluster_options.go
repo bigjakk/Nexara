@@ -38,8 +38,9 @@ func clusterOptionString(maxLen int, typetext, description string) apischema.Pro
 // corosync routes served by ClusterOptionsHandler.
 //
 // All 9 declare a plain Check: every handler resolved the cluster from the
-// path and then made exactly one static requireClusterPerm call, six on
-// view:cluster and three on manage:cluster. None is Deferred — nothing here
+// path and then made exactly one static requireClusterPerm call, then six on
+// view:cluster and three on manage:cluster; the notes read has since moved to
+// manage:cluster, so five and four. None is Deferred — nothing here
 // picks its action or resource at request time — and none is Advisory:
 // every read gates on the cluster in its path rather than filtering a
 // listing through accessibleClusters.
@@ -52,7 +53,7 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        clusterScope + "/options",
-		Description: "Read the cluster's datacenter options as Proxmox stores them; without manage:cluster, http_proxy has its credentials masked.",
+		Description: "Read the cluster's datacenter options as Proxmox stores them; without manage:cluster, http_proxy has its credentials masked and the notes (description) are left out.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters:  clusterParams(nil),
@@ -75,12 +76,16 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 	// Both are narrow views onto /cluster/options — the same Proxmox call,
 	// reading or writing one field group — kept as their own routes because
 	// that is what the UI addresses.
+	//
+	// The description is the datacenter's notes: free text that often holds
+	// credentials, so it is read under manage:cluster, as a node's notes are
+	// under manage:node. view:cluster is every Viewer.
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        clusterScope + "/description",
-		Description: "Read the cluster's free-text description.",
+		Description: "Read the cluster's free-text description (the datacenter's notes). Needs manage:cluster: notes often hold credentials.",
 		Group:       "Clusters",
-		Permissions: clusterCheck("view", "cluster"),
+		Permissions: clusterCheck("manage", "cluster"),
 		Parameters:  clusterParams(nil),
 		Handler:     h.GetDescription,
 	})

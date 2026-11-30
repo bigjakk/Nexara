@@ -88,6 +88,8 @@ func (h *ClusterOptionsHandler) GetOptions(c fiber.Ctx, p *apischema.Params) err
 	opts.Digest = ""
 	if !canManage {
 		opts.HTTPProxy = maskProxyCredentials(opts.HTTPProxy)
+		// The datacenter's notes are read under manage:cluster (GetDescription).
+		opts.Description = ""
 	}
 	return c.JSON(opts)
 }
@@ -173,7 +175,10 @@ func (h *ClusterOptionsHandler) UpdateOptions(c fiber.Ctx, p *apischema.Params) 
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
-// GetDescription handles GET /clusters/:cluster_id/description.
+// GetDescription handles GET /clusters/:cluster_id/description, the
+// datacenter's notes. Its route is gated on manage:cluster, not view:cluster:
+// notes are free text that often holds credentials, and every Viewer holds
+// view:cluster. GetOptions leaves them out for the same callers.
 func (h *ClusterOptionsHandler) GetDescription(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {

@@ -209,7 +209,7 @@ test_endpoint "rolling-updates"     GET "/api/v1/clusters/${CID}/rolling-updates
 
 # Cluster Options / Config
 test_endpoint "options"              GET "/api/v1/clusters/${CID}/options"              "$VIEWER_KEY" "200"
-test_endpoint "description"          GET "/api/v1/clusters/${CID}/description"          "$VIEWER_KEY" "200"
+test_endpoint "description"          GET "/api/v1/clusters/${CID}/description"          "$VIEWER_KEY" "403"
 test_endpoint "tags"                 GET "/api/v1/clusters/${CID}/tags"                 "$VIEWER_KEY" "200"
 test_endpoint "config"               GET "/api/v1/clusters/${CID}/config"               "$VIEWER_KEY" "200"
 test_endpoint "config-join"          GET "/api/v1/clusters/${CID}/config/join"          "$VIEWER_KEY" "200"

@@ -47,6 +47,7 @@ import {
   useCorosyncNodes,
 } from "../api/cluster-options-queries";
 import type { ClusterOptions } from "../api/cluster-options-queries";
+import { notesReadRefusal } from "../api/node-options-queries";
 import {
   parsePropString,
   propStringsEqual,
@@ -352,7 +353,7 @@ export function ClusterOptionsTab({
 }: ClusterOptionsTabProps) {
   const { canManage } = useAuth();
   const optionsQuery = useClusterOptions(clusterId);
-  const descQuery = useClusterDescription(clusterId);
+  const descQuery = useClusterDescription(clusterId, canManage("cluster"));
   const tagsQuery = useClusterTags(clusterId);
   const joinQuery = useClusterJoinInfo(clusterId);
   const nodesQuery = useCorosyncNodes(clusterId);
@@ -470,6 +471,18 @@ function NotesSection({
     });
   };
 
+  // Reading the notes takes manage:cluster, as a node's do. Nexara's own 403
+  // (canManage is flat, so it can name another cluster) is this same state.
+  if (!canEdit || notesReadRefusal(descQuery.error) === "nexara") {
+    return (
+      <Panel title="Notes" aside="Kept as the datacenter's notes in Proxmox">
+        <p className="text-sm text-muted-foreground">
+          Notes are visible to users who can manage this cluster.
+        </p>
+      </Panel>
+    );
+  }
+
   return (
     <Panel title="Notes" aside="Kept as the datacenter's notes in Proxmox">
       <div className="space-y-3">
@@ -483,10 +496,10 @@ function NotesSection({
           }}
           placeholder="Enter cluster notes or description (supports markdown)..."
           rows={10}
-          disabled={!canEdit || descQuery.isError}
+          disabled={descQuery.isError}
         />
       </div>
-      {canEdit && !descQuery.isError && (
+      {!descQuery.isError && (
         <SettingsFooter>
           <Button
             onClick={handleSave}
