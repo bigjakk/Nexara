@@ -110,7 +110,7 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 - **VM folders** — vCenter-style folder tree with a per-folder detail page (summary, guests, History, alerts)
 - **Favorites** — star clusters, nodes and guests to pin them above the inventory tree
 - **USB and PCI passthrough** — through Proxmox resource mappings, which Nexara builds from the node's own report of the device, so it works with an API token; the cluster's Resource mappings, under Configure, show Proxmox's check of each mapping on each node
-- Live migration with pre-flight checks — within a cluster or across clusters, with per-disk storage placement and network mapping
+- Live migration with pre-flight checks — within a cluster or across clusters, running VMs together with their local disks, with per-disk storage placement and network mapping, and each node Proxmox refuses shown with its reason
 - **Node evacuation** — bulk migrate a node's running guests off it
 - **Health rollup** — Ceph, disk S.M.A.R.T., quorum, storage, and task failures aggregated into one health indicator in the top bar, each issue dismissible
 - **UPS monitoring** — the UPSes your Network UPS Tools (NUT) servers report: status, charge, runtime, load, power events and alerts; which nodes each UPS powers, with a warning for any node that has no `upsmon` to shut it down before the battery runs out; instant commands and settings through an account you give it, with the UPS's name typed for anything that cuts its power
@@ -142,12 +142,13 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 ### Storage & Backup
 - **Storage management** — add, edit and remove datastores across 13 storage types (Directory, BTRFS, NFS, CIFS/SMB, GlusterFS, LVM, LVM-Thin, ZFS, iSCSI, iSCSI Direct, RBD, CephFS, PBS), with iSCSI target discovery instead of hand-typed IQNs
 - **Content management** — ISO/template upload, download-from-URL, OCI pulls, and the Proxmox appliance browser
-- PBS integration with datastore monitoring, and retention read from **prune jobs** rather than `datastore.cfg` alone
+- **Proxmox VE backups** — the vzdump archives Proxmox VE keeps on NFS, SMB, directory and CephFS storage, listed per guest and per storage, restored, deleted, protected, opened to read the configuration they hold, and pruned after a preview
+- PBS integration with datastore monitoring, **namespaces** (every namespace's snapshots listed and acted on where they are) and PBS's **sync, verify and prune jobs**, with retention read from prune jobs rather than `datastore.cfg` alone
 - Scheduled backups — target all guests, all-except-a-list, a resource pool, or a picked set of guests, on a schedule built from hourly/daily/weekly/monthly presets or a raw calendar string
 - Restore to any cluster and node whose Proxmox has a storage set up for that PBS server
 - **Snapshot inventory** — every guest snapshot across all clusters on one page, with age filters, snapshot-age alerts, and a scheduled snapshot report
 - **Veeam Backup & Replication** (VBR 13.1+) — inventory collection, job and session control, per-guest protection, and orphaned-restore-point detection. Backup objects are correlated to Proxmox guests on the **SMBIOS UUID**, not the name, so a rebuilt VM is never reported as protected by a backup of the machine it replaced
-- **Unified backup coverage** — one report across PBS *and* Veeam, with eligibility so Veeam's own worker appliances aren't counted as unprotected guests
+- **Unified backup coverage** — one report across Proxmox VE, PBS *and* Veeam, with eligibility so Veeam's own worker appliances aren't counted as unprotected guests
 - Ceph management — health, OSD, pool and CephFS monitoring; pool create/delete; OSD mark in/out and daemon start/stop/restart with a redundancy pre-flight
 
 </td>
@@ -200,7 +201,7 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 <td>
 
 ### Networking
-- Firewall management at cluster and node level with reusable templates, and a guest's own rules through the API
+- Firewall management — rules at cluster, node and guest level in a rule editor at parity with Proxmox's, a guest's firewall options, the cluster's security groups, IP sets and aliases, reusable templates, and each node's firewall log
 - SDN — zones, VNets, subnets, controllers, IPAM, DNS plugins
 - Network interfaces — bridges, bonds, VLANs, OVS; create/edit dialogs at parity with Proxmox's own per-type options; inline edit, apply/revert
 - ACME certificate management per node
