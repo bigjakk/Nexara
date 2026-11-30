@@ -67,6 +67,7 @@
     "migrate_running": "Migration",
     "disk_move_running": "Disk move",
     "console_token_mint": "Console opened",
+    "veeam_object_mapped": "Veeam backups mapped to this guest",
     "config_update": "Config change",
     "set_pool": "Pool change",
     "snapshot_create": "Take snapshot",

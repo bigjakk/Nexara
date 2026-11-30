@@ -570,6 +570,21 @@ func (h *VeeamHandler) audit(c fiber.Ctx, server db.VeeamServer, action string, 
 		veeamAuditDetails(server, extra))
 }
 
+// auditOnCluster records a Veeam mutation of one cluster's data, such as a
+// guest pin, under that cluster: an auditor scoped to it then sees it, where
+// audit's server-wide rows reach only an install-wide reader. Like auditJob's,
+// its details name the server but leave out its build and licence, which are
+// served only install-wide.
+func (h *VeeamHandler) auditOnCluster(c fiber.Ctx, server db.VeeamServer, clusterID uuid.UUID, action string, extra map[string]any) {
+	details := map[string]any{"name": auditSafe(server.Name)}
+	for k, v := range extra {
+		details[k] = v
+	}
+	AuditLog(c, h.queries, h.eventPub,
+		ClusterUUID(clusterID), "veeam_server", server.ID.String(), action,
+		marshalAuditDetails(details))
+}
+
 // veeamAuditDetails builds the details blob for a Veeam audit row. Split out
 // from audit so TestVeeamAuditDetailsCarryNoSecrets can assert its contents
 // without a database.

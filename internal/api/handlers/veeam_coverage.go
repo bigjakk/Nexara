@@ -251,7 +251,8 @@ func (h *VeeamHandler) MapBackupObjectGuest(c fiber.Ctx, p *apischema.Params) er
 	if targetCluster != nil {
 		action = "veeam_object_mapped"
 	}
-	h.audit(c, server, action, map[string]any{
+	// Under the object's own cluster, the one its manage:veeam was checked on.
+	h.auditOnCluster(c, server, objectCluster, action, map[string]any{
 		"object":     auditSafe(updated.Name),
 		"object_id":  objectID.String(),
 		"cluster_id": clusterIDForAudit(targetCluster),

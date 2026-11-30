@@ -77,6 +77,10 @@ type backupInput struct {
 	capacity     []capacityItem
 	orphans      []orphanedObject
 	runsRead     bool // false when neither source could be read
+
+	// veeamReposWithheld: a mapped Veeam server's repositories were left out,
+	// the requester not holding view:veeam install-wide; the notes say so.
+	veeamReposWithheld bool
 }
 
 func (g *Generator) generateBackupCompliance(ctx context.Context, gc genCtx, data *ReportData) error {
@@ -221,11 +225,15 @@ func (g *Generator) fetchBackupInput(ctx context.Context, gc genCtx) (backupInpu
 
 	// Veeam: the servers with a Veeam cluster mapped to this cluster, their
 	// repositories, and the guests they hold backups for that no longer exist.
+	// A repository holds every cluster's backups, so it is listed only to a
+	// reader who may see Veeam everywhere (veeamEverywhere).
 	if in.includeVeeam {
 		mapped, pErr := g.queries.ListVeeamClustersForCluster(ctx, gc.cluster.ID)
 		if pErr != nil {
 			return in, fmt.Errorf("list Veeam clusters: %w", pErr)
 		}
+		showRepos := len(mapped) > 0 && g.veeamEverywhere(ctx, gc)
+		in.veeamReposWithheld = len(mapped) > 0 && !showRepos
 		seen := map[uuid.UUID]bool{}
 		for _, p := range mapped {
 			if seen[p.VeeamServerID] {
@@ -238,9 +246,13 @@ func (g *Generator) fetchBackupInput(ctx context.Context, gc genCtx) (backupInpu
 			}
 			in.veeamServers = append(in.veeamServers, label+")")
 
-			repos, rErr := g.queries.ListVeeamRepositoriesByServer(ctx, p.VeeamServerID)
-			if rErr != nil {
-				g.logger.Warn("report: Veeam repositories unreadable", "veeam_server_id", p.VeeamServerID, "error", rErr)
+			var repos []db.VeeamRepository
+			if showRepos {
+				var rErr error
+				repos, rErr = g.queries.ListVeeamRepositoriesByServer(ctx, p.VeeamServerID)
+				if rErr != nil {
+					g.logger.Warn("report: Veeam repositories unreadable", "veeam_server_id", p.VeeamServerID, "error", rErr)
+				}
 			}
 			for _, r := range repos {
 				if r.CapacityBytes <= 0 {
@@ -772,6 +784,9 @@ func buildBackupCompliance(in backupInput, data *ReportData) {
 		method = append(method,
 			"Veeam objects are matched on the guest's SMBIOS UUID; a name-only match is shown with a dashed flag and never counted as deterministic.",
 			"Veeam worker appliances and the backup server are not backup targets and are listed but excluded from every percentage.")
+		if in.veeamReposWithheld {
+			method = append(method, "Veeam repositories are listed only when the report's requester holds view:veeam install-wide, since a repository holds every cluster's backups; this run left them out, so Repository capacity shows Proxmox VE and PBS storage only.")
+		}
 	} else {
 		method = append(method, "Veeam data is included when the report's requester holds view:veeam on the cluster; this run consulted Proxmox Backup Server only.")
 	}

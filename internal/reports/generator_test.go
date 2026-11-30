@@ -37,6 +37,7 @@ type fakeQuerier struct {
 	rightsize []db.GetVMRightsizingStatsRow
 	memInv    []db.ListNodeMemoryInventoryByClusterRow
 	listings  []db.PveBackupListing
+	repos     []db.VeeamRepository
 }
 
 var (
@@ -127,6 +128,9 @@ func (f *fakeQuerier) ListVeeamClustersForCluster(context.Context, uuid.UUID) ([
 	return []db.ListVeeamClustersForClusterRow{{VeeamServerID: testVeeam, VeeamClusterRef: uuid.New(), ServerName: "vbr01", ServerVersion: "13.1.0.411"}}, nil
 }
 func (f *fakeQuerier) ListVeeamRepositoriesByServer(context.Context, uuid.UUID) ([]db.VeeamRepository, error) {
+	return f.repos, nil
+}
+func (f *fakeQuerier) GetVeeamRepositoryMetrics(context.Context, db.GetVeeamRepositoryMetricsParams) ([]db.GetVeeamRepositoryMetricsRow, error) {
 	return nil, nil
 }
 func (f *fakeQuerier) ListVeeamOrphanedObjects(context.Context, uuid.UUID) ([]db.ListVeeamOrphanedObjectsRow, error) {
@@ -139,15 +143,20 @@ func (f *fakeQuerier) ListVeeamSessionsForClusterInWindow(context.Context, db.Li
 	return nil, nil
 }
 
-// fakePerms answers the one question the generator asks.
+// fakePerms answers the generator's questions: allow on the cluster, global
+// install-wide (a real install-wide grant passes both).
 type fakePerms struct {
-	allow bool
-	err   error
-	asked []string
+	allow  bool
+	global bool
+	err    error
+	asked  []string
 }
 
 func (p *fakePerms) HasPermission(_ context.Context, user uuid.UUID, action, resource, scopeType string, scopeID uuid.UUID) (bool, error) {
 	p.asked = append(p.asked, strings.Join([]string{user.String(), action, resource, scopeType, scopeID.String()}, " "))
+	if scopeType == "global" {
+		return p.global, p.err
+	}
 	return p.allow, p.err
 }
 
@@ -241,9 +250,45 @@ func TestGenerate_VeeamRequiresTheRequestersGrant(t *testing.T) {
 				}
 			}
 			if p, ok := tc.perms.(*fakePerms); ok && tc.user != uuid.Nil {
-				if len(p.asked) != 1 || !strings.Contains(p.asked[0], "view veeam cluster "+testCluster.String()) {
-					t.Errorf("permission asked = %v, want one view:veeam check on the cluster", p.asked)
+				if len(p.asked) == 0 || !strings.Contains(p.asked[0], "view veeam cluster "+testCluster.String()) {
+					t.Errorf("permission asked = %v, want the view:veeam check on the cluster first", p.asked)
 				}
+			}
+		})
+	}
+}
+
+// A Veeam repository holds every cluster's backups, so its name and fill go
+// only to an install-wide view:veeam reader, as GET …/repositories does; a
+// grant on the cluster alone still gets the cluster's own Veeam coverage.
+func TestGenerate_VeeamRepositoriesNeedAnInstallWideGrant(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		perms  *fakePerms
+		listed bool
+	}{
+		{"granted on the cluster", &fakePerms{allow: true}, false},
+		{"granted install-wide", &fakePerms{allow: true, global: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			q := &fakeQuerier{cluster: db.Cluster{ID: testCluster, Name: "cluster01"},
+				repos: []db.VeeamRepository{{Name: "repo01", RepoType: "LinuxLocal", CapacityBytes: 10 << 40, UsedBytes: 4 << 40}}}
+			data, err := newTestGenerator(q, tc.perms).Generate(context.Background(), backupRequest())
+			if err != nil {
+				t.Fatalf("Generate: %v", err)
+			}
+			body, _ := json.Marshal(data)
+			if listed := strings.Contains(string(body), "repo01"); listed != tc.listed {
+				t.Errorf("repo01 in the report = %v, want %v", listed, tc.listed)
+			}
+			// Left out, the report says so: "none" and "withheld" must differ.
+			if said := strings.Contains(string(body), "this run left them out"); said == tc.listed {
+				t.Errorf("the notes say the repositories were left out = %v, want %v", said, !tc.listed)
+			}
+			if !strings.Contains(data.Subtitle, "Veeam") {
+				t.Errorf("subtitle = %q, want Veeam still consulted", data.Subtitle)
 			}
 		})
 	}

@@ -213,3 +213,43 @@ func TestVeeamSharedJobNeedsEveryClusterItReached(t *testing.T) {
 		})
 	}
 }
+
+// A pin of a backup object to a guest is filed under the object's own cluster,
+// the one its manage:veeam was checked on, so an auditor scoped to that
+// cluster sees it. Filed under none, only an install-wide reader could.
+func TestVeeamGuestPinIsAuditedOnItsCluster(t *testing.T) {
+	t.Parallel()
+	server, clusterA, refA, object := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	dbtx := &backupRunDBTX{
+		lookups: map[string]any{
+			"GetVeeamServer":            db.VeeamServer{ID: server, ProductVersion: "13.0.1.1071", LicenseEdition: "Enterprise"},
+			"GetVeeamBackupObject":      db.VeeamBackupObject{ID: object, VeeamServerID: server, Name: "linux01", VeeamClusterRef: pgtype.UUID{Bytes: refA, Valid: true}},
+			"GetVMByClusterAndVmid":     db.Vm{ClusterID: clusterA, Vmid: 101, Name: "linux01"},
+			"SetVeeamBackupObjectGuest": db.VeeamBackupObject{ID: object, VeeamServerID: server, Name: "linux01", MatchMethod: "manual"},
+		},
+		lists: map[string][]any{"ListVeeamClustersByServer": {
+			db.VeeamCluster{ID: refA, VeeamServerID: server, ClusterID: pgtype.UUID{Bytes: clusterA, Valid: true}},
+		}},
+	}
+	e := declaredEndpoint(t, fiber.MethodPut, veeamScope+"/:id/backup-objects/:object_id/guest")
+	e.Handler = handlers.NewVeeamHandler(db.New(dbtx), "", nil).MapBackupObjectGuest
+	caller := stubAuthWith(&stubRBACEngine{
+		grants: map[string]bool{"manage:veeam@" + clusterA.String(): true},
+		listed: []auth.ScopedPermission{{Action: "view", Resource: "veeam", ScopeType: "cluster", ScopeID: clusterA.String()}},
+	})
+	req := authedRequest(fiber.MethodPut, "/api/v1/veeam-servers/"+server.String()+"/backup-objects/"+object.String()+"/guest")
+	req.Body = io.NopCloser(strings.NewReader(`{"cluster_id":"` + clusterA.String() + `","vmid":101}`))
+	req.Header.Set("Content-Type", "application/json")
+	status, env := send(t, newRegistryApp(t, caller, e), req)
+	if status != http.StatusOK {
+		t.Fatalf("the pin answered %d (%q), want 200", status, env.Message)
+	}
+	audits := dbtx.decodedAudits(t)
+	if len(audits) != 1 || audits[0].action != "veeam_object_mapped" || audits[0].cluster != (pgtype.UUID{Bytes: clusterA, Valid: true}) {
+		t.Fatalf("audit rows = %+v, want one veeam_object_mapped filed under the object's cluster %s", audits, clusterA)
+	}
+	// The server's build and licence are install-wide reads; this row reaches the cluster's auditors.
+	if strings.Contains(audits[0].raw, "13.0.1.1071") || strings.Contains(audits[0].raw, "Enterprise") {
+		t.Errorf("the pin's audit details carry the server's build or licence: %s", audits[0].raw)
+	}
+}

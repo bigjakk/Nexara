@@ -169,6 +169,23 @@ func (g *Generator) includeVeeam(ctx context.Context, gc genCtx) bool {
 	return ok
 }
 
+// veeamEverywhere decides whether the requesting user may see what a Veeam
+// server holds for every cluster: install-wide view:veeam, the permission
+// GET /veeam-servers/:id/repositories asks. A repository holds every
+// cluster's backups, so a reader granted Veeam on clusters sees none.
+func (g *Generator) veeamEverywhere(ctx context.Context, gc genCtx) bool {
+	if g.perms == nil || gc.user == uuid.Nil {
+		return false
+	}
+	ok, err := g.perms.HasPermission(ctx, gc.user, "view", "veeam", "global", uuid.Nil)
+	if err != nil {
+		g.logger.Warn("report: veeam permission check failed, omitting Veeam repositories",
+			"user_id", gc.user, "error", err)
+		return false
+	}
+	return ok
+}
+
 // periodLabel is the human period: "7 days to 2026-09-14", or "36 h to
 // 2026-09-14 06:00" when the range is not whole days.
 func periodLabel(hours int, end time.Time) string {

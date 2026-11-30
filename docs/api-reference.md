@@ -2093,7 +2093,7 @@ IP** for job control, session logs and session tasks.
 | POST | `/veeam-servers/:id/sessions/:session_id/stop` | Stop one running Veeam session. Recorded as Nexara-initiated, as for the job stop |
 | GET | `/veeam-servers/:id/backup-objects` | List backed-up guests. One row per (guest x backup), so a guest covered by several jobs appears more than once |
 | GET | `/veeam-servers/:id/backup-objects/:object_id/restore-points` | List a backup object's restore points, with malware status and file-level-restore availability |
-| PUT | `/veeam-servers/:id/backup-objects/:object_id/guest` | Pin a backup object to a guest by VMID, overriding automatic correlation |
+| PUT | `/veeam-servers/:id/backup-objects/:object_id/guest` | Pin a backup object to a guest by VMID, overriding automatic correlation. Audited under the object's cluster |
 | GET | `/veeam-servers/:id/orphaned-objects` | List backup objects whose Veeam cluster is mapped but which match no guest on it — restore points held for machines that no longer exist in the form that was backed up |
 | GET | `/veeam-servers/:id/infrastructure` | List Veeam's own guests on the cluster — worker appliances and the VBR server. Coverage excludes these |
 | GET | `/clusters/:id/vms/:vm_id/veeam` | Per-guest Veeam protection: correlated backup object, restore points, malware verdict, and the job protecting it |
