@@ -314,7 +314,7 @@ Example configs for nginx, Traefik and Caddy, and why each point matters: [Insta
 | | |
 |--|--|
 | [Installation Guide](docs/installation.md) | Setup, configuration, reverse proxy, updating, backup and restore, troubleshooting |
-| [Admin Guide](docs/admin-guide.md) | Clusters, guests, consoles, migration, storage, backup, networking, UPS monitoring, RBAC and auth, alerts, DRS, HA, rolling updates, History, reports |
+| [Admin Guide](docs/admin-guide.md) | Clusters, guests, consoles, migration, storage, backup, networking, UPS monitoring, RBAC and auth, alerts, DRS, HA, rolling updates, History, reports. A running install carries this guide and the installation guide under **Docs** in the navigation rail, as that version shipped them |
 | [API Reference](docs/api-reference.md) | Auth, errors, rate limits, WebSocket protocol and every endpoint group. A running install also has a live catalog: **API keys** in the user menu, then **API reference** |
 | [Contributing](docs/contributing.md) | Dev environment, project layout, adding an endpoint, testing, PR process |
 

@@ -17,6 +17,7 @@ export function EventsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="events"
         title="Events"
         summary={
           canTasks

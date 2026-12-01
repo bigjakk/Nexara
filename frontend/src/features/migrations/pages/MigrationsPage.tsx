@@ -73,6 +73,7 @@ export function MigrationsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="migrations"
         title="Migrations"
         summary={summary}
         actions={canManage ? <MigrateWizard /> : undefined}

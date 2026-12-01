@@ -7,6 +7,8 @@ COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm ci
 
 COPY frontend/ .
+# The Documentation page bundles these from ../docs (vite.config.ts).
+COPY docs/admin-guide.md docs/installation.md /docs/
 RUN npm run build
 
 # Stage 2: Build Go binary

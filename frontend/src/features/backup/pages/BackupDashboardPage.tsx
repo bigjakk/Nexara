@@ -192,6 +192,7 @@ export function BackupDashboardPage() {
           provider is a system of its own, and the page has one primary
           action at a time. */}
       <PageHeader
+        help="backup"
         title="Backup"
         summary={
           providerTab === "pve" ? (

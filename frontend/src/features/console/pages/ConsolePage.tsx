@@ -73,7 +73,11 @@ export function ConsolePage() {
   if (tabs.length === 0) {
     return (
       <div className="flex min-h-full flex-col gap-5">
-        <PageHeader title={t("consolePage.console")} summary={where} />
+        <PageHeader
+          help="console"
+          title={t("consolePage.console")}
+          summary={where}
+        />
         <EmptyState
           icon={TerminalSquare}
           title={t("consolePage.noConsoleIsOpen")}
@@ -95,6 +99,7 @@ export function ConsolePage() {
   return (
     <div className="flex min-h-full flex-col gap-5">
       <PageHeader
+        help="console"
         title={t("consolePage.console")}
         summary={t("consolePage.summary", {
           sessions: sessionSummary(tabs),

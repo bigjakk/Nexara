@@ -117,6 +117,7 @@ export function SnapshotsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="snapshots"
         title={t("title")}
         summary={
           <>

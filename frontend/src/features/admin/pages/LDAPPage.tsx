@@ -469,6 +469,7 @@ export function LDAPPage() {
       <AdminNav />
       <div className="space-y-5">
         <PageHeader
+          help="authProviders"
           title={t("ldapActiveDirectory")}
           summary={
             total === 0

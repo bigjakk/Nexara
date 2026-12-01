@@ -156,6 +156,7 @@ export function ProfilePage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="account"
         title={t("profile")}
         summary={`${sourceLabel} account for ${profile.email}, created ${memberSince}.`}
       />

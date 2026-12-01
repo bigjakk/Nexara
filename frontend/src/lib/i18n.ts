@@ -4,6 +4,7 @@ import { initReactI18next } from "react-i18next";
 // Import English translations
 import commonEN from "@/locales/en/common.json";
 import navigationEN from "@/locales/en/navigation.json";
+import docsEN from "@/locales/en/docs.json";
 import authEN from "@/locales/en/auth.json";
 import dashboardEN from "@/locales/en/dashboard.json";
 import settingsEN from "@/locales/en/settings.json";
@@ -50,6 +51,7 @@ export const resources = {
   en: {
     common: commonEN,
     navigation: navigationEN,
+    docs: docsEN,
     auth: authEN,
     dashboard: dashboardEN,
     settings: settingsEN,

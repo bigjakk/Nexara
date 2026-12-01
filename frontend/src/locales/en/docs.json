@@ -1,0 +1,14 @@
+{
+  "title": "Documentation",
+  "summary": "The administration guide for Nexara {{version}}, shipped with this build.",
+  "summaryNoVersion": "The administration guide, shipped with this build.",
+  "searchLabel": "Search the documentation",
+  "searchPlaceholder": "Search the documentation…",
+  "chapters": "Chapters",
+  "chapter": "Chapter",
+  "results_one": "{{count}} match",
+  "results_other": "{{count}} matches",
+  "noResults": "Nothing in the documentation matches “{{query}}”.",
+  "helpLink": "Open the documentation for this page",
+  "linkToSection": "Link to this section"
+}

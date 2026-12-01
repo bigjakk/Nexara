@@ -181,6 +181,7 @@ export function SecurityDashboardPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="security"
         title={t("security")}
         summary={postureSummary(postureLoading ? undefined : posture, t)}
         actions={

@@ -477,6 +477,7 @@ export function OIDCPage() {
       <AdminNav />
       <div className="space-y-5">
         <PageHeader
+          help="authProviders"
           title={t("oidcSSO")}
           summary={
             total === 0

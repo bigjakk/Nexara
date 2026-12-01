@@ -71,7 +71,7 @@ export function InventoryPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={t("inventory")} summary={summary} />
+      <PageHeader help="inventory" title={t("inventory")} summary={summary} />
 
       {isLoading && (
         <div className="flex items-center justify-center py-12">

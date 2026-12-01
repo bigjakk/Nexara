@@ -34,6 +34,7 @@ export function ReportsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="reports"
         title="Reports"
         summary={reportsSummary(schedules, runs)}
         actions={

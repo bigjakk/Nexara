@@ -80,6 +80,7 @@ export function UsersPage() {
       <AdminNav />
       <div className="space-y-5">
         <PageHeader
+          help="users"
           title={t("usersPage.title")}
           summary={t("usersPage.summary", {
             count: total,

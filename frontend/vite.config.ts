@@ -1,9 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath, URL } from "node:url";
+import { nexaraDocs } from "./vite-plugin-docs.ts";
+
+// The repository's docs/, which the Documentation page bundles (features/docs).
+// The image's frontend stage copies the two guides to /docs, beside /build.
+const docsDir = fileURLToPath(new URL("../docs", import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), nexaraDocs(docsDir)],
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

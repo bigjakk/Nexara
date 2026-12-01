@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { HelpLink } from "@/components/HelpLink";
+import type { HelpTopic } from "@/lib/help-topics";
 import { cn } from "@/lib/utils";
 
 /** The type scale of a page's own name. Shared with DetailHeader. */
@@ -14,6 +16,8 @@ interface PageHeaderProps {
   summary?: ReactNode;
   /** Controls on the right. At most one of them is a primary button. */
   actions?: ReactNode;
+  /** The Documentation section about this page, opened by a "?" beside the title. */
+  help?: HelpTopic;
   className?: string;
 }
 
@@ -22,6 +26,7 @@ export function PageHeader({
   title,
   summary,
   actions,
+  help,
   className,
 }: PageHeaderProps) {
   return (
@@ -32,7 +37,10 @@ export function PageHeader({
       )}
     >
       <div className="min-w-0">
-        <h1 className={PAGE_TITLE_CLASS}>{title}</h1>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h1 className={PAGE_TITLE_CLASS}>{title}</h1>
+          {help !== undefined && <HelpLink topic={help} />}
+        </div>
         {summary !== undefined && summary !== null && summary !== "" && (
           <p className="mt-1 text-sm text-muted-foreground">{summary}</p>
         )}

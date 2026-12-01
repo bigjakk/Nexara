@@ -149,6 +149,11 @@ const APIDocsPage = lazy(() =>
     default: m.APIDocsPage,
   })),
 );
+const DocsPage = lazy(() =>
+  import("@/features/docs/pages/DocsPage").then((m) => ({
+    default: m.DocsPage,
+  })),
+);
 const SecurityDashboardPage = lazy(() =>
   import("@/features/security/pages/SecurityDashboardPage").then((m) => ({
     default: m.SecurityDashboardPage,
@@ -483,6 +488,23 @@ const router = createBrowserRouter([
             element: (
               <LazyPage>
                 <APIDocsPage />
+              </LazyPage>
+            ),
+          },
+          // The docs this build shipped with: for everyone signed in, as on GitHub.
+          {
+            path: "docs",
+            element: (
+              <LazyPage>
+                <DocsPage />
+              </LazyPage>
+            ),
+          },
+          {
+            path: "docs/:chapter",
+            element: (
+              <LazyPage>
+                <DocsPage />
               </LazyPage>
             ),
           },

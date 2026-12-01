@@ -127,8 +127,7 @@ All configuration is via environment variables.
 
 Nexara serves the UI, the API and its WebSockets on one port, so a proxy needs a single route. Starting points:
 
-<details>
-<summary><strong>Nginx</strong></summary>
+#### Nginx
 
 ```nginx
 server {
@@ -152,10 +151,8 @@ server {
     }
 }
 ```
-</details>
 
-<details>
-<summary><strong>Traefik</strong></summary>
+#### Traefik
 
 ```yaml
 # docker-compose.override.yml
@@ -167,17 +164,14 @@ services:
       - "traefik.http.routers.nexara.tls.certresolver=letsencrypt"
       - "traefik.http.services.nexara.loadbalancer.server.port=8080"
 ```
-</details>
 
-<details>
-<summary><strong>Caddy</strong></summary>
+#### Caddy
 
 ```
 nexara.example.com {
     reverse_proxy nexara:8080
 }
 ```
-</details>
 
 ### Uploads and connections
 

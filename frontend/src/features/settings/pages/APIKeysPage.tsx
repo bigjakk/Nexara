@@ -194,6 +194,7 @@ export function APIKeysPage() {
   return (
     <div className="max-w-5xl space-y-5">
       <PageHeader
+        help="apiKeys"
         title="API keys"
         summary={
           total === 0

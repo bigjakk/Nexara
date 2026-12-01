@@ -5,9 +5,21 @@ import { renderWithProviders } from "@/test/test-utils";
 import { Segmented } from "@/components/ui/segmented";
 import { usageLevel } from "@/lib/usage-level";
 import { DetailHeader, Fact, StatusFact } from "./DetailHeader";
+import { PageHeader } from "./PageHeader";
 import { Stat, StatStrip } from "./StatStrip";
 
 describe("page kit", () => {
+  // A page names a help topic, never a URL; the guard (docs-guard.test.ts)
+  // keeps the topic's anchor real.
+  it("PageHeader's help opens the Documentation page at the page's topic", () => {
+    renderWithProviders(<PageHeader title="Backup" help="backup" />);
+    expect(
+      screen.getByRole("link", {
+        name: "Open the documentation for this page",
+      }),
+    ).toHaveAttribute("href", "/docs/backup#backup-management");
+  });
+
   it("DetailHeader links each ancestor and names the page once, as its heading", () => {
     renderWithProviders(
       <DetailHeader

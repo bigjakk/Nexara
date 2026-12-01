@@ -130,6 +130,7 @@ export function ClustersListPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="clusters"
         title="Clusters"
         summary={summary ?? "The Proxmox VE clusters Nexara manages."}
         // With no cluster yet the empty state carries the one Add cluster.

@@ -542,6 +542,7 @@ export function DashboardPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="dashboard"
         title={t("dashboard")}
         summary={
           <span className="flex flex-wrap items-center gap-x-4 gap-y-0.5">

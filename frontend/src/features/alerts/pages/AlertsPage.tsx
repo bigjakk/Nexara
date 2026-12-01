@@ -38,6 +38,7 @@ export function AlertsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="alerts"
         title={t("alerts")}
         summary={alertSummaryLine(summary, t)}
         actions={

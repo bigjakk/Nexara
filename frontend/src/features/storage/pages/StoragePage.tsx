@@ -59,6 +59,7 @@ export function StoragePage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="storage"
         title="Storage"
         summary={
           // Not while a cluster is still being read: the count would be short.

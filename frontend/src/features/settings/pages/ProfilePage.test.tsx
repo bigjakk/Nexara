@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { clearTokens } from "@/lib/api-client";
 import { queryClient } from "@/lib/query-client";
@@ -137,7 +138,9 @@ describe("a save that fails", () => {
       server.routes[route] = answer;
       render(
         <QueryClientProvider client={queryClient}>
-          <ProfilePage />
+          <MemoryRouter>
+            <ProfilePage />
+          </MemoryRouter>
         </QueryClientProvider>,
       );
 
@@ -156,7 +159,9 @@ it("keeps no password once the dialog is closed", async () => {
   server.routes[CHANGE] = refused;
   render(
     <QueryClientProvider client={queryClient}>
-      <ProfilePage />
+      <MemoryRouter>
+        <ProfilePage />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
@@ -180,7 +185,9 @@ describe("the sign-out after a password change", () => {
   function renderPage() {
     render(
       <QueryClientProvider client={queryClient}>
-        <ProfilePage />
+        <MemoryRouter>
+          <ProfilePage />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
   }

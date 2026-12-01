@@ -89,6 +89,7 @@ export function PowerPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="power"
         title={t("powerPage.power")}
         summary={
           devices.data !== undefined && servers.data !== undefined && !noServers

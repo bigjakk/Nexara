@@ -123,6 +123,7 @@ export function RolesPage() {
       <AdminNav />
       <div className="space-y-5">
         <PageHeader
+          help="roles"
           title="Roles"
           summary={`${String(total)} role${total !== 1 ? "s" : ""}: ${String(builtin)} built in, ${String(total - builtin)} custom. A built-in role cannot be changed.`}
           actions={

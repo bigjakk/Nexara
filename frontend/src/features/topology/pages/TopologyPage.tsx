@@ -104,7 +104,11 @@ export function TopologyPage() {
   if (input.clusters.length === 0) {
     return (
       <div className="space-y-5">
-        <PageHeader title={t("topology")} summary={t("topologyPurpose")} />
+        <PageHeader
+          help="topology"
+          title={t("topology")}
+          summary={t("topologyPurpose")}
+        />
         <NoClustersEmptyState
           icon={Network}
           description={t("noClustersTopology")}
@@ -121,6 +125,7 @@ export function TopologyPage() {
     // sides so the map runs to the edges.
     <div className="flex h-full min-h-[24rem] flex-col gap-4">
       <PageHeader
+        help="topology"
         title={t("topology")}
         summary={
           <>

@@ -287,6 +287,7 @@ export function SecurityPage() {
   return (
     <div className="space-y-5">
       <PageHeader
+        help="account"
         title="Security"
         summary={
           enabled

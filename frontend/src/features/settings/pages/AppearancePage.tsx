@@ -101,7 +101,11 @@ export function AppearancePage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={t("appearance")} summary={t("customizeLookAndFeel")} />
+      <PageHeader
+        help="appearance"
+        title={t("appearance")}
+        summary={t("customizeLookAndFeel")}
+      />
 
       <div className="max-w-3xl space-y-4">
         <SettingsSection title={t("look")}>

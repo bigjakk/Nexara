@@ -1,6 +1,7 @@
 import {
   BatteryCharging,
   Bell,
+  BookOpen,
   Camera,
   FileText,
   LayoutDashboard,
@@ -107,6 +108,8 @@ export const NAV_SECTIONS: NavSection[] = [
         })),
         global: true,
       },
+      // The docs this build shipped with, for everyone signed in.
+      { labelKey: "documentation", to: "/docs", icon: BookOpen },
     ],
   },
 ];

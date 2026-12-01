@@ -136,6 +136,7 @@ export function BrandingPage() {
       <AdminNav />
       <div className="max-w-5xl space-y-5">
         <PageHeader
+          help="branding"
           title="Branding"
           summary={`This install is called "${branding.appTitle}" and uses ${images}.`}
         />
