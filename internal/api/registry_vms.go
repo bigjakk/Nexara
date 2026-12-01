@@ -596,18 +596,22 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler:     h.CreateVM,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterScope + "/vms/:vm_id",
-		Description: "Get one VM's collected inventory row.",
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/vms/:vm_id",
+		Description: "Get one VM's collected inventory row. A guest here and in the lists carries uid and rtime, " +
+			"Proxmox VE 9.3's guest identity: the uid Proxmox keeps across restores and migrations, and when the " +
+			"guest got it in this cluster (milliseconds since the epoch); empty and 0 until reported.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),
 		Handler:     h.GetVM,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodDelete,
-		Path:        clusterScope + "/vms/:vm_id",
-		Description: "Destroy a VM and its disks. Irreversible.",
+		Method: fiber.MethodDelete,
+		Path:   clusterScope + "/vms/:vm_id",
+		Description: "Destroy a VM and its disks. Irreversible. The audit row records the flags and lists in volumes " +
+			"the storage volumes the VM's configuration held that it owned, which Proxmox frees with it (read " +
+			"before the destroy; volumes_unknown is true when the configuration could not be read).",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("delete", "vm"),
 		Parameters:  vmParams(destroyFlagParams()),
@@ -616,7 +620,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        clusterScope + "/vms/:vm_id/status",
-		Description: "Change a VM's power state.",
+		Description: "Change a VM's power state. An option sent with an action it does not apply to answers 400.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("execute", "vm"),
 		Parameters: vmParams(apischema.Properties{
@@ -654,9 +658,10 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler: h.PerformAction,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        clusterScope + "/vms/:vm_id/clone",
-		Description: "Clone a VM, full or linked.",
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/vms/:vm_id/clone",
+		Description: "Clone a VM, full or linked. Without full, Proxmox makes a template's clone linked and any other " +
+			"VM's full. Proxmox refuses storage and format for a linked clone.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "vm"),
 		Parameters:  vmParams(withParams(cloneParams(), vmCloneOptions())),
@@ -698,7 +703,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Method: fiber.MethodPost,
 		Path:   clusterScope + "/vms/:vm_id/migrate",
 		Description: "Migrate a VM to another node in the same cluster. A running VM's local disks move with it " +
-			"(with-local-disks), as in Proxmox's Migrate window.",
+			"(with-local-disks), as in Proxmox's Migrate window. An HA-managed VM's migration passes on only " +
+			"skip_config_check and with_conntrack_state.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("execute", "vm"),
 		Parameters: vmParams(apischema.Properties{
@@ -727,7 +733,10 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Path:   clusterScope + "/vms/:vm_id/migrate",
 		Description: "Read what a migration of the VM would meet, from Proxmox's migration preconditions: " +
 			"whether it runs, its volumes on storage that is not shared, whether a migration now moves " +
-			"local disks, and why each node Proxmox refuses is refused.",
+			"local disks, and why each node Proxmox refuses is refused. Answers running, local_disks (volid, cdrom, " +
+			"unused), moves_local_disks and not_allowed_nodes, per node the reasons Proxmox gives: " +
+			"unavailable_storages, unavailable_resources, blocking_ha_resources (sid, cause) and, on Proxmox VE 9.3, " +
+			"guest_identity_unsupported (version, required_version).",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),
@@ -781,9 +790,11 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler: h.ChangeMedia,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPut,
-		Path:        clusterScope + "/vms/:vm_id/pool",
-		Description: "Move a guest into a Proxmox resource pool, or out of its current one with an empty pool.",
+		Method: fiber.MethodPut,
+		Path:   clusterScope + "/vms/:vm_id/pool",
+		Description: "Move a guest into a Proxmox resource pool, or out of its current one with an empty pool. On " +
+			"Proxmox 8.1 or newer, or a version not yet known, the move is one request and accepts a nested pool id " +
+			"(a/b); older clusters make two calls and cannot take a nested id.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "pool"),
 		Parameters: vmParams(apischema.Properties{
@@ -835,7 +846,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 			"(another guest's disk, a container's, an import source's), which the token could attach: a new " +
 			"volume, an ISO, none or a volume the VM's configuration names already are accepted, and 502 answers " +
 			"when that configuration cannot be read first. A CD-ROM line naming an ISO is hardware configuration " +
-			"here, as Proxmox's VM.Config.CDROM is a configuration privilege; the media route offers the same to execute:vm.",
+			"here, as Proxmox's VM.Config.CDROM is a configuration privilege; the media route offers the same to execute:vm. " +
+			"A digest in fields that the configuration no longer has answers 409 and writes nothing.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "vm"),
 		Parameters: vmParams(apischema.Properties{
@@ -850,9 +862,10 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 
 	// ── Snapshots ─────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterScope + "/vms/:vm_id/snapshot-capability",
-		Description: "Report whether this VM's disks support snapshots, and which volumes block it if not.",
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/vms/:vm_id/snapshot-capability",
+		Description: "Report whether this VM's disks support snapshots (supported), and which volumes block it if not " +
+			"(blocking_volumes).",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),
@@ -935,16 +948,17 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 	reg.Register(Endpoint{
 		Method:      fiber.MethodDelete,
 		Path:        clusterScope + "/vms/:vm_id/snapshots/:snap_name",
-		Description: "Delete one of a VM's snapshots.",
+		Description: "Delete one of a VM's snapshots. The audit row records force.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("delete", "vm"),
 		Parameters:  vmParams(snapshotDeleteParams()),
 		Handler:     h.DeleteSnapshot,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        clusterScope + "/vms/:vm_id/snapshots/:snap_name/rollback",
-		Description: "Roll a VM back to one of its snapshots, discarding everything written since.",
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/vms/:vm_id/snapshots/:snap_name/rollback",
+		Description: "Roll a VM back to one of its snapshots, discarding everything written since. The audit row " +
+			"records start and, when sent, sync_time_on_resume.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("execute", "vm"),
 		Parameters: vmParams(withParams(snapshotRollbackParams("Start the VM once it is rolled back. A snapshot "+
@@ -958,9 +972,11 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 
 	// ── Disks ─────────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        clusterScope + "/vms/:vm_id/disks/resize",
-		Description: "Grow one of a VM's disks. Proxmox cannot shrink a disk.",
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/vms/:vm_id/disks/resize",
+		Description: "Grow one of a VM's disks. Proxmox cannot shrink a disk. Answers the resize task's upid " +
+			"(status dispatched), filed as a task with an audit row naming disk and size; a qemu-server older than " +
+			"8.0.2 resizes before it answers, with no task (status completed).",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "vm"),
 		Parameters: vmParams(apischema.Properties{
@@ -1106,18 +1122,20 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 	// property string back — see the "STRUCTURAL exposure, not a demonstrated
 	// leak" note on scrubEndpointSecret.
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterScope + "/tasks/:upid",
-		Description: "Get a Proxmox task's status, with progress parsed out of its log while it runs.",
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/tasks/:upid",
+		Description: "Get a Proxmox task's status, with progress parsed out of its log while it runs. 404 when the " +
+			"UPID's node is not one of the cluster's.",
 		Group:       "Tasks",
 		Permissions: clusterCheck("view", "task"),
 		Parameters:  clusterParams(apischema.Properties{"upid": upidParam}),
 		Handler:     h.GetTaskStatus,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterScope + "/tasks/:upid/log",
-		Description: "Read a Proxmox task's log: at most 5000 lines, from line start+1.",
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/tasks/:upid/log",
+		Description: "Read a Proxmox task's log: at most 5000 lines, from line start+1. 404 when the UPID's node is " +
+			"not one of the cluster's.",
 		Group:       "Tasks",
 		Permissions: clusterCheck("view", "task"),
 		Parameters: clusterParams(apischema.Properties{
@@ -1143,7 +1161,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Stop a running Proxmox task, as Proxmox's task viewer does: manage:task stops any task " +
 			"running on the cluster, another user's backup and a node's package or Ceph task included. Proxmox " +
 			"lets Nexara's API token stop the tasks it started; any other task needs Sys.Modify on its node for " +
-			"the token, and Proxmox's refusal is answered 403.",
+			"the token, and Proxmox's refusal is answered 403. The stop is audited. 404 when the UPID's node is not " +
+			"one of the cluster's.",
 		Group:       "Tasks",
 		Permissions: clusterCheck("manage", "task"),
 		Parameters:  clusterParams(apischema.Properties{"upid": upidParam}),
@@ -1158,9 +1177,15 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 	}{
 		{"/bridges", "List a node's network bridges, for picking a VM's NIC.", h.ListBridges},
 		{"/hardware/usb", "List a node's USB devices, for passthrough.", h.ListNodeUSBDevices},
-		{"/hardware/pci", "List a node's PCI devices, for passthrough.", h.ListNodePCIDevices},
-		{"/machine-types", "List the QEMU machine types a node offers.", h.ListMachineTypes},
-		{"/cpu-models", "List the CPU models a node offers. Empty on Proxmox versions without the endpoint.", h.ListCPUModels},
+		{"/hardware/pci", "List a node's PCI devices, for passthrough, read live as Proxmox lists them: with the vendor, " +
+			"device and subsystem names from pci.ids (subsystem_vendor_name, subsystem_device_name) and, for SR-IOV " +
+			"(pve-common 9.1.12), a virtual function's physfn and a physical function's virtfns (for example " +
+			"virtfn0 with the address of that function).", h.ListNodePCIDevices},
+		{"/machine-types", "List the QEMU machine types a node offers, in Proxmox's order: id, type (q35 or i440fx), " +
+			"version (with its +pve revision, as in 11.0+pve2) and, for a +pve revision, its notable changes.", h.ListMachineTypes},
+		{"/cpu-models", "List the CPU models a node offers: name, vendor, custom, and abstract, true for Proxmox's own " +
+			"profiles such as x86-64-v3 (false from a qemu-server older than 9.1.13). Empty on Proxmox versions " +
+			"without the endpoint.", h.ListCPUModels},
 		{"/cpu-flags", "List the CPU flags a node offers, with which nodes support each.", h.ListCPUFlags},
 		{"/isos", "List every ISO on a node's ISO-capable storages.", h.ListNodeISOs},
 	} {
@@ -1234,7 +1259,7 @@ var pciMdevSourceParam = apischema.Property{
 		`|[A-Za-z][A-Za-z0-9_-]*)$`,
 	MaxLength:   apischema.Ptr(128),
 	Typetext:    "<PCI address>|<mapping id>",
-	Description: "A PCI address (0000:01:00.0) or the id of a PCI mapping.",
+	Description: "A PCI address (0000:01:00.0, colons percent-encoded or not) or the id of a PCI mapping.",
 }
 
 // upidParam is a Proxmox task id as it arrives in a URL.

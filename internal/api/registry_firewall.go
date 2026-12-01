@@ -452,8 +452,10 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   firewallScope + "/options",
-		Description: "Read the cluster firewall's options — its master switch, ebtables, the inbound, outbound " +
-			"and forward policies and the log rate limit — with their digest.",
+		Description: "Read the cluster firewall's options — its master switch (enable), ebtables, the inbound, outbound " +
+			"and forward policies (policy_in, policy_out and, from Proxmox VE 8.3, policy_forward) and the log rate " +
+			"limit (log_ratelimit) — with their digest. enable is a count, not a " +
+			"flag: above 1 it is the anti-lockout timestamp Proxmox keeps for 60 seconds. ebtables is a boolean.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(nil),
@@ -464,7 +466,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Path:   firewallScope + "/options",
 		Description: "Change the cluster firewall's options. Every field is optional and a field left " +
 			"out is not sent, so a body carrying one key changes only that setting; delete resets the " +
-			"options it names, and a stale digest is a 409.",
+			"options it names, and a stale digest is a 409. log_level_in and log_level_out are node and " +
+			"guest options and are refused here.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters:  clusterParams(firewallOptionsParams()),
@@ -546,7 +549,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Method: fiber.MethodGet,
 		Path:   guestFirewallScope + "/options",
 		Description: "Read one guest's (VM or container) firewall options, with the digest of those " +
-			"options. vm_id is the Proxmox VMID.",
+			"options. vm_id is the Proxmox VMID. The flags (enable, dhcp, ndp, radv, macfilter, ipfilter) " +
+			"come back as booleans, beside policy_in, policy_out, log_level_in and log_level_out.",
 		Group:       "Firewall",
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(apischema.Properties{"vm_id": firewallVMIDParam}),

@@ -139,7 +139,9 @@ func registerRBACEndpoints(reg *Registry, h *handlers.RBACHandler) {
 		Method: fiber.MethodDelete,
 		Path:   rbacScope + "/roles/:id",
 		Description: "Delete a custom role. Built-in roles are refused, and every user holding the role " +
-			"has their cached permissions invalidated first.",
+			"has their cached permissions invalidated first. 409 role_in_use, with nothing deleted, while an LDAP " +
+			"or OIDC config names it as its default role, with details.used_by listing each config's kind (ldap " +
+			"or oidc) and name.",
 		Group:       "Roles & Permissions",
 		Permissions: roleManage(),
 		Parameters:  apischema.Properties{"id": roleIDParam},
@@ -204,7 +206,8 @@ func registerRBACEndpoints(reg *Registry, h *handlers.RBACHandler) {
 		Method: fiber.MethodGet,
 		Path:   rbacScope + "/me/permissions",
 		Description: "Report the CALLER's own flattened permissions and role assignments. The SPA reads " +
-			"it to decide what to render, so it answers every authenticated caller.",
+			"it to decide what to render, so it answers every authenticated caller. Answers permissions, roles " +
+			"and global_permissions, the ones held on the whole install.",
 		Group:       "Roles & Permissions",
 		Permissions: Permissions{SelfService: rbacMyPermissionsReason},
 		Parameters:  apischema.Properties{},

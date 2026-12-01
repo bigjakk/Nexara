@@ -148,19 +148,23 @@ func TestEndpointMetaMatchesRegisteredRoutes(t *testing.T) {
 	}
 }
 
-// endpointMetaSurvivingKeys is the exact, closed set of keys endpointMeta carries: the 13
+// endpointMetaSurvivingKeys is the exact, closed set of keys endpointMeta carries: the 16
 // legacy routes (of the 17 in router.go) that have a curated entry (see endpointMeta in
 // internal/api/handlers/api_docs.go). TestEndpointMetaMatchesRegisteredRoutes only
-// checks that every key points at a real route, so it passes over 13 keys or none; an
+// checks that every key points at a real route, so it passes over 16 keys or none; an
 // entry deleted without this list changing silently blanks that route's description and
 // permission in the live payload. It grew from 9 to 13 when four routes whose Group
-// groupFromPath derived WRONG earned one; none can be declared instead.
+// groupFromPath derived WRONG earned one, and to 16 when the three branding reads got a
+// description; none can be declared instead.
 var endpointMetaSurvivingKeys = []string{
 	"DELETE /api/v1/clusters/:cluster_id/storage/:storage_id/content/*",
 	"GET /api/v1/api-docs",
 	"GET /api/v1/auth/oidc/callback",
 	"GET /api/v1/settings",
 	"GET /api/v1/settings/:key",
+	"GET /api/v1/settings/branding",
+	"GET /api/v1/settings/branding/favicon-file",
+	"GET /api/v1/settings/branding/logo-file",
 	"PATCH /api/v1/clusters/:cluster_id/vm-folders/:folder_id",
 	"POST /api/v1/alert-rules",
 	"POST /api/v1/auth/logout",

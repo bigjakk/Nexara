@@ -20,7 +20,7 @@ func registerSearchEndpoints(reg *Registry, h *handlers.SearchHandler) {
 		Method: fiber.MethodGet,
 		Path:   pathPrefix + "search",
 		Description: "Search guests, nodes, storage pools and clusters by name, and guests by VMID and " +
-			"by their whole uid (Proxmox VE 9.3) as well; and, for a holder of global view:ups, UPS " +
+			"by their whole uid (Proxmox VE 9.3, in any case, never a part of one) as well; and, for a holder of global view:ups, UPS " +
 			"devices (type ups) by name, description, " +
 			"model or NUT server, a row naming its server and no cluster (cluster_id and cluster_name " +
 			"empty). A guest row's status is its power state (with run_state for a running VM's halted " +

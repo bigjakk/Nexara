@@ -81,16 +81,18 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        containerScope + "/:ct_id",
-		Description: "Get one container's collected inventory row.",
+		Description: "Get one container's collected inventory row, with uid and rtime as a VM has them.",
 		Group:       "Containers",
 		Permissions: clusterCheck("view", "container"),
 		Parameters:  ctParams(nil),
 		Handler:     h.GetContainer,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodDelete,
-		Path:        containerScope + "/:ct_id",
-		Description: "Destroy a container and its volumes. Irreversible.",
+		Method: fiber.MethodDelete,
+		Path:   containerScope + "/:ct_id",
+		Description: "Destroy a container and its volumes. Irreversible. The audit row records the flags and lists " +
+			"in volumes the storage volumes its configuration held that it owned (volumes_unknown is true when the " +
+			"configuration could not be read).",
 		Group:       "Containers",
 		Permissions: clusterCheck("delete", "container"),
 		Parameters:  ctParams(destroyFlagParams()),
@@ -99,7 +101,7 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        containerScope + "/:ct_id/status",
-		Description: "Change a container's power state.",
+		Description: "Change a container's power state. An option sent with an action it does not apply to answers 400.",
 		Group:       "Containers",
 		Permissions: clusterCheck("execute", "container"),
 		Parameters: ctParams(apischema.Properties{
@@ -202,7 +204,8 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Method: fiber.MethodGet,
 		Path:   containerScope + "/:ct_id/migrate",
 		Description: "Read what a migration of the container would meet, from Proxmox's migration " +
-			"preconditions: whether it runs and why each node Proxmox refuses is refused. Proxmox VE 9.0 " +
+			"preconditions: whether it runs and why each node Proxmox refuses is refused. Answers running and " +
+			"not_allowed_nodes, per node blocking_ha_resources and guest_identity_unsupported. Proxmox VE 9.0 " +
 			"or later: an older node has no such route, and this answers 502 with Proxmox's message.",
 		Group:       "Containers",
 		Permissions: clusterCheck("view", "container"),
@@ -216,7 +219,8 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Path:   containerScope + "/:ct_id/config",
 		Description: "Read a container's live Proxmox configuration. Its env (an OCI application container's " +
 			"environment) reads as ********** without manage:container, as Proxmox withholds it without " +
-			"VM.Config.Options, and so do its raw lxc.environment and lxc.environment.hooks lines.",
+			"VM.Config.Options, and so do its raw lxc.environment and lxc.environment.hooks lines. Without it, and with " +
+			"an env set, the digest, which a guess at the env could be tested against, is left out.",
 		Group:       "Containers",
 		Permissions: clusterCheck("view", "container"),
 		Parameters:  ctParams(nil),
@@ -227,7 +231,8 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Path:   containerScope + "/:ct_id/config",
 		Description: "Write Proxmox configuration keys on a container. A rootfs or mpN naming a volume the " +
 			"container does not have (another guest's) is refused with 400, and 502 answers when its " +
-			"configuration cannot be read first.",
+			"configuration cannot be read first. A digest in fields that the configuration no longer has answers 409 " +
+			"and writes nothing.",
 		Group:       "Containers",
 		Permissions: clusterCheck("manage", "container"),
 		Parameters: ctParams(apischema.Properties{
@@ -242,9 +247,10 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 
 	// ── Snapshots ─────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        containerScope + "/:ct_id/snapshot-capability",
-		Description: "Report whether this container's volumes support snapshots, and which ones block it if not.",
+		Method: fiber.MethodGet,
+		Path:   containerScope + "/:ct_id/snapshot-capability",
+		Description: "Report whether this container's volumes support snapshots (supported), and which ones block it " +
+			"if not (blocking_volumes).",
 		Group:       "Containers",
 		Permissions: clusterCheck("view", "container"),
 		Parameters:  ctParams(nil),
@@ -332,9 +338,10 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 
 	// ── Volumes ───────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        containerScope + "/:ct_id/disks/resize",
-		Description: "Grow one of a container's volumes. Proxmox cannot shrink one.",
+		Method: fiber.MethodPost,
+		Path:   containerScope + "/:ct_id/disks/resize",
+		Description: "Grow one of a container's volumes. Proxmox cannot shrink one. Answers the resize task's upid, " +
+			"filed as a task with an audit row naming disk and size.",
 		Group:       "Containers",
 		Permissions: clusterCheck("manage", "container"),
 		Parameters: ctParams(apischema.Properties{
@@ -388,7 +395,8 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		Method: fiber.MethodGet,
 		Path:   containerScope + "/:ct_id/interfaces",
 		Description: "Read the live addresses of a running container's interfaces (DHCP and SLAAC ones " +
-			"included), as Proxmox reads them inside it, and an empty list for a stopped one. Proxmox VE " +
+			"included), as Proxmox reads them inside it: name, hardware-address and ip-addresses (ip-address, " +
+			"ip-address-type ipv4 or ipv6, prefix); an empty list for a stopped one. Proxmox VE " +
 			"8.1 or later: an older node has no such route, and this answers 502 with Proxmox's message. " +
 			"Before pve-container 5.2.0 (Proxmox VE 8.1 and early 8.2) Proxmox answers it on the node " +
 			"Nexara connects to, so a container on another node lists none.",

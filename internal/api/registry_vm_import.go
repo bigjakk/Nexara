@@ -119,7 +119,7 @@ func registerVMImportEndpoints(reg *Registry, h *handlers.VMImportHandler) {
 		// gain a node-side URL-fetch capability it otherwise lacks. What stays
 		// available to a manage:vm_import holder is the browser-upload leg,
 		// which makes no node-side fetch at all.
-		Description: "Ask a node what a remote download's filename and size are, so the import wizard can " +
+		Description: "Ask a node what a remote download's filename, size and MIME type are, so the import wizard can " +
 			"pre-fill them before staging an OVA. Requires manage:storage rather than manage:vm_import: " +
 			"the node makes the outbound request, which is the same capability the download endpoint " +
 			"needs and one manage:vm_import deliberately does not carry.",

@@ -310,7 +310,8 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,
 		Path:   accessScope + "/users/:userid",
-		Description: "Delete a Proxmox user and, with it, every API token it owns. Deleting the account " +
+		Description: "Delete a Proxmox user and, with it, every API token it owns, and its second factors, " +
+			"group memberships and ACL entries. Deleting the account " +
 			"Nexara authenticates with requires ?force=true. root@pam is refused with 409 whatever force says, " +
 			"as Proxmox's own console refuses it.",
 		Group:       "Proxmox Access Control",
@@ -357,7 +358,8 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 			"authenticates with requires ?force=true. So does giving that token an expiry (any value but 0) " +
 			"or turning its privilege separation on: a separated token holds only what is granted to the " +
 			"token itself, and never more than its user holds, so that can only take permissions away. " +
-			"A comment change, an expiry of 0 and turning separation off do not.",
+			"A comment change, an expiry of 0 and turning separation off do not. Answers in the create's shape: " +
+			"info holds the token as stored, and value and full-tokenid are set only when it was regenerated.",
 		Group:       "Proxmox Access Control",
 		Permissions: accessManage(),
 		Parameters: accessTokenParams(withParams(updateAccessTokenParams(), apischema.Properties{
@@ -378,7 +380,9 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 		Method: fiber.MethodGet,
 		Path:   accessScope + "/token-policy",
 		Description: "The datacenter token policy the token dialogs follow (Proxmox VE 9.3): token_policy holds " +
-			"its six keys, or is null when none is set and on an older Proxmox, and now is Nexara's clock in " +
+			"its six keys (require-expiry, max-lifetime, default-to-max-lifetime, disallow-expiry-extension, " +
+			"allow-extension-on-regenerate and require-privilege-separation), or is null when none is set and on " +
+			"an older Proxmox, and now is Nexara's clock in " +
 			"seconds since the epoch, by which the dialogs bound and prefill an expiry. Proxmox gives the " +
 			"policy to any caller.",
 		Group:       "Proxmox Access Control",

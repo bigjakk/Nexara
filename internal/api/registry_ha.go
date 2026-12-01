@@ -170,9 +170,11 @@ var haDigest = optString(128, "<sha1>",
 func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 	// ── Resources ─────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        haScope + "/resources",
-		Description: "List the guests the cluster's HA manager is managing.",
+		Method: fiber.MethodGet,
+		Path:   haScope + "/resources",
+		Description: "List the guests the cluster's HA manager is managing. Each carries digest, the resource " +
+			"configuration's, and errors ({option: [message]}) when Proxmox reports one, as for a group that no " +
+			"longer exists.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("view", "ha"),
 		Parameters:  clusterParams(nil),
@@ -218,9 +220,10 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Handler: h.CreateResource,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        haScope + "/resources/:sid",
-		Description: "Read one HA resource's configuration.",
+		Method: fiber.MethodGet,
+		Path:   haScope + "/resources/:sid",
+		Description: "Read one HA resource's configuration, with its digest: the resource editor reads it as it opens, " +
+			"and its save sends that digest.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("view", "ha"),
 		Parameters:  clusterParams(apischema.Properties{"sid": haSIDParam}),
@@ -230,7 +233,8 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Method: fiber.MethodPut,
 		Path:   haScope + "/resources/:sid",
 		Description: "Change an HA resource's configuration. Every parameter is optional; " +
-			"the ones omitted are left as they are.",
+			"the ones omitted are left as they are. 409 when digest no longer matches, the configuration having " +
+			"changed since it was read. An auto-rebalance of 1 and an emptied group go to Proxmox in one delete.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("manage", "ha"),
 		Parameters: clusterParams(apischema.Properties{
@@ -275,8 +279,8 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   haScope + "/groups",
-		Description: "List the cluster's HA groups. Answers with an empty list on Proxmox VE 9, " +
-			"which migrated groups to HA rules and soft-disables the groups API.",
+		Description: "List the cluster's HA groups, each with the group configuration's digest. Answers with an " +
+			"empty list on Proxmox VE 9, which migrated groups to HA rules and soft-disables the groups API.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("view", "ha"),
 		Parameters:  clusterParams(nil),
@@ -306,9 +310,10 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Handler: h.CreateGroup,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPut,
-		Path:        haScope + "/groups/:group",
-		Description: "Change an HA group. Every parameter is optional; the ones omitted are left as they are.",
+		Method: fiber.MethodPut,
+		Path:   haScope + "/groups/:group",
+		Description: "Change an HA group. Every parameter is optional; the ones omitted are left as they are. " +
+			"409 when digest no longer matches.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("manage", "ha"),
 		Parameters: clusterParams(apischema.Properties{
@@ -333,9 +338,14 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 
 	// ── Status ────────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        haScope + "/status",
-		Description: "Read the HA manager's current view of every managed resource and node.",
+		Method: fiber.MethodGet,
+		Path:   haScope + "/status",
+		Description: "Read the HA manager's current view of every managed resource and node: Proxmox's status " +
+			"entries. The quorum entry carries quorate. A node's (lrm) entry carries maintenance-requested and " +
+			"maintenance-request-queued (a request the HA manager has not taken yet), each only when true. The " +
+			"fencing entry carries armed-state (armed, standby, disarming, disarmed) and, while disarming or " +
+			"disarmed, resource_mode. A service entry carries the resource's group, max_restart, max_relocate, failback, " +
+			"auto-rebalance and comment, with Proxmox's defaults filled in.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("view", "ha"),
 		Parameters:  clusterParams(nil),
@@ -346,7 +356,9 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   haScope + "/rules",
-		Description: "List the cluster's HA rules. Answers with an empty list on a Proxmox version " +
+		Description: "List the cluster's HA rules, each with digest, order and, when Proxmox finds the rule " +
+			"infeasible, errors ({option: [message]}). Proxmox's HA stack drops a rule with errors, so DRS and the " +
+			"rolling-update pre-flight do not apply it either. Answers with an empty list on a Proxmox version " +
 			"without the rules API.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("view", "ha"),
@@ -354,9 +366,11 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Handler:     h.ListRules,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        haScope + "/rules",
-		Description: "Create an HA rule pinning guests to nodes, or keeping them together or apart.",
+		Method: fiber.MethodPost,
+		Path:   haScope + "/rules",
+		Description: "Create an HA rule pinning guests to nodes, or keeping them together or apart. 400 on a " +
+			"cluster older than Proxmox VE 9.0, which has no HA rules. On a node-affinity rule, affinity " +
+			"negative avoids its nodes, which then take no priorities.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("manage", "ha"),
 		Parameters: clusterParams(apischema.Properties{
@@ -383,7 +397,7 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Method: fiber.MethodPut,
 		Path:   haScope + "/rules/:rule",
 		Description: "Change an HA rule. Only type is required — Proxmox needs it on every write — " +
-			"and the parameters omitted are left as they are.",
+			"and the parameters omitted are left as they are. 409 when digest no longer matches.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("manage", "ha"),
 		Parameters: clusterParams(apischema.Properties{

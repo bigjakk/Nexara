@@ -156,7 +156,7 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 		Method: fiber.MethodGet,
 		Path:   metricServerScope,
 		Description: "List the cluster's external metric servers (InfluxDB, Graphite, OpenTelemetry). The InfluxDB " +
-			"token and the OpenTelemetry headers are blanked on every row — they are write-only.",
+			"token (token) and the OpenTelemetry headers (otel-headers) are blanked on every row — they are write-only.",
 		Group:       "Metrics",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters:  clusterParams(nil),
@@ -166,7 +166,9 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 		Method: fiber.MethodPost,
 		Path:   metricServerScope,
 		Description: "Register an external metric server on the cluster. Proxmox first tests the connection to " +
-			"an enabled server, and to an OpenTelemetry one even when disabled, and saves nothing if that fails.",
+			"an enabled server, and to an OpenTelemetry one even when disabled, and saves nothing if that fails. " +
+			"The OpenTelemetry options are sent only when given, because a Proxmox VE older than 9.0 " +
+			"refuses each of them.",
 		Group:       "Metrics",
 		Permissions: clusterCheck("manage", "cluster"),
 		Parameters: clusterParams(withParams(apischema.Properties{
@@ -225,7 +227,8 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 		Description: "Update a metric server. Proxmox requires server and port on every update; any other field " +
 			"left out keeps its stored value, and delete names the options to reset, comma-separated. Proxmox " +
 			"first tests the connection, as on create. If that fails it keeps none of the update but a new or " +
-			"cleared InfluxDB token, which it writes before the test (InfluxDB.pm on_update_hook).",
+			"cleared InfluxDB token, which it writes before the test (InfluxDB.pm on_update_hook). A blank " +
+			"token or otel-headers keeps the stored one.",
 		Group:       "Metrics",
 		Permissions: clusterCheck("manage", "cluster"),
 		// server and port are required because Proxmox requires them: its

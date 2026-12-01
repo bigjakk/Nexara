@@ -109,7 +109,8 @@ func cleanupParams(extra apischema.Properties) apischema.Properties {
 		"cleanup-disks": optFlag(
 			"Also wipe the partition table of every disk the object occupied."),
 		"cleanup-config": optFlag(
-			"Also remove the Proxmox storage entry that was created alongside it."),
+			"Also remove the Proxmox storage entry that was created alongside it, for which Proxmox also " +
+				"asks the token for Datastore.Allocate on /storage."),
 	}, extra)
 }
 
@@ -185,7 +186,7 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		description string
 		handler     Handler
 	}{
-		{"/disks", "List the physical disks collected for one node, by its Nexara node id.", h.ListNodeDisks},
+		{"/disks", "List the physical disks collected for one node, by its Nexara node id, each with its model, size, health and wearout.", h.ListNodeDisks},
 		{"/network-interfaces", "List the network interfaces collected for one node, by its Nexara node id.", h.ListNodeNetworkInterfaces},
 		{"/pci-devices", "List the PCI devices collected for one node, by its Nexara node id.", h.ListNodePCIDevices},
 	} {
@@ -269,7 +270,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"cpuinfo (cores counts the physical cores of every socket together, cpus the logical CPUs; " +
 			"Proxmox sends no thread count), memory (with available from Proxmox VE 9.0), swap, ksm (shared), " +
 			"rootfs, loadavg, kversion, current-kernel and boot-info (mode efi or legacy-bios, and " +
-			"secureboot). boot-info and current-kernel are absent from a node older than Proxmox VE 8.1.",
+			"secureboot). boot-info and current-kernel are absent from a node older than Proxmox VE 8.1. " +
+			"Proxmox answers only a token with Sys.Audit on the node.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters:  nodeParams(nil),
@@ -280,7 +282,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Path:   nodeScope + "/:node_name/subscription",
 		Description: "Read a node's subscription live from Proxmox: status, level, message, productname, sockets, " +
 			"checktime, nextduedate, regdate and url. The subscription key, server ID and signature are never " +
-			"returned: the key and server ID are the enterprise repository's login.",
+			"returned: the key and server ID are the enterprise repository's login. Proxmox itself shows them " +
+			"only to a token holding Sys.Audit on the node.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters:  nodeParams(nil),
@@ -326,7 +329,9 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Method: fiber.MethodPost,
 		Path:   nodeScope + "/:node_name/evacuate",
 		Description: "Migrate every running guest off a node. Nexara picks each target with the same " +
-			"HA and DRS constraints the rolling orchestrator uses, unless target_node names one.",
+			"HA and DRS constraints the rolling orchestrator uses, unless target_node names one. As in Proxmox's " +
+			"bulk migrate, a target node older than Proxmox VE 9.2.33 is refused for the guests of a source at " +
+			"9.2.33 or later: a target_node so refused answers 400, and message names the nodes left out.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(apischema.Properties{
@@ -440,9 +445,12 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 
 	// ── Disks, ZFS, LVM and directories ───────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        nodeScope + "/:node_name/disks/list",
-		Description: "List a node's physical disks live from Proxmox, including what each one is currently used for.",
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/disks/list",
+		Description: "List a node's physical disks live from Proxmox, including what each one is currently used for. " +
+			"Each entry also carries used (what uses it, empty for nothing), gpt, mounted, osdid (-1 off a Ceph OSD), " +
+			"osdid_list, journals, db and wal (the Ceph journals, DBs and WALs on it), parent (a partition's disk), " +
+			"transport (Proxmox VE 9.3), by_id_link, rpm, vendor, wwn, and wearout, the endurance left as Proxmox reports it.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		// Proxmox's own filters (pve-storage API2/Disks.pm list), the same on
@@ -546,7 +554,7 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        nodeScope + "/:node_name/disks/lvm",
-		Description: "List a node's LVM volume groups with their size and free space.",
+		Description: "List a node's LVM volume groups with their size and free space, each with pvs, its physical volumes (name, size and free, in bytes).",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters:  nodeParams(nil),
@@ -647,8 +655,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodDelete,
 		Path:   nodeScope + "/:node_name/disks/directory/:name",
-		Description: "Destroy a directory storage: unmount it and remove its mount unit. Proxmox does the work in " +
-			"a background task.",
+		Description: "Destroy a directory storage: unmount it from /mnt/pve/<name> and remove its mount unit. " +
+			"Proxmox does the work in a background task (dirremove).",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(cleanupParams(apischema.Properties{
@@ -659,9 +667,10 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Handler: h.DeleteDirectory,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        nodeScope + "/:node_name/disks/initgpt",
-		Description: "Write a fresh GPT partition table to one of a node's disks, which is what makes an unrecognised disk usable.",
+		Method: fiber.MethodPost,
+		Path:   nodeScope + "/:node_name/disks/initgpt",
+		Description: "Write a fresh GPT partition table to one of a node's disks, which is what makes an unrecognised disk usable. " +
+			"Proxmox refuses a partition, and a disk already in use.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(apischema.Properties{
@@ -875,7 +884,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/sensors",
 		Description: "Read a node's hardware temperatures from its hwmon tree over SSH, since Proxmox exposes " +
-			"no sensor API. Answers available=false with a reason rather than failing when the node cannot be read.",
+			"no sensor API. Answers available=false with a reason rather than failing when the node cannot be read, " +
+			"still 200. The answer is the usual items and total plus available, and is cached for 60 seconds.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
 		Parameters:  nodeParams(nil),
@@ -885,7 +895,7 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/memory-modules",
 		Description: "Read a node's last memory DIMM inventory: each slot with its module's size, type, speed and part number, " +
-			"the installed total, the firmware's maximum, and the memory the node's kernel reports (node_mem_total; a table listing " +
+			"the installed total, the firmware's maximum and ECC, and the memory the node's kernel reports (node_mem_total; a table listing " +
 			"less is incomplete). Never dials the node: reads happen in the background pass " +
 			"(NODE_MEMORY_READ_INTERVAL) and on the refresh route. status is never, ok, unavailable or error, with a reason; " +
 			"a failed read keeps the last good one.",

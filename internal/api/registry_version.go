@@ -30,8 +30,8 @@ func registerVersionEndpoint(reg *Registry, s *Server) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pathPrefix + "version",
-		Description: "Report the running build: the version string git describe produced at build time, " +
-			"the commit, the build timestamp and the Go toolchain. Nothing about the install or its " +
+		Description: "Report the running build: version, the string git describe produced at build time, " +
+			"commit, build_time and go_version, the Go toolchain. Nothing about the install or its " +
 			"clusters is in the response.",
 		Group:       "Settings",
 		Permissions: Permissions{Public: "build version; the SPA reads it before login to render the shell"},

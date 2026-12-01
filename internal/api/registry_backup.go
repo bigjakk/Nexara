@@ -274,8 +274,12 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		// Deferred renders as the bare word "deferred", so the permission an
 		// operator building a role needs is spelled out here. Every route in
 		// this group says it the same way.
-		Description: "List the datastores a PBS server holds. Requires view:backup on the server's " +
-			"cluster, or the instance-wide view:backup when it is standalone.",
+		Description: "List the datastores a PBS server holds, in PBS's shape: store, comment (the first " +
+			"line of its notes), mount-status (mounted or notmounted for a removable datastore, " +
+			"nonremovable otherwise; PBS 3.3), maintenance (the maintenance mode as stored, " +
+			"type=...[,message=\"...\"], absent for none) and backend-type (filesystem or s3; PBS 4.0). " +
+			"Requires view:backup on the server's cluster, or the instance-wide view:backup when it is " +
+			"standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(nil),
@@ -286,8 +290,14 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Path:   pbsBackupScope + "/datastores/status",
 		Description: "Read every datastore's usage in one call, as PBS answers it: the sizes, a month of usage " +
 			"history, PBS's estimate of when it is full, and the last garbage collection's figures, the " +
-			"deduplication and the bad chunks among them. Requires view:backup on the server's cluster, or the " +
-			"instance-wide view:backup when it is standalone.",
+			"deduplication and the bad chunks among them. A datastore PBS cannot size (unmounted, offline, " +
+			"unreadable) has total, used and avail null, with PBS's error or mount-status. A sized one carries " +
+			"what PBS reckons from a month of its RRD: history (usage as used over total, null where there is " +
+			"no sample), history-start and history-delta (Unix seconds) and estimated-full-date (Unix seconds; " +
+			"0 or a time already past means never; absent with fewer than seven samples), and gc-status, the " +
+			"last garbage collection's figures as on .../datastores/{store}/gc, with still-bad the chunks " +
+			"still marked bad. From PBS 4.0 each datastore has its backend-type (filesystem or s3). Requires " +
+			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(nil),
@@ -455,8 +465,11 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/snapshots",
 		Description: "List the snapshots Nexara has collected for a PBS server, optionally narrowed to " +
-			"one datastore. Requires view:backup on the server's cluster, or the instance-wide " +
-			"view:backup when it is standalone.",
+			"one datastore, in every namespace. Each carries its ns (empty for the root), verify_state (PBS's " +
+			"last verification, ok or failed; empty when never verified, and verified is ok) and crypt_mode " +
+			"(none, mixed, sign-only or encrypt, as PBS's Content view sums the snapshot's archives). " +
+			"Requires view:backup on the server's cluster, or the instance-wide view:backup when it is " +
+			"standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsParams(apischema.Properties{
@@ -478,8 +491,11 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/sync-jobs",
-		Description: "List the sync jobs Nexara has collected for a PBS server. Requires view:backup on " +
-			"the server's cluster, or the instance-wide view:backup when it is standalone.",
+		Description: "List the sync jobs Nexara has collected for a PBS server. Each carries config, the " +
+			"whole job as PBS answers it under PBS's own key names (ns, remote-ns, owner, remove-vanished, " +
+			"group-filter and the rest; {} until a PBS pass has read it), beside last_run_state, " +
+			"last_run_endtime (Unix seconds, 0 before a first run), last_run_upid and next_run. Requires " +
+			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(nil),
@@ -502,8 +518,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/prune-jobs",
 		Description: "List the prune jobs configured on a PBS server, read live rather than from a " +
-			"collected table, optionally narrowed to one datastore with ?store=. Requires view:backup on " +
-			"the server's cluster, or the instance-wide view:backup when it is standalone.",
+			"collected table, optionally narrowed to one datastore with ?store=. Retention is reported from " +
+			"prune jobs, not from a datastore's own configuration. Requires view:backup on the server's " +
+			"cluster, or the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsParams(apischema.Properties{
@@ -523,8 +540,10 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/verify-jobs",
-		Description: "List the verify jobs Nexara has collected for a PBS server. Requires view:backup " +
-			"on the server's cluster, or the instance-wide view:backup when it is standalone.",
+		Description: "List the verify jobs Nexara has collected for a PBS server. Each carries config as " +
+			"on the sync jobs (ns, max-depth, ignore-verified, outdated-after and the rest), last_run_state, " +
+			"last_run_endtime, last_run_upid and next_run. Requires view:backup on the server's cluster, or " +
+			"the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(nil),
@@ -631,8 +650,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/node-status",
-		Description: "Read a PBS server's version and, when its token may see it, its CPU, memory, root " +
-			"disk, load, uptime, kernel and boot mode. PBS shows the status only with Sys.Audit on " +
+		Description: "Read a PBS server's version, release and repoid and, when its token may see it, its " +
+			"CPU, IO delay, memory, swap, root disk, load, uptime, CPU model, kernel, boot mode and " +
+			"certificate fingerprint. PBS shows the status only with Sys.Audit on " +
 			"/system/status; without it status is null and status_refused is true, and the version is " +
 			"still answered. Requires view:backup on the server's cluster, or the instance-wide " +
 			"view:backup when it is standalone.",
@@ -685,8 +705,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Path:   pbsBackupScope + "/tasks/:upid/stop",
 		Description: "Stop a running PBS task. PBS aborts it without waiting. PBS lets Nexara's token stop " +
 			"only its own tasks unless it holds Sys.Modify on /system/tasks, and answers 403 for the rest. " +
-			"Requires manage:backup on the server's cluster, or the instance-wide manage:backup when it " +
-			"is standalone.",
+			"Audited as task_stopped. Requires manage:backup on the server's cluster, or the instance-wide " +
+			"manage:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(apischema.Properties{"upid": pbsTaskUPIDParam}),
@@ -751,8 +771,10 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Description: "Run a one-off vzdump backup of a single guest on a node. Runs as a background task. " +
 			"notification-mode on a node older than Proxmox VE 8.1.0, its none on one older than 9.2.27, " +
 			"pbs-change-detection-mode on one older than 8.2.4 and fleecing on one older than 8.1.11 are refused " +
-			"before Proxmox is asked. Proxmox needs Sys.Modify on / from the cluster's token for bwlimit, ionice " +
-			"and performance, and Datastore.Allocate on the storage for prune-backups.",
+			"with a 400 naming the version, before Proxmox is asked. Proxmox needs Sys.Modify on / from the " +
+			"cluster's token for bwlimit, ionice and performance, and Datastore.Allocate on the storage for " +
+			"prune-backups. The audit entry records protected and both modes, of the notes and recipients only " +
+			"that they were set, and of the other options only their names (options).",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
 		Parameters: clusterParams(withParams(vzdumpOptionParams(), apischema.Properties{
@@ -863,7 +885,10 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   clusterScope + "/backup-jobs",
-		Description: "List the cluster's scheduled vzdump backup jobs, read live from Proxmox. With vmid, only the " +
+		Description: "List the cluster's scheduled vzdump backup jobs, read live from Proxmox, each with every " +
+			"option Proxmox returns, those its job editor does not show included: exclude-path (an array), " +
+			"ionice, lockwait, stopwait, pigz, stdexcludes, protected, remove, quiet, stop, tmpdir, dumpdir and " +
+			"script. With vmid, only the " +
 			"jobs that cover that guest, enabled or not, by Proxmox's own rule (each job's included_volumes), read " +
 			"through each Nexara replica's cache: fresh for two minutes, read again after a job is created, changed " +
 			"or deleted through that replica, and while the cluster cannot be read its last answer is served for up " +
@@ -881,7 +906,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Path:   clusterScope + "/backup-jobs",
 		Description: "Create a scheduled vzdump backup job. Nothing is required: the handler has always " +
 			"relayed whatever the body named and let Proxmox refuse an unusable combination with a " +
-			"message of its own. Answers with the id the job was created under. Proxmox refuses a token " +
+			"message of its own. There is no type: Proxmox takes none, and one sent is refused. Answers " +
+			"{status: created, id} with the id the job was created under. Proxmox refuses a token " +
 			"without Sys.Modify on / and Datastore.Allocate on the job's storage.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
@@ -904,9 +930,11 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Handler: h.UpdateBackupJob,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodDelete,
-		Path:        clusterScope + "/backup-jobs/:job_id",
-		Description: "Delete a scheduled vzdump backup job. Archives it already produced are left alone.",
+		Method: fiber.MethodDelete,
+		Path:   clusterScope + "/backup-jobs/:job_id",
+		Description: "Delete a scheduled vzdump backup job. Archives it already produced are left alone. " +
+			"Its audit row records what the job was (schedule, storage, node, mode, enabled, the guests it " +
+			"backed up), read before the delete, or prior_state_unknown: true; never its comment.",
 		Group:       "Backup",
 		Permissions: clusterCheck("delete", "backup"),
 		Parameters:  clusterParams(apischema.Properties{"job_id": pveBackupJobIDParam}),
@@ -941,7 +969,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Path:   clusterScope + "/jobs/schedule-analyze",
 		Description: "When a schedule fires next, as Proxmox works it out for its Schedule Simulator " +
 			"(GET /cluster/jobs/schedule-analyze): each time as a UNIX timestamp and Proxmox's own UTC " +
-			"text. A schedule Proxmox cannot parse is its 400.",
+			"text. Proxmox lets any user ask; Nexara asks view:cluster. A schedule Proxmox cannot parse is " +
+			"its 400.",
 		Group:       "Backup",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters: clusterParams(apischema.Properties{
@@ -1004,7 +1033,10 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Description: "Find a guest's PBS snapshots by its VMID, keeping only those in a datastore and namespace one " +
 			"of this cluster's PBS storages reads, so another cluster's guest with the same VMID is left out " +
 			"unless both clusters write to the same datastore and namespace, which PBS cannot tell apart. Reads the " +
-			"cluster's storage configuration from Proxmox. Snapshots on a PBS server the caller may not view are " +
+			"cluster's storage configuration from Proxmox. When the cluster's storages cannot be read from " +
+			"Proxmox it filters by the last storage list it read from that cluster since it started (nothing " +
+			"when there is none) and sets storage_unread: true beside items and total; the SPA then offers no " +
+			"restore or delete on those rows. Snapshots on a PBS server the caller may not view are " +
 			"left out as on /pbs-snapshots.",
 		Group:       "Backup",
 		Permissions: clusterCheck("view", "backup"),
@@ -1597,8 +1629,8 @@ func backupJobParams() apischema.Properties {
 		"pool":             optPoolID("Back up every guest in this resource pool. Selecting this clears the other selections."),
 		"mode":             optString(32, "<snapshot|suspend|stop>", "vzdump mode."),
 		"compress":         optString(32, "<0|1|gzip|lzo|zstd>", "Compression for the archives."),
-		"mailnotification": optString(32, "<always|failure>", "When Proxmox emails about this job."),
-		"mailto":           optString(512, "<address>[,<address>...]", "Addresses Proxmox notifies. No email format: Proxmox owns the list syntax."),
+		"mailnotification": optString(32, "<always|failure>", "When Proxmox emails about this job. An empty value is accepted and sends nothing."),
+		"mailto":           optString(512, "<address>[,<address>...]", "Addresses Proxmox notifies. No email format: Proxmox owns the list syntax. An empty value is accepted and sends nothing."),
 		"comment": {
 			Type:     apischema.String,
 			Optional: true,
@@ -1694,7 +1726,8 @@ func vzdumpOptionParams() apischema.Properties {
 			Items:     &apischema.Property{Type: apischema.String, MinLength: apischema.Ptr(1)},
 			Typetext:  "<path>[]",
 			Description: "Files or directories a container backup leaves out, as shell globs: one starting with / is " +
-				"anchored at the container's root, any other matches below every directory.",
+				"anchored at the container's root, any other matches below every directory. Sent to Proxmox as " +
+				"the key repeated.",
 		},
 		"ionice": {
 			Type:     apischema.Integer,

@@ -137,9 +137,13 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		Handler:     h.Create,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        storageScope + "/:storage_id/config",
-		Description: "Read a storage pool's Proxmox-level configuration — its backing paths, servers and options.",
+		Method: fiber.MethodGet,
+		Path:   storageScope + "/:storage_id/config",
+		Description: "Read a storage pool's Proxmox-level configuration — its backing paths, servers and " +
+			"options: the fields Nexara models, and in other every other key Proxmox returned for the " +
+			"storage (a plugin's own included), as text. Credentials never: a password and a keyring are " +
+			"blanked, and a key whose name looks like a credential is left out of other; a read that " +
+			"withheld a value also leaves out digest.",
 		Group:       "Storage",
 		Permissions: clusterCheck("view", "storage"),
 		Parameters:  storageRowParams(nil),
@@ -166,9 +170,13 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		Handler:     h.Delete,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        storageScope + "/:storage_id/content",
-		Description: "List what a storage pool holds — ISOs, templates, disk images and backups — with each volume's id, size and format.",
+		Method: fiber.MethodGet,
+		Path:   storageScope + "/:storage_id/content",
+		Description: "List what a storage pool holds — ISOs, templates, disk images and backups — with each " +
+			"volume's volid, format, size, ctime, content and vmid, and, as Proxmox lists them, vtype (vm-vol, " +
+			"vm-state, ct-vol), a linked clone's parent, used, approximate_size (in place of size where " +
+			"Proxmox can only estimate it, as for an inactive qcow2 LV on LVM), and a backup's notes (first " +
+			"line), protected, encrypted and verify_state (ok or failed; PBS only).",
 		Group:       "Storage",
 		Permissions: clusterCheck("view", "storage"),
 		Parameters:  storageRowParams(nil),
@@ -181,8 +189,8 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		// operator building a role needs is spelled out here.
 		Description: "Upload an ISO, CT template or OVA to a storage pool as multipart/form-data, with the " +
 			"fields in the order content, filesize, checksum-algorithm, checksum, file. checksum-algorithm " +
-			"(md5, sha1, sha224, sha256, sha384 or sha512) and checksum go together or not at all: Proxmox's " +
-			"task then checks the file and fails on a mismatch. The body is streamed straight to Proxmox rather " +
+			"(md5, sha1, sha224, sha256, sha384 or sha512) and checksum go together or not at all (else 400): " +
+			"Proxmox's task then checks the file and fails on a mismatch. The body is streamed straight to Proxmox rather " +
 			"than buffered. Requires manage:storage for an ISO or CT template, and either manage:storage or " +
 			"manage:vm_import for an OVA (content=import).",
 		Group:       "Storage",
@@ -231,8 +239,8 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   storageScope + "/:storage_id/download-url",
-		Description: "Download a URL into a storage pool as an ISO, CT template or OVA. The NODE makes the " +
-			"outbound request, and it runs as a background task.",
+		Description: "Download a URL into a storage pool as an ISO, CT template or OVA, on the node the " +
+			"storage row names. The NODE makes the outbound request, and it runs as a background task.",
 		Group:       "Storage",
 		Permissions: clusterCheck("manage", "storage"),
 		Parameters:  storageRowParams(downloadURLParams()),
@@ -241,8 +249,8 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   storageScope + "/:storage_id/appliances",
-		Description: "Download one of Proxmox's catalogue appliance templates into a storage pool. The " +
-			"storage must have vztmpl content enabled.",
+		Description: "Download one of Proxmox's catalogue appliance templates into a storage pool, on the " +
+			"node the storage row names. The storage must have vztmpl content enabled.",
 		Group:       "Storage",
 		Permissions: clusterCheck("manage", "storage"),
 		Parameters: storageRowParams(apischema.Properties{
@@ -286,8 +294,9 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/storage",
 		Description: "List the storages a node sees, as Proxmox's GET /nodes/{node}/storage does: each one's " +
-			"type, content and status, and with format=1 the formats a new volume on it may take, its default " +
-			"and select_existing. Proxmox leaves out a storage the cluster's token may not audit.",
+			"storage, type, content, enabled, active, shared, total, used and avail, and with format=1 the " +
+			"formats a new volume on it may take (from Proxmox's formats or its older format tuple), its " +
+			"default and select_existing. Proxmox leaves out a storage the cluster's token may not audit.",
 		Group:       "Storage",
 		Permissions: clusterCheck("view", "storage"),
 		Parameters: nodeParams(apischema.Properties{
@@ -309,7 +318,7 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		Method: fiber.MethodGet,
 		Path:   clusterScope + "/scan/iscsi",
 		Description: "Discover the target IQNs an iSCSI portal advertises, so the storage dialog can offer " +
-			"them instead of making the operator type one. Requires manage:storage rather than view:storage: " +
+			"them instead of making the operator type one; each item is {target, portal}. Requires manage:storage rather than view:storage: " +
 			"discovery makes a node open an outbound connection to a caller-supplied address.",
 		Group:       "Storage",
 		Permissions: clusterCheck("manage", "storage"),
@@ -493,7 +502,7 @@ func downloadURLParams() apischema.Properties {
 		"checksum_algorithm": optString(16, "<md5|sha1|sha224|sha256|sha384|sha512>",
 			"Digest algorithm for checksum. Proxmox owns the vocabulary and rejects one it does not know."),
 		"decompression_algorithm": optString(16, "<gz|lzo|zst|bz2>",
-			"Decompress the download on arrival. Omitted or empty stores it as fetched."),
+			"Decompress the download on arrival, an ISO only. Omitted or empty stores it as fetched."),
 		// A tristate rather than a flag: the client sends the key only when
 		// the caller chose, and Proxmox's own default is to verify. A Default
 		// of false here would start disabling certificate verification on

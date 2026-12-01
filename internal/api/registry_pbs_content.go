@@ -18,8 +18,10 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/datastores/:store/namespaces",
 		Description: "List a datastore's namespaces, read live from PBS: the parent first, then those below it " +
-			"max_depth levels deep, each one PBS lets the server's token see. Requires view:backup on the " +
-			"server's cluster, or the instance-wide view:backup when it is standalone.",
+			"max_depth levels deep, each one PBS lets the server's token see. Each is {\"ns\"}, its levels " +
+			"joined by /, with a comment where PBS sends one. A PBS before 2.2 has no namespaces and answers " +
+			"404. Requires view:backup on the server's cluster, or the instance-wide view:backup when it is " +
+			"standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(apischema.Properties{
@@ -45,8 +47,8 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodPost,
 		Path:   pbsBackupScope + "/datastores/:store/namespaces",
 		Description: "Add a namespace to a datastore, answered as {\"ns\"}. PBS refuses one that exists and one " +
-			"more than 7 levels below the root. Requires manage:backup on the server's cluster, or the " +
-			"instance-wide manage:backup when it is standalone.",
+			"more than 7 levels below the root. Audited as namespace_created. Requires manage:backup on the " +
+			"server's cluster, or the instance-wide manage:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsStoreParams(apischema.Properties{"name": name, "parent": createParent}),
@@ -58,8 +60,11 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/datastores/:store/namespaces",
 		Description: "Remove a namespace and every namespace below it, named in the request BODY. Without " +
 			"delete_groups PBS removes only the namespaces that hold no backup group and refuses the rest in " +
-			"its own words; with it every group goes too, but protected snapshots. Requires delete:backup on " +
-			"the server's cluster, or the instance-wide delete:backup when it is standalone.",
+			"its own words; with it every group goes too, but protected snapshots. Audited as " +
+			"namespace_deleted with delete_groups; PBS removes what it can before such a refusal, so one is " +
+			"audited too, with partial: true and PBS's sentence as error, and still answered as PBS's " +
+			"refusal. Requires delete:backup on the server's cluster, or the instance-wide delete:backup when " +
+			"it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		// SourceBody explicitly: ResolveSource would infer the query string
@@ -83,8 +88,9 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodPost,
 		Path:   pbsBackupScope + "/datastores/:store/namespaces/move",
 		Description: "Move a namespace, with its backup groups and the namespaces below it, to target_ns " +
-			"(proxmox-backup 4.1.9), as a PBS task answered as {\"upid\"}. Requires manage:backup on the " +
-			"server's cluster, or the instance-wide manage:backup when it is standalone.",
+			"(proxmox-backup 4.1.9), as a PBS task answered as {\"upid\"}; audited as namespace_moved. " +
+			"Requires manage:backup on the server's cluster, or the instance-wide manage:backup when it is " +
+			"standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(apischema.Properties{
@@ -132,8 +138,9 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodDelete,
 		Path:   pbsBackupScope + "/datastores/:store/groups",
 		Description: "Remove a backup group, every snapshot of one guest in one namespace, named in the request " +
-			"BODY. PBS keeps the protected snapshots and refuses in its own words once it has removed the rest. " +
-			"Requires delete:backup on the server's cluster, or the instance-wide delete:backup when it is " +
+			"BODY. PBS keeps the protected snapshots and refuses in its own words once it has removed the rest; " +
+			"that is audited too, with partial: true and PBS's sentence as error. Audited as " +
+			"backup_group_deleted. Requires delete:backup on the server's cluster, or the instance-wide delete:backup when it is " +
 			"standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
@@ -155,9 +162,11 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/datastores/:store/groups/snapshots",
 		Description: "List one backup group's snapshots, read live from PBS and answered in PBS's shape: each " +
-			"one's files (filename, size, crypt-mode) and the fingerprint of the key that encrypted or signed it, " +
-			"which the collected snapshot list does not keep. Requires view:backup on the server's cluster, or " +
-			"the instance-wide view:backup when it is standalone.",
+			"one's backup-type, backup-id, backup-time, size, verification, protected, comment, owner, files " +
+			"(filename, crypt-mode and size, the size absent for a file the snapshot's manifest does not list) " +
+			"and the fingerprint of the key that encrypted or signed it, which the collected snapshot list " +
+			"does not keep. Requires view:backup on the server's cluster, or the instance-wide view:backup " +
+			"when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsStoreParams(groupRefParams()),
@@ -166,8 +175,9 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   pbsBackupScope + "/datastores/:store/groups/notes",
-		Description: "Replace a backup group's whole free-text note. Requires manage:backup on the server's " +
-			"cluster, or the instance-wide manage:backup when it is standalone.",
+		Description: "Replace a backup group's whole free-text note. Audited as backup_group_notes_updated. " +
+			"Requires manage:backup on the server's cluster, or the instance-wide manage:backup when it is " +
+			"standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(withParams(groupRefParams(), apischema.Properties{
@@ -188,8 +198,8 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodPost,
 		Path:   pbsBackupScope + "/datastores/:store/groups/move",
 		Description: "Move a backup group to another namespace of its datastore (proxmox-backup 4.1.9), as a PBS " +
-			"task answered as {\"upid\"}. Requires manage:backup on the server's cluster, or the instance-wide " +
-			"manage:backup when it is standalone.",
+			"task answered as {\"upid\"}; audited as backup_group_moved. Requires manage:backup on the " +
+			"server's cluster, or the instance-wide manage:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(withParams(groupRefParams(), apischema.Properties{
@@ -228,8 +238,9 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/datastores/:store/verify",
 		Description: "Verify a namespace of a datastore (ns; empty or omitted, the root) and those max_depth levels " +
 			"below it, or one backup group of it (backup_type and backup_id), or one snapshot (backup_time too), " +
-			"as PBS's Verify All and a row's Verify do: a PBS task, answered as {\"upid\"}. Requires manage:backup " +
-			"on the server's cluster, or the instance-wide manage:backup when it is standalone.",
+			"as PBS's Verify All and a row's Verify do: a PBS task, answered as {\"upid\"} and audited as " +
+			"datastore_verify_started. Requires manage:backup on the server's cluster, or the instance-wide " +
+			"manage:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(withParams(verifyTarget, apischema.Properties{
@@ -265,7 +276,7 @@ func registerPBSContentEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/datastores/:store/prune-datastore",
 		Description: "Prune every backup group of a namespace, and of those max_depth levels below it, by the keep " +
 			"counts, as PBS's Prune All does: a PBS task, answered as {\"upid\"}, whose log is the result. With no " +
-			"keep count PBS keeps everything. A dry run removes nothing and requires manage:backup on the " +
+			"keep count PBS keeps everything. A real prune is audited as datastore_prune_started. A dry run removes nothing and requires manage:backup on the " +
 			"server's cluster, or the instance-wide manage:backup when it is standalone; a real prune requires " +
 			"delete:backup there instead, as deleting a snapshot does.",
 		Group:       "Backup",

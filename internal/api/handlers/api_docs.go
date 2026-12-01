@@ -343,14 +343,14 @@ type APIRule struct {
 }
 
 // endpointMeta is the curated overlay for routes the endpoint registry does
-// NOT own: the 17 routes still registered imperatively in router.go (13 of
-// which carry an entry here). Of the other 4, the three branding reads get
-// auto-derived metadata — their derived section happens to be the right one
-// — and /healthz gets none at all: GetDocs filters on the /api/v1/ prefix,
+// NOT own: the 17 routes still registered imperatively in router.go (16 of
+// which carry an entry here). The three branding reads' entries carry only a
+// Description, so their section is still derived — it happens to be the right
+// one — and /healthz has none at all: GetDocs filters on the /api/v1/ prefix,
 // so it never sees that route. See legacy_route_ratchet_test.go for the
 // full, closed list and why each one resists the registry.
 //
-// FOUR of the 13 were added because their GROUP was wrong, and are worth
+// FOUR of the entries were added because their GROUP was wrong, and are worth
 // naming because they are the shape this overlay is easiest to forget about.
 // groupFromPath derives a section from the second path segment, which is
 // right often enough to hide how often it is not: it filed the
@@ -413,12 +413,21 @@ var endpointMeta = map[string]APIEndpoint{
 	"GET /api/v1/api-docs":           {Description: "Get this API reference", Group: "API Documentation"},
 	"GET /api/v1/auth/oidc/callback": {Description: "OIDC callback redirect target", Group: "Authentication"},
 	"POST /api/v1/auth/logout":       {Description: "End the current session, including one whose refresh token a refresh has just replaced; 403 when the access token presented — expired or not, if this server signed it — or the API key belongs to another user than the session (nothing is revoked and the refresh cookie is left alone); 503 if the sign-out could not be confirmed (the session may still be active). The refresh cookie is cleared in every answer except that 403 and a request whose body refresh_token is not its cookie; a request with more than one refresh cookie always has it cleared", Group: "Authentication"},
-	"POST /api/v1/auth/register":     {Description: "Register a new user account. The first registration is anonymous and signs the new administrator in (access token plus refresh cookie); every later one needs an admin caller, creates a plain user and signs nobody in: 201 with the new account's record, no session, no token, no cookie", Group: "Authentication"},
-	"GET /api/v1/settings":           {Description: "Get application settings (scope: global or user); global keys owned by a dedicated endpoint are omitted", Group: "Settings"},
-	"GET /api/v1/settings/:key":      {Description: "Get a single setting (scope: global or user); global keys owned by a dedicated endpoint are rejected", Group: "Settings"},
-	"PUT /api/v1/settings/:key":      {Description: "Create or update a setting; global-scope writes require manage:settings, user-scope writes affect only the caller, global keys owned by a dedicated endpoint are rejected", Permission: "manage:settings", Group: "Settings"},
-	"POST /api/v1/alert-rules":       {Description: "Create an alert rule", Permission: "manage:alert", Group: "Alerts"},
-	"PUT /api/v1/alert-rules/:id":    {Description: "Update an alert rule", Permission: "manage:alert", Group: "Alerts"},
+	"POST /api/v1/auth/register":     {Description: "Register a new user account. The first registration is anonymous and signs the new administrator in (access token plus refresh cookie); every later one needs a caller holding the instance-wide manage:user, creates a plain user and signs nobody in: 201 with the new account's record, no session, no token, no cookie", Group: "Authentication"},
+	"GET /api/v1/settings":           {Description: "Get application settings (?scope=global, the default, or user); global keys owned by a dedicated endpoint are omitted", Group: "Settings"},
+	"GET /api/v1/settings/:key":      {Description: "Get a single setting (?scope=user, the default, or global); global keys owned by a dedicated endpoint are rejected", Group: "Settings"},
+	"PUT /api/v1/settings/:key":      {Description: "Create or update a setting, in the scope the body's scope names (user when it names none); global-scope writes require manage:settings, user-scope writes affect only the caller, global keys owned by a dedicated endpoint are rejected", Permission: "manage:settings", Group: "Settings"},
+	"POST /api/v1/alert-rules":       {Description: "Create an alert rule. scope_type is cluster (when omitted), node, vm, global, or ups with ups_id for the six ups_* metrics. A global or ups rule needs the instance-wide manage:alert, and a rule on a ups_* metric, of any scope, also the instance-wide view:ups", Permission: "manage:alert", Group: "Alerts"},
+	"PUT /api/v1/alert-rules/:id":    {Description: "Update an alert rule. An update that sets a ups_* metric, or leaves a rule on one live, needs the instance-wide view:ups", Permission: "manage:alert", Group: "Alerts"},
+
+	// The three branding reads state a Description and nothing else: their
+	// derived section is the right one (derivedGroupAllowList in
+	// api_docs_drift_test.go), and they check no permission to state.
+	"GET /api/v1/settings/branding": {Description: "Read the instance's branding: every global setting whose key starts with branding., as one object keyed by setting. Any signed-in caller may read it"},
+	"GET /api/v1/settings/branding/logo-file": {Description: "Serve the uploaded logo; 404 when none has been uploaded. It is sent with X-Content-Type-Options: nosniff and a " +
+		"Content-Security-Policy that runs no script, and an SVG as an attachment, so opening its URL downloads it"},
+	"GET /api/v1/settings/branding/favicon-file": {Description: "Serve the uploaded favicon; 404 when none has been uploaded. It is sent with X-Content-Type-Options: nosniff and a " +
+		"Content-Security-Policy that runs no script, and an SVG as an attachment, so opening its URL downloads it"},
 
 	// ── Legacy routes whose DERIVED section was the wrong one ──────────
 	//
@@ -427,7 +436,9 @@ var endpointMeta = map[string]APIEndpoint{
 	// why these four cannot simply be declared.
 	"DELETE /api/v1/clusters/:cluster_id/storage/:storage_id/content/*": {
 		Description: "Delete one volume from a storage pool. The volume id is the greedy wildcard tail of the path — " +
-			"percent-encoded, and the reason this route cannot be declared, since a parameter schema cannot describe a wildcard",
+			"percent-encoded, and the reason this route cannot be declared, since a parameter schema cannot describe a wildcard. " +
+			"A disk image whose guest still exists is refused with 409, as Proxmox's own GUI refuses it, unless the store is " +
+			"not shared and that guest lives on another node; 503 when the guest lookup fails",
 		Permission: "delete:storage",
 		Group:      "Storage",
 	},

@@ -17,7 +17,8 @@ func upsDeviceHistoryRoute() historyRoute {
 		Description: "List what happened to one UPS, newest first: its power events (on battery, low battery, " +
 			"overload, on bypass, voltage correction, battery to replace, contact lost, no fresh data, a " +
 			"self-test), each command run and variable set on it through Nexara, and each change to what it " +
-			"powers. A power event is listed at its start, with its end and readings. Requires global " +
+			"powers. A power event is an entry of kind power, listed at its start, with its end and readings in details. " +
+			"Requires global " +
 			"view:audit and global view:ups.",
 		Resource:   "ups",
 		Parameters: apischema.Properties{"id": upsDeviceIDParam},

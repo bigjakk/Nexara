@@ -55,7 +55,8 @@ func registerOIDCEndpoints(reg *Registry, h *handlers.OIDCHandler) {
 		Method: fiber.MethodGet,
 		Path:   oidcConfigScope,
 		Description: "List the OIDC provider configurations. The client secret is never returned — each " +
-			"row carries only a client_secret_set flag.",
+			"row carries only a client_secret_set flag. Listed oldest first; sign-in uses the oldest enabled one. " +
+			"Each row also carries linked_accounts, the number of accounts bound to an identity of its issuer.",
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters:  apischema.Properties{},
@@ -67,16 +68,20 @@ func registerOIDCEndpoints(reg *Registry, h *handlers.OIDCHandler) {
 		Description: "Create an OIDC provider configuration. A plain-http callback on anything but " +
 			"loopback is refused with a confirmation prompt until acknowledge_insecure_redirect is sent: " +
 			"every login's authorization code rides back on that URL. An issuer on a private address is " +
-			"refused the same way until allow_private_address is sent.",
+			"refused the same way until allow_private_address is sent. The refusals answer 422 " +
+			"insecure_oidc_redirect_confirm_required and 422 private_address_confirm_required, the latter with " +
+			"the address in details.ip; a loopback, link-local, unspecified or zoned issuer address is 400 either " +
+			"way. A replace answers the same, and keeps a stored confirmation while issuer_url stays the same.",
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters:  oidcConfigParams(nil),
 		Handler:     h.Create,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        oidcConfigScope + "/:id",
-		Description: "Get one OIDC provider configuration. The client secret is never returned.",
+		Method: fiber.MethodGet,
+		Path:   oidcConfigScope + "/:id",
+		Description: "Get one OIDC provider configuration. The client secret is never returned. linked_accounts counts " +
+			"the accounts bound to an identity of its issuer.",
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters:  apischema.Properties{"id": oidcConfigIDParam},
@@ -87,7 +92,9 @@ func registerOIDCEndpoints(reg *Registry, h *handlers.OIDCHandler) {
 		Path:   oidcConfigScope + "/:id",
 		Description: "Replace an OIDC provider configuration. Omitting client_secret keeps the stored " +
 			"one, and moving issuer_url while a secret is stored is refused outright. Moving issuer_url " +
-			"while accounts are linked to the current issuer asks for acknowledge_issuer_change first. " +
+			"while accounts are linked to the current issuer answers 422 oidc_issuer_change_confirm_required, " +
+			"with details.linked_accounts, until acknowledge_issuer_change is sent: those accounts are refused " +
+			"at sign-in until their links are reset (DELETE /oidc/links). " +
 			"redirect_uri is re-validated only when it CHANGES, so a value predating the rule does not " +
 			"block unrelated edits.",
 		Group:       "Authentication",
@@ -108,7 +115,9 @@ func registerOIDCEndpoints(reg *Registry, h *handlers.OIDCHandler) {
 		Method: fiber.MethodPost,
 		Path:   oidcConfigScope + "/:id/test",
 		Description: "Fetch the provider's discovery document through the SSRF-safe client and report " +
-			"whether it answered. Answers 200 with success=false rather than an error status, so the " +
+			"whether it answered, as success and message. It fails when the document does not parse or its " +
+			"authorization_endpoint is not an http(s) URL with a host. A pass adds auth_time_advertised: whether " +
+			"claims_supported lists auth_time (what the provider says, not proof). Answers 200 with success=false rather than an error status, so the " +
 			"admin page can show the reason — except for an issuer that now resolves to a private address " +
 			"the configuration has not confirmed, which answers 422 private_address_confirm_required.",
 		Group:       "Authentication",

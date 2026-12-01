@@ -154,7 +154,9 @@ func TestGetDocs_DeclarationBeatsEndpointMeta(t *testing.T) {
 			// lookup that returned the zero value would compare "" to ""
 			// and assert nothing at all, which is how this sub-test would
 			// quietly stop covering the legacy path.
-			wantDesc:   "Create an alert rule",
+			wantDesc: "Create an alert rule. scope_type is cluster (when omitted), node, vm, global, or ups with ups_id " +
+				"for the six ups_* metrics. A global or ups rule needs the instance-wide manage:alert, and a rule on a " +
+				"ups_* metric, of any scope, also the instance-wide view:ups",
 			wantPerm:   "manage:alert",
 			wantGroup:  "Alerts",
 			wantParams: 0,

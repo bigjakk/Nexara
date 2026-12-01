@@ -70,16 +70,20 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 		Method: fiber.MethodGet,
 		Path:   userScope,
 		Description: "List Nexara's user accounts with their RBAC role names, auth source and 2FA " +
-			"enrollment. The per-user read does not carry the role names; this listing joins them.",
+			"enrollment. Each user also carries roles, its global RBAC role names. sso_linked says whether an SSO " +
+			"account is bound to its provider identity, and directory_linked whether a directory account is " +
+			"bound to its directory entry; neither identity is returned, and both are sent only to a caller " +
+			"with manage:user.",
 		Group:       "User Management",
 		Permissions: globalCheck("view", "user"),
 		Parameters:  apischema.Properties{},
 		Handler:     h.List,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        userScope + "/:id",
-		Description: "Get one Nexara user account.",
+		Method: fiber.MethodGet,
+		Path:   userScope + "/:id",
+		Description: "Get one Nexara user account, with roles (its global RBAC role names) as the listing " +
+			"answers them. PUT answers the same shape.",
 		Group:       "User Management",
 		Permissions: globalCheck("view", "user"),
 		Parameters:  apischema.Properties{"id": userIDParam},
@@ -123,9 +127,10 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 			"presents its address, and every session of the account ends at once (an access token " +
 			"already issued is refused at its next request, except on the owner's remedies, which admit an " +
 			"ended session). 400 when the account has no link (a local or " +
-			"LDAP account never has one). A caller cannot reset their own. The reset and the end of the " +
+			"LDAP account never has one). A caller cannot reset their own (403). The reset and the end of the " +
 			"sessions are one transaction: an answer that says the link was NOT reset changed nothing; " +
-			"one that says it could not be confirmed may have taken effect, and repeating it is safe.",
+			"one that says it could not be confirmed may have taken effect, and repeating it is safe. " +
+			"Audited as user_sso_link_reset.",
 		Group:       "User Management",
 		Permissions: globalCheck("manage", "user"),
 		Parameters:  apischema.Properties{"id": userIDParam},
@@ -139,9 +144,10 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 			"again to whichever entry presents its address, and every session of the account ends at once " +
 			"(an access token already issued is refused at its next request, except on the owner's remedies, " +
 			"which admit an ended session). 400 when the account has no link " +
-			"(a local or SSO account never has one). A caller cannot reset their own. The reset and the end of " +
+			"(a local or SSO account never has one). A caller cannot reset their own (403). The reset and the end of " +
 			"the sessions are one transaction: an answer that says the link was NOT reset changed nothing; one " +
-			"that says it could not be confirmed may have taken effect, and repeating it is safe.",
+			"that says it could not be confirmed may have taken effect, and repeating it is safe. Audited as " +
+			"user_directory_link_reset.",
 		Group:       "User Management",
 		Permissions: globalCheck("manage", "user"),
 		Parameters:  apischema.Properties{"id": userIDParam},
@@ -154,7 +160,7 @@ func registerUserEndpoints(reg *Registry, h *handlers.UserHandler) {
 			"configuration's issuer has moved (an account stays bound to the issuer it linked under, so " +
 			"each is refused until reset). Each account's next SSO sign-in links again by address, and every " +
 			"session of each account ends at once, the caller's own included when they sign in by SSO. " +
-			"Answers {\"reset\": <accounts cleared>}. One transaction, one audit row; an answer that says the " +
+			"Answers {\"reset\": <accounts cleared>}. One transaction, one audit row (oidc_links_reset); an answer that says the " +
 			"reset could not be confirmed may have taken effect, and repeating it is safe.",
 		Group:       "User Management",
 		Permissions: globalCheck("manage", "user"),

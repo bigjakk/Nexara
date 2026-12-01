@@ -110,7 +110,7 @@ func registerFavoritesEndpoints(reg *Registry, h *handlers.FavoritesHandler) {
 		Description: "Star a cluster, node or guest for the caller. Requires view on the target's own " +
 			"resource type in its cluster — view:cluster, view:node or view:vm, chosen by resource_type — " +
 			"and the target has to exist, which is also what bounds the table: every row then costs a " +
-			"distinct real resource the caller can already see.",
+			"distinct real resource the caller can already see. 404 when the target does not exist, 400 past 200 favorites.",
 		Group:       "Favorites",
 		Permissions: Permissions{Deferred: favoriteAddReason},
 		Parameters:  favoriteTargetParams(),

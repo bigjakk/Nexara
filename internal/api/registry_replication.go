@@ -70,9 +70,11 @@ var replicationNodeParam = func() apischema.Property {
 // proxmox.validateNodeName rather than after.
 func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler) {
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        replicationScope,
-		Description: "List the cluster's storage replication jobs.",
+		Method: fiber.MethodGet,
+		Path:   replicationScope,
+		Description: "List the cluster's storage replication jobs: the configuration merged with each " +
+			"node's run state (fail_count, error, last_sync, duration, next_sync, and pid while a sync " +
+			"runs). status_known is false for a job no node reported.",
 		Group:       "Replication",
 		Permissions: clusterCheck("view", "replication"),
 		Parameters:  clusterParams(nil),
@@ -138,9 +140,10 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 		Handler: h.CreateJob,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        replicationScope + "/:job_id",
-		Description: "Read one replication job's configuration.",
+		Method: fiber.MethodGet,
+		Path:   replicationScope + "/:job_id",
+		Description: "Read one replication job's configuration, with the digest of the cluster's " +
+			"replication configuration.",
 		Group:       "Replication",
 		Permissions: clusterCheck("view", "replication"),
 		Parameters:  clusterParams(apischema.Properties{"job_id": replicationJobIDParam}),
@@ -188,7 +191,7 @@ func registerReplicationEndpoints(reg *Registry, h *handlers.ReplicationHandler)
 			"the target node, and the job's replication snapshots on the source, on the replication " +
 			"runner's next pass, even if the job is disabled. keep leaves the target's copy; force removes " +
 			"the job at once and cleans up nothing, for a job whose target node is gone. Proxmox refuses " +
-			"the two together. The guest and its own disks are untouched.",
+			"the two together. The audit row records keep and force. The guest and its own disks are untouched.",
 		Group:       "Replication",
 		Permissions: clusterCheck("manage", "replication"),
 		Parameters: clusterParams(apischema.Properties{

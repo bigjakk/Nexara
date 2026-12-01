@@ -137,12 +137,33 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		handler     Handler
 	}{
 		{"/status", "Read the cluster's live Ceph health, PG count and PG states with their counts, " +
-			"OSD and monitor counters.", h.GetStatus},
-		{"/osds", "List the cluster's OSDs, flattened out of the CRUSH tree with each one's host.", h.ListOSDs},
-		{"/pools", "List the cluster's Ceph pools with their size and min_size, PG count, type, CRUSH rule, " +
-			"autoscaler mode and targets, and the applications Ceph has enabled on each.", h.ListPools},
-		{"/monitors", "List the cluster's Ceph monitors.", h.ListMonitors},
-		{"/fs", "List the cluster's CephFS filesystems and the pools backing them.", h.ListFS},
+			"OSD and monitor counters. pgmap.pgs_by_state lists each PG state with its count (state_name, count), in Ceph's own state " +
+			"strings and order; every PG is clean when every state holds both active and clean. A check Ceph has " +
+			"muted carries muted true and comes after the live ones; Ceph leaves it out of health.status, and the " +
+			"dashboard's health issues leave it out too. From pve-manager 9.2.12 each check also carries blocks_restart, " +
+			"per daemon type (osd, mon, mgr, mds) whether it refuses that type's restart. health.mutes lists " +
+			"Ceph's mutes (code, summary, ttl when the mute ends, sticky). pgmap adds, while Ceph reports them, " +
+			"degraded_objects, misplaced_objects and unfound_objects with their _total, " +
+			"recovering_bytes_per_sec and recovering_objects_per_sec. osdmap full and nearfull are also set by " +
+			"an unmuted OSD_FULL or OSD_NEARFULL check, since current Ceph reports fullness only that way. Read " +
+			"from Proxmox's node-free /cluster/ceph/status.", h.GetStatus},
+		{"/osds", "List the cluster's OSDs, flattened out of the CRUSH tree with each one's host. Each carries id, " +
+			"name, host, status, up, in and crush_weight and, when Proxmox reports them, device_class, osdtype " +
+			"(bluestore or filestore), blfsdev, dbdev, waldev, reweight, pgs, total_space and bytes_used (bytes), " +
+			"percent_used (0-100), apply_latency_ms, commit_latency_ms, ceph_version, ceph_version_short and " +
+			"host_version (the Ceph version installed on the OSD's host).", h.ListOSDs},
+		{"/pools", "List the cluster's Ceph pools with their size and min_size, PG count (pg_num), type, CRUSH rule, " +
+			"autoscaler mode (pg_autoscale_mode) and targets, and the applications Ceph has enabled on each. The rule comes as " +
+			"crush_rule (its id) and crush_rule_name, and type is replicated, erasure or unknown. When Proxmox " +
+			"reports them, pg_num_min, pg_num_final (the autoscaler's optimal count), target_size (bytes), " +
+			"target_size_ratio and application_metadata (Ceph's applications, {\"rbd\": {}}) are included.", h.ListPools},
+		{"/monitors", "List the cluster's Ceph monitors, each with name, host, addr, rank, quorum, ceph_version and " +
+			"ceph_version_short. state is running (in the quorum), stopped (its unit enabled but out of the quorum) " +
+			"or unknown; service says whether its systemd unit is enabled and direxists whether its data " +
+			"directory exists on the host.", h.ListMonitors},
+		{"/fs", "List the cluster's CephFS filesystems and the pools backing them: name, metadata_pool and " +
+			"data_pool (the first) and, from Proxmox VE 9.2, metadata_pool_id, data_pools (every data pool) and " +
+			"data_pool_ids.", h.ListFS},
 		{"/rules", "List the cluster's CRUSH rules.", h.ListCrushRules},
 		{"/pool-defaults", "Read the cluster's default pool size and min_size (osd_pool_default_size and " +
 			"osd_pool_default_min_size), null where none is set, as Proxmox's pool Create window does. The token " +
@@ -163,8 +184,8 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   cephScope + "/pools",
-		Description: "Create a Ceph pool. Proxmox does the work in a background task, so the response " +
-			"carries a UPID rather than the finished pool.",
+		Description: "Create a Ceph pool. Proxmox does the work in a background task, so the answer is 202 " +
+			"with the task's UPID rather than the finished pool.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("manage", "ceph"),
 		Parameters:  clusterParams(createCephPoolParams()),
@@ -174,7 +195,8 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Method: fiber.MethodDelete,
 		Path:   cephScope + "/pools/:pool_name",
 		Description: "Destroy a Ceph pool and everything stored in it. Irreversible. Proxmox does the work in a " +
-			"background task, which fails while a storage that uses the pool holds disks.",
+			"background task, which fails while a storage that uses the pool holds disks. The response is 202 with " +
+			"the task upid.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("manage", "ceph"),
 		Parameters: clusterParams(apischema.Properties{
@@ -190,7 +212,7 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Path:   cephScope + "/pools/:pool_name",
 		Description: "Change a Ceph pool's settings, only the keys sent. Proxmox sets size first and skips a value " +
 			"the pool already has, and an erasure-coded pool takes no size or CRUSH rule. Proxmox does the work in " +
-			"a background task, so the response carries a UPID.",
+			"a background task (cephsetpool), so the answer is 202 with the task's UPID.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("manage", "ceph"),
 		Parameters: clusterParams(withParams(apischema.Properties{"pool_name": cephPoolNameParam},
@@ -201,7 +223,8 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Method: fiber.MethodGet,
 		Path:   cephScope + "/pools/:pool_name/status",
 		Description: "Read one pool's settings as Proxmox's pool Edit window loads them: size, min_size, pg_num, " +
-			"pg_num_min, the CRUSH rule by name (crush_rule_name), the autoscaler mode and the two targets.",
+			"pg_num_min, pgp_num, the CRUSH rule by name (crush_rule_name), the autoscaler mode (pg_autoscale_mode) and the two targets " +
+			"(target_size in bytes and target_size_ratio), the last three when set.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("view", "ceph"),
 		Parameters:  clusterParams(apischema.Properties{"pool_name": cephPoolNameParam}),
@@ -212,10 +235,14 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   cephScope + "/osds/:osd_id/preflight",
-		Description: "Assess what a lifecycle action would cost this OSD's cluster in redundancy. " +
-			"The redundancy verdict is advisory and never refuses an action. For stop and restart the answer " +
+		Description: "Assess what a lifecycle action would cost this OSD's cluster in redundancy, weighing what " +
+			"would still serve data against the pools' size and min_size. " +
+			"The redundancy verdict is advisory and never refuses an action, and a failure to read the pools' " +
+			"configuration does not block it: the gap is flagged instead. For stop and restart the answer " +
 			"also carries ceph_safety: Ceph's own cmd-safety verdict on stopping an OSD that is up, which the " +
-			"stop and restart endpoints ask themselves and refuse on until override_ceph_safety is sent.",
+			"stop and restart endpoints ask themselves and refuse on until override_ceph_safety is sent. It is " +
+			"asked of the OSD's host (the token needs Sys.Audit on /) and has asked, safe, status and error; " +
+			"asked is false for an OSD that is already down.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("view", "ceph"),
 		Parameters: osdParams(apischema.Properties{
@@ -293,7 +320,8 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Method: fiber.MethodGet,
 		Path:   cephScope + "/osds/metrics",
 		Description: "Read the latest sample the collector stored for each of the cluster's OSDs: its name, host, " +
-			"up and in state and CRUSH weight.",
+			"up and in state and CRUSH weight, as osd_id, osd_name, host, status_up, status_in and crush_weight, " +
+			"with its time.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("view", "ceph"),
 		Parameters:  clusterParams(nil),
@@ -303,7 +331,8 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Method: fiber.MethodGet,
 		Path:   cephScope + "/pools/metrics",
 		Description: "Read the latest sample the collector stored for each of the cluster's pools: size, min_size, " +
-			"PG count, bytes used and percent_used (a fraction of 1). read_ops_sec, write_ops_sec, read_bytes_sec and " +
+			"PG count, bytes used and percent_used (a fraction of 1), as pool_id, pool_name, size, min_size, " +
+			"pg_num, bytes_used and percent_used, with its time. read_ops_sec, write_ops_sec, read_bytes_sec and " +
 			"write_bytes_sec are always 0: Proxmox reports no per-pool client I/O.",
 		Group:       "Ceph",
 		Permissions: clusterCheck("view", "ceph"),

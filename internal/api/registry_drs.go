@@ -235,7 +235,11 @@ func registerDRSEndpoints(reg *Registry, h *handlers.DRSHandler) {
 		Method: fiber.MethodPost,
 		Path:   drsScope + "/evaluate",
 		Description: "Evaluate the cluster now and return the moves DRS would make. In automatic mode it " +
-			"also queues an evaluation for the scheduler leader, which owns the only executor.",
+			"also queues an evaluation for the scheduler leader, which owns the only executor. The answer's " +
+			"held_nodes (node, uptime_seconds, holdoff_seconds) names the nodes left alone because they " +
+			"booted within the hold-off, local_disk_vmids the running VMs left in place because they have " +
+			"local disks, and identity_refused_nodes (node, version, required_version) the nodes no guest " +
+			"moves onto from a node at 9.2.33 or later.",
 		Group:       "DRS",
 		Permissions: clusterCheck("manage", "drs"),
 		Parameters:  clusterParams(nil),

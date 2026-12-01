@@ -95,7 +95,15 @@ func registerAuthEndpoints(reg *Registry, h *handlers.AuthHandler, logoutAllLimi
 			"`login_refused_superseded`). A database that could not complete the sign-in is a 503 or a " +
 			"500 and says nothing about the credential. Ten failed sign-ins with one e-mail address within " +
 			"15 minutes lock it for 15 minutes: every attempt meanwhile, the right password included, is " +
-			"answered 429 with a Retry-After header (in seconds), whether or not the address names an account.",
+			"answered 429 with a Retry-After header (in seconds), whether or not the address names an account. " +
+			"For a directory sign-in: 503 when the directory could not be reached, or did not answer the " +
+			"search or the bind (any bind answer but invalidCredentials, constraintViolation or " +
+			"unwillingToPerform), with nothing counted toward the lockout; 401 with nothing counted when the " +
+			"directory refused the entry itself (constraintViolation, unwillingToPerform), audited as " +
+			"login_failed with reason directory_refused; 403 \"This sign-in does not match the directory " +
+			"entry your account is linked to. Contact an administrator.\" when the password was right but " +
+			"the entry's address names an account bound to another directory entry, audited as login_failed " +
+			"with reason identity_mismatch.",
 		Group:       "Authentication",
 		Permissions: Permissions{Public: "issues the session"},
 		Parameters: apischema.Properties{
@@ -225,7 +233,9 @@ func registerAuthEndpoints(reg *Registry, h *handlers.AuthHandler, logoutAllLimi
 		Method: fiber.MethodGet,
 		Path:   authScope + "/sessions",
 		Description: "List the caller's own active sessions with the device, address and last use of " +
-			"each, and a flag on the one this request came from. The refresh-token hash is never returned.",
+			"each, and a flag on the one this request came from. The refresh-token hash is never returned. " +
+			"Answers items and total, each with device, user agent, address and times. is_current marks the " +
+			"one whose refresh cookie the request carries, so a caller with no cookie sees none marked.",
 		Group:       "Authentication",
 		Permissions: Permissions{SelfService: "lists the caller's own sessions; the query is keyed by the authenticated user id"},
 		Parameters:  apischema.Properties{},
@@ -380,7 +390,7 @@ func registerAuthEndpoints(reg *Registry, h *handlers.AuthHandler, logoutAllLimi
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   authScope + "/console-token",
-		Description: "Mint a 60-second token locked to one console: a single cluster, node, guest and " +
+		Description: "Mint a 60-second token locked to one console (/ws/console or /ws/vnc): a single cluster, node, guest and " +
 			"console type. Requires console:node, console:vm or console:container on THAT cluster " +
 			"depending on the type requested — deliberately not view:*, which every built-in Viewer holds. " +
 			"Only an interactive session may mint one, and the console stays open only while that session " +

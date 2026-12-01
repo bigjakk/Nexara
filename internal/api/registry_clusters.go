@@ -210,9 +210,12 @@ func registerClusterEndpoints(reg *Registry, h *handlers.ClusterHandler,
 		Handler:    h.List,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterByID,
-		Description: "Get one cluster, with its computed status and current infrastructure-health issues.",
+		Method: fiber.MethodGet,
+		Path:   clusterByID,
+		Description: "Get one cluster, with its computed status and current infrastructure-health issues. " +
+			"pve_cluster_id (here and in the list) is Proxmox VE 9.3's random cluster ID (cluster-id on Proxmox's /cluster/status), " +
+			"empty until the collector has read one; " +
+			"a reading without one keeps the stored one. It is shown, not used to tell clusters apart.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters:  apischema.Properties{"id": clusterIDPathParam},
@@ -279,7 +282,10 @@ func registerClusterEndpoints(reg *Registry, h *handlers.ClusterHandler,
 		Path:   clusterByID + "/verify-certificate",
 		Description: "Re-pin the cluster to the certificate its configured endpoint serves now, after " +
 			"corroborating it against what the cluster itself reports for that node. The two must agree: a " +
-			"mismatch is the signature of an interception and is refused rather than resolved.",
+			"mismatch is the signature of an interception and is refused rather than resolved. A re-pin is " +
+			"audited (tls_fingerprint_verified); a refusal is not. Answers " +
+			"fingerprint, updated and message; 409 on a mismatch, when nothing was observed to compare, or when " +
+			"api_url changed meanwhile; 502 when the endpoint is unreachable. Limited to 30 a minute per client IP.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("manage", "cluster"),
 		RateLimiter: verifyCertificateLimiter,
@@ -291,7 +297,10 @@ func registerClusterEndpoints(reg *Registry, h *handlers.ClusterHandler,
 		Path:   clusterByID + "/accept-cluster-name",
 		Description: "Accept the corosync cluster name the cluster's API URL answers with now, after a " +
 			"deliberate rename or a move to another cluster. Until then (the cluster_name_changed issue) " +
-			"Nexara removes no node row from the cluster. 409 when that name is not the one reported now.",
+			"Nexara removes no node row from the cluster; after it, the rows the accepted cluster does not list are removed " +
+			"after two passes, even when it shares no node name with them. Audited as cluster_name_accepted. 409 when that " +
+			"name is not the one reported now. The cluster_name_changed issue in the clusters API carries the two names as " +
+			"recorded_name and reported_name; send reported_name as cluster_name.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("manage", "cluster"),
 		Parameters: apischema.Properties{
@@ -315,7 +324,11 @@ func registerClusterEndpoints(reg *Registry, h *handlers.ClusterHandler,
 			"with the 409 or 403 below when one of those applies first; either way nothing is deleted or " +
 			"revoked. The delete is refused with 409 while a rolling update is running, and revoking " +
 			"additionally requires GLOBAL manage:cluster (403 without it) — minting the credential needed " +
-			"that, so removing it asks for the same.",
+			"that, so removing it asks for the same. A wrong confirm and the 409 are audited as cluster_delete_refused " +
+			"with reason confirm_mismatch or rolling_update_active, never the value sent. The cluster's audit entries are " +
+			"kept, still carrying its id and labelled name (removed); only a holder of global view:audit " +
+			"reads them. The role assignments scoped to the cluster are deleted with it, in the same statement, and the " +
+			"permission cache of the users who held them is cleared.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("delete", "cluster"),
 		Parameters: apischema.Properties{

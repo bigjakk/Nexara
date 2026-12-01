@@ -149,7 +149,7 @@ var sdnFingerprintParam = optString(95, "<AA:BB:...>",
 // before it writes and dies "detected modified configuration" when the file
 // moved (pve-common assert_if_modified), which the handler answers 409.
 var sdnDigestParam = optString(64, "<digest>",
-	"Digest of the read the change was made from. Proxmox refuses the write if the configuration changed since.")
+	"Digest of the read the change was made from. Proxmox refuses the write if the configuration changed since: 409.")
 
 // sdnPluginDigestParam is sdnDigestParam on the IPAM and DNS updates. Nexara
 // hands out no digest for them: ipams.cfg and dns.cfg hold the plugins' tokens
@@ -315,8 +315,8 @@ func sdnControllerSettings() apischema.Properties {
 			"Whether an EVPN controller peers over eBGP or iBGP; Proxmox's default is auto."),
 		"peer-group-name": optString(255, "<name>", "Peer group of an EVPN controller; Proxmox's default is VTEP."),
 		"fabric":          optString(64, "<fabric>", "SDN fabric an EVPN controller runs over."),
-		"route-map-in":    optString(64, "<route-map>", "Route map applied to the routes a BGP or EVPN controller receives."),
-		"route-map-out":   optString(64, "<route-map>", "Route map applied to the routes a BGP or EVPN controller sends."),
+		"route-map-in":    optString(64, "<route-map>", "Route map applied to the routes a BGP or EVPN controller receives. An empty one is not sent."),
+		"route-map-out":   optString(64, "<route-map>", "Route map applied to the routes a BGP or EVPN controller sends. An empty one is not sent."),
 	}
 }
 
@@ -388,7 +388,8 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Method: fiber.MethodGet,
 		Path:   sdnScope + "/zones/:zone",
 		Description: "Read one SDN zone as edited (not yet applied), with the digest an update sends back. " +
-			"Proxmox answers this read only with SDN.Allocate on the zone.",
+			"Proxmox answers this read only with SDN.Allocate on the zone. A simple zone also carries " +
+			"its read-only dedicated-vrf, route and ct-zone.",
 		Group:       "SDN",
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(apischema.Properties{"zone": pveObjectNameParam("Zone to read.")}),
@@ -509,9 +510,10 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 
 	// ── Subnets ───────────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        sdnScope + "/vnets/:vnet/subnets",
-		Description: "List the subnets configured on one SDN VNet.",
+		Method: fiber.MethodGet,
+		Path:   sdnScope + "/vnets/:vnet/subnets",
+		Description: "List the subnets configured on one SDN VNet, each with the cidr, zone, network and " +
+			"mask Proxmox derives from its id.",
 		Group:       "SDN",
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  sdnViewParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to read.")}),

@@ -125,7 +125,9 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 		Description: "Create a migration job. The job is only recorded; nothing moves until it is executed. " +
 			"A cross-cluster job Proxmox would refuse as a remote tunnel endpoint too old answers 400: one from a " +
 			"source node on Proxmox VE 9.2.33 or later into a target cluster whose node at its API address, where " +
-			"the migration lands, is older (when no node has that address, whose every node is). Requires " +
+			"the migration lands, is older (when no node has that address, whose every node is). A " +
+			"cross-cluster job sends each storage the guest's volumes are on that storage_map leaves out as " +
+			"itself, as Proxmox maps an unlisted storage: Proxmox requires the map there. Requires " +
 			"manage:migration on the source cluster, and on the target cluster as well when the two differ.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationBodyReason},
@@ -166,7 +168,9 @@ func registerMigrationEndpoints(reg *Registry, h *handlers.MigrationHandler) {
 		Description: "Start a migration job. It runs detached, so the response says only that it started; " +
 			"poll the job for progress. 409 unless the job is pending or checking, a start by another request " +
 			"included. A cross-cluster job Proxmox would refuse as a remote tunnel endpoint too old (see the " +
-			"create) still answers 200, then fails with that reason, nothing sent. Requires " +
+			"create) still answers 200, then fails with that reason, nothing sent. The instance running a job " +
+			"keeps a heartbeat on it; one whose heartbeat stops for ten minutes ends as failed, its " +
+			"error_message saying Nexara stopped following it. Requires " +
 			"manage:migration on the job's source cluster, and on its target cluster as well when the two differ.",
 		Group:       "Migrations",
 		Permissions: Permissions{Deferred: migrationJobReason},

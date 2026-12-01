@@ -189,7 +189,7 @@ Routes are declared, not wired by hand. One `Endpoint` holds the path, the param
 4. Declare the permission in `Permissions`, and don't call `require*Perm` in the handler. Use `Deferred`, with its reason, only when the permission really depends on the body or a lookup. A new `action:resource` pair needs a migration that seeds it, or the route answers 403 to everyone.
 5. Return errors in the envelope `{"error": "...", "message": "...", "details": {}}` and collections through `handlers.RespondItems` or `RespondList`.
 6. Audit through `handlers.AuditLog`; a literal NULL cluster needs an `auditClusterExempt` entry with its reason. A Proxmox call that returns a UPID is recorded with `handlers.TrackTask` instead: that one call writes the audit row and the task history row and publishes the event (`MoveDisk` in `handlers/vms.go` is the reference). A new `(string, error)` method on `proxmox.Client` must be classified in `upidMethods` or `nonUPIDStringMethods` (`handlers/tracktask_guard_test.go`).
-7. Add a row to `docs/api-reference.md`. A guard test fails a row naming a route that does not exist, or a permission no migration seeds.
+7. Run `make api-reference` and commit `docs/api-reference.md`. Its route tables are generated from the declarations, so the route's row says what its `Description`, `Permissions` and `Parameters` say, and `TestAPIReference_RouteTablesAreGenerated` fails while a table is stale. A route in a new `Group` also needs a place in the file: the test names the two marker comments to put where its section belongs.
 
 ## Database Workflow
 
@@ -518,6 +518,7 @@ Several of those items are enforced mechanically: a violation fails `make test`,
 | `registry_group_guard_test.go` | each route's `Group`, which is a section of the API docs, comes from the agreed vocabulary |
 | `registry_history_guard_test.go` | a change to a cluster page's object files its audit row under the type its History reads |
 | `api_docs_drift_test.go` | the docs overlay in `handlers/api_docs.go`, which now only covers legacy routes, matches the routes registered |
+| `api_reference_routes_test.go` | the route tables of `docs/api-reference.md` are the ones `make api-reference` generates from the declarations, one block per docs group |
 | `docs_reference_guard_test.go` | every endpoint row in `docs/api-reference.md` names a real route, every permission it mentions is seeded, and its list of error slugs matches `errors.go` |
 | `middleware_ratelimit_guard_test.go` | the paths the auth limiters select are real routes, and credential routes keep their limit |
 | `body_framing_guard_test.go` | nothing detaches a request body before it is read, which is what keeps connections from being desynchronised |

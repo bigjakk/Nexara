@@ -51,9 +51,13 @@ func clusterOptionString(maxLen int, typetext, description string) apischema.Pro
 func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHandler) {
 	// ── Datacenter options ────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterScope + "/options",
-		Description: "Read the cluster's datacenter options as Proxmox stores them; without manage:cluster, http_proxy has its credentials masked and the notes (description) are left out.",
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/options",
+		Description: "Read the cluster's datacenter options as Proxmox stores them; without manage:cluster, http_proxy has " +
+			"its credentials masked (the userinfo before its last @ becomes (set)@, keeping the scheme) and the notes " +
+			"(description) are left out. replication, u2f, webauthn and token-policy are objects of text values (a flag " +
+			"as \"1\" or \"0\"), consent-text (base64) and location are text as Proxmox stores them, and allowed-tags " +
+			"lists the tags the cluster's token may set.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("view", "cluster"),
 		Parameters:  clusterParams(nil),
@@ -64,7 +68,8 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 		Path:   clusterScope + "/options",
 		Description: "Change the cluster's datacenter options. Every parameter is optional; the ones " +
 			"omitted are left as they are, and a property is cleared by naming it in delete rather than " +
-			"by sending it empty.",
+			"by sending it empty. migration_type, which Proxmox does not have, is refused with 400 before anything is " +
+			"sent. The audit row names the options set and cleared, never their values.",
 		Group:       "Clusters",
 		Permissions: clusterCheck("manage", "cluster"),
 		Parameters:  clusterParams(updateClusterOptionsParams()),
@@ -155,8 +160,8 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 		handler     Handler
 	}{
 		{"/config", "Read the cluster's corosync configuration.", h.GetClusterConfig},
-		{"/config/join", "Read what a node needs to join this cluster, including its fingerprints.", h.GetJoinInfo},
-		{"/config/nodes", "List the cluster's corosync nodes with their ring addresses and vote weights.", h.ListCorosyncNodes},
+		{"/config/join", "Read what a node needs to join this cluster, including its fingerprints: nodelist (each node with pve_addr, pve_fp and its link addresses ring0_addr to ring7_addr), preferred_node (the node a new one joins through), totem, config_digest and, from Proxmox VE 9.3, pve-version, the newest pve-manager of the nodes. There is no cluster-wide fingerprint.", h.GetJoinInfo},
+		{"/config/nodes", "List the cluster's corosync nodes with their node ID, vote weights, PVE address and ring addresses (ring0_addr to ring7_addr).", h.ListCorosyncNodes},
 	} {
 		reg.Register(Endpoint{
 			Method:      fiber.MethodGet,

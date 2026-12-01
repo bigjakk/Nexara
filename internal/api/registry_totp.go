@@ -110,7 +110,10 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 			"between (a password change, a sign-out of all devices, a deactivation and reactivation) the " +
 			"token is refused before the code is looked at, as an expired token (401), spending no " +
 			"recovery code and counting no failure; a change that lands after the code was checked is a " +
-			"401 that says to sign in again. Either way nothing is issued and the pending token is spent.",
+			"401 that says to sign in again. Either way nothing is issued and the pending token is spent. " +
+			"429 with a Retry-After header (in seconds) while the account's codes are locked; 503 when the " +
+			"attempt cannot be counted, and the code is not checked, or when a recovery code cannot be " +
+			"looked up, which counts no attempt and spends no code.",
 		Group:       "Two-Factor Authentication",
 		Permissions: Permissions{Public: "second factor of an in-progress login"},
 		Parameters: apischema.Properties{
@@ -133,7 +136,7 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 		Description: "Begin enrolling the caller's own second factor: returns the secret and its " +
 			"otpauth:// URL. Nothing is stored on the account until the enrollment is confirmed. The caller " +
 			"proves it is the account's owner first. An account that signs in with a Nexara password sends " +
-			"the current one: a wrong one is answered 403, and the attempts count in the same limit as " +
+			"the current one (400 without one): a wrong one is answered 403, and the attempts count in the same limit as " +
 			"POST /auth/change-password — five wrong ones within 60 minutes, on either route, lock the session " +
 			"out of both for 30 minutes, and while the lock lasts every request with a password is answered 429 with a " +
 			"Retry-After header (in seconds); a right one gives back the attempt it took, and when the attempt " +
@@ -144,7 +147,8 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 			"that uses up the limit locks sign-in too), 503 when the attempt cannot be counted or the directory " +
 			"cannot be reached. An account that signs in through single sign-on has no password: it " +
 			"first confirms a fresh sign-in at its identity provider (POST /auth/totp/setup/sso-step-up), " +
-			"and this route uses that confirmation up; without one it is 403.",
+			"and this route uses that confirmation up; without one it is 403. An account of any other source " +
+			"is refused 403.",
 		Group:       "Two-Factor Authentication",
 		Permissions: Permissions{SelfService: "enrolls the caller's own second factor"},
 		Parameters: apischema.Properties{
@@ -168,7 +172,7 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 		Method: fiber.MethodPost,
 		Path:   totpScope + "/setup/sso-step-up",
 		Description: "Begin the confirmation a single sign-on account gives before POST /auth/totp/setup: " +
-			"returns the identity provider's URL to send the browser to, which asks the user to sign in " +
+			"returns, as redirect_url, the identity provider's URL to send the browser to, which asks the user to sign in " +
 			"again (prompt=login, max_age=0). The provider's answer comes back to the SSO callback, which " +
 			"signs nobody in: it checks that the ID token is for this account, carries an auth_time from " +
 			"the last 5 minutes, and came back in the browser that began it, records a proof for this " +
@@ -201,8 +205,10 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 		Path:   totpScope,
 		Description: "Disable the caller's own second factor. Requires a current code or a recovery " +
 			"code, so a stolen access token alone cannot remove it. Codes count in a cooldown of the caller's " +
-			"session, apart from login's second step (429 with a Retry-After header while it lasts); a code that cannot " +
-			"be counted (Redis cannot be reached) is answered 503 and not checked.",
+			"session, apart from login's second step (429 with a Retry-After header while it lasts): five wrong " +
+			"ones in 10 minutes lock it; a code that cannot " +
+			"be counted (Redis cannot be reached) is answered 503 and not checked, and so is a recovery code that " +
+			"cannot be looked up, with nothing changed.",
 		Group:       "Two-Factor Authentication",
 		Permissions: Permissions{SelfService: "disables the caller's own second factor"},
 		Parameters: apischema.Properties{
@@ -256,7 +262,7 @@ func registerTOTPEndpoints(reg *Registry, h *handlers.TOTPHandler) {
 		Description: "Clear another user's 2FA enrollment, for the operator who has to get a locked-out " +
 			"colleague back in. A caller cannot reset their OWN this way — that is the self-service " +
 			"disable, which requires a code. Every session of the user ends in the same transaction, and a " +
-			"sign-in waiting at its second step is refused; 503 or 500 when the sessions cannot be ended, " +
+			"sign-in waiting at its second step is refused (401 at POST /auth/totp/verify-login); 503 or 500 when the sessions cannot be ended, " +
 			"and nothing is changed. The user's API keys are left as they are.",
 		Group:       "Two-Factor Authentication",
 		Permissions: globalCheck("manage", "user"),

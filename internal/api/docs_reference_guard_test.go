@@ -13,14 +13,14 @@ import (
 	"testing"
 )
 
-// docs/api-reference.md is curated, not generated (the live source of truth is the in-app
-// catalog), and two things in it are checkable: a row naming a route is a claim about the
-// router, and a permission named in the prose is a claim about the catalogue that only
-// migrations seed (the shape of the bug that made the node firewall routes answer 403 to
-// everyone for six months: a well-formed "view:firewall" no migration seeded).
+// docs/api-reference.md is hand-written around a generated endpoint catalog
+// (api_reference_routes_test.go), and two things in it are checkable: a row naming a route is
+// a claim about the router, and a permission named in its text is a claim about the catalogue
+// that only migrations seed (the shape of the bug that made the node firewall routes answer
+// 403 to everyone for six months: a well-formed "view:firewall" no migration seeded).
 // registry_permission_catalogue_test.go closes the declaration side; this file closes the
-// prose side. The reverse direction of the route check, a row for every route, is
-// deliberately not enforced: the file is an overview, the catalog is the dump.
+// doc's, the declarations' text in the generated tables included. A generated row names a
+// real route by construction, so the route check holds the hand-written tables.
 
 // apiReferencePath is the curated reference, relative to this package.
 func apiReferencePath() string {
@@ -163,10 +163,10 @@ func TestGuard_APIReferenceRowsNameRealRoutes(t *testing.T) {
 
 	rows := parseDocEndpointRows(string(body))
 	// Anti-vacuity: a reformat the regex cannot read reports every row valid because there
-	// are no rows. The floor is far below the ~540 the file carries: it asks whether the
+	// are no rows. The floor is far below the ~740 the file carries: it asks whether the
 	// parser still finds the tables, not how long the doc is.
 	if len(rows) < 100 {
-		t.Fatalf("parsed only %d endpoint rows from %s; the file carries around 540, so the "+
+		t.Fatalf("parsed only %d endpoint rows from %s; the file carries around 740, so the "+
 			"parser has stopped recognising the tables and this guard would pass vacuously",
 			len(rows), apiReferencePath())
 	}

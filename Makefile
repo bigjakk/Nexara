@@ -1,4 +1,4 @@
-.PHONY: build frontend-build test test-quick lint generate migrate-up migrate-down docker-build docker-up docker-down clean audit audit-go audit-npm coverage-html
+.PHONY: build frontend-build test test-quick lint generate api-reference migrate-up migrate-down docker-build docker-up docker-down clean audit audit-go audit-npm coverage-html
 
 # Go parameters
 GOCMD=go
@@ -54,6 +54,10 @@ lint:
 generate:
 	sqlc generate
 	$(GOCMD) generate ./...
+
+## api-reference: Regenerate the route tables of docs/api-reference.md from the endpoint declarations
+api-reference:
+	$(GOTEST) ./internal/api -run '^TestAPIReference_RouteTablesAreGenerated$$' -count=1 -update-api-reference
 
 ## migrate-up: Apply all pending migrations
 migrate-up:

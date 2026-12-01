@@ -104,7 +104,8 @@ func registerTaskEndpoints(reg *Registry, h *handlers.TaskHandler) {
 		Path:   taskHistoryScope,
 		Description: "List Nexara's task history — every Proxmox task this install dispatched, plus its " +
 			"own DRS and system tasks — with server-side sorting and offset pagination. The status is " +
-			"served from the reconciled row, so a client need not poll Proxmox per entry.",
+			"served from the reconciled row, so a client need not poll Proxmox per entry. A row whose " +
+			"source is filed carries filed_by, the display name (else the email) of who filed it.",
 		Group: "Tasks",
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
 			Check: Check{Action: "view", Resource: "task", Scope: ScopeCluster},
@@ -174,7 +175,8 @@ func registerTaskEndpoints(reg *Registry, h *handlers.TaskHandler) {
 		Path:   taskHistoryScope,
 		Description: "Record a Proxmox task Nexara dispatched, so it appears in the activity feed and is " +
 			"reconciled by the collector. Requires manage:task on the cluster named in the body, and the " +
-			"node the UPID names must be one of that cluster's (400 for a UPID that names none), running " +
+			"node the UPID names must be one of that cluster's (404 otherwise; 400 for a UPID that names " +
+			"none), running " +
 			"the task: Proxmox is asked, through that cluster's own client, and a task it does not have " +
 			"there is refused with 400, a read that fails with 502. The task is recorded running, of the " +
 			"type Proxmox reports, and once: a UPID already on record — in the audit log or the task " +
@@ -350,7 +352,8 @@ func registerTaskEndpoints(reg *Registry, h *handlers.TaskHandler) {
 			"field is written on every call, so one left out is cleared rather than kept. Only a task the " +
 			"caller filed (POST, still source filed) is written, 403 for any other, and it stays running: " +
 			"how a task ends is the collector's, read from Proxmox, so a task that has finished is refused " +
-			"with 409, and a status other than running or a finish time with 400.",
+			"with 409, and a status other than running or a finish time with 400. A write that finds the " +
+			"row changed under it reads it back for the answer, and a failed read-back is 503.",
 		Group: "Tasks",
 		Permissions: Permissions{Deferred: "the cluster is read from the task ROW the :upid resolves to, " +
 			"not from the request, so middleware has nothing to resolve; the handler loads the row and then " +

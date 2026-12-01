@@ -188,7 +188,10 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 			"pending, running or paused, and while a previous one still holds cluster state it could not " +
 			"release. A DRAINED job migrates each node's guests away before upgrading it; an in-place one " +
 			"(drain_guests=false) leaves them running and skips the HA and capacity pre-flight entirely, " +
-			"because neither has an answer worth acting on when nothing moves.",
+			"because neither has an answer worth acting on when nothing moves. The job carries ceph_wait, " +
+			"ceph_noout, with_local_disks, ceph_present (null until Proxmox answered), ceph_noout_state " +
+			"(\"\", held, already_set, not_held or released), ceph_noout_reason (why noout is not held, or " +
+			"not cleared yet) and pause_reason (why Nexara paused it itself).",
 		Group:       "Rolling Updates",
 		Permissions: rollingManage(),
 		Parameters:  clusterParams(createRollingUpdateParams()),
@@ -209,7 +212,9 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 			"rather than proceeding on a verdict nobody reached. The ceph object says whether the cluster " +
 			"runs Ceph (status absent, clean, not_clean or unknown) and what is not clean; a Ceph that is " +
 			"not clean or could not be read, and a parallelism above 1 on a Ceph cluster, add warning " +
-			"conflicts with source ceph, which never refuse a strict job.",
+			"conflicts with source ceph, which never refuse a strict job or set has_errors. The ceph object also carries " +
+			"reason, pgs_not_clean, pgs_total, osds_up and osds_total. With with_local_disks false, each " +
+			"running VM with local disks on the nodes is a warning conflict with source local_disks.",
 		Group:       "Rolling Updates",
 		Permissions: rollingView(),
 		Parameters: clusterParams(apischema.Properties{
@@ -282,6 +287,7 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Method: fiber.MethodGet,
 		Path:   rollingScope + "/:id/nodes",
 		Description: "List a job's nodes with the step each one has reached and the timestamps behind it. " +
+			"A node waiting for Ceph carries ceph_wait_reason and ceph_wait_started_at. " +
 			"A job belonging to another cluster answers 404.",
 		Group:       "Rolling Updates",
 		Permissions: rollingView(),
@@ -321,7 +327,8 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Path:   rollingNodeScope + "/packages",
 		Description: "List the apt updates pending on one node, read live from Proxmox. This is what the " +
 			"node-update panel shows before a job is created, which is why it is gated on " +
-			"view:rolling_update rather than view:node.",
+			"view:rolling_update rather than view:node. Each entry carries Proxmox's fields, Arch and " +
+			"NotifyStatus (the version Proxmox already sent a notification for) included.",
 		Group:       "Rolling Updates",
 		Permissions: rollingView(),
 		Parameters: clusterParams(apischema.Properties{
@@ -332,8 +339,9 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   rollingNodeScope + "/packages/refresh",
-		Description: "Refresh one node's package lists (apt-get update), Proxmox's Updates › Refresh: a task. " +
-			"Its audit entry is routine, so the Activity feed shows a refresh only when it fails.",
+		Description: "Refresh one node's package lists (apt-get update), Proxmox's Updates › Refresh: a task " +
+			"(aptupdate). Its audit entry is routine, so the Activity feed shows a refresh only when it " +
+			"fails. Proxmox needs Sys.Modify on the node.",
 		Group:       "Rolling Updates",
 		Permissions: rollingManage(),
 		Parameters: clusterParams(apischema.Properties{
@@ -369,8 +377,10 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Method: fiber.MethodGet,
 		Path:   rollingNodeScope + "/packages/changelogs",
 		Description: "The changelog entries of every pending update on one node, grouped by source package: " +
-			"Proxmox's All Changelogs, from Proxmox VE 9.3 (an older node has no such call). Gated like a " +
-			"package's changelog (Sys.Modify on the node there).",
+			"Proxmox's All Changelogs (apt/update-changelogs), from Proxmox VE 9.3 (an older node has no such call). Gated like a " +
+			"package's changelog (Sys.Modify on the node there). Each group has source, packages " +
+			"(package, action, old-version, new-version, arch, automatic), entries (package, version, " +
+			"distributions, urgency, changes, maintainer, date), error and unlisted-version.",
 		Group:       "Rolling Updates",
 		Permissions: rollingManage(),
 		Parameters: clusterParams(apischema.Properties{
@@ -382,7 +392,9 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Method: fiber.MethodGet,
 		Path:   rollingNodeScope + "/packages/versions",
 		Description: "The installed versions of Proxmox's important packages on one node, with the running " +
-			"kernel (on proxmox-ve) and manager (on pve-manager): Proxmox's Package versions.",
+			"kernel (on proxmox-ve) and manager (on pve-manager): Proxmox's Package versions. Each entry " +
+			"carries OldVersion (the installed one) and CurrentState, with RunningKernel on proxmox-ve and " +
+			"ManagerVersion on pve-manager. Proxmox needs Sys.Audit on the node.",
 		Group:       "Rolling Updates",
 		Permissions: rollingView(),
 		Parameters: clusterParams(apischema.Properties{
@@ -401,7 +413,8 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Path:   sshCredentialScope,
 		Description: "Read the SSH credential Nexara uses to run upgrades on this cluster's nodes — its " +
 			"username, port and auth type, and whether a private key is stored. The password and the key " +
-			"are never returned. Answers null when none is configured.",
+			"are never returned. Answers null when none is configured, and 503 when the credentials could " +
+			"not be read.",
 		Group:       "Rolling Updates",
 		Permissions: sshManage(),
 		Parameters:  clusterParams(nil),

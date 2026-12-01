@@ -86,7 +86,8 @@ func registerGuestSnapshotEndpoints(reg *Registry, h *handlers.GuestSnapshotHand
 		Path:   clusterScope + "/guest-snapshots/resync",
 		Description: "Refresh one guest's snapshot inventory straight from Proxmox and converge the stored " +
 			"rows, so the central page reflects a just-finished snapshot without waiting for the collector. " +
-			"An empty or implausible listing from Proxmox is refused rather than allowed to prune.",
+			"An empty or implausible listing from Proxmox is refused rather than allowed to prune. Rate-limited to " +
+			"30 a minute per IP on top of the general limiter.",
 		Group: "Guest Snapshots",
 		// The coarse gate: EITHER guest permission on the cluster in the path
 		// opens the route, which is what the handler's two hasClusterPerm calls

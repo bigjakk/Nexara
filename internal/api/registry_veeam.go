@@ -190,7 +190,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Description: "Register a Veeam Backup & Replication server (VBR 13.1+). The server is probed " +
 			"before it is stored, so a failed connection is a failed create: the probe is what produces " +
 			"the pinned API revision, and a row without one would fall back to whatever schema the " +
-			"server chooses to default to.",
+			"server chooses to default to. The product version and licence edition it reports are " +
+			"recorded with it.",
 		Group:       "Backup",
 		Permissions: globalCheck("manage", "veeam"),
 		RateLimiter: connect,
@@ -365,7 +366,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Description: "List the server's recent Proxmox backup runs. Filtered the same way the job " +
 			"listing is: view:veeam on a cluster the run's job reached, or instance-wide for an " +
 			"unattributable run; result_message is blank unless the caller may see every cluster the " +
-			"job reached. With job_id, only that job's runs — its newest, however busy the server is.",
+			"job reached. The newest 500, newest first. With job_id, only that job's runs — its newest, " +
+			"however busy the server is.",
 		Group: "Backup",
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
 			Check:  Check{Action: "view", Resource: "veeam", Scope: ScopeCluster},
@@ -436,7 +438,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Description: "Pin a backup object to a guest by VMID, overriding automatic correlation, or " +
 			"clear the pin and hand the object back to it. Requires manage:veeam on the cluster the " +
 			"object's Veeam cluster is mapped to; the guest must be on that same cluster, because the " +
-			"object's backups were placed in that one Proxmox cluster and cannot belong to another.",
+			"object's backups were placed in that one Proxmox cluster and cannot belong to another. " +
+			"Audited under the object's cluster.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: veeamMapObjectReason},
 		Parameters: veeamServerParams(apischema.Properties{
@@ -550,8 +553,8 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 		Method: fiber.MethodGet,
 		Path:   clusterScope + "/vms/:vm_id/veeam",
 		Description: "Read one guest's Veeam protection: whether it has a restore point, how recent, " +
-			"how it was correlated, and the recent points themselves. Gated on view:veeam for the " +
-			"cluster rather than view:vm — a caller who may see the guest is not thereby entitled to " +
+			"how it was correlated, its latest malware verdict, and the recent points themselves. Gated " +
+			"on view:veeam for the cluster rather than view:vm — a caller who may see the guest is not thereby entitled to " +
 			"its backup posture. The only cluster-scoped route in this domain, because it is the only " +
 			"one whose subject is a guest rather than a Veeam server.",
 		Group:       "Backup",

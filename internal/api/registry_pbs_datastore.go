@@ -19,8 +19,9 @@ func registerPBSDatastoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/datastores/:store/config",
-		Description: "Read a datastore's PBS configuration — its backing path, notification settings and " +
-			"tuning — with the digest of PBS's configuration file, which a change sends back. Requires " +
+		Description: "Read a datastore's PBS configuration, as PBS gives it — its backing path, notification " +
+			"settings and tuning, an S3 datastore's backend, a removable one's backing-device and " +
+			"gc-on-unmount, and max-snapshot-time-skew among the rest — with the digest of PBS's configuration file, which a change sends back. Requires " +
 			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
@@ -35,7 +36,9 @@ func registerPBSDatastoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"answered, makes PBS refuse the change (409) when its configuration has changed since. PBS refuses " +
 			"an option it does not know and changes nothing. Requires manage:backup on the server's cluster, " +
 			"or the instance-wide manage:backup when it is standalone; PBS asks Nexara's token for " +
-			"Datastore.Modify on the datastore.",
+			"Datastore.Modify on the datastore. The maintenance types PBS sets itself are refused with 400. " +
+			"Audited as datastore_options_updated, naming the fields, the gc_schedule and the " +
+			"maintenance_type (\"\" once cleared).",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsStoreParams(pbsDatastoreOptionParams()),
@@ -47,7 +50,8 @@ func registerPBSDatastoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Description: "Read a datastore's garbage collection status, live from PBS, in its own words: the last " +
 			"run's task and figures (index and disk bytes, removed and pending bytes and chunks, bad chunks), " +
 			"and from PBS 3.2 the schedule, the next run and how the last run ended, each left out when there " +
-			"is none. Requires view:backup on the server's cluster, or the instance-wide view:backup when it is " +
+			"is none; the upid is null before any run, and the deduplication factor is index-data-bytes over " +
+			"disk-bytes. Requires view:backup on the server's cluster, or the instance-wide view:backup when it is " +
 			"standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},

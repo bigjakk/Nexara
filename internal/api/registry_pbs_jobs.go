@@ -24,8 +24,9 @@ func registerPBSJobEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/verify-jobs",
 		Description: "Add a verify job, under PBS's own option names, as PBS's Add Verify Job does; its id is " +
 			"job_id, and without one Nexara makes one as PBS's GUI does (v- and 13 characters of a UUID). Answers " +
-			"the id. Requires manage:backup on the server's cluster, or the instance-wide manage:backup when it is " +
-			"standalone; PBS asks Nexara's token for Datastore.Verify on the job's datastore and namespace.",
+			"{status: created, id}. Requires manage:backup on the server's cluster, or the instance-wide manage:backup when it is " +
+			"standalone; PBS asks Nexara's token for Datastore.Verify on the job's datastore and namespace, " +
+			"here and on a change or removal.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(pbsVerifyJobParams(false)),
@@ -47,8 +48,10 @@ func registerPBSJobEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/verify-jobs/:job_id",
 		Description: "Change a verify job, as PBS's Edit does: only what the body names is sent, delete clears the " +
 			"options it names, an empty ns moves the job to the root namespace, and digest, the job read's, makes " +
-			"PBS refuse the change (409) when its configuration has changed since. Requires manage:backup on the " +
-			"server's cluster, or the instance-wide manage:backup when it is standalone.",
+			"PBS refuse the change (409) when its configuration has changed since. The job's row is written " +
+			"from PBS's read-back, and its audit row (verify_job_updated) names the options the change " +
+			"moved. Requires manage:backup on the server's cluster, or the instance-wide manage:backup when " +
+			"it is standalone.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  jobParams(pbsVerifyJobParams(true)),
@@ -71,7 +74,7 @@ func registerPBSJobEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Path:   pbsBackupScope + "/prune-jobs",
 		Description: "Add a prune job, under PBS's own option names, as PBS's Add Prune Job does: store and schedule " +
 			"are required; its id is job_id, and without one Nexara makes one as PBS's GUI does (s- and 13 " +
-			"characters of a UUID). Answers the id. Requires delete:backup on the server's cluster, or the " +
+			"characters of a UUID). Answers {status: created, id}. Requires delete:backup on the server's cluster, or the " +
 			"instance-wide delete:backup when it is standalone, as the job deletes backups; PBS asks Nexara's " +
 			"token for Datastore.Modify on the job's datastore and namespace, here and on a change, removal or run.",
 		Group:       "Backup",
@@ -117,7 +120,8 @@ func registerPBSJobEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodPost,
 		Path:   pbsBackupScope + "/prune-jobs/:job_id/run",
 		Description: "Run a prune job now, a disabled one too, as PBS's Run now does: PBS prunes the job's " +
-			"datastore and namespace by its keep counts as a background task, whose UPID is answered. Requires " +
+			"datastore and namespace by its keep counts as a background task, whose UPID is answered and " +
+			"audited as prune_job_triggered with pbs_upid. Requires " +
 			"delete:backup on the server's cluster, or the instance-wide delete:backup when it is standalone, as " +
 			"it deletes backups.",
 		Group:       "Backup",

@@ -172,7 +172,9 @@ func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 		Method: fiber.MethodPut,
 		Path:   clusterScope + "/pools/:pool_id",
 		Description: "Update a resource pool: change its comment, add guests, storages or VNets, or remove " +
-			"members with delete.",
+			"members with delete. The audit row names the guests, storages and VNets it added or removed, and carries " +
+			"comment_changed true when it set the comment, never the text; a guest moved out of another pool also gets " +
+			"a set_pool row naming both pools.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "pool"),
 		Parameters: poolPathParams(apischema.Properties{

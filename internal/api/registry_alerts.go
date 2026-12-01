@@ -235,7 +235,9 @@ func registerAlertEndpoints(reg *Registry, h *handlers.AlertHandler) {
 		Method: fiber.MethodPost,
 		Path:   alertScope + "/:id/acknowledge",
 		Description: "Acknowledge a firing alert, which silences its escalation without claiming the " +
-			"condition is over. Only an alert in the firing state can be acknowledged. Requires " +
+			"condition is over: its rule raises no new alert while it is acknowledged (a rule keeps one " +
+			"alert at a time; a cluster rule judged node by node, one per node), and it resolves on its " +
+			"own once the condition clears. Only an alert in the firing state can be acknowledged. Requires " +
 			"acknowledge:alert on the cluster the alert belongs to, or the instance-wide " +
 			"acknowledge:alert when it carries no cluster. An alert on a UPS metric answers 404 without " +
 			"the instance-wide view:ups.",
@@ -319,7 +321,9 @@ func registerAlertEndpoints(reg *Registry, h *handlers.AlertHandler) {
 		Path:   channelScope,
 		Description: "Create a notification channel. The config object is encrypted at rest and never " +
 			"read back; its accepted keys are the dispatcher's own and are validated when the channel is " +
-			"tested or used. A target on a private network address needs allow_private_address.",
+			"tested or used. A target on a private network address needs allow_private_address; without it " +
+			"the answer is 422 private_address_confirm_required with the address in details.ip, and " +
+			"re-sending with allow_private_address true stores the confirmation on the channel.",
 		Group:       "Notification Channels",
 		Permissions: globalCheck("manage", "notification_channel"),
 		Parameters:  createChannelParams(),
@@ -339,7 +343,9 @@ func registerAlertEndpoints(reg *Registry, h *handlers.AlertHandler) {
 		Path:   channelScope + "/:id",
 		Description: "Change a notification channel. Every parameter is optional and the ones omitted " +
 			"keep their stored value; sending config replaces it whole, because it is stored encrypted " +
-			"and cannot be merged, and checks its target as a create does.",
+			"and cannot be merged, and checks its target as a create does, deciding allow_private_address " +
+			"again for it. An update without config keeps the stored confirmation, and a channel saved " +
+			"before v1.18.0 keeps its carrier-grade NAT one, unless channel_type changes.",
 		Group:       "Notification Channels",
 		Permissions: globalCheck("manage", "notification_channel"),
 		Parameters:  updateChannelParams(),
@@ -360,7 +366,9 @@ func registerAlertEndpoints(reg *Registry, h *handlers.AlertHandler) {
 		Path:   channelScope + "/:id/test",
 		Description: "Send a test notification through a channel with a synthetic alert payload. Gated " +
 			"on manage rather than view because it makes an outbound call using the stored credential " +
-			"rather than reading Nexara's own state.",
+			"rather than reading Nexara's own state. A failure answers 502 with success false and a message " +
+			"giving the failure's class (could not connect, timed out, TLS failed, HTTP status N, SMTP " +
+			"code N) and nothing the target said.",
 		Group:       "Notification Channels",
 		Permissions: globalCheck("manage", "notification_channel"),
 		Parameters:  apischema.Properties{"id": alertIDParam("Notification channel identifier.")},
@@ -558,9 +566,9 @@ func createChannelParams() apischema.Properties {
 // channel and audited; every send checks it again.
 func channelAllowPrivateParam() apischema.Property {
 	return optFlag("Confirm a target — webhook URL, chat webhook or SMTP host with STARTTLS — that " +
-		"resolves to a private address (RFC 1918 or IPv6 unique-local), as a receiver on the LAN does. " +
-		"Without it such a target answers 422 private_address_confirm_required. A loopback, link-local or " +
-		"unspecified address is refused either way.")
+		"resolves to a private address (RFC 1918, IPv6 unique-local or carrier-grade NAT), as a receiver " +
+		"on the LAN does. Without it such a target answers 422 private_address_confirm_required. A " +
+		"loopback, link-local, unspecified or cloud metadata address answers 400 either way.")
 }
 
 // updateChannelParams is the body of PUT /api/v1/notification-channels/:id.

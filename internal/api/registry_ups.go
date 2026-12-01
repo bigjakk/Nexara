@@ -133,7 +133,7 @@ func registerUPSEndpoints(reg *Registry, h *handlers.NutHandler, connect, comman
 		Method: fiber.MethodPost,
 		Path:   nutServerScope + "/probe",
 		Description: "Test a connection without saving it, and report the server's versions and the UPS " +
-			"devices it serves. Grants nothing creating the server would not.",
+			"devices it serves, and the TLS fingerprint it presented. Grants nothing creating the server would not.",
 		Group:       "Power",
 		Permissions: globalCheck("manage", "ups"),
 		RateLimiter: connect,
@@ -141,9 +141,11 @@ func registerUPSEndpoints(reg *Registry, h *handlers.NutHandler, connect, comman
 		Handler:     h.Probe,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        nutServerScope,
-		Description: "List the registered NUT servers. The password is never returned, and the username only to a manage:ups holder.",
+		Method: fiber.MethodGet,
+		Path:   nutServerScope,
+		Description: "List the registered NUT servers. The password is never returned, and the username only to a manage:ups holder. " +
+			"connected is true while the server is enabled and its last poll succeeded within the stale window " +
+			"(three poll intervals, at least two minutes).",
 		Group:       "Power",
 		Permissions: globalCheck("view", "ups"),
 		Handler:     h.List,
@@ -206,9 +208,11 @@ func registerUPSEndpoints(reg *Registry, h *handlers.NutHandler, connect, comman
 		Handler:     h.ListDevices,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        upsDeviceScope + "/:id",
-		Description: "Get one UPS with every variable upsd reported and upsd's description of each.",
+		Method: fiber.MethodGet,
+		Path:   upsDeviceScope + "/:id",
+		Description: "Get one UPS with every variable upsd reported and upsd's description of each. Once the poller has " +
+			"listed them (commands_listed_at), the answer also carries commands, each with its tier and the confirm it " +
+			"needs, and writable variables, each with its type, limits, editable and reason, affects_power and confirm.",
 		Group:       "Power",
 		Permissions: globalCheck("view", "ups"),
 		Parameters:  apischema.Properties{"id": upsDeviceIDParam},
@@ -242,7 +246,8 @@ func registerUPSEndpoints(reg *Registry, h *handlers.NutHandler, connect, comman
 		Description: "Power events, newest first: outages, low battery, overload, bypass, voltage " +
 			"correction, a battery needing replacement, lost contact and self-test results. An event " +
 			"whose end Nexara did not see has end_observed false: after a gap in contact, or, with " +
-			"details.ended_by polling_off or removed, because Nexara stopped watching while it was still going.",
+			"details.ended_by polling_off or removed, because Nexara stopped watching while it was still going. Page with " +
+			"before and before_id together, both taken from the last event of the previous page.",
 		Group:       "Power",
 		Permissions: globalCheck("view", "ups"),
 		Parameters: apischema.Properties{
@@ -311,7 +316,7 @@ func registerUPSEndpoints(reg *Registry, h *handlers.NutHandler, connect, comman
 		Method: fiber.MethodPut,
 		Path:   upsDeviceScope + "/:id/feeds/:feed_id",
 		Description: "Say whether a node the UPS powers shuts down some way Nexara cannot see: its upsmon is behind " +
-			"NAT or a proxy, or another tool shuts it down. Its verdict then reads checked elsewhere instead of a " +
+			"NAT or a proxy, or another tool shuts it down. Its verdict then reads checked_elsewhere instead of a " +
 			"warning. Requires manage:ups, and view:node on the node's cluster.",
 		Group:       "Power",
 		Permissions: Permissions{Deferred: feedReason},
@@ -370,7 +375,8 @@ func registerUPSEndpoints(reg *Registry, h *handlers.NutHandler, connect, comman
 			"instcmds in upsd.users. Answers 202 with the run: a refusal by upsd reads as a failed run, and a run upsd " +
 			"tracks (NUT 2.8) stays pending until the driver answers or a minute passes (GET …/command-runs). " +
 			"Requires execute:ups; a command that cuts the UPS's power also needs confirm, and manage:node on every " +
-			"cluster with a node the UPS powers.",
+			"cluster with a node the UPS powers or has powered and on the cluster of its NUT server's host node " +
+			"(everywhere when Nexara knows none).",
 		Group: "Power",
 		Permissions: Permissions{Deferred: "execute:ups, and for a command that cuts the UPS's power manage:node on " +
 			"every cluster the UPS powers a node of, checked in the handler: the tier is the body's command"},
@@ -398,7 +404,8 @@ func registerUPSEndpoints(reg *Registry, h *handlers.NutHandler, connect, comman
 			"ENUM, within a listed range for a RANGE, at most STRING:n characters for a string. Answers 202 with the " +
 			"run, as running a command does; a run that took reads the variable back. Requires manage:ups; a variable " +
 			"that can change the power the UPS supplies (affects_power, every one but those that only describe it) " +
-			"also needs execute:ups and manage:node on every cluster with a node the UPS powers, as cutting it does.",
+			"also needs execute:ups and manage:node on every cluster with a node the UPS powers, as cutting it does. " +
+			"One whose confirm is typed, driver.flag.allow_killpower, also needs confirm set to the UPS's name.",
 		Group: "Power",
 		Permissions: Permissions{Deferred: "manage:ups, and for a variable that can change the power the UPS supplies " +
 			"execute:ups and manage:node on every cluster the UPS powers a node of, checked in the handler: the variable is in the path"},

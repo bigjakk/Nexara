@@ -48,7 +48,7 @@ func registerLDAPEndpoints(reg *Registry, h *handlers.LDAPHandler) {
 		Method: fiber.MethodGet,
 		Path:   ldapConfigScope,
 		Description: "List the LDAP directory configurations. The bind password is never returned — each " +
-			"row carries only a bind_password_set flag.",
+			"row carries only a bind_password_set flag. Listed oldest first; sign-in uses the oldest enabled one.",
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters:  apischema.Properties{},
@@ -60,7 +60,10 @@ func registerLDAPEndpoints(reg *Registry, h *handlers.LDAPHandler) {
 		Description: "Create an LDAP directory configuration. A config whose connection is unencrypted, " +
 			"or encrypted but unverified, is refused with a confirmation prompt until " +
 			"acknowledge_insecure_tls is sent: LDAP binds AS THE USER, so every interactive login puts " +
-			"that person's password on this connection.",
+			"that person's password on this connection. An ldap:// URL without StartTLS answers 422 " +
+			"insecure_ldap_transport_confirm_required until it is sent; a replace does the same. A user_filter " +
+			"or group_filter that is not a valid LDAP filter, with its placeholder filled in, answers 400 naming " +
+			"the field; a replace does the same.",
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters:  ldapConfigParams(nil),
@@ -101,7 +104,8 @@ func registerLDAPEndpoints(reg *Registry, h *handlers.LDAPHandler) {
 		Path:   ldapConfigScope + "/:id/test",
 		Description: "Test a stored LDAP configuration: connect, bind, and — when test_username is given " +
 			"— search for that user and report their groups. Answers 200 with success=false rather than " +
-			"an error status, so the admin page can show the reason.",
+			"an error status, so the admin page can show the reason. With test_username, the message also says " +
+			"whether the entry carries entryUUID or objectGUID, which accounts are bound to.",
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters: apischema.Properties{
@@ -120,7 +124,27 @@ func registerLDAPEndpoints(reg *Registry, h *handlers.LDAPHandler) {
 			"sync of the config runs; 502 when the directory cannot be reached or bound to. 422 " +
 			"ldap_sync_too_many_missing, changing nothing, when most of the accounts searched for are " +
 			"missing (details.users_missing); repeating it with acknowledge_missing equal to that count " +
-			"deactivates them, and the audit row records the acknowledged count.",
+			"deactivates them, and the audit row records the acknowledged count. Answers users_synced, " +
+			"users_disabled, users_re_enabled and users_skipped (a search that failed; such a user is left as " +
+			"they are). Only a search that found nobody disables a user; a user deactivated by hand is never " +
+			"re-enabled. The 422 applies when every account whose search answered is missing, or more than half " +
+			"(and at least three), and carries details.acknowledge_field \"acknowledge_missing\"; any other " +
+			"acknowledge_missing than the number this run finds missing answers the 422 again with the current " +
+			"count, and the audit row then records mass_miss_acknowledged and acknowledged_missing. The " +
+			"scheduled sync never acknowledges. No sync deactivates the caller or the last active holder of " +
+			"global manage:user: they are counted in users_kept_active (and in users_skipped), and kept_active in " +
+			"the audit row. Only accounts bound under this config, or under none, are synced; each account is " +
+			"searched with the name it last signed in with, else by its address when the user filter matches " +
+			"the email attribute against {{username}}; an account with neither is left as it is and counted in " +
+			"users_not_signed_in_since_upgrade. An entry found whose address is not the account's counts as " +
+			"missing, unless the account is bound to a directory entry (entryUUID or objectGUID): then only its " +
+			"own entry counts, found by its identifier when its name finds nobody or someone else, and an " +
+			"address the entry has changed moves the account to it (audited as ldap_entry_address_changed). " +
+			"An unbound account found by today's rule is bound to its entry. 409 ldap_sync_running, with " +
+			"details.lease_expires_at, while another sync of the config runs: a sync renews its six-minute " +
+			"lease before each account, so one that stopped blocks the next for six minutes at most. 422 " +
+			"unprocessable_entity, with nothing changed, when the stored user or group filter is not a valid " +
+			"LDAP filter, naming the field. sync_interval_minutes on the config schedules the sync; 0 is off.",
 		Group:       "Authentication",
 		Permissions: globalCheck("manage", "user"),
 		Parameters: apischema.Properties{

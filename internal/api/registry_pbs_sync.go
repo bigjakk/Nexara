@@ -29,7 +29,8 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"Nexara's token for " +
 			"Datastore.Audit and Datastore.Backup on the datastore and Remote.Read on the remote's datastore " +
 			"(a push job: Remote.DatastoreBackup there, and Datastore.Read or Datastore.Backup here), and " +
-			"Datastore.Prune (Remote.DatastorePrune) for remove-vanished.",
+			"Datastore.Prune (Remote.DatastorePrune) for remove-vanished. Answers {status, id}. Audited as " +
+			"sync_job_created, naming the options it set.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(pbsSyncJobParams(true)),
@@ -56,7 +57,7 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"it is standalone, and delete:backup there too when the job is left with remove-vanished, set by " +
 			"the change or already (read from PBS, else from what Nexara last collected; a job neither tells " +
 			"of counts as having it); PBS asks Nexara's token for what a create would need, for the job as it " +
-			"was and as it will be.",
+			"was and as it will be. Audited as sync_job_updated, naming the fields it changed.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(withParams(jobID, pbsSyncJobParams(false))),
@@ -68,7 +69,7 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Description: "Remove a sync job; what it synced stays. digest, the one the read answered, makes PBS " +
 			"refuse (409) when its configuration has changed since. Requires delete:backup on the server's " +
 			"cluster, or the instance-wide delete:backup when it is standalone; PBS asks Nexara's token for " +
-			"what a change of the job would need.",
+			"what a change of the job would need. Audited as sync_job_deleted.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters:  pbsParams(withParams(jobID, apischema.Properties{"digest": pbsDigestParam})),
@@ -84,7 +85,8 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/remotes",
 		Description: "List the server's remotes, the PBS servers its sync jobs pull from and push to, read " +
-			"live and never with their passwords: name, host, port, auth-id, fingerprint and comment, of " +
+			"live and never with their passwords: name, host, port, auth-id, fingerprint and comment (and " +
+			"use-node-proxy from PBS 4.1.6), of " +
 			"those Nexara's token holds Remote.Audit on. Requires view:backup on the server's cluster, or the " +
 			"instance-wide view:backup when it is standalone.",
 		Group:       "Backup",
@@ -96,7 +98,8 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/remotes/:remote/datastores",
 		Description: "List a remote's datastores, which the server reads from the remote itself, signing in " +
-			"with the remote's credentials; a remote it cannot reach answers 502 in PBS's words. Requires " +
+			"with the remote's credentials, each as store and comment; a remote it cannot reach answers 502 " +
+			"in PBS's words. Requires " +
 			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone; PBS " +
 			"asks Nexara's token for Remote.Audit on the remote.",
 		Group:       "Backup",
@@ -107,7 +110,8 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/remotes/:remote/datastores/:store/namespaces",
-		Description: "List the namespaces of a remote's datastore, read from the remote as its datastores are. " +
+		Description: "List the namespaces of a remote's datastore, each {\"ns\"} (empty for the root), read " +
+			"from the remote as its datastores are. " +
 			"Requires view:backup on the server's cluster, or the instance-wide view:backup when it is " +
 			"standalone; PBS asks Nexara's token for Remote.Audit on the remote.",
 		Group:       "Backup",
@@ -119,7 +123,7 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/remotes/:remote/datastores/:store/groups",
 		Description: "List the backup groups of one namespace of a remote's datastore, read from the remote as " +
-			"its datastores are. Requires view:backup on the server's cluster, or the instance-wide view:backup " +
+			"its datastores are: backup-type, backup-id, last-backup, backup-count and owner. Requires view:backup on the server's cluster, or the instance-wide view:backup " +
 			"when it is standalone; PBS asks Nexara's token for Remote.Audit on the remote.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},

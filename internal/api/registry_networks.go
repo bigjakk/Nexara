@@ -419,7 +419,9 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 		Method: fiber.MethodPost,
 		Path:   networkScope + "/:node_name",
 		Description: "Create a network interface on a node. The change lands in the node's PENDING " +
-			"configuration and does nothing until apply runs.",
+			"configuration and does nothing until apply runs. Proxmox's create takes no method, method6, " +
+			"bridge_stp or bridge_fd (it sets the methods from the addresses), so they are a 400 here, " +
+			"before anything is sent.",
 		Group:       "Networks",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters:  nodeParams(createNetworkInterfaceParams()),
@@ -433,8 +435,10 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 			"fails nothing is written and its error status passes through: 400 or 403, and 502 for a " +
 			"Proxmox failure). A DHCP or SLAAC family (inet dhcp, inet6 auto/dhcp) still becomes manual " +
 			"on any edit, because Proxmox sets the method from the addresses sent and has no method " +
-			"parameter. Clearing one means naming it in delete. Lands in the " +
-			"pending configuration until apply runs.",
+			"parameter. Clearing one means naming it in delete, which also resets bridge_stp and " +
+			"bridge_fd; as on create, they and method and method6 cannot be set. delete takes vrf or " +
+			"ip-forward on any node. On an SDN fabric's interface Proxmox refuses a VRF other than the " +
+			"one it has, and delete removes that. Lands in the pending configuration until apply runs.",
 		Group:       "Networks",
 		Permissions: clusterCheck("manage", "network"),
 		Parameters:  nodeParams(updateNetworkInterfaceParams()),
