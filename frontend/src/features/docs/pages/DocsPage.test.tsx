@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 import { Route, Routes, useLocation } from "react-router-dom";
-import { scrollToTopWithin } from "@/lib/scroll-within";
+import { nearestScrollBox, scrollToTopWithin } from "@/lib/scroll-within";
 import { stubApi } from "@/test/fetch-stub";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
@@ -100,5 +100,31 @@ describe("DocsPage", () => {
     );
     expect(scrollToTopWithin).toHaveBeenCalledWith(veeam, 16);
     expect(intoView).not.toHaveBeenCalled();
+  });
+
+  // The header's scroll padding goes on the shell's scroll box, which every
+  // page shares: left on it, PageDown would page short everywhere else.
+  it("takes its scroll padding off the shell's scroll box when it goes", async () => {
+    const box = document.createElement("div");
+    vi.mocked(nearestScrollBox).mockReturnValue(box);
+    onTestFinished(() => {
+      vi.mocked(nearestScrollBox).mockReturnValue(null);
+    });
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly onResize: () => void) {}
+        observe() {
+          this.onResize();
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    renderAt("/docs/backup");
+    await screen.findByRole("heading", { level: 1, name: "Backup" });
+    expect(box.style.scrollPaddingTop).toBe("0px");
+    cleanup();
+    expect(box.style.scrollPaddingTop).toBe("");
   });
 });

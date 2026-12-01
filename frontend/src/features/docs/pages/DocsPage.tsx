@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -43,6 +43,13 @@ function anchorOf(hash: string): string {
   }
 }
 
+/** How far down the scroll box the header covers: all of it where it stays put. */
+function headerCover(header: HTMLElement | null): number {
+  return header !== null && getComputedStyle(header).position === "sticky"
+    ? header.offsetHeight
+    : 0;
+}
+
 /**
  * The Documentation page: docs/admin-guide.md and docs/installation.md as this
  * build shipped them, in chapters (lib/chapters.ts), with search. A page's "?"
@@ -68,6 +75,34 @@ export function DocsPage() {
     [query],
   );
   const pageRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const shown = chapter !== undefined;
+
+  // The nav sticks below the header, which a long title or a narrow window
+  // wraps, so the page carries the header's height as --docs-header. The
+  // shell's scroll box gets it as scroll padding while the header covers it:
+  // PageDown and Space then page by what shows below it, and a link taking
+  // focus stops below it. Every page shares that box, so leaving takes it off.
+  useLayoutEffect(() => {
+    const page = pageRef.current;
+    const header = headerRef.current;
+    if (page === null || header === null) return;
+    const box = nearestScrollBox(page);
+    const observer = new ResizeObserver(() => {
+      page.style.setProperty(
+        "--docs-header",
+        `${String(header.offsetHeight)}px`,
+      );
+      if (box !== null) {
+        box.style.scrollPaddingTop = `${String(headerCover(header))}px`;
+      }
+    });
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      if (box !== null) box.style.scrollPaddingTop = "";
+    };
+  }, [shown]);
 
   // The address names the chapter shown: an old link's chapter, gone or no
   // longer holding its section, gives way to the one holding the anchor.
@@ -78,13 +113,13 @@ export function DocsPage() {
   }, [chapter, chapterParam, location.hash, navigate]);
 
   // Open at the anchor, or at the top of a chapter just picked, its title in
-  // view. Only the page's own scroll box moves (lib/scroll-within). The key
-  // changes on every click, so a link to the section already in the address
-  // scrolls to it again.
+  // view below the header. Only the page's own scroll box moves
+  // (lib/scroll-within). The key changes on every click, so a link to the
+  // section already in the address scrolls to it again.
   useEffect(() => {
     const target = anchor === "" ? null : document.getElementById(anchor);
     if (target !== null) {
-      scrollToTopWithin(target, 16);
+      scrollToTopWithin(target, 16 + headerCover(headerRef.current));
     } else if (pageRef.current !== null) {
       const box = nearestScrollBox(pageRef.current);
       if (box !== null) box.scrollTop = 0;
@@ -92,14 +127,24 @@ export function DocsPage() {
   }, [chapter?.id, anchor, location.key]);
 
   if (chapter === undefined) return null;
+  // From md up the header stays at the top of the shell's scroll box while the
+  // chapter scrolls under it. -mt-6/-top-6/pt-6 undo the shell's md:p-6, so it
+  // also covers the padding above it and its title sits where it did. The
+  // article's scroll-mt-4 is the effect's 16px gap, for the scrolls the browser
+  // makes itself: to a link taking focus, or to the anchor on a full load.
   return (
-    <div ref={pageRef} className="space-y-6">
-      <PageHeader
-        title={chapter.title}
-        summary={version ? t("summary", { version }) : t("summaryNoVersion")}
-      />
+    <div ref={pageRef}>
+      <div
+        ref={headerRef}
+        className="pb-6 md:sticky md:-top-6 md:z-10 md:-mt-6 md:bg-background md:pt-6"
+      >
+        <PageHeader
+          title={chapter.title}
+          summary={version ? t("summary", { version }) : t("summaryNoVersion")}
+        />
+      </div>
       <div className="grid gap-6 md:grid-cols-[15rem_minmax(0,1fr)]">
-        <aside className="space-y-3 md:sticky md:top-0 md:max-h-[calc(100dvh-10rem)] md:self-start md:overflow-y-auto md:pr-1">
+        <aside className="space-y-3 md:sticky md:top-[calc(var(--docs-header)-1.5rem)] md:max-h-[calc(100dvh-8.5rem-var(--docs-header))] md:self-start md:overflow-y-auto md:pr-1">
           <Input
             type="search"
             value={query}
@@ -123,7 +168,7 @@ export function DocsPage() {
         </aside>
         <article
           aria-label={chapter.title}
-          className="min-w-0 max-w-3xl text-[15px]"
+          className="min-w-0 max-w-3xl text-[15px] [&_*]:scroll-mt-4"
         >
           {chapter.sections.map((section) => (
             <section key={section.slug}>
