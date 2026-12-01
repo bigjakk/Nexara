@@ -2,7 +2,7 @@
 
 Thank you for helping translate Nexara! This guide explains how to add a new language or improve existing translations.
 
-> **Status: the i18n rollout is partial.** Today about 30 of some 400 components call `useTranslation`. Several namespace files below are wired into `i18n.ts` but have **no consumer in the UI yet** (`admin`, `backup`, `ceph`, `clusters`, `console`, `networks`, `reports` and `storage`), and `audit` and `vms` have only one or two. Translating those has little visible effect until the corresponding pages are converted, so start with the parts that are live: the app shell and sidebar, login/register, dashboard, inventory, storage overview cards, topology, security, snapshots, alerts, settings and every object's History (`common`, `navigation`, `auth`, `dashboard`, `settings`, `snapshots`, `topology`, `security`, `inventory`, `alerts`, `history`, `history-<kind>`). Converting hardcoded strings to `t()` as you go is a welcome contribution in its own right — just keep it in a separate commit from the translation itself.
+> **Status: the i18n rollout is partial.** Every namespace file below has at least one consumer in the UI, but many components still carry hardcoded English strings. `audit`, `inventory` and `events` have only one or two consumers, so translating them changes little on screen, while `common`, `backup`, `vms`, `networks`, `clusters`, `power` and `access` are used widely. Check a namespace's reach before you spend time on it: `grep -rnE 'useTranslation\(.*"<namespace>"|ns: "<namespace>"|"<namespace>:' frontend/src`. Converting hardcoded strings to `t()` as you go is a welcome contribution in its own right — just keep it in a separate commit from the translation itself.
 
 ## Directory Structure
 
@@ -30,6 +30,13 @@ frontend/src/locales/
 │   ├── ceph.json            ← Ceph storage
 │   ├── networks.json        ← Network management
 │   ├── snapshots.json       ← Central guest snapshots page
+│   ├── access.json          ← Access control (Proxmox users, tokens, ACLs)
+│   ├── docs.json            ← The Docs page
+│   ├── power.json           ← Power page and UPS cards
+│   ├── events.json          ← Activity labels for syslog settings actions
+│   ├── mappings.json        ← USB and PCI resource mappings
+│   ├── ha.json              ← High availability
+│   ├── guest-tools.json     ← Guest tools policy and the virtio-win ISO
 │   ├── history.json         ← The History timeline every object shares
 │   └── history-<kind>.json  ← One kind of object's History (history-guest: a VM's or container's)
 ```
@@ -110,6 +117,11 @@ export const supportedLanguages = [
 
 That's it! The language will automatically appear in the language selector at Settings > Appearance.
 
+Two details to check when you register a language:
+
+- The cluster pages' History namespaces (`history-ha`, `history-pools`, `history-firewall` and so on) are not listed one by one in `i18n.ts`. `frontend/src/locales/history-cluster-objects.ts` imports them from `./en/` and exports them as `historyClusterObjectsEN`, which `i18n.ts` spreads into `resources.en`. A new language needs the same kind of file (or the same imports) for its own directory, spread into its `resources` entry. The other `history-*` namespaces (`history-guest`, `history-node`, `history-storage` and so on) are imported directly in `i18n.ts`.
+- Any key or namespace missing from your language falls back to English (`fallbackLng: "en"`), and `common` is the default namespace (`defaultNS`). The chosen language is saved as the user's `language` preference and in the browser's `nexara-language` entry.
+
 ## Translation Guidelines
 
 ### Do
@@ -144,6 +156,8 @@ Some languages need additional plural forms. See [i18next pluralization docs](ht
 3. Select your language
 4. Navigate through the app to verify all strings are translated
 5. Check for text overflow, especially in buttons and table headers
+
+Before you open the pull request, run the i18n tests: `cd frontend && npx vitest run src/lib/i18n.test.ts src/features/history/lib/history.test.ts`. The first checks that the expected namespaces are registered, that English is in `supportedLanguages` and that every namespace has keys. The second checks that every `history*.json` file under `en/` is registered in `i18n.ts`. Both read `resources.en`, so they do not compare your language's keys with English. Do that yourself.
 
 ## Submitting
 

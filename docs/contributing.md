@@ -75,50 +75,13 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 
 ## Project Structure
 
+How these pieces fit together, and what each package under `internal/` owns, is in [Architecture](architecture.md).
+
 ```
 nexara/
 ├── cmd/
 │   └── nexara/             # Unified entry point (API + WS + collector + scheduler + embedded frontend)
-├── internal/               # Private Go packages
-│   ├── api/                # Endpoint registry (registry_<domain>.go), router, middleware, API docs payload
-│   │   ├── apischema/      # Request parameter schema: types, formats and the rule catalogue
-│   │   └── handlers/       # Handler files (one per domain)
-│   ├── app/                # Composition root — wires every long-lived engine
-│   ├── auditkey/           # The keys cluster-page objects are audited under, which a History reads them by
-│   ├── auth/               # RBAC, LDAP, OIDC, TOTP
-│   ├── backupcoverage/     # Whether each guest is backed up, by PBS or Veeam, and how recently
-│   ├── changelog/          # GitHub Releases fetch/parse for the in-app popup
-│   ├── collector/          # Inventory and metric sync, and the pass that records edits made in Proxmox
-│   ├── config/             # Configuration loading
-│   ├── cronspec/           # Cron parsing and next-run calculation for schedules
-│   ├── crypto/             # Authenticated symmetric encryption for secrets at rest
-│   ├── db/                 # Database layer (sqlc generated)
-│   │   └── generated/      # Auto-generated — DO NOT EDIT
-│   ├── debug/              # pprof endpoints (PPROF_ENABLED)
-│   ├── drs/                # Distributed Resource Scheduler
-│   ├── events/             # Redis pub/sub event publisher
-│   ├── guesttools/         # Windows virtio-win / QEMU-GA tracking and staged in-guest updates
-│   ├── migration/          # Cross-cluster guest migration: pre-flight checks + orchestrator
-│   ├── netguard/           # SSRF guards for outbound requests
-│   ├── nodemember/         # Whether a node name is one of a cluster's nodes, for the API and the background engines
-│   ├── nodememory/         # A node's DIMM layout, read with dmidecode over SSH
-│   ├── notifications/      # Alert engine, dispatchers
-│   ├── nut/                # Client for upsd, the Network UPS Tools server
-│   ├── proxmox/            # Proxmox VE/PBS API client
-│   ├── pvefield/           # Canonical comparison of Proxmox object fields
-│   ├── redact/             # What stands in for a secret in recorded text, and finding the secret parts of a URL
-│   ├── reports/            # Report generation
-│   ├── rolling/            # Rolling update orchestrator
-│   ├── safeconv/           # Bounds-clamping numeric conversions
-│   ├── scanner/            # CVE scanner
-│   ├── scheduler/          # Scheduler engine
-│   ├── ssh/                # SSH command execution on Proxmox nodes
-│   ├── syslog/             # RFC 5424 audit-event forwarding
-│   ├── upscontrol/         # A UPS's instant commands and writable variables
-│   ├── upsfeed/            # Which node a upsmon login comes from, and whether a node is protected
-│   ├── veeam/              # Veeam Backup & Replication REST client (VBR 13.1+)
-│   ├── virtiowin/          # virtio-win release discovery + ISO download into Proxmox storage
-│   └── ws/                 # WebSocket hub and handlers
+├── internal/               # Private Go packages, one per domain: see the package map in docs/architecture.md
 ├── pkg/
 │   └── redisutil/          # Shared Redis connection helpers
 ├── frontend/               # React SPA
@@ -148,6 +111,9 @@ nexara/
 - **Tests:** table-driven tests. Redis-backed code fakes Redis with `miniredis` (`github.com/alicebob/miniredis/v2`); DB-backed tests in `internal/db/` run against a real *throwaway* Postgres named by `NEXARA_TEST_DB_URL` — see [Database-backed tests](#database-backed-tests). There is no `testcontainers-go` in this repo.
 - **Imports:** standard library first, then third-party, then internal
 - **Linting:** `golangci-lint` with config at `.golangci.yml`
+- **Logging:** `log/slog`. Engines and services take a `*slog.Logger` in their constructors and narrow it with `logger.With("component", "…")`; request handlers log through `slog`'s default logger, which `cmd/nexara` sets at startup. Never log a secret, and keep `fmt.Println` to `cmd/`.
+- **Work a handler starts in the background** runs on a context detached from the request, recovers its own panics, and marks its row failed when it dies, so the row does not read as running forever. Periodic work belongs in the scheduler instead ([Adding a Periodic Job](#adding-a-periodic-job)).
+- **Lint findings you will meet:** gosec G115 on an `int` to `int32` conversion at the sqlc boundary takes `safeconv.Int32`; errcheck wants every error handled or dropped explicitly with `_ =` and a comment (a `.Close()` call is exempt); bodyclose wants every `http.Response.Body` closed.
 
 ### No real identifiers
 
@@ -162,6 +128,15 @@ The repository is public. Never commit a name or address from a real environment
 - **Styling:** Tailwind CSS v4 utility classes via Shadcn/ui components — CSS-first configuration (no `tailwind.config.js`; the theme lives in CSS)
 - **Icons:** Lucide React exclusively
 - **Linting:** ESLint strict-type-checked + Prettier (flat config at `frontend/eslint.config.js`)
+- **Formatting:** Prettier with `frontend/.prettierrc` (semicolons, double quotes, two spaces, trailing commas, 80 columns). Run it on the files you changed only: older files were not all formatted this way, and a whole-directory run buries your change.
+
+Some rules fail `npm test` or `npm run lint` when broken, so do not work around them:
+
+- **API paths** are built with the `apiPath` tagged template (`lib/api-path.ts`), which encodes each value as one path segment and refuses an empty value, `.` and `..`. Only `lib/api-client.ts` sends requests: ESLint refuses `fetch`, `XMLHttpRequest` and the other request sinks anywhere else, tests excepted (`lib/api-path.guard.test.ts`, `request-sinks.lint.test.ts`).
+- **A failed mutation is reported once.** Put `onError` on the mutation hook, or spread `errorsHandledLocally` and settle the save through `useSaveOutcome` (`hooks/useSaveOutcome.ts`). Never pass `onError` to a call of `mutate`: TanStack Query v5 keeps it on the observer, so the global handler in `lib/query-client.ts` toasts as well (`lib/query-client.guard.test.ts`).
+- **Dates** are formatted only through `lib/format.ts` or the `DateTime` component, so the user's date preference applies everywhere (`lib/date-format.guard.test.ts`).
+
+One rule no test checks: a list or status query takes its `refetchInterval` from `useRefreshInterval(<designed ms>)` (`lib/refresh-interval.ts`), which scales it by the user's refresh setting. A poll whose rate is part of how a feature works (a running task's progress, a live chart) keeps its own interval.
 
 ### Frontend Feature Modules
 
@@ -179,14 +154,25 @@ features/<name>/
 
 Tests live next to the code they cover — `components/Foo.test.tsx`, `lib/foo.test.ts` — not in a separate tree.
 
+To add a feature:
+
+1. **Types** in `types/`, mirroring what the API returns, field names included: existing features keep the backend's snake_case.
+2. **API hooks** in `api/`, through `apiClient` with an `apiPath` path. `apiClient.list` unwraps the `{items, total}` envelope every collection returns; `apiClient.page` also gives `total`. Query keys are arrays, broadest first (`["clusters", clusterId, "pools"]`), because a mutation and a live event invalidate by key prefix.
+3. **Permissions:** `usePermissions()` hides what the user may not do (`canView`, `canManage`, `hasGlobalPermission`, …). The server's declared permission is still the gate; hiding a button is a convenience.
+4. **Text** goes through `useTranslation("<namespace>")`. A new namespace is a JSON file in `frontend/src/locales/en/`, imported and added to `resources` in `lib/i18n.ts`.
+5. **Route:** a `lazy()` import in `App.tsx`, placed under the `AppShell` route and wrapped in `LazyPage` and, when the page needs a permission, `RequirePermission` (with `global` when its API accepts only an install-wide grant).
+6. **Navigation:** an entry in `NAV_SECTIONS` (`components/layout/nav-items.ts`) with its label key, path, Lucide icon and `requiredPermission` (`global: true` for an install-wide grant). The rail and the phone's drawer read the same list. A page about one cluster, node or guest is reached from the inventory tree instead.
+7. **Page:** built from the page kit in `components/page/` (`PageHeader`, `Panel`, `StatStrip`; `DetailHeader` for an object's own page) and the Shadcn primitives in `components/ui/`.
+8. **Live updates:** when the backend publishes a new event kind, add it to `EventKind` in `types/ws.ts` and give it a case in `hooks/useEventInvalidation.ts` that names the query keys it refreshes ([Publishing a Live Event](#publishing-a-live-event)).
+
 ## Adding an API Endpoint
 
-Routes are declared, not wired by hand. One `Endpoint` holds the path, the parameters and the permission; `/api/v1/api-docs` and the in-app catalog are rendered from those declarations, and there is no OpenAPI spec. `internal/api/registry_pools.go` is the smallest complete example.
+Routes are declared, not wired by hand. One `Endpoint` holds the path, the parameters and the permission; `/api/v1/api-docs` and the in-app catalog are rendered from those declarations, and there is no OpenAPI spec. `internal/api/registry_pools.go` is a small, complete example.
 
 1. Write the handler in `internal/api/handlers/<resource>.go`. It receives its validated request as `*apischema.Params`. Read every input through that (`p.String`, `p.OptInt`, `p.Has`): going back to Fiber's context skips the validation and loses the difference between "not sent" and "sent empty".
-2. Add an `Endpoint` to the domain's `register<X>Endpoints` in `internal/api/registry_<domain>.go`, which `buildRegistry` (top of `registry_vms.go`) calls. Not in `router.go`: that file holds a closed set of 17 legacy routes the registry cannot express, and `TestGuard_LegacyRouteSetOnlyShrinks` fails an 18th. Then update the route tallies, or `TestVMRoutesDeclareACheck` and `TestRegistryDomainCountsAreIndividuallyRight` fail: the domain's `<domain>RouteCount` constant, and for a new `register<X>Endpoints` an entry in `registryDomainRouteCounts` and a block in that test (`internal/api/registry_vms_test.go`). A route that is not a plain `clusterCheck`, `globalCheck` included, also needs its reason in `routesOutsideTheClusterCheckShape`.
-3. Declare every parameter, path, query and body alike, in `Parameters` with the `apischema` vocabulary. A node name declared with `apischema.StdOption("node-name")` is checked against the cluster's nodes before your handler runs.
-4. Declare the permission in `Permissions`, and don't call `require*Perm` in the handler. Use `Deferred`, with its reason, only when the permission really depends on the body or a lookup. A new `action:resource` pair needs a migration that seeds it, or the route answers 403 to everyone.
+2. Add an `Endpoint` to the domain's `register<X>Endpoints` in `internal/api/registry_<domain>.go`, which `buildRegistry` (top of `registry_vms.go`) calls. Not in `router.go`: that file holds a closed set of 17 legacy routes the registry cannot express, and `TestGuard_LegacyRouteSetOnlyShrinks` fails an 18th. Then update the route tallies, or `TestVMRoutesDeclareACheck` and `TestRegistryDomainCountsAreIndividuallyRight` fail: the domain's `<domain>RouteCount` constant, and for a new `register<X>Endpoints` an entry in `registryDomainRouteCounts` and a block in that test (`internal/api/registry_vms_test.go`). A route that is not a plain `clusterCheck`, `globalCheck` included, also needs its reason in `routesOutsideTheClusterCheckShape`. Wire the handler in two places: a field on `Server` (`internal/api/server.go`), built in the matching `register*` method from what `internal/app` provides, with the gated call in `buildRegistry`; and the stub server the guard tests build (`newRouteStubServer` in `internal/api/api_docs_drift_test.go`), or `requireAllHandlersStubbed` fails.
+3. Declare every parameter, path, query and body alike, in `Parameters` with the `apischema` vocabulary. A node name declared with `apischema.StdOption("node-name")` is checked against the cluster's nodes before your handler runs. A node in the body of a `Deferred` route is the handler's to check: list it in `NodesCheckedByHandler` with the reason.
+4. Declare the permission in `Permissions`, and don't call `require*Perm` in the handler. Use `Deferred`, with its reason, only when the permission really depends on the body or a lookup. A new `action:resource` pair needs a migration that seeds it, or the route answers 403 to everyone. A route that can start or stop a guest as a side effect (a restore that starts it, an import that boots it) also needs `execute` on the guest's kind, checked in the handler before any Proxmox call (`requireGuestPowerPerm` in `handlers/backup.go`). A route that changes the caller's own credentials or ends their sessions sets `InteractiveOnly` with its reason and joins `interactiveOnlyRoutes` in `registry_interactive_only_test.go`.
 5. Return errors in the envelope `{"error": "...", "message": "...", "details": {}}` and collections through `handlers.RespondItems` or `RespondList`.
 6. Audit through `handlers.AuditLog`; a literal NULL cluster needs an `auditClusterExempt` entry with its reason. A Proxmox call that returns a UPID is recorded with `handlers.TrackTask` instead: that one call writes the audit row and the task history row and publishes the event (`MoveDisk` in `handlers/vms.go` is the reference). A new `(string, error)` method on `proxmox.Client` must be classified in `upidMethods` or `nonUPIDStringMethods` (`handlers/tracktask_guard_test.go`).
 7. Run `make api-reference` and commit `docs/api-reference.md`. Its route tables are generated from the declarations, so the route's row says what its `Description`, `Permissions` and `Parameters` say, and `TestAPIReference_RouteTablesAreGenerated` fails while a table is stale. A route in a new `Group` also needs a place in the file: the test names the two marker comments to put where its section belongs.
@@ -216,6 +202,8 @@ Nexara uses **sqlc** for type-safe SQL. Never write raw SQL in Go code.
    widget, err := s.queries.GetWidget(ctx, id)
    ```
 
+The annotation decides the generated signature: `:one` returns one row (`pgx.ErrNoRows` when there is none), `:many` a slice, `:exec` only an error, `:execrows` the number of rows affected and `:execresult` the command tag. Use numbered placeholders (`$1`), never `?`. `sqlc.yaml` maps `uuid` to `uuid.UUID`, `timestamptz` to `time.Time` and `jsonb` to `json.RawMessage`; a nullable column becomes a `pgtype` value (`handlers.ClusterUUID` builds the commonest). A column that holds a credential gets a `go_struct_tag: 'json:"-"'` override in `sqlc.yaml`, so a stray `c.JSON(row)` cannot serialize it. Name queries `Get…`, `List…`, `Insert…` or `Create…`, `Update…`, `Upsert…` (only for `INSERT … ON CONFLICT DO UPDATE`) and `Delete…`.
+
 ### Adding a Migration
 
 1. Create migration files in `migrations/`:
@@ -238,6 +226,68 @@ Nexara uses **sqlc** for type-safe SQL. Never write raw SQL in Go code.
 6. Each migration runs inside a single transaction (golang-migrate's default), so non-transactional statements such as `CREATE INDEX CONCURRENTLY` are not supported.
 
 7. If a startup migration fails, operators recover with `nexara migrate status|up|down|force`, which acts on the exact migration set baked into that binary.
+
+## Recording an Action in the Audit Log
+
+Every action that changes state, by a user or by Nexara itself, is recorded. A handler calls one of the helpers in `internal/api/handlers/common.go` once the change has committed:
+
+- `AuditLog(c, queries, eventPub, clusterID, resourceType, resourceID, action, details)` for an action a request made. The user comes from the request, and a request authenticated with an API key also gets the key's id in `details` as `api_key_id`. It returns nothing: the action has already happened, so a failed insert is logged.
+- `TrackTask(...)` instead when the action returned a Proxmox UPID: one call writes the audit row and the `task_history` row and publishes `task_created`.
+- `AuditLogAs(...)` where the request has no signed-in user yet (a sign-in, a refused refresh), with the actor passed in.
+
+Call them directly: a per-handler `auditLog` wrapper fails `handlers/tracktask_guard_test.go`.
+
+| Argument | Notes |
+|---|---|
+| `clusterID` | `ClusterUUID(id)` for anything that belongs to a cluster. `pgtype.UUID{}` only for a genuinely install-wide action (users, roles, settings): a NULL cluster is visible only to holders of an install-wide `view:audit`, and `handlers/audit_cluster_guard_test.go` lists each call site allowed one, with its reason. |
+| `resourceType`, `resourceID` | A singular noun (`vm`, `alert_rule`, `cluster_options`) and the key the object is known by in its cluster. An object's History reads its rows by cluster, type and key, so one object files under one key whichever route changed it; `internal/auditkey` spells the keys of the cluster page's objects. |
+| `action` | Past tense or verb-like, as the neighbouring handlers write them (`created`, `updated`, `deleted`, `snapshot_create`). |
+| `details` | A small JSON object holding what a reviewer needs: before and after values, and `vmid` and `resource_name` for a guest (the feed and syslog read those two). Never a whole request body and never a secret: every Viewer can read details, and they are forwarded to syslog. `AuditLog` redacts what it recognises, as a backstop. |
+
+Background code (the scheduler, the collector, DRS, rolling updates, migrations, the LDAP sync) calls `audit.Write` with the system user (`auth.SystemUserID`) and the process-wide publisher (`app.EventPub`), so its rows reach the live feed and syslog like a handler's. Only `internal/audit` inserts audit rows (`internal/audit/guard_test.go`). Test the row your handler writes (cluster, type, key, action) with the package's existing fake queries. How the path works: [Architecture](architecture.md#one-path-for-audit-rows).
+
+## Adding a Periodic Job
+
+Periodic backend work runs in the scheduler, never in a goroutine a handler starts.
+
+1. Add a `Run<Thing>(ctx)` method on `*Scheduler` (`internal/scheduler/scheduler.go`). Recover panics inside it, as every `Run*` does, and check `ctx.Err()` between expensive steps, so a shutdown or a lost leadership stops it cleanly.
+2. Add a row to the `engines` table in `runScheduler` (`cmd/nexara/main.go`): a `name`, an `every` interval and `run: sched.Run<Thing>`. Set `note` when the interval alone would mislead in the startup log, and `perCluster` only when the method handles each cluster in a goroutine of its own and leaves alone a cluster whose last pass is still running. An engine the job needs is built in `internal/app` and passed in `scheduler.Deps`.
+3. Keep state between ticks in a field of `Scheduler`, not in a package variable.
+4. Audit what the job changes with `audit.Write`, and publish a live event when it changes something a page shows ([Publishing a Live Event](#publishing-a-live-event)).
+5. Test one tick against a controlled fixture.
+
+## Publishing a Live Event
+
+A page stays current because the backend announces a change and the browser refetches. An event is a hint to refetch, never the data.
+
+1. Add a `Kind…` constant in `internal/events/publisher.go`, in lower snake case.
+2. Publish it once the change is durable, after the transaction commits: `eventPub.ClusterEvent(ctx, clusterID, kind, resourceType, resourceID, action)` for an object of a cluster, `eventPub.SystemEvent(ctx, kind, action)` for anything else. A nil publisher does nothing, so a test needs no Redis. Do not publish `audit_entry` yourself: `AuditLog` and `audit.Write` do.
+3. Add the kind to the `EventKind` union in `frontend/src/types/ws.ts` and give it a case in `frontend/src/hooks/useEventInvalidation.ts` that names the query keys it refreshes.
+4. Keep personal data and request bodies out: the envelope is a kind, ids and an action. The rooms, who may join them and the envelope are in [Architecture](architecture.md#real-time-updates).
+
+## Adding a Notification Channel Type
+
+A channel type is a dispatcher in `internal/notifications/`.
+
+1. Implement `Dispatcher` (`dispatcher.go`): `Type()` returns the `channel_type` stored in the database, and `Send(ctx, config, payload)` receives the channel's decrypted configuration and the `AlertPayload`.
+2. Send through the SSRF-safe pieces in `safenet.go`: validate the URL with `validateExternalURL(ctx, url)` and send with `targetHTTPClient(ctx, timeout)`, passing on the `ctx` you were given, which carries the channel's private-address confirmation. `postJSON` (`slack.go`) does both for a JSON webhook. Wrap a request error with `targetErr`, which leaves out the URL: a webhook URL can carry a secret, and error text reaches the dead-letter queue and the logs. Never build your own HTTP client. A type whose settings hold a URL or host the owner chooses also needs a case in `channelTargetHost` (`safenet.go`): that is how a private address is caught, and confirmed by the operator, when the channel is saved.
+3. Register it in `BuildRegistry` (`dispatcher.go`), the one registration point.
+4. Allow the type in three places: a migration that widens the `channel_type` CHECK constraint on `notification_channels` (`000023_notification_channels_expand` is the model), `NotificationChannelTypes` in `internal/api/handlers/alerts.go`, and the `channel_type` descriptions in `internal/api/registry_alerts.go`.
+5. Frontend: the `ChannelType` union (`frontend/src/types/api.ts`), the form fields and the `buildConfig` case in `features/alerts/components/ChannelForm.tsx`, the label in `ChannelsTable.tsx`, and their strings in `locales/en/alerts.json`.
+6. Test the body and config logic with a table-driven test (`pagerduty_test.go`). The SSRF guard refuses loopback, so `Send` cannot be pointed at an `httptest.Server`; `safenet_test.go` shows how to drive it. Then **Test** on a channel of the new type sends a sample alert end to end.
+
+## Storing a Secret
+
+A new credential is stored encrypted with `crypto.Encrypt` and read with `crypto.Decrypt` (`internal/crypto`), using the encryption key passed into your constructor.
+
+- Name the column `<thing>_encrypted`; the ciphertext is base64 text.
+- Tag it in `sqlc.yaml` (`go_struct_tag: 'json:"-"'`), so a stray `c.JSON(row)` cannot serialize it.
+- Never return it in an API response, an audit row or a log line. An API says only whether it is set.
+- Decrypt it where it is used, and keep the plaintext off long-lived structs.
+- A value to be authenticated rather than hidden, such as a token that ties a form to the read it came from, takes `crypto.Tag` with a purpose of its own. Nothing new uses the raw key.
+- An update that keeps a stored secret while the caller changes the address it is sent to checks `credentialRedirected` first (`handlers/credential_redirect_guard_test.go`).
+
+Which secrets are encrypted today, and why there is no key rotation: [Architecture](architecture.md#secrets-at-rest).
 
 ## Testing
 

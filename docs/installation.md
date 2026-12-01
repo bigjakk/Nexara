@@ -10,6 +10,14 @@
 - Port **80** available on the host (or change the `80:8080` mapping in `docker-compose.yml`). Nexara serves plain HTTP on a single port — put your own reverse proxy in front of it for TLS.
 - A modern browser — **Chrome/Edge 111+, Firefox 128+, or Safari 16.4+**. Very old browsers that can't run the app at all show an upgrade notice instead of a blank page.
 
+**Outbound access.** Nexara makes every connection itself. Proxmox never connects to it, so no rule from your Proxmox or PBS hosts to Nexara is needed. From the Nexara container it needs:
+
+- Each Proxmox VE cluster at the host and port of its API URL (usually `8006`) and, when that URL is a node's own address on `8006`, the cluster's other nodes on `8006` too, which Nexara switches to while that node cannot be reached; and each PBS server (usually `8007`). Where you saved SSH credentials for a cluster, also the node's SSH port (`22` unless you set another).
+- HTTPS (`443`) to `security-tracker.debian.org`, `www.cisa.gov` (the CISA KEV list) and `api.first.org` (EPSS scores) for CVE scanning, `api.github.com` for the **What's new** release notes (your own repository if you set `CHANGELOG_REPO`), and `fedorapeople.org` for the virtio-win drivers. The Proxmox nodes must reach `fedorapeople.org` too, because they download the ISO themselves. The Windows Guest Tools section of the admin guide shows how to use a mirror instead. `api.telegram.org` and `events.pagerduty.com` are needed only if you add a Telegram or PagerDuty channel.
+- Whatever you configure yourself: SMTP servers, webhook and chat URLs, LDAP servers, the OIDC provider, Veeam servers (REST API port `9419`), NUT servers (port `3493` unless you set another) and a syslog collector.
+
+A feed that cannot be reached leaves the feature that uses it stale; Nexara keeps running. Redis and PostgreSQL are reached only on the compose network; see [Redis is unreachable](#redis-is-unreachable) for what Redis does when it is down.
+
 ## Quick Install
 
 Run the install script for an automated setup:
@@ -71,6 +79,12 @@ curl http://localhost/healthz
 
 > The container's built-in health check runs `/nexara healthcheck` (a CLI subcommand) inside the container — that's what `docker compose ps` reports. The `/healthz` HTTP endpoint is the equivalent for manual checks and external monitors.
 
+`/healthz` needs no sign-in and checks one thing, that PostgreSQL answers a ping. It returns `200` with `{"status":"ok"}`, or `503` with `{"status":"unhealthy"}` when the database does not answer; the cause is in the log, not the response. It does not look at Redis, so a stopped Redis leaves the container healthy.
+
+`/nexara healthcheck` requests `/healthz` on `127.0.0.1` at `API_PORT` and gives up after 3 seconds. It prints `ok` and exits `0` on a `200`. Otherwise it prints `healthcheck failed: …` to stderr and exits `1`. The compose file runs it every 10 seconds with a 3-second timeout and a 30-second start period, during which failures are not counted. The container shows `unhealthy` after 15 failed checks in a row. Compose does not restart a container for being unhealthy.
+
+`GET /api/v1/version` also needs no sign-in. It returns JSON with `version`, `commit`, `build_time` and `go_version`, and nothing about your install or clusters.
+
 ## Configuration Reference
 
 All configuration is via environment variables.
@@ -99,7 +113,7 @@ All configuration is via environment variables.
 | `VEEAM_SESSION_INTERVAL` | No | `60s` | The cheaper session poll — one watermarked, server-side-filtered listing per server, so a running job's progress is visible without a full inventory pass. Floored at `30s`; `0` falls back to the inventory cadence |
 | `VEEAM_RESTORE_POINT_RETENTION` | No | `720h` | How long a restore point Veeam has **stopped** reporting is kept. Measured against when Nexara last saw it, never the point's own age — a restore point Veeam still holds must never be pruned, or every RPO and coverage figure derived from it silently becomes wrong |
 | `VEEAM_SESSION_RETENTION` | No | `720h` | The window of job runs Nexara mirrors. Unlike restore points this **is** measured against the session's own age: a real server holds tens of thousands, and Nexara keeps a recent window rather than the full history |
-| `LOG_LEVEL` | No | `info` | Log verbosity: `debug`, `info`, `warn`, `error` |
+| `LOG_LEVEL` | No | `info` | Log verbosity: `debug`, `info`, `warn`, `error`; any other value means `info`. Nexara logs JSON lines (Go `slog`) to stdout and writes no log file, so read them with `docker compose logs nexara`. Each HTTP request also leaves one plain-text access line on stdout, at every level: `time \| status \| latency \| client IP \| request ID \| METHOD path`. The response carries that ID in `X-Request-ID`, and a request that arrives with a valid `X-Request-ID` keeps it, so a proxy can set one to follow a request through both logs |
 | `ACCESS_TOKEN_TTL` | No | `15m` | Lifetime of the JWT access token. The SPA refreshes proactively well inside this window |
 | `REFRESH_TOKEN_TTL` | No | `168h` | Lifetime of the refresh-token cookie — how long a session survives without re-login (`168h` = 7 days) |
 | `RATE_LIMIT_MAX` | No | `600` | Requests per window per client IP for the general limiter, which covers `/api/v1/*` except `/api/v1/auth/*` and `/ws*`. The auth, refresh, ws-token, snapshot-resync, cluster-create and Veeam limiters have their own fixed budgets and are not affected by this |
@@ -172,6 +186,18 @@ nexara.example.com {
     reverse_proxy nexara:8080
 }
 ```
+
+### Publishing only the proxy
+
+The bundled compose file publishes Nexara on host port 80 (`"80:8080"`), the only port any of its services publishes. When the proxy runs on the same Docker network and reaches `nexara:8080` itself, as in the Traefik and Caddy examples, that mapping only leaves a plain-HTTP way in beside the proxy. A `docker-compose.override.yml` removes it. An override cannot take an entry out of `ports` without a reset, since lists are merged:
+
+```yaml
+services:
+  nexara:
+    ports: !reset []
+```
+
+Without the published port, `curl http://localhost/healthz` on the host no longer answers; use `docker compose exec nexara /nexara healthcheck` instead. A proxy on the host, like the Nginx example, needs a port to reach. Bind it to loopback with `ports: !override ["127.0.0.1:80:8080"]` rather than removing it. The `!reset` and `!override` tags need a Compose release that knows them. An older one stops with a YAML error.
 
 ### Uploads and connections
 
@@ -340,6 +366,8 @@ docker compose up -d
 The stack runs a prebuilt image from GHCR — there is nothing to compile locally. By default it tracks `latest`; pin `NEXARA_VERSION` in `.env` (e.g. `NEXARA_VERSION=1.17.0` — the published image tags drop the leading `v` from the git tag) when you want to control exactly which release you move to. Pinning an older tag does not by itself undo an upgrade that ran migrations, because an older image will not start on a schema newer than it knows: see [Recovering from a failed upgrade](#recovering-from-a-failed-upgrade). A pin changes only the Nexara image; if you also revert the compose file to a release that predates Redis 8, see [Rolling back to Redis 7](#rolling-back-to-redis-7).
 
 Database migrations are applied automatically when the API server starts. There is no need to run them manually.
+
+**Old images leave the registry.** After each release the workflow deletes all but the three newest image versions from `ghcr.io`, and a release is one version, so only the three newest releases can be pulled. A pin to an older release keeps running from the copy on your host, but `docker compose pull` cannot fetch it again once it is deleted, and neither can a rebuilt host. A rollback therefore cannot rely on pulling the old image later: keep the previous image on the host until you are sure of the upgrade, besides the database backup above. The cleanup can skip a version GitHub refuses to delete, so an older tag is sometimes still there, but do not count on it.
 
 ### Updating TimescaleDB
 
@@ -540,15 +568,30 @@ docker compose logs nexara-db
 docker compose ps
 ```
 
+### A setting is refused at startup
+
+Settings that are durations (every `…_INTERVAL`, `…_RETENTION` and `…_TTL`, plus `RATE_LIMIT_EXPIRATION` and `WS_PONG_TIMEOUT`) use Go's syntax: a number with the unit `ns`, `us`, `ms`, `s`, `m` or `h`, such as `90s` or `168h`. There is no `d` or `w`. A value such as `7d` stops Nexara at startup, with a plain-text line on stderr (not a JSON log line), after the date and time, that names the variable and the value:
+
+```
+failed to load config: envconfig.Process: assigning TASK_HISTORY_RETENTION to TaskHistoryRetention: converting '7d' to type time.Duration. details: time: unknown unit "d" in duration "7d"
+```
+
+Write the value in hours (`168h`) and start again.
+
 ### "resolve secrets", "JWT_SECRET must be at least 16 characters" or "ENCRYPTION_KEY must be exactly 64 hex characters"
 
-Secrets are auto-generated on first start and persisted to `DATA_DIR/.secrets.json`. `resolve secrets: …` at startup means that file could not be read or written, so check that the data volume is writable and owned by `PUID`/`PGID`. The other two mean a value you set yourself is invalid: `JWT_SECRET` needs at least 16 characters, and `ENCRYPTION_KEY` is 64 hex characters (`openssl rand -hex 32`). Values set in `.env` take precedence over the file. Don't change `ENCRYPTION_KEY` on an install that has stored credentials, since they can no longer be decrypted afterwards.
+Secrets are auto-generated on first start and persisted to `DATA_DIR/.secrets.json`. `resolve secrets: …` at startup means that file could not be read or written, so check that the data volume is writable and owned by `PUID`/`PGID`. The other two mean a value you set yourself is invalid: `JWT_SECRET` needs at least 16 characters, and `ENCRYPTION_KEY` is 64 hex characters (`openssl rand -hex 32`). Values set in `.env` take precedence over the file. There is no tool to rotate either value.
+
+**`ENCRYPTION_KEY`** encrypts every secret Nexara stores: the API token secrets of Proxmox VE clusters and PBS servers, the SSH passwords and private keys saved for clusters, notification channel settings (webhook URLs, SMTP passwords, bot tokens, routing keys), Veeam and NUT server passwords, the LDAP bind password, the OIDC client secret and each user's two-factor secret. A different key, or the old one lost with the data volume, makes all of them unreadable: nothing is re-encrypted, and each has to be entered again. Users with two-factor authentication can no longer use their authenticator app: they sign in with a recovery code, which does not depend on the key, and an administrator's **Reset 2FA** lets them set the app up again. Local passwords and sessions do not depend on the key. Keep a copy of the key apart from the database backups, and restore it with them (see [Backup & Restore](#backup--restore)).
+
+**`JWT_SECRET`** signs only short-lived tokens: the access token (15 minutes by default) and the one-minute tokens that open a console or the live-update socket. Changing it ends those at once. It does not end sessions: the refresh token is random and checked against the database, so a signed-in browser gets a new access token on its next refresh and carries on. Only a script that holds a bare access token has to sign in again. API keys are not signed with it.
 
 ### Database connection refused
 
 - Ensure `nexara-db` is healthy: `docker compose ps nexara-db`
 - Check that `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` in `.env` match the database. `docker-compose.yml` builds `DATABASE_URL` from those three values and sets it on the container, so a `DATABASE_URL` written into `.env` is ignored in the default compose deployment — it only applies when you run the binary outside compose
-- The API server waits for the database health check — if the DB is slow to start, the API will retry
+- On start Nexara tries the database up to 30 times, waiting between tries 1, 2, 4 and then 5 seconds, so it gives up after about two minutes. Each failed try logs `database not ready, retrying...`. After the last it exits with `failed to connect to database: database not reachable after 30 attempts`, and Compose starts it again (`restart: unless-stopped`).
+- A changed `POSTGRES_PASSWORD` is not applied to an existing database. PostgreSQL reads it only when it creates an empty data directory, so after you edit `.env` Nexara presents the new password to a database that still has the old one, and the retries above end with a password authentication error. Put the old value back in `.env`, or change the database to match: run `docker compose exec nexara-db psql -U nexara nexara`, then `\password nexara` and enter the value from `.env` (use your `POSTGRES_USER` and `POSTGRES_DB` if you changed them).
 
 ### Duplicate rows or corrupt indexes
 
@@ -579,6 +622,18 @@ If port 80 is already in use:
 1. Edit `docker-compose.yml` and change only the host side of the Nexara mapping
 2. Change `"80:8080"` to e.g. `"8443:8080"` — leave `8080` (the container port) alone
 3. Internal service-to-service communication uses container names, not host ports
+
+### Redis is unreachable
+
+Nexara keeps running without Redis: sessions and all stored data are in PostgreSQL, and `/healthz` stays `ok`. While Redis is down:
+
+- **Live updates stop.** The browser's live metrics, events and task updates travel through Redis. An event raised while it is down is not delivered later.
+- **Single sign-on fails.** Its state is kept in Redis, so starting a sign-in or finishing one answers an error.
+- **A sign-in to an account with two-factor authentication fails** at the password step and at the code step, and the code is not checked. Accounts without two-factor authentication still sign in with a password. The failed sign-in lockout is not enforced meanwhile.
+- **Account actions that count attempts refuse** with `503` or `500` and change nothing: changing a password, setting up two-factor authentication, and disabling it or regenerating its recovery codes.
+- Permission checks read PostgreSQL on every request instead of the cache, which is slower and otherwise unchanged. The rate limiters are in memory and are not affected.
+
+Nothing needs a restart afterwards. The connection is re-made on the next request, and the live-update subscription retries at up to 30-second intervals. A Nexara container that starts while Redis is down logs `Redis not ready, retrying...` for up to 30 attempts and then says events resume when it returns. Under the bundled compose file Nexara does not start until Redis is healthy.
 
 ### Frontend shows blank page
 

@@ -250,6 +250,8 @@ Nexara runs as a **single Go binary** serving the API, WebSocket, embedded React
 
 > **Running more than one replica?** Every instance serves API, WebSocket, and SPA traffic, but the collector and scheduler are each guarded by a Postgres heartbeat lease — exactly one instance runs each role at a time, and a hard-killed leader is taken over within ~40 s (a 30 s lease expiry plus the follower's 10 s retry interval). Nothing extra to configure on the Nexara side; note that the bundled `docker-compose.yml` pins `container_name` and the host port `80:8080`, so scaling out means an orchestrator (Swarm/Kubernetes) or a compose override that drops both.
 
+How the pieces work inside, from the request path to live updates, is in [docs/architecture.md](docs/architecture.md).
+
 ---
 
 ## Configuration
@@ -316,7 +318,8 @@ Example configs for nginx, Traefik and Caddy, and why each point matters: [Insta
 | [Installation Guide](docs/installation.md) | Setup, configuration, reverse proxy, updating, backup and restore, troubleshooting |
 | [Admin Guide](docs/admin-guide.md) | Clusters, guests, consoles, migration, storage, backup, networking, UPS monitoring, RBAC and auth, alerts, DRS, HA, rolling updates, History, reports. A running install carries this guide and the installation guide under **Docs** in the navigation rail, as that version shipped them |
 | [API Reference](docs/api-reference.md) | Auth, errors, rate limits, WebSocket protocol and every endpoint group. A running install also has a live catalog: **API keys** in the user menu, then **API reference** |
-| [Contributing](docs/contributing.md) | Dev environment, project layout, adding an endpoint, testing, PR process |
+| [Architecture](docs/architecture.md) | How Nexara is built: the binary and its leader-elected collector and scheduler, the request path, live updates, the database, the frontend and the Proxmox client |
+| [Contributing](docs/contributing.md) | Dev environment, project layout, conventions, recipes (endpoint, migration, frontend feature, audit log, periodic job, live event, notification channel, stored secret), testing, PR process |
 
 ---
 

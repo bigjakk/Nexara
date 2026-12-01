@@ -233,6 +233,29 @@ These are also on a guest's right-click menu, with **Console**: in the tree, the
 
 Tick rows in a guest table (Inventory, a cluster's or node's VMs, a folder's) and the toolbar offers **Start**, **Shutdown**, **Reboot** and **Migrate**, with **Stop** and **Delete** under its **⋯** menu. Stop, Shutdown and Delete ask first, without a typed name, and the progress count includes failures.
 
+### Searching Guests
+
+The search box above a guest table (the help icon beside it shows this syntax) takes filters and plain words. A chip under the box shows each filter it recognised.
+
+| Filter | Matches |
+|--------|---------|
+| `type:` | `vm` (or `qemu`), `ct` (or `lxc`, `container`), `node` |
+| `status:` | The status, as part of the text: `status:running`. A VM that is up but halted also answers to its state, such as `status:io-error` |
+| `cluster:`, `node:`, `name:`, `pool:`, `tags:`, `ha:` | Text contained in the cluster name, node name, guest name, pool, tags or HA state, ignoring case |
+| `vmid:` | The exact VMID |
+| `template:` | `true` or `false` |
+| `cpu>80%`, `mem<50%` | Live CPU or memory use, as a percentage. A guest with no live reading matches neither |
+| `cpus>4` (or `cores>4`) | The number of CPU cores |
+| `uptime>1d` | Uptime; the units are `s`, `m`, `h`, `d` and `w` |
+
+- Comparisons use `>` and `<` only.
+- Filters combine with AND.
+- Commas give OR inside one filter: `status:running,paused`, `vmid:101,102`.
+- A `!` in front of a `key:value` filter negates it: `!status:stopped`. A `!` in front of a comparison is ignored, so `!cpu>80%` finds the same guests as `cpu>80%`; use the opposite comparison (`cpu<80%`) instead.
+- Quote a value that holds a space: `name:"my server"`.
+- Plain words are joined into one phrase and must appear in the guest's name, cluster, node, VMID or tags.
+- A word with a colon whose key is not in the table is searched as plain text.
+
 ---
 
 ## Consoles
@@ -275,6 +298,8 @@ This needs `manage:migration` on the source cluster and, across clusters, on the
 ### Node Evacuation
 
 **Evacuate**, under **More actions** (**⋯**) in a node's header (`manage:node`; needs another online node) moves its running guests away, **Distribute across nodes (DRS-aware)** or to a **Single target**. Stopped guests stay. **Allow local disk migration**, ticked by default as in Proxmox's bulk migrate, copies a running VM's local disks to its target node; unticked, such a VM stays and its result says why. The results list per-guest errors, and "migrated" there means the migration started, so follow the tasks. See [API Token Requirements](#api-token-requirements) for what Proxmox must let the token read.
+
+A VM moves live; a container moves in restart mode, so it is shut down, moved and started again, and is down while it moves. **Distribute across nodes (DRS-aware)** first reads the cluster's HA resources, groups and rules, which Proxmox answers only to a token with `Sys.Audit` on `/`, and refuses the whole evacuation, naming the listing it could not read, if it cannot read them. It then picks each guest's target so that HA rules and groups are not broken, and also weighs your Nexara DRS rules. A **Single target** skips that read and those checks: the guests go to the node you chose, and Proxmox refuses any it will not place there.
 
 ---
 
@@ -438,6 +463,7 @@ The user menu (your name, top right) holds **Profile**, **Security**, **API keys
 - It survives a password change and **Sign out all devices**, so revoke it yourself if it may have leaked: **Revoke** → **Revoke key**. A revoked key stays on record, folded under **Show revoked** in the list.
 - It cannot change its owner's credentials or end their sessions: change-password, the two-factor routes, sign-out-all, ending a session and creating another key answer 403.
 - Creating one needs a global `manage:api_key`, which every built-in role holds. An account holds at most 25 unrevoked keys, expired ones counted. `manage:user` lists and revokes other users' keys through the API (`/api/v1/admin/api-keys`).
+- In the audit log, what a key does is recorded under its owner, and each entry made by a request that used the key carries `api_key_id` in its details: the key's `id` as `GET /api/v1/api-keys` returns it. Entries that background code writes later (a migration's own progress and failure entries, DRS moves, scheduled and collector entries) do not carry it, and ordinary reads are not audited at all. The entry holds no client address. The key's `last_used_ip` and `last_used_at`, in the same list, hold the address and time of its most recent request only, as Nexara sees the address (the proxy's, unless `TRUSTED_PROXIES` is set).
 
 **API reference** on that page opens the live catalog of every route, with its permission and parameters, for any signed-in user.
 
@@ -479,7 +505,9 @@ Each user has an auth source:
 - **ldap** — authenticated against LDAP/Active Directory
 - **oidc** — authenticated via OIDC/SSO provider
 
-LDAP and OIDC users are provisioned automatically (JIT) on first login.
+LDAP and OIDC users are provisioned automatically (JIT) on first login. **Create user** always makes a local account, so a single-sign-on account cannot be created ahead of its first sign-in: turn on **Auto-provision users** in the OIDC configuration before people first sign in, or an identity with no account is refused. An existing local account with the same address is never taken over.
+
+The local sign-in form cannot be turned off, whatever providers are configured. Keep at least one local Admin account with [two-factor authentication](#two-factor-authentication-totp) on, to sign in when the directory or the provider is down or misconfigured.
 
 ### Recovering from a Lost Admin Account
 
@@ -508,7 +536,7 @@ Built-in roles cannot be edited or deleted.
 3. Tick permissions in the matrix
 4. Click **Create role** (**Save changes** when editing)
 
-A change takes effect at each holder's next request.
+A change takes effect at each holder's next request: saving or deleting a role, and assigning or revoking one, clear the cached permissions of the users it touches. Nexara caches each user's permissions for 5 minutes, so if that clearing fails (Redis is unreachable; the log says so), a revoked grant can keep working until the cached entry expires.
 
 ### Permission Format
 
@@ -556,7 +584,7 @@ The complete catalog is whatever **Admin > Roles** lists — it is seeded from t
 3. Choose from **Select a role...** and click **Assign**, once for each role
 4. Permissions are the union of all assigned roles
 
-Every assignment carries a **scope**: `global` (all clusters) or `cluster` (one cluster). A global grant covers everything; a cluster-scoped grant covers only that cluster, and list views follow it — alert rules, migration jobs, report schedules and runs, task history and audit entries are all filtered to the clusters the caller can reach, so a scoped user sees a smaller, complete list rather than a full one with holes in it.
+Every assignment carries a **scope**: `global` (all clusters) or `cluster` (one cluster); nothing narrower exists, so a node, pool, folder or guest cannot be granted on its own. Permissions only add up: there are no deny rules, so one role cannot take away what another grants. A global grant covers everything; a cluster-scoped grant covers only that cluster, and list views follow it — alert rules, migration jobs, report schedules and runs, task history and audit entries are all filtered to the clusters the caller can reach, so a scoped user sees a smaller, complete list rather than a full one with holes in it.
 
 The role dialog assigns global scope only. To scope a grant to one cluster, use the API:
 
@@ -742,6 +770,8 @@ Navigate to **Admin > LDAP** to configure LDAP/AD authentication. Only one enabl
    - **Default role** — what a user gets when no group matches. Left at no default, a new user has no permissions at all. A role that an LDAP or OIDC config names as its default cannot be deleted until the config names another; a mapping whose role was deleted assigns nothing (the log says so), so its users get the default role
 6. Click **Create**
 
+Changing the **Server URL** of a saved configuration requires entering the **Bind password** again. The stored password is only ever sent to the address it was saved for, so a save that changes the URL and leaves the password blank is refused (*Changing the server URL requires re-entering the bind password*), audited as `ldap_credential_redirect_refused`, and changes nothing. Any other edit may leave the password blank to keep the stored one, and a configuration with no stored password (an anonymous bind) can change its URL freely. Any difference in the URL counts, a trailing slash included.
+
 **Test**, in the **Test connection** section, and **Sync now**, in the **Sync** section, appear only once the config is saved, and use the saved values.
 
 > **StartTLS and `ldaps://` both check the certificate** against the host in the Server URL, unless **Skip TLS verify** is on. Use the name the certificate was issued for, not an IP address it does not list.
@@ -803,6 +833,10 @@ Navigate to **Admin > OIDC / SSO** to configure single sign-on. Only one enabled
    - **Group-to-role mapping** — exact group names to Nexara roles
    - **Default role**
 6. Click **Create**
+
+Changing the **Issuer URL** of a saved configuration requires entering the **Client secret** again. The stored secret is only ever sent to the issuer it was saved for, so a save that changes the URL and leaves the secret blank is refused (*Changing the issuer URL requires re-entering the client secret*), audited as `oidc_credential_redirect_refused`, and changes nothing. Any other edit may leave the secret blank to keep the stored one.
+
+**Claims.** Nexara reads the claims from the ID token only and never calls the provider's userinfo endpoint, so a claim the provider offers only there is not seen: have the provider put it in the ID token. A claim is found by its top-level name; a nested name or a dotted path such as `realm_access.roles` is not followed. The email claim must be a string, and a token without it refuses the sign-in. The groups claim must be an array of strings: anything else, a single string included, counts as no groups, so the user gets the default role.
 
 **Test discovery endpoint**, in the **Test connection** section, appears once the config is saved, and tests the saved values. An issuer that has come to resolve to a private address the configuration was not confirmed for is reported as such; save the configuration to confirm it. The test fails when the discovery document cannot be read, or when its authorization endpoint is not an http or https URL (a sign-in would refuse it). On a pass it says whether the provider lists `auth_time` among its supported claims: "the provider says it sends auth_time" means the strict 2FA confirmation (below) can work, though only a sign-in proves it; "does not say" means it may not, and you may need the relaxed confirmation.
 
@@ -939,6 +973,15 @@ DRS also reads the HA rules Proxmox already has the way Proxmox applies them: it
 
 Click **Run evaluation** to trigger an immediate DRS evaluation. In Advisory mode, this lists migration recommendations for you to review; they cannot be applied from the list. With **Mode** on Disabled, or a configuration that was never saved, it reports **Cluster balanced** at 0.0%: nothing was evaluated.
 
+### How DRS Scores and Plans
+
+DRS looks only at running VMs and containers on online nodes; templates and stopped guests are ignored. A node is also left out, as both source and target, while Proxmox's HA manager reports its LRM in any state other than `active` or `idle` (maintenance, for one). If the HA status cannot be read, the evaluation stops instead of going on without that filter. A node whose guests cannot be listed is left out of that evaluation, and with fewer than two nodes left to compare it fails instead of reporting a balanced cluster.
+
+- **Node score** — `CPU weight × CPU load + Memory weight × memory load`. CPU load is the node's guests' CPU use times their vCPUs, divided by the node's logical CPUs. Memory load is the memory its guests use, divided by the node's RAM. Each load is capped at 100%. The defaults are 0.3 for CPU and 0.7 for memory (30% and 70% in the UI), and only the ratio between the two matters.
+- **Cluster imbalance** — the standard deviation of the node scores divided by their mean. A cluster whose nodes all score alike reads 0%. DRS plans moves only when this is above the **Imbalance threshold**, 25% by default. The default **Evaluation interval** is 300 seconds, and 60 is the least the API accepts.
+- **Planning** — greedy: DRS repeatedly tries to move a guest from the most loaded node to the least loaded one, and keeps a move only if it lowers the imbalance and breaks no rule. One evaluation plans at most 20 such steps; a guest moved twice in them is recommended as a single move. A container moves in restart mode: it is shut down, moved and started again.
+- **Counted but never moved** — a VM with PCI passthrough (`hostpci`) or a USB device (a `spice` USB redirection does not count), and every container while **Include containers in balancing** is off. They still add to their node's load and still count for rules.
+
 ### DRS Migrations and History
 
 The **Migrations** sub-tab of DRS shows the moves DRS proposed or carried out. An evaluation that found the cluster balanced leaves no row. Its **History** sub-tab is the audit trail: who changed the DRS configuration, triggered an evaluation, created or deleted a rule, and what was done to Proxmox's HA rules from this page.
@@ -984,6 +1027,8 @@ On Proxmox VE 9 and later, create rules from the **Groups / Rules** sub-tab of *
 While picking resources for a rule, the search also lists guests that are not yet HA-managed. When you select one, the form offers to add it to HA management with the settings below, ticked by default, and Nexara enrolls it as part of creating the rule — no need to leave the form and add the resource separately.
 
 A rule can be created with **Enable** off, so it is kept but does not affect placement. A node affinity rule's **Affinity** is **Prefer Nodes (positive)** or, once every node runs Proxmox VE 9.2.6, **Avoid Nodes (negative)**: switching it inverts the checked nodes, and an avoid rule's nodes take no priorities. The rules grid's **State** column marks a rule Proxmox's HA stack drops because it conflicts with another rule or cannot be met; its warning opens the errors. DRS and the rolling-update pre-flight do not apply such a rule either. An edit reads the rule again as it opens, and a save refused because the rules changed meanwhile says so and offers **Reload**.
+
+A rule's **Type** is **Node affinity** or **Resource affinity**, and an existing rule's type cannot be changed. For a node affinity rule, **Strict** off makes the listed nodes the preferred ones (the highest priority first), with the guests free to run elsewhere when none of them can; **Strict** on limits them to the listed nodes, with no failover beyond. On an **Avoid Nodes (negative)** rule, **Strict** on means the guests never run on the listed nodes, and off means they avoid them where they can. A resource affinity rule ties the guests it names to each other, with **Affinity** **Positive (keep together)** on one node or **Negative (keep apart)** on different nodes. It has no **Strict** setting: Proxmox always enforces it, and so do DRS, node evacuation and the rolling-update pre-flight.
 
 ### Node Maintenance
 
@@ -1358,6 +1403,8 @@ The bin icon on a source in **Import sources** removes it. An ESXi source, or a 
 
 Proxmox-side defaults that trip up manual imports are handled automatically: UEFI (OVMF) guests get an EFI vars disk created, imported disks attach on SATA so the firmware can boot them, and the CPU type defaults to `x86-64-v2-AES` (required for Windows 11 guests). SATA has six slots: from the seventh disk on, each keeps its own slot, or goes on the first free SCSI slot when its own was a SATA one. A VMware guest's pvscsi controller stays when disks remain on it, since its VMware Tools driver is what lets the guest see them.
 
+**Live import.** The Review step's **Live import (boot while disks stream in)** starts the VM at once and copies its disks in the background, in place of **Start the VM after the import completes**. It needs `execute:vm`. If the import fails, everything the VM wrote since it started is lost, so power the source off first and try it on a throwaway VM before relying on it. Cancelling a live import stops its VM.
+
 ### Import History
 
 The history table shows **Name**, **Target**, **Source**, **Status** (pending / running / completed / failed / cancelled), and **Created**. Cancelling a running import asks whether to **Also delete the partially created VM**; that option destroys the guest, so it is offered only to a role that also holds `delete:vm`, and not for an import whose task has not reached Proxmox yet, which has no VM of its own. A live import's VM runs while it imports and stops when the import is cancelled, so cancelling one also needs `execute:vm`.
@@ -1472,6 +1519,7 @@ The restore reads the snapshot through the Proxmox storage on the target cluster
 - **Bandwidth limit** in KiB/s; 0 is no limit, and left blank the storage's restore limit applies. Proxmox does not rate-limit a restore from Proxmox Backup Server
 - **Live restore**, for a VM backup on Proxmox Backup Server, starts the VM at once and restores its disks in the background, in place of **Start after restore**. If anything goes wrong during it, new data written by the VM may be lost. It needs `execute:vm`
 - **Privilege level**, for a container: from the backup, unprivileged or privileged
+- **Unique (new MAC addresses)** gives the restored guest new MAC addresses on its network devices and, for a VM, a new SMBIOS UUID. It is ticked when the VMID differs from the backup's (a copy that must not clash with the original) and unticked when it is the same (the original guest coming back, which keeps its identity). It follows the VMID until you tick or untick it yourself
 - **Override settings** replace the backup's name (a container's hostname), cores, memory and, for a VM, sockets. A field left blank keeps the backup's, which an archive's dialog shows as the field's placeholder
 
 The privilege level and the overrides need `manage:vm` (`manage:container` for a container), and the fields are disabled without it. An option Proxmox cannot take for the backup is refused before any guest is stopped.
@@ -1610,6 +1658,17 @@ Filter by cluster, guest type (VMs / containers), age bucket (older than 7 days,
 - **Open guest** — jump to the guest's detail page
 - **Refresh from Proxmox** — re-read that one guest's snapshots immediately instead of waiting for the next collector pass
 - **Delete snapshot** — inline confirm, then the delete runs as a Proxmox task and the row clears when it succeeds. Deleting needs `delete:vm` for VMs or `delete:container` for containers; without it the button is disabled
+
+### Naming a Snapshot
+
+A snapshot's name starts with a letter, uses only letters, digits, `-` and `_` (no spaces), and is 2 to 40 characters long. Nexara checks this in the **Take snapshot** dialog before asking Proxmox. Proxmox reserves some names, and they differ by guest kind:
+
+| Guest | Refused names |
+|-------|---------------|
+| VM | `current`, and `pending` in any capitalisation |
+| Container | `current` and `vzdump`, exactly as written |
+
+For a VM the dialog also has **Include RAM state**, unticked by default. Ticked, the snapshot saves what is in memory too, so a rollback resumes the VM where it was. A container has no such option.
 
 ### How the Inventory Stays Current
 
@@ -1807,6 +1866,8 @@ Per guest, on its **Guest tools** tab, you can set **Exclude from automatic upda
 
 The guest list shows each Windows guest's installed guest-tools version alongside the target, and a badge: **Staging**, **Staged for next boot**, **Installing**, **Failed**, **Updated - reboot to finish**, **Update available**, **Up to date**, **Unknown** or **Excluded**. The QEMU guest agent's own version and whether its service is running are on the guest's **Guest tools** tab, not the fleet table.
 
+A guest counts as Windows when its **OS type** is a Windows one (`win7` to `win11`, `w2k`, `w2k3`, `w2k8`, `wxp`, `wvista`) or its guest agent reports Windows. Either is enough. Other guests are not listed and cannot be staged.
+
 The fleet table's actions are icon buttons, apart from **Exclude** (**Include** once a guest is excluded). On the guest's **Guest tools** tab they are **Re-check**, which re-reads the guest now; **Stage update at next boot**; **Update now**; and **Cancel staged update**, which removes a staged task that has not fired yet. Detection is a read (`view:guest_tools`); changing policy needs `manage:guest_tools`; staging or cancelling needs `execute:guest_tools`.
 
 > Two version spellings are unavoidably in play: upstream's directory version (`0.1.302-1`) and the installer's `DisplayVersion` as Windows reports it (`0.1.302`), which matches the ISO filename. Nexara stores what the guest said and normalises to the suffix-less form when comparing.
@@ -1838,6 +1899,8 @@ trigger for that cycle, and with the cycle off there is nothing to trigger. It
 runs the check immediately without waiting for the next slot: it refreshes the release list from the source and downloads only if the target ISO is actually missing. That is the difference from **Download now**, which fetches the version you have selected. Both run against the *saved* config, so save first.
 
 Enabling the feature, changing the target storage, or changing the pinned version each schedule a check within the minute — the schedule only governs the unattended cycle.
+
+**Remove superseded ISOs** is off by default. Ticked, each time the target ISO is on the storage (after a download, or on a check that finds it already there), Nexara deletes the other virtio-win ISOs from that storage. It always keeps the target version, the stable release, any version pinned by any cluster (a pin on one cluster protects that ISO for all) and any ISO attached to a CD/DVD drive of a VM in the cluster. It touches only files named `virtio-win-<version>.iso`, and does nothing when it cannot tell what to keep or which ISOs are attached.
 
 #### Downloading from a mirror (air-gapped installs)
 
@@ -1897,6 +1960,8 @@ Open **Alerts** in the navigation rail. Its tabs are **Alert history**, **Alert 
 
 A saved rule can be turned off or on from its row, or deleted, which also deletes every alert it has raised. There is no form for editing one: delete it and create it again, or send the change to `PUT /api/v1/alert-rules/:id`.
 
+Rules are evaluated every 60 seconds, against the operators `>`, `>=`, `<`, `<=`, `==` and `!=`. **Duration** and **Cooldown** are entered in seconds; the form starts at `300` and `3600`. Duration may be `0` to `86400` (24 hours), and up to 30 days for the metrics that count events in a window rather than require a level to persist (failed tasks, say). Cooldown may be `0` to `604800` (7 days). A check that finds no samples in the window, for a node or guest that reports nothing, leaves the rule's alert as it is: it neither fires nor resolves.
+
 ### Notification Channels
 
 1. Open the **Channels** tab, which lists the saved channels
@@ -1920,7 +1985,29 @@ A channel whose Slack, Discord, Teams or generic webhook URL, or SMTP host with 
 
 A channel's **Edit** changes its name and **Enabled** only: its settings are stored encrypted and never shown again. To change them, send a new `config` to `PUT /api/v1/notification-channels/:id`, which replaces them all. Deleting a channel and creating it again gives it a new id: every alert rule step that named the old one silently sends nothing, with no dead-letter entry, and the channel drops out of CVE notifications and report schedules.
 
+A template is Go `text/template` text with only Go's built-in functions. It reads these fields of the notification; names are case-sensitive:
+
+| Field | Meaning |
+|-------|---------|
+| `.RuleName`, `.RuleID` | The rule's name and id |
+| `.AlertID` | The alert's id, the same on its firing, escalated and resolved notifications |
+| `.Severity` | `info`, `warning` or `critical` |
+| `.State` | `firing`, `escalated` or `resolved` |
+| `.Metric`, `.Operator`, `.Threshold` | The rule's condition |
+| `.CurrentValue` | The reading that fired the alert, or the latest one for a resolution |
+| `.ResourceName` | The node, guest or other resource judged; `.NodeName` holds the same text |
+| `.ClusterID` | The rule's cluster id, empty for a global rule |
+| `.Message` | The alert's one-line message; in a channel's template, the rule's rendered message template when it has one |
+| `.FiredAt` | The time this notification was built, RFC 3339 in UTC, not when the alert first fired |
+| `.EscalationLevel` | The step index, `0` for step 1 |
+
+Where a channel's template goes: an email's **subject template** replaces the subject (the default is `[SEVERITY] rule on resource`), and the email body cannot be templated. A webhook's body template replaces the whole body. The chat channels' `message_template`, which only the API sets, replaces the message text on Slack, Teams and Telegram, and on Discord is sent as the plain text above the embed, which is not templated. PagerDuty has no channel template.
+
+A template is checked when it is saved only for its length, `range`, `template` and `block`. One that does not parse is stored, and so is one with a misspelled field such as `{{.Rulename}}`; either fails when it is sent. A rule's template that fails sends the alert's own message. An email subject or a chat message that fails sends the built-in text (Discord sends empty text). A webhook body that fails makes the send fail, so it is retried and then lands in the dead-letter queue. Values are inserted as they are, without escaping, so a name containing a quote breaks a JSON body.
+
 Each alert is one PagerDuty incident: its firing, escalation and resolution share the alert's id (`alert_id` in a webhook's payload) as the dedup key. The resolution goes only to the escalation step the alert had reached, so the incident closes when that step is the PagerDuty channel. A manual **Resolve** sends the same resolution, to the same step.
+
+The generic webhook sends the method set on the channel, `POST` by default (`PUT` and `PATCH` are the others), with `Content-Type: application/json` plus the channel's custom headers, which can override it. With no body template the body is the notification as JSON, with the keys `alert_id` (left out when empty), `rule_name`, `rule_id`, `severity`, `state`, `metric`, `operator`, `threshold`, `current_value`, `resource_name`, `node_name`, `cluster_id`, `message`, `fired_at`, `escalation_level` and `dedup_key` (CVE notices only). The request times out after 10 seconds; a `timeout_seconds` of 1 to 30 in the channel's `config`, which only the API sets, changes that. Any response status of 300 or above is a failure, and redirects are not followed.
 
 ### Escalation Chains
 
@@ -1930,6 +2017,8 @@ The escalation chain is an ordered list of steps, each naming **one** notificati
 2. **Step 2 and later** — dispatched once the alert has been firing for that step's delay, counted **from when the alert fired** (not from the previous step). Give step 2 `15` and step 3 `60` and they land 15 and 60 minutes after the fire, respectively
 
 Escalation only advances while the alert is still firing **and** unacknowledged, and while its rule is still enabled on the same metric — acknowledging the alert, turning the rule off or changing its metric stops the chain where it is. Resolution notifications go to whichever step the alert had reached. An alert whose condition clears before the rule's duration is up never fired, so it is dropped without a notification.
+
+The chain moves one step per evaluation, so when several delays have already passed, say after Nexara was stopped for a while, its steps notify one minute apart rather than together.
 
 ### Maintenance Windows
 
@@ -1949,10 +2038,12 @@ While a cluster-wide window is active, the alert engine skips every rule in that
 
 Windows do not repeat — create one per outage. Managing them needs `manage:maintenance_window`; listing them needs `view:maintenance_window`.
 
+A window pauses the evaluation of rules and nothing else. An alert already firing stays firing, even if its condition clears during the window, and is resolved at the first check after the window ends. It also keeps escalating on schedule, because escalation is not part of rule evaluation. A pending alert is not dropped meanwhile, and its pending time keeps counting.
+
 ### Managing Alerts
 
 From the **Alert history** tab:
-- **Acknowledge** — mark an alert as seen (stops escalation). While its condition holds the rule raises no new alert, and once the condition clears the alert resolves on its own and sends its resolution notification. A rule keeps one alert at a time (a cluster rule judged node by node, one per node), so acknowledging the alert of a rule that judges every UPS, or a cluster's tasks or Veeam jobs, quiets that rule for all of them: give a UPS a rule of its own to hear about it separately
+- **Acknowledge** — mark a firing alert as seen. It sends no notification and stops escalation. While its condition holds the rule raises no new alert, and once the condition clears the alert resolves on its own and sends its resolution notification. A rule keeps one alert at a time (a cluster rule judged node by node, one per node), so acknowledging the alert of a rule that judges every UPS, or a cluster's tasks or Veeam jobs, quiets that rule for all of them: give a UPS a rule of its own to hear about it separately
 - **Resolve** — mark an alert as resolved. It sends the resolution notification an automatic resolve sends, to the escalation step the alert reached
 - Filter by state and severity. The tab lists the newest 50 alerts; `GET /api/v1/alerts` also takes a cluster, a limit and an offset
 
@@ -1973,6 +2064,8 @@ The **Dead-letter queue** tab appears on the Alerts page for anyone holding `vie
 | **Dismissed** | Acknowledged and set aside without replaying |
 
 Per row: **Retry** re-dispatches it, **Dismiss** files it away, and **Delete** removes it permanently. Managing entries needs `manage:notification_dlq`.
+
+The rate limiter allows each channel a burst of 10 notifications and then refills one every 15 seconds, 4 a minute. A notification over the limit is not sent: it becomes a **Rate-limited** entry, which nothing retries by itself. A send is tried three times, waiting 1 second after the first failure and 4 seconds after the second. **Retry** runs the same three attempts, skips the rate limiter, and sends the original notification with its `fired_at` set to the replay time. A failed replay leaves the entry **Failed**, with the attempts added to its count, and a **Resolved** or **Dismissed** entry cannot be retried. **Retry** also needs `manage:notification_channel`, since a replay sends through the channel, and `manage:notification_dlq` on the entry's cluster when it names one.
 
 ---
 
@@ -2020,7 +2113,41 @@ A CVE on the KEV list is floored into the **critical** bucket regardless of its 
 
 The counts on the **Posture** panel are these derived buckets — which is why a CVE's severity here can differ from the Debian tracker's. The tracker rates the flaw; Nexara rates your exposure.
 
+The score is the CVSS base times a likelihood, capped at 10, then raised to a floor when the CVE is on the KEV list or its EPSS is high:
+
+- **Likelihood** — the greatest of the CVE's EPSS, `0.9` when it is on the KEV list, and `0.05`. A CVE with no EPSS value, or one FIRST does not know, has a likelihood of `0.05`
+- **KEV floor** — a CVE on the KEV list scores at least 7.5
+- **EPSS floor** — a CVE with an EPSS of 0.9 or more scores at least 5.0
+
+The score sets the severity bucket the **Posture** panel counts:
+
+| Risk score | Severity |
+|------------|----------|
+| 7.5 or more | Critical |
+| 5.0 to below 7.5 | High |
+| 2.5 to below 5.0 | Medium |
+| 0.1 to below 2.5 | Low |
+| below 0.1 | Unknown |
+
+A CVE whose Debian urgency is not critical, high, medium or low takes a CVSS base of 1.0, so it scores 0.05 and lands in **Unknown** unless its EPSS is 0.1 or more or it is on the KEV list. Without an EPSS value even a critical urgency scores 0.475 at most (9.5 × 0.05) and is **Low**: a CVE reaches **Medium** only once its EPSS is high enough (about 0.26 for a critical urgency, 0.33 for high, 0.5 for medium).
+
 **Review**, on the **Posture** panel's line of actively exploited vulnerabilities, opens a per-CVE list: each CVE ID links to its NIST NVD page, and the **KEV** chip beside it links to CISA's KEV catalog entry with the required action and due date.
+
+### How the Posture Score Is Calculated
+
+The **Posture score** starts at 100 and loses points for each severity bucket in the latest completed scan: the bucket's weight times log2 of its CVE count plus one.
+
+| Bucket | Weight | Most it can take off |
+|--------|--------|----------------------|
+| Critical | 25 | no limit |
+| High | 12 | no limit |
+| Medium | 5 | 22 |
+| Low | 2 | 20 |
+| Unknown | 2 | 20 |
+
+One critical CVE takes off 25 points and three take off 50; 100 low CVEs take off about 13. The score is never below 0 or above 100. A single critical weighs more than any pile of lows, since the lower buckets are capped. The cluster's score is worked out from the CVE counts added up over all its scanned nodes, not averaged from the nodes' scores. Until a cluster has a completed scan, the panel reads 100 with no findings.
+
+The score is coloured plain at 90 or more, amber from 70 to below 90, and red below 70.
 
 ### CVE Notifications
 
@@ -2029,9 +2156,18 @@ The notification rows of the **Scanning** section wire scan results into the sam
 - **Act** — actively exploited (KEV) or high-likelihood (EPSS ≥ 0.5 with CVSS ≥ 7)
 - **Attend** — moderate likelihood (EPSS ≥ 0.1) or critical CVSS
 
+The rule runs top-down and the first match wins, with fixed thresholds that cannot be changed:
+
+1. **Act** — on the KEV list, or EPSS of 0.5 or more with CVSS of 7 or more
+2. **Attend** — EPSS of 0.1 or more, or CVSS of 9 or more
+3. **Track\*** — CVSS of 7 or more
+4. **Track** — everything else
+
+The CVSS here is the one from [How Severity Is Decided](#how-severity-is-decided), the midpoint of Debian's urgency band: 7 or more means a high or critical urgency, and 9 or more a critical one. A CVE with a medium or lower urgency therefore reaches **Attend** or **Act** only through its EPSS or the KEV list.
+
 Tick one or more **Channels** — the same set serves whichever bands you enabled — set **Re-notify after** to bound repeats, and click **Save**. Any change that leaves at least one CVE notifies immediately; there is no all-clear message. The cooldown only gates re-notification while the same set is still present.
 
-A notice lists up to 20 of the CVEs, highest risk first, on every channel type. It goes through the same rate limit, retries and dead-letter queue as an alert's notification. On PagerDuty each set of CVEs is its own incident: a new CVE opens a new incident, and a repeat of the same set after the cooldown joins the incident that set opened.
+A notice lists up to 20 of the CVEs, highest risk first, on every channel type. It is named `CVE: action required on <cluster>` with severity `critical` and metric `cve_action_required`, and its value is the number of CVEs; each message line reads `CVE-ID (package, risk 9.5)`, and a longer list ends with `…and N more`. It goes through the same rate limit, retries and dead-letter queue as an alert's notification. On PagerDuty each set of CVEs is its own incident: a new CVE opens a new incident, and a repeat of the same set after the cooldown joins the incident that set opened.
 
 ### Reviewing Vulnerabilities
 
@@ -2044,6 +2180,22 @@ A node whose changelogs Proxmox could not serve still reads completed, and its r
 ### How Long Scans Are Kept
 
 Nexara keeps each cluster's 20 newest scans, the number **Scan history** lists, and once an hour deletes older ones with their node results and vulnerabilities. Two kinds of older scan stay, however old: the latest completed scan, which the **Posture** panel reads, so a run of failed scans never sets the panel back to a score of 100 with no findings; and a scan still running. On an hourly schedule the 20 cover less than a day, on the default daily one 20 days. For a longer record, schedule the **Patch status** report, which keeps each scheduled run for 90 days.
+
+### CVE Scan Troubleshooting
+
+**A CVE you expected is missing.** Check these in turn:
+
+- Only packages with a pending update are checked, so a CVE in an installed package with no update waiting is not found
+- The tracker lists the CVE as fixed in the node's Debian release at or below the version installed, or as not affected, so the node already has the fix
+- The tracker has no entry for the node's release, so the CVE is skipped. The release comes from the node's Proxmox VE version; when it cannot be read, the scan matches against any release with the CVE still open and logs a warning
+
+**The package changelog read.** Proxmox serves a changelog only to a token with `Sys.Modify` on the node, which `PVEAdmin` does not hold (see [API Token Requirements](#api-token-requirements)). Without it Nexara still scans, from the tracker alone. The scan stays **completed**, and the node's row in **Node results** reads `Changelog unavailable for N of M packages` and names up to five. CVEs only a changelog names, such as a Proxmox kernel's, are then missing, and a package is matched to the tracker under its own name instead of its source's.
+
+**Outbound access.** The Nexara server needs HTTPS to `security-tracker.debian.org` (the CVE data and the package-to-source list), `api.first.org` (EPSS) and `www.cisa.gov` (KEV), as well as to the Proxmox API. Without the tracker every security update shows as `SEC-<package>`. A failed EPSS or KEV lookup leaves a CVE without that signal rather than failing the scan, so its score is lower than it should be.
+
+**A scan stuck running.** A scan that is still running or pending two hours after it started is marked **failed** with the message `scan abandoned (interrupted by restart or stuck >2h)`. The scheduler's minute check does this, after which a new scan can start.
+
+**Who can see and run scans.** `view:cve_scan` shows the results and `manage:cve_scan` starts a scan and changes the schedule and notifications. Admin holds both; Operator and Viewer hold `view:cve_scan` only.
 
 ---
 
@@ -2146,6 +2298,22 @@ Before starting, the pre-flight check analyzes:
 - Proxmox HA groups and rules
 - DRS affinity/anti-affinity rules
 - Available capacity on remaining nodes
+
+What it reports, by severity. With **Warn and proceed** every finding, errors included, is shown and the job can still be created; only **Strict (fail on violation)** refuses a job when an error is found, with a `409`.
+
+| Finding | Severity |
+| --- | --- |
+| A guest in a restricted HA group, or under a Proxmox HA node-affinity rule, has no allowed target node | Error |
+| A guest under a Proxmox HA anti-affinity rule has a partner on every target node | Error |
+| No target node is left to drain onto (none online, or all refused for the Proxmox VE 9.2.33 identity reason) | Error |
+| A guest's memory does not fit in free memory on any single remaining node, or a group of nodes drained at once needs more memory than all the remaining nodes have free | Error |
+| The HA or capacity check could not run | Error |
+| A guest under a Proxmox HA anti-affinity rule has a partner on some, but not all, target nodes | Warning |
+| A Nexara DRS anti-affinity or pin rule cannot be met | Warning |
+| A VM with PCI or USB passthrough, which is shut down and started again instead of migrated | Warning |
+| A VM with local disks, while **Allow local disk migration** is off | Warning |
+
+The capacity check reads running and paused VMs and running containers by their configured maximum memory, not what they use now. It counts 2 GiB per remaining node as reserved for the system, and it takes **Parallelism** nodes at a time: the guests of one group of nodes must fit in what the other nodes have free. Passthrough VMs are left out, since they are not migrated. Only memory is checked, not CPU. A job may name at most 64 nodes.
 
 ---
 
@@ -2364,6 +2532,16 @@ An edit made in the Proxmox GUI, its API or a node's shell often runs no task �
 
 The **Export** menu's **CSV**, **JSON** and **Syslog (RFC 5424)** export what the cluster, resource type, user, action, source, severity and time-range filters select — handy for a one-off handover to an auditor. An export stops at the newest 10,000 entries; a JSON export's `total` says how many matched.
 
+To pull the log instead of receiving it, call `GET /api/v1/audit-log/export?format=json` on a schedule with `start_time` and `end_time` (RFC 3339, both inclusive) and keep each entry's `id`. Only the JSON export carries it, so de-duplicate on it. Start each window a little before the last one ended: an entry for a task observed on Proxmox is stamped with the task's start, so it can appear after the window that covers that time was read. Use windows small enough that `total` equals the number of entries returned, since a response holds at most the newest 10,000. It returns the entries the caller's roles reach.
+
+Nexara never deletes audit entries: the audit log grows until you remove rows yourself. Only finished task records age out (`TASK_HISTORY_RETENTION`). Every **History** tab reads these rows, so a row you delete also leaves the History it belongs to, and the History then starts later. To trim, export the span you are removing first, take a database backup, then delete the old rows in Nexara's PostgreSQL database:
+
+```sql
+DELETE FROM audit_log WHERE created_at < now() - interval '365 days';
+```
+
+`audit_log.created_at` is indexed, and no foreign key points at an audit row.
+
 ### Forwarding to a SIEM
 
 For continuous delivery, click **Configure** on the **Syslog forwarding** panel of the **Audit log** tab:
@@ -2373,6 +2551,10 @@ For continuous delivery, click **Configure** on the **Syslog forwarding** panel 
 - **Facility** — the syslog facility to stamp on records
 
 Turn on **Enable syslog forwarding** and click **Save**. **Test connection** sends a single probe record so you can confirm the collector is receiving before turning it on; over UDP nothing answers, so success means only that it was sent. Records are RFC 5424 with STRUCTURED-DATA, every field quoted and the record length bounded, and forwarding happens off the request path so a slow or dead collector never stalls an API call. Nothing is stored for later, though: a record a dead collector cannot take, or that overflows the 1,024-record queue, is dropped and only the log says so, so the audit log stays the record of truth. Every entry is forwarded as it is written: authentication events and resource changes made through the UI or API, tasks started outside Nexara and observed on Proxmox, and the entries Nexara writes itself, such as sync failures, scheduled tasks, rolling updates, a migration's own progress and failure entries, DRS moves, automatic guest-tools actions and daily memory reads. An observed task's record carries the task's start time, so the first sync after an outage sends back-dated records, and a large backlog can overflow the queue; those drops are counted in the log like any other, and the audit log and `GET /api/v1/audit-log/export` still hold every entry. On a stop Nexara spends up to a second sending what is still queued; an entry it cannot send by then is in the audit log only. Changes to the forwarding configuration — plus the test probes themselves — are audited. Editing this configuration requires `manage:audit`.
+
+**Record format.** A record reads `<PRI>1 TIMESTAMP nexara audit - - [nexara@32473 …]`: the host name is the literal `nexara`, the application `audit`, and there is no free-text message. The structured-data ID is `nexara@32473`; Nexara has no enterprise number of its own, so `32473`, the number reserved for documentation, stands in, and you can rewrite the ID at the collector. The parameters come in this order: `user`, `cluster`, `resource_type`, `resource_id`, `action`, then `details` (the entry's JSON, left out when empty) and `vmid` and `resource_name` (each left out when the entry names no guest). `details` is cut at 3,072 characters and every other value at 256, a cut value ending in `…`. The severity is 3 (error) when the action contains `error` or `fail`, 4 (warning) when it contains `delete`, `destroy`, `disable`, `revoke` or `reset`, and 6 (informational) otherwise. The audit page's own severity filter also counts stop, shutdown, suspend and cancel as warnings, which syslog does not.
+
+**Forwarded and exported records differ.** The live forwarder sends ids and the configured **Facility**: `user` is the user's UUID (all zeros for an entry with no user), `cluster` is the cluster's UUID (`system` for none), and the timestamp is UTC. The **Syslog (RFC 5424)** export sends names and always facility `local0`: `user` is the user's display name, else their email, else `(deleted user)`, and `cluster` is the cluster's name (`system` for none). A collector rule written against one does not match the other.
 
 ---
 
