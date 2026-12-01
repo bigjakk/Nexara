@@ -1562,6 +1562,8 @@ type VeeamCluster struct {
 	NodeNames  []string  `json:"node_names"`
 	LastSeenAt time.Time `json:"last_seen_at"`
 	CreatedAt  time.Time `json:"created_at"`
+	// The operator said this install does not manage this Veeam cluster. Only ever true on an unmapped real row (SetVeeamClusterCluster clears it on a mapping and never sets it on a placeholder); it changes nothing but whether the mapping UI asks for a mapping
+	NotManaged bool `json:"not_managed"`
 }
 
 // Guests that belong to the Veeam deployment rather than to the workload it protects: worker appliances (EProxyType "PVE") and the VBR server itself. Sourced from the API, never from a name prefix — "Veeam" appears in the lab worker names and would also match an unrelated guest

@@ -137,8 +137,27 @@ func newVeeamTestApp(t *testing.T) *fiber.App {
 			"guest_cluster_id": {Type: apischema.String, Alias: "cluster_id", Optional: true, Format: "uuid"},
 			"vmid":             {Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(1.0)},
 		}), []string{"id", "object_id"}, handler.MapBackupObjectGuest))
+	app.Put("/veeam-servers/:id/clusters/:veeam_cluster_id",
+		veeamHandlerWithParams(t, veeamPathMirror(t, apischema.Properties{
+			"veeam_cluster_id":  {Type: apischema.String, Format: "uuid", Source: apischema.SourcePath},
+			"mapped_cluster_id": {Type: apischema.String, Alias: "cluster_id", Optional: true, Format: "uuid"},
+			"not_managed":       {Type: apischema.Boolean, Optional: true},
+		}), []string{"id", "veeam_cluster_id"}, handler.MapVeeamCluster))
 
 	return app
+}
+
+// "Not managed here" is a way of being unmapped, so a request naming a cluster
+// as well is refused before the server is read (the queries handle is nil).
+func TestMapVeeamCluster_NotManagedNamesNoCluster(t *testing.T) {
+	t.Parallel()
+	app := newVeeamTestApp(t)
+	path := "/veeam-servers/" + uuid.NewString() + "/clusters/" + uuid.NewString()
+	status, body := doVeeamRequest(t, app, http.MethodPut, path, "admin",
+		`{"cluster_id":"`+uuid.NewString()+`","not_managed":true}`)
+	if status != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 — body: %s", status, body)
+	}
 }
 
 func doVeeamRequest(t *testing.T, app *fiber.App, method, path, role, body string) (int, string) {

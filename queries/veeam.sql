@@ -107,6 +107,9 @@ RETURNING *;
 -- name: ListVeeamClustersByServer :many
 SELECT * FROM veeam_clusters WHERE veeam_server_id = $1 ORDER BY is_placeholder, name, veeam_ref;
 
+-- name: GetVeeamCluster :one
+SELECT * FROM veeam_clusters WHERE veeam_server_id = @veeam_server_id AND id = @id;
+
 -- name: ListVeeamClustersWithCluster :many
 -- Feeds the mapping UI: every Veeam cluster of the server with the Nexara
 -- cluster it is attributed to and the suggested one. object_count, the guests
@@ -120,6 +123,7 @@ SELECT
     vc.suggested_cluster_id,
     vc.suggestion_matches,
     vc.inventory_guests,
+    vc.not_managed,
     vc.last_seen_at,
     c.name  AS cluster_name,
     sc.name AS suggested_cluster_name,
@@ -133,9 +137,11 @@ ORDER BY vc.is_placeholder, vc.name, vc.veeam_ref;
 -- name: SetVeeamClusterCluster :one
 -- Attaches (or, with NULL, detaches) a Veeam cluster from a Nexara cluster:
 -- the operator-confirmed mapping every cluster-scoped Veeam permission
--- resolves through.
+-- resolves through. @not_managed marks a detached real row as one this
+-- install does not manage; it never lands on a mapped row or a placeholder.
 UPDATE veeam_clusters
-SET cluster_id = sqlc.narg(cluster_id)
+SET cluster_id = sqlc.narg(cluster_id),
+    not_managed = @not_managed::boolean AND sqlc.narg(cluster_id)::uuid IS NULL AND NOT is_placeholder
 WHERE veeam_server_id = @veeam_server_id AND id = @id
 RETURNING *;
 

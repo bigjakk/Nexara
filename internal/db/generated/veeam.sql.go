@@ -921,6 +921,36 @@ func (q *Queries) GetVeeamBackupObject(ctx context.Context, arg GetVeeamBackupOb
 	return i, err
 }
 
+const getVeeamCluster = `-- name: GetVeeamCluster :one
+SELECT id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at, not_managed FROM veeam_clusters WHERE veeam_server_id = $1 AND id = $2
+`
+
+type GetVeeamClusterParams struct {
+	VeeamServerID uuid.UUID `json:"veeam_server_id"`
+	ID            uuid.UUID `json:"id"`
+}
+
+func (q *Queries) GetVeeamCluster(ctx context.Context, arg GetVeeamClusterParams) (VeeamCluster, error) {
+	row := q.db.QueryRow(ctx, getVeeamCluster, arg.VeeamServerID, arg.ID)
+	var i VeeamCluster
+	err := row.Scan(
+		&i.ID,
+		&i.VeeamServerID,
+		&i.VeeamRef,
+		&i.IsPlaceholder,
+		&i.Name,
+		&i.ClusterID,
+		&i.SuggestedClusterID,
+		&i.SuggestionMatches,
+		&i.InventoryGuests,
+		&i.NodeNames,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.NotManaged,
+	)
+	return i, err
+}
+
 const getVeeamGuestProtection = `-- name: GetVeeamGuestProtection :one
 WITH obj AS (
     SELECT o.id, o.match_method, o.last_run_failed
@@ -1442,7 +1472,7 @@ func (q *Queries) ListVeeamBackupObjectsByServer(ctx context.Context, veeamServe
 }
 
 const listVeeamClustersByServer = `-- name: ListVeeamClustersByServer :many
-SELECT id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at FROM veeam_clusters WHERE veeam_server_id = $1 ORDER BY is_placeholder, name, veeam_ref
+SELECT id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at, not_managed FROM veeam_clusters WHERE veeam_server_id = $1 ORDER BY is_placeholder, name, veeam_ref
 `
 
 func (q *Queries) ListVeeamClustersByServer(ctx context.Context, veeamServerID uuid.UUID) ([]VeeamCluster, error) {
@@ -1467,6 +1497,7 @@ func (q *Queries) ListVeeamClustersByServer(ctx context.Context, veeamServerID u
 			&i.NodeNames,
 			&i.LastSeenAt,
 			&i.CreatedAt,
+			&i.NotManaged,
 		); err != nil {
 			return nil, err
 		}
@@ -1551,6 +1582,7 @@ SELECT
     vc.suggested_cluster_id,
     vc.suggestion_matches,
     vc.inventory_guests,
+    vc.not_managed,
     vc.last_seen_at,
     c.name  AS cluster_name,
     sc.name AS suggested_cluster_name,
@@ -1571,6 +1603,7 @@ type ListVeeamClustersWithClusterRow struct {
 	SuggestedClusterID   pgtype.UUID `json:"suggested_cluster_id"`
 	SuggestionMatches    int32       `json:"suggestion_matches"`
 	InventoryGuests      int32       `json:"inventory_guests"`
+	NotManaged           bool        `json:"not_managed"`
 	LastSeenAt           time.Time   `json:"last_seen_at"`
 	ClusterName          pgtype.Text `json:"cluster_name"`
 	SuggestedClusterName pgtype.Text `json:"suggested_cluster_name"`
@@ -1598,6 +1631,7 @@ func (q *Queries) ListVeeamClustersWithCluster(ctx context.Context, veeamServerI
 			&i.SuggestedClusterID,
 			&i.SuggestionMatches,
 			&i.InventoryGuests,
+			&i.NotManaged,
 			&i.LastSeenAt,
 			&i.ClusterName,
 			&i.SuggestedClusterName,
@@ -3172,22 +3206,30 @@ func (q *Queries) SetVeeamBackupObjectGuest(ctx context.Context, arg SetVeeamBac
 
 const setVeeamClusterCluster = `-- name: SetVeeamClusterCluster :one
 UPDATE veeam_clusters
-SET cluster_id = $1
-WHERE veeam_server_id = $2 AND id = $3
-RETURNING id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at
+SET cluster_id = $1,
+    not_managed = $2::boolean AND $1::uuid IS NULL AND NOT is_placeholder
+WHERE veeam_server_id = $3 AND id = $4
+RETURNING id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at, not_managed
 `
 
 type SetVeeamClusterClusterParams struct {
 	ClusterID     pgtype.UUID `json:"cluster_id"`
+	NotManaged    bool        `json:"not_managed"`
 	VeeamServerID uuid.UUID   `json:"veeam_server_id"`
 	ID            uuid.UUID   `json:"id"`
 }
 
 // Attaches (or, with NULL, detaches) a Veeam cluster from a Nexara cluster:
 // the operator-confirmed mapping every cluster-scoped Veeam permission
-// resolves through.
+// resolves through. @not_managed marks a detached real row as one this
+// install does not manage; it never lands on a mapped row or a placeholder.
 func (q *Queries) SetVeeamClusterCluster(ctx context.Context, arg SetVeeamClusterClusterParams) (VeeamCluster, error) {
-	row := q.db.QueryRow(ctx, setVeeamClusterCluster, arg.ClusterID, arg.VeeamServerID, arg.ID)
+	row := q.db.QueryRow(ctx, setVeeamClusterCluster,
+		arg.ClusterID,
+		arg.NotManaged,
+		arg.VeeamServerID,
+		arg.ID,
+	)
 	var i VeeamCluster
 	err := row.Scan(
 		&i.ID,
@@ -3202,6 +3244,7 @@ func (q *Queries) SetVeeamClusterCluster(ctx context.Context, arg SetVeeamCluste
 		&i.NodeNames,
 		&i.LastSeenAt,
 		&i.CreatedAt,
+		&i.NotManaged,
 	)
 	return i, err
 }
@@ -3486,7 +3529,7 @@ DO UPDATE SET
     inventory_guests = EXCLUDED.inventory_guests,
     node_names = EXCLUDED.node_names,
     last_seen_at = now()
-RETURNING id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at
+RETURNING id, veeam_server_id, veeam_ref, is_placeholder, name, cluster_id, suggested_cluster_id, suggestion_matches, inventory_guests, node_names, last_seen_at, created_at, not_managed
 `
 
 type UpsertVeeamClusterParams struct {
@@ -3539,6 +3582,7 @@ func (q *Queries) UpsertVeeamCluster(ctx context.Context, arg UpsertVeeamCluster
 		&i.NodeNames,
 		&i.LastSeenAt,
 		&i.CreatedAt,
+		&i.NotManaged,
 	)
 	return i, err
 }

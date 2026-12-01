@@ -1484,6 +1484,7 @@ type Querier interface {
 	// One indexed row, so an override does not read every backup object on the
 	// server to find the one it is about to change.
 	GetVeeamBackupObject(ctx context.Context, arg GetVeeamBackupObjectParams) (VeeamBackupObject, error)
+	GetVeeamCluster(ctx context.Context, arg GetVeeamClusterParams) (VeeamCluster, error)
 	//
 	// ListVeeamGuestProtectionForCluster narrowed to one guest, for the VM detail
 	// page's backup card.
@@ -3598,7 +3599,8 @@ type Querier interface {
 	SetVeeamBackupObjectGuest(ctx context.Context, arg SetVeeamBackupObjectGuestParams) (VeeamBackupObject, error)
 	// Attaches (or, with NULL, detaches) a Veeam cluster from a Nexara cluster:
 	// the operator-confirmed mapping every cluster-scoped Veeam permission
-	// resolves through.
+	// resolves through. @not_managed marks a detached real row as one this
+	// install does not manage; it never lands on a mapped row or a placeholder.
 	SetVeeamClusterCluster(ctx context.Context, arg SetVeeamClusterClusterParams) (VeeamCluster, error)
 	// How many guests the job's last finished run processed, and that run
 	// (countJobGuests). Only a whole run (Success or Warning) replaces the count: a

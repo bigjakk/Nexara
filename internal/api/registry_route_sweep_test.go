@@ -787,6 +787,12 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"POST " + pathPrefix + "auth/console-token": {
 		values: map[string]any{"vmid": int64(0)},
 	},
+	// The Veeam cluster mapping: not_managed=true with a cluster is refused (400),
+	// and false is a documented value, so with-optional still sends not_managed,
+	// for console-token's reason above.
+	"PUT " + veeamScope + "/:id/clusters/:veeam_cluster_id": {
+		values: map[string]any{"not_managed": false},
+	},
 	// cve-notifications: "At least one channel is required when enabled"
 	// (cve.go) — sweepValueOverrides sends an empty channel_ids (its own
 	// comment explains why), which conflicts with enabled defaulting to

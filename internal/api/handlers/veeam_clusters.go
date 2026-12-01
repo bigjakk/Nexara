@@ -46,6 +46,9 @@ type veeamClusterResponse struct {
 	SuggestedClusterName string     `json:"suggested_cluster_name"`
 	SuggestionMatches    int32      `json:"suggestion_matches"`
 	InventoryGuests      int32      `json:"inventory_guests"`
+	// NotManaged says an operator marked this unmapped Veeam cluster as one
+	// this install does not manage, so nobody is asked to map it.
+	NotManaged bool `json:"not_managed"`
 	// ObjectCount is how many guests' backups are placed on it.
 	ObjectCount int64     `json:"object_count"`
 	LastSeenAt  time.Time `json:"last_seen_at"`
@@ -89,6 +92,7 @@ func (h *VeeamHandler) ListVeeamClusters(c fiber.Ctx, p *apischema.Params) error
 			SuggestedClusterName: r.SuggestedClusterName.String,
 			SuggestionMatches:    r.SuggestionMatches,
 			InventoryGuests:      r.InventoryGuests,
+			NotManaged:           r.NotManaged,
 			ObjectCount:          r.ObjectCount,
 			LastSeenAt:           r.LastSeenAt,
 		}
@@ -103,10 +107,6 @@ func (h *VeeamHandler) ListVeeamClusters(c fiber.Ctx, p *apischema.Params) error
 // attributed to, so a holder scoped to cluster A could otherwise point a
 // Veeam cluster holding cluster B's guests at A and read it.
 func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
-	server, err := h.fetch(c, p)
-	if err != nil {
-		return err
-	}
 	rowID, err := parseParamUUID(p.String("veeam_cluster_id"))
 	if err != nil {
 		return err
@@ -123,6 +123,33 @@ func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
 			return parseErr
 		}
 		requestedCluster = &id
+	}
+	// "Not managed here" is a way of being unmapped, so it names no cluster.
+	notManaged, _ := p.OptBool("not_managed")
+	if notManaged && requestedCluster != nil {
+		return fiber.NewError(fiber.StatusBadRequest,
+			"A Veeam cluster mapped to a cluster is managed here: send a cluster or not_managed, not both")
+	}
+
+	server, err := h.fetch(c, p)
+	if err != nil {
+		return err
+	}
+	if notManaged {
+		// An earlier mapping holds backups of any cluster the server had, so
+		// it is mapped or left unmapped; marking it would also stop newly
+		// found clusters being mapped automatically (historyOf, collector).
+		row, gErr := h.queries.GetVeeamCluster(c.Context(), db.GetVeeamClusterParams{VeeamServerID: server.ID, ID: rowID})
+		if gErr != nil {
+			if errors.Is(gErr, pgx.ErrNoRows) {
+				return fiber.NewError(fiber.StatusNotFound, "Veeam cluster not found")
+			}
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the Veeam cluster")
+		}
+		if row.IsPlaceholder {
+			return fiber.NewError(fiber.StatusBadRequest,
+				"An earlier mapping is not a Veeam cluster: map it or leave it unmapped")
+		}
 	}
 
 	clusterName := ""
@@ -146,6 +173,7 @@ func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
 		VeeamServerID: server.ID,
 		ID:            rowID,
 		ClusterID:     target,
+		NotManaged:    notManaged,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -166,8 +194,11 @@ func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
 	h.afterVeeamMapping(c, server.ID, updated)
 
 	action := "veeam_cluster_unmapped"
-	if requestedCluster != nil {
+	switch {
+	case requestedCluster != nil:
 		action = "veeam_cluster_mapped"
+	case updated.NotManaged:
+		action = "veeam_cluster_not_managed"
 	}
 	h.audit(c, server, action, map[string]any{
 		"veeam_cluster_id": updated.ID.String(),
@@ -183,6 +214,7 @@ func (h *VeeamHandler) MapVeeamCluster(c fiber.Ctx, p *apischema.Params) error {
 		Name:          updated.Name,
 		ClusterID:     uuidPtr(updated.ClusterID),
 		ClusterName:   clusterName,
+		NotManaged:    updated.NotManaged,
 		LastSeenAt:    updated.LastSeenAt,
 	})
 }

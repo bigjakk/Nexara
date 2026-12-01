@@ -1358,7 +1358,8 @@ export function useVeeamClusters(serverId: string) {
 
 /**
  * Attaches one of a server's Veeam clusters to a Nexara cluster, or detaches
- * it with a null cluster.
+ * it with a null cluster; `notManaged` detaches it as one this install does
+ * not manage.
  *
  * Invalidates every listing for the server, not just the cluster one: the
  * mapping is what makes jobs, sessions, backup objects and coverage
@@ -1371,13 +1372,15 @@ export function useMapVeeamCluster(serverId: string) {
     mutationFn: ({
       veeamClusterId,
       clusterId,
+      notManaged = false,
     }: {
       veeamClusterId: string;
       clusterId: string | null;
+      notManaged?: boolean;
     }) =>
       apiClient.put<VeeamCluster>(
         apiPath`/api/v1/veeam-servers/${serverId}/clusters/${veeamClusterId}`,
-        { cluster_id: clusterId },
+        { cluster_id: clusterId, not_managed: notManaged },
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["veeam-servers"] });

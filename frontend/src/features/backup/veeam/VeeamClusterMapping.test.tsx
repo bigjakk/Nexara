@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
+import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
 import { VeeamClusterMapping } from "./VeeamClusterMapping";
@@ -28,6 +29,7 @@ function veeamCluster(over: Partial<VeeamCluster> = {}): VeeamCluster {
     suggested_cluster_name: "",
     suggestion_matches: 0,
     inventory_guests: 18,
+    not_managed: false,
     object_count: 18,
     last_seen_at: "2026-08-27T02:00:00Z",
     ...over,
@@ -215,8 +217,54 @@ describe("VeeamClusterMapping", () => {
     await userEvent.click(screen.getByRole("button", { name: "Use" }));
     expect(mockedPut).toHaveBeenCalledWith(
       "/api/v1/veeam-servers/srv-1/clusters/vc-1",
-      { cluster_id: C02 },
+      { cluster_id: C02, not_managed: false },
     );
+  });
+
+  it("marks a cluster this Nexara does not manage, through the mapping route", async () => {
+    useAuthStore.setState({
+      user: null,
+      permissions: ["manage:veeam"],
+      globalPermissions: ["manage:veeam"],
+    });
+    mockedPut.mockResolvedValue(veeamCluster({ not_managed: true }));
+    const user = setupUser();
+    renderWithProviders(
+      <VeeamClusterMapping
+        serverId="srv-1"
+        veeamClusters={[veeamCluster()]}
+        infrastructure={[]}
+      />,
+    );
+    expect(screen.getByText(/Choose Not managed here/)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("combobox", { name: "Nexara cluster for cluster01" }),
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Not managed here" }),
+    );
+    await waitFor(() => {
+      expect(mockedPut).toHaveBeenCalledWith(
+        "/api/v1/veeam-servers/srv-1/clusters/vc-1",
+        { cluster_id: null, not_managed: true },
+      );
+    });
+  });
+
+  it("asks nothing of a cluster marked not managed here", () => {
+    renderWithProviders(
+      <VeeamClusterMapping
+        serverId="srv-1"
+        veeamClusters={[veeamCluster({ not_managed: true })]}
+        infrastructure={[]}
+      />,
+    );
+    expect(
+      screen.queryByText(/missing from backup coverage/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Nexara cluster for cluster01" }),
+    ).toHaveTextContent("Not managed here");
   });
 
   it("says when a mapped cluster's guests match a different one", () => {

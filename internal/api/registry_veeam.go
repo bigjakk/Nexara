@@ -315,10 +315,11 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   veeamScope + "/:id/clusters/:veeam_cluster_id",
-		Description: "Map one of the server's Veeam clusters to a Nexara cluster, or detach it. Every " +
-			"cluster-scoped Veeam permission resolves through this mapping, so the write needs GLOBAL " +
-			"manage:veeam — not a grant on the cluster being attached, which would let a holder scoped " +
-			"to cluster A point a Veeam cluster holding cluster B's guests at A and read it.",
+		Description: "Map one of the server's Veeam clusters to a Nexara cluster, detach it, or mark it as " +
+			"not managed here. Every cluster-scoped Veeam permission resolves through this mapping, so the " +
+			"write needs GLOBAL manage:veeam — not a grant on the cluster being attached, which would let a " +
+			"holder scoped to cluster A point a Veeam cluster holding cluster B's guests at A and read it. " +
+			"Audited as veeam_cluster_mapped, veeam_cluster_unmapped or veeam_cluster_not_managed.",
 		Group:       "Backup",
 		Permissions: globalCheck("manage", "veeam"),
 		Parameters: veeamServerParams(apischema.Properties{
@@ -326,6 +327,14 @@ func registerVeeamEndpoints(reg *Registry, h *handlers.VeeamHandler, connect, co
 				"Nexara's id for the Veeam cluster, as GET /veeam-servers/{id}/clusters reports it."),
 			"mapped_cluster_id": veeamAttachedClusterParam(
 				"Nexara cluster this Veeam cluster's guests belong to."),
+			"not_managed": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Description: "true detaches the Veeam cluster and marks it as one this install does not " +
+					"manage, so the Clusters tab stops asking for a mapping; its backups stay visible to " +
+					"global view:veeam holders only, as an unmapped cluster's are. Refused (400) with a " +
+					"cluster, and on an earlier-mapping row. A request without it, or with false, clears the mark.",
+			},
 		}),
 		Handler: h.MapVeeamCluster,
 	})

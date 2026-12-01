@@ -29,6 +29,11 @@ import { needsMapping } from "../lib/veeam-clusters";
 
 /** Sentinel for "not mapped": Radix Select cannot hold an empty-string value. */
 const UNMAPPED = "__unmapped__";
+/**
+ * Sentinel for "not managed here": unmapped, and nobody is asked to map it,
+ * for a cluster another Nexara (or none) manages. Never on an earlier mapping.
+ */
+const NOT_MANAGED = "__not_managed__";
 
 /** What a row is called: Veeam's name for the cluster, or what a placeholder is. */
 function rowLabel(row: VeeamCluster): string {
@@ -68,10 +73,16 @@ export function VeeamClusterMapping({
   const [pending, setPending] = useState<string | null>(null);
 
   const unmapped = veeamClusters.filter(needsMapping);
-  const map = (row: VeeamCluster, clusterId: string | null) => {
+  // An earlier mapping cannot be marked, so the hint is for real rows only.
+  const markable = canMap && unmapped.some((row) => !row.is_placeholder);
+  const map = (
+    row: VeeamCluster,
+    clusterId: string | null,
+    notManaged = false,
+  ) => {
     setPending(row.id);
     mapCluster.mutate(
-      { veeamClusterId: row.id, clusterId },
+      { veeamClusterId: row.id, clusterId, notManaged },
       {
         onSettled: () => {
           setPending(null);
@@ -99,6 +110,8 @@ export function VeeamClusterMapping({
             {unmapped.length === 1
               ? "One Veeam cluster is not mapped to a cluster. Its backups cannot be matched to guests, they are missing from backup coverage, and only administrators with global Veeam access can see them at all."
               : `${String(unmapped.length)} Veeam clusters are not mapped to a cluster. Their backups cannot be matched to guests, they are missing from backup coverage, and only administrators with global Veeam access can see them at all.`}
+            {markable &&
+              " Choose Not managed here for a cluster this Nexara does not manage."}
           </p>
         </WarningCallout>
       )}
@@ -142,9 +155,16 @@ export function VeeamClusterMapping({
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <Select
-                        value={row.cluster_id ?? UNMAPPED}
+                        value={
+                          row.cluster_id ??
+                          (row.not_managed ? NOT_MANAGED : UNMAPPED)
+                        }
                         onValueChange={(v) => {
-                          map(row, v === UNMAPPED ? null : v);
+                          if (v === NOT_MANAGED) {
+                            map(row, null, true);
+                          } else {
+                            map(row, v === UNMAPPED ? null : v);
+                          }
                         }}
                         disabled={!canMap || pending === row.id}
                       >
@@ -156,6 +176,11 @@ export function VeeamClusterMapping({
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value={UNMAPPED}>Not mapped</SelectItem>
+                          {!row.is_placeholder && (
+                            <SelectItem value={NOT_MANAGED}>
+                              Not managed here
+                            </SelectItem>
+                          )}
                           {/*
                             The cluster listing is filtered by view:cluster,
                             while changing this mapping needs only global

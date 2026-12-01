@@ -382,4 +382,29 @@ func TestVeeamClusterAttributionQueries(t *testing.T) {
 				step.grace, keptA, keptB, step.wantA, step.wantB)
 		}
 	}
+
+	// "Not managed here" is a way of being unmapped: any later write clears it,
+	// and it never lands beside a cluster or on an earlier mapping.
+	for _, tc := range []struct {
+		name    string
+		row     uuid.UUID
+		cluster pgtype.UUID
+		mark    bool
+		want    bool
+	}{
+		{"marked", vkVeeamB, pgtype.UUID{}, true, true},
+		{"Not mapped clears it", vkVeeamB, pgtype.UUID{}, false, false},
+		{"never beside a cluster", vkVeeamB, pgtype.UUID{Bytes: vkClusterB, Valid: true}, true, false},
+		{"never on an earlier mapping", holder, pgtype.UUID{}, true, false},
+	} {
+		got, err := q.SetVeeamClusterCluster(ctx, gen.SetVeeamClusterClusterParams{
+			VeeamServerID: vkServer, ID: tc.row, ClusterID: tc.cluster, NotManaged: tc.mark,
+		})
+		if err != nil {
+			t.Fatalf("%s: SetVeeamClusterCluster: %v", tc.name, err)
+		}
+		if got.NotManaged != tc.want {
+			t.Errorf("%s: not_managed = %v, want %v", tc.name, got.NotManaged, tc.want)
+		}
+	}
 }

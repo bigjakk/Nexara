@@ -994,6 +994,12 @@ export interface VeeamCluster {
   suggestion_matches: number;
   /** Guests Veeam's inventory lists in it. */
   inventory_guests: number;
+  /**
+   * An operator marked this unmapped Veeam cluster as one this install does
+   * not manage, so nobody is asked to map it. Never true on a mapped row or an
+   * earlier mapping.
+   */
+  not_managed: boolean;
   /** Guests whose backups are placed on it. */
   object_count: number;
   last_seen_at: string;
