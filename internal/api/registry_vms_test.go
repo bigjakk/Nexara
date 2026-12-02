@@ -355,6 +355,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 		pbsRoutesOutsideTheClusterCheckShape,
 		firewallTemplateRoutesOutsideTheClusterCheckShape,
 		backupRoutesOutsideTheClusterCheckShape,
+		downloadRoutesOutsideTheClusterCheckShape,
 		pbsAreaRoutesOutsideTheClusterCheckShape,
 		reportRoutesOutsideTheClusterCheckShape,
 		veeamRoutesOutsideTheClusterCheckShape,
@@ -423,6 +424,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerPBSJobEndpoints":         pbsJobRouteCount,
 	"registerPBSDatastoreEndpoints":   pbsDatastoreRouteCount,
 	"registerFileRestoreEndpoints":    fileRestoreRouteCount,
+	"registerDownloadEndpoints":       downloadRouteCount,
 	"registerVMImportEndpoints":       vmImportRouteCount,
 	"registerReportEndpoints":         reportRouteCount,
 	"registerVeeamEndpoints":          veeamRouteCount,
@@ -501,6 +503,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerPBSSyncEndpoints":        0,
 		"registerPBSJobEndpoints":         0,
 		"registerFileRestoreEndpoints":    0,
+		"registerDownloadEndpoints":       0,
 		"registerPBSDatastoreEndpoints":   0,
 		"registerVMImportEndpoints":       0,
 		"registerReportEndpoints":         0,
@@ -767,6 +770,11 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerChangelogEndpoints(reg, s.changelogHandler)
 	declared["registerChangelogEndpoints"] = reg.Len() - before
+
+	// sharedRouteStub has no Redis, so no ticket service: a stub stands in.
+	before = reg.Len()
+	registerDownloadEndpoints(reg, handlers.NewDownloadTickets(nil, nil, nil))
+	declared["registerDownloadEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerVersionEndpoint(reg, s)

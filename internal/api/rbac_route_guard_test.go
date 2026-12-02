@@ -69,6 +69,7 @@ var publicRoutes = map[string]string{
 	"POST /api/v1/auth/totp/verify-login":   "second factor of an in-progress login",
 	"GET /api/v1/version":                   "build version; the SPA reads it before login to render the shell",
 	"GET /api/v1/changelog":                 "release notes proxied from the public GitHub releases feed",
+	"GET /api/v1/downloads/:ticket":         "a one-use ticket bound to the browser that minted it; the redeem re-checks the credential and every permission the mint checked",
 	"GET /healthz":                          "container health check; must answer before the app is ready to authenticate",
 }
 

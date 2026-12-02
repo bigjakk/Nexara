@@ -78,6 +78,7 @@ type constructorExemption struct {
 var transportConstructorExempt = map[string]constructorExemption{
 	"buildHTTPClient": {[]string{"net/http.Transport", "net/http.Client"}, "sole owner of the hardened transport"},
 	"doMultipart":     {[]string{"net/http.Client"}, "clones the hardened transport; own client only to drop the upload timeout"},
+	"doStream":        {[]string{"net/http.Client"}, "clones the hardened transport; own client only to drop the overall timeout"},
 	"guardedDialer":   {[]string{"net.Dialer"}, "sole owner of the SSRF dial guard"},
 	"consoleDialer":   {[]string{"github.com/gorilla/websocket.Dialer"}, "the console's websocket dialer; connects through guardedDialer"},
 }
@@ -321,6 +322,11 @@ func buildHTTPClient() (*nethttp.Client, *nethttp.Transport) {
 }
 
 func doMultipart(rt nethttp.RoundTripper) *nethttp.Client {
+	_ = rt.(*nethttp.Transport)
+	return &nethttp.Client{}
+}
+
+func doStream(rt nethttp.RoundTripper) *nethttp.Client {
 	_ = rt.(*nethttp.Transport)
 	return &nethttp.Client{}
 }

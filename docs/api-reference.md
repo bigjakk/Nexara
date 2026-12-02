@@ -2847,6 +2847,18 @@ and re-run. The CSV and syslog forms are line-based and carry no such marker.
 
 <!-- END GENERATED ROUTES: Settings -->
 
+### Downloads
+
+A download too large to hold in memory is streamed. The feature's own route (a POST, not idempotent) mints a one-use ticket and answers `{ticket, expires_in}`, good for 60 seconds, and sets an HttpOnly cookie that only the minting browser holds. The browser then opens `/api/v1/downloads/<ticket>` and saves the stream to disk; an API-key client sends the cookie back (`curl -c` and `-b`). The redeem checks the cookie, that the minting session is still live and that every permission the mint checked is still granted.
+
+<!-- BEGIN GENERATED ROUTES: Downloads -->
+
+| Method | Path | Permission | Parameters | Description |
+|--------|------|------------|------------|-------------|
+| GET | `/downloads/:ticket` | public | — | Stream the file a download ticket was minted for, once. A feature's own route mints the ticket (answered as {ticket, expires_in}, good for 60 seconds) and sets a cookie only the minting browser holds; this route needs both, then checks again that the minter's session is live and that every permission the mint checked is still granted. The answer is an attachment, streamed and never held whole. A second redeem, an expired ticket and a ticket whose cookie does not match are refused (404, 404, 403). |
+
+<!-- END GENERATED ROUTES: Downloads -->
+
 ### API Keys
 
 <!-- BEGIN GENERATED ROUTES: API Keys -->

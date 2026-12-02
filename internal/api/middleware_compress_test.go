@@ -462,6 +462,7 @@ func TestCompressionSkipped_Decisions(t *testing.T) {
 		// The refresh cookie's Path carries a trailing slash precisely so it
 		// cannot match a neighbour like /api/v1/auth-debug (RFC 6265 §5.1.4);
 		// the exclusion must not be broader than the cookie it mirrors.
+		{"a download's redeem is skipped", http.MethodGet, "/api/v1/downloads/abc", true},
 		{"auth-prefixed neighbour is NOT skipped", http.MethodGet, "/api/v1/auth-debug/status", false},
 	}
 

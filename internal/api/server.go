@@ -70,6 +70,7 @@ type Server struct {
 	metricsHandler         *handlers.MetricsHandler
 	cephHandler            *handlers.CephHandler
 	backupHandler          *handlers.BackupHandler
+	downloadTickets        *handlers.DownloadTickets
 	guestSnapshotHandler   *handlers.GuestSnapshotHandler
 	taskHandler            *handlers.TaskHandler
 	scheduleHandler        *handlers.ScheduleHandler
@@ -427,6 +428,10 @@ func (s *Server) registerInventory(d *serverDeps) {
 		s.cephHandler = handlers.NewCephHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.backupHandler = handlers.NewBackupHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.backupHandler.SetBackupArchives(d.app.BackupArchives)
+		// Streamed downloads keep their tickets in Redis, so there are none without it.
+		if d.rdb != nil && d.hasRBAC() {
+			s.downloadTickets = handlers.NewDownloadTickets(d.rdb, d.queries, d.rbacEngine)
+		}
 		s.guestSnapshotHandler = handlers.NewGuestSnapshotHandler(d.queries, d.encryptionKey, d.eventPub)
 	}
 	if d.hasDB() {

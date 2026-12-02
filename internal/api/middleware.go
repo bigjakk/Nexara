@@ -807,7 +807,14 @@ func compressionSkipped(c fiber.Ctx) bool {
 	// trailing slash would not match it — it routes nowhere today, and the
 	// point is that it would not need revisiting if it ever did.
 	p := limiterPath(c)
-	return p == authCookieScope || strings.HasPrefix(p, authCookieScopePrefix)
+	if p == authCookieScope || strings.HasPrefix(p, authCookieScopePrefix) {
+		return true
+	}
+
+	// Rule 3 — never compress a download's redeem. Its binding cookie is the
+	// same causation scope as Rule 2's refresh cookie, and what it streams is an
+	// archive or a file that does not compress.
+	return strings.HasPrefix(p, routerFold(handlers.DownloadPathPrefix))
 }
 
 // authCookieScopePrefix names the part of the API the refresh cookie is scoped

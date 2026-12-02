@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubObjectUrls } from "@/test/object-url";
-import { saveTextFile } from "./download";
+import { apiPath } from "@/lib/api-path";
+import { saveTextFile, startDownload } from "./download";
 
 describe("saveTextFile", () => {
   afterEach(() => {
@@ -24,5 +25,19 @@ describe("saveTextFile", () => {
     expect(blobs[0]?.type).toBe("text/plain;charset=utf-8");
     expect(await blobs[0]?.text()).toBe("hello");
     expect(revoke).toHaveBeenCalledWith("blob:test/1");
+  });
+});
+
+describe("startDownload", () => {
+  it("clicks a temporary link to the ticket's path and holds nothing", () => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    startDownload(apiPath`/api/v1/downloads/${"abc_-123"}`);
+    const clicked = click.mock.contexts[0] as HTMLAnchorElement;
+    expect(clicked.getAttribute("href")).toBe("/api/v1/downloads/abc_-123");
+    expect(clicked.hasAttribute("download")).toBe(true);
+    expect(clicked.isConnected).toBe(false);
+    click.mockRestore();
   });
 });

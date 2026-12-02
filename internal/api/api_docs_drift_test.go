@@ -77,6 +77,8 @@ func newRouteStubServer(t *testing.T) *Server {
 		apiKeyHandler:          &handlers.APIKeyHandler{},
 		apiDocsHandler:         &handlers.APIDocsHandler{},
 		changelogHandler:       &handlers.ChangelogHandler{},
+		// No Redis here: the ticket service answers 503, which is all a sweep needs of it.
+		downloadTickets: handlers.NewDownloadTickets(nil, nil, nil),
 		// mountRegistry refuses to mount a route naming a node without a
 		// lookup. Nothing here serves a request, so one that says yes to
 		// every node is as good as any; the tests that are about membership

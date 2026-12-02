@@ -200,6 +200,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.changelogHandler != nil {
 		registerChangelogEndpoints(reg, s.changelogHandler)
 	}
+	if s.downloadTickets != nil {
+		registerDownloadEndpoints(reg, s.downloadTickets)
+	}
 	// Not gated on a handler: the version probe is a method on the Server
 	// itself. See registerVersionEndpoint.
 	registerVersionEndpoint(reg, s)

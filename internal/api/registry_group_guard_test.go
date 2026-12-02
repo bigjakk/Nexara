@@ -50,6 +50,7 @@ var canonicalGroups = map[string]string{
 	"Metrics":               "Collected cluster, node and guest metrics, and external metric servers.",
 	"Proxmox Notifications": "Proxmox VE's own notification system: its targets, endpoints and matchers, and Test. Not Nexara's alert Notification Channels.",
 	"Migrations":            "Nexara's orchestrated cross-cluster migration jobs.",
+	"Downloads":             "The redeem of a streamed download's one-use ticket; each download's mint is a route of its own feature.",
 	// NOT "physical interfaces": create/edit accept only virtual types
 	// (creatableNetworkInterfaceTypes, internal/proxmox/client_network.go) and the
 	// read-only physical listings live in "Nodes".

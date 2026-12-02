@@ -676,8 +676,10 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"GET " + clusterScope + "/backup-archives/notes":        archiveSweepOverride,
 	"GET " + clusterScope + "/backup-archives/config":       archiveSweepOverride,
 	"GET " + clusterScope + "/backup-archives/file-restore": archiveSweepOverride,
-	"PUT " + clusterScope + "/backup-archives/notes":        archiveSweepOverride,
-	"PUT " + clusterScope + "/backup-archives/protected":    archiveSweepOverride,
+	// A ticket is 43 base64url characters, a shape the sweep's string pool has no member of.
+	"GET " + pathPrefix + "downloads/:ticket":            {values: map[string]any{"ticket": strings.Repeat("A", 43)}},
+	"PUT " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,
+	"PUT " + clusterScope + "/backup-archives/protected": archiveSweepOverride,
 	// An SDN update refuses an option both sent and named in delete, and the
 	// with-optional variant sends every setting, so delete is sent empty.
 	"PUT " + sdnScope + "/zones/:zone":                 {values: map[string]any{"delete": []any{}}},

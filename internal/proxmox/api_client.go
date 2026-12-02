@@ -50,6 +50,9 @@ type apiClient struct {
 	// uploads when it is not zero; tests shorten it.
 	uploadStall time.Duration
 
+	// downloadStall is uploadStall's counterpart for streamed downloads.
+	downloadStall time.Duration
+
 	// auth injects credentials into each outbound request. Set once at
 	// construction and never mutated for cached clients; BootstrapClient
 	// swaps it exactly once, in Login, before any concurrent use.
