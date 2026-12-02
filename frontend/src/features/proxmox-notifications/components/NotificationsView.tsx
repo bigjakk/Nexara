@@ -31,14 +31,18 @@ import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
   useDeleteEndpoint,
+  useDeleteMatcher,
+  useNotifyMatchers,
   useNotifyTargets,
   useTestTarget,
+  type NotifyMatcher,
   type NotifySource,
   type NotifyTarget,
 } from "../api/notify-queries";
 import { ENDPOINT_TYPES, type EndpointType } from "../lib/endpoint-form";
 import { originKey, removable } from "../lib/origin";
 import { EndpointDialog, type EndpointTarget } from "./EndpointDialog";
+import { MatcherDialog, type MatcherTarget } from "./MatcherDialog";
 
 interface NotificationsViewProps {
   source: NotifySource;
@@ -79,7 +83,7 @@ export function NotificationsView({
   );
 
   return (
-    <>
+    <div className="space-y-4">
       <Panel
         flush
         title={t("targets.title")}
@@ -281,7 +285,177 @@ export function NotificationsView({
         confirmLabel={t("targets.testConfirm")}
         destructive={false}
       />
-    </>
+      <MatchersPanel source={source} identity={identity} />
+    </div>
   );
 }
 
+/** Proxmox's notification matchers: which notifications go to which targets. */
+function MatchersPanel({
+  source,
+  identity,
+}: {
+  source: NotifySource;
+  identity: string;
+}) {
+  const { t } = useTranslation("proxmox-notifications");
+  const matchers = useNotifyMatchers(source);
+  const remove = useDeleteMatcher(source);
+  const [editor, setEditor] = useState<MatcherTarget | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<NotifyMatcher | null>(
+    null,
+  );
+  const rows = matchers.data ?? [];
+  const manage = source.canManage;
+  return (
+    <>
+      <Panel
+        flush
+        title={t("matchers.title")}
+        aside={t("matchers.count", { count: rows.length })}
+        actions={
+          manage ? (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditor({ mode: "create" });
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              {t("matchers.add")}
+            </Button>
+          ) : undefined
+        }
+      >
+        {rows.length === 0 ? (
+          <div className="px-[18px] pb-1">
+            <QueryStateNotice
+              query={matchers}
+              subject={t("matchers.subject")}
+              empty={t("matchers.empty")}
+              identity={identity}
+              skeletonClassName="h-20 w-full"
+            />
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("targets.enable")}</TableHead>
+                <TableHead>{t("matchers.name")}</TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {t("targets.comment")}
+                </TableHead>
+                <TableHead className="hidden md:table-cell">
+                  {t("targets.origin")}
+                </TableHead>
+                {manage && (
+                  <TableHead className="w-0">
+                    <span className="sr-only">{t("common:actions")}</span>
+                  </TableHead>
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.name}>
+                  <TableCell>
+                    {row.disable === true ? (
+                      <Minus
+                        className="h-4 w-4 text-muted-foreground"
+                        aria-label={t("targets.disabled")}
+                      />
+                    ) : (
+                      <Check
+                        className="h-4 w-4 text-emerald-500"
+                        aria-label={t("targets.enabled")}
+                      />
+                    )}
+                  </TableCell>
+                  <TableCell className="font-medium">{row.name}</TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    {row.comment}
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    {t(`origin.${originKey(row.origin)}`)}
+                  </TableCell>
+                  {manage && (
+                    <TableCell className="whitespace-nowrap py-1 text-right">
+                      <Button
+                        aria-label={t("matchers.edit", { name: row.name })}
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                        onClick={() => {
+                          setEditor({ mode: "edit", name: row.name });
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      {removable(row.origin) && (
+                        <Button
+                          aria-label={t(
+                            row.origin === "modified-builtin"
+                              ? "targets.reset"
+                              : "targets.remove",
+                            { name: row.name },
+                          )}
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          onClick={() => {
+                            setPendingRemove(row);
+                          }}
+                        >
+                          {row.origin === "modified-builtin" ? (
+                            <RotateCcw className="h-4 w-4" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                        </Button>
+                      )}
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </Panel>
+      {editor !== null && (
+        <MatcherDialog
+          key={editor.mode === "edit" ? `edit:${editor.name}` : "create"}
+          source={source}
+          target={editor}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
+      <ConfirmDeleteDialog
+        target={pendingRemove}
+        onClose={() => {
+          setPendingRemove(null);
+        }}
+        onConfirm={(row) => {
+          remove.mutate(row.name);
+        }}
+        title={(row) =>
+          row.origin === "modified-builtin"
+            ? t("targets.resetTitle", { name: row.name })
+            : t("matchers.removeTitle", { name: row.name })
+        }
+        description={(row) =>
+          row.origin === "modified-builtin"
+            ? t("targets.resetDescription", { name: row.name })
+            : t("matchers.removeDescription", { name: row.name })
+        }
+        confirmLabel={(row) =>
+          row.origin === "modified-builtin"
+            ? t("targets.resetConfirm")
+            : t("common:delete")
+        }
+      />
+    </>
+  );
+}

@@ -21,7 +21,9 @@ describe("NotificationsView", () => {
   // Proxmox's grid: a modified built-in one is Reset (and asks its question), an
   // untouched one has nothing to remove, a custom one is Removed.
   it("resets a modified built-in target and offers no removal of an untouched one", async () => {
-    vi.mocked(apiClient.list).mockResolvedValue(TARGETS);
+    vi.mocked(apiClient.list).mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith("/targets") ? TARGETS : []),
+    );
     vi.mocked(apiClient.delete).mockResolvedValue({});
     const source = pveNotifySource(
       CLUSTER,
