@@ -45,7 +45,8 @@
     "subscription": "Subscription",
     "services": "Services",
     "syslog": "Syslog",
-    "updates": "Updates"
+    "updates": "Updates",
+    "repositories": "Repositories"
   },
   "dashboard": {
     "daysToShow": "Days to show",
@@ -163,6 +164,17 @@
       "upgradeNote": "Upgrade from PBS's own shell as root@pam: Nexara's token cannot.",
       "notCorrectlyInstalled": "not correctly installed",
       "changelogsNotOffered": "This server does not offer the changelogs of its pending updates."
+    },
+    "repositories": {
+      "cardTitle": "Repository Status",
+      "status": {
+        "updates": "Proxmox Backup Server updates",
+        "enterpriseEnabled": "Production-ready Enterprise repository enabled",
+        "enterpriseNeedsSubscription": "Enterprise repository needs valid subscription",
+        "nonProduction": "Non production-ready repository enabled!",
+        "noRepository": "No Proxmox Backup Server repository enabled!",
+        "unknown": "Unknown"
+      }
     }
   }
 }

@@ -151,4 +151,65 @@ func registerPBSAdminEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters:  pbsParams(nil),
 		Handler:     h.GetPBSPackageChangelogs,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/apt/repositories",
+		Description: "List a PBS server's APT repository files with each repository, the standard repositories PBS " +
+			"offers it and whether each is configured, warnings about the configuration, and the digest to send " +
+			"back with a change. PBS needs Sys.Audit on /. Requires view:pbs on the server's cluster, or the " +
+			"instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSAptRepositories,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/apt/repositories",
+		Description: "Add one of the standard repositories PBS offers, named by its handle (for example " +
+			"no-subscription). A stale digest is a 409. PBS needs Sys.Modify on /. Requires manage:pbs on the " +
+			"server's cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			// PBS's own pattern (proxmox-apt APTRepositoryHandle).
+			"handle": {
+				Type:        apischema.String,
+				Pattern:     `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`,
+				MaxLength:   apischema.Ptr(64),
+				Typetext:    "<handle>",
+				Description: "Standard repository handle, as the listing's standard repositories report it.",
+			},
+			"digest": pbsDigestParam,
+		}),
+		Handler: h.AddPBSAptRepository,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/apt/repositories",
+		Description: "Enable or disable one repository entry, identified by the file it lives in and its index " +
+			"within that file, as the listing reports them. A stale digest is a 409. PBS needs Sys.Modify on /. " +
+			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"path": {
+				Type:        apischema.String,
+				MinLength:   apischema.Ptr(1),
+				MaxLength:   apischema.Ptr(256),
+				Typetext:    "<path>",
+				Description: "Repository file the entry lives in, as the listing reports it.",
+			},
+			"index": {
+				Type:        apischema.Integer,
+				Minimum:     apischema.Ptr(0.0),
+				Maximum:     apischema.Ptr(2147483647.0),
+				Typetext:    "<integer>",
+				Description: "Zero-based index of the entry within that file, as the listing reports it.",
+			},
+			"enabled": optTristateBool("New state for the entry. Omitted, it is left as it is."),
+			"digest":  pbsDigestParam,
+		}),
+		Handler: h.SetPBSAptRepository,
+	})
 }

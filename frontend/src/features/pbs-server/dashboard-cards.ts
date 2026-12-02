@@ -76,4 +76,15 @@ export const PBS_DASHBOARD_CARDS: readonly PBSDashboardCard[] = [
     ),
   },
   // B: admin (BA5 repository-status 20)
+  {
+    id: "repository-status",
+    order: 20,
+    span: "half",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./admin/RepositoryStatusCard").then((m) => ({
+        default: m.RepositoryStatusCard,
+      })),
+    ),
+  },
 ];

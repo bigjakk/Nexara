@@ -1632,6 +1632,8 @@ The server page's **Administration** group holds the tabs for the server's own a
 
 Each package has a **Changelog**, and **All changelogs** shows the changelog entries of every pending update at once, from the release that has the call (4.2.15, provisional); a server without it says so in the window. Both need `manage:pbs` and `Sys.Modify` on `/`, because PBS downloads them from the repositories.
 
+**Repositories** lists the server's APT repository files with each repository, the standard repositories PBS offers it (**Add** for one that is not configured) and any warnings, as PBS's panel does. A switch enables or disables an entry, and Add needs `manage:pbs` and `Sys.Modify` on `/`; the list needs `Sys.Audit` on `/`. Each change carries the digest of the list it was made from, so a change made from a stale list is refused with a conflict, never overwritten. The **Dashboard** has the **Repository Status** line beside it, in PBS's words: updates and a production-ready Enterprise repository, an Enterprise repository that needs a valid subscription, a non-production repository, or none enabled.
+
 ### PBS Certificates and ACME
 
 The **Certificates** tab (under **Configuration**) shows the certificate PBS serves, as PBS's own panel does: subject, issuer, names, key, validity and fingerprint, with **View certificate** for the PEM. **Upload custom certificate** takes a certificate chain and, optionally, its private key (PBS keeps the one it has when none is given) and **Delete custom certificate** goes back to PBS's self-signed one. The tab, like the rest of Nexara's reads of it, needs `Sys.Modify` on `/system/certificates` for the token: PBS asks it even to read. Changing the certificate needs `manage:pbs` and `manage:certificate` on the server.

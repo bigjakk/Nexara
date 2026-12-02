@@ -42,6 +42,14 @@ func newPBSAdminHarness(t *testing.T) *pbsUPIDHarness {
 	h.mount(http.MethodGet, "/packages/versions", nil, h.handler.GetPBSPackageVersions)
 	h.mount(http.MethodGet, "/packages/changelog", apischema.Properties{"name": text, "version": text}, h.handler.GetPBSPackageChangelog)
 	h.mount(http.MethodGet, "/packages/changelogs", nil, h.handler.GetPBSPackageChangelogs)
+	repo := apischema.Properties{
+		"path": text, "digest": text, "handle": text,
+		"index":   {Type: apischema.Integer, Optional: true},
+		"enabled": flag,
+	}
+	h.mount(http.MethodGet, "/apt/repositories", nil, h.handler.GetPBSAptRepositories)
+	h.mount(http.MethodPut, "/apt/repositories", repo, h.handler.AddPBSAptRepository)
+	h.mount(http.MethodPost, "/apt/repositories", repo, h.handler.SetPBSAptRepository)
 	return h
 }
 
@@ -240,5 +248,39 @@ func TestPBSChangelogsAreTextAndAMissingCallIsNotOffered(t *testing.T) {
 		if status != http.StatusOK || !strings.Contains(body, `"offered":false`) || !strings.Contains(body, `"items":[]`) {
 			t.Errorf("a %d from PBS answered %d %s, want 200 with offered false", refusal.status, status, body)
 		}
+	}
+}
+
+// A repository change reaches PBS as PBS's GUI sends it, the file, the entry's
+// index, the new state and the digest of the read, and is audited under the
+// server. PBS answers a stale digest with its own sentence, which is a 409.
+func TestPBSAptRepositoryChangeSendsTheDigestAndAStaleOneIs409(t *testing.T) {
+	t.Parallel()
+	const digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	h := newPBSAdminHarness(t)
+	body := `{"path":"/etc/apt/sources.list.d/pbs-enterprise.sources","index":0,"enabled":false,"digest":"` + digest + `"}`
+	if status, out := h.call(t, http.MethodPost, "/apt/repositories", body); status != http.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", status, out)
+	}
+	calls := h.capture.received()
+	if len(calls) != 1 || calls[0].Method != http.MethodPost || calls[0].Target != "/api2/json/nodes/localhost/apt/repositories" {
+		t.Fatalf("PBS received %v, want one POST to apt/repositories", calls)
+	}
+	want := map[string][]string{
+		"path": {"/etc/apt/sources.list.d/pbs-enterprise.sources"}, "index": {"0"},
+		"enabled": {"false"}, "digest": {digest},
+	}
+	if !reflect.DeepEqual(map[string][]string(calls[0].Form), want) {
+		t.Errorf("PBS was sent %v, want %v", calls[0].Form, want)
+	}
+	if audits := h.dbtx.auditInserts(t); len(audits) != 1 || audits[0].Action != "pbs_apt_repository_changed" {
+		t.Errorf("audit rows = %v, want one pbs_apt_repository_changed", audits)
+	}
+
+	h.answer(http.MethodPut, "/apt/repositories", pbsRefusal(http.StatusBadRequest,
+		"detected modified configuration - file changed by other user? Try again."))
+	status, out := h.call(t, http.MethodPut, "/apt/repositories", `{"handle":"no-subscription","digest":"`+digest+`"}`)
+	if status != http.StatusConflict {
+		t.Errorf("a stale digest answered %d %s, want 409", status, out)
 	}
 }

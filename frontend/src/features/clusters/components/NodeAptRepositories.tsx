@@ -4,10 +4,10 @@ import { Panel } from "@/components/page/Panel";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { usePermissions } from "@/hooks/usePermissions";
+import type { HostRef } from "@/lib/host-ref";
 import { cn } from "@/lib/utils";
 import {
-  useNodeAptRepositories,
+  useAptRepositories,
   useToggleAptRepository,
   useAddStandardAptRepository,
 } from "../api/apt-repository-queries";
@@ -19,19 +19,19 @@ import type {
 } from "@/types/api";
 
 interface Props {
-  clusterId: string;
-  nodeName: string;
+  host: HostRef;
+  /** Enable, disable and add are offered; without it the list is read-only. */
+  canManage: boolean;
+  /** Replaces the failure line for a read PBS refused, when it has something to say. */
+  notice?: ((error: unknown) => ReactNode) | undefined;
 }
 
-export function NodeAptRepositories({ clusterId, nodeName }: Props) {
-  const { data, isLoading, error } = useNodeAptRepositories(
-    clusterId,
-    nodeName,
-  );
-  const toggleMutation = useToggleAptRepository(clusterId, nodeName);
-  const addMutation = useAddStandardAptRepository(clusterId, nodeName);
-  const { canManage } = usePermissions();
-  const canEdit = canManage("apt_repository");
+/** A host's APT repositories: a node's, or a PBS server's (same panel in both products). */
+export function NodeAptRepositories({ host, canManage, notice }: Props) {
+  const { data, isLoading, error } = useAptRepositories(host);
+  const toggleMutation = useToggleAptRepository(host);
+  const addMutation = useAddStandardAptRepository(host);
+  const canEdit = canManage;
 
   if (isLoading) {
     return (
@@ -44,7 +44,11 @@ export function NodeAptRepositories({ clusterId, nodeName }: Props) {
   if (error) {
     return (
       <Panel title="APT repositories">
-        <p className="text-sm text-destructive">Failed to load repositories</p>
+        {notice?.(error) ?? (
+          <p className="text-sm text-destructive">
+            Failed to load repositories
+          </p>
+        )}
       </Panel>
     );
   }
@@ -90,7 +94,9 @@ export function NodeAptRepositories({ clusterId, nodeName }: Props) {
 
         {files.length === 0 && (
           <p className="px-[18px] pb-1 text-sm text-muted-foreground">
-            This node lists no repository files.
+            {host.kind === "pve-node"
+              ? "This node lists no repository files."
+              : "This server lists no repository files."}
           </p>
         )}
 

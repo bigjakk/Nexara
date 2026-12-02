@@ -1,20 +1,31 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import {
+  hostAptRepositoriesPath,
+  hostNamed,
+  hostQueryKey,
+} from "@/lib/host-api";
+import type { HostRef } from "@/lib/host-ref";
 import type { AptRepositoryResponse } from "@/types/api";
 
-export function useNodeAptRepositories(clusterId: string, nodeName: string) {
+// Proxmox VE's and PBS's own APIs agree: PUT adds a standard repository and
+// POST changes an entry. Nexara's PVE node routes are the reversed ones (PUT
+// enables or disables, POST adds); its PBS routes follow PBS.
+
+export function useAptRepositories(
+  host: HostRef,
+  options?: { refetchInterval?: number | false },
+) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "nodes", nodeName, "apt-repositories"],
+    queryKey: hostQueryKey(host, "apt-repositories"),
     queryFn: () =>
-      apiClient.get<AptRepositoryResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/apt/repositories`,
-      ),
-    enabled: clusterId.length > 0 && nodeName.length > 0,
+      apiClient.get<AptRepositoryResponse>(hostAptRepositoriesPath(host)),
+    enabled: hostNamed(host),
+    ...options,
   });
 }
 
-export function useToggleAptRepository(clusterId: string, nodeName: string) {
+export function useToggleAptRepository(host: HostRef) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: {
@@ -23,44 +34,36 @@ export function useToggleAptRepository(clusterId: string, nodeName: string) {
       enabled: boolean;
       digest: string;
     }) =>
-      apiClient.put<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/apt/repositories`,
-        data,
-      ),
+      host.kind === "pve-node"
+        ? apiClient.put<{ status: string }>(hostAptRepositoriesPath(host), data)
+        : apiClient.post<{ status: string }>(
+            hostAptRepositoriesPath(host),
+            data,
+          ),
     onSuccess: () => {
       void qc.invalidateQueries({
-        queryKey: [
-          "clusters",
-          clusterId,
-          "nodes",
-          nodeName,
-          "apt-repositories",
-        ],
+        queryKey: hostQueryKey(host, "apt-repositories"),
       });
     },
   });
 }
 
-export function useAddStandardAptRepository(
-  clusterId: string,
-  nodeName: string,
-) {
+export function useAddStandardAptRepository(host: HostRef) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: { handle: string; digest: string }) =>
-      apiClient.post<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/apt/repositories`,
-        data,
-      ),
+      host.kind === "pve-node"
+        ? apiClient.post<{ status: string }>(
+            hostAptRepositoriesPath(host),
+            data,
+          )
+        : apiClient.put<{ status: string }>(
+            hostAptRepositoriesPath(host),
+            data,
+          ),
     onSuccess: () => {
       void qc.invalidateQueries({
-        queryKey: [
-          "clusters",
-          clusterId,
-          "nodes",
-          nodeName,
-          "apt-repositories",
-        ],
+        queryKey: hostQueryKey(host, "apt-repositories"),
       });
     },
   });

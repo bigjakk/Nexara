@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 )
 
 // The PBS server's own administration: services, logs, the clock and apt. Every
@@ -169,4 +170,48 @@ func (c *PBSClient) GetAptUpdateChangelogs(ctx context.Context) ([]AptChangelogG
 		return nil, fmt.Errorf("get the changelogs of the pending PBS updates: %w", err)
 	}
 	return groups, nil
+}
+
+// GetAptRepositories reads GET /nodes/localhost/apt/repositories. It needs
+// Sys.Audit on /.
+func (c *PBSClient) GetAptRepositories(ctx context.Context) (*AptRepositoryResponse, error) {
+	var resp AptRepositoryResponse
+	if err := c.do(ctx, pbsNode+"/apt/repositories", &resp); err != nil {
+		return nil, fmt.Errorf("get PBS apt repositories: %w", err)
+	}
+	return &resp, nil
+}
+
+// AddAptStandardRepository adds one of the standard repositories by handle
+// (PUT /nodes/localhost/apt/repositories). digest, when given, makes PBS refuse
+// the change if the files changed since the read. It needs Sys.Modify on /.
+func (c *PBSClient) AddAptStandardRepository(ctx context.Context, handle, digest string) error {
+	form := url.Values{}
+	form.Set("handle", handle)
+	if digest != "" {
+		form.Set("digest", digest)
+	}
+	if err := c.doPut(ctx, pbsNode+"/apt/repositories", form, nil); err != nil {
+		return fmt.Errorf("add standard PBS apt repository %q: %w", handle, err)
+	}
+	return nil
+}
+
+// SetAptRepository enables or disables one entry (POST
+// /nodes/localhost/apt/repositories): the file's path and the entry's index in
+// it, as the read reports them. enabled nil leaves the entry as it is. It needs Sys.Modify on /.
+func (c *PBSClient) SetAptRepository(ctx context.Context, path string, index int, enabled *bool, digest string) error {
+	form := url.Values{}
+	form.Set("path", path)
+	form.Set("index", strconv.Itoa(index))
+	if enabled != nil {
+		form.Set("enabled", strconv.FormatBool(*enabled))
+	}
+	if digest != "" {
+		form.Set("digest", digest)
+	}
+	if err := c.doPost(ctx, pbsNode+"/apt/repositories", form, nil); err != nil {
+		return fmt.Errorf("set PBS apt repository: %w", err)
+	}
+	return nil
 }

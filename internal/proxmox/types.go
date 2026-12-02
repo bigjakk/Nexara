@@ -3251,8 +3251,26 @@ type AptRepository struct {
 	Components []string        `json:"Components"`
 	Options    []AptRepoOption `json:"Options"`
 	Comment    string          `json:"Comment"`
-	Enabled    int             `json:"Enabled"`
+	Enabled    AptFlag         `json:"Enabled"`
 	FileType   string          `json:"FileType"`
+}
+
+// AptFlag is a repository flag the browser reads as 1 or 0. Proxmox VE sends
+// it as a number and Proxmox Backup Server as a boolean (proxmox-apt's
+// APTRepository.Enabled, APTStandardRepository.status), so it takes either.
+type AptFlag int
+
+// UnmarshalJSON reads a number or a boolean.
+func (f *AptFlag) UnmarshalJSON(b []byte) error {
+	var on FlexBool
+	if err := on.UnmarshalJSON(b); err != nil {
+		return err
+	}
+	*f = 0
+	if on {
+		*f = 1
+	}
+	return nil
 }
 
 // AptRepoOption is a key-value pair for repository options.
@@ -3272,10 +3290,10 @@ type AptRepositoryInfo struct {
 
 // AptStandardRepo represents a well-known Proxmox repository that can be added.
 type AptStandardRepo struct {
-	Handle      string `json:"handle"`
-	Name        string `json:"name"`
-	Status      int    `json:"status"`
-	Description string `json:"description"`
+	Handle      string  `json:"handle"`
+	Name        string  `json:"name"`
+	Status      AptFlag `json:"status"`
+	Description string  `json:"description"`
 }
 
 // AptRepositoryError represents an error from parsing repository files.

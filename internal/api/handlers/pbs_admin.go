@@ -338,3 +338,98 @@ func (h *BackupHandler) GetPBSPackageChangelogs(c fiber.Ctx, p *apischema.Params
 	}
 	return c.JSON(pbsChangelogsResponse{Items: groups, Total: int64(len(groups)), Offered: true})
 }
+
+// pbsAptStalePhrases are PBS's two words for a repository change made on a
+// stale read: the common digest (detect_modification) and the file's own on write.
+var pbsAptStalePhrases = append([]string{"digest mismatch"}, staleDigestPhrases...)
+
+// mapPBSAptWriteError answers a failed repository write: a stale digest is 409,
+// PBS's refusal names the privilege, anything else is mapProxmoxError's.
+func mapPBSAptWriteError(err error) error {
+	if errors.Is(err, proxmox.ErrForbidden) {
+		return mapPBSHostError(err, "apt-write")
+	}
+	return mapProxmoxDieError(fiber.StatusConflict, pbsConfigChangedMessage, pbsAptStalePhrases, err)
+}
+
+// GetPBSAptRepositories handles GET /api/v1/pbs-servers/:pbs_id/apt/repositories:
+// the repository files, the standard repositories and their status, and the
+// digest to send back with a change (Sys.Audit on /).
+func (h *BackupHandler) GetPBSAptRepositories(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+
+	repos, err := client.GetAptRepositories(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "apt-read")
+	}
+	return c.JSON(repos)
+}
+
+// AddPBSAptRepository handles PUT /api/v1/pbs-servers/:pbs_id/apt/repositories:
+// adds one of the standard repositories by handle (Sys.Modify on /).
+func (h *BackupHandler) AddPBSAptRepository(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	handle := p.String("handle")
+	if err := client.AddAptStandardRepository(c.Context(), handle, p.String("digest")); err != nil {
+		return mapPBSAptWriteError(err)
+	}
+	h.auditPBS(c, scope, pbsID, "", "pbs_apt_repository_added",
+		map[string]any{"handle": handle, "resource_name": handle})
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// SetPBSAptRepository handles POST /api/v1/pbs-servers/:pbs_id/apt/repositories:
+// enables or disables one entry, named by its file and index (Sys.Modify on /).
+func (h *BackupHandler) SetPBSAptRepository(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	path, index := p.String("path"), int(p.Int("index"))
+	var enabled *bool
+	if on, supplied := p.OptBool("enabled"); supplied {
+		enabled = &on
+	}
+	if err := client.SetAptRepository(c.Context(), path, index, enabled, p.String("digest")); err != nil {
+		return mapPBSAptWriteError(err)
+	}
+	details := map[string]any{"path": path, "index": index, "resource_name": path}
+	if enabled != nil {
+		details["enabled"] = *enabled
+	}
+	h.auditPBS(c, scope, pbsID, "", "pbs_apt_repository_changed", details)
+	return c.JSON(fiber.Map{"status": "ok"})
+}

@@ -375,7 +375,10 @@ export function NodeDetailPage() {
                 clusterPveVersion={cluster?.pve_version ?? ""}
                 nodePveVersion={node.pve_version}
               />
-              <NodeAptRepositories clusterId={clusterId} nodeName={node.name} />
+              <NodeAptRepositories
+                host={{ kind: "pve-node", clusterId, node: node.name }}
+                canManage={canManage("apt_repository")}
+              />
             </>
           ) : (
             <OfflineNote>

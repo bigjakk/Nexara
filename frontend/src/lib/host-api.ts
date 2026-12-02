@@ -104,3 +104,10 @@ export function hostChangelogPath(
     ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/packages/changelog?${query}`
     : apiPath`/api/v1/pbs-servers/${host.pbsId}/packages/changelog?${query}`;
 }
+
+/** …/apt/repositories on a node, and on a PBS server (…/apt/repositories as well). */
+export function hostAptRepositoriesPath(host: HostRef): ApiPath {
+  return host.kind === "pve-node"
+    ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/apt/repositories`
+    : apiPath`/api/v1/pbs-servers/${host.pbsId}/apt/repositories`;
+}
