@@ -76,6 +76,7 @@ import { VeeamProtectionCard } from "../components/VeeamProtectionCard";
 import { GuestHistoryTab } from "../components/GuestHistoryTab";
 import { GuestFirewallTab } from "../components/GuestFirewallTab";
 import { LiveBlockJobsCard } from "../components/LiveBlockJobRows";
+import { GuestNotesPanel } from "../components/GuestNotesPanel";
 import { GuestRecentPanel } from "../components/GuestRecentPanel";
 import {
   ContainerNetworkPanel,
@@ -554,6 +555,13 @@ export function VMDetailPage() {
                   </PropertyRow>
                 </PropertyList>
               </Panel>
+              <GuestNotesPanel
+                clusterId={clusterId}
+                vmId={vmId}
+                name={vm.name}
+                kind={kind}
+                canEdit={canRename}
+              />
               {canHistory && (
                 <GuestRecentPanel
                   clusterId={clusterId}

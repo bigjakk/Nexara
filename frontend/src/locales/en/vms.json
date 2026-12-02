@@ -1014,5 +1014,16 @@
   "deployTemplateDesc": "Clone \"{{name}}\" to create a new {{type}}.",
   "deploying": "Deploying...",
   "deploy": "Deploy",
-  "consoleMenu": "Console"
+  "consoleMenu": "Console",
+  "guestNotes": {
+    "title": "Notes",
+    "empty": "No notes.",
+    "edit": "Edit notes",
+    "dialogTitle": "Edit notes of {{name}}",
+    "help": "Notes are shown as Markdown, as in Proxmox, up to 8,192 characters.",
+    "saving": "Saving the notes of {{name}}",
+    "changed": "This guest's configuration changed in Proxmox. Close this dialog and open Edit notes again to start from the current notes.",
+    "subject": "this guest's notes",
+    "readFailed": "The notes could not be read again, so Edit did not open: {{message}}"
+  }
 }

@@ -204,6 +204,8 @@ Click **Create** in the top bar and choose **Virtual machine** or **Container**,
 
 A VM's tabs are **Overview**, **Hardware**, **Snapshots**, **Cloud-init**, **Guest tools** (Windows guests), **Backups**, **Schedules** and **History**. A container's have **Resources** in place of Hardware, and no Cloud-init or Guest tools. The header leads with the console (**VNC console** or **Attach**), then the power actions in one split button (the one that fits the guest's state, the rest under its arrow), **Snapshot** and **Migrate**; **Clone**, **Clone to template**, **Convert to template** and **Destroy** are under **More actions** (**⋯**).
 
+The Overview's **Notes** panel shows the guest's notes as Markdown, as Proxmox's Summary does (raw HTML shows as text, a link opens in a new tab, and a remote image shows as a link). **Edit notes** (`manage:vm` / `manage:container`) reads the configuration again and saves up to 8,192 characters; if the configuration changed in Proxmox meanwhile, Save is refused and you open Edit notes again.
+
 | Action | Needs | Notes |
 |--------|-------|-------|
 | **Start**, **Shutdown**, **Reboot**, **Stop**, **Reset** (VMs), **Suspend**, **Hibernate** (VMs), **Resume** | `execute:vm` / `execute:container` | Shutdown, Stop, Reset and Hibernate ask first. **Hibernate** saves a running VM's memory to disk and stops it, and **Start** resumes it. Stop offers **Overrule active shutdown tasks** (Proxmox VE 8.2 or later), ticked while a shutdown of the guest runs and unavailable for an HA-managed guest; on the guest's page, Stop stays available while its Shutdown runs |
