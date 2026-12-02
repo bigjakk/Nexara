@@ -1210,7 +1210,7 @@ func toHistoryEntry(r db.ListHistoryRow, visible map[string]bool, showExitText b
 		// The same redaction every audit read applies. No row a History
 		// selects names a reserved setting today; the rule belongs to the
 		// read, not to what the rows happen to hold.
-		Details:     auditDetailsFor(r.ResourceType, r.ResourceID, string(r.Details), visible),
+		Details:     auditDetailsFor(r.ResourceType, r.ResourceID, r.Action, r.ClusterID, string(r.Details), visible),
 		Fields:      r.Fields,
 		UPID:        r.Upid,
 		Node:        r.Node,

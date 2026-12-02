@@ -98,6 +98,18 @@ func reservedSettingVisibility(c fiber.Ctx) (map[string]bool, error) {
 		}
 		visible[key] = allowed
 	}
+	// manage:backup per cluster, for the path of a file restore download. Only the
+	// clusters that hold it are keyed, so hiddenSettingKeys never lists them.
+	manage, err := accessibleClusters(c, "manage", "backup")
+	if err != nil {
+		return nil, err
+	}
+	if manage.HasGlobal {
+		visible[backupManageKey(pgtype.UUID{})] = true
+	}
+	for id := range manage.Allowed {
+		visible[backupManageKey(pgtype.UUID{Bytes: id, Valid: true})] = true
+	}
 	return visible, nil
 }
 
@@ -122,7 +134,10 @@ func hiddenSettingKeys(visible map[string]bool) []string {
 // part of the record every view:audit holder is entitled to — it is the value
 // alone that is owned. The replacement names the permission to ask for, so a
 // reader can tell a redaction from an entry that carried nothing.
-func auditDetailsFor(resourceType, resourceID, details string, visible map[string]bool) string {
+func auditDetailsFor(resourceType, resourceID, action string, cluster pgtype.UUID, details string, visible map[string]bool) string {
+	if action == fileDownloadAuditAction && !visible[backupManageKey(cluster)] && !visible[backupManageKey(pgtype.UUID{})] {
+		return redactFileDownloadPath(details)
+	}
 	if !auditDetailsRedacted(resourceType, resourceID, visible) {
 		return details
 	}
@@ -130,6 +145,37 @@ func auditDetailsFor(resourceType, resourceID, details string, visible map[strin
 	// The interpolated halves come from reservedGlobalSettings, a table of
 	// literals, never from the request — so this needs no escaping.
 	return `{"redacted":true,"requires":"` + owner.Action + `:` + owner.Resource + `"}`
+}
+
+// fileDownloadAuditAction is the audit action of a file restore download, whose
+// details name a path inside a backup: what only a caller who may manage the
+// cluster's backups reads (a backup can hold anything its guest held).
+const fileDownloadAuditAction = "file_restore_download"
+
+// backupManageKey is the key of visible that says the caller holds manage:backup
+// on a row's cluster, or everywhere for the zero UUID. Only a true value is stored.
+func backupManageKey(cluster pgtype.UUID) string {
+	if !cluster.Valid {
+		return "manage:backup@*"
+	}
+	return "manage:backup@" + uuid.UUID(cluster.Bytes).String()
+}
+
+// redactFileDownloadPath replaces the path of a file restore download's details
+// with the permission that shows it; the rest of the row stays.
+func redactFileDownloadPath(details string) string {
+	var d map[string]any
+	if json.Unmarshal([]byte(details), &d) != nil {
+		return `{"redacted":true,"requires":"manage:backup"}`
+	}
+	if _, ok := d["path"]; ok {
+		d["path"] = "redacted: requires manage:backup"
+	}
+	out, err := json.Marshal(d)
+	if err != nil {
+		return `{"redacted":true,"requires":"manage:backup"}`
+	}
+	return string(out)
 }
 
 // auditDetailsRedacted reports whether this row's details are withheld from the
@@ -163,7 +209,7 @@ func toAdvancedAuditResponse(a db.ListAuditLogAdvancedRow, visible map[string]bo
 		ResourceType:    a.ResourceType,
 		ResourceID:      a.ResourceID,
 		Action:          a.Action,
-		Details:         auditDetailsFor(a.ResourceType, a.ResourceID, string(a.Details), visible),
+		Details:         auditDetailsFor(a.ResourceType, a.ResourceID, a.Action, a.ClusterID, string(a.Details), visible),
 		CreatedAt:       a.CreatedAt.Format(time.RFC3339Nano),
 		Source:          a.Source,
 		UserEmail:       a.UserEmail.String,
@@ -455,7 +501,7 @@ func toRecentAuditResponse(a db.ListRecentAuditLogEnrichedRow, visible map[strin
 		ResourceType:    a.ResourceType,
 		ResourceID:      a.ResourceID,
 		Action:          a.Action,
-		Details:         auditDetailsFor(a.ResourceType, a.ResourceID, string(a.Details), visible),
+		Details:         auditDetailsFor(a.ResourceType, a.ResourceID, a.Action, a.ClusterID, string(a.Details), visible),
 		CreatedAt:       a.CreatedAt.Format(time.RFC3339Nano),
 		Source:          a.Source,
 		UserEmail:       a.UserEmail.String,
@@ -764,7 +810,7 @@ func (h *AuditHandler) exportCSV(c fiber.Ctx, items []db.ListAuditLogAdvancedRow
 			resourceName,
 			vmid,
 			a.Action,
-			auditDetailsFor(a.ResourceType, a.ResourceID, string(a.Details), visible),
+			auditDetailsFor(a.ResourceType, a.ResourceID, a.Action, a.ClusterID, string(a.Details), visible),
 		})
 	}
 
@@ -819,7 +865,7 @@ func (h *AuditHandler) exportSyslog(c fiber.Ctx, items []db.ListAuditLogAdvanced
 			Action:       a.Action,
 			VMID:         vmid,
 			ResourceName: resourceName,
-			Details:      auditDetailsFor(a.ResourceType, a.ResourceID, string(a.Details), visible),
+			Details:      auditDetailsFor(a.ResourceType, a.ResourceID, a.Action, a.ClusterID, string(a.Details), visible),
 		})
 
 		// One fewer "-" than before: the fields moved out of MSG into

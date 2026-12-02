@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { startDownload } from "@/lib/download";
 import { renderWithProviders } from "@/test/test-utils";
 import type { FileRestoreEntry } from "../api/file-restore-queries";
 import { FileRestoreDialog } from "./FileRestoreDialog";
@@ -8,6 +10,7 @@ import { FileRestoreDialog } from "./FileRestoreDialog";
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
 );
+vi.mock("@/lib/download", () => ({ startDownload: vi.fn() }));
 
 const b64 = (path: string) => btoa(path);
 const dir = (text: string): FileRestoreEntry => ({
@@ -96,5 +99,34 @@ describe("FileRestoreDialog", () => {
       await screen.findByText("etc", {}, { timeout: 4000 }),
     ).toBeInTheDocument();
     expect(vi.mocked(apiClient.list)).toHaveBeenCalledTimes(3);
+  });
+
+  // A directory's .tar.zst mints a ticket with tar on and starts the stream
+  // from it; the browser never holds the file.
+  it("downloads a directory as tar.zst through a ticket", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ ticket: "t0ken" });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <FileRestoreDialog
+        source={SOURCE}
+        name="ct/101"
+        isVM={false}
+        onClose={vi.fn()}
+      />,
+    );
+    await user.click(await screen.findByText("drive-scsi0"));
+    await user.click(screen.getByRole("button", { name: /Download as/ }));
+    await user.click(await screen.findByRole("menuitem", { name: ".tar.zst" }));
+    await waitFor(() => {
+      expect(startDownload).toHaveBeenCalledWith("/api/v1/downloads/t0ken");
+    });
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/clusters/c1/backup-archives/file-restore/download",
+      expect.objectContaining({
+        filepath: b64("/drive-scsi0"),
+        tar: true,
+        directory: true,
+      }),
+    );
   });
 });

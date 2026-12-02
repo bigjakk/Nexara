@@ -37,6 +37,8 @@ type BackupHandler struct {
 	queries       *db.Queries
 	encryptionKey string
 	eventPub      *events.Publisher
+	// downloads mints the tickets of a file restore's downloads (UseDownloads); nil without Redis.
+	downloads *DownloadTickets
 	// readTimeout bounds each read an action makes only to label or route
 	// itself; zero means backupReadTimeout.
 	readTimeout time.Duration

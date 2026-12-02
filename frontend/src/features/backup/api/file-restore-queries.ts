@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ApiClientError, apiClient } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
+import { startDownload } from "@/lib/download";
 import type { SnapshotIdentityRef } from "../types/backup";
 
 /** One file or directory of a backup, as Proxmox's file restore lists it. */
@@ -65,5 +66,43 @@ export function useFileRestoreList(
       error.status === 503 &&
       failures < STARTING_RETRIES,
     retryDelay: STARTING_RETRY_MS,
+  });
+}
+
+/**
+ * Downloads one entry: the server mints a one-use ticket, and the browser
+ * streams the file from it to disk. A directory comes as a zip, or as tar.zst
+ * with `tar`. A failed mint is toasted by the query client.
+ */
+export function useFileRestoreDownload(source: FileRestoreSource) {
+  return useMutation({
+    mutationFn: ({ entry, tar }: { entry: FileRestoreEntry; tar: boolean }) => {
+      const download = {
+        filepath: entry.filepath,
+        tar,
+        directory: entry.type === "d",
+      };
+      return source.kind === "archive"
+        ? apiClient.post<{ ticket: string }>(
+            apiPath`/api/v1/clusters/${source.clusterId}/backup-archives/file-restore/download`,
+            { volid: source.volid, node: source.node, ...download },
+          )
+        : apiClient.post<{ ticket: string }>(
+            apiPath`/api/v1/clusters/${source.ref.clusterId}/pbs-snapshots/file-restore/download`,
+            {
+              pbs_server_id: source.ref.pbsServerId,
+              datastore: source.ref.datastore,
+              ...(source.ref.ns === "" ? {} : { ns: source.ref.ns }),
+              backup_type: source.ref.backupType,
+              backup_id: source.ref.backupId,
+              backup_time: source.ref.backupTime,
+              target_node: source.ref.targetNode,
+              ...download,
+            },
+          );
+    },
+    onSuccess: ({ ticket }) => {
+      startDownload(apiPath`/api/v1/downloads/${ticket}`);
+    },
   });
 }

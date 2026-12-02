@@ -431,6 +431,7 @@ func (s *Server) registerInventory(d *serverDeps) {
 		// Streamed downloads keep their tickets in Redis, so there are none without it.
 		if d.rdb != nil && d.hasRBAC() {
 			s.downloadTickets = handlers.NewDownloadTickets(d.rdb, d.queries, d.rbacEngine)
+			s.backupHandler.UseDownloads(s.downloadTickets)
 		}
 		s.guestSnapshotHandler = handlers.NewGuestSnapshotHandler(d.queries, d.encryptionKey, d.eventPub)
 	}

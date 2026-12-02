@@ -671,11 +671,12 @@ var archiveSweepOverride = sweepEndpointOverride{
 var pbsDigestSweepOverride = sweepEndpointOverride{values: map[string]any{"digest": strings.Repeat("0f", 32)}}
 
 var sweepRouteOverrides = map[string]sweepEndpointOverride{
-	"POST " + clusterScope + "/backup-archives/restore":     archiveSweepOverride,
-	"DELETE " + clusterScope + "/backup-archives":           archiveSweepOverride,
-	"GET " + clusterScope + "/backup-archives/notes":        archiveSweepOverride,
-	"GET " + clusterScope + "/backup-archives/config":       archiveSweepOverride,
-	"GET " + clusterScope + "/backup-archives/file-restore": archiveSweepOverride,
+	"POST " + clusterScope + "/backup-archives/restore":               archiveSweepOverride,
+	"DELETE " + clusterScope + "/backup-archives":                     archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/notes":                  archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/config":                 archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/file-restore":           archiveSweepOverride,
+	"POST " + clusterScope + "/backup-archives/file-restore/download": archiveSweepOverride,
 	// A ticket is 43 base64url characters, a shape the sweep's string pool has no member of.
 	"GET " + pathPrefix + "downloads/:ticket":            {values: map[string]any{"ticket": strings.Repeat("A", 43)}},
 	"PUT " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,

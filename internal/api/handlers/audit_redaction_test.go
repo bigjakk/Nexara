@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/auth"
@@ -279,7 +280,7 @@ func TestAuditDetailsForRedactsOwnedSettings(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := auditDetailsFor(tt.resourceType, tt.resourceID, details, tt.visible)
+			got := auditDetailsFor(tt.resourceType, tt.resourceID, "", pgtype.UUID{}, details, tt.visible)
 
 			if !tt.wantRedacted {
 				if got != details {
@@ -454,5 +455,30 @@ func TestGuard_AuditReadDetectorStillSeesTheReadPaths(t *testing.T) {
 		t.Errorf("detector matched %d functions reading an audit row's Details, want at least %d — "+
 			"the field name or the AST walk likely changed, which would let "+
 			"TestGuard_AuditReadPathsRedact pass by matching nothing", readers, wantAtLeast)
+	}
+}
+
+// A file restore download's path is a name inside a backup: only a holder of
+// manage:backup on the row's cluster (or everywhere) reads it; the rest of the
+// row stays.
+func TestAuditDetailsForRedactsDownloadPaths(t *testing.T) {
+	t.Parallel()
+	const details = `{"path":"/home/alice/secret.txt","storage":"store01","tar":false}`
+	cluster := pgtype.UUID{Bytes: uuid.New(), Valid: true}
+	for _, tc := range []struct {
+		name    string
+		visible map[string]bool
+		shown   bool
+	}{
+		{"a viewer", map[string]bool{}, false},
+		{"manage:backup on another cluster", map[string]bool{backupManageKey(pgtype.UUID{Bytes: uuid.New(), Valid: true}): true}, false},
+		{"manage:backup on the cluster", map[string]bool{backupManageKey(cluster): true}, true},
+		{"manage:backup everywhere", map[string]bool{backupManageKey(pgtype.UUID{}): true}, true},
+	} {
+		got := auditDetailsFor("backup", "store01:backup/vm/101/x", "file_restore_download", cluster, details, tc.visible)
+		if shown := strings.Contains(got, "secret.txt"); shown != tc.shown || !json.Valid([]byte(got)) ||
+			!strings.Contains(got, "store01") {
+			t.Errorf("%s: details %s, path shown %v, want %v with the rest of the row kept", tc.name, got, shown, tc.shown)
+		}
 	}
 }

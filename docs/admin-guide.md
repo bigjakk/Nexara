@@ -1524,6 +1524,14 @@ The restore reads the snapshot through the Proxmox storage on the target cluster
 
 The privilege level and the overrides need `manage:vm` (`manage:container` for a container), and the fields are disabled without it. An option Proxmox cannot take for the backup is refused before any guest is stopped.
 
+### File Restore
+
+**File restore** browses the files inside a backup and downloads one of them, through Proxmox's own file restore. It is on the **⋯** menu of a Proxmox VE archive made on a Proxmox Backup Server storage (the Backup page and a guest's archives), and on a PBS snapshot in a guest's **Backups** tab. It needs `manage:backup` on the cluster and view on the backup's guest kind (`view:vm` or `view:container`); a snapshot also needs view of its PBS server. Only PBS storages are supported, as in Proxmox.
+
+Directories open one at a time. A VM backup first makes Proxmox start a restore VM, which takes about a minute, and the window asks again meanwhile; each drive's partitions open at once, and a container's one archive does too. **Download** saves a file or a hardlink; a directory is **Download as** a `.zip` or a `.tar.zst`. Other entry types cannot be downloaded directly: download their parent directory.
+
+A download is streamed: Nexara never holds the file, and neither does the page. Starting it makes a one-use ticket, good for 60 seconds, that works only in the browser that asked, only while your session is live, and only while you still hold the permissions above. Streamed downloads need Redis. A user may have four downloads running at once; a fifth is refused until one of them finishes. Each one is audited as `file_restore_download` under the backup, with the path in its details, which only a reader holding `manage:backup` on the cluster sees; a backup can hold anything the guest held.
+
 ### Backing Up a Guest Now
 
 **Back up now** on a guest's **Backups** tab starts a vzdump backup of that guest at once, with the options of Proxmox's own window. The storages are those of the guest's node that hold backups. **Mode**, **Notification** and **Notes** start from the node's `vzdump.conf`, read for the chosen storage; the notes are otherwise `{{guestname}}`.

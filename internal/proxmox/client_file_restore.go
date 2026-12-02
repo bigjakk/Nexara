@@ -49,3 +49,29 @@ func (c *Client) FileRestoreList(ctx context.Context, node, storage, volume, fil
 	}
 	return entries, nil
 }
+
+// FileRestoreDownload streams one file of a PBS backup, or a directory as a zip
+// (as tar.zst when tar is set), from GET …/file-restore/download. Proxmox runs
+// it as a pbs-download worker and answers the stream itself, not a UPID: the
+// collector ingests the worker as an external task. The caller closes the body.
+func (c *Client) FileRestoreDownload(ctx context.Context, node, storage, volume, filepath string, tar bool) (*Stream, error) {
+	if err := validateVolumeID(volume); err != nil {
+		return nil, err
+	}
+	if filepath == "" {
+		return nil, fmt.Errorf("%w: filepath is required", ErrInvalidInput)
+	}
+	q := url.Values{"volume": {volume}, "filepath": {filepath}}
+	if tar {
+		q.Set("tar", "1")
+	}
+	path, err := fileRestorePath(node, storage, "download", q)
+	if err != nil {
+		return nil, err
+	}
+	s, err := c.doStream(ctx, path)
+	if err != nil {
+		return nil, fmt.Errorf("download from %s on %s: %w", volume, node, err)
+	}
+	return s, nil
+}

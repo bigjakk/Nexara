@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronRight, File, Folder } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  File,
+  Folder,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,6 +29,13 @@ import { DateTime } from "@/components/DateTime";
 import { describeError } from "@/lib/api-error";
 import { formatBytes } from "@/lib/format";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  useFileRestoreDownload,
   useFileRestoreList,
   type FileRestoreEntry,
   type FileRestoreSource,
@@ -221,6 +234,12 @@ export function FileRestoreDialog({
 }: FileRestoreDialogProps) {
   const { t } = useTranslation("backup");
   const [selected, setSelected] = useState<FileRestoreEntry | null>(null);
+  const download = useFileRestoreDownload(source);
+  const send = (entry: FileRestoreEntry, tar: boolean) => {
+    download.mutate({ entry, tar });
+  };
+  // Proxmox offers a download for files, hardlinks and directories only.
+  const downloadable = selected !== null && "fhd".includes(selected.type);
   return (
     <Dialog
       open
@@ -271,6 +290,58 @@ export function FileRestoreDialog({
             : ""}
         </p>
         <DialogFooter>
+          {selected?.type === "d" ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button disabled={download.isPending}>
+                  <Download className="mr-1 h-4 w-4" />
+                  {t("fileRestore.downloadAs")}
+                  <ChevronDown className="ml-1 h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onSelect={() => {
+                    send(selected, false);
+                  }}
+                >
+                  .zip
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    send(selected, true);
+                  }}
+                >
+                  .tar.zst
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <span
+              className="inline-flex"
+              title={
+                selected && !downloadable
+                  ? t("fileRestore.notDownloadable", {
+                      type: t(
+                        KNOWN_TYPES.includes(selected.type)
+                          ? `fileRestore.types.${selected.type}`
+                          : "fileRestore.types.unknown",
+                      ),
+                    })
+                  : undefined
+              }
+            >
+              <Button
+                disabled={!downloadable || download.isPending}
+                onClick={() => {
+                  if (selected) send(selected, false);
+                }}
+              >
+                <Download className="mr-1 h-4 w-4" />
+                {t("fileRestore.download")}
+              </Button>
+            </span>
+          )}
           <Button variant="outline" onClick={onClose}>
             {t("common:close")}
           </Button>

@@ -55,4 +55,46 @@ func registerFileRestoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		})),
 		Handler: h.ListSnapshotFiles,
 	})
+	download := func(base apischema.Properties) apischema.Properties {
+		return withParams(base, apischema.Properties{
+			"filepath": {
+				Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(filepathMaxLen),
+				Pattern: filepathPattern, Typetext: "<base64-path>",
+				Description: "The entry to download, as the list answered its filepath (base64).",
+			},
+			"tar": {
+				Type: apischema.Boolean, Optional: true, Typetext: "<boolean>",
+				Description: "Send a directory as tar.zst instead of zip.",
+			},
+			"directory": {
+				Type: apischema.Boolean, Optional: true, Typetext: "<boolean>",
+				Description: "The entry is a directory, so its file name ends in .zip or .tar.zst, as Proxmox's window names it.",
+			},
+		})
+	}
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/backup-archives/file-restore/download",
+		Description: "Start the download of one file, or one directory as a zip (tar.zst with tar), of a PBS backup " +
+			"Proxmox VE lists: answered as {ticket, expires_in} for GET /downloads/{ticket}, which streams it. " +
+			"Proxmox's own file restore runs it, and each download is audited as file_restore_download with the " +
+			"path. Requires manage:backup on the cluster, and view on the backup's guest kind (vm or container; " +
+			"both for a backup of no known kind).",
+		Group:       "Backup",
+		Permissions: clusterCheck("manage", "backup"),
+		Parameters:  clusterParams(download(backupArchiveRefParams(apischema.SourceBody))),
+		Handler:     h.MintArchiveFileDownload,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/pbs-snapshots/file-restore/download",
+		Description: "Start the download of one file or directory of a PBS snapshot, as the archive route does, read " +
+			"through the cluster's storage for its server and datastore on target_node. Requires manage:backup " +
+			"on the cluster, view on the snapshot's guest kind, and view:backup on the PBS server, which answers " +
+			"404 to a caller who may not view it.",
+		Group:       "Backup",
+		Permissions: clusterCheck("manage", "backup"),
+		Parameters:  clusterParams(download(snapshotIdentityParams())),
+		Handler:     h.MintSnapshotFileDownload,
+	})
 }

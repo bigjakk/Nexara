@@ -330,6 +330,14 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 		}
 		reply(`[{"volid":"store01:backup/vzdump-qemu-107-2026_11_23-01_00_04.vma.zst","ctime":1795395604,"mark":"remove","type":"qemu","vmid":107},
 			{"volid":"store01:backup/vzdump-qemu-107-2026_11_24-01_00_04.vma.zst","ctime":1795482004,"mark":"keep","type":"qemu","vmid":107}]`)
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/file-restore/download"):
+		// pveproxy streams the worker's fifo as an octet-stream, not a JSON envelope.
+		record()
+		p.mu.Lock()
+		p.fileRestoreQuery = r.URL.Query()
+		p.mu.Unlock()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write([]byte("file-bytes"))
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/file-restore/list"):
 		// pve-storage's file-restore list: a "leaf" of 1/0, the path in base64, 503 while the restore VM starts.
 		record()

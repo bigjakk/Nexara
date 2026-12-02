@@ -38,7 +38,8 @@
     "backup_job_updated": "Backup job changed",
     "backup_archive_notes_updated": "Backup note changed",
     "backup_archive_protected": "Backup protected",
-    "backup_archive_unprotected": "Backup protection removed"
+    "backup_archive_unprotected": "Backup protection removed",
+    "file_restore_download": "File downloaded from a backup"
   },
   "poolMembership": {
     "added": "Added to a pool",
