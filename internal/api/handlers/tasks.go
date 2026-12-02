@@ -91,6 +91,11 @@ type taskResponse struct {
 	StartedAt   string   `json:"started_at"`
 	FinishedAt  *string  `json:"finished_at,omitempty"`
 
+	// A task on a PBS server (000170) has no cluster: cluster_id is empty and
+	// the server stands in its place.
+	PBSServerID   string `json:"pbs_server_id,omitempty"`
+	PBSServerName string `json:"pbs_server_name,omitempty"`
+
 	// FiledBy names who filed a row whose source is "filed" (POST /tasks)
 	// while it is still theirs: their display name, else their email.
 	FiledBy string `json:"filed_by,omitempty"`
@@ -108,6 +113,10 @@ func mapTaskHistory(t db.TaskHistory) taskResponse {
 		TaskType:    t.TaskType,
 		Source:      t.Source,
 		StartedAt:   t.StartedAt.Format(time.RFC3339Nano),
+	}
+	if t.PbsServerID.Valid {
+		resp.ClusterID = ""
+		resp.PBSServerID = uuid.UUID(t.PbsServerID.Bytes).String()
 	}
 	if t.Progress.Valid {
 		resp.Progress = &t.Progress.Float64
@@ -133,6 +142,8 @@ func mapTaskHistory(t db.TaskHistory) taskResponse {
 // compares it with those Enums.
 var validTaskStatuses = map[string]bool{
 	"running": true, "completed": true, "failed": true, "stopped": true,
+	// unknown is a failed row whose exit text says the outcome is not known (PBS tasks).
+	"unknown": true,
 }
 
 // TaskStatusKeys returns the accepted ?status= values, sorted. Exported for the
@@ -312,15 +323,33 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 
 	resp := make([]taskResponse, 0, len(tasks))
 	filers := map[uuid.UUID]string{}
+	var pbsServers map[uuid.UUID]db.PbsServer // read once, for the page's PBS rows
 	for _, t := range tasks {
 		// Defense-in-depth: SQL already restricts rows via
 		// accessible_cluster_ids; the per-row guard keeps a future query edit
 		// from silently reopening the cross-cluster leak.
-		// A PBS row (000170) has no cluster; the query leaves those out for now.
-		if !t.ClusterID.Valid || !access.PermitsCluster(uuid.UUID(t.ClusterID.Bytes)) {
+		var pbsName string
+		if t.PbsServerID.Valid {
+			if pbsServers == nil {
+				servers, listErr := h.queries.ListPBSServers(c.Context())
+				if listErr != nil {
+					return fiber.NewError(fiber.StatusInternalServerError, "Failed to list tasks")
+				}
+				pbsServers = make(map[uuid.UUID]db.PbsServer, len(servers))
+				for _, srv := range servers {
+					pbsServers[srv.ID] = srv
+				}
+			}
+			srv, known := pbsServers[uuid.UUID(t.PbsServerID.Bytes)]
+			if !known || !pbsTaskVisible(access, srv) {
+				continue
+			}
+			pbsName = srv.Name
+		} else if !t.ClusterID.Valid || !access.PermitsCluster(uuid.UUID(t.ClusterID.Bytes)) {
 			continue
 		}
 		r := mapTaskHistory(taskHistoryOfRow(t))
+		r.PBSServerName = pbsName
 		if t.Source == "filed" {
 			name, seen := filers[t.UserID]
 			if !seen {
@@ -337,6 +366,17 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		resp = append(resp, r)
 	}
 	return RespondList(c, resp, total)
+}
+
+// pbsTaskVisible is who may read a PBS task: view:task on the cluster its server
+// is attached to, or instance-wide view:task for a standalone server, which
+// has no cluster to grant it on. The query applies the same rule in SQL
+// (ps.cluster_id = ANY(scope), a NULL cluster matching nothing).
+func pbsTaskVisible(access clusterAccess, srv db.PbsServer) bool {
+	if srv.ClusterID.Valid {
+		return access.PermitsCluster(uuid.UUID(srv.ClusterID.Bytes))
+	}
+	return access.HasGlobal
 }
 
 // taskHistoryOfRow is the table's row out of the list query's, whose cluster_id
@@ -495,6 +535,11 @@ func (h *TaskHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	// on this route.
 	task, err := h.queries.GetTaskByUpid(c.Context(), upid)
 	if err != nil {
+		return fiber.NewError(fiber.StatusNotFound, "Task not found")
+	}
+	// A PBS task (000170) has no cluster to gate on and is read and stopped through
+	// its server's routes; here it is no task at all, whoever asks.
+	if task.PbsServerID.Valid {
 		return fiber.NewError(fiber.StatusNotFound, "Task not found")
 	}
 	if err := requireClusterPerm(c, "manage", "task", task.ClusterID); err != nil {

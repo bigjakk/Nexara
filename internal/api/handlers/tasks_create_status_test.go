@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -320,5 +321,41 @@ func TestTaskUpdateWritesOnlyARunningNexaraTask(t *testing.T) {
 			t.Errorf("a %s %s task, %s: status %d after %d writes, want %d", tt.status, tt.source, tt.body,
 				resp.StatusCode, dbtx.updates, tt.want)
 		}
+	}
+}
+
+// A PBS task has no cluster to gate on and its routes are the server's: PUT
+// /tasks/:upid answers 404 for one, even to a caller who may manage every task.
+func TestTaskUpdateKnowsNoPBSTask(t *testing.T) {
+	t.Parallel()
+	caller := uuid.New()
+	dbtx := &taskInsertDBTX{task: &db.TaskHistory{Status: "running", Source: "filed", UserID: caller,
+		PbsServerID: pgtype.UUID{Bytes: uuid.New(), Valid: true}}}
+	mirror := compiledMirror(t, apischema.Properties{
+		"upid":        {Type: apischema.String, MaxLength: apischema.Ptr(512)},
+		"status":      {Type: apischema.String, Optional: true},
+		"exit_status": {Type: apischema.String, Optional: true},
+		"progress":    {Type: apischema.Number, Optional: true},
+		"finished_at": {Type: apischema.String, Optional: true},
+	})
+	handler := NewTaskHandler(db.New(dbtx), nil, 0)
+	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals("user_id", caller)
+		// Grants the zero cluster a PBS row reads as, which is what the 404 must not rely on.
+		c.Locals("rbac_engine", clusterGrantEngine{"manage", "task", uuid.Nil})
+		return c.Next()
+	})
+	app.Put("/tasks/:upid", withRequestParams(t, mirror, []string{"upid"}, handler.Update))
+	req := httptest.NewRequest(http.MethodPut, "/tasks/UPID:pbs-01:0000A:0001:0002:6500AAAA:verify:datastore01:alice@pbs:",
+		strings.NewReader(`{}`))
+	req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || dbtx.updates != 0 {
+		t.Errorf("a PBS task: status %d after %d writes, want 404 and none", resp.StatusCode, dbtx.updates)
 	}
 }

@@ -30,6 +30,8 @@ import {
   type TaskRecord,
 } from "../api/tasks-queries";
 import { DateTime } from "@/components/DateTime";
+import { PBSTaskDialog } from "@/features/backup/components/PBSTaskDialog";
+import { usePBSServerCan } from "@/features/pbs-server/hooks/usePBSServerCan";
 
 export type TaskLayout = ColumnLayout<TaskRecord, TaskSortKey, TaskCellCtx>;
 
@@ -143,7 +145,9 @@ function TaskRow({
               <span className="font-mono">{task.task_type || "—"}</span>
 
               <span className="text-muted-foreground">Started</span>
-              <span><DateTime value={task.started_at} /></span>
+              <span>
+                <DateTime value={task.started_at} />
+              </span>
 
               <span className="text-muted-foreground">
                 {task.finished_at ? "Finished" : "Elapsed"}
@@ -159,14 +163,15 @@ function TaskRow({
                 </span>
               </span>
 
-              {display === "failed" && exitText !== "" && (
-                <>
-                  <span className="text-muted-foreground">Exit status</span>
-                  <span className="text-red-700 dark:text-red-400">
-                    {exitText}
-                  </span>
-                </>
-              )}
+              {(display === "failed" || display === "unknown") &&
+                exitText !== "" && (
+                  <>
+                    <span className="text-muted-foreground">Exit status</span>
+                    <span className="text-red-700 dark:text-red-400">
+                      {exitText}
+                    </span>
+                  </>
+                )}
 
               <span className="text-muted-foreground">UPID</span>
               <span className="break-all font-mono text-[10px]">
@@ -278,6 +283,10 @@ export function TaskHistoryTable({
   emptyMessage: string;
 }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  // A PBS task has its log on the server, not in a cluster's: it opens in the
+  // server's own task dialog.
+  const [pbsTask, setPbsTask] = useState<TaskRecord | null>(null);
+  const canOnPbs = usePBSServerCan(pbsTask?.pbs_server_id ?? "");
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   // Snap back when a refetch (WS invalidation / 60s poll) shrinks the result
@@ -328,6 +337,10 @@ export function TaskHistoryTable({
                 vmName={vmName?.(task)}
                 expanded={expandedId === task.id}
                 onToggle={() => {
+                  if (task.pbs_server_id) {
+                    setPbsTask(task);
+                    return;
+                  }
                   setExpandedId(expandedId === task.id ? null : task.id);
                 }}
               />
@@ -345,6 +358,16 @@ export function TaskHistoryTable({
           </tbody>
         </table>
       </div>
+
+      <PBSTaskDialog
+        pbsId={pbsTask?.pbs_server_id ?? ""}
+        upid={pbsTask?.upid ?? null}
+        title={pbsTask?.description || pbsTask?.task_type || "PBS task"}
+        canStop={canOnPbs.server("manage", "backup")}
+        onClose={() => {
+          setPbsTask(null);
+        }}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-[18px] pt-2.5">
         <p className="text-[12.5px] text-muted-foreground">
@@ -408,9 +431,12 @@ export function TasksPanel() {
     order: sort.direction,
   });
 
-  const clusterName = (id: string): string => {
-    const match = clusters?.find((c) => c.id === id);
-    return match?.name ?? id.slice(0, 8);
+  const clusterName = (task: TaskRecord): string => {
+    if (task.pbs_server_id) {
+      return `PBS · ${task.pbs_server_name ?? task.pbs_server_id.slice(0, 8)}`;
+    }
+    const match = clusters?.find((c) => c.id === task.cluster_id);
+    return match?.name ?? task.cluster_id.slice(0, 8);
   };
 
   return (
@@ -457,7 +483,7 @@ export function TasksPanel() {
         onPageChange={setPage}
         isLoading={isLoading}
         error={error}
-        clusterName={(task) => clusterName(task.cluster_id)}
+        clusterName={clusterName}
         emptyMessage="No tasks found."
       />
     </Panel>

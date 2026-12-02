@@ -33,6 +33,10 @@ export interface TaskRecord {
   vmid?: number;
   started_at: string;
   finished_at: string | null;
+  /** A task on a Proxmox Backup Server has no cluster (cluster_id is empty):
+   *  its server stands in the cluster's place. */
+  pbs_server_id?: string;
+  pbs_server_name?: string;
 }
 
 /** Server-side bound on the ?vmids= list (maxVmidsFilter in

@@ -369,3 +369,31 @@ func TestTaskListNamesWhoFiledARow(t *testing.T) {
 		t.Errorf("items %s, want the filed row by Alice and the other by no one", body)
 	}
 }
+
+// A PBS task is read by the cluster its server is attached to, and a standalone
+// server's only by an instance-wide grant: there is no cluster to grant it on.
+func TestPBSTaskVisible(t *testing.T) {
+	t.Parallel()
+	cluster, other := uuid.New(), uuid.New()
+	attached := db.PbsServer{ClusterID: pgtype.UUID{Bytes: cluster, Valid: true}}
+	standalone := db.PbsServer{}
+	global := clusterAccess{HasGlobal: true}
+	scoped := func(id uuid.UUID) clusterAccess { return clusterAccess{Allowed: map[uuid.UUID]bool{id: true}} }
+
+	for _, tt := range []struct {
+		name   string
+		access clusterAccess
+		srv    db.PbsServer
+		want   bool
+	}{
+		{"global, attached server", global, attached, true},
+		{"global, standalone server", global, standalone, true},
+		{"scoped to its cluster", scoped(cluster), attached, true},
+		{"scoped to another cluster", scoped(other), attached, false},
+		{"scoped, standalone server", scoped(cluster), standalone, false},
+	} {
+		if got := pbsTaskVisible(tt.access, tt.srv); got != tt.want {
+			t.Errorf("%s: pbsTaskVisible = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

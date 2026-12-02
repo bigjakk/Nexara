@@ -15,4 +15,5 @@ export const statusFilters = [
   { value: "completed", label: "Completed" },
   { value: "failed", label: "Failed" },
   { value: "stopped", label: "Stopped" },
+  { value: "unknown", label: "Unknown" },
 ] as const;

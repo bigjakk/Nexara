@@ -2794,8 +2794,15 @@ type Querier interface {
 	//     because 'stopped' renders as Completed or Failed depending on exit_status;
 	//   * progress sorts on the displayed fraction (see sort_progress).
 	//
-	// Both LEFT JOINs are non-multiplying: clusters.id is a primary key and vms
-	// carries UNIQUE (cluster_id, vmid), so neither can fan a task row out into
+	// A PBS task (000170) has pbs_server_id and no cluster_id, and belongs to the cluster its
+	// server is attached to: a scoped caller reads it by that cluster, and a standalone
+	// server's task (ps.cluster_id NULL, which no `= ANY(...)` matches) only through the
+	// NULL, global scope. Written as OR terms on the two columns, not a COALESCE, so the
+	// cluster index stays usable. A task_history row has a cluster or a server, never both
+	// (the CHECK), so a row is matched by one side only.
+	//
+	// All three LEFT JOINs are non-multiplying: clusters.id and pbs_servers.id are primary
+	// keys and vms carries UNIQUE (cluster_id, vmid), so none can fan a task row out into
 	// several. That is load-bearing — CountTaskHistoryFiltered does not join, and
 	// a duplicated row here would make Items and Total disagree.
 	// Only task_history's own columns are returned. cluster_name/vm_label/

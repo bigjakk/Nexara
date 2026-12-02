@@ -5,6 +5,7 @@
  * exports that need a renderer, and keeping the hooks and derivations out of a
  * .tsx keeps fast refresh working for both halves.
  */
+import { Link } from "react-router-dom";
 import { ChevronDown, CircleHelp, Loader2, XCircle } from "lucide-react";
 import {
   STATUS_LABEL,
@@ -75,7 +76,21 @@ export const TASK_COLUMNS_WITH_VM: ColumnDef<
     label: "Cluster",
     width: 115,
     sortable: true,
-    cell: (_task, ctx) => ctx.clusterName,
+    // A PBS task names its server, which its Tasks tab shows.
+    cell: (task, ctx) =>
+      task.pbs_server_id ? (
+        <Link
+          to={`/backup/pbs/${task.pbs_server_id}?tab=tasks`}
+          className="underline-offset-2 hover:underline"
+          onClick={(e) => {
+            e.stopPropagation();
+          }}
+        >
+          {ctx.clusterName}
+        </Link>
+      ) : (
+        ctx.clusterName
+      ),
   },
   {
     key: "type",

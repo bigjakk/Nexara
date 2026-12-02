@@ -105,7 +105,9 @@ func registerTaskEndpoints(reg *Registry, h *handlers.TaskHandler) {
 		Description: "List Nexara's task history — every Proxmox task this install dispatched, plus its " +
 			"own DRS and system tasks — with server-side sorting and offset pagination. The status is " +
 			"served from the reconciled row, so a client need not poll Proxmox per entry. A row whose " +
-			"source is filed carries filed_by, the display name (else the email) of who filed it.",
+			"source is filed carries filed_by, the display name (else the email) of who filed it. A task on a " +
+			"Proxmox Backup Server has an empty cluster_id and carries pbs_server_id and pbs_server_name instead; " +
+			"it is listed for view:task on the server's cluster, or instance-wide for a standalone server.",
 		Group: "Tasks",
 		Permissions: Permissions{Advisory: &AdvisoryCheck{
 			Check: Check{Action: "view", Resource: "task", Scope: ScopeCluster},
@@ -162,9 +164,11 @@ func registerTaskEndpoints(reg *Registry, h *handlers.TaskHandler) {
 				// always read it as (`if status != ""`). TestTaskStatusVocabulary
 				// sets it aside before comparing the lists, and holds the update
 				// below to the bare one.
-				Enum:        []string{"", "running", "completed", "failed", "stopped"},
-				Typetext:    "<running|completed|failed|stopped>",
-				Description: "Narrow the listing to one task state. Empty or omitted returns every state.",
+				Enum:     []string{"", "running", "completed", "failed", "stopped", "unknown"},
+				Typetext: "<running|completed|failed|stopped|unknown>",
+				Description: "Narrow the listing to one task state. Empty or omitted returns every state. " +
+					"unknown is a task whose outcome Nexara could not read (a PBS task), which is stored as " +
+					"failed and which failed leaves out.",
 			},
 			"vmids": taskVmidsParam,
 		},
@@ -353,7 +357,7 @@ func registerTaskEndpoints(reg *Registry, h *handlers.TaskHandler) {
 			"caller filed (POST, still source filed) is written, 403 for any other, and it stays running: " +
 			"how a task ends is the collector's, read from Proxmox, so a task that has finished is refused " +
 			"with 409, and a status other than running or a finish time with 400. A write that finds the " +
-			"row changed under it reads it back for the answer, and a failed read-back is 503.",
+			"row changed under it reads it back for the answer, and a failed read-back is 503. A task on a Proxmox Backup Server is no task here: 404.",
 		Group: "Tasks",
 		Permissions: Permissions{Deferred: "the cluster is read from the task ROW the :upid resolves to, " +
 			"not from the request, so middleware has nothing to resolve; the handler loads the row and then " +

@@ -71,13 +71,18 @@ func (q *Queries) CountTaskHistoryByStatusInWindow(ctx context.Context, arg Coun
 }
 
 const countTaskHistoryFiltered = `-- name: CountTaskHistoryFiltered :one
-SELECT count(*) FROM task_history
-WHERE ($1::uuid IS NULL OR cluster_id = $1)
-  AND ($2::text   IS NULL OR status     = $2)
-  AND ($3::int[]   IS NULL OR vmid       = ANY($3::int[]))
+SELECT count(*) FROM task_history t
+LEFT JOIN pbs_servers ps ON ps.id = t.pbs_server_id
+WHERE ($1::uuid IS NULL OR t.cluster_id = $1
+       OR ps.cluster_id = $1)
+  AND ($2::text   IS NULL OR CASE $2::text
+         WHEN 'unknown' THEN t.status = 'failed' AND btrim(t.exit_status) IN ('unknown', 'outcome unknown, check the server')
+         WHEN 'failed'  THEN t.status = 'failed' AND btrim(t.exit_status) NOT IN ('unknown', 'outcome unknown, check the server')
+         ELSE t.status = $2 END)
+  AND ($3::int[]   IS NULL OR t.vmid       = ANY($3::int[]))
   AND ($4::uuid[] IS NULL
-       OR cluster_id = ANY($4::uuid[]))
-  AND pbs_server_id IS NULL
+       OR t.cluster_id = ANY($4::uuid[])
+       OR ps.cluster_id = ANY($4::uuid[]))
 `
 
 type CountTaskHistoryFilteredParams struct {
@@ -710,12 +715,15 @@ func (q *Queries) ListTaskHistoryByTypeInWindow(ctx context.Context, arg ListTas
 const listTaskHistoryFiltered = `-- name: ListTaskHistoryFiltered :many
 WITH scoped AS (
     SELECT t.id, t.cluster_id, t.user_id, t.upid, t.description, t.status, t.exit_status, t.node, t.task_type, t.progress, t.started_at, t.finished_at, t.created_at, t.updated_at, t.source, t.vmid, t.pbs_server_id,
-           c.name AS cluster_name,
+           -- A PBS task (000170) shows its server where a cluster's task shows the cluster.
+           COALESCE(c.name, ps.name) AS cluster_name,
            -- What the VM cell shows: the guest's name, or '#<vmid>' when the
            -- guest is gone (or was never one), or NULL for a non-guest task.
            COALESCE(NULLIF(v.name, ''), '#' || t.vmid::text) AS vm_label,
            -- Displayed severity, ordered so an ascending click surfaces
-           -- failures first: 0 = Failed, 1 = Completed, 2 = Running.
+           -- failures first: 0 = Failed, 0.5 = Unknown (a PBS task whose outcome is
+           -- not known: stored failed, shown Unknown), 1 = Completed, 2 = Running.
+           -- The frontend's STATUS_RANK (activity-columns.ts) ranks them the same.
            --
            -- The exit_status test mirrors Go's proxmox.TaskSucceeded and the
            -- frontend's isOkExit (components/layout/task-status.ts) — three
@@ -725,6 +733,7 @@ WITH scoped AS (
            CASE
                WHEN t.status = 'running'   THEN 2
                WHEN t.status = 'completed' THEN 1
+               WHEN t.status = 'failed' AND btrim(t.exit_status) IN ('unknown', 'outcome unknown, check the server') THEN 0.5
                WHEN t.status = 'failed'    THEN 0
                WHEN btrim(t.exit_status) = ''
                  OR upper(btrim(t.exit_status)) = 'OK'
@@ -735,14 +744,17 @@ WITH scoped AS (
     FROM task_history t
     LEFT JOIN clusters c ON c.id = t.cluster_id
     LEFT JOIN vms      v ON v.cluster_id = t.cluster_id AND v.vmid = t.vmid
-    WHERE ($5::uuid IS NULL OR t.cluster_id = $5)
-      AND ($6::text   IS NULL OR t.status     = $6)
+    LEFT JOIN pbs_servers ps ON ps.id = t.pbs_server_id
+    WHERE ($5::uuid IS NULL OR t.cluster_id = $5
+           OR ps.cluster_id = $5)
+      AND ($6::text   IS NULL OR CASE $6::text
+             WHEN 'unknown' THEN t.status = 'failed' AND btrim(t.exit_status) IN ('unknown', 'outcome unknown, check the server')
+             WHEN 'failed'  THEN t.status = 'failed' AND btrim(t.exit_status) NOT IN ('unknown', 'outcome unknown, check the server')
+             ELSE t.status = $6 END)
       AND ($7::int[]   IS NULL OR t.vmid       = ANY($7::int[]))
       AND ($8::uuid[] IS NULL
-           OR t.cluster_id = ANY($8::uuid[]))
-      -- A PBS task (000170) has no cluster, so a global caller's NULL scope would
-      -- otherwise list it; the PBS tasks come in with their own scope (BT5).
-      AND t.pbs_server_id IS NULL
+           OR t.cluster_id = ANY($8::uuid[])
+           OR ps.cluster_id = ANY($8::uuid[]))
 ), ranked AS (
     -- A second level so that each derived sort key is named once and both
     -- direction terms below can share it, without any of them reaching the
@@ -864,8 +876,15 @@ type ListTaskHistoryFilteredRow struct {
 //     because 'stopped' renders as Completed or Failed depending on exit_status;
 //   - progress sorts on the displayed fraction (see sort_progress).
 //
-// Both LEFT JOINs are non-multiplying: clusters.id is a primary key and vms
-// carries UNIQUE (cluster_id, vmid), so neither can fan a task row out into
+// A PBS task (000170) has pbs_server_id and no cluster_id, and belongs to the cluster its
+// server is attached to: a scoped caller reads it by that cluster, and a standalone
+// server's task (ps.cluster_id NULL, which no `= ANY(...)` matches) only through the
+// NULL, global scope. Written as OR terms on the two columns, not a COALESCE, so the
+// cluster index stays usable. A task_history row has a cluster or a server, never both
+// (the CHECK), so a row is matched by one side only.
+//
+// All three LEFT JOINs are non-multiplying: clusters.id and pbs_servers.id are primary
+// keys and vms carries UNIQUE (cluster_id, vmid), so none can fan a task row out into
 // several. That is load-bearing — CountTaskHistoryFiltered does not join, and
 // a duplicated row here would make Items and Total disagree.
 // Only task_history's own columns are returned. cluster_name/vm_label/
