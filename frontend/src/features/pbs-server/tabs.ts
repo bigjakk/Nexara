@@ -100,4 +100,16 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       import("./access/PBSUsersTab").then((m) => ({ default: m.PBSUsersTab })),
     ),
   },
+  {
+    id: "api-tokens",
+    group: "access",
+    order: 30,
+    labelKey: "pbs-access:tabs.tokens",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./access/PBSTokensTab").then((m) => ({
+        default: m.PBSTokensTab,
+      })),
+    ),
+  },
 ];

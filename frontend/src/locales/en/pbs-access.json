@@ -1,7 +1,8 @@
 {
   "title": "Access control",
   "tabs": {
-    "users": "User Management"
+    "users": "User Management",
+    "tokens": "API Token"
   },
   "common": {
     "user": "User",
@@ -63,5 +64,39 @@
     "propagate": "Propagate",
     "empty": "PBS lists no permissions for this user.",
     "anyPath": "Every path with an ACL entry"
+  },
+  "tokens": {
+    "title": "API tokens",
+    "add": "Add",
+    "edit": "Edit",
+    "remove": "Remove",
+    "regenerate": "Regenerate secret",
+    "rotate": "Rotate",
+    "user": "User",
+    "name": "Token name",
+    "empty": "PBS lists no API tokens.",
+    "addTitle": "Add API token",
+    "editTitle": "Edit {{tokenid}}",
+    "creating": "Creating {{tokenid}}",
+    "saving": "Saving {{tokenid}}",
+    "removing": "Removing {{tokenid}}",
+    "regenerating": "Regenerating {{tokenid}}",
+    "rotating": "Rotating the token",
+    "removeTitle": "Remove {{tokenid}}?",
+    "removeBody": "The token and its permissions are removed from PBS. This cannot be undone.",
+    "regenerateTitle": "Regenerate the secret of {{tokenid}}?",
+    "regenerateBody": "Regenerate the secret of the API token '{{tokenid}}'? All users of the previous token secret will lose access!",
+    "rotateTitle": "Rotate Nexara's token?",
+    "rotateBody": "Nexara regenerates its own token's secret and stores the new one. PVE storages added from this server keep the old secret and fail until you edit them.",
+    "rotated": "Nexara's token was rotated.",
+    "saveFailed": "PBS could not save the token.",
+    "stale": "PBS's tokens changed since this opened. Reload and save again.",
+    "reload": "Reload",
+    "ownTitle": "This is the token Nexara uses",
+    "ownAction": "Continue",
+    "secretTitle": "API token created",
+    "copyNote": "Copy the secret now: PBS shows it only once.",
+    "none": "No user",
+    "secretLost": "{{tokenid}} was created, but its secret could not be shown. Regenerate it to get one."
   }
 }

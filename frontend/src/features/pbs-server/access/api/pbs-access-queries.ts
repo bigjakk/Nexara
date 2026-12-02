@@ -250,3 +250,100 @@ export function useUnlockPBSUserTFA(pbsId: string) {
     onSuccess: invalidate,
   });
 }
+
+/** What PBS answers once for a token it made or regenerated; the caller keeps it in state and drops it. */
+export interface PBSTokenSecretAnswer {
+  status: string;
+  tokenid: string;
+  secret: string;
+}
+
+export interface PBSTokenInput {
+  comment?: string;
+  enable?: boolean;
+  expire?: number;
+}
+
+/**
+ * The mutations that carry a secret (gcTime 0) hold no result once they
+ * settle: the secret is in the answer to the request that made it and in the
+ * state of the component that shows it, and in no cache.
+ */
+export function useCreatePBSToken(pbsId: string) {
+  const invalidate = useInvalidateAccess(pbsId);
+  return useMutation({
+    mutationFn: ({
+      userid,
+      name,
+      ...data
+    }: PBSTokenInput & { userid: string; name: string }) =>
+      apiClient.post<PBSTokenSecretAnswer>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/users/${userid}/token/${name}`,
+        data,
+      ),
+    ...errorsHandledLocally,
+    gcTime: 0,
+    onSuccess: invalidate,
+  });
+}
+
+/** A token's change; with regenerate the answer carries the new secret (gcTime 0, as above). */
+export function useUpdatePBSToken(pbsId: string) {
+  const invalidate = useInvalidateAccess(pbsId);
+  return useMutation({
+    mutationFn: ({
+      userid,
+      name,
+      force,
+      ...data
+    }: PBSTokenInput & {
+      userid: string;
+      name: string;
+      regenerate?: boolean;
+      delete?: string[];
+      digest?: string;
+      force?: boolean;
+    }) =>
+      apiClient.put<Partial<PBSTokenSecretAnswer>>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/users/${userid}/token/${name}?${queryParams({ force: force ? "true" : undefined })}`,
+        data,
+      ),
+    ...errorsHandledLocally,
+    gcTime: 0,
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeletePBSToken(pbsId: string) {
+  const invalidate = useInvalidateAccess(pbsId);
+  return useMutation({
+    mutationFn: ({
+      userid,
+      name,
+      force,
+    }: {
+      userid: string;
+      name: string;
+      force?: boolean;
+    }) =>
+      apiClient.delete(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/users/${userid}/token/${name}?${queryParams({ force: force ? "true" : undefined })}`,
+      ),
+    ...errorsHandledLocally,
+    onSuccess: invalidate,
+  });
+}
+
+/** Regenerates the token Nexara uses and stores the new secret; the answer carries none. */
+export function useRotatePBSToken(pbsId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiClient.post<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/rotate-token`,
+      ),
+    ...errorsHandledLocally,
+    // The server's own reads were made with the old secret: all are read again.
+    onSettled: () => qc.invalidateQueries({ queryKey: pbsHostKey(pbsId) }),
+  });
+}
