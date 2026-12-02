@@ -1,3 +1,43 @@
 {
-  "title": "System"
+  "title": "System",
+  "tabs": {
+    "notes": "Notes",
+    "networkTime": "Network/Time",
+    "other": "Other"
+  },
+  "notes": {
+    "title": "Notes",
+    "subject": "the server's notes",
+    "empty": "No notes.",
+    "edit": "Edit notes",
+    "dialogTitle": "Edit the server's notes",
+    "help": "Notes are shown as Markdown, as in Proxmox Backup Server. Only users who can manage this server can read them in Nexara, so keep credentials out.",
+    "saving": "Saving the server's notes",
+    "changed": "The notes changed in Proxmox Backup Server since this opened. Close this and edit them again.",
+    "readFailed": "Could not read the notes: {{message}}"
+  },
+  "other": {
+    "title": "General",
+    "description": "The server's own options, as Proxmox Backup Server's Other tab has them.",
+    "subject": "the server's options",
+    "httpProxy": "HTTP proxy",
+    "httpProxyHelp": "Used by the server for its own requests. Empty for none.",
+    "emailFrom": "Email from address",
+    "emailFromHelp": "Empty uses root@ the server's hostname.",
+    "language": "Default language",
+    "languageDefault": "Default (English)",
+    "consent": "Consent text",
+    "consentHelp": "Shown on Proxmox Backup Server's login page.",
+    "consentTooLong": "Too long for Proxmox Backup Server to keep.",
+    "locationName": "Location name",
+    "locationHelp": "Where the server is.",
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "locationInvalid": "A location needs a latitude between -90 and 90 and a longitude between -180 and 180.",
+    "save": "Save",
+    "savingButton": "Saving...",
+    "saving": "Saving the server's options",
+    "saved": "Saved.",
+    "changed": "The options changed in Proxmox Backup Server since this opened. Reload and try again."
+  }
 }

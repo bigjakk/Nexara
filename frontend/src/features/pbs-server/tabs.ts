@@ -147,4 +147,25 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       })),
     ),
   },
+  {
+    id: "notes",
+    group: "server",
+    order: 20,
+    labelKey: "pbs-system:tabs.notes",
+    // Notes may hold credentials, so reading them takes what changes them.
+    can: (c) => c.server("manage", "pbs"),
+    component: lazy(() =>
+      import("./system/PBSNotesTab").then((m) => ({ default: m.PBSNotesTab })),
+    ),
+  },
+  {
+    id: "options",
+    group: "configuration",
+    order: 30,
+    labelKey: "pbs-system:tabs.other",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./system/PBSOtherTab").then((m) => ({ default: m.PBSOtherTab })),
+    ),
+  },
 ];

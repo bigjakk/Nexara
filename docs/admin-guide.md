@@ -1592,6 +1592,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Audit` | `/access` | Show Permissions of another user or token |
 | `Sys.Audit` | `/system/disks` | the Storage / Disks tab: disks, S.M.A.R.T., directories and ZFS pools |
 | `Sys.Modify` | `/system/disks` | Initialize, Wipe, and creating or removing directory storage and ZFS pools |
+| `Sys.Audit` | `/system` | node options and Notes |
+| `Sys.Modify` | `/system` | changing node options and Notes |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 
@@ -1612,6 +1614,10 @@ A server with a certificate fingerprint is **pinned**: Nexara refuses a certific
 Proxmox VE storages that use this PBS server's fingerprint keep the old one after a change and stop working until you update them in Proxmox VE.
 
 Under the certificate, **ACME domains** lists the domains the server orders a certificate for (PBS has five slots), the account it orders with, and **Order certificate now**: **Add domain** and **Edit** pick standalone HTTP validation or a DNS plugin, and a change is refused when the server's node settings changed since they were read. An order is a task that replaces the certificate, so it asks first, shows the task, and then offers the Trust step. The **ACME accounts** view holds the accounts (**Register account** with an ACME directory and its terms of service, **View**, **Remove**, each a task PBS runs against the directory) and the **ACME plugins**. A plugin's credentials are written to PBS and never read back: an edit shows only the names of the keys it holds, and entering new data replaces all of it. ACME changes need `manage:pbs` and `manage:certificate`; the domains also need `Sys.Audit` and `Sys.Modify` on `/system` for the token.
+
+### PBS Server Configuration
+
+The **Notes** tab and the **Other** tab are the server's own node options (`node.cfg`), as PBS's Notes and Other tabs have them. **Notes** shows the server's notes as Markdown and **Edit notes** changes them; reading them needs `manage:pbs` on the server, because notes may hold credentials. **Other** holds the **HTTP proxy**, the **Email from address**, the **Default language**, the **Consent text** (kept base64-encoded by PBS, as PBS's own page does) and, on PBS 4.2.1 and later, the **Location**. A user without `manage:pbs` sees the options read-only, with the proxy's credentials masked. Only what changed is sent, an emptied option clears it, and a save is refused (409) when the options changed in PBS since the page was read. The audit row names the options a change touched, never their values.
 
 ### PBS Tasks in Activity and Tasks
 
