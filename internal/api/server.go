@@ -428,6 +428,10 @@ func (s *Server) registerInventory(d *serverDeps) {
 		s.cephHandler = handlers.NewCephHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.backupHandler = handlers.NewBackupHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.backupHandler.SetBackupArchives(d.app.BackupArchives)
+		// Rotating Nexara's own PBS token holds the server's row in a transaction.
+		if d.pool != nil {
+			s.backupHandler.SetTxPool(d.pool)
+		}
 		// Streamed downloads keep their tickets in Redis, so there are none without it.
 		if d.rdb != nil && d.hasRBAC() {
 			s.downloadTickets = handlers.NewDownloadTickets(d.rdb, d.queries, d.rbacEngine)

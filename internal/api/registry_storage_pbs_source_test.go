@@ -214,7 +214,7 @@ func TestPBSServerTokenPairing(t *testing.T) {
 			t.Parallel()
 			path, query, column := pbsScope, "CreatePBSServer", 6
 			if tt.method == fiber.MethodPut {
-				path, query, column = pbsScope+"/:id", "UpdatePBSServer", 7
+				path, query, column = pbsScope+"/:id", "UpdatePBSServerIfUnchanged", 7
 			}
 			app, dbtx := newPVEAppAs(t, &backupRunPVE{}, grantsOf("manage:pbs"), tt.method, path,
 				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
@@ -225,10 +225,10 @@ func TestPBSServerTokenPairing(t *testing.T) {
 					return h.Update
 				})
 			dbtx.lookups = map[string]any{
-				"GetPBSServer":    existing,
-				"GetCluster":      db.Cluster{ID: uuid.MustParse(testClusterID), ApiUrl: clusterURL},
-				"CreatePBSServer": existing,
-				"UpdatePBSServer": existing,
+				"GetPBSServer":               existing,
+				"GetCluster":                 db.Cluster{ID: uuid.MustParse(testClusterID), ApiUrl: clusterURL},
+				"CreatePBSServer":            existing,
+				"UpdatePBSServerIfUnchanged": existing,
 			}
 			req := httptest.NewRequest(tt.method, pbsRoute(path), strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")

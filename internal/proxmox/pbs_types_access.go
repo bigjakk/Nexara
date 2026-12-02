@@ -1,5 +1,10 @@
 package proxmox
 
+import (
+	"encoding/json"
+	"log/slog"
+)
+
 // The access control of a Proxmox Backup Server (src/api2/access, pbs-api-types
 // user.rs): users, their API tokens and the realms they live in, each under
 // PBS's own names so that what a read answers can be sent back as it was.
@@ -43,4 +48,31 @@ type PBSRealm struct {
 	Type    string   `json:"type"`
 	Comment string   `json:"comment,omitempty"`
 	Default FlexBool `json:"default,omitempty"`
+}
+
+// PBSTokenSecret is a token's secret, as PBS answers it once: on create
+// (tokenid and value) and on a regenerate (the token's id as the caller named
+// it, and the secret). It is never part of a read and never stored but for
+// Nexara's own rotated secret. Every rendering drops Value, so a %v or %#v, a
+// slog attribute or a json.Marshal of it, or of anything holding one, cannot
+// carry it; decoding PBS's answer is unaffected.
+type PBSTokenSecret struct {
+	TokenID string `json:"tokenid"`
+	Value   string `json:"value"`
+}
+
+// String is the token's id alone.
+func (s PBSTokenSecret) String() string { return "PBS token " + s.TokenID + " (secret redacted)" }
+
+// GoString is String, for %#v.
+func (s PBSTokenSecret) GoString() string { return s.String() }
+
+// LogValue keeps the secret out of structured logs.
+func (s PBSTokenSecret) LogValue() slog.Value { return slog.StringValue(s.String()) }
+
+// MarshalJSON closes the encoding/json route.
+func (s PBSTokenSecret) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		TokenID string `json:"tokenid"`
+	}{s.TokenID})
 }

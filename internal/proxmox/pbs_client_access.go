@@ -111,3 +111,103 @@ func (c *PBSClient) ListRealms(ctx context.Context) ([]PBSRealm, error) {
 	}
 	return realms, nil
 }
+
+// validatePBSTokenName refuses a token name that is not one path segment of
+// PBS's Tokenname: the same decoded-escape reason as validatePBSUserID. PBS's
+// own schema (a safe id) is what judges the rest.
+func validatePBSTokenName(name string) error {
+	if err := validatePathSegment("token name", name); err != nil {
+		return err
+	}
+	if strings.Contains(name, "!") {
+		return fmt.Errorf("%w: a token name is the part after the \"!\"", ErrInvalidInput)
+	}
+	return nil
+}
+
+func pbsTokenPath(userid, name string) (string, error) {
+	if err := validatePBSUserID(userid); err != nil {
+		return "", err
+	}
+	if err := validatePBSTokenName(name); err != nil {
+		return "", err
+	}
+	return "/access/users/" + url.PathEscape(userid) + "/token/" + url.PathEscape(name), nil
+}
+
+// ListTokens lists a user's API tokens, each with its name and id, never its secret.
+func (c *PBSClient) ListTokens(ctx context.Context, userid string) ([]PBSToken, error) {
+	if err := validatePBSUserID(userid); err != nil {
+		return nil, err
+	}
+	var tokens []PBSToken
+	if err := c.do(ctx, "/access/users/"+url.PathEscape(userid)+"/token", &tokens); err != nil {
+		return nil, fmt.Errorf("list PBS tokens of %s: %w", userid, err)
+	}
+	return tokens, nil
+}
+
+// GetToken reads one token's metadata and the digest of user.cfg.
+func (c *PBSClient) GetToken(ctx context.Context, userid, name string) (*PBSToken, string, error) {
+	path, err := pbsTokenPath(userid, name)
+	if err != nil {
+		return nil, "", err
+	}
+	var token PBSToken
+	digest, err := c.doWithDigest(ctx, path, &token)
+	if err != nil {
+		return nil, "", fmt.Errorf("get PBS token %s!%s: %w", userid, name, err)
+	}
+	token.Digest = digest
+	return &token, digest, nil
+}
+
+// CreateToken generates a token: form holds comment, enable, expire and digest.
+// PBS answers its secret once.
+func (c *PBSClient) CreateToken(ctx context.Context, userid, name string, form url.Values) (*PBSTokenSecret, error) {
+	path, err := pbsTokenPath(userid, name)
+	if err != nil {
+		return nil, err
+	}
+	var out PBSTokenSecret
+	if err := c.doPost(ctx, path, form, &out); err != nil {
+		return nil, fmt.Errorf("create PBS token %s!%s: %w", userid, name, err)
+	}
+	return &out, nil
+}
+
+// UpdateToken changes a token's metadata: form holds what to set, regenerate,
+// the properties to clear as delete and the digest. It returns the new secret
+// when form regenerates, and nil otherwise.
+func (c *PBSClient) UpdateToken(ctx context.Context, userid, name string, form url.Values) (*PBSTokenSecret, error) {
+	path, err := pbsTokenPath(userid, name)
+	if err != nil {
+		return nil, err
+	}
+	var out *struct {
+		Secret string `json:"secret"`
+	}
+	if err := c.doPut(ctx, path, form, &out); err != nil {
+		return nil, fmt.Errorf("update PBS token %s!%s: %w", userid, name, err)
+	}
+	if out == nil || out.Secret == "" {
+		return nil, nil
+	}
+	return &PBSTokenSecret{TokenID: userid + "!" + name, Value: out.Secret}, nil
+}
+
+// DeleteToken removes a token and its ACL entries; digest, when set, is that of
+// the read the removal was decided from.
+func (c *PBSClient) DeleteToken(ctx context.Context, userid, name, digest string) error {
+	path, err := pbsTokenPath(userid, name)
+	if err != nil {
+		return err
+	}
+	if digest != "" {
+		path += "?" + url.Values{"digest": {digest}}.Encode()
+	}
+	if err := c.doDelete(ctx, path, nil); err != nil {
+		return fmt.Errorf("delete PBS token %s!%s: %w", userid, name, err)
+	}
+	return nil
+}

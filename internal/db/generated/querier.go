@@ -3738,6 +3738,9 @@ type Querier interface {
 	UpdateOIDCUserProfile(ctx context.Context, arg UpdateOIDCUserProfileParams) (User, error)
 	UpdateOpenUpsEvent(ctx context.Context, arg UpdateOpenUpsEventParams) error
 	UpdatePBSServer(ctx context.Context, arg UpdatePBSServerParams) (PbsServer, error)
+	// Edit server as a compare-and-swap: it writes only while the row still holds the secret and the pin the edit was
+	// read with, so an Edit racing a token Rotate or a Trust cannot write the revoked secret or the old pin back.
+	UpdatePBSServerIfUnchanged(ctx context.Context, arg UpdatePBSServerIfUnchangedParams) (PbsServer, error)
 	// Moves the pin only from the one the operator saw, at the URL they saw it on.
 	UpdatePBSServerTLSFingerprint(ctx context.Context, arg UpdatePBSServerTLSFingerprintParams) (PbsServer, error)
 	// Stores a rotated token secret only while the row still names that token at that URL; the pairing is kept.

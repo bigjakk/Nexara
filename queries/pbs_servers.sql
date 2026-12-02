@@ -25,6 +25,22 @@ SET name = $2,
 WHERE id = $1
 RETURNING *;
 
+-- name: UpdatePBSServerIfUnchanged :one
+-- Edit server as a compare-and-swap: it writes only while the row still holds the secret and the pin the edit was
+-- read with, so an Edit racing a token Rotate or a Trust cannot write the revoked secret or the old pin back.
+UPDATE pbs_servers
+SET name = $2,
+    api_url = $3,
+    token_id = $4,
+    token_secret_encrypted = $5,
+    cluster_id = $6,
+    tls_fingerprint = $7,
+    token_cluster_api_url = $8
+WHERE id = $1
+  AND token_secret_encrypted = sqlc.arg(seen_secret)
+  AND tls_fingerprint = sqlc.arg(seen_fingerprint)
+RETURNING *;
+
 -- name: DeletePBSServer :exec
 DELETE FROM pbs_servers WHERE id = $1;
 

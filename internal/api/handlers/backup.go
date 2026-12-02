@@ -54,6 +54,9 @@ type BackupHandler struct {
 	// jobs is each cluster's backup jobs and the guests each covers, read
 	// live and kept briefly: Coverage and a guest's Backups tab both ask.
 	jobs *backupjobs.Cache
+	// pool begins the transaction a token rotation holds the server's row in
+	// (SetTxPool); nil in a test that rotates nothing.
+	pool txOptionsBeginner
 }
 
 // NewBackupHandler creates a new backup handler.

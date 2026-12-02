@@ -78,6 +78,7 @@ var ruleReferenceSites = []string{
 	"registry_oidc.go oidcConfigParams [default_role_id] = uuid-or-empty",
 	"registry_pbs.go pbsAttachedClusterParam = uuid-or-empty",
 	"registry_pbs_common.go pbsNamespaceParam = pbs-backup-ns",
+	"registry_pbs_access.go pbsTokenNameParam = pbs-safe-id",
 	"registry_pbs_common.go pbsRemoteParam = pbs-safe-id",
 	"registry_pbs_certificates.go pbsACMENameParam = pbs-safe-id",
 	"registry_pbs_certificates.go pbsACMEPluginIDParam = pbs-safe-id",

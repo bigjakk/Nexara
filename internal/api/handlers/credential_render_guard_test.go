@@ -86,6 +86,12 @@ var credentialRenderers = map[string]credentialRendererNote{
 		reason: "redacts; TokenSecret is dropped by all four renderings — " +
 			"see TestGuard_ClientConfigNeverPrintsItsTokenSecret",
 	},
+	"internal/proxmox.PBSTokenSecret": {
+		redacts:    true,
+		renderings: []string{"GoString", "LogValue", "MarshalJSON", "String"},
+		reason: "redacts; Value is dropped by all four renderings — " +
+			"see TestGuard_PBSTokenSecretNeverPrintsItsValue",
+	},
 	"internal/proxmox.TargetEndpoint": {
 		redacts:    true,
 		renderings: []string{"GoString", "LogValue", "MarshalJSON", "String"},

@@ -368,7 +368,18 @@ func (h *PBSHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		return errCredentialRedirect("server API URL", "API token secret")
 	}
 
-	pbs, err := h.queries.UpdatePBSServer(c.Context(), params)
+	// A compare-and-swap on what this edit was read with: a token Rotate or a
+	// Trust that landed since changed the secret or the pin, and writing the
+	// whole row back would restore the revoked one.
+	pbs, err := h.queries.UpdatePBSServerIfUnchanged(c.Context(), db.UpdatePBSServerIfUnchangedParams{
+		ID: params.ID, Name: params.Name, ApiUrl: params.ApiUrl, TokenID: params.TokenID,
+		TokenSecretEncrypted: params.TokenSecretEncrypted, ClusterID: params.ClusterID,
+		TlsFingerprint: params.TlsFingerprint, TokenClusterApiUrl: params.TokenClusterApiUrl,
+		SeenSecret: existing.TokenSecretEncrypted, SeenFingerprint: existing.TlsFingerprint,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fiber.NewError(fiber.StatusConflict, "The server changed since it was read. Reload and try again.")
+	}
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to update PBS server")
 	}

@@ -23,6 +23,13 @@ const pbsAccessWriteNote = " Also requires manage:access on the same scope."
 // (src/api2/access/user.rs DeletableProperty).
 var pbsUserDeletable = []string{"comment", "firstname", "lastname", "email"}
 
+// pbsTokenNameParam is a token's name, the part after the "!", as a PATH
+// parameter: PBS's Tokenname is a safe id, which has no leading dot.
+var pbsTokenNameParam = apischema.Property{
+	Type: apischema.String, Pattern: pbsSafeIDPattern, MaxLength: apischema.Ptr(64), Typetext: "<token name>",
+	Description: "API token name, the part after the \"!\" in user@realm!name.",
+}
+
 // pbsUserIDParam is a PBS user id as a PATH parameter, name@realm, as the access
 // area's PVE one is: percent-encoded, with no leading dot. The client refuses
 // what the decoded value would make of the path.
@@ -185,5 +192,105 @@ func registerPBSAccessEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"force":  pbsForceParam("this user's account"),
 		}),
 		Handler: h.DeletePBSUser,
+	})
+	tokenParams := func(extra apischema.Properties) apischema.Properties {
+		return userParams(withParams(apischema.Properties{"token_name": pbsTokenNameParam}, extra))
+	}
+	tokenFields := func() apischema.Properties {
+		fields := pbsUserFieldParams()
+		return apischema.Properties{
+			"comment": fields["comment"], "enable": fields["enable"], "expire": fields["expire"],
+			"digest": pbsDigestParam,
+		}
+	}
+
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/access/users/:userid/token",
+		Description: "List a PBS user's API tokens, each with its name and id, never its secret. Requires view:pbs " +
+			"on the server's cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  userParams(nil),
+		Handler:     h.ListPBSTokens,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/access/users/:userid/token/:token_name",
+		Description: "Read one PBS API token's metadata, with the digest of PBS's user file, which a change sends " +
+			"back. The secret is never returned. Requires view:pbs on the server's cluster, or the instance-wide " +
+			"view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  tokenParams(nil),
+		Handler:     h.GetPBSToken,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/access/users/:userid/token/:token_name",
+		Description: "Generate a PBS API token, as PBS's Add API Token does. The answer is {status, tokenid, secret}: " +
+			"the secret is shown this once (Cache-Control: no-store), never stored by Nexara, logged or audited. " +
+			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone." +
+			pbsAccessWriteNote + " Audited as pbs_token_created, naming the token id only.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  tokenParams(tokenFields()),
+		Handler:     h.CreatePBSToken,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/access/users/:userid/token/:token_name",
+		Description: "Change a PBS API token: only what the body names is sent, delete clears its comment, and digest " +
+			"makes PBS refuse the change (409) when its user file has changed since the read. regenerate " +
+			"(PBS 3.3.7) makes a new secret, answered once as {status: regenerated, tokenid, secret} " +
+			"(Cache-Control: no-store); from PBS 4.2.12 it also needs Permissions.Modify on /access/acl. " +
+			"Regenerating, disabling or setting the expiry of the token Nexara uses needs ?force=true: Rotate " +
+			"regenerates it and stores the new secret. Requires manage:pbs on the server's cluster, or the " +
+			"instance-wide manage:pbs when it is standalone." + pbsAccessWriteNote +
+			" Audited as pbs_token_updated or pbs_token_regenerated.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: tokenParams(withParams(tokenFields(), apischema.Properties{
+			"regenerate": {
+				Type: apischema.Boolean, Optional: true, Typetext: "<boolean>",
+				Description: "Generate a new secret; the old one stops working at once.",
+			},
+			"delete": {
+				Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String, Enum: []string{"comment"}},
+				MaxLength: apischema.Ptr(1), Typetext: "comment", Description: "Properties to clear: comment.",
+			},
+			"force": pbsForceParam("this token"),
+		})),
+		Handler: h.UpdatePBSToken,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   pbsBackupScope + "/access/users/:userid/token/:token_name",
+		Description: "Remove a PBS API token and its ACL entries. Removing the token Nexara uses needs ?force=true. " +
+			"With digest PBS refuses (409) when its user file has changed since that read. Requires delete:pbs on " +
+			"the server's cluster, or the instance-wide delete:pbs when it is standalone." + pbsAccessWriteNote +
+			" Audited as pbs_token_deleted.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: tokenParams(apischema.Properties{
+			"digest": pbsDigestParam,
+			"force":  pbsForceParam("this token"),
+		}),
+		Handler: h.DeletePBSToken,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/rotate-token",
+		Description: "Rotate the API token Nexara uses on this PBS server: PBS regenerates it and Nexara stores the " +
+			"new secret, encrypted, in one step that holds the server's record, so no edit of the server lands " +
+			"between the two. The pairing a PVE storage added from this server relies on is kept, and those " +
+			"storages keep the old secret and fail until they are edited. The answer never carries the secret; " +
+			"if Nexara could not store it the answer says the token was regenerated and a new one must be " +
+			"entered with Edit server. Requires manage:pbs on the server's cluster, or the instance-wide " +
+			"manage:pbs when it is standalone." + pbsAccessWriteNote + " Audited as pbs_token_rotated.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.RotatePBSToken,
 	})
 }

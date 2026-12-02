@@ -1,14 +1,20 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/crypto"
 )
 
 // pbsAccessMirror mirrors an access route's parameters (registry_pbs_access.go),
@@ -28,6 +34,19 @@ func pbsAccessMirror(kind string) apischema.Properties {
 	case "removal":
 		props["userid"] = apischema.Property{Type: apischema.String}
 		props["digest"], props["force"] = text, force
+	case "token-read", "token-removal", "token-create", "token-change":
+		props["userid"], props["token_name"] = apischema.Property{Type: apischema.String}, apischema.Property{Type: apischema.String}
+		if kind == "token-removal" || kind == "token-change" {
+			props["digest"], props["force"] = text, force
+		}
+		if kind == "token-create" || kind == "token-change" {
+			props["comment"], props["enable"], props["digest"] = text, flag, text
+			props["expire"] = apischema.Property{Type: apischema.Integer, Optional: true}
+		}
+		if kind == "token-change" {
+			props["regenerate"] = flag
+			props["delete"] = apischema.Property{Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String}}
+		}
 	case "create", "change":
 		for _, key := range []string{"comment", "email", "firstname", "lastname"} {
 			props[key] = text
@@ -55,6 +74,12 @@ func newPBSAccessHarness(t *testing.T) *pbsUPIDHarness {
 	h.mount(http.MethodPut, "/access/users/:userid", pbsAccessMirror("change"), h.handler.UpdatePBSUser)
 	h.mount(http.MethodPut, "/access/users/:userid/unlock-tfa", pbsAccessMirror("unlock"), h.handler.UnlockPBSUserTFA)
 	h.mount(http.MethodDelete, "/access/users/:userid", pbsAccessMirror("removal"), h.handler.DeletePBSUser)
+	h.mount(http.MethodGet, "/access/users/:userid/token", pbsAccessMirror("user"), h.handler.ListPBSTokens)
+	h.mount(http.MethodGet, "/access/users/:userid/token/:token_name", pbsAccessMirror("token-read"), h.handler.GetPBSToken)
+	h.mount(http.MethodPost, "/access/users/:userid/token/:token_name", pbsAccessMirror("token-create"), h.handler.CreatePBSToken)
+	h.mount(http.MethodPut, "/access/users/:userid/token/:token_name", pbsAccessMirror("token-change"), h.handler.UpdatePBSToken)
+	h.mount(http.MethodDelete, "/access/users/:userid/token/:token_name", pbsAccessMirror("token-removal"), h.handler.DeletePBSToken)
+	h.mount(http.MethodPost, "/rotate-token", nil, h.handler.RotatePBSToken)
 	return h
 }
 
@@ -163,6 +188,46 @@ func TestPBSUsersReachPBS(t *testing.T) {
 			details: map[string]any{"resource_name": "nexara@pbs", "userid": "nexara@pbs"},
 		},
 		{
+			name: "token create answers the secret once", method: http.MethodPost,
+			path: "/access/users/alice%40pbs/token/token01", body: `{"comment":"c1","expire":1893456000}`,
+			pbs: []pbsJobRoute{{http.MethodPost, "/token/token01", []pbsAnswer{pbsData(
+				`{"tokenid":"alice@pbs!token01","value":"` + secret + `"}`)}}},
+			status: http.StatusOK, answer: `{"status":"created","tokenid":"alice@pbs!token01","secret":"` + secret + `"}`,
+			calls: []pbsCall{{Method: http.MethodPost, Target: "/api2/json/access/users/alice@pbs/token/token01",
+				Form: url.Values{"comment": {"c1"}, "expire": {"1893456000"}}}},
+			action: "pbs_token_created",
+			details: map[string]any{"resource_name": "alice@pbs!token01", "tokenid": "alice@pbs!token01",
+				"fields": []any{"comment", "expire"}},
+		},
+		{
+			name: "token regenerate answers the secret once", method: http.MethodPut,
+			path: "/access/users/alice%40pbs/token/token01", body: `{"regenerate":true}`,
+			pbs:    []pbsJobRoute{{http.MethodPut, "/token/token01", []pbsAnswer{pbsData(`{"secret":"` + secret + `"}`)}}},
+			status: http.StatusOK, answer: `{"status":"regenerated","tokenid":"alice@pbs!token01","secret":"` + secret + `"}`,
+			calls: []pbsCall{{Method: http.MethodPut, Target: "/api2/json/access/users/alice@pbs/token/token01",
+				Form: url.Values{"regenerate": {"true"}}}},
+			action: "pbs_token_regenerated",
+			details: map[string]any{"resource_name": "alice@pbs!token01", "tokenid": "alice@pbs!token01",
+				"fields": []any{"regenerate"}},
+		},
+		{
+			name: "regenerating Nexara's own token needs force", method: http.MethodPut,
+			path: "/access/users/nexara%40pbs/token/token01", body: `{"regenerate":true}`, status: http.StatusConflict,
+		},
+		{
+			name: "removing Nexara's own token needs force", method: http.MethodDelete,
+			path: "/access/users/nexara%40pbs/token/token01", status: http.StatusConflict,
+		},
+		{
+			name: "another user's token of the same name is removed", method: http.MethodDelete,
+			path:    "/access/users/alice%40pbs/token/token01",
+			pbs:     []pbsJobRoute{{http.MethodDelete, "/token/token01", []pbsAnswer{pbsData("null")}}},
+			status:  http.StatusOK,
+			calls:   []pbsCall{{Method: http.MethodDelete, Target: "/api2/json/access/users/alice@pbs/token/token01"}},
+			action:  "pbs_token_deleted",
+			details: map[string]any{"resource_name": "alice@pbs!token01", "tokenid": "alice@pbs!token01"},
+		},
+		{
 			// manage:pbs alone is not enough: the second gate is manage:access.
 			name: "a write without manage:access", method: http.MethodPost, path: "/access/users",
 			body: `{"userid":"alice@pbs"}`, grants: []string{"manage:pbs"}, status: http.StatusForbidden,
@@ -223,4 +288,165 @@ func filterPBSCalls(calls []pbsCall, target string) []pbsCall {
 		}
 	}
 	return out
+}
+
+// pbsRotatePool begins the transaction a rotation holds the row in, on the
+// harness's stand-in database, and records how it ended.
+type pbsRotatePool struct {
+	d         *pbsUPIDDBTX
+	commitErr error
+	began     int
+	committed bool
+	ended     bool
+}
+
+func (p *pbsRotatePool) BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error) {
+	p.began++
+	return &pbsRotateTx{pool: p}, nil
+}
+
+type pbsRotateTx struct {
+	pgx.Tx
+	pool *pbsRotatePool
+}
+
+func (t *pbsRotateTx) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	return t.pool.d.Exec(ctx, sql, args...)
+}
+
+func (t *pbsRotateTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	return t.pool.d.QueryRow(ctx, sql, args...)
+}
+
+func (t *pbsRotateTx) Commit(context.Context) error {
+	if t.pool.commitErr != nil {
+		return t.pool.commitErr
+	}
+	t.pool.committed = true
+	return nil
+}
+
+func (t *pbsRotateTx) Rollback(context.Context) error {
+	t.pool.ended = true
+	return pgx.ErrTxClosed
+}
+
+// Rotate regenerates the token Nexara's row names and stores the new secret
+// encrypted, with the row locked, keeping the pairing; the answer never carries
+// the secret. When the store fails the answer says the token was regenerated,
+// and still carries no secret.
+func TestRotatePBSToken(t *testing.T) {
+	t.Parallel()
+	const secret = "rotated-secret-sentinel"
+	regenerated := pbsJobRoute{http.MethodPut, "/access/users/nexara@pbs/token/token01", []pbsAnswer{pbsData(`{"secret":"` + secret + `"}`)}}
+	for _, tt := range []struct {
+		name      string
+		pbs       pbsJobRoute
+		stored    bool // the row's update answers; otherwise it matches no row
+		commitErr error
+		status    int
+		audit     bool
+		wantStore bool
+	}{
+		{name: "stored", pbs: regenerated, stored: true, status: http.StatusOK, audit: true, wantStore: true},
+		{name: "a commit that failed and did not land", pbs: regenerated, stored: true, commitErr: errors.New("connection lost"),
+			status: http.StatusInternalServerError, audit: true},
+		{name: "the row changed under it", pbs: regenerated, status: http.StatusInternalServerError, audit: true},
+		{name: "PBS refused", pbs: pbsJobRoute{http.MethodPut, "/token/token01", []pbsAnswer{
+			pbsRefusal(http.StatusForbidden, "permission check failed")}}, status: http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSAccessHarness(t)
+			pool := &pbsRotatePool{d: h.dbtx, commitErr: tt.commitErr}
+			h.handler.SetTxPool(pool)
+			h.dbtx.allow("LockPBSServerForUpdate", h.dbtx.row)
+			if tt.stored {
+				h.dbtx.allow("UpdatePBSServerTokenSecret", h.dbtx.row)
+			} else {
+				h.dbtx.allow("UpdatePBSServerTokenSecret")
+			}
+			h.answer(tt.pbs.method, tt.pbs.suffix, tt.pbs.answers...)
+
+			status, body := h.call(t, http.MethodPost, "/rotate-token", "")
+			if status != tt.status {
+				t.Fatalf("status %d (%s), want %d", status, body, tt.status)
+			}
+			if strings.Contains(body, secret) {
+				t.Errorf("the answer carries the secret: %s", body)
+			}
+			if raw, _ := json.Marshal(h.dbtx.auditInserts(t)); strings.Contains(string(raw), secret) {
+				t.Errorf("an audit row carries the secret: %s", raw)
+			}
+			if got := len(h.dbtx.auditInserts(t)); tt.audit != (got == 1) {
+				t.Errorf("%d audit rows, want audited %v", got, tt.audit)
+			}
+			if got := len(h.dbtx.queried("LockPBSServerForUpdate")); got != 1 || pool.began != 1 {
+				t.Errorf("the row was locked %d times in %d transactions, want one of each", got, pool.began)
+			}
+			updates := h.dbtx.queried("UpdatePBSServerTokenSecret")
+			if tt.status == http.StatusForbidden {
+				if len(updates) != 0 || pool.committed {
+					t.Errorf("a refused regenerate stored %v (committed %v)", updates, pool.committed)
+				}
+				return
+			}
+			if len(updates) != 1 || updates[0][0] != h.pbsID || updates[0][1] != "nexara@pbs!token01" ||
+				updates[0][2] != h.dbtx.row.ApiUrl {
+				t.Fatalf("the store was %v, want the locked row's id, token id and address", updates)
+			}
+			if got, err := crypto.Decrypt(updates[0][3].(string), pbsUPIDEncKey); err != nil || got != secret {
+				t.Errorf("the stored secret decrypts to %q (%v), want the regenerated one", got, err)
+			}
+			if pool.committed != tt.wantStore {
+				t.Errorf("committed = %v, want %v", pool.committed, tt.wantStore)
+			}
+			if !tt.wantStore && !strings.Contains(body, "regenerated the token") {
+				t.Errorf("a failed store answered %s, want it to say the token was regenerated", body)
+			}
+		})
+	}
+}
+
+// Edit server writes only while the row still holds the secret and the pin it
+// was read with: after a Rotate (or a Trust) the edit is a 409 and the row
+// keeps what the Rotate stored, instead of the revoked secret written back.
+func TestPBSEditAfterARotateIsRefused(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		match  bool // the row still holds what the edit read
+		status int
+	}{
+		{"unchanged since the read", true, http.StatusOK},
+		{"rotated since the read", false, http.StatusConflict},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSHarness(t)
+			if tt.match {
+				h.dbtx.allow("UpdatePBSServerIfUnchanged", h.dbtx.row)
+			} else {
+				h.dbtx.allow("UpdatePBSServerIfUnchanged")
+			}
+			props := pbsMirror(t, apischema.Properties{"id": {Type: apischema.String}})
+			for key, prop := range props {
+				if key != "id" {
+					prop.Optional = true
+					props[key] = prop
+				}
+			}
+			h.app.Put("/api/v1/pbs-servers/:id", withRequestParams(t, props, []string{"id"},
+				(&PBSHandler{queries: h.handler.queries, encryptionKey: pbsUPIDEncKey, eventPub: h.handler.eventPub}).Update))
+
+			status, body := h.call(t, http.MethodPut, "", `{"name":"pbs02"}`)
+			if status != tt.status {
+				t.Fatalf("status %d (%s), want %d", status, body, tt.status)
+			}
+			got := h.dbtx.queried("UpdatePBSServerIfUnchanged")
+			if len(got) != 1 || got[0][8] != h.dbtx.row.TokenSecretEncrypted {
+				t.Errorf("the update was %v, want one that names the secret the edit read", got)
+			}
+		})
+	}
 }

@@ -264,6 +264,65 @@ func (q *Queries) UpdatePBSServer(ctx context.Context, arg UpdatePBSServerParams
 	return i, err
 }
 
+const updatePBSServerIfUnchanged = `-- name: UpdatePBSServerIfUnchanged :one
+UPDATE pbs_servers
+SET name = $2,
+    api_url = $3,
+    token_id = $4,
+    token_secret_encrypted = $5,
+    cluster_id = $6,
+    tls_fingerprint = $7,
+    token_cluster_api_url = $8
+WHERE id = $1
+  AND token_secret_encrypted = $9
+  AND tls_fingerprint = $10
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+`
+
+type UpdatePBSServerIfUnchangedParams struct {
+	ID                   uuid.UUID   `json:"id"`
+	Name                 string      `json:"name"`
+	ApiUrl               string      `json:"api_url"`
+	TokenID              string      `json:"token_id"`
+	TokenSecretEncrypted string      `json:"-"`
+	ClusterID            pgtype.UUID `json:"cluster_id"`
+	TlsFingerprint       string      `json:"tls_fingerprint"`
+	TokenClusterApiUrl   string      `json:"token_cluster_api_url"`
+	SeenSecret           string      `json:"-"`
+	SeenFingerprint      string      `json:"seen_fingerprint"`
+}
+
+// Edit server as a compare-and-swap: it writes only while the row still holds the secret and the pin the edit was
+// read with, so an Edit racing a token Rotate or a Trust cannot write the revoked secret or the old pin back.
+func (q *Queries) UpdatePBSServerIfUnchanged(ctx context.Context, arg UpdatePBSServerIfUnchangedParams) (PbsServer, error) {
+	row := q.db.QueryRow(ctx, updatePBSServerIfUnchanged,
+		arg.ID,
+		arg.Name,
+		arg.ApiUrl,
+		arg.TokenID,
+		arg.TokenSecretEncrypted,
+		arg.ClusterID,
+		arg.TlsFingerprint,
+		arg.TokenClusterApiUrl,
+		arg.SeenSecret,
+		arg.SeenFingerprint,
+	)
+	var i PbsServer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ApiUrl,
+		&i.TokenID,
+		&i.TokenSecretEncrypted,
+		&i.ClusterID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TlsFingerprint,
+		&i.TokenClusterApiUrl,
+	)
+	return i, err
+}
+
 const updatePBSServerTLSFingerprint = `-- name: UpdatePBSServerTLSFingerprint :one
 UPDATE pbs_servers
 SET tls_fingerprint = $1
