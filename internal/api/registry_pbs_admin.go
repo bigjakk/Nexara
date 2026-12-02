@@ -123,4 +123,32 @@ func registerPBSAdminEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters:  pbsParams(nil),
 		Handler:     h.GetPBSPackageVersions,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/packages/changelog",
+		Description: "A package's changelog as the server prints it, as {changelog}. PBS downloads it from the " +
+			"repositories, so it is gated like a refresh (Sys.Modify on / there). Requires manage:pbs on the " +
+			"server's cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"name":    aptPackageNameParam,
+			"version": optString(256, "<version>", "Package version; omitted, the candidate's."),
+		}),
+		Handler: h.GetPBSPackageChangelog,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/packages/changelogs",
+		Description: "The changelog entries of every pending update on a PBS server, grouped by source package: " +
+			"PBS's All Changelogs (apt/update-changelogs), from PBS 4.2.15 (provisional). The answer is " +
+			"{items, total, offered}; offered is false, with no items, when the server has no such call (it " +
+			"answers 404 or 501). Each group has source, packages, entries, error and unlisted-version. Gated " +
+			"like a package's changelog (Sys.Modify on / there). Requires manage:pbs on the server's cluster, " +
+			"or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSPackageChangelogs,
+	})
 }

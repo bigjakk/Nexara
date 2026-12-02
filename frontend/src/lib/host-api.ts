@@ -83,7 +83,7 @@ export function useStableHost(host: HostRef): HostRef {
 /** The apt routes under …/packages: the pending updates, and Refresh and Package versions. */
 export function hostPackagesPath(
   host: HostRef,
-  sub: "" | "refresh" | "versions",
+  sub: "" | "refresh" | "versions" | "changelogs",
 ): ApiPath {
   if (host.kind === "pve-node") {
     return sub === ""
@@ -93,4 +93,14 @@ export function hostPackagesPath(
   return sub === ""
     ? apiPath`/api/v1/pbs-servers/${host.pbsId}/packages`
     : apiPath`/api/v1/pbs-servers/${host.pbsId}/packages/${sub}`;
+}
+
+/** GET …/packages/changelog?name=&version=: one package's changelog. */
+export function hostChangelogPath(
+  host: HostRef,
+  query: URLSearchParams,
+): ApiPath {
+  return host.kind === "pve-node"
+    ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/packages/changelog?${query}`
+    : apiPath`/api/v1/pbs-servers/${host.pbsId}/packages/changelog?${query}`;
 }

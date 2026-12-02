@@ -1630,6 +1630,8 @@ The server page's **Administration** group holds the tabs for the server's own a
 
 **Updates** lists the packages waiting on the server, grouped by origin, with **Package versions** (what PBS's own window prints: each important package's installed version, and the running kernel and server version beside the first two) and **Refresh** (`manage:pbs`; it runs `apt-get update` as a PBS task, followed under the table). PBS needs `Sys.Audit` on `/` for the list and `Sys.Modify` on `/` for Refresh. Upgrading is not offered: PBS's own Upgrade opens a root shell, which Nexara's token cannot.
 
+Each package has a **Changelog**, and **All changelogs** shows the changelog entries of every pending update at once, from the release that has the call (4.2.15, provisional); a server without it says so in the window. Both need `manage:pbs` and `Sys.Modify` on `/`, because PBS downloads them from the repositories.
+
 ### PBS Certificates and ACME
 
 The **Certificates** tab (under **Configuration**) shows the certificate PBS serves, as PBS's own panel does: subject, issuer, names, key, validity and fingerprint, with **View certificate** for the PEM. **Upload custom certificate** takes a certificate chain and, optionally, its private key (PBS keeps the one it has when none is given) and **Delete custom certificate** goes back to PBS's self-signed one. The tab, like the rest of Nexara's reads of it, needs `Sys.Modify` on `/system/certificates` for the token: PBS asks it even to read. Changing the certificate needs `manage:pbs` and `manage:certificate` on the server.

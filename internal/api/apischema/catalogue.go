@@ -473,6 +473,18 @@ func patternRules() []RuleDoc {
 			Rejects: []string{"", ".", "..", ".hidden", "-lead", "a/b", "a b"},
 		},
 		{
+			Name:         "apt-package-name",
+			Kind:         KindPattern,
+			Permits:      "a Debian package name as apt's changelog call takes it: lower case letters and digits, then those and the signs - + . :, two characters at least.",
+			Rule:         `^[a-z0-9][-+.a-z0-9:]+$`,
+			RuleIsRegex:  true,
+			Origin:       OriginProxmox,
+			Upstream:     "pve-manager PVE/API2/APT.pm changelog, and proxmox-backup src/api2/node/apt.rs apt_get_changelog",
+			UpstreamRule: `^[a-z0-9][-+.a-z0-9:]+$`,
+			Accepts:      []string{"pve-manager", "libc6", "g++-14", "libstdc++6", "linux-image-6.8.12:amd64"},
+			Rejects:      []string{"", "a", ".", "..", "-lead", "Upper", "a/b", "a b"},
+		},
+		{
 			Name: "pve-object-id-colon",
 			Kind: KindPattern,
 			Permits: "pve-object-id widened with the colon, for the two ids that carry one: a network " +

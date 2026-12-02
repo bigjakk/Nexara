@@ -91,6 +91,7 @@ var ruleReferenceSites = []string{
 	"registry_pools.go poolCreateIDParam = pve-poolid-new",
 	"registry_pools.go poolIDParam = path-safe-dotted-name",
 	"registry_reports.go createScheduleParams [email_channel_id] = uuid-or-empty",
+	"registry_rolling_update.go aptPackageNameParam = apt-package-name",
 	"registry_rolling_update.go createRollingUpdateParams [notify_channel_id] = uuid-or-empty",
 	"registry_sdn.go sdnControllerSettings [node] = node-name-or-empty",
 	"registry_sdn.go sdnZoneSettings [exitnodes-primary] = node-name-or-empty",

@@ -4,12 +4,6 @@ import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -19,7 +13,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { PackageUpdatesCard } from "@/components/apt/PackageUpdatesCard";
 import { usePackages } from "@/components/apt/apt-queries";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
@@ -32,10 +25,7 @@ import {
   PVE_FEATURES,
 } from "@/lib/pve-version";
 import type { HostRef } from "@/lib/host-ref";
-import type { AptChangelogGroup, AptPackage } from "@/types/api";
 import {
-  useNodePackageChangelog,
-  useNodeUpdateChangelogs,
   useRollingUpdateJob,
   useRollingUpdateNodes,
   useSSHConfigured,
@@ -65,128 +55,6 @@ function JobHold({ clusterId, jobId }: { clusterId: string; jobId: string }) {
   );
 }
 
-/** A pending package's changelog, as the node's apt-get changelog prints it. */
-function ChangelogDialog({
-  clusterId,
-  nodeName,
-  pkg,
-  onClose,
-}: {
-  clusterId: string;
-  nodeName: string;
-  pkg: AptPackage | null;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation("security");
-  const query = useNodePackageChangelog(clusterId, nodeName, pkg);
-  const text = query.data?.changelog;
-  return (
-    <Dialog
-      open={pkg !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <DialogContent className="sm:max-w-3xl">
-        <DialogHeader>
-          <DialogTitle>
-            {t("nodeUpdatePanel.changelogTitle", {
-              name: pkg?.Package ?? "",
-              version: pkg?.Version ?? "",
-            })}
-          </DialogTitle>
-        </DialogHeader>
-        {text !== undefined && text !== "" ? (
-          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap font-mono text-xs">
-            {text}
-          </pre>
-        ) : (
-          <QueryStateNotice
-            query={query}
-            subject={t("nodeUpdatePanel.changelogSubject")}
-            empty={t("nodeUpdatePanel.changelogEmpty")}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/** A source package's group of All Changelogs, as a Debian changelog reads. */
-function ChangelogGroup({ group }: { group: AptChangelogGroup }) {
-  const { t } = useTranslation("security");
-  return (
-    <section className="space-y-2">
-      <h3 className="font-mono text-sm font-semibold">
-        {group.source ?? group.packages.map((p) => p.package).join(", ")}
-      </h3>
-      <p className="text-xs text-muted-foreground">
-        {group.packages
-          .map(
-            (p) =>
-              `${p.package} ${p["old-version"] ?? ""} → ${p["new-version"] ?? ""}`,
-          )
-          .join(", ")}
-      </p>
-      {group.error && <p className="text-xs text-destructive">{group.error}</p>}
-      {group["unlisted-version"] && (
-        <p className="text-xs text-muted-foreground">
-          {t("nodeUpdatePanel.unlistedVersion")}
-        </p>
-      )}
-      {group.entries.map((e) => (
-        <pre
-          key={`${e.package} ${e.version}`}
-          className="whitespace-pre-wrap font-mono text-xs"
-        >
-          {`${e.package} (${e.version}) ${e.distributions}${e.urgency ? `; urgency=${e.urgency}` : ""}\n\n${e.changes}${e.maintainer ? `\n\n -- ${e.maintainer}${e.date ? `  ${e.date}` : ""}` : ""}`}
-        </pre>
-      ))}
-    </section>
-  );
-}
-
-/** Proxmox's All Changelogs: the changelog entries of every pending update. */
-function ChangelogsDialog({
-  clusterId,
-  nodeName,
-  open,
-  onOpenChange,
-}: {
-  clusterId: string;
-  nodeName: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const { t } = useTranslation("security");
-  const query = useNodeUpdateChangelogs(clusterId, nodeName, open);
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
-        <DialogHeader>
-          <DialogTitle>{t("nodeUpdatePanel.changelogsTitle")}</DialogTitle>
-        </DialogHeader>
-        {query.data && query.data.length > 0 ? (
-          <div className="max-h-[65vh] space-y-5 overflow-auto">
-            {query.data.map((g) => (
-              <ChangelogGroup
-                key={g.source ?? g.packages.map((p) => p.package).join(",")}
-                group={g}
-              />
-            ))}
-          </div>
-        ) : (
-          <QueryStateNotice
-            query={query}
-            subject={t("nodeUpdatePanel.changelogsSubject")}
-            empty={t("nodeUpdatePanel.changelogsEmpty")}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 /**
  * Pending apt updates for one node, and a way to apply them to that node alone.
  *
@@ -210,10 +78,7 @@ export function NodeUpdatePanel({
   /** This node's own pve-manager version, as the node list carries it. */
   nodePveVersion: string;
 }) {
-  const { t } = useTranslation("security");
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [changelogOf, setChangelogOf] = useState<AptPackage | null>(null);
-  const [changelogsOpen, setChangelogsOpen] = useState(false);
 
   // The card reads the same packages: one request, one cache entry.
   const host: HostRef = { kind: "pve-node", clusterId, node: nodeName };
@@ -258,7 +123,7 @@ export function NodeUpdatePanel({
     <PackageUpdatesCard
       host={host}
       canManage={allowed}
-      onChangelog={setChangelogOf}
+      changelogsOffered={changelogsKnown}
       taskBanner={(upid, onDone) => (
         <TaskProgressBanner
           clusterId={clusterId}
@@ -268,17 +133,6 @@ export function NodeUpdatePanel({
       )}
       actions={
         <>
-          {count > 0 && allowed && changelogsKnown && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setChangelogsOpen(true);
-              }}
-            >
-              {t("nodeUpdatePanel.changelogs")}
-            </Button>
-          )}
           {count > 0 && allowed && (
             <Button
               // Outline: the node page's header holds the screen's primary.
@@ -338,21 +192,6 @@ export function NodeUpdatePanel({
           <JobHold clusterId={update.data.cluster_id} jobId={update.data.id} />
         )}
       </div>
-
-      <ChangelogDialog
-        clusterId={clusterId}
-        nodeName={nodeName}
-        pkg={changelogOf}
-        onClose={() => {
-          setChangelogOf(null);
-        }}
-      />
-      <ChangelogsDialog
-        clusterId={clusterId}
-        nodeName={nodeName}
-        open={changelogsOpen}
-        onOpenChange={setChangelogsOpen}
-      />
 
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>

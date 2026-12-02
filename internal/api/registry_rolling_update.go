@@ -361,13 +361,7 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Parameters: clusterParams(apischema.Properties{
 			"node": rollingNodeNameParam,
 			// Proxmox's pattern (pve-manager PVE/API2/APT.pm, changelog).
-			"name": {
-				Type:        apischema.String,
-				Pattern:     `^[a-z0-9][-+.a-z0-9:]+$`,
-				MaxLength:   apischema.Ptr(256),
-				Typetext:    "<package>",
-				Description: "Package name.",
-			},
+			"name": aptPackageNameParam,
 			"version": optString(256, "<version>",
 				"Package version; omitted, the candidate's."),
 		}),
@@ -714,4 +708,14 @@ func upsertSSHCredentialParams() apischema.Properties {
 			"PEM private key for key auth. Encrypted at rest and never returned. Required when auth_type "+
 				"is key."),
 	}
+}
+
+// aptPackageNameParam is the ?name= of a package's changelog, on a node and on a
+// PBS server (both take Proxmox's pattern).
+var aptPackageNameParam = apischema.Property{
+	Type:        apischema.String,
+	Pattern:     apischema.Rule("apt-package-name"),
+	MaxLength:   apischema.Ptr(256),
+	Typetext:    "<package>",
+	Description: "Package name.",
 }

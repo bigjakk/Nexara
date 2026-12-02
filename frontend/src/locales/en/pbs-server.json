@@ -161,7 +161,8 @@
     "loading": "Loading...",
     "updates": {
       "upgradeNote": "Upgrade from PBS's own shell as root@pam: Nexara's token cannot.",
-      "notCorrectlyInstalled": "not correctly installed"
+      "notCorrectlyInstalled": "not correctly installed",
+      "changelogsNotOffered": "This server does not offer the changelogs of its pending updates."
     }
   }
 }

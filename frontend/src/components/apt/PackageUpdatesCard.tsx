@@ -10,7 +10,11 @@ import { securityPackageCount } from "@/features/rolling-updates/lib/packages";
 import type { HostRef } from "@/lib/host-ref";
 import type { AptPackage } from "@/types/api";
 import { packagesKey, usePackages, useRefreshPackages } from "./apt-queries";
-import { VersionsDialog } from "./PackageDialogs";
+import {
+  ChangelogDialog,
+  ChangelogsDialog,
+  VersionsDialog,
+} from "./PackageDialogs";
 
 /**
  * A host's pending apt updates as Proxmox's Updates panel shows them
@@ -21,8 +25,8 @@ import { VersionsDialog } from "./PackageDialogs";
 export function PackageUpdatesCard({
   host,
   canManage,
+  changelogsOffered,
   actions,
-  onChangelog,
   taskBanner,
   notice,
   children,
@@ -30,10 +34,10 @@ export function PackageUpdatesCard({
   host: HostRef;
   /** Refresh needs Sys.Modify on the host, as Proxmox's does. */
   canManage: boolean;
-  /** More buttons after Refresh, in the card's header. */
+  /** Offers All changelogs: the host has the call. A package's own Changelog is always offered. */
+  changelogsOffered: boolean;
+  /** More buttons after the card's own, in its header. */
   actions?: ReactNode;
-  /** Offers each row's Changelog; omitted, there is none. */
-  onChangelog?: ((pkg: AptPackage) => void) | undefined;
   /** Follows the Refresh task; `onDone` reads the packages again. */
   taskBanner?: (upid: string, onDone: () => void) => ReactNode;
   /** Replaces the failure notice for a read PBS refused, when it has something to say. */
@@ -46,6 +50,8 @@ export function PackageUpdatesCard({
   const refresh = useRefreshPackages(host);
   const [refreshUpid, setRefreshUpid] = useState<string | null>(null);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [changelogOf, setChangelogOf] = useState<AptPackage | null>(null);
+  const [changelogsOpen, setChangelogsOpen] = useState(false);
 
   const query = usePackages(host);
   const { data: packages } = query;
@@ -103,6 +109,17 @@ export function PackageUpdatesCard({
               {t("nodeUpdatePanel.refresh")}
             </Button>
           )}
+          {count > 0 && canManage && changelogsOffered && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setChangelogsOpen(true);
+              }}
+            >
+              {t("nodeUpdatePanel.changelogs")}
+            </Button>
+          )}
           {actions}
         </>
       }
@@ -122,7 +139,7 @@ export function PackageUpdatesCard({
       {hasTable ? (
         <PackagePreviewTable
           packages={packages}
-          onChangelog={canManage ? onChangelog : undefined}
+          onChangelog={canManage ? setChangelogOf : undefined}
         />
       ) : refusal ? (
         <div className="px-[18px] pb-1">{refusal}</div>
@@ -144,10 +161,22 @@ export function PackageUpdatesCard({
         </div>
       )}
       {children}
+      <ChangelogDialog
+        host={host}
+        pkg={changelogOf}
+        onClose={() => {
+          setChangelogOf(null);
+        }}
+      />
       <VersionsDialog
         host={host}
         open={versionsOpen}
         onOpenChange={setVersionsOpen}
+      />
+      <ChangelogsDialog
+        host={host}
+        open={changelogsOpen}
+        onOpenChange={setChangelogsOpen}
       />
     </Panel>
   );

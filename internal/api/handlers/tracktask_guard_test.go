@@ -123,6 +123,7 @@ var pbsUPIDMethods = map[string]bool{
 // task UPID; they keep TestGuard_UPIDMethodListInSync exhaustive for PBS.
 var pbsNonUPIDStringMethods = map[string]bool{
 	"CreateNamespace":  true, // the namespace PBS made
+	"GetAptChangelog":  true, // a package's changelog text
 	"GetGroupNotes":    true, // a group's note
 	"GetSnapshotNotes": true, // a snapshot's note
 	"GetPBSACMETOS":    true, // an ACME directory's terms of service URL

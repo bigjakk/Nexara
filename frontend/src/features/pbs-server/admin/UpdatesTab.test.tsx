@@ -64,3 +64,31 @@ it("lists the pending packages, shows PBS's versions and offers no Upgrade", asy
     screen.getByText(/proxmox-widget-toolkit: not correctly installed/),
   ).toBeInTheDocument();
 });
+
+// A package's changelog is PBS's text; All changelogs is a newer call, and a
+// server without it says so in the window instead of failing.
+it("reads a package's changelog, and says when the server has no All changelogs", async () => {
+  grantPermissions("view:pbs", "manage:pbs");
+  stubApi({
+    "/api/v1/pbs-servers": { items: [], total: 0 },
+    [`${BASE}/packages`]: { items: [pkg("libc6")], total: 1 },
+    [`${BASE}/packages/changelog?name=libc6&version=2.0`]: {
+      changelog: "libc6 (2.0) trixie; urgency=medium",
+    },
+    [`${BASE}/packages/changelogs`]: { items: [], total: 0, offered: false },
+  });
+  renderWithProviders(<UpdatesTab pbsId="p1" />);
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Changelog of libc6" }),
+  );
+  expect(
+    await screen.findByText("libc6 (2.0) trixie; urgency=medium"),
+  ).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await userEvent.click(screen.getByRole("button", { name: "All changelogs" }));
+  expect(
+    await screen.findByText(/does not offer the changelogs/),
+  ).toBeInTheDocument();
+});

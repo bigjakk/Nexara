@@ -7,8 +7,6 @@ import { signedInUserID } from "@/stores/pbs-key-store";
 import type {
   RollingUpdateJob,
   RollingUpdateNode,
-  AptChangelogGroup,
-  AptPackage,
   CreateRollingUpdateRequest,
   HAPreFlightReport,
   SSHCredential,
@@ -280,49 +278,6 @@ export function useSkipNode() {
 
 export function useNodePackagePreview(clusterId: string, nodeName: string) {
   return usePackages({ kind: "pve-node", clusterId, node: nodeName });
-}
-
-/** A pending package's changelog, read while `pkg` is set. */
-export function useNodePackageChangelog(
-  clusterId: string,
-  nodeName: string,
-  pkg: AptPackage | null,
-) {
-  const query = new URLSearchParams({
-    name: pkg?.Package ?? "",
-    version: pkg?.Version ?? "",
-  });
-  return useQuery({
-    queryKey: [
-      "node-packages",
-      clusterId,
-      nodeName,
-      "changelog",
-      query.toString(),
-    ],
-    queryFn: () =>
-      apiClient.get<{ changelog: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/changelog?${query}`,
-      ),
-    enabled: pkg !== null,
-    staleTime: Infinity,
-  });
-}
-
-/** Proxmox's All Changelogs of the node (pve-manager 9.3), read while `enabled`. */
-export function useNodeUpdateChangelogs(
-  clusterId: string,
-  nodeName: string,
-  enabled: boolean,
-) {
-  return useQuery({
-    queryKey: ["node-packages", clusterId, nodeName, "changelogs"],
-    queryFn: () =>
-      apiClient.list<AptChangelogGroup>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/changelogs`,
-      ),
-    enabled,
-  });
 }
 
 export function usePreflightHA() {

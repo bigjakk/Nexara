@@ -40,6 +40,8 @@ func newPBSAdminHarness(t *testing.T) *pbsUPIDHarness {
 	h.mount(http.MethodGet, "/packages", nil, h.handler.GetPBSPackages)
 	h.mount(http.MethodPost, "/packages/refresh", apischema.Properties{"notify": flag, "quiet": flag}, h.handler.RefreshPBSPackages)
 	h.mount(http.MethodGet, "/packages/versions", nil, h.handler.GetPBSPackageVersions)
+	h.mount(http.MethodGet, "/packages/changelog", apischema.Properties{"name": text, "version": text}, h.handler.GetPBSPackageChangelog)
+	h.mount(http.MethodGet, "/packages/changelogs", nil, h.handler.GetPBSPackageChangelogs)
 	return h
 }
 
@@ -210,5 +212,33 @@ func TestPBSPackageRefreshPostsNoParametersAndTracksTheTask(t *testing.T) {
 				t.Errorf("audit rows = %v, want one pbs_apt_update", audits)
 			}
 		})
+	}
+}
+
+// A package's changelog is the text PBS answers (its schema says UPID, its body
+// is the text), asked for by name and version. All changelogs is a newer call:
+// a PBS without it answers 404 or 501, which is "not offered", never a failure.
+func TestPBSChangelogsAreTextAndAMissingCallIsNotOffered(t *testing.T) {
+	t.Parallel()
+	h := newPBSAdminHarness(t)
+	h.answer(http.MethodGet, "/apt/changelog", pbsData(`"pve (2.0) trixie; urgency=medium"`))
+	status, body := h.call(t, http.MethodGet, "/packages/changelog?name=libc6&version=2.0", "")
+	if status != http.StatusOK || !strings.Contains(body, `"changelog":"pve (2.0) trixie; urgency=medium"`) {
+		t.Fatalf("changelog = %d %s, want PBS's text", status, body)
+	}
+	if got := h.capture.only(t); got != "/api2/json/nodes/localhost/apt/changelog?name=libc6&version=2.0" {
+		t.Errorf("PBS was asked %q", got)
+	}
+
+	for _, refusal := range []pbsAnswer{
+		pbsRefusal(http.StatusNotFound, "Path '/nodes/localhost/apt/update-changelogs' not found."),
+		pbsRefusal(http.StatusNotImplemented, "Method 'GET /nodes/localhost/apt/update-changelogs' not implemented"),
+	} {
+		other := newPBSAdminHarness(t)
+		other.answer(http.MethodGet, "/apt/update-changelogs", refusal)
+		status, body := other.call(t, http.MethodGet, "/packages/changelogs", "")
+		if status != http.StatusOK || !strings.Contains(body, `"offered":false`) || !strings.Contains(body, `"items":[]`) {
+			t.Errorf("a %d from PBS answered %d %s, want 200 with offered false", refusal.status, status, body)
+		}
 	}
 }

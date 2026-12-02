@@ -139,3 +139,34 @@ func (c *PBSClient) GetAptVersions(ctx context.Context) ([]AptPackageVersion, er
 	}
 	return versions, nil
 }
+
+// GetAptChangelog reads GET /nodes/localhost/apt/changelog: a package's
+// changelog as text (PBS's schema says UPID, but the body is the text, as
+// apt_get_changelog returns it). It needs Sys.Modify on /.
+func (c *PBSClient) GetAptChangelog(ctx context.Context, name, version string) (string, error) {
+	if name == "" {
+		return "", fmt.Errorf("%w: package name is required", ErrInvalidInput)
+	}
+	q := url.Values{}
+	q.Set("name", name)
+	if version != "" {
+		q.Set("version", version)
+	}
+	var text string
+	if err := c.do(ctx, pbsNode+"/apt/changelog?"+q.Encode(), &text); err != nil {
+		return "", fmt.Errorf("get PBS changelog of %s: %w", name, err)
+	}
+	return text, nil
+}
+
+// GetAptUpdateChangelogs reads GET /nodes/localhost/apt/update-changelogs: the
+// changelog entries of every pending update, grouped by source package. It
+// needs Sys.Modify on /, and a PBS that has the call (PBS_FEATURES.UPDATE_CHANGELOGS);
+// an older one answers 404 or 501, which is ErrNotFound or ErrNotImplemented.
+func (c *PBSClient) GetAptUpdateChangelogs(ctx context.Context) ([]AptChangelogGroup, error) {
+	var groups []AptChangelogGroup
+	if err := c.do(ctx, pbsNode+"/apt/update-changelogs", &groups); err != nil {
+		return nil, fmt.Errorf("get the changelogs of the pending PBS updates: %w", err)
+	}
+	return groups, nil
+}

@@ -2,7 +2,9 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -265,4 +267,74 @@ func (h *BackupHandler) GetPBSPackageVersions(c fiber.Ctx, p *apischema.Params) 
 		return mapPBSHostError(err, "apt-read")
 	}
 	return RespondItems(c, versions)
+}
+
+// GetPBSPackageChangelog handles GET /api/v1/pbs-servers/:pbs_id/packages/changelog:
+// one package's changelog as text, as {changelog}. PBS downloads it from the
+// repositories, so it asks Sys.Modify on /, as a refresh does.
+func (h *BackupHandler) GetPBSPackageChangelog(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "manage"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	text, err := client.GetAptChangelog(c.Context(), p.String("name"), p.String("version"))
+	if err != nil {
+		return mapPBSHostError(err, "apt-write")
+	}
+	return c.JSON(fiber.Map{"changelog": text})
+}
+
+// pbsChangelogsResponse is the list envelope with whether the server has the
+// call: Offered is false for a PBS older than apt/update-changelogs, which
+// answers 404 or 501, and Items is then empty.
+type pbsChangelogsResponse struct {
+	Items   []proxmox.AptChangelogGroup `json:"items"`
+	Total   int64                       `json:"total"`
+	Offered bool                        `json:"offered"`
+}
+
+// pbsCallNotOffered reports whether PBS answered a call it does not have: a 404
+// for a path it does not serve or a 501, as an older server does for a call
+// added later.
+func pbsCallNotOffered(err error) bool {
+	var apiErr *proxmox.APIError
+	return errors.Is(err, proxmox.ErrNotFound) ||
+		(errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotImplemented)
+}
+
+// GetPBSPackageChangelogs handles GET /api/v1/pbs-servers/:pbs_id/packages/changelogs:
+// the changelog entries of every pending update, grouped by source package. A
+// server that lacks the call answers {offered: false} rather than failing.
+func (h *BackupHandler) GetPBSPackageChangelogs(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "manage"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	groups, err := client.GetAptUpdateChangelogs(c.Context())
+	if pbsCallNotOffered(err) {
+		return c.JSON(pbsChangelogsResponse{Items: []proxmox.AptChangelogGroup{}})
+	}
+	if err != nil {
+		return mapPBSHostError(err, "apt-write")
+	}
+	if groups == nil {
+		groups = []proxmox.AptChangelogGroup{}
+	}
+	return c.JSON(pbsChangelogsResponse{Items: groups, Total: int64(len(groups)), Offered: true})
 }
