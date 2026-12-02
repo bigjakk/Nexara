@@ -44,6 +44,16 @@ import historyVeeamJobEN from "@/locales/en/history-veeam-job.json";
 import historyVeeamSessionEN from "@/locales/en/history-veeam-session.json";
 import historyBackupJobEN from "@/locales/en/history-backup-job.json";
 import historyUpsDeviceEN from "@/locales/en/history-ups-device.json";
+import accessLogEN from "@/locales/en/access-log.json";
+import aptHistoryEN from "@/locales/en/apt-history.json";
+import proxmoxNotificationsEN from "@/locales/en/proxmox-notifications.json";
+import pbsServerEN from "@/locales/en/pbs-server.json";
+import pbsAccessEN from "@/locales/en/pbs-access.json";
+import pbsSystemEN from "@/locales/en/pbs-system.json";
+import pbsCertificatesEN from "@/locales/en/pbs-certificates.json";
+import pbsDisksEN from "@/locales/en/pbs-disks.json";
+import pbsMetricsEN from "@/locales/en/pbs-metrics.json";
+import pbsS3EN from "@/locales/en/pbs-s3.json";
 
 export const defaultNS = "common";
 
@@ -89,6 +99,16 @@ export const resources = {
     "history-veeam-session": historyVeeamSessionEN,
     "history-backup-job": historyBackupJobEN,
     "history-ups-device": historyUpsDeviceEN,
+    "access-log": accessLogEN,
+    "apt-history": aptHistoryEN,
+    "proxmox-notifications": proxmoxNotificationsEN,
+    "pbs-server": pbsServerEN,
+    "pbs-access": pbsAccessEN,
+    "pbs-system": pbsSystemEN,
+    "pbs-certificates": pbsCertificatesEN,
+    "pbs-disks": pbsDisksEN,
+    "pbs-metrics": pbsMetricsEN,
+    "pbs-s3": pbsS3EN,
   },
 } as const;
 

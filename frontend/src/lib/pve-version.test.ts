@@ -5,6 +5,7 @@ import {
   isPVEAtLeast,
   isPVEVersionKnown,
   nodePVEVersion,
+  offersOnNode,
   PVE_FEATURES,
   PVE_NODE_FEATURES,
 } from "./pve-version";
@@ -107,5 +108,20 @@ describe("identityRefusesTarget", () => {
     ["new source, unknown target", now, "", false],
   ] as const)("%s: %s", (_name, source, target, refused) => {
     expect(identityRefusesTarget(source, target)).toBe(refused);
+  });
+});
+
+describe("offersOnNode", () => {
+  it.each([
+    ["both known and at the floor", "9.3", "pve-manager/9.3.1/0123abcd", true],
+    ["cluster release below", "9.2", "pve-manager/9.3.1/0123abcd", false],
+    ["node below", "9.3", "pve-manager/9.2.32/0123abcd", false],
+    ["cluster unknown, node at", "", "pve-manager/9.3.1/0123abcd", true],
+    ["cluster unknown, node below", "", "pve-manager/9.2.32/0123abcd", false],
+    ["node unknown, cluster at", "9.3", "", true],
+    ["node unknown, cluster below", "9.2", "", false],
+    ["both unknown", "", "", true],
+  ] as const)("%s", (_name, release, node, offered) => {
+    expect(offersOnNode(release, node, "9.3")).toBe(offered);
   });
 });

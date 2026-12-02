@@ -24,6 +24,15 @@ const (
 	// maintenance without a shell. It arrived in pve-manager 9.2.33, but a
 	// cluster's stored version is its release ("9.2"), so the gate is 9.3.
 	CapNodeMaintenanceAPI = "9.3"
+	// CapAccessLog — the node access-log and its stats (in the 9.3.1 apidoc,
+	// not 9.2.32's; pve-manager 9.2.31 changelog, released as 9.3).
+	CapAccessLog = "9.3"
+	// CapAPTHistory — the node apt history, termlog and changelog calls (the
+	// same apidoc diff, pve-manager 9.2.31 changelog, released as 9.3).
+	CapAPTHistory = "9.3"
+	// CapNotifications — the notification matcher API (pve-manager 8.0.8
+	// "matcher based routing", released as 8.1).
+	CapNotifications = "8.1"
 )
 
 // Per-node floors, at pve-manager PATCH precision, for NodeVersionAtLeast: each
@@ -77,6 +86,30 @@ const (
 	// CapNodeBackupFleecing — fleecing on a vzdump (pve-manager 8.1.11, "fix
 	// #4136: backup: implement fleecing option").
 	CapNodeBackupFleecing = "8.1.11"
+	// CapNodeNotifyMatchExpression — a matcher's expression and
+	// migrate-to-expression; Notifications.pm checks every node (pve-manager
+	// changelog 9.2.26).
+	CapNodeNotifyMatchExpression = "9.2.26"
+)
+
+// PBS capability thresholds, compared with VersionAtLeast against the server's
+// full version (proxmox-backup-server, e.g. "4.2.14"); the evidence is
+// proxmox-backup's debian/changelog unless named.
+const (
+	// CapPBSNotifyMatchExpression — a matcher's expression (nested matchers, 4.2.10).
+	CapPBSNotifyMatchExpression = "4.2.10"
+	// CapPBSAccessLog — access-log and its stats, provisional: wired at source
+	// HEAD, in no changelog entry up to 4.2.14-1.
+	CapPBSAccessLog = "4.2.15"
+	// CapPBSAPTHistory — apt history, termlog and changelogs, provisional as
+	// CapPBSAccessLog.
+	CapPBSAPTHistory = "4.2.15"
+	// CapPBSJournalFilters — the journal's priority, service, unit, kernel,
+	// structured, identifiers and units (4.2.3, "api: journal: adopt
+	// proxmox-syslog-api").
+	CapPBSJournalFilters = "4.2.3"
+	// CapPBSIdentity — GET /nodes/{node}/identity (4.1.10).
+	CapPBSIdentity = "4.1.10"
 )
 
 // IdentityRefusesTarget is the migration rule that needs no uid, as Proxmox's

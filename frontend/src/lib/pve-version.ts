@@ -100,6 +100,14 @@ export const PVE_FEATURES = {
   SDN_ROUTE_MAPS: "9.2",
   /** An IPAM's and DNS server's fingerprint (pve-manager 8.3.5 "add fingerprint textfield", released as 8.4). */
   SDN_FINGERPRINT: "8.4",
+  /** The node access-log and its stats (in the 9.3.1 apidoc, not 9.2.32's; pve-manager 9.2.31 changelog, released as 9.3). */
+  ACCESS_LOG: "9.3",
+  /** The node apt history, termlog and changelog calls (the same apidoc diff; pve-manager 9.2.31 changelog, released as 9.3). */
+  APT_HISTORY: "9.3",
+  /** The notification matcher API (pve-manager 8.0.8 "matcher based routing", released as 8.1). */
+  NOTIFICATIONS: "8.1",
+  /** Webhook notification endpoints (pve-manager 8.2.9 "api: add routes for webhook notification endpoints", released as 8.3). */
+  NOTIFY_WEBHOOK: "8.3",
 } as const;
 
 /**
@@ -194,6 +202,8 @@ export const PVE_NODE_FEATURES = {
   NETWORK_VRF: "9.2.34",
   /** A container's entrypoint and env (pve-container 6.0.15; pve-manager 9.0.16 UI): 9.0.16. */
   CT_ENTRYPOINT_ENV: "9.0.16",
+  /** A matcher's expression and migrate-to-expression; Notifications.pm checks every node (pve-manager changelog 9.2.26). */
+  NOTIFY_MATCH_EXPRESSION: "9.2.26",
 } as const;
 
 /**
@@ -222,5 +232,24 @@ export function everyNodeAtLeast(
 ): boolean {
   return nodeVersions.every(
     (v) => !isPVEVersionKnown(nodePVEVersion(v)) || isNodePVEAtLeast(v, floor),
+  );
+}
+
+/**
+ * Whether to offer a feature whose API sits on one node: true unless a known
+ * cluster release or a known node version is below `floor`. The cluster's
+ * release is its API node's, so mid-upgrade the node's own version decides
+ * too; a version not known yet is asked anyway.
+ */
+export function offersOnNode(
+  clusterRelease: string,
+  nodeVersion: string,
+  floor: string,
+): boolean {
+  return (
+    (!isPVEVersionKnown(clusterRelease) ||
+      isPVEAtLeast(clusterRelease, floor)) &&
+    (!isPVEVersionKnown(nodePVEVersion(nodeVersion)) ||
+      isNodePVEAtLeast(nodeVersion, floor))
   );
 }

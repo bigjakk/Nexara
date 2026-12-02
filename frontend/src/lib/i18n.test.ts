@@ -44,6 +44,16 @@ describe("i18n configuration", () => {
       "mappings",
       "ha",
       "guest-tools",
+      "access-log",
+      "apt-history",
+      "proxmox-notifications",
+      "pbs-server",
+      "pbs-access",
+      "pbs-system",
+      "pbs-certificates",
+      "pbs-disks",
+      "pbs-metrics",
+      "pbs-s3",
     ];
     const actualNamespaces = Object.keys(resources.en);
     for (const ns of expectedNamespaces) {
