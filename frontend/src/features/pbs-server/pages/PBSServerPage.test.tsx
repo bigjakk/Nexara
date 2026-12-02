@@ -52,7 +52,9 @@ function mountPage(
       ? probe instanceof Error
         ? Promise.reject(probe)
         : Promise.resolve(probe)
-      : Promise.resolve(NODE_STATUS),
+      : String(path).endsWith("/pinned-certificate")
+        ? Promise.reject(new Error("no certificate"))
+        : Promise.resolve(NODE_STATUS),
   );
   vi.mocked(apiClient.page).mockResolvedValue({ items: [], total: 0 });
   renderWithProviders(

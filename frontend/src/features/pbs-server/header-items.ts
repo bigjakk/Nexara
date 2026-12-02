@@ -1,4 +1,4 @@
-import { type ComponentType, type LazyExoticComponent } from "react";
+import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import type { PBS_FEATURES } from "@/features/backup/lib/pbs-version";
 import type { PBSServerCan } from "./hooks/usePBSServerCan";
 
@@ -30,5 +30,15 @@ export const PBS_HEADER_ITEMS: {
   ],
   banners: [
     // C: certificate banner (CC1)
+    {
+      id: "certificate",
+      order: 10,
+      can: (c) => c.server("view", "pbs"),
+      component: lazy(() =>
+        import("./certificates/PBSCertificateBanner").then((m) => ({
+          default: m.PBSCertificateBanner,
+        })),
+      ),
+    },
   ],
 };

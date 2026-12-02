@@ -1,3 +1,22 @@
 {
-  "title": "Certificates"
+  "title": "Certificates",
+  "banner": {
+    "changed": "The certificate of {{name}} changed, and Nexara still pins the old one.",
+    "expires": "The certificate of {{name}} expires on {{date}}.",
+    "expired": "The certificate of {{name}} expired on {{date}}.",
+    "compareAndTrust": "Compare and trust"
+  },
+  "trust": {
+    "title": "Trust the new certificate",
+    "description": "{{name}} serves a different certificate than the one Nexara pins, so Nexara's calls to it are refused.",
+    "serving": "The server serves now",
+    "pinned": "Nexara pins",
+    "compareByHand": "Compare the serving fingerprint with the one in PBS's own Certificates panel (Configuration > Certificates) before you trust it.",
+    "attestedMatches": "PBS reported this fingerprint when the certificate was changed here.",
+    "attestedDiffers": "PBS reported {{fingerprint}} when the certificate was changed here, so something else answers at the server's address. Do not trust it.",
+    "storages": "Proxmox VE storages that use this server's fingerprint keep the old one and stop working until you update them.",
+    "trust": "Trust",
+    "trusting": "Trusting...",
+    "action": "Trusting the certificate of {{name}}"
+  }
 }

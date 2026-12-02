@@ -32,6 +32,9 @@ const pbsDatastoreRouteCount = 3
 // pbsHostRouteCount is how many endpoints registerPBSHostEndpoints declares.
 const pbsHostRouteCount = 1
 
+// pbsCertificateRouteCount is how many endpoints registerPBSCertificateEndpoints declares.
+const pbsCertificateRouteCount = 2
+
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.
 const backupRoutesMovedToPBSAreas = 1
@@ -55,6 +58,7 @@ var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	registerPBSJobEndpoints(reg, h)
 	registerPBSDatastoreEndpoints(reg, h)
 	registerPBSHostEndpoints(reg, h)
+	registerPBSCertificateEndpoints(reg, h)
 	out := map[string]string{}
 	for _, e := range reg.Endpoints() {
 		key := e.Method + " " + e.Path

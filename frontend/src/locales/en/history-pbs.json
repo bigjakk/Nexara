@@ -16,6 +16,7 @@
     "pbs_updated": "Server changed",
     "pbs_deleted": "Server removed",
     "pbs_credential_redirect_refused": "Address change refused",
+    "pbs_certificate_trusted": "Certificate trusted",
     "gc_triggered": "Garbage collection started",
     "datastore_pruned": "Datastore pruned",
     "datastore_verify_started": "Verification started",

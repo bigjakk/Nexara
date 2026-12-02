@@ -2,16 +2,10 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,7 +20,6 @@ import (
 	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
-	"github.com/bigjakk/nexara/internal/netguard"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
@@ -1157,63 +1150,14 @@ func (h *ClusterHandler) FetchFingerprint(c fiber.Ctx, p *apischema.Params) erro
 //
 // The caller is responsible for having already run the URL through
 // validateURLFormat and enforceURLAddressPolicy — this dials whatever it is
-// given. Errors come back as fiber errors ready to return.
+// given. Errors come back as fiber errors ready to return. It is tlsLeaf
+// (tls_leaf.go) without the rest of what the leaf says.
 func dialLeafFingerprint(apiURL string) (fingerprint string, untrusted bool, err error) {
-	u, _ := url.Parse(apiURL)
-	// url.Port(), not a colon scan: a bracketed IPv6 literal such as
-	// "[2001:db8::1]" is full of colons but carries no port, so the naive
-	// check never appended one and the dial failed. VerifyCertificate reaches
-	// this with a stored address rather than one a human just typed, so the
-	// case is no longer hypothetical.
-	host := u.Host
-	if u.Port() == "" {
-		host = net.JoinHostPort(u.Hostname(), "443")
+	leaf, err := tlsLeaf(context.Background(), apiURL)
+	if err != nil {
+		return "", false, err
 	}
-
-	// Connect with InsecureSkipVerify to get the certificate regardless of CA trust.
-	// The Control hook re-checks the resolved IP against the always-block set
-	// so a hostile DNS authority can't redirect us to cloud metadata between
-	// validation and dial.
-	dialer := &net.Dialer{
-		Timeout: 10 * time.Second,
-		Control: netguard.DialControlSSRFGuard,
-	}
-	conn, dialErr := tls.DialWithDialer(dialer, "tcp", host, &tls.Config{
-		InsecureSkipVerify: true, //nolint:gosec // Intentional: we're fetching the fingerprint for user verification
-		MinVersion:         tls.VersionTLS12,
-	})
-	if dialErr != nil {
-		slog.Warn("fingerprint fetch: TLS dial failed", "host", u.Host, "error", dialErr)
-		return "", false, fiber.NewError(fiber.StatusBadGateway, fmt.Sprintf("Failed to connect to %s (connection or TLS handshake failed)", u.Host))
-	}
-	defer func() { _ = conn.Close() }()
-
-	certs := conn.ConnectionState().PeerCertificates
-	if len(certs) == 0 {
-		return "", false, fiber.NewError(fiber.StatusBadGateway, "Server presented no TLS certificates")
-	}
-
-	// SHA-256 fingerprint of the leaf certificate in colon-separated hex format.
-	sum := sha256.Sum256(certs[0].Raw)
-	hexStr := hex.EncodeToString(sum[:])
-	var parts []string
-	for i := 0; i < len(hexStr); i += 2 {
-		parts = append(parts, strings.ToUpper(hexStr[i:i+2]))
-	}
-	fingerprint = strings.Join(parts, ":")
-
-	// Check if the cert is trusted by the system CA pool.
-	// Proxmox typically uses an internal CA (not self-signed leaf, but still untrusted).
-	systemPool, _ := x509.SystemCertPool()
-	untrusted = true
-	if systemPool != nil {
-		_, verifyErr := certs[0].Verify(x509.VerifyOptions{
-			Roots: systemPool,
-		})
-		untrusted = verifyErr != nil
-	}
-
-	return fingerprint, untrusted, nil
+	return leaf.Fingerprint, !leaf.CAVerified, nil
 }
 
 type verifyCertificateResponse struct {
