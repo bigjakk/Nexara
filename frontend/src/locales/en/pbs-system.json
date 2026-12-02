@@ -54,5 +54,33 @@
     "search": "Search domain",
     "server": "DNS server {{n}}",
     "edit": "Edit DNS settings"
+  },
+  "network": {
+    "title": "Network interfaces",
+    "hint": "Changes wait until you apply them, or the server reboots.",
+    "subject": "the server's network interfaces",
+    "name": "Name",
+    "type": "Type",
+    "active": "Active",
+    "autostart": "Autostart",
+    "ports": "Ports/Slaves",
+    "address": "CIDR",
+    "gateway": "Gateway",
+    "comment": "Comment",
+    "yes": "Yes",
+    "no": "No",
+    "apply": "Apply configuration",
+    "revert": "Revert",
+    "applyTitle": "Apply the pending network configuration?",
+    "applyBody": "The server reloads its network (it needs ifupdown2). If this changes the interface Nexara reaches the server on, Nexara may lose the connection and need the server's console to put it right.",
+    "revertTitle": "Revert the pending network changes?",
+    "revertBody": "Everything staged and not applied is dropped, including changes made outside Nexara. The running network does not change.",
+    "applyTask": "Apply network configuration",
+    "pending": "Pending changes",
+    "pendingHint": "Apply them or reboot the server to make them live.",
+    "remove": "Remove {{name}}",
+    "removeTitle": "Remove interface {{name}}?",
+    "removeBody": "The removal is staged: it takes effect when the configuration is applied, and Revert undoes it along with every other staged change.",
+    "removeConfirm": "Remove interface"
   }
 }

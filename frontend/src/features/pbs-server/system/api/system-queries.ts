@@ -164,3 +164,92 @@ export function useSetPBSTimezone(pbsId: string) {
       queryClient.invalidateQueries({ queryKey: timeKey(pbsId) }),
   });
 }
+
+/** One interface as PBS answers it, under PBS's own names. */
+export interface PBSInterface {
+  name: string;
+  type: string;
+  method?: string;
+  method6?: string;
+  cidr?: string;
+  cidr6?: string;
+  gateway?: string;
+  gateway6?: string;
+  mtu?: number;
+  autostart: boolean;
+  active: boolean;
+  bridge_ports?: string[];
+  bridge_vlan_aware?: boolean;
+  slaves?: string[];
+  bond_mode?: string;
+  "bond-primary"?: string;
+  bond_xmit_hash_policy?: string;
+  "vlan-id"?: number;
+  "vlan-raw-device"?: string;
+  comments?: string;
+  comments6?: string;
+}
+
+export interface PBSInterfaces {
+  interfaces: PBSInterface[];
+  /** The diff of what is staged against what runs; empty when nothing is. */
+  changes: string;
+  digest: string;
+}
+
+const networkKey = (pbsId: string) =>
+  [...pbsHostKey(pbsId), "node-network"] as const;
+
+/** The server's interfaces as staged, with the pending diff (Sys.Audit on /system/network/interfaces). */
+export function usePBSInterfaces(pbsId: string) {
+  return useQuery({
+    queryKey: networkKey(pbsId),
+    queryFn: () =>
+      apiClient.get<PBSInterfaces>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/network`,
+      ),
+    enabled: pbsId.length > 0,
+    retry: false,
+  });
+}
+
+/**
+ * Applies the staged configuration and answers the task that does it. The
+ * server may stop answering while it runs, so the read is not asked again
+ * on failure: the task dialog is where the outcome shows.
+ */
+export function useApplyPBSNetwork(pbsId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiClient.put<{ status: string; upid: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/network`,
+      ),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: networkKey(pbsId) }),
+  });
+}
+
+export function useRevertPBSNetwork(pbsId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiClient.delete<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/network`,
+      ),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: networkKey(pbsId) }),
+  });
+}
+
+export function useDeletePBSInterface(pbsId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, digest }: { name: string; digest: string }) =>
+      apiClient.delete<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/network/${name}?digest=${digest}`,
+      ),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: networkKey(pbsId) }),
+  });
+}

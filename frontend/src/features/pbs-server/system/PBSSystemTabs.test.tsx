@@ -4,6 +4,7 @@ import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
 import { renderWithProviders } from "@/test/test-utils";
 import { fill, setupUser } from "@/test/user";
+import { PBSNetworkPanel } from "./PBSNetworkPanel";
 import { PBSNetworkTimeTab } from "./PBSNetworkTimeTab";
 import { PBSNotesTab } from "./PBSNotesTab";
 import { PBSOtherTab } from "./PBSOtherTab";
@@ -127,6 +128,52 @@ describe("PBS Network/Time", () => {
       expect(bodiesOf("PUT", dns)).toEqual([
         { digest: "d1", dns1: "192.0.2.60", delete: ["dns2"] },
       ]);
+    });
+  });
+});
+
+describe("PBS network interfaces", () => {
+  it("Apply asks first, warns of a lost connection, then starts the task", async () => {
+    grantPermissions("view:pbs", "manage:pbs");
+    const network = `/api/v1/pbs-servers/${ID}/node/network`;
+    const { sent } = stubApi(
+      reads({
+        [network]: {
+          interfaces: [
+            {
+              name: "vmbr0",
+              type: "bridge",
+              active: true,
+              autostart: true,
+              bridge_ports: ["nic0"],
+              cidr: "192.0.2.10/24",
+            },
+          ],
+          changes: "+iface vmbr0",
+          digest: "d1",
+        },
+      }),
+      {
+        [`PUT ${network}`]: {
+          status: "started",
+          upid: "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:srvreload:networking:root@pam:",
+        },
+      },
+    );
+    const user = setupUser();
+    renderWithProviders(<PBSNetworkPanel pbsId={ID} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Apply configuration" }),
+    );
+    expect(sent).not.toContain(`PUT ${network}`);
+    expect(
+      await screen.findByText(/may lose the connection/),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Apply configuration" }),
+    );
+    await vi.waitFor(() => {
+      expect(sent).toContain(`PUT ${network}`);
     });
   });
 });

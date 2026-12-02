@@ -11,6 +11,7 @@ import {
 import { PBSPrivilegeNotice } from "../components/PBSPrivilegeNotice";
 import { usePBSServerCan } from "../hooks/usePBSServerCan";
 import { isPBSRefusal } from "../lib/refusal";
+import { PBSNetworkPanel } from "./PBSNetworkPanel";
 import { dnsChange } from "./lib/dns";
 import {
   usePBSDNS,
@@ -20,14 +21,14 @@ import {
 } from "./api/system-queries";
 
 /**
- * Network/Time: the server's time zone and clock, its DNS settings and, from
- * the interfaces commits on, its network interfaces, stacked as PBS's tab has them.
+ * Network/Time: the server's time zone and clock, its DNS settings and its network interfaces, stacked as PBS's tab has them.
  */
 export function PBSNetworkTimeTab({ pbsId }: { pbsId: string }) {
   return (
     <div className="space-y-5">
       <TimePanel pbsId={pbsId} />
       <DNSPanel pbsId={pbsId} />
+      <PBSNetworkPanel pbsId={pbsId} />
     </div>
   );
 }
