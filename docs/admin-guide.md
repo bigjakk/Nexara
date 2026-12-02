@@ -1595,7 +1595,7 @@ A PBS task that Nexara starts (a garbage collection, a verify, a prune, a sync o
 
 - **Activity.** The task has a row with its status and, when expanded, PBS's own log, read again every two seconds while it runs. **Stop** is offered while it runs to a user who may manage the server's backups.
 - **Tasks page.** The **Tasks** tab of the **Events** page lists it with **PBS · server name** in the Cluster column, a link to the server's own **Tasks** tab, and opens its status and log in a dialog.
-- **Who sees it.** A user with `view:task` on the cluster the server is attached to. A standalone server's tasks need install-wide `view:task`. The same rule decides who sees its entries in Activity.
+- **Who sees it.** A user with `view:task` on the cluster the server is attached to. A standalone server's tasks need install-wide `view:task`. Its entries in Activity follow the audit rule instead: `view:audit` on the cluster the entry was written under (install-wide for a standalone server).
 - **Unknown, not Failed.** When PBS could not read how a task ended (`unknown`), or the server's certificate stopped matching Nexara's pin while the task ran (`outcome unknown, check the server`), the task reads **Unknown**: it is not an error in Activity and is not counted by the alert. Check the task on the server. A task Nexara could not read for a day shows **Failed** with `vanished` and is not counted by the alert either. The **Failed** filter leaves Unknown tasks out; the **Unknown** filter shows them.
 - **Alert.** The `pbs_task_failed` metric counts failed tasks; see [Proxmox Task Alerts](#proxmox-task-alerts).
 

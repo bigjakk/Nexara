@@ -152,8 +152,9 @@ it("stops a running task through the PBS route once confirmed", async () => {
   });
 });
 
-// A running task's log is followed as PBS's task viewer follows it: once its
-// status reads stopped, the log is read again, now with how the task ended.
+// A running task's log is followed as PBS's task viewer follows it: once the log
+// answers that the worker is gone (test_status's active), it is read again, now
+// with how the task ended.
 it("reads a running task's log again once the task ends", async () => {
   const user = userEvent.setup();
   const running: PBSTask = {
@@ -167,7 +168,12 @@ it("reads a running task's log again once the task ends", async () => {
   vi.mocked(apiClient.page).mockImplementation((path) =>
     Promise.resolve(
       String(path).includes("/log")
-        ? { items: [{ n: 1, t: "TASK OK" }], total: 1 }
+        ? {
+            items: [{ n: 1, t: "TASK OK" }],
+            total: 1,
+            // the first read already finds the worker gone: no timer to wait on
+            active: false,
+          }
         : { items: [running], total: 1 },
     ),
   );

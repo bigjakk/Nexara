@@ -347,7 +347,7 @@ func TestPBSClient_GetTaskLogReadsTheTailOfALongLog(t *testing.T) {
 			})
 			defer srv.Close()
 
-			entries, total, err := pbsTestClient(srv).GetTaskLog(context.Background(), upid)
+			entries, total, _, err := pbsTestClient(srv).GetTaskLog(context.Background(), upid, false)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

@@ -25,7 +25,9 @@ it("redoes the server's reads for a task over before its first read", async () =
   vi.mocked(apiClient.page).mockResolvedValue({
     items: [{ n: 1, t: "TASK OK" }],
     total: 1,
-  });
+    // read with test_status: the worker is already gone
+    active: false,
+  } as never);
   const client = createTestQueryClient();
   const invalidate = vi.spyOn(client, "invalidateQueries");
 

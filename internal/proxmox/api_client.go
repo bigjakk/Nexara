@@ -970,21 +970,23 @@ func unmarshalEnvelope(body []byte, dst interface{}) (response, error) {
 	return envelope, nil
 }
 
-// unmarshalDataWithTotal unmarshals both data and total from the Proxmox response envelope.
-func unmarshalDataWithTotal(body []byte, dst interface{}) (int, error) {
+// unmarshalDataWithMeta unmarshals data from the Proxmox response envelope and
+// returns the attributes beside it: total (0 when absent) and active (nil when
+// absent).
+func unmarshalDataWithMeta(body []byte, dst interface{}) (total int, active *bool, err error) {
 	var envelope response
 	if err := json.Unmarshal(body, &envelope); err != nil {
-		return 0, fmt.Errorf("%w: %s", ErrInvalidResponse, err)
+		return 0, nil, fmt.Errorf("%w: %s", ErrInvalidResponse, err)
 	}
 	if dst != nil && len(envelope.Data) > 0 {
 		if err := json.Unmarshal(envelope.Data, dst); err != nil {
-			return 0, fmt.Errorf("%w: %s", ErrInvalidResponse, err)
+			return 0, nil, fmt.Errorf("%w: %s", ErrInvalidResponse, err)
 		}
 	}
 	if envelope.Total != nil {
-		return *envelope.Total, nil
+		total = *envelope.Total
 	}
-	return 0, nil
+	return total, envelope.Active, nil
 }
 
 // unmarshalTotal extracts only the "total" field from the Proxmox response envelope.
@@ -1001,26 +1003,33 @@ func unmarshalTotal(body []byte) (int, error) {
 
 // doWithTotal performs an authenticated GET and returns both the data and total count.
 func (a *apiClient) doWithTotal(ctx context.Context, path string, dst interface{}) (int, error) {
+	total, _, err := a.doWithMeta(ctx, path, dst)
+	return total, err
+}
+
+// doWithMeta performs an authenticated GET and returns the data with the
+// attributes beside it: the total count, and active where the server sent it.
+func (a *apiClient) doWithMeta(ctx context.Context, path string, dst interface{}) (total int, active *bool, err error) {
 	apiURL := a.baseURL + "/api2/json" + path
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
 	if err != nil {
-		return 0, fmt.Errorf("build request: %w", err)
+		return 0, nil, fmt.Errorf("build request: %w", err)
 	}
 	a.applyAuth(req)
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return 0, a.connectionFailed(err, nil)
+		return 0, nil, a.connectionFailed(err, nil)
 	}
 	defer resp.Body.Close()
 
 	body, err := a.readBody(resp, nil)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 
-	return unmarshalDataWithTotal(body, dst)
+	return unmarshalDataWithMeta(body, dst)
 }
 
 // doGetTotal performs an authenticated GET and returns only the total count from the response.

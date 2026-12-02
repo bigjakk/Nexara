@@ -18,6 +18,9 @@ import (
 type response struct {
 	Data  json.RawMessage `json:"data"`
 	Total *int            `json:"total,omitempty"`
+	// Active is the attribute a PBS task log answers beside data when asked for
+	// test-status: whether the worker still runs (read_task_log, tasks.rs).
+	Active *bool `json:"active,omitempty"`
 	// Changes is the attribute some answers carry beside data: on a node's
 	// network index, the diff of its staged interfaces.new.
 	Changes string `json:"changes,omitempty"`

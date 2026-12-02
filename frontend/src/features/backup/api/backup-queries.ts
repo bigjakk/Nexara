@@ -10,6 +10,7 @@ import { apiClient, sessionScope, type ListResponse } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
 import { pbsHostKey } from "@/lib/host-ref";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
+import { pbsTaskLogQueryOptions } from "./pbs-task-queries";
 import {
   describeBackupJobRun,
   normalizeBackupJobRun,
@@ -38,7 +39,6 @@ import type {
   PBSSnapshot,
   PBSSyncJob,
   PBSTask,
-  PBSTaskLogEntry,
   PBSVerifyJob,
   PVEBackupArchiveListed,
   PVEBackupStorage,
@@ -614,14 +614,7 @@ export function useUpdateSnapshotNotes() {
 /** A task's log lines; `total` is the log's whole line count, above the lines
  *  when the log was cut to its last page. */
 export function usePBSTaskLog(pbsId: string, upid: string) {
-  return useQuery({
-    queryKey: ["pbs-servers", pbsId, "tasks", upid, "log"],
-    queryFn: () =>
-      apiClient.page<PBSTaskLogEntry>(
-        apiPath`/api/v1/pbs-servers/${pbsId}/tasks/${upid}/log`,
-      ),
-    enabled: pbsId.length > 0 && upid.length > 0,
-  });
+  return useQuery(pbsTaskLogQueryOptions(pbsId, upid));
 }
 
 // --- Phase 2: Backup Jobs ---

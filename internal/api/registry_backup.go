@@ -677,7 +677,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Description: "Read one PBS task's log lines and its whole line count, total. With neither start nor " +
 			"limit the answer is the log's last 5,000 lines; with either, one page as PBS reads it, each sent " +
 			"only when given (PBS reads 50 lines when limit is left out). Requires view:backup on the server's " +
-			"cluster, or the instance-wide view:backup when it is standalone.",
+			"cluster, or the instance-wide view:backup when it is standalone. With test_status the answer " +
+			"also carries active, whether the task's worker still runs, read with the log: a client following " +
+			"a running task stops once it is false, with one request per tick.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsParams(apischema.Properties{
@@ -696,6 +698,13 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 				Minimum:     apischema.Ptr(0.0),
 				Typetext:    "<lines>",
 				Description: "How many lines to read; 0 reads to the end.",
+			},
+			// PBS's TEST_STATUS_PARAM_SCHEMA, sent on as test-status=1 only when true.
+			"test_status": {
+				Type:        apischema.Boolean,
+				Optional:    true,
+				Typetext:    "<boolean>",
+				Description: "Also answer active: whether the task's worker still runs.",
 			},
 		}),
 		Handler: h.GetTaskLog,

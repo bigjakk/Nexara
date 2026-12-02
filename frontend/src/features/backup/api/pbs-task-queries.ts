@@ -1,17 +1,46 @@
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiClient } from "@/lib/api-client";
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { apiClient, type ListResponse } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { saveTextFile } from "@/lib/download";
 import { pbsUpidStart } from "../lib/pbs-live-tasks";
 import type { PBSTaskLogEntry, PBSTaskStatus } from "../types/backup";
 
+/** A task's log as the server answers it with test_status: `active` is whether
+ *  the task's worker still runs, read with the log. */
+export type PBSTaskLogPage = ListResponse<PBSTaskLogEntry> & {
+  active?: boolean;
+};
+
+/**
+ * One PBS task's log, read with test_status so the same answer says whether
+ * the task is still running. The one read both the log panel and
+ * useFollowPBSTask make, under one key.
+ */
+export function pbsTaskLogQueryOptions(pbsId: string, upid: string) {
+  return queryOptions({
+    queryKey: ["pbs-servers", pbsId, "tasks", upid, "log"],
+    queryFn: () =>
+      apiClient.page<PBSTaskLogEntry>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/tasks/${upid}/log?test_status=true`,
+      ) as Promise<PBSTaskLogPage>,
+    enabled: pbsId.length > 0 && upid.length > 0,
+  });
+}
+
 /**
  * One PBS task's status: "running", or "stopped" with its exitstatus. Read
  * again every two seconds until it stops or the read fails, as PBS's own task
  * viewer polls it; the rate is part of watching a task, not a general refresh.
+ * `poll` false reads it once, for a caller that learns the task has ended from
+ * its log (useFollowPBSTask).
  */
-export function usePBSTaskStatus(pbsId: string, upid: string) {
+export function usePBSTaskStatus(pbsId: string, upid: string, poll = true) {
   return useQuery({
     queryKey: ["pbs-servers", pbsId, "tasks", upid, "status"],
     queryFn: () =>
@@ -20,7 +49,9 @@ export function usePBSTaskStatus(pbsId: string, upid: string) {
       ),
     enabled: pbsId.length > 0 && upid.length > 0,
     refetchInterval: (query) =>
-      query.state.status === "error" || query.state.data?.status === "stopped"
+      !poll ||
+      query.state.status === "error" ||
+      query.state.data?.status === "stopped"
         ? false
         : 2_000,
   });
@@ -28,29 +59,32 @@ export function usePBSTaskStatus(pbsId: string, upid: string) {
 
 /**
  * Follows one PBS task as PBS's task viewer does (widget-toolkit
- * window/TaskViewer.js), through its status: while it runs each status read
- * re-reads its log (usePBSTaskLog's key), and once it ends every read of the
- * server is redone, once, as Proxmox VE's task dialog does, so what the task
- * changed shows. A task already over at the first read ends there too.
+ * window/TaskViewer.js): its log is read every two seconds with test_status,
+ * one request a tick, and the same answer says when the worker has ended. Then
+ * every read of the server is redone, once, as Proxmox VE's task dialog does:
+ * the status (how it ended), the lines written after the last read, and what
+ * the task changed. A task already over at the first read ends there too. The
+ * status is read once at the start; the returned query is that read.
  * `enabled` false follows nothing.
  */
 export function useFollowPBSTask(pbsId: string, upid: string, enabled = true) {
-  const statusQuery = usePBSTaskStatus(pbsId, enabled ? upid : "");
-  const state = statusQuery.data?.status;
+  const target = enabled ? upid : "";
   const queryClient = useQueryClient();
-  const previous = useRef<string | undefined>(undefined);
+  const statusQuery = usePBSTaskStatus(pbsId, target, false);
+  const { data: log } = useQuery({
+    ...pbsTaskLogQueryOptions(pbsId, target),
+    refetchInterval: (query) =>
+      query.state.status === "error" || query.state.data?.active === false
+        ? false
+        : 2_000,
+  });
+  const active = log?.active;
+  const ended = useRef("");
   useEffect(() => {
-    const was = previous.current;
-    previous.current = state;
-    if (was === "running" && state === "running") {
-      void queryClient.invalidateQueries({
-        queryKey: ["pbs-servers", pbsId, "tasks", upid, "log"],
-        exact: true,
-      });
-    } else if (state === "stopped" && was !== "stopped") {
-      void queryClient.invalidateQueries({ queryKey: ["pbs-servers", pbsId] });
-    }
-  }, [statusQuery.dataUpdatedAt, state, pbsId, upid, queryClient]);
+    if (active !== false || ended.current === target) return;
+    ended.current = target;
+    void queryClient.invalidateQueries({ queryKey: ["pbs-servers", pbsId] });
+  }, [active, target, pbsId, queryClient]);
   return statusQuery;
 }
 

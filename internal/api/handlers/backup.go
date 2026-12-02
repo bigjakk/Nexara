@@ -663,19 +663,36 @@ func (h *BackupHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	// never cut off.
 	var entries []proxmox.PBSTaskLogEntry
 	var total int
+	var active *bool
+	testStatus := p.Bool("test_status")
 	if p.Has("start") || p.Has("limit") {
-		entries, total, err = client.GetTaskLogPage(c.Context(), upid,
-			optIntPtr(p.OptInt("start")), optIntPtr(p.OptInt("limit")))
+		entries, total, active, err = client.GetTaskLogPage(c.Context(), upid,
+			optIntPtr(p.OptInt("start")), optIntPtr(p.OptInt("limit")), testStatus)
 	} else {
-		entries, total, err = client.GetTaskLog(c.Context(), upid)
+		entries, total, active, err = client.GetTaskLog(c.Context(), upid, testStatus)
 	}
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 
 	// total is the log's whole line count, which is more than the entries when
-	// the log was cut to its last page.
-	return RespondList(c, entries, int64(total))
+	// the log was cut to its last page. active is answered only when asked for
+	// (test_status): whether the worker still runs, read as the log was.
+	if active == nil {
+		return RespondList(c, entries, int64(total))
+	}
+	if entries == nil {
+		entries = []proxmox.PBSTaskLogEntry{}
+	}
+	return c.JSON(pbsTaskLogResponse{Items: entries, Total: int64(total), Active: active})
+}
+
+// pbsTaskLogResponse is ListResponse with the attribute PBS answers beside a log
+// read with test-status.
+type pbsTaskLogResponse struct {
+	Items  []proxmox.PBSTaskLogEntry `json:"items"`
+	Total  int64                     `json:"total"`
+	Active *bool                     `json:"active"`
 }
 
 type pruneDatastoreRequest struct {

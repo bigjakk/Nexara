@@ -365,49 +365,59 @@ const pbsTaskLogPageLines = 5000
 // total as the whole count (proxmox-backup src/api2/node/tasks.rs read_task_log),
 // so the first read tells how far to skip. The entries keep their own line
 // numbers (n).
-func (c *PBSClient) GetTaskLog(ctx context.Context, upid string) ([]PBSTaskLogEntry, int, error) {
+//
+// testStatus asks PBS for test-status, and active is then whether the worker
+// still runs, as read with the last page; nil when it was not asked.
+func (c *PBSClient) GetTaskLog(ctx context.Context, upid string, testStatus bool) (entries []PBSTaskLogEntry, total int, active *bool, err error) {
 	if err := validatePBSTaskUPID(upid); err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	page := func(start int) string {
-		return "/nodes/localhost/tasks/" + url.PathEscape(upid) + "/log?start=" + strconv.Itoa(start) +
+		path := "/nodes/localhost/tasks/" + url.PathEscape(upid) + "/log?start=" + strconv.Itoa(start) +
 			"&limit=" + strconv.Itoa(pbsTaskLogPageLines)
+		if testStatus {
+			path += "&test-status=1"
+		}
+		return path
 	}
-	var entries []PBSTaskLogEntry
-	total, err := c.doWithTotal(ctx, page(0), &entries)
+	total, active, err = c.doWithMeta(ctx, page(0), &entries)
 	if err != nil {
-		return nil, 0, fmt.Errorf("get PBS task log: %w", err)
+		return nil, 0, nil, fmt.Errorf("get PBS task log: %w", err)
 	}
 	if total > pbsTaskLogPageLines {
 		entries = nil
-		if _, err := c.doWithTotal(ctx, page(total-pbsTaskLogPageLines+1), &entries); err != nil {
-			return nil, 0, fmt.Errorf("get PBS task log tail: %w", err)
+		if _, active, err = c.doWithMeta(ctx, page(total-pbsTaskLogPageLines+1), &entries); err != nil {
+			return nil, 0, nil, fmt.Errorf("get PBS task log tail: %w", err)
 		}
 	}
-	return entries, total, nil
+	return entries, total, active, nil
 }
 
 // GetTaskLogPage reads one page of a PBS task's log as read_task_log takes it:
 // start counts lines from 1 and limit is how many, 0 reading to the end. Each is
 // sent only when set, so PBS's own default (0, and 50 lines) stands in for one
-// left out. total is the log's whole line count.
-func (c *PBSClient) GetTaskLogPage(ctx context.Context, upid string, start, limit *int) ([]PBSTaskLogEntry, int, error) {
+// left out. total is the log's whole line count. testStatus is sent as
+// test-status=1, only when true, and active then says whether the worker still
+// runs; nil when it was not asked.
+func (c *PBSClient) GetTaskLogPage(ctx context.Context, upid string, start, limit *int, testStatus bool) (entries []PBSTaskLogEntry, total int, active *bool, err error) {
 	if err := validatePBSTaskUPID(upid); err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	q := url.Values{}
 	setOptInt(q, "start", start)
 	setOptInt(q, "limit", limit)
+	if testStatus {
+		q.Set("test-status", "1")
+	}
 	path := "/nodes/localhost/tasks/" + url.PathEscape(upid) + "/log"
 	if enc := q.Encode(); enc != "" {
 		path += "?" + enc
 	}
-	var entries []PBSTaskLogEntry
-	total, err := c.doWithTotal(ctx, path, &entries)
+	total, active, err = c.doWithMeta(ctx, path, &entries)
 	if err != nil {
-		return nil, 0, fmt.Errorf("get PBS task log: %w", err)
+		return nil, 0, nil, fmt.Errorf("get PBS task log: %w", err)
 	}
-	return entries, total, nil
+	return entries, total, active, nil
 }
 
 // PruneDatastore runs or dry-runs a prune of ONE backup group in a datastore,

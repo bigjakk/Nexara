@@ -321,6 +321,7 @@ func pbsTaskLogMirror(t *testing.T) apischema.Properties {
 	props := pbsTaskUPIDMirror(t)
 	props["start"] = apischema.Property{Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0)}
 	props["limit"] = apischema.Property{Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0)}
+	props["test_status"] = apischema.Property{Type: apischema.Boolean, Optional: true}
 	return compiledMirror(t, props)
 }
 
@@ -625,6 +626,38 @@ func TestPBSTaskLogPagesAsTheCallerAsks(t *testing.T) {
 		status, body := h.call(t, http.MethodGet, "/tasks/"+browserEncodeURIComponent(pbsUPIDSample)+"/log"+tt.query, "")
 		if status != http.StatusOK || !jsonEqual(body, `{"items":[{"n":5001,"t":"TASK OK"}],"total":5001}`) {
 			t.Fatalf("%s: %d %s", tt.query, status, body)
+		}
+		if target := h.capture.only(t); target != tt.wantTarget {
+			t.Errorf("%s: PBS was asked for %q, want %q", tt.query, target, tt.wantTarget)
+		}
+	}
+}
+
+// test_status goes to PBS as test-status=1, only when true, whichever way the log is read,
+// and PBS's active comes back beside the lines; without it the answer has no active.
+func TestPBSTaskLogTestStatus(t *testing.T) {
+	t.Parallel()
+	mirror := pbsTaskLogMirror(t)
+	log := "/api2/json/nodes/localhost/tasks/" + url.PathEscape(pbsUPIDSample) + "/log"
+	for _, tt := range []struct{ query, wantTarget, wantBody string }{
+		{"?test_status=true", log + "?start=0&limit=5000&test-status=1",
+			`{"items":[{"n":1,"t":"verifying"}],"total":1,"active":true}`},
+		{"?start=1&test_status=true", log + "?start=1&test-status=1",
+			`{"items":[{"n":1,"t":"verifying"}],"total":1,"active":true}`},
+		{"?test_status=false", log + "?start=0&limit=5000", `{"items":[{"n":1,"t":"verifying"}],"total":1}`},
+	} {
+		h := newPBSHarness(t)
+		h.mount(http.MethodGet, "/tasks/:upid/log", mirror, h.handler.GetTaskLog)
+		// read_task_log (src/api2/node/tasks.rs): active beside data only for test-status.
+		body := `{"data":[{"n":1,"t":"verifying"}],"total":1,"success":1}`
+		if strings.Contains(tt.wantTarget, "test-status") {
+			body = `{"data":[{"n":1,"t":"verifying"}],"total":1,"success":1,"active":true}`
+		}
+		h.answer(http.MethodGet, "/log", pbsAnswer{status: http.StatusOK, body: body})
+
+		status, got := h.call(t, http.MethodGet, "/tasks/"+browserEncodeURIComponent(pbsUPIDSample)+"/log"+tt.query, "")
+		if status != http.StatusOK || !jsonEqual(got, tt.wantBody) {
+			t.Fatalf("%s: %d %s, want %s", tt.query, status, got, tt.wantBody)
 		}
 		if target := h.capture.only(t); target != tt.wantTarget {
 			t.Errorf("%s: PBS was asked for %q, want %q", tt.query, target, tt.wantTarget)

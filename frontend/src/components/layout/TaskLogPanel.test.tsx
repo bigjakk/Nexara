@@ -104,7 +104,7 @@ describe("TaskLogPanel", () => {
       await screen.findByText("starting garbage collection"),
     ).toBeInTheDocument();
     expect(vi.mocked(apiClient.page).mock.calls[0]?.[0]).toBe(
-      `/api/v1/pbs-servers/pbs-id-1/tasks/${encodeURIComponent(upid)}/log`,
+      `/api/v1/pbs-servers/pbs-id-1/tasks/${encodeURIComponent(upid)}/log?test_status=true`,
     );
     expect(
       screen.getByRole("button", { name: "0 errors" }),
