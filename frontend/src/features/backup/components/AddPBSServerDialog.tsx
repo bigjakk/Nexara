@@ -26,6 +26,8 @@ import { PrivateAddressWarning } from "@/components/PrivateAddressWarning";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useCanAddPBSServer } from "../hooks/useCanAddPBSServer";
+import { PBSCheckWarning } from "@/features/pbs-server/components/PBSCheckWarning";
+import { usePBSRegistrationCheck } from "@/features/pbs-server/hooks/usePBSRegistrationCheck";
 
 interface FingerprintResponse {
   fingerprint: string;
@@ -57,6 +59,9 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
     useState<PrivateAddressDetails | null>(null);
   const [allowPrivate, setAllowPrivate] = useState(false);
 
+  // What the check found, shown until the server is saved or the form changes.
+  const [checkProblems, setCheckProblems] = useState<string[]>([]);
+  const registrationCheck = usePBSRegistrationCheck();
   const createPBS = useCreatePBSServer();
   const settle = useSaveOutcome(open);
   const clustersQuery = useClusters();
@@ -77,6 +82,7 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
     setFingerprintError(null);
     setPrivateWarning(null);
     setAllowPrivate(false);
+    setCheckProblems([]);
     createPBS.reset();
   }
 
@@ -126,6 +132,24 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
     void fetchFingerprint(true);
   }
 
+  // The check runs first and only warns: whatever it finds, "Save anyway"
+  // saves. Nothing is stored by the check.
+  async function handleCheckThenCreate() {
+    const outcome = await registrationCheck.check({
+      api_url: apiUrl,
+      token_id: tokenId,
+      token_secret: tokenSecret,
+      tls_fingerprint: fingerprint?.fingerprint ?? "",
+      ...(clusterId ? { cluster_id: clusterId } : {}),
+      ...(allowPrivate ? { allow_private_address: true } : {}),
+    });
+    if (outcome.problems.length > 0) {
+      setCheckProblems(outcome.problems);
+      return;
+    }
+    handleCreate();
+  }
+
   function handleCreate() {
     settle(
       createPBS.mutateAsync({
@@ -149,6 +173,7 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
   }
 
   function handleBack() {
+    setCheckProblems([]);
     setFingerprint(null);
     setFingerprintAccepted(false);
     setFingerprintError(null);
@@ -352,6 +377,8 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
               </div>
             )}
 
+            <PBSCheckWarning problems={checkProblems} />
+
             {createPBS.error != null && (
               <p className="text-sm text-destructive">
                 {createPBS.error instanceof Error
@@ -365,12 +392,24 @@ export function AddPBSServerDialog({ trigger }: AddPBSServerDialogProps) {
                 {t("common:back")}
               </Button>
               <Button
-                onClick={handleCreate}
-                disabled={!fingerprintAccepted || createPBS.isPending}
+                onClick={
+                  checkProblems.length > 0
+                    ? handleCreate
+                    : () => void handleCheckThenCreate()
+                }
+                disabled={
+                  !fingerprintAccepted ||
+                  createPBS.isPending ||
+                  registrationCheck.checking
+                }
               >
                 {createPBS.isPending
                   ? t("pbsServerDialog.adding")
-                  : t("serverDialog.addServer")}
+                  : registrationCheck.checking
+                    ? t("pbs-server:frame.checking")
+                    : checkProblems.length > 0
+                      ? t("pbs-server:frame.saveAnyway")
+                      : t("serverDialog.addServer")}
               </Button>
             </DialogFooter>
           </div>

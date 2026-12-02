@@ -602,7 +602,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	declared["registerVirtioWinEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
-	registerPBSEndpoints(reg, s.pbsHandler)
+	registerPBSEndpoints(reg, s.pbsHandler, nil)
 	declared["registerPBSEndpoints"] = reg.Len() - before
 
 	before = reg.Len()

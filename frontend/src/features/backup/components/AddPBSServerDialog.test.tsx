@@ -50,3 +50,53 @@ it.each<[string, string[], string[], boolean, boolean]>([
     );
   },
 );
+
+// The registration check only warns: a server it finds fault with is saved
+// by "Save anyway", and not before.
+it("saves a server the check found fault with only after Save anyway", async () => {
+  useAuthStore.setState({
+    user: null,
+    permissions: ["manage:pbs"],
+    globalPermissions: ["manage:pbs"],
+  });
+  vi.mocked(apiClient.post).mockImplementation((path: unknown) => {
+    const p = String(path);
+    if (p.endsWith("/fetch-fingerprint")) {
+      return Promise.resolve({ fingerprint: "AA:BB", self_signed: false });
+    }
+    if (p.endsWith("/pbs-servers/check")) {
+      return Promise.resolve({
+        reachable: false,
+        authenticated: false,
+        version: "",
+        message: "Could not connect to the PBS server.",
+        needs: [],
+      });
+    }
+    return Promise.resolve({ id: "p1" });
+  });
+  const user = setupUser();
+  renderWithProviders(<AddPBSServerDialog />);
+
+  await user.click(screen.getByRole("button", { name: "Add PBS server" }));
+  await user.type(await screen.findByLabelText("Server name"), "pbs01");
+  await user.type(screen.getByLabelText("API URL"), "https://192.0.2.20:8007");
+  await user.type(screen.getByLabelText("API token ID"), "nexara@pbs!token01");
+  await user.type(screen.getByLabelText("API token secret"), "secret01");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "Add server" }));
+
+  expect(
+    await screen.findByText("Could not connect to the PBS server."),
+  ).toBeInTheDocument();
+  const posted = () =>
+    vi.mocked(apiClient.post).mock.calls.map((call) => String(call[0]));
+  expect(posted().filter((p) => p.endsWith("/api/v1/pbs-servers"))).toEqual([]);
+
+  await user.click(screen.getByRole("button", { name: "Save anyway" }));
+  await vi.waitFor(() => {
+    expect(
+      posted().filter((p) => p.endsWith("/api/v1/pbs-servers")),
+    ).toHaveLength(1);
+  });
+});

@@ -21,7 +21,7 @@ import (
 // pbsRouteCount is how many endpoints registerPBSEndpoints declares. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum
 // of per-domain constants rather than one number.
-const pbsRouteCount = 6
+const pbsRouteCount = 7
 
 const testPBSServerID = "5c4b3a29-1817-4615-9413-000000000006"
 
@@ -48,6 +48,8 @@ var pbsRoutesOutsideTheClusterCheckShape = map[string]string{
 	"GET /api/v1/pbs-servers/:id":    "Deferred: the scope depends on the loaded row's cluster_id",
 	"PUT /api/v1/pbs-servers/:id":    "Deferred: the scope depends on the loaded row's cluster_id",
 	"DELETE /api/v1/pbs-servers/:id": "Deferred: the scope depends on the loaded row's cluster_id",
+	"POST /api/v1/pbs-servers/check": "Deferred: the scope depends on the cluster_id in the body, or on its " +
+		"absence, and on the loaded row's cluster_id for an edit",
 }
 
 // pbsLegacyPermissions is what each handler checked with hand-placed calls
@@ -68,6 +70,7 @@ var pbsLegacyPermissions = map[string]struct {
 	"GET /api/v1/pbs-servers/:id":                  {"view:pbs", "Deferred", 2},
 	"PUT /api/v1/pbs-servers/:id":                  {"manage:pbs", "Deferred", 3},
 	"DELETE /api/v1/pbs-servers/:id":               {"delete:pbs", "Deferred", 2},
+	"POST /api/v1/pbs-servers/check":               {"manage:pbs", "Deferred", 3},
 	"GET /api/v1/clusters/:cluster_id/pbs-servers": {"view:pbs", "Check", 1},
 }
 
@@ -81,7 +84,8 @@ var pbsLegacyPermissions = map[string]struct {
 func declaredPBSEndpoints(t *testing.T) map[string]Endpoint {
 	t.Helper()
 	return declaredEndpointsWhere(t, func(e Endpoint) bool {
-		return e.Path == pbsScope || e.Path == pbsScope+"/:id" || e.Path == clusterScope+"/pbs-servers"
+		return e.Path == pbsScope || e.Path == pbsScope+"/:id" || e.Path == pbsScope+"/check" ||
+			e.Path == clusterScope+"/pbs-servers"
 	})
 }
 
@@ -160,8 +164,8 @@ func TestPBSRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 			t.Fatalf("%s: unknown shape %q in the tally", key, want.shape)
 		}
 	}
-	if hoisted != 1 || kept != 10 {
-		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 1 / 10",
+	if hoisted != 1 || kept != 13 {
+		t.Errorf("the tally moves %d permission call(s) into middleware and keeps %d in handlers, want 1 / 13",
 			hoisted, kept)
 	}
 

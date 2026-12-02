@@ -119,7 +119,7 @@ const pbsDeferredReason = "the scope depends on a DB lookup: the handler loads t
 	"gates on the cluster it is attached to when there is one, and on the instance-wide grant when the " +
 	"server is standalone — the same split requirePBSPerm makes for the nested backup routes"
 
-// registerPBSEndpoints declares the 6 PBS server routes served by
+// registerPBSEndpoints declares the 7 PBS server routes served by
 // PBSHandler.
 //
 // This is the domain where almost nothing hoists. Exactly ONE of the six
@@ -132,7 +132,7 @@ const pbsDeferredReason = "the scope depends on a DB lookup: the handler loads t
 // reach the same decision through BackupHandler.requirePBSPerm and are
 // declared — Deferred — by registerBackupEndpoints (registry_backup.go).
 // Only the PBSHandler routes are declared here.
-func registerPBSEndpoints(reg *Registry, h *handlers.PBSHandler) {
+func registerPBSEndpoints(reg *Registry, h *handlers.PBSHandler, checkLimiter fiber.Handler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsScope,
@@ -160,6 +160,24 @@ func registerPBSEndpoints(reg *Registry, h *handlers.PBSHandler) {
 		Group:       "Backup",
 		Parameters:  createPBSParams(),
 		Handler:     h.Create,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsScope + "/check",
+		Description: "Check a PBS server before it is saved: whether the address answers, whether PBS accepts " +
+			"the token, its version, and which of the privileges Nexara's token needs it holds. Nothing is " +
+			"stored and no audit row is written. The answer is the same as the server page's permission " +
+			"probe; a server that does not answer is an answer, not an error. For an edit, pbs_server_id " +
+			"names the server, and a token_secret left out is read from the stored one only while api_url " +
+			"and tls_fingerprint are the stored ones; otherwise the answer asks for the secret again. " +
+			"Requires manage:pbs on the cluster named in the body, or the instance-wide manage:pbs when " +
+			"standalone, and for an edit manage:pbs on the server's own scope too. Rate limited, since it " +
+			"dials an address the caller names.",
+		Permissions: Permissions{Deferred: pbsCreateReason},
+		Group:       "Backup",
+		RateLimiter: checkLimiter,
+		Parameters:  checkPBSParams(),
+		Handler:     h.Check,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
@@ -262,6 +280,28 @@ func createPBSParams() apischema.Properties {
 			"Confirm an api_url that resolves to a private or loopback address, which a PBS on the same " +
 				"network always does."),
 	}
+}
+
+// checkPBSParams is the body of POST /api/v1/pbs-servers/check: Create's without
+// the name, the secret optional, and the server being edited named. It is not called
+// "id": the permission middleware reads that name from the path.
+func checkPBSParams() apischema.Properties {
+	params := createPBSParams()
+	// The secret may be left out for an edit, which reads the stored one; the
+	// address and the token id are always sent, as the dialogs do.
+	secret := params["token_secret"]
+	secret.Optional = true
+	secret.MinLength = nil
+	params["token_secret"] = secret
+	delete(params, "name")
+	params["pbs_server_id"] = apischema.Property{
+		Type:        apischema.String,
+		Format:      "uuid",
+		Optional:    true,
+		Typetext:    "<uuid>",
+		Description: "The server being edited. What the request leaves out is read from it, and its stored secret is used only for its own address and fingerprint.",
+	}
+	return params
 }
 
 // updatePBSParams is the body of PUT /api/v1/pbs-servers/:id.

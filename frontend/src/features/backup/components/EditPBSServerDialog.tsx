@@ -20,6 +20,8 @@ import {
 } from "@/lib/private-address";
 import { PrivateAddressWarning } from "@/components/PrivateAddressWarning";
 import type { PBSServer } from "../types/backup";
+import { PBSCheckWarning } from "@/features/pbs-server/components/PBSCheckWarning";
+import { usePBSRegistrationCheck } from "@/features/pbs-server/hooks/usePBSRegistrationCheck";
 
 interface EditPBSServerDialogProps {
   server: PBSServer;
@@ -50,6 +52,12 @@ export function EditPBSServerDialog({
     useState<PrivateAddressDetails | null>(null);
   const [allowPrivate, setAllowPrivate] = useState(false);
 
+  // What the check found, shown until the changes are saved or the dialog opens again.
+  const [checked, setChecked] = useState<{
+    key: string;
+    problems: string[];
+  } | null>(null);
+  const registrationCheck = usePBSRegistrationCheck();
   const updatePBS = useUpdatePBSServer();
   // The dialog shows a failure itself (the hook opts out of the app's toast),
   // and one that lands after it was closed is toasted instead.
@@ -73,10 +81,52 @@ export function EditPBSServerDialog({
       setClusterId(server.cluster_id ?? "");
       setPrivateWarning(null);
       setAllowPrivate(false);
+      setChecked(null);
       updatePBS.reset();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, server]);
+
+  // The check runs only when the address or a credential changed: those are
+  // what it can find fault with. It warns and never blocks.
+  const needsCheck =
+    apiUrl !== server.api_url ||
+    tokenId !== server.token_id ||
+    tokenSecret.length > 0 ||
+    tlsFingerprint !== server.tls_fingerprint;
+
+  // The findings hold for the values they were found for, not for edits made since.
+  const checkKey = JSON.stringify([
+    apiUrl,
+    tokenId,
+    tokenSecret,
+    tlsFingerprint,
+  ]);
+  const checkProblems = checked?.key === checkKey ? checked.problems : [];
+
+  async function checkThenSubmit(allow: boolean) {
+    if (needsCheck && checkProblems.length === 0) {
+      setPrivateWarning(null);
+      const outcome = await registrationCheck.check({
+        pbs_server_id: server.id,
+        api_url: apiUrl,
+        token_id: tokenId,
+        tls_fingerprint: tlsFingerprint,
+        ...(tokenSecret.length > 0 ? { token_secret: tokenSecret } : {}),
+        ...(clusterId ? { cluster_id: clusterId } : {}),
+        ...(allow ? { allow_private_address: true } : {}),
+      });
+      if (outcome.privateWarning != null) {
+        setPrivateWarning(outcome.privateWarning);
+        return;
+      }
+      if (outcome.problems.length > 0) {
+        setChecked({ key: checkKey, problems: outcome.problems });
+        return;
+      }
+    }
+    submit(allow);
+  }
 
   function submit(allow: boolean) {
     const body: {
@@ -117,12 +167,12 @@ export function EditPBSServerDialog({
 
   function handleSubmit(e: React.SyntheticEvent) {
     e.preventDefault();
-    submit(allowPrivate);
+    void checkThenSubmit(allowPrivate);
   }
 
   function handleConfirmPrivate() {
     setAllowPrivate(true);
-    submit(true);
+    void checkThenSubmit(true);
   }
 
   return (
@@ -274,6 +324,8 @@ export function EditPBSServerDialog({
             />
           )}
 
+          <PBSCheckWarning problems={checkProblems} />
+
           {privateWarning == null && updatePBS.isError && (
             <p className="text-sm text-destructive">
               {updatePBS.error instanceof Error
@@ -293,10 +345,17 @@ export function EditPBSServerDialog({
               {readOnly ? t("common:close") : t("common:cancel")}
             </Button>
             {!readOnly && (
-              <Button type="submit" disabled={updatePBS.isPending}>
+              <Button
+                type="submit"
+                disabled={updatePBS.isPending || registrationCheck.checking}
+              >
                 {updatePBS.isPending
                   ? t("common:saving")
-                  : t("common:saveChanges")}
+                  : registrationCheck.checking
+                    ? t("pbs-server:frame.checking")
+                    : checkProblems.length > 0
+                      ? t("pbs-server:frame.saveAnyway")
+                      : t("common:saveChanges")}
               </Button>
             )}
           </DialogFooter>

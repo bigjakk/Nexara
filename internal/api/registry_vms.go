@@ -61,7 +61,8 @@ func (s *Server) buildRegistry() *Registry {
 		registerVirtioWinEndpoints(reg, s.virtioWinHandler)
 	}
 	if s.pbsHandler != nil {
-		registerPBSEndpoints(reg, s.pbsHandler)
+		// Its own limiter instance: the check dials an address the caller names.
+		registerPBSEndpoints(reg, s.pbsHandler, s.fingerprintFetchLimiter())
 	}
 	// AFTER registerPBSEndpoints, so /pbs-servers and /pbs-servers/:id keep
 	// the positions they had in router.go — Fiber matches in registration

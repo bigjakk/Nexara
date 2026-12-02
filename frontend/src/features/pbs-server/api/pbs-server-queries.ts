@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { pbsHostKey } from "@/lib/host-ref";
 import { useRefreshInterval } from "@/lib/refresh-interval";
+import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 
 /** One privilege Nexara's token needs, and whether PBS says it holds it. */
 export interface PBSTokenNeed {
@@ -48,4 +49,27 @@ export function usePBSProbe(pbsId: string) {
 /** The needs the probe says PBS does not grant: held is false, not unknown. */
 export function missingNeeds(probe: PBSProbe | undefined): PBSTokenNeed[] {
   return probe?.needs.filter((need) => need.held === false) ?? [];
+}
+
+/** The body of POST /pbs-servers/check: Create's, or an edit's with the server named. */
+export interface PBSCheckRequest {
+  pbs_server_id?: string;
+  api_url: string;
+  token_id: string;
+  token_secret?: string;
+  tls_fingerprint: string;
+  cluster_id?: string;
+  allow_private_address?: boolean;
+}
+
+/**
+ * Check a server before it is saved. The answer is the probe's. The dialogs
+ * word a failure themselves, so the app's toast stays out of it.
+ */
+export function useCheckPBSServer() {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (body: PBSCheckRequest) =>
+      apiClient.post<PBSProbe>(apiPath`/api/v1/pbs-servers/check`, body),
+  });
 }
