@@ -57,3 +57,87 @@ type PBSSmartAttribute struct {
 	Worst      *float64 `json:"worst,omitempty"`
 	Threshold  *float64 `json:"threshold,omitempty"`
 }
+
+// PBSDirectoryMount is one entry of GET /nodes/localhost/disks/directory: a
+// systemd mount unit under /mnt/datastore, or a removable datastore's device
+// (proxmox-backup's DatastoreMountInfo).
+type PBSDirectoryMount struct {
+	// Unitfile is the mount unit's path, or "datastore config" for a removable datastore.
+	Unitfile   string  `json:"unitfile"`
+	Name       string  `json:"name"`
+	Path       string  `json:"path"`
+	Device     string  `json:"device"`
+	Removable  bool    `json:"removable"`
+	Filesystem *string `json:"filesystem"`
+	Options    *string `json:"options"`
+}
+
+// PBSZpool is one entry of GET /nodes/localhost/disks/zfs (ZpoolListItem).
+type PBSZpool struct {
+	Name   string  `json:"name"`
+	Health string  `json:"health"`
+	Size   uint64  `json:"size"`
+	Alloc  uint64  `json:"alloc"`
+	Free   uint64  `json:"free"`
+	Frag   uint64  `json:"frag"`
+	Dedup  float64 `json:"dedup"`
+}
+
+// PBSZpoolDetail is GET /nodes/localhost/disks/zfs/{name}: `zpool status`'s
+// own fields beside the pool's device tree (zpool_details). A field zpool
+// does not print is null.
+type PBSZpoolDetail struct {
+	Name     string         `json:"name"`
+	State    *string        `json:"state"`
+	Scan     *string        `json:"scan"`
+	Status   *string        `json:"status"`
+	Action   *string        `json:"action"`
+	Errors   *string        `json:"errors"`
+	Children []PBSZpoolVDev `json:"children"`
+}
+
+// PBSZpoolVDev is one device of a pool's tree: the pool's top-level vdevs
+// (mirror, raidz, a disk) and the disks below them, which are its leaves.
+type PBSZpoolVDev struct {
+	Name     string         `json:"name"`
+	State    *string        `json:"state"`
+	Read     *uint64        `json:"read"`
+	Write    *uint64        `json:"write"`
+	Cksum    *uint64        `json:"cksum"`
+	Msg      *string        `json:"msg"`
+	Leaf     bool           `json:"leaf"`
+	Children []PBSZpoolVDev `json:"children"`
+}
+
+// PBSDirectoryCreate is what POST /nodes/localhost/disks/directory takes.
+type PBSDirectoryCreate struct {
+	// Name is the datastore's name; the disk is mounted at /mnt/datastore/<name>.
+	Name string
+	// Disk is an unused disk's name, which is partitioned and formatted.
+	Disk string
+	// Filesystem is "ext4" or "xfs"; "" lets PBS take ext4.
+	Filesystem string
+	// AddDatastore also configures a datastore on the directory.
+	AddDatastore bool
+	// RemovableDatastore makes that datastore removable (PBS 3.2.12): the disk
+	// is then not mounted by a unit but by the datastore.
+	RemovableDatastore bool
+}
+
+// PBSZpoolCreate is what POST /nodes/localhost/disks/zfs takes.
+type PBSZpoolCreate struct {
+	// Name is the pool's name; it is mounted at /mnt/datastore/<name>.
+	Name string
+	// Devices are unused disks' names.
+	Devices []string
+	// RaidLevel is single, mirror, raid10, raidz, raidz2 or raidz3.
+	RaidLevel string
+	// Ashift is the sector size exponent, 9 to 16; nil lets PBS take 12.
+	Ashift *int64
+	// Compression is gzip, lz4, lzjb, zle, zstd, on or off; "" lets PBS take on.
+	Compression string
+	// RecordSize is "128k"-style, a power of two from 512 to 16m (PBS 4.2.11).
+	RecordSize string
+	// AddDatastore also configures a datastore on the pool.
+	AddDatastore bool
+}

@@ -5,12 +5,15 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/events"
 )
 
 // The fake answers in the shape of proxmox-backup's DiskUsageInfo: kebab-case
@@ -24,6 +27,24 @@ const (
 	pbsDiskSDB = `{"name":"sdb","used":"unused","disk-type":"hdd","status":"unknown","wearout":null,` +
 		`"vendor":null,"model":null,"wwn":null,"size":1073741824,"serial":null,"gpt":false,` +
 		`"devpath":"/dev/sdb","rpm":7200,"partitions":[]}`
+)
+
+// DatastoreMountInfo and ZpoolListItem as PBS serializes them; the zpool detail is
+// zpool_details' tree (the pool's `zpool status` fields, then its vdevs).
+const (
+	pbsDirectoryList = `[{"unitfile":"/etc/systemd/system/mnt-datastore-store01.mount","name":"store01",` +
+		`"path":"/mnt/datastore/store01","device":"/dev/disk/by-uuid/00000000-0000-0000-0000-000000000002",` +
+		`"removable":false,"filesystem":"ext4","options":"defaults"},` +
+		`{"unitfile":"datastore config","name":"store02","path":"/mnt/datastore/store02",` +
+		`"device":"/dev/disk/by-uuid/00000000-0000-0000-0000-000000000003","removable":true,"filesystem":null,"options":null}]`
+	pbsZpoolList   = `[{"name":"pool01","health":"ONLINE","size":10737418240,"alloc":1048576,"free":10736369664,"frag":0,"dedup":1.0}]`
+	pbsZpoolDetail = `{"name":"pool01","state":"ONLINE","scan":"none requested","errors":"No known data errors","lvl":0,` +
+		`"leaf":false,"children":[{"name":"mirror-0","lvl":1,"state":"ONLINE","read":0,"write":0,"cksum":0,"leaf":false,` +
+		`"children":[{"name":"sdb","lvl":2,"state":"ONLINE","read":0,"write":0,"cksum":0,"leaf":true}]}]}`
+	pbsZpoolDetailOut = `{"name":"pool01","state":"ONLINE","scan":"none requested","status":null,"action":null,` +
+		`"errors":"No known data errors","children":[{"name":"mirror-0","state":"ONLINE","read":0,"write":0,"cksum":0,` +
+		`"msg":null,"leaf":false,"children":[{"name":"sdb","state":"ONLINE","read":0,"write":0,"cksum":0,"msg":null,` +
+		`"leaf":true,"children":null}]}]}`
 )
 
 func pbsDisksMirror(t *testing.T) map[string]apischema.Properties {
@@ -40,6 +61,17 @@ func pbsDisksMirror(t *testing.T) map[string]apischema.Properties {
 			"disk": disk, "uuid": {Type: apischema.String, Optional: true},
 		}),
 		"wipe": compiledMirror(t, apischema.Properties{"disk": disk}),
+		"dir": compiledMirror(t, apischema.Properties{
+			"name": disk, "disk": disk, "filesystem": {Type: apischema.String, Optional: true},
+			"add_datastore": flag, "removable_datastore": flag,
+		}),
+		"dirDelete": compiledMirror(t, apischema.Properties{"name": disk}),
+		"zfs": compiledMirror(t, apischema.Properties{
+			"name": disk, "devices": {Type: apischema.Array, Items: &disk}, "raidlevel": disk,
+			"ashift": {Type: apischema.Integer, Optional: true}, "compression": {Type: apischema.String, Optional: true},
+			"recordsize": {Type: apischema.String, Optional: true}, "add_datastore": flag,
+		}),
+		"zfsGet": compiledMirror(t, apischema.Properties{"name": disk}),
 	}
 }
 
@@ -50,6 +82,12 @@ func mountPBSDisks(t *testing.T, h *pbsUPIDHarness) {
 	h.mount(http.MethodGet, "/node/disks/smart", m["smart"], h.handler.GetPBSDiskSMART)
 	h.mount(http.MethodPost, "/node/disks/initgpt", m["gpt"], h.handler.InitPBSDiskGPT)
 	h.mount(http.MethodPut, "/node/disks/wipedisk", m["wipe"], h.handler.WipePBSDisk)
+	h.mount(http.MethodGet, "/node/disks/directory", nil, h.handler.ListPBSDirectories)
+	h.mount(http.MethodPost, "/node/disks/directory", m["dir"], h.handler.CreatePBSDirectory)
+	h.mount(http.MethodDelete, "/node/disks/directory/:name", m["dirDelete"], h.handler.DeletePBSDirectory)
+	h.mount(http.MethodGet, "/node/disks/zfs", nil, h.handler.ListPBSZpools)
+	h.mount(http.MethodGet, "/node/disks/zfs/:name", m["zfsGet"], h.handler.GetPBSZpool)
+	h.mount(http.MethodPost, "/node/disks/zfs", m["zfs"], h.handler.CreatePBSZpool)
 }
 
 // Each route reaches PBS's own call with only what the caller named, answers in
@@ -59,6 +97,7 @@ func TestPBSDiskRoutesReachPBS(t *testing.T) {
 	for _, tt := range []struct {
 		name, method, path, body, answer string
 		suffix                           string
+		audit                            string
 		wantTarget                       string
 		wantForm                         url.Values
 		wantBody                         string
@@ -71,12 +110,40 @@ func TestPBSDiskRoutesReachPBS(t *testing.T) {
 			answer:     `{"status":"passed","wearout":null,"attributes":[]}`,
 			wantTarget: "/api2/json/nodes/localhost/disks/smart?disk=sda&healthonly=true",
 			wantBody:   `{"status":"passed","wearout":null,"attributes":[]}`},
-		{name: "initgpt", suffix: "/disks/initgpt", method: http.MethodPost, path: "/node/disks/initgpt", body: `{"disk":"sdb"}`,
+		{name: "initgpt", audit: "pbs_disk_gpt_initialized", suffix: "/disks/initgpt", method: http.MethodPost, path: "/node/disks/initgpt", body: `{"disk":"sdb"}`,
 			answer: `"` + pbsUPIDSample + `"`, wantTarget: "/api2/json/nodes/localhost/disks/initgpt",
 			wantForm: url.Values{"disk": {"sdb"}}, wantBody: `{"upid":"` + pbsUPIDSample + `"}`, tracked: true},
-		{name: "wipe", suffix: "/disks/wipedisk", method: http.MethodPut, path: "/node/disks/wipedisk", body: `{"disk":"sdb"}`,
+		{name: "wipe", audit: "pbs_disk_wiped", suffix: "/disks/wipedisk", method: http.MethodPut, path: "/node/disks/wipedisk", body: `{"disk":"sdb"}`,
 			answer: `"` + pbsUPIDSample + `"`, wantTarget: "/api2/json/nodes/localhost/disks/wipedisk",
 			wantForm: url.Values{"disk": {"sdb"}}, wantBody: `{"upid":"` + pbsUPIDSample + `"}`, tracked: true},
+		{name: "directory list", suffix: "/disks/directory", method: http.MethodGet, path: "/node/disks/directory",
+			answer: pbsDirectoryList, wantTarget: "/api2/json/nodes/localhost/disks/directory",
+			wantBody: `{"items":` + pbsDirectoryList + `,"total":2}`},
+		{name: "directory create", audit: "pbs_directory_created", suffix: "/disks/directory", method: http.MethodPost, path: "/node/disks/directory",
+			body:   `{"name":"store01","disk":"sdb","filesystem":"xfs","add_datastore":true,"removable_datastore":true}`,
+			answer: `"` + pbsUPIDSample + `"`, wantTarget: "/api2/json/nodes/localhost/disks/directory",
+			wantForm: url.Values{"name": {"store01"}, "disk": {"sdb"}, "filesystem": {"xfs"},
+				"add-datastore": {"true"}, "removable-datastore": {"true"}},
+			wantBody: `{"upid":"` + pbsUPIDSample + `"}`, tracked: true},
+		{name: "directory remove", audit: "pbs_directory_removed", suffix: "/disks/directory/store01", method: http.MethodDelete, path: "/node/disks/directory/store01",
+			answer: `null`, wantTarget: "/api2/json/nodes/localhost/disks/directory/store01", wantBody: `{"status":"removed"}`},
+		{name: "zfs list", suffix: "/disks/zfs", method: http.MethodGet, path: "/node/disks/zfs",
+			answer: pbsZpoolList, wantTarget: "/api2/json/nodes/localhost/disks/zfs",
+			wantBody: `{"items":` + pbsZpoolList + `,"total":1}`},
+		{name: "zfs detail", suffix: "/disks/zfs/pool01", method: http.MethodGet, path: "/node/disks/zfs/pool01",
+			answer: pbsZpoolDetail, wantTarget: "/api2/json/nodes/localhost/disks/zfs/pool01", wantBody: pbsZpoolDetailOut},
+		{name: "zfs create", audit: "pbs_zpool_created", suffix: "/disks/zfs", method: http.MethodPost, path: "/node/disks/zfs",
+			body: `{"name":"pool01","devices":["sdb","sdc"],"raidlevel":"mirror","ashift":13,"compression":"lz4",` +
+				`"recordsize":"128k","add_datastore":true}`,
+			answer: `"` + pbsUPIDSample + `"`, wantTarget: "/api2/json/nodes/localhost/disks/zfs",
+			wantForm: url.Values{"name": {"pool01"}, "devices": {"sdb,sdc"}, "raidlevel": {"mirror"}, "ashift": {"13"},
+				"compression": {"lz4"}, "recordsize": {"128k"}, "add-datastore": {"true"}},
+			wantBody: `{"upid":"` + pbsUPIDSample + `"}`, tracked: true},
+		{name: "zfs create names only what is set", audit: "pbs_zpool_created", suffix: "/disks/zfs", method: http.MethodPost, path: "/node/disks/zfs",
+			body:   `{"name":"pool01","devices":["sdb"],"raidlevel":"single"}`,
+			answer: `"` + pbsUPIDSample + `"`, wantTarget: "/api2/json/nodes/localhost/disks/zfs",
+			wantForm: url.Values{"name": {"pool01"}, "devices": {"sdb"}, "raidlevel": {"single"}},
+			wantBody: `{"upid":"` + pbsUPIDSample + `"}`, tracked: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -96,6 +163,10 @@ func TestPBSDiskRoutesReachPBS(t *testing.T) {
 			}
 			if tt.wantForm != nil && !reflect.DeepEqual(last.Form, tt.wantForm) {
 				t.Errorf("PBS was sent %v, want %v", last.Form, tt.wantForm)
+			}
+			audits := h.dbtx.auditInserts(t)
+			if (tt.audit == "") != (len(audits) == 0) || (tt.audit != "" && audits[0].Action != tt.audit) {
+				t.Errorf("audit rows %+v, want one %q", audits, tt.audit)
 			}
 			if got := len(h.dbtx.queried("InsertPBSTaskHistory")); (got == 1) != tt.tracked {
 				t.Errorf("tracked task rows = %d, want tracked=%v", got, tt.tracked)
@@ -177,4 +248,47 @@ func TestPBSDiskReadsRunningSMARTGetTheLongBound(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = resp.Body.Close()
+}
+
+// PBS removes the mount unit before it unmounts, so a busy mount is a removal
+// PBS then refuses: it is audited as partial and announced, and the refusal is
+// answered. A refusal before anything went (a datastore uses the path) is not.
+func TestDeletePBSDirectoryAuditsAPartialRemoval(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, refusal string
+		wantAudit     bool
+	}{
+		{"busy mount", "Could not umount '/mnt/datastore/store01' since it is busy. It will stay mounted " +
+			"until the next reboot or until unmounted manually!", true},
+		{"in use by a datastore", "Can't remove '/mnt/datastore/store01' since it's required by datastore 'datastore01'", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSHarness(t)
+			mountPBSDisks(t, h)
+			h.answer(http.MethodDelete, "/disks/directory/store01", pbsRefusal(http.StatusBadRequest, tt.refusal))
+
+			status, body := h.call(t, http.MethodDelete, "/node/disks/directory/store01", "")
+			if status < 400 {
+				t.Fatalf("status %d (%s), want PBS's refusal answered", status, body)
+			}
+			audits := h.dbtx.auditInserts(t)
+			if !tt.wantAudit {
+				if len(audits) != 0 {
+					t.Errorf("audit rows %+v, want none", audits)
+				}
+				return
+			}
+			if len(audits) != 1 || audits[0].Action != "pbs_directory_removed" ||
+				!strings.Contains(string(audits[0].Details), `"partial":true`) {
+				t.Fatalf("audit rows %+v, want one partial pbs_directory_removed", audits)
+			}
+			if !slices.ContainsFunc(h.published(t), func(ev events.Event) bool {
+				return ev.Kind == events.KindPBSChange && ev.Action == "pbs_directory_removed"
+			}) {
+				t.Error("no pbs change event was published")
+			}
+		})
+	}
 }

@@ -3,11 +3,13 @@ package handlers
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
@@ -158,5 +160,176 @@ func (h *BackupHandler) WipePBSDisk(c fiber.Ctx, p *apischema.Params) error {
 	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Action: "pbs_disk_wiped",
 		UPID: upid, Description: "Wipe disk " + disk,
 		Extra: map[string]any{"resource_name": disk, "disk": disk, "in_use": inUse}})
+	return c.JSON(fiber.Map{"upid": upid})
+}
+
+// ListPBSDirectories handles GET /api/v1/pbs-servers/:pbs_id/node/disks/directory.
+func (h *BackupHandler) ListPBSDirectories(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	mounts, err := client.ListDirectories(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "disks")
+	}
+	return RespondItems(c, mounts)
+}
+
+// CreatePBSDirectory handles POST /api/v1/pbs-servers/:pbs_id/node/disks/directory.
+func (h *BackupHandler) CreatePBSDirectory(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	req := proxmox.PBSDirectoryCreate{
+		Name:               p.String("name"),
+		Disk:               p.String("disk"),
+		Filesystem:         p.String("filesystem"),
+		AddDatastore:       p.Bool("add_datastore"),
+		RemovableDatastore: p.Bool("removable_datastore"),
+	}
+	upid, err := client.CreatePBSDirectory(c.Context(), req)
+	if err != nil {
+		return mapPBSHostError(err, "disks-act")
+	}
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Action: "pbs_directory_created",
+		UPID: upid, Description: "Create directory " + req.Name + " on disk " + req.Disk,
+		Extra: map[string]any{"resource_name": req.Name, "disk": req.Disk, "filesystem": req.Filesystem,
+			"add_datastore": req.AddDatastore, "removable_datastore": req.RemovableDatastore}})
+	return c.JSON(fiber.Map{"upid": upid})
+}
+
+// pbsUnmountRefusal begins PBS's sentence when the unmount fails after the mount
+// unit is gone (delete_datastore_disk: "Could not umount '<path>' since it is busy").
+const pbsUnmountRefusal = "Could not umount"
+
+// DeletePBSDirectory handles DELETE /api/v1/pbs-servers/:pbs_id/node/disks/directory/:name.
+func (h *BackupHandler) DeletePBSDirectory(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSHostPerm(c, pbsID, "delete")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	if err := client.DeleteDirectory(c.Context(), name); err != nil {
+		// PBS disables and deletes the mount unit first and unmounts last, so a
+		// busy mount leaves the directory removed and still mounted. That is a
+		// change: audit it as partial, announce it, then answer the refusal.
+		if strings.Contains(err.Error(), pbsUnmountRefusal) {
+			h.auditPBS(c, cluster, pbsID, "", "pbs_directory_removed", map[string]any{
+				"resource_name": name, "partial": true,
+				"error": "the mount unit was removed but the directory could not be unmounted",
+			})
+			h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_directory_removed")
+		}
+		return mapPBSHostError(err, "disks-act")
+	}
+	h.auditPBS(c, cluster, pbsID, "", "pbs_directory_removed", map[string]any{"resource_name": name})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_directory_removed")
+	return c.JSON(fiber.Map{"status": "removed"})
+}
+
+// ListPBSZpools handles GET /api/v1/pbs-servers/:pbs_id/node/disks/zfs.
+func (h *BackupHandler) ListPBSZpools(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	pools, err := client.ListZpools(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "disks")
+	}
+	return RespondItems(c, pools)
+}
+
+// GetPBSZpool handles GET /api/v1/pbs-servers/:pbs_id/node/disks/zfs/:name.
+func (h *BackupHandler) GetPBSZpool(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	detail, err := client.GetZpoolDetail(ctx, p.String("name"))
+	if err != nil {
+		return mapPBSHostError(err, "disks")
+	}
+	return c.JSON(detail)
+}
+
+// CreatePBSZpool handles POST /api/v1/pbs-servers/:pbs_id/node/disks/zfs.
+func (h *BackupHandler) CreatePBSZpool(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	req := proxmox.PBSZpoolCreate{
+		Name:         p.String("name"),
+		Devices:      p.Strings("devices"),
+		RaidLevel:    p.String("raidlevel"),
+		Compression:  p.String("compression"),
+		RecordSize:   p.String("recordsize"),
+		AddDatastore: p.Bool("add_datastore"),
+	}
+	if v, ok := p.OptInt("ashift"); ok {
+		req.Ashift = &v
+	}
+	upid, err := client.CreatePBSZpool(c.Context(), req)
+	if err != nil {
+		return mapPBSHostError(err, "disks-act")
+	}
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Action: "pbs_zpool_created",
+		UPID: upid, Description: "Create ZFS pool " + req.Name,
+		Extra: map[string]any{"resource_name": req.Name, "raidlevel": req.RaidLevel,
+			"devices": strings.Join(req.Devices, ","), "add_datastore": req.AddDatastore}})
 	return c.JSON(fiber.Map{"upid": upid})
 }
