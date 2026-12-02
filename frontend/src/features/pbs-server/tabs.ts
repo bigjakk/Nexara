@@ -112,4 +112,16 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       })),
     ),
   },
+  {
+    id: "permissions",
+    group: "access",
+    order: 40,
+    labelKey: "pbs-access:tabs.permissions",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./access/PBSPermissionsTab").then((m) => ({
+        default: m.PBSPermissionsTab,
+      })),
+    ),
+  },
 ];

@@ -4,6 +4,7 @@ import { Panel } from "@/components/page/Panel";
 import { Button } from "@/components/ui/button";
 import { Stat, StatStrip, type StatTone } from "@/components/page/StatStrip";
 import { Segmented } from "@/components/ui/segmented";
+import { PBSDatastorePermissionsButton } from "@/features/pbs-server/access/components/PBSDatastorePermissionsButton";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { backupHistories } from "@/features/history/lib/backup-histories";
 import { formatBytes, formatDateTime, formatPercent } from "@/lib/format";
@@ -231,6 +232,7 @@ function DatastorePanel({
             history={backupHistories.pbsServer(pbsId, ds.store)}
             title={ds.store}
           />
+          <PBSDatastorePermissionsButton pbsId={pbsId} store={ds.store} />
           {gc?.upid && (
             <Button
               variant="outline"

@@ -1629,6 +1629,8 @@ The server page's **Access control** group holds PBS's own access screens, read 
 
 **API Token** lists every user's tokens, never a secret. **Add** shows the new token's secret once, in a dialog, and Nexara keeps it nowhere: not in the page's data, a log or the History. **Regenerate secret** (PBS 3.3.7 and later) does the same for another token and cuts off whoever used the old secret. On the token Nexara uses for this server the row offers **Rotate** instead: PBS regenerates it and Nexara stores the new secret in the same step, so nothing can edit the server between the two; the answer carries no secret. If the new secret could not be stored, the answer says the token was regenerated and a new one must be entered with **Edit server**. A PVE storage added from this server keeps the old secret and fails until it is edited. From PBS 4.2.12 regenerating needs `Permissions.Modify` on `/access/acl` as well. Regenerating, removing, disabling or setting an expiry on Nexara's own token asks you to type its id.
 
+**Permissions** lists PBS's ACL entries (path, user or token, role, propagate), with **Add** for a user or an API token and **Remove**. Removing an entry or granting `NoAccess` for Nexara's own token or its user asks you to type the id first, as it may narrow what Nexara can do. A datastore's **Permissions** button, on Backup, shows the entries that can affect that datastore.
+
 ---
 
 ## Veeam Backup & Replication

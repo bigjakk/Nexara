@@ -2,7 +2,8 @@
   "title": "Access control",
   "tabs": {
     "users": "User Management",
-    "tokens": "API Token"
+    "tokens": "API Token",
+    "permissions": "Permissions"
   },
   "common": {
     "user": "User",
@@ -62,8 +63,31 @@
     "path": "Path",
     "privilege": "Privilege",
     "propagate": "Propagate",
-    "empty": "PBS lists no permissions for this user.",
-    "anyPath": "Every path with an ACL entry"
+    "empty": "PBS lists no permissions here.",
+    "anyPath": "Every path with an ACL entry",
+    "tabTitle": "Permissions",
+    "addUser": "User permission",
+    "addToken": "API token permission",
+    "remove": "Remove",
+    "user": "User/Group/API Token",
+    "role": "Role",
+    "addUserTitle": "Add user permission",
+    "addTokenTitle": "Add API token permission",
+    "apiToken": "API token",
+    "userField": "User",
+    "add": "Add",
+    "granting": "Granting {{role}} to {{authId}}",
+    "removing": "Removing {{role}} of {{authId}}",
+    "removeTitle": "Remove this permission?",
+    "removeBody": "{{role}} for {{authId}} on {{path}} is removed from PBS.",
+    "saveFailed": "PBS could not change the permission.",
+    "ownTitle": "This may narrow Nexara's own token",
+    "ownAction": "Continue",
+    "datastoreButton": "Permissions",
+    "datastoreTitle": "Permissions of {{store}}",
+    "noUsers": "No user",
+    "close": "Close",
+    "emptyAcl": "PBS lists no permissions here. Without Sys.Audit on /access/acl for Nexara's token, PBS answers an empty list."
   },
   "tokens": {
     "title": "API tokens",

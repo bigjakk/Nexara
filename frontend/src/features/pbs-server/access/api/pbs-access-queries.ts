@@ -347,3 +347,33 @@ export function useRotatePBSToken(pbsId: string) {
     onSettled: () => qc.invalidateQueries({ queryKey: pbsHostKey(pbsId) }),
   });
 }
+
+export interface PBSACLChange {
+  path: string;
+  role: string;
+  authId: string;
+  propagate?: boolean;
+  /** Removes the entry instead of adding it. */
+  remove?: boolean;
+  force?: boolean;
+}
+
+/** PBS's ACL update: a grant, or with remove the entry's removal. */
+export function useUpdatePBSACL(pbsId: string) {
+  const invalidate = useInvalidateAccess(pbsId);
+  return useMutation({
+    mutationFn: ({ path, role, authId, propagate, remove, force }: PBSACLChange) =>
+      apiClient.put(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/acl?${queryParams({ force: force ? "true" : undefined })}`,
+        {
+          path,
+          role,
+          "auth-id": authId,
+          ...(propagate === undefined ? {} : { propagate }),
+          ...(remove === true ? { delete: true } : {}),
+        },
+      ),
+    ...errorsHandledLocally,
+    onSuccess: invalidate,
+  });
+}
