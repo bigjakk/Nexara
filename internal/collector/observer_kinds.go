@@ -131,6 +131,8 @@ var observeClusterKinds = []observeKind{
 	{kind: "usb_mapping", read: listKind("usb_mapping", proxmox.ObserveUSBMappings(), "id", mappingSpec)},
 	{kind: "pci_mapping", read: listKind("pci_mapping", proxmox.ObservePCIMappings(), "id", mappingSpec)},
 	{kind: "metric_server", read: readMetricServers},
+	{kind: "notification_target", read: readNotifyTargets},
+	{kind: "notification_matcher", read: listKind("notification_matcher", proxmox.ObserveNotifyMatchers(), "name", notifyMatcherSpec)},
 	{kind: "cluster_options", sysAudit: true, read: readClusterOptions},
 	{kind: "sdn_zone", read: sdnKind("sdn_zone", "zones", "zone", sdnZoneSpec)},
 	{kind: "sdn_vnet", read: readSDNVNets},
@@ -214,7 +216,11 @@ var (
 	sdnIPAMSpec       = specOf(pvefield.SDNIPAM)
 	sdnDNSSpec        = specOf(pvefield.SDNDNS)
 	metricServerSpec  = specOf(pvefield.MetricServer)
-	acmePluginSpec    = specOf(pvefield.ACMEPlugin)
+	// proxmox-notify's endpoints and matchers; an endpoint is read whole, and
+	// Proxmox answers no SMTP password, Gotify token or webhook secret value.
+	notifyEndpointSpec = specOf(pvefield.NotifyEndpoint)
+	notifyMatcherSpec  = specOf(pvefield.NotifyMatcher)
+	acmePluginSpec     = specOf(pvefield.ACMEPlugin)
 )
 
 // specOf is the observer's spec of one of pvefield's kinds.
@@ -232,6 +238,8 @@ var observeKindSchemas = map[string]string{
 	"usb_mapping":                  mappingSpec.digest(),
 	"pci_mapping":                  mappingSpec.digest(),
 	"metric_server":                metricServerSpec.digest(),
+	"notification_target":          notifyEndpointSpec.digest(),
+	"notification_matcher":         notifyMatcherSpec.digest(),
 	"cluster_options":              clusterOptionsSpec.digest(),
 	"sdn_zone":                     sdnZoneSpec.digest(),
 	"sdn_vnet":                     sdnVNetSpec.digest(),
@@ -391,6 +399,40 @@ func readMetricServers(ctx context.Context, p *observePass) ([]kindReading, read
 		}
 		reading.objects = append(reading.objects, observedObject{
 			id: id, resourceType: "metric_server", resourceID: id, fields: spec.canonicalFields(detail),
+		})
+	}
+	return []kindReading{reading}, readOK
+}
+
+// readNotifyTargets lists the notification targets, then reads each endpoint
+// whole: the list carries a few fields of one that has a dozen. A target of a
+// kind Nexara has no read for (Proxmox's older "group") is left out.
+func readNotifyTargets(ctx context.Context, p *observePass) ([]kindReading, readOutcome) {
+	items, out := p.readList(ctx, proxmox.ObserveNotifyTargets())
+	if out != readOK {
+		return nil, out
+	}
+	spec := notifyEndpointSpec
+	reading := kindReading{kind: "notification_target", unread: map[string]bool{}}
+	items, shallow, listed := p.capListing("notification_target", items, func(it map[string]json.RawMessage) string { return stringField(it, "name") })
+	reading.listed = listed
+	reading.objects = shallowObjects("notification_target", "name", shallow)
+	for _, item := range items {
+		id := stringField(item, "name")
+		if !auditkey.ValidID(id) {
+			continue
+		}
+		target, err := proxmox.ObserveNotifyEndpoint(stringField(item, "type"), id)
+		if err != nil {
+			continue
+		}
+		detail, out := p.readObject(ctx, target)
+		if out != readOK {
+			reading.unread[id] = true
+			continue
+		}
+		reading.objects = append(reading.objects, observedObject{
+			id: id, resourceType: "notification_target", resourceID: id, fields: spec.canonicalFields(detail),
 		})
 	}
 	return []kindReading{reading}, readOK

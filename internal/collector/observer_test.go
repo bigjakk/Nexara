@@ -456,6 +456,12 @@ func TestObserverKinds(t *testing.T) {
 			noise: answers{"/cluster/metrics/server/influx01": `{"type":"influxdb","server":"192.0.2.30","port":"8089","bucket":"proxmox"}`},
 			edit:  answers{"/cluster/metrics/server/influx01": `{"type":"influxdb","server":"192.0.2.30","port":8089,"bucket":"metrics02"}`},
 			want:  "changed metric_server/influx01 [bucket]", value: "metrics02"},
+		{kind: "notification_target",
+			base: answers{"/cluster/notifications/targets": `[{"name":"hook01","type":"webhook","origin":"user-created"}]`,
+				"/cluster/notifications/endpoints/webhook/hook01": `{"name":"hook01","type":"webhook","url":"https://example.com/hook","method":"post","comment":"first","secret":["name=key"],"digest":"n1"}`},
+			noise: answers{"/cluster/notifications/endpoints/webhook/hook01": `{"name":"hook01","type":"webhook","url":"https://example.com/hook","method":"post","comment":"first","secret":["name=key"],"origin":"user-created","digest":"n2"}`},
+			edit:  answers{"/cluster/notifications/endpoints/webhook/hook01": `{"name":"hook01","type":"webhook","url":"https://example.com/hook","method":"post","comment":"second","secret":["name=key"],"digest":"n3"}`},
+			want:  "changed notification_target/hook01 [comment]", value: "second"},
 		{kind: "cluster_options",
 			base:  answers{"/cluster/options": `{"keyboard":"en-us","allowed-tags":["a"]}`},
 			noise: answers{"/cluster/options": `{"keyboard":"en-us","allowed-tags":["a","b"]}`},
@@ -2027,8 +2033,10 @@ var realmSyncJoiners = []string{"added:users", "overwritten:users", "updated:use
 // anyFieldUpdates are the kinds whose own update explains any field of the
 // object changed in its window, its handler unable to know what it set. There
 // are none: each records the names it sent (handlers' auditFieldNames). The
-// admin guide says so, beside qmconfig's task, which explains any field.
-var anyFieldUpdates []string
+// admin guide says so, beside qmconfig's task, which explains any field. The
+// exception: a notification target's or matcher's delete, which for a modified
+// built-in one is a Reset that restores every default.
+var anyFieldUpdates = []string{"notification_target", "notification_matcher"}
 
 // memberFields are each kind's lists of other objects' ids (fieldSpec.withMembers
 // and the readers that build members).
@@ -2185,5 +2193,25 @@ func TestEveryOnlineNodeListed(t *testing.T) {
 	nodes := []proxmox.NodeListEntry{{Node: "pve-01", Status: "online"}, {Node: "pve-02", Status: "offline"}}
 	if !everyOnlineNodeListed(nodes, []string{"pve-01"}) || everyOnlineNodeListed(nodes, []string{"pve-02"}) {
 		t.Fatal("an offline node must not hold the classification back, an unlisted online one must")
+	}
+}
+
+// A notification target's or matcher's own writes explain what the observer then
+// sees: an edit its changed fields, and a delete both the removal and a built-in
+// one's Reset, which proxmox-notify answers by restoring the default (a change).
+func TestObservedNotificationWritesAreExplained(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"notification_target", "notification_matcher"} {
+		for _, c := range []struct{ change, action string }{
+			{"added", "created"}, {"changed", "updated"}, {"changed", "deleted"}, {"removed", "deleted"},
+		} {
+			explained := slices.ContainsFunc(observedChangeRules, func(r explainRule) bool {
+				return r.Kind == kind && r.Change == c.change && r.AuditType == kind &&
+					regexp.MustCompile(r.ActionRe).MatchString(c.action)
+			})
+			if !explained {
+				t.Errorf("%s: no rule lets a %q row explain a %s change", kind, c.action, c.change)
+			}
+		}
 	}
 }

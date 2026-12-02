@@ -348,6 +348,16 @@ var observedChangeRules = slices.Concat(
 	// never read (pve-manager API2/Cluster/MetricServer.pm update,
 	// Status/InfluxDB.pm on_update_hook).
 	sentFields("metric_server", "created", "updated", "deleted", nil),
+	// A notification target's or matcher's edit writes what it sent; a secret is
+	// never read back, so one sent always reads as changed (pvefield.NotifyEndpoint).
+	sentFields("notification_target", "created", "updated", "deleted", nil),
+	sentFields("notification_matcher", "created", "updated", "deleted", nil),
+	// Removing a modified built-in one is a Reset: proxmox-notify restores the
+	// default (config.rs parse_section_config), so the delete reads as a change.
+	[]explainRule{
+		{Kind: "notification_target", Change: "changed", AuditType: "notification_target", MatchKey: "id", ActionRe: `^deleted$`},
+		{Kind: "notification_matcher", Change: "changed", AuditType: "notification_matcher", MatchKey: "id", ActionRe: `^deleted$`},
+	},
 	// The datacenter options, which the rolling update also edits (it pauses
 	// and restores the CRS option). The notes and the tag settings have routes
 	// of their own, which write nothing else.
@@ -767,6 +777,9 @@ var observedActionsExplainingNothing = map[string][]string{
 	"usb_mapping": {"already_deleted"},
 	"pci_mapping": {"already_deleted"},
 	"ha_rule":     {"already_deleted"},
+	// A test sends a message and a refused move of a stored secret writes
+	// nothing: neither changes what the observer reads of a target.
+	"notification_target": {"tested", "credential_redirect_refused"},
 	// An account's details are root@pam's alone, so only its name is read: an
 	// update of its contact changes nothing the observer sees.
 	"acme_account": {"updated"},
