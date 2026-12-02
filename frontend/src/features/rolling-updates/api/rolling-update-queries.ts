@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { usePackages } from "@/components/apt/apt-queries";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
@@ -8,7 +9,6 @@ import type {
   RollingUpdateNode,
   AptChangelogGroup,
   AptPackage,
-  AptPackageVersion,
   CreateRollingUpdateRequest,
   HAPreFlightReport,
   SSHCredential,
@@ -279,24 +279,7 @@ export function useSkipNode() {
 }
 
 export function useNodePackagePreview(clusterId: string, nodeName: string) {
-  return useQuery({
-    queryKey: ["node-packages", clusterId, nodeName],
-    queryFn: () =>
-      apiClient.list<AptPackage>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages`,
-      ),
-    enabled: !!clusterId && !!nodeName,
-  });
-}
-
-/** Proxmox's Refresh: apt-get update on the node, a task. */
-export function useRefreshNodePackages(clusterId: string, nodeName: string) {
-  return useMutation({
-    mutationFn: () =>
-      apiClient.post<{ status: string; upid: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/refresh`,
-      ),
-  });
+  return usePackages({ kind: "pve-node", clusterId, node: nodeName });
 }
 
 /** A pending package's changelog, read while `pkg` is set. */
@@ -337,22 +320,6 @@ export function useNodeUpdateChangelogs(
     queryFn: () =>
       apiClient.list<AptChangelogGroup>(
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/changelogs`,
-      ),
-    enabled,
-  });
-}
-
-/** Proxmox's Package versions of the node, read while `enabled`. */
-export function useNodePackageVersions(
-  clusterId: string,
-  nodeName: string,
-  enabled: boolean,
-) {
-  return useQuery({
-    queryKey: ["node-packages", clusterId, nodeName, "versions"],
-    queryFn: () =>
-      apiClient.list<AptPackageVersion>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/packages/versions`,
       ),
     enabled,
   });

@@ -1,14 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/page/Panel";
 import {
   Dialog,
   DialogContent,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -23,6 +20,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
+import { PackageUpdatesCard } from "@/components/apt/PackageUpdatesCard";
+import { usePackages } from "@/components/apt/apt-queries";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
 import { useAuth } from "@/hooks/useAuth";
 import {
@@ -32,24 +31,16 @@ import {
   nodePVEVersion,
   PVE_FEATURES,
 } from "@/lib/pve-version";
-import type {
-  AptChangelogGroup,
-  AptPackage,
-  AptPackageVersion,
-} from "@/types/api";
-import { PackagePreviewTable } from "./PackagePreviewTable";
+import type { HostRef } from "@/lib/host-ref";
+import type { AptChangelogGroup, AptPackage } from "@/types/api";
 import {
   useNodePackageChangelog,
-  useNodePackagePreview,
-  useNodePackageVersions,
   useNodeUpdateChangelogs,
-  useRefreshNodePackages,
   useRollingUpdateJob,
   useRollingUpdateNodes,
   useSSHConfigured,
   useStartInPlaceNodeUpdate,
 } from "../api/rolling-update-queries";
-import { securityPackageCount } from "../lib/packages";
 
 /** Why the started job waits or was paused, as its own page says it. */
 function JobHold({ clusterId, jobId }: { clusterId: string; jobId: string }) {
@@ -197,68 +188,6 @@ function ChangelogsDialog({
 }
 
 /**
- * Proxmox's Package versions: each important package's installed version, as
- * pveversion -v prints them.
- */
-function VersionsDialog({
-  clusterId,
-  nodeName,
-  open,
-  onOpenChange,
-}: {
-  clusterId: string;
-  nodeName: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
-  const { t } = useTranslation("security");
-  const query = useNodePackageVersions(clusterId, nodeName, open);
-  const line = (p: AptPackageVersion) => {
-    const version =
-      p.OldVersion && p.CurrentState === "Installed"
-        ? p.OldVersion
-        : t("nodeUpdatePanel.notInstalled");
-    if (p.RunningKernel) {
-      return `${p.Package}: ${version} (${t("nodeUpdatePanel.runningKernel", { kernel: p.RunningKernel })})`;
-    }
-    if (p.ManagerVersion) {
-      return `${p.Package}: ${version} (${t("nodeUpdatePanel.runningVersion", { version: p.ManagerVersion })})`;
-    }
-    return `${p.Package}: ${version}`;
-  };
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{t("nodeUpdatePanel.versions")}</DialogTitle>
-        </DialogHeader>
-        {query.data && query.data.length > 0 ? (
-          <pre className="max-h-[60vh] overflow-auto font-mono text-xs">
-            {query.data.map(line).join("\n")}
-          </pre>
-        ) : (
-          <QueryStateNotice
-            query={query}
-            subject={t("nodeUpdatePanel.versionsSubject")}
-            empty={t("nodeUpdatePanel.versionsEmpty")}
-          />
-        )}
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => {
-              onOpenChange(false);
-            }}
-          >
-            {t("nodeUpdatePanel.close")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/**
  * Pending apt updates for one node, and a way to apply them to that node alone.
  *
  * This runs the same machinery the cluster-wide rolling update runs — same SSH
@@ -282,17 +211,13 @@ export function NodeUpdatePanel({
   nodePveVersion: string;
 }) {
   const { t } = useTranslation("security");
-  const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  // Proxmox's Refresh, Changelog and Package versions.
-  const refresh = useRefreshNodePackages(clusterId, nodeName);
-  const [refreshUpid, setRefreshUpid] = useState<string | null>(null);
   const [changelogOf, setChangelogOf] = useState<AptPackage | null>(null);
-  const [versionsOpen, setVersionsOpen] = useState(false);
   const [changelogsOpen, setChangelogsOpen] = useState(false);
 
-  const query = useNodePackagePreview(clusterId, nodeName);
-  const { data: packages } = query;
+  // The card reads the same packages: one request, one cache entry.
+  const host: HostRef = { kind: "pve-node", clusterId, node: nodeName };
+  const { data: packages } = usePackages(host);
 
   const { canManage } = useAuth();
   const ssh = useSSHConfigured(clusterId, canManage("rolling_update"));
@@ -300,7 +225,6 @@ export function NodeUpdatePanel({
   const update = useStartInPlaceNodeUpdate();
 
   const count = packages?.length ?? 0;
-  const securityCount = securityPackageCount(packages);
 
   // The upgrade runs over SSH, so it needs the cluster's stored credentials —
   // the same ones the rolling update needs, configured in Security settings.
@@ -321,7 +245,6 @@ export function NodeUpdatePanel({
     update.mutate({ clusterId, nodeName });
   }
 
-  const hasTable = count > 0 && packages !== undefined;
   // All Changelogs reads apt/update-changelogs, which Proxmox VE 9.3 brought;
   // the cluster's release is its API node's, so mid-upgrade this node's own
   // version decides too. A version not known yet is asked anyway.
@@ -332,54 +255,19 @@ export function NodeUpdatePanel({
       isNodePVEAtLeast(nodePveVersion, PVE_FEATURES.APT_UPDATE_CHANGELOGS));
 
   return (
-    <Panel
-      flush
-      title="Pending updates"
-      aside={
-        count > 0 ? (
-          <>
-            {count} {count === 1 ? "package" : "packages"}
-            {securityCount > 0 && (
-              <span className="text-amber-700 dark:text-amber-400">
-                , {securityCount} security
-              </span>
-            )}
-          </>
-        ) : undefined
-      }
+    <PackageUpdatesCard
+      host={host}
+      canManage={allowed}
+      onChangelog={setChangelogOf}
+      taskBanner={(upid, onDone) => (
+        <TaskProgressBanner
+          clusterId={clusterId}
+          upid={upid}
+          onComplete={onDone}
+        />
+      )}
       actions={
         <>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setVersionsOpen(true);
-            }}
-          >
-            {t("nodeUpdatePanel.versions")}
-          </Button>
-          {/* Proxmox needs Sys.Modify on the node for both. */}
-          {allowed && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={refresh.isPending}
-              onClick={() => {
-                refresh.mutate(undefined, {
-                  onSuccess: (data) => {
-                    setRefreshUpid(data.upid);
-                  },
-                });
-              }}
-            >
-              {refresh.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              {t("nodeUpdatePanel.refresh")}
-            </Button>
-          )}
           {count > 0 && allowed && changelogsKnown && (
             <Button
               variant="ghost"
@@ -413,45 +301,6 @@ export function NodeUpdatePanel({
         </>
       }
     >
-      {/* Rendered in place of the table, never alongside it, so a read that
-          failed can never be mistaken for a node with nothing pending — the
-          distinction this panel is read for. */}
-      {refreshUpid !== null && (
-        <div className="px-[18px] pb-3">
-          <TaskProgressBanner
-            clusterId={clusterId}
-            upid={refreshUpid}
-            onComplete={() => {
-              void queryClient.invalidateQueries({
-                queryKey: ["node-packages", clusterId, nodeName],
-              });
-            }}
-          />
-        </div>
-      )}
-      {hasTable ? (
-        <PackagePreviewTable
-          packages={packages}
-          onChangelog={allowed ? setChangelogOf : undefined}
-        />
-      ) : (
-        <div className="px-[18px] pb-1 text-sm">
-          <QueryStateNotice
-            query={query}
-            subject="pending updates"
-            empty={
-              <span className="flex items-center gap-[7px]">
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full bg-emerald-500"
-                />
-                Up to date — no pending packages.
-              </span>
-            }
-          />
-        </div>
-      )}
-
       <div className="space-y-2 px-[18px] empty:hidden [&>*:first-child]:pt-3">
         {/* Only a role that may update the node has the credentials read, so
             only it can know they are missing. */}
@@ -498,12 +347,6 @@ export function NodeUpdatePanel({
           setChangelogOf(null);
         }}
       />
-      <VersionsDialog
-        clusterId={clusterId}
-        nodeName={nodeName}
-        open={versionsOpen}
-        onOpenChange={setVersionsOpen}
-      />
       <ChangelogsDialog
         clusterId={clusterId}
         nodeName={nodeName}
@@ -542,6 +385,6 @@ export function NodeUpdatePanel({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Panel>
+    </PackageUpdatesCard>
   );
 }

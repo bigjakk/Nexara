@@ -79,3 +79,18 @@ export function useStableHost(host: HostRef): HostRef {
     [kind, first, node],
   );
 }
+
+/** The apt routes under …/packages: the pending updates, and Refresh and Package versions. */
+export function hostPackagesPath(
+  host: HostRef,
+  sub: "" | "refresh" | "versions",
+): ApiPath {
+  if (host.kind === "pve-node") {
+    return sub === ""
+      ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/packages`
+      : apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/packages/${sub}`;
+  }
+  return sub === ""
+    ? apiPath`/api/v1/pbs-servers/${host.pbsId}/packages`
+    : apiPath`/api/v1/pbs-servers/${host.pbsId}/packages/${sub}`;
+}

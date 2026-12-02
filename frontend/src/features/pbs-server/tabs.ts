@@ -109,6 +109,16 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     ),
   },
   {
+    id: "updates",
+    group: "administration",
+    order: 30,
+    labelKey: "pbs-server:tabs.updates",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./admin/UpdatesTab").then((m) => ({ default: m.UpdatesTab })),
+    ),
+  },
+  {
     id: "syslog",
     group: "administration",
     order: 60,

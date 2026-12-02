@@ -84,4 +84,43 @@ func registerPBSAdminEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters:  pbsParams(syslogParams()),
 		Handler:     h.GetPBSSyslog,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/packages",
+		Description: "List the apt updates pending on a PBS server, read live: PBS's Updates panel. Each entry " +
+			"carries PBS's fields (Package, Title, Description, Origin, Priority, OldVersion, Version, Section, " +
+			"Arch). PBS needs Sys.Audit on /. Requires view:pbs on the server's cluster, or the instance-wide " +
+			"view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSPackages,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/packages/refresh",
+		Description: "Refresh a PBS server's package lists (apt-get update), PBS's Updates › Refresh: a task " +
+			"(aptupdate), tracked. notify and quiet are sent only when set. PBS needs Sys.Modify on /. " +
+			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"notify": optFlag("Send PBS's notification about new packages."),
+			"quiet":  optFlag("Log output only, without progress indicators."),
+		}),
+		Handler: h.RefreshPBSPackages,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/packages/versions",
+		Description: "The installed versions of PBS's important packages on a server: PBS's Package versions. " +
+			"Each entry carries OldVersion (the installed one, \"unknown\" when it is not) and ExtraInfo, which " +
+			"names the running kernel on proxmox-backup and the running server on proxmox-backup-server. PBS " +
+			"needs Sys.Audit on /. Requires view:pbs on the server's cluster, or the instance-wide view:pbs " +
+			"when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSPackageVersions,
+	})
 }

@@ -98,3 +98,44 @@ func (c *PBSClient) GetSyslog(ctx context.Context, start, limit int, since, unti
 	}
 	return entries, total, nil
 }
+
+// GetAptUpdates reads GET /nodes/localhost/apt/update: the pending updates. It
+// needs Sys.Audit on /.
+func (c *PBSClient) GetAptUpdates(ctx context.Context) ([]AptUpdate, error) {
+	var updates []AptUpdate
+	if err := c.do(ctx, pbsNode+"/apt/update", &updates); err != nil {
+		return nil, fmt.Errorf("get PBS package updates: %w", err)
+	}
+	return updates, nil
+}
+
+// UpdateAptDatabase runs apt-get update (POST /nodes/localhost/apt/update) and
+// returns the task's UPID. notify and quiet are sent only when set. It needs
+// Sys.Modify on /.
+func (c *PBSClient) UpdateAptDatabase(ctx context.Context, opts AptUpdateOptions) (string, error) {
+	var form url.Values
+	for key, on := range map[string]bool{"notify": opts.Notify, "quiet": opts.Quiet} {
+		if on {
+			if form == nil {
+				form = url.Values{}
+			}
+			form.Set(key, "1")
+		}
+	}
+	var upid string
+	if err := c.doPost(ctx, pbsNode+"/apt/update", form, &upid); err != nil {
+		return "", fmt.Errorf("refresh PBS package lists: %w", err)
+	}
+	return upid, nil
+}
+
+// GetAptVersions reads GET /nodes/localhost/apt/versions: the installed
+// versions of PBS's important packages, ExtraInfo naming the running kernel
+// and server version. It needs Sys.Audit on /.
+func (c *PBSClient) GetAptVersions(ctx context.Context) ([]AptPackageVersion, error) {
+	var versions []AptPackageVersion
+	if err := c.do(ctx, pbsNode+"/apt/versions", &versions); err != nil {
+		return nil, fmt.Errorf("get PBS package versions: %w", err)
+	}
+	return versions, nil
+}

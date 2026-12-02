@@ -1029,6 +1029,8 @@ export interface AptPackageVersion extends Omit<AptPackage, "OldVersion"> {
   CurrentState: string;
   RunningKernel?: string;
   ManagerVersion?: string;
+  /** PBS's note on a package: the running kernel or server version. */
+  ExtraInfo?: string;
 }
 
 /**

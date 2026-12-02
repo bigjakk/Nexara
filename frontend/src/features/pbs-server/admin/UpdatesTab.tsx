@@ -1,0 +1,32 @@
+import { useTranslation } from "react-i18next";
+import { PackageUpdatesCard } from "@/components/apt/PackageUpdatesCard";
+import { PBSPrivilegeNotice } from "../components/PBSPrivilegeNotice";
+import { PBSTaskBanner } from "../components/PBSTaskBanner";
+import { usePBSServerCan } from "../hooks/usePBSServerCan";
+import { isPBSRefusal } from "../lib/refusal";
+
+/**
+ * The server's Updates: PBS's pending packages with Refresh and Package
+ * versions. PBS's own Upgrade opens a root shell, which Nexara's token cannot,
+ * so the tab says where to upgrade.
+ */
+export function UpdatesTab({ pbsId }: { pbsId: string }) {
+  const { t } = useTranslation("pbs-server");
+  const can = usePBSServerCan(pbsId);
+  return (
+    <PackageUpdatesCard
+      host={{ kind: "pbs", pbsId }}
+      canManage={can.server("manage", "pbs")}
+      taskBanner={(upid, onDone) => (
+        <PBSTaskBanner pbsId={pbsId} upid={upid} onDone={onDone} />
+      )}
+      notice={(error) =>
+        isPBSRefusal(error) ? <PBSPrivilegeNotice error={error} /> : null
+      }
+    >
+      <p className="px-[18px] pt-3 text-sm text-muted-foreground">
+        {t("admin.updates.upgradeNote")}
+      </p>
+    </PackageUpdatesCard>
+  );
+}

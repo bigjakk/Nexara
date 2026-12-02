@@ -37,6 +37,9 @@ func newPBSAdminHarness(t *testing.T) *pbsUPIDHarness {
 		"start": {Type: apischema.Integer, Optional: true, Default: -1},
 		"limit": {Type: apischema.Integer, Optional: true, Default: 500},
 	}, h.handler.GetPBSSyslog)
+	h.mount(http.MethodGet, "/packages", nil, h.handler.GetPBSPackages)
+	h.mount(http.MethodPost, "/packages/refresh", apischema.Properties{"notify": flag, "quiet": flag}, h.handler.RefreshPBSPackages)
+	h.mount(http.MethodGet, "/packages/versions", nil, h.handler.GetPBSPackageVersions)
 	return h
 }
 
@@ -166,5 +169,46 @@ func TestPBSSyslogRendersARelativeWindowInTheServersClock(t *testing.T) {
 	}
 	if h.capture.seen()[0] != "/api2/json/nodes/localhost/time" {
 		t.Errorf("the clock was not read first: %v", h.capture.seen())
+	}
+}
+
+// Refresh is apt-get update on the server, a PBS task (aptupdate) that is tracked
+// as one. It reaches PBS with no parameters unless the caller sent one, and the
+// lab PBS takes no refresh from a test, so this is the proof of its wire shape.
+func TestPBSPackageRefreshPostsNoParametersAndTracksTheTask(t *testing.T) {
+	t.Parallel()
+	const upid = "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:aptupdate::root@pam:"
+	tests := []struct {
+		name, body string
+		wantForm   map[string][]string
+	}{
+		{"no parameters", "", map[string][]string{}},
+		{"notify", `{"notify":true}`, map[string][]string{"notify": {"1"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSAdminHarness(t)
+			h.answer(http.MethodPost, "/apt/update", pbsData(`"`+upid+`"`))
+			status, body := h.call(t, http.MethodPost, "/packages/refresh", tt.body)
+			if status != http.StatusOK {
+				t.Fatalf("status = %d (%s), want 200", status, body)
+			}
+			calls := h.capture.received()
+			if len(calls) != 1 || calls[0].Method != http.MethodPost ||
+				calls[0].Target != "/api2/json/nodes/localhost/apt/update" {
+				t.Fatalf("PBS received %v, want one POST to apt/update", calls)
+			}
+			if got := map[string][]string(calls[0].Form); !reflect.DeepEqual(got, tt.wantForm) {
+				t.Errorf("PBS was sent %v, want %v", got, tt.wantForm)
+			}
+			rows := h.dbtx.queried("InsertPBSTaskHistory")
+			if len(rows) != 1 || rows[0][2] != upid || rows[0][5] != "aptupdate" {
+				t.Fatalf("task rows = %v, want one aptupdate task of %s", rows, upid)
+			}
+			if audits := h.dbtx.auditInserts(t); len(audits) != 1 || audits[0].Action != "pbs_apt_update" {
+				t.Errorf("audit rows = %v, want one pbs_apt_update", audits)
+			}
+		})
 	}
 }

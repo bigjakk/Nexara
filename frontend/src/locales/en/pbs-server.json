@@ -44,7 +44,8 @@
     "status": "Server Status",
     "subscription": "Subscription",
     "services": "Services",
-    "syslog": "Syslog"
+    "syslog": "Syslog",
+    "updates": "Updates"
   },
   "dashboard": {
     "daysToShow": "Days to show",
@@ -157,6 +158,10 @@
       "done": "Task completed.",
       "failed": "Task failed: {{reason}}"
     },
-    "loading": "Loading..."
+    "loading": "Loading...",
+    "updates": {
+      "upgradeNote": "Upgrade from PBS's own shell as root@pam: Nexara's token cannot.",
+      "notCorrectlyInstalled": "not correctly installed"
+    }
   }
 }

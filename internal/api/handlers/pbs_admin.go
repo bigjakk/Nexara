@@ -186,3 +186,83 @@ func (h *BackupHandler) GetPBSSyslog(c fiber.Ctx, p *apischema.Params) error {
 	}
 	return RespondList(c, entries, int64(total))
 }
+
+// GetPBSPackages handles GET /api/v1/pbs-servers/:pbs_id/packages: the pending
+// updates (Sys.Audit on /).
+func (h *BackupHandler) GetPBSPackages(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+
+	updates, err := client.GetAptUpdates(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "apt-read")
+	}
+	return RespondItems(c, updates)
+}
+
+// RefreshPBSPackages handles POST /api/v1/pbs-servers/:pbs_id/packages/refresh:
+// apt-get update on the server, PBS's Updates › Refresh, a task (aptupdate)
+// that needs Sys.Modify on /. notify and quiet are sent only when set.
+func (h *BackupHandler) RefreshPBSPackages(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+
+	upid, err := client.UpdateAptDatabase(c.Context(), proxmox.AptUpdateOptions{
+		Notify: p.Bool("notify"),
+		Quiet:  p.Bool("quiet"),
+	})
+	if err != nil {
+		return mapPBSHostError(err, "apt-write")
+	}
+	h.trackPBSTask(c, pbsTaskParams{
+		Cluster: scope, PBSID: pbsID, Action: "pbs_apt_update", UPID: upid,
+		Description: "Refresh package lists",
+	})
+	return c.JSON(fiber.Map{"status": "ok", "upid": upid})
+}
+
+// GetPBSPackageVersions handles GET /api/v1/pbs-servers/:pbs_id/packages/versions:
+// the installed versions of PBS's important packages, ExtraInfo naming what is
+// running (Sys.Audit on /).
+func (h *BackupHandler) GetPBSPackageVersions(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+
+	versions, err := client.GetAptVersions(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "apt-read")
+	}
+	return RespondItems(c, versions)
+}

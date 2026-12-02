@@ -3174,6 +3174,10 @@ type AptUpdate struct {
 	// NotifyStatus is the version Proxmox has already sent a notification
 	// for; absent until it has.
 	NotifyStatus string `json:"NotifyStatus,omitempty"`
+	// ExtraInfo is Proxmox Backup Server's note on a package of its version
+	// list: the running kernel on proxmox-backup, the running server version
+	// on proxmox-backup-server (proxmox-apt get_package_versions).
+	ExtraInfo string `json:"ExtraInfo,omitempty"`
 }
 
 // AptPackageVersion is one package of GET /nodes/{node}/apt/versions: an

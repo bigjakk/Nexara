@@ -89,7 +89,8 @@
     "pbs_service_start": "Service started",
     "pbs_service_stop": "Service stopped",
     "pbs_service_restart": "Service restarted",
-    "pbs_service_reload": "Service reloaded"
+    "pbs_service_reload": "Service reloaded",
+    "pbs_apt_update": "Package lists refreshed"
   },
   "taskTypes": {
     "qmrestore": "Restore",
