@@ -71,4 +71,24 @@ describe("nodeACMEDomains", () => {
       ["api.example.com", "HTTP", "acmedomain1", "", ""],
     ]);
   });
+
+  // PBS has five slots: a sixth key in the config is not one of its domains.
+  it("reads only the slots it is given", () => {
+    expect(
+      nodeACMEDomains(
+        {
+          acmedomain0: "domain=a.example.com",
+          acmedomain5: "domain=b.example.com",
+        },
+        [],
+        [
+          "acmedomain0",
+          "acmedomain1",
+          "acmedomain2",
+          "acmedomain3",
+          "acmedomain4",
+        ],
+      ).map((d) => d.domain),
+    ).toEqual(["a.example.com"]);
+  });
 });

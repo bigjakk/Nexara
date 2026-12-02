@@ -53,10 +53,7 @@ import {
   useNodeACMEConfig,
   useSetNodeACMEConfig,
 } from "@/features/acme/api/acme-queries";
-import type {
-  ACMEChallengeSchema,
-  NodeACMEConfig,
-} from "@/features/acme/api/acme-queries";
+import type { NodeACMEConfig } from "@/features/acme/api/acme-queries";
 import {
   ACME_DOMAIN_KEYS,
   type NodeACMEDomain,
@@ -69,6 +66,7 @@ import {
 } from "@/features/acme/lib/node-acme";
 import { ViewCertificateButton } from "@/features/acme/components/ViewCertificateButton";
 import { publicKeyText } from "@/features/acme/lib/public-key-text";
+import { getSchemaDataFields } from "@/features/acme/lib/schema-fields";
 import { useClusterNodes } from "../api/cluster-queries";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
@@ -359,21 +357,6 @@ function PluginsTab({ clusterId }: { clusterId: string }) {
       </>
     </Panel>
   );
-}
-
-function getSchemaDataFields(
-  schema: ACMEChallengeSchema,
-): Array<{ key: string; description: string }> {
-  const fields: Array<{ key: string; description: string }> = [];
-  const schemaFields = schema.schema?.fields;
-  if (!schemaFields) return fields;
-  for (const [key, val] of Object.entries(schemaFields)) {
-    fields.push({
-      key,
-      description: val.description ?? key,
-    });
-  }
-  return fields;
 }
 
 function CreatePluginForm({

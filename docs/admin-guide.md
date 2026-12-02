@@ -1600,6 +1600,8 @@ A server with a certificate fingerprint is **pinned**: Nexara refuses a certific
 
 Proxmox VE storages that use this PBS server's fingerprint keep the old one after a change and stop working until you update them in Proxmox VE.
 
+Under the certificate, **ACME domains** lists the domains the server orders a certificate for (PBS has five slots), the account it orders with, and **Order certificate now**: **Add domain** and **Edit** pick standalone HTTP validation or a DNS plugin, and a change is refused when the server's node settings changed since they were read. An order is a task that replaces the certificate, so it asks first, shows the task, and then offers the Trust step. The **ACME accounts** view holds the accounts (**Register account** with an ACME directory and its terms of service, **View**, **Remove**, each a task PBS runs against the directory) and the **ACME plugins**. A plugin's credentials are written to PBS and never read back: an edit shows only the names of the keys it holds, and entering new data replaces all of it. ACME changes need `manage:pbs` and `manage:certificate`; the domains also need `Sys.Audit` and `Sys.Modify` on `/system` for the token.
+
 ### PBS Tasks in Activity and Tasks
 
 A PBS task that Nexara starts (a garbage collection, a verify, a prune, a sync or verify job run from Nexara, a namespace or group move) is recorded as a task, running, and followed until PBS says how it ended. The collector reads the outcome on its next pass over the server, so a short task shows its result within one sync interval. Tasks PBS starts by its own schedule are not recorded; the server page's **Tasks** tab lists all of the server's tasks, as PBS does.

@@ -116,11 +116,13 @@ export function buildDomainEntry(
  * Every domain of the node, from both places Proxmox reads them
  * (NodeConfig.pm get_acme_conf): the `acme` list first, as Proxmox's view
  * lists them, then the slots in order. A slot's plugin decides its challenge:
- * none, or the standalone plugin, is HTTP.
+ * none, or the standalone plugin, is HTTP. `keys` are the slots the server has:
+ * Proxmox VE's six by default, PBS passes its five.
  */
 export function nodeACMEDomains(
   config: NodeACMEConfig | undefined,
   plugins: readonly ACMEPlugin[] = [],
+  keys: readonly ACMEDomainKey[] = ACME_DOMAIN_KEYS,
 ): NodeACMEDomain[] {
   const out: NodeACMEDomain[] = [];
   for (const domain of parseACME(config?.acme)?.domains ?? []) {
@@ -133,7 +135,7 @@ export function nodeACMEDomains(
       type: "HTTP",
     });
   }
-  for (const key of ACME_DOMAIN_KEYS) {
+  for (const key of keys) {
     const value = config?.[key];
     if (!value) continue;
     const entry = parseDomainEntry(value);
