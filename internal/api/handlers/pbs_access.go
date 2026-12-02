@@ -337,7 +337,7 @@ func (h *BackupHandler) DeletePBSUser(c fiber.Ctx, p *apischema.Params) error {
 // the caller keeps its sentence and the privilege the screen needs
 // (mapPBSHostError), a stale digest is 409 and anything else mapProxmoxError's
 // (mapPBSConfigError).
-func mapPBSWriteError(err error, needID string) error { //nolint:unparam // the ACL and TFA writes arrive with CA3
+func mapPBSWriteError(err error, needID string) error {
 	if errors.Is(err, proxmox.ErrForbidden) {
 		return mapPBSHostError(err, needID)
 	}

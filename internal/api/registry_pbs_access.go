@@ -30,6 +30,17 @@ var pbsTokenNameParam = apischema.Property{
 	Description: "API token name, the part after the \"!\" in user@realm!name.",
 }
 
+// pbsACLPathParam is an ACL path (ACL_PATH_SCHEMA): "/" or segments of a safe
+// id, up to 128 characters. As a body or query value it is no path segment.
+var pbsACLPathParam = apischema.Property{
+	Type: apischema.String, Pattern: `^(?:/|(?:/(?:[A-Za-z0-9_][A-Za-z0-9._\-]*))+)$`,
+	MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(128), Typetext: "<acl path>",
+	Description: "An ACL path, such as /datastore/datastore01.",
+}
+
+// pbsAuthIDPattern is PBS's Authid: user@realm, or user@realm!token.
+const pbsAuthIDPattern = `^[^\s:/[:cntrl:]]+@[A-Za-z0-9_][A-Za-z0-9._\-]*(?:![A-Za-z0-9_][A-Za-z0-9._\-]*)?$`
+
 // pbsUserIDParam is a PBS user id as a PATH parameter, name@realm, as the access
 // area's PVE one is: percent-encoded, with no leading dot. The client refuses
 // what the decoded value would make of the path.
@@ -292,5 +303,136 @@ func registerPBSAccessEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Permissions: Permissions{Deferred: pbsHostDeferredReason},
 		Parameters:  pbsParams(nil),
 		Handler:     h.RotatePBSToken,
+	})
+	optional := func(p apischema.Property) apischema.Property { p.Optional = true; return p }
+	authID := func(description string) apischema.Property {
+		return apischema.Property{
+			Type: apischema.String, Pattern: pbsAuthIDPattern, MinLength: apischema.Ptr(3), MaxLength: apischema.Ptr(64),
+			Typetext: "<user@realm[!token]>", Description: description,
+		}
+	}
+	tfaParams := func(extra apischema.Properties) apischema.Properties {
+		return userParams(withParams(apischema.Properties{"entry_id": {
+			Type: apischema.String, Pattern: `^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, MaxLength: apischema.Ptr(128),
+			Typetext: "<entry id>", Description: "The second factor's entry id, as the TFA list reports it.",
+		}}, extra))
+	}
+
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/access/acl",
+		Description: "List a PBS server's ACL entries, as PBS gives them: path, user or token, role and whether it " +
+			"propagates; path limits them to one path, and with exact to that path's own. Without Sys.Audit on " +
+			"/access/acl PBS answers an empty list, not an error. Requires view:pbs on the " +
+			"server's cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"path": optional(pbsACLPathParam),
+			"exact": {
+				Type: apischema.Boolean, Optional: true, Default: false, Typetext: "<boolean>",
+				Description: "With path, only that path's own entries.",
+			},
+		}),
+		Handler: h.ListPBSACL,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/access/roles",
+		Description: "List PBS's roles with the privileges each holds, the choices of an ACL entry's role. Requires " +
+			"view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.ListPBSRoles,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/access/tfa",
+		Description: "List the second factors of a PBS server's users, described and never with their secrets: " +
+			"type, description, creation time and whether enabled, and whether the user is locked out. Without " +
+			"Sys.Audit on /access/users PBS lists only its own user's. Requires view:pbs on the server's " +
+			"cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.ListPBSTFA,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/access/permissions",
+		Description: "Show a user's or token's permissions on a PBS server, as PBS's Show Permissions does: PBS's map " +
+			"of ACL path to each privilege held there and whether it propagates, for auth_id (PBS asks Sys.Audit " +
+			"on /access for anyone but the token itself) and, with path, for that path alone. Requires view:pbs " +
+			"on the server's cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"auth_id": optional(authID("The user or token whose permissions to show. Omitted, the token's own.")),
+			"path":    optional(pbsACLPathParam),
+		}),
+		Handler: h.GetPBSAccessPermissions,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/access/acl",
+		Description: "Grant a role to a PBS user or token on a path, or with delete remove that entry, as PBS's " +
+			"Add and Remove do (a group is not supported by PBS). Any grant or removal naming Nexara's own " +
+			"token or its user needs ?force=true: a role on a deeper path or a grant that does not " +
+			"propagate can narrow what Nexara can do. digest, " +
+			"the ACL read's, makes PBS refuse the change (409) when its ACL has changed since. Requires " +
+			"manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone, and " +
+			"delete:pbs to remove an entry." + pbsAccessWriteNote + " Audited as pbs_acl_granted or pbs_acl_removed.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"path":    pbsACLPathParam,
+			"auth-id": authID("The user or API token the entry is for."),
+			"role": {
+				Type: apischema.String, Pattern: `^[A-Za-z][A-Za-z0-9]*$`, MaxLength: apischema.Ptr(64),
+				Typetext: "<role>", Description: "A role, as the roles list names it. PBS judges which exist.",
+			},
+			"propagate": {
+				Type: apischema.Boolean, Optional: true, Typetext: "<boolean>",
+				Description: "Whether the entry applies below the path too. PBS's default is yes.",
+			},
+			"delete": {
+				Type: apischema.Boolean, Optional: true, Default: false, Typetext: "<boolean>",
+				Description: "Remove the entry instead of adding it.",
+			},
+			"digest": pbsDigestParam,
+			"force":  pbsForceParam("this token or its user"),
+		}),
+		Handler: h.UpdatePBSACL,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/access/tfa/:userid/:entry_id",
+		Description: "Change a second factor's description or enabled flag. PBS asks for the password of the caller's " +
+			"user unless it is root@pam, and Nexara holds none: any other token is answered 403 with that " +
+			"reason. Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is " +
+			"standalone." + pbsAccessWriteNote + " Audited as pbs_tfa_updated.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: tfaParams(apischema.Properties{
+			"description": pbsSingleLine(0, 255, "<string>", "The second factor's description."),
+			"enable": {
+				Type: apischema.Boolean, Optional: true, Typetext: "<boolean>",
+				Description: "Whether the second factor is enabled.",
+			},
+		}),
+		Handler: h.UpdatePBSTFAEntry,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   pbsBackupScope + "/access/tfa/:userid/:entry_id",
+		Description: "Remove a second factor. PBS asks for the password of the caller's user unless it is root@pam, " +
+			"and Nexara holds none: any other token is answered 403 with that reason. Requires delete:pbs on " +
+			"the server's cluster, or the instance-wide delete:pbs when it is standalone." + pbsAccessWriteNote +
+			" Audited as pbs_tfa_deleted.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  tfaParams(nil),
+		Handler:     h.DeletePBSTFAEntry,
 	})
 }

@@ -66,6 +66,10 @@
     "pbs_token_regenerated": "API token secret regenerated",
     "pbs_token_deleted": "API token removed",
     "pbs_token_rotated": "Nexara's API token rotated",
+    "pbs_acl_granted": "Permission granted",
+    "pbs_acl_removed": "Permission removed",
+    "pbs_tfa_updated": "Two Factor Authentication entry changed",
+    "pbs_tfa_deleted": "Two Factor Authentication entry removed",
     "backup_restored": "Restore"
   },
   "taskTypes": {

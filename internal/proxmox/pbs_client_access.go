@@ -211,3 +211,90 @@ func (c *PBSClient) DeleteToken(ctx context.Context, userid, name, digest string
 	}
 	return nil
 }
+
+// ListACL lists the ACL entries the token may audit, of one path when path is
+// set (only that path's own with exact), and the digest of acl.cfg.
+func (c *PBSClient) ListACL(ctx context.Context, path string, exact bool) ([]PBSACLEntry, string, error) {
+	q := url.Values{}
+	if path != "" {
+		q.Set("path", path)
+	}
+	if exact {
+		q.Set("exact", "1")
+	}
+	target := "/access/acl"
+	if enc := q.Encode(); enc != "" {
+		target += "?" + enc
+	}
+	var entries []PBSACLEntry
+	digest, err := c.doWithDigest(ctx, target, &entries)
+	if err != nil {
+		return nil, "", fmt.Errorf("list PBS ACL: %w", err)
+	}
+	return entries, digest, nil
+}
+
+// UpdateACL grants or, with delete, removes a role: form holds path, role,
+// auth-id, propagate, delete and the digest.
+func (c *PBSClient) UpdateACL(ctx context.Context, form url.Values) error {
+	if err := c.doPut(ctx, "/access/acl", form, nil); err != nil {
+		return fmt.Errorf("update PBS ACL: %w", err)
+	}
+	return nil
+}
+
+// ListRoles lists PBS's roles with their privileges.
+func (c *PBSClient) ListRoles(ctx context.Context) ([]PBSRole, error) {
+	var roles []PBSRole
+	if err := c.do(ctx, "/access/roles", &roles); err != nil {
+		return nil, fmt.Errorf("list PBS roles: %w", err)
+	}
+	return roles, nil
+}
+
+// ListTFA lists the second factors the token may audit: every user's with
+// Sys.Audit on /access/users, otherwise its own user's.
+func (c *PBSClient) ListTFA(ctx context.Context) ([]PBSTFAUser, error) {
+	var users []PBSTFAUser
+	if err := c.do(ctx, "/access/tfa", &users); err != nil {
+		return nil, fmt.Errorf("list PBS TFA: %w", err)
+	}
+	return users, nil
+}
+
+func pbsTFAPath(userid, id string) (string, error) {
+	if err := validatePBSUserID(userid); err != nil {
+		return "", err
+	}
+	if err := validatePathSegment("TFA entry id", id); err != nil {
+		return "", err
+	}
+	return "/access/tfa/" + url.PathEscape(userid) + "/" + url.PathEscape(id), nil
+}
+
+// UpdateTFAEntry changes a second factor's description or enabled flag. PBS
+// asks the caller's password for it unless the caller is root@pam, and no
+// password is sent: the answer for any other token is PBS's 401, "missing
+// password".
+func (c *PBSClient) UpdateTFAEntry(ctx context.Context, userid, id string, form url.Values) error {
+	path, err := pbsTFAPath(userid, id)
+	if err != nil {
+		return err
+	}
+	if err := c.doPut(ctx, path, form, nil); err != nil {
+		return fmt.Errorf("update PBS TFA entry %s/%s: %w", userid, id, err)
+	}
+	return nil
+}
+
+// DeleteTFAEntry removes a second factor, as UpdateTFAEntry changes one.
+func (c *PBSClient) DeleteTFAEntry(ctx context.Context, userid, id string) error {
+	path, err := pbsTFAPath(userid, id)
+	if err != nil {
+		return err
+	}
+	if err := c.doDelete(ctx, path, nil); err != nil {
+		return fmt.Errorf("delete PBS TFA entry %s/%s: %w", userid, id, err)
+	}
+	return nil
+}

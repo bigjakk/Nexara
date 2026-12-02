@@ -76,3 +76,38 @@ func (s PBSTokenSecret) MarshalJSON() ([]byte, error) {
 		TokenID string `json:"tokenid"`
 	}{s.TokenID})
 }
+
+// PBSACLEntry is one entry of PBS's ACL (GET /access/acl): a role granted to a
+// user, an API token or a group on a path. UGIDType is "user" or "group", and
+// UGID the id: a token's full id when the entry is a token's.
+type PBSACLEntry struct {
+	Path      string   `json:"path"`
+	UGID      string   `json:"ugid"`
+	UGIDType  string   `json:"ugid_type"`
+	RoleID    string   `json:"roleid"`
+	Propagate FlexBool `json:"propagate"`
+}
+
+// PBSRole is one of PBS's built-in roles with its privileges.
+type PBSRole struct {
+	RoleID  string   `json:"roleid"`
+	Comment string   `json:"comment,omitempty"`
+	Privs   []string `json:"privs"`
+}
+
+// PBSTFAEntry is one second factor of a user, described, never with its secret.
+type PBSTFAEntry struct {
+	Type        string    `json:"type"`
+	ID          string    `json:"id"`
+	Description string    `json:"description"`
+	Created     int64     `json:"created"`
+	Enable      *FlexBool `json:"enable,omitempty"`
+}
+
+// PBSTFAUser is one user's second factors (GET /access/tfa).
+type PBSTFAUser struct {
+	UserID         string        `json:"userid"`
+	Entries        []PBSTFAEntry `json:"entries"`
+	TOTPLocked     FlexBool      `json:"totp-locked,omitempty"`
+	TFALockedUntil *int64        `json:"tfa-locked-until,omitempty"`
+}

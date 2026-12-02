@@ -45,6 +45,9 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"acme-domains-write", "/system", "Sys.Modify", "changing the ACME account and domains", false},
 	{"users", "/access/users", "Sys.Audit", "the Users and API Token lists; without it PBS lists only the token's own user", false},
 	{"users-act", "/access/users", "Permissions.Modify", "adding, changing and removing users and API tokens, and unlocking Two Factor Authentication", false},
+	{"acl", "/access/acl", "Sys.Audit", "the Permissions list; without it PBS answers an empty list", false},
+	{"acl-act", "/access/acl", "Permissions.Modify", "granting and removing permissions, and regenerating another token's secret", false},
+	{"access", "/access", "Sys.Audit", "Show Permissions of another user or token", false},
 }
 
 // pbsNeedByID finds a need by its id.

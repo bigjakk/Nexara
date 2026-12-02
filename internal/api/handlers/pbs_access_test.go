@@ -31,6 +31,19 @@ func pbsAccessMirror(kind string) apischema.Properties {
 		props["userid"] = apischema.Property{Type: apischema.String}
 	case "unlock":
 		props["userid"] = apischema.Property{Type: apischema.String}
+	case "acl-list":
+		props["path"], props["exact"] = text, flag
+	case "acl-change":
+		props["path"], props["role"], props["auth-id"] = apischema.Property{Type: apischema.String},
+			apischema.Property{Type: apischema.String}, apischema.Property{Type: apischema.String}
+		props["propagate"], props["delete"], props["digest"], props["force"] = flag, flag, text, force
+	case "permissions":
+		props["auth_id"], props["path"] = text, text
+	case "tfa", "tfa-change":
+		props["userid"], props["entry_id"] = apischema.Property{Type: apischema.String}, apischema.Property{Type: apischema.String}
+		if kind == "tfa-change" {
+			props["description"], props["enable"] = text, flag
+		}
 	case "removal":
 		props["userid"] = apischema.Property{Type: apischema.String}
 		props["digest"], props["force"] = text, force
@@ -80,6 +93,13 @@ func newPBSAccessHarness(t *testing.T) *pbsUPIDHarness {
 	h.mount(http.MethodPut, "/access/users/:userid/token/:token_name", pbsAccessMirror("token-change"), h.handler.UpdatePBSToken)
 	h.mount(http.MethodDelete, "/access/users/:userid/token/:token_name", pbsAccessMirror("token-removal"), h.handler.DeletePBSToken)
 	h.mount(http.MethodPost, "/rotate-token", nil, h.handler.RotatePBSToken)
+	h.mount(http.MethodGet, "/access/acl", pbsAccessMirror("acl-list"), h.handler.ListPBSACL)
+	h.mount(http.MethodGet, "/access/roles", nil, h.handler.ListPBSRoles)
+	h.mount(http.MethodGet, "/access/tfa", nil, h.handler.ListPBSTFA)
+	h.mount(http.MethodGet, "/access/permissions", pbsAccessMirror("permissions"), h.handler.GetPBSAccessPermissions)
+	h.mount(http.MethodPut, "/access/acl", pbsAccessMirror("acl-change"), h.handler.UpdatePBSACL)
+	h.mount(http.MethodPut, "/access/tfa/:userid/:entry_id", pbsAccessMirror("tfa-change"), h.handler.UpdatePBSTFAEntry)
+	h.mount(http.MethodDelete, "/access/tfa/:userid/:entry_id", pbsAccessMirror("tfa"), h.handler.DeletePBSTFAEntry)
 	return h
 }
 
@@ -97,6 +117,7 @@ func TestPBSUsersReachPBS(t *testing.T) {
 		grants                   []string // the caller's permissions; none is every one
 		status                   int
 		answer                   string
+		says                     string // a sentence the answer holds
 		calls                    []pbsCall
 		action                   string
 		details                  map[string]any
@@ -228,6 +249,73 @@ func TestPBSUsersReachPBS(t *testing.T) {
 			details: map[string]any{"resource_name": "alice@pbs!token01", "tokenid": "alice@pbs!token01"},
 		},
 		{
+			name: "ACL list", method: http.MethodGet, path: "/access/acl?path=%2Fdatastore%2Fdatastore01&exact=true",
+			pbs: []pbsJobRoute{{http.MethodGet, "/access/acl", []pbsAnswer{pbsData(
+				`[{"path":"/datastore/datastore01","ugid":"alice@pbs!token01","ugid_type":"user","roleid":"DatastoreAudit","propagate":true}]`, digest)}}},
+			status: http.StatusOK,
+			answer: `{"items":[{"path":"/datastore/datastore01","ugid":"alice@pbs!token01","ugid_type":"user","roleid":"DatastoreAudit","propagate":true}],"total":1}`,
+			calls: []pbsCall{{Method: http.MethodGet,
+				Target: "/api2/json/access/acl?exact=1&path=%2Fdatastore%2Fdatastore01"}},
+		},
+		{
+			name: "show permissions of a token", method: http.MethodGet,
+			path:   "/access/permissions?auth_id=alice%40pbs%21token01&path=%2Fdatastore%2Fdatastore01",
+			pbs:    []pbsJobRoute{{http.MethodGet, "/access/permissions", []pbsAnswer{pbsData(`{"/datastore/datastore01":{"Datastore.Audit":true}}`)}}},
+			status: http.StatusOK, answer: `{"/datastore/datastore01":{"Datastore.Audit":true}}`,
+			calls: []pbsCall{{Method: http.MethodGet,
+				Target: "/api2/json/access/permissions?auth-id=alice%40pbs%21token01&path=%2Fdatastore%2Fdatastore01"}},
+		},
+		{
+			name: "ACL grant sends the five fields", method: http.MethodPut, path: "/access/acl",
+			body:   `{"path":"/datastore/datastore01","auth-id":"alice@pbs!token01","role":"DatastoreAudit","propagate":false,"digest":"` + digest + `"}`,
+			pbs:    []pbsJobRoute{{http.MethodPut, "/access/acl", []pbsAnswer{pbsData("null")}}},
+			status: http.StatusOK,
+			calls: []pbsCall{{Method: http.MethodPut, Target: "/api2/json/access/acl", Form: url.Values{
+				"path": {"/datastore/datastore01"}, "auth-id": {"alice@pbs!token01"}, "role": {"DatastoreAudit"},
+				"propagate": {"false"}, "digest": {digest}}}},
+			action: "pbs_acl_granted",
+			details: map[string]any{"resource_name": "alice@pbs!token01", "path": "/datastore/datastore01",
+				"auth_id": "alice@pbs!token01", "role": "DatastoreAudit"},
+		},
+		{
+			name: "ACL removal needs delete:pbs", method: http.MethodPut, path: "/access/acl",
+			body:   `{"path":"/","auth-id":"alice@pbs","role":"Audit","delete":true}`,
+			grants: []string{"manage:pbs", "manage:access"}, status: http.StatusForbidden,
+		},
+		{
+			// A role on a deeper path replaces the inherited one, and a grant that
+			// does not propagate narrows too: any write naming Nexara's token needs force.
+			name: "a grant on a deeper path for Nexara's own token needs force", method: http.MethodPut, path: "/access/acl",
+			body: `{"path":"/datastore/datastore01","auth-id":"nexara@pbs!token01","role":"DatastoreAudit"}`, status: http.StatusConflict,
+		},
+		{
+			name: "a grant that does not propagate for Nexara's own token needs force", method: http.MethodPut, path: "/access/acl",
+			body: `{"path":"/","auth-id":"nexara@pbs!token01","role":"Admin","propagate":false}`, status: http.StatusConflict,
+		},
+		{
+			name: "show permissions of another user PBS will not list", method: http.MethodGet,
+			path:   "/access/permissions?auth_id=alice%40pbs",
+			pbs:    []pbsJobRoute{{http.MethodGet, "/access/permissions", []pbsAnswer{pbsRefusal(http.StatusBadRequest, "not allowed to list permissions of alice@pbs")}}},
+			status: http.StatusForbidden, says: "Sys.Audit on /access",
+			calls: []pbsCall{{Method: http.MethodGet, Target: "/api2/json/access/permissions?auth-id=alice%40pbs"}},
+		},
+		{
+			name: "removing an entry of Nexara's own token needs force", method: http.MethodPut, path: "/access/acl",
+			body:   `{"path":"/","auth-id":"nexara@pbs!token01","role":"Audit","delete":true}`,
+			status: http.StatusConflict,
+		},
+		{
+			name: "granting NoAccess to Nexara's own user needs force", method: http.MethodPut, path: "/access/acl",
+			body: `{"path":"/","auth-id":"nexara@pbs","role":"NoAccess"}`, status: http.StatusConflict,
+		},
+		{
+			name: "a TFA removal by a token that is not root@pam", method: http.MethodDelete,
+			path:   "/access/tfa/alice%40pbs/abc-DEF_1",
+			pbs:    []pbsJobRoute{{http.MethodDelete, "/access/tfa/alice@pbs/abc-DEF_1", []pbsAnswer{pbsRefusal(http.StatusUnauthorized, "missing password")}}},
+			status: http.StatusForbidden, says: pbsTFAPasswordRefusal,
+			calls: []pbsCall{{Method: http.MethodDelete, Target: "/api2/json/access/tfa/alice@pbs/abc-DEF_1"}},
+		},
+		{
 			// manage:pbs alone is not enough: the second gate is manage:access.
 			name: "a write without manage:access", method: http.MethodPost, path: "/access/users",
 			body: `{"userid":"alice@pbs"}`, grants: []string{"manage:pbs"}, status: http.StatusForbidden,
@@ -248,6 +336,9 @@ func TestPBSUsersReachPBS(t *testing.T) {
 			}
 			if tt.answer != "" && !jsonEqual(body, tt.answer) {
 				t.Errorf("answered %s, want %s", body, tt.answer)
+			}
+			if tt.says != "" && !strings.Contains(body, tt.says) {
+				t.Errorf("answered %s, want it to say %q", body, tt.says)
 			}
 			calls := h.capture.received()
 			for i := range calls {
@@ -448,5 +539,21 @@ func TestPBSEditAfterARotateIsRefused(t *testing.T) {
 				t.Errorf("the update was %v, want one that names the secret the edit read", got)
 			}
 		})
+	}
+}
+
+// A token id is split at the last "!" after the last "@", as PBS does: a user
+// name may hold a "!", so the guard still sees its own token.
+func TestPBSAuthIDPartsAndOwnTokenGuard(t *testing.T) {
+	t.Parallel()
+	const own = "a!b@pbs!t1"
+	if user, token := pbsAuthIDParts(own); user != "a!b@pbs" || token != "t1" {
+		t.Errorf("pbsAuthIDParts(%q) = %q, %q", own, user, token)
+	}
+	if err := pbsACLNarrowingRefusal(false, own, own); err == nil {
+		t.Error("a grant for the own token whose user holds a \"!\" is not refused")
+	}
+	if err := pbsACLNarrowingRefusal(false, own, "a!b@pbs!t2"); err != nil {
+		t.Errorf("another token of the user is refused: %v", err)
 	}
 }
