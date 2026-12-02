@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, RotateCcw, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
@@ -8,6 +8,12 @@ import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Table,
   TableBody,
   TableCell,
@@ -15,11 +21,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  PBS_FEATURES,
+  pbsOffers,
+  usePBSVersion,
+} from "@/features/backup/lib/pbs-version";
 import { PBSTaskDialog } from "@/features/backup/components/PBSTaskDialog";
 import { PendingNetworkDiff } from "@/features/networks/components/PendingNetworkChanges";
 import { PBSPrivilegeNotice } from "../components/PBSPrivilegeNotice";
 import { usePBSServerCan } from "../hooks/usePBSServerCan";
 import { isPBSRefusal } from "../lib/refusal";
+import { PBSInterfaceDialog } from "./PBSInterfaceDialog";
 import {
   useApplyPBSNetwork,
   useDeletePBSInterface,
@@ -43,6 +55,17 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
   const [confirm, setConfirm] = useState<"apply" | "revert" | null>(null);
   const [removing, setRemoving] = useState<PBSInterface | null>(null);
   const [upid, setUpid] = useState<string | null>(null);
+  // Create (a type) or edit (an interface), one dialog at a time.
+  const [form, setForm] = useState<{
+    type: string;
+    iface: PBSInterface | null;
+  } | null>(null);
+  const version = usePBSVersion(pbsId);
+  const creatable = [
+    "bridge",
+    "bond",
+    ...(pbsOffers(version, PBS_FEATURES.NETWORK_VLAN) ? ["vlan"] : []),
+  ];
   const canManage = can.server("manage", "pbs");
 
   if (query.data === undefined && isPBSRefusal(query.error)) {
@@ -59,6 +82,26 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
         actions={
           canManage && data !== undefined ? (
             <>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    <Plus className="mr-2 h-4 w-4" />
+                    {t("network.createMenu")}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {creatable.map((type) => (
+                    <DropdownMenuItem
+                      key={type}
+                      onSelect={() => {
+                        setForm({ type, iface: null });
+                      }}
+                    >
+                      {t(`iface.types.${type}`)}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button
                 variant="outline"
                 size="sm"
@@ -103,7 +146,7 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
                 <TableHead>{t("network.address")}</TableHead>
                 <TableHead>{t("network.gateway")}</TableHead>
                 <TableHead>{t("network.comment")}</TableHead>
-                <TableHead className="w-12" />
+                <TableHead className="w-20" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -129,8 +172,21 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
                     {[iface.gateway, iface.gateway6].filter(Boolean).join(", ")}
                   </TableCell>
                   <TableCell>{iface.comments ?? ""}</TableCell>
-                  <TableCell>
-                    {can.server("delete", "pbs") && iface.type !== "eth" && (
+                  <TableCell className="whitespace-nowrap">
+                    {canManage && iface.type !== "loopback" && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        aria-label={t("network.edit", { name: iface.name })}
+                        onClick={() => {
+                          setForm({ type: iface.type, iface });
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                    )}
+                    {can.server("delete", "pbs") && (
                       <Button
                         variant="ghost"
                         size="icon"
@@ -202,6 +258,18 @@ export function PBSNetworkPanel({ pbsId }: { pbsId: string }) {
         description={() => t("network.removeBody")}
         confirmLabel={t("network.removeConfirm")}
       />
+      {form !== null && (
+        <PBSInterfaceDialog
+          key={form.iface?.name ?? form.type}
+          pbsId={pbsId}
+          type={form.type}
+          iface={form.iface}
+          digest={data?.digest ?? ""}
+          onClose={() => {
+            setForm(null);
+          }}
+        />
+      )}
       <PBSTaskDialog
         pbsId={pbsId}
         upid={upid}

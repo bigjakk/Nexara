@@ -253,3 +253,47 @@ export function useDeletePBSInterface(pbsId: string) {
       queryClient.invalidateQueries({ queryKey: networkKey(pbsId) }),
   });
 }
+
+/** What a create or a change may carry, under PBS's own names; lists are arrays. */
+export interface PBSInterfaceBody {
+  iface?: string;
+  type?: string;
+  method?: string;
+  method6?: string;
+  cidr?: string;
+  cidr6?: string;
+  gateway?: string;
+  gateway6?: string;
+  mtu?: number;
+  autostart?: boolean;
+  bridge_ports?: string[];
+  bridge_vlan_aware?: boolean;
+  slaves?: string[];
+  bond_mode?: string;
+  "bond-primary"?: string;
+  bond_xmit_hash_policy?: string;
+  "vlan-id"?: number;
+  "vlan-raw-device"?: string;
+  comments?: string;
+  delete?: string[];
+  digest?: string;
+}
+
+/** Stages a new interface (no `name`) or a change to one (with it). */
+export function useSavePBSInterface(pbsId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, body }: { name?: string; body: PBSInterfaceBody }) =>
+      name === undefined
+        ? apiClient.post<{ status: string }>(
+            apiPath`/api/v1/pbs-servers/${pbsId}/node/network`,
+            body,
+          )
+        : apiClient.put<{ status: string }>(
+            apiPath`/api/v1/pbs-servers/${pbsId}/node/network/${name}`,
+            body,
+          ),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: networkKey(pbsId) }),
+  });
+}

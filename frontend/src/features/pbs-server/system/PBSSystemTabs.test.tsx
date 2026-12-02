@@ -177,3 +177,83 @@ describe("PBS network interfaces", () => {
     });
   });
 });
+
+describe("PBS interface dialog", () => {
+  it("a bond edit sends bond_mode with the changed hash policy and the read's digest", async () => {
+    grantPermissions("view:pbs", "manage:pbs");
+    const network = `/api/v1/pbs-servers/${ID}/node/network`;
+    stubApi(
+      reads({
+        [network]: {
+          interfaces: [
+            {
+              name: "bond0",
+              type: "bond",
+              active: true,
+              autostart: true,
+              slaves: ["nic0", "nic1"],
+              bond_mode: "802.3ad",
+              bond_xmit_hash_policy: "layer2",
+            },
+          ],
+          changes: "",
+          digest: "d1",
+        },
+      }),
+    );
+    const user = setupUser();
+    renderWithProviders(<PBSNetworkPanel pbsId={ID} />);
+    await user.click(await screen.findByRole("button", { name: "Edit bond0" }));
+    await user.click(
+      await screen.findByRole("combobox", { name: "Hash policy" }),
+    );
+    await user.click(await screen.findByRole("option", { name: "layer3+4" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => {
+      expect(bodiesOf("PUT", `${network}/bond0`)).toEqual([
+        {
+          bond_xmit_hash_policy: "layer3+4",
+          bond_mode: "802.3ad",
+          digest: "d1",
+        },
+      ]);
+    });
+  });
+});
+
+describe("PBS interface dialog methods", () => {
+  it("offers auto only for IPv6, and Remove for a physical interface too", async () => {
+    grantPermissions("view:pbs", "manage:pbs", "delete:pbs");
+    const network = `/api/v1/pbs-servers/${ID}/node/network`;
+    stubApi(
+      reads({
+        [network]: {
+          interfaces: [
+            { name: "nic0", type: "eth", active: true, autostart: true },
+          ],
+          changes: "",
+          digest: "d1",
+        },
+      }),
+    );
+    const user = setupUser();
+    renderWithProviders(<PBSNetworkPanel pbsId={ID} />);
+    expect(
+      await screen.findByRole("button", { name: "Remove nic0" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit nic0" }));
+    await user.click(
+      await screen.findByRole("combobox", { name: "IPv4 method" }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "dhcp" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "auto" })).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("combobox", { name: "IPv6 method" }));
+    expect(
+      await screen.findByRole("option", { name: "auto" }),
+    ).toBeInTheDocument();
+  });
+});

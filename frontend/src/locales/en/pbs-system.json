@@ -81,6 +81,42 @@
     "remove": "Remove {{name}}",
     "removeTitle": "Remove interface {{name}}?",
     "removeBody": "The removal is staged: it takes effect when the configuration is applied, and Revert undoes it along with every other staged change.",
-    "removeConfirm": "Remove interface"
+    "removeConfirm": "Remove interface",
+    "createMenu": "Create",
+    "edit": "Edit {{name}}"
+  },
+  "iface": {
+    "createTitle": "Create: {{type}}",
+    "editTitle": "Edit: {{name}}",
+    "types": {
+      "bridge": "Linux Bridge",
+      "bond": "Linux Bond",
+      "vlan": "Linux VLAN"
+    },
+    "name": "Name",
+    "autostart": "Autostart",
+    "cidr": "IPv4/CIDR",
+    "gateway": "Gateway (IPv4)",
+    "cidr6": "IPv6/CIDR",
+    "gateway6": "Gateway (IPv6)",
+    "method": "IPv4 method",
+    "method6": "IPv6 method",
+    "methodStatic": "Static or none (from the address)",
+    "ports": "Bridge ports",
+    "vlanAware": "VLAN aware",
+    "slaves": "Slaves",
+    "mode": "Mode",
+    "hashPolicy": "Hash policy",
+    "hashDefault": "Default",
+    "primary": "Primary",
+    "vlanDevice": "VLAN raw device",
+    "vlanId": "VLAN tag",
+    "mtu": "MTU",
+    "comment": "Comment",
+    "cidrWithDynamic": "An address is set beside a method that takes its address from elsewhere (DHCP or auto). PBS may ignore it.",
+    "create": "Create",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving..."
   }
 }
