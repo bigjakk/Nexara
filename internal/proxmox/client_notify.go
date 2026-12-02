@@ -106,3 +106,42 @@ func (n *NotifyClient) Matcher(ctx context.Context, name string, migrate bool) (
 	}
 	return &matcher, nil
 }
+
+// CreateEndpoint creates an endpoint of the params' kind.
+func (n *NotifyClient) CreateEndpoint(ctx context.Context, name string, params NotifyEndpointParams) error {
+	if err := validatePathSegment("notification endpoint name", name); err != nil {
+		return err
+	}
+	if !slices.Contains(NotifyEndpointTypes, params.EndpointType()) {
+		return fmt.Errorf("%w: notification endpoint type %q", ErrInvalidInput, params.EndpointType())
+	}
+	if err := n.a.doPost(ctx, n.base+"/endpoints/"+params.EndpointType(), params.Form(name, false), nil); err != nil {
+		return fmt.Errorf("create notification endpoint %s: %w", name, err)
+	}
+	return nil
+}
+
+// UpdateEndpoint changes the endpoint, sending only what params sets.
+func (n *NotifyClient) UpdateEndpoint(ctx context.Context, name string, params NotifyEndpointParams) error {
+	path, err := notifyEndpointPath(n.base, params.EndpointType(), name)
+	if err != nil {
+		return err
+	}
+	if err := n.a.doPut(ctx, path, params.Form(name, true), nil); err != nil {
+		return fmt.Errorf("update notification endpoint %s: %w", name, err)
+	}
+	return nil
+}
+
+// DeleteEndpoint removes an endpoint; Proxmox resets a modified builtin one
+// instead, and refuses to delete a builtin.
+func (n *NotifyClient) DeleteEndpoint(ctx context.Context, endpointType, name string) error {
+	path, err := notifyEndpointPath(n.base, endpointType, name)
+	if err != nil {
+		return err
+	}
+	if err := n.a.doDelete(ctx, path, nil); err != nil {
+		return fmt.Errorf("delete notification endpoint %s: %w", name, err)
+	}
+	return nil
+}

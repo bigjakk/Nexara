@@ -76,6 +76,36 @@ func ObserveMetricServer(id string) (ObserveTarget, error) {
 	return ObserveTarget{path: "/cluster/metrics/server/" + url.PathEscape(id)}, nil
 }
 
+// ObserveNotifyTargets lists Proxmox's notification targets, the endpoints.
+func ObserveNotifyTargets() ObserveTarget {
+	return ObserveTarget{path: "/cluster/notifications/targets"}
+}
+
+// ObserveNotifyMatchers lists the notification matchers.
+func ObserveNotifyMatchers() ObserveTarget {
+	return ObserveTarget{path: "/cluster/notifications/matchers"}
+}
+
+// ObserveNotifyEndpoint reads one notification endpoint whole: what Proxmox
+// returns of it, which is never an SMTP password or a Gotify token, and a
+// webhook's secrets by name.
+func ObserveNotifyEndpoint(endpointType, name string) (ObserveTarget, error) {
+	path, err := notifyEndpointPath("/cluster/notifications", endpointType, name)
+	if err != nil {
+		return ObserveTarget{}, err
+	}
+	return ObserveTarget{path: path}, nil
+}
+
+// ObserveNotifyMatcher reads one notification matcher whole.
+func ObserveNotifyMatcher(name string) (ObserveTarget, error) {
+	path, err := notifyMatcherPath("/cluster/notifications", name)
+	if err != nil {
+		return ObserveTarget{}, err
+	}
+	return ObserveTarget{path: path}, nil
+}
+
 // ObserveClusterOptions reads datacenter.cfg. Without Sys.Audit on "/" Proxmox
 // answers with two of its keys only, which the caller must not take for the
 // whole file.

@@ -1,6 +1,7 @@
 package pvefield
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -417,6 +418,20 @@ var (
 	// OpenTelemetry server's headers are kept in status.cfg, and read.
 	MetricServer = Kind{Stored: numbers("port", "disable", "mtu", "timeout", "max-body-size", "verify-certificate",
 		"otel-timeout", "otel-verify-ssl", "otel-max-body-size")}
+	// proxmox-notify's endpoints (pve-manager API2/Cluster/Notifications.pm): origin
+	// is derived (a builtin becomes modified-builtin once edited). The recipient
+	// lists are sets, and a webhook's headers and secrets are lists of
+	// name=<n>,value=<base64> property strings, which an update sends one per key
+	// and a form joins with commas (notifyEntries); Proxmox lists a secret by name
+	// alone, so a secret sent with a value always reads as changed. An SMTP
+	// password and a Gotify token are never read, so a sent one always does too.
+	NotifyEndpoint = Kind{Ignore: []string{"origin"}, Sets: []string{"mailto", "mailto-user", "header", "secret"},
+		Stored: with(with(numbers("port", "disable"), "header", notifyEntries), "secret", notifyEntries)}
+	// A matcher's lists are sets, its match-field entries are
+	// (regex|exact):<field>=<value> (a regex can hold a comma, so they are split
+	// where an entry begins), and an expression is stored minified.
+	NotifyMatcher = Kind{Ignore: []string{"origin"}, Sets: []string{"match-field", "match-severity", "match-calendar", "target"},
+		Stored: with(with(numbers("disable", "invert-match"), "match-field", notifyMatchFields), "expression", notifyExpression)}
 	// pve-manager API2/ACMEPlugin.pm: nodes is a list; data, the plugin's DNS
 	// API credentials, is a value like any other and is never stored.
 	ACMEPlugin = Kind{Sets: []string{"nodes"}, Stored: numbers("validation-delay", "disable")}
@@ -455,3 +470,47 @@ var (
 	// (HA/Groups.pm encode_value).
 	HAGroup = Kind{Ignore: []string{"type"}, Sets: []string{"nodes"}}
 )
+
+// notifyEntries is a webhook's header or secret list as an update's form sends
+// it, entries joined with commas, split where each name= begins; a header's
+// base64 value holds no comma.
+func notifyEntries(sent string, _ map[string]string) (json.RawMessage, bool) {
+	items := []string{}
+	if sent != "" {
+		for i, part := range strings.Split(sent, ",name=") {
+			if i > 0 {
+				part = "name=" + part
+			}
+			items = append(items, part)
+		}
+	}
+	b, _ := json.Marshal(items)
+	return b, true
+}
+
+// notifyMatchFields is a matcher's match-field list as the form sends it, split
+// before each regex: or exact: entry, so a comma inside a regex stays in it.
+func notifyMatchFields(sent string, _ map[string]string) (json.RawMessage, bool) {
+	items := []string{}
+	for i, part := range strings.Split(sent, ",") {
+		if i > 0 && !strings.HasPrefix(part, "regex:") && !strings.HasPrefix(part, "exact:") {
+			items[len(items)-1] += "," + part
+			continue
+		}
+		items = append(items, part)
+	}
+	if sent == "" {
+		items = items[:0]
+	}
+	b, _ := json.Marshal(items)
+	return b, true
+}
+
+// notifyExpression is a matcher's expression as Proxmox stores it, minified.
+func notifyExpression(sent string, _ map[string]string) (json.RawMessage, bool) {
+	var out bytes.Buffer
+	if json.Compact(&out, []byte(sent)) != nil {
+		return text(sent), true
+	}
+	return text(out.String()), true
+}

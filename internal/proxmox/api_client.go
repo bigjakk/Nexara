@@ -586,13 +586,15 @@ func dialFailed(err error) bool {
 // extraSecretFormKeys are the credential-bearing parameters this package sends
 // that pvefield.Secret does not name: one-time codes, a token list, TFA keys,
 // an OpenTelemetry metric server's headers (base64 of JSON that can carry a
-// bearer token), and a login's TFA challenge ticket, which stands for the
-// password it was issued for.
+// bearer token), a webhook notification endpoint's headers and body (base64
+// that can carry a credential), and a login's TFA challenge ticket, which
+// stands for the password it was issued for.
 // A remote migration's target-endpoint carries the target cluster's token too,
 // and only its secret half is scrubbed (targetEndpointSecret).
 var extraSecretFormKeys = map[string]bool{
 	"otp": true, "tokens": true, "keys": true, "otel-headers": true, "tfa-challenge": true,
 	"secret-key": true, "access-key": true, "eab_hmac_key": true, "key": true,
+	"header": true, "body": true,
 }
 
 // targetEndpointSecret is the secret half of the API token in a target-endpoint
@@ -647,6 +649,14 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 						secrets = append(secrets, string(decoded))
 						secrets = append(secrets, secretEntries(string(decoded))...)
 					}
+				case "header", "secret":
+					// A webhook's header or secret entry, name=<name>,value=<base64>:
+					// the decoded value is what a refusal naming one could repeat.
+					secrets = append(secrets, notifyEntryValue(v))
+				case "body":
+					if decoded, err := base64.StdEncoding.DecodeString(v); err == nil {
+						secrets = append(secrets, string(decoded))
+					}
 				case "otel-headers":
 					// Base64 of a JSON object: decoded, it and each header's value
 					// are what a refusal naming a bad header could repeat.
@@ -681,6 +691,20 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 // repeated between spaces is kept.
 type errorSecrets struct {
 	spellings []string // longest first
+}
+
+// notifyEntryValue is the decoded value of a webhook header or secret entry, a
+// name=<name>,value=<base64> property string; "" when it has none (a secret kept
+// by name) or the base64 does not decode.
+func notifyEntryValue(entry string) string {
+	for part := range strings.SplitSeq(entry, ",") {
+		if encoded, ok := strings.CutPrefix(part, "value="); ok {
+			if decoded, err := base64.StdEncoding.DecodeString(encoded); err == nil {
+				return string(decoded)
+			}
+		}
+	}
+	return ""
 }
 
 // secretEntries are the entries of a value that holds several, one to a line

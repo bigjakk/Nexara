@@ -1,5 +1,12 @@
 package proxmox
 
+import (
+	"encoding/json"
+	"log/slog"
+	"net/url"
+	"strconv"
+)
+
 // Proxmox's notification system (proxmox-notify, served by pve-manager's
 // PVE/API2/Cluster/Notifications.pm under /cluster/notifications): targets
 // (the endpoints, which send) and matchers (which route a notification to
@@ -80,4 +87,176 @@ type NotifyMatcherFieldValue struct {
 	Field   string `json:"field"`
 	Value   string `json:"value"`
 	Comment string `json:"comment,omitempty"`
+}
+
+// NotifySecret is a value a notification write carries that must not reach a
+// log line or an error: an SMTP password, a Gotify token, a webhook's secret,
+// and the headers and body of a webhook, which can hold a credential inline.
+type NotifySecret string
+
+func (NotifySecret) String() string   { return "REDACTED" }
+func (NotifySecret) GoString() string { return `"REDACTED"` }
+
+// LogValue keeps the value out of a slog attribute.
+func (NotifySecret) LogValue() slog.Value { return slog.StringValue("REDACTED") }
+
+// MarshalJSON keeps it out of a JSON rendering too; nothing sends these as JSON.
+func (NotifySecret) MarshalJSON() ([]byte, error) { return json.Marshal("REDACTED") }
+
+// NotifyEndpointCommon are the fields every endpoint kind has.
+type NotifyEndpointCommon struct {
+	Comment string
+	Disable *bool
+	// Delete names the settings an update clears; Digest pins an update to the
+	// configuration the caller read.
+	Delete []string
+	Digest string
+}
+
+// NotifyEndpointParams is one endpoint kind's create or update, as a form.
+type NotifyEndpointParams interface {
+	EndpointType() string
+	// Form is what Proxmox is sent, only for what is set: a create carries
+	// the name, an update the delete list and the digest.
+	Form(name string, update bool) url.Values
+}
+
+// notifyForm is a url.Values with the setters every builder here repeats.
+type notifyForm url.Values
+
+func (f notifyForm) set(key, value string) {
+	if value != "" {
+		url.Values(f).Set(key, value)
+	}
+}
+
+func (f notifyForm) setList(key string, values []string) {
+	for _, v := range values {
+		url.Values(f).Add(key, v)
+	}
+}
+
+func (f notifyForm) setSecrets(key string, values []NotifySecret) {
+	for _, v := range values {
+		url.Values(f).Add(key, string(v))
+	}
+}
+
+func (f notifyForm) setBool(key string, value *bool) {
+	if value == nil {
+		return
+	}
+	url.Values(f).Set(key, "0")
+	if *value {
+		url.Values(f).Set(key, "1")
+	}
+}
+
+// common writes the fields of every kind, and on an update the clearing and
+// the digest, which a create does not take.
+func (f notifyForm) common(name string, update bool, c NotifyEndpointCommon) {
+	if !update {
+		f.set("name", name)
+	}
+	f.set("comment", c.Comment)
+	f.setBool("disable", c.Disable)
+	if update {
+		f.setList("delete", c.Delete)
+		f.set("digest", c.Digest)
+	}
+}
+
+// SendmailParams is a sendmail endpoint's create or update.
+type SendmailParams struct {
+	NotifyEndpointCommon
+	Mailto, MailtoUser []string
+	FromAddress        string
+	Author             string
+}
+
+func (SendmailParams) EndpointType() string { return "sendmail" }
+
+func (p SendmailParams) Form(name string, update bool) url.Values {
+	f := notifyForm{}
+	f.common(name, update, p.NotifyEndpointCommon)
+	f.setList("mailto", p.Mailto)
+	f.setList("mailto-user", p.MailtoUser)
+	f.set("from-address", p.FromAddress)
+	f.set("author", p.Author)
+	return url.Values(f)
+}
+
+// SMTPParams is an SMTP endpoint's create or update. Port nil is not sent, so
+// Proxmox picks the mode's port.
+type SMTPParams struct {
+	NotifyEndpointCommon
+	Server             string
+	Port               *int
+	Mode               string
+	Username           string
+	Password           NotifySecret
+	Mailto, MailtoUser []string
+	FromAddress        string
+	Author             string
+}
+
+func (SMTPParams) EndpointType() string { return "smtp" }
+
+func (p SMTPParams) Form(name string, update bool) url.Values {
+	f := notifyForm{}
+	f.common(name, update, p.NotifyEndpointCommon)
+	f.set("server", p.Server)
+	if p.Port != nil {
+		url.Values(f).Set("port", strconv.Itoa(*p.Port))
+	}
+	f.set("mode", p.Mode)
+	f.set("username", p.Username)
+	f.set("password", string(p.Password))
+	f.setList("mailto", p.Mailto)
+	f.setList("mailto-user", p.MailtoUser)
+	f.set("from-address", p.FromAddress)
+	f.set("author", p.Author)
+	return url.Values(f)
+}
+
+// GotifyParams is a Gotify endpoint's create or update.
+type GotifyParams struct {
+	NotifyEndpointCommon
+	Server string
+	Token  NotifySecret
+}
+
+func (GotifyParams) EndpointType() string { return "gotify" }
+
+func (p GotifyParams) Form(name string, update bool) url.Values {
+	f := notifyForm{}
+	f.common(name, update, p.NotifyEndpointCommon)
+	f.set("server", p.Server)
+	f.set("token", string(p.Token))
+	return url.Values(f)
+}
+
+// WebhookParams is a webhook endpoint's create or update. Header and Secret
+// entries are Proxmox's name=<name>,value=<base64> property strings, and Body
+// is base64; an update's secret entry without a value keeps the stored one.
+type WebhookParams struct {
+	NotifyEndpointCommon
+	URL    string
+	Method string
+	Header []NotifySecret
+	Body   NotifySecret
+	Secret []NotifySecret
+}
+
+func (WebhookParams) EndpointType() string { return "webhook" }
+
+func (p WebhookParams) Form(name string, update bool) url.Values {
+	f := notifyForm{}
+	f.common(name, update, p.NotifyEndpointCommon)
+	f.set("url", p.URL)
+	f.set("method", p.Method)
+	f.setSecrets("header", p.Header)
+	f.set("body", string(p.Body))
+	f.setSecrets("secret", p.Secret)
+	return url.Values(f)
 }

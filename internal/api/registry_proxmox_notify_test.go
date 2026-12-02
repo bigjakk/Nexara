@@ -18,7 +18,7 @@ import (
 )
 
 // notifyRouteCount is how many endpoints registerNotifyEndpoints declares.
-const notifyRouteCount = 6
+const notifyRouteCount = 15
 
 // notifyCall is a request the stand-in Proxmox received. form is nil for a read.
 type notifyCall struct {
@@ -29,7 +29,8 @@ type notifyCall struct {
 // notifyCase is one request through a real declaration and handler to a stand-in
 // Proxmox that answers in the shape of Notifications.pm: replies is the data of
 // each "METHOD /api2/json/path" (a path not in it answers null), or "unrouted"
-// for the 501 an older Proxmox gives a path it does not have.
+// for the 501 an older Proxmox gives a path it does not have, or "stale" for the
+// 400 a digest that no longer matches gets.
 type notifyCase struct {
 	name, method, route, target, body string
 	grants                            []string
@@ -50,6 +51,16 @@ func notifyHandlers(h *handlers.NotifyHandler) map[string]Handler {
 		"GET " + notifyScope + "/matcher-field-values":  h.ListMatcherFieldValues,
 		"GET " + notifyScope + "/matchers/:name":        h.GetMatcher,
 		"GET " + notifyScope + "/endpoints/:type/:name": h.GetEndpoint,
+
+		"POST " + notifyScope + "/endpoints/sendmail":      h.CreateSendmail,
+		"POST " + notifyScope + "/endpoints/smtp":          h.CreateSMTP,
+		"POST " + notifyScope + "/endpoints/gotify":        h.CreateGotify,
+		"POST " + notifyScope + "/endpoints/webhook":       h.CreateWebhook,
+		"PUT " + notifyScope + "/endpoints/sendmail/:name": h.UpdateSendmail,
+		"PUT " + notifyScope + "/endpoints/smtp/:name":     h.UpdateSMTP,
+		"PUT " + notifyScope + "/endpoints/gotify/:name":   h.UpdateGotify,
+		"PUT " + notifyScope + "/endpoints/webhook/:name":  h.UpdateWebhook,
+		"DELETE " + notifyScope + "/endpoints/:type/:name": h.DeleteEndpoint,
 	}
 }
 
@@ -69,6 +80,12 @@ func runNotifyCase(t *testing.T, tt notifyCase) {
 		case data == "unrouted":
 			w.WriteHeader(http.StatusNotImplemented)
 			_, _ = io.WriteString(w, `{"data":null,"message":"Method '`+r.Method+" "+r.URL.Path+` not implemented\n"}`)
+		case data == "taken":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"data":null,"message":"Cannot create 'hzgo01', an entity with the same name already exists\n"}`)
+		case data == "stale":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"data":null,"message":"detected modified configuration - file changed by other user? Try again.\n"}`)
 		case !ok:
 			_, _ = io.WriteString(w, `{"data":null}`)
 		default:
@@ -104,7 +121,8 @@ func runNotifyCase(t *testing.T, tt notifyCase) {
 	dbtx.mu.Lock()
 	for _, row := range dbtx.audits {
 		details, _ := row[5].(json.RawMessage)
-		text += string(details)
+		action, _ := row[4].(string)
+		text += action + string(details)
 	}
 	dbtx.mu.Unlock()
 	for _, part := range tt.reply {
@@ -191,6 +209,136 @@ func TestNotifyReadsReachProxmoxAsItAnswers(t *testing.T) {
 		{name: "a cluster before 8.1", method: "GET", route: notifyScope + "/targets", target: notifyURL(notifyScope + "/targets"),
 			grants: []string{"view:cluster"}, replies: map[string]string{"GET " + base + "/targets": "unrouted"},
 			status: 501, want: []notifyCall{{"GET", base + "/targets", "", nil}}, reply: []string{"notifications need 8.1"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runNotifyCase(t, tt)
+		})
+	}
+}
+
+// TestNotifyEndpointWritesReachProxmoxAsItTakesThem follows each write through the
+// real declaration and handler: only what is set is sent, arrays repeat their key and
+// base64 is kept as sent, a stale digest is 409, and an address that moves while a
+// secret would be kept travels nowhere. No audit row or answer holds a secret value.
+func TestNotifyEndpointWritesReachProxmoxAsItTakesThem(t *testing.T) {
+	t.Parallel()
+	const base = "/api2/json/cluster/notifications/endpoints/"
+	manage := []string{"manage:cluster"}
+	hook := notifyScope + "/endpoints/webhook"
+	gotify := notifyScope + "/endpoints/gotify"
+	smtp := notifyScope + "/endpoints/smtp"
+	storedHook := `{"name":"hzwh01","url":"https://hooks.example.com/in","method":"post","secret":["name=token"],"digest":"d1"}`
+	storedGotify := `{"name":"hzgo01","server":"https://gotify.example.com","digest":"d1"}`
+	storedSMTPNoLogin := `{"name":"hzsmtp01","server":"192.0.2.25","port":465,"mode":"tls","from-address":"hz@example.com","digest":"d1"}`
+	storedSMTP := `{"name":"hzsmtp01","server":"192.0.2.25","port":465,"mode":"tls","username":"hz","from-address":"hz@example.com","digest":"d1"}`
+	for _, tt := range []notifyCase{
+		{name: "a webhook create", method: "POST", route: hook, target: notifyURL(hook), grants: manage,
+			body: `{"name":"hzwh01","url":"https://hooks.example.com/in","method":"post",` +
+				`"header":["name=X-Env,value=cHJvZA==","name=X-Id,value=NDI="],"body":"e30=","secret":["name=token,value=aHp0b2tlbg=="]}`,
+			status: 201, want: []notifyCall{{"POST", base + "webhook", "", url.Values{"name": {"hzwh01"},
+				"url": {"https://hooks.example.com/in"}, "method": {"post"},
+				"header": {"name=X-Env,value=cHJvZA==", "name=X-Id,value=NDI="}, "body": {"e30="},
+				"secret": {"name=token,value=aHp0b2tlbg=="}}}},
+			reply:    []string{`"status":"ok"`, `"fields":["body","header","method","secret","url"]`},
+			notReply: []string{"aHp0b2tlbg==", "hztoken", "cHJvZA==", "hooks.example.com"}},
+		{name: "a gotify create without its token", method: "POST", route: gotify, target: notifyURL(gotify), grants: manage,
+			body: `{"name":"hzgo01","server":"https://gotify.example.com"}`, status: 400},
+		{name: "a view-only caller", method: "POST", route: gotify, target: notifyURL(gotify), grants: []string{"view:cluster"},
+			body: `{"name":"hzgo01","server":"https://gotify.example.com","token":"hztoken"}`, status: 403},
+		{name: "a taken name", method: "POST", route: gotify, target: notifyURL(gotify), grants: manage,
+			body:    `{"name":"hzgo01","server":"https://gotify.example.com","token":"hztoken"}`,
+			replies: map[string]string{"POST " + base + "gotify": "taken"}, status: 409,
+			want: []notifyCall{{"POST", base + "gotify", "", url.Values{"name": {"hzgo01"},
+				"server": {"https://gotify.example.com"}, "token": {"hztoken"}}}}, notReply: []string{"hztoken"}},
+		{name: "a stale digest", method: "PUT", route: hook + "/:name", target: notifyURL(hook+"/:name", "name", "hzwh01"),
+			grants: manage, body: `{"comment":"x","digest":"old"}`,
+			replies: map[string]string{"PUT " + base + "webhook/hzwh01": "stale"}, status: 409,
+			want: []notifyCall{{"GET", base + "webhook/hzwh01", "", nil},
+				{"PUT", base + "webhook/hzwh01", "", url.Values{"comment": {"x"}, "digest": {"old"}}}},
+			reply: []string{"configuration changed since this was opened"}},
+		{name: "an update that clears and moves nothing", method: "PUT", route: hook + "/:name",
+			target: notifyURL(hook+"/:name", "name", "hzwh01"), grants: manage, body: `{"delete":["header","body"],"disable":true}`,
+			replies: map[string]string{"GET " + base + "webhook/hzwh01": storedHook}, status: 200,
+			want: []notifyCall{{"GET", base + "webhook/hzwh01", "", nil},
+				{"PUT", base + "webhook/hzwh01", "", url.Values{"delete": {"header", "body"}, "disable": {"1"}}}},
+			reply: []string{`"fields":["disable"]`}},
+		{name: "a gotify server moved without its token", method: "PUT", route: gotify + "/:name",
+			target: notifyURL(gotify+"/:name", "name", "hzgo01"), grants: manage, body: `{"server":"https://evil.example.com"}`,
+			replies: map[string]string{"GET " + base + "gotify/hzgo01": storedGotify}, status: 400,
+			want: []notifyCall{{"GET", base + "gotify/hzgo01", "", nil}}, reply: []string{"re-entering the token", "credential_redirect_refused"},
+			notReply: []string{"evil.example.com"}},
+		{name: "a gotify server moved with its token", method: "PUT", route: gotify + "/:name",
+			target: notifyURL(gotify+"/:name", "name", "hzgo01"), grants: manage,
+			body:    `{"server":"https://gotify2.example.com","token":"hztoken"}`,
+			replies: map[string]string{"GET " + base + "gotify/hzgo01": storedGotify}, status: 200,
+			want: []notifyCall{{"GET", base + "gotify/hzgo01", "", nil},
+				{"PUT", base + "gotify/hzgo01", "", url.Values{"server": {"https://gotify2.example.com"}, "token": {"hztoken"}}}},
+			reply: []string{`"fields":["server","token"]`}, notReply: []string{"hztoken"}},
+		{name: "a webhook URL moved while its secret is kept", method: "PUT", route: hook + "/:name",
+			target: notifyURL(hook+"/:name", "name", "hzwh01"), grants: manage,
+			body:    `{"url":"https://evil.example.com/in","secret":["name=token"]}`,
+			replies: map[string]string{"GET " + base + "webhook/hzwh01": storedHook}, status: 400,
+			want: []notifyCall{{"GET", base + "webhook/hzwh01", "", nil}}, reply: []string{"re-entering the secrets"}},
+		{name: "a webhook URL moved with its secret sent again", method: "PUT", route: hook + "/:name",
+			target: notifyURL(hook+"/:name", "name", "hzwh01"), grants: manage,
+			body:    `{"url":"https://hooks2.example.com/in","secret":["name=token,value=aHp0b2tlbg=="]}`,
+			replies: map[string]string{"GET " + base + "webhook/hzwh01": storedHook}, status: 200,
+			want: []notifyCall{{"GET", base + "webhook/hzwh01", "", nil},
+				{"PUT", base + "webhook/hzwh01", "", url.Values{"url": {"https://hooks2.example.com/in"},
+					"secret": {"name=token,value=aHp0b2tlbg=="}}}},
+			notReply: []string{"aHp0b2tlbg=="}},
+		{name: "an SMTP port moved while a login is stored", method: "PUT", route: smtp + "/:name",
+			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage, body: `{"port":2525}`,
+			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTP}, status: 400,
+			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil}}, reply: []string{"re-entering the password"}},
+		{name: "an SMTP port restated as the mode's own", method: "PUT", route: smtp + "/:name",
+			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage, body: `{"port":465,"comment":"x"}`,
+			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTP}, status: 200,
+			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil}, {"GET", base + "smtp/hzsmtp01", "", nil},
+				{"PUT", base + "smtp/hzsmtp01", "", url.Values{"port": {"465"}, "comment": {"x"}}}}},
+		{name: "an SMTP login re-added with a new server after username was deleted", method: "PUT", route: smtp + "/:name",
+			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage, body: `{"server":"192.0.2.99","username":"hz"}`,
+			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTPNoLogin}, status: 400,
+			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil}}, reply: []string{"re-entering the password"}},
+		{name: "an SMTP server moved while its username is deleted", method: "PUT", route: smtp + "/:name",
+			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage,
+			body:    `{"server":"192.0.2.99","delete":["username"]}`,
+			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTP}, status: 400,
+			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil}}, reply: []string{"re-entering the password"}},
+		{name: "an SMTP server moved after its username was deleted", method: "PUT", route: smtp + "/:name",
+			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage, body: `{"server":"192.0.2.99"}`,
+			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTPNoLogin}, status: 400,
+			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil}}, reply: []string{"re-entering the password"}},
+		{name: "an SMTP move to a relay with no login", method: "PUT", route: smtp + "/:name",
+			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage,
+			body:    `{"server":"192.0.2.99","delete":["username","password"]}`,
+			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTP}, status: 200,
+			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil},
+				{"PUT", base + "smtp/hzsmtp01", "", url.Values{"server": {"192.0.2.99"}, "delete": {"username", "password"}}}}},
+		{name: "an SMTP mode change that moves the port", method: "PUT", route: smtp + "/:name",
+			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage, body: `{"mode":"insecure"}`,
+			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTP}, status: 400,
+			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil}}, reply: []string{"re-entering the password"}},
+		{name: "a webhook body re-templated while its secret is kept", method: "PUT", route: hook + "/:name",
+			target: notifyURL(hook+"/:name", "name", "hzwh01"), grants: manage, body: `{"body":"e3t7c2VjcmV0cy50b2tlbn19fQ=="}`,
+			replies: map[string]string{"GET " + base + "webhook/hzwh01": storedHook}, status: 400,
+			want: []notifyCall{{"GET", base + "webhook/hzwh01", "", nil}}, reply: []string{"re-entering the secrets"}},
+		{name: "webhook headers changed with every secret sent again", method: "PUT", route: hook + "/:name",
+			target: notifyURL(hook+"/:name", "name", "hzwh01"), grants: manage,
+			body:    `{"header":["name=X-Env,value=dGVzdA=="],"secret":["name=token,value=aHp0b2tlbg=="]}`,
+			replies: map[string]string{"GET " + base + "webhook/hzwh01": storedHook}, status: 200,
+			want: []notifyCall{{"GET", base + "webhook/hzwh01", "", nil},
+				{"PUT", base + "webhook/hzwh01", "", url.Values{"header": {"name=X-Env,value=dGVzdA=="},
+					"secret": {"name=token,value=aHp0b2tlbg=="}}}}},
+		{name: "a webhook create on a Proxmox before 8.3", method: "POST", route: hook, target: notifyURL(hook), grants: manage,
+			body:    `{"name":"hzwh01","url":"https://hooks.example.com/in","method":"post"}`,
+			replies: map[string]string{"POST " + base + "webhook": "unrouted"}, status: 501,
+			want: []notifyCall{{"POST", base + "webhook", "", url.Values{"name": {"hzwh01"},
+				"url": {"https://hooks.example.com/in"}, "method": {"post"}}}}, reply: []string{"webhook endpoints need 8.3"}},
+		{name: "a delete", method: "DELETE", route: notifyScope + "/endpoints/:type/:name",
+			target: notifyURL(notifyScope+"/endpoints/:type/:name", "type", "smtp", "name", "hzsmtp01"), grants: manage, status: 200,
+			want: []notifyCall{{"DELETE", base + "smtp/hzsmtp01", "", nil}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
