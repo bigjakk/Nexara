@@ -18,7 +18,7 @@ import (
 )
 
 // notifyRouteCount is how many endpoints registerNotifyEndpoints declares.
-const notifyRouteCount = 15
+const notifyRouteCount = 19
 
 // notifyCall is a request the stand-in Proxmox received. form is nil for a read.
 type notifyCall struct {
@@ -61,6 +61,11 @@ func notifyHandlers(h *handlers.NotifyHandler) map[string]Handler {
 		"PUT " + notifyScope + "/endpoints/gotify/:name":   h.UpdateGotify,
 		"PUT " + notifyScope + "/endpoints/webhook/:name":  h.UpdateWebhook,
 		"DELETE " + notifyScope + "/endpoints/:type/:name": h.DeleteEndpoint,
+
+		"POST " + notifyScope + "/matchers":           h.CreateMatcher,
+		"PUT " + notifyScope + "/matchers/:name":      h.UpdateMatcher,
+		"DELETE " + notifyScope + "/matchers/:name":   h.DeleteMatcher,
+		"POST " + notifyScope + "/targets/:name/test": h.TestTarget,
 	}
 }
 
@@ -80,6 +85,9 @@ func runNotifyCase(t *testing.T, tt notifyCase) {
 		case data == "unrouted":
 			w.WriteHeader(http.StatusNotImplemented)
 			_, _ = io.WriteString(w, `{"data":null,"message":"Method '`+r.Method+" "+r.URL.Path+` not implemented\n"}`)
+		case data == "oldnode":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"data":null,"message":"At least one cluster node does not support matcher expressions. Please upgrade pve-manager to at least 9.2.26.\n"}`)
 		case data == "taken":
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"data":null,"message":"Cannot create 'hzgo01', an entity with the same name already exists\n"}`)
@@ -339,6 +347,67 @@ func TestNotifyEndpointWritesReachProxmoxAsItTakesThem(t *testing.T) {
 		{name: "a delete", method: "DELETE", route: notifyScope + "/endpoints/:type/:name",
 			target: notifyURL(notifyScope+"/endpoints/:type/:name", "type", "smtp", "name", "hzsmtp01"), grants: manage, status: 200,
 			want: []notifyCall{{"DELETE", base + "smtp/hzsmtp01", "", nil}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			runNotifyCase(t, tt)
+		})
+	}
+}
+
+// TestNotifyMatcherWritesAndTest follows a matcher through the real declaration and
+// handler: match-field repeats, an expression is one key and none of the match-*
+// options, a cluster with a node below 9.2.26 refuses it before Proxmox hears, and
+// Test posts to the target.
+func TestNotifyMatcherWritesAndTest(t *testing.T) {
+	t.Parallel()
+	const base = "/api2/json/cluster/notifications/"
+	manage := []string{"manage:cluster"}
+	matchers := notifyScope + "/matchers"
+	byName := matchers + "/:name"
+	expression := `{"constant":false}`
+	for _, tt := range []notifyCase{
+		{name: "a flat matcher", method: "POST", route: matchers, target: notifyURL(matchers), grants: manage,
+			body: `{"name":"hzm01","mode":"any","match-field":["exact:type=hz-none","regex:hostname=pve-0[12]"],` +
+				`"match-severity":["error"],"target":["hzwh01"],"invert-match":false}`,
+			status: 201, want: []notifyCall{{"POST", base + "matchers", "", url.Values{"name": {"hzm01"}, "mode": {"any"},
+				"match-field": {"exact:type=hz-none", "regex:hostname=pve-0[12]"}, "match-severity": {"error"},
+				"target": {"hzwh01"}, "invert-match": {"0"}}}},
+			reply:    []string{`"fields":["invert-match","match-field","match-severity","mode","target"]`},
+			notReply: []string{"hz-none"}},
+		{name: "an expression", method: "POST", route: matchers, target: notifyURL(matchers), grants: manage,
+			nodeVersions: []string{"pve-manager/9.2.26/abc", "pve-manager/9.3.1/abc"},
+			body:         `{"name":"hzm01","expression":"{\"constant\":false}"}`, status: 201,
+			want: []notifyCall{{"POST", base + "matchers", "", url.Values{"name": {"hzm01"}, "expression": {expression}}}}},
+		{name: "an expression on a cluster with an old node", method: "POST", route: matchers, target: notifyURL(matchers),
+			grants: manage, nodeVersions: []string{"pve-manager/9.3.1/abc", "pve-manager/9.2.20/abc"},
+			body: `{"name":"hzm01","expression":"{\"constant\":false}"}`, status: 400,
+			reply: []string{"At least one cluster node does not support matcher expressions"}},
+		{name: "an update with a stale digest", method: "PUT", route: byName, target: notifyURL(byName, "name", "hzm01"),
+			grants: manage, body: `{"comment":"x","digest":"old"}`,
+			replies: map[string]string{"PUT " + base + "matchers/hzm01": "stale"}, status: 409,
+			want: []notifyCall{{"GET", base + "matchers/hzm01", "", nil},
+				{"PUT", base + "matchers/hzm01", "", url.Values{"comment": {"x"}, "digest": {"old"}}}}},
+		{name: "an update clearing a setting", method: "PUT", route: byName, target: notifyURL(byName, "name", "hzm01"),
+			grants: manage, body: `{"delete":["match-field"],"mode":"all"}`, status: 200,
+			replies: map[string]string{"GET " + base + "matchers/hzm01": `{"name":"hzm01","mode":"any","match-field":["exact:type=a"]}`},
+			want: []notifyCall{{"GET", base + "matchers/hzm01", "", nil},
+				{"PUT", base + "matchers/hzm01", "", url.Values{"delete": {"match-field"}, "mode": {"all"}}}},
+			reply: []string{`"fields":["match-field","mode"]`}},
+		{name: "a write refused for a stored expression on an old node", method: "PUT", route: byName,
+			target: notifyURL(byName, "name", "hzm01"), grants: manage, body: `{"comment":"x"}`,
+			replies: map[string]string{"PUT " + base + "matchers/hzm01": "oldnode"}, status: 400,
+			want: []notifyCall{{"GET", base + "matchers/hzm01", "", nil},
+				{"PUT", base + "matchers/hzm01", "", url.Values{"comment": {"x"}}}},
+			reply: []string{"does not support matcher expressions. Please upgrade pve-manager to at least 9.2.26."}},
+		{name: "a delete", method: "DELETE", route: byName, target: notifyURL(byName, "name", "hzm01"), grants: manage, status: 200,
+			want: []notifyCall{{"DELETE", base + "matchers/hzm01", "", nil}}},
+		{name: "a test", method: "POST", route: notifyScope + "/targets/:name/test",
+			target: notifyURL(notifyScope+"/targets/:name/test", "name", "hzwh01"), grants: manage, status: 200,
+			want:  []notifyCall{{"POST", base + "targets/hzwh01/test", "", url.Values{}}},
+			reply: []string{"tested"}},
+		{name: "a test by a view-only caller", method: "POST", route: notifyScope + "/targets/:name/test",
+			target: notifyURL(notifyScope+"/targets/:name/test", "name", "hzwh01"), grants: []string{"view:cluster"}, status: 403},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

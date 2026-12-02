@@ -223,6 +223,11 @@ func mapNotifyWriteError(err error, taken string) error {
 	if isProxmoxBodyTooLarge(err) || (errors.As(err, &apiErr) && apiErr.StatusCode == fiber.StatusNotImplemented) {
 		return mapNotifyError(err)
 	}
+	// Proxmox refuses any write while a stored matcher holds an expression and a
+	// node is older than 9.2.26 (Notifications.pm ensure_expression_supported_if_used).
+	if errors.As(err, &apiErr) && strings.Contains(strings.ToLower(apiErr.Message), "does not support matcher expressions") {
+		return fiber.NewError(fiber.StatusBadRequest, notifyExpressionRefusalMessage())
+	}
 	if taken != "" {
 		if mapped := mapDuplicateNameError(taken, err); mapped != nil {
 			var fe *fiber.Error
@@ -550,6 +555,120 @@ func webhookKeepsStoredSecrets(p proxmox.WebhookParams, stored *proxmox.NotifyEn
 		return !slices.Contains(p.Delete, "secret")
 	}
 	return !webhookReplacesAllSecrets(p)
+}
+
+// matcherParams reads a request into a matcher's params; an update adds what it
+// clears and its digest.
+func matcherParams(p *apischema.Params) proxmox.NotifyMatcherParams {
+	return proxmox.NotifyMatcherParams{
+		Comment: p.String("comment"), Disable: optBoolPtr(p.OptBool("disable")),
+		InvertMatch: optBoolPtr(p.OptBool("invert-match")), Mode: p.String("mode"),
+		MatchField: p.Strings("match-field"), MatchSeverity: p.Strings("match-severity"),
+		MatchCalendar: p.Strings("match-calendar"), Target: p.Strings("target"),
+		Expression: p.String("expression"),
+	}
+}
+
+// matcherAuditFields is the names a matcher write sends, never a value: a
+// match-field's value is whatever the operator typed.
+func matcherAuditFields(params proxmox.NotifyMatcherParams) []string {
+	return auditSentOf(params.Form("", true)).names()
+}
+
+// CreateMatcher handles POST /clusters/:cluster_id/notifications/matchers.
+func (h *NotifyHandler) CreateMatcher(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	name, params := p.String("name"), matcherParams(p)
+	if err := h.expressionRefusalFor(c, clusterID, params); err != nil {
+		return err
+	}
+	client, err := h.notifyClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	if err := client.CreateMatcher(c.Context(), name, params); err != nil {
+		return mapNotifyWriteError(err, notifyNameTaken)
+	}
+	details, _ := json.Marshal(map[string]any{"name": name, "fields": matcherAuditFields(params)})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_matcher", name, "created", details)
+	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
+}
+
+// UpdateMatcher handles PUT /clusters/:cluster_id/notifications/matchers/:name.
+func (h *NotifyHandler) UpdateMatcher(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	name, params := p.String("name"), matcherParams(p)
+	params.Delete, params.Digest = notifyUpdateFields(p)
+	if err := h.expressionRefusalFor(c, clusterID, params); err != nil {
+		return err
+	}
+	pxClient, err := CreateProxmoxClient(c, h.queries, h.encryptionKey, clusterID)
+	if err != nil {
+		return err
+	}
+	before := readBefore(c.Context(), pxClient)(proxmox.ObserveNotifyMatcher(name))
+	if err := pxClient.Notifications().UpdateMatcher(c.Context(), name, params); err != nil {
+		return mapNotifyWriteError(err, "")
+	}
+	details, _ := json.Marshal(auditFields(map[string]any{"name": name},
+		auditSentOf(params.Form(name, true)), before, pvefield.NotifyMatcher))
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_matcher", name, "updated", details)
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// DeleteMatcher handles DELETE /clusters/:cluster_id/notifications/matchers/:name.
+func (h *NotifyHandler) DeleteMatcher(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	client, err := h.notifyClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	if err := client.DeleteMatcher(c.Context(), name); err != nil {
+		return mapNotifyWriteError(err, "")
+	}
+	details, _ := json.Marshal(map[string]string{"name": name})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_matcher", name, "deleted", details)
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// TestTarget handles POST /clusters/:cluster_id/notifications/targets/:name/test:
+// Proxmox sends a test notification through the target. It sends a message to
+// whoever the target reaches, which is why it needs manage:cluster and is audited.
+func (h *NotifyHandler) TestTarget(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	client, err := h.notifyClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	if err := client.TestTarget(c.Context(), name); err != nil {
+		return mapNotifyError(err)
+	}
+	details, _ := json.Marshal(map[string]string{"name": name})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_target", name, "tested", details)
+	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// expressionRefusalFor refuses an expression, which Proxmox refuses while any
+// node is below 9.2.26, before Proxmox is asked.
+func (h *NotifyHandler) expressionRefusalFor(c fiber.Ctx, clusterID uuid.UUID, params proxmox.NotifyMatcherParams) error {
+	if params.Expression == "" {
+		return nil
+	}
+	return h.notifyExpressionRefusal(c, clusterID)
 }
 
 // notifyExpressionRefusalMessage is Proxmox's sentence for a cluster with a node

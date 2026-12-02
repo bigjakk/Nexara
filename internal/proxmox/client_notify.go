@@ -145,3 +145,50 @@ func (n *NotifyClient) DeleteEndpoint(ctx context.Context, endpointType, name st
 	}
 	return nil
 }
+
+// CreateMatcher creates a matcher.
+func (n *NotifyClient) CreateMatcher(ctx context.Context, name string, params NotifyMatcherParams) error {
+	if err := validatePathSegment("notification matcher name", name); err != nil {
+		return err
+	}
+	if err := n.a.doPost(ctx, n.base+"/matchers", params.Form(name, false), nil); err != nil {
+		return fmt.Errorf("create notification matcher %s: %w", name, err)
+	}
+	return nil
+}
+
+// UpdateMatcher changes a matcher, sending only what params sets.
+func (n *NotifyClient) UpdateMatcher(ctx context.Context, name string, params NotifyMatcherParams) error {
+	path, err := notifyMatcherPath(n.base, name)
+	if err != nil {
+		return err
+	}
+	if err := n.a.doPut(ctx, path, params.Form(name, true), nil); err != nil {
+		return fmt.Errorf("update notification matcher %s: %w", name, err)
+	}
+	return nil
+}
+
+// DeleteMatcher removes a matcher.
+func (n *NotifyClient) DeleteMatcher(ctx context.Context, name string) error {
+	path, err := notifyMatcherPath(n.base, name)
+	if err != nil {
+		return err
+	}
+	if err := n.a.doDelete(ctx, path, nil); err != nil {
+		return fmt.Errorf("delete notification matcher %s: %w", name, err)
+	}
+	return nil
+}
+
+// TestTarget sends a test notification to the target.
+func (n *NotifyClient) TestTarget(ctx context.Context, name string) error {
+	if err := validatePathSegment("notification target name", name); err != nil {
+		return err
+	}
+	path := n.base + "/targets/" + url.PathEscape(name) + "/test"
+	if err := n.a.doPost(ctx, path, nil, nil); err != nil {
+		return fmt.Errorf("test notification target %s: %w", name, err)
+	}
+	return nil
+}

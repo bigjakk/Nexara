@@ -129,6 +129,7 @@ func registerNotifyEndpoints(reg *Registry, h *handlers.NotifyHandler) {
 		Handler: h.GetEndpoint,
 	})
 	registerNotifyEndpointWrites(reg, h)
+	registerNotifyMatcherWrites(reg, h)
 }
 
 // notifyCreateNameParam is the name of a new endpoint or matcher: pve-configid,
@@ -279,7 +280,7 @@ func registerNotifyEndpointWrites(reg *Registry, h *handlers.NotifyHandler) {
 	}{
 		{"sendmail", "sendmail (the node's mail setup)", "", h.CreateSendmail, h.UpdateSendmail, sendmailBody(), nil,
 			[]string{"author", "comment", "disable", "from-address", "mailto", "mailto-user"}},
-		{"smtp", "SMTP", " Changing the server, port or mode while a password may be stored (a username is set) is refused until the password is entered again.", h.CreateSMTP, h.UpdateSMTP, smtpBody(), []string{"server", "from-address"},
+		{"smtp", "SMTP", " Changing the server, port or mode is refused unless the same update sends a new password or deletes the stored one.", h.CreateSMTP, h.UpdateSMTP, smtpBody(), []string{"server", "from-address"},
 			[]string{"author", "comment", "disable", "mailto", "mailto-user", "password", "port", "username"}},
 		{"gotify", "Gotify", " Changing the server without entering the token again is refused.", h.CreateGotify, h.UpdateGotify, gotifyBody(), []string{"server", "token"},
 			[]string{"comment", "disable"}},
@@ -323,5 +324,74 @@ func registerNotifyEndpointWrites(reg *Registry, h *handlers.NotifyHandler) {
 			"name": notifyNameParam("Endpoint name, as the targets list reports it."),
 		}),
 		Handler: h.DeleteEndpoint,
+	})
+}
+
+// matcherBody is a matcher's fields, shared by create and update.
+func matcherBody() apischema.Properties {
+	return withParams(notifyCommonParams(), apischema.Properties{
+		"mode": {Type: apischema.String, Optional: true, Enum: []string{"all", "any"}, Typetext: "<all|any>",
+			Description: "Whether all or any of the match-* options must match. Proxmox's default is all."},
+		"invert-match": optTristateBool("Invert the match of the whole matcher. Omitted leaves the stored value alone."),
+		"match-field": notifyStrings(1024, "(regex|exact):<field>=<value>",
+			"Metadata fields to match, one entry each: regex or exact, then the field and its value."),
+		"match-severity": notifyStrings(64, "<severity>", "The severities to match: info, notice, warning, error or unknown."),
+		"match-calendar": notifyStrings(256, "<calendar event>", "Calendar events the notification's time must fall in."),
+		"target":         notifyStrings(128, "<name>", "The targets a match notifies."),
+		"expression": optString(65536, "<json>", "A match expression, as JSON: nested all-of, any-of, not and "+
+			"field, severity and calendar conditions, or {\"constant\": true}. Exclusive with the match-*, mode and "+
+			"invert-match options, and refused while any node is older than pve-manager 9.2.26."),
+	})
+}
+
+// registerNotifyMatcherWrites declares the matcher writes and Test: manage:cluster.
+func registerNotifyMatcherWrites(reg *Registry, h *handlers.NotifyHandler) {
+	create := matcherBody()
+	create["name"] = notifyCreateNameParam("The name of the new matcher.")
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   notifyScope + "/matchers",
+		Description: "Create a notification matcher, sending Proxmox only what is given. An expression is refused " +
+			"unsent, in Proxmox's words, while a node of the cluster reports pve-manager older than 9.2.26. The name " +
+			"is shared with the endpoints.",
+		Group:       notifyGroup,
+		Permissions: clusterCheck("manage", "cluster"),
+		Parameters:  clusterParams(create),
+		Handler:     h.CreateMatcher,
+	})
+	update := matcherBody()
+	update["name"] = notifyNameParam("Matcher name, as the list reports it.")
+	update["digest"] = notifyDigestParam()
+	update["delete"] = notifyDeleteParam("comment", "disable", "invert-match", "match-calendar", "match-field",
+		"match-severity", "mode", "expression", "target")
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   notifyScope + "/matchers/:name",
+		Description: "Update a notification matcher, sending Proxmox only what is given. delete names the settings " +
+			"to clear and digest makes the write a compare-and-swap, a stale one answering 409. An expression is " +
+			"refused as on create.",
+		Group:       notifyGroup,
+		Permissions: clusterCheck("manage", "cluster"),
+		Parameters:  clusterParams(update),
+		Handler:     h.UpdateMatcher,
+	})
+	reg.Register(Endpoint{
+		Method:      fiber.MethodDelete,
+		Path:        notifyScope + "/matchers/:name",
+		Description: "Delete a notification matcher; Proxmox resets a modified builtin one to its default instead.",
+		Group:       notifyGroup,
+		Permissions: clusterCheck("manage", "cluster"),
+		Parameters:  clusterParams(apischema.Properties{"name": notifyNameParam("Matcher name, as the list reports it.")}),
+		Handler:     h.DeleteMatcher,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   notifyScope + "/targets/:name/test",
+		Description: "Send a test notification through a target. It reaches whoever the target is set to notify, " +
+			"so it needs manage:cluster and is audited; Proxmox answers nothing but success or its error.",
+		Group:       notifyGroup,
+		Permissions: clusterCheck("manage", "cluster"),
+		Parameters:  clusterParams(apischema.Properties{"name": notifyNameParam("Target name, as the targets list reports it.")}),
+		Handler:     h.TestTarget,
 	})
 }

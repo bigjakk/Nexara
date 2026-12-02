@@ -260,3 +260,41 @@ func (p WebhookParams) Form(name string, update bool) url.Values {
 	f.setSecrets("secret", p.Secret)
 	return url.Values(f)
 }
+
+// NotifyMatcherParams is a matcher's create or update. Expression is exclusive
+// with the match-*, mode and invert-match options, which Proxmox enforces.
+type NotifyMatcherParams struct {
+	Comment       string
+	Disable       *bool
+	InvertMatch   *bool
+	Mode          string
+	MatchField    []string
+	MatchSeverity []string
+	MatchCalendar []string
+	Target        []string
+	Expression    string
+	Delete        []string
+	Digest        string
+}
+
+// Form is what Proxmox is sent, only for what is set; name is a create's.
+func (p NotifyMatcherParams) Form(name string, update bool) url.Values {
+	f := notifyForm{}
+	if !update {
+		f.set("name", name)
+	}
+	f.set("comment", p.Comment)
+	f.setBool("disable", p.Disable)
+	f.setBool("invert-match", p.InvertMatch)
+	f.set("mode", p.Mode)
+	f.setList("match-field", p.MatchField)
+	f.setList("match-severity", p.MatchSeverity)
+	f.setList("match-calendar", p.MatchCalendar)
+	f.setList("target", p.Target)
+	f.set("expression", p.Expression)
+	if update {
+		f.setList("delete", p.Delete)
+		f.set("digest", p.Digest)
+	}
+	return url.Values(f)
+}

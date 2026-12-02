@@ -494,7 +494,7 @@ func declaredRuleSites(t *testing.T) []ruleSite {
 // maximum), which the witnesses below cover. A count survives a path or parameter rename, which
 // a list of sites does not, and is not expected to move in ordinary work.
 var baseRuleSiteCounts = map[string]int{
-	"pve-configid": 12,
+	"pve-configid": 13,
 }
 
 // TestGuard_ExistingRuleSitesAcceptWhatTheCreateRuleMints closes the half of the create/addressing
