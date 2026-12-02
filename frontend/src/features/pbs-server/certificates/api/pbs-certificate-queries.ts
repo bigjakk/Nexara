@@ -62,3 +62,94 @@ export function useTrustPBSCertificate(pbsId: string) {
     },
   });
 }
+
+/** A certificate PBS serves, as GET …/node/certificates answers (PBS's CertificateInfo). */
+export interface PBSCertificate {
+  filename: string;
+  fingerprint?: string;
+  subject: string;
+  issuer: string;
+  /** Unix seconds. */
+  notbefore?: number;
+  notafter?: number;
+  san: string[];
+  "public-key-type": string;
+  "public-key-bits"?: number;
+  /** The public certificate chain, PEM. Never a key. */
+  pem?: string;
+}
+
+/** What an upload sends. The key is write-only: it is never read back or kept. */
+export interface PBSCertificateUpload {
+  certificates: string;
+  key?: string;
+  force?: boolean;
+  confirm_key_mismatch?: boolean;
+}
+
+export interface PBSCertificateUploadResult {
+  /** The fingerprint PBS named for the certificate it serves now. */
+  attested_fingerprint: string;
+  certificates: PBSCertificate[];
+}
+
+const certificatesKey = (pbsId: string) =>
+  [...pbsHostKey(pbsId), "certificates"] as const;
+
+/** The certificate PBS serves. PBS asks Sys.Modify on /system/certificates even to read it. */
+export function usePBSCertificates(pbsId: string) {
+  return useQuery({
+    queryKey: certificatesKey(pbsId),
+    queryFn: () =>
+      apiClient.list<PBSCertificate>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/certificates`,
+      ),
+    enabled: pbsId.length > 0,
+    retry: false,
+  });
+}
+
+function useCertificateChange<T, V>(
+  pbsId: string,
+  mutationFn: (vars: V) => Promise<T>,
+  handledLocally: boolean,
+  secret = false,
+) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...(handledLocally ? errorsHandledLocally : {}),
+    // A mutation that carries a private key is not kept once it settles.
+    ...(secret ? { gcTime: 0 } : {}),
+    mutationFn,
+    onSuccess: () => {
+      // The fingerprint changed: the pin and every read Nexara holds are stale.
+      void qc.invalidateQueries({ queryKey: pbsHostKey(pbsId) });
+    },
+  });
+}
+
+/** Replace the certificate with a custom chain; the upload dialog shows a failure itself. */
+export function useUploadPBSCertificate(pbsId: string) {
+  return useCertificateChange(
+    pbsId,
+    (body: PBSCertificateUpload) =>
+      apiClient.post<PBSCertificateUploadResult>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/certificates/custom`,
+        body,
+      ),
+    true,
+    true,
+  );
+}
+
+/** Delete the custom certificate: PBS makes a self-signed one. A failure is the app's toast. */
+export function useDeletePBSCertificate(pbsId: string) {
+  return useCertificateChange(
+    pbsId,
+    () =>
+      apiClient.delete(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/certificates/custom`,
+      ),
+    false,
+  );
+}

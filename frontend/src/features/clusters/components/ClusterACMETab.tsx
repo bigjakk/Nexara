@@ -4,12 +4,7 @@ import { Button } from "@/components/ui/button";
 import { DetailField } from "@/components/DetailField";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  DefGrid,
-  Panel,
-  PropertyList,
-  PropertyRow,
-} from "@/components/page/Panel";
+import { DefGrid, Panel } from "@/components/page/Panel";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import {
@@ -40,7 +35,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Plus, RefreshCw, Trash2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { ApiClientError, sessionScope } from "@/lib/api-client";
-import { copyText } from "@/lib/clipboard";
 import { describeError } from "@/lib/api-error";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -62,7 +56,6 @@ import {
 import type {
   ACMEChallengeSchema,
   NodeACMEConfig,
-  NodeCertificate,
 } from "@/features/acme/api/acme-queries";
 import {
   ACME_DOMAIN_KEYS,
@@ -74,6 +67,8 @@ import {
   parseDomainEntry,
   removeDomainWrite,
 } from "@/features/acme/lib/node-acme";
+import { ViewCertificateButton } from "@/features/acme/components/ViewCertificateButton";
+import { publicKeyText } from "@/features/acme/lib/public-key-text";
 import { useClusterNodes } from "../api/cluster-queries";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
@@ -1606,95 +1601,5 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
         }
       />
     </div>
-  );
-}
-
-/** A certificate's key as Proxmox reads it: its type and size, or a dash. */
-function publicKeyText(cert: NodeCertificate): string {
-  const bits = cert["public-key-bits"];
-  const parts = [
-    cert["public-key-type"] ?? "",
-    bits === undefined ? "" : `${String(bits)} bits`,
-  ].filter(Boolean);
-  return parts.length === 0 ? "—" : parts.join(", ");
-}
-
-/**
- * Proxmox's View Certificate (node/Certificates.js, CertificateViewer): the
- * certificate's fields and its PEM, read-only, with Copy.
- */
-function ViewCertificateButton({ cert }: { cert: NodeCertificate }) {
-  const [open, setOpen] = useState(false);
-  const pemField = useRef<HTMLTextAreaElement>(null);
-  const pem = cert.pem ?? "";
-  const when = (ts?: number) => (
-    <DateTime value={ts === undefined ? null : ts * 1000} />
-  );
-  const rows: [string, React.ReactNode][] = [
-    ["Name", cert.filename ?? "—"],
-    ["Fingerprint", cert.fingerprint ?? "—"],
-    ["Issuer", cert.issuer ?? "—"],
-    ["Subject", cert.subject ?? "—"],
-    ["Public Key Type", cert["public-key-type"] ?? "—"],
-    ["Public Key Size", cert["public-key-bits"] ?? "—"],
-    ["Valid Since", when(cert.notbefore)],
-    ["Expires", when(cert.notafter)],
-    ["Subject Alternative Names", cert.san ?? "—"],
-  ];
-
-  function handleCopy() {
-    // From the field itself when the clipboard API is out of reach: the dialog
-    // traps focus, which a field outside it would lose.
-    void copyText(pem, pemField.current ?? undefined).then((ok) => {
-      if (ok) toast.success("Certificate copied.");
-      else toast.error("Could not copy. Select the text and copy it.");
-    });
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button size="sm" variant="ghost" className="h-7">
-          View certificate
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Certificate {cert.filename}</DialogTitle>
-          <DialogDescription>
-            As the node reads it, read-only.
-          </DialogDescription>
-        </DialogHeader>
-        <PropertyList>
-          {rows.map(([label, value]) => (
-            <PropertyRow key={label} label={label}>
-              {value}
-            </PropertyRow>
-          ))}
-        </PropertyList>
-        <div className="space-y-2">
-          <Label htmlFor={`pem-${cert.filename ?? ""}`}>Raw Certificate</Label>
-          <Textarea
-            id={`pem-${cert.filename ?? ""}`}
-            ref={pemField}
-            readOnly
-            value={pem}
-            className="h-48 font-mono text-xs"
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" disabled={pem === ""} onClick={handleCopy}>
-            Copy
-          </Button>
-          <Button
-            onClick={() => {
-              setOpen(false);
-            }}
-          >
-            Close
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }

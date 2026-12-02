@@ -1590,6 +1590,14 @@ The **Dashboard** opens with the **Server** card, as PBS's own Dashboard does: u
 
 The server page's **Administration** group holds the tabs for the server's own administration. Each is described here as it is added.
 
+### PBS Certificates and ACME
+
+The **Certificates** tab (under **Configuration**) shows the certificate PBS serves, as PBS's own panel does: subject, issuer, names, key, validity and fingerprint, with **View certificate** for the PEM. **Upload custom certificate** takes a certificate chain and, optionally, its private key (PBS keeps the one it has when none is given) and **Delete custom certificate** goes back to PBS's self-signed one. The tab, like the rest of Nexara's reads of it, needs `Sys.Modify` on `/system/certificates` for the token: PBS asks it even to read. Changing the certificate needs `manage:pbs` and `manage:certificate` on the server.
+
+A server with a certificate fingerprint is **pinned**: Nexara refuses a certificate other than the one it was given, so a changed certificate stops every call to the server until it is trusted. Nexara never moves the pin by itself. When a certificate is uploaded in Nexara, the **Trust** window follows, with the fingerprint PBS reported for the certificate it now serves; after a delete or an ACME order PBS reports none, so compare the fingerprint with PBS's own **Certificates** panel. **Trust** pins the certificate the server serves at that moment. When the certificate changed some other way (PBS's own interface, an ACME renewal, a reinstall), a banner under the server's title says that the certificate changed and Nexara still pins the old one, and **Compare and trust** opens the same window: compare the fingerprint with the one in PBS's own **Certificates** panel before trusting it. The banner also warns for 30 days before the certificate expires, and after it has. A server without a fingerprint is verified through the system's certificate authorities and has nothing to trust.
+
+Proxmox VE storages that use this PBS server's fingerprint keep the old one after a change and stop working until you update them in Proxmox VE.
+
 ### PBS Tasks in Activity and Tasks
 
 A PBS task that Nexara starts (a garbage collection, a verify, a prune, a sync or verify job run from Nexara, a namespace or group move) is recorded as a task, running, and followed until PBS says how it ended. The collector reads the outcome on its next pass over the server, so a short task shows its result within one sync interval. Tasks PBS starts by its own schedule are not recorded; the server page's **Tasks** tab lists all of the server's tasks, as PBS does.

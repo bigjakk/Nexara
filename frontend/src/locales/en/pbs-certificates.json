@@ -18,5 +18,38 @@
     "trust": "Trust",
     "trusting": "Trusting...",
     "action": "Trusting the certificate of {{name}}"
+  },
+  "tab": {
+    "title": "Certificates"
+  },
+  "panel": {
+    "title": "Certificate",
+    "upload": "Upload custom certificate",
+    "delete": "Delete custom certificate",
+    "deleteTitle": "Delete the custom certificate?",
+    "deleteDescription": "PBS goes back to a self-signed certificate. Changing the certificate changes its fingerprint. Nexara pins it for this server and will ask you to trust the new one. Proxmox VE storages that use this server's fingerprint keep the old one and stop working until you update them.",
+    "valid": "Valid",
+    "expiring": "Expiring",
+    "expired": "Expired",
+    "subject": "Subject",
+    "issuer": "Issuer",
+    "san": "Names (SANs)",
+    "validSince": "Valid since",
+    "expires": "Expires",
+    "fingerprint": "Fingerprint",
+    "publicKey": "Public key"
+  },
+  "upload": {
+    "title": "Upload custom certificate",
+    "warning": "Changing the certificate changes its fingerprint. Nexara pins it for this server and will ask you to trust the new one. Proxmox VE storages that use this server's fingerprint keep the old one and stop working until you update them.",
+    "privateKey": "Private key (optional)",
+    "keyHint": "Left empty, PBS keeps the key it has. The key goes to PBS only and is not kept.",
+    "chain": "Certificate chain",
+    "fromFile": "From file",
+    "force": "Replace the existing certificate files",
+    "confirmMismatch": "The key does not match the certificate. Upload it anyway; PBS's proxy may not start.",
+    "upload": "Upload",
+    "uploading": "Uploading...",
+    "action": "Uploading the certificate of {{name}}"
   }
 }

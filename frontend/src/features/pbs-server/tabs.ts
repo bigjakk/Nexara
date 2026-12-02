@@ -78,4 +78,16 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
   // C: Notes (configuration/server 20, manage:pbs), Network/Time, Metric Server, Other, S3 Endpoints,
   //    Traffic Control, Certificates, Storage / Disks; the access group's entries (users, tfa,
   //    api-tokens, permissions, realms). There is no Shell tab: it is a header action (header-items.ts).
+  {
+    id: "certificates",
+    group: "configuration",
+    order: 60,
+    labelKey: "pbs-certificates:tab.title",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./certificates/PBSCertificatesTab").then((m) => ({
+        default: m.PBSCertificatesTab,
+      })),
+    ),
+  },
 ];
