@@ -53,6 +53,10 @@ type apiClient struct {
 	// downloadStall is uploadStall's counterpart for streamed downloads.
 	downloadStall time.Duration
 
+	// console shortens the bounds on a console's waits for tests. Nothing
+	// else sets it, and its zero value means the defaults — see consoleWaits.
+	console consoleTimeouts
+
 	// auth injects credentials into each outbound request. Set once at
 	// construction and never mutated for cached clients; BootstrapClient
 	// swaps it exactly once, in Login, before any concurrent use.

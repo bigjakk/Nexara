@@ -175,7 +175,7 @@ type consoleTimeouts struct {
 	auth time.Duration
 }
 
-// consoleWaits is the bounds this client's consoles use: Client.console where
+// consoleWaits is the bounds this client's consoles use: apiClient.console where
 // a test set it, consoleRequestTimeout everywhere else.
 //
 // A zero resolves to the default rather than passing through, and every
@@ -183,7 +183,7 @@ type consoleTimeouts struct {
 // nothing outside tests builds a Client. Passed through, a zero would be a
 // deadline that has already passed, or — as a HandshakeTimeout — gorilla's
 // "no timeout".
-func (c *Client) consoleWaits() consoleTimeouts {
+func (c *apiClient) consoleWaits() consoleTimeouts {
 	t := c.console
 	if t.mint <= 0 {
 		t.mint = consoleRequestTimeout
@@ -198,7 +198,7 @@ func (c *Client) consoleWaits() consoleTimeouts {
 }
 
 // mintContext bounds one ticket request by the mint budget.
-func (c *Client) mintContext(ctx context.Context) (context.Context, context.CancelFunc) {
+func (c *apiClient) mintContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, c.consoleWaits().mint)
 }
 
@@ -215,7 +215,7 @@ func (c *Client) mintContext(ctx context.Context) (context.Context, context.Canc
 // context HandshakeTimeout set, so that deadline already bounds the connect,
 // and a second bound on the same wait would only hide whether the first one
 // works.
-func (c *Client) consoleDialer() *websocket.Dialer {
+func (c *apiClient) consoleDialer() *websocket.Dialer {
 	return &websocket.Dialer{
 		NetDialContext:   guardedDialer(0).DialContext,
 		TLSClientConfig:  c.tlsCfg,
@@ -234,8 +234,13 @@ func (c *Client) consoleDialer() *websocket.Dialer {
 //
 // The dial is bounded, and no error it returns repeats the connection's
 // secrets; see dialConsole.
-func (c *Client) DialVNCWebSocket(ctx context.Context, node string, vncTicket string, port int, vncPath string) (*websocket.Conn, error) {
-	return c.dialConsole(ctx, node, vncTicket, port, vncPath, c.consoleSecrets(vncTicket))
+func (c *apiClient) DialVNCWebSocket(ctx context.Context, node string, vncTicket string, port int, vncPath string) (*websocket.Conn, error) {
+	conn, err := c.dialConsole(ctx, node, vncTicket, port, vncPath, c.consoleSecrets(vncTicket))
+	if err != nil {
+		return nil, err
+	}
+	conn.SetReadLimit(sessionReadLimit)
+	return conn, nil
 }
 
 // termproxyReadLimit caps the one message DialTerminal reads before the relay
@@ -246,6 +251,10 @@ func (c *Client) DialVNCWebSocket(ctx context.Context, node string, vncTicket st
 // Without a cap gorilla reads a message of any size into memory.
 const termproxyReadLimit = 128 << 10
 
+// sessionReadLimit caps one frame read from Proxmox for the life of a console
+// session; a larger one ends the read with an error instead of filling memory.
+const sessionReadLimit = 1 << 20
+
 // DialTerminal opens a WebSocket connection to the Proxmox vncwebsocket endpoint.
 // The vncPath must match the resource that issued the termproxy ticket:
 //   - "" or "node" → /nodes/{node}/vncwebsocket
@@ -254,7 +263,7 @@ const termproxyReadLimit = 128 << 10
 //
 // The dial, and the ticket exchange with termproxy after it, are bounded, and
 // no error it returns repeats the connection's secrets; see dialConsole.
-func (c *Client) DialTerminal(ctx context.Context, node string, vncTicket string, port int, vncPath string, user string) (*websocket.Conn, error) {
+func (c *apiClient) DialTerminal(ctx context.Context, node string, vncTicket string, port int, vncPath string, user string) (*websocket.Conn, error) {
 	secrets := c.consoleSecrets(vncTicket)
 	conn, err := c.dialConsole(ctx, node, vncTicket, port, vncPath, secrets)
 	if err != nil {
@@ -306,9 +315,9 @@ func (c *Client) DialTerminal(ctx context.Context, node string, vncTicket string
 	// Hand the connection over as the dial left it. It becomes the relay's
 	// Proxmox leg, read and written for as long as the session lasts, and a
 	// deadline left behind would cut every node shell off that long after it
-	// opened. The read limit goes back to zero — gorilla's "no limit", which
-	// is what the connection had — because it was sized for the one answer
-	// the exchange expects, not for the session.
+	// opened. The read limit goes up to sessionReadLimit, a cap on one frame
+	// from the far side, because it was sized for the one answer the
+	// exchange expects, not for the session.
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("clear vnc auth deadline: %w", err)
@@ -317,7 +326,7 @@ func (c *Client) DialTerminal(ctx context.Context, node string, vncTicket string
 		conn.Close()
 		return nil, fmt.Errorf("clear vnc auth write deadline: %w", err)
 	}
-	conn.SetReadLimit(0)
+	conn.SetReadLimit(sessionReadLimit)
 
 	return conn, nil
 }
@@ -361,7 +370,7 @@ const maxErrorText = 512
 // So the URL is shown with the ticket replaced, the body is echoed through
 // secrets.echo, and gorilla's error goes through secrets.redact. DialTerminal
 // does the same for what it adds on top.
-func (c *Client) dialConsole(ctx context.Context, node, vncTicket string, port int, vncPath string, secrets *secretSet) (*websocket.Conn, error) {
+func (c *apiClient) dialConsole(ctx context.Context, node, vncTicket string, port int, vncPath string, secrets *secretSet) (*websocket.Conn, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
 	}
@@ -424,7 +433,7 @@ func (c *Client) dialConsole(ctx context.Context, node, vncTicket string, port i
 // consoleSecrets is everything a console connection holding ticket must never
 // repeat: the ticket, the API token's secret, and the Authorization header
 // value that carries the token.
-func (c *Client) consoleSecrets(ticket string) *secretSet {
+func (c *apiClient) consoleSecrets(ticket string) *secretSet {
 	return newSecretSet(ticket, c.tokenSecret, c.authHeader)
 }
 
@@ -439,7 +448,7 @@ func (c *Client) consoleSecrets(ticket string) *secretSet {
 // already cuts that to maxErrorTextKept and scrubs the client's credentials
 // from it; here it is cut again, to maxErrorText, and scrubbed of the ticket
 // as well.
-func (c *Client) RedactConsoleError(err error, ticket string) error {
+func (c *apiClient) RedactConsoleError(err error, ticket string) error {
 	return c.consoleSecrets(ticket).redact(err)
 }
 
