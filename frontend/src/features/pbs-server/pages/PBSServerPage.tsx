@@ -17,7 +17,9 @@ import { DeletePBSServerDialog } from "@/features/backup/components/DeletePBSSer
 import { EditPBSServerDialog } from "@/features/backup/components/EditPBSServerDialog";
 import { ServerActions } from "@/features/backup/components/ServerActions";
 import { usePBSVersion } from "@/features/backup/lib/pbs-version";
+import { PBSMissingPrivileges } from "../components/PBSMissingPrivileges";
 import { PBSServerTabs } from "../components/PBSServerTabs";
+import { missingNeeds, usePBSProbe } from "../api/pbs-server-queries";
 import { PBS_HEADER_ITEMS } from "../header-items";
 import { usePBSServerCan } from "../hooks/usePBSServerCan";
 import { visibleEntries } from "../lib/visible";
@@ -38,6 +40,7 @@ export function PBSServerPage() {
   const version = usePBSVersion(pbsId);
   const dsStatus = usePBSDatastoreStatus(pbsId);
   const nodeStatus = usePBSNodeStatus(pbsId);
+  const probe = usePBSProbe(pbsId);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -76,20 +79,29 @@ export function PBSServerPage() {
     );
   }
 
-  // Deliberately narrower than "the status read failed": a 404 is a server
-  // that did not answer; any other error is most often a token missing
-  // Datastore.Audit, where the server is up (BF4 draws the finer states).
+  // The probe tells the three states apart: PBS answered and took the token,
+  // answered and refused it, or did not answer. A role that may not read it
+  // (no view:pbs) is told what the datastore read says instead: a 404 is a
+  // server that did not answer, any other error most often a token missing
+  // Datastore.Audit, where the server is up.
   const unreachable =
     dsStatus.isError &&
     dsStatus.error instanceof ApiClientError &&
     dsStatus.error.status === 404;
-  const status = dsStatus.isLoading
-    ? null
-    : unreachable
-      ? { status: "offline", label: t("frame.unreachable") }
-      : dsStatus.isError
-        ? { status: "unknown", label: t("frame.statusUnavailable") }
-        : { status: "online", label: t("frame.connected") };
+  const status = probe.data
+    ? probe.data.authenticated
+      ? { status: "online", label: t("frame.connected") }
+      : probe.data.reachable
+        ? { status: "degraded", label: t("frame.notAuthenticated") }
+        : { status: "offline", label: t("frame.unreachable") }
+    : dsStatus.isLoading || probe.isLoading
+      ? null
+      : unreachable
+        ? { status: "offline", label: t("frame.unreachable") }
+        : dsStatus.isError
+          ? { status: "unknown", label: t("frame.statusUnavailable") }
+          : { status: "online", label: t("frame.connected") };
+  const missing = missingNeeds(probe.data);
   const uptime = nodeStatus.data?.status?.uptime;
 
   // Backup reopens on this server, not on whichever is first.
@@ -112,7 +124,11 @@ export function PBSServerPage() {
         facts={
           <>
             {status !== null && (
-              <StatusFact status={status.status} label={status.label} />
+              <StatusFact
+                status={status.status}
+                label={status.label}
+                detail={<PBSMissingPrivileges missing={missing} />}
+              />
             )}
             <Fact label={t("frame.url")}>{server.api_url}</Fact>
             {version !== "" && (

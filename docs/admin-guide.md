@@ -1559,7 +1559,23 @@ Click a server's name on **Backup** › **Proxmox Backup Server**, or **Open ser
 
 ### What Nexara's Token Needs
 
-PBS answers a token only what its privileges allow, so the server page shows a notice naming the privilege where a tab is refused. The server page's tabs are described here as they are added, each with the privilege it needs.
+PBS answers a token only what its privileges allow. The server page's header asks PBS what Nexara's token holds (every minute, and when the window gets focus again) and says so: **Connected**, **Not authenticated** (PBS refused the token, so check its secret) or **Unreachable**, and, beside it, **N privileges missing** with the list a click opens. A tab whose read PBS refuses shows PBS's own sentence and the privilege and path it needs, never an empty screen. A button whose privilege is missing stays enabled: PBS's own refusal is the answer. Reading what the token holds needs `view:pbs` on the server.
+
+The token needs, on top of the `Datastore.*` privileges the Backup page lists:
+
+| Privilege | On | For |
+|---|---|---|
+| `Sys.Audit` | `/system/status` | Server status, the server card's figures, the system report |
+| `Sys.PowerManagement` | `/system/status` | Reboot and Shutdown |
+| `Sys.Audit` | `/system/tasks` | every task, not only Nexara's own (the Tasks tab, the Dashboard's task cards) |
+| `Sys.Audit` | `/system/services` | the Services list |
+| `Sys.Modify` | `/system/services` | Start, Stop and Restart of a service |
+| `Sys.Audit` | `/system/log` | Syslog and service logs |
+| `Sys.Audit` | `/` | Updates, package versions and Repositories |
+| `Sys.Modify` | `/` | Refresh, changelogs and repository changes |
+| `Sys.Modify` | `/system` | uploading, checking and removing the subscription key |
+
+PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 
 ### Dashboard, Server Status and Subscription
 

@@ -29,6 +29,9 @@ const pbsJobRouteCount = 9
 // pbsDatastoreRouteCount is how many endpoints registerPBSDatastoreEndpoints declares.
 const pbsDatastoreRouteCount = 3
 
+// pbsHostRouteCount is how many endpoints registerPBSHostEndpoints declares.
+const pbsHostRouteCount = 1
+
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.
 const backupRoutesMovedToPBSAreas = 1
@@ -51,14 +54,16 @@ var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	registerPBSSyncEndpoints(reg, h)
 	registerPBSJobEndpoints(reg, h)
 	registerPBSDatastoreEndpoints(reg, h)
+	registerPBSHostEndpoints(reg, h)
 	out := map[string]string{}
 	for _, e := range reg.Endpoints() {
 		key := e.Method + " " + e.Path
 		if _, listed := backupRoutesOutsideTheClusterCheckShape[key]; listed || !strings.HasPrefix(e.Path, pbsBackupScope+"/") {
 			continue
 		}
-		out[key] = "Deferred: requirePBSPerm loads the PBS server row and gates on its cluster, or instance-wide " +
-			"when the server is standalone (TestGuard_PBSServerRoutesGateThroughRequirePBSPerm)"
+		out[key] = "Deferred: requirePBSPerm (requirePBSHostPerm for a host route) loads the PBS server row and " +
+			"gates on its cluster, or instance-wide when the server is standalone " +
+			"(TestGuard_PBSServerRoutesGateThroughRequirePBSPerm)"
 	}
 	return out
 }()
@@ -84,7 +89,10 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 		t.Fatalf("the guard sees %d routes under %s, want at least 24", len(routes), pbsBackupScope)
 	}
 
-	permission := regexp.MustCompile(`\b(view|manage|delete|execute):backup\b`)
+	// A route's gate is named by its Deferred reason: requirePBSHostPerm for a
+	// host route (resource pbs), requirePBSPerm for the backup routes.
+	backupPermission := regexp.MustCompile(`\b(view|manage|delete|execute):backup\b`)
+	hostPermission := regexp.MustCompile(`\b(view|manage|delete):pbs\b`)
 	for _, key := range slices.Sorted(maps.Keys(routes)) {
 		e := routes[key]
 		if e.Permissions.Deferred == "" {
@@ -92,7 +100,11 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 				key, e.Permissions.Describe())
 			continue
 		}
-		for _, phrase := range []string{"requirePBSPerm", "standalone"} {
+		gate, permission := "requirePBSPerm", backupPermission
+		if strings.Contains(e.Permissions.Deferred, "requirePBSHostPerm") {
+			gate, permission = "requirePBSHostPerm", hostPermission
+		}
+		for _, phrase := range []string{gate, "standalone"} {
 			if !strings.Contains(e.Permissions.Deferred, phrase) {
 				t.Errorf("%s: the Deferred reason does not name %q: %q", key, phrase, e.Permissions.Deferred)
 			}
@@ -102,17 +114,17 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 			described[m[1]] = true
 		}
 		if len(described) == 0 {
-			t.Errorf("%s: the Description names no backup permission, so the docs tell an operator building "+
-				"a role nothing: %q", key, e.Description)
+			t.Errorf("%s: the Description names no %s permission, so the docs tell an operator building "+
+				"a role nothing: %q", key, permission, e.Description)
 		}
 		handler := routeHandlerKey(e.Handler)
-		if !reachesFunc(graph, handler, "BackupHandler.requirePBSPerm") {
-			t.Errorf("%s: %s never reaches requirePBSPerm, which its Deferred reason promises", key, handler)
+		if !reachesFunc(graph, handler, "BackupHandler."+gate) {
+			t.Errorf("%s: %s never reaches %s, which its Deferred reason promises", key, handler, gate)
 		}
 		actions := graph.literalActionsFor(handler)
 		if len(actions) == 0 {
-			t.Errorf("%s: %s passes no action literal to requirePBSPerm, so its permission cannot be checked "+
-				"against its Description", key, handler)
+			t.Errorf("%s: %s passes no action literal to %s, so its permission cannot be checked "+
+				"against its Description", key, handler, gate)
 		}
 		for action := range actions {
 			if !described[action] {

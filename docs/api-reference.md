@@ -2231,6 +2231,18 @@ that sees a failure rather than waiting the window out. They also accept a
 the Tasks page; one whose status Proxmox can no longer report (`vanished`) is
 not counted at all, since that is lost track of rather than failed.
 
+### PBS Server
+
+A Proxmox Backup Server's own host (resource `pbs`), as opposed to the backups on it: what Nexara's token may do on the server, and the areas of the server page. Each route takes its permission on the server's cluster, or instance-wide when the server is standalone.
+
+<!-- BEGIN GENERATED ROUTES: PBS Server -->
+
+| Method | Path | Permission | Parameters | Description |
+|--------|------|------------|------------|-------------|
+| GET | `/pbs-servers/:pbs_id/permissions` | deferred | query: `path?` | Ask what Nexara's token may do on a PBS server. Without path: whether the server answers and accepts the token, its version, and each privilege Nexara's token needs for the server's screens (its ACL path, what it is for) with whether the token holds it, null when PBS could not be asked; a server that does not answer is an answer, not an error. With path: PBS's own map for that ACL path, each privilege the token holds there and whether it propagates. Requires view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone. |
+
+<!-- END GENERATED ROUTES: PBS Server -->
+
 ### Power (NUT and UPS)
 
 <!-- BEGIN GENERATED ROUTES: Power -->

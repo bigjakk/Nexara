@@ -22,18 +22,38 @@ const SERVER: PBSServer = {
   updated_at: "",
 };
 
-function mountPage(url: string, permissions: string[]) {
+const NODE_STATUS = {
+  version: "4.2",
+  release: "14",
+  repoid: "0123abcd",
+  status: null,
+  status_refused: true,
+};
+
+const need = (id: string, held: boolean | null) => ({
+  id,
+  path: "/system/status",
+  privilege: "Sys.Audit",
+  for: "Server status",
+  held,
+});
+
+function mountPage(
+  url: string,
+  permissions: string[],
+  probe: unknown = new Error("no probe"),
+) {
   grantPermissions(...permissions);
   vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
     Promise.resolve(String(path) === "/api/v1/pbs-servers" ? [SERVER] : []),
   );
-  vi.mocked(apiClient.get).mockResolvedValue({
-    version: "4.2",
-    release: "14",
-    repoid: "0123abcd",
-    status: null,
-    status_refused: true,
-  });
+  vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
+    String(path).endsWith("/permissions")
+      ? probe instanceof Error
+        ? Promise.reject(probe)
+        : Promise.resolve(probe)
+      : Promise.resolve(NODE_STATUS),
+  );
   vi.mocked(apiClient.page).mockResolvedValue({ items: [], total: 0 });
   renderWithProviders(
     <Routes>
@@ -83,5 +103,39 @@ describe("PBSServerPage", () => {
     expect(screen.getByRole("option", { name: "Tasks" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "History" })).toBeNull();
     expect(screen.queryByRole("option", { name: "History" })).toBeNull();
+  });
+
+  // The probe, not the datastore read, tells the header's three states apart;
+  // a privilege PBS could not be asked about is not counted missing.
+  it.each([
+    [
+      "takes the token, short of two privileges",
+      {
+        reachable: true,
+        authenticated: true,
+        needs: [need("a", false), need("b", false), need("c", null)],
+      },
+      ["Connected", "2 privileges missing"],
+    ],
+    [
+      "refuses the token",
+      { reachable: true, authenticated: false, needs: [] },
+      ["Not authenticated"],
+    ],
+    [
+      "does not answer",
+      { reachable: false, authenticated: false, needs: [] },
+      ["Unreachable"],
+    ],
+  ])("shows a server that %s", async (_, probe, texts) => {
+    mountPage("/backup/pbs/p1", ["view:pbs", "view:backup"], {
+      version: "4.2.14",
+      message: "",
+      ...probe,
+    });
+
+    for (const text of texts) {
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    }
   });
 });

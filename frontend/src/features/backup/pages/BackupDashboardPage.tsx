@@ -11,7 +11,14 @@ import { PageHeader } from "@/components/page/PageHeader";
 import { Panel } from "@/components/page/Panel";
 import { ApiClientError } from "@/lib/api-client";
 import { usePermissions } from "@/hooks/usePermissions";
+import {
+  usePBSProbe,
+  type PBSProbe,
+} from "@/features/pbs-server/api/pbs-server-queries";
+import { PBSPrivilegeNotice } from "@/features/pbs-server/components/PBSPrivilegeNotice";
+import { isPBSRefusal } from "@/features/pbs-server/lib/refusal";
 import { usePBSServerCan } from "@/features/pbs-server/hooks/usePBSServerCan";
+import { helpTopicPath } from "@/lib/help-topics";
 import {
   usePBSServers,
   usePBSDatastoreStatus,
@@ -108,6 +115,32 @@ function AddVeeamServerAction() {
   return isSuccess ? <AddVeeamServerDialog /> : null;
 }
 
+/**
+ * Why the server's data could not be read, once the server answered the
+ * status read with an error. The probe says whether PBS took the token at all;
+ * short of that, a permission is the likelier cause than connectivity.
+ */
+function PBSDataError({
+  probe,
+  error,
+}: {
+  probe: PBSProbe | undefined;
+  error: unknown;
+}) {
+  const { t } = useTranslation("pbs-server");
+  if (isPBSRefusal(error)) return <PBSPrivilegeNotice error={error} />;
+  return (
+    <Panel>
+      <p className="text-sm text-destructive">
+        {probe && !probe.authenticated ? probe.message : t("frame.dataNotRead")}{" "}
+        <Link to={helpTopicPath("pbsTokenPrivileges")} className="underline">
+          {t("frame.whatTheTokenNeeds")}
+        </Link>
+      </p>
+    </Panel>
+  );
+}
+
 export function BackupDashboardPage() {
   const { t } = useTranslation("backup");
   // The provider tab and the server picked are in the URL (?provider=&server=),
@@ -163,6 +196,14 @@ export function BackupDashboardPage() {
   const pruneJobsQuery = usePBSPruneJobs(activeServerId);
   const tasksQuery = usePBSTasks(activeServerId);
   const pbsVersion = usePBSVersion(activeServerId);
+  // Read only to word a failed datastore read (PBSDataError), so only then.
+  const dataReadFailed =
+    dsStatusQuery.isError &&
+    !(
+      dsStatusQuery.error instanceof ApiClientError &&
+      dsStatusQuery.error.status === 404
+    );
+  const probe = usePBSProbe(dataReadFailed ? activeServerId : "");
 
   const { hasPermission } = usePermissions();
   const canAddPBS = useCanAddPBSServer();
@@ -389,13 +430,7 @@ export function BackupDashboardPage() {
           )}
 
           {dsStatusQuery.isError && !isNotFound && (
-            <Panel>
-              <p className="text-sm text-destructive">
-                Could not load PBS data. The server answered, so this is more
-                often a permission than a connectivity problem: check that the
-                API token holds Datastore.Audit.
-              </p>
-            </Panel>
+            <PBSDataError probe={probe.data} error={dsStatusQuery.error} />
           )}
 
           {activeServerId &&

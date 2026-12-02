@@ -8,6 +8,7 @@ import {
 import { toast } from "sonner";
 import { apiClient, sessionScope, type ListResponse } from "@/lib/api-client";
 import { apiPath, queryParams } from "@/lib/api-path";
+import { pbsHostKey } from "@/lib/host-ref";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import {
   describeBackupJobRun,
@@ -482,8 +483,10 @@ export function useUpdatePBSServer() {
     // thing through would 400 every PBS edit.
     mutationFn: ({ id, ...body }: UpdatePBSServerRequest & { id: string }) =>
       apiClient.put<PBSServer>(apiPath`/api/v1/pbs-servers/${id}`, body),
-    onSuccess: () => {
+    onSuccess: (_server, { id }) => {
       void queryClient.invalidateQueries({ queryKey: ["pbs-servers"] });
+      // A fixed secret clears "Not authenticated" at once.
+      void queryClient.invalidateQueries({ queryKey: pbsHostKey(id) });
     },
   });
 }

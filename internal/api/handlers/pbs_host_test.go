@@ -1,0 +1,172 @@
+package handlers
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/proxmox"
+)
+
+func pbsPermissionsMirror(t *testing.T) apischema.Properties {
+	t.Helper()
+	return compiledMirror(t, apischema.Properties{
+		"path": {Type: apischema.String, Optional: true, MaxLength: apischema.Ptr(128)},
+	})
+}
+
+// permissionsCalls are the requests the stand-in PBS saw for /access/permissions.
+func permissionsCalls(h *pbsUPIDHarness) []string {
+	h.capture.mu.Lock()
+	defer h.capture.mu.Unlock()
+	var out []string
+	for _, call := range h.capture.calls {
+		if strings.HasPrefix(call.Target, "/api2/json/access/permissions") {
+			out = append(out, call.Target)
+		}
+	}
+	return out
+}
+
+// The probe asks PBS once per distinct path of pbsTokenNeeds and answers "held"
+// from the privileges PBS lists for the token: absent is missing, never
+// assumed held.
+func TestGetPBSPermissionsProbe(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/permissions", pbsPermissionsMirror(t), h.handler.GetPBSPermissions)
+	// One answer per path, in the order pbsTokenNeeds asks: PBS leaves out a
+	// path on which the token holds nothing, and lists a privilege it holds
+	// whether or not it propagates.
+	h.answer(http.MethodGet, "/access/permissions",
+		pbsData(`{"/system/status":{"Sys.Audit":true}}`),
+		pbsData(`{}`),
+		pbsData(`{"/system/services":{"Sys.Audit":false,"Sys.Modify":false}}`),
+		pbsData(`{}`),
+		pbsData(`{"/":{"Sys.Audit":true}}`),
+		pbsData(`{}`),
+	)
+
+	status, body := h.call(t, http.MethodGet, "/permissions", "")
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %s", status, body)
+	}
+	var got pbsProbe
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("probe: %v (%s)", err, body)
+	}
+	if !got.Reachable || !got.Authenticated || got.Version != "4.2.14" {
+		t.Errorf("probe = %+v, want reachable, authenticated, 4.2.14", got)
+	}
+	held := map[string]string{}
+	for _, need := range got.Needs {
+		held[need.ID] = "null"
+		if need.Held != nil {
+			held[need.ID] = fmt.Sprint(*need.Held)
+		}
+	}
+	want := map[string]string{
+		"status": "true", "power": "false", "tasks": "false", "services": "true", "services-act": "false",
+		"log": "false", "apt-read": "true", "apt-write": "false", "subscription": "false",
+	}
+	if len(held) != len(want) {
+		t.Errorf("held = %v, want %v", held, want)
+	}
+	for id, w := range want {
+		if held[id] != w {
+			t.Errorf("need %s held = %s, want %s", id, held[id], w)
+		}
+	}
+	calls := permissionsCalls(h)
+	if len(calls) != 6 {
+		t.Fatalf("PBS was asked %d times for permissions, want one per distinct path (6): %v", len(calls), calls)
+	}
+	if !strings.Contains(calls[0], "path="+url.QueryEscape("/system/status")) {
+		t.Errorf("the first ask is %q, want the status path", calls[0])
+	}
+}
+
+// A token PBS does not accept answers authenticated:false without an error, and
+// asks nothing more.
+func TestGetPBSPermissionsProbeUnauthenticated(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/permissions", pbsPermissionsMirror(t), h.handler.GetPBSPermissions)
+	h.answer(http.MethodGet, "/version", pbsRefusal(http.StatusUnauthorized, "authentication failed"))
+
+	status, body := h.call(t, http.MethodGet, "/permissions", "")
+	var got pbsProbe
+	if err := json.Unmarshal([]byte(body), &got); status != http.StatusOK || err != nil {
+		t.Fatalf("status %d: %s (%v)", status, body, err)
+	}
+	if !got.Reachable || got.Authenticated || got.Message == "" || len(got.Needs) != 0 {
+		t.Errorf("probe = %+v, want reachable, not authenticated, a message, no needs", got)
+	}
+	if n := len(permissionsCalls(h)); n != 0 {
+		t.Errorf("PBS was asked for permissions %d times after refusing the token", n)
+	}
+}
+
+// With path the route answers PBS's map unchanged, and PBS's refusal is a 403
+// in PBS's own words.
+func TestGetPBSPermissionsForOnePath(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/permissions", pbsPermissionsMirror(t), h.handler.GetPBSPermissions)
+	h.answer(http.MethodGet, "/access/permissions",
+		pbsData(`{"/datastore/datastore01":{"Datastore.Audit":true}}`),
+		pbsRefusal(http.StatusForbidden, "permission check failed."),
+	)
+
+	status, body := h.call(t, http.MethodGet, "/permissions?path="+url.QueryEscape("/datastore/datastore01"), "")
+	if status != http.StatusOK || !jsonEqual(body, `{"/datastore/datastore01":{"Datastore.Audit":true}}`) {
+		t.Fatalf("%d %s", status, body)
+	}
+	if calls := permissionsCalls(h); len(calls) != 1 || !strings.Contains(calls[0], "path=%2Fdatastore%2Fdatastore01") {
+		t.Errorf("PBS was asked %v, want the one path", calls)
+	}
+	status, body = h.call(t, http.MethodGet, "/permissions?path=%2Fsystem", "")
+	if status != http.StatusForbidden || !strings.Contains(body, "PBS refused: permission check failed.") {
+		t.Errorf("a refusal = %d %s, want 403 with PBS's sentence", status, body)
+	}
+}
+
+// A refused host read names PBS's sentence, then the privilege and path from
+// the need; one the table does not know gets PBS's sentence alone; anything
+// that is not a refusal is mapProxmoxError's.
+func TestMapPBSHostError(t *testing.T) {
+	t.Parallel()
+	refused := fmt.Errorf("get PBS node status: %w: %s", proxmox.ErrForbidden, "permission check failed.")
+	for _, tt := range []struct {
+		name   string
+		err    error
+		needID string
+		status int
+		want   string
+	}{
+		{"a need", refused, "status", 403,
+			"PBS refused: permission check failed. Nexara's token needs Sys.Audit on /system/status for "},
+		{"no need", refused, "", 403, "PBS refused: permission check failed."},
+		{"a refusal without a sentence", fmt.Errorf("x: %w", proxmox.ErrForbidden), "power", 403,
+			"PBS refused. Nexara's token needs Sys.PowerManagement on /system/status"},
+		{"not a refusal", proxmox.ErrNotFound, "status", 404, "Resource not found on Proxmox"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var fe *fiber.Error
+			if !errors.As(mapPBSHostError(tt.err, tt.needID), &fe) {
+				t.Fatalf("not a fiber error")
+			}
+			if fe.Code != tt.status || !strings.HasPrefix(fe.Message, tt.want) {
+				t.Errorf("= %d %q, want %d starting %q", fe.Code, fe.Message, tt.status, tt.want)
+			}
+		})
+	}
+}

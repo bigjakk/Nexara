@@ -51,6 +51,7 @@ var canonicalGroups = map[string]string{
 	"Proxmox Notifications": "Proxmox VE's own notification system: its targets, endpoints and matchers, and Test. Not Nexara's alert Notification Channels.",
 	"Migrations":            "Nexara's orchestrated cross-cluster migration jobs.",
 	"Downloads":             "The redeem of a streamed download's one-use ticket; each download's mint is a route of its own feature.",
+	"PBS Server":            "A Proxmox Backup Server's own host: what Nexara's token may do on it, and the areas of its page.",
 	// NOT "physical interfaces": create/edit accept only virtual types
 	// (creatableNetworkInterfaceTypes, internal/proxmox/client_network.go) and the
 	// read-only physical listings live in "Nodes".

@@ -1,0 +1,155 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/bigjakk/nexara/internal/proxmox"
+)
+
+// pbsTokenNeed is one privilege Nexara's PBS token needs on one ACL path, and
+// what it is for. The table is the one in the admin guide's "What Nexara's
+// Token Needs"; a screen whose read PBS refuses names its need, and the probe
+// asks PBS which of them the token holds.
+type pbsTokenNeed struct {
+	ID        string
+	Path      string
+	Privilege string
+	For       string
+	// Below: PBS checks the privilege on a path under Path, so it counts only
+	// where the ACL propagates (acl.rs roles() keeps propagating roles below).
+	Below bool
+}
+
+// pbsTokenNeeds is block-shared: each group adds its lines under its own
+// marker, so the registry of needs stays one table.
+var pbsTokenNeeds = []pbsTokenNeed{
+	// B: frame
+	{"status", "/system/status", "Sys.Audit", "Server status, the server card's figures, the system report", false},
+	{"power", "/system/status", "Sys.PowerManagement", "Reboot and Shutdown", false},
+	{"tasks", "/system/tasks", "Sys.Audit", "every task, not only Nexara's own (the Tasks tab, the Dashboard's task cards)", false},
+	{"services", "/system/services", "Sys.Audit", "the Services list", false},
+	{"services-act", "/system/services", "Sys.Modify", "Start, Stop and Restart of a service", true},
+	{"log", "/system/log", "Sys.Audit", "Syslog and service logs", false},
+	{"apt-read", "/", "Sys.Audit", "Updates, package versions and Repositories", false},
+	{"apt-write", "/", "Sys.Modify", "Refresh, changelogs and repository changes", false},
+	{"subscription", "/system", "Sys.Modify", "uploading, checking and removing the subscription key", false},
+	// A
+	// C
+}
+
+// pbsNeedByID finds a need by its id.
+func pbsNeedByID(id string) (pbsTokenNeed, bool) {
+	for _, need := range pbsTokenNeeds {
+		if need.ID == id {
+			return need, true
+		}
+	}
+	return pbsTokenNeed{}, false
+}
+
+// pbsRefusalSentence is PBS's own sentence out of a refused call's error: the
+// text after "forbidden: ", already cleaned of control characters and secrets
+// by the client. It is "" when PBS said nothing.
+func pbsRefusalSentence(err error) string {
+	_, sentence, found := strings.Cut(err.Error(), proxmox.ErrForbidden.Error()+": ")
+	if !found {
+		return ""
+	}
+	return strings.TrimSpace(sentence)
+}
+
+// mapPBSHostError answers a failed PBS host call. PBS's refusal (a 403, or a
+// 401, which the client folds into ErrForbidden) becomes a 403 that says what
+// PBS said and which privilege on which path the screen needs, from the need
+// named by needID; anything else is mapProxmoxError's. An unknown needID gives
+// PBS's sentence alone.
+func mapPBSHostError(err error, needID string) error {
+	if !errors.Is(err, proxmox.ErrForbidden) {
+		return mapProxmoxError(err)
+	}
+	msg := "PBS refused"
+	if sentence := pbsRefusalSentence(err); sentence != "" {
+		msg += ": " + strings.TrimSuffix(sentence, ".")
+	}
+	msg += "."
+	if need, ok := pbsNeedByID(needID); ok {
+		msg += fmt.Sprintf(" Nexara's token needs %s on %s for %s.", need.Privilege, need.Path, need.For)
+	}
+	return fiber.NewError(fiber.StatusForbidden, msg)
+}
+
+// pbsProbeNeed is one need and whether the token holds it. Held is null when
+// PBS could not be asked: that is neither held nor missing.
+type pbsProbeNeed struct {
+	ID        string `json:"id"`
+	Path      string `json:"path"`
+	Privilege string `json:"privilege"`
+	For       string `json:"for"`
+	Held      *bool  `json:"held"`
+}
+
+// pbsProbe is what Nexara can tell about a PBS server with a token: whether it
+// answers, whether it takes the token, its version, and which of the token's
+// needs it holds. A server that does not answer is an answer, not an error.
+type pbsProbe struct {
+	Reachable     bool           `json:"reachable"`
+	Authenticated bool           `json:"authenticated"`
+	Version       string         `json:"version"`
+	Message       string         `json:"message"`
+	Needs         []pbsProbeNeed `json:"needs"`
+}
+
+// probePBS asks the server its version, which PBS answers to any authenticated
+// caller and so settles reachable and authenticated, then asks once per
+// distinct path of pbsTokenNeeds what the token holds there. The messages are
+// fixed text: nothing PBS or the network said reaches them, which matters as the
+// registration check serves an address the caller named. The version is the
+// one thing the target supplies, and only once it has accepted the token.
+func probePBS(ctx context.Context, client *proxmox.PBSClient) pbsProbe {
+	ver, err := client.GetVersion(ctx)
+	if err != nil {
+		var apiErr *proxmox.APIError
+		switch {
+		case errors.Is(err, proxmox.ErrForbidden):
+			return pbsProbe{Reachable: true, Message: "PBS refused the token: check its secret."}
+		case errors.Is(err, proxmox.ErrNotFound):
+			return pbsProbe{Reachable: true, Message: "The address answered, but not as a Proxmox Backup Server."}
+		case errors.As(err, &apiErr):
+			return pbsProbe{Reachable: true, Message: "PBS answered the version read with an error."}
+		default:
+			return pbsProbe{Message: "Could not connect to the PBS server."}
+		}
+	}
+
+	out := pbsProbe{Reachable: true, Authenticated: true, Version: ver.Full()}
+	// Only the paths PBS answered are in read; one it could not be asked about
+	// leaves its needs "held: null".
+	read := map[string]proxmox.PBSPermissions{}
+	asked := map[string]bool{}
+	for _, need := range pbsTokenNeeds {
+		if asked[need.Path] {
+			continue
+		}
+		asked[need.Path] = true
+		if perms, err := client.ListPermissions(ctx, "", need.Path); err == nil {
+			read[need.Path] = perms
+		}
+	}
+	for _, need := range pbsTokenNeeds {
+		row := pbsProbeNeed{ID: need.ID, Path: need.Path, Privilege: need.Privilege, For: need.For}
+		if perms, ok := read[need.Path]; ok {
+			propagates, held := perms[need.Path][need.Privilege]
+			if need.Below {
+				held = held && propagates
+			}
+			row.Held = &held
+		}
+		out.Needs = append(out.Needs, row)
+	}
+	return out
+}

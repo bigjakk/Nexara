@@ -36,6 +36,9 @@ var permissionLeaves = map[string]bool{
 	"requirePerm":        true,
 	"requireClusterPerm": true,
 	"requirePBSPerm":     true,
+	// The gate of a PBS server's host routes (resource pbs): requirePBSPerm's
+	// split for the server itself. Without it its literal actions are never collected.
+	"requirePBSHostPerm": true,
 	"hasClusterPerm":     true,
 	"hasGlobalPerm":      true,
 	"accessibleClusters": true,
