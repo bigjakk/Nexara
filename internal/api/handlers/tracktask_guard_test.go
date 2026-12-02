@@ -110,6 +110,7 @@ var nonUPIDStringMethods = map[string]bool{
 var pbsUPIDMethods = map[string]bool{
 	"TriggerGC": true, "RunSyncJob": true, "RunVerifyJob": true, "RunPruneJob": true,
 	"MoveNamespace": true, "MoveBackupGroup": true, "StartVerify": true, "StartPruneDatastore": true,
+	"OrderPBSCertificate": true, "RenewPBSCertificate": true,
 }
 
 // pbsNonUPIDStringMethods are *proxmox.PBSClient methods returning (string, error) whose string is not a

@@ -40,6 +40,7 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"subscription", "/system", "Sys.Modify", "uploading, checking and removing the subscription key", false},
 	// A
 	// C
+	{"certificates", "/system/certificates", "Sys.Modify", "Certificates and ACME settings, even to read them", false},
 }
 
 // pbsNeedByID finds a need by its id.

@@ -74,7 +74,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 	}
 	want := map[string]string{
 		"status": "true", "power": "false", "tasks": "false", "services": "true", "services-act": "false",
-		"log": "false", "apt-read": "true", "apt-write": "false", "subscription": "false",
+		"log": "false", "apt-read": "true", "apt-write": "false", "subscription": "false", "certificates": "false",
 	}
 	if len(held) != len(want) {
 		t.Errorf("held = %v, want %v", held, want)
@@ -85,8 +85,8 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		}
 	}
 	calls := permissionsCalls(h)
-	if len(calls) != 6 {
-		t.Fatalf("PBS was asked %d times for permissions, want one per distinct path (6): %v", len(calls), calls)
+	if len(calls) != 7 {
+		t.Fatalf("PBS was asked %d times for permissions, want one per distinct path (7): %v", len(calls), calls)
 	}
 	if !strings.Contains(calls[0], "path="+url.QueryEscape("/system/status")) {
 		t.Errorf("the first ask is %q, want the status path", calls[0])

@@ -27,6 +27,8 @@ var identitySecretFiles = []string{
 	"rbac.go",
 	"users.go",
 	"api_keys.go",
+	"pbs_certificates.go",
+	"pbs_node_certificates.go",
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential

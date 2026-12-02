@@ -39,9 +39,11 @@ var permissionLeaves = map[string]bool{
 	// The gate of a PBS server's host routes (resource pbs): requirePBSPerm's
 	// split for the server itself. Without it its literal actions are never collected.
 	"requirePBSHostPerm": true,
-	"hasClusterPerm":     true,
-	"hasGlobalPerm":      true,
-	"accessibleClusters": true,
+	// The second permission of a PBS route that needs two (manage:certificate beside manage:pbs).
+	"requirePBSScopePerm": true,
+	"hasClusterPerm":      true,
+	"hasGlobalPerm":       true,
+	"accessibleClusters":  true,
 }
 
 // knownActions is the action vocabulary of the permission catalog (see

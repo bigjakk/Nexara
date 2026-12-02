@@ -12,6 +12,17 @@ import (
 // (proxmox.NormalizeFingerprint).
 const pbsFingerprintPattern = `^(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{64}$`
 
+// pbsCertificateWriteReason is the Deferred reason of a route that changes a PBS
+// server's certificate or its ACME settings: requirePBSHostPerm's, and a second
+// permission, manage:certificate, which requirePBSScopePerm checks on the scope
+// the first one returned.
+const pbsCertificateWriteReason = pbsHostDeferredReason + "; manage:certificate is then checked on that same " +
+	"scope through requirePBSScopePerm"
+
+// pbsCertificateWriteRequires is the sentence every such route's Description ends with.
+const pbsCertificateWriteRequires = "Requires manage:pbs and manage:certificate on the server's cluster, or both " +
+	"instance-wide when it is standalone."
+
 // registerPBSCertificateEndpoints declares the certificate routes of a PBS
 // server: the pin Nexara holds and the certificate the server serves, the
 // certificate PBS's own panel manages, and its ACME accounts, plugins and
@@ -56,5 +67,78 @@ func registerPBSCertificateEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			},
 		}),
 		Handler: h.TrustPBSCertificate,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/node/certificates",
+		Description: "Read the certificate a PBS server serves, in PBS's own shape: file name, fingerprint, subject, " +
+			"issuer, validity (Unix seconds), names, public key type and size, and the public chain as PEM, never a " +
+			"key. PBS asks Sys.Modify on /system/certificates even for this read; a refusal names it. Requires " +
+			"view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSCertificates,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/node/certificates/custom",
+		Description: "Replace the certificate a PBS server serves with a custom chain (PEM) and, when given, its " +
+			"private key; without a key PBS keeps the one it has. A key that does not belong to the chain is refused " +
+			"with 409 unless confirm_key_mismatch is set. The answer carries the certificates PBS answered after its " +
+			"proxy reloaded and attested_fingerprint, the one PBS names for what it serves now, for the Trust step; " +
+			"Nexara's pin does not move by itself, so its calls are refused until the new certificate is trusted. The " +
+			"key is never returned, stored, logged or audited. " + pbsCertificateWriteRequires,
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsCertificateWriteReason},
+		Parameters: pbsParams(apischema.Properties{
+			"certificates": {
+				Type:        apischema.String,
+				MinLength:   apischema.Ptr(1),
+				MaxLength:   apischema.Ptr(65536),
+				Typetext:    "<PEM>",
+				Description: "The certificate chain, PEM encoded.",
+			},
+			"key":                  optString(16384, "<PEM>", "The private key, PEM encoded. Write-only."),
+			"force":                optFlag("Replace the existing certificate files."),
+			"confirm_key_mismatch": optFlag("Upload a key that does not belong to the certificate anyway."),
+		}),
+		Handler: h.UploadPBSCertificate,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   pbsBackupScope + "/node/certificates/custom",
+		Description: "Delete the custom certificate: PBS generates a self-signed one in its place and reloads its " +
+			"proxy, which changes the fingerprint Nexara pins. " + pbsCertificateWriteRequires,
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsCertificateWriteReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.DeletePBSCertificate,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/node/certificates/acme",
+		Description: "Order a certificate through the server's ACME account and domains, as a task whose UPID is " +
+			"answered. The task replaces the certificate and reloads PBS's proxy, which changes the fingerprint " +
+			"Nexara pins. " + pbsCertificateWriteRequires,
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsCertificateWriteReason},
+		Parameters: pbsParams(apischema.Properties{
+			"force": optFlag("Replace the existing certificate files."),
+		}),
+		Handler: h.OrderPBSCertificate,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/node/certificates/acme",
+		Description: "Renew the server's ACME certificate when it is within its renewal window, or whatever its age " +
+			"with force, as a task whose UPID is answered (PBS's own interface only orders). " +
+			pbsCertificateWriteRequires,
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsCertificateWriteReason},
+		Parameters: pbsParams(apischema.Properties{
+			"force": optFlag("Renew a certificate that is not yet due."),
+		}),
+		Handler: h.RenewPBSCertificate,
 	})
 }

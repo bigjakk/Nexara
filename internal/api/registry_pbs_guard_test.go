@@ -33,7 +33,7 @@ const pbsDatastoreRouteCount = 3
 const pbsHostRouteCount = 1
 
 // pbsCertificateRouteCount is how many endpoints registerPBSCertificateEndpoints declares.
-const pbsCertificateRouteCount = 2
+const pbsCertificateRouteCount = 7
 
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.
@@ -97,6 +97,7 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 	// host route (resource pbs), requirePBSPerm for the backup routes.
 	backupPermission := regexp.MustCompile(`\b(view|manage|delete|execute):backup\b`)
 	hostPermission := regexp.MustCompile(`\b(view|manage|delete):pbs\b`)
+	secondPermission := regexp.MustCompile(`\b(view|manage|delete):certificate\b`)
 	for _, key := range slices.Sorted(maps.Keys(routes)) {
 		e := routes[key]
 		if e.Permissions.Deferred == "" {
@@ -134,6 +135,15 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 			if !described[action] {
 				t.Errorf("%s: %s gates on %q, which its Description does not name", key, handler, action)
 			}
+		}
+		// A second permission (AllOf): the Deferred reason says so, the handler reaches
+		// requirePBSScopePerm, and the Description names it.
+		second := reachesFunc(graph, handler, "requirePBSScopePerm")
+		if second != strings.Contains(e.Permissions.Deferred, "requirePBSScopePerm") {
+			t.Errorf("%s: the handler's use of requirePBSScopePerm (%v) and its Deferred reason disagree", key, second)
+		}
+		if second && !secondPermission.MatchString(e.Description) {
+			t.Errorf("%s: the Description names no second permission (manage:certificate…): %q", key, e.Description)
 		}
 		for _, name := range pathParamNames(e.Path) {
 			if name == "upid" {

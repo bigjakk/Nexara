@@ -10,7 +10,7 @@ import (
 // scope the route's first gate (requirePBSHostPerm or requirePBSPerm) returned:
 // a PBS server that belongs to a cluster is checked on that cluster, a standalone
 // one globally.
-func requirePBSScopePerm(c fiber.Ctx, scope pgtype.UUID, action, resource string) error { //nolint:unused // callers arrive with CA2, CC1 and every AllOf route
+func requirePBSScopePerm(c fiber.Ctx, scope pgtype.UUID, action, resource string) error {
 	if scope.Valid {
 		return requireClusterPerm(c, action, resource, uuid.UUID(scope.Bytes))
 	}

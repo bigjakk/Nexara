@@ -1578,6 +1578,7 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Audit` | `/` | Updates, package versions and Repositories |
 | `Sys.Modify` | `/` | Refresh, changelogs and repository changes |
 | `Sys.Modify` | `/system` | uploading, checking and removing the subscription key |
+| `Sys.Modify` | `/system/certificates` | the Certificates tab and ACME settings, even to read them |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 
