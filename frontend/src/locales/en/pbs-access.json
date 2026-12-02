@@ -1,3 +1,67 @@
 {
-  "title": "Access control"
+  "title": "Access control",
+  "tabs": {
+    "users": "User Management"
+  },
+  "common": {
+    "user": "User",
+    "enabled": "Enabled",
+    "never": "Never",
+    "expired": "Expired",
+    "comment": "Comment",
+    "showPermissions": "Show permissions",
+    "working": "Working...",
+    "loadFailed": "Could not read this from PBS.",
+    "onlyOwnUser": "Nexara's token lacks Sys.Audit on /access/users, so PBS lists only its own user.",
+    "ownCredentialWarning": "This is the credential Nexara uses to reach this PBS server. If it is removed, disabled or expires, the server shows as unreachable until its token is replaced in Nexara."
+  },
+  "users": {
+    "title": "Users",
+    "add": "Add",
+    "edit": "Edit",
+    "remove": "Remove",
+    "unlockTfa": "Unlock TFA",
+    "name": "User name",
+    "realm": "Realm",
+    "expire": "Expire",
+    "fullName": "Name",
+    "tfaLock": "TFA Lock",
+    "locked": "Locked",
+    "empty": "PBS lists no users.",
+    "addTitle": "Add user",
+    "editTitle": "Edit {{userid}}",
+    "password": "Password",
+    "confirmPassword": "Confirm password",
+    "passwordHint": "8 to 64 characters. Leave it out for a user that only owns API tokens.",
+    "passwordMismatch": "The passwords do not match.",
+    "passwordShort": "The password needs 8 to 64 characters.",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "email": "E-Mail",
+    "saving": "Saving {{userid}}",
+    "adding": "Adding {{userid}}",
+    "removing": "Removing {{userid}}",
+    "unlocking": "Unlocking TFA of {{userid}}",
+    "removeTitle": "Remove {{userid}}?",
+    "removeBody": "The user, its API tokens and its permissions are removed from PBS. This cannot be undone.",
+    "unlockTitle": "Unlock TFA of {{userid}}?",
+    "unlockBody": "Unlock TFA authentication for {{userid}}.",
+    "unlocked": "{{userid}} is unlocked.",
+    "wasNotLocked": "{{userid}} was not locked.",
+    "saveFailed": "PBS could not save the user.",
+    "stale": "PBS's users changed since this opened. Reload and save again.",
+    "reload": "Reload",
+    "ownUserTitle": "This is the user Nexara's token belongs to",
+    "ownUserAction": "Continue",
+    "noPasswordNote": "No password change: PBS refuses it for an API token."
+  },
+  "permissions": {
+    "title": "Permissions of {{authId}}",
+    "showTitle": "Permissions of {{authId}}",
+    "path": "Path",
+    "privilege": "Privilege",
+    "propagate": "Propagate",
+    "empty": "PBS lists no permissions for this user.",
+    "anyPath": "Every path with an ACL entry"
+  }
 }

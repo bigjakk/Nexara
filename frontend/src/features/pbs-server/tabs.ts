@@ -90,4 +90,14 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       })),
     ),
   },
+  {
+    id: "users",
+    group: "access",
+    order: 10,
+    labelKey: "pbs-access:tabs.users",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./access/PBSUsersTab").then((m) => ({ default: m.PBSUsersTab })),
+    ),
+  },
 ];

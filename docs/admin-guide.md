@@ -1621,6 +1621,12 @@ A PBS task that Nexara starts (a garbage collection, a verify, a prune, a sync o
 - **Unknown, not Failed.** When PBS could not read how a task ended (`unknown`), or the server's certificate stopped matching Nexara's pin while the task ran (`outcome unknown, check the server`), the task reads **Unknown**: it is not an error in Activity and is not counted by the alert. Check the task on the server. A task Nexara could not read for a day shows **Failed** with `vanished` and is not counted by the alert either. The **Failed** filter leaves Unknown tasks out; the **Unknown** filter shows them.
 - **Alert.** The `pbs_task_failed` metric counts failed tasks; see [Proxmox Task Alerts](#proxmox-task-alerts).
 
+### PBS Access Control
+
+The server page's **Access control** group holds PBS's own access screens, read and changed on the server through Nexara's token for it. Each screen needs the privileges in [What Nexara's Token Needs](#what-nexaras-token-needs); without one the screen shows PBS's sentence and the privilege it asks. Changes need `manage:pbs` (`delete:pbs` to remove something) and `manage:access` on the server's cluster, or instance-wide for a standalone server.
+
+**User Management** lists the users PBS keeps, with their realm, expiry, name, TFA lock and comment. **Add** and **Edit** take PBS's own fields; a new user's password goes to PBS and nowhere else, and PBS saves the user before it sets the password, so a refused password leaves the user created without one. There is no Change Password: PBS refuses it for an API token. **Unlock TFA** clears a second-factor lock-out. **Show permissions** lists what PBS says the user may do. Without `Sys.Audit` on `/access/users` PBS lists only the token's own user, and the screen says so. Removing, disabling or setting an expiry on the user Nexara's token belongs to asks you to type its name first, since the server would become unreachable until the token is replaced in Nexara.
+
 ---
 
 ## Veeam Backup & Replication

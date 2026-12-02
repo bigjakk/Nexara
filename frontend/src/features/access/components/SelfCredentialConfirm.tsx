@@ -32,6 +32,11 @@ interface SelfCredentialConfirmProps {
   actionLabel: string;
   /** The confirmed request is in flight; see the note on dismissing below. */
   pending: boolean;
+  /**
+   * What can follow, where the default's wording (a cluster, Proxmox) does not
+   * fit: a PBS server's override says its own.
+   */
+  warning?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -65,6 +70,7 @@ export function SelfCredentialConfirm({
   confirmValue,
   actionLabel,
   pending,
+  warning,
   onCancel,
   onConfirm,
 }: SelfCredentialConfirmProps) {
@@ -90,7 +96,9 @@ export function SelfCredentialConfirm({
         <div className="space-y-4 py-2">
           <div className="flex items-start gap-2.5 rounded-[8px] bg-amber-500/10 px-3.5 py-3">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-            <p className="min-w-0 text-sm">{t("selfCredential.warning")}</p>
+            <p className="min-w-0 text-sm">
+              {warning ?? t("selfCredential.warning")}
+            </p>
           </div>
 
           <div>
