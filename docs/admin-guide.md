@@ -1631,6 +1631,8 @@ The server page's **Access control** group holds PBS's own access screens, read 
 
 **Permissions** lists PBS's ACL entries (path, user or token, role, propagate), with **Add** for a user or an API token and **Remove**. Removing an entry or granting `NoAccess` for Nexara's own token or its user asks you to type the id first, as it may narrow what Nexara can do. A datastore's **Permissions** button, on Backup, shows the entries that can affect that datastore.
 
+**Two Factor Authentication** lists each user's second factors (never their secrets). PBS asks the password of the caller's user to change one unless the caller is root@pam, and Nexara holds no password: **Edit** and **Remove** are therefore available only with a root@pam token. There is no Add, since a second factor's secret would pass through Nexara. **Unlock TFA** is in User Management.
+
 ---
 
 ## Veeam Backup & Replication

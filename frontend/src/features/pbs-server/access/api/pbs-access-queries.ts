@@ -377,3 +377,37 @@ export function useUpdatePBSACL(pbsId: string) {
     onSuccess: invalidate,
   });
 }
+
+export function useUpdatePBSTFAEntry(pbsId: string) {
+  const invalidate = useInvalidateAccess(pbsId);
+  return useMutation({
+    mutationFn: ({
+      userid,
+      id,
+      ...data
+    }: {
+      userid: string;
+      id: string;
+      description?: string;
+      enable?: boolean;
+    }) =>
+      apiClient.put(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/tfa/${userid}/${id}`,
+        data,
+      ),
+    ...errorsHandledLocally,
+    onSuccess: invalidate,
+  });
+}
+
+export function useDeletePBSTFAEntry(pbsId: string) {
+  const invalidate = useInvalidateAccess(pbsId);
+  return useMutation({
+    mutationFn: ({ userid, id }: { userid: string; id: string }) =>
+      apiClient.delete(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/tfa/${userid}/${id}`,
+      ),
+    ...errorsHandledLocally,
+    onSuccess: invalidate,
+  });
+}

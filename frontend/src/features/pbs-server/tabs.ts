@@ -101,6 +101,16 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     ),
   },
   {
+    id: "tfa",
+    group: "access",
+    order: 20,
+    labelKey: "pbs-access:tabs.tfa",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./access/PBSTFATab").then((m) => ({ default: m.PBSTFATab })),
+    ),
+  },
+  {
     id: "api-tokens",
     group: "access",
     order: 30,

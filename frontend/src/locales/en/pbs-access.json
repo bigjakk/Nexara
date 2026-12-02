@@ -2,6 +2,7 @@
   "title": "Access control",
   "tabs": {
     "users": "User Management",
+    "tfa": "Two Factor Authentication",
     "tokens": "API Token",
     "permissions": "Permissions"
   },
@@ -122,5 +123,23 @@
     "copyNote": "Copy the secret now: PBS shows it only once.",
     "none": "No user",
     "secretLost": "{{tokenid}} was created, but its secret could not be shown. Regenerate it to get one."
+  },
+  "tfa": {
+    "title": "Two Factor Authentication",
+    "user": "User",
+    "type": "TFA type",
+    "created": "Created",
+    "description": "Description",
+    "empty": "PBS lists no second factors.",
+    "edit": "Edit",
+    "remove": "Remove",
+    "needsRoot": "PBS asks for the password of the token's user here, and Nexara holds none.",
+    "editTitle": "Edit second factor of {{userid}}",
+    "saving": "Saving the second factor of {{userid}}",
+    "removing": "Removing a second factor of {{userid}}",
+    "removeTitle": "Remove this second factor?",
+    "removeBody": "The {{type}} entry '{{description}}' of {{userid}} is removed from PBS.",
+    "saveFailed": "PBS could not change the second factor.",
+    "unlockNote": "Unlock stays in User Management."
   }
 }
