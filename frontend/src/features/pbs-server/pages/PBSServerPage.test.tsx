@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen } from "@testing-library/react";
+import { Route, Routes } from "react-router-dom";
+import { renderWithProviders } from "@/test/test-utils";
+import { grantPermissions } from "@/test/permissions";
+import { apiClient } from "@/lib/api-client";
+import type { PBSServer } from "@/features/backup/types/backup";
+import { PBSServerPage } from "./PBSServerPage";
+
+vi.mock("@/lib/api-client", async () =>
+  (await import("@/test/mocks")).apiClientMock(),
+);
+
+const SERVER: PBSServer = {
+  id: "p1",
+  name: "pbs01",
+  api_url: "https://192.0.2.20:8007",
+  token_id: "nexara@pbs!token01",
+  tls_fingerprint: "",
+  cluster_id: null,
+  created_at: "",
+  updated_at: "",
+};
+
+function mountPage(url: string, permissions: string[]) {
+  grantPermissions(...permissions);
+  vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
+    Promise.resolve(String(path) === "/api/v1/pbs-servers" ? [SERVER] : []),
+  );
+  vi.mocked(apiClient.get).mockResolvedValue({
+    version: "4.2",
+    release: "14",
+    repoid: "0123abcd",
+    status: null,
+    status_refused: true,
+  });
+  vi.mocked(apiClient.page).mockResolvedValue({ items: [], total: 0 });
+  renderWithProviders(
+    <Routes>
+      <Route path="/backup/pbs/:pbsId" element={<PBSServerPage />} />
+    </Routes>,
+    { router: { initialEntries: [url] } },
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("PBSServerPage", () => {
+  it("names the server and opens the tab ?tab= names", async () => {
+    mountPage("/backup/pbs/p1?tab=tasks", ["view:pbs", "view:backup"]);
+
+    expect(
+      await screen.findByRole("heading", { name: "pbs01" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("https://192.0.2.20:8007")).toBeInTheDocument();
+    // The crumb returns to this server on Backup, not to the first one.
+    expect(screen.getByRole("link", { name: "Backup" })).toHaveAttribute(
+      "href",
+      "/backup?provider=pbs&server=p1",
+    );
+    expect(await screen.findByText("4.2.14")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tasks" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("opens the Dashboard for an unknown tab", async () => {
+    mountPage("/backup/pbs/p1?tab=nope", ["view:pbs", "view:backup"]);
+
+    expect(
+      await screen.findByRole("link", { name: "Dashboard" }),
+    ).toHaveAttribute("aria-current", "page");
+  });
+
+  it("leaves a tab the caller may not use out of the list and the select", async () => {
+    // History needs view:audit and view:task as well.
+    mountPage("/backup/pbs/p1", ["view:pbs", "view:backup"]);
+
+    await screen.findByRole("link", { name: "Dashboard" });
+    expect(screen.getByRole("option", { name: "Tasks" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "History" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "History" })).toBeNull();
+  });
+});

@@ -1,3 +1,33 @@
 {
-  "title": "Server"
+  "title": "Server",
+  "frame": {
+    "backup": "Backup",
+    "product": "Proxmox Backup Server",
+    "sections": "Server sections",
+    "section": "Server section",
+    "notFoundTitle": "This PBS server is not registered, or you cannot see it",
+    "notFoundDescription": "It may have been removed, or your role may not include it.",
+    "backToBackup": "Back to Backup",
+    "connected": "Connected",
+    "unreachable": "Unreachable",
+    "statusUnavailable": "Status unavailable",
+    "url": "URL",
+    "version": "Version",
+    "uptime": "Uptime"
+  },
+  "groups": {
+    "server": "Server",
+    "configuration": "Configuration",
+    "access": "Access control",
+    "administration": "Administration",
+    "history": "History"
+  },
+  "tabs": {
+    "dashboard": "Dashboard",
+    "tasks": "Tasks",
+    "history": "History"
+  },
+  "dashboard": {},
+  "status": {},
+  "admin": {}
 }

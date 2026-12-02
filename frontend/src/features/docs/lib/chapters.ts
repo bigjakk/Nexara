@@ -69,7 +69,11 @@ export const CHAPTERS: readonly ChapterDef[] = [
     id: "backup",
     title: "Backup",
     doc: "admin-guide",
-    sections: ["backup-management", "veeam-backup--replication"],
+    sections: [
+      "backup-management",
+      "proxmox-backup-server-administration",
+      "veeam-backup--replication",
+    ],
   },
   {
     id: "ha-and-automation",

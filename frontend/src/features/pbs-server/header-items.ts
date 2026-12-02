@@ -1,0 +1,34 @@
+import { type ComponentType, type LazyExoticComponent } from "react";
+import type { PBS_FEATURES } from "@/features/backup/lib/pbs-version";
+import type { PBSServerCan } from "./hooks/usePBSServerCan";
+
+export interface PBSHeaderItem {
+  id: string;
+  /** Position among the header's items: 10, 20, 30… */
+  order: number;
+  can: (c: PBSServerCan) => boolean;
+  minVersion?: keyof typeof PBS_FEATURES;
+  /** Takes the server's id only; a lazy component is fine. */
+  component:
+    | ComponentType<{ pbsId: string }>
+    | LazyExoticComponent<ComponentType<{ pbsId: string }>>;
+}
+
+/**
+ * The server page's header items, block-shared like tabs.ts: a group adds
+ * entries in its own block. `actions` are buttons beside Edit and Delete (a
+ * power menu, the system report, Shell); `banners` sit under the title (a
+ * certificate about to expire) and render nothing when they have nothing to say.
+ */
+export const PBS_HEADER_ITEMS: {
+  actions: readonly PBSHeaderItem[];
+  banners: readonly PBSHeaderItem[];
+} = {
+  actions: [
+    // B: status (BS3 power, BS5 system report)
+    // C: Shell (CH4), the console permission decides `can`
+  ],
+  banners: [
+    // C: certificate banner (CC1)
+  ],
+};

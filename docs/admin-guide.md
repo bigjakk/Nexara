@@ -1547,6 +1547,32 @@ An option the guest's node is too old for is refused before the backup starts. R
 
 ---
 
+## Proxmox Backup Server administration
+
+Each registered Proxmox Backup Server has a page of its own, laid out as PBS's own interface is: its **Dashboard**, its configuration, its access control, its administration and its **History**. It is for the server itself; **Backup** keeps its datastores, snapshots and jobs. Every screen reads the server live through Nexara's API token for it, so what a screen shows depends on what that token may do (see [What Nexara's Token Needs](#what-nexaras-token-needs)).
+
+### Opening the Server Page
+
+The page is at `/backup/pbs/<server id>`. The header names the server and shows its state (**Connected**, **Unreachable** or **Status unavailable**), its address, its PBS version and its uptime, with **Edit** (or **Configuration**, read-only, without `manage:pbs` on the server) and **Delete** (`delete:pbs`). The list of tabs is grouped: on a narrow screen it becomes a select. A tab is shown only to a role that may use it, and, where a feature needs a newer PBS, only on a server that has it. The **Tasks** tab is the server's task log, as on **Backup**, and **History** is what was done to the server in Nexara.
+
+### What Nexara's Token Needs
+
+PBS answers a token only what its privileges allow, so the server page shows a notice naming the privilege where a tab is refused. The server page's tabs are described here as they are added, each with the privilege it needs.
+
+### Dashboard, Server Status and Subscription
+
+The **Dashboard** opens with the **Server** card, as PBS's own Dashboard does: uptime, CPU usage, IO delay, RAM, load, root disk, swap, CPU model, kernel, boot mode and the certificate fingerprint, refreshed every 30 seconds. PBS shows the card only to a token with `Sys.Audit` on `/system/status`; without it the card says so.
+
+### Services, Logs and Updates
+
+The server page's **Administration** group holds the tabs for the server's own administration. Each is described here as it is added.
+
+### PBS Tasks in Activity and Tasks
+
+A PBS task Nexara starts is recorded in its task log and in Activity. The server page's **Tasks** tab lists all of the server's tasks, as PBS does.
+
+---
+
 ## Veeam Backup & Replication
 
 Veeam is a **second backup provider alongside PBS**. Nexara reads a Veeam

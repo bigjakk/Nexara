@@ -21,6 +21,14 @@ export const HELP_TOPICS = {
   imports: { chapter: "guests", anchor: "vm-imports" },
   storage: { chapter: "storage-and-network", anchor: "storage-management" },
   backup: { chapter: "backup", anchor: "backup-management" },
+  pbsServer: {
+    chapter: "backup",
+    anchor: "proxmox-backup-server-administration",
+  },
+  pbsTokenPrivileges: {
+    chapter: "backup",
+    anchor: "what-nexaras-token-needs",
+  },
   alerts: { chapter: "monitoring", anchor: "alert-configuration" },
   power: { chapter: "monitoring", anchor: "power-ups-monitoring" },
   security: { chapter: "monitoring", anchor: "cve-scanning" },

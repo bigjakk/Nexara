@@ -23,31 +23,45 @@ export function PBSHistoryTabContent({ pbsId }: { pbsId: string }) {
     history.permission,
     history.target.clusterId === null,
   );
-  const { data, isError } = usePBSTasks(pbsId);
-  const latest = useMemo(() => latestTasks(data ?? []), [data]);
+  // Read whether or not the History is offered, as it always was: the same
+  // query the Tasks tab and the timeline below share.
+  usePBSTasks(pbsId);
   if (!can) return null;
   return (
     <TabsContent value="history" className="mt-4">
-      <HistoryTimeline
-        kind={history.kind}
-        target={history.target}
-        rowsAbove={(colSpan, entries, since) => (
-          <PBSLiveTaskRows
-            tasks={tasksSince(latest, since)}
-            failed={isError}
-            entries={entries}
-            colSpan={colSpan}
-          />
-        )}
-        absorbs={
-          isError
-            ? undefined
-            : (entry, since) =>
-                tasksSince(latest, since).some(
-                  (task) => task.upid === entryPbsUpid(entry),
-                )
-        }
-      />
+      <PBSHistoryTimeline pbsId={pbsId} />
     </TabsContent>
+  );
+}
+
+/**
+ * The History itself, for a page that is not the Backup page's tab set (the
+ * server page). The caller has decided the viewer may read it.
+ */
+export function PBSHistoryTimeline({ pbsId }: { pbsId: string }) {
+  const history = useMemo(() => backupHistories.pbsServer(pbsId), [pbsId]);
+  const { data, isError } = usePBSTasks(pbsId);
+  const latest = useMemo(() => latestTasks(data ?? []), [data]);
+  return (
+    <HistoryTimeline
+      kind={history.kind}
+      target={history.target}
+      rowsAbove={(colSpan, entries, since) => (
+        <PBSLiveTaskRows
+          tasks={tasksSince(latest, since)}
+          failed={isError}
+          entries={entries}
+          colSpan={colSpan}
+        />
+      )}
+      absorbs={
+        isError
+          ? undefined
+          : (entry, since) =>
+              tasksSince(latest, since).some(
+                (task) => task.upid === entryPbsUpid(entry),
+              )
+      }
+    />
   );
 }

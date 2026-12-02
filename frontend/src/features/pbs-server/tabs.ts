@@ -1,0 +1,81 @@
+import { lazy, type ComponentType, type LazyExoticComponent } from "react";
+import type { PBS_FEATURES } from "@/features/backup/lib/pbs-version";
+import type { PBSServerCan } from "./hooks/usePBSServerCan";
+
+/** The groups of the server page's list, in the order they render. */
+export const PBS_TAB_GROUPS = [
+  "server",
+  "configuration",
+  "access",
+  "administration",
+  "history",
+] as const;
+
+export type PBSTabGroup = (typeof PBS_TAB_GROUPS)[number];
+
+export interface PBSServerTab {
+  /** The ?tab= value: kebab-case, unique, never renamed (links use it). */
+  id: string;
+  group: PBSTabGroup;
+  /** Position in its group: 10, 20, 30… so an insert needs no renumbering. */
+  order: number;
+  /** An i18n key with its namespace, "pbs-access:tabs.users". */
+  labelKey: string;
+  /** Shown only when true. */
+  can: (c: PBSServerCan) => boolean;
+  /** Hidden on a server older than this floor; shown while the version is unknown (pbsOffers). */
+  minVersion?: keyof typeof PBS_FEATURES;
+  /** The tab: its own file, taking only the server's id. A tab with sub-tabs draws them itself. */
+  component: LazyExoticComponent<ComponentType<{ pbsId: string }>>;
+}
+
+/**
+ * The server page's tabs: block-shared, one entry per tab inside its area's
+ * block. A group adds entries in its own block and a component file; nothing
+ * else changes. Reserved ids and positions (PBS's own tree, NavigationTree.js):
+ * the plan's tab table in p5/PLAN-B.md "Tab order".
+ */
+export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
+  // B: frame
+  {
+    id: "dashboard",
+    group: "server",
+    order: 10,
+    labelKey: "pbs-server:tabs.dashboard",
+    can: (c) => c.server("view", "backup") || c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./DashboardTab").then((m) => ({ default: m.DashboardTab })),
+    ),
+  },
+  {
+    id: "tasks",
+    group: "administration",
+    order: 80,
+    labelKey: "pbs-server:tabs.tasks",
+    can: (c) => c.server("view", "backup"),
+    component: lazy(() =>
+      import("./TasksTab").then((m) => ({ default: m.TasksTab })),
+    ),
+  },
+  {
+    id: "history",
+    group: "history",
+    order: 10,
+    labelKey: "pbs-server:tabs.history",
+    // useCanViewHistory's rule for a server's History (backupHistories.pbsServer).
+    can: (c) =>
+      c.global("view", "audit") &&
+      c.any("view", "task") &&
+      c.global("view", "pbs") &&
+      c.global("view", "backup"),
+    component: lazy(() =>
+      import("./HistoryTab").then((m) => ({ default: m.HistoryTab })),
+    ),
+  },
+  // B: status (BS1 Server status, BS4 Subscription)
+  // B: admin (BA1 Services, BA3 Updates, BA5 Repositories, BA2 Syslog)
+  // A: Notifications (configuration 70), Update History (administration 50), Access Log (administration 70)
+  // C: Notes (configuration/server 20, manage:pbs), Network/Time, Metric Server, Other, S3 Endpoints,
+  //    Traffic Control, Certificates, Storage / Disks; the access group's entries (users, tfa,
+  //    api-tokens, permissions, realms). There is no Shell tab: it is a header action (header-items.ts).
+];

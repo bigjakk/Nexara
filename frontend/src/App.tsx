@@ -74,6 +74,11 @@ const BackupDashboardPage = lazy(() =>
     default: m.BackupDashboardPage,
   })),
 );
+const PBSServerPage = lazy(() =>
+  import("@/features/pbs-server/pages/PBSServerPage").then((m) => ({
+    default: m.PBSServerPage,
+  })),
+);
 const EventsPage = lazy(() =>
   import("@/features/events/pages/EventsPage").then((m) => ({
     default: m.EventsPage,
@@ -285,6 +290,14 @@ const router = createBrowserRouter([
             element: (
               <LazyPage>
                 <BackupDashboardPage />
+              </LazyPage>
+            ),
+          },
+          {
+            path: "backup/pbs/:pbsId",
+            element: (
+              <LazyPage>
+                <PBSServerPage />
               </LazyPage>
             ),
           },
