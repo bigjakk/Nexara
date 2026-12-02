@@ -38,6 +38,7 @@ var identitySecretishKey = []string{
 	"secret", "client_secret", "token_secret", "totp_secret",
 	"recovery_code", "recovery_codes", "refresh_token", "access_token",
 	"key", "api_key", "value", "ticket", "otp", "csrf", "privatekey",
+	"client-key", "secret-key", "access-key", "eab_hmac_key", "data",
 }
 
 // identitySecretishField matches a struct field or method whose VALUE is a

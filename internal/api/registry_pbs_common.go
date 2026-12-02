@@ -49,6 +49,17 @@ var pbsDigestParam = apischema.Property{
 		"since; omitted, the change is made whatever has changed.",
 }
 
+// pbsSaveTokenParam is what a PBS config read answers in place of the digest for
+// a file that holds a secret (handlers.pbsConfigToken): an HMAC of the digest, sent
+// back with the write it opened.
+var pbsSaveTokenParam = apischema.Property{ //nolint:unused // routes arrive with CR1, CS1, CC4, CM1, CB1
+	Type:        apischema.String,
+	Optional:    true,
+	MaxLength:   apischema.Ptr(128),
+	Typetext:    "<token>",
+	Description: "The save token the read answered. Omitted, the change is made whatever has changed.",
+}
+
 // pbsRemoteParam is a PBS remote's id as a PATH parameter, anchored for the
 // reason pbsDatastoreParam is: PBS's remote ids are PROXMOX_SAFE_ID too.
 var pbsRemoteParam = apischema.Property{

@@ -592,6 +592,7 @@ func dialFailed(err error) bool {
 // and only its secret half is scrubbed (targetEndpointSecret).
 var extraSecretFormKeys = map[string]bool{
 	"otp": true, "tokens": true, "keys": true, "otel-headers": true, "tfa-challenge": true,
+	"secret-key": true, "access-key": true, "eab_hmac_key": true, "key": true,
 }
 
 // targetEndpointSecret is the secret half of the API token in a target-endpoint
