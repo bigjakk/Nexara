@@ -795,8 +795,9 @@ func (h *BackupHandler) RunSyncJob(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
-	h.auditPBS(c, cluster, pbsID, h.syncJobStore(c.Context(), pbsID, jobID), "sync_job_triggered",
-		map[string]any{"job_id": jobID, "resource_name": jobID, "pbs_upid": upid})
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: h.syncJobStore(c.Context(), pbsID, jobID),
+		Action: "sync_job_triggered", UPID: upid, Description: "Sync job " + jobID,
+		Extra: map[string]any{"job_id": jobID, "resource_name": jobID}})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "sync_job_triggered")
 
 	return c.JSON(fiber.Map{"upid": upid})
@@ -825,8 +826,9 @@ func (h *BackupHandler) RunVerifyJob(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
-	h.auditPBS(c, cluster, pbsID, h.verifyJobStore(c.Context(), pbsID, jobID), "verify_job_triggered",
-		map[string]any{"job_id": jobID, "resource_name": jobID, "pbs_upid": upid})
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: h.verifyJobStore(c.Context(), pbsID, jobID),
+		Action: "verify_job_triggered", UPID: upid, Description: "Verify job " + jobID,
+		Extra: map[string]any{"job_id": jobID, "resource_name": jobID}})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "verify_job_triggered")
 
 	return c.JSON(fiber.Map{"upid": upid})

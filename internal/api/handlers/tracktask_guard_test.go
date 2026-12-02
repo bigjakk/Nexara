@@ -103,6 +103,23 @@ var nonUPIDStringMethods = map[string]bool{
 	"GetGuestAgentHostName": true,
 }
 
+// pbsUPIDMethods are the *proxmox.PBSClient methods that start a PBS task and return its UPID.
+// A handler that calls one MUST record it through trackPBSTask (TestGuard_AllPBSUPIDDispatchersTrackTask),
+// the PBS twin of TrackTask. A group that adds a PBS UPID call adds its name here. The guard matches by
+// name whatever the receiver, so this set and upidMethods must stay disjoint.
+var pbsUPIDMethods = map[string]bool{
+	"TriggerGC": true, "RunSyncJob": true, "RunVerifyJob": true, "RunPruneJob": true,
+	"MoveNamespace": true, "MoveBackupGroup": true, "StartVerify": true, "StartPruneDatastore": true,
+}
+
+// pbsNonUPIDStringMethods are *proxmox.PBSClient methods returning (string, error) whose string is not a
+// task UPID; they keep TestGuard_UPIDMethodListInSync exhaustive for PBS.
+var pbsNonUPIDStringMethods = map[string]bool{
+	"CreateNamespace":  true, // the namespace PBS made
+	"GetGroupNotes":    true, // a group's note
+	"GetSnapshotNotes": true, // a snapshot's note
+}
+
 // parseGoFiles parses every non-test .go file in dir into *ast.File. It uses
 // Glob + ParseFile (not the deprecated parser.ParseDir/ast.Package) so it stays
 // clean under staticcheck SA1019. Each file is parsed once per test binary, with
@@ -207,21 +224,7 @@ func TestGuard_AllUPIDDispatchersTrackTask(t *testing.T) {
 			if !ok || fn.Body == nil {
 				continue
 			}
-			var dispatchesUPID, callsTrackTask bool
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				switch name := callName(call); {
-				case upidMethods[name]:
-					dispatchesUPID = true
-				case name == "TrackTask":
-					callsTrackTask = true
-				}
-				return true
-			})
-			if !dispatchesUPID || callsTrackTask {
+			if !dispatchesWithoutTracking(fn, upidMethods, "TrackTask") {
 				continue
 			}
 			if _, ok := exempt[fn.Name.Name]; ok {
@@ -232,6 +235,66 @@ func TestGuard_AllUPIDDispatchersTrackTask(t *testing.T) {
 				"calls TrackTask.\n\tRecord it via handlers.TrackTask. If it is an intentional "+
 				"fire-and-forget secondary op, add the function to the documented exempt list in "+
 				"this test.", pos, fn.Name.Name)
+		}
+	}
+}
+
+// dispatchesWithoutTracking reports whether fn calls a method of dispatchers and never calls tracker.
+func dispatchesWithoutTracking(fn *ast.FuncDecl, dispatchers map[string]bool, tracker string) bool {
+	var dispatches, tracks bool
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			switch name := callName(call); {
+			case dispatchers[name]:
+				dispatches = true
+			case name == tracker:
+				tracks = true
+			}
+		}
+		return true
+	})
+	return dispatches && !tracks
+}
+
+// TestGuard_AllPBSUPIDDispatchersTrackTask is the rule above for PBS: a function that calls a
+// pbsUPIDMethods name calls trackPBSTask. Its fixture is the anti-vacuity row: a handler calling
+// RunSyncJob with only auditPBS is flagged, so the guard cannot pass by seeing no PBS call at all.
+func TestGuard_AllPBSUPIDDispatchersTrackTask(t *testing.T) {
+	flagged := func(src string) bool {
+		f, err := parser.ParseFile(token.NewFileSet(), "fixture.go", src, 0)
+		if err != nil {
+			t.Fatalf("fixture: %v", err)
+		}
+		return dispatchesWithoutTracking(f.Decls[0].(*ast.FuncDecl), pbsUPIDMethods, "trackPBSTask")
+	}
+	if !flagged(`package p; func H() { client.RunSyncJob(ctx, id); h.auditPBS(c) }`) {
+		t.Fatal("a PBS dispatcher that only audits is not flagged: the guard sees no PBS call")
+	}
+	if flagged(`package p; func H() { client.RunSyncJob(ctx, id); h.trackPBSTask(c, p) }`) {
+		t.Fatal("a PBS dispatcher that tracks is flagged")
+	}
+
+	fset, files := parseGoFiles(t, ".")
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil && dispatchesWithoutTracking(fn, pbsUPIDMethods, "trackPBSTask") {
+				t.Errorf("%s: %q starts a PBS task but never calls trackPBSTask — record it there.", fset.Position(fn.Pos()), fn.Name.Name)
+			}
+		}
+	}
+}
+
+// TestGuard_PBSAndPVEUPIDNamesAreDisjoint: the guards match calls by name, whatever the receiver, so a
+// name in both sets would demand both trackers of one call.
+func TestGuard_PBSAndPVEUPIDNamesAreDisjoint(t *testing.T) {
+	for name := range pbsUPIDMethods {
+		if upidMethods[name] || nonUPIDStringMethods[name] {
+			t.Errorf("%s is a PBS and a PVE client method name; rename one", name)
+		}
+	}
+	for name := range pbsNonUPIDStringMethods {
+		if upidMethods[name] || nonUPIDStringMethods[name] {
+			t.Errorf("%s is a PBS and a PVE client method name; rename one", name)
 		}
 	}
 }
@@ -298,10 +361,21 @@ func TestGuard_UPIDMethodListInSync(t *testing.T) {
 			if !ok || fn.Recv == nil || !fn.Name.IsExported() {
 				continue
 			}
-			if !isClientReceiver(fn.Recv) || !returnsStringError(fn.Type) {
+			if !returnsStringError(fn.Type) {
 				continue
 			}
 			name := fn.Name.Name
+			if isReceiver(fn.Recv, "PBSClient") {
+				if !pbsUPIDMethods[name] && !pbsNonUPIDStringMethods[name] {
+					t.Errorf("proxmox.*PBSClient.%s returns (string, error) but is classified in neither "+
+						"pbsUPIDMethods nor pbsNonUPIDStringMethods (tracktask_guard_test.go).\n"+
+						"\tIf it returns a task UPID, add it to pbsUPIDMethods and trackPBSTask it in the handler.", name)
+				}
+				continue
+			}
+			if !isClientReceiver(fn.Recv) {
+				continue
+			}
 			if upidMethods[name] || nonUPIDStringMethods[name] {
 				continue
 			}
@@ -314,7 +388,10 @@ func TestGuard_UPIDMethodListInSync(t *testing.T) {
 }
 
 // isClientReceiver reports whether a method's receiver is Client or *Client.
-func isClientReceiver(recv *ast.FieldList) bool {
+func isClientReceiver(recv *ast.FieldList) bool { return isReceiver(recv, "Client") }
+
+// isReceiver reports whether a method's receiver is the named type or a pointer to it.
+func isReceiver(recv *ast.FieldList, typeName string) bool {
 	if recv == nil || len(recv.List) == 0 {
 		return false
 	}
@@ -323,7 +400,7 @@ func isClientReceiver(recv *ast.FieldList) bool {
 		expr = star.X
 	}
 	id, ok := expr.(*ast.Ident)
-	return ok && id.Name == "Client"
+	return ok && id.Name == typeName
 }
 
 // returnsStringError reports whether a function's results are exactly

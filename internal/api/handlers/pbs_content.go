@@ -41,6 +41,14 @@ func (h *BackupHandler) ListNamespaces(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, namespaces)
 }
 
+// pbsNSLabel names a namespace in a task's description; the root has no name.
+func pbsNSLabel(ns string) string {
+	if ns == "" {
+		return "the root namespace"
+	}
+	return ns
+}
+
 // pbsNamespaceAuditDetails labels a namespace's audit row <store>/<ns>.
 func pbsNamespaceAuditDetails(store, ns string) map[string]any {
 	return map[string]any{"ns": ns, "resource_name": store + "/" + ns}
@@ -213,8 +221,8 @@ func (h *BackupHandler) MoveNamespace(c fiber.Ctx, p *apischema.Params) error {
 
 	details := pbsNamespaceAuditDetails(store, move.NS)
 	details["target_ns"] = move.TargetNS
-	details["pbs_upid"] = upid
-	h.auditPBS(c, cluster, pbsID, store, "namespace_moved", details)
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: store, Action: "namespace_moved",
+		UPID: upid, Description: "Move namespace " + pbsNSLabel(move.NS) + " to " + pbsNSLabel(move.TargetNS) + " on datastore " + store, Extra: details})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "namespace_moved")
 	return c.JSON(fiber.Map{"upid": upid})
 }
@@ -389,8 +397,9 @@ func (h *BackupHandler) MoveBackupGroup(c fiber.Ctx, p *apischema.Params) error 
 
 	details := pbsGroupAuditDetails(store, move.NS, move.BackupType, move.BackupID)
 	details["target_ns"] = move.TargetNS
-	details["pbs_upid"] = upid
-	h.auditPBS(c, cluster, pbsID, store, "backup_group_moved", details)
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: store, Action: "backup_group_moved",
+		UPID: upid, Description: "Move backup group " + move.BackupType + "/" + move.BackupID + " to " + pbsNSLabel(move.TargetNS) +
+			" on datastore " + store, Extra: details})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "backup_group_moved")
 	return c.JSON(fiber.Map{"upid": upid})
 }
@@ -447,9 +456,8 @@ func (h *BackupHandler) VerifyDatastore(c fiber.Ctx, p *apischema.Params) error 
 		return mapProxmoxError(err)
 	}
 
-	details := pbsVerifyAuditDetails(store, verify)
-	details["pbs_upid"] = upid
-	h.auditPBS(c, cluster, pbsID, store, "datastore_verify_started", details)
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: store, Action: "datastore_verify_started",
+		UPID: upid, Description: "Verify datastore " + store, Extra: pbsVerifyAuditDetails(store, verify)})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_verify_started")
 	return c.JSON(fiber.Map{"upid": upid})
 }
@@ -502,10 +510,9 @@ func (h *BackupHandler) PruneAll(c fiber.Ctx, p *apischema.Params) error {
 
 	// A dry run changes nothing, and writes no row, as the per-group one.
 	if !dryRun {
-		details := map[string]any{"pbs_upid": upid}
+		details := map[string]any{}
 		if prune.NS != "" {
 			details = pbsNamespaceAuditDetails(store, prune.NS)
-			details["pbs_upid"] = upid
 		}
 		if prune.MaxDepth != nil {
 			details["max_depth"] = *prune.MaxDepth
@@ -515,7 +522,8 @@ func (h *BackupHandler) PruneAll(c fiber.Ctx, p *apischema.Params) error {
 				details[key] = *keep
 			}
 		}
-		h.auditPBS(c, cluster, pbsID, store, "datastore_prune_started", details)
+		h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: store, Action: "datastore_prune_started",
+			UPID: upid, Description: "Prune datastore " + store, Extra: details})
 		h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_prune_started")
 	}
 	return c.JSON(fiber.Map{"upid": upid})

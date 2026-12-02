@@ -447,8 +447,9 @@ func (h *BackupHandler) RunPruneJob(c fiber.Ctx, p *apischema.Params) error {
 	store := pbsJobStore(h.readPBSJob(c, func(ctx context.Context) (*proxmox.PBSJobConfig, error) {
 		return client.GetPruneJobConfig(ctx, id)
 	}))
-	h.auditPBS(c, cluster, pbsID, store, "prune_job_triggered",
-		map[string]any{"job_id": id, "job_type": "prune", "resource_name": id, "pbs_upid": upid})
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: store, Action: "prune_job_triggered",
+		UPID: upid, Description: "Prune job " + id,
+		Extra: map[string]any{"job_id": id, "job_type": "prune", "resource_name": id}})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "prune_job_triggered")
 	return c.JSON(fiber.Map{"upid": upid})
 }
