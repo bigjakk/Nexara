@@ -42,7 +42,8 @@
     "tasks": "Tasks",
     "history": "History",
     "status": "Server Status",
-    "subscription": "Subscription"
+    "subscription": "Subscription",
+    "services": "Services"
   },
   "dashboard": {
     "daysToShow": "Days to show",
@@ -149,5 +150,11 @@
       "button": "System report"
     }
   },
-  "admin": {}
+  "admin": {
+    "task": {
+      "running": "Task running...",
+      "done": "Task completed.",
+      "failed": "Task failed: {{reason}}"
+    }
+  }
 }

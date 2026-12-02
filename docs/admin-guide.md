@@ -1622,7 +1622,9 @@ The Dashboard's **Task Summary** counts the last N days' tasks by type (backup, 
 
 ### Services, Logs and Updates
 
-The server page's **Administration** group holds the tabs for the server's own administration. Each is described here as it is added.
+The server page's **Administration** group holds the tabs for the server's own administration, laid out as PBS's own are.
+
+**Services** lists PBS's services with their state, and **Start**, **Restart** and **Stop** each of them, as PBS's page does; they need `manage:pbs` on the server, and a confirmation for Restart and Stop. **Restart** sends a reload, "to avoid disruptions", which PBS falls back to a restart for a service that cannot reload. `syslog`, `proxmox-backup` and `proxmox-backup-proxy` can be restarted but never stopped. Each action is a PBS task, shown under the table while it runs and filed in the server's task log.
 
 ### PBS Certificates and ACME
 

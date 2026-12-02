@@ -2,6 +2,13 @@ import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiFetch } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import type { HostRef } from "@/lib/host-ref";
+import {
+  hostNamed,
+  hostQueryKey,
+  hostServiceActionPath,
+  hostServicesPath,
+} from "@/lib/host-api";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
   ClusterResponse,
@@ -701,27 +708,24 @@ export interface NodeServiceResponse {
   "active-state"?: string;
 }
 
-export function useNodeServices(clusterId: string, nodeName: string) {
+export function useNodeServices(host: HostRef) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "nodes", nodeName, "services"],
-    queryFn: () =>
-      apiClient.list<NodeServiceResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/services`,
-      ),
-    enabled: clusterId.length > 0 && nodeName.length > 0,
+    queryKey: hostQueryKey(host, "services"),
+    queryFn: () => apiClient.list<NodeServiceResponse>(hostServicesPath(host)),
+    enabled: hostNamed(host),
   });
 }
 
-export function useServiceAction(clusterId: string, nodeName: string) {
+export function useServiceAction(host: HostRef) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ service, action }: { service: string; action: string }) =>
       apiClient.post<{ status: string; upid: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/services/${service}/${action}`,
+        hostServiceActionPath(host, service, action),
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "services"],
+        queryKey: hostQueryKey(host, "services"),
       });
     },
   });

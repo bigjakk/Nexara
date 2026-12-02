@@ -457,6 +457,22 @@ func patternRules() []RuleDoc {
 			Rejects: []string{"", ".", "..", ".hidden", "-lead", "a/b", "a b"},
 		},
 		{
+			Name: "service-id",
+			Kind: KindPattern,
+			Permits: "a systemd service id as Proxmox's service lists report it: a leading letter or digit, then " +
+				"letters, digits, dot, underscore, at sign and dash. Used for a PVE node's and a PBS server's " +
+				"services.",
+			Rule:        `^[A-Za-z0-9][A-Za-z0-9._@-]*$`,
+			RuleIsRegex: true,
+			Origin:      OriginNexara,
+			// Nexara's own, a superset of the unit names Proxmox lists (PBS's
+			// SERVICE_ID_SCHEMA is only a length bound). The service becomes a
+			// segment of the request path with url.PathEscape, which leaves "."
+			// and ".." alone, so the leading alphanumeric is what keeps both out.
+			Accepts: []string{"pveproxy", "proxmox-backup-proxy", "systemd-timesyncd", "getty@tty1"},
+			Rejects: []string{"", ".", "..", ".hidden", "-lead", "a/b", "a b"},
+		},
+		{
 			Name: "pve-object-id-colon",
 			Kind: KindPattern,
 			Permits: "pve-object-id widened with the colon, for the two ids that carry one: a network " +

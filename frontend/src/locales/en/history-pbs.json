@@ -85,7 +85,11 @@
     "pbs_acl_removed": "Permission removed",
     "pbs_tfa_updated": "Two Factor Authentication entry changed",
     "pbs_tfa_deleted": "Two Factor Authentication entry removed",
-    "backup_restored": "Restore"
+    "backup_restored": "Restore",
+    "pbs_service_start": "Service started",
+    "pbs_service_stop": "Service stopped",
+    "pbs_service_restart": "Service restarted",
+    "pbs_service_reload": "Service reloaded"
   },
   "taskTypes": {
     "qmrestore": "Restore",

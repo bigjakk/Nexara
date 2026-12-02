@@ -130,6 +130,15 @@ func syslogTimeParam(description string) apischema.Property {
 	return optString(64, "<YYYY-MM-DD[ HH:MM[:SS]]|-1h|30m ago|unix seconds>", description)
 }
 
+// nodeServiceParam is the :service of a node's service action.
+var nodeServiceParam = apischema.Property{
+	Type:        apischema.String,
+	Pattern:     apischema.Rule("service-id"),
+	MaxLength:   apischema.Ptr(64),
+	Typetext:    "<service>",
+	Description: "Service name as the service listing reports it, e.g. pveproxy.",
+}
+
 // registerNodeEndpoints declares the 44 node routes served by NodeHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the
@@ -730,13 +739,7 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			// put the action directly under the node (pveproxy itself takes
 			// the segment literally; see proxmox.validatePathSegment) — and
 			// the class excludes both separators.
-			"service": {
-				Type:        apischema.String,
-				Pattern:     `^[A-Za-z0-9][A-Za-z0-9._@-]*$`,
-				MaxLength:   apischema.Ptr(64),
-				Typetext:    "<service>",
-				Description: "Service name as the service listing reports it, e.g. pveproxy.",
-			},
+			"service": nodeServiceParam,
 			"action": {
 				Type: apischema.String,
 				// Cloned rather than aliased, for the reason the VM status
