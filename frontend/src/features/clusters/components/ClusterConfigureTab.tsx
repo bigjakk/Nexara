@@ -11,6 +11,7 @@ import { ClusterFirewallTab } from "./ClusterFirewallTab";
 import { ClusterHATab } from "./ClusterHATab";
 import { ClusterMetricServersTab } from "./ClusterMetricServersTab";
 import { ClusterNetworksTab } from "./ClusterNetworksTab";
+import { ClusterNotificationsTab } from "./ClusterNotificationsTab";
 import { ClusterOptionsTab } from "./ClusterOptionsTab";
 import { ClusterPoolsTab } from "./ClusterPoolsTab";
 import { ClusterReplicationTab } from "./ClusterReplicationTab";
@@ -73,6 +74,8 @@ function SectionContent({
       return <ClusterGuestToolsTab clusterId={clusterId} />;
     case "metric-servers":
       return <ClusterMetricServersTab clusterId={clusterId} />;
+    case "notifications":
+      return <ClusterNotificationsTab clusterId={clusterId} />;
     case "ha":
       return <ClusterHATab clusterId={clusterId} pveVersion={pveVersion} />;
     case "drs":

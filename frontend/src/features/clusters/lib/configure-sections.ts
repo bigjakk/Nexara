@@ -13,6 +13,7 @@ export const CONFIGURE_GROUPS = [
       { value: "mappings", label: "Resource mappings" },
       { value: "guest-tools", label: "Guest tools" },
       { value: "metric-servers", label: "Metric servers" },
+      { value: "notifications", label: "Notifications" },
     ],
   },
   {
