@@ -1614,6 +1614,8 @@ The Dashboard's **Task Summary** counts the last N days' tasks by type (backup, 
 
 **Power** (the header, with `manage:pbs`) reboots or shuts the server down, after a confirm that says what follows (tasks running on it are aborted, and backups and restores through it fail until it is back) and how many tasks are running now. A shutdown adds that Nexara cannot start the server again. PBS needs `Sys.PowerManagement` on `/system/status`; when the token lacks it the confirm says so and PBS decides.
 
+**Subscription** (Configuration) shows the server's status, type, last check, next due date and whether the key is an offline-signed one, with **Upload key**, **Check** and **Remove** (`manage:pbs`; PBS needs `Sys.Modify` on `/system`). The key is write-only: Nexara never shows, returns, logs or audits it, nor the server ID or the signature, and the field is emptied when the dialog closes. The Dashboard's **Subscription** card says whether the subscription is valid. **Check** forces a new check, as PBS's does.
+
 ### Services, Logs and Updates
 
 The server page's **Administration** group holds the tabs for the server's own administration. Each is described here as it is added.

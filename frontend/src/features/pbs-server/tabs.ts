@@ -85,6 +85,18 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       })),
     ),
   },
+  {
+    id: "subscription",
+    group: "configuration",
+    order: 80,
+    labelKey: "pbs-server:tabs.subscription",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./status/SubscriptionTab").then((m) => ({
+        default: m.SubscriptionTab,
+      })),
+    ),
+  },
   // B: admin (BA1 Services, BA3 Updates, BA5 Repositories, BA2 Syslog)
   // A: Notifications (configuration 70), Update History (administration 50), Access Log (administration 70)
   // C

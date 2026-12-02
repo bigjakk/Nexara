@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { pbsHostKey } from "@/lib/host-ref";
@@ -63,5 +63,67 @@ export function usePBSPower(pbsId: string) {
       apiClient.post<{ status: string }>(
         apiPath`/api/v1/pbs-servers/${pbsId}/${command}`,
       ),
+  });
+}
+
+/** GET /pbs-servers/:id/subscription: never the key, server id or signature. */
+export interface PBSSubscription {
+  status: string;
+  level?: string;
+  message?: string;
+  productname?: string;
+  sockets?: number;
+  checktime?: number;
+  nextduedate?: string;
+  regdate?: string;
+  url?: string;
+  /** The key is an offline-signed one. */
+  signed: boolean;
+}
+
+/** The server's subscription, read again every minute. A token without Sys.Audit gets less of it from PBS. */
+export function usePBSSubscription(pbsId: string) {
+  const refetchInterval = useRefreshInterval(60_000);
+  return useQuery({
+    queryKey: [...pbsHostKey(pbsId), "subscription"],
+    queryFn: () =>
+      apiClient.get<PBSSubscription>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/subscription`,
+      ),
+    enabled: pbsId.length > 0,
+    retry: false,
+    refetchInterval,
+  });
+}
+
+/** Set the key (PUT), check again (POST) or remove it (DELETE); each re-reads the subscription. */
+export function usePBSSubscriptionChange(pbsId: string) {
+  const queryClient = useQueryClient();
+  const base = apiPath`/api/v1/pbs-servers/${pbsId}/subscription`;
+  const check = apiPath`/api/v1/pbs-servers/${pbsId}/subscription/check`;
+  return useMutation({
+    ...errorsHandledLocally,
+    // The variables hold the key: drop them once nothing observes the call,
+    // not after the default five minutes.
+    gcTime: 0,
+    mutationFn: (
+      change:
+        | { action: "set"; key: string }
+        | { action: "check" }
+        | { action: "remove" },
+    ) => {
+      switch (change.action) {
+        case "set":
+          return apiClient.put<{ status: string }>(base, { key: change.key });
+        case "check":
+          return apiClient.post<{ status: string }>(check);
+        case "remove":
+          return apiClient.delete<{ status: string }>(base);
+      }
+    },
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: [...pbsHostKey(pbsId), "subscription"],
+      }),
   });
 }

@@ -82,4 +82,58 @@ func registerPBSStatusEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters:  pbsParams(nil),
 		Handler:     h.ShutdownPBSServer,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/subscription",
+		Description: "Read a PBS server's subscription live: status, level, message, productname, sockets, " +
+			"checktime, nextduedate, regdate and url, and signed (the key is an offline-signed one). The " +
+			"subscription key, server ID and signature are never returned: the key and server ID are the " +
+			"enterprise repository's login. Requires view:pbs on the server's cluster, or the " +
+			"instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSSubscription,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/subscription",
+		Description: "Set a PBS server's subscription key, which PBS checks with the shop. The key is " +
+			"write-only: it is never returned, logged or audited. PBS needs Sys.Modify on /system for it. " +
+			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"key": {
+				Type:      apischema.String,
+				Pattern:   `^pbs[cbsp]-(arm-)?[0-9a-f]{10}$`,
+				MaxLength: apischema.Ptr(32),
+				Typetext:  "<pbs?-xxxxxxxxxx>",
+				Description: "The subscription key, as PBS's key pattern (pbsc, pbsb, pbss or pbsp, an optional " +
+					"arm- marker, then ten hexadecimal digits).",
+			},
+		}),
+		Handler: h.SetPBSSubscriptionKey,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/subscription/check",
+		Description: "Have a PBS server check its subscription again, even one checked lately (force), as " +
+			"PBS's Check does. PBS needs Sys.Modify on /system for it. Requires manage:pbs on the server's " +
+			"cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.CheckPBSSubscription,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   pbsBackupScope + "/subscription",
+		Description: "Remove a PBS server's subscription key. PBS needs Sys.Modify on /system for it. " +
+			"Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.DeletePBSSubscription,
+	})
 }

@@ -64,5 +64,16 @@ export const PBS_DASHBOARD_CARDS: readonly PBSDashboardCard[] = [
       })),
     ),
   },
+  {
+    id: "subscription",
+    order: 60,
+    span: "half",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./status/SubscriptionCard").then((m) => ({
+        default: m.SubscriptionCard,
+      })),
+    ),
+  },
   // B: admin (BA5 repository-status 20)
 ];

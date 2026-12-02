@@ -505,6 +505,8 @@ var stringCandidatePool = []string{
 	// A PBS config digest (pbsDigestParam): 64 lowercase hex characters, the
 	// shape of a SHA-256, of nothing real.
 	strings.Repeat("0f", 32),
+	// A PBS subscription key (the pattern of PBS's SUBSCRIPTION_KEY_SCHEMA), of nothing real.
+	"pbsc-0123456789",
 }
 
 // sweepValueOverrides supplies a value for a parameter NAME when the schema-only value

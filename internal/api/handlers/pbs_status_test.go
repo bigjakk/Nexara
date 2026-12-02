@@ -199,3 +199,82 @@ func TestPowerPBSServer(t *testing.T) {
 		})
 	}
 }
+
+func pbsSubscriptionMirror(t *testing.T) apischema.Properties {
+	t.Helper()
+	return compiledMirror(t, apischema.Properties{
+		"key": {Type: apischema.String, Pattern: `^pbs[cbsp]-(arm-)?[0-9a-f]{10}$`, MaxLength: apischema.Ptr(32)},
+	})
+}
+
+const pbsSubscriptionKey = "pbsc-0123456789"
+
+// The subscription key is write-only: PUT sends it to PBS in its body and the
+// audit row holds none of it; GET answers without the key, server id and
+// signature even when PBS sends them; an error text that quotes the key is
+// scrubbed before it reaches the caller.
+func TestPBSSubscriptionKeyIsNeverReturnedOrAudited(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/subscription", nil, h.handler.GetPBSSubscription)
+	h.mount(http.MethodPut, "/subscription", pbsSubscriptionMirror(t), h.handler.SetPBSSubscriptionKey)
+	h.mount(http.MethodPost, "/subscription/check", nil, h.handler.CheckPBSSubscription)
+	h.mount(http.MethodDelete, "/subscription", nil, h.handler.DeletePBSSubscription)
+	h.answer(http.MethodGet, "/nodes/localhost/subscription", pbsData(
+		`{"status":"active","level":"c","productname":"Proxmox Backup Server Community","checktime":1700000000,`+
+			`"nextduedate":"2027-01-01","regdate":"2026-01-01","url":"https://example.com/pricing",`+
+			`"key":"`+pbsSubscriptionKey+`","serverid":"0123456789ABCDEF0123456789ABCDEF","signature":"c2lnbmVk"}`))
+	h.answer(http.MethodPut, "/nodes/localhost/subscription", pbsData("null"),
+		pbsRefusal(http.StatusBadRequest, "invalid subscription key "+pbsSubscriptionKey))
+	h.answer(http.MethodPost, "/nodes/localhost/subscription", pbsData("null"))
+	h.answer(http.MethodDelete, "/nodes/localhost/subscription", pbsData("null"))
+
+	status, body := h.call(t, http.MethodGet, "/subscription", "")
+	if status != http.StatusOK || !strings.Contains(body, `"status":"active"`) || !strings.Contains(body, `"signed":true`) {
+		t.Fatalf("GET = %d %s", status, body)
+	}
+	for _, secret := range []string{pbsSubscriptionKey, "0123456789ABCDEF", "c2lnbmVk"} {
+		if strings.Contains(body, secret) {
+			t.Errorf("GET answered %q: %s", secret, body)
+		}
+	}
+
+	h.capture.reset()
+	status, body = h.call(t, http.MethodPut, "/subscription", `{"key":"`+pbsSubscriptionKey+`"}`)
+	if status != http.StatusOK {
+		t.Fatalf("PUT = %d %s", status, body)
+	}
+	if calls := h.capture.received(); len(calls) != 1 || calls[0].Form.Get("key") != pbsSubscriptionKey {
+		t.Errorf("PBS got %+v, want one PUT with the key in its body", calls)
+	}
+	status, body = h.call(t, http.MethodPut, "/subscription", `{"key":"`+pbsSubscriptionKey+`"}`)
+	if strings.Contains(body, pbsSubscriptionKey) {
+		t.Errorf("PBS's refusal reached the caller with the key: %d %s", status, body)
+	}
+	if status, _ = h.call(t, http.MethodPut, "/subscription", `{"key":"not-a-key"}`); status != http.StatusBadRequest {
+		t.Errorf("a malformed key = %d, want the schema's 400", status)
+	}
+
+	h.capture.reset()
+	if status, body = h.call(t, http.MethodPost, "/subscription/check", ""); status != http.StatusOK {
+		t.Fatalf("check = %d %s", status, body)
+	}
+	if calls := h.capture.received(); len(calls) != 1 || calls[0].Form.Get("force") != "1" {
+		t.Errorf("PBS got %+v, want one POST with force=1", calls)
+	}
+	if status, body = h.call(t, http.MethodDelete, "/subscription", ""); status != http.StatusOK {
+		t.Fatalf("delete = %d %s", status, body)
+	}
+
+	audits := h.dbtx.auditInserts(t)
+	actions := make([]string, 0, len(audits))
+	for _, row := range audits {
+		actions = append(actions, row.Action)
+		if strings.Contains(string(row.Details), pbsSubscriptionKey) || strings.Contains(string(row.Details), "key") {
+			t.Errorf("audit %s holds the key: %s", row.Action, row.Details)
+		}
+	}
+	if want := "pbs_subscription_set pbs_subscription_checked pbs_subscription_removed"; strings.Join(actions, " ") != want {
+		t.Errorf("audit actions = %v, want %s", actions, want)
+	}
+}

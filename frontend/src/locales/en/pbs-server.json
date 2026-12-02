@@ -39,7 +39,8 @@
     "dashboard": "Dashboard",
     "tasks": "Tasks",
     "history": "History",
-    "status": "Server Status"
+    "status": "Server Status",
+    "subscription": "Subscription"
   },
   "dashboard": {
     "daysToShow": "Days to show",
@@ -118,6 +119,29 @@
       "running_other": "{{count}} tasks are running on it.",
       "runningMany": "{{count}} or more tasks are running on it.",
       "missing": "PBS does not grant Nexara's token Sys.PowerManagement on /system/status, so it will probably refuse."
+    },
+    "subscription": {
+      "title": "Subscription",
+      "status": "Status",
+      "type": "Type",
+      "lastChecked": "Last checked",
+      "nextDue": "Next due date",
+      "signed": "Signed (offline)",
+      "yes": "Yes",
+      "no": "No",
+      "upload": "Upload key",
+      "check": "Check",
+      "remove": "Remove",
+      "key": "Subscription key",
+      "uploadBody": "PBS checks the key with the Proxmox shop. The key is not shown again.",
+      "removeTitle": "Remove the subscription key?",
+      "removeBody": "The server falls back to no subscription, and its enterprise repository stops working.",
+      "checking": "Checking the subscription",
+      "removing": "Removing the subscription key",
+      "uploading": "Uploading the subscription key",
+      "valid": "Your subscription status is valid.",
+      "noneValid": "No valid subscription",
+      "noneValidBody": "The server runs without a valid subscription key. See"
     }
   },
   "admin": {}
