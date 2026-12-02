@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import {
   Archive,
   Check,
@@ -82,6 +83,8 @@ interface ProviderHeaderProps {
   product: string;
   /** The server's own name. */
   name: string;
+  /** Where the name links to, when the server has a page of its own. */
+  nameTo?: string | undefined;
   /** Where it is reached, in small mono. */
   address?: string | undefined;
   /** Version, edition: whatever else says which server this is. */
@@ -103,6 +106,7 @@ export function ProviderHeader({
   provider,
   product,
   name,
+  nameTo,
   address,
   facts,
   status,
@@ -117,7 +121,13 @@ export function ProviderHeader({
         <ProviderBadge provider={provider} size="md" />
         <h2 className="min-w-0 text-[15px] font-semibold [overflow-wrap:anywhere]">
           <span className="sr-only">{product}: </span>
-          {name}
+          {nameTo !== undefined ? (
+            <Link to={nameTo} className="hover:underline">
+              {name}
+            </Link>
+          ) : (
+            name
+          )}
         </h2>
         {address !== undefined && address !== "" && (
           <span className="min-w-0 font-mono text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">

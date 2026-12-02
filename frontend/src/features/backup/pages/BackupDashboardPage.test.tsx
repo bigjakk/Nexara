@@ -80,6 +80,7 @@ async function mountPage(
   status: () => Promise<unknown[]> = reachable,
   // The app keeps what a query read, so a server visited before answers at once.
   keepCache = false,
+  url = "/backup",
 ) {
   useAuthStore.setState({ user: null, permissions, globalPermissions });
   vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
@@ -92,10 +93,14 @@ async function mountPage(
   vi.mocked(apiClient.get).mockRejectedValue(new Error("not stubbed"));
   renderWithProviders(<BackupDashboardPage />, {
     client: createTestQueryClient({ keepCache }),
+    router: { initialEntries: [url] },
   });
-  await setupUser().click(
-    screen.getByRole("tab", { name: /Proxmox Backup Server/ }),
-  );
+  // A url that names the provider is already on it.
+  if (!url.includes("provider=pbs")) {
+    await setupUser().click(
+      screen.getByRole("tab", { name: /Proxmox Backup Server/ }),
+    );
+  }
 }
 
 beforeEach(() => {
@@ -103,6 +108,28 @@ beforeEach(() => {
 });
 
 describe("BackupDashboardPage", () => {
+  // The provider and the server are in the URL, so the server page's crumb
+  // lands on its own server, and the header links to that page.
+  it("opens the server ?server= names and links to its page", async () => {
+    const second = { ...pbsServer(null), id: "p2", name: "pbs02" };
+    await mountPage(
+      [pbsServer(null), second],
+      VIEW,
+      VIEW,
+      reachable,
+      false,
+      "/backup?provider=pbs&server=p2",
+    );
+
+    expect(
+      await screen.findByRole("link", { name: "Open server page" }),
+    ).toHaveAttribute("href", "/backup/pbs/p2");
+    expect(screen.getByRole("link", { name: "pbs02" })).toHaveAttribute(
+      "href",
+      "/backup/pbs/p2",
+    );
+  });
+
   // A PBS server's routes take their grant on the cluster it is attached to,
   // and install-wide when it is standalone: every tab's server-scoped controls
   // follow that rule.

@@ -8,6 +8,7 @@
     "notFoundTitle": "This PBS server is not registered, or you cannot see it",
     "notFoundDescription": "It may have been removed, or your role may not include it.",
     "backToBackup": "Back to Backup",
+    "openServerPage": "Open server page",
     "connected": "Connected",
     "unreachable": "Unreachable",
     "statusUnavailable": "Status unavailable",

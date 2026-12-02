@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { DatabaseBackup, ServerOff } from "lucide-react";
+import { Link, useSearchParams } from "react-router-dom";
+import { DatabaseBackup, ExternalLink, ServerOff } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { EmptyState } from "@/components/EmptyState";
@@ -9,6 +11,7 @@ import { PageHeader } from "@/components/page/PageHeader";
 import { Panel } from "@/components/page/Panel";
 import { ApiClientError } from "@/lib/api-client";
 import { usePermissions } from "@/hooks/usePermissions";
+import { usePBSServerCan } from "@/features/pbs-server/hooks/usePBSServerCan";
 import {
   usePBSServers,
   usePBSDatastoreStatus,
@@ -28,7 +31,6 @@ import { SnapshotTable } from "../components/SnapshotTable";
 import { SyncJobTable } from "../components/SyncJobTable";
 import { VerifyJobTable } from "../components/VerifyJobTable";
 import { PruneJobTable } from "../components/PruneJobTable";
-import { PBSServerSummary } from "../components/PBSServerSummary";
 import { PBSTaskTable } from "../components/PBSTaskTable";
 import { PBSHistoryTabContent } from "../components/PBSHistoryTab";
 import { HistoryTabTrigger } from "@/features/history/components/HistoryTab";
@@ -56,6 +58,13 @@ import {
 } from "../lib/backup-summary";
 
 type ProviderTab = "pve" | "pbs" | "veeam" | "coverage";
+
+const PROVIDER_TABS: readonly ProviderTab[] = [
+  "pve",
+  "pbs",
+  "veeam",
+  "coverage",
+];
 
 const PVE_PURPOSE =
   "Backups Proxmox VE keeps on your clusters' own storage, and the jobs that write them";
@@ -101,11 +110,36 @@ function AddVeeamServerAction() {
 
 export function BackupDashboardPage() {
   const { t } = useTranslation("backup");
+  // The provider tab and the server picked are in the URL (?provider=&server=),
+  // so a link can name them: the server page's crumb lands on its own server.
   // Proxmox VE first: every install has it, and it needs no extra server.
-  const [providerTab, setProviderTab] = useState<ProviderTab>("pve");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const providerParam = searchParams.get("provider") ?? "";
+  const providerTab: ProviderTab =
+    PROVIDER_TABS.find((tab) => tab === providerParam) ?? "pve";
+  const selectedServerId = searchParams.get("server") ?? "";
+  const setProviderTab = (tab: ProviderTab) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("provider", tab);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+  const setSelectedServerId = (id: string) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("server", id);
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const serversQuery = usePBSServers();
   const servers = serversQuery.data ?? [];
-  const [selectedServerId, setSelectedServerId] = useState<string>("");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -130,13 +164,11 @@ export function BackupDashboardPage() {
   const tasksQuery = usePBSTasks(activeServerId);
   const pbsVersion = usePBSVersion(activeServerId);
 
-  const { hasPermission, hasGlobalPermission } = usePermissions();
+  const { hasPermission } = usePermissions();
   const canAddPBS = useCanAddPBSServer();
   // A PBS server's routes take their grant on the cluster it is attached to,
   // and install-wide when it is standalone (requirePBSPerm, PBSHandler).
-  const onServer = activeServer?.cluster_id
-    ? hasPermission
-    : hasGlobalPermission;
+  const onServer = usePBSServerCan(activeServerId).server;
   const canEditServer = onServer("manage", "pbs");
   const canDeleteServer = onServer("delete", "pbs");
   const canManageBackups = onServer("manage", "backup");
@@ -261,6 +293,7 @@ export function BackupDashboardPage() {
                 provider="pbs"
                 product="Proxmox Backup Server"
                 name={activeServer.name}
+                nameTo={`/backup/pbs/${activeServer.id}`}
                 address={activeServer.api_url}
                 facts={[pbsVersion === "" ? "" : `Version ${pbsVersion}`]}
                 status={pbsStatusBadge()}
@@ -278,21 +311,34 @@ export function BackupDashboardPage() {
                   ) : undefined
                 }
                 actions={
-                  <ServerActions
-                    name={activeServer.name}
-                    canEdit={canEditServer}
-                    canDelete={canDeleteServer}
-                    onEdit={() => {
-                      setEditOpen(true);
-                    }}
-                    // A viewer is shown the server's settings, read-only.
-                    onView={() => {
-                      setEditOpen(true);
-                    }}
-                    onDelete={() => {
-                      setDeleteOpen(true);
-                    }}
-                  />
+                  <>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      asChild
+                    >
+                      <Link to={`/backup/pbs/${activeServer.id}`}>
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        {t("pbs-server:frame.openServerPage")}
+                      </Link>
+                    </Button>
+                    <ServerActions
+                      name={activeServer.name}
+                      canEdit={canEditServer}
+                      canDelete={canDeleteServer}
+                      onEdit={() => {
+                        setEditOpen(true);
+                      }}
+                      // A viewer is shown the server's settings, read-only.
+                      onView={() => {
+                        setEditOpen(true);
+                      }}
+                      onDelete={() => {
+                        setDeleteOpen(true);
+                      }}
+                    />
+                  </>
                 }
               />
               <EditPBSServerDialog
@@ -379,7 +425,6 @@ export function BackupDashboardPage() {
                 </TabsList>
 
                 <TabsContent value="overview" className="space-y-4">
-                  <PBSServerSummary pbsId={activeServerId} />
                   <DatastoreOverview
                     datastores={datastores}
                     pbsId={activeServerId}
