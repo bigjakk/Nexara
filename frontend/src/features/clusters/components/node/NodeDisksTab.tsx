@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { usePermissions } from "@/hooks/usePermissions";
+import type { QueryStateLike } from "@/hooks/useSettledQueryError";
 import { formatBytes } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -336,7 +337,7 @@ export function DisksTab({
       </Panel>
 
       {smartDisk && isOnline && (
-        <DiskSMARTPanel
+        <PVEDiskSMARTPanel
           clusterId={clusterId}
           nodeName={nodeName}
           disk={smartDisk}
@@ -397,7 +398,24 @@ export function DisksTab({
   );
 }
 
-function DiskSMARTPanel({
+/** One S.M.A.R.T. attribute as the panel draws it; PVE's and PBS's both fit. */
+export interface SMARTAttributeView {
+  id: number | string;
+  name: string;
+  value: number | string;
+  worst?: number | undefined;
+  threshold?: number | undefined;
+  raw: string;
+}
+
+/** What the panel draws: a verdict, and the attributes or the plain text. */
+export interface DiskSMARTView {
+  health: string;
+  text?: string | undefined;
+  attributes?: readonly SMARTAttributeView[] | undefined;
+}
+
+function PVEDiskSMARTPanel({
   clusterId,
   nodeName,
   disk,
@@ -409,7 +427,32 @@ function DiskSMARTPanel({
   onClose: () => void;
 }) {
   const smartQuery = useDiskSMART(clusterId, nodeName, disk);
-  const smart = smartQuery.data;
+  return (
+    <DiskSMARTPanel
+      disk={disk}
+      smart={smartQuery.data}
+      query={smartQuery}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * A disk's S.M.A.R.T. data, for the caller's own read of it (a node's, a PBS
+ * server's): `smart` is what the read holds and `query` its state, which says
+ * why there is nothing to show.
+ */
+export function DiskSMARTPanel({
+  disk,
+  smart,
+  query,
+  onClose,
+}: {
+  disk: string;
+  smart: DiskSMARTView | undefined;
+  query: QueryStateLike;
+  onClose: () => void;
+}) {
   const close = (
     <Button
       aria-label="Close S.M.A.R.T. data"
@@ -429,7 +472,7 @@ function DiskSMARTPanel({
     return (
       <Panel title={`S.M.A.R.T. data for ${disk}`} actions={close}>
         <QueryStateNotice
-          query={smartQuery}
+          query={query}
           subject={`S.M.A.R.T. data for ${disk}`}
           empty="No S.M.A.R.T. data available for this disk."
           identity={disk}
@@ -465,10 +508,13 @@ function DiskSMARTPanel({
           </TableHeader>
           <TableBody>
             {attributes.map((attr) => {
-              const failing = attr.value <= attr.threshold;
+              const failing =
+                typeof attr.value === "number" &&
+                attr.threshold !== undefined &&
+                attr.value <= attr.threshold;
               return (
                 <TableRow
-                  key={attr.id}
+                  key={`${String(attr.id)}:${attr.name}`}
                   className={cn(failing && "bg-destructive/10")}
                 >
                   <TableCell className="py-1.5 font-mono text-[12.5px] text-muted-foreground">

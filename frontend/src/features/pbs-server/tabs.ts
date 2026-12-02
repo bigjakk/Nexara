@@ -75,6 +75,19 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
   // B: status (BS1 Server status, BS4 Subscription)
   // B: admin (BA1 Services, BA3 Updates, BA5 Repositories, BA2 Syslog)
   // A: Notifications (configuration 70), Update History (administration 50), Access Log (administration 70)
+  // C
+  {
+    id: "disks",
+    group: "administration",
+    order: 100,
+    labelKey: "pbs-disks:tabs.storage",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./disks/PBSStorageDisksTab").then((m) => ({
+        default: m.PBSStorageDisksTab,
+      })),
+    ),
+  },
   // C: Notes (configuration/server 20, manage:pbs), Network/Time, Metric Server, Other, S3 Endpoints,
   //    Traffic Control, Certificates, Storage / Disks; the access group's entries (users, tfa,
   //    api-tokens, permissions, realms). There is no Shell tab: it is a header action (header-items.ts).

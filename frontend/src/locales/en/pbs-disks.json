@@ -1,3 +1,66 @@
 {
-  "title": "Disks"
+  "title": "Disks",
+  "tabs": {
+    "storage": "Storage / Disks"
+  },
+  "sub": {
+    "label": "Storage",
+    "disks": "Disks"
+  },
+  "common": {
+    "reload": "Reload",
+    "noRows": "Nothing to show.",
+    "readFailed": "the server's disks"
+  },
+  "disks": {
+    "title": "Physical disks",
+    "count_one": "{{count}} disk. Select a device for its S.M.A.R.T. data.",
+    "count_other": "{{count}} disks. Select a device for its S.M.A.R.T. data.",
+    "empty": "No disks found.",
+    "device": "Device",
+    "type": "Type",
+    "usage": "Usage",
+    "size": "Size",
+    "gpt": "GPT",
+    "model": "Model",
+    "serial": "Serial",
+    "smart": "S.M.A.R.T.",
+    "wearout": "Wearout",
+    "actions": "Actions for {{device}}",
+    "initGpt": "Initialize Disk with GPT",
+    "wipe": "Wipe Disk",
+    "types": {
+      "ssd": "SSD",
+      "hdd": "Hard Disk",
+      "usb": "USB",
+      "partition": "Partition",
+      "unknown": "Unknown"
+    },
+    "usages": {
+      "unused": "Unused",
+      "bios": "BIOS boot",
+      "zfsreserved": "ZFS reserved",
+      "efi": "EFI",
+      "lvm": "LVM",
+      "zfs": "ZFS",
+      "partitions": "Partitions",
+      "devicemapper": "Device mapper",
+      "mounted": "Mounted",
+      "filesystem": "File system"
+    },
+    "initTitle": "Initialize {{device}} with GPT?",
+    "initBody": "This writes a new GPT partition table to the disk.",
+    "initConfirm": "Initialize",
+    "initTask": "Initialize disk {{device}} with GPT",
+    "wipeTitle": "Wipe {{device}}?",
+    "wipeBody": "Are you sure you want to wipe {{device}}? All data on the device will be lost!",
+    "wipeNeedsBackupPerm": "A disk in use also needs the delete:backup permission, as what it holds may be backups.",
+    "wipeConfirm": "Wipe",
+    "wipeTask": "Wipe disk {{device}}",
+    "wipeType": "Type: {{value}}",
+    "wipeUsage": "Usage: {{value}}",
+    "wipeSize": "Size: {{value}}",
+    "wipeSerial": "Serial: {{value}}",
+    "wipeNotOffered": "This server's PBS is older than 3.1.0 and cannot wipe a disk."
+  }
 }

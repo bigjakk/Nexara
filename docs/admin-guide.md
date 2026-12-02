@@ -1590,6 +1590,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Audit` | `/access/acl` | the Permissions list (without it PBS answers an empty list) |
 | `Permissions.Modify` | `/access/acl` | granting and removing permissions, and regenerating another token's secret |
 | `Sys.Audit` | `/access` | Show Permissions of another user or token |
+| `Sys.Audit` | `/system/disks` | the Storage / Disks tab: disks, S.M.A.R.T., directories and ZFS pools |
+| `Sys.Modify` | `/system/disks` | Initialize, Wipe, and creating or removing directory storage and ZFS pools |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 
@@ -1632,6 +1634,15 @@ The server page's **Access control** group holds PBS's own access screens, read 
 **Permissions** lists PBS's ACL entries (path, user or token, role, propagate), with **Add** for a user or an API token and **Remove**. Adding or removing any entry for Nexara's own token or its user asks you to type the id first, as even a grant may narrow what Nexara can do. A datastore's **Permissions** button, on Backup, shows the entries that can affect that datastore.
 
 **Two Factor Authentication** lists each user's second factors (never their secrets). PBS asks the password of the caller's user to change one unless the caller is root@pam, and Nexara holds no password: **Edit** and **Remove** are therefore available only with a root@pam token. There is no Add, since a second factor's secret would pass through Nexara. **Unlock TFA** is in User Management. In **Change owner** on a backup group, the new owner is offered from PBS's users and their tokens.
+
+### PBS Storage and Disks
+
+The server page's **Storage / Disks** tab (under Administration, `view:pbs`) is PBS's own, with **Disks**, **Directory** and **ZFS** as sub-tabs. Nexara's token needs `Sys.Audit` on `/system/disks` to read them and `Sys.Modify` to change anything; without it the tab shows PBS's refusal and the privilege.
+
+**Disks** lists the server's physical disks with their partitions: device, type, usage, size, GPT, model, serial, the S.M.A.R.T. verdict and the wearout used. Click a device for its S.M.A.R.T. attributes. Each row's menu offers:
+
+- **Initialize Disk with GPT** (`manage:pbs`), for a whole disk PBS finds unused; it asks first and shows the task it starts.
+- **Wipe Disk** (`delete:pbs`, PBS 3.1.0), for a disk or a partition: everything on it is lost. A disk or partition in use, and any whose use Nexara could not read, also needs `delete:backup`, since it may hold a datastore, and is confirmed by typing its device path; a free one asks once. The wipe is a task, and is recorded in the server's History.
 
 ---
 
