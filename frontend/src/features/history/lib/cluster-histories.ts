@@ -37,6 +37,7 @@ import {
   Power,
   RefreshCw,
   Server,
+  Send,
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
@@ -78,6 +79,8 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   arming: ShieldCheck,
   usb: Usb,
   pci: Cpu,
+  targets: Send,
+  matchers: ListFilter,
   users: User,
   tokens: KeyRound,
   roles: BadgeCheck,
@@ -275,6 +278,15 @@ export const clusterHistoryKinds = {
   nodeCertificate: rowKind("node-certificate", S["history-node-certificate"]),
   metrics: tabKind("metrics", S["history-metrics"]),
   metricServer: rowKind("metric-server", S["history-metric-server"]),
+  notifications: tabKind("notifications", S["history-notifications"]),
+  notificationTarget: rowKind(
+    "notification-target",
+    S["history-notification-target"],
+  ),
+  notificationMatcher: rowKind(
+    "notification-matcher",
+    S["history-notification-matcher"],
+  ),
   drs: tabKind("drs", S["history-drs"], opaqueIdTypes),
   drsRule: rowKind("drs-rule", S["history-drs-rule"]),
   options: tabKind("options", S["history-options"], opaqueIdTypes),
@@ -590,6 +602,29 @@ export const clusterHistories = {
       c,
       "cluster",
       (q) => apiPath`/api/v1/clusters/${c}/history/metric-servers/${id}?${q}`,
+    ),
+  notifications: (c: string) =>
+    placement(
+      k.notifications,
+      c,
+      "cluster",
+      (q) => apiPath`/api/v1/clusters/${c}/history/notifications?${q}`,
+    ),
+  notificationTarget: (c: string, name: string) =>
+    placement(
+      k.notificationTarget,
+      c,
+      "cluster",
+      (q) =>
+        apiPath`/api/v1/clusters/${c}/history/notifications/targets/${name}?${q}`,
+    ),
+  notificationMatcher: (c: string, name: string) =>
+    placement(
+      k.notificationMatcher,
+      c,
+      "cluster",
+      (q) =>
+        apiPath`/api/v1/clusters/${c}/history/notifications/matchers/${name}?${q}`,
     ),
   drs: (c: string) =>
     placement(

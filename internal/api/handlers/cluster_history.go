@@ -95,7 +95,8 @@ var clusterHistoryRules = []HistoryRule{
 	{Category: "guests", Field: HistoryFieldWorker, Like: []string{"qm%", "vz%"}},
 	{Category: "guests", Field: HistoryFieldWorker, Equals: []string{"resize", "move_volume"}},
 	{Category: "options", Field: HistoryFieldResourceType, Equals: []string{
-		"cluster", "cluster_options", "metric_server", "usb_mapping", "pci_mapping", "pool"}},
+		"cluster", "cluster_options", "metric_server", "notification_target", "notification_matcher",
+		"usb_mapping", "pci_mapping", "pool"}},
 }
 
 // selectCluster is the cluster kind's selector: nothing to name, since the

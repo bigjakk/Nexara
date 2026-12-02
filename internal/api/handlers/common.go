@@ -39,7 +39,8 @@ import (
 // objects of the cluster page the keys are:
 //
 //	ha_resource   the sid as Proxmox spells it, vm:100 or ct:100 — never a bare VMID
-//	ha_group, ha_rule, pool, acme_account, acme_plugin, metric_server, pve_group, pve_role,
+//	ha_group, ha_rule, pool, acme_account, acme_plugin, metric_server, notification_target,
+//	notification_matcher, pve_group, pve_role,
 //	usb_mapping, pci_mapping, sdn_zone, sdn_vnet, sdn_controller, sdn_ipam, sdn_dns
 //	                     the name or id
 //	firewall_alias, firewall_ipset, firewall_security_group

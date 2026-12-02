@@ -135,6 +135,20 @@ var clusterObjectAudits = map[string][]string{
 	"MetricServerHandler.UpdateServer": {"metric_server"},
 	"MetricServerHandler.DeleteServer": {"metric_server"},
 
+	"NotifyHandler.CreateSendmail": {"notification_target"},
+	"NotifyHandler.UpdateSendmail": {"notification_target"},
+	"NotifyHandler.CreateSMTP":     {"notification_target"},
+	"NotifyHandler.UpdateSMTP":     {"notification_target"},
+	"NotifyHandler.CreateGotify":   {"notification_target"},
+	"NotifyHandler.UpdateGotify":   {"notification_target"},
+	"NotifyHandler.CreateWebhook":  {"notification_target"},
+	"NotifyHandler.UpdateWebhook":  {"notification_target"},
+	"NotifyHandler.DeleteEndpoint": {"notification_target"},
+	"NotifyHandler.TestTarget":     {"notification_target"},
+	"NotifyHandler.CreateMatcher":  {"notification_matcher"},
+	"NotifyHandler.UpdateMatcher":  {"notification_matcher"},
+	"NotifyHandler.DeleteMatcher":  {"notification_matcher"},
+
 	"DRSHandler.UpdateConfig":    {"drs"},
 	"DRSHandler.TriggerEvaluate": {"drs"},
 	"DRSHandler.CreateRule":      {"drs_rule"},
@@ -168,13 +182,13 @@ var clusterObjectLegacyHandlers = []string{"NetworkHandler.CreateTemplate", "Net
 
 // clusterObjectRoute matches the routes of the objects the table covers: the
 // cluster page's tabs (HA, Ceph, pools, mappings, access control, replication,
-// networks and SDN, firewall, certificates, metric servers, DRS, options), a
+// networks and SDN, firewall, certificates, metric servers, notifications, DRS, options), a
 // guest's firewall rules and a node's, and the firewall templates. Node-scoped
 // objects other than the ACME ones and the node's firewall rules are a node's
 // History, not this table's.
 var clusterObjectRoute = regexp.MustCompile(`^/api/v1/(` +
 	`clusters/:cluster_id/(ha|ceph|pools|sdn|networks|firewall|firewall-templates|replication|usb-mappings|` +
-	`pci-mappings|access|acme|metric-servers|drs|options|description|tags)(/|$)` +
+	`pci-mappings|access|acme|metric-servers|notifications|drs|options|description|tags)(/|$)` +
 	`|clusters/:cluster_id/vms/:vm_id/firewall/` +
 	`|clusters/:cluster_id/nodes/:node/(acme-config|certificates)` +
 	`|clusters/:cluster_id/nodes/:node_name/firewall/rules(/|$)` +

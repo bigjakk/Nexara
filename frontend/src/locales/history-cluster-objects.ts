@@ -42,6 +42,9 @@ import acmePluginEN from "./en/history-acme-plugin.json";
 import nodeCertificateEN from "./en/history-node-certificate.json";
 import metricsEN from "./en/history-metrics.json";
 import metricServerEN from "./en/history-metric-server.json";
+import notificationsEN from "./en/history-notifications.json";
+import notificationTargetEN from "./en/history-notification-target.json";
+import notificationMatcherEN from "./en/history-notification-matcher.json";
 import drsEN from "./en/history-drs.json";
 import drsRuleEN from "./en/history-drs-rule.json";
 import optionsEN from "./en/history-options.json";
@@ -85,6 +88,9 @@ export const historyClusterObjectsEN = {
   "history-node-certificate": nodeCertificateEN,
   "history-metrics": metricsEN,
   "history-metric-server": metricServerEN,
+  "history-notifications": notificationsEN,
+  "history-notification-target": notificationTargetEN,
+  "history-notification-matcher": notificationMatcherEN,
   "history-drs": drsEN,
   "history-drs-rule": drsRuleEN,
   "history-options": optionsEN,

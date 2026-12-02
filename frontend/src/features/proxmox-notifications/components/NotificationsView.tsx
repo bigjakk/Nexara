@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
@@ -44,8 +44,16 @@ import { originKey, removable } from "../lib/origin";
 import { EndpointDialog, type EndpointTarget } from "./EndpointDialog";
 import { MatcherDialog, type MatcherTarget } from "./MatcherDialog";
 
+/** The History buttons of a place that has one: beside the section, and on a row. */
+export interface NotifyHistory {
+  section: ReactNode;
+  target: (name: string) => ReactNode;
+  matcher: (name: string) => ReactNode;
+}
+
 interface NotificationsViewProps {
   source: NotifySource;
+  history?: NotifyHistory | undefined;
   /** Proxmox users to suggest as recipients. */
   userIds?: readonly string[] | undefined;
   /** Identifies what the lists belong to, so a notice outlives no cluster. */
@@ -63,6 +71,7 @@ function isEndpointType(type: string): type is EndpointType {
  */
 export function NotificationsView({
   source,
+  history,
   userIds,
   identity,
 }: NotificationsViewProps) {
@@ -87,7 +96,12 @@ export function NotificationsView({
       <Panel
         flush
         title={t("targets.title")}
-        aside={t("targets.count", { count: rows.length })}
+        aside={
+          <span className="flex flex-wrap items-center gap-x-2">
+            {history?.section}
+            {t("targets.count", { count: rows.length })}
+          </span>
+        }
         actions={
           manage ? (
             <DropdownMenu>
@@ -160,7 +174,10 @@ export function NotificationsView({
                       />
                     )}
                   </TableCell>
-                  <TableCell className="font-medium">{row.name}</TableCell>
+                  <TableCell className="font-medium">
+                    {row.name}
+                    {history?.target(row.name)}
+                  </TableCell>
                   <TableCell>{typeLabel(row.type)}</TableCell>
                   <TableCell className="hidden md:table-cell">
                     {row.comment}
@@ -285,7 +302,7 @@ export function NotificationsView({
         confirmLabel={t("targets.testConfirm")}
         destructive={false}
       />
-      <MatchersPanel source={source} identity={identity} />
+      <MatchersPanel source={source} history={history} identity={identity} />
     </div>
   );
 }
@@ -293,9 +310,11 @@ export function NotificationsView({
 /** Proxmox's notification matchers: which notifications go to which targets. */
 function MatchersPanel({
   source,
+  history,
   identity,
 }: {
   source: NotifySource;
+  history: NotifyHistory | undefined;
   identity: string;
 }) {
   const { t } = useTranslation("proxmox-notifications");
@@ -372,7 +391,10 @@ function MatchersPanel({
                       />
                     )}
                   </TableCell>
-                  <TableCell className="font-medium">{row.name}</TableCell>
+                  <TableCell className="font-medium">
+                    {row.name}
+                    {history?.matcher(row.name)}
+                  </TableCell>
                   <TableCell className="hidden md:table-cell">
                     {row.comment}
                   </TableCell>

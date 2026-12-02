@@ -43,7 +43,8 @@ func clusterPageHistoryRoutes() []historyRoute {
 	for _, group := range [][]historyRoute{
 		haHistoryRoutes(), poolHistoryRoutes(), mappingHistoryRoutes(), accessHistoryRoutes(),
 		replicationHistoryRoutes(), cephHistoryRoutes(), networkHistoryRoutes(), firewallHistoryRoutes(),
-		certificateHistoryRoutes(), metricsHistoryRoutes(), drsHistoryRoutes(), optionsHistoryRoutes(),
+		certificateHistoryRoutes(), metricsHistoryRoutes(), notificationsHistoryRoutes(), drsHistoryRoutes(),
+		optionsHistoryRoutes(),
 	} {
 		routes = append(routes, group...)
 	}
@@ -337,6 +338,28 @@ func metricsHistoryRoutes() []historyRoute {
 			Kind: handlers.MetricServerHistory(), Path: historyPath("metric-servers/:server_id"), Resource: "cluster",
 			Description: historyDescription("one metric server", "its creation, changes and removal", "cluster"),
 			Parameters:  metricServerPathParams(),
+		},
+	}
+}
+
+func notificationsHistoryRoutes() []historyRoute {
+	return []historyRoute{
+		{
+			Kind: handlers.NotificationsHistory(), Path: historyPath("notifications"), Resource: "cluster",
+			Description: historyDescription("the cluster's Proxmox notification targets and matchers",
+				"targets and matchers created, changed and deleted, and the tests sent through a target — in Nexara "+
+					"or in Proxmox", "cluster"),
+			Parameters: clusterParams(nil),
+		},
+		{
+			Kind: handlers.NotificationTargetHistory(), Path: historyPath("notifications/targets/:name"), Resource: "cluster",
+			Description: historyDescription("one notification target", "its creation, changes, removal and tests", "cluster"),
+			Parameters:  clusterParams(apischema.Properties{"name": notifyNameParam("Target name.")}),
+		},
+		{
+			Kind: handlers.NotificationMatcherHistory(), Path: historyPath("notifications/matchers/:name"), Resource: "cluster",
+			Description: historyDescription("one notification matcher", "its creation, changes and removal", "cluster"),
+			Parameters:  clusterParams(apischema.Properties{"name": notifyNameParam("Matcher name.")}),
 		},
 	}
 }

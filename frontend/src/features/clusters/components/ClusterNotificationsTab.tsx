@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/hooks/useAuth";
 import { useAccessUsers } from "@/features/access/api/access-queries";
+import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
+import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import {
   NotificationsView,
   pveNotifySource,
@@ -60,6 +62,26 @@ export function ClusterNotificationsTab({
       ) : (
         <NotificationsView
           source={source}
+          history={{
+            section: (
+              <ClusterHistoryButton
+                history={clusterHistories.notifications(clusterId)}
+                title={t("title")}
+              />
+            ),
+            target: (name) => (
+              <ClusterHistoryButton
+                history={clusterHistories.notificationTarget(clusterId, name)}
+                title={name}
+              />
+            ),
+            matcher: (name) => (
+              <ClusterHistoryButton
+                history={clusterHistories.notificationMatcher(clusterId, name)}
+                title={name}
+              />
+            ),
+          }}
           userIds={users.data?.map((u) => u.userid)}
           identity={clusterId}
         />

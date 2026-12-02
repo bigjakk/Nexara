@@ -281,6 +281,8 @@ var observedTypePermission = map[string]string{
 	"cluster":                      "cluster", // the observer's rows of the cluster as a whole
 	"cluster_options":              "cluster",
 	"metric_server":                "cluster",
+	"notification_target":          "cluster",
+	"notification_matcher":         "cluster",
 	"usb_mapping":                  "cluster",
 	"pci_mapping":                  "cluster",
 	"pve_user":                     "access",

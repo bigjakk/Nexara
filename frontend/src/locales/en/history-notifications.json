@@ -1,0 +1,12 @@
+{
+  "categories": {
+    "targets": "Targets",
+    "matchers": "Matchers",
+    "other": "Other"
+  },
+  "types": {
+    "notification_target": "Notification target",
+    "notification_matcher": "Notification matcher"
+  },
+  "empty": "No notification target or matcher has been created, changed or deleted yet."
+}

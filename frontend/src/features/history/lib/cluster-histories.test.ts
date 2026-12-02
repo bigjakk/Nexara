@@ -106,6 +106,15 @@ const placements: Record<
     clusterHistories.metricServer(c, "influx01"),
     "metric-servers/influx01",
   ],
+  notifications: [clusterHistories.notifications(c), "notifications"],
+  notificationTarget: [
+    clusterHistories.notificationTarget(c, "hook01"),
+    "notifications/targets/hook01",
+  ],
+  notificationMatcher: [
+    clusterHistories.notificationMatcher(c, "match01"),
+    "notifications/matchers/match01",
+  ],
   drs: [clusterHistories.drs(c), "drs"],
   drsRule: [clusterHistories.drsRule(c, "r1"), "drs/rules/r1"],
   options: [clusterHistories.options(c), "options"],

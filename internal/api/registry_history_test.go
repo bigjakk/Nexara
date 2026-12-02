@@ -17,7 +17,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/handlers"
 )
 
-const historyRouteCount = 52
+const historyRouteCount = 55
 
 // historyRoutesOutsideTheClusterCheckShape are the History routes gated on
 // AllOf view:audit and the kind's own view permission (historyRoute.Resource).
@@ -239,6 +239,7 @@ func TestObservedTypeViewsAreTheirPagesOwn(t *testing.T) {
 		"firewall_ipset": c + "/firewall/ipset", "firewall_ipset_entry": c + "/firewall/ipset/:name/entries",
 		"firewall_security_group": c + "/firewall/groups", "firewall_security_group_rule": c + "/firewall/groups/:group/rules",
 		"cluster": clusterByID, "cluster_options": c + "/options", "metric_server": c + "/metric-servers",
+		"notification_target": c + "/notifications/targets", "notification_matcher": c + "/notifications/matchers",
 		"usb_mapping": c + "/usb-mappings", "pci_mapping": c + "/pci-mappings", "pve_user": c + "/access/users",
 		"pve_token": c + "/access/users/:userid/tokens", "pve_group": c + "/access/groups",
 		"pve_role": c + "/access/roles", "pve_acl": c + "/access/acl", "acme_account": c + "/acme/accounts",
