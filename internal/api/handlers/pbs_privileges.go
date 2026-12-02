@@ -120,6 +120,10 @@ type pbsProbe struct {
 	Version       string         `json:"version"`
 	Message       string         `json:"message"`
 	Needs         []pbsProbeNeed `json:"needs"`
+	// SameAs names a registered server that reports the same instance id, as
+	// the registration check reads it from the candidate (PBS 4.1.10 and later)
+	// and only for a server the caller may view; "" otherwise.
+	SameAs string `json:"same_as,omitempty"`
 }
 
 // probePBS asks the server its version, which PBS answers to any authenticated

@@ -1,6 +1,7 @@
 package collector
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,9 @@ type pbsFakeClient struct {
 	snapshotsErrFor                              string                 // the datastore/ns whose snapshots cannot be listed
 	hang                                         chan struct{}          // when set, a snapshot listing answers once it is closed, or fails when its context ends
 	tasks                                        map[string]pbsFakeTask // GetTaskStatus's answer per UPID; a UPID not here is not found
+	version                                      string                 // GetVersion's answer: "4.2.14" when empty
+	identity                                     string                 // GetIdentity's answer
+	identityAsked                                int                    // how many times GetIdentity was called
 }
 
 // pbsFakeTask is what GetTaskStatus answers for one UPID, in PBS's shape: a
@@ -48,6 +52,18 @@ func (c *pbsFakeClient) GetTaskStatus(_ context.Context, upid string) (*proxmox.
 		return nil, proxmox.ErrNotFound
 	}
 	return t.status, t.err
+}
+
+func (c *pbsFakeClient) GetVersion(context.Context) (*proxmox.PBSVersion, error) {
+	full := cmp.Or(c.version, "4.2.14")
+	major, release, _ := strings.Cut(full, ".")
+	minor, patch, _ := strings.Cut(release, ".")
+	return &proxmox.PBSVersion{Version: major + "." + minor, Release: patch}, nil
+}
+
+func (c *pbsFakeClient) GetIdentity(context.Context) (string, error) {
+	c.identityAsked++
+	return c.identity, nil
 }
 
 func (c *pbsFakeClient) GetDatastoreStatus(context.Context) ([]proxmox.PBSDatastoreStatus, error) {
@@ -403,5 +419,46 @@ func TestPBSServerDeadline(t *testing.T) {
 		if got := pbsServerDeadline(tc.interval); got != tc.want {
 			t.Errorf("pbsServerDeadline(%v) = %v, want %v", tc.interval, got, tc.want)
 		}
+	}
+}
+
+// The instance id is read from PBS 4.1.10 on and stored when it differs; an
+// older server is never asked (its identity route would 404).
+func TestSyncPBSServerStoresTheInstanceID(t *testing.T) {
+	t.Parallel()
+	secret, err := crypto.Encrypt("secret-token-value", testEncryptionKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name, version, stored string
+		wantAsked             int
+		wantWritten           []string
+	}{
+		{name: "4.1.10 is asked and stored", version: "4.1.10", wantAsked: 1, wantWritten: []string{"id-01"}},
+		{name: "4.1.9 is never asked", version: "4.1.9"},
+		{name: "4.1.9 forgets an id stored for another server", version: "4.1.9", stored: "id-old", wantWritten: []string{""}},
+		{name: "an unchanged id is not written", version: "4.2.14", stored: "id-01", wantAsked: 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mq := &mockQueries{}
+			fake := &pbsFakeClient{version: tc.version, identity: "id-01"}
+			s := &Syncer{queries: mq, encryptionKey: testEncryptionKey, logger: testLogger(),
+				pbsClientFactory: func(string, string, string, string) (PBSProxmoxClient, error) { return fake, nil }}
+			server := db.PbsServer{ID: uuid.New(), ApiUrl: "https://192.0.2.20:8007",
+				TokenSecretEncrypted: secret, InstanceID: tc.stored}
+			if _, err := s.syncPBSServer(context.Background(), server); err != nil {
+				t.Fatalf("sync: %v", err)
+			}
+			written := make([]string, 0, len(mq.pbsInstanceIDs))
+			for _, w := range mq.pbsInstanceIDs {
+				written = append(written, w.InstanceID)
+			}
+			if fake.identityAsked != tc.wantAsked || !slices.Equal(written, tc.wantWritten) && len(written)+len(tc.wantWritten) > 0 {
+				t.Errorf("asked %d times, wrote %v; want %d and %v", fake.identityAsked, written, tc.wantAsked, tc.wantWritten)
+			}
+		})
 	}
 }

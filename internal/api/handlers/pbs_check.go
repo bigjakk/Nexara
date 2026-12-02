@@ -59,11 +59,13 @@ func (h *PBSHandler) Check(c fiber.Ctx, p *apischema.Params) error {
 
 	// Update skips the address policy for an address nobody changed; so does this.
 	addressUnchanged := false
+	var editingID uuid.UUID
 	if rawID, editing := p.OptString("pbs_server_id"); editing && rawID != "" {
 		id, err := parseParamUUID(rawID)
 		if err != nil {
 			return err
 		}
+		editingID = id
 		existing, err := h.queries.GetPBSServer(c.Context(), id)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -131,5 +133,43 @@ func (h *PBSHandler) Check(c fiber.Ctx, p *apischema.Params) error {
 	}
 	ctx, cancel := context.WithTimeout(c.Context(), pbsCheckTimeout)
 	defer cancel()
-	return c.JSON(probePBS(ctx, client))
+	probe := probePBS(ctx, client)
+	if probe.Authenticated {
+		probe.SameAs = h.registeredTwin(ctx, c, client, probe.Version, editingID)
+	}
+	return c.JSON(probe)
+}
+
+// registeredTwin is the name of a registered server that reports the same
+// instance id as the candidate, for a candidate at PBS 4.1.10 or later (older
+// servers have no id) and a server the caller may view; "" when there is none or
+// anything cannot be read: it is a warning, so a failure to find out is silence.
+// The server being edited is not its own twin.
+func (h *PBSHandler) registeredTwin(ctx context.Context, c fiber.Ctx, client *proxmox.PBSClient, version string, editing uuid.UUID) string {
+	if !proxmox.VersionAtLeast(version, proxmox.CapPBSIdentity) {
+		return ""
+	}
+	id, err := client.GetIdentity(ctx)
+	if err != nil || id == "" {
+		return ""
+	}
+	access, err := accessibleClusters(c, "view", "pbs")
+	if err != nil {
+		return ""
+	}
+	servers, err := h.queries.ListPBSServers(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, s := range servers {
+		if s.ID == editing || s.InstanceID != id {
+			continue
+		}
+		if s.ClusterID.Valid && !access.PermitsCluster(uuid.UUID(s.ClusterID.Bytes)) ||
+			!s.ClusterID.Valid && !access.HasGlobal {
+			continue
+		}
+		return s.Name
+	}
+	return ""
 }

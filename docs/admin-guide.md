@@ -1566,6 +1566,8 @@ Click a server's name on **Backup** › **Proxmox Backup Server**, or **Open ser
 
 Adding a server, and editing one whose address or credentials changed, runs a check first: whether the address answers, whether PBS accepts the token and whether the token holds the privileges the page needs. A problem is shown with **Save anyway**; the check never blocks saving, so a PBS that is down for maintenance can still be registered. Editing without retyping the secret checks with the stored one only while the address and the certificate fingerprint are unchanged. The check stores nothing and needs `manage:pbs`.
 
+Two registrations of one PBS (say, under two addresses) show every datastore, job and task twice. From PBS 4.1.10 the collector reads the server's instance id, which PBS derives from its machine id; two servers that report the same id each carry a **Same PBS as** badge, on the server page and on **Backup**, and the registration check names the server a new address duplicates. It only warns: remove one registration.
+
 ### What Nexara's Token Needs
 
 PBS answers a token only what its privileges allow. The server page's header asks PBS what Nexara's token holds (every minute, and when the window gets focus again) and says so: **Connected**, **Not authenticated** (PBS refused the token, so check its secret) or **Unreachable**, and, beside it, **N privileges missing** with the list a click opens. A tab whose read PBS refuses shows PBS's own sentence and the privilege and path it needs, never an empty screen. A button whose privilege is missing stays enabled: PBS's own refusal is the answer. Reading what the token holds needs `view:pbs` on the server.

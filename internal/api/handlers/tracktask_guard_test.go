@@ -125,6 +125,7 @@ var pbsNonUPIDStringMethods = map[string]bool{
 	"GetSnapshotNotes": true, // a snapshot's note
 	"GetPBSACMETOS":    true, // an ACME directory's terms of service URL
 	"GetReport":        true, // the server's system report text
+	"GetIdentity":      true, // the server's instance id
 }
 
 // parseGoFiles parses every non-test .go file in dir into *ast.File. It uses

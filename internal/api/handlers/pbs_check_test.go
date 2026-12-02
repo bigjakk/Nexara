@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,7 @@ type pbsTLSFront struct {
 	*httptest.Server
 	mu      sync.Mutex
 	headers []string
+	targets []string
 }
 
 func (f *pbsTLSFront) authorizations() []string {
@@ -30,12 +32,20 @@ func (f *pbsTLSFront) authorizations() []string {
 	return append([]string(nil), f.headers...)
 }
 
+// asked reports whether any request's target ended in suffix.
+func (f *pbsTLSFront) asked(suffix string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.targets, func(target string) bool { return strings.HasSuffix(target, suffix) })
+}
+
 func newPBSTLSFront(t *testing.T, h *pbsUPIDHarness) (*pbsTLSFront, string) {
 	t.Helper()
 	front := &pbsTLSFront{}
 	front.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		front.mu.Lock()
 		front.headers = append(front.headers, r.Header.Get("Authorization"))
+		front.targets = append(front.targets, r.RequestURI)
 		front.mu.Unlock()
 		target, _, _ := strings.Cut(r.RequestURI, "?")
 		answer := h.capture.answerFor(r.Method, target)
@@ -172,5 +182,58 @@ func TestPBSCheckAnswersAnUnsavedServer(t *testing.T) {
 	h.answer(http.MethodGet, "/version", pbsRefusal(http.StatusUnauthorized, "authentication failed"))
 	if got := post(); !got.Reachable || got.Authenticated {
 		t.Errorf("a refused token = %+v, want reachable, not authenticated", got)
+	}
+}
+
+// A candidate that reports an instance id another registered server holds is
+// named in same_as, unless that is the server being edited; a candidate older
+// than 4.1.10 is never asked.
+func TestPBSCheckNamesAServerRegisteredTwice(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, version string
+		editing       bool
+		want          string
+		wantAsked     bool
+	}{
+		{"a twin", "4.2.14", false, "pbs02", true},
+		{"the server being edited is not its own twin", "4.2.14", true, "", true},
+		{"an older PBS is not asked", "4.1.9", false, "", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSHarness(t)
+			front, fp := newPBSTLSFront(t, h)
+			h.answer(http.MethodGet, "/access/permissions", pbsData(`{}`))
+			full := strings.SplitN(tt.version, ".", 3)
+			h.answer(http.MethodGet, "/version", pbsData(fmt.Sprintf(`{"version":"%s.%s","release":"%s"}`, full[0], full[1], full[2])))
+			h.answer(http.MethodGet, "/nodes/localhost/identity", pbsData(`{"pbs-instance-id":"id-01"}`))
+			h.dbtx.allow("ListPBSServers", db.PbsServer{ID: h.pbsID, Name: "pbs02", InstanceID: "id-01"})
+			pbsH := NewPBSHandler(db.New(h.dbtx), pbsUPIDEncKey, nil)
+			h.app.Post("/api/v1/pbs-servers/check", withRequestParams(t, pbsCheckMirror(t), nil, pbsH.Check))
+			body := `{"api_url":"` + front.URL + `","token_id":"nexara@pbs!token01","token_secret":"s","tls_fingerprint":"` +
+				fp + `","allow_private_address":true}`
+			if tt.editing {
+				h.dbtx.row.ApiUrl = front.URL
+				h.dbtx.row.TlsFingerprint = fp
+				body = `{"pbs_server_id":"` + h.pbsID.String() + `","api_url":"` + front.URL +
+					`","token_id":"nexara@pbs!token01","token_secret":"s","tls_fingerprint":"` + fp + `"}`
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/pbs-servers/check", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := h.app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			var got pbsProbe
+			if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			asked := front.asked("/nodes/localhost/identity")
+			if got.SameAs != tt.want || asked != tt.wantAsked {
+				t.Errorf("same_as = %q, identity asked = %v; want %q and %v", got.SameAs, asked, tt.want, tt.wantAsked)
+			}
+		})
 	}
 }

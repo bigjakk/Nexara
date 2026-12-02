@@ -22,6 +22,8 @@ export interface PBSProbe {
   version: string;
   message: string;
   needs: PBSTokenNeed[];
+  /** The name of a registered server that is the same PBS (the registration check, 4.1.10 and later). */
+  same_as?: string;
 }
 
 /**

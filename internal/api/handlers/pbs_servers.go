@@ -40,8 +40,11 @@ type pbsResponse struct {
 	TokenID        string     `json:"token_id"`
 	TLSFingerprint string     `json:"tls_fingerprint"`
 	ClusterID      *uuid.UUID `json:"cluster_id"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	// InstanceID is the id PBS reports for itself, "" until the collector has
+	// read it (PBS 4.1.10 and later): two registrations of one server share it.
+	InstanceID string    `json:"instance_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 func toPBSResponse(p db.PbsServer) pbsResponse {
@@ -51,6 +54,7 @@ func toPBSResponse(p db.PbsServer) pbsResponse {
 		APIURL:         p.ApiUrl,
 		TokenID:        p.TokenID,
 		TLSFingerprint: p.TlsFingerprint,
+		InstanceID:     p.InstanceID,
 		CreatedAt:      p.CreatedAt,
 		UpdatedAt:      p.UpdatedAt,
 	}

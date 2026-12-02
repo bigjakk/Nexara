@@ -19,6 +19,7 @@ import { ServerActions } from "@/features/backup/components/ServerActions";
 import { usePBSVersion } from "@/features/backup/lib/pbs-version";
 import { PBSMissingPrivileges } from "../components/PBSMissingPrivileges";
 import { PBSServerTabs } from "../components/PBSServerTabs";
+import { SameServerBadge } from "../components/SameServerBadge";
 import { missingNeeds, usePBSProbe } from "../api/pbs-server-queries";
 import { PBS_HEADER_ITEMS } from "../header-items";
 import { usePBSServerCan } from "../hooks/usePBSServerCan";
@@ -137,6 +138,7 @@ export function PBSServerPage() {
             {uptime !== undefined && (
               <Fact label={t("frame.uptime")}>{formatUptime(uptime)}</Fact>
             )}
+            <SameServerBadge server={server} />
           </>
         }
         actions={

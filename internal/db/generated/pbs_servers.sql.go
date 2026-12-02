@@ -16,7 +16,7 @@ const createPBSServer = `-- name: CreatePBSServer :one
 INSERT INTO pbs_servers (name, api_url, token_id, token_secret_encrypted, cluster_id, tls_fingerprint,
     token_cluster_api_url)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id
 `
 
 type CreatePBSServerParams struct {
@@ -51,6 +51,7 @@ func (q *Queries) CreatePBSServer(ctx context.Context, arg CreatePBSServerParams
 		&i.UpdatedAt,
 		&i.TlsFingerprint,
 		&i.TokenClusterApiUrl,
+		&i.InstanceID,
 	)
 	return i, err
 }
@@ -65,7 +66,7 @@ func (q *Queries) DeletePBSServer(ctx context.Context, id uuid.UUID) error {
 }
 
 const getPBSServer = `-- name: GetPBSServer :one
-SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url FROM pbs_servers WHERE id = $1
+SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id FROM pbs_servers WHERE id = $1
 `
 
 func (q *Queries) GetPBSServer(ctx context.Context, id uuid.UUID) (PbsServer, error) {
@@ -82,12 +83,13 @@ func (q *Queries) GetPBSServer(ctx context.Context, id uuid.UUID) (PbsServer, er
 		&i.UpdatedAt,
 		&i.TlsFingerprint,
 		&i.TokenClusterApiUrl,
+		&i.InstanceID,
 	)
 	return i, err
 }
 
 const listActivePBSServers = `-- name: ListActivePBSServers :many
-SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url FROM pbs_servers ORDER BY created_at ASC
+SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id FROM pbs_servers ORDER BY created_at ASC
 `
 
 func (q *Queries) ListActivePBSServers(ctx context.Context) ([]PbsServer, error) {
@@ -110,6 +112,7 @@ func (q *Queries) ListActivePBSServers(ctx context.Context) ([]PbsServer, error)
 			&i.UpdatedAt,
 			&i.TlsFingerprint,
 			&i.TokenClusterApiUrl,
+			&i.InstanceID,
 		); err != nil {
 			return nil, err
 		}
@@ -122,7 +125,7 @@ func (q *Queries) ListActivePBSServers(ctx context.Context) ([]PbsServer, error)
 }
 
 const listPBSServers = `-- name: ListPBSServers :many
-SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url FROM pbs_servers ORDER BY created_at DESC
+SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id FROM pbs_servers ORDER BY created_at DESC
 `
 
 func (q *Queries) ListPBSServers(ctx context.Context) ([]PbsServer, error) {
@@ -145,6 +148,7 @@ func (q *Queries) ListPBSServers(ctx context.Context) ([]PbsServer, error) {
 			&i.UpdatedAt,
 			&i.TlsFingerprint,
 			&i.TokenClusterApiUrl,
+			&i.InstanceID,
 		); err != nil {
 			return nil, err
 		}
@@ -157,7 +161,7 @@ func (q *Queries) ListPBSServers(ctx context.Context) ([]PbsServer, error) {
 }
 
 const listPBSServersByCluster = `-- name: ListPBSServersByCluster :many
-SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url FROM pbs_servers WHERE cluster_id = $1 ORDER BY created_at DESC
+SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id FROM pbs_servers WHERE cluster_id = $1 ORDER BY created_at DESC
 `
 
 func (q *Queries) ListPBSServersByCluster(ctx context.Context, clusterID pgtype.UUID) ([]PbsServer, error) {
@@ -180,6 +184,7 @@ func (q *Queries) ListPBSServersByCluster(ctx context.Context, clusterID pgtype.
 			&i.UpdatedAt,
 			&i.TlsFingerprint,
 			&i.TokenClusterApiUrl,
+			&i.InstanceID,
 		); err != nil {
 			return nil, err
 		}
@@ -192,7 +197,7 @@ func (q *Queries) ListPBSServersByCluster(ctx context.Context, clusterID pgtype.
 }
 
 const lockPBSServerForUpdate = `-- name: LockPBSServerForUpdate :one
-SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url FROM pbs_servers WHERE id = $1 FOR UPDATE
+SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id FROM pbs_servers WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (PbsServer, error) {
@@ -209,8 +214,24 @@ func (q *Queries) LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (Pbs
 		&i.UpdatedAt,
 		&i.TlsFingerprint,
 		&i.TokenClusterApiUrl,
+		&i.InstanceID,
 	)
 	return i, err
+}
+
+const setPBSServerInstanceID = `-- name: SetPBSServerInstanceID :exec
+UPDATE pbs_servers SET instance_id = $2 WHERE id = $1 AND instance_id <> $2
+`
+
+type SetPBSServerInstanceIDParams struct {
+	ID         uuid.UUID `json:"id"`
+	InstanceID string    `json:"instance_id"`
+}
+
+// The id PBS reports for itself; the collector stores it when it changes.
+func (q *Queries) SetPBSServerInstanceID(ctx context.Context, arg SetPBSServerInstanceIDParams) error {
+	_, err := q.db.Exec(ctx, setPBSServerInstanceID, arg.ID, arg.InstanceID)
+	return err
 }
 
 const updatePBSServer = `-- name: UpdatePBSServer :one
@@ -221,9 +242,11 @@ SET name = $2,
     token_secret_encrypted = $5,
     cluster_id = $6,
     tls_fingerprint = $7,
-    token_cluster_api_url = $8
+    token_cluster_api_url = $8,
+    -- A new address may be another PBS: the collector reads the id again.
+    instance_id = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.instance_id ELSE '' END
 WHERE id = $1
-RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id
 `
 
 type UpdatePBSServerParams struct {
@@ -260,6 +283,7 @@ func (q *Queries) UpdatePBSServer(ctx context.Context, arg UpdatePBSServerParams
 		&i.UpdatedAt,
 		&i.TlsFingerprint,
 		&i.TokenClusterApiUrl,
+		&i.InstanceID,
 	)
 	return i, err
 }
@@ -272,11 +296,13 @@ SET name = $2,
     token_secret_encrypted = $5,
     cluster_id = $6,
     tls_fingerprint = $7,
-    token_cluster_api_url = $8
+    token_cluster_api_url = $8,
+    -- A new address may be another PBS: the collector reads the id again.
+    instance_id = CASE WHEN pbs_servers.api_url = $3 THEN pbs_servers.instance_id ELSE '' END
 WHERE id = $1
   AND token_secret_encrypted = $9
   AND tls_fingerprint = $10
-RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id
 `
 
 type UpdatePBSServerIfUnchangedParams struct {
@@ -319,6 +345,7 @@ func (q *Queries) UpdatePBSServerIfUnchanged(ctx context.Context, arg UpdatePBSS
 		&i.UpdatedAt,
 		&i.TlsFingerprint,
 		&i.TokenClusterApiUrl,
+		&i.InstanceID,
 	)
 	return i, err
 }
@@ -327,7 +354,7 @@ const updatePBSServerTLSFingerprint = `-- name: UpdatePBSServerTLSFingerprint :o
 UPDATE pbs_servers
 SET tls_fingerprint = $1
 WHERE id = $2 AND api_url = $3 AND tls_fingerprint = $4
-RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id
 `
 
 type UpdatePBSServerTLSFingerprintParams struct {
@@ -357,6 +384,7 @@ func (q *Queries) UpdatePBSServerTLSFingerprint(ctx context.Context, arg UpdateP
 		&i.UpdatedAt,
 		&i.TlsFingerprint,
 		&i.TokenClusterApiUrl,
+		&i.InstanceID,
 	)
 	return i, err
 }
@@ -365,7 +393,7 @@ const updatePBSServerTokenSecret = `-- name: UpdatePBSServerTokenSecret :one
 UPDATE pbs_servers
 SET token_secret_encrypted = $4
 WHERE id = $1 AND token_id = $2 AND api_url = $3
-RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url, instance_id
 `
 
 type UpdatePBSServerTokenSecretParams struct {
@@ -395,6 +423,7 @@ func (q *Queries) UpdatePBSServerTokenSecret(ctx context.Context, arg UpdatePBSS
 		&i.UpdatedAt,
 		&i.TlsFingerprint,
 		&i.TokenClusterApiUrl,
+		&i.InstanceID,
 	)
 	return i, err
 }

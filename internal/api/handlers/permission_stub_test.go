@@ -39,6 +39,7 @@ func (s *stubEngine) LoadUserPermissions(_ context.Context, _ uuid.UUID) (*auth.
 			{Action: "manage", Resource: "cluster", ScopeType: "global"},
 			{Action: "view", Resource: "pbs_server", ScopeType: "global"},
 			{Action: "manage", Resource: "pbs_server", ScopeType: "global"},
+			{Action: "view", Resource: "pbs", ScopeType: "global"},
 		},
 	}, nil
 }

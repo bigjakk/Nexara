@@ -936,6 +936,7 @@ type PbsServer struct {
 	UpdatedAt            time.Time   `json:"updated_at"`
 	TlsFingerprint       string      `json:"tls_fingerprint"`
 	TokenClusterApiUrl   string      `json:"token_cluster_api_url"`
+	InstanceID           string      `json:"instance_id"`
 }
 
 type PbsSnapshot struct {

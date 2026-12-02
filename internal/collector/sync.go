@@ -230,6 +230,7 @@ type SyncQueries interface {
 	DeleteStalePBSSyncJobs(ctx context.Context, arg db.DeleteStalePBSSyncJobsParams) error
 	DeleteStalePBSVerifyJobs(ctx context.Context, arg db.DeleteStalePBSVerifyJobsParams) error
 	MarkPBSJobBaseline(ctx context.Context, arg db.MarkPBSJobBaselineParams) error
+	SetPBSServerInstanceID(ctx context.Context, arg db.SetPBSServerInstanceIDParams) error
 	// Guest snapshot inventory
 	ListVMsByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.Vm, error)
 	UpsertGuestSnapshot(ctx context.Context, arg db.UpsertGuestSnapshotParams) (db.GuestSnapshot, error)
@@ -311,6 +312,8 @@ type PBSProxmoxClient interface {
 	GetSyncJobs(ctx context.Context) ([]proxmox.PBSSyncJob, error)
 	GetVerifyJobs(ctx context.Context) ([]proxmox.PBSVerifyJob, error)
 	GetTaskStatus(ctx context.Context, upid string) (*proxmox.PBSTaskStatus, error)
+	GetVersion(ctx context.Context) (*proxmox.PBSVersion, error)
+	GetIdentity(ctx context.Context) (string, error)
 }
 
 // pbsSnapshotKey names a snapshot a listing showed but failed to write, for the
@@ -1715,6 +1718,8 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 		return unanswered >= 2
 	}
 
+	s.syncPBSIdentity(ctx, server, client)
+
 	// Sync datastore status (metrics).
 	dsStatus, err := client.GetDatastoreStatus(ctx)
 	if unreachable("failed to get PBS datastore status", err) {
@@ -2318,4 +2323,40 @@ func (s *Syncer) reportSyncError(ctx context.Context, cluster db.Cluster, syncEr
 	}
 	s.outages.told(cluster.ID, action, true)
 	return true
+}
+
+// syncPBSIdentity stores the instance id PBS reports for itself, so that two
+// registrations of one server can be told apart from two servers. PBS offers it
+// from 4.1.10 (CapPBSIdentity); an older server is not asked, and a failed read
+// leaves the stored id as it was: it is read again on the next pass.
+func (s *Syncer) syncPBSIdentity(ctx context.Context, server db.PbsServer, client PBSProxmoxClient) {
+	ver, err := client.GetVersion(ctx)
+	if err != nil {
+		s.logger.Debug("failed to get PBS version", "pbs_id", server.ID, "error", err)
+		return
+	}
+	if !proxmox.VersionAtLeast(ver.Full(), proxmox.CapPBSIdentity) {
+		// Whatever id was stored belonged to another server at this address.
+		s.storePBSInstanceID(ctx, server, "")
+		return
+	}
+	id, err := client.GetIdentity(ctx)
+	if err != nil {
+		s.logger.Debug("failed to get PBS identity", "pbs_id", server.ID, "error", err)
+		return
+	}
+	if id == "" {
+		return
+	}
+	s.storePBSInstanceID(ctx, server, id)
+}
+
+// storePBSInstanceID writes a changed instance id.
+func (s *Syncer) storePBSInstanceID(ctx context.Context, server db.PbsServer, id string) {
+	if id == server.InstanceID {
+		return
+	}
+	if err := s.queries.SetPBSServerInstanceID(ctx, db.SetPBSServerInstanceIDParams{ID: server.ID, InstanceID: id}); err != nil {
+		s.logger.Warn("failed to store PBS instance id", "pbs_id", server.ID, "error", err)
+	}
 }

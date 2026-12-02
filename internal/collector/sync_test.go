@@ -137,6 +137,7 @@ type mockQueries struct {
 	pbsVerifyJobRows        []db.UpsertPBSVerifyJobParams
 	pbsSnapshotPrunes       []string // what each snapshot prune spared
 	pbsSyncJobKept          []string // the jobs the sync job prune kept
+	pbsInstanceIDs          []db.SetPBSServerInstanceIDParams
 
 	// The observer's readings and what it filed (observer_test.go), and the
 	// classifications of its changes asked for.
@@ -587,6 +588,13 @@ func (m *mockQueries) UpsertPBSSnapshot(_ context.Context, arg db.UpsertPBSSnaps
 	defer m.pbsMu.Unlock()
 	m.pbsSnapshots = append(m.pbsSnapshots, arg)
 	return db.PbsSnapshot{}, nil
+}
+
+func (m *mockQueries) SetPBSServerInstanceID(_ context.Context, arg db.SetPBSServerInstanceIDParams) error {
+	m.pbsMu.Lock()
+	defer m.pbsMu.Unlock()
+	m.pbsInstanceIDs = append(m.pbsInstanceIDs, arg)
+	return nil
 }
 
 func (m *mockQueries) UpsertPBSSyncJob(_ context.Context, arg db.UpsertPBSSyncJobParams) (db.PbsSyncJob, error) {

@@ -3572,6 +3572,8 @@ type Querier interface {
 	// so the list shows it before the next sync does: the group of one
 	// namespace, as a group is one guest's snapshots in one namespace.
 	SetPBSGroupOwner(ctx context.Context, arg SetPBSGroupOwnerParams) error
+	// The id PBS reports for itself; the collector stores it when it changes.
+	SetPBSServerInstanceID(ctx context.Context, arg SetPBSServerInstanceIDParams) error
 	// A sync job Nexara just created or changed on the PBS, written as the next
 	// PBS pass will read it (config: the job as PBS answers it, read back after
 	// the write), so its table shows it at once. Its run state is the pass's: a

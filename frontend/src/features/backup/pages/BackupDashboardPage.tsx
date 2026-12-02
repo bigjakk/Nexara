@@ -32,6 +32,7 @@ import {
 } from "../api/backup-queries";
 import { usePBSPruneJobs } from "../api/pbs-job-queries";
 import { useCanAddPBSServer } from "../hooks/useCanAddPBSServer";
+import { SameServerBadge } from "@/features/pbs-server/components/SameServerBadge";
 import { usePBSVersion } from "../lib/pbs-version";
 import { DatastoreOverview } from "../components/DatastoreOverview";
 import { SnapshotTable } from "../components/SnapshotTable";
@@ -337,7 +338,12 @@ export function BackupDashboardPage() {
                 nameTo={`/backup/pbs/${activeServer.id}`}
                 address={activeServer.api_url}
                 facts={[pbsVersion === "" ? "" : `Version ${pbsVersion}`]}
-                status={pbsStatusBadge()}
+                status={
+                  <>
+                    {pbsStatusBadge()}
+                    <SameServerBadge server={activeServer} />
+                  </>
+                }
                 switcher={
                   servers.length > 1 ? (
                     <Segmented

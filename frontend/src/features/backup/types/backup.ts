@@ -7,6 +7,8 @@ export interface PBSServer {
   token_id: string;
   tls_fingerprint: string;
   cluster_id: string | null;
+  /** The id PBS reports for itself (4.1.10 and later); "" or absent until the collector has read it. */
+  instance_id?: string;
   created_at: string;
   updated_at: string;
 }
