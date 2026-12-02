@@ -116,6 +116,9 @@ func TestConsoleTokenMintsAreCapped(t *testing.T) {
 	for i := 0; i < 61; i++ {
 		target := "/api/v1/auth/console-token"
 		switch i {
+		case 58:
+			// A PBS server's shell token spends the same budget.
+			target = "/api/v1/pbs-servers/3f2504e0-4f89-11d3-9a0c-0305e82c3301/console-token"
 		case 59:
 			target = "/API/v1/auth/console-token"
 		case 60:

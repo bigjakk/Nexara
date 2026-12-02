@@ -57,6 +57,7 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"time-write", "/system/time", "Sys.Modify", "setting the time zone", false},
 	{"network", "/system/network/interfaces", "Sys.Audit", "the network interfaces", false},
 	{"network-write", "/system/network/interfaces", "Sys.Modify", "changing, applying and reverting the network interfaces", false},
+	{"console", "/system", "Sys.Console", "the Shell", false},
 }
 
 // pbsNeedByID finds a need by its id.

@@ -432,7 +432,7 @@ an interactive login session instead. The routes are
 `POST /auth/totp/recovery-codes/regenerate`, `POST /auth/logout-all`,
 `DELETE /auth/sessions/:id`, `POST /api-keys`, `GET /auth/sessions`,
 `PUT /auth/profile`, `GET /auth/me`, `GET /auth/totp/status`,
-`POST /auth/ws-token` and `POST /auth/console-token`. `GET /api/v1/api-docs` gives
+`POST /auth/ws-token`, `POST /auth/console-token` and `POST /pbs-servers/:pbs_id/console-token`. `GET /api/v1/api-docs` gives
 each of them an `interactive_only` field holding the reason; it is absent for
 every other route.
 
@@ -657,7 +657,7 @@ envelope documented above, with a `Retry-After` header. Requests that pass carry
 | End one session | 30/min per session | `DELETE /auth/sessions/:id` — keyed on the caller's session like sign out everywhere, with a budget of its own: ending one session is signing out everywhere one device at a time, so it is capped too, but a person ends several devices in a sitting, which is why the cap is larger. A refused API key spends none of it, and a call over the cap revokes nothing and leaves the refresh cookie in place |
 | Refresh | 30/min | `/auth/refresh` |
 | WS token | 60/min | `/auth/ws-token` |
-| Console token | 60/min | `/auth/console-token` |
+| Console token | 60/min | `/auth/console-token` and `/pbs-servers/:pbs_id/console-token`, one budget |
 | Snapshot resync | 30/min | `/clusters/:id/guest-snapshots/resync` |
 | Cluster create | 10/min | `POST /clusters` — in bootstrap mode each call spends a Proxmox login attempt |
 | Certificate fetch | 30/min, one budget per route | `POST /clusters/fetch-fingerprint`, which the cluster, PBS and Veeam add flows share, and `POST /clusters/:id/verify-certificate` |
@@ -2277,6 +2277,7 @@ A Proxmox Backup Server's own host (resource `pbs`), as opposed to the backups o
 | PUT | `/pbs-servers/:pbs_id/acme/plugins/:plugin_id` | deferred | body: `api?` `data?` `delete?` `disable?` `save_token?` `validation-delay?` | Change an ACME plugin: what is named is set, delete clears settings, and data replaces all of the plugin's data. save_token, from the plugin read, makes the change refuse a plugin file that changed since (409). Requires manage:pbs and manage:certificate on the server's cluster, or both instance-wide when it is standalone. |
 | DELETE | `/pbs-servers/:pbs_id/acme/plugins/:plugin_id` | deferred | — | Delete an ACME plugin. Requires manage:pbs and manage:certificate on the server's cluster, or both instance-wide when it is standalone. |
 | GET | `/pbs-servers/:pbs_id/acme/tos` | deferred | query: `directory?` | Read the terms of service URL of an ACME directory: PBS's default one, or the one named by directory. PBS fetches that directory, so naming one also takes manage:pbs and manage:certificate. Requires view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone. |
+| POST | `/pbs-servers/:pbs_id/console-token` | deferred, interactive session only | — | Mint a 60-second token locked to the shell of one PBS server (/ws/console, type pbs_shell), and audit the mint. The shell is PBS's login prompt on the host. Requires console:pbs on the server's cluster, or the instance-wide console:pbs when it is standalone, deliberately not view:pbs, which every built-in Viewer holds. Only an interactive session may mint one, and the shell stays open only while that session does. PBS grants an API token a shell from 4.0.20. |
 | GET | `/pbs-servers/:pbs_id/node/acme-config` | deferred | — | Read the server's ACME settings out of its node configuration: acme (the account, account=\<name\>) and acmedomain0 to acmedomain4 (domain=\<name\>\[,plugin=\<id\>\]\[,alias=\<name\>\]), and the save_token of the file. The rest of the node configuration is not returned. PBS asks Sys.Modify on /system/certificates for this read (Sys.Audit on /system for the node settings). Requires view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone. |
 | PUT | `/pbs-servers/:pbs_id/node/acme-config` | deferred | body: `acme?` `acmedomain0?` `acmedomain1?` `acmedomain2?` `acmedomain3?` `acmedomain4?` `delete?` `save_token?` | Set the server's ACME account (acme: account=\<name\>) and its domains (acmedomain0 to acmedomain4: domain=\<name\>\[,plugin=\<id\>\]\[,alias=\<name\>\]). Only these settings of the node configuration can be written here. save_token, from the settings read, makes the change refuse a node configuration that changed since (409). PBS asks Sys.Modify on /system. Requires manage:pbs and manage:certificate on the server's cluster, or both instance-wide when it is standalone. |
 | GET | `/pbs-servers/:pbs_id/node/certificates` | deferred | — | Read the certificate a PBS server serves, in PBS's own shape: file name, fingerprint, subject, issuer, validity (Unix seconds), names, public key type and size, and the public chain as PEM, never a key. PBS asks Sys.Modify on /system/certificates even for this read; a refusal names it. Requires view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone. |

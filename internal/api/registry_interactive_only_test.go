@@ -129,6 +129,11 @@ var interactiveOnlyRoutes = []struct {
 		body: `{"cluster_id":"3f2504e0-4f89-11d3-9a0c-0305e82c3301","node":"pve-01","type":"node_shell"}`,
 		why:  "type into a node's shell or a guest's console",
 	},
+	{
+		method: fiber.MethodPost, path: "/api/v1/pbs-servers/:pbs_id/console-token", handler: "BackupHandler.MintPBSShellToken",
+		target: "/api/v1/pbs-servers/3f2504e0-4f89-11d3-9a0c-0305e82c3301/console-token", body: `{}`,
+		why: "type into a PBS server's shell",
+	},
 }
 
 // stubAuthKeyAware stands in for authRequired where a test is about what the registry
@@ -346,10 +351,10 @@ func TestGuard_InteractiveOnlyRoutesAreExactlyTheCredentialRoutes(t *testing.T) 
 	for _, r := range interactiveOnlyRoutes {
 		want[r.method+" "+r.path] = r.why
 	}
-	if len(want) != 15 {
-		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 15 this guard was written for: change-password, the five TOTP "+
+	if len(want) != 16 {
+		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 16 this guard was written for: change-password, the five TOTP "+
 			"credential routes, logout-all, the revoking of one session, the creation of an API key, and the account's own "+
-			"sessions list, profile, hub token, identity, 2FA status and console token", len(want))
+			"sessions list, profile, hub token, identity, 2FA status, console token and PBS shell token", len(want))
 	}
 
 	for key, why := range want {

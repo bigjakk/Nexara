@@ -341,7 +341,7 @@ func (s *Server) setupMiddleware() {
 			return c.IP() + ":console-token"
 		},
 		Next: func(c fiber.Ctx) bool {
-			return limiterPath(c) != consoleTokenLimitedPath
+			return !isConsoleTokenMint(limiterPath(c))
 		},
 	}))
 
@@ -1211,9 +1211,21 @@ const (
 	// wsTokenLimitedPath is capped separately, at 60/min/IP.
 	wsTokenLimitedPath = "/api/v1/auth/ws-token"
 
-	// consoleTokenLimitedPath is capped separately, at 60/min/IP.
+	// consoleTokenLimitedPath is capped separately, at 60/min/IP, and so is a
+	// PBS server's (isConsoleTokenMint), in the same bucket.
 	consoleTokenLimitedPath = "/api/v1/auth/console-token"
 )
+
+// isConsoleTokenMint reports whether path (already folded, see limiterPath) mints
+// a console token: the auth route, or a PBS server's shell
+// (/api/v1/pbs-servers/{id}/console-token).
+func isConsoleTokenMint(path string) bool {
+	if path == consoleTokenLimitedPath {
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, "/api/v1/pbs-servers/")
+	return ok && strings.HasSuffix(rest, "/console-token") && strings.Count(rest, "/") == 1
+}
 
 // routerFold lower-cases path the way Fiber's router does for its detection path
 // (appendLowerASCII, helpers.go in v3.7.0): ASCII letters only. strings.ToLower

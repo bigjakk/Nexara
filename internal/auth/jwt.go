@@ -63,7 +63,11 @@ type ConsoleScope struct {
 	ClusterID string `json:"cluster_id"`
 	Node      string `json:"node"`
 	VMID      int    `json:"vmid,omitempty"`
-	Type      string `json:"type"` // node_shell | vm_serial | ct_attach | vm_vnc | ct_vnc
+	Type      string `json:"type"` // node_shell | vm_serial | ct_attach | vm_vnc | ct_vnc | pbs_shell
+	// PBSServerID is the PBS server a pbs_shell token opens the shell of
+	// (ClusterID is empty then, and Node is "localhost"); empty for every
+	// other type.
+	PBSServerID string `json:"pbs_server_id,omitempty"`
 }
 
 // WSScopeHub is the only value currently accepted in Claims.WSScope.

@@ -47,6 +47,9 @@ const pbsSystemRouteCount = 7
 // pbsNetworkRouteCount is how many endpoints registerPBSNetworkEndpoints declares.
 const pbsNetworkRouteCount = 7
 
+// pbsShellRouteCount is how many endpoints registerPBSShellEndpoints declares.
+const pbsShellRouteCount = 1
+
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.
 const backupRoutesMovedToPBSAreas = 1
@@ -75,6 +78,7 @@ var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	registerPBSDiskEndpoints(reg, h)
 	registerPBSSystemEndpoints(reg, h)
 	registerPBSNetworkEndpoints(reg, h)
+	registerPBSShellEndpoints(reg, h)
 	out := map[string]string{}
 	for _, e := range reg.Endpoints() {
 		key := e.Method + " " + e.Path
@@ -112,7 +116,7 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 	// A route's gate is named by its Deferred reason: requirePBSHostPerm for a
 	// host route (resource pbs), requirePBSPerm for the backup routes.
 	backupPermission := regexp.MustCompile(`\b(view|manage|delete|execute):backup\b`)
-	hostPermission := regexp.MustCompile(`\b(view|manage|delete):pbs\b`)
+	hostPermission := regexp.MustCompile(`\b(view|manage|delete|console):pbs\b`)
 	// The second permission of an AllOf route, on a resource other than pbs.
 	secondPermission := regexp.MustCompile(`\b(manage|delete):(access|certificate)\b`)
 	for _, key := range slices.Sorted(maps.Keys(routes)) {

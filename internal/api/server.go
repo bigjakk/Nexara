@@ -432,6 +432,7 @@ func (s *Server) registerInventory(d *serverDeps) {
 		if d.pool != nil {
 			s.backupHandler.SetTxPool(d.pool)
 		}
+		s.backupHandler.UseConsoleTokens(d.app.JWT, d.rdb)
 		// Streamed downloads keep their tickets in Redis, so there are none without it.
 		if d.rdb != nil && d.hasRBAC() {
 			s.downloadTickets = handlers.NewDownloadTickets(d.rdb, d.queries, d.rbacEngine)

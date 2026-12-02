@@ -19,7 +19,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/auth"
 	"github.com/bigjakk/nexara/internal/backuparchive"
 	"github.com/bigjakk/nexara/internal/backupcoverage"
 	"github.com/bigjakk/nexara/internal/backupjobs"
@@ -57,6 +60,9 @@ type BackupHandler struct {
 	// pool begins the transaction a token rotation holds the server's row in
 	// (SetTxPool); nil in a test that rotates nothing.
 	pool txOptionsBeginner
+	// consoleJWT signs the PBS shell tokens (UseConsoleTokens); nil answers 503.
+	consoleJWT *auth.JWTService
+	consoleRDB *redis.Client
 }
 
 // NewBackupHandler creates a new backup handler.
