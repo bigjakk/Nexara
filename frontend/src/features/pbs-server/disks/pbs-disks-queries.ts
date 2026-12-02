@@ -1,7 +1,13 @@
-import { useMutation, useQuery, type QueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { pbsHostKey } from "@/lib/host-ref";
+import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 
 /** A partition of a PBS disk (proxmox-backup's PartitionInfo, PBS's own names). */
 export interface PBSPartition {
@@ -140,6 +146,147 @@ export function useWipePBSDisk(pbsId: string) {
       apiClient.put<PBSStartedTask>(
         apiPath`/api/v1/pbs-servers/${pbsId}/node/disks/wipedisk`,
         { disk },
+      ),
+  });
+}
+
+/** One entry of PBS's directory list (DatastoreMountInfo). */
+export interface PBSDirectoryMount {
+  /** The mount unit's path, or "datastore config" for a removable datastore. */
+  unitfile: string;
+  name: string;
+  path: string;
+  device: string;
+  removable: boolean;
+  filesystem: string | null;
+  options: string | null;
+}
+
+/** One entry of PBS's ZFS pool list (ZpoolListItem). */
+export interface PBSZpool {
+  name: string;
+  health: string;
+  size: number;
+  alloc: number;
+  free: number;
+  frag: number;
+  dedup: number;
+}
+
+/** One device of a pool's tree: a vdev (mirror, raidz) or a disk, which is a leaf. */
+export interface PBSZpoolVDev {
+  name: string;
+  state: string | null;
+  read: number | null;
+  write: number | null;
+  cksum: number | null;
+  msg: string | null;
+  leaf: boolean;
+  children: PBSZpoolVDev[] | null;
+}
+
+/** `zpool status` of one pool and its device tree (zpool_details). */
+export interface PBSZpoolDetail {
+  name: string;
+  state: string | null;
+  scan: string | null;
+  status: string | null;
+  action: string | null;
+  errors: string | null;
+  children: PBSZpoolVDev[] | null;
+}
+
+export function usePBSDirectories(pbsId: string) {
+  return useQuery({
+    queryKey: [...pbsDisksKey(pbsId), "directory"],
+    queryFn: () =>
+      apiClient.list<PBSDirectoryMount>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/disks/directory`,
+      ),
+    enabled: pbsId.length > 0,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+/** PBS's Create: Directory (window/CreateDirectory.js); sent only what is set. */
+export interface CreatePBSDirectoryRequest {
+  name: string;
+  disk: string;
+  filesystem?: "ext4" | "xfs";
+  add_datastore?: boolean;
+  removable_datastore?: boolean;
+}
+
+export function useCreatePBSDirectory(pbsId: string) {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (body: CreatePBSDirectoryRequest) =>
+      apiClient.post<PBSStartedTask>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/disks/directory`,
+        body,
+      ),
+  });
+}
+
+export function useDeletePBSDirectory(pbsId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) =>
+      apiClient.delete<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/disks/directory/${name}`,
+      ),
+    // PBS removes the mount unit before it unmounts, so a refusal can still have
+    // changed the list: read it again however the request ends.
+    onSettled: () => {
+      refreshAfterDiskTask(queryClient, pbsId);
+    },
+  });
+}
+
+export function usePBSZpools(pbsId: string) {
+  return useQuery({
+    queryKey: [...pbsDisksKey(pbsId), "zfs"],
+    queryFn: () =>
+      apiClient.list<PBSZpool>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/disks/zfs`,
+      ),
+    enabled: pbsId.length > 0,
+    staleTime: 15_000,
+    retry: false,
+  });
+}
+
+export function usePBSZpoolDetail(pbsId: string, name: string) {
+  return useQuery({
+    queryKey: [...pbsDisksKey(pbsId), "zfs", name],
+    queryFn: () =>
+      apiClient.get<PBSZpoolDetail>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/disks/zfs/${name}`,
+      ),
+    enabled: pbsId.length > 0 && name.length > 0,
+    retry: false,
+  });
+}
+
+/** PBS's Create: ZFS (window/ZFSCreate.js); sent only what is set. */
+export interface CreatePBSZpoolRequest {
+  name: string;
+  devices: string[];
+  raidlevel: string;
+  ashift?: number;
+  compression?: string;
+  recordsize?: string;
+  add_datastore?: boolean;
+}
+
+export function useCreatePBSZpool(pbsId: string) {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (body: CreatePBSZpoolRequest) =>
+      apiClient.post<PBSStartedTask>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/disks/zfs`,
+        body,
       ),
   });
 }

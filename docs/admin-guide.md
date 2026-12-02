@@ -1644,6 +1644,10 @@ The server page's **Storage / Disks** tab (under Administration, `view:pbs`) is 
 - **Initialize Disk with GPT** (`manage:pbs`), for a whole disk PBS finds unused; it asks first and shows the task it starts.
 - **Wipe Disk** (`delete:pbs`, PBS 3.1.0), for a disk or a partition: everything on it is lost. A disk or partition in use, and any whose use Nexara could not read, also needs `delete:backup`, since it may hold a datastore, and is confirmed by typing its device path; a free one asks once. The wipe is a task, and is recorded in the server's History.
 
+**Directory** lists the datastore mount units under `/mnt/datastore` and the devices of removable datastores. **Create: Directory** (`manage:pbs`) formats an unused disk (ext4 or xfs), mounts it under the name you give and, ticked as in PBS, adds it as a datastore; **Removable datastore** (PBS 3.2.12) makes that datastore removable. **Remove** (`delete:pbs`, PBS 3.0.5) asks you to type the name, removes the mount unit and unmounts it; the data on the disk stays, and PBS refuses while a datastore uses the path. A create is a task, shown when it starts.
+
+**ZFS** lists the pools with their size, free and allocated space, fragmentation, health and deduplication; **Detail** shows a pool's scan, status, errors and device tree. **Create: ZFS** (`manage:pbs`) builds a pool from unused disks with a RAID level, compression, ashift and, from PBS 4.2.11, a record size, and adds it as a datastore unless unticked. Only what differs from PBS's defaults is sent, and PBS checks the number of disks against the RAID level. ZFS does not work on disks behind a hardware RAID controller.
+
 ---
 
 ## Veeam Backup & Replication
