@@ -131,9 +131,12 @@ export function estimatedFull(
 /**
  * A datastore's IO delay in milliseconds, as PBS's Summary reckons it from an
  * RRD sample (www/datastore/Summary.js io_delay): the time spent on I/O over
- * the operations, 0 without any, and none for a sample without io_ticks.
+ * the operations, 0 without any, and none for a sample without io_ticks. The
+ * server's own RRD (ServerStatus.js) has the same three fields.
  */
-export function ioDelay(entry: PBSDatastoreRRDEntry): number | undefined {
+export function ioDelay(
+  entry: Pick<PBSDatastoreRRDEntry, "io_ticks" | "read_ios" | "write_ios">,
+): number | undefined {
   if (entry.io_ticks == null) return undefined;
   const ios = (entry.read_ios ?? 0) + (entry.write_ios ?? 0);
   return ios === 0 ? 0 : (entry.io_ticks * 1000) / ios;

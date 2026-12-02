@@ -1608,6 +1608,8 @@ PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The ve
 
 The **Dashboard** opens with the **Server** card, as PBS's own Dashboard does: uptime, CPU usage, IO delay, RAM, load, root disk, swap, CPU model, kernel, boot mode and the certificate fingerprint, refreshed every 30 seconds. PBS shows the card only to a token with `Sys.Audit` on `/system/status`; without it the card says so.
 
+**Server Status** (Administration) draws PBS's nine charts of the server itself: CPU, load, memory, swap, network and the root disk's usage, transfer rate, IOPS and IO delay. Pick Hour to Year and Average or Maximum; the choice is kept in this browser, and the charts read again every 30 seconds. It needs `Sys.Audit` on `/system/status`; without it the tab says so.
+
 ### Services, Logs and Updates
 
 The server page's **Administration** group holds the tabs for the server's own administration. Each is described here as it is added.

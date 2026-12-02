@@ -38,9 +38,43 @@
   "tabs": {
     "dashboard": "Dashboard",
     "tasks": "Tasks",
-    "history": "History"
+    "history": "History",
+    "status": "Server Status"
   },
   "dashboard": {},
-  "status": {},
+  "status": {
+    "window": "Time range",
+    "consolidation": "Consolidation",
+    "noData": "The server reported no data for this window.",
+    "cf": {
+      "AVERAGE": "Average",
+      "MAX": "Maximum"
+    },
+    "charts": {
+      "cpu": "CPU usage",
+      "load": "Server load",
+      "memory": "Memory usage",
+      "swap": "Swap usage",
+      "network": "Network traffic",
+      "disk": "Root disk usage",
+      "transfer": "Root disk transfer rate",
+      "iops": "Root disk IOPS",
+      "delay": "Root disk IO delay (ms)"
+    },
+    "series": {
+      "cpu": "CPU usage",
+      "iowait": "IO wait",
+      "loadavg": "Load average",
+      "total": "Total",
+      "ram": "RAM usage",
+      "swap": "Swap usage",
+      "in": "In",
+      "out": "Out",
+      "disk": "Disk usage",
+      "read": "Read",
+      "write": "Write",
+      "delay": "IO delay"
+    }
+  },
   "admin": {}
 }
