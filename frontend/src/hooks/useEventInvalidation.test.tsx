@@ -145,6 +145,43 @@ describe("useEventInvalidation — task events and the schedule list", () => {
   });
 });
 
+// A PBS task event names the task, not its server: every server's task list is
+// stale, the activity feed and the Tasks page with them, and nothing else of it.
+describe("useEventInvalidation — a PBS task event", () => {
+  it("marks every PBS server's task list, the feed and the Tasks page stale", () => {
+    vi.useFakeTimers();
+    const stale = {
+      "a server's task list": ["pbs-servers", "p1", "tasks", "page", "none", 0],
+      "another server's task list": ["pbs-servers", "p2", "tasks"],
+      "the feed": ["recent-activity"],
+      "the Tasks page": ["tasks", "list"],
+    };
+    const fresh = {
+      "a server's datastores": ["pbs-servers", "p1", "datastores"],
+    };
+    const client = mount([...Object.values(stale), ...Object.values(fresh)]);
+
+    act(() => {
+      deliver(`cluster:${CLUSTER}:events`, {
+        kind: "task_update",
+        cluster_id: CLUSTER,
+        resource_type: "pbs_task",
+        resource_id:
+          "UPID:pbs-01:0000A1B2:0001C3D4:66F4E3C0:verify:datastore01:nexara@pbs:",
+        action: "ok",
+      });
+    });
+    flush();
+
+    for (const [name, key] of Object.entries(stale)) {
+      expect(client.getQueryState(key)?.isInvalidated, name).toBe(true);
+    }
+    for (const [name, key] of Object.entries(fresh)) {
+      expect(client.getQueryState(key)?.isInvalidated, name).toBe(false);
+    }
+  });
+});
+
 // A change with no task — a config edit, an HA resource — reaches a guest's
 // History only as its audit entry.
 describe("useEventInvalidation — audit_entry and guest History", () => {

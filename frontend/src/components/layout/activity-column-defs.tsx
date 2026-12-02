@@ -34,6 +34,7 @@ const STATUS_DOT: Record<DerivedTaskStatus, string> = {
   running: "animate-pulse bg-info",
   ok: "bg-muted-foreground/45",
   failed: "bg-red-500",
+  unknown: "bg-amber-500",
   none: "ring-[1.5px] ring-inset ring-muted-foreground/40",
 };
 

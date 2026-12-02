@@ -7,11 +7,13 @@ const FILL: Record<DisplayStatus, string> = {
   running: "bg-info",
   ok: "bg-foreground/30",
   failed: "bg-red-500",
+  unknown: "bg-foreground/30",
 };
 const TEXT: Record<DisplayStatus, string> = {
   running: "text-info",
   ok: "text-muted-foreground",
   failed: "text-red-500",
+  unknown: "text-muted-foreground",
 };
 
 /**

@@ -126,13 +126,15 @@ function formatDetailsSummary(entry: AuditLogEntry): string | null {
 
 /**
  * The outcome of the task an entry recorded, as the server read it from the
- * task's row. Only a task in flight or a failed one is marked: a finished,
+ * task's row. Only a task in flight, a failed one or one of unknown outcome is
+ * marked: a finished,
  * healthy task stays quiet, as does an entry with no task row. The details'
  * own status is not consulted: it is the status when the entry was written.
  */
 function TaskOutcome({ entry }: { entry: AuditLogEntry }) {
   const status = deriveTaskStatus(entry, {}, undefined);
-  if (status !== "running" && status !== "failed") return null;
+  if (status !== "running" && status !== "failed" && status !== "unknown")
+    return null;
   return (
     <span className={cn("text-[12.5px]", STATUS_TEXT[status])}>
       {STATUS_LABEL[status]}

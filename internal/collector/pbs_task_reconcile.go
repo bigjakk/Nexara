@@ -117,9 +117,11 @@ func (s *Syncer) finalizePBSTask(ctx context.Context, server db.PbsServer, upid,
 	if n == 0 || s.eventPub == nil {
 		return
 	}
+	// The event names no UPID: it holds datastore, remote and job names, and
+	// cluster:<id> needs only view:cluster. The SPA refetches on the type.
+	cluster := ""
 	if server.ClusterID.Valid {
-		s.eventPub.ClusterEvent(ctx, uuid.UUID(server.ClusterID.Bytes).String(), events.KindTaskUpdate, "pbs_task", upid, status)
-		return
+		cluster = uuid.UUID(server.ClusterID.Bytes).String()
 	}
-	s.eventPub.SystemEvent(ctx, events.KindTaskUpdate, status)
+	s.eventPub.ClusterEvent(ctx, cluster, events.KindTaskUpdate, "pbs_task", "", status)
 }

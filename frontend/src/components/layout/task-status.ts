@@ -19,7 +19,20 @@ export function parseDetails(detailsStr: string): ParsedDetails {
   return {};
 }
 
-export type DerivedTaskStatus = "running" | "ok" | "failed" | "none";
+export type DerivedTaskStatus =
+  "running" | "ok" | "failed" | "unknown" | "none";
+
+/**
+ * The exit texts that say a PBS task's outcome is not known rather than that it
+ * failed: PBS's own "unknown" (it could not read the task's end), and Nexara's
+ * "outcome unknown, check the server" (a refused certificate pin). Stored as a
+ * failed row; shown as Unknown, never counted as an error. "vanished" (a read
+ * PBS refused or garbled) is neither, and stays what it is.
+ */
+export function isUnknownExit(exitStatus: string): boolean {
+  const s = exitStatus.trim();
+  return s === "unknown" || s === "outcome unknown, check the server";
+}
 
 // isOkExit is the frontend mirror of Go's proxmox.TaskSucceeded — keep the two
 // in lockstep. Proxmox emits "OK", "OK (with warnings)" and "WARNINGS: N" for
@@ -56,7 +69,7 @@ export function deriveTaskStatus(
     case "completed":
       return "ok";
     case "failed":
-      return "failed";
+      return isUnknownExit(entry.task_exit_status ?? "") ? "unknown" : "failed";
     case "stopped":
       // Some writers (migration orchestrator, DRS) persist the raw Proxmox
       // "stopped" state rather than completed/failed; classify by exit status.
@@ -112,6 +125,7 @@ export const STATUS_LABEL: Record<DisplayStatus, string> = {
   running: "Running",
   ok: "Completed",
   failed: "Failed",
+  unknown: "Unknown",
 };
 
 /**

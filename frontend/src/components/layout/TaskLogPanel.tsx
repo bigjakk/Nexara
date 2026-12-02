@@ -27,6 +27,7 @@ import {
   decorateActivities,
   filterActivity,
   isErrorActivity,
+  pbsTaskOf,
   pinRunningFirst,
   summarizeActivity,
   type ActivityFilter,
@@ -40,6 +41,7 @@ import {
   type ActivityCellCtx,
 } from "./activity-column-defs";
 import { DateTime, useDateText } from "@/components/DateTime";
+import { PBSActivityLog } from "./PBSActivityLog";
 
 // A removed cluster's entry keeps its id, but nothing can be asked of that
 // cluster any more, so it is treated as having none.
@@ -116,6 +118,7 @@ function ActivityRow({
   const { entry, details, status } = row;
   const upid = details.upid;
   const hasUpid = !!upid;
+  const pbsTask = pbsTaskOf(entry, details);
   const clusterId = getClusterIdFromEntry(entry);
 
   const isFailed = status === "failed";
@@ -131,7 +134,7 @@ function ActivityRow({
   const otherDetails = expanded
     ? Object.fromEntries(
         Object.entries(details).filter(
-          ([k]) => !["upid", "node", "vmid"].includes(k),
+          ([k]) => !["upid", "pbs_upid", "node", "vmid"].includes(k),
         ),
       )
     : {};
@@ -189,11 +192,11 @@ function ActivityRow({
                     </dd>
                   </div>
                 )}
-                {upid && (
+                {(upid ?? pbsTask?.upid) && (
                   <div className="col-span-full">
                     <dt className="text-xs text-muted-foreground">UPID</dt>
                     <dd className="break-all font-mono text-[11.5px]">
-                      {upid}
+                      {upid ?? pbsTask?.upid}
                     </dd>
                   </div>
                 )}
@@ -225,6 +228,13 @@ function ActivityRow({
               {/* Task Log Output (for UPID-bearing entries) */}
               {hasUpid && (
                 <TaskLogSection lines={logLines} isLoading={logLoading} />
+              )}
+              {pbsTask && (
+                <PBSActivityLog
+                  pbsId={pbsTask.pbsId}
+                  upid={pbsTask.upid}
+                  running={status === "running"}
+                />
               )}
             </div>
           </td>

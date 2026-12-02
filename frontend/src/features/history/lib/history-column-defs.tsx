@@ -39,6 +39,7 @@ const STATUS_BADGE: Record<DisplayStatus, string> = {
   running: "bg-info/15 text-info",
   ok: "bg-muted text-muted-foreground",
   failed: "bg-red-500/15 text-red-600 dark:text-red-400",
+  unknown: "bg-muted text-muted-foreground",
 };
 
 export const HISTORY_COLUMNS: ColumnDef<

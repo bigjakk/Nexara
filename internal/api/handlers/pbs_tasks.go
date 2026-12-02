@@ -59,13 +59,13 @@ func (h *BackupHandler) trackPBSTask(c fiber.Ctx, p pbsTaskParams) {
 	if p.UPID == "" || !hasUser {
 		return
 	}
-	// A server in a cluster announces on that cluster's room, gated as the cluster is.
-	// A standalone server's event goes to the system room, which every session may
-	// join, so it names no UPID (its worker id names datastores, jobs and remotes):
-	// the SPA only refetches on the kind.
+	// A server in a cluster announces on that cluster's room, a standalone one on the
+	// system room, which every session may join. Neither names the UPID (its worker id
+	// names datastores, jobs and remotes, and cluster:<id> needs only view:cluster):
+	// the SPA refetches on the resource type.
+	cluster := ""
 	if p.Cluster.Valid {
-		h.eventPub.ClusterEvent(c.Context(), uuid.UUID(p.Cluster.Bytes).String(), events.KindTaskCreated, "pbs_task", p.UPID, taskType)
-		return
+		cluster = uuid.UUID(p.Cluster.Bytes).String()
 	}
-	h.eventPub.SystemEvent(c.Context(), events.KindTaskCreated, taskType)
+	h.eventPub.Publish(c.Context(), events.Event{Kind: events.KindTaskCreated, ClusterID: cluster, ResourceType: "pbs_task", Action: taskType})
 }

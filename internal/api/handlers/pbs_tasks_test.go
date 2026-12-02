@@ -81,7 +81,7 @@ func TestPBSDispatchersTrackTheirTask(t *testing.T) {
 				t.Errorf("row (server, upid, description, node, type) = %v, want %v", got, want)
 			}
 			if !slices.ContainsFunc(h.published(t), func(ev events.Event) bool {
-				return ev.Kind == events.KindTaskCreated && ev.Action == "garbage_collection" && ev.ResourceID == ""
+				return ev.Kind == events.KindTaskCreated && ev.Action == "garbage_collection" && ev.ResourceType == "pbs_task" && ev.ResourceID == ""
 			}) {
 				t.Errorf("no %s event for the task, or it names the UPID", events.KindTaskCreated)
 			}

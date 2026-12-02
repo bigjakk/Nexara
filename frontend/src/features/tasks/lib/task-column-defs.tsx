@@ -5,7 +5,7 @@
  * exports that need a renderer, and keeping the hooks and derivations out of a
  * .tsx keeps fast refresh working for both halves.
  */
-import { ChevronDown, Loader2, XCircle } from "lucide-react";
+import { ChevronDown, CircleHelp, Loader2, XCircle } from "lucide-react";
 import {
   STATUS_LABEL,
   type DisplayStatus,
@@ -25,6 +25,10 @@ function statusIcon(status: DisplayStatus) {
     return <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-info" />;
   if (status === "ok")
     return <span aria-hidden="true" className="w-3.5 shrink-0" />;
+  if (status === "unknown")
+    return (
+      <CircleHelp className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+    );
   return <XCircle className="h-3.5 w-3.5 shrink-0 text-red-500" />;
 }
 
@@ -33,6 +37,7 @@ export const STATUS_TEXT: Record<DisplayStatus, string> = {
   running: "font-medium text-info",
   ok: "text-muted-foreground",
   failed: "font-medium text-red-700 dark:text-red-400",
+  unknown: "text-muted-foreground",
 };
 
 /**

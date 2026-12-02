@@ -2635,6 +2635,8 @@ type Querier interface {
 	// shows only a name it recorded. Not a guest's own row that recorded its vms.id:
 	// once that id is gone the guest may be too (000084). (cluster_id, vmid) is
 	// unique, so this join adds no rows.
+	// A PBS task's row: the entry names it as pbs_upid, under the server it ran on. One row at
+	// most (upid is unique), so this adds none.
 	// A task row the retention sweep archived still says how the task ended
 	// (ListAuditTaskOutcomes reads it the same way): without it, an old entry has
 	// no outcome at all.

@@ -129,6 +129,23 @@ WITH feed AS (
           OR a.cluster_id = ANY(sqlc.narg('accessible_cluster_ids')::uuid[]))
    ORDER BY (th.status = 'running') DESC, COALESCE(th.finished_at, th.started_at) DESC
    LIMIT 50)
+  UNION
+  -- A PBS task (000170): its audit entry names it as pbs_upid, under the server. It has no
+  -- node row to be offline, and an entry of a standalone server has no cluster, so only a
+  -- global reader reaches it, as arm 1 already decides.
+  (SELECT a.id
+   FROM task_history th
+   JOIN audit_log a ON (a.details->>'pbs_upid') = th.upid
+                   AND a.resource_type = 'pbs_server' AND a.resource_id = th.pbs_server_id::text
+   WHERE th.pbs_server_id IS NOT NULL AND NOT a.routine
+     AND th.started_at > now() - interval '7 days'
+     AND (th.status = 'running' OR th.finished_at > now() - interval '1 hour')
+     AND (sqlc.narg('accessible_cluster_ids')::uuid[] IS NULL
+          OR a.cluster_id = ANY(sqlc.narg('accessible_cluster_ids')::uuid[]))
+     AND (sqlc.narg('accessible_cluster_ids')::uuid[] IS NULL
+          OR EXISTS (SELECT 1 FROM clusters c WHERE c.id = a.cluster_id))
+   ORDER BY (th.status = 'running') DESC, COALESCE(th.finished_at, th.started_at) DESC
+   LIMIT 50)
 )
 SELECT
   a.id,
@@ -146,9 +163,9 @@ SELECT
   (a.cluster_id IS NOT NULL AND c.id IS NULL)::boolean AS cluster_removed,
   COALESCE(a.vmid, v.vmid, 0) AS resource_vmid,
   COALESCE(NULLIF(a.details->>'resource_name', ''), NULLIF(v.name, ''), NULLIF(gv.name, ''), '')::text AS resource_name,
-  COALESCE(th.status, ar.status, '') AS task_status,
-  COALESCE(th.exit_status, ar.exit_status, '') AS task_exit_status,
-  th.progress AS task_progress
+  COALESCE(th.status, pt.status, ar.status, '') AS task_status,
+  COALESCE(th.exit_status, pt.exit_status, ar.exit_status, '') AS task_exit_status,
+  COALESCE(th.progress, pt.progress) AS task_progress
 FROM feed
 JOIN audit_log a ON a.id = feed.id
 LEFT JOIN users u ON u.id = a.user_id
@@ -168,6 +185,10 @@ LEFT JOIN vms gv ON v.id IS NULL
   AND gv.cluster_id = a.cluster_id AND gv.vmid = a.vmid
   AND gv.created_at <= a.created_at
 LEFT JOIN task_history th ON th.upid = (a.details->>'upid') AND th.cluster_id = a.cluster_id
+-- A PBS task's row: the entry names it as pbs_upid, under the server it ran on. One row at
+-- most (upid is unique), so this adds none.
+LEFT JOIN task_history pt ON pt.upid = (a.details->>'pbs_upid')
+  AND a.resource_type = 'pbs_server' AND pt.pbs_server_id::text = a.resource_id
 -- A task row the retention sweep archived still says how the task ended
 -- (ListAuditTaskOutcomes reads it the same way): without it, an old entry has
 -- no outcome at all.
@@ -282,13 +303,15 @@ LIMIT $1 OFFSET $2;
 -- archive's primary key. An entry with no task row is not returned.
 -- name: ListAuditTaskOutcomes :many
 SELECT a.id,
-       COALESCE(th.status, ar.status)::text AS task_status,
-       COALESCE(th.exit_status, ar.exit_status)::text AS task_exit_status
+       COALESCE(th.status, pt.status, ar.status)::text AS task_status,
+       COALESCE(th.exit_status, pt.exit_status, ar.exit_status)::text AS task_exit_status
 FROM audit_log a
 LEFT JOIN task_history th ON th.upid = (a.details->>'upid') AND th.cluster_id = a.cluster_id
+LEFT JOIN task_history pt ON pt.upid = (a.details->>'pbs_upid')
+  AND a.resource_type = 'pbs_server' AND pt.pbs_server_id::text = a.resource_id
 LEFT JOIN task_history_archive ar ON ar.upid = (a.details->>'upid') AND ar.cluster_id = a.cluster_id
 WHERE a.id = ANY(sqlc.arg('ids')::uuid[])
-  AND (th.upid IS NOT NULL OR ar.upid IS NOT NULL);
+  AND (th.upid IS NOT NULL OR pt.upid IS NOT NULL OR ar.upid IS NOT NULL);
 
 -- CountAuditLogAdvanced returns the total matching the same filters, for the
 -- audit page pagination. Must stay filter-for-filter in sync with

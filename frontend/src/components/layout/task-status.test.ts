@@ -134,6 +134,22 @@ describe("deriveTaskStatus precedence", () => {
     ).toBe(want);
   });
 
+  // A PBS task whose end Nexara could not read is stored failed; it reads Unknown.
+  it.each([
+    ["unknown", "unknown"],
+    ["outcome unknown, check the server", "unknown"],
+    ["vanished", "failed"],
+    ["connection refused", "failed"],
+  ] as const)("reads a failed row with exit %j as %s", (exit, want) => {
+    expect(
+      deriveTaskStatus(
+        { task_status: "failed", task_exit_status: exit },
+        noDetails,
+        undefined,
+      ),
+    ).toBe(want);
+  });
+
   it("returns none for non-task or statusless entries", () => {
     expect(deriveTaskStatus({}, noDetails, undefined)).toBe("none");
     expect(deriveTaskStatus({}, { upid: "UPID:x" }, undefined)).toBe("none");

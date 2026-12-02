@@ -8,6 +8,7 @@ import {
 } from "@/test/audit-entry.fixtures";
 import type { AuditLogEntry } from "@/features/audit/api/audit-queries";
 import { useTaskLogStore } from "@/stores/task-log-store";
+import { useAuthStore } from "@/stores/auth-store";
 import { TaskLogPanel } from "./TaskLogPanel";
 
 vi.mock("@/lib/api-client", async () =>
@@ -68,6 +69,84 @@ describe("TaskLogPanel", () => {
 
     expect(await screen.findByText("Filed by Alice")).toBeInTheDocument();
   });
+
+  // A PBS task's entry sits under the server and names its task pbs_upid: it
+  // opens to the server's own log, and an unknown outcome is not an error.
+  it("opens a PBS task's entry to the PBS log and does not count an unknown outcome as an error", async () => {
+    const upid =
+      "UPID:pbs-01:0000ABCD:0001:0002:6500AAAA:garbage_collection:datastore01:nexara@pbs:";
+    vi.mocked(apiClient.list).mockResolvedValue([
+      {
+        ...removedClusterEntry,
+        id: "pbs1",
+        cluster_removed: false,
+        resource_type: "pbs_server",
+        resource_id: "pbs-id-1",
+        resource_name: "datastore01",
+        action: "gc_triggered",
+        details: JSON.stringify({ pbs_upid: upid }),
+        task_status: "failed",
+        task_exit_status: "unknown",
+      },
+    ]);
+    vi.mocked(apiClient.get).mockResolvedValue({
+      status: "stopped",
+      exitstatus: "unknown",
+    });
+    vi.mocked(apiClient.page).mockResolvedValue({
+      items: [{ n: 1, t: "starting garbage collection" }],
+      total: 1,
+    });
+    renderWithProviders(<TaskLogPanel />);
+
+    fireEvent.click(await screen.findByText(/datastore01/));
+    expect(
+      await screen.findByText("starting garbage collection"),
+    ).toBeInTheDocument();
+    expect(vi.mocked(apiClient.page).mock.calls[0]?.[0]).toBe(
+      `/api/v1/pbs-servers/pbs-id-1/tasks/${encodeURIComponent(upid)}/log`,
+    );
+    expect(
+      screen.getByRole("button", { name: "0 errors" }),
+    ).toBeInTheDocument();
+  });
+
+  // Stop is offered on a running PBS task to whoever may manage the server's backups.
+  it.each([
+    [["manage:backup"], true],
+    [["view:backup"], false],
+  ])(
+    "with %j a running PBS task offers Stop: %s",
+    async (globalPermissions, offered) => {
+      useAuthStore.setState({ globalPermissions });
+      vi.mocked(apiClient.list).mockResolvedValue([
+        {
+          ...removedClusterEntry,
+          id: "pbs2",
+          cluster_removed: false,
+          resource_type: "pbs_server",
+          resource_id: "pbs-id-1",
+          resource_name: "datastore01",
+          action: "verify_triggered",
+          details: JSON.stringify({
+            pbs_upid:
+              "UPID:pbs-01:0000ABCD:0001:0002:6500AAAA:verificationjob:datastore01:nexara@pbs:",
+          }),
+          task_status: "running",
+          task_exit_status: "",
+        },
+      ]);
+      vi.mocked(apiClient.get).mockResolvedValue({ status: "running" });
+      vi.mocked(apiClient.page).mockResolvedValue({ items: [], total: 0 });
+      renderWithProviders(<TaskLogPanel />);
+
+      fireEvent.click(await screen.findByText(/datastore01/));
+      await screen.findByText("No log data.");
+      expect(screen.queryByRole("button", { name: "Stop" }) !== null).toBe(
+        offered,
+      );
+    },
+  );
 
   describe("running tasks and the error filter", () => {
     const row = (

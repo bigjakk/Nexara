@@ -60,6 +60,9 @@ export function useEventInvalidation(clusterIds: string[]): void {
   // "containers", id, "config"]) are to be re-read. A task event names the
   // guest by UPID, not by the id those keys hold, so it is each of them.
   const pendingConfigClusters = useRef<Set<string>>(new Set());
+  // A PBS task event names the task, not its server, so it is every server's
+  // task list that is stale.
+  const pendingPBSTasks = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Each History key's open throttle window.
   const historyWindows = useRef(new Map<string, ThrottleWindow>());
@@ -71,7 +74,16 @@ export function useEventInvalidation(clusterIds: string[]): void {
     pendingPrefixKeys.current.clear();
     pendingExactKeys.current.clear();
     pendingConfigClusters.current.clear();
+    const pbsTasks = pendingPBSTasks.current;
+    pendingPBSTasks.current = false;
     timerRef.current = null;
+
+    if (pbsTasks) {
+      void queryClient.invalidateQueries({
+        predicate: ({ queryKey: k }) =>
+          k[0] === "pbs-servers" && k[2] === "tasks",
+      });
+    }
 
     if (configClusters.size > 0) {
       void queryClient.invalidateQueries({
@@ -162,6 +174,10 @@ export function useEventInvalidation(clusterIds: string[]): void {
         case "task_created":
         case "task_update":
           scheduleInvalidation(["recent-activity"], ["tasks"]);
+          if (event.resource_type === "pbs_task") {
+            pendingPBSTasks.current = true;
+            armFlush();
+          }
           // That cluster's schedule list (useScheduledTasks). An open
           // Schedules tab then sees a scheduled run once Proxmox has started
           // its task — the scheduler publishes task_created after recording
@@ -408,6 +424,7 @@ export function useEventInvalidation(clusterIds: string[]): void {
       scheduleInvalidation,
       scheduleExactInvalidation,
       scheduleHistoryInvalidation,
+      armFlush,
     ],
   );
 

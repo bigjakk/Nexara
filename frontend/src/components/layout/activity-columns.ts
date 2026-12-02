@@ -173,6 +173,26 @@ export interface ActivityRowData {
   haRequester: string;
 }
 
+/**
+ * The PBS task an entry records Nexara starting: its audit entry sits under
+ * the server (resource_id) and names the task as pbs_upid, not upid, which is
+ * how a Proxmox VE task is found. Null for any other entry.
+ */
+export function pbsTaskOf(
+  entry: Pick<AuditLogEntry, "resource_type" | "resource_id">,
+  details: ParsedDetails,
+): { pbsId: string; upid: string } | null {
+  const upid = details["pbs_upid"];
+  if (
+    entry.resource_type !== "pbs_server" ||
+    typeof upid !== "string" ||
+    upid === ""
+  ) {
+    return null;
+  }
+  return { pbsId: entry.resource_id, upid };
+}
+
 export function decorateActivity(
   entry: AuditLogEntry,
   taskStatuses: Record<string, LiveTaskStatus>,
@@ -351,13 +371,7 @@ export function summarizeActivity(rows: ActivityRowData[]): ActivitySummary {
 }
 
 export type ActivitySortKey =
-  | "status"
-  | "level"
-  | "action"
-  | "user"
-  | "cluster"
-  | "progress"
-  | "time";
+  "status" | "level" | "action" | "user" | "cluster" | "progress" | "time";
 
 /**
  * Rank by what the badge MEANS, not what it reads. Alphabetically the first
@@ -374,6 +388,7 @@ export type ActivitySortKey =
  */
 export const STATUS_RANK: Record<DerivedTaskStatus, number | null> = {
   failed: 0,
+  unknown: 0.5,
   ok: 1,
   running: 2,
   none: null,
