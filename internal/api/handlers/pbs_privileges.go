@@ -50,6 +50,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"access", "/access", "Sys.Audit", "Show Permissions of another user or token", false},
 	{"disks", "/system/disks", "Sys.Audit", "Storage / Disks: the disk, directory and ZFS lists and S.M.A.R.T.", false},
 	{"disks-act", "/system/disks", "Sys.Modify", "Initialize, Wipe, Create and Remove on Storage / Disks", false},
+	{"node-config", "/system", "Sys.Audit", "node options and Notes", false},
+	{"node-config-write", "/system", "Sys.Modify", "changing node options and Notes", false},
 }
 
 // pbsNeedByID finds a need by its id.

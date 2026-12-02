@@ -598,6 +598,8 @@ var extraSecretFormKeys = map[string]bool{
 	"otp": true, "tokens": true, "keys": true, "otel-headers": true, "tfa-challenge": true,
 	"secret-key": true, "access-key": true, "eab_hmac_key": true, "key": true,
 	"header": true, "body": true,
+	// A proxy URL may carry user:password@ (PBS's node http-proxy, PVE's http_proxy).
+	"http-proxy": true, "http_proxy": true,
 }
 
 // targetEndpointSecret is the secret half of the API token in a target-endpoint
@@ -652,6 +654,8 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 						secrets = append(secrets, string(decoded))
 						secrets = append(secrets, secretEntries(string(decoded))...)
 					}
+				case "http-proxy", "http_proxy":
+					secrets = append(secrets, proxyUserinfo(v)...)
 				case "header", "secret":
 					// A webhook's header or secret entry, name=<name>,value=<base64>:
 					// the decoded value is what a refusal naming one could repeat.
@@ -694,6 +698,26 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 // repeated between spaces is kept.
 type errorSecrets struct {
 	spellings []string // longest first
+}
+
+// proxyUserinfo is the credentials of a proxy URL, the text between "://" and
+// its last "@", and the password after the first ":" of it; none for a URL
+// without any. Not parsed with net/url: a raw "#" or "?" in a password is
+// still userinfo to the proxy (maskProxyCredentials).
+func proxyUserinfo(raw string) []string {
+	at := strings.LastIndexByte(raw, '@')
+	if at < 0 {
+		return nil
+	}
+	_, rest, ok := strings.Cut(raw[:at], "://")
+	if !ok {
+		rest = raw[:at]
+	}
+	out := []string{rest}
+	if _, pass, found := strings.Cut(rest, ":"); found {
+		out = append(out, pass)
+	}
+	return out
 }
 
 // notifyEntryValue is the decoded value of a webhook header or secret entry, a

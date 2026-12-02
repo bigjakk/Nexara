@@ -79,6 +79,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		"acme-domains": "false", "acme-domains-write": "false",
 		"users": "false", "users-act": "false", "acl": "false", "acl-act": "false", "access": "false",
 		"disks": "false", "disks-act": "false",
+		"node-config": "false", "node-config-write": "false",
 	}
 	if len(held) != len(want) {
 		t.Errorf("held = %v, want %v", held, want)

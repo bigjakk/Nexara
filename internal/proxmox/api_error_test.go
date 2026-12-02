@@ -225,6 +225,11 @@ func TestErrorTextHoldsNoReflectedSecret(t *testing.T) {
 		{"a second factor's key, echoed without its type", 400, url.Values{"password": {"recovery:0a1b-2c3d-4e5f-6a7b"}},
 			func(string, string) string { return `{"errors":{"password":"invalid key '0a1b-2c3d-4e5f-6a7b'"}}` },
 			nil, isRejection, "", false, []string{"0a1b-2c3d-4e5f-6a7b"}},
+		{"an HTTP proxy's credentials, echoed alone", 400, url.Values{"http-proxy": {"http://alice:pr0xy-pass-xyz@192.0.2.9:3128"}},
+			func(string, string) string {
+				return `{"errors":{"http-proxy":"bad proxy 'alice:pr0xy-pass-xyz' at 192.0.2.9"}}`
+			},
+			nil, isRejection, "", false, []string{"pr0xy-pass-xyz"}},
 		{"a refused redirect", 302, pw, nil, nil, func(err error) bool { return errors.Is(err, ErrConnectionFailed) }, "", false, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
