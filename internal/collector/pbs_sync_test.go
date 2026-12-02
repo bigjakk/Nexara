@@ -28,10 +28,26 @@ type pbsFakeClient struct {
 	PBSProxmoxClient
 	statusErr, datastoresErr, syncErr, verifyErr error
 	status                                       []proxmox.PBSDatastoreStatus
-	namespaces                                   []string      // datastore01's namespaces, as PBS lists them (the root first)
-	namespacesErr                                bool          // datastore01's namespaces cannot be listed
-	snapshotsErrFor                              string        // the datastore/ns whose snapshots cannot be listed
-	hang                                         chan struct{} // when set, a snapshot listing answers once it is closed, or fails when its context ends
+	namespaces                                   []string               // datastore01's namespaces, as PBS lists them (the root first)
+	namespacesErr                                bool                   // datastore01's namespaces cannot be listed
+	snapshotsErrFor                              string                 // the datastore/ns whose snapshots cannot be listed
+	hang                                         chan struct{}          // when set, a snapshot listing answers once it is closed, or fails when its context ends
+	tasks                                        map[string]pbsFakeTask // GetTaskStatus's answer per UPID; a UPID not here is not found
+}
+
+// pbsFakeTask is what GetTaskStatus answers for one UPID, in PBS's shape: a
+// running worker has no exitstatus or endtime (get_task_status, tasks.rs).
+type pbsFakeTask struct {
+	status *proxmox.PBSTaskStatus
+	err    error
+}
+
+func (c *pbsFakeClient) GetTaskStatus(_ context.Context, upid string) (*proxmox.PBSTaskStatus, error) {
+	t, ok := c.tasks[upid]
+	if !ok {
+		return nil, proxmox.ErrNotFound
+	}
+	return t.status, t.err
 }
 
 func (c *pbsFakeClient) GetDatastoreStatus(context.Context) ([]proxmox.PBSDatastoreStatus, error) {

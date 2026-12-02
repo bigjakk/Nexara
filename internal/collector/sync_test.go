@@ -65,6 +65,7 @@ type mockQueries struct {
 	deleteAbsentCalls             []db.DeleteVMsAbsentFromClusterParams
 
 	runningTasks   []db.TaskHistory
+	runningPBS     []db.TaskHistory // ListRunningPBSTaskHistory's answer
 	reconcileCalls []db.ReconcileTaskHistoryParams
 	showFailed     []db.ShowFailedRoutineTaskParams
 	showFailedErr  error // when set, ShowFailedRoutineTask fails
@@ -710,6 +711,10 @@ func (m *mockQueries) InsertExternalTaskHistory(_ context.Context, arg db.Insert
 
 func (m *mockQueries) ListRunningTaskHistoryByCluster(_ context.Context, _ uuid.UUID) ([]db.TaskHistory, error) {
 	return m.runningTasks, nil
+}
+
+func (m *mockQueries) ListRunningPBSTaskHistory(context.Context, db.ListRunningPBSTaskHistoryParams) ([]db.TaskHistory, error) {
+	return m.runningPBS, nil
 }
 
 func (m *mockQueries) ReconcileTaskHistory(_ context.Context, arg db.ReconcileTaskHistoryParams) (int64, error) {

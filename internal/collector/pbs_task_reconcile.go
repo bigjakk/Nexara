@@ -1,0 +1,125 @@
+package collector
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/proxmox"
+)
+
+// pbsReconcileRows bounds the tasks one pass asks PBS about, oldest first.
+const pbsReconcileRows = 50
+
+// reconcilePBSTasks settles the tasks Nexara started on server (trackPBSTask)
+// from PBS's own status of each, as reconcileRunningTasks does for a cluster's:
+// one read per running row, sequentially, under the pass's context. A PBS task
+// is asked about on the one node PBS has ("localhost"), and the task's UPID is
+// all the read needs.
+//
+// A task that PBS says stopped is settled with its exit text and PBS's end
+// time. One whose status cannot be read stays running until staleTaskGrace,
+// then ends as vanished. A server that stops answering mid-pass keeps its
+// tasks running (the next pass reads PBS's own verdict) and ends the pass; only
+// a certificate that no longer matches the pin ends a task, as outcome unknown,
+// since no read succeeds until the operator trusts the new certificate.
+func (s *Syncer) reconcilePBSTasks(ctx context.Context, server db.PbsServer, client PBSProxmoxClient) {
+	rows, err := s.queries.ListRunningPBSTaskHistory(ctx, db.ListRunningPBSTaskHistoryParams{
+		PbsServerID: pgtype.UUID{Bytes: server.ID, Valid: true}, RowLimit: pbsReconcileRows,
+	})
+	if err != nil {
+		s.logger.Warn("PBS task reconcile: failed to list running tasks", "pbs_id", server.ID, "error", err)
+		return
+	}
+	for _, row := range rows {
+		st, err := client.GetTaskStatus(ctx, row.Upid)
+		if err != nil {
+			if proxmox.IsCertificateMismatch(err) {
+				s.finalizePBSTask(ctx, server, row.Upid, "failed", proxmox.PBSOutcomeUnknownExit, time.Now())
+				return
+			}
+			if errors.Is(err, proxmox.ErrConnectionFailed) {
+				return // the server dropped mid-pass: the tasks stay running, and the next pass reads PBS's verdict
+			}
+			// A refused or malformed status read (PBS answers "unknown" for a task it no longer
+			// holds): give up on one that has run past any plausible lifetime.
+			if time.Since(row.StartedAt) > staleTaskGrace {
+				s.finalizePBSTask(ctx, server, row.Upid, "failed", vanishedExitStatus, time.Now())
+			}
+			continue
+		}
+		if st.Status != "stopped" {
+			continue // still running
+		}
+		// PBS's "unknown" is not success, so it is stored failed, with that exit text.
+		status, exit := classifyTaskExit(st.ExitStatus)
+		s.finalizePBSTask(ctx, server, row.Upid, status, exit, pbsTaskEndTime(st, row))
+	}
+}
+
+// settleTasksOnRefusedCertificate ends the server's running tasks as outcome
+// unknown when its pass failed because the certificate no longer matches the
+// pin. No read of the server will succeed until the operator trusts the new
+// certificate, so reconcilePBSTasks is never reached to say so; any other
+// failure keeps them running, since the real outcome is read once it answers.
+func (s *Syncer) settleTasksOnRefusedCertificate(ctx context.Context, server db.PbsServer, passErr error) {
+	if !proxmox.IsCertificateMismatch(passErr) {
+		return
+	}
+	rows, err := s.queries.ListRunningPBSTaskHistory(ctx, db.ListRunningPBSTaskHistoryParams{
+		PbsServerID: pgtype.UUID{Bytes: server.ID, Valid: true}, RowLimit: pbsReconcileRows,
+	})
+	if err != nil {
+		s.logger.Warn("PBS task reconcile: failed to list running tasks", "pbs_id", server.ID, "error", err)
+		return
+	}
+	for _, row := range rows {
+		s.finalizePBSTask(ctx, server, row.Upid, "failed", proxmox.PBSOutcomeUnknownExit, time.Now())
+	}
+}
+
+// pbsTaskEndTime is PBS's end time of a stopped task, held between the row's
+// start and now as the server's clock is not ours; now when PBS gave none.
+func pbsTaskEndTime(st *proxmox.PBSTaskStatus, row db.TaskHistory) time.Time {
+	now := time.Now()
+	if st.EndTime <= 0 {
+		return now
+	}
+	end := time.Unix(st.EndTime, 0)
+	switch {
+	case end.After(now):
+		return now
+	case end.Before(row.StartedAt):
+		return row.StartedAt
+	}
+	return end
+}
+
+// finalizePBSTask flips a still-running PBS task row to a terminal state and,
+// when a row changed, publishes task_update. A PBS task is never filed routine,
+// so there is nothing to put back in the Activity feed first.
+func (s *Syncer) finalizePBSTask(ctx context.Context, server db.PbsServer, upid, status, exitStatus string, finishedAt time.Time) {
+	n, err := s.queries.ReconcileTaskHistory(ctx, db.ReconcileTaskHistoryParams{
+		Upid:       upid,
+		Status:     status,
+		ExitStatus: exitStatus,
+		FinishedAt: pgtype.Timestamptz{Time: finishedAt, Valid: true},
+	})
+	if err != nil {
+		s.logger.Warn("PBS task reconcile: failed to update task", "pbs_id", server.ID, "upid", upid, "error", err)
+		return
+	}
+	if n == 0 || s.eventPub == nil {
+		return
+	}
+	if server.ClusterID.Valid {
+		s.eventPub.ClusterEvent(ctx, uuid.UUID(server.ClusterID.Bytes).String(), events.KindTaskUpdate, "pbs_task", upid, status)
+		return
+	}
+	s.eventPub.SystemEvent(ctx, events.KindTaskUpdate, status)
+}

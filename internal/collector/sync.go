@@ -194,6 +194,7 @@ type SyncQueries interface {
 	ListRunningTaskHistoryByCluster(ctx context.Context, clusterID uuid.UUID) ([]db.TaskHistory, error)
 	ReconcileTaskHistory(ctx context.Context, arg db.ReconcileTaskHistoryParams) (int64, error)
 	ShowFailedRoutineTask(ctx context.Context, arg db.ShowFailedRoutineTaskParams) error
+	ListRunningPBSTaskHistory(ctx context.Context, arg db.ListRunningPBSTaskHistoryParams) ([]db.TaskHistory, error)
 	// Changes to the cluster page's objects (replication jobs, Ceph OSDs and pools)
 	MarkClusterObjectBaseline(ctx context.Context, arg db.MarkClusterObjectBaselineParams) error
 	InsertClusterObjectChange(ctx context.Context, arg db.InsertClusterObjectChangeParams) error
@@ -309,6 +310,7 @@ type PBSProxmoxClient interface {
 	GetSnapshots(ctx context.Context, store, ns string) ([]proxmox.PBSSnapshot, error)
 	GetSyncJobs(ctx context.Context) ([]proxmox.PBSSyncJob, error)
 	GetVerifyJobs(ctx context.Context) ([]proxmox.PBSVerifyJob, error)
+	GetTaskStatus(ctx context.Context, upid string) (*proxmox.PBSTaskStatus, error)
 }
 
 // pbsSnapshotKey names a snapshot a listing showed but failed to write, for the
@@ -1645,6 +1647,7 @@ func (s *Syncer) SyncAllPBS(ctx context.Context, emit func(*PBSMetricResult)) {
 			}
 			if err != nil {
 				s.pbsSyncFailed(server, err)
+				s.settleTasksOnRefusedCertificate(ctx, server, err)
 				return
 			}
 			if o, over := s.pbsOutages.cleared(server.ID); over {
@@ -1932,6 +1935,9 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 			s.markPBSJobBaseline(ctx, server, "verify")
 		}
 	}
+
+	// The tasks Nexara started on this server: their outcomes, once PBS has them.
+	s.reconcilePBSTasks(ctx, server, client)
 
 	// Emit pbs_change event so frontend caches auto-refresh.
 	if s.eventPub != nil {
