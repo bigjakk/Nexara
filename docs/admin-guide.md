@@ -1585,6 +1585,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Modify` | `/system/certificates` | the Certificates tab, ACME accounts and plugins, even to read them |
 | `Sys.Audit` | `/system` | the ACME account and domains of the node settings |
 | `Sys.Modify` | `/system` | changing the ACME account and domains |
+| `Sys.Audit` | `/access/users` | the Users and API Token lists (without it PBS lists only the token's own user) |
+| `Permissions.Modify` | `/access/users` | adding, changing and removing users and API tokens, and unlocking Two Factor Authentication |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 

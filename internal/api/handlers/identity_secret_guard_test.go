@@ -30,6 +30,8 @@ var identitySecretFiles = []string{
 	"pbs_certificates.go",
 	"pbs_node_certificates.go",
 	"pbs_acme.go",
+	// A PBS server's users, tokens and ACL: a password and a token secret pass through.
+	"pbs_access.go",
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential

@@ -57,6 +57,10 @@
     "prune_job_deleted": "Prune job removed",
     "prune_job_triggered": "Prune job run",
     "task_stopped": "Task stopped",
+    "pbs_user_created": "User added",
+    "pbs_user_updated": "User changed",
+    "pbs_user_deleted": "User removed",
+    "pbs_user_tfa_unlocked": "Two Factor Authentication unlocked",
     "backup_restored": "Restore"
   },
   "taskTypes": {

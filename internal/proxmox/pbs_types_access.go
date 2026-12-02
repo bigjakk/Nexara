@@ -1,0 +1,46 @@
+package proxmox
+
+// The access control of a Proxmox Backup Server (src/api2/access, pbs-api-types
+// user.rs): users, their API tokens and the realms they live in, each under
+// PBS's own names so that what a read answers can be sent back as it was.
+
+// PBSToken is one API token as PBS lists it: on a user's list, and on the
+// per-user token list, which adds the token's name beside its full id. Its
+// secret is never part of a read.
+type PBSToken struct {
+	TokenID   string    `json:"tokenid"`
+	TokenName string    `json:"token-name,omitempty"`
+	Comment   string    `json:"comment,omitempty"`
+	Enable    *FlexBool `json:"enable,omitempty"`
+	Expire    FlexInt   `json:"expire,omitempty"`
+	// Digest is the digest of user.cfg, set on a single token's read.
+	Digest string `json:"digest,omitempty"`
+}
+
+// PBSUser is one user as PBS lists it (GET /access/users, with Tokens when
+// include_tokens is set) or reads it. Enable is absent while the account is
+// enabled, which PBS does not write; Expire is 0 (absent) for never.
+type PBSUser struct {
+	UserID    string     `json:"userid"`
+	Comment   string     `json:"comment,omitempty"`
+	Email     string     `json:"email,omitempty"`
+	Firstname string     `json:"firstname,omitempty"`
+	Lastname  string     `json:"lastname,omitempty"`
+	Enable    *FlexBool  `json:"enable,omitempty"`
+	Expire    FlexInt    `json:"expire,omitempty"`
+	Tokens    []PBSToken `json:"tokens,omitempty"`
+	// TOTPLocked and TFALockedUntil say the user is locked out of a second
+	// factor (the list's TFA Lock column).
+	TOTPLocked     FlexBool `json:"totp-locked,omitempty"`
+	TFALockedUntil *int64   `json:"tfa-locked-until,omitempty"`
+	// Digest is the digest of user.cfg, set on a single user's read.
+	Digest string `json:"digest,omitempty"`
+}
+
+// PBSRealm is one realm of GET /access/domains: the choices of a user's realm.
+type PBSRealm struct {
+	Realm   string   `json:"realm"`
+	Type    string   `json:"type"`
+	Comment string   `json:"comment,omitempty"`
+	Default FlexBool `json:"default,omitempty"`
+}

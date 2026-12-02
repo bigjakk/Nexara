@@ -43,6 +43,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"certificates", "/system/certificates", "Sys.Modify", "Certificates and ACME accounts and plugins, even to read them", false},
 	{"acme-domains", "/system", "Sys.Audit", "the ACME account and domains of the node settings", false},
 	{"acme-domains-write", "/system", "Sys.Modify", "changing the ACME account and domains", false},
+	{"users", "/access/users", "Sys.Audit", "the Users and API Token lists; without it PBS lists only the token's own user", false},
+	{"users-act", "/access/users", "Permissions.Modify", "adding, changing and removing users and API tokens, and unlocking Two Factor Authentication", false},
 }
 
 // pbsNeedByID finds a need by its id.
