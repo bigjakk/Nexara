@@ -57,17 +57,18 @@ function buildConsoleWsUrl(
   node: string,
   type: string,
   vmid: number | undefined,
+  pbsServerId: string | undefined,
 ): string {
   const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
   const host = window.location.host;
   // Token is delivered via Sec-WebSocket-Protocol (subprotocol); the URL
   // only carries scope-validation params for the backend's exact-match
   // check against the JWT's ConsoleScope.
-  const params = new URLSearchParams({
-    cluster_id: clusterID,
-    node,
-    type,
-  });
+  const params = new URLSearchParams(
+    pbsServerId !== undefined
+      ? { pbs_server_id: pbsServerId, node, type }
+      : { cluster_id: clusterID, node, type },
+  );
   if (vmid !== undefined) {
     params.set("vmid", String(vmid));
   }
@@ -75,7 +76,15 @@ function buildConsoleWsUrl(
 }
 
 export function Terminal({ tab, visible }: TerminalProps) {
-  const { id: tabId, clusterID, node, type, vmid, reconnectKey } = tab;
+  const {
+    id: tabId,
+    clusterID,
+    node,
+    type,
+    vmid,
+    pbsServerId,
+    reconnectKey,
+  } = tab;
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<XTerminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -225,6 +234,7 @@ export function Terminal({ tab, visible }: TerminalProps) {
           node,
           type: type,
           ...(vmid !== undefined ? { vmid } : {}),
+          ...(pbsServerId !== undefined ? { pbsServerId } : {}),
         });
       } catch (err) {
         if (closed) return;
@@ -237,7 +247,7 @@ export function Terminal({ tab, visible }: TerminalProps) {
       // Component may have unmounted while we awaited the mint.
       if (closed) return;
 
-      const wsUrl = buildConsoleWsUrl(clusterID, node, type, vmid);
+      const wsUrl = buildConsoleWsUrl(clusterID, node, type, vmid, pbsServerId);
       ws = new WebSocket(wsUrl, wsAuthProtocols(token));
       ws.binaryType = "arraybuffer";
 
@@ -274,6 +284,13 @@ export function Terminal({ tab, visible }: TerminalProps) {
             if (parsed.type === "error") {
               if (parsed.code === SESSION_ENDED_CODE) {
                 endSession();
+              } else if (parsed.code === "pbs_refused") {
+                // PBS said no to the shell: its sentence is final, not a drop.
+                sessionOver = true;
+                term.writeln(
+                  `\r\n${parsed.message ?? "PBS refused the shell."}`,
+                );
+                updateTabStatus(tabId, "error");
               } else if (parsed.code === "guest_not_running") {
                 // Backend confirmed the guest is powered off \u2014 park with a
                 // fresh retry budget for when it comes back.
@@ -392,6 +409,7 @@ export function Terminal({ tab, visible }: TerminalProps) {
     node,
     type,
     vmid,
+    pbsServerId,
     reconnectKey,
     activated,
     mintToken,

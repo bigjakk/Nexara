@@ -153,22 +153,24 @@ export function ConsolePage() {
                   >
                     {t("consolePage.show")}
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-muted-foreground"
-                    aria-label={t("consolePage.openLabelInANew", {
-                      label: tab.label,
-                    })}
-                    title={t("consolePage.openInANewTab")}
-                    onClick={(e) => {
-                      // Once per click sequence: the row goes with its tab.
-                      if (e.detail > 1) return;
-                      popOutConsoleTab(tab.id);
-                    }}
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </Button>
+                  {tab.type !== "pbs_shell" && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground"
+                      aria-label={t("consolePage.openLabelInANew", {
+                        label: tab.label,
+                      })}
+                      title={t("consolePage.openInANewTab")}
+                      onClick={(e) => {
+                        // Once per click sequence: the row goes with its tab.
+                        if (e.detail > 1) return;
+                        popOutConsoleTab(tab.id);
+                      }}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"

@@ -41,6 +41,8 @@
     "pbs_directory_created": "Directory storage created",
     "pbs_directory_removed": "Directory storage removed",
     "pbs_zpool_created": "ZFS pool created",
+    "pbs_shell_opened": "Shell opened",
+    "pbs_shell_refused": "Shell refused",
     "gc_triggered": "Garbage collection started",
     "datastore_pruned": "Datastore pruned",
     "datastore_verify_started": "Verification started",

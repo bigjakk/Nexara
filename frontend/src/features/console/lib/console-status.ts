@@ -28,6 +28,9 @@ export const CONSOLE_STATUS_TEXT: Record<ConsoleStatus, string> = {
 
 /** What a console type is, for a list that names it apart from its label. */
 export const CONSOLE_TYPE_TEXT: Record<ConsoleType, string> = {
+  get pbs_shell() {
+    return i18n.t("console:consoleStatus.typePbsShell");
+  },
   get node_shell() {
     return i18n.t("console:consoleStatus.typeNodeShell");
   },

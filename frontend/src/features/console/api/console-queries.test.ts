@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { apiClient } from "@/lib/api-client";
-import { createConsoleTokenMinter } from "./console-queries";
+import { createConsoleTokenMinter, mintConsoleToken } from "./console-queries";
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
@@ -75,5 +75,24 @@ describe("createConsoleTokenMinter", () => {
     expect(await mintA(SCOPE)).toBe("token-1");
     expect(await mintB(SCOPE)).toBe("token-2");
     expect(mockedPost).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("mintConsoleToken", () => {
+  it("mints a PBS shell token from the server's own route", async () => {
+    mockedPost.mockReset();
+    mockedPost.mockResolvedValue({ token: "t", expires_in: 60 });
+
+    await mintConsoleToken({
+      clusterId: "",
+      pbsServerId: "p1",
+      node: "localhost",
+      type: "pbs_shell",
+    });
+
+    expect(mockedPost).toHaveBeenCalledWith(
+      "/api/v1/pbs-servers/p1/console-token",
+      {},
+    );
   });
 });

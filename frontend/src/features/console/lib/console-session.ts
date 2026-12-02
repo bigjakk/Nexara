@@ -18,6 +18,7 @@ const LABEL_PREFIX: Record<ConsoleType, string> = {
   vm_vnc: "VNC",
   ct_attach: "CT",
   ct_vnc: "CT",
+  pbs_shell: "Shell",
 };
 
 // Not Object.hasOwn, which is newer than the browsers the build targets.
@@ -29,7 +30,7 @@ function isConsoleType(value: string | null): value is ConsoleType {
 
 /** The kind of guest a guest console type opens. */
 function guestKind(
-  type: Exclude<ConsoleType, "node_shell">,
+  type: Exclude<ConsoleType, "node_shell" | "pbs_shell">,
 ): ConsoleResourceKind {
   return type === "ct_vnc" || type === "ct_attach" ? "ct" : "vm";
 }
@@ -37,21 +38,24 @@ function guestKind(
 /** The console:* resource a console type needs, as the launchers check it. */
 export function consolePermission(
   type: ConsoleType,
-): "node" | "vm" | "container" {
+): "node" | "vm" | "container" | "pbs" {
   if (type === "node_shell") return "node";
+  if (type === "pbs_shell") return "pbs";
   return guestKind(type) === "ct" ? "container" : "vm";
 }
 
 /**
  * The tab label for a console, `<Shell|VNC|Serial|CT>: <name>`: every launcher's
  * and the console page's. A node shell is named by its node; a guest by its
- * name once known, by its VMID until then.
+ * name once known, by its VMID until then. A PBS shell is named by its server,
+ * which is `guestName` here.
  */
 export function consoleLabel(
   target: Pick<ConsoleTarget, "type" | "node" | "vmid">,
   guestName?: string,
 ): string {
   if (target.type === "node_shell") return `Shell: ${target.node}`;
+  if (target.type === "pbs_shell") return `Shell: ${guestName ?? ""}`;
   const name =
     guestName !== undefined && guestName !== ""
       ? guestName
@@ -91,7 +95,9 @@ export function parseConsoleSessionTarget(
   const type = params.get("type");
   const clusterID = params.get("cluster") ?? "";
   const node = params.get("node") ?? "";
-  if (!isConsoleType(type) || clusterID === "" || node === "") return null;
+  // A PBS shell has no page of its own: it opens in the floating window.
+  if (!isConsoleType(type) || type === "pbs_shell") return null;
+  if (clusterID === "" || node === "") return null;
 
   if (type === "node_shell") {
     const target: ConsoleTarget = { clusterID, node, type, label: "" };

@@ -124,6 +124,7 @@ function consoleStore(
           t.clusterID === tab.clusterID &&
           t.node === tab.node &&
           t.type === tab.type &&
+          t.pbsServerId === tab.pbsServerId &&
           t.vmid === tab.vmid,
       );
       if (existing) {

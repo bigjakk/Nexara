@@ -3,7 +3,9 @@ export type ConsoleType =
   | "vm_serial"
   | "ct_attach"
   | "vm_vnc"
-  | "ct_vnc";
+  | "ct_vnc"
+  /** The PBS host's shell: a login prompt, opened through the server's own route. */
+  | "pbs_shell";
 
 /**
  * Auto-reconnect budget for transient console drops. Live migrations need
@@ -33,9 +35,12 @@ export type ConsoleResourceKind = "vm" | "ct";
 
 export interface ConsoleTab {
   id: string;
+  /** Empty for a PBS shell, which belongs to a server, not a cluster. */
   clusterID: string;
   node: string;
   vmid?: number;
+  /** The PBS server a pbs_shell opens. */
+  pbsServerId?: string;
   type: ConsoleType;
   label: string;
   status: ConsoleStatus;

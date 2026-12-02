@@ -262,7 +262,7 @@ The search box above a guest table (the help icon beside it shows this syntax) t
 
 ## Consoles
 
-A console needs `console:vm`, `console:container` or `console:node`, which the built-in Viewer does not hold.
+A console needs `console:vm`, `console:container` or `console:node` (`console:pbs` for a [PBS server's shell](#pbs-shell)), which the built-in Viewer does not hold.
 
 - **Open one** with **VNC console** on a VM's page or **Attach** on a container's, **Console** on a running guest's right-click menu, **Shell** on a node's page or a cluster's **Overview**, or **New console** on the **Console** page in the navigation rail. A guest that is stopped parks the console on **Start VM** (**Start container** for a container) and **Connect anyway**, and connects when the guest powers on. A running VM's page also shows a small view-only preview.
 - **Node shell.** It opens at the host's login prompt, not a root shell: Proxmox logs a shell straight in only for `root@pam` itself, and an API token is never that.
@@ -559,6 +559,7 @@ Permissions follow the pattern `action:resource`. Examples:
 | `console:vm` | Open VM consoles |
 | `console:container` | Open container consoles |
 | `console:node` | Open node shell consoles (a login prompt on the Proxmox host) |
+| `console:pbs` | Open a PBS server's shell (a login prompt on the PBS host), see [PBS Shell](#pbs-shell) |
 | `view:audit` | View audit log |
 | `manage:alert` | Create and manage alert rules |
 | `manage:user` | Create, update, delete users |
@@ -1599,6 +1600,7 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Modify` | `/system/time` | setting the time zone |
 | `Sys.Audit` | `/system/network/interfaces` | the network interfaces |
 | `Sys.Modify` | `/system/network/interfaces` | changing, applying and reverting the network interfaces |
+| `Sys.Console` | `/system` | the Shell |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 
@@ -1627,6 +1629,12 @@ The **Notes** tab and the **Other** tab are the server's own node options (`node
 The **Network/Time** tab shows the server's **Time zone** and clock and its **DNS** settings, each with an edit button for `manage:pbs`. A DNS change sends only the settings that changed, clears an emptied resolver, and is refused (409) when `/etc/resolv.conf` changed since the page was read. Reading the time zone needs no privilege in PBS; setting it needs `Sys.Modify` on `/system/time`.
 
 Below them, **Network interfaces** lists the server's interfaces as staged. A change to an interface is only staged on the server: **Pending changes** shows the diff, **Apply configuration** (after a confirmation) reloads the network as a task, and **Revert** drops what is staged, including changes made outside Nexara. Applying can change or cut the address Nexara reaches the server on; the task is then left running until the server answers again, and the confirmation says so. **Create** offers a Linux bridge, bond and (PBS 3.2.1 and later) VLAN; each interface's pencil edits it. The form follows PBS's own: only a changed option is sent, an emptied one is cleared, and a bond's mode is always sent with its other options. A CIDR typed beside DHCP or auto is warned about, not blocked; `auto` is offered from PBS 4.2.7. Removing an interface needs `delete:pbs`. None of these writes run until you confirm them.
+
+### PBS Shell
+
+**Shell**, in the server page's header, opens PBS's own shell in the floating console, and needs `console:pbs` (on the server's cluster, or instance-wide for a standalone server). `view:pbs` and `manage:pbs` do not give it: a terminal on the host is a different power from editing PBS's configuration, as `console:node` is from `manage:node`. The upgrade grants `console:pbs` to every role that held `console:node`; a new permission reaches a signed-in user within about 5 minutes.
+
+The shell opens at PBS's **login prompt**, not a root shell, as a node shell does: PBS logs a shell straight in only for `root@pam`, and Nexara connects with an API token. **What is typed there goes to the PBS host.** The token needs `Sys.Console` on `/system` (see [What Nexara's Token Needs](#what-nexaras-token-needs)), and PBS gives a token a shell from 4.0.20, so the button is off before it. It always opens in the floating window, whatever **Open consoles in** says, and ends with the session that opened it, or when `console:pbs` is removed. Each open is audited on the server's History.
 
 ### PBS Tasks in Activity and Tasks
 

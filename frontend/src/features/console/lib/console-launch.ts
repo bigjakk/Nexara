@@ -25,7 +25,11 @@ export function consoleIdentity(target: ConsoleTarget): string {
   return [
     target.clusterID,
     target.type,
-    target.type === "node_shell" ? target.node : String(target.vmid),
+    target.type === "node_shell"
+      ? target.node
+      : target.type === "pbs_shell"
+        ? (target.pbsServerId ?? "")
+        : String(target.vmid),
   ].join("|");
 }
 

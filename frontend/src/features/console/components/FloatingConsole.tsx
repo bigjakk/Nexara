@@ -342,11 +342,13 @@ export function FloatingConsole() {
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const activeLabel = activeTab?.label ?? t("floatingConsole.console");
-  const popOut = activeTab
-    ? () => {
-        popOutConsoleTab(activeTab.id);
-      }
-    : undefined;
+  // A PBS shell has no page of its own to move to.
+  const popOut =
+    activeTab && activeTab.type !== "pbs_shell"
+      ? () => {
+          popOutConsoleTab(activeTab.id);
+        }
+      : undefined;
 
   // Every window mode renders ONE tree, with the console content always in
   // the same slot. Minimize used to return a separate picture-in-picture

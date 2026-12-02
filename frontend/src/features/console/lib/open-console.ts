@@ -29,7 +29,8 @@ export function openConsole(request: ConsoleRequest, keys: ConsoleClickKeys) {
     label: consoleLabel(connect, guestName),
   };
   const mode = usePreferencesStore.getState().preferences.consoleOpenMode;
-  if (wantsNewTab(mode, keys)) {
+  // A PBS shell has no page of its own, so it always opens in the window.
+  if (target.type !== "pbs_shell" && wantsNewTab(mode, keys)) {
     openConsoleInNewTab(target);
     return;
   }
@@ -52,6 +53,7 @@ export function openConsole(request: ConsoleRequest, keys: ConsoleClickKeys) {
  * names none.
  */
 export function openConsoleInNewTab(target: ConsoleTarget): boolean {
+  if (target.type === "pbs_shell") return false;
   if (target.node === "") {
     toast.error(i18n.t("console:openConsoleLaunch.thisConsoleCannotOpenYet"), {
       description: i18n.t("console:openConsoleLaunch.itsNodeIsStillLoading"),

@@ -3,14 +3,13 @@ import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 
 export type ConsoleScopeType =
-  | "node_shell"
-  | "vm_serial"
-  | "vm_vnc"
-  | "ct_attach"
-  | "ct_vnc";
+  "node_shell" | "vm_serial" | "vm_vnc" | "ct_attach" | "ct_vnc" | "pbs_shell";
 
 export interface MintConsoleTokenParams {
+  /** Empty for pbs_shell. */
   clusterId: string;
+  /** The PBS server a pbs_shell is for; its token comes from the server's own route. */
+  pbsServerId?: string;
   node: string;
   type: ConsoleScopeType;
   /** Required for everything except node_shell. */
@@ -43,6 +42,12 @@ export interface ConsoleTokenResponse {
 export async function mintConsoleToken(
   params: MintConsoleTokenParams,
 ): Promise<ConsoleTokenResponse> {
+  if (params.type === "pbs_shell") {
+    return apiClient.post<ConsoleTokenResponse>(
+      apiPath`/api/v1/pbs-servers/${params.pbsServerId ?? ""}/console-token`,
+      {},
+    );
+  }
   const body: {
     cluster_id: string;
     node: string;
@@ -101,6 +106,7 @@ export function createConsoleTokenMinter(): ConsoleTokenMinter {
   return async (params) => {
     const key = [
       params.clusterId,
+      params.pbsServerId ?? "",
       params.node,
       params.type,
       params.vmid ?? "",

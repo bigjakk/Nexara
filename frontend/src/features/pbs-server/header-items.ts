@@ -1,6 +1,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import type { PBS_FEATURES } from "@/features/backup/lib/pbs-version";
 import type { PBSServerCan } from "./hooks/usePBSServerCan";
+import { PBSShellButton } from "./components/PBSShellButton";
 
 export interface PBSHeaderItem {
   id: string;
@@ -27,6 +28,12 @@ export const PBS_HEADER_ITEMS: {
   actions: [
     // B: status (BS3 power, BS5 system report)
     // C: Shell (CH4), the console permission decides `can`
+    {
+      id: "shell",
+      order: 90,
+      can: (c) => c.server("console", "pbs"),
+      component: PBSShellButton,
+    },
   ],
   banners: [
     // C: certificate banner (CC1)
