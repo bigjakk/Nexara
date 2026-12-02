@@ -3,9 +3,11 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -276,5 +278,76 @@ func TestPBSSubscriptionKeyIsNeverReturnedOrAudited(t *testing.T) {
 	}
 	if want := "pbs_subscription_set pbs_subscription_checked pbs_subscription_removed"; strings.Join(actions, " ") != want {
 		t.Errorf("audit actions = %v, want %s", actions, want)
+	}
+}
+
+// The report is PBS's text as an attachment named from the server's name with
+// the unsafe runes folded, audited without its content, and PBS's refusal is a
+// 403 naming Sys.Audit.
+func TestGetPBSReport(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.dbtx.row.Name = "pbs\"01\r\nX"
+	h.mount(http.MethodGet, "/report", nil, h.handler.GetPBSReport)
+	h.answer(http.MethodGet, "/nodes/localhost/report",
+		pbsData(`"first line\nsecond line"`),
+		pbsRefusal(http.StatusForbidden, "permission check failed."))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/pbs-servers/"+h.pbsID.String()+"/report", nil)
+	resp, err := h.app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	disposition := resp.Header.Get("Content-Disposition")
+	if resp.StatusCode != http.StatusOK || string(body) != "first line\nsecond line" ||
+		!strings.HasPrefix(resp.Header.Get("Content-Type"), "text/plain") ||
+		!regexp.MustCompile(`^attachment; filename="nexara-pbs-report-pbs-01--X-\d{8}-\d{6}\.txt"$`).MatchString(disposition) {
+		t.Fatalf("%d %q, Content-Disposition %q", resp.StatusCode, body, disposition)
+	}
+	audits := h.dbtx.auditInserts(t)
+	if len(audits) != 1 || audits[0].Action != "pbs_report_downloaded" || strings.Contains(string(audits[0].Details), "line") {
+		t.Errorf("audit = %+v, want one pbs_report_downloaded row without the text", audits)
+	}
+
+	status, text := h.call(t, http.MethodGet, "/report", "")
+	if status != http.StatusForbidden || !strings.Contains(text, "Sys.Audit on /system/status") {
+		t.Errorf("a refusal = %d %s, want 403 naming the status need", status, text)
+	}
+}
+
+// PBS prints each remote's password and the subscription's key, server id and
+// signature in clear; the download must carry none of them, and must keep the
+// rest of those sections.
+func TestGetPBSReportRedactsSecrets(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/report", nil, h.handler.GetPBSReport)
+	report := "## FILES\n\n### Remotes\n\n`$ cat '/etc/proxmox-backup/remote.cfg'`\n```\nremote: remote01\n" +
+		"\thost 192.0.2.30\n\tpassword remote-secret-01\n\tauth-id alice@pbs\n### a stray comment\n" +
+		"remote: remote02\n    password remote-secret-02\n```\n### Others\n\nhttp-proxy: http://proxyuser:proxy-secret@192.0.2.9:3128\n" +
+		"http-proxy: proxyuser2:proxy-secret2@192.0.2.9:3128\nsee https://bob:url-secret@example.com/x\nkey stays\n" +
+		"## COMMANDS\n\n$ `proxmox-backup-manager subscription get`\n```\nkey: pbsc-0123456789\n" +
+		"serverid: SERVERID0123\nsignature: c2lnbmVk\nstatus: active\n```\n$ `uptime`\n```\nkey stays\n```"
+	enc, _ := json.Marshal(report)
+	h.answer(http.MethodGet, "/nodes/localhost/report", pbsData(string(enc)))
+
+	status, body := h.call(t, http.MethodGet, "/report", "")
+	if status != http.StatusOK {
+		t.Fatalf("%d %s", status, body)
+	}
+	for _, secret := range []string{"remote-secret-01", "remote-secret-02", "proxy-secret", "proxy-secret2", "url-secret", "pbsc-0123456789", "SERVERID0123", "c2lnbmVk"} {
+		if strings.Contains(body, secret) {
+			t.Errorf("the report still carries %q", secret)
+		}
+	}
+	for _, kept := range []string{"host 192.0.2.30", "auth-id alice@pbs", "192.0.2.9:3128", "status: active", "password <redacted>"} {
+		if !strings.Contains(body, kept) {
+			t.Errorf("the report lost %q", kept)
+		}
+	}
+	if strings.Count(body, "key stays") != 2 {
+		t.Errorf("a line outside the two sections was changed")
 	}
 }

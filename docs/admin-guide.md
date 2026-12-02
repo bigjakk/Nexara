@@ -1616,6 +1616,8 @@ The Dashboard's **Task Summary** counts the last N days' tasks by type (backup, 
 
 **Subscription** (Configuration) shows the server's status, type, last check, next due date and whether the key is an offline-signed one, with **Upload key**, **Check** and **Remove** (`manage:pbs`; PBS needs `Sys.Modify` on `/system`). The key is write-only: Nexara never shows, returns, logs or audits it, nor the server ID or the signature, and the field is emptied when the dialog closes. The Dashboard's **Subscription** card says whether the subscription is valid. **Check** forces a new check, as PBS's does.
 
+**System report** (the header and the Subscription tab, `manage:pbs`) downloads PBS's own system report as a text file named `nexara-pbs-report-<server>-<time>.txt`. PBS builds it on the spot, which can take a minute. It holds the server's configuration, so it needs `manage:pbs`, and the audit log records that it was downloaded, never its text. PBS prints each remote's password and the subscription key, server ID and signature in clear; Nexara replaces those with `<redacted>` before sending the file, but the rest of the configuration is still in it, so share it with care. PBS needs `Sys.Audit` on `/system/status` for it.
+
 ### Services, Logs and Updates
 
 The server page's **Administration** group holds the tabs for the server's own administration. Each is described here as it is added.

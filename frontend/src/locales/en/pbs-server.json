@@ -142,6 +142,9 @@
       "valid": "Your subscription status is valid.",
       "noneValid": "No valid subscription",
       "noneValidBody": "The server runs without a valid subscription key. See"
+    },
+    "report": {
+      "button": "System report"
     }
   },
   "admin": {}

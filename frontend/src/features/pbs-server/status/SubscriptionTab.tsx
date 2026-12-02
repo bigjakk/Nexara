@@ -28,6 +28,7 @@ import { DetailField } from "@/components/DetailField";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
 import { PBSPrivilegeNotice } from "../components/PBSPrivilegeNotice";
+import { PBSReportButton } from "./PBSReportButton";
 import { usePBSServerCan } from "../hooks/usePBSServerCan";
 import { usePBSSubscription, usePBSSubscriptionChange } from "./status-queries";
 
@@ -78,6 +79,7 @@ export function SubscriptionTab({ pbsId }: { pbsId: string }) {
               >
                 {t("status.subscription.check")}
               </Button>
+              <PBSReportButton pbsId={pbsId} />
               <Button
                 variant="outline"
                 size="sm"

@@ -66,14 +66,19 @@ func (h *NodeHandler) GetNodeReport(c fiber.Ctx, p *apischema.Params) error {
 }
 
 // nodeReportFilename builds the download filename for a node's report.
+func nodeReportFilename(nodeName string) string {
+	return reportFilename("nexara-report", nodeName, time.Now())
+}
+
+// reportFilename builds a report's download filename, prefix-name-<UTC stamp>.txt.
 //
-// The node name reaches a Content-Disposition header here, so everything that
+// The name reaches a Content-Disposition header here, so everything that
 // is not plainly safe in a quoted filename is folded to "-". That covers the
 // header-injection characters (CR, LF, ") as a class rather than by listing
 // them, and keeps the result a sane filename on every platform. An empty or
 // fully-stripped name still yields a usable download rather than a bare
 // extension.
-func nodeReportFilename(nodeName string) string {
+func reportFilename(prefix, name string, t time.Time) string {
 	safe := strings.Map(func(r rune) rune {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
@@ -83,11 +88,11 @@ func nodeReportFilename(nodeName string) string {
 		default:
 			return '-'
 		}
-	}, nodeName)
+	}, name)
 
 	safe = strings.Trim(safe, "-.")
 	if safe == "" {
 		safe = "node"
 	}
-	return "nexara-report-" + safe + "-" + time.Now().UTC().Format("20060102-150405") + ".txt"
+	return prefix + "-" + safe + "-" + t.UTC().Format("20060102-150405") + ".txt"
 }

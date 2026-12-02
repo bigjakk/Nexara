@@ -37,6 +37,16 @@ export const PBS_HEADER_ITEMS: {
         })),
       ),
     },
+    {
+      id: "system-report",
+      order: 20,
+      can: (c) => c.server("manage", "pbs"),
+      component: lazy(() =>
+        import("./status/PBSReportButton").then((m) => ({
+          default: m.PBSReportButton,
+        })),
+      ),
+    },
     // C: Shell (CH4), the console permission decides `can`
     {
       id: "shell",

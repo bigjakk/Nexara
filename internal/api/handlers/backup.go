@@ -106,6 +106,13 @@ func (h *BackupHandler) readContext(c fiber.Ctx) (context.Context, context.Cance
 // (set on the request via api/middleware), falling back to per-call
 // construction otherwise.
 func (h *BackupHandler) createPBSClient(c fiber.Ctx, pbsServerID uuid.UUID) (*proxmox.PBSClient, error) {
+	return h.createPBSClientWithTimeout(c, pbsServerID, 30*time.Second)
+}
+
+// createPBSClientWithTimeout is createPBSClient with the timeout of the client
+// it builds when there is no cache, for a call PBS takes long to answer (the
+// system report). A cached client keeps the cache's own timeout.
+func (h *BackupHandler) createPBSClientWithTimeout(c fiber.Ctx, pbsServerID uuid.UUID, timeout time.Duration) (*proxmox.PBSClient, error) {
 	if cache := proxmoxCacheFromCtx(c); cache != nil {
 		client, err := cache.GetPBS(c.Context(), pbsServerID)
 		if err == nil {
@@ -135,7 +142,7 @@ func (h *BackupHandler) createPBSClient(c fiber.Ctx, pbsServerID uuid.UUID) (*pr
 		TokenID:        server.TokenID,
 		TokenSecret:    tokenSecret,
 		TLSFingerprint: server.TlsFingerprint,
-		Timeout:        30 * time.Second,
+		Timeout:        timeout,
 	})
 	if err != nil {
 		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to create PBS client")

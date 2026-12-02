@@ -136,4 +136,17 @@ func registerPBSStatusEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters:  pbsParams(nil),
 		Handler:     h.DeletePBSSubscription,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/report",
+		Description: "Download a PBS server's system report as a text file (nexara-pbs-report-<server>-<UTC " +
+			"time>.txt). PBS builds it on the spot, which can take a minute; it holds the server's " +
+			"configuration, so it is audited without its text. PBS needs Sys.Audit on /system/status for " +
+			"it. Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is " +
+			"standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSReport,
+	})
 }
