@@ -13,6 +13,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
@@ -340,7 +341,7 @@ func TestTaskListNamesWhoFiledARow(t *testing.T) {
 	t.Parallel()
 	alice := db.User{ID: uuid.New(), Email: "alice@example.com", DisplayName: "Alice"}
 	row := func(source string) db.ListTaskHistoryFilteredRow {
-		return db.ListTaskHistoryFilteredRow{ID: uuid.New(), ClusterID: uuid.New(), UserID: alice.ID, Upid: "UPID:pve-01:1:2:3:qmstart:101:alice@pve:", Status: "running", Source: source}
+		return db.ListTaskHistoryFilteredRow{ID: uuid.New(), ClusterID: pgtype.UUID{Bytes: uuid.New(), Valid: true}, UserID: alice.ID, Upid: "UPID:pve-01:1:2:3:qmstart:101:alice@pve:", Status: "running", Source: source}
 	}
 	dbtx := &auditRowsDBTX{
 		rowsFor: map[string][]any{"ListTaskHistoryFiltered": {row("filed"), row("nexara")}},

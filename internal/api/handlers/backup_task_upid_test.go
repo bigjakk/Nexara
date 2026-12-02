@@ -375,6 +375,8 @@ func newPBSHarness(t *testing.T) *pbsUPIDHarness {
 		return c.Next()
 	})
 	h.answer(http.MethodGet, "/version", pbsData(`{"version":"4.2","release":"14","repoid":"0123abcd"}`))
+	// trackPBSTask's row; a test reads it back with dbtx.queried.
+	h.dbtx.allow("InsertPBSTaskHistory")
 	return h
 }
 

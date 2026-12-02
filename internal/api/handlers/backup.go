@@ -344,10 +344,8 @@ func (h *BackupHandler) TriggerGC(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
-	// pbs_upid, not upid: details.upid is how the activity feed finds a PVE task
-	// to open, and this one is PBS's. It is the key the PBS task, read live, is
-	// matched to this row by.
-	h.auditPBS(c, cluster, pbsID, store, "gc_triggered", map[string]any{"pbs_upid": upid})
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: store, Action: "gc_triggered",
+		UPID: upid, Description: "Garbage collection on datastore " + store})
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "gc_triggered")
 
 	return c.JSON(fiber.Map{"upid": upid})

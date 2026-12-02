@@ -316,13 +316,11 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		// Defense-in-depth: SQL already restricts rows via
 		// accessible_cluster_ids; the per-row guard keeps a future query edit
 		// from silently reopening the cross-cluster leak.
-		if !access.PermitsCluster(t.ClusterID) {
+		// A PBS row (000170) has no cluster; the query leaves those out for now.
+		if !t.ClusterID.Valid || !access.PermitsCluster(uuid.UUID(t.ClusterID.Bytes)) {
 			continue
 		}
-		// ListTaskHistoryFilteredRow is the table's own shape — the query
-		// returns task_history's columns and nothing else — so the conversion
-		// is a compile-time assertion that the two stay identical.
-		r := mapTaskHistory(db.TaskHistory(t))
+		r := mapTaskHistory(taskHistoryOfRow(t))
 		if t.Source == "filed" {
 			name, seen := filers[t.UserID]
 			if !seen {
@@ -339,6 +337,17 @@ func (h *TaskHandler) List(c fiber.Ctx, p *apischema.Params) error {
 		resp = append(resp, r)
 	}
 	return RespondList(c, resp, total)
+}
+
+// taskHistoryOfRow is the table's row out of the list query's, whose cluster_id
+// is nullable once it has passed through a CTE.
+func taskHistoryOfRow(t db.ListTaskHistoryFilteredRow) db.TaskHistory {
+	return db.TaskHistory{
+		ID: t.ID, ClusterID: uuid.UUID(t.ClusterID.Bytes), UserID: t.UserID, Upid: t.Upid,
+		Description: t.Description, Status: t.Status, ExitStatus: t.ExitStatus, Node: t.Node,
+		TaskType: t.TaskType, Progress: t.Progress, StartedAt: t.StartedAt, FinishedAt: t.FinishedAt,
+		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Source: t.Source, Vmid: t.Vmid, PbsServerID: t.PbsServerID,
+	}
 }
 
 // Create creates a new task history record.

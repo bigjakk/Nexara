@@ -1279,6 +1279,7 @@ type TaskHistory struct {
 	UpdatedAt   time.Time          `json:"updated_at"`
 	Source      string             `json:"source"`
 	Vmid        pgtype.Int4        `json:"vmid"`
+	PbsServerID pgtype.UUID        `json:"pbs_server_id"`
 }
 
 type TaskHistoryArchive struct {

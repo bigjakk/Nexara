@@ -1622,6 +1622,11 @@ type Querier interface {
 	InsertNotificationChannel(ctx context.Context, arg InsertNotificationChannelParams) (NotificationChannel, error)
 	// Notification Dead-Letter Queue
 	InsertNotificationDLQ(ctx context.Context, arg InsertNotificationDLQParams) (NotificationDlq, error)
+	// InsertPBSTaskHistory records a task Nexara started on a PBS server (trackPBSTask).
+	// A PBS row carries pbs_server_id and no cluster_id (migrations/000170); its UPID has
+	// no VMID field a guest could own, so vmid stays NULL. ON CONFLICT: a second dispatch
+	// of the same UPID, or the collector, never replaces a row already on record.
+	InsertPBSTaskHistory(ctx context.Context, arg InsertPBSTaskHistoryParams) error
 	InsertRecoveryCode(ctx context.Context, arg InsertRecoveryCodeParams) error
 	// Report Runs
 	InsertReportRun(ctx context.Context, arg InsertReportRunParams) (ReportRun, error)
@@ -1841,7 +1846,7 @@ type Querier interface {
 	// and the Total that CountAuditLogAdvanced feeds into pagination — to those
 	// clusters ('{}' matches nothing).
 	//
-	// audit_log.cluster_id is NULLABLE, unlike task_history's. A NULL cluster_id
+	// audit_log.cluster_id is NULLABLE, as task_history's now is (a PBS task's, 000170). A NULL cluster_id
 	// marks a global entry (a settings change, a login) that only a holder of
 	// global view:audit may read. `cluster_id = ANY(array)` yields NULL — not true
 	// — for a NULL cluster_id, so this one clause already excludes those rows from
@@ -2663,6 +2668,9 @@ type Querier interface {
 	ListRollingUpdateNodes(ctx context.Context, jobID uuid.UUID) ([]RollingUpdateNode, error)
 	// Nodes whose root filesystem is at or above 85% usage.
 	ListRootfsFullNodes(ctx context.Context) ([]ListRootfsFullNodesRow, error)
+	// ListRunningPBSTaskHistory is one PBS server's tasks the collector still has to settle,
+	// oldest first so a backlog drains in order.
+	ListRunningPBSTaskHistory(ctx context.Context, arg ListRunningPBSTaskHistoryParams) ([]TaskHistory, error)
 	ListRunningRollingUpdateJobs(ctx context.Context) ([]RollingUpdateJob, error)
 	// ListRunningTaskHistoryByCluster feeds the collector's reconciler
 	// (internal/collector/task_reconcile.go): the still-running rows whose

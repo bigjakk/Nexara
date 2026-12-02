@@ -290,6 +290,9 @@ WITH scoped AS (
       AND (sqlc.narg('vmids')::int[]   IS NULL OR t.vmid       = ANY(sqlc.narg('vmids')::int[]))
       AND (sqlc.narg('accessible_cluster_ids')::uuid[] IS NULL
            OR t.cluster_id = ANY(sqlc.narg('accessible_cluster_ids')::uuid[]))
+      -- A PBS task (000170) has no cluster, so a global caller's NULL scope would
+      -- otherwise list it; the PBS tasks come in with their own scope (BT5).
+      AND t.pbs_server_id IS NULL
 ), ranked AS (
     -- A second level so that each derived sort key is named once and both
     -- direction terms below can share it, without any of them reaching the
@@ -334,7 +337,7 @@ WITH scoped AS (
 -- into the result — which keeps the generated row struct the shape of the table.
 SELECT id, cluster_id, user_id, upid, description, status, exit_status, node,
        task_type, progress, started_at, finished_at, created_at, updated_at,
-       source, vmid
+       source, vmid, pbs_server_id
 FROM ranked
 ORDER BY
     -- One term per direction, each blanked when the other direction is active.
@@ -368,7 +371,8 @@ WHERE (sqlc.narg('cluster_id')::uuid IS NULL OR cluster_id = sqlc.narg('cluster_
   AND (sqlc.narg('status')::text   IS NULL OR status     = sqlc.narg('status'))
   AND (sqlc.narg('vmids')::int[]   IS NULL OR vmid       = ANY(sqlc.narg('vmids')::int[]))
   AND (sqlc.narg('accessible_cluster_ids')::uuid[] IS NULL
-       OR cluster_id = ANY(sqlc.narg('accessible_cluster_ids')::uuid[]));
+       OR cluster_id = ANY(sqlc.narg('accessible_cluster_ids')::uuid[]))
+  AND pbs_server_id IS NULL;
 
 -- name: GetClusterFailedTaskStats :one
 -- pve_task_failed / pve_backup_failed: how many Proxmox tasks failed in a window.

@@ -39,6 +39,13 @@ sql:
             go_type:
               import: "github.com/google/uuid"
               type: "UUID"
+          # NULL for a PBS task's row (000170), whose pbs_server_id is set instead:
+          # same reasoning as above, so TaskHistory.ClusterID stays a uuid.UUID and a
+          # PBS row reads back as the zero UUID, which names no cluster.
+          - column: "task_history.cluster_id"
+            go_type:
+              import: "github.com/google/uuid"
+              type: "UUID"
           # Defense-in-depth: tag encrypted/secret columns json:"-" so a stray
           # c.JSON(row) can never serialize ciphertext or hashes. Handlers map
           # through redacting DTOs today; this guards against future regressions.

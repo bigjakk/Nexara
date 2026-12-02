@@ -181,7 +181,7 @@ ORDER BY a.created_at DESC;
 -- and the Total that CountAuditLogAdvanced feeds into pagination — to those
 -- clusters ('{}' matches nothing).
 --
--- audit_log.cluster_id is NULLABLE, unlike task_history's. A NULL cluster_id
+-- audit_log.cluster_id is NULLABLE, as task_history's now is (a PBS task's, 000170). A NULL cluster_id
 -- marks a global entry (a settings change, a login) that only a holder of
 -- global view:audit may read. `cluster_id = ANY(array)` yields NULL — not true
 -- — for a NULL cluster_id, so this one clause already excludes those rows from

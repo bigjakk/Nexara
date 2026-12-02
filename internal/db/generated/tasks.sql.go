@@ -77,6 +77,7 @@ WHERE ($1::uuid IS NULL OR cluster_id = $1)
   AND ($3::int[]   IS NULL OR vmid       = ANY($3::int[]))
   AND ($4::uuid[] IS NULL
        OR cluster_id = ANY($4::uuid[]))
+  AND pbs_server_id IS NULL
 `
 
 type CountTaskHistoryFilteredParams struct {
@@ -243,7 +244,7 @@ func (q *Queries) GetClusterFailedTaskStats(ctx context.Context, arg GetClusterF
 }
 
 const getTaskByUpid = `-- name: GetTaskByUpid :one
-SELECT id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid FROM task_history
+SELECT id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid, pbs_server_id FROM task_history
 WHERE upid = $1
 LIMIT 1
 `
@@ -268,6 +269,7 @@ func (q *Queries) GetTaskByUpid(ctx context.Context, upid string) (TaskHistory, 
 		&i.UpdatedAt,
 		&i.Source,
 		&i.Vmid,
+		&i.PbsServerID,
 	)
 	return i, err
 }
@@ -329,7 +331,7 @@ VALUES ($1, $2, $3, '', 'running', $4, $5, $6, 'filed',
     CASE WHEN split_part($3, ':', 7) ~ '^[0-9]{1,9}$'
          THEN split_part($3, ':', 7)::int END)
 ON CONFLICT (upid) DO NOTHING
-RETURNING id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid
+RETURNING id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid, pbs_server_id
 `
 
 type InsertFiledTaskHistoryParams struct {
@@ -374,6 +376,7 @@ func (q *Queries) InsertFiledTaskHistory(ctx context.Context, arg InsertFiledTas
 		&i.UpdatedAt,
 		&i.Source,
 		&i.Vmid,
+		&i.PbsServerID,
 	)
 	return i, err
 }
@@ -389,7 +392,7 @@ SET user_id = EXCLUDED.user_id, source = EXCLUDED.source, description = EXCLUDED
     status = EXCLUDED.status, exit_status = EXCLUDED.exit_status, finished_at = EXCLUDED.finished_at,
     progress = EXCLUDED.progress
 WHERE task_history.source = 'filed' AND task_history.cluster_id = EXCLUDED.cluster_id
-RETURNING id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid
+RETURNING id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid, pbs_server_id
 `
 
 type InsertTaskHistoryParams struct {
@@ -443,12 +446,13 @@ func (q *Queries) InsertTaskHistory(ctx context.Context, arg InsertTaskHistoryPa
 		&i.UpdatedAt,
 		&i.Source,
 		&i.Vmid,
+		&i.PbsServerID,
 	)
 	return i, err
 }
 
 const listFailedTaskHistoryInWindow = `-- name: ListFailedTaskHistoryInWindow :many
-SELECT id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid FROM task_history
+SELECT id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid, pbs_server_id FROM task_history
 WHERE cluster_id = $1::uuid
   AND status = 'failed'
   AND exit_status <> 'vanished'
@@ -499,6 +503,7 @@ func (q *Queries) ListFailedTaskHistoryInWindow(ctx context.Context, arg ListFai
 			&i.UpdatedAt,
 			&i.Source,
 			&i.Vmid,
+			&i.PbsServerID,
 		); err != nil {
 			return nil, err
 		}
@@ -511,7 +516,7 @@ func (q *Queries) ListFailedTaskHistoryInWindow(ctx context.Context, arg ListFai
 }
 
 const listRunningTaskHistoryByCluster = `-- name: ListRunningTaskHistoryByCluster :many
-SELECT th.id, th.cluster_id, th.user_id, th.upid, th.description, th.status, th.exit_status, th.node, th.task_type, th.progress, th.started_at, th.finished_at, th.created_at, th.updated_at, th.source, th.vmid FROM task_history th
+SELECT th.id, th.cluster_id, th.user_id, th.upid, th.description, th.status, th.exit_status, th.node, th.task_type, th.progress, th.started_at, th.finished_at, th.created_at, th.updated_at, th.source, th.vmid, th.pbs_server_id FROM task_history th
 WHERE th.cluster_id = $1
   AND th.status = 'running'
   AND NOT EXISTS (
@@ -616,6 +621,7 @@ func (q *Queries) ListRunningTaskHistoryByCluster(ctx context.Context, clusterID
 			&i.UpdatedAt,
 			&i.Source,
 			&i.Vmid,
+			&i.PbsServerID,
 		); err != nil {
 			return nil, err
 		}
@@ -628,7 +634,7 @@ func (q *Queries) ListRunningTaskHistoryByCluster(ctx context.Context, clusterID
 }
 
 const listTaskHistoryByTypeInWindow = `-- name: ListTaskHistoryByTypeInWindow :many
-SELECT id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid FROM task_history
+SELECT id, cluster_id, user_id, upid, description, status, exit_status, node, task_type, progress, started_at, finished_at, created_at, updated_at, source, vmid, pbs_server_id FROM task_history
 WHERE cluster_id = $1::uuid
   AND task_type = $2::text
   AND COALESCE(finished_at, started_at) >= $3::timestamptz
@@ -689,6 +695,7 @@ func (q *Queries) ListTaskHistoryByTypeInWindow(ctx context.Context, arg ListTas
 			&i.UpdatedAt,
 			&i.Source,
 			&i.Vmid,
+			&i.PbsServerID,
 		); err != nil {
 			return nil, err
 		}
@@ -702,7 +709,7 @@ func (q *Queries) ListTaskHistoryByTypeInWindow(ctx context.Context, arg ListTas
 
 const listTaskHistoryFiltered = `-- name: ListTaskHistoryFiltered :many
 WITH scoped AS (
-    SELECT t.id, t.cluster_id, t.user_id, t.upid, t.description, t.status, t.exit_status, t.node, t.task_type, t.progress, t.started_at, t.finished_at, t.created_at, t.updated_at, t.source, t.vmid,
+    SELECT t.id, t.cluster_id, t.user_id, t.upid, t.description, t.status, t.exit_status, t.node, t.task_type, t.progress, t.started_at, t.finished_at, t.created_at, t.updated_at, t.source, t.vmid, t.pbs_server_id,
            c.name AS cluster_name,
            -- What the VM cell shows: the guest's name, or '#<vmid>' when the
            -- guest is gone (or was never one), or NULL for a non-guest task.
@@ -733,6 +740,9 @@ WITH scoped AS (
       AND ($7::int[]   IS NULL OR t.vmid       = ANY($7::int[]))
       AND ($8::uuid[] IS NULL
            OR t.cluster_id = ANY($8::uuid[]))
+      -- A PBS task (000170) has no cluster, so a global caller's NULL scope would
+      -- otherwise list it; the PBS tasks come in with their own scope (BT5).
+      AND t.pbs_server_id IS NULL
 ), ranked AS (
     -- A second level so that each derived sort key is named once and both
     -- direction terms below can share it, without any of them reaching the
@@ -758,7 +768,7 @@ WITH scoped AS (
     -- per-row Proxmox poll in the browser that never reaches this table, so
     -- they cannot be ordered on here. If a reconciler ever starts persisting
     -- progress, this expression starts sorting properly with no change.
-    SELECT scoped.id, scoped.cluster_id, scoped.user_id, scoped.upid, scoped.description, scoped.status, scoped.exit_status, scoped.node, scoped.task_type, scoped.progress, scoped.started_at, scoped.finished_at, scoped.created_at, scoped.updated_at, scoped.source, scoped.vmid, scoped.cluster_name, scoped.vm_label, scoped.sort_status,
+    SELECT scoped.id, scoped.cluster_id, scoped.user_id, scoped.upid, scoped.description, scoped.status, scoped.exit_status, scoped.node, scoped.task_type, scoped.progress, scoped.started_at, scoped.finished_at, scoped.created_at, scoped.updated_at, scoped.source, scoped.vmid, scoped.pbs_server_id, scoped.cluster_name, scoped.vm_label, scoped.sort_status,
            CASE WHEN sort_status = 1 THEN 1.0 ELSE progress END AS sort_progress,
            -- Every text-valued key, resolved once. Which one is live depends on
            -- sort_by; the rest are simply not selected.
@@ -773,7 +783,7 @@ WITH scoped AS (
 )
 SELECT id, cluster_id, user_id, upid, description, status, exit_status, node,
        task_type, progress, started_at, finished_at, created_at, updated_at,
-       source, vmid
+       source, vmid, pbs_server_id
 FROM ranked
 ORDER BY
     -- One term per direction, each blanked when the other direction is active.
@@ -811,7 +821,7 @@ type ListTaskHistoryFilteredParams struct {
 
 type ListTaskHistoryFilteredRow struct {
 	ID          uuid.UUID          `json:"id"`
-	ClusterID   uuid.UUID          `json:"cluster_id"`
+	ClusterID   pgtype.UUID        `json:"cluster_id"`
 	UserID      uuid.UUID          `json:"user_id"`
 	Upid        string             `json:"upid"`
 	Description string             `json:"description"`
@@ -826,6 +836,7 @@ type ListTaskHistoryFilteredRow struct {
 	UpdatedAt   time.Time          `json:"updated_at"`
 	Source      string             `json:"source"`
 	Vmid        pgtype.Int4        `json:"vmid"`
+	PbsServerID pgtype.UUID        `json:"pbs_server_id"`
 }
 
 // ListTaskHistoryFiltered backs the Tasks page: optional cluster_id + status +
@@ -896,6 +907,7 @@ func (q *Queries) ListTaskHistoryFiltered(ctx context.Context, arg ListTaskHisto
 			&i.UpdatedAt,
 			&i.Source,
 			&i.Vmid,
+			&i.PbsServerID,
 		); err != nil {
 			return nil, err
 		}

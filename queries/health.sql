@@ -35,6 +35,8 @@ ORDER BY cluster_id, storage, used DESC;
 SELECT cluster_id, task_type, count(*)::int AS cnt
 FROM task_history
 WHERE status = 'failed' AND started_at > now() - interval '24 hours'
+  -- A PBS task has no cluster (000170); it would group under the zero UUID.
+  AND cluster_id IS NOT NULL
 GROUP BY cluster_id, task_type
 ORDER BY cluster_id, task_type;
 
