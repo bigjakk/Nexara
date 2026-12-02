@@ -351,7 +351,7 @@ A node's own settings are on its **Summary** tab, in the **Options** and **Notes
 | **RAM ballooning target** | The RAM usage, in percent of the node's memory, that automatic ballooning aims for (0–100). Proxmox aims for 80% when it is unset. | *Default (80%)* |
 | **Wake-on-LAN** | The MAC address this node is woken by and, optionally, the interface and the broadcast address this node uses when it sends a wake packet to another node. | *Not configured* |
 | **Location** | Latitude, longitude and an optional name of up to 128 characters. The datacenter's location applies when it is unset. | *From datacenter* |
-| **Notes** | Free text, shown as plain text. | *No notes.* |
+| **Notes** | Free text, shown as Markdown as Proxmox shows it; raw HTML shows as text. | *No notes.* |
 
 **Unset is not the same as the default.** A node's config file holds only what has been set, and Nexara shows what is stored: a delay saved as `0` is a stored value, not an absent one. To remove a setting, clear its field and save; Nexara tells Proxmox to delete it, which returns the node to its default. A field you left as it was is not sent at all.
 

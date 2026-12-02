@@ -5,6 +5,7 @@ import {
   QueryFailureNote,
   QueryStateNotice,
 } from "@/components/QueryStateNotice";
+import { MarkdownNotes } from "@/components/MarkdownNotes";
 import { Button } from "@/components/ui/button";
 import {
   notesReadRefusal,
@@ -34,8 +35,8 @@ import { EditNodeNotesDialog } from "./NodeNotesDialog";
  * is refused. Any other 403, Proxmox's in practice, says nothing about this
  * user; it is a failure like any other, with its own message and a Retry.
  *
- * Shown as PLAIN text, whatever it holds: Proxmox renders these notes as
- * Markdown, but nothing here turns any of it into markup.
+ * Shown as Markdown, as Proxmox shows them (MarkdownNotes): raw HTML in them is
+ * text, never markup.
  */
 export function NodeNotesCard({
   clusterId,
@@ -110,12 +111,9 @@ export function NodeNotesCard({
             ) : (
               // Focusable so that a note too long for the box can be scrolled
               // from the keyboard.
-              <p
-                tabIndex={0}
-                className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-sm"
-              >
-                {notes}
-              </p>
+              <div tabIndex={0} className="max-h-48 overflow-y-auto">
+                <MarkdownNotes text={notes} />
+              </div>
             )}
             {!online && (
               <p className="mt-2.5 text-[12.5px] text-muted-foreground">

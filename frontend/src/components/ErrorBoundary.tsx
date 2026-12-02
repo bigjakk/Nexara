@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 
 interface Props {
   children: ReactNode;
+  /** Shown in place of the error panel, for content that can do without. */
+  fallback?: ReactNode;
 }
 
 interface State {
@@ -64,6 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render(): ReactNode {
     if (this.state.hasError) {
+      if (this.props.fallback !== undefined) return this.props.fallback;
       const staleChunk = this.state.error
         ? isStaleChunkError(this.state.error)
         : false;

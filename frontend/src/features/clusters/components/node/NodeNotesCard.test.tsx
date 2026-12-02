@@ -14,8 +14,8 @@ import { NodeNotesCard } from "./NodeNotesCard";
 
 // The Notes card's dialog works as the Options card's (digest pin, 409 re-read and failure
 // toast are tested in NodeOptionsCard.test.tsx); here only what notes add: they are read from
-// a route only node managers may use, so anyone else's card asks for nothing; they are free
-// text, never markup; after a 409 the stored notes are shown in the dialog, over the card.
+// a route only node managers may use, so anyone else's card asks for nothing; they are Markdown,
+// raw HTML in them is text; after a 409 the stored notes are shown in the dialog, over the card.
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
@@ -126,27 +126,20 @@ beforeEach(() => {
 });
 
 describe("what the card shows", () => {
-  it("shows the notes as text, line breaks kept", async () => {
-    serve({ description: "line one\nline two\n", digest: "d1" });
+  it("shows the notes as Markdown, in a box that scrolls from the keyboard", async () => {
+    serve({ description: "**bold** note\n", digest: "d1" });
     renderCard();
 
-    // The paragraph itself: the panel's body holds nothing else, so has the
-    // same text.
-    const notes = await screen.findByText(
-      (_, el) => el?.tagName === "P" && el.textContent === "line one\nline two",
-    );
-    expect(notes).toHaveClass("whitespace-pre-wrap");
-    expect(notes).toHaveAttribute("tabindex", "0");
+    const strong = await screen.findByText("bold", { selector: "strong" });
+    expect(strong.closest("[tabindex='0']")).not.toBeNull();
   });
 
-  it("never reads the notes as markup, whatever they hold", async () => {
-    const hostile =
-      '<b>x</b> <img src=x onerror="alert(1)"> [link](https://example.com) **bold**';
+  it("never reads raw HTML in the notes as markup", async () => {
+    const hostile = '<b>x</b> <img src=x onerror="alert(1)">';
     serve({ description: `${hostile}\n`, digest: "d1" });
     renderCard();
 
     const notes = await screen.findByText(hostile);
-    // The text of the tags, not the tags.
     expect(notes.children).toHaveLength(0);
     expect(document.querySelector("b, img, a")).toBeNull();
   });
@@ -408,7 +401,7 @@ describe("editing", () => {
       .map((id) => document.getElementById(id)?.textContent ?? "")
       .join(" ");
     expect(help).toBe(
-      "Proxmox shows these notes as Markdown, links included; Nexara shows them as plain text. In Nexara only users who can manage this node can read them; in Proxmox anyone with Sys.Audit on / can. Keep credentials out.",
+      "Proxmox and Nexara show these notes as Markdown. In Nexara only users who can manage this node can read them; in Proxmox anyone with Sys.Audit on / can. Keep credentials out.",
     );
     expect(dialog).not.toHaveTextContent("Everyone who can view this node");
   });

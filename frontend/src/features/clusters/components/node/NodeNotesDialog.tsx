@@ -102,6 +102,7 @@ export function EditNodeNotesDialog({
               id={textId}
               rows={12}
               className="font-mono"
+              placeholder="You can use Markdown for rich text formatting."
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
@@ -111,10 +112,9 @@ export function EditNodeNotesDialog({
               aria-describedby={check.ok ? helpId : `${helpId} ${errorId}`}
             />
             <p id={helpId} className="text-xs text-muted-foreground">
-              Proxmox shows these notes as Markdown, links included; Nexara
-              shows them as plain text. In Nexara only users who can manage this
-              node can read them; in Proxmox anyone with Sys.Audit on / can.
-              Keep credentials out.
+              Proxmox and Nexara show these notes as Markdown. In Nexara only
+              users who can manage this node can read them; in Proxmox anyone
+              with Sys.Audit on / can. Keep credentials out.
             </p>
             {!check.ok && (
               <p id={errorId} className="text-xs text-destructive">
