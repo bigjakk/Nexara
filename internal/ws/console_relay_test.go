@@ -36,6 +36,10 @@ import (
 type fakeProxmox struct {
 	srv      *httptest.Server
 	onSocket func(*gorillaws.Conn)
+	// refuseTicket, when set, answers a ticket request 403 with that text, as PBS does.
+	refuseTicket string
+	// refuseStatus is the status of that refusal; zero is 403.
+	refuseStatus int
 
 	mu   sync.Mutex
 	seen []string
@@ -59,6 +63,14 @@ func newFakeProxmox(t *testing.T, onSocket func(*gorillaws.Conn)) *fakeProxmox {
 		switch {
 		case r.Method == http.MethodPost &&
 			(strings.HasSuffix(r.URL.Path, "/vncproxy") || strings.HasSuffix(r.URL.Path, "/termproxy")):
+			if f.refuseTicket != "" {
+				status := http.StatusForbidden
+				if f.refuseStatus != 0 {
+					status = f.refuseStatus
+				}
+				http.Error(w, f.refuseTicket, status)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, `{"data":{"port":"5900","ticket":"PVEVNC:fake",`+
 				`"upid":"UPID:pve-01:00000001:00000001:00000001:vncproxy:100:root@pam:","user":"root@pam"}}`)
@@ -86,6 +98,8 @@ var sessionKey = strings.Repeat("ab", 32)
 type sessionDB struct {
 	gateLookupDB
 	cluster db.Cluster
+	// pbs, when set, is the PBS server GetPBSServer answers (deleted removes it too).
+	pbs *db.PbsServer
 	// revoked makes checker answer that the console permission is gone.
 	revoked atomic.Bool
 	// deleted makes GetCluster answer that the cluster is gone.
@@ -128,27 +142,30 @@ func (d *sessionDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.R
 		if id, ok := args[0].(uuid.UUID); ok && id == d.cluster.ID && !d.deleted.Load() {
 			return clusterRow{d.cluster}
 		}
+		if id, ok := args[0].(uuid.UUID); ok && d.pbs != nil && id == d.pbs.ID && !d.deleted.Load() {
+			return clusterRow{*d.pbs}
+		}
 	}
 	return gateNoRow{}
 }
 
-// clusterRow replays a db.Cluster through pgx.Row in the struct's field
-// order, which is GetCluster's scan order: sqlc builds the struct from the
+// clusterRow replays a db.Cluster (or db.PbsServer) through pgx.Row in the
+// struct's field order, which is GetCluster's scan order: sqlc builds the struct from the
 // table, and GetCluster selects every column in table order. It refuses a
 // mismatch in count or type; two fields of one type swapped would still scan,
 // silently.
-type clusterRow struct{ c db.Cluster }
+type clusterRow struct{ c any }
 
 func (r clusterRow) Scan(dest ...any) error {
 	v := reflect.ValueOf(r.c)
 	if len(dest) != v.NumField() {
-		return fmt.Errorf("clusterRow: GetCluster scans %d columns and db.Cluster has %d fields", len(dest), v.NumField())
+		return fmt.Errorf("clusterRow: the query scans %d columns and %T has %d fields", len(dest), r.c, v.NumField())
 	}
 	for i, d := range dest {
 		dv := reflect.ValueOf(d)
 		if dv.Kind() != reflect.Pointer || dv.Elem().Type() != v.Field(i).Type() {
-			return fmt.Errorf("clusterRow: column %d scans into %T, and db.Cluster field %d is %s",
-				i, d, i, v.Field(i).Type())
+			return fmt.Errorf("clusterRow: column %d scans into %T, and %T field %d is %s",
+				i, d, r.c, i, v.Field(i).Type())
 		}
 		dv.Elem().Set(v.Field(i))
 	}
@@ -179,8 +196,12 @@ func newSessionDB(t *testing.T, scope auth.ConsoleScope, apiURL string) *session
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
+	var clusterID uuid.UUID
+	if scope.ClusterID != "" { // a PBS shell's scope names a server, not a cluster
+		clusterID = uuid.MustParse(scope.ClusterID)
+	}
 	return &sessionDB{cluster: db.Cluster{
-		ID:                   uuid.MustParse(scope.ClusterID),
+		ID:                   clusterID,
 		Name:                 "cluster01",
 		ApiUrl:               apiURL,
 		TokenID:              "root@pam!nexara",

@@ -294,7 +294,7 @@ const consoleScopeLocal = "consoleScope"
 
 // consoleScopeQueryKeys are the query parameters a console scope is checked
 // against. Each may appear once; see authenticate.
-var consoleScopeQueryKeys = []string{"cluster_id", "node", "vmid", "type"}
+var consoleScopeQueryKeys = []string{"cluster_id", "pbs_server_id", "node", "vmid", "type"}
 
 // consoleAuthMiddleware gates /ws/console and /ws/vnc: a console-scoped token
 // whose scope matches the upgrade.
@@ -563,6 +563,10 @@ func isValidJWTSegment(s string) bool {
 // not c.Path(): a vm_vnc token belongs on /ws/vnc however the client spelled
 // the path Fiber matched to it.
 func validateConsoleScope(c fiber.Ctx, scope *auth.ConsoleScope) error {
+	if scope.Type == "pbs_shell" {
+		return validatePBSShellScopeFields(c.Route().Path, c.Query("pbs_server_id"), c.Query("cluster_id"),
+			c.Query("node"), c.Query("vmid"), c.Query("type"), scope)
+	}
 	return validateConsoleScopeFields(
 		c.Route().Path,
 		c.Query("cluster_id"),
@@ -609,6 +613,25 @@ func sameUUID(a, b string) bool {
 	ua, errA := uuid.Parse(a)
 	ub, errB := uuid.Parse(b)
 	return errA == nil && errB == nil && ua == ub
+}
+
+// validatePBSShellScopeFields is validateConsoleScopeFields for a PBS shell,
+// which names a PBS server instead of a cluster: only /ws/console, only the
+// server the token names, and none of the cluster or guest parameters.
+func validatePBSShellScopeFields(path, pbsServerID, clusterID, node, vmidStr, typeStr string, scope *auth.ConsoleScope) error {
+	switch {
+	case path != "/ws/console":
+		return fmt.Errorf("console token scope type %q requires /ws/console", scope.Type)
+	case scope.ClusterID != "" || scope.VMID != 0 || !sameUUID(pbsServerID, scope.PBSServerID):
+		return fmt.Errorf("pbs_server_id mismatch")
+	case clusterID != "" || vmidStr != "":
+		return fmt.Errorf("cluster_id and vmid not allowed for this scope")
+	case node != scope.Node:
+		return fmt.Errorf("node mismatch")
+	case typeStr != scope.Type:
+		return fmt.Errorf("type mismatch")
+	}
+	return nil
 }
 
 // validateConsoleScopeFields is the pure validation core used by

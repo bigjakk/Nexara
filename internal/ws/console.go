@@ -101,6 +101,10 @@ func (h *ConsoleHandler) HandleConsole(conn *fiberWs.Conn) {
 		h.writeError(conn, "console scope missing")
 		return
 	}
+	if scope.Type == "pbs_shell" {
+		h.handlePBSShell(conn, scope)
+		return
+	}
 	clusterIDStr := scope.ClusterID
 	node := scope.Node
 	consoleType := scope.Type
@@ -240,6 +244,16 @@ func (h *ConsoleHandler) HandleConsole(conn *fiberWs.Conn) {
 	watch := watchRelay(live, consoleAllowed(h.checkPermission, h.queries, userID, scope), h.checkEvery, conn, pxConn, credLogger)
 	defer watch.stop()
 
+	relayTerminal(conn, pxConn, useTermProxy, watch, logger, func(err error) error {
+		return pxClient.RedactConsoleError(err, vncResp.Ticket)
+	})
+}
+
+// relayTerminal relays a browser terminal to its Proxmox leg until either ends,
+// then returns; watch ends it when the sign-in or the access does. redact
+// scrubs what the Proxmox leg's read errors repeat before they are logged.
+func relayTerminal(conn *fiberWs.Conn, pxConn *gorillaWs.Conn, useTermProxy bool, watch *relayWatch,
+	logger *slog.Logger, redact func(error) error) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 
@@ -308,7 +322,7 @@ func (h *ConsoleHandler) HandleConsole(conn *fiberWs.Conn) {
 				// Through RedactConsoleError: a close frame's text is the
 				// peer's to write, and this session's ticket and the API
 				// token are not to be repeated here either.
-				logger.Debug("proxmox read error", "error", pxClient.RedactConsoleError(readErr, vncResp.Ticket))
+				logger.Debug("proxmox read error", "error", redact(readErr))
 				return
 			}
 
