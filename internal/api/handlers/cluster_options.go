@@ -160,7 +160,7 @@ func (h *ClusterOptionsHandler) UpdateOptions(c fiber.Ctx, p *apischema.Params) 
 	read := readBefore(c.Context(), pxClient)
 	before := read(proxmox.ObserveClusterOptions(), nil)
 	if err := pxClient.SetClusterOptions(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return mapClusterOptionsWriteError(err)
 	}
 	moved, ok := movedFields(before, read(proxmox.ObserveClusterOptions(), nil), pvefield.ClusterOptions)
 	var details map[string]any
@@ -214,11 +214,21 @@ func (h *ClusterOptionsHandler) UpdateDescription(c fiber.Ctx, p *apischema.Para
 	}
 	req := proxmox.UpdateClusterOptionsParams{Description: &description}
 	if err := pxClient.SetClusterOptions(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return mapClusterOptionsWriteError(err)
 	}
 	details, _ := json.Marshal(clusterOptionsAudit("update_description", req, nil))
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "cluster_options", clusterID.String(), "description_updated", details)
 	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// mapClusterOptionsWriteError adds the answer a long note can get that the shared
+// mapping would call a gateway failure: pveproxy refusing the body as too large
+// (413). Before 8.4 it takes 64 KiB once encoded, less than the notes' declared bound.
+func mapClusterOptionsWriteError(err error) error {
+	if isProxmoxBodyTooLarge(err) {
+		return fiber.NewError(fiber.StatusRequestEntityTooLarge, proxmoxRequestTooLargeMessage)
+	}
+	return mapProxmoxError(err)
 }
 
 // GetTags handles GET /clusters/:cluster_id/tags.

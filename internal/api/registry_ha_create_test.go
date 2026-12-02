@@ -92,6 +92,11 @@ func (p *haCreatePVE) serve(t *testing.T) string {
 			_, _ = w.Write([]byte(`{"data":null,"message":"refused\n"}`))
 			return
 		}
+		if data == "toolarge" { // pveproxy refusing a body over its post limit
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte("for data too large"))
+			return
+		}
 		if data == "unrouted" { // PVE's dispatcher on a path it has no handler for
 			w.WriteHeader(http.StatusNotImplemented)
 			_, _ = w.Write([]byte(`{"data":null,"message":"Method '` + key + `' not implemented\n"}`))

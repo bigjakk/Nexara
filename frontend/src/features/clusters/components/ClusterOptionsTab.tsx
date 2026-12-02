@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { MarkdownNotes } from "@/components/MarkdownNotes";
+import { NotesEditDialog } from "@/components/NotesEditDialog";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
@@ -32,7 +33,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertTriangle, CheckCircle2, Save } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Pencil, Save } from "lucide-react";
 import { ApiClientError } from "@/lib/api-client";
 import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -454,28 +455,33 @@ function NotesSection({
   updateDesc: ReturnType<typeof useUpdateClusterDescription>;
   canEdit: boolean;
 }) {
-  const [description, setDescription] = useState("");
-  const [dirty, setDirty] = useState(false);
+  const { t } = useTranslation("clusters");
+  // The text the open dialog was seeded with; null while it is closed.
+  const [seed, setSeed] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
 
-  useEffect(() => {
-    if (descQuery.data && !dirty) {
-      setDescription(descQuery.data.description);
-    }
-  }, [descQuery.data, dirty]);
-
-  const handleSave = () => {
-    updateDesc.mutate(description, {
-      onSuccess: () => {
-        setDirty(false);
+  // Edit starts from a fresh read, as Proxmox's editor loads the notes when it
+  // opens: what was on screen may be older than what is stored.
+  const edit = () => {
+    setOpening(true);
+    void descQuery.refetch().then(
+      (result) => {
+        setOpening(false);
+        if (!result.isError && result.data !== undefined) {
+          setSeed(result.data.description);
+        }
       },
-    });
+      () => {
+        setOpening(false);
+      },
+    );
   };
 
   // Reading the notes takes manage:cluster, as a node's do. Nexara's own 403
   // (canManage is flat, so it can name another cluster) is this same state.
   if (!canEdit || notesReadRefusal(descQuery.error) === "nexara") {
     return (
-      <Panel title="Notes" aside="Kept as the datacenter's notes in Proxmox">
+      <Panel title="Notes" aside={t("datacenterNotes.aside")}>
         <p className="text-sm text-muted-foreground">
           Notes are visible to users who can manage this cluster.
         </p>
@@ -484,32 +490,39 @@ function NotesSection({
   }
 
   return (
-    <Panel title="Notes" aside="Kept as the datacenter's notes in Proxmox">
+    <Panel
+      title="Notes"
+      aside={t("datacenterNotes.aside")}
+      actions={
+        descQuery.data !== undefined && (
+          <Button variant="outline" size="sm" onClick={edit} disabled={opening}>
+            <Pencil className="mr-2 h-4 w-4" />
+            {t("datacenterNotes.edit")}
+          </Button>
+        )
+      }
+    >
       <div className="space-y-3">
         {descQuery.isError && <ErrorBanner error={descQuery.error} />}
-        <Textarea
-          aria-label="Cluster notes"
-          value={description}
-          onChange={(e) => {
-            setDescription(e.target.value);
-            setDirty(true);
-          }}
-          placeholder="Enter cluster notes or description (supports markdown)..."
-          rows={10}
-          disabled={descQuery.isError}
-        />
+        {descQuery.data !== undefined && (
+          <MarkdownNotes
+            text={descQuery.data.description}
+            empty={t("datacenterNotes.empty")}
+          />
+        )}
       </div>
-      {!descQuery.isError && (
-        <SettingsFooter>
-          <Button
-            onClick={handleSave}
-            disabled={!dirty || updateDesc.isPending}
-            size="sm"
-          >
-            <Save className="mr-2 h-4 w-4" />
-            {updateDesc.isPending ? "Saving..." : "Save description"}
-          </Button>
-        </SettingsFooter>
+      {seed !== null && (
+        <NotesEditDialog
+          title={t("datacenterNotes.dialogTitle")}
+          initial={seed}
+          maxLength={65536}
+          help={t("datacenterNotes.help")}
+          action={t("datacenterNotes.saving")}
+          onSave={(text) => updateDesc.mutateAsync(text)}
+          onClose={() => {
+            setSeed(null);
+          }}
+        />
       )}
     </Panel>
   );

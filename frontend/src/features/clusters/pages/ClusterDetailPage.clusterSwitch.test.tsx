@@ -212,8 +212,6 @@ afterEach(() => {
 });
 
 describe("the cluster page when it moves to another cluster: Options, Notes", () => {
-  const NOTES = /Enter cluster notes/;
-
   function notesReads() {
     return {
       [path(CLUSTER_A, "/description")]: { description: "Notes of cluster01" },
@@ -221,8 +219,14 @@ describe("the cluster page when it moves to another cluster: Options, Notes", ()
     };
   }
 
-  async function notesBox(text: string): Promise<HTMLElement> {
-    const box = await screen.findByPlaceholderText(NOTES);
+  async function openEditor(
+    text: string,
+    user: UserEvent,
+  ): Promise<HTMLElement> {
+    await user.click(await screen.findByRole("button", { name: "Edit notes" }));
+    const box = await screen.findByRole("textbox", {
+      name: "Edit datacenter notes",
+    });
     await waitFor(() => {
       expect(box).toHaveValue(text);
     });
@@ -234,11 +238,11 @@ describe("the cluster page when it moves to another cluster: Options, Notes", ()
     const user = userEvent.setup();
     const api = serve(notesReads());
     renderPage(`/clusters/${CLUSTER_A}?tab=options`);
-    const box = await notesBox("Notes of cluster01");
+    const box = await openEditor("Notes of cluster01", user);
 
     await user.clear(box);
     await user.type(box, "A draft");
-    await user.click(screen.getByRole("button", { name: "Save description" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
       expect(api.writes()).toEqual([`PUT ${path(CLUSTER_A, "/description")}`]);
@@ -248,29 +252,21 @@ describe("the cluster page when it moves to another cluster: Options, Notes", ()
     ]);
   });
 
-  it("does not carry a note typed on one cluster over to the next, and sends nothing for it", async () => {
+  it("does not carry an open editor over to the next cluster, and sends nothing for it", async () => {
     const user = userEvent.setup();
     const api = serve(notesReads());
     renderPage(`/clusters/${CLUSTER_A}?tab=options`);
-    const box = await notesBox("Notes of cluster01");
+    const box = await openEditor("Notes of cluster01", user);
     await user.clear(box);
     await user.type(box, "A draft");
-    expect(
-      screen.getByRole("button", { name: "Save description" }),
-    ).toBeEnabled();
 
     await moveToB("options");
 
-    // Press what the page offers for the note, as someone looking at the
-    // second cluster would. Nothing is sent: what could be is the draft.
-    await user.click(screen.getByRole("button", { name: "Save description" }));
     await settle();
     expect(api.writes()).toEqual([]);
-    // The note on screen is the second cluster's own, and there is no draft.
-    await notesBox("Notes of cluster02");
-    expect(
-      screen.getByRole("button", { name: "Save description" }),
-    ).toBeDisabled();
+    // The second cluster's own notes show, and no editor is open.
+    expect(await screen.findByText("Notes of cluster02")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
 
@@ -460,9 +456,7 @@ describe("the cluster page when it moves to another cluster: what it keeps", () 
 
     // Configure opens on Options until another setting has been chosen.
     await user.click(screen.getByRole("tab", { name: "Configure" }));
-    expect(
-      await screen.findByPlaceholderText(/Enter cluster notes/),
-    ).toBeVisible();
+    expect(await screen.findByText("Notes of cluster01")).toBeVisible();
     expect(where()).toBe(`/clusters/${CLUSTER_A}?tab=options`);
 
     await user.click(screen.getByRole("link", { name: "Metric servers" }));

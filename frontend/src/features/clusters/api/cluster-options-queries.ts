@@ -128,6 +128,8 @@ export function useClusterDescription(clusterId: string, enabled = true) {
 export function useUpdateClusterDescription(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
+    // Its one caller (the notes dialog) settles it through useSaveOutcome.
+    ...errorsHandledLocally,
     mutationFn: (description: string) =>
       apiClient.put<{ status: string }>(
         apiPath`/api/v1/clusters/${clusterId}/description`,

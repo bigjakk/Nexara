@@ -348,4 +348,34 @@ describe("ClusterOptionsTab notes", () => {
     });
     expect(sent).not.toContain(`GET /api/v1/clusters/${CLUSTER}/description`);
   });
+
+  it("shows the notes as Markdown, and Edit opens the stored text in the dialog and saves it", async () => {
+    grantPermissions("manage:cluster");
+    const DESC = `/api/v1/clusters/${CLUSTER}/description`;
+    const { sent } = stubApi({
+      [OPTIONS]: {},
+      [DESC]: { description: "**stored** notes" },
+      [`/api/v1/clusters/${CLUSTER}/tags`]: {},
+    });
+    const user = setupUser();
+    renderWithProviders(
+      <ClusterOptionsTab clusterId={CLUSTER} pveVersion="9.3" />,
+    );
+    expect(
+      await screen.findByText("stored", { selector: "strong" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Edit notes" }));
+    const box = await screen.findByRole("textbox", {
+      name: "Edit datacenter notes",
+    });
+    expect(box).toHaveValue("**stored** notes");
+    fill(box, "new notes");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => {
+      expect(sent).toContain(`PUT ${DESC}`);
+    });
+    expect(bodiesOf("PUT", DESC)).toEqual([{ description: "new notes" }]);
+  });
 });

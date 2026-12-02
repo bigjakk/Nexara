@@ -130,5 +130,10 @@
     "drs_migrate_interrupted": "DRS migration interrupted",
     "drs_advisory": "DRS recommendation",
     "ociregistrypull": "OCI registry pull"
+  },
+  "notesEdit": {
+    "placeholder": "You can use Markdown for rich text formatting.",
+    "tooLong": "Notes can hold at most {{max}} characters; these have {{used}}.",
+    "saveFailed": "Saving the notes failed."
   }
 }

@@ -400,5 +400,13 @@
   },
   "nodeShutdownConfirmActions": {
     "shuttingDownNodeName": "Shutting down {{nodeName}}"
+  },
+  "datacenterNotes": {
+    "aside": "Kept as the datacenter's notes in Proxmox",
+    "empty": "No notes.",
+    "edit": "Edit notes",
+    "dialogTitle": "Edit datacenter notes",
+    "help": "Notes are shown as Markdown, as in Proxmox. Only users who can manage this cluster can read them in Nexara, so keep credentials out.",
+    "saving": "Saving the datacenter notes"
   }
 }

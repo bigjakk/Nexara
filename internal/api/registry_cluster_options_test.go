@@ -14,6 +14,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -317,6 +318,56 @@ func TestClusterDescriptionClearsOnAnOmittedKey(t *testing.T) {
 	}
 	if got := cap.params.String("description"); got != "Primary datacenter" {
 		t.Errorf("description = %q, want it carried through", got)
+	}
+}
+
+// TestClusterDescriptionTakesProxmoxsLimit: Proxmox's datacenter notes hold up
+// to 64 KiB; both routes that write them used to stop at 8 KiB.
+func TestClusterDescriptionTakesProxmoxsLimit(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{clusterScope + "/description", clusterScope + "/options"} {
+		for _, tc := range []struct {
+			size int
+			want int
+		}{{9000, fiber.StatusNoContent}, {65536, fiber.StatusNoContent}, {65537, fiber.StatusBadRequest}} {
+			cap := &capture{}
+			app := newRegistryApp(t, noAuth(), probeClusterOptionsEndpoint(t, fiber.MethodPut, path, cap))
+			body := `{"description":"` + strings.Repeat("x", tc.size) + `"}`
+			if status, env := send(t, app, jsonRequest(http.MethodPut, clusterOptionsRoute(path), body)); status != tc.want {
+				t.Errorf("PUT %s with %d characters: status = %d (%q), want %d", path, tc.size, status, env.Message, tc.want)
+			}
+		}
+	}
+}
+
+// TestClusterNotesPveproxyBodyLimitIs413: before PVE 8.4 pveproxy refuses a body over 64 KiB
+// once encoded with a 501 "for data too large"; a note inside the declared bound can be that
+// long. It is the caller's own request, so a 413 and not a gateway failure.
+func TestClusterNotesPveproxyBodyLimitIs413(t *testing.T) {
+	t.Parallel()
+	h := handlers.NewClusterOptionsHandler(db.New(&haCreateDBTX{}), haCreateEncKey, nil)
+	for _, tc := range []struct {
+		path string
+		call func(fiber.Ctx, *apischema.Params) error
+	}{
+		{clusterScope + "/description", h.UpdateDescription},
+		{clusterScope + "/options", h.UpdateOptions},
+	} {
+		pve := &haCreatePVE{replies: map[string]string{"PUT /api2/json/cluster/options": "toolarge"}}
+		e := declaredEndpoint(t, fiber.MethodPut, tc.path)
+		e.Handler = tc.call
+		app := newHAStandInApp(t, e, pve, &haCreateDBTX{}, map[string]bool{"manage:cluster": true})
+		req := jsonRequest(http.MethodPut, "/api/v1/clusters/"+testClusterID+strings.TrimPrefix(tc.path, clusterScope),
+			`{"description":"`+strings.Repeat("\\n", 20000)+`"}`)
+		req.Header.Set("X-Test-User", "yes")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != fiber.StatusRequestEntityTooLarge {
+			t.Errorf("PUT %s: status = %d, want 413", tc.path, resp.StatusCode)
+		}
 	}
 }
 

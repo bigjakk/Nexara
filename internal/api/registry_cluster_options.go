@@ -111,7 +111,7 @@ func registerClusterOptionsEndpoints(reg *Registry, h *handlers.ClusterOptionsHa
 				// value already meant, so the docs answer "what happens if I
 				// leave this out".
 				Default:   "",
-				MaxLength: apischema.Ptr(8192),
+				MaxLength: apischema.Ptr(65536),
 				Typetext:  "<string>",
 				Description: "New description. An empty value — or omitting the key entirely, which is " +
 					"the same thing here — clears it.",
@@ -230,7 +230,7 @@ func updateClusterOptionsParams() apischema.Properties {
 				"Proxmox's default, name max_workers in delete.",
 		},
 
-		"description": clusterOptionString(8192, "<string>", "Free-text description, the same value PUT /description writes."),
+		"description": clusterOptionString(65536, "<string>", "Free-text description, the same value PUT /description writes."),
 
 		// The hyphenated tag spellings PVE itself uses. The /tags route
 		// above takes the underscored ones; both reach the same three
