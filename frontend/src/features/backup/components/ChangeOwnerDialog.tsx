@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { useChangeBackupOwner } from "../api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { pbsGroupKey } from "../lib/pbs-namespace";
+import { usePBSUsers } from "@/features/pbs-server/access/api/pbs-access-queries";
+import { usePBSServerCan } from "@/features/pbs-server/hooks/usePBSServerCan";
 
 /** A backup group and its owner: its row, or any snapshot of it. */
 interface OwnedGroup {
@@ -67,8 +69,20 @@ export function ChangeOwnerDialog({
       ? serverToken
       : "",
   );
+  // PBS's own choices (AuthidSelector): its users, then their tokens. A read
+  // that fails or is not allowed leaves the text field as it was.
+  const can = usePBSServerCan(pbsId);
+  const pbsUsers = usePBSUsers(pbsId, {
+    includeTokens: true,
+    enabled: can.server("view", "pbs"),
+  }).data;
+  const fromPBS = [
+    ...(pbsUsers ?? []).map((u) => u.userid),
+    ...(pbsUsers ?? []).flatMap((u) => (u.tokens ?? []).map((tok) => tok.tokenid)),
+  ];
   const offered = [
     ...new Set([
+      ...fromPBS,
       ...(serverToken === undefined ? [] : [serverToken]),
       ...suggestions,
     ]),
