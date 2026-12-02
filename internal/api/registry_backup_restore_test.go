@@ -290,6 +290,9 @@ type restorePVE struct {
 	// backup's, for a guest identity check; extractFails fails the backup's read.
 	guestMeta, backupMeta string
 	extractFails          bool
+	// fileRestoreStarting makes a file-restore list answer 503; fileRestoreQuery is the last one's query.
+	fileRestoreStarting bool
+	fileRestoreQuery    url.Values
 }
 
 func (p *restorePVE) requests() []string {
@@ -327,6 +330,19 @@ func (p *restorePVE) handle(w http.ResponseWriter, r *http.Request) bool {
 		}
 		reply(`[{"volid":"store01:backup/vzdump-qemu-107-2026_11_23-01_00_04.vma.zst","ctime":1795395604,"mark":"remove","type":"qemu","vmid":107},
 			{"volid":"store01:backup/vzdump-qemu-107-2026_11_24-01_00_04.vma.zst","ctime":1795482004,"mark":"keep","type":"qemu","vmid":107}]`)
+	case r.Method == http.MethodGet && strings.HasSuffix(path, "/file-restore/list"):
+		// pve-storage's file-restore list: a "leaf" of 1/0, the path in base64, 503 while the restore VM starts.
+		record()
+		p.mu.Lock()
+		p.fileRestoreQuery = r.URL.Query()
+		starting := p.fileRestoreStarting
+		p.mu.Unlock()
+		if starting {
+			http.Error(w, "restore VM is not ready yet", http.StatusServiceUnavailable)
+			return true
+		}
+		reply(`[{"filepath":"L2V0Yw==","type":"d","text":"etc","leaf":0,"mtime":1700000000},` +
+			`{"filepath":"L2hvc3RzMQ==","type":"f","text":"hosts","leaf":1,"size":174,"mtime":1700000001}]`)
 	case r.Method == http.MethodGet && strings.HasSuffix(path, "/vzdump/extractconfig"):
 		record()
 		p.mu.Lock()

@@ -671,12 +671,13 @@ var archiveSweepOverride = sweepEndpointOverride{
 var pbsDigestSweepOverride = sweepEndpointOverride{values: map[string]any{"digest": strings.Repeat("0f", 32)}}
 
 var sweepRouteOverrides = map[string]sweepEndpointOverride{
-	"POST " + clusterScope + "/backup-archives/restore":  archiveSweepOverride,
-	"DELETE " + clusterScope + "/backup-archives":        archiveSweepOverride,
-	"GET " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,
-	"GET " + clusterScope + "/backup-archives/config":    archiveSweepOverride,
-	"PUT " + clusterScope + "/backup-archives/notes":     archiveSweepOverride,
-	"PUT " + clusterScope + "/backup-archives/protected": archiveSweepOverride,
+	"POST " + clusterScope + "/backup-archives/restore":     archiveSweepOverride,
+	"DELETE " + clusterScope + "/backup-archives":           archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/notes":        archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/config":       archiveSweepOverride,
+	"GET " + clusterScope + "/backup-archives/file-restore": archiveSweepOverride,
+	"PUT " + clusterScope + "/backup-archives/notes":        archiveSweepOverride,
+	"PUT " + clusterScope + "/backup-archives/protected":    archiveSweepOverride,
 	// An SDN update refuses an option both sent and named in delete, and the
 	// with-optional variant sends every setting, so delete is sent empty.
 	"PUT " + sdnScope + "/zones/:zone":                 {values: map[string]any{"delete": []any{}}},
