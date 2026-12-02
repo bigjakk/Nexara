@@ -34,10 +34,11 @@ import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
 import { describeError } from "@/lib/api-error";
 import { RestoreDialog } from "@/features/backup/components/RestoreDialog";
+import { FileRestoreDialog } from "@/features/backup/components/FileRestoreDialog";
 import { BackupTime } from "@/features/backup/components/BackupTime";
 import { pbsSnapshotKey } from "@/features/backup/lib/pbs-namespace";
 import type { PBSSnapshot } from "@/features/backup/types/backup";
-import { Lock, Trash2 } from "lucide-react";
+import { FolderOpen, Lock, Trash2 } from "lucide-react";
 import { formatBytes, formatExactDateTime } from "@/lib/format";
 
 // The exact time, which names the backup a delete is for.
@@ -64,6 +65,11 @@ export function BackupPanel({
   // Only a role without the install-wide grant needs the servers to tell.
   const { hasPermission, hasGlobalPermission } = usePermissions();
   const canBackUp = hasPermission("manage", "backup");
+  // File restore also takes view on the guest's kind.
+  const canViewGuest = hasPermission(
+    "view",
+    kind === "vm" ? "vm" : "container",
+  );
   const deleteAnywhere = hasGlobalPermission("delete", "backup");
   const deleteSomewhere = hasPermission("delete", "backup");
   const { data: pbsServers } = usePBSServers(
@@ -81,6 +87,7 @@ export function BackupPanel({
   } = usePBSSnapshotsByBackupID(clusterId, backupId);
   const snapshots = backups?.items;
   const [deleteTarget, setDeleteTarget] = useState<PBSSnapshot | null>(null);
+  const [browsing, setBrowsing] = useState<PBSSnapshot | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const deleteMutation = useDeleteSnapshot(true);
@@ -276,6 +283,20 @@ export function BackupPanel({
                                 defaultNode={nodeName}
                               />
                             )}
+                            {canBackUp && canViewGuest && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-muted-foreground"
+                                title={t("fileRestore.action")}
+                                aria-label={t("fileRestore.action")}
+                                onClick={() => {
+                                  setBrowsing(snap);
+                                }}
+                              >
+                                <FolderOpen className="h-4 w-4" />
+                              </Button>
+                            )}
                             {canDeleteFrom(snap.pbs_server_id) && (
                               <Button
                                 variant="ghost"
@@ -303,6 +324,29 @@ export function BackupPanel({
           </>
         )}
       </Panel>
+
+      {browsing && (
+        <FileRestoreDialog
+          source={{
+            kind: "snapshot",
+            ref: {
+              clusterId,
+              pbsServerId: browsing.pbs_server_id,
+              datastore: browsing.datastore,
+              ns: browsing.ns,
+              backupType: browsing.backup_type,
+              backupId: browsing.backup_id,
+              backupTime: browsing.backup_time,
+              targetNode: nodeName,
+            },
+          }}
+          name={`${browsing.backup_type}/${browsing.backup_id}`}
+          isVM={browsing.backup_type === "vm"}
+          onClose={() => {
+            setBrowsing(null);
+          }}
+        />
+      )}
 
       {/* Delete Confirmation Dialog */}
       {deleteTarget && (

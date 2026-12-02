@@ -768,5 +768,33 @@
   "keepDaily": "Keep daily",
   "keepWeekly": "Keep weekly",
   "keepMonthly": "Keep monthly",
-  "keepYearly": "Keep yearly"
+  "keepYearly": "Keep yearly",
+  "pveArchiveFileRestore": "File restore",
+  "fileRestore": {
+    "action": "File restore",
+    "title": "File restore - {{name}}",
+    "hint": "Browse the files of this backup. Proxmox reads them from the backup server.",
+    "vmHint": "Browse the files of this backup. Proxmox starts a restore VM first, which takes about a minute.",
+    "name": "Name",
+    "size": "Size",
+    "modified": "Modified",
+    "type": "Type",
+    "empty": "This directory is empty.",
+    "starting": "Proxmox is starting the restore VM. Trying again.",
+    "expand": "Expand {{name}}",
+    "collapse": "Collapse {{name}}",
+    "selected": "Selected \"{{path}}\"",
+    "types": {
+      "b": "Block Device",
+      "c": "Character Device",
+      "d": "Directory",
+      "f": "File",
+      "h": "Hardlink",
+      "l": "Softlink",
+      "p": "Pipe/Fifo",
+      "s": "Socket",
+      "v": "Virtual",
+      "unknown": "Unknown"
+    }
+  }
 }

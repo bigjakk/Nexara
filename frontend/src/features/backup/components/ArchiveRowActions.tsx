@@ -32,6 +32,7 @@ import {
 import { archivePlace } from "../lib/backup-places";
 import type { BackupArchiveRef, PVEBackupArchive } from "../types/backup";
 import { NotesDialog } from "./NotesDialog";
+import { FileRestoreDialog } from "./FileRestoreDialog";
 import { RestoreDialog } from "./RestoreDialog";
 
 function refOf(a: PVEBackupArchive): BackupArchiveRef {
@@ -75,9 +76,14 @@ export function ArchiveRowActions({
   const [deleting, setDeleting] = useState<PVEBackupArchive | null>(null);
   const [editingNotes, setEditingNotes] = useState(false);
   const [showingConfig, setShowingConfig] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const protect = useSetBackupArchiveProtected();
   const remove = useDeleteBackupArchive();
 
+  // Proxmox's file restore reads a PBS backup only; the server asks manage:backup
+  // and view on the guest's kind, as it does for the configuration.
+  const canBrowse =
+    canManage && canShowConfig && archive.format.startsWith("pbs-");
   if (!canManage && !canDelete && !canShowConfig) return null;
   if (!readable) {
     return (
@@ -144,6 +150,15 @@ export function ArchiveRowActions({
                 {t("pveArchiveShowConfig")}
               </DropdownMenuItem>
             )}
+            {canBrowse && (
+              <DropdownMenuItem
+                onSelect={() => {
+                  setBrowsing(true);
+                }}
+              >
+                {t("pveArchiveFileRestore")}
+              </DropdownMenuItem>
+            )}
             {canManage && (
               <DropdownMenuItem
                 onSelect={() => {
@@ -192,6 +207,16 @@ export function ArchiveRowActions({
           archive={archive}
           onClose={() => {
             setShowingConfig(false);
+          }}
+        />
+      )}
+      {browsing && (
+        <FileRestoreDialog
+          source={{ kind: "archive", ...refOf(archive) }}
+          name={archive.volid.split("/").pop() ?? archive.volid}
+          isVM={archive.format === "pbs-vm"}
+          onClose={() => {
+            setBrowsing(false);
           }}
         />
       )}
