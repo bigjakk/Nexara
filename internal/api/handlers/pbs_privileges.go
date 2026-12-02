@@ -40,7 +40,9 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"subscription", "/system", "Sys.Modify", "uploading, checking and removing the subscription key", false},
 	// A
 	// C
-	{"certificates", "/system/certificates", "Sys.Modify", "Certificates and ACME settings, even to read them", false},
+	{"certificates", "/system/certificates", "Sys.Modify", "Certificates and ACME accounts and plugins, even to read them", false},
+	{"acme-domains", "/system", "Sys.Audit", "the ACME account and domains of the node settings", false},
+	{"acme-domains-write", "/system", "Sys.Modify", "changing the ACME account and domains", false},
 }
 
 // pbsNeedByID finds a need by its id.

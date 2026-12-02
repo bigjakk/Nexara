@@ -111,6 +111,7 @@ var pbsUPIDMethods = map[string]bool{
 	"TriggerGC": true, "RunSyncJob": true, "RunVerifyJob": true, "RunPruneJob": true,
 	"MoveNamespace": true, "MoveBackupGroup": true, "StartVerify": true, "StartPruneDatastore": true,
 	"OrderPBSCertificate": true, "RenewPBSCertificate": true,
+	"RegisterPBSACMEAccount": true, "UpdatePBSACMEAccount": true, "DeactivatePBSACMEAccount": true,
 }
 
 // pbsNonUPIDStringMethods are *proxmox.PBSClient methods returning (string, error) whose string is not a
@@ -119,6 +120,7 @@ var pbsNonUPIDStringMethods = map[string]bool{
 	"CreateNamespace":  true, // the namespace PBS made
 	"GetGroupNotes":    true, // a group's note
 	"GetSnapshotNotes": true, // a snapshot's note
+	"GetPBSACMETOS":    true, // an ACME directory's terms of service URL
 }
 
 // parseGoFiles parses every non-test .go file in dir into *ast.File. It uses

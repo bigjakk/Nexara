@@ -33,7 +33,7 @@ const pbsDatastoreRouteCount = 3
 const pbsHostRouteCount = 1
 
 // pbsCertificateRouteCount is how many endpoints registerPBSCertificateEndpoints declares.
-const pbsCertificateRouteCount = 7
+const pbsCertificateRouteCount = 22
 
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.

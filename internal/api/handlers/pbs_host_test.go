@@ -75,6 +75,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 	want := map[string]string{
 		"status": "true", "power": "false", "tasks": "false", "services": "true", "services-act": "false",
 		"log": "false", "apt-read": "true", "apt-write": "false", "subscription": "false", "certificates": "false",
+		"acme-domains": "false", "acme-domains-write": "false",
 	}
 	if len(held) != len(want) {
 		t.Errorf("held = %v, want %v", held, want)
