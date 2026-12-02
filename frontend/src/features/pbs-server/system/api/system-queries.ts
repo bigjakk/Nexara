@@ -94,3 +94,73 @@ export function useUpdatePBSNodeOptions(pbsId: string) {
       ]),
   });
 }
+
+export interface PBSDNSRead {
+  config: { search?: string; dns1?: string; dns2?: string; dns3?: string };
+  /** /etc/resolv.conf holds no secret, so its digest itself is sent back. */
+  digest: string;
+}
+
+export interface PBSTime {
+  timezone: string;
+  time: number;
+  localtime: number;
+}
+
+const dnsKey = (pbsId: string) => [...pbsHostKey(pbsId), "node-dns"] as const;
+const timeKey = (pbsId: string) => [...pbsHostKey(pbsId), "node-time"] as const;
+
+/** The server's DNS settings (Sys.Audit on /system/network/dns). */
+export function usePBSDNS(pbsId: string) {
+  return useQuery({
+    queryKey: dnsKey(pbsId),
+    queryFn: () =>
+      apiClient.get<PBSDNSRead>(apiPath`/api/v1/pbs-servers/${pbsId}/node/dns`),
+    enabled: pbsId.length > 0,
+    retry: false,
+  });
+}
+
+/** The server's clock and time zone; PBS answers it to anybody. */
+export function usePBSTime(pbsId: string) {
+  return useQuery({
+    queryKey: timeKey(pbsId),
+    queryFn: () =>
+      apiClient.get<PBSTime>(apiPath`/api/v1/pbs-servers/${pbsId}/node/time`),
+    enabled: pbsId.length > 0,
+    retry: false,
+  });
+}
+
+/** Changes the DNS settings: only the keys named, `delete` clearing a resolver. */
+export function useUpdatePBSDNS(pbsId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: {
+      search?: string;
+      dns1?: string;
+      dns2?: string;
+      dns3?: string;
+      delete?: string[];
+      digest?: string;
+    }) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/dns`,
+        body,
+      ),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: dnsKey(pbsId) }),
+  });
+}
+
+export function useSetPBSTimezone(pbsId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { timezone: string }) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/node/time`,
+        body,
+      ),
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: timeKey(pbsId) }),
+  });
+}

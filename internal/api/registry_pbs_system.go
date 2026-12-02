@@ -55,6 +55,73 @@ func registerPBSSystemEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Parameters:  pbsParams(pbsNodeOptionParams()),
 		Handler:     h.UpdatePBSNodeOptions,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/node/dns",
+		Description: "Read the server's DNS settings (search domain and up to three resolvers) live, answered as " +
+			"{\"config\", \"digest\"}: the digest of /etc/resolv.conf, which a change sends back. Requires view:pbs " +
+			"on the server's cluster, or the instance-wide view:pbs when it is standalone; PBS asks Nexara's " +
+			"token for Sys.Audit on /system/network/dns.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSDNS,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/node/dns",
+		Description: "Change the server's DNS settings, as PBS's Edit does: only what the body names is sent, a " +
+			"resolver sent empty is cleared, delete clears the resolvers it names, and digest, the one the read " +
+			"answered, makes PBS refuse the change (409) when /etc/resolv.conf has changed since. Requires " +
+			"manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone; PBS asks " +
+			"Nexara's token for Sys.Modify on /system/network/dns. Audited as pbs_dns_updated, naming the " +
+			"settings it touched.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"search": {
+				Type: apischema.String, Optional: true, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(255),
+				Typetext: "<domain>", Description: "The search domain; PBS keeps one.",
+			},
+			// Format-free: an empty resolver is how it is cleared, which every registered format refuses.
+			"dns1": optString(64, "<ip>", "First resolver. Empty clears it."),
+			"dns2": optString(64, "<ip>", "Second resolver. Empty clears it."),
+			"dns3": optString(64, "<ip>", "Third resolver. Empty clears it."),
+			"delete": {
+				Type: apischema.Array, Optional: true, Description: "The resolvers to clear.",
+				Items: &apischema.Property{Type: apischema.String, Enum: []string{"dns1", "dns2", "dns3"}},
+			},
+			"digest": pbsDigestParam,
+		}),
+		Handler: h.UpdatePBSDNS,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/node/time",
+		Description: "Read the server's time zone and clock: timezone, and time and localtime in epoch seconds, " +
+			"UTC and shifted to the zone. PBS answers it to any caller. Requires view:pbs on the server's " +
+			"cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSTime,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/node/time",
+		Description: "Set the server's time zone. PBS owns the vocabulary and refuses a name its zone database " +
+			"lacks. Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is " +
+			"standalone; PBS asks Nexara's token for Sys.Modify on /system/time. Audited as pbs_timezone_updated.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"timezone": {
+				Type: apischema.String, MinLength: apischema.Ptr(2), MaxLength: apischema.Ptr(64),
+				Typetext: "<Area/Location>", Description: "A time zone name, e.g. Etc/UTC.",
+			},
+		}),
+		Handler: h.SetPBSTimezone,
+	})
 }
 
 // pbsNodeDeletable are the node options a change may clear: PBS's own

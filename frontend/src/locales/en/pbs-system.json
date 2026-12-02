@@ -39,5 +39,20 @@
     "saving": "Saving the server's options",
     "saved": "Saved.",
     "changed": "The options changed in Proxmox Backup Server since this opened. Reload and try again."
+  },
+  "server": "the server",
+  "time": {
+    "title": "Time",
+    "subject": "the server's time zone",
+    "timezone": "Time zone",
+    "serverTime": "Server time",
+    "edit": "Edit time zone"
+  },
+  "dns": {
+    "title": "DNS",
+    "subject": "the server's DNS settings",
+    "search": "Search domain",
+    "server": "DNS server {{n}}",
+    "edit": "Edit DNS settings"
   }
 }

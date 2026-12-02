@@ -52,6 +52,9 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"disks-act", "/system/disks", "Sys.Modify", "Initialize, Wipe, Create and Remove on Storage / Disks", false},
 	{"node-config", "/system", "Sys.Audit", "node options and Notes", false},
 	{"node-config-write", "/system", "Sys.Modify", "changing node options and Notes", false},
+	{"dns", "/system/network/dns", "Sys.Audit", "the DNS settings", false},
+	{"dns-write", "/system/network/dns", "Sys.Modify", "changing the DNS settings", false},
+	{"time-write", "/system/time", "Sys.Modify", "setting the time zone", false},
 }
 
 // pbsNeedByID finds a need by its id.

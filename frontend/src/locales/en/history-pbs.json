@@ -16,6 +16,8 @@
     "pbs_updated": "Server changed",
     "pbs_deleted": "Server removed",
     "pbs_node_options_updated": "Node options changed",
+    "pbs_dns_updated": "DNS settings changed",
+    "pbs_timezone_updated": "Time zone changed",
     "pbs_credential_redirect_refused": "Address change refused",
     "pbs_certificate_trusted": "Certificate trusted",
     "pbs_certificate_uploaded": "Certificate uploaded",

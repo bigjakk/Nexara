@@ -159,6 +159,18 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     ),
   },
   {
+    id: "network",
+    group: "configuration",
+    order: 10,
+    labelKey: "pbs-system:tabs.networkTime",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./system/PBSNetworkTimeTab").then((m) => ({
+        default: m.PBSNetworkTimeTab,
+      })),
+    ),
+  },
+  {
     id: "options",
     group: "configuration",
     order: 30,

@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -140,5 +141,63 @@ func TestPBSNodeOptionsWrite(t *testing.T) {
 				t.Errorf("no pbs_node_options_updated audit row: %s", raw)
 			}
 		})
+	}
+}
+
+func pbsDNSMirror(t *testing.T) apischema.Properties {
+	t.Helper()
+	props := apischema.Properties{
+		"delete": {Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String}},
+		"digest": {Type: apischema.String, Optional: true},
+	}
+	for _, key := range []string{"search", "dns1", "dns2", "dns3", "timezone"} {
+		props[key] = apischema.Property{Type: apischema.String, Optional: true}
+	}
+	return compiledMirror(t, props)
+}
+
+// DNS sends only the keys named, an emptied resolver as delete and the digest
+// the read answered; the time zone is read without the newline timedatectl
+// ends it with and written as the one key.
+func TestPBSDNSAndTime(t *testing.T) {
+	t.Parallel()
+	digest := strings.Repeat("cd", 32)
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/node/dns", nil, h.handler.GetPBSDNS)
+	h.mount(http.MethodPut, "/node/dns", pbsDNSMirror(t), h.handler.UpdatePBSDNS)
+	h.mount(http.MethodGet, "/node/time", nil, h.handler.GetPBSTime)
+	h.mount(http.MethodPut, "/node/time", pbsDNSMirror(t), h.handler.SetPBSTimezone)
+	h.answer(http.MethodGet, "/nodes/localhost/dns", pbsData(`{"search":"example.com","dns1":"192.0.2.53","digest":"`+digest+`"}`))
+	h.answer(http.MethodGet, "/nodes/localhost/time", pbsData(`{"timezone":"Etc/UTC\n","time":1,"localtime":2}`))
+	h.answer(http.MethodPut, "", pbsData("null"))
+
+	if status, body := h.call(t, http.MethodGet, "/node/dns", ""); status != 200 ||
+		!jsonEqual(body, `{"config":{"search":"example.com","dns1":"192.0.2.53"},"digest":"`+digest+`"}`) {
+		t.Errorf("dns read = %d %s", status, body)
+	}
+	if status, body := h.call(t, http.MethodGet, "/node/time", ""); status != 200 ||
+		!jsonEqual(body, `{"timezone":"Etc/UTC","time":1,"localtime":2}`) {
+		t.Errorf("time read = %d %s", status, body)
+	}
+
+	if status, body := h.call(t, http.MethodPut, "/node/dns",
+		`{"dns1":"","dns2":"192.0.2.54","digest":"`+digest+`"}`); status != 200 {
+		t.Fatalf("dns write = %d %s", status, body)
+	}
+	if status, body := h.call(t, http.MethodPut, "/node/time", `{"timezone":"Europe/London"}`); status != 200 {
+		t.Fatalf("time write = %d %s", status, body)
+	}
+	var forms []map[string][]string
+	for _, call := range h.capture.received() {
+		if call.Method == http.MethodPut {
+			forms = append(forms, call.Form)
+		}
+	}
+	want := []map[string][]string{
+		{"delete": {"dns1"}, "dns2": {"192.0.2.54"}, "digest": {digest}},
+		{"timezone": {"Europe/London"}},
+	}
+	if !reflect.DeepEqual(forms, want) {
+		t.Errorf("PUT forms = %v, want %v", forms, want)
 	}
 }

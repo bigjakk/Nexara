@@ -1594,6 +1594,9 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Modify` | `/system/disks` | Initialize, Wipe, and creating or removing directory storage and ZFS pools |
 | `Sys.Audit` | `/system` | node options and Notes |
 | `Sys.Modify` | `/system` | changing node options and Notes |
+| `Sys.Audit` | `/system/network/dns` | the DNS settings |
+| `Sys.Modify` | `/system/network/dns` | changing the DNS settings |
+| `Sys.Modify` | `/system/time` | setting the time zone |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 
@@ -1618,6 +1621,8 @@ Under the certificate, **ACME domains** lists the domains the server orders a ce
 ### PBS Server Configuration
 
 The **Notes** tab and the **Other** tab are the server's own node options (`node.cfg`), as PBS's Notes and Other tabs have them. **Notes** shows the server's notes as Markdown and **Edit notes** changes them; reading them needs `manage:pbs` on the server, because notes may hold credentials. **Other** holds the **HTTP proxy**, the **Email from address**, the **Default language**, the **Consent text** (kept base64-encoded by PBS, as PBS's own page does) and, on PBS 4.2.1 and later, the **Location**. A user without `manage:pbs` sees the options read-only, with the proxy's credentials masked. Only what changed is sent, an emptied option clears it, and a save is refused (409) when the options changed in PBS since the page was read. The audit row names the options a change touched, never their values.
+
+The **Network/Time** tab shows the server's **Time zone** and clock and its **DNS** settings, each with an edit button for `manage:pbs`. A DNS change sends only the settings that changed, clears an emptied resolver, and is refused (409) when `/etc/resolv.conf` changed since the page was read. Reading the time zone needs no privilege in PBS; setting it needs `Sys.Modify` on `/system/time`.
 
 ### PBS Tasks in Activity and Tasks
 

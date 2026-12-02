@@ -189,3 +189,125 @@ func pbsFormFieldNames(form url.Values) []string {
 	slices.Sort(names)
 	return names
 }
+
+// GetPBSDNS handles GET /api/v1/pbs-servers/:pbs_id/node/dns: the resolvers and
+// the digest of /etc/resolv.conf, which holds no secret.
+func (h *BackupHandler) GetPBSDNS(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	cfg, digest, err := client.GetDNS(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "dns")
+	}
+	return c.JSON(fiber.Map{"config": cfg, "digest": digest})
+}
+
+// UpdatePBSDNS handles PUT /api/v1/pbs-servers/:pbs_id/node/dns. PBS is sent
+// only what the caller named, a resolver sent empty as a clear, and the digest
+// of the read the change was made from, which PBS refuses (409) once stale.
+func (h *BackupHandler) UpdatePBSDNS(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	form := url.Values{}
+	if search, ok := p.OptString("search"); ok {
+		form.Set("search", search)
+	}
+	for _, key := range []string{"dns1", "dns2", "dns3"} {
+		switch v, ok := p.OptString(key); {
+		case !ok:
+		case v == "":
+			form.Add("delete", key)
+		default:
+			form.Set(key, v)
+		}
+	}
+	for _, key := range p.Strings("delete") {
+		if !slices.Contains(form["delete"], key) {
+			form.Add("delete", key)
+		}
+	}
+	if len(form) == 0 {
+		return fiber.NewError(fiber.StatusBadRequest, "Nothing to change")
+	}
+	if digest, ok := p.OptString("digest"); ok {
+		form.Set("digest", digest)
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	if err := client.UpdateDNS(c.Context(), form); err != nil {
+		return mapPBSWriteError(err, "dns-write")
+	}
+	h.auditPBS(c, scope, pbsID, "", "pbs_dns_updated", map[string]any{
+		"resource_name": "DNS settings",
+		"fields":        pbsFormFieldNames(form),
+	})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_dns_updated")
+	return c.JSON(fiber.Map{"status": "updated"})
+}
+
+// GetPBSTime handles GET /api/v1/pbs-servers/:pbs_id/node/time: the server's
+// clock and time zone, the zone without the newline timedatectl ends it with.
+func (h *BackupHandler) GetPBSTime(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	t, err := client.GetTime(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "")
+	}
+	return c.JSON(t)
+}
+
+// SetPBSTimezone handles PUT /api/v1/pbs-servers/:pbs_id/node/time.
+func (h *BackupHandler) SetPBSTimezone(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	if err := client.SetTimezone(c.Context(), p.String("timezone")); err != nil {
+		return mapPBSWriteError(err, "time-write")
+	}
+	h.auditPBS(c, scope, pbsID, "", "pbs_timezone_updated", map[string]any{
+		"resource_name": "time zone",
+		"timezone":      p.String("timezone"),
+	})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_timezone_updated")
+	return c.JSON(fiber.Map{"status": "updated"})
+}

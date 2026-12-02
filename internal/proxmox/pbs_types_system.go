@@ -15,3 +15,23 @@ type PBSNodeConfig struct {
 	TaskLogMaxDays *FlexInt `json:"task-log-max-days,omitempty"`
 	Description    string   `json:"description,omitempty"`
 }
+
+// PBSDNSConfig is /etc/resolv.conf as GET /nodes/localhost/dns answers it. A
+// resolver the file does not name is empty.
+type PBSDNSConfig struct {
+	Search string `json:"search,omitempty"`
+	DNS1   string `json:"dns1,omitempty"`
+	DNS2   string `json:"dns2,omitempty"`
+	DNS3   string `json:"dns3,omitempty"`
+	// Digest is the file's, which PBS answers inside data here (dns.rs
+	// read_etc_resolv_conf), unlike a config file's, beside it.
+	Digest string `json:"digest,omitempty"`
+}
+
+// PBSTime is the server's clock and zone as GET /nodes/localhost/time answers
+// it: epoch seconds in UTC and shifted to the zone.
+type PBSTime struct {
+	Timezone  string `json:"timezone"`
+	Time      int64  `json:"time"`
+	Localtime int64  `json:"localtime"`
+}

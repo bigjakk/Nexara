@@ -42,7 +42,7 @@ const pbsAccessRouteCount = 20
 const pbsDiskRouteCount = 10
 
 // pbsSystemRouteCount is how many endpoints registerPBSSystemEndpoints declares.
-const pbsSystemRouteCount = 3
+const pbsSystemRouteCount = 7
 
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.

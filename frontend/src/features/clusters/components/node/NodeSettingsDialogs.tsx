@@ -66,7 +66,7 @@ export function EditDNSDialog({
       query={query}
       saving={saving}
       dialog={({ opened, close, fallbackFocus }) => (
-        <DNSDialog
+        <PVEDNSDialog
           clusterId={clusterId}
           nodeName={nodeName}
           opened={opened}
@@ -108,7 +108,7 @@ export function EditTimezoneDialog({
       query={query}
       saving={saving}
       dialog={({ opened, close, fallbackFocus }) => (
-        <TimezoneDialog
+        <PVETimezoneDialog
           clusterId={clusterId}
           nodeName={nodeName}
           opened={opened}
@@ -229,7 +229,7 @@ interface Readable<T> {
  * nothing else would return it: once the button is enabled again it takes focus
  * back, if nothing else has it.
  */
-function EditFromRead<T>({
+export function EditFromRead<T>({
   label,
   subject,
   query,
@@ -365,22 +365,64 @@ function EditFromRead<T>({
 }
 
 /**
+ * What the DNS and timezone dialogs need of a save: the node page's mutation
+ * hooks, or the PBS server page's. A failure is reported by the mutation's own
+ * hook, not here.
+ */
+export interface SettingSave<V> {
+  mutate: (variables: V, options: { onSuccess: () => void }) => void;
+  isPending: boolean;
+}
+
+/** DNSDialog saving through a Proxmox VE node's hook. */
+function PVEDNSDialog({
+  clusterId,
+  nodeName,
+  ...rest
+}: {
+  clusterId: string;
+  nodeName: string;
+  opened: NodeDNSResponse;
+  onClose: () => void;
+  fallbackFocus: () => HTMLElement | null;
+}) {
+  const save = useSetNodeDNS(clusterId, nodeName);
+  return <DNSDialog nodeName={nodeName} save={save} {...rest} />;
+}
+
+/** TimezoneDialog saving through a Proxmox VE node's hook. */
+function PVETimezoneDialog({
+  clusterId,
+  nodeName,
+  ...rest
+}: {
+  clusterId: string;
+  nodeName: string;
+  opened: NodeTimeResponse;
+  onClose: () => void;
+  fallbackFocus: () => HTMLElement | null;
+}) {
+  const save = useSetNodeTimezone(clusterId, nodeName);
+  return <TimezoneDialog nodeName={nodeName} save={save} {...rest} />;
+}
+
+/**
  * Edits one node's DNS settings. Mounted by EditFromRead for ONE open and
  * seeded once from `opened`, so it has no state in which the fields are empty
  * for want of a read, and nothing that happens to the read afterwards reaches
  * it. All four settings are sent, as they stand in the form: the API replaces
  * every one, so the ones left alone are sent as they were read.
  */
-function DNSDialog({
-  clusterId,
+export function DNSDialog({
   nodeName,
   opened,
+  save: setNodeDNS,
   onClose,
   fallbackFocus,
 }: {
-  clusterId: string;
   nodeName: string;
   opened: NodeDNSResponse;
+  save: SettingSave<NodeDNSResponse>;
   onClose: () => void;
   fallbackFocus: () => HTMLElement | null;
 }) {
@@ -389,7 +431,6 @@ function DNSDialog({
   const [dns1, setDns1] = useState(opened.dns1);
   const [dns2, setDns2] = useState(opened.dns2);
   const [dns3, setDns3] = useState(opened.dns3);
-  const setNodeDNS = useSetNodeDNS(clusterId, nodeName);
 
   const handleSave = () => {
     setNodeDNS.mutate(
@@ -485,22 +526,21 @@ function DNSDialog({
  * zone its own database has (`timedatectl list-timezones`), Etc/UTC included,
  * and refuses the rest itself.
  */
-function TimezoneDialog({
-  clusterId,
+export function TimezoneDialog({
   nodeName,
   opened,
+  save: setNodeTimezone,
   onClose,
   fallbackFocus,
 }: {
-  clusterId: string;
   nodeName: string;
   opened: NodeTimeResponse;
+  save: SettingSave<{ timezone: string }>;
   onClose: () => void;
   fallbackFocus: () => HTMLElement | null;
 }) {
   const uid = useId();
   const [timezone, setTimezone] = useState(opened.timezone);
-  const setNodeTimezone = useSetNodeTimezone(clusterId, nodeName);
   const choices = timezoneChoices(opened.timezone);
   const unlisted = timezone !== "" && !choices.includes(timezone);
 
