@@ -114,6 +114,7 @@ var pbsUPIDMethods = map[string]bool{
 	"RegisterPBSACMEAccount": true, "UpdatePBSACMEAccount": true, "DeactivatePBSACMEAccount": true,
 	// C: disks
 	"InitPBSDiskGPT": true, "WipePBSDisk": true, "CreatePBSDirectory": true, "CreatePBSZpool": true,
+	"ReloadNetwork": true,
 }
 
 // pbsNonUPIDStringMethods are *proxmox.PBSClient methods returning (string, error) whose string is not a
