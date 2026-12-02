@@ -2,9 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/url"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -17,10 +21,22 @@ import (
 func newPBSAdminHarness(t *testing.T) *pbsUPIDHarness {
 	t.Helper()
 	h := newPBSUPIDHarness(t)
+	text := apischema.Property{Type: apischema.String, Optional: true}
 	h.mount(http.MethodGet, "/services", nil, h.handler.GetPBSServices)
 	h.mount(http.MethodPost, "/services/:service/:action", apischema.Properties{
 		"service": {Type: apischema.String}, "action": {Type: apischema.String},
 	}, h.handler.RunPBSService)
+	flag := apischema.Property{Type: apischema.Boolean, Optional: true}
+	h.mount(http.MethodGet, "/journal", apischema.Properties{
+		"priority": text, "service": text, "unit": text, "since": text, "until": text,
+		"startcursor": text, "endcursor": text, "lastentries": {Type: apischema.Integer, Optional: true},
+		"kernel": flag, "structured": flag, "identifiers": flag, "units": flag,
+	}, h.handler.GetPBSJournal)
+	h.mount(http.MethodGet, "/syslog", apischema.Properties{
+		"since": text, "until": text, "service": text,
+		"start": {Type: apischema.Integer, Optional: true, Default: -1},
+		"limit": {Type: apischema.Integer, Optional: true, Default: 500},
+	}, h.handler.GetPBSSyslog)
 	return h
 }
 
@@ -77,5 +93,78 @@ func TestPBSServiceActionIsPostedToTheServiceAndTracked(t *testing.T) {
 				t.Errorf("details = %s, want the service %q named", audits[0].Details, tt.service)
 			}
 		})
+	}
+}
+
+// The journal's filters are PBS 4.2.3's: an older server refuses them as unknown
+// parameters, so a server known to be older is not asked, and the plain read it
+// does have still goes through.
+func TestPBSJournalFiltersAreRefusedBeforeAnOlderServerIsAsked(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, query string
+		wantStatus  int
+		wantTarget  string // "" when PBS must not be asked for the journal
+	}{
+		{"a filter on 4.1", "?priority=3", http.StatusBadRequest, ""},
+		{"structured on 4.1", "?structured=true", http.StatusBadRequest, ""},
+		{"a plain read on 4.1", "", http.StatusOK, "/api2/json/nodes/localhost/journal?lastentries=500"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSAdminHarness(t)
+			h.answer(http.MethodGet, "/version", pbsData(`{"version":"4.1","release":"12","repoid":"0123abcd"}`))
+			h.answer(http.MethodGet, "/journal", pbsData(`["line one","line two"]`))
+			status, body := h.call(t, http.MethodGet, "/journal"+tt.query, "")
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d (%s), want %d", status, body, tt.wantStatus)
+			}
+			if tt.wantStatus == http.StatusBadRequest && !strings.Contains(body, "4.2.3") {
+				t.Errorf("the refusal %q does not name the release that has the filters", body)
+			}
+			var asked string
+			for _, target := range h.capture.seen() {
+				if strings.Contains(target, "/journal") {
+					asked = target
+				}
+			}
+			if asked != tt.wantTarget {
+				t.Errorf("PBS was asked for the journal as %q, want %q", asked, tt.wantTarget)
+			}
+		})
+	}
+}
+
+// A relative syslog window is rendered in the clock PBS keeps: its own time
+// answer decides the offset, so "an hour ago" is the wall clock of a server that
+// is ahead of UTC, not UTC's.
+func TestPBSSyslogRendersARelativeWindowInTheServersClock(t *testing.T) {
+	t.Parallel()
+	const offset = 19800 // +05:30
+	h := newPBSAdminHarness(t)
+	now := time.Now().Unix()
+	h.answer(http.MethodGet, "/nodes/localhost/time",
+		pbsData(fmt.Sprintf(`{"timezone":"zone01","time":%d,"localtime":%d}`, now, now+offset)))
+	h.answer(http.MethodGet, "/nodes/localhost/syslog", pbsData(`[{"n":1,"t":"line"}]`))
+	if status, body := h.call(t, http.MethodGet, "/syslog?since=-1h&start=0&limit=50", ""); status != http.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", status, body)
+	}
+	after := time.Now().Unix()
+	var since string
+	for _, target := range h.capture.seen() {
+		if _, q, ok := strings.Cut(target, "/syslog?"); ok {
+			v, _ := url.ParseQuery(q)
+			since = v.Get("since")
+		}
+	}
+	wall := func(at int64) string {
+		return time.Unix(at-3600+offset, 0).UTC().Format("2006-01-02 15:04")
+	}
+	if !strings.HasPrefix(since, wall(now)) && !strings.HasPrefix(since, wall(after)) {
+		t.Fatalf("since = %q, want an hour ago on the server's clock (%s)", since, wall(now))
+	}
+	if h.capture.seen()[0] != "/api2/json/nodes/localhost/time" {
+		t.Errorf("the clock was not read first: %v", h.capture.seen())
 	}
 }

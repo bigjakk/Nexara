@@ -238,19 +238,17 @@ export function ServicesPanel({
                             )}
                           </>
                         )}
-                        {host.kind === "pve-node" && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 gap-1.5 px-2"
-                            onClick={() => {
-                              setLogOf(svc.service);
-                            }}
-                          >
-                            <ScrollText className="h-3.5 w-3.5" />
-                            System log
-                          </Button>
-                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 gap-1.5 px-2"
+                          onClick={() => {
+                            setLogOf(svc.service);
+                          }}
+                        >
+                          <ScrollText className="h-3.5 w-3.5" />
+                          System log
+                        </Button>
                       </div>
                     </TableCell>
                   </TableRow>
@@ -279,16 +277,14 @@ export function ServicesPanel({
         }
         confirmLabel={(p) => (p.action === "stop" ? "Stop" : "Restart")}
       />
-      {host.kind === "pve-node" && (
-        <ServiceLogDialog
-          clusterId={host.clusterId}
-          nodeName={host.node}
-          service={logOf}
-          onClose={() => {
-            setLogOf(null);
-          }}
-        />
-      )}
+      <ServiceLogDialog
+        host={host}
+        service={logOf}
+        notice={notice}
+        onClose={() => {
+          setLogOf(null);
+        }}
+      />
     </>
   );
 }

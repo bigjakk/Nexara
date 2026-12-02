@@ -108,6 +108,16 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       import("./admin/ServicesTab").then((m) => ({ default: m.ServicesTab })),
     ),
   },
+  {
+    id: "syslog",
+    group: "administration",
+    order: 60,
+    labelKey: "pbs-server:tabs.syslog",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./admin/SyslogTab").then((m) => ({ default: m.SyslogTab })),
+    ),
+  },
   // A: Notifications (configuration 70), Update History (administration 50), Access Log (administration 70)
   // C
   {

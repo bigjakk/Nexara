@@ -57,4 +57,31 @@ func registerPBSAdminEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		}),
 		Handler: h.RunPBSService,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/journal",
+		Description: "Read a PBS server's systemd journal by line count or cursor, as its Syslog tab does. since " +
+			"and until go out as unix timestamps, and relative offsets are accepted. The filters, structured, " +
+			"identifiers and units need PBS " + proxmox.CapPBSJournalFilters + " and are refused with a 400 on a " +
+			"server known to be older. With structured the answer is an object: first_cursor, last_cursor, " +
+			"host, identifiers, units and entries; without it, the journal's text lines. PBS needs Sys.Audit " +
+			"on /system/log. Requires view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(journalParams()),
+		Handler:     h.GetPBSJournal,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/syslog",
+		Description: "Read a PBS server's syslog over a time window, as a service's log does on a server older " +
+			"than " + proxmox.CapPBSJournalFilters + ". since and until accept a wall clock, a relative offset " +
+			"such as \"-1h\", or a unix timestamp, and the latter two are rendered against the server's own clock. " +
+			"PBS needs Sys.Audit on /system/log. Requires view:pbs on the server's cluster, or the instance-wide " +
+			"view:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(syslogParams()),
+		Handler:     h.GetPBSSyslog,
+	})
 }

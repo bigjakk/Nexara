@@ -548,8 +548,17 @@ func (c *Client) GetNodeSyslog(ctx context.Context, node string, start, limit in
 	if err := validateNodeName(node); err != nil {
 		return nil, 0, err
 	}
-	basePath := "/nodes/" + url.PathEscape(node) + "/syslog"
+	entries, total, err := c.readSyslog(ctx, "/nodes/"+url.PathEscape(node)+"/syslog", start, limit, since, until, service)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get node %s syslog: %w", node, err)
+	}
+	return entries, total, nil
+}
 
+// readSyslog reads one page of a syslog route, the same for Proxmox VE's and
+// Proxmox Backup Server's (both answer {n, t} lines with the total beside
+// the data). A negative start asks for the newest page: the total is read first.
+func (a *apiClient) readSyslog(ctx context.Context, basePath string, start, limit int, since, until, service string) ([]SyslogEntry, int, error) {
 	buildQuery := func(s, l int) string {
 		q := url.Values{}
 		if s > 0 {
@@ -573,27 +582,21 @@ func (c *Client) GetNodeSyslog(ctx context.Context, node string, start, limit in
 		return basePath
 	}
 
-	// When start == -1, fetch the newest entries by getting total first.
 	if start < 0 {
-		total, err := c.doGetTotal(ctx, buildQuery(0, 1))
+		total, err := a.doGetTotal(ctx, buildQuery(0, 1))
 		if err != nil {
-			return nil, 0, fmt.Errorf("get node %s syslog total: %w", node, err)
-		}
-		realStart := total - limit
-		if realStart < 0 {
-			realStart = 0
+			return nil, 0, fmt.Errorf("total: %w", err)
 		}
 		var entries []SyslogEntry
-		if err := c.do(ctx, buildQuery(realStart, limit), &entries); err != nil {
-			return nil, 0, fmt.Errorf("get node %s syslog: %w", node, err)
+		if err := a.do(ctx, buildQuery(max(total-limit, 0), limit), &entries); err != nil {
+			return nil, 0, err
 		}
 		return entries, total, nil
 	}
-
 	var entries []SyslogEntry
-	total, err := c.doWithTotal(ctx, buildQuery(start, limit), &entries)
+	total, err := a.doWithTotal(ctx, buildQuery(start, limit), &entries)
 	if err != nil {
-		return nil, 0, fmt.Errorf("get node %s syslog: %w", node, err)
+		return nil, 0, err
 	}
 	return entries, total, nil
 }
@@ -723,6 +726,13 @@ func (c *Client) GetNodeJournalRecords(ctx context.Context, node string, opts Jo
 	if err := c.readJournal(ctx, node, opts.query(true), &raw); err != nil {
 		return nil, err
 	}
+	return foldJournalRecords(raw), nil
+}
+
+// foldJournalRecords turns mini-journalreader's records into one read: the
+// cursors, the host, the identifiers and units, and the entries. Proxmox VE and
+// Proxmox Backup Server run the same reader.
+func foldJournalRecords(raw []journalRecord) *JournalRecords {
 	out := &JournalRecords{Entries: []JournalEntry{}}
 	for _, r := range raw {
 		switch r.Type {
@@ -744,7 +754,7 @@ func (c *Client) GetNodeJournalRecords(ctx context.Context, node string, opts Jo
 				PID: r.PID, Message: r.Message, Priority: r.Priority})
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (c *Client) GetNodePCIDevices(ctx context.Context, node string) ([]NodePCIDevice, error) {

@@ -130,6 +130,110 @@ func syslogTimeParam(description string) apischema.Property {
 	return optString(64, "<YYYY-MM-DD[ HH:MM[:SS]]|-1h|30m ago|unix seconds>", description)
 }
 
+// syslogParams are the query parameters of a syslog read, a node's and a PBS
+// server's alike: both take Proxmox's syslog schema.
+func syslogParams() apischema.Properties {
+	return apischema.Properties{
+		"start": {
+			Type:     apischema.Integer,
+			Optional: true,
+			// -1 is Proxmox's "give me the newest entries" and is what the
+			// handler substituted for a missing ?start=. Stated as the
+			// Default so the docs answer what omitting it does.
+			Default: -1,
+			Minimum: apischema.Ptr(-1.0),
+			// No Maximum: paging depth was never bounded here, and inventing
+			// a ceiling would 400 a caller who has been paging happily. The
+			// lower bound is what closes the real hole — strconv.Atoi mapped
+			// a non-numeric value to 0, silently answering from the top.
+			Typetext:    "<integer>",
+			Description: "Line offset into the matched entries. -1, the default, returns the newest page.",
+		},
+		"limit": {
+			Type:     apischema.Integer,
+			Optional: true,
+			Default:  handlers.DefaultSyslogLimit,
+			Minimum:  apischema.Ptr(1.0),
+			// The ceiling the handler CLAMPED to, read from the handler's
+			// own constant. Declared as a bound instead, so ?limit=50000 is
+			// a 400 rather than a silently substituted page size a caller
+			// cannot tell from their own.
+			Maximum:     apischema.Ptr(float64(handlers.MaxSyslogEntries)),
+			Typetext:    "<integer>",
+			Description: "Maximum entries to return.",
+		},
+		"since": syslogTimeParam("Start of the window. Omitted or empty reads the last 24 hours. " +
+			"Cannot reach further back than 90 days."),
+		"until": syslogTimeParam("End of the window. Omitted or empty reads up to now."),
+		"service": optString(128, "<unit>",
+			"Return only entries from this systemd unit. Empty or omitted returns every unit's."),
+	}
+}
+
+// journalParams are the query parameters of a journal read, a node's and a PBS
+// server's alike. The filters (priority, service, unit, kernel, structured,
+// identifiers, units) need Proxmox VE 9.2.4 or PBS 4.2.3.
+func journalParams() apischema.Properties {
+	return apischema.Properties{
+		"since": syslogTimeParam("Start of the window. Cannot reach further back than 90 days."),
+		"until": syslogTimeParam("End of the window."),
+		"lastentries": {
+			Type:     apischema.Integer,
+			Optional: true,
+			// NO Default: the handler falls back to 500 lines only when
+			// NOTHING else bounds the read — no window, no cursor and no line
+			// count — which is a cross-field rule no per-parameter default
+			// can express. The handler reads this with p.OptInt, which a
+			// default cannot fool (apischema.Property.Default), so one would
+			// not add a line count to a cursor-paged request; it would
+			// document one that no such request carries.
+			Minimum: apischema.Ptr(1.0),
+			// The ceiling the handler clamped to with min(), read from its
+			// own constant; declared as a bound so an over-large ask is a
+			// 400 rather than a quiet substitution.
+			Maximum:     apischema.Ptr(float64(handlers.MaxJournalEntries)),
+			Typetext:    "<integer>",
+			Description: "Return the newest N lines. Omitted with no window and no cursor reads the last 500.",
+		},
+		"startcursor": optString(1024, "<cursor>",
+			"Read the entries after this journald cursor, as the last cursor of a previous read reports "+
+				"it (a structured read's last_cursor). Conflicts with since."),
+		"endcursor": optString(1024, "<cursor>",
+			"Read the entries before this journald cursor, as the first cursor of a previous read "+
+				"reports it (a structured read's first_cursor). Conflicts with until."),
+		// Proxmox's own patterns (pve-manager PVE/API2/Nodes.pm, journal).
+		"priority": {
+			Type:     apischema.String,
+			Optional: true,
+			Pattern:  `^([0-7](\.\.[0-7])?)?$`,
+			Typetext: "<N|LOW..HIGH>",
+			Description: "Only entries of this syslog priority: a level from 0 (emerg) to 7 (debug), with " +
+				"every more severe one, or a LOW..HIGH range. Empty means no priority filter.",
+		},
+		"service": {
+			Type:        apischema.String,
+			Optional:    true,
+			Pattern:     `^[A-Za-z0-9_.@:*?!\[\]\/-]+$`,
+			MaxLength:   apischema.Ptr(128),
+			Typetext:    "<glob>",
+			Description: "Only entries whose syslog identifier matches this glob, e.g. pve* or postfix/*.",
+		},
+		"unit": {
+			Type:        apischema.String,
+			Optional:    true,
+			Pattern:     `^[A-Za-z0-9_.@:-]+$`,
+			MaxLength:   apischema.Ptr(256),
+			Typetext:    "<unit>",
+			Description: "Only entries of this systemd unit; the .service suffix is implied.",
+		},
+		"kernel":     optFlag("Only kernel messages."),
+		"structured": optFlag("Answer one record per entry instead of text lines."),
+		"identifiers": optFlag("With structured, also list the syslog identifiers present, for a filter's " +
+			"choices."),
+		"units": optFlag("With structured, also list the systemd units present, for a filter's choices."),
+	}
+}
+
 // nodeServiceParam is the :service of a node's service action.
 var nodeServiceParam = apischema.Property{
 	Type:        apischema.String,
@@ -763,42 +867,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"the node's own clock.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
-		Parameters: nodeParams(apischema.Properties{
-			"start": {
-				Type:     apischema.Integer,
-				Optional: true,
-				// -1 is Proxmox's "give me the newest entries" and is what the
-				// handler substituted for a missing ?start=. Stated as the
-				// Default so the docs answer what omitting it does.
-				Default: -1,
-				Minimum: apischema.Ptr(-1.0),
-				// No Maximum: paging depth was never bounded here, and inventing
-				// a ceiling would 400 a caller who has been paging happily. The
-				// lower bound is what closes the real hole — strconv.Atoi mapped
-				// a non-numeric value to 0, silently answering from the top.
-				Typetext:    "<integer>",
-				Description: "Line offset into the matched entries. -1, the default, returns the newest page.",
-			},
-			"limit": {
-				Type:     apischema.Integer,
-				Optional: true,
-				Default:  handlers.DefaultSyslogLimit,
-				Minimum:  apischema.Ptr(1.0),
-				// The ceiling the handler CLAMPED to, read from the handler's
-				// own constant. Declared as a bound instead, so ?limit=50000 is
-				// a 400 rather than a silently substituted page size a caller
-				// cannot tell from their own.
-				Maximum:     apischema.Ptr(float64(handlers.MaxSyslogEntries)),
-				Typetext:    "<integer>",
-				Description: "Maximum entries to return.",
-			},
-			"since": syslogTimeParam("Start of the window. Omitted or empty reads the last 24 hours. " +
-				"Cannot reach further back than 90 days."),
-			"until": syslogTimeParam("End of the window. Omitted or empty reads up to now."),
-			"service": optString(128, "<unit>",
-				"Return only entries from this systemd unit. Empty or omitted returns every unit's."),
-		}),
-		Handler: h.GetNodeSyslog,
+		Parameters:  nodeParams(syslogParams()),
+		Handler:     h.GetNodeSyslog,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
@@ -812,65 +882,8 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"priority, or reboot); without it, the journal's text lines.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
-		Parameters: nodeParams(apischema.Properties{
-			"since": syslogTimeParam("Start of the window. Cannot reach further back than 90 days."),
-			"until": syslogTimeParam("End of the window."),
-			"lastentries": {
-				Type:     apischema.Integer,
-				Optional: true,
-				// NO Default: the handler falls back to 500 lines only when
-				// NOTHING else bounds the read — no window, no cursor and no line
-				// count — which is a cross-field rule no per-parameter default
-				// can express. The handler reads this with p.OptInt, which a
-				// default cannot fool (apischema.Property.Default), so one would
-				// not add a line count to a cursor-paged request; it would
-				// document one that no such request carries.
-				Minimum: apischema.Ptr(1.0),
-				// The ceiling the handler clamped to with min(), read from its
-				// own constant; declared as a bound so an over-large ask is a
-				// 400 rather than a quiet substitution.
-				Maximum:     apischema.Ptr(float64(handlers.MaxJournalEntries)),
-				Typetext:    "<integer>",
-				Description: "Return the newest N lines. Omitted with no window and no cursor reads the last 500.",
-			},
-			"startcursor": optString(1024, "<cursor>",
-				"Read the entries after this journald cursor, as the last cursor of a previous read reports "+
-					"it (a structured read's last_cursor). Conflicts with since."),
-			"endcursor": optString(1024, "<cursor>",
-				"Read the entries before this journald cursor, as the first cursor of a previous read "+
-					"reports it (a structured read's first_cursor). Conflicts with until."),
-			// Proxmox's own patterns (pve-manager PVE/API2/Nodes.pm, journal).
-			"priority": {
-				Type:     apischema.String,
-				Optional: true,
-				Pattern:  `^([0-7](\.\.[0-7])?)?$`,
-				Typetext: "<N|LOW..HIGH>",
-				Description: "Only entries of this syslog priority: a level from 0 (emerg) to 7 (debug), with " +
-					"every more severe one, or a LOW..HIGH range. Empty means no priority filter.",
-			},
-			"service": {
-				Type:        apischema.String,
-				Optional:    true,
-				Pattern:     `^[A-Za-z0-9_.@:*?!\[\]\/-]+$`,
-				MaxLength:   apischema.Ptr(128),
-				Typetext:    "<glob>",
-				Description: "Only entries whose syslog identifier matches this glob, e.g. pve* or postfix/*.",
-			},
-			"unit": {
-				Type:        apischema.String,
-				Optional:    true,
-				Pattern:     `^[A-Za-z0-9_.@:-]+$`,
-				MaxLength:   apischema.Ptr(256),
-				Typetext:    "<unit>",
-				Description: "Only entries of this systemd unit; the .service suffix is implied.",
-			},
-			"kernel":     optFlag("Only kernel messages."),
-			"structured": optFlag("Answer one record per entry instead of text lines."),
-			"identifiers": optFlag("With structured, also list the syslog identifiers present, for a filter's " +
-				"choices."),
-			"units": optFlag("With structured, also list the systemd units present, for a filter's choices."),
-		}),
-		Handler: h.GetNodeJournal,
+		Parameters:  nodeParams(journalParams()),
+		Handler:     h.GetNodeJournal,
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,

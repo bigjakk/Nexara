@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
   useLayoutEffect,
@@ -16,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { formatDateValue, pad2 } from "@/lib/format";
+import type { HostRef } from "@/lib/host-ref";
 import { cn } from "@/lib/utils";
 import {
   useNodeJournal,
@@ -74,12 +76,13 @@ function lineTime(timeUS: number): string {
  * priority, unit, identifier or kernel only, each line coloured by priority.
  */
 export function JournalView({
-  clusterId,
-  nodeName,
+  host,
   unit = "",
+  notice,
 }: {
-  clusterId: string;
-  nodeName: string;
+  host: HostRef;
+  /** Replaces the failure notice for a read PBS refused, when it has something to say. */
+  notice?: ((error: unknown) => ReactNode) | undefined;
   /**
    * A service's log: the Unit filter starts at this unit and Reset returns to
    * it, as Proxmox's Service System Log presets its view (JournalView.js `unit`).
@@ -107,10 +110,10 @@ export function JournalView({
   } | null>(null);
   // Counts Update presses: an unchanged span is read again, as in Proxmox.
   const [readNo, setReadNo] = useState(0);
-  const read = useNodeJournalReader(clusterId, nodeName);
+  const read = useNodeJournalReader(host);
   const shown = mode === "live" ? null : span;
   const readKey = [mode, filters, shown, readNo] as const;
-  const base = useNodeJournal(clusterId, nodeName, readKey, () =>
+  const base = useNodeJournal(host, readKey, () =>
     journalQuery(
       shown ? { kind: "span", ...shown } : { kind: "newest" },
       filters,
@@ -304,12 +307,14 @@ export function JournalView({
         />
       ) : (
         <div className="px-[18px] pb-1">
-          <QueryStateNotice
-            query={base}
-            subject={t("journalView.subject")}
-            empty={t("journalView.empty")}
-            skeletonClassName="h-64 w-full"
-          />
+          {notice?.(base.error) ?? (
+            <QueryStateNotice
+              query={base}
+              subject={t("journalView.subject")}
+              empty={t("journalView.empty")}
+              skeletonClassName="h-64 w-full"
+            />
+          )}
         </div>
       )}
     </Panel>

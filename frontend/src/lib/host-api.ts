@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { apiPath, type ApiPath } from "./api-path";
 import { pbsHostKey, type HostRef } from "./host-ref";
 
@@ -42,4 +43,39 @@ export function hostServiceActionPath(
   return host.kind === "pve-node"
     ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/services/${service}/${action}`
     : apiPath`/api/v1/pbs-servers/${host.pbsId}/services/${service}/${action}`;
+}
+
+/** GET …/journal?query. */
+export function hostJournalPath(
+  host: HostRef,
+  query: URLSearchParams,
+): ApiPath {
+  return host.kind === "pve-node"
+    ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/journal?${query}`
+    : apiPath`/api/v1/pbs-servers/${host.pbsId}/journal?${query}`;
+}
+
+/** GET …/syslog?query. */
+export function hostSyslogPath(host: HostRef, query: URLSearchParams): ApiPath {
+  return host.kind === "pve-node"
+    ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/syslog?${query}`
+    : apiPath`/api/v1/pbs-servers/${host.pbsId}/syslog?${query}`;
+}
+
+/**
+ * The same host with an identity that lasts while its names do, for a hook that
+ * lists the host in a dependency array: a caller writes a HostRef as an object
+ * literal, a new one on every render.
+ */
+export function useStableHost(host: HostRef): HostRef {
+  const kind = host.kind;
+  const first = host.kind === "pve-node" ? host.clusterId : host.pbsId;
+  const node = host.kind === "pve-node" ? host.node : "";
+  return useMemo<HostRef>(
+    () =>
+      kind === "pve-node"
+        ? { kind, clusterId: first, node }
+        : { kind, pbsId: first },
+    [kind, first, node],
+  );
 }

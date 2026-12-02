@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -12,6 +12,8 @@ import { QueryStateNotice } from "@/components/QueryStateNotice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { PBS_FEATURES, pbsOffers } from "@/features/backup/lib/pbs-version";
+import type { HostRef } from "@/lib/host-ref";
 import {
   isNodePVEAtLeast,
   isPVEVersionKnown,
@@ -45,39 +47,43 @@ type SyslogTimespan = (typeof SYSLOG_TIMESPANS)[number]["value"];
 const SYSLOG_PAGE_SIZE = 500;
 
 /**
- * A node's system log: Proxmox's journal view from pve-manager 9.2.4, which
- * brought its filters (and on a node whose version is not known yet); an
- * older node keeps the syslog reader. With `service`, one service's log.
+ * A host's system log: Proxmox's journal view, which brought its filters with
+ * pve-manager 9.2.4 and PBS 4.2.3 (and on a host whose version is not known
+ * yet); an older one keeps the syslog reader. With `service`, one service's
+ * log. `version` is the node's own pve-manager version, as the node list
+ * carries it, or the PBS server's full version.
  */
 export function SyslogTab({
-  clusterId,
-  nodeName,
-  pveVersion,
+  host,
+  version,
   service,
+  notice,
 }: {
-  clusterId: string;
-  nodeName: string;
-  /** The node's own pve-manager version, as the node list carries it. */
-  pveVersion: string;
+  host: HostRef;
+  version: string;
   service?: string | undefined;
+  /** Replaces the failure notice for a read PBS refused, when it has something to say. */
+  notice?: ((error: unknown) => ReactNode) | undefined;
 }) {
   const journal =
-    !isPVEVersionKnown(nodePVEVersion(pveVersion)) ||
-    isNodePVEAtLeast(pveVersion, PVE_NODE_FEATURES.JOURNAL_FILTERS);
+    host.kind === "pve-node"
+      ? !isPVEVersionKnown(nodePVEVersion(version)) ||
+        isNodePVEAtLeast(version, PVE_NODE_FEATURES.JOURNAL_FILTERS)
+      : pbsOffers(version, PBS_FEATURES.JOURNAL_FILTERS);
   return journal ? (
-    <JournalView clusterId={clusterId} nodeName={nodeName} unit={service} />
+    <JournalView host={host} unit={service} notice={notice} />
   ) : (
-    <SyslogReader clusterId={clusterId} nodeName={nodeName} service={service} />
+    <SyslogReader host={host} service={service} notice={notice} />
   );
 }
 
 function SyslogReader({
-  clusterId,
-  nodeName,
+  host,
   service,
+  notice,
 }: {
-  clusterId: string;
-  nodeName: string;
+  host: HostRef;
+  notice?: ((error: unknown) => ReactNode) | undefined;
   /** A fixed service filter, which the reader then does not offer to change. */
   service?: string | undefined;
 }) {
@@ -88,7 +94,7 @@ function SyslogReader({
   const since = `${timespanHours}h`;
 
   const startParam = page === null ? undefined : page * SYSLOG_PAGE_SIZE;
-  const syslogQuery = useNodeSyslog(clusterId, nodeName, {
+  const syslogQuery = useNodeSyslog(host, {
     limit: SYSLOG_PAGE_SIZE,
     start: startParam,
     service: serviceFilter || undefined,
@@ -156,12 +162,18 @@ function SyslogReader({
     >
       {!entries || entries.length === 0 ? (
         <div className="px-[18px] pb-1">
-          <QueryStateNotice
-            query={syslogQuery}
-            subject="this node's syslog"
-            empty="No syslog entries found."
-            skeletonClassName="h-64 w-full"
-          />
+          {notice?.(syslogQuery.error) ?? (
+            <QueryStateNotice
+              query={syslogQuery}
+              subject={
+                host.kind === "pve-node"
+                  ? "this node's syslog"
+                  : "this server's syslog"
+              }
+              empty="No syslog entries found."
+              skeletonClassName="h-64 w-full"
+            />
+          )}
         </div>
       ) : (
         <>

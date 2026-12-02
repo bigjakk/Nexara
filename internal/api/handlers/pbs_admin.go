@@ -1,9 +1,15 @@
 package handlers
 
 import (
+	"context"
+	"log/slog"
+	"strings"
+	"time"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The server page's administration (Phase 5, group BA): services, logs,
@@ -71,4 +77,112 @@ func (h *BackupHandler) RunPBSService(c fiber.Ctx, p *apischema.Params) error {
 		Extra:       map[string]any{"service": service, "resource_name": service},
 	})
 	return c.JSON(fiber.Map{"status": "ok", "upid": upid})
+}
+
+// pbsTimeTimeout bounds the clock read that renders a relative syslog window:
+// best-effort, since a failure degrades to UTC and the read itself goes on.
+const pbsTimeTimeout = nodeTimeTimeout
+
+// pbsHostOffset is the PBS server's UTC offset, read from its clock (open to any
+// token, src/api2/node/time.rs); UTC when it cannot be read or is implausible.
+func pbsHostOffset(ctx context.Context, client *proxmox.PBSClient) time.Duration {
+	nt, err := client.GetTime(ctx)
+	if err != nil || nt == nil {
+		slog.Warn("could not read the PBS server's time; treating syslog timestamps as UTC", "error", err)
+		return 0
+	}
+	offset, ok := utcOffsetFrom(proxmox.NodeTime(*nt))
+	if !ok {
+		slog.Warn("PBS reported an implausible UTC offset; treating syslog timestamps as UTC", "offset", offset)
+		return 0
+	}
+	return offset
+}
+
+// pbsJournalFilterRefusal refuses, before PBS is asked, the journal filters a
+// server known to be older than 4.2.3 would refuse as unknown parameters. A
+// server whose version cannot be read is asked, and judges for itself.
+func pbsJournalFilterRefusal(ctx context.Context, client *proxmox.PBSClient, sent []string) error {
+	if len(sent) == 0 {
+		return nil
+	}
+	ver, err := client.GetVersion(ctx)
+	if err != nil {
+		return nil
+	}
+	if _, _, _, ok := proxmox.ParseVersion(ver.Full()); ok && !proxmox.VersionAtLeast(ver.Full(), proxmox.CapPBSJournalFilters) {
+		return fiber.NewError(fiber.StatusBadRequest, strings.Join(sent, ", ")+
+			" requires Proxmox Backup Server "+proxmox.CapPBSJournalFilters+" or newer")
+	}
+	return nil
+}
+
+// GetPBSJournal handles GET /api/v1/pbs-servers/:pbs_id/journal: the server's
+// systemd journal by line count or cursor (Sys.Audit on /system/log).
+func (h *BackupHandler) GetPBSJournal(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	opts, structured, err := journalOptionsFromParams(p)
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	if err := pbsJournalFilterRefusal(ctx, client, journalFiltersSent(opts, structured)); err != nil {
+		return err
+	}
+	if structured {
+		records, err := client.GetJournalRecords(ctx, opts)
+		if err != nil {
+			return mapPBSHostError(err, "log")
+		}
+		return c.JSON(records)
+	}
+	lines, err := client.GetJournal(ctx, opts)
+	if err != nil {
+		return mapPBSHostError(err, "log")
+	}
+	return RespondItems(c, lines)
+}
+
+// GetPBSSyslog handles GET /api/v1/pbs-servers/:pbs_id/syslog: a page of the
+// server's syslog over a time window (Sys.Audit on /system/log). A relative
+// since or until is rendered in the server's own clock.
+func (h *BackupHandler) GetPBSSyslog(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+
+	since, until, err := resolveSyslogWindow(p.String("since"), p.String("until"), func() time.Duration {
+		tctx, cancelTime := context.WithTimeout(ctx, pbsTimeTimeout)
+		defer cancelTime()
+		return pbsHostOffset(tctx, client)
+	})
+	if err != nil {
+		return err
+	}
+	entries, total, err := client.GetSyslog(ctx, int(p.Int("start")), int(p.Int("limit")), since, until, p.String("service"))
+	if err != nil {
+		return mapPBSHostError(err, "log")
+	}
+	return RespondList(c, entries, int64(total))
 }

@@ -4,10 +4,13 @@ import { apiClient, apiFetch } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import type { HostRef } from "@/lib/host-ref";
 import {
+  hostJournalPath,
   hostNamed,
   hostQueryKey,
   hostServiceActionPath,
   hostServicesPath,
+  hostSyslogPath,
+  useStableHost,
 } from "@/lib/host-api";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
@@ -744,18 +747,15 @@ export interface SyslogEntryResponse {
  * a page the view builds on, and is read again only when `key` changes.
  */
 export function useNodeJournal(
-  clusterId: string,
-  nodeName: string,
+  host: HostRef,
   key: readonly unknown[],
   query: () => URLSearchParams,
 ) {
   return useQuery({
-    queryKey: ["node-journal", clusterId, nodeName, ...key],
+    queryKey: journalKey(host, ...key),
     queryFn: () =>
-      apiClient.get<JournalRecords>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/journal?${query()}`,
-      ),
-    enabled: clusterId.length > 0 && nodeName.length > 0,
+      apiClient.get<JournalRecords>(hostJournalPath(host, query())),
+    enabled: hostNamed(host),
     // A read is a page the view keeps: it follows and pages on from it itself.
     staleTime: Infinity,
     gcTime: 0,
@@ -764,35 +764,37 @@ export function useNodeJournal(
 }
 
 /**
+ * The journal's query key. A node's sits outside ["clusters", …], which
+ * inventory events invalidate; a PBS server's under pbsHostKey already is.
+ */
+function journalKey(host: HostRef, ...rest: readonly unknown[]) {
+  return host.kind === "pve-node"
+    ? ["node-journal", host.clusterId, host.node, ...rest]
+    : hostQueryKey(host, "journal", ...rest);
+}
+
+/**
  * The further reads the journal view makes as it follows the newest lines and
  * pages back, one at a time.
  */
-export function useNodeJournalReader(clusterId: string, nodeName: string) {
+export function useNodeJournalReader(host: HostRef) {
   const queryClient = useQueryClient();
+  const stable = useStableHost(host);
   return useCallback(
     (query: URLSearchParams) =>
       queryClient.query({
-        queryKey: [
-          "node-journal",
-          clusterId,
-          nodeName,
-          "read",
-          query.toString(),
-        ],
+        queryKey: journalKey(stable, "read", query.toString()),
         queryFn: () =>
-          apiClient.get<JournalRecords>(
-            apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/journal?${query}`,
-          ),
+          apiClient.get<JournalRecords>(hostJournalPath(stable, query)),
         staleTime: 0,
         gcTime: 0,
       }),
-    [queryClient, clusterId, nodeName],
+    [queryClient, stable],
   );
 }
 
 export function useNodeSyslog(
-  clusterId: string,
-  nodeName: string,
+  host: HostRef,
   params?: {
     start?: number | undefined;
     limit?: number | undefined;
@@ -811,12 +813,10 @@ export function useNodeSyslog(
   if (params?.until) searchParams.set("until", params.until);
 
   return useQuery({
-    queryKey: ["clusters", clusterId, "nodes", nodeName, "syslog", params],
+    queryKey: hostQueryKey(host, "syslog", params),
     queryFn: () =>
-      apiClient.page<SyslogEntryResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/syslog?${searchParams}`,
-      ),
-    enabled: clusterId.length > 0 && nodeName.length > 0,
+      apiClient.page<SyslogEntryResponse>(hostSyslogPath(host, searchParams)),
+    enabled: hostNamed(host),
     staleTime: 30_000,
     placeholderData: (prev) => prev,
   });

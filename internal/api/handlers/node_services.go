@@ -211,19 +211,28 @@ func nodeUTCOffset(ctx context.Context, pxClient *proxmox.Client, node string) t
 		slog.Warn("node time response was empty; treating syslog timestamps as UTC", "node", node)
 		return 0
 	}
-	offset := time.Duration(nt.Localtime-nt.Time) * time.Second
+	offset, ok := utcOffsetFrom(*nt)
+	if !ok {
+		slog.Warn("node reported an implausible UTC offset; treating syslog timestamps as UTC",
+			"node", node, "offset", offset)
+		return 0
+	}
+	return offset
+}
+
+// utcOffsetFrom is a host's UTC offset out of its time answer, which carries
+// the same instant in UTC and in local time (Proxmox VE's and Proxmox Backup
+// Server's both do). ok is false when the offset is implausible, and the caller
+// then assumes UTC.
+func utcOffsetFrom(nt proxmox.NodeTime) (offset time.Duration, ok bool) {
+	offset = time.Duration(nt.Localtime-nt.Time) * time.Second
 	// Clamped because the offset is applied AFTER the lookback cap has been
 	// enforced, so a nonsense value walks the window straight back out of it.
 	// A response missing `localtime` decodes as 0, making the offset ~-56
 	// years — which renders `since` as a 1970 date and asks the node to scan
 	// its entire journal, the very thing maxSyslogLookback exists to prevent.
 	// 26h rather than 14h leaves slack for a node whose clock is simply skewed.
-	if offset < -maxNodeUTCOffset || offset > maxNodeUTCOffset {
-		slog.Warn("node reported an implausible UTC offset; treating syslog timestamps as UTC",
-			"node", node, "offset", offset)
-		return 0
-	}
-	return offset
+	return offset, offset >= -maxNodeUTCOffset && offset <= maxNodeUTCOffset
 }
 
 // maxNodeUTCOffset bounds a plausible node UTC offset. Real zones span
@@ -303,6 +312,33 @@ func defaultSyslogSince() string {
 	return time.Now().UTC().Add(-24 * time.Hour).Format("2006-01-02")
 }
 
+// resolveSyslogWindow validates a syslog read's since and until and renders them
+// as the wall clock the host reads them in, shared by a node's syslog and a PBS
+// server's. since defaults to defaultSyslogSince.
+//
+// The host's UTC offset is only needed to render an absolute instant as the
+// wall clock that host would show, so offset is asked only then: a caller who
+// wrote a wall clock already wrote it in the host's terms, and costs no round trip.
+func resolveSyslogWindow(rawSince, rawUntil string, offset func() time.Duration) (since, until string, err error) {
+	var hostOffset time.Duration
+	if needsNodeClock(rawSince) || needsNodeClock(rawUntil) {
+		hostOffset = offset()
+	}
+	since = rawSince
+	if since == "" {
+		since = defaultSyslogSince()
+	} else if since, err = normalizeSyslogTime("since", since, hostOffset); err != nil {
+		return "", "", err
+	}
+	until = rawUntil
+	if until != "" {
+		if until, err = normalizeSyslogTime("until", until, hostOffset); err != nil {
+			return "", "", err
+		}
+	}
+	return since, until, nil
+}
+
 // GetNodeSyslog handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/syslog.
 func (h *NodeHandler) GetNodeSyslog(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, nodeName, err := clusterAndNodeName(p)
@@ -322,13 +358,7 @@ func (h *NodeHandler) GetNodeSyslog(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	rawSince, rawUntil := p.String("since"), p.String("until")
-
-	// The node's UTC offset is only needed to render an absolute instant as the
-	// wall clock that node would show. A caller who wrote a wall clock already
-	// wrote it in the node's terms, so that case costs no extra round trip.
-	var nodeOffset time.Duration
-	if needsNodeClock(rawSince) || needsNodeClock(rawUntil) {
+	since, until, err := resolveSyslogWindow(p.String("since"), p.String("until"), func() time.Duration {
 		// Deadlined: this is best-effort (a failure degrades to UTC), but
 		// fiber.Ctx.Context() is context.Background() unless something calls
 		// SetContext, and nothing here does — so without this the call inherits
@@ -340,21 +370,11 @@ func (h *NodeHandler) GetNodeSyslog(c fiber.Ctx, p *apischema.Params) error {
 		// every syslog page load; not built yet because /nodes/{node}/time is
 		// a cheap local call and the cache is state to invalidate.
 		tctx, cancel := context.WithTimeout(c.Context(), nodeTimeTimeout)
-		nodeOffset = nodeUTCOffset(tctx, pxClient, nodeName)
-		cancel()
-	}
-
-	since := rawSince
-	if since == "" {
-		since = defaultSyslogSince()
-	} else if since, err = normalizeSyslogTime("since", since, nodeOffset); err != nil {
+		defer cancel()
+		return nodeUTCOffset(tctx, pxClient, nodeName)
+	})
+	if err != nil {
 		return err
-	}
-	until := rawUntil
-	if until != "" {
-		if until, err = normalizeSyslogTime("until", until, nodeOffset); err != nil {
-			return err
-		}
 	}
 	service := p.String("service")
 
@@ -381,37 +401,10 @@ func (h *NodeHandler) GetNodeJournal(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	var opts proxmox.JournalOptions
-	if v := p.String("since"); v != "" {
-		if opts.Since, err = parseJournalTime("since", v); err != nil {
-			return err
-		}
+	opts, structured, err := journalOptionsFromParams(p)
+	if err != nil {
+		return err
 	}
-	if v := p.String("until"); v != "" {
-		if opts.Until, err = parseJournalTime("until", v); err != nil {
-			return err
-		}
-	}
-	// Read with OptInt rather than Int: 1..MaxJournalEntries is the schema's
-	// business, but "the caller named no line count" is what the fallback
-	// below turns on, and OptInt reports that even if the schema ever declared
-	// a default (apischema.Property.Default) — which a plain Int read would
-	// hand back as a line count on every windowed or cursor-paged request.
-	if n, supplied := p.OptInt("lastentries"); supplied {
-		opts.LastEntries = int(n)
-	}
-	opts.StartCursor = p.String("startcursor")
-	opts.EndCursor = p.String("endcursor")
-	if opts.Since == 0 && opts.Until == 0 && opts.LastEntries == 0 &&
-		opts.StartCursor == "" && opts.EndCursor == "" {
-		// Unbounded, this walks the node's entire journal. The syslog endpoint
-		// defaults to a time window for the same reason; here the natural
-		// bound is a line count.
-		opts.LastEntries = defaultJournalEntries
-	}
-	opts.Priority, opts.Service, opts.Unit = p.String("priority"), p.String("service"), p.String("unit")
-	opts.Kernel, opts.Identifiers, opts.Units = p.Bool("kernel"), p.Bool("identifiers"), p.Bool("units")
-	structured := p.Bool("structured")
 	if err := h.journalFilterRefusal(c, clusterID, nodeName, journalFiltersSent(opts, structured)); err != nil {
 		return err
 	}
@@ -434,6 +427,42 @@ func (h *NodeHandler) GetNodeJournal(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 	return RespondItems(c, lines)
+}
+
+// journalOptionsFromParams reads a journal route's parameters, the same on a
+// node and on a PBS server.
+func journalOptionsFromParams(p *apischema.Params) (opts proxmox.JournalOptions, structured bool, err error) {
+	if v := p.String("since"); v != "" {
+		if opts.Since, err = parseJournalTime("since", v); err != nil {
+			return opts, false, err
+		}
+	}
+	if v := p.String("until"); v != "" {
+		if opts.Until, err = parseJournalTime("until", v); err != nil {
+			return opts, false, err
+		}
+	}
+	// Read with OptInt rather than Int: 1..MaxJournalEntries is the schema's
+	// business, but "the caller named no line count" is what the fallback
+	// below turns on, and OptInt reports that even if the schema ever declared
+	// a default (apischema.Property.Default) — which a plain Int read would
+	// hand back as a line count on every windowed or cursor-paged request.
+	if n, supplied := p.OptInt("lastentries"); supplied {
+		opts.LastEntries = int(n)
+	}
+	opts.StartCursor = p.String("startcursor")
+	opts.EndCursor = p.String("endcursor")
+	if opts.Since == 0 && opts.Until == 0 && opts.LastEntries == 0 &&
+		opts.StartCursor == "" && opts.EndCursor == "" {
+		// Unbounded, this walks the node's entire journal. The syslog endpoint
+		// defaults to a time window for the same reason; here the natural
+		// bound is a line count.
+		opts.LastEntries = defaultJournalEntries
+	}
+	opts.Priority, opts.Service, opts.Unit = p.String("priority"), p.String("service"), p.String("unit")
+	opts.Kernel, opts.Identifiers, opts.Units = p.Bool("kernel"), p.Bool("identifiers"), p.Bool("units")
+	structured = p.Bool("structured")
+	return opts, structured, nil
 }
 
 // journalFiltersSent names the pve-manager 9.2.4 parameters a read sends.

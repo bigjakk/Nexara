@@ -3,7 +3,10 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { stubApi } from "@/test/fetch-stub";
 import { setupUser } from "@/test/user";
+import type { HostRef } from "@/lib/host-ref";
 import { JournalView } from "./JournalView";
+
+const HOST: HostRef = { kind: "pve-node", clusterId: "c1", node: "pve-01" };
 
 const JOURNAL = "/api/v1/clusters/c1/nodes/pve-01/journal";
 const FIRST = `${JOURNAL}?structured=1&lastentries=500&identifiers=1&units=1`;
@@ -40,9 +43,7 @@ const reads = (sent: string[]) =>
 // it paged and followed.
 it("keeps its read when the cluster's queries are invalidated", async () => {
   const api = stubApi({ [FIRST]: PAGE });
-  const { queryClient } = renderWithProviders(
-    <JournalView clusterId="c1" nodeName="pve-01" />,
-  );
+  const { queryClient } = renderWithProviders(<JournalView host={HOST} />);
   await screen.findByText(/pveproxy: worker started$/);
   await act(() =>
     queryClient.invalidateQueries({ queryKey: ["clusters", "c1", "nodes"] }),
@@ -55,7 +56,7 @@ it("keeps its read when the cluster's queries are invalidated", async () => {
 it("reads an unchanged time span again on Update", async () => {
   const api = stubApi({ [FIRST]: PAGE, [SPAN]: PAGE });
   const user = setupUser();
-  renderWithProviders(<JournalView clusterId="c1" nodeName="pve-01" />);
+  renderWithProviders(<JournalView host={HOST} />);
   await user.click(screen.getByRole("button", { name: "Time span" }));
   const spanReads = () => api.sent.filter((r) => r === `GET ${SPAN}`).length;
   await waitFor(() => {
@@ -75,7 +76,7 @@ it("reads the newest page again until a read carries a cursor", async () => {
     [FIRST]: { first_cursor: "", last_cursor: "", entries: [] },
     [`${JOURNAL}?structured=1&lastentries=500`]: PAGE,
   });
-  renderWithProviders(<JournalView clusterId="c1" nodeName="pve-01" />);
+  renderWithProviders(<JournalView host={HOST} />);
   await screen.findByText("Nothing logged.");
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(
@@ -96,7 +97,7 @@ it("keeps every line of a time span read", async () => {
     [SPAN]: { first_cursor: "s=01;i=1", last_cursor: "s=01;i=2", entries },
   });
   const user = setupUser();
-  renderWithProviders(<JournalView clusterId="c1" nodeName="pve-01" />);
+  renderWithProviders(<JournalView host={HOST} />);
   await user.click(screen.getByRole("button", { name: "Time span" }));
   expect(await screen.findByText(/pveproxy: line 0$/)).toBeInTheDocument();
   expect(screen.queryByText(/Only the newest/)).not.toBeInTheDocument();

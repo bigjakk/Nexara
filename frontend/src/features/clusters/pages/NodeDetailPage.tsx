@@ -347,9 +347,8 @@ export function NodeDetailPage() {
         <TabsContent value="syslog" className="mt-4">
           {online ? (
             <SyslogTab
-              clusterId={clusterId}
-              nodeName={node.name}
-              pveVersion={node.pve_version}
+              host={{ kind: "pve-node", clusterId, node: node.name }}
+              version={node.pve_version}
             />
           ) : (
             <OfflineNote>

@@ -43,7 +43,8 @@
     "history": "History",
     "status": "Server Status",
     "subscription": "Subscription",
-    "services": "Services"
+    "services": "Services",
+    "syslog": "Syslog"
   },
   "dashboard": {
     "daysToShow": "Days to show",
@@ -155,6 +156,7 @@
       "running": "Task running...",
       "done": "Task completed.",
       "failed": "Task failed: {{reason}}"
-    }
+    },
+    "loading": "Loading..."
   }
 }

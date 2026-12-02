@@ -54,3 +54,47 @@ func (c *PBSClient) RunServiceCommand(ctx context.Context, service, cmd string) 
 	}
 	return upid, nil
 }
+
+// GetJournal reads GET /nodes/localhost/journal as text lines. The filters of
+// opts (priority, service, unit, kernel, identifiers, units) are known from
+// PBS 4.2.3 (CapPBSJournalFilters); an older server refuses them as unknown
+// parameters, so the caller sends them only to one that has them.
+func (c *PBSClient) GetJournal(ctx context.Context, opts JournalOptions) ([]string, error) {
+	var lines []string
+	if err := c.readPBSJournal(ctx, opts.query(false), &lines); err != nil {
+		return nil, err
+	}
+	return lines, nil
+}
+
+// GetJournalRecords is GetJournal with structured=1 (PBS 4.2.3), decoded as
+// Proxmox VE's structured journal is: both run mini-journalreader.
+func (c *PBSClient) GetJournalRecords(ctx context.Context, opts JournalOptions) (*JournalRecords, error) {
+	var raw []journalRecord
+	if err := c.readPBSJournal(ctx, opts.query(true), &raw); err != nil {
+		return nil, err
+	}
+	return foldJournalRecords(raw), nil
+}
+
+func (c *PBSClient) readPBSJournal(ctx context.Context, q url.Values, dst any) error {
+	path := pbsNode + "/journal"
+	if qs := q.Encode(); qs != "" {
+		path += "?" + qs
+	}
+	if err := c.do(ctx, path, dst); err != nil {
+		return fmt.Errorf("get PBS journal: %w", err)
+	}
+	return nil
+}
+
+// GetSyslog reads one page of GET /nodes/localhost/syslog and the total. since
+// and until are PBS's local wall clock, YYYY-MM-DD[ HH:MM[:SS]]. A negative
+// start asks for the newest page.
+func (c *PBSClient) GetSyslog(ctx context.Context, start, limit int, since, until, service string) ([]SyslogEntry, int, error) {
+	entries, total, err := c.readSyslog(ctx, pbsNode+"/syslog", start, limit, since, until, service)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get PBS syslog: %w", err)
+	}
+	return entries, total, nil
+}

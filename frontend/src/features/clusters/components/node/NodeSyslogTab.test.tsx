@@ -2,7 +2,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { stubApi } from "@/test/fetch-stub";
+import type { HostRef } from "@/lib/host-ref";
 import { SyslogTab } from "./NodeSyslogTab";
+
+const HOST: HostRef = { kind: "pve-node", clusterId: "c1", node: "pve-01" };
 
 const NODE = "/api/v1/clusters/c1/nodes/pve-01";
 const RECORDS = {
@@ -37,9 +40,7 @@ it.each([
       RECORDS,
     [`${NODE}/syslog?limit=500&since=24h`]: { items: [], total: 0 },
   });
-  renderWithProviders(
-    <SyslogTab clusterId="c1" nodeName="pve-01" pveVersion={version} />,
-  );
+  renderWithProviders(<SyslogTab host={HOST} version={version} />);
   await waitFor(() => {
     expect(api.sent.map((r) => r.split("?")[0])).toEqual([
       `GET ${NODE}/${reads}`,
