@@ -1,10 +1,42 @@
 import { Suspense, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { usePBSVersion } from "@/features/backup/lib/pbs-version";
 import { PBS_DASHBOARD_CARDS } from "./dashboard-cards";
 import { usePBSServerCan } from "./hooks/usePBSServerCan";
 import { visibleEntries } from "./lib/visible";
+import {
+  SUMMARY_DAYS_MAX,
+  SUMMARY_DAYS_MIN,
+  setSummaryDays,
+  useSummaryDays,
+  validDays,
+} from "./status/days-store";
+
+/** The days the Task Summary and Longest Tasks cover: PBS's "Days to show". */
+function DaysToShow() {
+  const { t } = useTranslation("pbs-server");
+  const days = useSummaryDays();
+  return (
+    <label className="flex items-center justify-end gap-2 text-sm text-muted-foreground lg:col-span-2">
+      {t("dashboard.daysToShow")}
+      <Input
+        type="number"
+        inputMode="numeric"
+        min={SUMMARY_DAYS_MIN}
+        max={SUMMARY_DAYS_MAX}
+        value={days}
+        onChange={(e) => {
+          const next = validDays(e.target.value);
+          if (next !== null) setSummaryDays(next);
+        }}
+        className="h-8 w-20"
+      />
+    </label>
+  );
+}
 
 /** The server's Dashboard: the cards of dashboard-cards.ts, two to a row from lg up. */
 export function DashboardTab({ pbsId }: { pbsId: string }) {
@@ -14,8 +46,12 @@ export function DashboardTab({ pbsId }: { pbsId: string }) {
     () => visibleEntries(PBS_DASHBOARD_CARDS, can, version),
     [can, version],
   );
+  const summarized = cards.some(
+    (card) => card.id === "task-summary" || card.id === "longest-tasks",
+  );
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      {summarized && <DaysToShow />}
       {cards.map(({ id, span, component: Card }) => (
         <div
           key={id}

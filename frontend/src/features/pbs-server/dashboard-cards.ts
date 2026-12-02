@@ -31,5 +31,38 @@ export const PBS_DASHBOARD_CARDS: readonly PBSDashboardCard[] = [
     ),
   },
   // B: status (BS2 longest-tasks 30, running-tasks 40, task-summary 50; BS4 subscription 60)
+  {
+    id: "longest-tasks",
+    order: 30,
+    span: "half",
+    can: (c) => c.server("view", "backup"),
+    component: lazy(() =>
+      import("./status/LongestTasksCard").then((m) => ({
+        default: m.LongestTasksCard,
+      })),
+    ),
+  },
+  {
+    id: "running-tasks",
+    order: 40,
+    span: "half",
+    can: (c) => c.server("view", "backup"),
+    component: lazy(() =>
+      import("./status/RunningTasksCard").then((m) => ({
+        default: m.RunningTasksCard,
+      })),
+    ),
+  },
+  {
+    id: "task-summary",
+    order: 50,
+    span: "full",
+    can: (c) => c.server("view", "backup"),
+    component: lazy(() =>
+      import("./status/TaskSummaryCard").then((m) => ({
+        default: m.TaskSummaryCard,
+      })),
+    ),
+  },
   // B: admin (BA5 repository-status 20)
 ];

@@ -41,7 +41,35 @@
     "history": "History",
     "status": "Server Status"
   },
-  "dashboard": {},
+  "dashboard": {
+    "daysToShow": "Days to show",
+    "taskSummary_one": "Task summary (last {{count}} day)",
+    "taskSummary_other": "Task summary (last {{count}} days)",
+    "longestTasks_one": "Longest tasks (last {{count}} day)",
+    "longestTasks_other": "Longest tasks (last {{count}} days)",
+    "runningTasks": "Running tasks",
+    "type": "Task type",
+    "results": {
+      "error": "Errors",
+      "warning": "Warnings",
+      "ok": "OK"
+    },
+    "types": {
+      "backup": "Backup",
+      "prune": "Prune",
+      "garbage_collection": "Garbage collection",
+      "sync": "Sync",
+      "verify": "Verify",
+      "tape-backup": "Tape backup",
+      "tape-restore": "Tape restore"
+    },
+    "summaryFailed": "Could not read the server's tasks.",
+    "truncated": "The window holds more tasks than the summary reads, so its counts are partial.",
+    "noTasks": "No tasks.",
+    "noRunning": "Nothing is running.",
+    "running": "Running",
+    "unknown": "Unknown"
+  },
   "status": {
     "window": "Time range",
     "consolidation": "Consolidation",

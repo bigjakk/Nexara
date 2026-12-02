@@ -27,6 +27,7 @@ import {
 import { pbsTaskOutcome, pbsWorkerId } from "../lib/pbs-live-tasks";
 import { StateText } from "./StateText";
 import { DateTime } from "@/components/DateTime";
+import { epochToDateInput } from "@/lib/format";
 import { StopTaskButton } from "@/components/StopTaskButton";
 
 /** The task types PBS lists, as the substring its type filter matches. */
@@ -172,6 +173,8 @@ interface PBSTaskTableProps {
   datastores: readonly string[];
   /** Whether the caller may stop a task (manage:backup on the server). */
   canManage: boolean;
+  /** Filters the table opens with, e.g. from a Task Summary count. */
+  initialFilters?: PBSTaskFilters | undefined;
 }
 
 const NO_FILTERS: PBSTaskFilters = {};
@@ -180,14 +183,18 @@ export function PBSTaskTable({
   pbsId,
   datastores,
   canManage,
+  initialFilters,
 }: PBSTaskTableProps) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // The offset is part of the same state as the filters, so a change of filter
   // starts again at the first page in the one update.
-  const [view, setView] = useState({ filters: NO_FILTERS, start: 0 });
-  const [since, setSince] = useState("");
+  const [view, setView] = useState({
+    filters: initialFilters ?? NO_FILTERS,
+    start: 0,
+  });
+  const [since, setSince] = useState(epochToDateInput(initialFilters?.since));
   const [until, setUntil] = useState("");
-  const [user, setUser] = useState("");
+  const [user, setUser] = useState(initialFilters?.userfilter ?? "");
   const { filters, start } = view;
 
   const { data, isLoading, isError, isPlaceholderData } = usePBSTaskPage(
@@ -284,7 +291,11 @@ export function PBSTaskTable({
             }}
           >
             <option value="">All types</option>
-            {TASK_TYPES.map((type) => (
+            {(filters.typefilter === undefined ||
+            TASK_TYPES.includes(filters.typefilter)
+              ? TASK_TYPES
+              : [...TASK_TYPES, filters.typefilter]
+            ).map((type) => (
               <option key={type} value={type}>
                 {type}
               </option>

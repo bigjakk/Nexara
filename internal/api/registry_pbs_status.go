@@ -36,4 +36,28 @@ func registerPBSStatusEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		}),
 		Handler: h.GetPBSNodeRRD,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/task-summary",
+		Description: "Count a PBS server's tasks of the last days days by type (backup, prune, " +
+			"garbage_collection, sync, verify, tape-backup, tape-restore) and result (ok, warning, error), " +
+			"and list the ten longest, as PBS's Dashboard does. It reads the server's tasks in up to twenty " +
+			"pages of 5,000 and answers truncated when more fell in the window. A token sees only its own " +
+			"tasks unless it holds Sys.Audit on /system/tasks. Requires view:backup on the server's cluster, " +
+			"or the instance-wide view:backup when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"days": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Default:     30,
+				Minimum:     apischema.Ptr(1.0),
+				Maximum:     apischema.Ptr(60.0),
+				Typetext:    "<integer> (1 - 60)",
+				Description: "How many days back to count, as PBS's Days to show.",
+			},
+		}),
+		Handler: h.GetPBSTaskSummary,
+	})
 }
