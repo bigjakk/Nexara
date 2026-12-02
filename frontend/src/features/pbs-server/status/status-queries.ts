@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
 import { pbsHostKey } from "@/lib/host-ref";
 import { useRefreshInterval } from "@/lib/refresh-interval";
+import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type { PBSTask } from "@/features/backup/types/backup";
 import type { PBSTaskSummary } from "./summary";
 import type { PBSNodeRRDEntry } from "./types";
@@ -49,5 +50,18 @@ export function useRunningTasks(pbsId: string) {
     enabled: pbsId.length > 0,
     retry: false,
     refetchInterval,
+  });
+}
+
+export type PBSPowerCommand = "reboot" | "shutdown";
+
+/** Reboot or shut the server down (POST …/reboot or …/shutdown). The caller words a failure. */
+export function usePBSPower(pbsId: string) {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (command: PBSPowerCommand) =>
+      apiClient.post<{ status: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/${command}`,
+      ),
   });
 }

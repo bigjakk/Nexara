@@ -27,6 +27,16 @@ export const PBS_HEADER_ITEMS: {
 } = {
   actions: [
     // B: status (BS3 power, BS5 system report)
+    {
+      id: "power",
+      order: 10,
+      can: (c) => c.server("manage", "pbs"),
+      component: lazy(() =>
+        import("./status/PBSPowerActions").then((m) => ({
+          default: m.PBSPowerActions,
+        })),
+      ),
+    },
     // C: Shell (CH4), the console permission decides `can`
     {
       id: "shell",

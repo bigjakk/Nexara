@@ -157,3 +157,45 @@ func TestGetPBSTaskSummaryTruncates(t *testing.T) {
 		t.Errorf("PBS was read %d times, want %d", n, pbsSummaryMaxPages)
 	}
 }
+
+// Reboot and shutdown post their command to PBS's status route and audit
+// pbs_rebooted and pbs_shut_down under the server; a refusal is a 403 naming
+// the Sys.PowerManagement need, and audits nothing.
+func TestPowerPBSServer(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ path, command, action string }{
+		{"/reboot", "reboot", "pbs_rebooted"},
+		{"/shutdown", "shutdown", "pbs_shut_down"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSHarness(t)
+			h.mount(http.MethodPost, "/reboot", nil, h.handler.RebootPBSServer)
+			h.mount(http.MethodPost, "/shutdown", nil, h.handler.ShutdownPBSServer)
+			h.answer(http.MethodPost, "/nodes/localhost/status", pbsData("null"),
+				pbsRefusal(http.StatusForbidden, "permission check failed."))
+
+			status, body := h.call(t, http.MethodPost, tc.path, "")
+			if status != http.StatusOK {
+				t.Fatalf("%d %s", status, body)
+			}
+			calls := h.capture.received()
+			if len(calls) != 1 || calls[0].Target != "/api2/json/nodes/localhost/status" ||
+				calls[0].Form.Get("command") != tc.command {
+				t.Fatalf("PBS got %+v, want one POST of command=%s to /nodes/localhost/status", calls, tc.command)
+			}
+			audits := h.dbtx.auditInserts(t)
+			if len(audits) != 1 || audits[0].Action != tc.action {
+				t.Fatalf("audit = %+v, want one %s row", audits, tc.action)
+			}
+
+			status, body = h.call(t, http.MethodPost, tc.path, "")
+			if status != http.StatusForbidden || !strings.Contains(body, "Sys.PowerManagement") {
+				t.Errorf("a refusal = %d %s, want 403 naming Sys.PowerManagement", status, body)
+			}
+			if n := len(h.dbtx.auditInserts(t)); n != 1 {
+				t.Errorf("%d audit rows after a refusal, want still 1", n)
+			}
+		})
+	}
+}

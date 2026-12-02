@@ -1612,6 +1612,8 @@ The **Dashboard** opens with the **Server** card, as PBS's own Dashboard does: u
 
 The Dashboard's **Task Summary** counts the last N days' tasks by type (backup, prune, garbage collection, sync, verify, tape backup and restore) and result, **Longest Tasks** lists the ten longest, and **Running Tasks** what is running now (read every ten seconds); **Days to show** (1 to 60, kept in this browser) sets N. A count opens the Tasks tab on that type and result, and a row opens the task. The summary reads at most 100,000 tasks and says so when the window holds more. A token without `Sys.Audit` on `/system/tasks` sees only its own tasks, as in PBS.
 
+**Power** (the header, with `manage:pbs`) reboots or shuts the server down, after a confirm that says what follows (tasks running on it are aborted, and backups and restores through it fail until it is back) and how many tasks are running now. A shutdown adds that Nexara cannot start the server again. PBS needs `Sys.PowerManagement` on `/system/status`; when the token lacks it the confirm says so and PBS decides.
+
 ### Services, Logs and Updates
 
 The server page's **Administration** group holds the tabs for the server's own administration. Each is described here as it is added.

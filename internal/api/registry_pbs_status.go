@@ -60,4 +60,26 @@ func registerPBSStatusEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		}),
 		Handler: h.GetPBSTaskSummary,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/reboot",
+		Description: "Reboot a PBS server. Tasks running on it are aborted, and backups and restores through " +
+			"it fail until it is back. PBS needs Sys.PowerManagement on /system/status for it. Requires " +
+			"manage:pbs on the server's cluster, or the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.RebootPBSServer,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/shutdown",
+		Description: "Shut a PBS server down. As a reboot, and Nexara cannot start it again. PBS needs " +
+			"Sys.PowerManagement on /system/status for it. Requires manage:pbs on the server's cluster, or " +
+			"the instance-wide manage:pbs when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.ShutdownPBSServer,
+	})
 }

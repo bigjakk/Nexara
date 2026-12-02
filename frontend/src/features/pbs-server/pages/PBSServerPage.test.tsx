@@ -47,15 +47,29 @@ function mountPage(
   vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
     Promise.resolve(String(path) === "/api/v1/pbs-servers" ? [SERVER] : []),
   );
-  vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
-    String(path).endsWith("/permissions")
-      ? probe instanceof Error
+  vi.mocked(apiClient.get).mockImplementation((path: unknown) => {
+    if (String(path).endsWith("/permissions")) {
+      return probe instanceof Error
         ? Promise.reject(probe)
-        : Promise.resolve(probe)
-      : String(path).endsWith("/pinned-certificate")
-        ? Promise.reject(new Error("no certificate"))
-        : Promise.resolve(NODE_STATUS),
-  );
+        : Promise.resolve(probe);
+    }
+    if (String(path).endsWith("/pinned-certificate")) {
+      return Promise.reject(new Error("no certificate"));
+    }
+    // The Dashboard's cards read their own routes.
+    if (String(path).includes("/task-summary")) {
+      return Promise.resolve({
+        days: 30,
+        counts: {},
+        longest: [],
+        truncated: false,
+      });
+    }
+    if (String(path).endsWith("/subscription")) {
+      return Promise.resolve({ status: "notfound", signed: false });
+    }
+    return Promise.resolve(NODE_STATUS);
+  });
   vi.mocked(apiClient.page).mockResolvedValue({ items: [], total: 0 });
   renderWithProviders(
     <Routes>

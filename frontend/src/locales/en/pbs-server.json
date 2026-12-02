@@ -102,6 +102,22 @@
       "read": "Read",
       "write": "Write",
       "delay": "IO delay"
+    },
+    "power": {
+      "menu": "Power",
+      "reboot": "Reboot",
+      "shutdown": "Shut down",
+      "cancel": "Cancel",
+      "rebootTitle": "Reboot backup server?",
+      "rebootBody": "Tasks running on it are aborted, and backups and restores through it fail until it is back.",
+      "shutdownTitle": "Shut down backup server?",
+      "shutdownBody": "Tasks running on it are aborted, and backups and restores through it fail until it is turned on again. Nexara cannot start it again.",
+      "rebootAction": "Rebooting the server",
+      "shutdownAction": "Shutting the server down",
+      "running_one": "{{count}} task is running on it.",
+      "running_other": "{{count}} tasks are running on it.",
+      "runningMany": "{{count}} or more tasks are running on it.",
+      "missing": "PBS does not grant Nexara's token Sys.PowerManagement on /system/status, so it will probably refuse."
     }
   },
   "admin": {}
