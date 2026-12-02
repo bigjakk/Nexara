@@ -28,6 +28,8 @@
     "pbs_acme_plugin_updated": "ACME plugin changed",
     "pbs_acme_plugin_deleted": "ACME plugin removed",
     "pbs_acme_config_updated": "ACME domains changed",
+    "pbs_disk_gpt_initialized": "Disk initialized with GPT",
+    "pbs_disk_wiped": "Disk wiped",
     "gc_triggered": "Garbage collection started",
     "datastore_pruned": "Datastore pruned",
     "datastore_verify_started": "Verification started",

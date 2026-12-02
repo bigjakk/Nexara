@@ -698,6 +698,10 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	// PBS's task list takes since and until as Unix seconds, where the global
 	// override above spells the journal's relative time, and an array in the
 	// query is a lone value here (the sweep spells a list "[ok]").
+	// A PBS block device's kernel name (BLOCKDEVICE_NAME_SCHEMA): no candidate in the string pools.
+	"GET " + pbsBackupScope + "/node/disks/smart":    {values: map[string]any{"disk": "sdb"}},
+	"POST " + pbsBackupScope + "/node/disks/initgpt": {values: map[string]any{"disk": "sdb"}},
+	"PUT " + pbsBackupScope + "/node/disks/wipedisk": {values: map[string]any{"disk": "sdb"}},
 	"GET " + pbsBackupScope + "/tasks": {values: map[string]any{
 		"since": int64(1700000000), "until": int64(1700003600), "statusfilter": "ok",
 	}},

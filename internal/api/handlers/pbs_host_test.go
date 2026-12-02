@@ -52,6 +52,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		pbsData(`{}`),
 		pbsData(`{"/":{"Sys.Audit":true}}`),
 		pbsData(`{}`),
+		pbsData(`{}`),
 	)
 
 	status, body := h.call(t, http.MethodGet, "/permissions", "")
@@ -77,6 +78,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		"log": "false", "apt-read": "true", "apt-write": "false", "subscription": "false", "certificates": "false",
 		"acme-domains": "false", "acme-domains-write": "false",
 		"users": "false", "users-act": "false", "acl": "false", "acl-act": "false", "access": "false",
+		"disks": "false", "disks-act": "false",
 	}
 	if len(held) != len(want) {
 		t.Errorf("held = %v, want %v", held, want)
@@ -87,8 +89,8 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		}
 	}
 	calls := permissionsCalls(h)
-	if len(calls) != 10 {
-		t.Fatalf("PBS was asked %d times for permissions, want one per distinct path (10): %v", len(calls), calls)
+	if len(calls) != 11 {
+		t.Fatalf("PBS was asked %d times for permissions, want one per distinct path (11): %v", len(calls), calls)
 	}
 	if !strings.Contains(calls[0], "path="+url.QueryEscape("/system/status")) {
 		t.Errorf("the first ask is %q, want the status path", calls[0])

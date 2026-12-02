@@ -38,6 +38,9 @@ const pbsCertificateRouteCount = 22
 // pbsAccessRouteCount is how many endpoints registerPBSAccessEndpoints declares.
 const pbsAccessRouteCount = 20
 
+// pbsDiskRouteCount is how many endpoints registerPBSDiskEndpoints declares.
+const pbsDiskRouteCount = 4
+
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.
 const backupRoutesMovedToPBSAreas = 1
@@ -63,6 +66,7 @@ var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	registerPBSHostEndpoints(reg, h)
 	registerPBSCertificateEndpoints(reg, h)
 	registerPBSAccessEndpoints(reg, h)
+	registerPBSDiskEndpoints(reg, h)
 	out := map[string]string{}
 	for _, e := range reg.Endpoints() {
 		key := e.Method + " " + e.Path
@@ -147,7 +151,8 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 		}
 		// An AllOf route names its second permission in the Description and
 		// reaches requirePBSScopePerm for it, on the scope the first gate returned.
-		second := secondPermission.MatchString(e.Description)
+		second := secondPermission.MatchString(e.Description) ||
+			(gate == "requirePBSHostPerm" && backupPermission.MatchString(e.Description))
 		if reached := reachesFunc(graph, handler, "requirePBSScopePerm"); second != reached {
 			t.Errorf("%s: its Description names a second permission = %v, but its handler reaches "+
 				"requirePBSScopePerm = %v", key, second, reached)
