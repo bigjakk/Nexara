@@ -390,6 +390,8 @@ func TestMetricScopes(t *testing.T) {
 		// threaded through. Cluster only until someone wants that stream.
 		{"pve_backup_failed", []string{"cluster"}},
 		{"pve_task_failed", []string{"cluster"}},
+		// Every PBS server, or the servers attached to one cluster.
+		{"pbs_task_failed", []string{"global", "cluster"}},
 		// A NUT server belongs to no cluster: every UPS, or the one named.
 		{"ups_on_battery", []string{"global", "ups"}},
 		// nil means "the ordinary node/vm/cluster set", which the caller

@@ -2232,6 +2232,11 @@ that sees a failure rather than waiting the window out. They also accept a
 the Tasks page; one whose status Proxmox can no longer report (`vanished`) is
 not counted at all, since that is lost track of rather than failed.
 
+`pbs_task_failed` counts the same way for the Proxmox Backup Server tasks Nexara
+started, in scope `global` (every PBS server) or `cluster` (the servers attached to
+it); a task whose outcome is `unknown`, `outcome unknown, check the server` or
+`vanished` is not counted.
+
 ### PBS Server
 
 A Proxmox Backup Server's own host (resource `pbs`), as opposed to the backups on it: what Nexara's token may do on the server, and the areas of the server page. Each route takes its permission on the server's cluster, or instance-wide when the server is standalone.

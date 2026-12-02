@@ -1333,6 +1333,13 @@ type Querier interface {
 	// HashAggregate above leaves their relative order unspecified otherwise, so
 	// two identical requests could return rows in different orders.
 	GetPBSDatastoreMetricsHistory(ctx context.Context, arg GetPBSDatastoreMetricsHistoryParams) ([]GetPBSDatastoreMetricsHistoryRow, error)
+	// GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks Nexara
+	// started on it failed in a window, and the latest failure. A row whose exit text is one
+	// of excluded_exits is not a failure: PBS's "unknown", Nexara's "outcome unknown, check
+	// the server" (neither says the task failed) and "vanished" (a read PBS refused). The Go
+	// caller owns that list (pbsTaskNotFailureExits). Windowed on when the task ENDED, as
+	// GetClusterFailedTaskStats is. A server with no failure has no row.
+	GetPBSFailedTaskStats(ctx context.Context, arg GetPBSFailedTaskStatsParams) ([]GetPBSFailedTaskStatsRow, error)
 	GetPBSServer(ctx context.Context, id uuid.UUID) (PbsServer, error)
 	// GetPVEBackupArchive is one archive with what an action on it checks first:
 	// its listing's state and the node that listing was read through.

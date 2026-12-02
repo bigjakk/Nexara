@@ -51,6 +51,7 @@ const METRICS = [
   { value: "veeam_job_failed", get label() { return i18n.t("alerts:alertRuleForm.veeamFailedJobsCount"); } },
   { value: "pve_backup_failed", get label() { return i18n.t("alerts:alertRuleForm.proxmoxFailedBackupsCount"); } },
   { value: "pve_task_failed", get label() { return i18n.t("alerts:alertRuleForm.proxmoxFailedTasksCount"); } },
+  { value: "pbs_task_failed", get label() { return i18n.t("alerts:alertRuleForm.pbsFailedTasksCount"); } },
   { value: "ups_on_battery", get label() { return i18n.t("alerts:alertRuleForm.upsOnBatteryCount"); } },
   { value: "ups_battery_charge", get label() { return i18n.t("alerts:alertRuleForm.upsLowestBatteryCharge"); } },
   { value: "ups_runtime", get label() { return i18n.t("alerts:alertRuleForm.upsShortestRuntimeMinutes"); } },
@@ -68,7 +69,11 @@ const METRICS = [
  * it is the window being counted, and the default of 300s counts only the last
  * five minutes — useless for a nightly backup nobody looks at until morning.
  */
-const WINDOWED_METRICS = new Set(["pve_backup_failed", "pve_task_failed"]);
+const WINDOWED_METRICS = new Set([
+  "pve_backup_failed",
+  "pve_task_failed",
+  "pbs_task_failed",
+]);
 
 /**
  * Which scopes each metric supports, mirroring notifications.MetricScopes on
@@ -92,6 +97,8 @@ const METRIC_SCOPES: Record<string, string[]> = {
   // offers cluster scope only — see evaluatePVETaskFailedRule.
   pve_backup_failed: ["cluster"],
   pve_task_failed: ["cluster"],
+  // Every PBS server, or the servers attached to one cluster.
+  pbs_task_failed: ["global", "cluster"],
   // A NUT server belongs to no cluster, so a UPS rule judges every UPS and
   // names the worst one, or judges the one UPS it names.
   ups_on_battery: ["global", "ups"],
@@ -135,6 +142,7 @@ const METRIC_DEFAULT_THRESHOLD: Record<string, string> = {
   veeam_job_failed: "0",
   pve_backup_failed: "0",
   pve_task_failed: "0",
+  pbs_task_failed: "0",
   ups_on_battery: "0",
   ups_battery_charge: "50",
   ups_runtime: "10",
@@ -178,6 +186,7 @@ const METRIC_DEFAULT_OPERATOR: Record<string, string> = {
 const METRIC_DEFAULT_DURATION: Record<string, string> = {
   pve_backup_failed: "86400",
   pve_task_failed: "86400",
+  pbs_task_failed: "86400",
   // Power: seconds count. A blip of a few seconds is not an outage, and a
   // UPS that stays unreadable for two polls' worth is.
   ups_on_battery: "60",
@@ -220,6 +229,7 @@ const SCOPE_LABELS: Record<string, string> = {
 
 function scopeLabel(scope: string, metric: string): string {
   if (scope === "global" && UPS_METRICS.has(metric)) return i18n.t("alerts:alertRuleForm.globalAllUPS");
+  if (scope === "global" && metric === "pbs_task_failed") return i18n.t("alerts:alertRuleForm.globalAllPBS");
   return SCOPE_LABELS[scope] ?? scope;
 }
 

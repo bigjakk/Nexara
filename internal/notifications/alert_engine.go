@@ -62,6 +62,10 @@ var validMetrics = map[string]bool{
 	//                     that broke.
 	"pve_backup_failed": true,
 	"pve_task_failed":   true,
+	// pbs_task_failed counts the PBS tasks Nexara started that failed in the same
+	// window; scope global (every server) or cluster (those attached to it). See
+	// alert_pbs_tasks.go.
+	"pbs_task_failed": true,
 	// The UPS metrics, which read the ups_devices rows the NUT poller keeps
 	// current, are upsMetrics (alert_ups.go), read by ValidMetric.
 }
@@ -117,6 +121,8 @@ func MetricScopes(metric string) []string {
 		return []string{"global", "ups"}
 	}
 	switch metric {
+	case MetricPBSTaskFailed:
+		return []string{"global", "cluster"}
 	case MetricPVETaskFailed, MetricPVEBackupFailed:
 		// A task belongs to a node, but the rule stores a node UUID while the
 		// task row stores its name; cluster scope only until someone needs the
@@ -144,6 +150,7 @@ func MetricScopes(metric string) []string {
 var windowedMetrics = map[string]bool{
 	MetricPVETaskFailed:   true,
 	MetricPVEBackupFailed: true,
+	MetricPBSTaskFailed:   true,
 }
 
 // IsWindowedMetric reports whether a metric counts events inside
@@ -277,6 +284,8 @@ func (e *Engine) evaluateRule(ctx context.Context, rule db.AlertRule, windows []
 		return e.evaluateVeeamJobFailedRule(ctx, rule, windows)
 	case MetricPVEBackupFailed:
 		return e.evaluatePVETaskFailedRule(ctx, rule, windows, backupTaskType)
+	case MetricPBSTaskFailed:
+		return e.evaluatePBSTaskFailedRule(ctx, rule, windows)
 	case MetricPVETaskFailed:
 		// "" = any worker type.
 		return e.evaluatePVETaskFailedRule(ctx, rule, windows, "")

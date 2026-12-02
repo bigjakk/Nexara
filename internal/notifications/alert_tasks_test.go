@@ -118,7 +118,7 @@ func TestHumanizeWindow(t *testing.T) {
 // alert auto-resolves without ever firing (see pendingDuration). It shipped past a green suite
 // and was caught in the browser: state=pending, current_value=1, fired_at NULL.
 func TestPendingDurationZeroForWindowedMetrics(t *testing.T) {
-	for _, metric := range []string{MetricPVETaskFailed, MetricPVEBackupFailed} {
+	for _, metric := range []string{MetricPVETaskFailed, MetricPVEBackupFailed, MetricPBSTaskFailed} {
 		rule := db.AlertRule{Metric: metric, DurationSeconds: 86400}
 		if got := pendingDuration(rule); got != 0 {
 			t.Errorf("pendingDuration(%s, 86400s) = %v, want 0 — a windowed "+

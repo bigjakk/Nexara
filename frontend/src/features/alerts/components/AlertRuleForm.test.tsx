@@ -185,6 +185,31 @@ describe("AlertRuleForm", () => {
     },
   );
 
+  // A count over a window: Duration starts at a day, and the rule may cover every
+  // PBS server (global, which names no cluster) or one cluster's.
+  it("creates a PBS failed-task rule over every server, counting the last day", async () => {
+    useAuthStore.setState({ globalPermissions: ["manage:alert"] });
+    const user = await openForm();
+    await pickOption(user, "Metric", "PBS failed tasks (count)");
+    await pickOption(user, "Scope", "Global (all PBS servers)");
+    await user.click(submitButton());
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledTimes(1);
+    });
+    expect(mockedPost).toHaveBeenCalledWith(
+      "/api/v1/alert-rules",
+      expect.objectContaining({
+        metric: "pbs_task_failed",
+        operator: ">",
+        threshold: 0,
+        duration_seconds: 86400,
+        scope_type: "global",
+        cluster_id: undefined,
+      }),
+    );
+  });
+
   it("creates a UPS charge rule as global, below 50%", async () => {
     useAuthStore.setState({ globalPermissions: ["view:ups", "manage:alert"] });
     const user = await openForm();

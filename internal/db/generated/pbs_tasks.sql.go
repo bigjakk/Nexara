@@ -7,10 +7,71 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const getPBSFailedTaskStats = `-- name: GetPBSFailedTaskStats :many
+SELECT pbs_server_id,
+       count(*)::bigint AS failed_count,
+       max(COALESCE(finished_at, started_at))::timestamptz AS latest_at,
+       (array_agg(task_type ORDER BY COALESCE(finished_at, started_at) DESC))[1]::text AS latest_type,
+       (array_agg(exit_status ORDER BY COALESCE(finished_at, started_at) DESC))[1]::text AS latest_exit
+FROM task_history
+WHERE pbs_server_id = ANY($1::uuid[])
+  AND status = 'failed'
+  AND exit_status <> ALL($2::text[])
+  AND COALESCE(finished_at, started_at) >= $3::timestamptz
+GROUP BY pbs_server_id
+`
+
+type GetPBSFailedTaskStatsParams struct {
+	PbsServerIds  []uuid.UUID `json:"pbs_server_ids"`
+	ExcludedExits []string    `json:"excluded_exits"`
+	Since         time.Time   `json:"since"`
+}
+
+type GetPBSFailedTaskStatsRow struct {
+	PbsServerID pgtype.UUID `json:"pbs_server_id"`
+	FailedCount int64       `json:"failed_count"`
+	LatestAt    time.Time   `json:"latest_at"`
+	LatestType  string      `json:"latest_type"`
+	LatestExit  string      `json:"latest_exit"`
+}
+
+// GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks Nexara
+// started on it failed in a window, and the latest failure. A row whose exit text is one
+// of excluded_exits is not a failure: PBS's "unknown", Nexara's "outcome unknown, check
+// the server" (neither says the task failed) and "vanished" (a read PBS refused). The Go
+// caller owns that list (pbsTaskNotFailureExits). Windowed on when the task ENDED, as
+// GetClusterFailedTaskStats is. A server with no failure has no row.
+func (q *Queries) GetPBSFailedTaskStats(ctx context.Context, arg GetPBSFailedTaskStatsParams) ([]GetPBSFailedTaskStatsRow, error) {
+	rows, err := q.db.Query(ctx, getPBSFailedTaskStats, arg.PbsServerIds, arg.ExcludedExits, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetPBSFailedTaskStatsRow{}
+	for rows.Next() {
+		var i GetPBSFailedTaskStatsRow
+		if err := rows.Scan(
+			&i.PbsServerID,
+			&i.FailedCount,
+			&i.LatestAt,
+			&i.LatestType,
+			&i.LatestExit,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const insertPBSTaskHistory = `-- name: InsertPBSTaskHistory :exec
 INSERT INTO task_history (pbs_server_id, user_id, upid, description, status, node, task_type)

@@ -1690,12 +1690,13 @@ Four metrics are backed by the Veeam inventory rather than the metric tables, an
 
 ### Proxmox Task Alerts
 
-Nexara collects every Proxmox task into its task history, including the terminal status Proxmox reported. Two metrics turn that into a notification:
+Nexara collects every Proxmox task into its task history, including the terminal status Proxmox reported. Three metrics turn that into a notification:
 
 | Metric | Unit | Scopes | Meaning |
 |--------|------|--------|---------|
 | `pve_backup_failed` | count | **cluster only** | `vzdump` backups that failed inside the Duration window |
 | `pve_task_failed` | count | **cluster only** | Tasks of **any** type that failed inside the Duration window |
+| `pbs_task_failed` | count | global, cluster | Proxmox Backup Server tasks Nexara started that failed inside the Duration window |
 
 Three things to know before creating one:
 
@@ -1704,6 +1705,8 @@ Three things to know before creating one:
 - **A cancelled task is indistinguishable from a broken one.** Proxmox records an operator who stops a migration exactly as it records one that failed, so `pve_task_failed` will count both — which is why the alert text says "failed or cancelled". Prefer `pve_backup_failed` unless you want that noise: nobody cancels backups by hand.
 
 Both are cluster-scoped because a task's node is stored by name while an alert rule targets a node by ID. The alert names the failed tasks, so the node is one click away on the **Tasks** tab of the **Events** page.
+
+A third metric, `pbs_task_failed`, does the same for the Proxmox Backup Server tasks Nexara started (a garbage collection, a verify, a prune, a job run from Nexara): its scope is **global** (every PBS server) or **cluster** (the servers attached to that cluster), and a global rule needs install-wide `manage:alert`. The alert names the server and the latest failure. A task with no known outcome is never counted: neither the `unknown` PBS reports when it cannot read a task's end, nor `outcome unknown, check the server` (the server's certificate changed while the task ran), nor a `vanished` task, one whose status could not be read for a day (the Tasks tab shows that one as Failed, not Unknown). PBS's own scheduled jobs are not counted, as Nexara does not record them.
 
 ---
 
