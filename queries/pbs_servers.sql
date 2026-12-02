@@ -30,3 +30,20 @@ DELETE FROM pbs_servers WHERE id = $1;
 
 -- name: ListActivePBSServers :many
 SELECT * FROM pbs_servers ORDER BY created_at ASC;
+
+-- name: UpdatePBSServerTLSFingerprint :one
+-- Moves the pin only from the one the operator saw, at the URL they saw it on.
+UPDATE pbs_servers
+SET tls_fingerprint = sqlc.arg(new_fingerprint)
+WHERE id = sqlc.arg(id) AND api_url = sqlc.arg(api_url) AND tls_fingerprint = sqlc.arg(seen_fingerprint)
+RETURNING *;
+
+-- name: UpdatePBSServerTokenSecret :one
+-- Stores a rotated token secret only while the row still names that token at that URL; the pairing is kept.
+UPDATE pbs_servers
+SET token_secret_encrypted = $4
+WHERE id = $1 AND token_id = $2 AND api_url = $3
+RETURNING *;
+
+-- name: LockPBSServerForUpdate :one
+SELECT * FROM pbs_servers WHERE id = $1 FOR UPDATE;

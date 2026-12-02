@@ -3064,6 +3064,7 @@ type Querier interface {
 	// form keeps its keys apart from the one-key locks elsewhere (0x4E58464C is
 	// "NXFL").
 	LockClusterFolders(ctx context.Context, clusterID uuid.UUID) error
+	LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (PbsServer, error)
 	MarkAlertNotificationSent(ctx context.Context, id uuid.UUID) error
 	// Changes to the cluster page's objects that reach no audit row (migrations/000119,
 	// 000120): a replication job edited in the Proxmox GUI, an OSD that went down, a
@@ -3713,6 +3714,10 @@ type Querier interface {
 	UpdateOIDCUserProfile(ctx context.Context, arg UpdateOIDCUserProfileParams) (User, error)
 	UpdateOpenUpsEvent(ctx context.Context, arg UpdateOpenUpsEventParams) error
 	UpdatePBSServer(ctx context.Context, arg UpdatePBSServerParams) (PbsServer, error)
+	// Moves the pin only from the one the operator saw, at the URL they saw it on.
+	UpdatePBSServerTLSFingerprint(ctx context.Context, arg UpdatePBSServerTLSFingerprintParams) (PbsServer, error)
+	// Stores a rotated token secret only while the row still names that token at that URL; the pairing is kept.
+	UpdatePBSServerTokenSecret(ctx context.Context, arg UpdatePBSServerTokenSecretParams) (PbsServer, error)
 	// UpdatePVEBackupArchiveAttributes writes the notes or protection an operator
 	// just set through Nexara, as the next listing will read them, so the
 	// inventory shows the change at once. A NULL leaves its value as it is.

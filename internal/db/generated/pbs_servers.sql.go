@@ -191,6 +191,28 @@ func (q *Queries) ListPBSServersByCluster(ctx context.Context, clusterID pgtype.
 	return items, nil
 }
 
+const lockPBSServerForUpdate = `-- name: LockPBSServerForUpdate :one
+SELECT id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url FROM pbs_servers WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (PbsServer, error) {
+	row := q.db.QueryRow(ctx, lockPBSServerForUpdate, id)
+	var i PbsServer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ApiUrl,
+		&i.TokenID,
+		&i.TokenSecretEncrypted,
+		&i.ClusterID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TlsFingerprint,
+		&i.TokenClusterApiUrl,
+	)
+	return i, err
+}
+
 const updatePBSServer = `-- name: UpdatePBSServer :one
 UPDATE pbs_servers
 SET name = $2,
@@ -225,6 +247,82 @@ func (q *Queries) UpdatePBSServer(ctx context.Context, arg UpdatePBSServerParams
 		arg.ClusterID,
 		arg.TlsFingerprint,
 		arg.TokenClusterApiUrl,
+	)
+	var i PbsServer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ApiUrl,
+		&i.TokenID,
+		&i.TokenSecretEncrypted,
+		&i.ClusterID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TlsFingerprint,
+		&i.TokenClusterApiUrl,
+	)
+	return i, err
+}
+
+const updatePBSServerTLSFingerprint = `-- name: UpdatePBSServerTLSFingerprint :one
+UPDATE pbs_servers
+SET tls_fingerprint = $1
+WHERE id = $2 AND api_url = $3 AND tls_fingerprint = $4
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+`
+
+type UpdatePBSServerTLSFingerprintParams struct {
+	NewFingerprint  string    `json:"new_fingerprint"`
+	ID              uuid.UUID `json:"id"`
+	ApiUrl          string    `json:"api_url"`
+	SeenFingerprint string    `json:"seen_fingerprint"`
+}
+
+// Moves the pin only from the one the operator saw, at the URL they saw it on.
+func (q *Queries) UpdatePBSServerTLSFingerprint(ctx context.Context, arg UpdatePBSServerTLSFingerprintParams) (PbsServer, error) {
+	row := q.db.QueryRow(ctx, updatePBSServerTLSFingerprint,
+		arg.NewFingerprint,
+		arg.ID,
+		arg.ApiUrl,
+		arg.SeenFingerprint,
+	)
+	var i PbsServer
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.ApiUrl,
+		&i.TokenID,
+		&i.TokenSecretEncrypted,
+		&i.ClusterID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.TlsFingerprint,
+		&i.TokenClusterApiUrl,
+	)
+	return i, err
+}
+
+const updatePBSServerTokenSecret = `-- name: UpdatePBSServerTokenSecret :one
+UPDATE pbs_servers
+SET token_secret_encrypted = $4
+WHERE id = $1 AND token_id = $2 AND api_url = $3
+RETURNING id, name, api_url, token_id, token_secret_encrypted, cluster_id, created_at, updated_at, tls_fingerprint, token_cluster_api_url
+`
+
+type UpdatePBSServerTokenSecretParams struct {
+	ID                   uuid.UUID `json:"id"`
+	TokenID              string    `json:"token_id"`
+	ApiUrl               string    `json:"api_url"`
+	TokenSecretEncrypted string    `json:"-"`
+}
+
+// Stores a rotated token secret only while the row still names that token at that URL; the pairing is kept.
+func (q *Queries) UpdatePBSServerTokenSecret(ctx context.Context, arg UpdatePBSServerTokenSecretParams) (PbsServer, error) {
+	row := q.db.QueryRow(ctx, updatePBSServerTokenSecret,
+		arg.ID,
+		arg.TokenID,
+		arg.ApiUrl,
+		arg.TokenSecretEncrypted,
 	)
 	var i PbsServer
 	err := row.Scan(
