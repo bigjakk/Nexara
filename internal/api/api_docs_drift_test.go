@@ -72,6 +72,7 @@ func newRouteStubServer(t *testing.T) *Server {
 		acmeHandler:            &handlers.ACMEHandler{},
 		aptRepositoryHandler:   &handlers.AptRepositoryHandler{},
 		metricServerHandler:    &handlers.MetricServerHandler{},
+		notifyHandler:          &handlers.NotifyHandler{},
 		searchHandler:          &handlers.SearchHandler{},
 		apiKeyHandler:          &handlers.APIKeyHandler{},
 		apiDocsHandler:         &handlers.APIDocsHandler{},

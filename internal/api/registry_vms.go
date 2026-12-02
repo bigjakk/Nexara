@@ -151,6 +151,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.metricServerHandler != nil {
 		registerMetricServerEndpoints(reg, s.metricServerHandler)
 	}
+	if s.notifyHandler != nil {
+		registerNotifyEndpoints(reg, s.notifyHandler)
+	}
 	if s.scheduleHandler != nil {
 		registerScheduleEndpoints(reg, s.scheduleHandler)
 	}

@@ -67,6 +67,7 @@ var ruleReferenceSites = []string{
 	"registry_mappings.go pciMappingIDParam = pve-configid-existing",
 	"registry_mappings.go usbMappingIDParam = pve-configid-existing",
 	"registry_metric_servers.go metricServerIDParam = pve-object-id",
+	"registry_proxmox_notify.go notifyNameParam = pve-object-id",
 	"registry_migrations.go createMigrationParams [target_node] = node-name-or-empty",
 	"registry_migrations.go createMigrationParams [target_storage] = storage-id-or-empty",
 	"registry_networks.go ifaceParam = pve-object-id-colon",

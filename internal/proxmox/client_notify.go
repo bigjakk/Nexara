@@ -1,0 +1,108 @@
+package proxmox
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"slices"
+)
+
+// NotifyClient is Proxmox's notification API (proxmox-notify) under one base
+// path: /cluster/notifications on a PVE cluster. A Proxmox Backup Server serves
+// the same API from its own base, and builds one from its own client.
+type NotifyClient struct {
+	a    *apiClient
+	base string
+}
+
+// Notifications is the cluster's notification API, Proxmox VE 8.1 and later: an
+// older cluster answers every call with a 501.
+func (c *Client) Notifications() *NotifyClient {
+	return &NotifyClient{a: c.apiClient, base: "/cluster/notifications"}
+}
+
+func notifyEndpointPath(base, endpointType, name string) (string, error) {
+	if !slices.Contains(NotifyEndpointTypes, endpointType) {
+		return "", fmt.Errorf("%w: notification endpoint type %q", ErrInvalidInput, endpointType)
+	}
+	if err := validatePathSegment("notification endpoint name", name); err != nil {
+		return "", err
+	}
+	return base + "/endpoints/" + endpointType + "/" + url.PathEscape(name), nil
+}
+
+func notifyMatcherPath(base, name string) (string, error) {
+	if err := validatePathSegment("notification matcher name", name); err != nil {
+		return "", err
+	}
+	return base + "/matchers/" + url.PathEscape(name), nil
+}
+
+// Targets lists every endpoint, of any kind.
+func (n *NotifyClient) Targets(ctx context.Context) ([]NotifyTarget, error) {
+	var targets []NotifyTarget
+	if err := n.a.do(ctx, n.base+"/targets", &targets); err != nil {
+		return nil, fmt.Errorf("list notification targets: %w", err)
+	}
+	return targets, nil
+}
+
+// Matchers lists the matchers, without a digest.
+func (n *NotifyClient) Matchers(ctx context.Context) ([]NotifyMatcher, error) {
+	var matchers []NotifyMatcher
+	if err := n.a.do(ctx, n.base+"/matchers", &matchers); err != nil {
+		return nil, fmt.Errorf("list notification matchers: %w", err)
+	}
+	return matchers, nil
+}
+
+// MatcherFields lists the metadata fields a matcher can match on.
+func (n *NotifyClient) MatcherFields(ctx context.Context) ([]NotifyMatcherField, error) {
+	var fields []NotifyMatcherField
+	if err := n.a.do(ctx, n.base+"/matcher-fields", &fields); err != nil {
+		return nil, fmt.Errorf("list notification matcher fields: %w", err)
+	}
+	return fields, nil
+}
+
+// MatcherFieldValues lists the values Proxmox knows for those fields.
+func (n *NotifyClient) MatcherFieldValues(ctx context.Context) ([]NotifyMatcherFieldValue, error) {
+	var values []NotifyMatcherFieldValue
+	if err := n.a.do(ctx, n.base+"/matcher-field-values", &values); err != nil {
+		return nil, fmt.Errorf("list notification matcher field values: %w", err)
+	}
+	return values, nil
+}
+
+// Endpoint reads one endpoint, with its digest. Type is the one the URL names;
+// the answer does not carry it.
+func (n *NotifyClient) Endpoint(ctx context.Context, endpointType, name string) (*NotifyEndpoint, error) {
+	path, err := notifyEndpointPath(n.base, endpointType, name)
+	if err != nil {
+		return nil, err
+	}
+	var endpoint NotifyEndpoint
+	if err := n.a.do(ctx, path, &endpoint); err != nil {
+		return nil, fmt.Errorf("get notification endpoint %s: %w", name, err)
+	}
+	endpoint.Type = endpointType
+	return &endpoint, nil
+}
+
+// Matcher reads one matcher, with its digest. migrate asks Proxmox to answer a
+// matcher built of match-* options as the equivalent expression; the parameter is
+// sent only then, as a Proxmox before 9.2.26 does not know it.
+func (n *NotifyClient) Matcher(ctx context.Context, name string, migrate bool) (*NotifyMatcher, error) {
+	path, err := notifyMatcherPath(n.base, name)
+	if err != nil {
+		return nil, err
+	}
+	if migrate {
+		path += "?" + url.Values{"migrate-to-expression": {"1"}}.Encode()
+	}
+	var matcher NotifyMatcher
+	if err := n.a.do(ctx, path, &matcher); err != nil {
+		return nil, fmt.Errorf("get notification matcher %s: %w", name, err)
+	}
+	return &matcher, nil
+}

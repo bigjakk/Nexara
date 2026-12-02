@@ -2402,6 +2402,23 @@ after the node is back).
 
 Failed notification deliveries land here for inspection, retry, or dismissal.
 
+### Proxmox Notifications
+
+Proxmox VE's own notification system, `/cluster/notifications` on a cluster of 8.1 or later: its targets and matchers, and the endpoints that send. It is not the Notification Channels above, which deliver Nexara's own alerts. An endpoint's SMTP password, Gotify token and webhook secret values are write-only: no read returns them, and no audit row or error text repeats them.
+
+<!-- BEGIN GENERATED ROUTES: Proxmox Notifications -->
+
+| Method | Path | Permission | Parameters | Description |
+|--------|------|------------|------------|-------------|
+| GET | `/clusters/:cluster_id/notifications/endpoints/:type/:name` | `manage:cluster` | — | Get one endpoint, with the digest a write sends back. Needs manage:cluster rather than view:cluster, because a webhook's URL, headers and body can hold a credential inline. The SMTP password, the Gotify token and a webhook's secret values are write-only: Proxmox never returns them, and a webhook's secrets are listed by name. |
+| GET | `/clusters/:cluster_id/notifications/matcher-field-values` | `view:cluster` | — | List the values Proxmox knows for those fields: the notification types, the backup and replication job ids and the node names. |
+| GET | `/clusters/:cluster_id/notifications/matcher-fields` | `view:cluster` | — | List the metadata fields a matcher can match on, as Proxmox names them. |
+| GET | `/clusters/:cluster_id/notifications/matchers` | `view:cluster` | — | List Proxmox's notification matchers, which route notifications to targets. The list carries no digest; a single matcher's read does. |
+| GET | `/clusters/:cluster_id/notifications/matchers/:name` | `view:cluster` | query: `migrate_to_expression?` | Get one matcher, with the digest a write sends back. migrate_to_expression asks Proxmox to answer a matcher built of match-\* options as the equivalent expression; it is sent only when true, and needs every node on pve-manager 9.2.26 or later. |
+| GET | `/clusters/:cluster_id/notifications/targets` | `view:cluster` | — | List Proxmox's notification targets, the endpoints that send, of any kind. Proxmox VE 8.1 or later. |
+
+<!-- END GENERATED ROUTES: Proxmox Notifications -->
+
 ### Maintenance Windows
 
 <!-- BEGIN GENERATED ROUTES: Maintenance Windows -->

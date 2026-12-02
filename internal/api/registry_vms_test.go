@@ -449,6 +449,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerPoolEndpoints":            poolRouteCount,
 	"registerAptRepositoryEndpoints":   aptRouteCount,
 	"registerMetricServerEndpoints":    metricServerRouteCount,
+	"registerNotifyEndpoints":          notifyRouteCount,
 	"registerScheduleEndpoints":        scheduleRouteCount,
 	"registerSearchEndpoints":          searchRouteCount,
 	"registerGuestSnapshotEndpoints":   guestSnapshotRouteCount,
@@ -524,6 +525,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerPoolEndpoints":            0,
 		"registerAptRepositoryEndpoints":   0,
 		"registerMetricServerEndpoints":    0,
+		"registerNotifyEndpoints":          0,
 		"registerScheduleEndpoints":        0,
 		"registerSearchEndpoints":          0,
 		"registerGuestSnapshotEndpoints":   0,
@@ -707,6 +709,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerMetricServerEndpoints(reg, s.metricServerHandler)
 	declared["registerMetricServerEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerNotifyEndpoints(reg, s.notifyHandler)
+	declared["registerNotifyEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerScheduleEndpoints(reg, s.scheduleHandler)

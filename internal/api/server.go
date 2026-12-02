@@ -97,6 +97,7 @@ type Server struct {
 	acmeHandler            *handlers.ACMEHandler
 	aptRepositoryHandler   *handlers.AptRepositoryHandler
 	metricServerHandler    *handlers.MetricServerHandler
+	notifyHandler          *handlers.NotifyHandler
 	searchHandler          *handlers.SearchHandler
 	apiKeyHandler          *handlers.APIKeyHandler
 	apiDocsHandler         *handlers.APIDocsHandler
@@ -484,6 +485,7 @@ func (s *Server) registerSecurity(d *serverDeps) {
 	s.acmeHandler = handlers.NewACMEHandler(d.queries, d.encryptionKey, d.eventPub)
 	s.aptRepositoryHandler = handlers.NewAptRepositoryHandler(d.queries, d.encryptionKey, d.eventPub)
 	s.metricServerHandler = handlers.NewMetricServerHandler(d.queries, d.encryptionKey, d.eventPub)
+	s.notifyHandler = handlers.NewNotifyHandler(d.queries, d.encryptionKey, d.eventPub)
 	s.searchHandler = handlers.NewSearchHandler(d.queries, d.encryptionKey, d.eventPub)
 }
 
