@@ -138,13 +138,13 @@ func probePBS(ctx context.Context, client *proxmox.PBSClient) pbsProbe {
 		var apiErr *proxmox.APIError
 		switch {
 		case errors.Is(err, proxmox.ErrForbidden):
-			return pbsProbe{Reachable: true, Message: "PBS refused the token: check its secret."}
+			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Message: "PBS refused the token: check its secret."}
 		case errors.Is(err, proxmox.ErrNotFound):
-			return pbsProbe{Reachable: true, Message: "The address answered, but not as a Proxmox Backup Server."}
+			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Message: "The address answered, but not as a Proxmox Backup Server."}
 		case errors.As(err, &apiErr):
-			return pbsProbe{Reachable: true, Message: "PBS answered the version read with an error."}
+			return pbsProbe{Reachable: true, Needs: []pbsProbeNeed{}, Message: "PBS answered the version read with an error."}
 		default:
-			return pbsProbe{Message: "Could not connect to the PBS server."}
+			return pbsProbe{Needs: []pbsProbeNeed{}, Message: "Could not connect to the PBS server."}
 		}
 	}
 

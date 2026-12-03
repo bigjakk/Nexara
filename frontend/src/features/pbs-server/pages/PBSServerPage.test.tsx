@@ -42,6 +42,7 @@ function mountPage(
   url: string,
   permissions: string[],
   probe: unknown = new Error("no probe"),
+  pinned: unknown = new Error("no certificate"),
 ) {
   grantPermissions(...permissions);
   vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
@@ -54,7 +55,9 @@ function mountPage(
         : Promise.resolve(probe);
     }
     if (String(path).endsWith("/pinned-certificate")) {
-      return Promise.reject(new Error("no certificate"));
+      return pinned instanceof Error
+        ? Promise.reject(pinned)
+        : Promise.resolve(pinned);
     }
     // The Dashboard's cards read their own routes.
     if (String(path).includes("/task-summary")) {
@@ -153,5 +156,41 @@ describe("PBSServerPage", () => {
     for (const text of texts) {
       expect(await screen.findByText(text)).toBeInTheDocument();
     }
+  });
+
+  // A certificate that no longer matches the pin makes PBS refuse Nexara, so the
+  // probe answers unreachable with no needs: the banner and Trust must still show.
+  it("renders with the certificate banner when the server's certificate changed", async () => {
+    const fp =
+      "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+    mountPage(
+      "/backup/pbs/p1",
+      ["view:pbs", "manage:pbs", "view:backup"],
+      {
+        reachable: false,
+        authenticated: false,
+        version: "",
+        message: "",
+        needs: null,
+      },
+      {
+        pinned: true,
+        pinned_fingerprint: fp,
+        matches_pin: false,
+        live: {
+          fingerprint: fp.replace("AA", "11"),
+          not_before: 1,
+          not_after: 4_000_000_000,
+          subject: "",
+          issuer: "",
+          ca_verified: false,
+        },
+      },
+    );
+
+    expect(await screen.findByText("Unreachable")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Compare and trust" }),
+    ).toBeInTheDocument();
   });
 });

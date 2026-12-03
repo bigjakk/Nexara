@@ -116,6 +116,9 @@ func TestGetPBSPermissionsProbeUnauthenticated(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); status != http.StatusOK || err != nil {
 		t.Fatalf("status %d: %s (%v)", status, body, err)
 	}
+	if !strings.Contains(body, `"needs":[]`) {
+		t.Errorf("body = %s, want needs as an empty list: a null one crashed the page", body)
+	}
 	if !got.Reachable || got.Authenticated || got.Message == "" || len(got.Needs) != 0 {
 		t.Errorf("probe = %+v, want reachable, not authenticated, a message, no needs", got)
 	}

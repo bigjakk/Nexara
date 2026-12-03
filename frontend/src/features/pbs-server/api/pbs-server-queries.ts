@@ -50,7 +50,7 @@ export function usePBSProbe(pbsId: string) {
 
 /** The needs the probe says PBS does not grant: held is false, not unknown. */
 export function missingNeeds(probe: PBSProbe | undefined): PBSTokenNeed[] {
-  return probe?.needs.filter((need) => need.held === false) ?? [];
+  return (probe?.needs ?? []).filter((need) => need.held === false);
 }
 
 /** The body of POST /pbs-servers/check: Create's, or an edit's with the server named. */
