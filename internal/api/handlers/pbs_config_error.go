@@ -12,5 +12,5 @@ const pbsConfigChangedMessage = "The PBS configuration changed since this opened
 // staleDigestPhrases holds for Proxmox VE: 409. Anything else is
 // mapProxmoxError's, in PBS's own words.
 func mapPBSConfigError(err error) error {
-	return mapProxmoxDieError(fiber.StatusConflict, pbsConfigChangedMessage, staleDigestPhrases, err)
+	return pbsClientRefusal(err, mapProxmoxDieError(fiber.StatusConflict, pbsConfigChangedMessage, staleDigestPhrases, err))
 }

@@ -170,6 +170,10 @@ func TestMapPBSHostError(t *testing.T) {
 		{"a refusal without a sentence", fmt.Errorf("x: %w", proxmox.ErrForbidden), "power", 403,
 			"PBS refused. Nexara's token needs Sys.PowerManagement on /system/status"},
 		{"not a refusal", proxmox.ErrNotFound, "status", 404, "Resource not found on Proxmox"},
+		{"PBS refuses the request", fmt.Errorf("unlock: %w", &proxmox.APIError{StatusCode: 400, Message: "no such user 'alice@pbs'\n"}),
+			"users-act", 400, "no such user 'alice@pbs'"},
+		{"PBS fails", fmt.Errorf("x: %w", &proxmox.APIError{StatusCode: 500, Message: "disk full"}), "", 502, "disk full"},
+		{"the transport fails", fmt.Errorf("x: %w", proxmox.ErrConnectionFailed), "", 502, "Failed to connect"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -179,6 +183,29 @@ func TestMapPBSHostError(t *testing.T) {
 			}
 			if fe.Code != tt.status || !strings.HasPrefix(fe.Message, tt.want) {
 				t.Errorf("= %d %q, want %d starting %q", fe.Code, fe.Message, tt.status, tt.want)
+			}
+		})
+	}
+}
+
+// A config write PBS refused keeps its classes: a stale digest is 409, another
+// 4xx is 400 with PBS's sentence, a 5xx stays a gateway error.
+func TestMapPBSConfigErrorClasses(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"stale digest", &proxmox.APIError{StatusCode: 400, Message: "detected modified configuration - file changed by other user? Try again."}, 409},
+		{"another refusal", &proxmox.APIError{StatusCode: 400, Message: "no such user 'alice@pbs'"}, 400},
+		{"PBS fails", &proxmox.APIError{StatusCode: 503, Message: "busy"}, 502},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var fe *fiber.Error
+			if !errors.As(mapPBSConfigError(tt.err), &fe) || fe.Code != tt.status {
+				t.Errorf("= %v, want %d", fe, tt.status)
 			}
 		})
 	}

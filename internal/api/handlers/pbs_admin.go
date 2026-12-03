@@ -349,7 +349,7 @@ func mapPBSAptWriteError(err error) error {
 	if errors.Is(err, proxmox.ErrForbidden) {
 		return mapPBSHostError(err, "apt-write")
 	}
-	return mapProxmoxDieError(fiber.StatusConflict, pbsConfigChangedMessage, pbsAptStalePhrases, err)
+	return pbsClientRefusal(err, mapProxmoxDieError(fiber.StatusConflict, pbsConfigChangedMessage, pbsAptStalePhrases, err))
 }
 
 // GetPBSAptRepositories handles GET /api/v1/pbs-servers/:pbs_id/apt/repositories:

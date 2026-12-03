@@ -12,7 +12,7 @@ import (
 )
 
 // PBS's stale-digest bail is a 409 a dialog can offer Reload on; any other PBS
-// refusal keeps mapProxmoxError's answer and PBS's own sentence. Both arrive as
+// 4xx refusal is a 400 with PBS's own sentence. Both arrive as
 // the client reads a bail!: a 400 whose body is the text.
 func TestMapPBSConfigError(t *testing.T) {
 	t.Parallel()
@@ -24,7 +24,7 @@ func TestMapPBSConfigError(t *testing.T) {
 		{"detected modified configuration - file changed by other user? Try again.",
 			http.StatusConflict, pbsConfigChangedMessage},
 		{"source and target datastore can't be the same",
-			http.StatusBadGateway, "source and target datastore can't be the same"},
+			http.StatusBadRequest, "source and target datastore can't be the same"},
 	} {
 		err := fmt.Errorf("update sync job s-0000000a-0001: %w",
 			&proxmox.APIError{StatusCode: http.StatusBadRequest, Message: tt.message})

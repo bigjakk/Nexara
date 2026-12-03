@@ -88,7 +88,7 @@ func pbsRefusalSentence(err error) string {
 // PBS's sentence alone.
 func mapPBSHostError(err error, needID string) error {
 	if !errors.Is(err, proxmox.ErrForbidden) {
-		return mapProxmoxError(err)
+		return pbsClientRefusal(err, mapProxmoxError(err))
 	}
 	msg := "PBS refused"
 	if sentence := pbsRefusalSentence(err); sentence != "" {
@@ -174,4 +174,21 @@ func probePBS(ctx context.Context, client *proxmox.PBSClient) pbsProbe {
 		out.Needs = append(out.Needs, row)
 	}
 	return out
+}
+
+// pbsClientRefusal turns PBS's own 4xx answer into the caller's 400 with PBS's
+// sentence ("no such user", a schema complaint): the request was refused, not
+// the gateway broken. mapped is what the shared mapping made of err; only its
+// 502 for an APIError is replaced, so 403, 404, 409 and a stale digest keep
+// their answers, and a 5xx or a transport failure stays 502.
+func pbsClientRefusal(err, mapped error) error {
+	var fe *fiber.Error
+	var apiErr *proxmox.APIError
+	if !errors.As(mapped, &fe) || fe.Code != fiber.StatusBadGateway || !errors.As(err, &apiErr) {
+		return mapped
+	}
+	if apiErr.StatusCode < 400 || apiErr.StatusCode >= 500 || apiErr.StatusCode == fiber.StatusConflict {
+		return mapped
+	}
+	return fiber.NewError(fiber.StatusBadRequest, strings.TrimSpace(apiErr.Message))
 }

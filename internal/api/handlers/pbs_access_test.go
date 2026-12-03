@@ -152,7 +152,7 @@ func TestPBSUsersReachPBS(t *testing.T) {
 				{http.MethodPost, "/access/users", []pbsAnswer{pbsRefusal(http.StatusBadRequest, "password too weak")}},
 				{http.MethodGet, "/access/users/alice@pbs", []pbsAnswer{pbsRefusal(http.StatusNotFound, "no such user"),
 					pbsData(`{"userid":"alice@pbs"}`, digest)}}},
-			status: http.StatusBadGateway,
+			status: http.StatusBadRequest,
 			calls: []pbsCall{{Method: http.MethodGet, Target: "/api2/json/access/users/alice@pbs"},
 				{Method: http.MethodPost, Target: "/api2/json/access/users", Form: url.Values{
 					"userid": {"alice@pbs"}, "password": {secret}}},
@@ -167,7 +167,7 @@ func TestPBSUsersReachPBS(t *testing.T) {
 			pbs: []pbsJobRoute{
 				{http.MethodPost, "/access/users", []pbsAnswer{pbsRefusal(http.StatusBadRequest, "user 'alice@pbs' already exists.")}},
 				{http.MethodGet, "/access/users/alice@pbs", []pbsAnswer{pbsData(`{"userid":"alice@pbs"}`, digest)}}},
-			status: http.StatusBadGateway,
+			status: http.StatusBadRequest,
 			calls: []pbsCall{{Method: http.MethodGet, Target: "/api2/json/access/users/alice@pbs"},
 				{Method: http.MethodPost, Target: "/api2/json/access/users", Form: url.Values{
 					"userid": {"alice@pbs"}, "password": {secret}}}},
