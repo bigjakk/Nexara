@@ -32,6 +32,9 @@ function reads(extra: Record<string, unknown>) {
 
 describe("PBS node options", () => {
   it("Notes show as Markdown and Save sends the text with the read's save token", async () => {
+    // The Markdown body is a lazy chunk: load it before rendering, so findBy's
+    // one second is not spent waiting for it under a loaded full run.
+    await import("@/components/MarkdownNotesBody");
     grantPermissions("manage:pbs");
     stubApi(
       reads({

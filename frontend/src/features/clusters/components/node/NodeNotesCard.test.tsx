@@ -127,6 +127,9 @@ beforeEach(() => {
 
 describe("what the card shows", () => {
   it("shows the notes as Markdown, in a box that scrolls from the keyboard", async () => {
+    // The Markdown body is a lazy chunk: load it before rendering, so findBy's
+    // one second is not spent waiting for it under a loaded full run.
+    await import("@/components/MarkdownNotesBody");
     serve({ description: "**bold** note\n", digest: "d1" });
     renderCard();
 

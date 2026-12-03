@@ -350,6 +350,9 @@ describe("ClusterOptionsTab notes", () => {
   });
 
   it("shows the notes as Markdown, and Edit opens the stored text in the dialog and saves it", async () => {
+    // The Markdown body is a lazy chunk: load it before rendering, so findBy's
+    // one second is not spent waiting for it under a loaded full run.
+    await import("@/components/MarkdownNotesBody");
     grantPermissions("manage:cluster");
     const DESC = `/api/v1/clusters/${CLUSTER}/description`;
     const { sent } = stubApi({

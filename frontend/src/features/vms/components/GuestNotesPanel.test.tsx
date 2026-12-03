@@ -19,6 +19,9 @@ describe("GuestNotesPanel", () => {
   ] as const)(
     "a %s's notes show as Markdown, and Save sends the description with the digest read for Edit",
     async (kind, coll) => {
+      // The Markdown body is a lazy chunk: load it before rendering, so findBy's
+      // one second is not spent waiting for it under a loaded full run.
+      await import("@/components/MarkdownNotesBody");
       const config = `/api/v1/clusters/${CLUSTER}/${coll}/101/config`;
       const { sent } = stubApi({
         [config]: { description: "**stored** notes", digest: "d1" },
