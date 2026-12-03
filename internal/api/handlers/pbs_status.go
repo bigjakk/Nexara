@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -168,17 +170,23 @@ func (h *BackupHandler) GetPBSTaskSummary(c fiber.Ctx, p *apischema.Params) erro
 	if err != nil {
 		return err
 	}
-	ctx, cancel := h.readContext(c)
-	defer cancel()
-
 	since := time.Now().Add(-time.Duration(days) * 24 * time.Hour).Unix()
 	var tasks []proxmox.PBSTask
 	truncated := false
 	for page := range pbsSummaryMaxPages {
-		rows, _, err := client.GetTasks(ctx, proxmox.PBSTaskQuery{
-			Start: page * pbsSummaryPage, Limit: pbsSummaryPage, Since: &since,
-		})
+		// Each page has its own budget: up to 20 reads of 5,000 rows are not one
+		// read. A budget that runs out after some pages ends the summary there,
+		// marked truncated, rather than failing it.
+		rows, err := h.readTaskSummaryPage(c, client, page, since)
 		if err != nil {
+			if page > 0 && errors.Is(err, context.DeadlineExceeded) {
+				truncated = true
+				break
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				// The first page: the client's own answer, as before.
+				err = proxmox.ErrConnectionFailed
+			}
 			return mapPBSHostError(err, "tasks")
 		}
 		tasks = append(tasks, rows...)
@@ -189,4 +197,18 @@ func (h *BackupHandler) GetPBSTaskSummary(c fiber.Ctx, p *apischema.Params) erro
 	}
 	counts, longest := summarizeTasks(tasks)
 	return c.JSON(pbsTaskSummary{Days: days, Since: since, Counts: counts, Longest: longest, Truncated: truncated})
+}
+
+// readTaskSummaryPage reads one page of the server's tasks since, within its own read budget.
+func (h *BackupHandler) readTaskSummaryPage(c fiber.Ctx, client *proxmox.PBSClient, page int, since int64) ([]proxmox.PBSTask, error) {
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	rows, _, err := client.GetTasks(ctx, proxmox.PBSTaskQuery{
+		Start: page * pbsSummaryPage, Limit: pbsSummaryPage, Since: &since,
+	})
+	if err != nil && ctx.Err() != nil {
+		// The client words a timeout as a lost connection; the budget is what ran out.
+		return nil, ctx.Err()
+	}
+	return rows, err
 }

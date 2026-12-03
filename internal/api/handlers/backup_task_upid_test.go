@@ -58,6 +58,8 @@ const pbsUPIDSample = "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:garbage_c
 type pbsAnswer struct {
 	status int
 	body   string
+	// hold keeps the request unanswered until the client gives up on it.
+	hold bool
 }
 
 // pbsData is a success carrying data, a JSON document. A config read also
@@ -174,6 +176,10 @@ func newPBSUPIDCaptureServer(t *testing.T) (string, *pbsUPIDCapture) {
 		capture.record(pbsCall{Method: r.Method, Target: r.RequestURI, Form: form})
 		target, _, _ := strings.Cut(r.RequestURI, "?")
 		answer := capture.answerFor(r.Method, target)
+		if answer.hold {
+			<-r.Context().Done()
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(answer.status)
 		_, _ = w.Write([]byte(answer.body))

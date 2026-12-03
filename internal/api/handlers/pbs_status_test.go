@@ -160,6 +160,44 @@ func TestGetPBSTaskSummaryTruncates(t *testing.T) {
 	}
 }
 
+// A budget that runs out on page 2 ends the summary there, truncated, instead of
+// failing it; one that runs out on page 1 is the 502 of any unreachable server.
+func TestGetPBSTaskSummaryTimeout(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.handler.SetReadTimeout(2 * time.Second)
+	h.mount(http.MethodGet, "/task-summary", pbsSummaryMirror(t), h.handler.GetPBSTaskSummary)
+	page := make([]string, pbsSummaryPage)
+	for i := range page {
+		page[i] = summaryTask(fmt.Sprintf("u%d", i), "backup", "OK", 100, 101)
+	}
+	full := pbsAnswer{status: http.StatusOK, body: `{"data":[` + strings.Join(page, ",") + `]}`}
+	h.answer(http.MethodGet, "/nodes/localhost/tasks", full, pbsAnswer{hold: true})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/pbs-servers/"+h.pbsID.String()+"/task-summary", nil)
+	resp, err := h.app.Test(req, fiber.TestConfig{Timeout: time.Minute})
+	if err != nil {
+		t.Fatalf("app.Test: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var got pbsTaskSummary
+	if err := json.NewDecoder(resp.Body).Decode(&got); resp.StatusCode != http.StatusOK || err != nil {
+		t.Fatalf("%d (%v), want the partial summary", resp.StatusCode, err)
+	}
+	if !got.Truncated || got.Counts["backup"].OK != pbsSummaryPage {
+		t.Errorf("truncated = %v, backup ok = %d, want true and the first page's %d", got.Truncated,
+			got.Counts["backup"].OK, pbsSummaryPage)
+	}
+
+	first := newPBSHarness(t)
+	first.handler.SetReadTimeout(100 * time.Millisecond)
+	first.mount(http.MethodGet, "/task-summary", pbsSummaryMirror(t), first.handler.GetPBSTaskSummary)
+	first.answer(http.MethodGet, "/nodes/localhost/tasks", pbsAnswer{hold: true})
+	if status, body := first.call(t, http.MethodGet, "/task-summary", ""); status != http.StatusBadGateway {
+		t.Errorf("a first page that times out = %d %s, want 502", status, body)
+	}
+}
+
 // Reboot and shutdown post their command to PBS's status route and audit
 // pbs_rebooted and pbs_shut_down under the server; a refusal is a 403 naming
 // the Sys.PowerManagement need, and audits nothing.
