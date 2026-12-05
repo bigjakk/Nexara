@@ -59,6 +59,10 @@ export interface SyncJobForm {
   runOnMount: boolean;
   /** Only with runOnMount, as PBS refuses it otherwise. */
   unmountOnDone: boolean;
+  /** A push job's active key id; "" is none. */
+  activeKey: string;
+  /** A push job's associated keys, a pull job's decryption keys. */
+  associatedKeys: string[];
   groupFilters: GroupFilterRow[];
 }
 
@@ -97,6 +101,8 @@ export function newSyncJobForm(
     verifiedOnly: false,
     runOnMount: false,
     unmountOnDone: false,
+    activeKey: "",
+    associatedKeys: [],
     groupFilters: [],
   };
 }
@@ -128,6 +134,8 @@ export function syncJobForm(config: PBSSyncJobConfig): SyncJobForm {
     verifiedOnly: config["verified-only"] ?? false,
     runOnMount: config["run-on-mount"] ?? false,
     unmountOnDone: config["unmount-on-done"] ?? false,
+    activeKey: config["active-encryption-key"] ?? "",
+    associatedKeys: config["associated-key"] ?? [],
     groupFilters: groupFilterRows(config["group-filter"] ?? []),
   };
 }
@@ -202,12 +210,19 @@ export function syncJobCreateBody(form: SyncJobForm): SyncJobCreate {
   if (form.verifiedOnly) body["verified-only"] = true;
   if (form.runOnMount) body["run-on-mount"] = true;
   if (form.runOnMount && form.unmountOnDone) body["unmount-on-done"] = true;
+  if (form.direction === "push" && form.activeKey !== "") {
+    body["active-encryption-key"] = form.activeKey;
+  }
+  if (form.associatedKeys.length > 0) {
+    body["associated-key"] = form.associatedKeys;
+  }
   const filters = printGroupFilters(form.groupFilters);
   if (filters.length > 0) body["group-filter"] = filters;
   return body;
 }
 
 type TextOption =
+  | "active-encryption-key"
   | "remote"
   | "owner"
   | "schedule"
@@ -319,6 +334,24 @@ export function syncJobChange(
   if (unmount !== was.unmountOnDone) {
     if (unmount) change["unmount-on-done"] = true;
     else cleared.push("unmount-on-done");
+  }
+  // A pull job has no active key, and the editor does not show one.
+  if (form.direction === "push") {
+    moveText(
+      change,
+      cleared,
+      "active-encryption-key",
+      was.activeKey,
+      form.activeKey,
+    );
+  }
+  // The same set in another order is no change.
+  const sameKeys =
+    [...form.associatedKeys].sort().join("\n") ===
+    [...was.associatedKeys].sort().join("\n");
+  if (!sameKeys) {
+    if (form.associatedKeys.length === 0) cleared.push("associated-key");
+    else change["associated-key"] = form.associatedKeys;
   }
   const filters = printGroupFilters(form.groupFilters);
   if (filters.join("\n") !== printGroupFilters(was.groupFilters).join("\n")) {

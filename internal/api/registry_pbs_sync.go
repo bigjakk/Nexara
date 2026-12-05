@@ -25,7 +25,8 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"only with Datastore.Modify on the datastore. PBS refuses an option it does not know, and a local " +
 			"job from a datastore to itself, in its own words. Requires manage:backup on the server's cluster, " +
 			"or the instance-wide manage:backup when it is standalone, and delete:backup there too with " +
-			"remove-vanished, whose runs delete the target's backups the source no longer has; PBS asks " +
+			"remove-vanished, whose runs delete the target's backups the source no longer has, and manage:pbs " +
+			"there too when it sets active-encryption-key or associated-key; PBS asks " +
 			"Nexara's token for " +
 			"Datastore.Audit and Datastore.Backup on the datastore and Remote.Read on the remote's datastore " +
 			"(a push job: Remote.DatastoreBackup there, and Datastore.Read or Datastore.Backup here), and " +
@@ -56,7 +57,10 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"nothing. Requires manage:backup on the server's cluster, or the instance-wide manage:backup when " +
 			"it is standalone, and delete:backup there too when the job is left with remove-vanished, set by " +
 			"the change or already (read from PBS, else from what Nexara last collected; a job neither tells " +
-			"of counts as having it); PBS asks Nexara's token for what a create would need, for the job as it " +
+			"of counts as having it). A job that has encryption keys, before or after the change (or one that cannot " +
+			"be read), is changed only with manage:pbs too, unless the change is limited to comment, schedule and " +
+			"the rate and burst limits (403 otherwise); a change without a digest is pinned to the read it just " +
+			"made. PBS asks Nexara's token for what a create would need, for the job as it " +
 			"was and as it will be. Audited as sync_job_updated, naming the fields it changed.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
@@ -137,12 +141,11 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 
 // pbsSyncJobDeletable are the options a sync job change may clear: PBS's own
 // (DeletableProperty, src/api2/config/sync.rs) less sync-direction, which only
-// a create sets, as PBS's GUI does, and the encryption keys, which Nexara does
-// not edit. resync-corrupt is not among PBS's: it is set false instead.
+// a create sets, as PBS's GUI does. resync-corrupt is not among PBS's: it is set false instead.
 var pbsSyncJobDeletable = []string{
 	"remote", "owner", "comment", "schedule", "remove-vanished", "group-filter", "rate-in", "burst-in",
 	"rate-out", "burst-out", "ns", "remote-ns", "max-depth", "transfer-last", "encrypted-only", "verified-only",
-	"run-on-mount", "unmount-on-done", "worker-threads",
+	"run-on-mount", "unmount-on-done", "worker-threads", "active-encryption-key", "associated-key",
 }
 
 // described is p with description, its other facets kept.
@@ -206,6 +209,20 @@ func pbsSyncJobParams(create bool) apischema.Properties {
 			Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(1.0), Maximum: apischema.Ptr(32.0),
 			Typetext:    "<1-32>",
 			Description: "How many backup groups the job syncs at once (PBS 4.1.8). Omitted, one.",
+		},
+		"active-encryption-key": {
+			Type: apischema.String, Optional: true, Pattern: pbsSafeIDPattern, MinLength: apischema.Ptr(3),
+			MaxLength: apischema.Ptr(32), Typetext: "<key>",
+			Description: "The encryption key a push job encrypts with, as the server's encryption keys list names it " +
+				"(PBS 4.1.9). A pull job refuses one.",
+		},
+		"associated-key": {
+			Type: apischema.Array, Optional: true,
+			Items: &apischema.Property{Type: apischema.String, Pattern: pbsSafeIDPattern, MinLength: apischema.Ptr(3),
+				MaxLength: apischema.Ptr(32)},
+			Typetext: "<key>[,<key>...]",
+			Description: "Keys the job also knows (a pull job's decryption keys, archived ones included; PBS 4.1.9). " +
+				"PBS holds the caller to Sys.Modify on each key.",
 		},
 		"resync-corrupt": flag("Sync again the snapshots whose verification failed (a pull job's; PBS 3.3)."),
 		"encrypted-only": flag("Sync only encrypted snapshots (PBS 3.3.7)."),

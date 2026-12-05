@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { usePBSEncryptionKeys } from "@/features/pbs-server/encryption-keys/pbs-key-queries";
+import { usePBSServerCan } from "@/features/pbs-server/hooks/usePBSServerCan";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
@@ -56,6 +58,7 @@ import { GroupFilterEditor } from "./GroupFilterEditor";
 import { PBSDatastoreOption } from "./PBSDatastoreOption";
 import { PBSNamespaceSelect } from "./PBSNamespaceSelect";
 import { ScheduleBuilder } from "./ScheduleBuilder";
+import { SyncJobEncryptionTab } from "./SyncJobEncryptionTab";
 
 /** What the dialog edits: a job, by its id, or a new one of a direction. */
 export interface SyncJobTarget {
@@ -292,6 +295,13 @@ function SyncJobEditor({
   // second press would send the same digest, refused once the first is in.
   const sending = useRef(false);
 
+  // The Encryption tab: on a server that has the keys (PBS 4.1.9), or for a job that names one.
+  const offersKeys =
+    pbsOffers(version, PBS_FEATURES.ENCRYPTION_KEYS) ||
+    form.activeKey !== "" ||
+    form.associatedKeys.length > 0;
+  const keys = usePBSEncryptionKeys(pbsId, offersKeys);
+  const can = usePBSServerCan(pbsId);
   const datastores = usePBSDatastores(pbsId);
   const remotes = usePBSRemotes(pbsId);
   const remote = form.local ? "" : form.remote.trim();
@@ -422,6 +432,11 @@ function SyncJobEditor({
           <TabsTrigger value="groups">
             {t("syncJobs.groupFilter.tab")}
           </TabsTrigger>
+          {offersKeys && (
+            <TabsTrigger value="encryption">
+              {t("syncJobs.encryption.tab")}
+            </TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="options" className="space-y-4 py-2">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -830,6 +845,16 @@ function SyncJobEditor({
             groupsFailed={ownSource ? snapshots.isError : remoteGroups.isError}
           />
         </TabsContent>
+        {offersKeys && (
+          <TabsContent value="encryption" className="py-2">
+            <SyncJobEncryptionTab
+              form={form}
+              keys={keys}
+              canManage={can.server("manage", "pbs")}
+              onChange={patch}
+            />
+          </TabsContent>
+        )}
       </Tabs>
 
       {stale && reload && (

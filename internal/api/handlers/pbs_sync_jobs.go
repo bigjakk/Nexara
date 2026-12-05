@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/url"
 	"slices"
@@ -21,11 +22,13 @@ import (
 // A sync job's options a create or a change may set, under PBS's own names
 // (registry_pbs_sync.go declares them; proxmox-backup src/api2/config/sync.rs):
 // text, namespaces, whole numbers and flags, and the group filter, a list sent
-// as repeated keys as PBS's GUI sends one. The encryption keys are not among
-// them, so a change never sends one and PBS's merge keeps it.
+// as repeated keys as PBS's GUI sends one; the encryption keys (PBS 4.1.9), an
+// active one for a push and the associated ones, are a key id and a list of them.
 var (
 	pbsSyncJobTextOptions = []string{"store", "remote", "remote-store", "owner", "schedule", "comment",
-		"rate-in", "burst-in", "rate-out", "burst-out"}
+		"rate-in", "burst-in", "rate-out", "burst-out", "active-encryption-key"}
+	// pbsSyncJobListOptions are sent as repeated keys.
+	pbsSyncJobListOptions      = []string{"group-filter", "associated-key"}
 	pbsSyncJobNamespaceOptions = []string{"ns", "remote-ns"}
 	pbsSyncJobCountOptions     = []string{"max-depth", "transfer-last", "worker-threads"}
 	pbsSyncJobFlagOptions      = []string{"remove-vanished", "resync-corrupt", "encrypted-only", "verified-only",
@@ -130,10 +133,78 @@ func syncJobForm(p *apischema.Params, change bool) url.Values {
 			form.Set(key, strconv.FormatBool(on))
 		}
 	}
-	for _, filter := range p.Strings("group-filter") {
-		form.Add("group-filter", filter)
+	for _, key := range pbsSyncJobListOptions {
+		for _, v := range p.Strings(key) {
+			form.Add(key, v)
+		}
 	}
 	return form
+}
+
+// requireKeyUsePerm: naming an encryption key on a job, or clearing one, decides
+// what PBS decrypts into plaintext or sends unencrypted, and PBS asks only that
+// Nexara's token holds the key, so the caller needs manage:pbs, as the keys' own routes do.
+func (h *BackupHandler) requireKeyUsePerm(c fiber.Ctx, pbsID uuid.UUID, form url.Values) error {
+	keys := []string{"active-encryption-key", "associated-key"}
+	used := false
+	for _, k := range keys {
+		used = used || form.Has(k) || slices.Contains(form["delete"], k)
+	}
+	if !used {
+		return nil
+	}
+	return h.requireKeyManage(c, pbsID, "Setting or clearing a sync job's encryption keys needs manage:pbs.")
+}
+
+// requireKeyManage is manage:pbs with a sentence for its refusal; any other
+// failure (no such server, a database error) passes through as it is.
+func (h *BackupHandler) requireKeyManage(c fiber.Ctx, pbsID uuid.UUID, refusal string) error {
+	_, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	var fe *fiber.Error
+	if errors.As(err, &fe) && fe.Code == fiber.StatusForbidden {
+		return fiber.NewError(fiber.StatusForbidden, refusal)
+	}
+	return err
+}
+
+// pbsSyncJobKeyFreeOptions are the options an edit may change on a job that has
+// encryption keys without manage:pbs: they decide when it runs and how fast, not
+// what it reads or writes, or which keys apply to it.
+var pbsSyncJobKeyFreeOptions = []string{"comment", "schedule", "rate-in", "burst-in", "rate-out", "burst-out"}
+
+// requireKeyedJobPerm: a job that has keys, before or after the edit, reads and
+// decrypts (or encrypts) by what its source, namespaces and filters say, so any
+// edit beyond pbsSyncJobKeyFreeOptions needs manage:pbs. keyed is whether the
+// job has a key; a job that could not be read counts as keyed.
+func (h *BackupHandler) requireKeyedJobPerm(c fiber.Ctx, pbsID uuid.UUID, form url.Values, keyed bool) error {
+	if !keyed {
+		return nil
+	}
+	for key := range form {
+		if key == "digest" || key == "delete" || slices.Contains(pbsSyncJobKeyFreeOptions, key) {
+			continue
+		}
+		return h.requireKeyManage(c, pbsID, "Changing a sync job that has encryption keys needs manage:pbs.")
+	}
+	for _, key := range form["delete"] {
+		if !slices.Contains(pbsSyncJobKeyFreeOptions, key) {
+			return h.requireKeyManage(c, pbsID, "Changing a sync job that has encryption keys needs manage:pbs.")
+		}
+	}
+	return nil
+}
+
+// syncJobHasKeys is whether a job's configuration names an active or associated key.
+func syncJobHasKeys(config json.RawMessage) bool {
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(config, &keys) != nil {
+		return true
+	}
+	if _, ok := keys["active-encryption-key"]; ok {
+		return true
+	}
+	raw, ok := keys["associated-key"]
+	return ok && string(raw) != "[]" && string(raw) != "null"
 }
 
 // newSyncJobID is a new job's id as PBS's GUI makes one when none is given:
@@ -224,6 +295,9 @@ func (h *BackupHandler) CreateSyncJob(c fiber.Ctx, p *apischema.Params) error {
 		jobID = newSyncJobID()
 	}
 	form.Set("id", jobID)
+	if err := h.requireKeyUsePerm(c, pbsID, form); err != nil {
+		return err
+	}
 	if err := h.requireVanishedPerm(c, pbsID, form.Get("remove-vanished") == "true"); err != nil {
 		return err
 	}
@@ -262,8 +336,12 @@ func (h *BackupHandler) UpdateSyncJob(c fiber.Ctx, p *apischema.Params) error {
 
 	jobID := p.String("job_id")
 	form := syncJobForm(p, true)
-	for _, key := range p.Strings("delete") {
-		form.Add("delete", key)
+	// A key both set and cleared is refused (the encryption keys' hazard: PBS would silently take one).
+	if err := pbsDeleteList(p, form); err != nil {
+		return err
+	}
+	if err := h.requireKeyUsePerm(c, pbsID, form); err != nil {
+		return err
 	}
 	if digest, ok := p.OptString("digest"); ok {
 		form.Set("digest", digest)
@@ -282,7 +360,14 @@ func (h *BackupHandler) UpdateSyncJob(c fiber.Ctx, p *apischema.Params) error {
 	}
 	var before map[string]json.RawMessage
 	store := form.Get("store")
-	job, err := h.readSyncJob(c, client, jobID)
+	var readDigest string
+	job, err := func() (*proxmox.PBSSyncJob, error) {
+		ctx, cancel := h.readContext(c)
+		defer cancel()
+		j, d, err := client.GetSyncJob(ctx, jobID)
+		readDigest = d
+		return j, err
+	}()
 	if err != nil {
 		job = nil
 	} else {
@@ -292,6 +377,15 @@ func (h *BackupHandler) UpdateSyncJob(c fiber.Ctx, p *apischema.Params) error {
 		if store == "" {
 			store = job.Store
 		}
+	}
+	// A job that has keys, or whose state is unknown, is the key holders' to edit.
+	if err := h.requireKeyedJobPerm(c, pbsID, form, job == nil || syncJobHasKeys(job.Config)); err != nil {
+		return err
+	}
+	// Without the caller's digest the edit is pinned to what was just read, so a
+	// key an admin adds meanwhile makes PBS refuse it.
+	if !form.Has("digest") && job != nil && readDigest != "" {
+		form.Set("digest", readDigest)
 	}
 	if !set && !cleared {
 		removes, known := h.syncJobRemovesVanished(c.Context(), pbsID, jobID, job)

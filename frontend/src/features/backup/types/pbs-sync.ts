@@ -33,6 +33,10 @@ export interface PBSSyncJobConfig {
   "run-on-mount"?: boolean;
   "unmount-on-done"?: boolean;
   "worker-threads"?: number;
+  /** A push job's key (PBS 4.1.9). */
+  "active-encryption-key"?: string;
+  /** A push job's associated keys, a pull job's decryption keys (PBS 4.1.9). */
+  "associated-key"?: string[];
 }
 
 /** GET …/sync-jobs/:job_id: the job and the digest a change sends back. */
@@ -61,7 +65,9 @@ export type SyncJobDeletable =
   | "verified-only"
   | "run-on-mount"
   | "unmount-on-done"
-  | "worker-threads";
+  | "worker-threads"
+  | "active-encryption-key"
+  | "associated-key";
 
 /** The options a create or a change sets, under PBS's names. */
 export type SyncJobOptions = Partial<

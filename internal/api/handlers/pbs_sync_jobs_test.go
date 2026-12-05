@@ -40,7 +40,7 @@ func pbsSyncJobMirror(route string) apischema.Properties {
 	for _, key := range pbsSyncJobFlagOptions {
 		props[key] = apischema.Property{Type: apischema.Boolean, Optional: true}
 	}
-	props["group-filter"] = list
+	props["group-filter"], props["associated-key"], props["active-encryption-key"] = list, list, text
 	return props
 }
 
@@ -50,6 +50,10 @@ const (
 		`"comment":"copy","rate-in":"10 MiB","schedule":"hourly"}`
 	syncJobAfter = `{"id":"s-0000000a-0001","store":"datastore01","remote":"remote01","remote-store":"datastore02",` +
 		`"comment":"copy again","schedule":"hourly","group-filter":["type:vm","exclude:group:vm/101"]}`
+	syncJobKeyed = `{"id":"s-0000000a-0001","store":"datastore01","remote":"remote01","remote-store":"datastore02",` +
+		`"schedule":"hourly","associated-key":["hzkey02"]}`
+	syncJobActiveKey = `{"id":"s-0000000a-0001","store":"datastore01","remote":"remote01","remote-store":"datastore02",` +
+		`"sync-direction":"push","active-encryption-key":"hzkey01"}`
 	syncJobVanishing = `{"id":"s-0000000a-0001","store":"datastore01","remote":"remote01",` +
 		`"remote-store":"datastore02","comment":"copy","remove-vanished":true,"schedule":"hourly"}`
 )
@@ -81,6 +85,7 @@ func TestSyncJobWritesSendPBSOnlyWhatWasNamed(t *testing.T) {
 		calls                           []pbsCall
 		action                          string
 		details                         map[string]any
+		engine                          permissionEngine
 	}{
 		{
 			name: "create", route: "create", method: http.MethodPost, path: "/sync-jobs",
@@ -130,6 +135,60 @@ func TestSyncJobWritesSendPBSOnlyWhatWasNamed(t *testing.T) {
 			action: "sync_job_updated", details: with(map[string]any{"fields": []any{"comment"}}),
 		},
 		{
+			// Keys: an active one and the associated ones, repeated; a clear is a delete.
+			name: "change of a push job's keys", route: "update", method: http.MethodPut,
+			path: "/sync-jobs/s-0000000a-0001",
+			body: `{"active-encryption-key":"hzkey01","associated-key":["hzkey02","hzkey03"],` +
+				`"delete":["rate-in"],"digest":"` + digest + `"}`,
+			reads: []pbsAnswer{pbsData(syncJobBefore, digest), pbsData(syncJobAfter, digest)},
+			write: pbsData("null"), status: http.StatusOK,
+			calls: []pbsCall{{http.MethodGet, syncJobPath, none}, {http.MethodPut, syncJobPath,
+				url.Values{"active-encryption-key": {"hzkey01"}, "associated-key": {"hzkey02", "hzkey03"},
+					"delete": {"rate-in"}, "digest": {digest}}}, {http.MethodGet, syncJobPath, none}},
+			action: "sync_job_updated", details: with(map[string]any{
+				"fields": []any{"active-encryption-key", "associated-key", "rate-in"}}),
+		},
+		{
+			name: "keys both set and cleared", route: "update", method: http.MethodPut,
+			path: "/sync-jobs/s-0000000a-0001", body: `{"associated-key":["hzkey02"],"delete":["associated-key"]}`,
+			status: http.StatusBadRequest,
+		},
+		{
+			name: "keys without manage:pbs", route: "update", method: http.MethodPut,
+			path: "/sync-jobs/s-0000000a-0001", body: `{"associated-key":["hzkey02"]}`,
+			status: http.StatusForbidden, engine: newGrantEngine("manage:backup"),
+		},
+		{
+			// A job with keys is its key holders': its source is theirs to move.
+			name: "source of a keyed job without manage:pbs", route: "update", method: http.MethodPut,
+			path: "/sync-jobs/s-0000000a-0001", body: `{"remote-store":"datastore03"}`,
+			reads: []pbsAnswer{pbsData(syncJobKeyed, digest)}, status: http.StatusForbidden,
+			engine: newGrantEngine("manage:backup"), calls: []pbsCall{{http.MethodGet, syncJobPath, none}},
+		},
+		{
+			name: "source of a push job with only an active key, without manage:pbs", route: "update", method: http.MethodPut,
+			path: "/sync-jobs/s-0000000a-0001", body: `{"remote-store":"datastore03"}`,
+			reads: []pbsAnswer{pbsData(syncJobActiveKey, digest)}, status: http.StatusForbidden,
+			engine: newGrantEngine("manage:backup"), calls: []pbsCall{{http.MethodGet, syncJobPath, none}},
+		},
+		{
+			name: "a keyed job that could not be read", route: "update", method: http.MethodPut,
+			path: "/sync-jobs/s-0000000a-0001", body: `{"remote-store":"datastore03"}`,
+			reads:  []pbsAnswer{pbsRefusal(http.StatusServiceUnavailable, "service unavailable")},
+			status: http.StatusForbidden, engine: newGrantEngine("manage:backup"),
+			calls: []pbsCall{{http.MethodGet, syncJobPath, none}},
+		},
+		{
+			// Timing is free, and the edit is pinned to the read's digest.
+			name: "schedule of a keyed job without manage:pbs", route: "update", method: http.MethodPut,
+			path: "/sync-jobs/s-0000000a-0001", body: `{"schedule":"daily"}`,
+			reads: []pbsAnswer{pbsData(syncJobKeyed, digest), pbsData(syncJobAfter, digest)},
+			write: pbsData("null"), status: http.StatusOK, engine: newGrantEngine("manage:backup"),
+			calls: []pbsCall{{http.MethodGet, syncJobPath, none}, {http.MethodPut, syncJobPath,
+				url.Values{"schedule": {"daily"}, "digest": {digest}}}, {http.MethodGet, syncJobPath, none}},
+			action: "sync_job_updated", details: with(map[string]any{"fields": []any{"schedule"}, "schedule": "daily"}),
+		},
+		{
 			name: "change from a stale read", route: "update", method: http.MethodPut,
 			path: "/sync-jobs/s-0000000a-0001", body: updateBody, reads: []pbsAnswer{pbsData(syncJobBefore, digest)},
 			write: pbsRefusal(http.StatusBadRequest, stale), status: http.StatusConflict,
@@ -143,6 +202,9 @@ func TestSyncJobWritesSendPBSOnlyWhatWasNamed(t *testing.T) {
 		},
 	} {
 		h := newPBSHarness(t)
+		if tt.engine != nil {
+			h.engine = tt.engine
+		}
 		mountAt := map[string]string{"create": "/sync-jobs", "update": "/sync-jobs/:job_id", "delete": "/sync-jobs/:job_id"}
 		h.mount(tt.method, mountAt[tt.route], pbsSyncJobMirror(tt.route), map[string]func(fiber.Ctx, *apischema.Params) error{
 			"create": h.handler.CreateSyncJob, "update": h.handler.UpdateSyncJob, "delete": h.handler.DeleteSyncJob,

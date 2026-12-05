@@ -114,6 +114,20 @@
       "unmountOnDone": "Unmount when done",
       "unmountOnDoneHint": "Unmount that datastore once the job finishes; only with Run on mount."
     },
+    "encryption": {
+      "tab": "Encryption",
+      "active": "Active encryption key",
+      "none": "None",
+      "associated": "Associated keys",
+      "decryption": "Decryption keys",
+      "archived": "(archived)",
+      "needsManage": "Setting a job's encryption keys needs manage:pbs, which you do not hold.",
+      "noKeys": "No key accessible.",
+      "readFailed": "The server's encryption keys could not be read.",
+      "pushActiveHint": "A push encrypts unencrypted snapshots with the active key. Encrypted content is left as it is.",
+      "pushAssociatedHint": "An associated key is held against removal until you unlink it. Changing the active key associates the old one.",
+      "pullHint": "A pull decrypts snapshots whose key fingerprint matches one of these and stores them unencrypted. A pull never encrypts."
+    },
     "groupFilter": {
       "tab": "Group filter",
       "includeTitle": "Include filters",

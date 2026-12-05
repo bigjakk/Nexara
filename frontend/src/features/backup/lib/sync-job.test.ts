@@ -25,6 +25,12 @@ const opened: PBSSyncJobConfig = {
   comment: "copy",
   "group-filter": ["type:vm"],
 };
+const keyed: PBSSyncJobConfig = {
+  ...opened,
+  "sync-direction": "push",
+  "active-encryption-key": "hzkey01",
+  "associated-key": ["hzkey02", "hzkey03"],
+};
 const filled = {
   ...newSyncJobForm("pull", TOKEN),
   store: "datastore01",
@@ -63,6 +69,26 @@ describe("syncJobCreateBody", () => {
         owner: TOKEN,
         schedule: "hourly",
         "rate-out": "10 MiB",
+      },
+    ],
+    [
+      "a push with keys",
+      {
+        ...filled,
+        direction: "push" as const,
+        activeKey: "hzkey01",
+        associatedKeys: ["hzkey02"],
+      },
+      {
+        "sync-direction": "push",
+        store: "datastore01",
+        remote: "remote01",
+        "remote-store": "datastore02",
+        owner: TOKEN,
+        schedule: "hourly",
+        "rate-out": "10 MiB",
+        "active-encryption-key": "hzkey01",
+        "associated-key": ["hzkey02"],
       },
     ],
     [
@@ -108,6 +134,35 @@ describe("syncJobChange", () => {
     ],
   ])("%s", (_, next, change) => {
     expect(syncJobChange(opened, next)).toEqual(change);
+  });
+});
+
+// A push job's keys are sent as set, its active key cleared with delete, and the
+// associated ones as the set they are, however they are ordered.
+describe("syncJobChange keys", () => {
+  const form = syncJobForm(keyed);
+  it.each([
+    [
+      "set on a job without",
+      syncJobForm({ ...keyed, "associated-key": [] }),
+      { ...form, associatedKeys: ["hzkey03", "hzkey02"] },
+      { "associated-key": ["hzkey03", "hzkey02"] },
+    ],
+    [
+      "cleared",
+      form,
+      { ...form, activeKey: "", associatedKeys: [] },
+      { delete: ["active-encryption-key", "associated-key"] },
+    ],
+    [
+      "reordered",
+      form,
+      { ...form, associatedKeys: ["hzkey03", "hzkey02"] },
+      {},
+    ],
+  ])("%s", (_, was, next, change) => {
+    const base = { ...keyed, "associated-key": was.associatedKeys };
+    expect(syncJobChange(base, next)).toEqual(change);
   });
 });
 
