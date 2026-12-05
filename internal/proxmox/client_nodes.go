@@ -521,23 +521,6 @@ func (c *Client) SetNodeMaintenance(ctx context.Context, node string, enable boo
 	return nil
 }
 
-func (c *Client) MigrateAllGuests(ctx context.Context, node, targetNode string, maxWorkers int) (string, error) {
-	if err := validateNodeName(node); err != nil {
-		return "", err
-	}
-	form := url.Values{}
-	if targetNode != "" {
-		form.Set("target", targetNode)
-	}
-	if maxWorkers > 0 {
-		form.Set("maxworkers", fmt.Sprintf("%d", maxWorkers))
-	}
-	var upid string
-	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/migrateall", form, &upid); err != nil {
-		return "", fmt.Errorf("migrate all guests off node %s: %w", node, err)
-	}
-	return upid, nil
-}
 func (c *Client) GetNodeServices(ctx context.Context, node string) ([]NodeService, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err

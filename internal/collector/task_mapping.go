@@ -93,9 +93,12 @@ var proxmoxTaskMap = map[string]taskMapping{
 	"vzdump": {ResourceType: "backup", Action: "backup"},
 
 	// Node-level actions
-	"startall":  {ResourceType: "node", Action: "start_all"},
-	"stopall":   {ResourceType: "node", Action: "stop_all"},
-	"aptupdate": {ResourceType: "node", Action: "apt_update"},
+	"startall": {ResourceType: "node", Action: "start_all"},
+	"stopall":  {ResourceType: "node", Action: "stop_all"},
+	// suspendall and migrateall: a node's bulk suspend and bulk migrate-away.
+	"suspendall": {ResourceType: "node", Action: "suspend_all"},
+	"migrateall": {ResourceType: "node", Action: "migrate_all"},
+	"aptupdate":  {ResourceType: "node", Action: "apt_update"},
 
 	// Storage. Only imgdel and prunebackups name their storage. imgcopy is the
 	// worker Proxmox runs for an upload and for a volume copy alike, and has no id

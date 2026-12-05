@@ -53,11 +53,11 @@ var nodeHistoryRules = []HistoryRule{
 	{Category: "checks", Field: HistoryFieldWorker, Equals: []string{"aptupdate"}},
 	{Category: "updates", Field: HistoryFieldResourceType, Equals: []string{"apt_repository"}},
 	{Category: "maintenance", Field: HistoryFieldAction, Equals: []string{
-		"node_maintenance_enter", "node_maintenance_exit", "evacuate"}},
+		"node_maintenance_enter", "node_maintenance_exit", "evacuate", "migrate_all"}},
 	{Category: "maintenance", Field: HistoryFieldResourceType, Equals: []string{"rolling_update"}},
 	{Category: "maintenance", Field: HistoryFieldWorker, Equals: []string{"migrateall"}},
-	{Category: "power", Field: HistoryFieldAction, Equals: []string{"reboot", "shutdown", "start_all", "stop_all", "wakeonlan"}},
-	{Category: "power", Field: HistoryFieldWorker, Equals: []string{"startall", "stopall", "wakeonlan"}},
+	{Category: "power", Field: HistoryFieldAction, Equals: []string{"reboot", "shutdown", "start_all", "stop_all", "suspend_all", "wakeonlan"}},
+	{Category: "power", Field: HistoryFieldWorker, Equals: []string{"startall", "stopall", "suspendall", "wakeonlan"}},
 	{Category: "network", Field: HistoryFieldResourceType, Equals: []string{"network", "firewall_rule"}},
 	// A node firewall rule filed under node / <node>, as before its rows moved
 	// to firewall_rule / node/<node>.

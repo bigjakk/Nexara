@@ -347,6 +347,8 @@ The node's guests, storage and hardware rows go with it. Proxmox keeps a removed
 
 **Wake-on-LAN.** A node that is not online shows **Wake-on-LAN** in its header (`manage:node`). Another node of the cluster, the one Nexara is connected to, sends the packet with the MAC address stored in the target's [Options](#node-options), and Nexara shows that address. Proxmox refuses a node that has no MAC address stored and the node that receives the call, which cannot wake itself, and Nexara shows its sentence.
 
+**Bulk calls.** `POST /api/v1/clusters/:cluster_id/nodes/:node_name/{startall,stopall,suspendall,migrateall}` run one Proxmox task over a node's guests: `vms` limits it to those VMIDs, `max_workers` (1 to 64, Proxmox VE 9.1.2 or later; before it only migrate takes a count) sets how many are handled at once. They take `manage:node` and, as Proxmox asks `VM.PowerMgmt` for each guest, also `execute:vm` for the VMs and `execute:container` for the containers they reach: both when `vms` is omitted or names a VMID Nexara does not know. Guests under HA are left to HA unless `vms` names them, and a task ends OK although a guest failed: its log says which. Suspend (Proxmox VE 8.0.8 or later) hibernates VMs to disk. The tasks appear in the node's History.
+
 ---
 
 ## Node Options
