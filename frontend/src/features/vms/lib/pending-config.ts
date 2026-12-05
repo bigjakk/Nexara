@@ -58,3 +58,16 @@ export function revertFields(
 ): Record<string, string> {
   return { revert: changes.map((c) => c.key).join(",") };
 }
+
+/**
+ * A container's Revert: the keys it drops and the digest of the file they were
+ * read from (none when the read had none), and nothing else.
+ */
+export function containerRevertFields(
+  keys: readonly string[],
+  digest: string,
+): Record<string, string> {
+  return digest === ""
+    ? { revert: keys.join(",") }
+    : { revert: keys.join(","), digest };
+}

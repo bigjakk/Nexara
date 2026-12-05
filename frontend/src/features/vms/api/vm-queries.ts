@@ -24,7 +24,10 @@ import type {
   VMConfig,
 } from "../types/vm";
 import { anyRunInFlight, type InFlightSightings } from "../lib/schedule-status";
-import type { PendingConfigRow } from "../lib/pending-config";
+import {
+  containerRevertFields,
+  type PendingConfigRow,
+} from "../lib/pending-config";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
 // --- Shared invalidation helper ---
@@ -718,6 +721,66 @@ export function useRegenerateVMCloudInit() {
           variables.vmId,
           "config",
           "cloudinit",
+        ],
+      });
+    },
+  });
+}
+
+/**
+ * The container's pending changes (GET …/pending), keyed like useVMPending by
+ * the digest of the config read they belong to. A viewer's read of a container
+ * with an env has no digest (the server withholds it), so "" is a key too.
+ */
+export function useContainerPending(
+  clusterId: string,
+  ctId: string,
+  digest: string,
+  configLoaded: boolean,
+) {
+  return useQuery({
+    queryKey: [...containerConfigKey(clusterId, ctId), "pending", digest],
+    queryFn: () =>
+      apiClient.list<PendingConfigRow>(
+        apiPath`/api/v1/clusters/${clusterId}/containers/${ctId}/pending`,
+      ),
+    // Once the config read is in: its digest is the key, so asking sooner
+    // asks twice.
+    enabled: clusterId.length > 0 && ctId.length > 0 && configLoaded,
+  });
+}
+
+/**
+ * Revert a container's queued changes: the config write carrying `revert`
+ * (and the digest), nothing else. Its own hook so a Save's single way out of
+ * the Resources panel stays the one that confirms a volume delete.
+ */
+export function useRevertContainerConfig() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      clusterId,
+      ctId,
+      keys,
+      digest,
+    }: {
+      clusterId: string;
+      ctId: string;
+      keys: readonly string[];
+      digest: string;
+    }) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/containers/${ctId}/config`,
+        { fields: containerRevertFields(keys, digest) },
+      ),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: [
+          "clusters",
+          variables.clusterId,
+          "containers",
+          variables.ctId,
         ],
       });
     },

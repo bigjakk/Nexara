@@ -69,10 +69,13 @@ export function PendingNote({
   changes,
   disabled,
   onRevert,
+  perKey,
 }: {
   changes: readonly PendingChange[];
   disabled?: boolean | undefined;
   onRevert: (changes: readonly PendingChange[]) => void;
+  /** A Revert on each key, not one for the group: Proxmox reverts a row's key. */
+  perKey?: boolean | undefined;
 }) {
   const { t } = useTranslation("vms");
   if (changes.length === 0) return null;
@@ -85,7 +88,10 @@ export function PendingNote({
         </p>
         <ul className="space-y-0.5">
           {changes.map((change) => (
-            <li key={change.key} className="break-all font-mono">
+            <li
+              key={change.key}
+              className="flex items-center gap-2 break-all font-mono"
+            >
               {t("pendingChange.line", {
                 key: change.key,
                 current: change.current ?? none,
@@ -93,19 +99,30 @@ export function PendingNote({
                   ? t("pendingChange.removed")
                   : (change.next ?? none),
               })}
+              {perKey && (
+                <RevertButton
+                  label={t("pendingChange.revertKeys", { keys: change.key })}
+                  disabled={disabled}
+                  onRevert={() => {
+                    onRevert([change]);
+                  }}
+                />
+              )}
             </li>
           ))}
         </ul>
       </div>
-      <RevertButton
-        label={t("pendingChange.revertKeys", {
-          keys: changes.map((c) => c.key).join(", "),
-        })}
-        disabled={disabled}
-        onRevert={() => {
-          onRevert(changes);
-        }}
-      />
+      {!perKey && (
+        <RevertButton
+          label={t("pendingChange.revertKeys", {
+            keys: changes.map((c) => c.key).join(", "),
+          })}
+          disabled={disabled}
+          onRevert={() => {
+            onRevert(changes);
+          }}
+        />
+      )}
     </div>
   );
 }

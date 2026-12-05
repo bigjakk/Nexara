@@ -24,6 +24,12 @@ interface PanelState {
   };
   /** What useClusterNodes answers. */
   nodes: { name: string; pve_version: string }[];
+  /** What useContainerPending answers. */
+  pending: { key: string; value?: string; pending?: string }[];
+  /** What the Revert mutation reports as its failure. */
+  revertError: Error | null;
+  /** How many times the config query's function has run. */
+  configReads: number;
 }
 
 const state = vi.hoisted<PanelState>(() => ({
@@ -33,6 +39,9 @@ const state = vi.hoisted<PanelState>(() => ({
   storage: [],
   interfaces: { data: undefined, isError: false, error: null },
   nodes: [],
+  pending: [],
+  revertError: null,
+  configReads: 0,
 }));
 
 vi.mock("../api/vm-queries", async (importOriginal) => {
@@ -44,9 +53,23 @@ vi.mock("../api/vm-queries", async (importOriginal) => {
     useContainerConfig: (clusterId: string, ctId: string) =>
       useQuery({
         queryKey: actual.containerConfigKey(clusterId, ctId),
-        queryFn: () => state.config,
+        queryFn: () => {
+          state.configReads += 1;
+          return state.config;
+        },
         initialData: state.config,
       }),
+    useContainerPending: () => ({ data: state.pending }),
+    useRevertContainerConfig: () => ({
+      mutateAsync: (vars: Record<string, unknown>) => {
+        state.saved = vars;
+        return Promise.resolve({ status: "ok" });
+      },
+      isPending: false,
+      isError: state.revertError !== null,
+      error: state.revertError,
+      reset: () => undefined,
+    }),
     useSetResourceConfig: () => ({
       mutateAsync: (vars: Record<string, unknown>) => {
         state.saved = vars;
@@ -100,6 +123,9 @@ beforeEach(() => {
   state.storage = [];
   state.interfaces = { data: undefined, isError: false, error: null };
   state.nodes = [];
+  state.pending = [];
+  state.revertError = null;
+  state.configReads = 0;
 });
 
 // A Viewer got every field, Add network interface, Resize and Save, each
@@ -631,8 +657,7 @@ describe("ContainerResourcesPanel change tracking", () => {
     await user.click(screen.getByRole("button", { name: /save/i }));
 
     const fields = state.saved?.["fields"] as
-      | Record<string, string>
-      | undefined;
+      Record<string, string> | undefined;
     expect(fields?.["cores"]).toBe("4");
     // Only the edited field travels — the NIC is untouched, so it is not resent.
     expect(fields).not.toHaveProperty("net0");
@@ -867,5 +892,54 @@ describe("ContainerResourcesPanel environment", () => {
     fill(screen.getByRole("spinbutton", { name: "Cores" }), "4");
     await user.click(screen.getByRole("button", { name: /save/i }));
     expect(state.saved?.["fields"]).toEqual({ cores: "4" });
+  });
+});
+
+// Proxmox queues a change it cannot make on a running container; the config
+// read shows it applied, so the panel marks it. Revert is per key, as
+// Proxmox's: it sends that key and the digest, nothing else, asking first only
+// while edits are unsaved.
+it("marks queued changes and reverts one key with the config's digest", async () => {
+  state.config = {
+    hostname: "linux01",
+    memory: 1024,
+    tty: 3,
+    cmode: "console",
+    digest: "d1",
+  };
+  state.pending = [
+    { key: "tty", value: "2", pending: "3" },
+    { key: "cmode", value: "tty", pending: "console" },
+  ];
+  state.saved = undefined;
+  renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+
+  expect(screen.getByText(/tty: 2 → 3/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Revert tty" }));
+  await waitFor(() => {
+    expect(state.saved).toEqual({
+      clusterId: "c1",
+      ctId: "ct-1",
+      keys: ["tty"],
+      digest: "d1",
+    });
+  });
+});
+
+// A stale digest is refused again however often Revert is pressed: the config
+// read stays fresh, so the panel offers Reload, which reads it again.
+it("answers a stale Revert with Reload, which reads the config again", async () => {
+  state.config = { hostname: "linux01", memory: 1024, tty: 3, digest: "d1" };
+  state.pending = [{ key: "tty", value: "2", pending: "3" }];
+  state.revertError = new Error(
+    "detected modified configuration - file changed by other user? Try again.",
+  );
+  renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+
+  expect(screen.getByRole("alert")).toHaveTextContent(/Reload and save again/);
+  const before = state.configReads;
+  await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+  await waitFor(() => {
+    expect(state.configReads).toBeGreaterThan(before);
   });
 });

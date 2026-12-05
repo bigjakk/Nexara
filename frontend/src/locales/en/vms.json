@@ -788,7 +788,7 @@
   },
   "pendingChange": {
     "appliesAtNextStart": "Applies at next start",
-    "appliesAtNextStartLong": "Proxmox applies these when the VM next starts.",
+    "appliesAtNextStartLong": "Proxmox applies these when the guest next starts.",
     "addedAtNextStart": "Added at next start",
     "removalPending": "Removal pending",
     "nowValue": "Now: {{value}}",

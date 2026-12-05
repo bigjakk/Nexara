@@ -50,6 +50,8 @@ import {
 import {
   containerConfigKey,
   useContainerConfig,
+  useContainerPending,
+  useRevertContainerConfig,
   useSetResourceConfig,
   useResizeContainerDisk,
   useMoveContainerVolume,
@@ -129,6 +131,12 @@ import {
   SaveBar,
 } from "./hardware/HardwareRows";
 import { RowsReadOnlyContext } from "./hardware/read-only";
+import { PendingNote } from "./hardware/PendingChange";
+import {
+  pendingChanges,
+  changesAmong,
+  type PendingChange,
+} from "../lib/pending-config";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import { useTaskLog } from "@/features/tasks/api/tasks-queries";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -1352,7 +1360,21 @@ function ContainerResourcesPanelBody({
   const config = currentConfig(fetchedConfig, dataUpdatedAt, afterSave);
   const setConfigMutation = useSetResourceConfig(true);
   const settle = useSaveOutcome();
+  const settleRevert = useSaveOutcome();
   const queryClient = useQueryClient();
+  // What Proxmox has queued for the container's next start. The config read,
+  // with the queue applied, stays what the fields edit; the notes mark it.
+  const { data: queuedRows } = useContainerPending(
+    clusterId,
+    ctId,
+    str(fetchedConfig?.["digest"]),
+    fetchedConfig !== undefined,
+  );
+  const queued = useMemo(() => pendingChanges(queuedRows), [queuedRows]);
+  const revertMutation = useRevertContainerConfig();
+  const [revertAsked, setRevertAsked] = useState<
+    readonly PendingChange[] | null
+  >(null);
   // useContainerConfig's key, so saveChanges can read the newest copy at the
   // moment it checks.
   const configKey = containerConfigKey(clusterId, ctId);
@@ -2016,8 +2038,12 @@ function ContainerResourcesPanelBody({
   const staleSave =
     setConfigMutation.isError &&
     STALE_DIGEST.test(setConfigMutation.error.message);
+  // The same for a Revert, which carries the same digest.
+  const staleRevert =
+    revertMutation.isError && STALE_DIGEST.test(revertMutation.error.message);
   function reload() {
     setConfigMutation.reset();
+    revertMutation.reset();
     setConfirmation((current) => ({ ...current, open: false }));
     void queryClient.invalidateQueries({ queryKey: configKey });
   }
@@ -2069,6 +2095,52 @@ function ContainerResourcesPanelBody({
         {t("containerResourcesPanel.appliesAtNextStart")}
       </p>
     ) : null;
+  // Revert as Proxmox's sends it: the keys, with the digest of the file the
+  // queue was read from. Asked first while edits are unsaved, which the config
+  // read after it re-reads every field over.
+  const revertBusy = setConfigMutation.isPending || revertMutation.isPending;
+  const sendRevert = (changes: readonly PendingChange[]) => {
+    setRevertAsked(null);
+    settleRevert(
+      revertMutation.mutateAsync({
+        clusterId,
+        ctId,
+        keys: changes.map((c) => c.key),
+        digest: str(fetchedConfig?.["digest"]),
+      }),
+      {
+        action: t("pendingChange.revertingKeys", {
+          keys: changes.map((c) => c.key).join(", "),
+        }),
+        onError: () => undefined, // shown above the panels from the mutation
+      },
+    );
+  };
+  const askRevert = (changes: readonly PendingChange[]) => {
+    revertMutation.reset();
+    if (hasChanges) setRevertAsked(changes);
+    else sendRevert(changes);
+  };
+  const queuedNote = (keys: readonly string[]) => {
+    const changes = changesAmong(queued, keys);
+    return changes.length === 0 ? null : (
+      <div className="px-3 pt-3">
+        <PendingNote
+          changes={changes}
+          disabled={revertBusy}
+          onRevert={askRevert}
+          perKey
+        />
+      </div>
+    );
+  };
+  const keysMatching = (re: RegExp) =>
+    [...queued.keys()].filter((key) => re.test(key));
+  // Every queued key the other groups do not show, which the options hold.
+  // meta is Proxmox's own: it refuses to revert it ("read-only option").
+  const optionKeys = keysMatching(
+    /^(?!(rootfs|mp\d+|unused\d+|net\d+|cores|cpulimit|cpuunits|memory|swap|meta)$)/,
+  );
   // parse_id_maps (src/PVE/LXC.pm): a container has an ID map when it is
   // unprivileged or has lxc.idmap lines; without one, Proxmox ignores a mount
   // point's idmap with a warning.
@@ -2280,6 +2352,58 @@ function ContainerResourcesPanelBody({
         </AlertDialogContent>
       </AlertDialog>
 
+      <AlertDialog
+        open={revertAsked !== null}
+        onOpenChange={(open) => {
+          if (!open) setRevertAsked(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("pendingChange.revertTitle", {
+                keys: (revertAsked ?? []).map((c) => c.key).join(", "),
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("pendingChange.unsavedEditsAreLost")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>
+              {t("containerResourcesPanel.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (revertAsked) sendRevert(revertAsked);
+              }}
+            >
+              {t("pendingChange.revert")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {revertMutation.isError && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-[12.5px] text-destructive">
+            {revertMutation.error.message}
+            {staleRevert &&
+              ` ${t("containerResourcesPanel.reloadAndSaveAgain")}`}
+          </p>
+          {staleRevert && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7"
+              onClick={reload}
+            >
+              {t("containerResourcesPanel.reload")}
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* Two columns that fold into one: what the container is made of on
           the left, how it starts and what it may do on the right. */}
       <div className="flex flex-wrap items-start gap-4">
@@ -2295,6 +2419,7 @@ function ContainerResourcesPanelBody({
               memory: formatBytes(memoryBytes),
             })}
           >
+            {queuedNote(["cores", "cpulimit", "cpuunits", "memory", "swap"])}
             <GroupList>
               <Group
                 title={t("containerResourcesPanel.processor")}
@@ -2424,6 +2549,7 @@ function ContainerResourcesPanelBody({
                   })
             }
           >
+            {queuedNote(keysMatching(/^(rootfs|mp\d+|unused\d+)$/))}
             <DeviceList>
               <RootFSRow
                 config={config}
@@ -2667,6 +2793,7 @@ function ContainerResourcesPanelBody({
                 })}
               </p>
             )}
+            {queuedNote(keysMatching(/^net\d+$/))}
             <DeviceList>
               {Array.from(nics.entries())
                 .sort(([a], [b]) => a.localeCompare(b))
@@ -2866,6 +2993,7 @@ function ContainerResourcesPanelBody({
 
         <div className="flex min-w-0 flex-[2_1_340px] flex-col gap-4">
           <Panel flush title={t("containerResourcesPanel.options")}>
+            {queuedNote(optionKeys)}
             <GroupList>
               <Group title={t("containerResourcesPanel.identity")}>
                 <FieldGrid>

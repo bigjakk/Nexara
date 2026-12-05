@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { pendingChanges, type PendingConfigRow } from "./pending-config";
+import {
+  containerRevertFields,
+  pendingChanges,
+  type PendingConfigRow,
+} from "./pending-config";
 
 // GET …/pending's rows as config_with_pending_array builds them. Proxmox's
 // grid counts a key as changed when its pending value is not empty or its
@@ -39,5 +43,14 @@ describe("pendingChanges", () => {
     ],
   ])("%s", (_name, row, want) => {
     expect(pendingChanges([row]).get(row.key)).toEqual(want);
+  });
+});
+
+describe("containerRevertFields", () => {
+  it.each([
+    [["tty"], "d1", { revert: "tty", digest: "d1" }],
+    [["tty", "cmode"], "", { revert: "tty,cmode" }],
+  ])("%j with digest %j", (keys, digest, want) => {
+    expect(containerRevertFields(keys, digest)).toEqual(want);
   });
 });
