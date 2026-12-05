@@ -132,9 +132,12 @@ ORDER BY job_id;
 -- (namespaces_unlisted: the datastores), keeps its rows, which nothing
 -- refreshed, for a day past the last listing that refreshed them, not for
 -- ever. A datastore or namespace the PBS no longer lists loses its snapshots.
+-- A datastore PBS lists but cannot read now (unavailable: not mounted, or in
+-- maintenance offline or unmount) keeps its rows whatever their age.
 -- NULL lists spare nothing.
 DELETE FROM pbs_snapshots s
 WHERE s.pbs_server_id = $1
+  AND s.datastore <> ALL(COALESCE(sqlc.arg('unavailable')::text[], '{}'))
   AND s.last_seen_at < now() - make_interval(secs => @grace_seconds::int)
   AND NOT EXISTS (
       SELECT 1

@@ -40,6 +40,7 @@ type pbsFakeClient struct {
 	version                                      string                 // GetVersion's answer: "4.2.14" when empty
 	identity                                     string                 // GetIdentity's answer
 	identityAsked                                int                    // how many times GetIdentity was called
+	datastore02                                  proxmox.PBSDatastore   // datastore02's mount status and maintenance, as PBS lists them
 }
 
 // pbsFakeTask is what GetTaskStatus answers for one UPID, in PBS's shape: a
@@ -78,7 +79,9 @@ func (c *pbsFakeClient) GetDatastoreStatus(context.Context) ([]proxmox.PBSDatast
 }
 
 func (c *pbsFakeClient) GetDatastores(context.Context) ([]proxmox.PBSDatastore, error) {
-	return []proxmox.PBSDatastore{{Name: "datastore01"}, {Name: "datastore02"}}, c.datastoresErr
+	ds02 := c.datastore02
+	ds02.Name = "datastore02"
+	return []proxmox.PBSDatastore{{Name: "datastore01"}, ds02}, c.datastoresErr
 }
 
 func (c *pbsFakeClient) ListNamespaces(_ context.Context, store, _ string, _ *int) ([]proxmox.PBSNamespace, error) {
@@ -148,6 +151,7 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 		namespaces                        []string
 		namespacesErr                     bool
 		snapshotsErrFor, snapshotNotFor   string
+		datastore02                       proxmox.PBSDatastore // as PBS lists it
 		upsertErr                         error
 		wantSyncs, wantVerifys            int
 		wantMarks                         string // the job types marked read whole (migrations/000126)
@@ -166,6 +170,20 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 		{name: "a datastore that did not answer", snapshotsErrFor: "datastore01", wantSyncs: 1, wantVerifys: 1,
 			wantMarks: "sync verify", wantWritten: "[datastore02]", wantSyncKept: "[]",
 			wantSnapshotPrunes: `[unlistable [{"datastore":"datastore01","ns":""}] namespaces [] kept []]`},
+		{name: "an unmounted datastore is not read and its rows are spared",
+			datastore02: proxmox.PBSDatastore{MountStatus: "notmounted"},
+			wantSyncs:   1, wantVerifys: 1, wantMarks: "sync verify", wantWritten: "[datastore01]", wantSyncKept: "[]",
+			wantSnapshotPrunes: "[unlistable [] namespaces [] kept [] unavailable [datastore02]]"},
+		{name: "an offline datastore, as PBS stores the mode, is not read",
+			datastore02: proxmox.PBSDatastore{Maintenance: `offline,message="unplugged"`},
+			wantSyncs:   1, wantVerifys: 1, wantMarks: "sync verify", wantWritten: "[datastore01]", wantSyncKept: "[]",
+			wantSnapshotPrunes: "[unlistable [] namespaces [] kept [] unavailable [datastore02]]"},
+		{name: "maintenance unmount is not read", datastore02: proxmox.PBSDatastore{Maintenance: "unmount"},
+			wantSyncs: 1, wantVerifys: 1, wantMarks: "sync verify", wantWritten: "[datastore01]", wantSyncKept: "[]",
+			wantSnapshotPrunes: "[unlistable [] namespaces [] kept [] unavailable [datastore02]]"},
+		{name: "a datastore in read-only maintenance is read", datastore02: proxmox.PBSDatastore{Maintenance: "read-only"},
+			wantSyncs: 1, wantVerifys: 1, wantMarks: "sync verify", wantWritten: "[datastore01 datastore02]", wantSyncKept: "[]",
+			wantSnapshotPrunes: "[unlistable [] namespaces [] kept []]"},
 		{name: "every namespace", namespaces: every, wantSyncs: 1, wantVerifys: 1, wantMarks: "sync verify",
 			wantWritten:        "[datastore01 datastore01/ns01 datastore01/ns01/ns02 datastore02]",
 			wantSnapshotPrunes: "[unlistable [] namespaces [] kept []]", wantSyncKept: "[]"},
@@ -186,7 +204,8 @@ func TestSyncPBSServerPrunesOnlyAfterAWholeListing(t *testing.T) {
 				encryptionKey: testEncryptionKey,
 				pbsClientFactory: func(string, string, string, string) (PBSProxmoxClient, error) {
 					return &pbsFakeClient{datastoresErr: tc.datastoresErr, syncErr: tc.syncErr, verifyErr: tc.verifyErr,
-						namespaces: tc.namespaces, namespacesErr: tc.namespacesErr, snapshotsErrFor: tc.snapshotsErrFor}, nil
+						namespaces: tc.namespaces, namespacesErr: tc.namespacesErr, snapshotsErrFor: tc.snapshotsErrFor,
+						datastore02: tc.datastore02}, nil
 				},
 				logger: testLogger(),
 			}

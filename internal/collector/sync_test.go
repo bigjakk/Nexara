@@ -620,6 +620,9 @@ func (m *mockQueries) DeleteStalePBSSnapshots(_ context.Context, arg db.DeleteSt
 	defer m.pbsMu.Unlock()
 	m.pbsSnapshotPrunes = append(m.pbsSnapshotPrunes, fmt.Sprintf("unlistable %s namespaces %v kept %s",
 		arg.Unlistable, arg.NamespacesUnlisted, arg.Kept))
+	if len(arg.Unavailable) > 0 {
+		m.pbsSnapshotPrunes[len(m.pbsSnapshotPrunes)-1] += fmt.Sprintf(" unavailable %v", arg.Unavailable)
+	}
 	return nil
 }
 

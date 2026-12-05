@@ -837,6 +837,8 @@ type Querier interface {
 	// (namespaces_unlisted: the datastores), keeps its rows, which nothing
 	// refreshed, for a day past the last listing that refreshed them, not for
 	// ever. A datastore or namespace the PBS no longer lists loses its snapshots.
+	// A datastore PBS lists but cannot read now (unavailable: not mounted, or in
+	// maintenance offline or unmount) keeps its rows whatever their age.
 	// NULL lists spare nothing.
 	DeleteStalePBSSnapshots(ctx context.Context, arg DeleteStalePBSSnapshotsParams) error
 	// Grace-windowed, DB-clock prune (mirrors DeleteStaleVMsForNodes in vms.sql),

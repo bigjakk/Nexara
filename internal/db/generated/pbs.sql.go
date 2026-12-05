@@ -115,23 +115,25 @@ func (q *Queries) DeletePBSVerifyJob(ctx context.Context, arg DeletePBSVerifyJob
 const deleteStalePBSSnapshots = `-- name: DeleteStalePBSSnapshots :exec
 DELETE FROM pbs_snapshots s
 WHERE s.pbs_server_id = $1
-  AND s.last_seen_at < now() - make_interval(secs => $2::int)
+  AND s.datastore <> ALL(COALESCE($2::text[], '{}'))
+  AND s.last_seen_at < now() - make_interval(secs => $3::int)
   AND NOT EXISTS (
       SELECT 1
-      FROM jsonb_to_recordset(COALESCE($3::jsonb, '[]'))
+      FROM jsonb_to_recordset(COALESCE($4::jsonb, '[]'))
            AS k(datastore text, ns text, backup_type text, backup_id text, backup_time bigint)
       WHERE k.datastore = s.datastore AND k.ns = s.ns AND k.backup_type = s.backup_type
         AND k.backup_id = s.backup_id AND k.backup_time = s.backup_time)
   AND (s.last_seen_at < now() - interval '24 hours'
        OR NOT (EXISTS (SELECT 1
-                       FROM jsonb_to_recordset(COALESCE($4::jsonb, '[]'))
+                       FROM jsonb_to_recordset(COALESCE($5::jsonb, '[]'))
                             AS u(datastore text, ns text)
                        WHERE u.datastore = s.datastore AND u.ns = s.ns)
-               OR (s.ns <> '' AND s.datastore = ANY(COALESCE($5::text[], '{}')))))
+               OR (s.ns <> '' AND s.datastore = ANY(COALESCE($6::text[], '{}')))))
 `
 
 type DeleteStalePBSSnapshotsParams struct {
 	PbsServerID        uuid.UUID       `json:"pbs_server_id"`
+	Unavailable        []string        `json:"unavailable"`
 	GraceSeconds       int32           `json:"grace_seconds"`
 	Kept               json.RawMessage `json:"kept"`
 	Unlistable         json.RawMessage `json:"unlistable"`
@@ -150,10 +152,13 @@ type DeleteStalePBSSnapshotsParams struct {
 // (namespaces_unlisted: the datastores), keeps its rows, which nothing
 // refreshed, for a day past the last listing that refreshed them, not for
 // ever. A datastore or namespace the PBS no longer lists loses its snapshots.
+// A datastore PBS lists but cannot read now (unavailable: not mounted, or in
+// maintenance offline or unmount) keeps its rows whatever their age.
 // NULL lists spare nothing.
 func (q *Queries) DeleteStalePBSSnapshots(ctx context.Context, arg DeleteStalePBSSnapshotsParams) error {
 	_, err := q.db.Exec(ctx, deleteStalePBSSnapshots,
 		arg.PbsServerID,
+		arg.Unavailable,
 		arg.GraceSeconds,
 		arg.Kept,
 		arg.Unlistable,

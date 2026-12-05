@@ -1837,9 +1837,19 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 	unlistable := []pbsNamespaceKey{}
 	var namespacesUnlisted []string
 	kept := []pbsSnapshotKey{}
+	// A datastore PBS lists as not mounted, or in maintenance offline or unmount,
+	// is not read, and the prune spares its rows whatever their age: an unplugged
+	// removable store is expected to come back with them.
+	var unavailable []string
 	if err == nil {
 		s.logger.Debug("PBS datastores", "pbs_id", server.ID, "count", len(datastores))
 		for _, ds := range datastores {
+			if pbsDatastoreUnavailable(ds) {
+				s.logger.Debug("PBS datastore not readable; its snapshots are kept",
+					"pbs_id", server.ID, "datastore", ds.Name, "mount_status", ds.MountStatus, "maintenance", ds.Maintenance)
+				unavailable = append(unavailable, ds.Name)
+				continue
+			}
 			namespaces := []string{""}
 			if listed, err := client.ListNamespaces(ctx, ds.Name, "", nil); err != nil {
 				level := slog.LevelWarn
@@ -1917,6 +1927,7 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 			Kept:               keptJSON,
 			Unlistable:         unlistableJSON,
 			NamespacesUnlisted: namespacesUnlisted,
+			Unavailable:        unavailable,
 		}); err != nil {
 			s.logger.Warn("failed to prune stale PBS snapshots", "pbs_id", server.ID, "error", err)
 		}

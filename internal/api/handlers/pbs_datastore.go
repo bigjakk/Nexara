@@ -4,12 +4,12 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // GetDatastoreConfig handles GET /api/v1/pbs-servers/:pbs_id/datastores/:store/config
@@ -66,7 +66,7 @@ func (h *BackupHandler) UpdateDatastoreConfig(c fiber.Ctx, p *apischema.Params) 
 	form := datastoreOptionsForm(p)
 	// PBS sets its other maintenance types itself (delete, unmount,
 	// s3-refresh), and refuses to clear one set any other way.
-	if mode, ok := form["maintenance-mode"]; ok && !settableMaintenance[maintenanceType(mode[0])] {
+	if mode, ok := form["maintenance-mode"]; ok && !settableMaintenance[proxmox.MaintenanceType(mode[0])] {
 		return fiber.NewError(fiber.StatusBadRequest,
 			"maintenance-mode: only read-only and offline can be set; delete ends a maintenance")
 	}
@@ -83,7 +83,7 @@ func (h *BackupHandler) UpdateDatastoreConfig(c fiber.Ctx, p *apischema.Params) 
 	// type, which a History reader wants to see, by value ("" once cleared).
 	details := map[string]any{"fields": auditFieldNames(form)}
 	auditOptionValue(details, form, "gc-schedule", "gc_schedule", func(v string) string { return v })
-	auditOptionValue(details, form, "maintenance-mode", "maintenance_type", maintenanceType)
+	auditOptionValue(details, form, "maintenance-mode", "maintenance_type", proxmox.MaintenanceType)
 	h.auditPBS(c, cluster, pbsID, store, "datastore_options_updated", details)
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_options_updated")
 
@@ -103,38 +103,6 @@ func auditOptionValue(details map[string]any, form url.Values, key, detail strin
 // settableMaintenance are the maintenance types an operator sets, the ones
 // PBS's editor offers (www/window/MaintenanceOptions.js).
 var settableMaintenance = map[string]bool{"read-only": true, "offline": true}
-
-// maintenanceType is the type a maintenance-mode property string names: its
-// type key, or the default key's bare segment. It splits at the commas outside
-// quotes, as proxmox-schema's parser does, so a message holding ",type=…"
-// names no type.
-func maintenanceType(mode string) string {
-	var segment strings.Builder
-	quoted, escaped := false, false
-	for _, r := range mode + "," {
-		switch {
-		case escaped:
-			escaped = false
-		case quoted && r == '\\':
-			escaped = true
-		case r == '"':
-			quoted = !quoted
-		case r == ',' && !quoted:
-			key, value, keyed := strings.Cut(segment.String(), "=")
-			key = strings.TrimSpace(key)
-			if !keyed && key != "" {
-				return key
-			}
-			if keyed && key == "type" {
-				return strings.TrimSpace(value)
-			}
-			segment.Reset()
-			continue
-		}
-		segment.WriteRune(r)
-	}
-	return ""
-}
 
 // datastoreSettingsForm is the options of a datastore the caller named, under
 // PBS's names, a flag as true or false: what a create and a change both send.
