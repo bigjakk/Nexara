@@ -596,6 +596,52 @@ export function useUpdateAccessACL(clusterId: string) {
   });
 }
 
+// ── Second factors (read only) and Unlock TFA ──────────────────────────
+
+/** One second factor as Proxmox lists it; never a key or a code. */
+export interface AccessTFAEntry {
+  id: string;
+  type: string;
+  description: string;
+  created: number;
+  enable: boolean;
+}
+
+export interface AccessUserTFA {
+  userid: string;
+  entries: AccessTFAEntry[];
+  "totp-locked": boolean;
+  "tfa-locked-until": number;
+}
+
+/** Every user's second factors Proxmox shows Nexara's token. */
+export function useAccessTFA(clusterId: string) {
+  return useQuery({
+    queryKey: key(clusterId, "tfa"),
+    queryFn: () =>
+      apiClient.list<AccessUserTFA>(
+        apiPath`/api/v1/clusters/${clusterId}/access/tfa`,
+      ),
+    enabled: clusterId.length > 0,
+  });
+}
+
+/** Lifts a user's second-factor lock; the answer says whether it was locked. */
+export function useUnlockAccessUserTFA(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userid: string) =>
+      apiClient.put<{ was_locked: boolean }>(
+        apiPath`/api/v1/clusters/${clusterId}/access/users/${userid}/unlock-tfa`,
+        {},
+      ),
+    ...errorsHandledLocally,
+    onSuccess: () => {
+      invalidateAccess(qc, clusterId);
+    },
+  });
+}
+
 // ── Realms + capability probe ──────────────────────────────────────────
 
 export function useAccessDomains(clusterId: string) {

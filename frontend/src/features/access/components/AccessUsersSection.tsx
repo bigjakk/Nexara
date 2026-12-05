@@ -1,5 +1,12 @@
 import { Fragment, useState } from "react";
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  LockOpen,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
@@ -50,6 +57,7 @@ import {
   useClusterTokenId,
   useCreateAccessUser,
   useDeleteAccessUser,
+  useUnlockAccessUserTFA,
   useUpdateAccessUser,
 } from "../api/access-queries";
 import { mayReadPermissionsOf, realmOf } from "../lib/tokens";
@@ -89,6 +97,15 @@ function tfaLabel(
   return t("common:yes");
 }
 
+/**
+ * Whether Proxmox's user list offers Unlock TFA on this row (UserView.js
+ * enableFn): any second-factor lock, expired or not, since its list drops one
+ * that has run out.
+ */
+function isTfaLocked(user: AccessUser): boolean {
+  return user["totp-locked"] === true || (user["tfa-locked-until"] ?? 0) > 0;
+}
+
 export function AccessUsersSection({ clusterId, capabilities }: Props) {
   const { t } = useTranslation("access");
   const { canManage } = useAuth();
@@ -97,6 +114,8 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
   const deleteUser = useDeleteAccessUser(clusterId);
   const createUserOnce = useSingleFlight(createUser.mutateAsync);
   const deleteUserOnce = useSingleFlight(deleteUser.mutateAsync);
+  const unlockTFA = useUnlockAccessUserTFA(clusterId);
+  const unlockTFAOnce = useSingleFlight(unlockTFA.mutateAsync);
   const inCluster = useInCluster(clusterId);
 
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -106,6 +125,7 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
   // Rendered in the card body — see ErrorBanner.
   const [sectionError, setSectionError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<AccessUser | null>(null);
+  const [unlockTarget, setUnlockTarget] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<string | null>(null);
   // Set when the server refuses a DELETE because the target is Nexara's own
   // credential, and its override force-deletes. An edit's refusal must never
@@ -130,6 +150,23 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
   // away.
   const settleCreate = useSaveOutcome(createOpen);
   const settleDelete = useSaveOutcome();
+  const settleUnlock = useSaveOutcome();
+
+  const handleUnlock = (target: string) => {
+    setSectionError("");
+    const sent = unlockTFAOnce(target);
+    if (sent === null) return;
+    settleUnlock(sent, {
+      action: inCluster(t("users.unlockingAction", { name: target })),
+      onSuccess: () => {
+        setUnlockTarget(null);
+      },
+      onError: (err) => {
+        setUnlockTarget(null);
+        setSectionError(errorMessage(err, t("users.unlockFailed")));
+      },
+    });
+  };
 
   // The form's fields live in CreateUserForm, which the dialog mounts only
   // while it is open, so a dismissal clears them.
@@ -347,6 +384,22 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                             setPermissionsOf(user.userid);
                           }}
                         />
+                        {manageable && isTfaLocked(user) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground"
+                            aria-label={t("users.unlockLabel", {
+                              name: user.userid,
+                            })}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setUnlockTarget(user.userid);
+                            }}
+                          >
+                            <LockOpen className="h-4 w-4" />
+                          </Button>
+                        )}
                         {manageable && (
                           <Button
                             variant="ghost"
@@ -446,6 +499,44 @@ export function AccessUsersSection({ clusterId, capabilities }: Props) {
                 {deleteUser.isPending
                   ? t("common:deleting")
                   : t("users.deleteUser")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* Proxmox's own confirmation, held while the request is out. */}
+        <AlertDialog
+          open={unlockTarget !== null}
+          onOpenChange={(open) => {
+            if (!open && !unlockTFA.isPending) setUnlockTarget(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>
+                {t("users.unlockTitle", { name: unlockTarget ?? "" })}
+              </AlertDialogTitle>
+              <AlertDialogDescription>
+                {t("users.unlockDescription")}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={unlockTFA.isPending}>
+                {t("common:cancel")}
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={unlockTFA.isPending}
+                onClick={(e: React.MouseEvent) => {
+                  e.preventDefault();
+                  if (unlockTarget) {
+                    handleUnlock(unlockTarget);
+                    holdFocusInDialog(e);
+                  }
+                }}
+              >
+                {unlockTFA.isPending
+                  ? t("users.unlocking")
+                  : t("users.unlockAction")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

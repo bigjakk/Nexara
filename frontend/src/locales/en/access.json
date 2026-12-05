@@ -146,6 +146,19 @@
     "saveFailed": "Failed to save role",
     "deleteFailed": "Failed to delete role"
   },
+  "tfa": {
+    "title": "Two factor",
+    "aside_one": "{{count}} second factor",
+    "aside_other": "{{count}} second factors",
+    "listOnly": "Proxmox lets only a signed-in user add, edit or remove second factors; change them in Proxmox's GUI.",
+    "listNarrowed": "Proxmox lists only the second factors of users in groups Nexara's token may see.",
+    "none": "No second factors are visible to Nexara's token.",
+    "user": "User",
+    "enabled": "Enabled",
+    "type": "TFA Type",
+    "created": "Created",
+    "description": "Description"
+  },
   "acl": {
     "title": "Permissions",
     "aside_one": "{{count}} entry: a role held by a user, group or token on a path",
@@ -219,6 +232,13 @@
     "tfa": "TFA",
     "tfaLocked": "Locked",
     "tfaTotpLocked": "TOTP locked",
+    "unlockLabel": "Unlock TFA for {{name}}",
+    "unlockTitle": "Unlock TFA authentication for {{name}}",
+    "unlockDescription": "Locked 2nd factors can happen if the user's password was leaked. Are you sure you want to unlock the user?",
+    "unlockAction": "Unlock TFA",
+    "unlocking": "Unlocking...",
+    "unlockingAction": "Unlocking TFA for {{name}}",
+    "unlockFailed": "Failed to unlock TFA",
     "deleteTitle": "Delete {{name}}?",
     "deleteDescription": "This removes the Proxmox user together with its second factors, its group memberships, its ACL entries and every API token it owns. Anything authenticating with one of those tokens loses access immediately, and the secrets cannot be recovered. This cannot be undone.",
     "deleteUser": "Delete user",

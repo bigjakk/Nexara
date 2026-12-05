@@ -5,11 +5,18 @@ import { Panel } from "@/components/page/Panel";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/useAuth";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import {
+  PVE_FEATURES,
+  isPVEVersionKnown,
+  releaseMayHave,
+} from "@/lib/pve-version";
 import { useAccessCapabilities } from "@/features/access/api/access-queries";
 import { AccessACLSection } from "@/features/access/components/AccessACLSection";
 import { AccessGroupsSection } from "@/features/access/components/AccessGroupsSection";
 import { AccessRealmsSection } from "@/features/access/components/AccessRealmsSection";
 import { AccessRolesSection } from "@/features/access/components/AccessRolesSection";
+import { AccessTFASection } from "@/features/access/components/AccessTFASection";
 import { AccessTokensSection } from "@/features/access/components/AccessTokensSection";
 import { AccessUsersSection } from "@/features/access/components/AccessUsersSection";
 import { HistoryTabContent } from "@/features/history/components/HistoryTab";
@@ -41,6 +48,11 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
   // The panels are Radix tab panels, so only the view on show is mounted and
   // reads its data; the switch above them is what picks it.
   const [view, setView] = useState("users");
+  // Proxmox answers a token's read of the second factors from 8.1.
+  const release = useCluster(clusterId).data?.pve_version ?? "";
+  const offersTFA =
+    !isPVEVersionKnown(release) ||
+    releaseMayHave(release, PVE_FEATURES.TFA_TOKEN_READ);
   const history = clusterHistories.access(clusterId);
   const canHistory = useCanViewHistory(
     history.permission,
@@ -58,7 +70,10 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
     );
   }
 
-  const shown = view === "history" && !canHistory ? "users" : view;
+  const shown =
+    (view === "history" && !canHistory) || (view === "tfa" && !offersTFA)
+      ? "users"
+      : view;
 
   return (
     <Tabs value={shown} onValueChange={setView}>
@@ -70,6 +85,7 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
         options={[
           { value: "users", label: "Users and tokens" },
           { value: "tokens", label: "API tokens" },
+          ...(offersTFA ? [{ value: "tfa", label: "Two factor" }] : []),
           { value: "groups", label: "Groups" },
           { value: "roles", label: "Roles" },
           { value: "permissions", label: "Permissions" },
@@ -95,6 +111,15 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
           capabilities={capabilities}
         />
       </TabsContent>
+      {offersTFA && (
+        <TabsContent
+          value="tfa"
+          aria-label="Two factor"
+          aria-labelledby={undefined}
+        >
+          <AccessTFASection clusterId={clusterId} capabilities={capabilities} />
+        </TabsContent>
+      )}
       <TabsContent
         value="groups"
         aria-label="Groups"
