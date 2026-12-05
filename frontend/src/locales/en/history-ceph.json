@@ -25,6 +25,7 @@
     "osd_restart_failed": "OSD restart failed (override used)",
     "health_muted": "Health check muted",
     "health_unmuted": "Health check unmuted",
+    "osd_flags_set": "Global OSD flags changed",
     "osd_flag_set": "OSD flag set",
     "osd_flag_unset": "OSD flag cleared",
     "osd_create": "OSD created",

@@ -5,6 +5,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // registerCephHealthEndpoints declares the Ceph health-check routes.
@@ -38,5 +39,38 @@ func registerCephHealthEndpoints(reg *Registry, h *handlers.CephHandler) {
 			"sticky": optTristateBool("Keep the mute although the check gets worse. Muting only."),
 		}),
 		Handler: h.SetHealthMute,
+	})
+
+	// The global OSD flags.
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   cephScope + "/flags",
+		Description: "Read the global OSD flags the cluster's API node lists, each with its name, " +
+			"Proxmox's description and whether it is set (flags, in Proxmox's order); noautoscale is listed " +
+			"only by a node on Proxmox VE 9.2.23 or later. rolling_update_running says whether a rolling update " +
+			"is running on the cluster, which holds noout itself; it is sent only to a caller who may view rolling " +
+			"updates. The token needs Sys.Audit on /.",
+		Group:       "Ceph",
+		Permissions: clusterCheck("view", "ceph"),
+		Parameters:  clusterParams(nil),
+		Handler:     h.GetFlags,
+	})
+	flagParams := apischema.Properties{}
+	for _, name := range proxmox.CephOSDFlagNames {
+		flagParams[name] = optTristateBool("true sets the " + name + " flag, false clears it; omitted leaves it as it is.")
+	}
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   cephScope + "/flags",
+		Description: "Set or clear global OSD flags, only the ones named; a flag left out stays as it is, and Proxmox " +
+			"skips one already in the state asked for. At least one is required. Flags have cluster-wide effect: " +
+			"pause stops all client reads and writes, and noout, noin, nodown, noup, nobackfill, norebalance and " +
+			"norecover hold back Ceph's own recovery and failure handling. Proxmox runs it as a task (cephsetflags), " +
+			"so the answer is 202 with the UPID. noautoscale needs Proxmox VE 9.2.23 on the API node; an older " +
+			"node refuses it. The token needs Sys.Modify on /.",
+		Group:       "Ceph",
+		Permissions: clusterCheck("manage", "ceph"),
+		Parameters:  clusterParams(flagParams),
+		Handler:     h.SetFlags,
 	})
 }

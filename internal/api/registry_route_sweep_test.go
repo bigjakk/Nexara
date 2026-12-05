@@ -698,6 +698,8 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"PUT " + sdnScope + "/controllers/:controller":          {values: map[string]any{"delete": []any{}}},
 	"PUT " + sdnScope + "/ipams/:ipam":                      {values: map[string]any{"delete": []any{}}},
 	"PUT " + sdnScope + "/dns/:dns":                         {values: map[string]any{"delete": []any{}}},
+	// The flags PUT needs at least one flag, and every one is optional.
+	"PUT " + clusterScope + "/ceph/flags": {forceRequired: []string{"noout"}},
 	// A handler rule: the node must be the one the UPID names (the collector
 	// polls the task there), and sweepValueOverrides' upid names pve-01.
 	"POST " + taskHistoryScope: {values: map[string]any{"node": "pve-01"}},

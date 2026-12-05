@@ -144,6 +144,7 @@ var proxmoxTaskMap = map[string]taskMapping{
 	"cephcreatepool":  {ResourceType: "ceph_pool", Action: "create", Object: true, IDPattern: cephObjectName, Describe: "Create Ceph pool"},
 	"cephdestroypool": {ResourceType: "ceph_pool", Action: "delete", Object: true, IDPattern: cephObjectName, Describe: "Destroy Ceph pool"},
 	"cephsetpool":     {ResourceType: "ceph_pool", Action: "update", Object: true, IDPattern: cephObjectName, Describe: "Update Ceph pool"},
+	"cephsetflags":    {ResourceType: "ceph_osd", Action: "osd_flags_set", Fixed: "flags", Describe: "Set Ceph global OSD flags"},
 }
 
 // cephDaemonKinds maps the prefix of a Ceph daemon's service name to the audit

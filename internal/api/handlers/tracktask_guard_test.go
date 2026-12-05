@@ -58,6 +58,7 @@ var upidMethods = map[string]bool{
 	// commands are NOT here: they return no UPID, so their handlers AuditLog.
 	"CephServiceAction": true,
 	"CreateCephPool":    true, "DeleteCephPool": true, "SetCephPool": true,
+	"SetCephFlags": true,
 
 	// Replication / storage / backup / acme
 	"TriggerReplication":   true,

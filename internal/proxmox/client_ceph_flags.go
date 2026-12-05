@@ -14,12 +14,14 @@ import (
 const CephFlagNoout = "noout"
 
 // cephOSDFlags is pve-manager's get_possible_osd_flags (PVE/Ceph/Tools.pm), the
-// enum both flag routes declare for {flag}.
-var cephOSDFlags = map[string]bool{
-	"pause": true, "noup": true, "nodown": true, "noout": true, "noin": true, "nobackfill": true,
-	"norebalance": true, "norecover": true, "noscrub": true, "nodeep-scrub": true,
-	"notieragent": true, "noautoscale": true,
-}
+// enum both flag routes declare for {flag}; CephOSDFlagNames as a set.
+var cephOSDFlags = func() map[string]bool {
+	set := make(map[string]bool, len(CephOSDFlagNames))
+	for _, name := range CephOSDFlagNames {
+		set[name] = true
+	}
+	return set
+}()
 
 // GetCephFlag reads GET /cluster/ceph/flags/{flag}, which answers a boolean:
 // whether the flag is in `ceph osd dump`'s flags. pve-manager
@@ -59,6 +61,58 @@ func (c *Client) SetCephFlag(ctx context.Context, flag string, value bool) error
 		return fmt.Errorf("set ceph flag %s=%v: %w", flag, value, err)
 	}
 	return nil
+}
+
+// CephOSDFlagNames are the global OSD flags Proxmox can set, sorted as its
+// GET /cluster/ceph/flags lists them (Tools.pm get_possible_osd_flags).
+// noautoscale is in the list only from pve-manager 9.2.23; an older node's
+// GET leaves it out and its PUT refuses it.
+var CephOSDFlagNames = []string{
+	"noautoscale", "nobackfill", "nodeep-scrub", "nodown", "noin", "noout",
+	"norebalance", "norecover", "noscrub", "notieragent", "noup", "pause",
+}
+
+// CephFlag is one entry of GET /cluster/ceph/flags.
+type CephFlag struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Value       FlexBool `json:"value"`
+}
+
+// GetCephFlags reads every global flag the answering node knows, with its
+// state, through GET /cluster/ceph/flags (Sys.Audit on /; PVE/API2/Cluster/Ceph.pm).
+func (c *Client) GetCephFlags(ctx context.Context) ([]CephFlag, error) {
+	var flags []CephFlag
+	if err := c.do(ctx, "/cluster/ceph/flags", &flags); err != nil {
+		return nil, fmt.Errorf("get ceph flags: %w", err)
+	}
+	return flags, nil
+}
+
+// SetCephFlags sets and unsets several global flags at once through
+// PUT /cluster/ceph/flags (Sys.Modify on /) and returns the UPID of the
+// cephsetflags worker. Only the flags in the map are sent, 1 or 0: Proxmox
+// leaves an omitted one as it is and itself skips one already in the state
+// asked for.
+func (c *Client) SetCephFlags(ctx context.Context, flags map[string]bool) (string, error) {
+	if len(flags) == 0 {
+		return "", fmt.Errorf("%w: no ceph flag to set", ErrInvalidInput)
+	}
+	form := url.Values{}
+	for name, value := range flags {
+		if !cephOSDFlags[name] {
+			return "", fmt.Errorf("%w: unknown ceph flag %q", ErrInvalidInput, name)
+		}
+		form.Set(name, "0")
+		if value {
+			form.Set(name, "1")
+		}
+	}
+	var upid string
+	if err := c.doPut(ctx, "/cluster/ceph/flags", form, &upid); err != nil {
+		return "", fmt.Errorf("set ceph flags: %w", err)
+	}
+	return upid, nil
 }
 
 // IsCephNotInitialized reports pve-manager's "pveceph configuration not

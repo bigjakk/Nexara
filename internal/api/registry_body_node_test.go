@@ -79,6 +79,8 @@ var bodyNodeExempt = map[string]string{
 	"POST " + clusterScope + "/acme/plugins nodes": "a pve-node-list stored with the plugin in plugins.cfg " +
 		"(pve-manager API2/ACMEPlugin.pm add_plugin); nothing dials it",
 	"PUT " + clusterScope + "/acme/plugins/:plugin_id nodes": "as POST …/acme/plugins",
+	"PUT " + clusterScope + "/ceph/flags nodeep-scrub": "a Ceph OSD flag (Tools.pm get_possible_osd_flags): a boolean, not a node, " +
+		"and nothing dials it",
 }
 
 // isBodyNodeSpelling reports whether a body parameter's NAME reads as a node, derived

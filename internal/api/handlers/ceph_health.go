@@ -48,3 +48,88 @@ func (h *CephHandler) SetHealthMute(c fiber.Ctx, p *apischema.Params) error {
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "ceph_health", code, action, details)
 	return c.JSON(map[string]any{"status": "applied", "code": code, "muted": mute})
 }
+
+// cephFlagsResponse is GET /ceph/flags: the global flags the answering node
+// lists, and for a caller who may see rolling updates whether one is running
+// on the cluster, which holds noout itself.
+type cephFlagsResponse struct {
+	Flags                []proxmox.CephFlag `json:"flags"`
+	RollingUpdateRunning *bool              `json:"rolling_update_running,omitempty"`
+}
+
+// GetFlags handles GET /api/v1/clusters/:cluster_id/ceph/flags.
+func (h *CephHandler) GetFlags(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	px, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	flags, err := px.GetCephFlags(c.Context())
+	if err != nil {
+		return cephClusterError(err, "changes Ceph flags")
+	}
+	if flags == nil {
+		flags = []proxmox.CephFlag{}
+	}
+	out := cephFlagsResponse{Flags: flags}
+	// A job's existence is the rolling-update permission's to tell.
+	if may, err := hasClusterPerm(c, "view", "rolling_update", clusterID); err != nil {
+		return err
+	} else if may {
+		running, err := h.queries.HasRunningJobForCluster(c.Context(), clusterID)
+		if err != nil {
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to read rolling update state")
+		}
+		out.RollingUpdateRunning = &running
+	}
+	return c.JSON(out)
+}
+
+// SetFlags handles PUT /api/v1/clusters/:cluster_id/ceph/flags. Only the flags
+// the body names are sent, so a flag the dialog never showed (a noout a rolling
+// update set meanwhile) is left as it is.
+func (h *CephHandler) SetFlags(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	flags := map[string]bool{}
+	var set, unset []string
+	for _, name := range proxmox.CephOSDFlagNames {
+		if value, supplied := p.OptBool(name); supplied {
+			flags[name] = value
+			if value {
+				set = append(set, name)
+			} else {
+				unset = append(unset, name)
+			}
+		}
+	}
+	if len(flags) == 0 {
+		return fiber.NewError(fiber.StatusBadRequest, "Name at least one flag to set or unset")
+	}
+
+	px, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	upid, err := px.SetCephFlags(c.Context(), flags)
+	if err != nil {
+		return cephClusterError(err, "changes Ceph flags")
+	}
+	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
+		ClusterID:    clusterID,
+		Node:         extractNodeFromUPID(upid),
+		ResourceType: "ceph_osd",
+		ResourceID:   "flags",
+		ResourceName: "Ceph global flags",
+		Action:       "osd_flags_set",
+		UPID:         upid,
+		Description:  "Set Ceph global OSD flags",
+		Extra:        map[string]any{"set": set, "unset": unset},
+	})
+	return c.Status(fiber.StatusAccepted).JSON(map[string]any{"status": "dispatched", "upid": upid})
+}
