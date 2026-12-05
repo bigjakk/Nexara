@@ -137,6 +137,74 @@ it.each([
   },
 );
 
+// The Detail button reads the pool's own route and shows Proxmox's status
+// window: health, scan, the action to take, and the tree with its counters.
+it("shows a pool's Detail from its own route, read-only", async () => {
+  stubApi({
+    [`${NODE}/disks/zfs`]: listOf([
+      {
+        name: "store01",
+        size: 1000,
+        alloc: 1,
+        free: 999,
+        frag: 0,
+        dedup: 1,
+        health: "DEGRADED",
+      },
+    ]),
+    [`${NODE}/disks/zfs/store01`]: {
+      name: "store01",
+      state: "DEGRADED",
+      status: "A device was removed.",
+      action: "Replace the device.",
+      scan: "scrub repaired 0B",
+      errors: "No known data errors",
+      children: [
+        {
+          name: "mirror-0",
+          state: "DEGRADED",
+          read: 0,
+          write: 0,
+          cksum: 0,
+          msg: "",
+          children: [
+            {
+              name: "/dev/sda1",
+              state: "ONLINE",
+              read: 0,
+              write: 0,
+              cksum: 1.2,
+              msg: "",
+              children: null,
+            },
+            {
+              name: "/dev/sdb1",
+              state: "REMOVED",
+              read: 0,
+              write: 0,
+              cksum: 0,
+              msg: "was /dev/sdb1",
+              children: null,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const user = setupUser();
+  renderWithProviders(
+    <ZFSPoolsSection clusterId="c1" nodeName="pve-01" canEdit={false} />,
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Status of store01" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText("Replace the device.");
+  expect(within(dialog).getByText("was /dev/sdb1")).toBeInTheDocument();
+  expect(within(dialog).getByText("1.2")).toBeInTheDocument();
+  expect(within(dialog).getByText("/dev/sda1")).toBeInTheDocument();
+});
+
 // A volume group lists its physical volumes under it, each with the share
 // logical volumes hold, as Proxmox's LVM view (node/LVM.js); before, a count.
 it("lists a volume group's physical volumes under it", async () => {

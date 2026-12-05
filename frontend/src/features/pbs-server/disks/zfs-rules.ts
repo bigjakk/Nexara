@@ -17,10 +17,3 @@ export function recordSizeProblem(value: string): "format" | "range" | null {
     ? "range"
     : null;
 }
-
-/** widget-toolkit's render_zfs_health: ONLINE is fine, DEGRADED a warning, the rest a fault. */
-export function zfsHealthTone(health: string): "ok" | "warn" | "bad" {
-  if (health === "ONLINE") return "ok";
-  if (health === "DEGRADED") return "warn";
-  return "bad";
-}

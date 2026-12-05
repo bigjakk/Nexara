@@ -50,7 +50,9 @@ import {
   useCreateDirectory,
   useDeleteDirectory,
 } from "../../api/cluster-queries";
+import { zfsHealthTone } from "@/lib/zfs-health";
 import { NoValue, StateText } from "./StateText";
+import { ZFSPoolDetailDialog } from "./ZFSPoolDetailDialog";
 
 const SELECT_CLASS =
   "h-8 w-full rounded-md border border-input bg-background px-2 text-sm";
@@ -261,7 +263,9 @@ export function ZFSPoolsSection({
   canEdit: boolean;
 }) {
   const { t } = useTranslation("clusters");
+  const { t: tz } = useTranslation("pbs-disks");
   const poolsQuery = useNodeZFSPools(clusterId, nodeName);
+  const [detailPool, setDetailPool] = useState<string | null>(null);
   const pools = poolsQuery.data;
   const liveDisksQuery = useUnusedDisks(clusterId, nodeName);
   const liveDisks = liveDisksQuery.data;
@@ -524,7 +528,9 @@ export function ZFSPoolsSection({
               <TableHead>Size</TableHead>
               <TableHead>Allocated</TableHead>
               <TableHead>Free</TableHead>
-              <TableHead>Fragmentation</TableHead>
+              <TableHead className="hidden md:table-cell">
+                Fragmentation
+              </TableHead>
               <TableHead>Health</TableHead>
               {canEdit && <TableHead className="w-12" />}
             </TableRow>
@@ -532,8 +538,17 @@ export function ZFSPoolsSection({
           <TableBody>
             {pools.map((p: ZFSPoolResponse) => (
               <TableRow key={p.name}>
-                <TableCell className="font-mono text-[13px]">
-                  {p.name}
+                <TableCell>
+                  <button
+                    type="button"
+                    aria-label={tz("zfs.detailOf", { name: p.name })}
+                    className="font-mono text-[13px] text-primary underline-offset-4 hover:underline"
+                    onClick={() => {
+                      setDetailPool(p.name);
+                    }}
+                  >
+                    {p.name}
+                  </button>
                 </TableCell>
                 <TableCell className="tabular-nums">
                   {formatBytes(p.size)}
@@ -544,10 +559,12 @@ export function ZFSPoolsSection({
                 <TableCell className="tabular-nums">
                   {formatBytes(p.free)}
                 </TableCell>
-                <TableCell className="tabular-nums">{p.frag}%</TableCell>
+                <TableCell className="hidden tabular-nums md:table-cell">
+                  {p.frag}%
+                </TableCell>
                 <TableCell>
-                  <StateText tone={p.health === "ONLINE" ? "ok" : "bad"}>
-                    {p.health === "ONLINE" ? "Online" : p.health}
+                  <StateText tone={zfsHealthTone(p.health)}>
+                    {p.health}
                   </StateText>
                 </TableCell>
                 {canEdit && (
@@ -616,6 +633,14 @@ export function ZFSPoolsSection({
           </TableBody>
         </Table>
       )}
+      <ZFSPoolDetailDialog
+        clusterId={clusterId}
+        nodeName={nodeName}
+        pool={detailPool}
+        onClose={() => {
+          setDetailPool(null);
+        }}
+      />
     </StoragePanel>
   );
 }

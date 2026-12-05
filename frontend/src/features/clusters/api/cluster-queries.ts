@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, apiFetch } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
+import type { ZFSPoolDetail } from "@/components/zfs/ZFSDetailDialog";
 import type { HostRef } from "@/lib/host-ref";
 import {
   hostJournalPath,
@@ -357,6 +358,23 @@ export function useNodeZFSPools(clusterId: string, nodeName: string) {
         apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/zfs`,
       ),
     enabled: clusterId.length > 0 && nodeName.length > 0,
+  });
+}
+
+/** GET …/disks/zfs/{name}: `zpool status` and the vdev tree. */
+export function useNodeZFSPoolDetail(
+  clusterId: string,
+  nodeName: string,
+  pool: string,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "nodes", nodeName, "disks", "zfs", pool],
+    queryFn: () =>
+      apiClient.get<ZFSPoolDetail>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/zfs/${pool}`,
+      ),
+    enabled: clusterId.length > 0 && nodeName.length > 0 && pool.length > 0,
+    retry: false,
   });
 }
 

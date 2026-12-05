@@ -1160,6 +1160,7 @@ leaves provenance intact.
 | PUT | `/clusters/:cluster_id/nodes/:node_name/disks/wipe` | `manage:node` | body: `disk` | Wipe a node's disk, destroying every partition and signature on it. Irreversible. Proxmox allows this only for root@pam, so a Nexara API token always gets 403. |
 | GET | `/clusters/:cluster_id/nodes/:node_name/disks/zfs` | `view:node` | — | List a node's ZFS pools with their health and capacity. |
 | POST | `/clusters/:cluster_id/nodes/:node_name/disks/zfs` | `manage:node` | body: `devices` `name` `raidlevel` `add_storage?` `ashift?` `compression?` `draid-config?` | Create a ZFS pool from one or more of a node's unused disks. Proxmox does the work in a background task. |
+| GET | `/clusters/:cluster_id/nodes/:node_name/disks/zfs/:pool_name` | `view:node` | — | Read one ZFS pool's status: its state, status, action, last scan, errors and the vdev tree with each device's read, write and checksum counters and message. |
 | DELETE | `/clusters/:cluster_id/nodes/:node_name/disks/zfs/:pool_name` | `manage:node` | query: `cleanup-config?` `cleanup-disks?` | Destroy a ZFS pool and everything stored in it. Irreversible. |
 | GET | `/clusters/:cluster_id/nodes/:node_name/dns` | `view:node` | — | Read a node's live DNS resolver configuration. |
 | PUT | `/clusters/:cluster_id/nodes/:node_name/dns` | `manage:node` | body: `search` `dns1?` `dns2?` `dns3?` | Write a node's DNS resolver configuration. Every field is replaced, so send the servers you want kept. |

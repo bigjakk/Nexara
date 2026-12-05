@@ -21,7 +21,7 @@ import { CreateZFSDialog } from "./CreateZFSDialog";
 import { usePBSZpools } from "./pbs-disks-queries";
 import { useDiskTask } from "./useDiskTask";
 import { ZpoolDetailDialog } from "./ZpoolDetailDialog";
-import { zfsHealthTone } from "./zfs-rules";
+import { zfsHealthTone } from "@/lib/zfs-health";
 
 const FOLD = "hidden md:table-cell";
 
