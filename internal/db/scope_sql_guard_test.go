@@ -306,3 +306,21 @@ func statementEnd(line string) int {
 	}
 	return -1
 }
+
+// A reassigned disk's audit row is filed under the source guest and names the
+// receiving guest in details.target_vmid; History's guest arm for clones must
+// read it for that guest, or the observer hides a change nothing else shows.
+func TestGuestHistoryArmReadsReassignTargets(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../queries/history.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, arm, _ := strings.Cut(string(raw), "'clone'::text")
+	arm, _, _ = strings.Cut(arm, "UNION ALL")
+	for _, want := range []string{"'disk_reassign'", "'volume_reassign'", "details->>'target_vmid' = g.vmid::text"} {
+		if !strings.Contains(arm, want) {
+			t.Errorf("History's clone arm does not read %s", want)
+		}
+	}
+}

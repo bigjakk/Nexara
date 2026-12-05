@@ -391,6 +391,19 @@ func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 		}),
 		Handler: h.MoveVolume,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   containerScope + "/:ct_id/volumes/reassign",
+		Description: "Move one of a container's mount points or unused volumes to another container of the cluster on " +
+			"the same node (Proxmox's Reassign Volume). rootfs cannot be moved; neither container may be a template.",
+		Group: "Containers",
+		// manage, not execute like the move to another storage: it writes the
+		// target's configuration too.
+		Permissions: clusterCheck("manage", "container"),
+		Parameters: ctParams(reassignParams(proxmox.ReassignCTVolumeKeyPattern, "volume", "target_volume", "container",
+			"Config key of the volume to move, e.g. mp0 or unused0.", "Config key the volume takes on the target container, e.g. mp1. Leave unset to keep the source's key.")),
+		Handler: h.ReassignVolume,
+	})
 
 	// ── Network ───────────────────────────────────────────────────────
 	reg.Register(Endpoint{

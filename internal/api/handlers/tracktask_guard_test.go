@@ -39,6 +39,7 @@ var upidMethods = map[string]bool{
 	"SuspendCT": true, "ResumeCT": true, "CloneCT": true, "DestroyCT": true,
 	"ConvertCTToTemplate": true,
 	"MigrateCT":           true, "MigrateVM": true, "MoveDisk": true, "MoveCTVolume": true,
+	"ReassignVMDisk": true, "ReassignCTVolume": true,
 	"ResizeDisk": true, "ResizeCTDisk": true,
 	"RestoreVM": true, "RestoreCT": true,
 	"CreateVMSnapshot": true, "DeleteVMSnapshot": true, "RollbackVMSnapshot": true,

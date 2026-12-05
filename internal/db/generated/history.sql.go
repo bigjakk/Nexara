@@ -147,12 +147,15 @@ WITH guests AS MATERIALIZED (
      CROSS JOIN LATERAL (
          SELECT a.id, a.cluster_id, a.created_at, a.source, a.action, a.resource_type, a.resource_id, a.vmid,
                 a.user_id, a.details->>'upid' AS upid, a.details->>'node' AS node,
-                a.details->>'status' AS recorded_status, (a.details->>'new_id')::int AS subject
+                a.details->>'status' AS recorded_status,
+                COALESCE(a.details->>'new_id', a.details->>'target_vmid')::int AS subject
          FROM audit_log a
-         WHERE a.action IN ('clone', 'clone-to-template')
-           AND a.cluster_id = $24::uuid
+         WHERE a.cluster_id = $24::uuid
            AND NOT COALESCE(a.vmid = ANY($1::int[]), false)
-           AND a.details->>'new_id' = g.vmid::text
+           -- A clone names the guest it made in new_id; a reassigned disk or volume names the
+           -- guest that received it in target_vmid, and shows in that guest's History too.
+           AND (a.action IN ('clone', 'clone-to-template') AND a.details->>'new_id' = g.vmid::text
+                OR a.action IN ('disk_reassign', 'volume_reassign') AND a.details->>'target_vmid' = g.vmid::text)
            AND history_worker_ok(a.details->>'upid', $23::text[])
            AND ($28::text IS NULL OR a.source = $28::text
                 OR $28::text = 'proxmox' AND a.details ? 'upid')

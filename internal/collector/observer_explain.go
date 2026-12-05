@@ -236,6 +236,11 @@ var observedChangeRules = slices.Concat(
 		{Kind: "vm", Change: "changed", AuditType: "vm", MatchKey: "details:new_id", ActionRe: `^clone$`},
 		{Kind: "vm", Change: "changed", MatchKey: "vmid",
 			WorkerRe: anyOf("qmmove", "resize", "qmigrate"), FieldRe: qemuDiskFields},
+		// A reassigned disk in the boot order is taken out of the source's boot.
+		{Kind: "vm", Change: "changed", MatchKey: "vmid", WorkerRe: `^qmmove$`, FieldRe: `^boot$`},
+		// A disk reassigned to this VM: Nexara's row is filed under the source and names this one.
+		{Kind: "vm", Change: "changed", AuditType: "vm", MatchKey: "details:target_vmid",
+			WorkerRe: `^qmmove$`, FieldRe: qemuDiskFields},
 		{Kind: "vm", Change: "changed", MatchKey: "vmid", WorkerRe: `^qmdelsnapshot$`, FieldRe: `^unused[0-9]+$`},
 		{Kind: "vm", Change: "changed", AuditType: "vm", MatchKey: "vmid", Untasked: true,
 			ActionRe: `^config_update$`, FieldsFrom: "config"},
@@ -246,6 +251,8 @@ var observedChangeRules = slices.Concat(
 		{Kind: "container", Change: "changed", AuditType: "container", MatchKey: "details:new_id", ActionRe: `^clone$`},
 		{Kind: "container", Change: "changed", MatchKey: "vmid",
 			WorkerRe: anyOf("move_volume", "resize", "vzmigrate"), FieldRe: lxcDiskFields},
+		{Kind: "container", Change: "changed", AuditType: "container", MatchKey: "details:target_vmid",
+			WorkerRe: `^move_volume$`, FieldRe: lxcDiskFields},
 		{Kind: "container", Change: "changed", MatchKey: "vmid", WorkerRe: `^vzdelsnapshot$`, FieldRe: `^unused[0-9]+$`},
 		{Kind: "container", Change: "changed", AuditType: "container", MatchKey: "vmid", Untasked: true,
 			ActionRe: `^config_update$`, FieldsFrom: "config"},

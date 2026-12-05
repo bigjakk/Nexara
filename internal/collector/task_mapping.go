@@ -225,11 +225,27 @@ func mapTask(taskType, taskID, node string) (mapping taskMapping, resourceID str
 		resourceID = node
 	default:
 		resourceID = strings.TrimPrefix(taskID, mapping.StripPrefix)
+		if vmid, ok := reassignSourceVMID(taskID); ok && taskType == "qmmove" {
+			resourceID = vmid
+		}
 	}
 	if mapping.Object && !mapping.idOK(resourceID) {
 		return taskMapping{}, "", false
 	}
 	return mapping, resourceID, true
+}
+
+// reassignTaskID is the id of a disk reassignment's task, "<vmid>-<key>><vmid>-<key>"
+// (qmmove and move_volume, API2/Qemu.pm and API2/LXC.pm): the source guest's
+// vmid leads. Every other guest task's id is the vmid alone.
+var reassignTaskID = regexp.MustCompile(`^(\d{1,9})-[a-z0-9]+>\d{1,9}-[a-z0-9]+$`)
+
+func reassignSourceVMID(taskID string) (vmid string, ok bool) {
+	m := reassignTaskID.FindStringSubmatch(taskID)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // skipTaskTypes contains Proxmox task types that should be silently ignored

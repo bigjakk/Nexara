@@ -1057,6 +1057,17 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 	})
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
+		Path:   clusterScope + "/vms/:vm_id/disks/reassign",
+		Description: "Move one of a VM's disks to another VM of the cluster on the same node (Proxmox's Reassign Disk). " +
+			"Neither VM may be a template; the target's slot must be free.",
+		Group:       "Virtual Machines",
+		Permissions: clusterCheck("manage", "vm"),
+		Parameters: vmParams(reassignParams(proxmox.ReassignVMDiskKeyPattern, "disk", "target_disk", "VM",
+			"Config key of the disk to move, e.g. scsi0 or unused0.", "Config key the disk takes on the target VM, e.g. scsi1. Leave unset to keep the source's key.")),
+		Handler: h.ReassignDisk,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
 		Path:   clusterScope + "/vms/:vm_id/disks/attach",
 		Description: "Allocate a new disk on a storage and attach it to a free slot on the chosen bus. " +
 			"Refuses to overwrite an occupied slot or the VM's boot disk, and refuses a size the target pool cannot hold.",
@@ -1507,5 +1518,31 @@ func createVMParams() apischema.Properties {
 				"tpmstate0: a create allocates new volumes or names an ISO, and a disk import goes through the " +
 				"import route.",
 		},
+	}
+}
+
+// reassignParams is the body of the two reassign routes, which differ only in
+// the key patterns and the words (Proxmox's move_disk and move_volume with a
+// target-vmid). Both digests come from the reads the form was built on.
+func reassignParams(keyPattern, sourceName, targetName, kind, sourceDesc, targetDesc string) apischema.Properties {
+	key := func(description string, optional bool) apischema.Property {
+		return apischema.Property{
+			Type: apischema.String, Optional: optional, Pattern: keyPattern, MaxLength: apischema.Ptr(32),
+			Typetext: "<config key>", Description: description,
+		}
+	}
+	return apischema.Properties{
+		sourceName: key(sourceDesc, false),
+		"target_vmid": {
+			Type:        apischema.Integer,
+			Minimum:     apischema.Ptr(100.0),
+			Maximum:     apischema.Ptr(999999999.0),
+			Typetext:    "<integer>",
+			Description: "VMID of the " + kind + " to move it to: another " + kind + " of this cluster, on the same node.",
+		},
+		targetName: key(targetDesc, true),
+		"digest": optString(40, "<digest>", "The digest of the source's configuration read the move was decided on: "+
+			"when it has changed since, the move answers 409 and nothing is moved."),
+		"target_digest": optString(40, "<digest>", "The same for the target's configuration."),
 	}
 }

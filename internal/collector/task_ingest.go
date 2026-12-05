@@ -298,8 +298,15 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 	// are reused, so a lookup done later can return whichever guest holds the
 	// id *now*, which for a destroy entry is a different guest entirely.
 	resourceName := ""
+	// The source's vmid, recorded where the UPID's id (not a bare vmid for a
+	// reassignment) gives the audit row none.
+	reassignVMID := ""
 	if !mismatch && isGuestTaskType(task.Type) {
-		if vmid, err := strconv.ParseInt(task.ID, 10, 32); err == nil {
+		guestID := task.ID
+		if source, ok := reassignSourceVMID(task.ID); ok {
+			guestID, reassignVMID = source, source
+		}
+		if vmid, err := strconv.ParseInt(guestID, 10, 32); err == nil {
 			if vm, err := s.queries.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{
 				ClusterID: cluster.ID,
 				Vmid:      int32(vmid),
@@ -364,6 +371,9 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 	}
 	if resourceName != "" {
 		detailMap["resource_name"] = resourceName
+	}
+	if reassignVMID != "" {
+		detailMap["vmid"] = reassignVMID
 	}
 	if mismatch {
 		detailMap["identity_mismatch"] = true

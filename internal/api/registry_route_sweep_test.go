@@ -489,6 +489,7 @@ func syntheticFingerprint() string {
 var stringCandidatePool = []string{
 	"test01",
 	"ide2",
+	"mp0", // a container volume key (ReassignCTVolumeKeyPattern)
 	"test-01",
 	"123456",
 	"8006",
