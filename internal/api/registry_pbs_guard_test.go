@@ -57,7 +57,7 @@ const pbsStatusRouteCount = 9
 const pbsAdminRouteCount = 12
 
 // pbsMetricRouteCount is how many endpoints registerPBSMetricEndpoints declares.
-const pbsMetricRouteCount = 9
+const pbsMetricRouteCount = 14
 
 // backupRoutesMovedToPBSAreas is how many of the backup tally's routes
 // (backupRouteCount) a PBS area registrar declares now: the datastore config read.

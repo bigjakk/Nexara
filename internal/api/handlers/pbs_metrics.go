@@ -379,3 +379,150 @@ func (h *BackupHandler) deletePBSMetricServer(c fiber.Ctx, p *apischema.Params, 
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_metric_server_deleted")
 	return c.JSON(fiber.Map{"status": "deleted"})
 }
+
+// pbsTrafficForm is the form a traffic rule create or change sends PBS: each
+// setting the caller named under PBS's names, the lists as repeated keys.
+func pbsTrafficForm(p *apischema.Params) url.Values {
+	form := url.Values{}
+	for _, key := range []string{"comment", "rate-in", "burst-in", "rate-out", "burst-out"} {
+		if v, ok := p.OptString(key); ok {
+			form.Set(key, v)
+		}
+	}
+	for _, key := range []string{"network", "timeframe", "users"} {
+		for _, v := range p.Strings(key) {
+			form.Add(key, v)
+		}
+	}
+	return form
+}
+
+// pbsTrafficList is GET …/traffic-control: the rules with their current rates
+// and the digest of traffic-control.cfg, which holds no secret and goes back
+// with a change.
+type pbsTrafficList struct {
+	Items  []proxmox.PBSTrafficRule `json:"items"`
+	Total  int                      `json:"total"`
+	Digest string                   `json:"digest"`
+}
+
+// pbsTrafficRuleView is one rule with the digest of the file.
+type pbsTrafficRuleView struct {
+	proxmox.PBSTrafficRule
+	Digest string `json:"digest"`
+}
+
+// ListPBSTrafficRules handles GET /api/v1/pbs-servers/:pbs_id/traffic-control.
+// It reads through PBS's /admin/traffic-control, which asks Sys.Audit.
+func (h *BackupHandler) ListPBSTrafficRules(c fiber.Ctx, p *apischema.Params) error {
+	_, client, err := h.pbsMetricReader(c, p)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	rules, digest, err := client.ListPBSTrafficRules(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "traffic")
+	}
+	if rules == nil {
+		rules = []proxmox.PBSTrafficRule{}
+	}
+	return c.JSON(pbsTrafficList{Items: rules, Total: len(rules), Digest: digest})
+}
+
+// GetPBSTrafficRule handles GET …/traffic-control/:name.
+func (h *BackupHandler) GetPBSTrafficRule(c fiber.Ctx, p *apischema.Params) error {
+	_, client, err := h.pbsMetricReader(c, p)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	rule, digest, err := client.GetPBSTrafficRule(ctx, p.String("name"))
+	if err != nil {
+		return mapPBSHostError(err, "traffic")
+	}
+	return c.JSON(pbsTrafficRuleView{PBSTrafficRule: *rule, Digest: digest})
+}
+
+// CreatePBSTrafficRule handles POST …/traffic-control.
+func (h *BackupHandler) CreatePBSTrafficRule(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	form := pbsTrafficForm(p)
+	form.Set("name", name)
+	if err := client.CreatePBSTrafficRule(c.Context(), form); err != nil {
+		return mapPBSHostError(err, "traffic-write")
+	}
+	h.auditPBS(c, scope, pbsID, "", "pbs_traffic_rule_created", map[string]any{
+		"resource_name": name, "fields": pbsFormFields(form)})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_traffic_rule_created")
+	return c.JSON(fiber.Map{"status": "created", "name": name})
+}
+
+// UpdatePBSTrafficRule handles PUT …/traffic-control/:name.
+func (h *BackupHandler) UpdatePBSTrafficRule(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	form := pbsTrafficForm(p)
+	for _, key := range p.Strings("delete") {
+		form.Add("delete", key)
+	}
+	if digest, ok := p.OptString("digest"); ok {
+		form.Set("digest", digest)
+	}
+	if err := client.UpdatePBSTrafficRule(c.Context(), name, form); err != nil {
+		return mapPBSWriteError(err, "traffic-write")
+	}
+	h.auditPBS(c, scope, pbsID, "", "pbs_traffic_rule_updated", map[string]any{
+		"resource_name": name, "fields": auditFieldNames(form)})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_traffic_rule_updated")
+	return c.JSON(fiber.Map{"status": "updated"})
+}
+
+// DeletePBSTrafficRule handles DELETE …/traffic-control/:name.
+func (h *BackupHandler) DeletePBSTrafficRule(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	scope, err := h.requirePBSHostPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	name := p.String("name")
+	digest, _ := p.OptString("digest")
+	if err := client.DeletePBSTrafficRule(c.Context(), name, digest); err != nil {
+		return mapPBSWriteError(err, "traffic-write")
+	}
+	h.auditPBS(c, scope, pbsID, "", "pbs_traffic_rule_deleted", map[string]any{"resource_name": name})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_traffic_rule_deleted")
+	return c.JSON(fiber.Map{"status": "deleted"})
+}

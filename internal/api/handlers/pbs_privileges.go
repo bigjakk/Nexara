@@ -60,6 +60,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"console", "/system", "Sys.Console", "the Shell", false},
 	{"metrics", "/", "Sys.Audit", "the Metric Server list", false},
 	{"metrics-write", "/", "Sys.Modify", "adding, changing and removing metric servers", false},
+	{"traffic", "/", "Sys.Audit", "the Traffic Control list and its current rates", false},
+	{"traffic-write", "/", "Sys.Modify", "adding, changing and removing traffic control rules", false},
 }
 
 // pbsNeedByID finds a need by its id.

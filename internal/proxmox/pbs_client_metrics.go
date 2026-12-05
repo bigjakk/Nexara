@@ -111,3 +111,64 @@ func (c *PBSClient) DeletePBSMetricServer(ctx context.Context, kind, name, diges
 	}
 	return nil
 }
+
+// ListPBSTrafficRules lists the traffic control rules with their current rates
+// (/admin/traffic-control, which asks Sys.Audit on /, where the config list asks
+// Sys.Modify) and the digest of traffic-control.cfg, which holds no secret.
+func (c *PBSClient) ListPBSTrafficRules(ctx context.Context) ([]PBSTrafficRule, string, error) {
+	var rules []PBSTrafficRule
+	digest, err := c.doWithDigest(ctx, "/admin/traffic-control", &rules)
+	if err != nil {
+		return nil, "", fmt.Errorf("list PBS traffic control rules: %w", err)
+	}
+	return rules, digest, nil
+}
+
+// GetPBSTrafficRule reads one rule and the digest of the file.
+func (c *PBSClient) GetPBSTrafficRule(ctx context.Context, name string) (*PBSTrafficRule, string, error) {
+	if err := validatePathSegment("traffic rule name", name); err != nil {
+		return nil, "", err
+	}
+	var rule PBSTrafficRule
+	digest, err := c.doWithDigest(ctx, "/config/traffic-control/"+url.PathEscape(name), &rule)
+	if err != nil {
+		return nil, "", fmt.Errorf("get PBS traffic control rule %s: %w", name, err)
+	}
+	return &rule, digest, nil
+}
+
+// CreatePBSTrafficRule adds a rule: form holds name, network (repeated) and what
+// else is set.
+func (c *PBSClient) CreatePBSTrafficRule(ctx context.Context, form url.Values) error {
+	if err := c.doPost(ctx, "/config/traffic-control", form, nil); err != nil {
+		return fmt.Errorf("create PBS traffic control rule %s: %w", form.Get("name"), err)
+	}
+	return nil
+}
+
+// UpdatePBSTrafficRule changes a rule: form holds what to set, the properties
+// to clear as delete and the digest of the read.
+func (c *PBSClient) UpdatePBSTrafficRule(ctx context.Context, name string, form url.Values) error {
+	if err := validatePathSegment("traffic rule name", name); err != nil {
+		return err
+	}
+	if err := c.doPut(ctx, "/config/traffic-control/"+url.PathEscape(name), form, nil); err != nil {
+		return fmt.Errorf("update PBS traffic control rule %s: %w", name, err)
+	}
+	return nil
+}
+
+// DeletePBSTrafficRule removes a rule; digest, when set, is that of the read.
+func (c *PBSClient) DeletePBSTrafficRule(ctx context.Context, name, digest string) error {
+	if err := validatePathSegment("traffic rule name", name); err != nil {
+		return err
+	}
+	path := "/config/traffic-control/" + url.PathEscape(name)
+	if digest != "" {
+		path += "?" + url.Values{"digest": {digest}}.Encode()
+	}
+	if err := c.doDelete(ctx, path, nil); err != nil {
+		return fmt.Errorf("delete PBS traffic control rule %s: %w", name, err)
+	}
+	return nil
+}

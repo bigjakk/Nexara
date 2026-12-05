@@ -168,4 +168,121 @@ func registerPBSMetricEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			Handler: k.del,
 		})
 	}
+	registerPBSTrafficEndpoints(reg, h)
+}
+
+// pbsTrafficSizeParam is a rate or burst: a byte size with an optional unit
+// (B, KB, MB, GB, KiB, MiB, GiB...), up to PBS's 64 characters.
+func pbsTrafficSizeParam(description string) apischema.Property {
+	return apischema.Property{
+		Type: apischema.String, Optional: true, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(64),
+		Typetext: "<size>", Description: description,
+	}
+}
+
+// pbsTrafficListParam is an array of strings, sent to PBS as repeated keys.
+func pbsTrafficListParam(maxLen int, typetext, description string) apischema.Property {
+	return apischema.Property{
+		Type: apischema.Array, Optional: true, MaxLength: apischema.Ptr(maxLen),
+		Items:    &apischema.Property{Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(512)},
+		Typetext: typetext, Description: description,
+	}
+}
+
+// pbsTrafficParams are the settings a rule create and update share, PBS's names.
+func pbsTrafficParams(create bool) apischema.Properties {
+	network := pbsTrafficListParam(64, "<cidr>[,<cidr>...]",
+		"The networks (CIDR) whose source addresses the rule applies to. PBS requires at least one on a new rule.")
+	if create {
+		network.Optional = false
+		network.MinLength = apischema.Ptr(1)
+	}
+	return apischema.Properties{
+		"comment":   pbsMetricCommentParam,
+		"rate-in":   pbsTrafficSizeParam("The ingress rate limit per second, such as 10 MiB. Omitted, unlimited."),
+		"burst-in":  pbsTrafficSizeParam("The ingress burst size. Omitted, PBS uses the rate."),
+		"rate-out":  pbsTrafficSizeParam("The egress rate limit per second, such as 10 MiB. Omitted, unlimited."),
+		"burst-out": pbsTrafficSizeParam("The egress burst size. Omitted, PBS uses the rate."),
+		"network":   network,
+		"timeframe": pbsTrafficListParam(64, "<timeframe>[,<timeframe>...]",
+			"When the rule is active, such as mon..fri 8-12. Omitted, always."),
+		"users": pbsTrafficListParam(64, "<userid>[,<userid>...]",
+			"The users whose authenticated requests the rule applies to (PBS 4.0.21). Omitted, all users."),
+	}
+}
+
+// registerPBSTrafficEndpoints declares the traffic control routes of a PBS server.
+func registerPBSTrafficEndpoints(reg *Registry, h *handlers.BackupHandler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/traffic-control",
+		Description: "List the traffic control rules of a PBS server with their current ingress and egress rates " +
+			"(cur-rate-in and cur-rate-out, bytes per second), answered as {\"items\", \"total\", \"digest\"}: the " +
+			"digest of traffic-control.cfg, which holds no secret, goes back with a change. Read through PBS's " +
+			"/admin/traffic-control, which asks Sys.Audit where its config list asks Sys.Modify. Requires " +
+			"view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone; PBS asks " +
+			"Nexara's token for Sys.Audit on /.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.ListPBSTrafficRules,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/traffic-control/:name",
+		Description: "Read one traffic control rule and the digest of the file. Requires view:pbs on the server's " +
+			"cluster, or the instance-wide view:pbs when it is standalone; PBS asks Nexara's token for Sys.Audit on /.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(apischema.Properties{"name": pbsMetricNameParam}),
+		Handler:     h.GetPBSTrafficRule,
+	})
+	createParams := pbsTrafficParams(true)
+	createParams["name"] = pbsMetricNameParam
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/traffic-control",
+		Description: "Add a traffic control rule: network (at least one CIDR) and any of rate-in, burst-in, rate-out, " +
+			"burst-out, timeframe, users (PBS 4.0.21, refused with a 400 by an older server) and comment, under PBS's names. Requires manage:pbs on the " +
+			"server's cluster, or the instance-wide manage:pbs when it is standalone; PBS asks Nexara's token for " +
+			"Sys.Modify on /. Audited as pbs_traffic_rule_created.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(createParams),
+		Handler:     h.CreatePBSTrafficRule,
+	})
+	updateParams := pbsTrafficParams(false)
+	updateParams["name"] = pbsMetricNameParam
+	updateParams["digest"] = pbsDigestParam
+	updateParams["delete"] = apischema.Property{
+		Type: apischema.Array, Optional: true, MaxLength: apischema.Ptr(7),
+		Items: &apischema.Property{Type: apischema.String, Enum: []string{
+			"rate-in", "burst-in", "rate-out", "burst-out", "comment", "timeframe", "users"}},
+		Typetext:    "<property>[,<property>...]",
+		Description: "Settings to clear: rate-in, burst-in, rate-out, burst-out, comment, timeframe, users.",
+	}
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   pbsBackupScope + "/traffic-control/:name",
+		Description: "Change a traffic control rule: only what the body names is sent, a list replaces the whole of it, " +
+			"delete clears settings, and digest, the one the read answered, makes the change fail with 409 when " +
+			"the rules changed since. Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs " +
+			"when it is standalone; PBS asks Nexara's token for Sys.Modify on /. Audited as pbs_traffic_rule_updated.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(updateParams),
+		Handler:     h.UpdatePBSTrafficRule,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   pbsBackupScope + "/traffic-control/:name",
+		Description: "Remove a traffic control rule; digest, the one the read answered, makes the removal fail with 409 " +
+			"when the rules changed since. Requires manage:pbs on the server's cluster, or the instance-wide " +
+			"manage:pbs when it is standalone; PBS asks Nexara's token for Sys.Modify on /. Audited as " +
+			"pbs_traffic_rule_deleted.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(apischema.Properties{"name": pbsMetricNameParam, "digest": pbsDigestParam}),
+		Handler:     h.DeletePBSTrafficRule,
+	})
 }

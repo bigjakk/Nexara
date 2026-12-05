@@ -45,6 +45,20 @@ func mountPBSMetricRoutes(t *testing.T, h *pbsUPIDHarness) {
 	h.mount(http.MethodPut, "/metric-servers/influxdb-http/:name", compiledMirror(t, update), h.handler.UpdatePBSInfluxHTTP)
 	h.mount(http.MethodDelete, "/metric-servers/influxdb-http/:name",
 		compiledMirror(t, apischema.Properties{"name": name, "save_token": str}), h.handler.DeletePBSInfluxHTTP)
+	list := apischema.Property{Type: apischema.Array, Optional: true, Items: &apischema.Property{Type: apischema.String}}
+	rule := apischema.Properties{
+		"comment": str, "rate-in": str, "burst-in": str, "rate-out": str, "burst-out": str,
+		"network": list, "timeframe": list, "users": list,
+	}
+	rulePut := apischema.Properties{"name": name, "digest": str, "delete": del}
+	for k, v := range rule {
+		rulePut[k] = v
+	}
+	h.mount(http.MethodGet, "/traffic-control", nil, h.handler.ListPBSTrafficRules)
+	h.mount(http.MethodPost, "/traffic-control", compiledMirror(t, withName(rule, name)), h.handler.CreatePBSTrafficRule)
+	h.mount(http.MethodPut, "/traffic-control/:name", compiledMirror(t, rulePut), h.handler.UpdatePBSTrafficRule)
+	h.mount(http.MethodDelete, "/traffic-control/:name",
+		compiledMirror(t, apischema.Properties{"name": name, "digest": str}), h.handler.DeletePBSTrafficRule)
 	h.mount(http.MethodPost, "/metric-servers/influxdb-udp", compiledMirror(t, apischema.Properties{
 		"name": name, "host": name, "enable": flag, "mtu": num, "comment": str}), h.handler.CreatePBSInfluxUDP)
 }
@@ -223,5 +237,74 @@ func TestPBSMetricCredentialRedirect(t *testing.T) {
 	}
 	if refused != 3 {
 		t.Errorf("%d refusals audited, want 3", refused)
+	}
+}
+
+func withName(props apischema.Properties, name apischema.Property) apischema.Properties {
+	out := apischema.Properties{"name": name}
+	for k, v := range props {
+		out[k] = v
+	}
+	return out
+}
+
+const trafficJSON = `{"name":"rule01","network":["192.0.2.0/24"],"rate-in":"10 MiB","users":["alice@pbs"]`
+
+// The list answers the current rates and the digest of a file that holds no
+// secret; a create sends the lists as repeated keys with the users PBS 4.0.21
+// takes; a change sends PBS the digest it was given and the properties to clear,
+// and PBS's refusal of a stale one is 409.
+func TestPBSTrafficRules(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	mountPBSMetricRoutes(t, h)
+	h.answer(http.MethodGet, "/admin/traffic-control",
+		pbsData(`[`+trafficJSON+`,"cur-rate-in":1024,"cur-rate-out":0}]`, metricDigest1))
+	status, body := h.call(t, http.MethodGet, "/traffic-control", "")
+	var list struct {
+		Items []struct {
+			Name       string   `json:"name"`
+			Network    []string `json:"network"`
+			RateIn     string   `json:"rate-in"`
+			CurRateIn  int64    `json:"cur-rate-in"`
+			CurRateOut int64    `json:"cur-rate-out"`
+		} `json:"items"`
+		Digest string `json:"digest"`
+	}
+	if err := json.Unmarshal([]byte(body), &list); status != http.StatusOK || err != nil || len(list.Items) != 1 ||
+		list.Items[0].CurRateIn != 1024 || list.Items[0].RateIn != "10 MiB" || list.Digest != metricDigest1 {
+		t.Fatalf("list = %d %s (%v), want the rule with its current rates and the digest", status, body, err)
+	}
+
+	h.answer(http.MethodPost, "/config/traffic-control", pbsData("null"))
+	h.capture.reset()
+	create := `{"name":"rule01","network":["192.0.2.0/24","198.51.100.0/24"],"timeframe":["mon..fri 8-12"],` +
+		`"users":["alice@pbs"],"rate-in":"10 MiB"}`
+	if status, body := h.call(t, http.MethodPost, "/traffic-control", create); status != http.StatusOK {
+		t.Fatalf("create = %d %s", status, body)
+	}
+	calls := h.capture.received()
+	form := calls[len(calls)-1].Form
+	if len(form["network"]) != 2 || strings.Join(form["network"], ",") != "192.0.2.0/24,198.51.100.0/24" || strings.Join(form["timeframe"], ",") != "mon..fri 8-12" ||
+		strings.Join(form["users"], ",") != "alice@pbs" || form.Get("rate-in") != "10 MiB" || form.Get("name") != "rule01" {
+		t.Errorf("PBS was sent %v, want the lists as repeated keys and the rate", form)
+	}
+
+	h.answer(http.MethodPut, "/config/traffic-control/rule01", pbsData("null"))
+	h.capture.reset()
+	change := `{"digest":"` + metricDigest1 + `","delete":["users","burst-in"],"comment":"c"}`
+	if status, body := h.call(t, http.MethodPut, "/traffic-control/rule01", change); status != http.StatusOK {
+		t.Fatalf("update = %d %s", status, body)
+	}
+	calls = h.capture.received()
+	if form := calls[len(calls)-1].Form; form.Get("digest") != metricDigest1 ||
+		strings.Join(form["delete"], ",") != "users,burst-in" || form.Get("comment") != "c" {
+		t.Errorf("PBS was sent %v, want the digest, delete and comment", form)
+	}
+
+	h.answer(http.MethodPut, "/config/traffic-control/rule01",
+		pbsRefusal(http.StatusBadRequest, "detected modified configuration - file changed by other user! Try again."))
+	if status, body := h.call(t, http.MethodPut, "/traffic-control/rule01", change); status != http.StatusConflict {
+		t.Errorf("a stale digest = %d %s, want 409", status, body)
 	}
 }

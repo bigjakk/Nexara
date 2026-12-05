@@ -85,6 +85,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		"node-config": "false", "node-config-write": "false", "dns": "false", "dns-write": "false",
 		"time-write": "false", "network": "false", "network-write": "false",
 		"console": "false", "metrics": "true", "metrics-write": "false",
+		"traffic": "true", "traffic-write": "false",
 	}
 	if len(held) != len(want) {
 		t.Errorf("held = %v, want %v", held, want)

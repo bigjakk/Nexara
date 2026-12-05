@@ -85,3 +85,20 @@ func (w pbsInfluxUDPWire) server() PBSInfluxUDP {
 		Name: w.Name, Host: w.Host, Enable: w.Enable == nil || bool(*w.Enable), MTU: w.MTU, Comment: w.Comment,
 	}
 }
+
+// PBSTrafficRule is a traffic control rule. Rates are PBS's own text ("10 MiB",
+// bytes per second with an optional unit); the current rates are bytes per
+// second and come only with the list.
+type PBSTrafficRule struct {
+	Name       string     `json:"name"`
+	Comment    string     `json:"comment,omitempty"`
+	Network    []string   `json:"network"`
+	RateIn     FlexString `json:"rate-in,omitempty"`
+	BurstIn    FlexString `json:"burst-in,omitempty"`
+	RateOut    FlexString `json:"rate-out,omitempty"`
+	BurstOut   FlexString `json:"burst-out,omitempty"`
+	Timeframe  []string   `json:"timeframe,omitempty"`
+	Users      []string   `json:"users,omitempty"`
+	CurRateIn  *int64     `json:"cur-rate-in,omitempty"`
+	CurRateOut *int64     `json:"cur-rate-out,omitempty"`
+}
