@@ -235,6 +235,79 @@
     "description": "This will start garbage collection on datastore <strong>{{store}}</strong>. This removes unreferenced chunks and reclaims disk space.",
     "taskTitle": "Garbage collection on {{store}}"
   },
+  "datastore": {
+    "add": {
+      "button": "Add Datastore",
+      "title": "Add Datastore",
+      "task": "Create datastore {{name}}",
+      "action": "Creating datastore {{name}}",
+      "tabs": {
+        "general": "General",
+        "prune": "Prune Options"
+      },
+      "name": "Name",
+      "nameInvalid": "3 to 32 characters: letters, digits, dots, dashes and underscores.",
+      "type": "Datastore Type",
+      "types": {
+        "local": "Local",
+        "removable": "Removable",
+        "s3": "S3"
+      },
+      "backingPath": "Backing Path",
+      "localCache": "Local Cache",
+      "pathOnDevice": "Path on Device",
+      "absolutePath": "An absolute path",
+      "relativePath": "A relative path",
+      "pathProblem": {
+        "required": "A path is required.",
+        "root": "The path cannot be /.",
+        "absolute": "The path is relative to the device: it cannot start with /.",
+        "relative": "An absolute path starts with /.",
+        "unclean": "Use a clean path: no . or .. segment, doubled or trailing slash.",
+        "system": "A datastore cannot be in a system directory such as /etc, /usr, /var or /home: PBS takes over what is there.",
+        "topLevel": "Use a subdirectory, such as /mnt/cache01: PBS does not check that a top-level directory is empty."
+      },
+      "device": "Device",
+      "devicePlaceholder": "Device path",
+      "noPartitions": "No usable partitions present: a filesystem with a UUID is needed.",
+      "s3Endpoint": "S3 Endpoint ID",
+      "endpointPlaceholder": "Choose an endpoint",
+      "noEndpoints": "No S3 endpoint is configured: add one under S3 Endpoints first.",
+      "bucket": "Bucket",
+      "bucketHint": "PBS checks that it can reach the bucket before it creates the datastore.",
+      "gcSchedule": "GC Schedule",
+      "pruneSchedule": "Prune Schedule",
+      "onSchedule": "Run on a schedule",
+      "noSchedule": "None: it runs only when started.",
+      "comment": "Comment",
+      "advanced": "Advanced",
+      "reuse": "Reuse existing datastore",
+      "reuseHint": "Use the datastore already at this path instead of creating one.",
+      "overwriteInUse": "Overwrite in-use marker",
+      "pruneHint": "PBS turns the schedule and these counts into a prune job. Leave a count empty to not keep by it.",
+      "create": "Add",
+      "creating": "Adding…"
+    },
+    "remove": {
+      "button": "Remove",
+      "title": "Remove Datastore - {{store}}",
+      "task": "Remove datastore {{store}}",
+      "action": "Removing datastore {{store}}",
+      "confirm": "Remove",
+      "destroy": {
+        "local": "Destroy all data (dangerous!)",
+        "s3": "Remove data from S3 bucket and local cache (dangerous!)"
+      },
+      "needsDelete": "Needs delete:backup, which this account does not hold.",
+      "keepJobs": "Keep configured jobs and permissions",
+      "keepNote": "Configuration change only, no data will be deleted.",
+      "destroyNote": {
+        "local": "All backup snapshots and their data will be permanently destroyed!",
+        "s3": "All backup snapshots and their data will be permanently destroyed, in the bucket and in the local cache!"
+      },
+      "needsAccess": "Removing the datastore's jobs and permissions needs delete:backup and manage:access, which this account lacks. Tick Keep configured jobs and permissions, or ask for them."
+    }
+  },
   "datastoreOptions": {
     "saving": "Saving the options of {{store}}",
     "saveFailed": "The options could not be saved.",

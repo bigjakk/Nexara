@@ -30,6 +30,7 @@ import {
 import type { PBSDatastoreStatus } from "../types/backup";
 import { CapacityForecastView } from "./CapacityForecastChart";
 import { DatastoreChart, DatastoreUsageView } from "./DatastoreChart";
+import { AddDatastoreButton } from "./AddDatastoreButton";
 import { DatastoreConfig } from "./DatastoreConfig";
 import { DatastoreIOView } from "./DatastoreIOChart";
 import {
@@ -41,6 +42,7 @@ import {
 import { GCDialog } from "./GCDialog";
 import { PBSTaskDialog } from "./PBSTaskDialog";
 import { PruneDialog } from "./PruneDialog";
+import { RemoveDatastoreDialog } from "./RemoveDatastoreDialog";
 
 interface DatastoreOverviewProps {
   datastores: PBSDatastoreStatus[];
@@ -62,7 +64,7 @@ export function DatastoreOverview({
 }: DatastoreOverviewProps) {
   if (datastores.length === 0) {
     return (
-      <Panel>
+      <Panel actions={<AddDatastoreButton pbsId={pbsId} />}>
         <p className="text-sm text-muted-foreground">No datastores found.</p>
       </Panel>
     );
@@ -70,6 +72,9 @@ export function DatastoreOverview({
 
   return (
     <div className="space-y-4">
+      <div className="flex justify-end empty:hidden">
+        <AddDatastoreButton pbsId={pbsId} />
+      </div>
       {datastores.length > 1 && <DatastoreChart pbsId={pbsId} />}
       {datastores.map((ds) => (
         <DatastorePanel
@@ -233,6 +238,11 @@ function DatastorePanel({
             title={ds.store}
           />
           <PBSDatastorePermissionsButton pbsId={pbsId} store={ds.store} />
+          <RemoveDatastoreDialog
+            pbsId={pbsId}
+            store={ds.store}
+            s3={ds["backend-type"] === "s3"}
+          />
           {gc?.upid && (
             <Button
               variant="outline"
