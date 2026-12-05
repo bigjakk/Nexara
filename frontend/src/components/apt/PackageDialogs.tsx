@@ -87,7 +87,20 @@ export function ChangelogGroup({ group }: { group: AptChangelogGroup }) {
           {t("nodeUpdatePanel.unlistedVersion")}
         </p>
       )}
-      {group.entries.map((e) => (
+      <ChangelogEntries entries={group.entries} />
+    </section>
+  );
+}
+
+/** The entries of a changelog, each as a Debian changelog prints it. */
+export function ChangelogEntries({
+  entries,
+}: {
+  entries: AptChangelogGroup["entries"];
+}) {
+  return (
+    <>
+      {entries.map((e) => (
         <pre
           key={`${e.package} ${e.version}`}
           className="whitespace-pre-wrap font-mono text-xs"
@@ -95,7 +108,7 @@ export function ChangelogGroup({ group }: { group: AptChangelogGroup }) {
           {`${e.package} (${e.version}) ${e.distributions}${e.urgency ? `; urgency=${e.urgency}` : ""}\n\n${e.changes}${e.maintainer ? `\n\n -- ${e.maintainer}${e.date ? `  ${e.date}` : ""}` : ""}`}
         </pre>
       ))}
-    </section>
+    </>
   );
 }
 

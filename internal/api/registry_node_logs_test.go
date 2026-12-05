@@ -15,15 +15,18 @@ import (
 )
 
 // nodeLogRouteCount is how many endpoints registerNodeLogEndpoints declares.
-const nodeLogRouteCount = 3
+const nodeLogRouteCount = 6
 
 // nodeLogPermissions is the permission of each route registerNodeLogEndpoints
 // declares: Proxmox asks Sys.Syslog or Sys.Audit, and Nexara's gate for a node
 // read is view:node. TestEveryDeclaredNodeRouteIsInTheTally defers to it.
 var nodeLogPermissions = map[string]string{
-	"GET " + nodeScope + "/:node_name/access-log":       "view:node",
-	"GET " + nodeScope + "/:node_name/access-log/stats": "view:node",
-	"GET " + nodeScope + "/:node_name/apt/history":      "view:node",
+	"GET " + nodeScope + "/:node_name/access-log":                 "view:node",
+	"GET " + nodeScope + "/:node_name/access-log/stats":           "view:node",
+	"GET " + nodeScope + "/:node_name/apt/history":                "view:node",
+	"GET " + nodeScope + "/:node_name/apt/transaction-changelogs": "view:node",
+	"GET " + nodeScope + "/:node_name/apt/termlog":                "view:node",
+	"GET " + nodeScope + "/:node_name/apt/installed-changelog":    "view:node",
 }
 
 func TestNodeLogRoutesAreViewNode(t *testing.T) {
@@ -64,6 +67,12 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 		{"history", "apt/history", "package=pve-manager&limit=3", "apt/history", "limit=3&package=pve-manager",
 			`{"data":[]}`, http.StatusOK},
 		{"history unset", "apt/history", "", "apt/history", "", `{"data":[]}`, http.StatusOK},
+		{"transaction changelogs", "apt/transaction-changelogs", "start_time=1764100000&start_index=2",
+			"apt/transaction-changelogs", "start-index=2&start-time=1764100000", `{"data":[]}`, http.StatusOK},
+		{"termlog", "apt/termlog", "start_time=1764100000", "apt/termlog", "format=styled&start-time=1764100000",
+			`{"data":"Unpacking\n"}`, http.StatusOK},
+		{"installed changelog", "apt/installed-changelog", "name=pve-manager&since_version=9.2.0&to_version=9.3.1",
+			"apt/installed-changelog", "name=pve-manager&since-version=9.2.0&to-version=9.3.1", `{"data":[]}`, http.StatusOK},
 		{"a node before 9.3", "apt/history", "", "apt/history", "", "", http.StatusNotImplemented},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -91,7 +100,8 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 					h := handlers.NewNodeHandler(q, backupRunEncKey, nil)
 					return map[string]func(fiber.Ctx, *apischema.Params) error{
 						"access-log": h.GetNodeAccessLog, "access-log/stats": h.GetNodeAccessLogStats,
-						"apt/history": h.GetNodeAptHistory,
+						"apt/history": h.GetNodeAptHistory, "apt/transaction-changelogs": h.GetNodeAptTransactionChangelogs,
+						"apt/termlog": h.GetNodeAptTermlog, "apt/installed-changelog": h.GetNodeAptInstalledChangelog,
 					}[tt.route]
 				})
 			target := nodeRoute(path)

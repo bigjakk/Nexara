@@ -62,6 +62,20 @@ func accessLogFilterParams() apischema.Properties {
 	}
 }
 
+// aptTransactionParams name an apt transaction, as the history lists it:
+// start-time with start-index.
+func aptTransactionParams() apischema.Properties {
+	return apischema.Properties{
+		"start_time": {
+			Type:        apischema.Integer,
+			Minimum:     apischema.Ptr(0.0),
+			Typetext:    "<integer>",
+			Description: "Start time of the transaction, as the history lists it.",
+		},
+		"start_index": accessLogInt(0, 4294967295, "Start index of the transaction, as the history lists it; omitted, 0."),
+	}
+}
+
 // registerNodeLogEndpoints declares the node reads pve-manager 9.3 brought: the
 // access log and the apt history. A node before 9.3 answers 501, which the
 // handlers word as "needs Proxmox VE 9.3".
@@ -135,5 +149,48 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"until": accessLogInt(0, 253402300799, "Only transactions that started at or before this unix time."),
 		}),
 		Handler: h.GetNodeAptHistory,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/apt/transaction-changelogs",
+		Description: "The changelog entries of one apt transaction, grouped by source package like All Changelogs " +
+			"(Proxmox VE 9.3; an older node answers 501). Name the transaction by start_time and start_index " +
+			"from the history. Proxmox asks Sys.Audit on the node.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters:  nodeParams(aptTransactionParams()),
+		Handler:     h.GetNodeAptTransactionChangelogs,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/apt/termlog",
+		Description: "The terminal output of one apt transaction, answered as {\"text\"} with bold, dim and the basic " +
+			"colours kept as SGR escape sequences (Proxmox VE 9.3; an older node answers 501). Name the " +
+			"transaction by start_time and start_index from the history. Proxmox asks Sys.Syslog on the node.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters:  nodeParams(aptTransactionParams()),
+		Handler:     h.GetNodeAptTermlog,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/apt/installed-changelog",
+		Description: "The changelog entries of an installed package, newest first, optionally only those later than " +
+			"since_version and up to to_version (Proxmox VE 9.3; an older node answers 501). Proxmox asks " +
+			"Sys.Audit on the node.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters: nodeParams(apischema.Properties{
+			"name": {
+				Type:        apischema.String,
+				Pattern:     aptHistoryPackageRule,
+				MaxLength:   apischema.Ptr(128),
+				Typetext:    "<package>",
+				Description: "Name of the installed package.",
+			},
+			"since_version": optString(128, "<version>", "Only the entries of versions later than this one."),
+			"to_version":    optString(128, "<version>", "Only the entries of versions up to and including this one."),
+		}),
+		Handler: h.GetNodeAptInstalledChangelog,
 	})
 }

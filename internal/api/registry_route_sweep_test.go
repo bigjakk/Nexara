@@ -732,6 +732,8 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"GET " + nodeScope + "/:node_name/apt/history": {values: map[string]any{
 		"since": int64(1700000000), "until": int64(1700003600),
 	}},
+	"GET " + nodeScope + "/:node_name/apt/transaction-changelogs": {values: map[string]any{"start_time": int64(1700000000)}},
+	"GET " + nodeScope + "/:node_name/apt/termlog":                {values: map[string]any{"start_time": int64(1700000000)}},
 	// A PBS config digest, a SHA-256 in hex, which nothing in
 	// stringCandidatePool is.
 	"PUT " + pbsBackupScope + "/verify-jobs/:job_id":    pbsDigestSweepOverride,

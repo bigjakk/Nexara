@@ -45,3 +45,51 @@ it("lists the transactions and shows the packages of the selected one", async ()
     await screen.findByRole("cell", { name: "9.3.1" }),
   ).toBeInTheDocument();
 });
+
+// A downgrade's Changelog asks for the entries it reverted: from the new
+// version, to the old one.
+it("a downgrade's Changelog reads from the new version to the old", async () => {
+  const NODE = "/api/v1/clusters/c1/nodes/pve-01/apt";
+  const entry = {
+    package: "pkg",
+    version: "2.0",
+    distributions: "bookworm",
+    changes: "  * a change",
+  };
+  const api = stubApi({
+    [`${NODE}/history`]: {
+      items: [
+        {
+          "command-line": "apt-get install pkg=1.0",
+          "start-index": 0,
+          "start-time": 1764100000,
+          "end-time": 1764100005,
+          packages: [
+            {
+              action: "downgrade",
+              package: "pkg",
+              "old-version": "2.0",
+              "new-version": "1.0",
+            },
+          ],
+        },
+      ],
+      total: 1,
+    },
+    [`${NODE}/installed-changelog?name=pkg&since_version=1.0&to_version=2.0`]: {
+      items: [entry],
+      total: 1,
+    },
+    [`${NODE}/installed-changelog?name=pkg`]: { items: [entry], total: 1 },
+  });
+  const user = setupUser();
+  renderWithProviders(<AptHistoryView host={HOST} />);
+  await user.click(await screen.findByText("apt-get install pkg=1.0"));
+  await user.click(
+    await screen.findByRole("button", { name: "Changelog of pkg" }),
+  );
+  expect(await screen.findByText(/a change/)).toBeInTheDocument();
+  expect(api.sent).toContain(
+    `GET ${NODE}/installed-changelog?name=pkg&since_version=1.0&to_version=2.0`,
+  );
+});

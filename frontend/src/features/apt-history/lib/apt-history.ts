@@ -211,3 +211,30 @@ export function filterHistory(
         b["start-index"] - a["start-index"],
     );
 }
+
+/**
+ * The versions a package's Changelog opens at, from a transaction's change
+ * (APTHistory.js showChangelog): an upgrade reads from the old version, a
+ * downgrade from the new one (the entries it reverted), anything else from the
+ * start; it reads up to the new version, and for a downgrade up to the old.
+ */
+export function changelogRange(change: AptHistoryPackage): {
+  since: string;
+  to: string;
+} {
+  const oldVersion = change["old-version"];
+  const newVersion = change["new-version"];
+  const changed = oldVersion !== newVersion;
+  const since = changed
+    ? (
+        { upgrade: oldVersion, downgrade: newVersion } as Record<
+          string,
+          string | undefined
+        >
+      )[change.action]
+    : undefined;
+  return {
+    since: since ?? "",
+    to: (change.action === "downgrade" ? oldVersion : newVersion) ?? "",
+  };
+}

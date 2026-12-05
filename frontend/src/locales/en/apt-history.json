@@ -67,5 +67,36 @@
     "purge_other": "{{count}} purged",
     "disappear_one": "{{count}} disappeared",
     "disappear_other": "{{count}} disappeared"
-  }
+  },
+  "tabs": {
+    "packages": "Packages",
+    "changelogs": "Changelogs",
+    "termlog": "Terminal log"
+  },
+  "changelogs": {
+    "subject": "the changelogs",
+    "empty": "No package changes with a changelog.",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "entries_one": "{{count}} entry",
+    "entries_other": "{{count}} entries",
+    "none": "No changelog installed",
+    "noEntries": "No changelog entries for these versions. The installed changelog only covers the installed version and older ones."
+  },
+  "termlog": {
+    "subject": "the terminal log",
+    "empty": "No terminal output recorded."
+  },
+  "changelog": "Changelog",
+  "installedChangelog": {
+    "title": "Changelog of {{name}}",
+    "from": "From version",
+    "to": "To version",
+    "update": "Update",
+    "subject": "the changelog",
+    "empty": "No changelog entries for these versions. The installed changelog only covers the installed version and older ones.",
+    "reversed": "The From version must be older than the To version.",
+    "unlisted": "The changelog does not list version {{version}}, so only its newest entry is shown."
+  },
+  "changelogOf": "Changelog of {{name}}"
 }

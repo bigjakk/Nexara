@@ -90,6 +90,7 @@ var upidMethods = map[string]bool{
 // exist only to keep TestGuard_UPIDMethodListInSync exhaustive.
 var nonUPIDStringMethods = map[string]bool{
 	"GetNodeAptChangelog":   true, // returns package changelog text
+	"GetNodeAptTermlog":     true, // returns an apt transaction's terminal output
 	"ExtractBackupConfig":   true, // returns the guest configuration a backup holds
 	"GetACMETOS":            true, // returns the ACME Terms-of-Service URL
 	"GetNodeReport":         true, // returns the pvereport bundle text, generated synchronously

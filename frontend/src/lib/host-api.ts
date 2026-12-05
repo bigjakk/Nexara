@@ -137,3 +137,27 @@ export function hostAptHistoryPath(
     ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/apt/history?${query}`
     : apiPath`/api/v1/pbs-servers/${host.pbsId}/apt/history?${query}`;
 }
+
+/**
+ * GET …/apt/transaction-changelogs, …/apt/termlog or …/apt/installed-changelog
+ * with the query: a transaction named by start_time and start_index, or an
+ * installed package by name.
+ */
+export function hostAptTransactionPath(
+  host: HostRef,
+  sub: "transaction-changelogs" | "termlog" | "installed-changelog",
+  query: URLSearchParams,
+): ApiPath {
+  if (host.kind === "pve-node") {
+    return sub === "transaction-changelogs"
+      ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/apt/transaction-changelogs?${query}`
+      : sub === "termlog"
+        ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/apt/termlog?${query}`
+        : apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/apt/installed-changelog?${query}`;
+  }
+  return sub === "transaction-changelogs"
+    ? apiPath`/api/v1/pbs-servers/${host.pbsId}/apt/transaction-changelogs?${query}`
+    : sub === "termlog"
+      ? apiPath`/api/v1/pbs-servers/${host.pbsId}/apt/termlog?${query}`
+      : apiPath`/api/v1/pbs-servers/${host.pbsId}/apt/installed-changelog?${query}`;
+}

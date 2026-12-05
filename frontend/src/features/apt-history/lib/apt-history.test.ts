@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   NO_APT_FILTERS,
   aptStatus,
+  changelogRange,
   durationText,
   filterHistory,
   releaseChanges,
@@ -85,4 +86,23 @@ describe("filterHistory", () => {
       filterHistory(entries, { ...NO_APT_FILTERS, search: "GET UPG" }),
     ).toHaveLength(1);
   });
+});
+
+// The Changelog of a change opens at Proxmox's range: from the old version for
+// an upgrade, from the new for a downgrade (the entries it reverted), from the
+// start for anything else; up to the new version, or the old for a downgrade.
+it.each([
+  ["upgrade", "1.0", "2.0", { since: "1.0", to: "2.0" }],
+  ["downgrade", "2.0", "1.0", { since: "1.0", to: "2.0" }],
+  ["reinstall", "1.0", "1.0", { since: "", to: "1.0" }],
+  ["install", undefined, "1.0", { since: "", to: "1.0" }],
+])("a %s from %s to %s opens at %j", (action, from, to, range) => {
+  expect(
+    changelogRange({
+      action,
+      package: "pkg",
+      ...(from ? { "old-version": from } : {}),
+      "new-version": to,
+    }),
+  ).toEqual(range);
 });

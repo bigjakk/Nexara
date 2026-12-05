@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -47,7 +48,10 @@ import {
   type AptHistoryFilters,
   type AptStatus,
 } from "../lib/apt-history";
-import type { AptHistoryEntry } from "../types/apt-history";
+import { InstalledChangelogDialog } from "./InstalledChangelogDialog";
+import { TermLog } from "./TermLog";
+import { TransactionChangelogs } from "./TransactionChangelogs";
+import type { AptHistoryEntry, AptHistoryPackage } from "../types/apt-history";
 
 /**
  * A host's apt history as Proxmox's Update History shows it
@@ -223,7 +227,7 @@ export function AptHistoryView({ host }: { host: HostRef }) {
           </div>
           <div className="px-[18px] py-3">
             {entry ? (
-              <Details entry={entry} />
+              <Details host={host} entry={entry} />
             ) : (
               <p className="text-sm text-muted-foreground">{t("select")}</p>
             )}
@@ -314,11 +318,10 @@ function StatusText({ entry }: { entry: AptHistoryEntry }) {
   );
 }
 
-/** One transaction: when, how long, how it ended, its command and what it changed. */
-function Details({ entry }: { entry: AptHistoryEntry }) {
+/** One transaction: when, how long, how it ended, its command, and tabs for what it changed. */
+function Details({ host, entry }: { host: HostRef; entry: AptHistoryEntry }) {
   const { t } = useTranslation("apt-history");
-  const [copied, setCopied] = useState(false);
-  const packages = entry.packages ?? [];
+  const [tab, setTab] = useState("packages");
   const info = [
     changesText(t, entry, []),
     entry["requested-by"]
@@ -341,21 +344,52 @@ function Details({ entry }: { entry: AptHistoryEntry }) {
       {info.length > 0 && (
         <p className="text-xs text-muted-foreground">{info.join(" · ")}</p>
       )}
-      <div className="flex items-center gap-3">
-        <p className="text-sm font-medium">{t("packagesTitle")}</p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7"
-          disabled={packages.length === 0}
-          onClick={() => {
-            void copyText(changesAsText(packages)).then(setCopied);
-          }}
-        >
-          <Copy className="mr-1.5 h-3.5 w-3.5" />
-          {copied ? t("copied") : t("copyList")}
-        </Button>
-      </div>
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList>
+          <TabsTrigger value="packages">{t("tabs.packages")}</TabsTrigger>
+          <TabsTrigger value="changelogs">{t("tabs.changelogs")}</TabsTrigger>
+          <TabsTrigger value="termlog">{t("tabs.termlog")}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="packages" className="mt-3">
+          <PackagesTab host={host} entry={entry} />
+        </TabsContent>
+        <TabsContent value="changelogs" className="mt-3">
+          <TransactionChangelogs host={host} entry={entry} />
+        </TabsContent>
+        <TabsContent value="termlog" className="mt-3">
+          <TermLog host={host} entry={entry} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+/** The packages a transaction changed, with Copy list and each one's Changelog. */
+function PackagesTab({
+  host,
+  entry,
+}: {
+  host: HostRef;
+  entry: AptHistoryEntry;
+}) {
+  const { t } = useTranslation("apt-history");
+  const [copied, setCopied] = useState(false);
+  const [changelog, setChangelog] = useState<AptHistoryPackage | null>(null);
+  const packages = entry.packages ?? [];
+  return (
+    <div className="space-y-2">
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-7"
+        disabled={packages.length === 0}
+        onClick={() => {
+          void copyText(changesAsText(packages)).then(setCopied);
+        }}
+      >
+        <Copy className="mr-1.5 h-3.5 w-3.5" />
+        {copied ? t("copied") : t("copyList")}
+      </Button>
       {packages.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("noPackages")}</p>
       ) : (
@@ -369,11 +403,21 @@ function Details({ entry }: { entry: AptHistoryEntry }) {
                 <TableHead>{t("packageColumns.oldVersion")}</TableHead>
                 <TableHead>{t("packageColumns.newVersion")}</TableHead>
                 <TableHead>{t("packageColumns.automatic")}</TableHead>
+                <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
             <TableBody>
               {packages.map((p, i) => (
-                <TableRow key={`${p.package}-${p.arch ?? ""}-${String(i)}`}>
+                <TableRow
+                  key={`${p.package}-${p.arch ?? ""}-${String(i)}`}
+                  onDoubleClick={
+                    p["new-version"]
+                      ? () => {
+                          setChangelog(p);
+                        }
+                      : undefined
+                  }
+                >
                   <TableCell>
                     {t(`actions.${p.action}`, { defaultValue: p.action })}
                   </TableCell>
@@ -386,12 +430,34 @@ function Details({ entry }: { entry: AptHistoryEntry }) {
                     {p["new-version"]}
                   </TableCell>
                   <TableCell>{p.automatic ? t("yes") : ""}</TableCell>
+                  <TableCell>
+                    {/* A removed package usually has no changelog installed any more. */}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7"
+                      disabled={!p["new-version"]}
+                      aria-label={t("changelogOf", { name: p.package })}
+                      onClick={() => {
+                        setChangelog(p);
+                      }}
+                    >
+                      {t("changelog")}
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </div>
       )}
+      <InstalledChangelogDialog
+        host={host}
+        change={changelog}
+        onClose={() => {
+          setChangelog(null);
+        }}
+      />
     </div>
   );
 }

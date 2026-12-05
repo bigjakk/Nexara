@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 )
 
 // The node's access log and apt history, pve-manager 9.3. An older node
@@ -55,6 +56,69 @@ func (c *Client) GetNodeAptHistory(ctx context.Context, node string, q AptHistor
 	var entries []AptHistoryEntry
 	if err := c.do(ctx, path, &entries); err != nil {
 		return nil, fmt.Errorf("get the apt history of %s: %w", node, err)
+	}
+	return entries, nil
+}
+
+func transactionValues(startTime int64, startIndex int) url.Values {
+	v := url.Values{"start-time": {strconv.FormatInt(startTime, 10)}}
+	if startIndex != 0 {
+		v.Set("start-index", strconv.Itoa(startIndex))
+	}
+	return v
+}
+
+// GetNodeAptTransactionChangelogs reads GET /nodes/{node}/apt/transaction-changelogs
+// for the transaction start-time and start-index name.
+func (c *Client) GetNodeAptTransactionChangelogs(ctx context.Context, node string, startTime int64, startIndex int) ([]AptChangelogGroup, error) {
+	path, err := nodeLogPath(node, "/apt/transaction-changelogs", transactionValues(startTime, startIndex))
+	if err != nil {
+		return nil, err
+	}
+	var groups []AptChangelogGroup
+	if err := c.do(ctx, path, &groups); err != nil {
+		return nil, fmt.Errorf("get the changelogs of a transaction on %s: %w", node, err)
+	}
+	return groups, nil
+}
+
+// GetNodeAptTermlog reads GET /nodes/{node}/apt/termlog, a transaction's
+// terminal output; styled keeps bold, dim and the basic colours as SGR
+// escapes.
+func (c *Client) GetNodeAptTermlog(ctx context.Context, node string, startTime int64, startIndex int, styled bool) (string, error) {
+	v := transactionValues(startTime, startIndex)
+	if styled {
+		v.Set("format", "styled")
+	}
+	path, err := nodeLogPath(node, "/apt/termlog", v)
+	if err != nil {
+		return "", err
+	}
+	var text string
+	if err := c.do(ctx, path, &text); err != nil {
+		return "", fmt.Errorf("get the terminal log of a transaction on %s: %w", node, err)
+	}
+	return text, nil
+}
+
+// GetNodeAptInstalledChangelog reads GET /nodes/{node}/apt/installed-changelog:
+// the entries of an installed package's changelog, between sinceVersion
+// (exclusive) and toVersion when given.
+func (c *Client) GetNodeAptInstalledChangelog(ctx context.Context, node, name, sinceVersion, toVersion string) ([]AptChangelogEntry, error) {
+	v := url.Values{"name": {name}}
+	if sinceVersion != "" {
+		v.Set("since-version", sinceVersion)
+	}
+	if toVersion != "" {
+		v.Set("to-version", toVersion)
+	}
+	path, err := nodeLogPath(node, "/apt/installed-changelog", v)
+	if err != nil {
+		return nil, err
+	}
+	var entries []AptChangelogEntry
+	if err := c.do(ctx, path, &entries); err != nil {
+		return nil, fmt.Errorf("get the changelog of %s on %s: %w", name, node, err)
 	}
 	return entries, nil
 }
