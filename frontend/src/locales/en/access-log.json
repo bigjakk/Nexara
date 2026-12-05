@@ -1,3 +1,52 @@
 {
-  "title": "Access log"
+  "title": "Access log",
+  "subject": "the access log",
+  "empty": "No requests match.",
+  "loading": "Loading requests…",
+  "live": "Live mode",
+  "filters": "Filters",
+  "filtersCount": "Filters ({{count}})",
+  "clear": "Clear filters",
+  "apply": "Apply",
+  "older": "Load older requests",
+  "olderFailed": "Could not read the older requests.",
+  "searchedBackTo": "Searched back to {{time}}.",
+  "fields": {
+    "user": "User",
+    "userExact": "Exact match",
+    "client": "Client",
+    "method": "Method",
+    "status": "Status",
+    "path": "Path",
+    "pathGroup": "Path group",
+    "search": "Search",
+    "since": "Since",
+    "until": "Until",
+    "time": "Time",
+    "size": "Size",
+    "userAgent": "User agent",
+    "httpVersion": "HTTP version",
+    "requestLine": "Request line",
+    "unknown": "Unknown"
+  },
+  "presets": {
+    "success": "Successful",
+    "error": "Errors",
+    "client-error": "Client errors",
+    "server-error": "Server errors"
+  },
+  "menu": {
+    "actions": "Request actions",
+    "byClient": "Filter by client {{value}}",
+    "byUser": "Filter by user {{value}}",
+    "byPath": "Filter by path {{value}}",
+    "details": "Details"
+  },
+  "details": "Request",
+  "problems": {
+    "gaps": "Could not read all of {{files}}.",
+    "dated": "Log files named by date are not read: {{files}}. Older requests may be missing.",
+    "invalid_one": "Skipped {{count}} invalid line.",
+    "invalid_other": "Skipped {{count}} invalid lines."
+  }
 }

@@ -40,7 +40,9 @@ import { ServicesTab } from "../components/node/NodeServicesTab";
 import { FirewallTab } from "../components/node/NodeFirewallTab";
 import { SyslogTab } from "../components/node/NodeSyslogTab";
 import { PCIDevicesTab } from "../components/node/NodePCIDevicesTab";
+import { AccessLogView } from "@/features/access-log/components/AccessLogView";
 import { formatBytes, formatUptime } from "@/lib/format";
+import { PVE_FEATURES, offersOnNode } from "@/lib/pve-version";
 
 export function NodeDetailPage() {
   const { clusterId = "", nodeId = "" } = useParams<{
@@ -139,6 +141,12 @@ export function NodeDetailPage() {
   // Who is shown the timezone and DNS dialogs, and who makes the reads they edit
   // from: see NodeSystemPanel.
   const canEditSettings = online && canManage("node");
+  // The access log is Proxmox VE 9.3's: an older cluster or node has no such tab.
+  const offersAccessLog = offersOnNode(
+    cluster?.pve_version ?? "",
+    node.pve_version,
+    PVE_FEATURES.ACCESS_LOG,
+  );
   const pveVersion = node.pve_version.replace(/^pve-manager\/([^/]+).*$/, "$1");
   const statusLabel =
     node.status.charAt(0).toUpperCase() + node.status.slice(1);
@@ -210,6 +218,9 @@ export function NodeDetailPage() {
           <TabsTrigger value="services">Services</TabsTrigger>
           <TabsTrigger value="firewall">Firewall</TabsTrigger>
           <TabsTrigger value="syslog">Syslog</TabsTrigger>
+          {offersAccessLog && (
+            <TabsTrigger value="access-log">Access log</TabsTrigger>
+          )}
           <TabsTrigger value="pci">PCI devices</TabsTrigger>
           <TabsTrigger value="updates">Updates</TabsTrigger>
           {canHistory && <TabsTrigger value="history">History</TabsTrigger>}
@@ -356,6 +367,21 @@ export function NodeDetailPage() {
             </OfflineNote>
           )}
         </TabsContent>
+
+        {/* Access Log Tab */}
+        {offersAccessLog && (
+          <TabsContent value="access-log" className="mt-4">
+            {online ? (
+              <AccessLogView
+                host={{ kind: "pve-node", clusterId, node: node.name }}
+              />
+            ) : (
+              <OfflineNote>
+                The access log can be read only while the node is online.
+              </OfflineNote>
+            )}
+          </TabsContent>
+        )}
 
         {/* PCI Devices Tab */}
         <TabsContent value="pci" className="mt-4">

@@ -384,6 +384,8 @@ func TestEveryDeclaredNodeRouteIsInTheTally(t *testing.T) {
 		_, inMetricsTally := metricsLegacyPermissions[key]
 		_, inHistoryTally := historyRoutesOutsideTheClusterCheckShape[key]
 		_, inStorageTally := storageLegacyPermissions[key]
+		_, inLogTally := nodeLogPermissions[key]
+		inStorageTally = inStorageTally || inLogTally
 		if inNodeTally || inACMETally || inRollingTally || inAptTally || inMetricsTally || inHistoryTally ||
 			inStorageTally || vmDialogRoutes[key] {
 			continue

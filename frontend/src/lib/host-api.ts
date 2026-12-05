@@ -111,3 +111,19 @@ export function hostAptRepositoriesPath(host: HostRef): ApiPath {
     ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/apt/repositories`
     : apiPath`/api/v1/pbs-servers/${host.pbsId}/apt/repositories`;
 }
+
+/** GET …/access-log (and …/access-log/stats with sub "stats"), with the filters as the query. */
+export function hostAccessLogPath(
+  host: HostRef,
+  sub: "" | "stats",
+  query: URLSearchParams,
+): ApiPath {
+  if (host.kind === "pve-node") {
+    return sub === ""
+      ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/access-log?${query}`
+      : apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/access-log/stats?${query}`;
+  }
+  return sub === ""
+    ? apiPath`/api/v1/pbs-servers/${host.pbsId}/access-log?${query}`
+    : apiPath`/api/v1/pbs-servers/${host.pbsId}/access-log/stats?${query}`;
+}
