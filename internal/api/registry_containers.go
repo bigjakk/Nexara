@@ -60,6 +60,7 @@ func ctParams(extra apischema.Properties) apischema.Properties {
 // cluster in the path like the rest.
 func registerContainerEndpoints(reg *Registry, h *handlers.ContainerHandler) {
 	registerContainerSnapshotConfigEndpoints(reg, h)
+	registerCTPendingEndpoints(reg, h)
 	// ── Containers ────────────────────────────────────────────────────
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,

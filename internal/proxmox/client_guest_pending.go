@@ -25,8 +25,8 @@ type GuestPendingEntry struct {
 // being "qemu" or "lxc". The digest row config_with_pending_array copies from
 // the configuration is left out: it is not a configuration key, and the config
 // read carries it. For "lxc" the rows carry the container's env, now and
-// pending, unmasked: a route serving them (row 10.20) must mask env as
-// GetContainerConfig does without manage:container.
+// pending, unmasked: GetCTPending masks env as GetContainerConfig does without
+// manage:container.
 func (c *Client) GetGuestPending(ctx context.Context, node, kind string, vmid int) ([]GuestPendingEntry, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err

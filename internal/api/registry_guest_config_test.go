@@ -245,3 +245,49 @@ func TestChangeMediaWritesTheNamedDrive(t *testing.T) {
 		audit: auditRow("vm", guestID.String(), "media_mount", `{"device":"sata0","volid":"store01:iso/linux01.iso"}`),
 	})
 }
+
+// A container's queued changes carry its env like the config read does, so a
+// caller without manage:container gets it masked in the value, the queued value
+// and the removal marker (which reads as a queued change); the rest is as sent.
+func TestContainerPendingMasksEnv(t *testing.T) {
+	t.Parallel()
+	const probe = "PROBE-ENV-SECRET-NOT-A-REAL-VALUE"
+	route := clusterScope + "/containers/:ct_id/pending"
+	rows := `{"key":"digest","value":"d1"},{"key":"tty","value":"2","pending":"3"},` +
+		`{"key":"env","value":"A=` + probe + `","pending":"A=` + probe + `-2"},` +
+		`{"key":"lxc.environment.runtime","value":"B=` + probe + `","delete":1}`
+	for _, tt := range []struct {
+		name, grants, want string
+	}{
+		{"a viewer", "view:container", `{"items":[{"key":"tty","value":"2","pending":"3"},` +
+			`{"key":"env","value":"**********","pending":"**********"},` +
+			`{"key":"lxc.environment.runtime","value":"**********","pending":"**********"}],"total":3}`},
+		{"whoever may change it", "manage:container", `{"items":[{"key":"tty","value":"2","pending":"3"},` +
+			`{"key":"env","value":"A=` + probe + `","pending":"A=` + probe + `-2"},` +
+			`{"key":"lxc.environment.runtime","value":"B=` + probe + `","delete":1}],"total":3}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.replyEach(http.MethodGet+" /api2/json/nodes/pve-01/lxc/101/pending", `{"data":[`+rows+`]}`)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			nodeID, ctID := uuid.New(), uuid.New()
+			queries := db.New(blockJobsDB{
+				accessUpdateDB: store,
+				vm:             db.Vm{ID: ctID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "lxc"},
+				node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+			})
+			grants := []string{"view:container"}
+			if tt.grants != "view:container" {
+				grants = append(grants, tt.grants)
+			}
+			app := mountReal(t, stubAuth(grantsOf(grants...)), realRoute{fiber.MethodGet, route,
+				handlers.NewContainerHandler(queries, accessUpdateEncKey, nil).GetCTPending})
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":ct_id", ctID.String()).Replace(route)
+			status, _, answer := sendFull(t, app, authedRequest(http.MethodGet, target))
+			if status != fiber.StatusOK || strings.TrimSpace(string(answer)) != tt.want {
+				t.Errorf("answered %d %s, want %s", status, answer, tt.want)
+			}
+		})
+	}
+}
