@@ -826,25 +826,24 @@ func (h *ContainerHandler) GetContainerConfig(c fiber.Ctx, p *apischema.Params) 
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	_, hasEnv := config["env"]
-	envLines := rawEnvLines(config)
-	if hasEnv || len(envLines) > 0 {
-		canEnv, err := mayReadContainerEnv(c, clusterID)
-		if err != nil {
-			return err
+	canEnv, err := mayReadContainerEnv(c, clusterID)
+	if err != nil {
+		return err
+	}
+	if !canEnv {
+		if _, hasEnv := config["env"]; hasEnv {
+			config["env"] = maskedConfigValue
 		}
-		if !canEnv {
-			if hasEnv {
-				config["env"] = maskedConfigValue
-			}
-			for _, line := range envLines {
-				line[1] = maskedConfigValue
-			}
-			// Proxmox's digest is the SHA1 of the whole config file, env
-			// included: beside the rest of the config it would let a guess at
-			// the env be checked offline. This caller may not save the config.
-			delete(config, "digest")
+		for _, line := range rawEnvLines(config) {
+			line[1] = maskedConfigValue
 		}
+		// Proxmox's digest is the SHA1 of the whole config file, env
+		// included: beside the rest of the config it would let a guess at
+		// the env be checked offline. Whether the file holds an env is not
+		// told by this read (one queued for removal, or one only a snapshot
+		// holds, is not in it), so every caller who may not save the config
+		// goes without.
+		delete(config, "digest")
 	}
 
 	return c.JSON(config)

@@ -51,6 +51,9 @@ func TestGuestConfigAuditRow(t *testing.T) {
 		{"a revert that leaves its value", vmConfig, `{"revert":"memory"}`,
 			`{"data":{"memory":2048}}`, `{"data":{"memory":2048}}`, `{"changed":[],"fields":{"revert":"memory"}}`,
 			url.Values{"revert": {"memory"}}},
+		{"a container revert, whose digest a Viewer must not read", ctConfig, `{"revert":"tty","digest":"d1"}`,
+			`{"data":{"tty":2}}`, `{"data":{"tty":2}}`, `{"changed":[],"fields":{"revert":"tty"}}`,
+			url.Values{"revert": {"tty"}, "digest": {"d1"}}},
 		{"a config that cannot be read first", vmConfig, `{"memory":"2048","delete":"description"}`, ``, ``,
 			`{"changed":["description","memory"],"fields":{"delete":"description","memory":"2048"},"fields_unverified":true}`,
 			url.Values{"memory": {"2048"}, "delete": {"description"}}},
@@ -111,13 +114,15 @@ func TestContainerConfigReadMasksEnv(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		grants []string
-		env    string
+		env    any
 		raw    bool   // the env is a hand-written lxc.environment line, which Proxmox lists under "lxc"
+		noEnv  bool   // the read has none (queued for removal, or only a snapshot holds it), the file may
 		digest string // "" when withheld
 	}{
-		{"a viewer", []string{"view:container"}, "**********", false, ""},
-		{"whoever may change it", []string{"view:container", "manage:container"}, "API_TOKEN=" + probe, false, "d1"},
-		{"a viewer, of a plain lxc.environment line", []string{"view:container"}, "**********", true, ""},
+		{"a viewer", []string{"view:container"}, "**********", false, false, ""},
+		{"a viewer, the read showing no env", []string{"view:container"}, nil, false, true, ""},
+		{"whoever may change it", []string{"view:container", "manage:container"}, "API_TOKEN=" + probe, false, false, "d1"},
+		{"a viewer, of a plain lxc.environment line", []string{"view:container"}, "**********", true, false, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -125,6 +130,9 @@ func TestContainerConfigReadMasksEnv(t *testing.T) {
 			data := `"env":"API_TOKEN=` + probe + `"`
 			if tt.raw {
 				data = `"lxc":[["lxc.environment","API_TOKEN=` + probe + `"]]`
+			}
+			if tt.noEnv {
+				data = `"memory":512`
 			}
 			pve.replyEach(http.MethodGet+" /api2/json/nodes/pve-01/lxc/101/config",
 				`{"data":{"hostname":"linux01",`+data+`,"digest":"d1"}}`)

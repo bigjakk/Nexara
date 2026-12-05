@@ -193,7 +193,11 @@ func auditChanges(details map[string]any, key string, names []string, before map
 // When either read fails, changed is every key it sent, deleted or reverted, and
 // fields_unverified, by which the rule explains none. skiplock is no key.
 func guestConfigDetails(fields map[string]string, before, after map[string]json.RawMessage, kind pvefield.Kind) map[string]any {
-	details := map[string]any{"fields": fields}
+	// The digest is a hash of the whole file, env included, which a Viewer may
+	// not read, and the row is Viewer-readable: it is not recorded.
+	recorded := maps.Clone(fields)
+	delete(recorded, "digest")
+	details := map[string]any{"fields": recorded}
 	if moved, ok := movedFields(before, after, kind); ok {
 		details["changed"] = moved
 		return details
