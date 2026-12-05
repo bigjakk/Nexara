@@ -1039,5 +1039,24 @@
     "changed": "This guest's configuration changed in Proxmox. Close this dialog and open Edit notes again to start from the current notes.",
     "subject": "this guest's notes",
     "readFailed": "The notes could not be read again, so Edit did not open: {{message}}"
+  },
+  "reassign": {
+    "button": "Reassign",
+    "open": "Reassign {{key}} to another guest",
+    "titleDisk": "Reassign disk {{key}}",
+    "titleVolume": "Reassign volume {{key}}",
+    "note": "Moves it to another guest of the same kind on this node. The guest's other disks stay as they are.",
+    "target": "Target guest",
+    "selectTarget": "Select a guest...",
+    "noTargets": "No other guest on this node can take it (templates are left out).",
+    "bus": "Bus",
+    "addAs": "Add as",
+    "index": "Index",
+    "taken": "{{key}} is already in use on the target.",
+    "submitDisk": "Reassign disk",
+    "submitVolume": "Reassign volume",
+    "working": "Reassigning...",
+    "reload": "Reload and start again",
+    "task": "Reassign {{key}} to {{name}} ({{vmid}})"
   }
 }

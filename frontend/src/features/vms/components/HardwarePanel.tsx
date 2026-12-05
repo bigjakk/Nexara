@@ -57,6 +57,7 @@ import {
 } from "@/features/storage/api/storage-queries";
 import { useNodeBridges } from "@/features/clusters/api/cluster-queries";
 import { MoveDiskDialog } from "@/features/storage/components/DiskActions";
+import { ReassignDialog } from "./ReassignDialog";
 import {
   AddDeviceMenu,
   AddPCIDialog,
@@ -2749,6 +2750,15 @@ function HardwarePanelBody({
                             currentStorage={parsed.storage}
                             currentFormat={parsed.format}
                           />
+                          {!readOnly && (
+                            <ReassignDialog
+                              kind="vm"
+                              clusterId={clusterId}
+                              guestId={vmId}
+                              diskKey={key}
+                              digest={str(config["digest"])}
+                            />
+                          )}
                         </fieldset>
                         <IconAction
                           label={t("hardwarePanel.removeKey", { key })}
@@ -3306,14 +3316,25 @@ function HardwarePanelBody({
                       </>
                     }
                     actions={
-                      <IconAction
-                        label={t("hardwarePanel.removeKey", { key })}
-                        icon={Trash2}
-                        destructive
-                        onClick={() => {
-                          openUnusedDelete(key, volume);
-                        }}
-                      />
+                      <>
+                        {!readOnly && (
+                          <ReassignDialog
+                            kind="vm"
+                            clusterId={clusterId}
+                            guestId={vmId}
+                            diskKey={key}
+                            digest={str(config["digest"])}
+                          />
+                        )}
+                        <IconAction
+                          label={t("hardwarePanel.removeKey", { key })}
+                          icon={Trash2}
+                          destructive
+                          onClick={() => {
+                            openUnusedDelete(key, volume);
+                          }}
+                        />
+                      </>
                     }
                   />
                 );

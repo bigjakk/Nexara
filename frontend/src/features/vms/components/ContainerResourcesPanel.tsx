@@ -64,6 +64,7 @@ import { useClusterStorage } from "@/features/storage/api/storage-queries";
 import { DiskMoveOptions } from "@/features/storage/components/DiskMoveOptions";
 import { parseBwlimit } from "@/features/storage/lib/disk-move";
 import { useTaskLogStore } from "@/stores/task-log-store";
+import { ReassignDialog } from "./ReassignDialog";
 import {
   parseKVString,
   parseStartup,
@@ -492,6 +493,11 @@ function useCanMoveVolume(): boolean {
   return usePermissions().hasPermission("execute", "container");
 }
 
+/** The reassign writes the target container's config too: manage, not execute. */
+function useCanReassignVolume(): boolean {
+  return usePermissions().hasPermission("manage", "container");
+}
+
 /** A resize that ended well: Resized, or the warnings its log holds. */
 function ResizeWarnings({
   clusterId,
@@ -752,6 +758,7 @@ function MountPointRow({
   detached,
   onDetach,
   onUndoDetach,
+  digest,
   running,
   resizeHeld,
 }: {
@@ -765,6 +772,8 @@ function MountPointRow({
   detached: boolean;
   onDetach: () => void;
   onUndoDetach: () => void;
+  /** The digest of the config the rows were drawn from. */
+  digest: string;
   running: boolean;
   resizeHeld: boolean;
 }) {
@@ -776,6 +785,7 @@ function MountPointRow({
   const resizable = mp.size !== "";
   const resize = useVolumeResize(clusterId, ctId, deviceKey);
   const canMove = useCanMoveVolume();
+  const canReassign = useCanReassignVolume();
   // check_ct_modify_config_perm (src/PVE/LXC.pm) lets only root@pam set a
   // bind or device mount, and Nexara connects with an API token.
   const isVolume = mp.type === "volume";
@@ -871,14 +881,27 @@ function MountPointRow({
         )
       }
       ownActions={
-        canMove && editable && !mount.locked ? (
-          <MoveVolumeDialog
-            clusterId={clusterId}
-            ctId={ctId}
-            volumeKey={deviceKey}
-            currentStorage={currentStorage}
-            storageOptions={storageOptions}
-          />
+        editable && !mount.locked && (canMove || canReassign) ? (
+          <>
+            {canMove && (
+              <MoveVolumeDialog
+                clusterId={clusterId}
+                ctId={ctId}
+                volumeKey={deviceKey}
+                currentStorage={currentStorage}
+                storageOptions={storageOptions}
+              />
+            )}
+            {canReassign && (
+              <ReassignDialog
+                kind="ct"
+                clusterId={clusterId}
+                guestId={ctId}
+                diskKey={deviceKey}
+                digest={digest}
+              />
+            )}
+          </>
         ) : undefined
       }
       editor={
@@ -1358,6 +1381,7 @@ function ContainerResourcesPanelBody({
   // dropping it too soon could list a deleted volume again.
   const [afterSave, setAfterSave] = useState<AfterSave | null>(null);
   const config = currentConfig(fetchedConfig, dataUpdatedAt, afterSave);
+  const canReassign = useCanReassignVolume();
   const setConfigMutation = useSetResourceConfig(true);
   const settle = useSaveOutcome();
   const settleRevert = useSaveOutcome();
@@ -2569,6 +2593,7 @@ function ContainerResourcesPanelBody({
                   storageOptions={storageOptions}
                   mount={mountState(key)}
                   resizeHeld={hasChanges}
+                  digest={str(config["digest"])}
                   detached={detachMounts.has(key)}
                   onDetach={() => {
                     setDetachMounts((prev) => new Set(prev).add(key));
@@ -2704,6 +2729,15 @@ function ContainerResourcesPanelBody({
                     }
                     actions={
                       <>
+                        {canReassign && !volumesLocked && (
+                          <ReassignDialog
+                            kind="ct"
+                            clusterId={clusterId}
+                            guestId={ctId}
+                            diskKey={key}
+                            digest={str(config["digest"])}
+                          />
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"

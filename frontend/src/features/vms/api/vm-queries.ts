@@ -1159,6 +1159,58 @@ export function useMoveContainerVolume() {
   });
 }
 
+// --- Disk and volume reassign (to another guest) ---
+
+interface ReassignParams {
+  kind: "vm" | "ct";
+  clusterId: string;
+  guestId: string;
+  /** The target guest's row id, to refresh its config too. */
+  targetGuestId: string;
+  key: string;
+  targetVmid: number;
+  targetKey: string;
+  /** The digests of the two configs the form was built on. */
+  digest: string;
+  targetDigest: string;
+}
+
+export function useReassignGuestVolume() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (p: ReassignParams) => {
+      const common = {
+        target_vmid: p.targetVmid,
+        digest: p.digest,
+        target_digest: p.targetDigest,
+      };
+      return p.kind === "vm"
+        ? apiClient.post<VMActionResponse>(
+            apiPath`/api/v1/clusters/${p.clusterId}/vms/${p.guestId}/disks/reassign`,
+            { ...common, disk: p.key, target_disk: p.targetKey },
+          )
+        : apiClient.post<VMActionResponse>(
+            apiPath`/api/v1/clusters/${p.clusterId}/containers/${p.guestId}/volumes/reassign`,
+            { ...common, volume: p.key, target_volume: p.targetKey },
+          );
+    },
+    onSuccess: (_data, p) => {
+      const list = p.kind === "vm" ? "vms" : "containers";
+      for (const id of [p.guestId, p.targetGuestId]) {
+        void queryClient.invalidateQueries({
+          queryKey: ["clusters", p.clusterId, list, id, "config"],
+        });
+      }
+      invalidateResourceLists(queryClient, p.clusterId);
+      void queryClient.invalidateQueries({
+        queryKey: ["clusters", p.clusterId, "storage"],
+      });
+    },
+  });
+}
+
 // --- Disk Attach/Detach ---
 
 interface AttachDiskParams {
