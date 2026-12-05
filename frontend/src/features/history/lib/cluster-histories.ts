@@ -234,6 +234,7 @@ export const clusterHistoryKinds = {
   mappings: tabKind("mappings", S["history-mappings"]),
   usbMapping: rowKind("usb-mapping", S["history-usb-mapping"]),
   pciMapping: rowKind("pci-mapping", S["history-pci-mapping"]),
+  dirMapping: rowKind("dir-mapping", S["history-dir-mapping"]),
   access: tabKind("access", S["history-access"]),
   accessUser: rowKind("access-user", S["history-access-user"], "pve_user"),
   accessGroup: rowKind("access-group", S["history-access-group"], "pve_group"),
@@ -389,6 +390,13 @@ export const clusterHistories = {
       c,
       "cluster",
       (q) => apiPath`/api/v1/clusters/${c}/history/mappings/pci/${id}?${q}`,
+    ),
+  dirMapping: (c: string, id: string) =>
+    placement(
+      k.dirMapping,
+      c,
+      "cluster",
+      (q) => apiPath`/api/v1/clusters/${c}/history/mappings/dir/${id}?${q}`,
     ),
   access: (c: string) =>
     placement(

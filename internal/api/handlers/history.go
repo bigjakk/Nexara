@@ -285,6 +285,7 @@ var observedTypePermission = map[string]string{
 	"notification_matcher":         "cluster",
 	"usb_mapping":                  "cluster",
 	"pci_mapping":                  "cluster",
+	"dir_mapping":                  "cluster",
 	"pve_user":                     "access",
 	"pve_token":                    "access",
 	"pve_group":                    "access",

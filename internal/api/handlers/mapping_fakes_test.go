@@ -33,6 +33,12 @@ type mappingFakeClient struct {
 	pciChecked map[string][]proxmox.PCIMapping
 	pciListErr error
 
+	// dirListing is the directory listing, plain or checked: dirChecked
+	// overrides it per check node; dirUpdated is what an update wrote.
+	dirListing []proxmox.DirMapping
+	dirChecked map[string][]proxmox.DirMapping
+	dirUpdated []proxmox.UpdateDirMappingParams
+
 	devices    map[string][]proxmox.NodePCIDevice
 	devicesErr error
 
@@ -80,6 +86,9 @@ var (
 	_ pciMappingEditor  = (*proxmox.Client)(nil)
 	_ pciMappingReader  = (*proxmox.Client)(nil)
 	_ pciMappingDeleter = (*proxmox.Client)(nil)
+	_ dirMappingReader  = (*proxmox.Client)(nil)
+	_ dirMappingDeleter = (*proxmox.Client)(nil)
+	_ dirMappingUpdater = (*proxmox.Client)(nil)
 )
 
 func (f *mappingFakeClient) logCall(call string) {
@@ -233,6 +242,27 @@ func (f *mappingFakeClient) UpdatePCIMapping(_ context.Context, id string, param
 }
 
 func (f *mappingFakeClient) DeletePCIMapping(_ context.Context, id string) error {
+	f.logCall("delete:" + id)
+	return f.deleteErr
+}
+
+func (f *mappingFakeClient) ListDirMappings(_ context.Context, checkNode string) ([]proxmox.DirMapping, error) {
+	f.logCall("list:" + checkNode)
+	if checked, ok := f.dirChecked[checkNode]; ok {
+		return checked, nil
+	}
+	return f.dirListing, nil
+}
+
+func (f *mappingFakeClient) UpdateDirMapping(_ context.Context, id string, params proxmox.UpdateDirMappingParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, "update:"+id)
+	f.dirUpdated = append(f.dirUpdated, params)
+	return f.updateErr
+}
+
+func (f *mappingFakeClient) DeleteDirMapping(_ context.Context, id string) error {
 	f.logCall("delete:" + id)
 	return f.deleteErr
 }

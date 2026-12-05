@@ -63,6 +63,7 @@ var ruleReferenceSites = []string{
 	"registry_guest_snapshots.go guestSnapshotFilterClusterParam = uuid-or-empty",
 	"registry_ha.go haConfigIDParam = pve-configid-existing",
 	"registry_ldap.go ldapConfigParams [default_role_id] = uuid-or-empty",
+	"registry_mappings_dir.go dirMappingIDParam = pve-configid-existing",
 	"registry_mappings.go pciAddressParam = pci-address",
 	"registry_mappings.go pciMappingIDParam = pve-configid-existing",
 	"registry_mappings.go usbMappingIDParam = pve-configid-existing",

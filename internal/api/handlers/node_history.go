@@ -22,7 +22,7 @@ func NodeHistory() HistoryKind {
 		Rules:   nodeHistoryRules,
 		Select:  selectNode,
 		ObjectTypes: []string{"node", "network", "firewall_rule", "apt_repository", "ceph_osd", "storage", "backup",
-			"auth", "rolling_update", "usb_mapping", "pci_mapping", "certificate", "acme_config"},
+			"auth", "rolling_update", "usb_mapping", "pci_mapping", "dir_mapping", "certificate", "acme_config"},
 		// What the observer files under the node (internal/collector
 		// observer_kinds.go, noticeTarget): its options, DNS and time and the
 		// notices of those and of its interfaces at node / <node>, its
@@ -75,7 +75,7 @@ var nodeHistoryRules = []HistoryRule{
 	// An edit seen in Proxmox the rules above did not place: the node's
 	// options, DNS and time.
 	{Category: "options", Field: HistoryFieldEntry, Equals: []string{"observed"}},
-	{Category: "options", Field: HistoryFieldResourceType, Equals: []string{"usb_mapping", "pci_mapping"}},
+	{Category: "options", Field: HistoryFieldResourceType, Equals: []string{"usb_mapping", "pci_mapping", "dir_mapping"}},
 	{Category: "console", Field: HistoryFieldResourceType, Equals: []string{"auth"}},
 	{Category: "guests", Field: HistoryFieldWorker, Like: []string{"qm%", "vz%", "ha%"}},
 	{Category: "guests", Field: HistoryFieldResourceType, Equals: []string{"vm", "container", "ct"}},
@@ -94,7 +94,7 @@ func selectNode(_ context.Context, r HistoryRequest) (HistorySelection, error) {
 		{ResourceType: "acme_config", Value: name},
 	}}
 	for _, t := range []string{"network", "apt_repository", "ceph_osd", "storage", "backup", "auth",
-		"rolling_update", "usb_mapping", "pci_mapping"} {
+		"rolling_update", "usb_mapping", "pci_mapping", "dir_mapping"} {
 		sel.Objects = append(sel.Objects, HistoryObject{ResourceType: t, DetailKey: "node", Value: name})
 	}
 	return sel, nil

@@ -108,7 +108,7 @@ func mappingHistoryRoutes() []historyRoute {
 	return []historyRoute{
 		{
 			Kind: handlers.MappingsHistory(), Path: historyPath("mappings"), Resource: "cluster",
-			Description: historyDescription("the cluster's USB and PCI resource mappings",
+			Description: historyDescription("the cluster's USB, PCI and directory resource mappings",
 				"mappings created, changed and deleted", "cluster"),
 			Parameters: clusterParams(nil),
 		},
@@ -121,6 +121,11 @@ func mappingHistoryRoutes() []historyRoute {
 			Kind: handlers.PCIMappingHistory(), Path: historyPath("mappings/pci/:mapping_id"), Resource: "cluster",
 			Description: historyDescription("one PCI mapping", "its creation, changes and removal", "cluster"),
 			Parameters:  clusterParams(apischema.Properties{"mapping_id": pciMappingIDParam}),
+		},
+		{
+			Kind: handlers.DirMappingHistory(), Path: historyPath("mappings/dir/:mapping_id"), Resource: "cluster",
+			Description: historyDescription("one directory mapping", "its creation, changes and removal", "cluster"),
+			Parameters:  clusterParams(apischema.Properties{"mapping_id": dirMappingIDParam}),
 		},
 	}
 }

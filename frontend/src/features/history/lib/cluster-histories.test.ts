@@ -31,6 +31,7 @@ const placements: Record<
   mappings: [clusterHistories.mappings(c), "mappings"],
   usbMapping: [clusterHistories.usbMapping(c, "map01"), "mappings/usb/map01"],
   pciMapping: [clusterHistories.pciMapping(c, "map02"), "mappings/pci/map02"],
+  dirMapping: [clusterHistories.dirMapping(c, "map03"), "mappings/dir/map03"],
   access: [clusterHistories.access(c), "access"],
   accessUser: [
     clusterHistories.accessUser(c, "alice@pve"),

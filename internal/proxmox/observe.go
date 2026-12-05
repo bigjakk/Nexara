@@ -64,6 +64,9 @@ func ObserveUSBMappings() ObserveTarget { return ObserveTarget{path: "/cluster/m
 // ObservePCIMappings: see ObserveUSBMappings.
 func ObservePCIMappings() ObserveTarget { return ObserveTarget{path: "/cluster/mapping/pci"} }
 
+// ObserveDirMappings lists the directory mappings: see ObserveUSBMappings.
+func ObserveDirMappings() ObserveTarget { return ObserveTarget{path: "/cluster/mapping/dir"} }
+
 // ObserveMetricServers lists the metric servers, five fields each.
 func ObserveMetricServers() ObserveTarget { return ObserveTarget{path: "/cluster/metrics/server"} }
 

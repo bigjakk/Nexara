@@ -7,16 +7,12 @@ import (
 	"github.com/gofiber/fiber/v3"
 )
 
-// pbsDatastoreForbiddenRoots are the system directories a datastore must not
-// sit in or under. PBS's create chowns an existing directory to its backup user
+// pbsDatastoreForbiddenRoots are hostSystemRoots (host_path.go) and PBS's own
+// state directory: PBS's create chowns an existing directory to its backup user
 // with its root worker, following links, and counts a directory holding only
-// dot-entries or lost+found as empty: /var/run/sshd is /run/sshd, and a home
-// directory of dotfiles passes. A path under one of these would hand the host's
-// files to PBS, so /var and /home are refused whatever the backend.
-var pbsDatastoreForbiddenRoots = []string{
-	"/etc", "/usr", "/bin", "/sbin", "/lib", "/lib64", "/root", "/boot", "/proc", "/sys", "/dev", "/run",
-	"/var/lib/proxmox-backup", "/var", "/home",
-}
+// dot-entries or lost+found as empty. /var and /home are in the list, so
+// /var/lib/proxmox-backup is covered twice and named for the message.
+var pbsDatastoreForbiddenRoots = append([]string{"/var/lib/proxmox-backup"}, hostSystemRoots...)
 
 // validatePBSDatastorePath refuses a datastore path PBS would act on where it
 // should not. PBS itself refuses only "/", and it resolves ".." (ensure_not_nested
@@ -40,18 +36,8 @@ func validatePBSDatastorePath(p, backingDevice string, s3 bool) error {
 		}
 		return nil
 	}
-	switch {
-	case !strings.HasPrefix(p, "/"):
-		return bad("it must be an absolute path")
-	case p == "/":
-		return bad("it cannot be /")
-	case path.Clean(p) != p:
-		return bad("it must be a clean absolute path, without . or .. segments, doubled or trailing slashes")
-	}
-	for _, root := range pbsDatastoreForbiddenRoots {
-		if p == root || strings.HasPrefix(p, root+"/") {
-			return bad("it cannot be " + root + " or inside it: PBS would take over that directory")
-		}
+	if why := hostPathProblem(p, pbsDatastoreForbiddenRoots, "PBS would take over that directory"); why != "" {
+		return bad(why)
 	}
 	if s3 && strings.Count(p, "/") == 1 {
 		return bad("an S3 datastore's local cache cannot be a top-level directory; use a subdirectory such as " + p + "/cache")

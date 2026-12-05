@@ -345,6 +345,7 @@ var observedChangeRules = slices.Concat(
 	// no removal.
 	mappingRules("usb_mapping", false),
 	mappingRules("pci_mapping", true),
+	mappingRules("dir_mapping", false),
 	// A metric server's edit writes what it sent; a token is kept apart, and
 	// never read (pve-manager API2/Cluster/MetricServer.pm update,
 	// Status/InfluxDB.pm on_update_hook).
@@ -778,6 +779,7 @@ var observedActionsExplainingNothing = map[string][]string{
 		"suspend_all", "migrate_all"},
 	"usb_mapping": {"already_deleted"},
 	"pci_mapping": {"already_deleted"},
+	"dir_mapping": {"already_deleted"},
 	"ha_rule":     {"already_deleted"},
 	// A test sends a message and a refused move of a stored secret writes
 	// nothing: neither changes what the observer reads of a target.

@@ -774,6 +774,11 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"POST " + pathPrefix + "clusters/:cluster_id/pci-mappings": {
 		values: map[string]any{"path": "0000:01:00.0"},
 	},
+	// The directory create's path is held to the host-path rule by its
+	// handler (validateHostPath), which nothing in stringCandidatePool meets.
+	"POST " + pathPrefix + "clusters/:cluster_id/dir-mappings": {
+		values: map[string]any{"path": "/mnt/share"},
+	},
 	// The same address pattern on the PCI update, as add_path: the device
 	// to add, or the one replacing an entry.
 	"PUT " + pathPrefix + "clusters/:cluster_id/pci-mappings/:mapping_id": {
