@@ -1239,6 +1239,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler:     h.ListNodePCIMdevTypes,
 	})
 	registerResourceMappingEndpoints(reg, h, mappingUsageLimiter)
+	registerCloudInitEndpoints(reg, h)
 
 	// ── Resource pools ────────────────────────────────────────────────
 	reg.Register(Endpoint{

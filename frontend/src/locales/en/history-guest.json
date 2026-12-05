@@ -69,6 +69,7 @@
     "console_token_mint": "Console opened",
     "veeam_object_mapped": "Veeam backups mapped to this guest",
     "config_update": "Config change",
+    "cloudinit_regenerated": "Cloud-init image regenerated",
     "set_pool": "Pool change",
     "snapshot_create": "Take snapshot",
     "snapshot_delete": "Delete snapshot",
