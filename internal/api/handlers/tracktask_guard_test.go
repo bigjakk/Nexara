@@ -29,6 +29,8 @@ import (
 // if a new `(string, error)` *Client method appears that is classified in
 // neither this set nor nonUPIDStringMethods.
 var upidMethods = map[string]bool{
+	// Realm sync (client_access_realms.go)
+	"SyncAccessRealm": true,
 	// Guests (internal/proxmox/client_guests.go)
 	"StartVM": true, "StopVM": true, "ShutdownVM": true, "RebootVM": true,
 	"ResetVM": true, "SuspendVM": true, "ResumeVM": true, "CloneVM": true,
@@ -101,7 +103,7 @@ var nonUPIDStringMethods = map[string]bool{
 	// returns the digest of a node's config file, read for the save check
 	"GetNodeConfigDigest": true,
 	// returns a realm's sync_attributes, read for what its sync maps
-	"GetRealmSyncAttributes": true,
+	"GetRealmSyncAttributes": true, "GetRealmSyncDefaults": true,
 	// returns the guest's hostname as its agent reports it
 	"GetGuestAgentHostName": true,
 }

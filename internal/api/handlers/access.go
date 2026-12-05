@@ -25,9 +25,10 @@ import (
 // tokens, groups, roles and ACLs.
 //
 // Everything here is a synchronous proxy — no /access/* endpoint returns a
-// UPID — so these handlers use AuditLog and never TrackTask.
+// UPID but the realm sync (access_realms.go, which uses TrackTask) — so the
+// others use AuditLog and never TrackTask.
 //
-// All 26 routes are declared in internal/api/registry_access.go, which states
+// All 27 routes are declared in internal/api/registry_access.go, which states
 // their permission and their parameters; nothing below re-checks either. What
 // stays here is what the declaration cannot see.
 //

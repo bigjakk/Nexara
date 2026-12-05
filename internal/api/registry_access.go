@@ -235,9 +235,9 @@ func accessExpireParam(description string) apischema.Property {
 	}
 }
 
-// registerAccessEndpoints declares all 31 of AccessHandler's routes.
+// registerAccessEndpoints declares all 32 of AccessHandler's routes.
 //
-// Every one of them is a plain cluster-scoped Check — 17 view:access and 14
+// Every one of them is a plain cluster-scoped Check — 18 view:access and 14
 // manage:access — and none is Deferred, Advisory or global. That uniformity is
 // the domain's own shape rather than a simplification: each route acts on ONE
 // cluster's Proxmox access model, reached through that cluster's own API token,
@@ -641,6 +641,7 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 
 	// Second factors (BA2): reads and Unlock TFA, declared in registry_access_tfa.go.
 	registerAccessTFAEndpoints(reg, h)
+	registerAccessRealmEndpoints(reg, h)
 }
 
 // accessCommentParam is the free-text note on a group or token (a user's

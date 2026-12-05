@@ -27,6 +27,7 @@ var clusterObjectAudits = map[string][]string{
 	"HAHandler.CreateRule":     {"ha_rule"},
 	"HAHandler.UpdateRule":     {"ha_rule"},
 	"HAHandler.DeleteRule":     {"ha_rule"},
+	"AccessHandler.SyncDomain": {"pve_realm"},
 	"HAHandler.ArmHA":          {"ha"},
 	"HAHandler.DisarmHA":       {"ha"},
 

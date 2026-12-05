@@ -123,6 +123,10 @@ var proxmoxTaskMap = map[string]taskMapping{
 	"acmerevoke":   {ResourceType: "certificate", Action: "revoked", OnNode: true, Describe: "Revoke certificate for"},
 	"acmeregister": {ResourceType: "node", Action: "acme_register"},
 
+	// A realm's sync, the Proxmox GUI's, a job's or Nexara's: the realm is the id.
+	"auth-realm-sync":      {ResourceType: "pve_realm", Action: "sync", Object: true, Describe: "Sync realm"},
+	"auth-realm-sync-test": {ResourceType: "pve_realm", Action: "sync_preview", Object: true, Describe: "Preview sync of realm"},
+
 	// SDN apply: the whole cluster's, whichever node ran it.
 	"reloadnetworkall": {ResourceType: "sdn", Action: "sdn_applied", Fixed: "cluster", Describe: "Apply SDN configuration"},
 

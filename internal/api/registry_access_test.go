@@ -18,10 +18,10 @@ import (
 // quietly loosened a parameter would show up here.
 
 // accessRouteCount is how many endpoints registerAccessEndpoints declares. It is
-// ALL 31 of AccessHandler's routes; nothing in this domain was left legacy. See
+// ALL 32 of AccessHandler's routes; nothing in this domain was left legacy. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum of
 // per-domain constants.
-const accessRouteCount = 31
+const accessRouteCount = 32
 
 const (
 	testAccessUserID  = "nexara%40pve"
@@ -74,6 +74,7 @@ var accessLegacyPermissions = map[string]string{
 	"PUT /api/v1/clusters/:cluster_id/access/acl":                              "manage",
 	"GET /api/v1/clusters/:cluster_id/access/domains":                          "view",
 	"GET /api/v1/clusters/:cluster_id/access/domains/:realm":                   "view",
+	"POST /api/v1/clusters/:cluster_id/access/domains/:realm/sync":             "manage",
 	"GET /api/v1/clusters/:cluster_id/access/permissions":                      "view",
 	// Added after the migration, declared view as the other reads are.
 	"GET /api/v1/clusters/:cluster_id/access/token-policy": "view",
