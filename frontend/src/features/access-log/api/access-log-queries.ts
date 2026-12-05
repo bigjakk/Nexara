@@ -1,5 +1,9 @@
 import { useCallback } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import {
   hostAccessLogPath,
@@ -8,7 +12,7 @@ import {
   useStableHost,
 } from "@/lib/host-api";
 import type { HostRef } from "@/lib/host-ref";
-import type { AccessLogPage } from "../types/access-log";
+import type { AccessLogPage, AccessLogStats } from "../types/access-log";
 
 /** Proxmox's page size (AccessLogView.js pageSize). */
 export const ACCESS_LOG_PAGE = 500;
@@ -71,4 +75,28 @@ export function useAccessLogReader(host: HostRef) {
       }),
     [queryClient, stable],
   );
+}
+
+/**
+ * The statistics over `filters` (the route's query, accessLogParams), read
+ * while `enabled`: a window's read, kept for its filters and not refetched.
+ */
+export function useAccessLogStats(
+  host: HostRef,
+  filters: URLSearchParams,
+  enabled: boolean,
+) {
+  const stable = useStableHost(host);
+  // Proxmox's window lists the top 25 of each table.
+  const query = new URLSearchParams(filters);
+  query.set("top", "25");
+  return useQuery({
+    queryKey: accessLogKey(stable, "stats", query.toString()),
+    queryFn: () =>
+      apiClient.get<AccessLogStats>(hostAccessLogPath(stable, "stats", query)),
+    enabled: enabled && hostNamed(stable),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
 }

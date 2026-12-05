@@ -84,4 +84,25 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		})),
 		Handler: h.GetNodeAccessLog,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/access-log/stats",
+		Description: "Statistics of a node's API access log over the same filters: the totals, a histogram, and " +
+			"the clients, users, path groups and statuses with the most requests (Proxmox VE 9.3; an older " +
+			"node answers 501). bucket is the histogram's bucket length in seconds, top how many values each " +
+			"table lists (Proxmox's default is 10). Proxmox asks Sys.Syslog on the node.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters: nodeParams(withParams(logParams, apischema.Properties{
+			"bucket": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(1.0),
+				Typetext:    "<integer>",
+				Description: "The length of a histogram bucket in seconds; Proxmox picks at most 300 buckets when it is not set.",
+			},
+			"top": accessLogInt(1, 100, "How many values with the most requests each table lists."),
+		})),
+		Handler: h.GetNodeAccessLogStats,
+	})
 }

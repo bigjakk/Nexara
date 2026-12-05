@@ -68,6 +68,18 @@ func accessLogQueryFromParams(p *apischema.Params) proxmox.AccessLogQuery {
 	return q
 }
 
+// accessLogStatsQueryFromParams is the filters with the statistics' bucket and top.
+func accessLogStatsQueryFromParams(p *apischema.Params) proxmox.AccessLogQuery {
+	q := accessLogFilterFromParams(p)
+	if n, ok := p.OptInt("bucket"); ok {
+		q.Bucket = n
+	}
+	if n, ok := p.OptInt("top"); ok {
+		q.Top = int(n)
+	}
+	return q
+}
+
 // GetNodeAccessLog handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/access-log.
 func (h *NodeHandler) GetNodeAccessLog(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, nodeName, err := clusterAndNodeName(p)
@@ -84,4 +96,22 @@ func (h *NodeHandler) GetNodeAccessLog(c fiber.Ctx, p *apischema.Params) error {
 		return mapLogReadError(err, nodeName, "The access log", "9.3")
 	}
 	return c.JSON(page)
+}
+
+// GetNodeAccessLogStats handles GET …/nodes/:node_name/access-log/stats.
+func (h *NodeHandler) GetNodeAccessLogStats(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, nodeName, err := clusterAndNodeName(p)
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	stats, err := pxClient.GetNodeAccessLogStats(c.Context(), nodeName, accessLogStatsQueryFromParams(p))
+	if err != nil {
+		slog.Error("node access log statistics read failed", "cluster_id", clusterID, "node", nodeName, "error", err)
+		return mapLogReadError(err, nodeName, "The access log statistics", "9.3")
+	}
+	return c.JSON(stats)
 }

@@ -725,6 +725,9 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"GET " + nodeScope + "/:node_name/access-log": {values: map[string]any{
 		"since": int64(1700000000), "until": int64(1700003600),
 	}},
+	"GET " + nodeScope + "/:node_name/access-log/stats": {values: map[string]any{
+		"since": int64(1700000000), "until": int64(1700003600),
+	}},
 	// A PBS config digest, a SHA-256 in hex, which nothing in
 	// stringCandidatePool is.
 	"PUT " + pbsBackupScope + "/verify-jobs/:job_id":    pbsDigestSweepOverride,

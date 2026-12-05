@@ -48,5 +48,25 @@
     "dated": "Log files named by date are not read: {{files}}. Older requests may be missing.",
     "invalid_one": "Skipped {{count}} invalid line.",
     "invalid_other": "Skipped {{count}} invalid lines."
+  },
+  "statistics": "Statistics",
+  "stats": {
+    "title": "Access log statistics: {{from}} to {{to}}",
+    "titlePlain": "Access log statistics",
+    "subject": "the access log statistics",
+    "summary": "{{requests}} requests, {{clientErrors}} client errors, {{serverErrors}} server errors",
+    "partial": "Only part of the log was counted, so the numbers cover less than the whole range.",
+    "perBucket": "Requests per {{seconds}} s",
+    "requests": "Requests",
+    "clientErrors": "Client errors",
+    "serverErrors": "Server errors",
+    "lastSeen": "Last seen",
+    "others": "Other values",
+    "clients": "Client",
+    "users": "User",
+    "pathGroups": "Path group",
+    "statuses": "Status",
+    "userAgents": "User agent",
+    "reload": "Reload"
   }
 }

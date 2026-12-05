@@ -15,13 +15,14 @@ import (
 )
 
 // nodeLogRouteCount is how many endpoints registerNodeLogEndpoints declares.
-const nodeLogRouteCount = 1
+const nodeLogRouteCount = 2
 
 // nodeLogPermissions is the permission of each route registerNodeLogEndpoints
 // declares: Proxmox asks Sys.Syslog or Sys.Audit, and Nexara's gate for a node
 // read is view:node. TestEveryDeclaredNodeRouteIsInTheTally defers to it.
 var nodeLogPermissions = map[string]string{
-	"GET " + nodeScope + "/:node_name/access-log": "view:node",
+	"GET " + nodeScope + "/:node_name/access-log":       "view:node",
+	"GET " + nodeScope + "/:node_name/access-log/stats": "view:node",
 }
 
 func TestNodeLogRoutesAreViewNode(t *testing.T) {
@@ -58,6 +59,8 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 		{"a node before 9.3", "access-log", "", "access-log", "", "", http.StatusNotImplemented},
 		{"access log unset", "access-log", "", "access-log", "",
 			`{"data":{"complete":1,"entries":[],"gaps":[],"invalid-lines":0}}`, http.StatusOK},
+		{"statistics", "access-log/stats", "bucket=60&top=5&path_group=/nodes", "access-log/stats",
+			"bucket=60&path-group=%2Fnodes&top=5", `{"data":{}}`, http.StatusOK},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -83,7 +86,7 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 					h := handlers.NewNodeHandler(q, backupRunEncKey, nil)
 					return map[string]func(fiber.Ctx, *apischema.Params) error{
-						"access-log": h.GetNodeAccessLog,
+						"access-log": h.GetNodeAccessLog, "access-log/stats": h.GetNodeAccessLogStats,
 					}[tt.route]
 				})
 			target := nodeRoute(path)

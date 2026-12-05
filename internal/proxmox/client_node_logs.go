@@ -32,3 +32,16 @@ func (c *Client) GetNodeAccessLog(ctx context.Context, node string, q AccessLogQ
 	}
 	return page, nil
 }
+
+// GetNodeAccessLogStats reads GET /nodes/{node}/access-log/stats.
+func (c *Client) GetNodeAccessLogStats(ctx context.Context, node string, q AccessLogQuery) (*AccessLogStats, error) {
+	path, err := nodeLogPath(node, "/access-log/stats", q.Values())
+	if err != nil {
+		return nil, err
+	}
+	stats := &AccessLogStats{}
+	if err := c.do(ctx, path, stats); err != nil {
+		return nil, fmt.Errorf("get the access log statistics of %s: %w", node, err)
+	}
+	return stats, nil
+}

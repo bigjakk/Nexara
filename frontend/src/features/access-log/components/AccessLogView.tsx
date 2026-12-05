@@ -7,7 +7,13 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Filter, Loader2, MoreHorizontal, TriangleAlert } from "lucide-react";
+import {
+  ChartColumn,
+  Filter,
+  Loader2,
+  MoreHorizontal,
+  TriangleAlert,
+} from "lucide-react";
 
 import { Panel } from "@/components/page/Panel";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
@@ -51,6 +57,7 @@ import {
   activeFilterCount,
   type AccessLogFilters,
 } from "../lib/access-log-filters";
+import { AccessLogStatsDialog } from "./AccessLogStatsDialog";
 import type {
   AccessLogEntry,
   AccessLogGap,
@@ -97,6 +104,7 @@ export function AccessLogView({ host }: { host: HostRef }) {
   );
   const [draft, setDraft] = useState<AccessLogFilters>(NO_ACCESS_LOG_FILTERS);
   const [open, setOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [restart, setRestart] = useState(0);
   const params = useMemo(() => accessLogParams(applied, live), [applied, live]);
   const query = useAccessLog(host, params, restart);
@@ -175,6 +183,16 @@ export function AccessLogView({ host }: { host: HostRef }) {
             <Filter className="mr-1.5 h-3.5 w-3.5" />
             {count > 0 ? t("filtersCount", { count }) : t("filters")}
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setStatsOpen(true);
+            }}
+          >
+            <ChartColumn className="mr-1.5 h-3.5 w-3.5" />
+            {t("statistics")}
+          </Button>
         </>
       }
     >
@@ -240,6 +258,15 @@ export function AccessLogView({ host }: { host: HostRef }) {
           </Button>
         </div>
       )}
+      <AccessLogStatsDialog
+        host={host}
+        open={statsOpen}
+        filters={params}
+        onOpenChange={setStatsOpen}
+        onFilter={(patch) => {
+          apply({ ...applied, ...patch });
+        }}
+      />
       {query.data ? (
         <AccessLogRows
           // A new read starts over: its own cursors, nothing followed yet.

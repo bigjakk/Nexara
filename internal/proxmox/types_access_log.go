@@ -21,6 +21,10 @@ type AccessLogQuery struct {
 	MinStatus, MaxStatus int
 	// Since and Until are unix times; 0 is a time, so they are pointers.
 	Since, Until *int64
+	// Bucket and Top are the statistics' own: the histogram's bucket length in
+	// seconds and how many values each table lists.
+	Bucket int64
+	Top    int
 }
 
 // Values is the query string under Proxmox's names.
@@ -35,7 +39,7 @@ func (q AccessLogQuery) Values() url.Values {
 		}
 	}
 	for key, value := range map[string]int{
-		"limit": q.Limit, "min-status": q.MinStatus, "max-status": q.MaxStatus,
+		"limit": q.Limit, "min-status": q.MinStatus, "max-status": q.MaxStatus, "top": q.Top,
 	} {
 		if value != 0 {
 			v.Set(key, strconv.Itoa(value))
@@ -43,6 +47,9 @@ func (q AccessLogQuery) Values() url.Values {
 	}
 	if q.AuthIDExact {
 		v.Set("auth-id-exact", "1")
+	}
+	if q.Bucket != 0 {
+		v.Set("bucket", strconv.FormatInt(q.Bucket, 10))
 	}
 	if q.Since != nil {
 		v.Set("since", strconv.FormatInt(*q.Since, 10))
@@ -95,4 +102,67 @@ type AccessLogGap struct {
 	File   string   `json:"file"`
 	Reason string   `json:"reason"` // too-large, damaged
 	Start  FlexInt  `json:"start"`
+}
+
+// AccessLogCounts are the requests of a table row, a histogram bucket or the
+// total. Proxmox counts an error only for a request with a known status.
+type AccessLogCounts struct {
+	ClientErrors    FlexInt `json:"client-errors"`
+	Requests        FlexInt `json:"requests"`
+	ServerErrors    FlexInt `json:"server-errors"`
+	Unauthenticated FlexInt `json:"unauthenticated"`
+}
+
+// AccessLogStatRow is a value with the most requests; Key is missing for the
+// requests that have none (no user, an unknown status).
+type AccessLogStatRow struct {
+	AccessLogCounts
+	Key  *string `json:"key,omitempty"`
+	Last FlexInt `json:"last"`
+}
+
+// AccessLogStatTable is one of the statistics' top-N tables.
+type AccessLogStatTable struct {
+	Others  AccessLogCounts    `json:"others"`
+	Rows    []AccessLogStatRow `json:"rows"`
+	Tracked FlexInt            `json:"tracked"`
+	// Truncated: there were more values than get counted separately.
+	Truncated FlexBool `json:"truncated"`
+}
+
+// AccessLogHistogram is the matching requests over the time range.
+type AccessLogHistogram struct {
+	Bucket FlexInt           `json:"bucket"`
+	Counts []AccessLogCounts `json:"counts"`
+	Start  FlexInt           `json:"start"`
+}
+
+// AccessLogCovered is a part of a file the statistics counted.
+type AccessLogCovered struct {
+	End   FlexInt `json:"end"`
+	File  string  `json:"file"`
+	Start FlexInt `json:"start"`
+}
+
+// AccessLogStats is GET …/access-log/stats.
+type AccessLogStats struct {
+	AuthIDs     AccessLogStatTable `json:"auth-ids"`
+	Clients     AccessLogStatTable `json:"clients"`
+	PathGroups  AccessLogStatTable `json:"path-groups"`
+	Statuses    AccessLogStatTable `json:"statuses"`
+	Complete    FlexBool           `json:"complete"`
+	Covered     []AccessLogCovered `json:"covered"`
+	DatedCopies []string           `json:"dated-copies,omitempty"`
+	Gaps        []AccessLogGap     `json:"gaps"`
+	Histogram   AccessLogHistogram `json:"histogram"`
+	// UserAgents is the Proxmox Backup Server's; Proxmox VE has no such table.
+	UserAgents     *AccessLogStatTable `json:"user-agents,omitempty"`
+	InvalidLines   FlexInt             `json:"invalid-lines"`
+	SearchedBackTo *FlexInt            `json:"searched-back-to,omitempty"`
+	Since          FlexInt             `json:"since"`
+	// Stopped says why the counting stopped before the oldest file ended:
+	// read-budget, parse-budget or damaged.
+	Stopped string          `json:"stopped,omitempty"`
+	Total   AccessLogCounts `json:"total"`
+	Until   FlexInt         `json:"until"`
 }
