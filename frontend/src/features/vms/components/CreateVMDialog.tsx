@@ -83,9 +83,12 @@ import {
 } from "../lib/drive-options";
 import { filterStorageByContent } from "../lib/storage-filter";
 import {
+  buildCPU,
   machineVersionLabel,
   pveMachinesNewestFirst,
 } from "../lib/vm-config-parsers";
+import { CPUFlagsField, type CPUFlagStates } from "./hardware/CPUFlagsField";
+import { cloudInitBuses } from "./hardware/AddDeviceMenu";
 
 /**
  * The SCSI controller the wizard starts on: that of the OS it starts on
@@ -365,6 +368,7 @@ export function CreateVMDialog({
   const [vcpus, setVcpus] = useState("");
   const [cpulimit, setCpulimit] = useState("");
   const [cpuunits, setCpuunits] = useState("");
+  const [cpuFlags, setCpuFlags] = useState<CPUFlagStates>({});
 
   // Memory
   const [memory, setMemory] = useState("2048");
@@ -384,7 +388,15 @@ export function CreateVMDialog({
   const [mtu, setMtu] = useState("");
   const [multiqueue, setMultiqueue] = useState("");
 
+  // Start/shutdown order, Proxmox's `startup` (General, advanced)
+  const [startOrder, setStartOrder] = useState("");
+  const [startUp, setStartUp] = useState("");
+  const [startDown, setStartDown] = useState("");
+
   // Cloud-Init
+  // null: ticked once a cloud-init field is filled, as nothing else adds the drive.
+  const [ciDriveTick, setCiDriveTick] = useState<boolean | null>(null);
+  const [ciStorage, setCiStorage] = useState("");
   const [ciuser, setCiuser] = useState("");
   const [cipassword, setCipassword] = useState("");
   const [sshkeys, setSshkeys] = useState("");
@@ -410,6 +422,16 @@ export function CreateVMDialog({
     ? virtioIsoStorageId
     : "";
   const virtioPicked = virtioStore ? virtioIsoImage : "";
+  const ciFilled = [
+    ciuser,
+    cipassword,
+    sshkeys,
+    ipconfig0,
+    nameserver,
+    searchdomain,
+  ].some((v) => v !== "");
+  const ciSlotFree = cloudInitSlot() !== "" && firstImageStore !== "";
+  const ciDrive = (ciDriveTick ?? ciFilled) && ciSlotFree;
   const { data: isoContent } = useStorageContent(clusterId, isoStore);
   const isoList = useMemo(
     () =>
@@ -626,6 +648,15 @@ export function CreateVMDialog({
     return result;
   }
 
+  // The cloud-init drive's slot: the first of the Hardware tab's buses the
+  // wizard leaves free ("" when none is).
+  function cloudInitSlot(): string {
+    const taken = new Set(assignDiskDeviceNames().map((d) => d.name));
+    if (isoPicked) taken.add("ide2");
+    if (virtioDrivers && virtioPicked) taken.add("ide3");
+    return cloudInitBuses.find((b) => !taken.has(b.value))?.value ?? "";
+  }
+
   function buildNet0(): string {
     const parts: string[] = [];
     if (macAddress) {
@@ -711,6 +742,18 @@ export function CreateVMDialog({
     if (sharesApply && shares) extra["shares"] = shares;
     if (offersKsm && !allowKsm) extra["allow-ksm"] = "0";
     if (/^serial\d$/.test(vga)) extra[vga] = "socket";
+    // Start/shutdown order: only the parts given.
+    const startup = [
+      startOrder ? `order=${startOrder}` : "",
+      startUp ? `up=${startUp}` : "",
+      startDown ? `down=${startDown}` : "",
+    ].filter((part) => part !== "");
+    if (startup.length > 0) extra["startup"] = startup.join(",");
+    // The cloud-init drive, as the Hardware tab adds it.
+    const ciSlot = cloudInitSlot();
+    if (ciDrive && ciSlot !== "") {
+      extra[ciSlot] = `${storeOf(ciStorage)}:cloudinit`;
+    }
 
     const body: import("../types/vm").CreateVMRequest = {
       vmid: Number(vmid),
@@ -740,7 +783,13 @@ export function CreateVMDialog({
     const ag = buildAgent();
     if (ag) body.agent = ag;
     // CPU
-    if (cpuType !== "kvm64") body.cpu = cpuType;
+    if (cpuType !== "kvm64" || Object.keys(cpuFlags).length > 0) {
+      body.cpu = buildCPU({
+        model: cpuType,
+        flags: cpuFlags,
+        extra: new Map(),
+      });
+    }
     if (numa) body.numa = true;
     // Memory
     if (!balloonEnabled) {
@@ -820,6 +869,12 @@ export function CreateVMDialog({
     setVcpus("");
     setCpulimit("");
     setCpuunits("");
+    setCpuFlags({});
+    setStartOrder("");
+    setStartUp("");
+    setStartDown("");
+    setCiDriveTick(null);
+    setCiStorage("");
     setMemory("2048");
     setBalloonEnabled(true);
     setBalloonMin("");
@@ -1133,6 +1188,53 @@ export function CreateVMDialog({
                     rows={2}
                   />
                 </Field>
+                <details className="group sm:col-span-2">
+                  <summary className="cursor-pointer text-[13px] font-medium text-muted-foreground hover:text-foreground">
+                    Advanced
+                  </summary>
+                  <FieldGrid className="mt-3">
+                    <Field
+                      label="Start/shutdown order"
+                      htmlFor="vm-start-order"
+                      hint="Lower starts first. Setting it needs Sys.Modify on /."
+                    >
+                      <Input
+                        id="vm-start-order"
+                        type="text"
+                        inputMode="numeric"
+                        value={startOrder}
+                        onChange={(e) => {
+                          setStartOrder(e.target.value.replace(/\D/g, ""));
+                        }}
+                        placeholder="any"
+                      />
+                    </Field>
+                    <Field label="Startup delay (s)" htmlFor="vm-start-up">
+                      <Input
+                        id="vm-start-up"
+                        type="text"
+                        inputMode="numeric"
+                        value={startUp}
+                        onChange={(e) => {
+                          setStartUp(e.target.value.replace(/\D/g, ""));
+                        }}
+                        placeholder="default"
+                      />
+                    </Field>
+                    <Field label="Shutdown timeout (s)" htmlFor="vm-start-down">
+                      <Input
+                        id="vm-start-down"
+                        type="text"
+                        inputMode="numeric"
+                        value={startDown}
+                        onChange={(e) => {
+                          setStartDown(e.target.value.replace(/\D/g, ""));
+                        }}
+                        placeholder="default"
+                      />
+                    </Field>
+                  </FieldGrid>
+                </details>
               </FieldGrid>
             )}
 
@@ -1839,6 +1941,14 @@ export function CreateVMDialog({
                   onCheckedChange={setNuma}
                   className="sm:col-span-2"
                 />
+                <div className="sm:col-span-2">
+                  <CPUFlagsField
+                    clusterId={clusterId}
+                    nodeName={node}
+                    states={cpuFlags}
+                    onChange={setCpuFlags}
+                  />
+                </div>
               </FieldGrid>
             )}
 
@@ -2050,6 +2160,37 @@ export function CreateVMDialog({
             {/* === CLOUD-INIT === */}
             {step === "cloudinit" && (
               <FieldGrid>
+                <div className="sm:col-span-2">
+                  <CheckField
+                    id="vm-ci-drive"
+                    label="Add cloud-init drive"
+                    hint={
+                      ciSlotFree
+                        ? "The settings reach the guest only through this drive."
+                        : "No free bus or storage for the drive."
+                    }
+                    checked={ciDrive}
+                    disabled={!ciSlotFree}
+                    onCheckedChange={setCiDriveTick}
+                  />
+                </div>
+                {ciDrive && (
+                  <Field label="Drive storage" htmlFor="vm-ci-storage">
+                    <NativeSelect
+                      id="vm-ci-storage"
+                      value={storeOf(ciStorage)}
+                      onChange={(e) => {
+                        setCiStorage(e.target.value);
+                      }}
+                    >
+                      {imageStorageOptions.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                )}
                 <Field label="User" htmlFor="vm-ciuser">
                   <Input
                     id="vm-ciuser"
@@ -2155,6 +2296,17 @@ export function CreateVMDialog({
                     <PropertyRow label="Node">{node}</PropertyRow>
                     {pool && <PropertyRow label="Pool">{pool}</PropertyRow>}
                     {tags && <PropertyRow label="Tags">{tags}</PropertyRow>}
+                    {(startOrder || startUp || startDown) && (
+                      <PropertyRow label="Start/shutdown">
+                        {[
+                          startOrder ? `order ${startOrder}` : "",
+                          startUp ? `up ${startUp} s` : "",
+                          startDown ? `down ${startDown} s` : "",
+                        ]
+                          .filter((part) => part !== "")
+                          .join(", ")}
+                      </PropertyRow>
+                    )}
                   </PropertyList>
                 </FormSection>
                 <FormSection title="Operating system" action={editStep("os")}>
@@ -2246,6 +2398,9 @@ export function CreateVMDialog({
                       {cores} {Number(cores) === 1 ? "core" : "cores"} ×{" "}
                       {sockets} {Number(sockets) === 1 ? "socket" : "sockets"},{" "}
                       {cpuType}
+                      {Object.entries(cpuFlags)
+                        .map(([n, v]) => ` ${v === "on" ? "+" : "-"}${n}`)
+                        .join("")}
                       {numa ? ", NUMA" : ""}
                       {vcpus ? `, ${vcpus} vCPUs at start` : ""}
                       {cpulimit && Number(cpulimit) !== 0
@@ -2273,12 +2428,17 @@ export function CreateVMDialog({
                       <PropertyRow label="Card">None</PropertyRow>
                     ) : (
                       <PropertyRow label="Card">
-                        {netModels.find((nm) => nm.value === netModel)
-                          ?.label ?? netModel}{" "}
+                        {netModels.find((nm) => nm.value === netModel)?.label ??
+                          netModel}{" "}
                         on {bridge}
                         {vlan ? `, VLAN ${vlan}` : ""}
                         {firewall ? ", firewall" : ""}
                         {rateLimit ? `, ${rateLimit} MB/s` : ""}
+                      </PropertyRow>
+                    )}
+                    {ciDrive && (
+                      <PropertyRow label="Cloud-init drive">
+                        {cloudInitSlot()} on {storeOf(ciStorage)}
                       </PropertyRow>
                     )}
                     {(ciuser || sshkeys || ipconfig0) && (

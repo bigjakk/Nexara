@@ -2298,7 +2298,9 @@ function AddTPMDialog({
 // Cloud-Init Drive Dialog
 // ---------------------------------------------------------------------------
 
-const cloudInitBuses = [
+// Shared with the Create VM wizard, which picks its cloud-init drive's bus alike.
+// eslint-disable-next-line react-refresh/only-export-components
+export const cloudInitBuses = [
   { value: "ide2", label: "IDE 2" },
   { value: "ide0", label: "IDE 0" },
   { value: "scsi1", label: "SCSI 1" },

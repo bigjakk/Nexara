@@ -582,10 +582,17 @@ describe("CreateVMDialog, machine", () => {
   // leaves Linux at Default, sends q35 for Windows 11 (qemu-server pins it),
   // keeps the machine for OVMF, and gives w2k its own default controller,
   // lsi, which the API would send as virtio-scsi-pci.
-  it.each<[string, { os?: string; bios?: string }, keyof CreateVMRequest, unknown]>([
+  it.each<
+    [string, { os?: string; bios?: string }, keyof CreateVMRequest, unknown]
+  >([
     ["Linux sends no machine", {}, "machine", undefined],
     ["Windows 11 sends q35", { os: "win11" }, "machine", "q35"],
-    ["OVMF leaves the machine at Default", { bios: "ovmf" }, "machine", undefined],
+    [
+      "OVMF leaves the machine at Default",
+      { bios: "ovmf" },
+      "machine",
+      undefined,
+    ],
     ["Windows 2000 sends the lsi controller", { os: "w2k" }, "scsihw", "lsi"],
   ])("%s", async (_name, pick, key, want) => {
     const sent = captureCreate();
@@ -641,7 +648,8 @@ describe("CreateVMDialog, Proxmox's other fields", () => {
     [
       "a Graphic card is sent",
       "system",
-      (user) => user.selectOptions(screen.getByLabelText("Graphic card"), ["std"]),
+      (user) =>
+        user.selectOptions(screen.getByLabelText("Graphic card"), ["std"]),
       (body) => {
         expect(body.vga).toBe("std");
       },
@@ -727,6 +735,92 @@ describe("CreateVMDialog, Proxmox's other fields", () => {
       expect(sent.body).toBeDefined();
     });
     if (sent.body) check(sent.body);
+  });
+
+  // Start order, CPU flags and the cloud-init drive (CreateWizard.js,
+  // ProcessorEdit.js, CIDriveEdit.js): the drive goes on the first free bus.
+  it("sends the start order, CPU flags and a cloud-init drive", async () => {
+    const sent = captureCreate();
+    const { user, next } = await openFilledIn();
+    setNumber("Start/shutdown order", "3");
+    setNumber("Startup delay (s)", "30");
+    for (const step of LATER_STEPS) {
+      await next();
+      if (step === "cpu") {
+        await user.selectOptions(screen.getByLabelText("aes CPU flag"), ["on"]);
+      }
+      if (step === "cloudinit") {
+        fireEvent.change(screen.getByLabelText("User"), {
+          target: { value: "alice" },
+        });
+      }
+    }
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.cpu).toBe("x86-64-v2-AES,flags=+aes");
+    expect(sent.body?.extra).toMatchObject({
+      startup: "order=3,up=30",
+      ide2: "store01:cloudinit",
+    });
+  });
+
+  // The OS ISO holds ide2, so the cloud-init drive takes the next bus, ide0.
+  it("puts the cloud-init drive on ide0 when an ISO holds ide2", async () => {
+    server.routes[STORAGE] = () =>
+      json({
+        items: [
+          THIN,
+          makeStorage({
+            id: "iso-1",
+            storage: "store03",
+            content: "iso",
+            node_id: "node-01",
+          }),
+        ],
+        total: 2,
+      });
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/storage/iso-1/content`] =
+      () =>
+        json({
+          items: [
+            {
+              volid: "store03:iso/os.iso",
+              format: "iso",
+              size: 1,
+              ctime: 1,
+              content: "iso",
+            },
+          ],
+          total: 1,
+        });
+    const sent = captureCreate();
+    const { user, next } = await openFilledIn();
+    for (const step of LATER_STEPS) {
+      await next();
+      if (step === "os") {
+        await user.selectOptions(screen.getByLabelText("ISO storage"), [
+          "iso-1",
+        ]);
+        await user.selectOptions(await screen.findByLabelText("ISO image"), [
+          "store03:iso/os.iso",
+        ]);
+      }
+      if (step === "cloudinit") {
+        fireEvent.change(screen.getByLabelText("User"), {
+          target: { value: "alice" },
+        });
+      }
+    }
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.ide2).toBe("store03:iso/os.iso,media=cdrom");
+    expect(sent.body?.extra?.["ide0"]).toBe("store01:cloudinit");
   });
 
   // A token may set allow-ksm from 9.1 (qemu-server 9.0.30); an older
