@@ -18,10 +18,10 @@ import (
 // quietly loosened a parameter would show up here.
 
 // accessRouteCount is how many endpoints registerAccessEndpoints declares. It is
-// ALL 26 of AccessHandler's routes; nothing in this domain was left legacy. See
+// ALL 31 of AccessHandler's routes; nothing in this domain was left legacy. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum of
 // per-domain constants.
-const accessRouteCount = 26
+const accessRouteCount = 31
 
 const (
 	testAccessUserID  = "nexara%40pve"
@@ -77,10 +77,16 @@ var accessLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/access/permissions":                      "view",
 	// Added after the migration, declared view as the other reads are.
 	"GET /api/v1/clusters/:cluster_id/access/token-policy": "view",
+	// Second factors (BA2): four reads and Unlock TFA.
+	"GET /api/v1/clusters/:cluster_id/access/tfa":                      "view",
+	"GET /api/v1/clusters/:cluster_id/access/tfa/:userid":              "view",
+	"GET /api/v1/clusters/:cluster_id/access/tfa/:userid/:id":          "view",
+	"GET /api/v1/clusters/:cluster_id/access/users/:userid/tfa":        "view",
+	"PUT /api/v1/clusters/:cluster_id/access/users/:userid/unlock-tfa": "manage",
 }
 
 // declaredAccessEndpoints returns every declaration in this domain, keyed
-// "METHOD path". The prefix is enough here, unlike in the alert domain: all 26
+// "METHOD path". The prefix is enough here, unlike in the alert domain: all 31
 // routes hang off one path and nothing else is mounted under it.
 func declaredAccessEndpoints(t *testing.T) map[string]Endpoint {
 	t.Helper()

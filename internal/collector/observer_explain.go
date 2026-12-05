@@ -785,6 +785,8 @@ var observedActionsExplainingNothing = map[string][]string{
 	// An account's details are root@pam's alone, so only its name is read: an
 	// update of its contact changes nothing the observer sees.
 	"acme_account": {"updated"},
+	// Unlock TFA clears a lock the observer does not compare.
+	"pve_user": {"tfa_unlocked"},
 }
 
 // observedGlobalRules is the rules for the global kinds' rows. A PBS sync or

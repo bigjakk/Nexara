@@ -313,7 +313,7 @@ func registerPBSAccessEndpoints(reg *Registry, h *handlers.BackupHandler) {
 	}
 	tfaParams := func(extra apischema.Properties) apischema.Properties {
 		return userParams(withParams(apischema.Properties{"entry_id": {
-			Type: apischema.String, Pattern: `^[A-Za-z0-9_-][A-Za-z0-9._-]*$`, MaxLength: apischema.Ptr(128),
+			Type: apischema.String, Pattern: apischema.Rule("tfa-entry-id"), MaxLength: apischema.Ptr(128),
 			Typetext: "<entry id>", Description: "The second factor's entry id, as the TFA list reports it.",
 		}}, extra))
 	}

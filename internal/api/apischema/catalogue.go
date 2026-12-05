@@ -457,6 +457,22 @@ func patternRules() []RuleDoc {
 			Rejects: []string{"", ".", "..", ".hidden", "-lead", "a/b", "a b"},
 		},
 		{
+			Name: "tfa-entry-id",
+			Kind: KindPattern,
+			Permits: "a second factor's entry id as a path segment: a leading letter, digit, underscore or dash, " +
+				"then letters, digits, dot, underscore and dash. Used for a PVE cluster's and a PBS server's " +
+				"second-factor entries.",
+			Rule:        `^[A-Za-z0-9_-][A-Za-z0-9._-]*$`,
+			RuleIsRegex: true,
+			Origin:      OriginNexara,
+			// Nexara's own: Proxmox's TFA id schema is a bare string (the ids it
+			// generates are short and plain). The leading character excludes "."
+			// so that "." and ".." never reach url.PathEscape, which leaves them
+			// alone; the length cap is the declaration's own MaxLength.
+			Accepts: []string{"entry01", "_a", "-a", "a.b_c-d"},
+			Rejects: []string{"", ".", "..", ".hidden", "a/b", "a b"},
+		},
+		{
 			Name: "service-id",
 			Kind: KindPattern,
 			Permits: "a systemd service id as Proxmox's service lists report it: a leading letter or digit, then " +
