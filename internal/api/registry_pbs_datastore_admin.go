@@ -135,4 +135,5 @@ func registerPBSDatastoreAdminEndpoints(reg *Registry, h *handlers.BackupHandler
 		Parameters:  pbsStoreParams(nil),
 		Handler:     h.GetPBSS3Statistics,
 	})
+	registerPBSDatastoreMountEndpoints(reg, h)
 }

@@ -1627,6 +1627,7 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Audit` | `/` | listing an S3 endpoint's buckets |
 | `Sys.Modify` | `/` | checking an S3 endpoint and resetting its counters |
 | `Datastore.Allocate` | `/datastore` | Add Datastore and Remove Datastore (a removable one also needs `Sys.Modify` on `/system/disks`) |
+| `Sys.Modify` | `/system/disks` | Mount and Unmount of a removable datastore, together with `Datastore.Modify` on the datastore |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 

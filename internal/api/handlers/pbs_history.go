@@ -37,7 +37,8 @@ var pbsHistoryRules = []HistoryRule{
 	{Category: "snapshots", Field: HistoryFieldAction, Like: []string{`snapshot\_%`, `namespace\_%`, `backup\_group\_%`}},
 	{Category: "maintenance", Field: HistoryFieldAction, Equals: []string{
 		"gc_triggered", "datastore_pruned", "datastore_verify_started", "datastore_prune_started",
-		"datastore_options_updated", "datastore_s3_refresh_started",
+		"datastore_options_updated", "datastore_s3_refresh_started", "datastore_mount_started",
+		"datastore_unmount_started",
 	}},
 	{Category: "jobs", Field: HistoryFieldAction, Like: []string{`sync\_job\_%`, `verify\_job\_%`, `prune\_job\_%`}},
 	{Category: "restore", Field: HistoryFieldAction, Equals: []string{"backup_restored"}},

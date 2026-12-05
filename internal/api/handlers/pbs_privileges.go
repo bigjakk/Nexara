@@ -75,6 +75,7 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"s3-buckets", "/", "Sys.Audit", "listing an S3 endpoint's buckets", false},
 	{"s3-check", "/", "Sys.Modify", "checking an S3 endpoint and resetting its counters", false},
 	// D
+	{"mount", "/system/disks", "Sys.Modify", "Mount and Unmount of a removable datastore, with Datastore.Modify on the datastore", false},
 }
 
 // pbsNeedByID finds a need by its id.

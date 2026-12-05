@@ -47,8 +47,8 @@ const pbsSystemRouteCount = 7
 // pbsNetworkRouteCount is how many endpoints registerPBSNetworkEndpoints declares.
 const pbsNetworkRouteCount = 7
 
-// pbsDatastoreAdminRouteCount is how many endpoints registerPBSDatastoreAdminEndpoints declares.
-const pbsDatastoreAdminRouteCount = 4
+// pbsDatastoreAdminRouteCount is how many endpoints registerPBSDatastoreAdminEndpoints declares (mount and unmount included).
+const pbsDatastoreAdminRouteCount = 6
 
 // pbsS3RouteCount is how many endpoints registerPBSS3Endpoints declares.
 const pbsS3RouteCount = 8

@@ -62,6 +62,8 @@
     "datastore_prune_started": "Prune started",
     "datastore_options_updated": "Datastore options changed",
     "datastore_s3_refresh_started": "S3 refresh started",
+    "datastore_mount_started": "Datastore mount started",
+    "datastore_unmount_started": "Datastore unmount started",
     "snapshot_deleted": "Snapshot deleted",
     "snapshot_protected": "Snapshot protected",
     "snapshot_unprotected": "Snapshot unprotected",

@@ -134,10 +134,23 @@ const pbsSyncDirectionMinVersion = "3.3.0"
 // GetSyncJobs returns all configured sync jobs, push jobs included where the
 // PBS knows them: without sync-direction=all the list holds pull jobs only.
 func (c *PBSClient) GetSyncJobs(ctx context.Context) ([]PBSSyncJob, error) {
+	return c.getSyncJobs(ctx, false)
+}
+
+// GetEverySyncJob is GetSyncJobs for a caller that must know the list is whole:
+// a failed version read, which would leave it pull jobs only, is an error.
+func (c *PBSClient) GetEverySyncJob(ctx context.Context) ([]PBSSyncJob, error) {
+	return c.getSyncJobs(ctx, true)
+}
+
+func (c *PBSClient) getSyncJobs(ctx context.Context, whole bool) ([]PBSSyncJob, error) {
 	path := "/admin/sync"
 	// A failed read keeps the plain request, which every PBS accepts.
-	if ver, err := c.GetVersion(ctx); err == nil &&
-		VersionAtLeast(ver.Full(), pbsSyncDirectionMinVersion) {
+	ver, err := c.GetVersion(ctx)
+	if err != nil && whole {
+		return nil, fmt.Errorf("get PBS sync jobs: read the version: %w", err)
+	}
+	if err == nil && VersionAtLeast(ver.Full(), pbsSyncDirectionMinVersion) {
 		path += "?sync-direction=all"
 	}
 	var jobs []PBSSyncJob
