@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -25,6 +26,17 @@ import (
 // the catch-all rule for shared tables asks.
 func init() {
 	clusterObjectAudits["NetworkHandler.SetGuestFirewallOptions"] = []string{"firewall_options"}
+	for name, kind := range map[string]string{
+		"CreateGuestFirewallAlias": "firewall_alias", "UpdateGuestFirewallAlias": "firewall_alias",
+		"DeleteGuestFirewallAlias": "firewall_alias",
+		"CreateGuestFirewallIPSet": "firewall_ipset", "UpdateGuestFirewallIPSet": "firewall_ipset",
+		"DeleteGuestFirewallIPSet":      "firewall_ipset",
+		"AddGuestFirewallIPSetEntry":    "firewall_ipset_entry",
+		"UpdateGuestFirewallIPSetEntry": "firewall_ipset_entry",
+		"DeleteGuestFirewallIPSetEntry": "firewall_ipset_entry",
+	} {
+		clusterObjectAudits["NetworkHandler."+name] = []string{kind}
+	}
 }
 
 // guestFWRoute is one guest-firewall route, with the part of the Proxmox path
@@ -159,5 +171,116 @@ func TestGuestFirewallOptionsReachTheGuestsTree(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A guest's alias and IP set routes reach its own qemu or lxc tree, as the
+// cluster's reach /cluster/firewall, and an object is filed under vm/<vmid>/.
+// The updates read the list or entries first, as the cluster's do.
+func TestGuestFirewallSetRoutesReachTheGuestsTree(t *testing.T) {
+	t.Parallel()
+	base := "/api/v1/clusters/" + testClusterID + "/vms/101/firewall/"
+	aliasList := `[{"name":"alias01","cidr":"192.0.2.0/24","digest":"` + fwCurrentDigest + `"}]`
+	entryList := `[{"cidr":"192.0.2.0/24","digest":"` + fwCurrentDigest + `"}]`
+	type pick = func(*handlers.NetworkHandler, *handlers.NodeHandler) Handler
+	for _, tt := range []struct {
+		name, method, route, target, body, reply, upstream string
+		reads                                              int // GETs before the one request that is the route's own
+		pick                                               pick
+	}{
+		{"alias list", "GET", "/aliases", "aliases", "", "[]", "aliases", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.ListGuestFirewallAliases }},
+		{"alias create", "POST", "/aliases", "aliases", `{"name":"alias01","cidr":"192.0.2.1"}`, "", "aliases", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.CreateGuestFirewallAlias }},
+		{"alias update", "PUT", "/aliases/:name", "aliases/alias01", `{"comment":"c"}`, aliasList, "aliases/alias01", 1,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.UpdateGuestFirewallAlias }},
+		{"alias delete", "DELETE", "/aliases/:name", "aliases/alias01", "", "", "aliases/alias01", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteGuestFirewallAlias }},
+		{"set list", "GET", "/ipset", "ipset", "", "[]", "ipset", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.ListGuestFirewallIPSets }},
+		{"set create", "POST", "/ipset", "ipset", `{"name":"set01"}`, "", "ipset", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.CreateGuestFirewallIPSet }},
+		{"set update", "PUT", "/ipset/:name", "ipset/set01", `{"comment":"c"}`, "", "ipset", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.UpdateGuestFirewallIPSet }},
+		{"set delete", "DELETE", "/ipset/:name", "ipset/set01", "", "", "ipset/set01", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteGuestFirewallIPSet }},
+		{"entries list", "GET", "/ipset/:name/entries", "ipset/set01/entries", "", "[]", "ipset/set01", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler {
+				return n.ListGuestFirewallIPSetEntries
+			}},
+		{"entry add", "POST", "/ipset/:name/entries", "ipset/set01/entries", `{"cidr":"192.0.2.1"}`, "", "ipset/set01", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.AddGuestFirewallIPSetEntry }},
+		{"entry update", "PUT", "/ipset/:name/entries/:cidr", "ipset/set01/entries/192.0.2.0%2F24", `{"comment":"c"}`, entryList,
+			"ipset/set01/192.0.2.0/24", 1,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler {
+				return n.UpdateGuestFirewallIPSetEntry
+			}},
+		{"entry delete", "DELETE", "/ipset/:name/entries/:cidr", "ipset/set01/entries/192.0.2.0%2F24", "", "",
+			"ipset/set01/192.0.2.0/24", 0,
+			func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler {
+				return n.DeleteGuestFirewallIPSetEntry
+			}},
+	} {
+		for _, guestType := range []string{"qemu", "lxc"} {
+			t.Run(tt.name+"/"+guestType, func(t *testing.T) {
+				t.Parallel()
+				r := fwRuleRoute{method: tt.method, path: guestFirewallScope + tt.route, pick: tt.pick}
+				pve := &fwRulePVE{reply: tt.reply}
+				app, dbtx := newFWRuleAppForGuest(t, r, pve, guestType)
+				req := httptest.NewRequest(tt.method, base+tt.target, nil)
+				if tt.body != "" {
+					req = jsonRequest(tt.method, base+tt.target, tt.body)
+				}
+				req.Header.Set("X-Test-User", "yes")
+				if status, env := send(t, app, req); status/100 != 2 {
+					t.Fatalf("status = %d (%s: %q)", status, env.Error, env.Message)
+				}
+				pve.mu.Lock()
+				defer pve.mu.Unlock()
+				if len(pve.writes) != tt.reads+1 {
+					t.Fatalf("Proxmox received %d requests, want %d: %+v", len(pve.writes), tt.reads+1, pve.writes)
+				}
+				w := pve.writes[tt.reads]
+				// Proxmox renames an IP set through the create route (client_firewall.go).
+				wantMethod := tt.method
+				if tt.name == "set update" {
+					wantMethod = "POST"
+				}
+				want := "/api2/json/nodes/pve-01/" + guestType + "/101/firewall/" + tt.upstream
+				if w.method != wantMethod || w.path != want {
+					t.Fatalf("Proxmox received %s %s, want %s %s", w.method, w.path, wantMethod, want)
+				}
+				if audited := tt.method != "GET"; (dbtx.auditCount() == 1) != audited {
+					t.Errorf("recorded %d audit rows", dbtx.auditCount())
+				}
+			})
+		}
+	}
+}
+
+// A guest's IP set entry is audited under vm/<vmid>/ in both the resource id and
+// the details' set, so the cluster's same-named set (whose History reads the
+// details key) does not list it.
+func TestGuestFirewallEntryAuditNamesTheGuestsSet(t *testing.T) {
+	t.Parallel()
+	r := fwRuleRoute{method: fiber.MethodPost, path: guestFirewallScope + "/ipset/:name/entries",
+		pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.AddGuestFirewallIPSetEntry }}
+	app, dbtx := newFWRuleApp(t, r, &fwRulePVE{})
+	req := jsonRequest("POST", "/api/v1/clusters/"+testClusterID+"/vms/101/firewall/ipset/management/entries", `{"cidr":"192.0.2.1"}`)
+	req.Header.Set("X-Test-User", "yes")
+	if status, env := send(t, app, req); status/100 != 2 {
+		t.Fatalf("status = %d (%s)", status, env.Message)
+	}
+	dbtx.mu.Lock()
+	defer dbtx.mu.Unlock()
+	var details map[string]string
+	if len(dbtx.lastAudit) < 6 {
+		t.Fatalf("audit args = %v", dbtx.lastAudit)
+	}
+	if raw, ok := dbtx.lastAudit[5].(json.RawMessage); !ok || json.Unmarshal(raw, &details) != nil {
+		t.Fatalf("details = %v", dbtx.lastAudit[5])
+	}
+	if id := dbtx.lastAudit[3]; id != "vm/101/management/192.0.2.1" || details["set"] != "vm/101/management" {
+		t.Errorf("resource id %v, set %q; want vm/101/management/192.0.2.1 and vm/101/management", id, details["set"])
 	}
 }

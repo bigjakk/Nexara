@@ -146,16 +146,19 @@ type fwRuleDBTX struct {
 	mu        sync.Mutex
 	audits    int
 	guestType string
+	// lastAudit is the arguments of the latest audit insert (resource id 3, details 5).
+	lastAudit []any
 	// nodeVersion, when set, is the pve_version a node row reads.
 	nodeVersion string
 }
 
-func (d *fwRuleDBTX) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
+func (d *fwRuleDBTX) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
 	if !strings.Contains(sql, "INSERT INTO audit_log") {
 		return pgconn.CommandTag{}, errHACreateUnexpectedQuery
 	}
 	d.mu.Lock()
 	d.audits++
+	d.lastAudit = args
 	d.mu.Unlock()
 	return pgconn.NewCommandTag("INSERT 0 1"), nil
 }

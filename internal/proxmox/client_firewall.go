@@ -285,218 +285,62 @@ func (c *Client) SetClusterFirewallOptions(ctx context.Context, opts ClusterFire
 	}
 	return nil
 }
+
+// The cluster's aliases and IP sets: the scoped methods of
+// client_firewall_sets.go on the cluster's own tree.
+
 func (c *Client) GetFirewallAliases(ctx context.Context) ([]FirewallAlias, error) {
-	var aliases []FirewallAlias
-	if err := c.do(ctx, "/cluster/firewall/aliases", &aliases); err != nil {
-		return nil, fmt.Errorf("get firewall aliases: %w", err)
-	}
-	return aliases, nil
+	return c.GetFirewallAliasesIn(ctx, ClusterFirewallScope())
 }
+
 func (c *Client) CreateFirewallAlias(ctx context.Context, params FirewallAliasParams) error {
-	form := url.Values{}
-	form.Set("name", params.Name)
-	form.Set("cidr", params.CIDR)
-	if params.Comment != "" {
-		form.Set("comment", params.Comment)
-	}
-	if err := c.doPost(ctx, "/cluster/firewall/aliases", form, nil); err != nil {
-		return fmt.Errorf("create firewall alias %s: %w", params.Name, err)
-	}
-	return nil
+	return c.CreateFirewallAliasIn(ctx, ClusterFirewallScope(), params)
 }
+
 func (c *Client) GetFirewallAlias(ctx context.Context, name string) (*FirewallAlias, error) {
-	path := "/cluster/firewall/aliases/" + url.PathEscape(name)
-	var alias FirewallAlias
-	if err := c.do(ctx, path, &alias); err != nil {
-		return nil, fmt.Errorf("get firewall alias %s: %w", name, err)
-	}
-	return &alias, nil
+	return c.GetFirewallAliasIn(ctx, ClusterFirewallScope(), name)
 }
 
-// UpdateFirewallAlias sends only what the caller gave, as pve-firewall's
-// update_alias reads it: an omitted cidr or comment keeps its value, and an
-// empty comment clears the comment.
 func (c *Client) UpdateFirewallAlias(ctx context.Context, name string, params FirewallAliasUpdate) error {
-	form := url.Values{}
-	if params.CIDR != nil {
-		form.Set("cidr", *params.CIDR)
-	}
-	if params.Comment != nil {
-		form.Set("comment", *params.Comment)
-	}
-	if params.Digest != "" {
-		form.Set("digest", params.Digest)
-	}
-	if params.Rename != "" {
-		form.Set("rename", params.Rename)
-	}
-	path := "/cluster/firewall/aliases/" + url.PathEscape(name)
-	if err := c.doPut(ctx, path, form, nil); err != nil {
-		return fmt.Errorf("update firewall alias %s: %w", name, err)
-	}
-	return nil
+	return c.UpdateFirewallAliasIn(ctx, ClusterFirewallScope(), name, params)
 }
 
-// DeleteFirewallAlias deletes an alias. A digest, when there is one, is the
-// alias list's: Proxmox's remove_alias refuses the delete once the list changed
-// since it was read (Aliases.pm).
 func (c *Client) DeleteFirewallAlias(ctx context.Context, name, digest string) error {
-	path := firewallRuleDeletePath("/cluster/firewall/aliases/"+url.PathEscape(name), digest)
-	if err := c.doDelete(ctx, path, nil); err != nil {
-		return fmt.Errorf("delete firewall alias %s: %w", name, err)
-	}
-	return nil
+	return c.DeleteFirewallAliasIn(ctx, ClusterFirewallScope(), name, digest)
 }
+
 func (c *Client) GetFirewallIPSets(ctx context.Context) ([]FirewallIPSet, error) {
-	var sets []FirewallIPSet
-	if err := c.do(ctx, "/cluster/firewall/ipset", &sets); err != nil {
-		return nil, fmt.Errorf("get firewall IP sets: %w", err)
-	}
-	return sets, nil
+	return c.GetFirewallIPSetsIn(ctx, ClusterFirewallScope())
 }
+
 func (c *Client) CreateFirewallIPSet(ctx context.Context, name, comment string) error {
-	form := url.Values{}
-	form.Set("name", name)
-	if comment != "" {
-		form.Set("comment", comment)
-	}
-	if err := c.doPost(ctx, "/cluster/firewall/ipset", form, nil); err != nil {
-		return fmt.Errorf("create firewall IP set %s: %w", name, err)
-	}
-	return nil
+	return c.CreateFirewallIPSetIn(ctx, ClusterFirewallScope(), name, comment)
 }
 
-// UpdateFirewallIPSet renames an IP set or changes its comment. Proxmox does
-// both through create_ipset given rename (pve-firewall API2/Firewall/IPSet.pm):
-// name is the new name and rename the current one, the same for a comment
-// edit. Rules that name the old set are not rewritten.
 func (c *Client) UpdateFirewallIPSet(ctx context.Context, name string, params FirewallIPSetUpdate) error {
-	if err := validatePathSegment("IP set name", name); err != nil {
-		return err
-	}
-	form := url.Values{}
-	form.Set("name", name)
-	if params.Rename != "" {
-		form.Set("name", params.Rename)
-	}
-	form.Set("rename", name)
-	if params.Comment != nil {
-		form.Set("comment", *params.Comment)
-	}
-	if params.Digest != "" {
-		form.Set("digest", params.Digest)
-	}
-	if err := c.doPost(ctx, "/cluster/firewall/ipset", form, nil); err != nil {
-		return fmt.Errorf("update firewall IP set %s: %w", name, err)
-	}
-	return nil
+	return c.UpdateFirewallIPSetIn(ctx, ClusterFirewallScope(), name, params)
 }
 
-// DeleteFirewallIPSet deletes an IP set. Without force Proxmox's delete_ipset
-// refuses one that still has entries ("IPSet '<name>' is not empty"); with it
-// the entries go too (IPSet.pm).
 func (c *Client) DeleteFirewallIPSet(ctx context.Context, name string, force bool) error {
-	path := "/cluster/firewall/ipset/" + url.PathEscape(name)
-	if force {
-		path += "?" + url.Values{"force": {"1"}}.Encode()
-	}
-	if err := c.doDelete(ctx, path, nil); err != nil {
-		return fmt.Errorf("delete firewall IP set %s: %w", name, err)
-	}
-	return nil
+	return c.DeleteFirewallIPSetIn(ctx, ClusterFirewallScope(), name, force)
 }
+
 func (c *Client) GetFirewallIPSetEntries(ctx context.Context, name string) ([]FirewallIPSetEntry, error) {
-	path := "/cluster/firewall/ipset/" + url.PathEscape(name)
-	var entries []FirewallIPSetEntry
-	if err := c.do(ctx, path, &entries); err != nil {
-		return nil, fmt.Errorf("get firewall IP set %s entries: %w", name, err)
-	}
-	return entries, nil
+	return c.GetFirewallIPSetEntriesIn(ctx, ClusterFirewallScope(), name)
 }
+
 func (c *Client) AddFirewallIPSetEntry(ctx context.Context, setName string, params FirewallIPSetEntryParams) error {
-	form := url.Values{}
-	form.Set("cidr", params.CIDR)
-	if params.NoMatch != nil {
-		form.Set("nomatch", strconv.Itoa(*params.NoMatch))
-	}
-	if params.Comment != "" {
-		form.Set("comment", params.Comment)
-	}
-	path := "/cluster/firewall/ipset/" + url.PathEscape(setName)
-	if err := c.doPost(ctx, path, form, nil); err != nil {
-		return fmt.Errorf("add entry to IP set %s: %w", setName, err)
-	}
-	return nil
+	return c.AddFirewallIPSetEntryIn(ctx, ClusterFirewallScope(), setName, params)
 }
 
-// UpdateFirewallIPSetEntry sets an entry's nomatch and comment. Proxmox's
-// update_ip REPLACES both (IPSet.pm), so both are always sent: an omitted
-// nomatch would turn an exclusion into a match.
 func (c *Client) UpdateFirewallIPSetEntry(ctx context.Context, setName, cidr string, params FirewallIPSetEntryUpdate) error {
-	form := url.Values{}
-	form.Set("nomatch", "0")
-	if params.NoMatch {
-		form.Set("nomatch", "1")
-	}
-	form.Set("comment", params.Comment)
-	if params.Digest != "" {
-		form.Set("digest", params.Digest)
-	}
-	// Both halves of the path, because both are caller-supplied and only one of
-	// them used to be checked. pveproxy would read a dot in either half
-	// literally, as a value PVE's ipset-name or cidr schema refuses (see
-	// validatePathSegment); behind a normalising proxy, setName=".." drops the
-	// ipset segment and addresses /cluster/firewall/<cidr>, another firewall
-	// path entirely, and setName="." the set NAMED by the cidr; cidr="."
-	// addresses the set itself, and cidr=".." the IP-set collection. None of
-	// them is the entry the caller named.
-	//
-	// The entry takes the slash-tolerant guard because the handler hands it
-	// in decoded and an entry id is a CIDR:
-	// "192.0.2.0/24" is a name rather than a traversal.
-	if err := validatePathSegment("IP set name", setName); err != nil {
-		return err
-	}
-	if err := validatePathSegmentAllowingSlash("IP set entry", cidr); err != nil {
-		return err
-	}
-	path := "/cluster/firewall/ipset/" + url.PathEscape(setName) + "/" + url.PathEscape(cidr)
-	if err := c.doPut(ctx, path, form, nil); err != nil {
-		return fmt.Errorf("update entry %s in IP set %s: %w", cidr, setName, err)
-	}
-	return nil
+	return c.UpdateFirewallIPSetEntryIn(ctx, ClusterFirewallScope(), setName, cidr, params)
 }
 
-// DeleteFirewallIPSetEntry removes one entry from an IP set. A digest, when
-// there is one, is the set's entries': Proxmox's remove_ip refuses the delete
-// once they changed since they were read (IPSet.pm).
 func (c *Client) DeleteFirewallIPSetEntry(ctx context.Context, setName, cidr, digest string) error {
-	// Both halves of the path, because both are caller-supplied and only one of
-	// them used to be checked. pveproxy would read a dot in either half
-	// literally, as a value PVE's ipset-name or cidr schema refuses (see
-	// validatePathSegment); behind a normalising proxy, setName=".." drops the
-	// ipset segment and addresses /cluster/firewall/<cidr>, another firewall
-	// path entirely, and setName="." the set NAMED by the cidr; cidr="."
-	// addresses the set itself, and cidr=".." the IP-set collection, which has
-	// no DELETE. Where one lands on a set there — cidr=".", or setName="." —
-	// the DELETE removes that whole set if it is empty (Proxmox's delete_ipset
-	// refuses one that still has entries, and an entry DELETE never sends
-	// force), while the audit row still reads as a single-entry change. The
-	// entry takes the slash-tolerant guard because the caller hands it in
-	// decoded and an entry id is a CIDR: "192.0.2.0/24" is a name rather than a
-	// traversal.
-	if err := validatePathSegment("IP set name", setName); err != nil {
-		return err
-	}
-	if err := validatePathSegmentAllowingSlash("IP set entry", cidr); err != nil {
-		return err
-	}
-	path := firewallRuleDeletePath("/cluster/firewall/ipset/"+url.PathEscape(setName)+"/"+url.PathEscape(cidr), digest)
-	if err := c.doDelete(ctx, path, nil); err != nil {
-		return fmt.Errorf("delete entry %s from IP set %s: %w", cidr, setName, err)
-	}
-	return nil
+	return c.DeleteFirewallIPSetEntryIn(ctx, ClusterFirewallScope(), setName, cidr, digest)
 }
+
 func (c *Client) GetFirewallSecurityGroups(ctx context.Context) ([]FirewallSecurityGroup, error) {
 	var groups []FirewallSecurityGroup
 	if err := c.do(ctx, "/cluster/firewall/groups", &groups); err != nil {

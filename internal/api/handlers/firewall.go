@@ -603,29 +603,23 @@ func (h *NetworkHandler) ListFirewallMacros(c fiber.Ctx, p *apischema.Params) er
 
 // --- Firewall Aliases ---
 
+// listFirewallAliases is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // ListFirewallAliases handles GET /api/v1/clusters/:cluster_id/firewall/aliases.
-func (h *NetworkHandler) ListFirewallAliases(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
+func (h *NetworkHandler) listFirewallAliases(c fiber.Ctx, t fwSetTarget) error {
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	pxClient, err := h.createProxmoxClient(c, clusterID)
-	if err != nil {
-		return err
-	}
-	aliases, err := pxClient.GetFirewallAliases(c.Context())
+	aliases, err := pxClient.GetFirewallAliasesIn(c.Context(), t.scope)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 	return RespondItems(c, aliases)
 }
 
+// createFirewallAlias is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // CreateFirewallAlias handles POST /api/v1/clusters/:cluster_id/firewall/aliases.
-func (h *NetworkHandler) CreateFirewallAlias(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) createFirewallAlias(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	// name and cidr are both required by the schema, which is the pair the
 	// handler refused an empty value for. `rename` is not declared on this
 	// route because CreateFirewallAlias never read it.
@@ -634,24 +628,21 @@ func (h *NetworkHandler) CreateFirewallAlias(c fiber.Ctx, p *apischema.Params) e
 		CIDR:    p.String("cidr"),
 		Comment: p.String("comment"),
 	}
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.CreateFirewallAlias(c.Context(), req); err != nil {
+	if err := pxClient.CreateFirewallAliasIn(c.Context(), t.scope, req); err != nil {
 		return mapDuplicateNameError("A firewall alias with that name already exists", err)
 	}
 	details, _ := json.Marshal(map[string]string{"name": req.Name, "cidr": req.CIDR})
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_alias", auditkey.FirewallName(req.Name), "created", details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_alias", auditkey.InGuest(t.vmid, auditkey.FirewallName(req.Name)), "created", details)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
 }
 
+// updateFirewallAlias is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // UpdateFirewallAlias handles PUT /api/v1/clusters/:cluster_id/firewall/aliases/:name.
-func (h *NetworkHandler) UpdateFirewallAlias(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) updateFirewallAlias(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
 	// No Name here: the alias being changed comes from the PATH, and the
 	// schema declares no body field for it — so a body that named a
@@ -668,14 +659,14 @@ func (h *NetworkHandler) UpdateFirewallAlias(c fiber.Ctx, p *apischema.Params) e
 		Rename:  p.String("rename"),
 		Digest:  digest,
 	}
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
 	// Read through the LIST: it is the only read that carries the digest
 	// update_alias compares (the by-name read has none), and PVE keys aliases
 	// by their lower-cased name.
-	aliases, err := pxClient.GetFirewallAliases(c.Context())
+	aliases, err := pxClient.GetFirewallAliasesIn(c.Context(), t.scope)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -699,7 +690,7 @@ func (h *NetworkHandler) UpdateFirewallAlias(c fiber.Ctx, p *apischema.Params) e
 	if send.Digest == "" {
 		send.Digest = current.Digest
 	}
-	if err := pxClient.UpdateFirewallAlias(c.Context(), name, send); err != nil {
+	if err := pxClient.UpdateFirewallAliasIn(c.Context(), t.scope, name, send); err != nil {
 		return mapProxmoxDieError(fiber.StatusConflict, firewallAliasStaleMessage, staleDigestPhrases, err)
 	}
 	// A rename moves the alias to another key, so the row names where it went:
@@ -707,68 +698,59 @@ func (h *NetworkHandler) UpdateFirewallAlias(c fiber.Ctx, p *apischema.Params) e
 	// with no link between them.
 	detailMap := map[string]any{"name": name, "fields": auditFieldNames(req)}
 	if req.Rename != "" {
-		detailMap["rename"] = auditkey.FirewallName(req.Rename)
+		detailMap["rename"] = auditkey.InGuest(t.vmid, auditkey.FirewallName(req.Rename))
 	}
 	details, _ := json.Marshal(detailMap)
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_alias", auditkey.FirewallName(name), "updated", details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_alias", auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "updated", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
+// deleteFirewallAlias is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // DeleteFirewallAlias handles DELETE /api/v1/clusters/:cluster_id/firewall/aliases/:name.
-func (h *NetworkHandler) DeleteFirewallAlias(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) deleteFirewallAlias(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
 	digest, _ := p.OptString("digest")
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteFirewallAlias(c.Context(), name, digest); err != nil {
+	if err := pxClient.DeleteFirewallAliasIn(c.Context(), t.scope, name, digest); err != nil {
 		return mapProxmoxDieError(fiber.StatusConflict, firewallAliasStaleMessage, staleDigestPhrases, err)
 	}
 	details, _ := json.Marshal(map[string]string{"name": name})
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_alias", auditkey.FirewallName(name), "deleted", details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_alias", auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "deleted", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
 // --- Firewall IP Sets ---
 
+// listFirewallIPSets is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // ListFirewallIPSets handles GET /api/v1/clusters/:cluster_id/firewall/ipset.
-func (h *NetworkHandler) ListFirewallIPSets(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
+func (h *NetworkHandler) listFirewallIPSets(c fiber.Ctx, t fwSetTarget) error {
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	pxClient, err := h.createProxmoxClient(c, clusterID)
-	if err != nil {
-		return err
-	}
-	sets, err := pxClient.GetFirewallIPSets(c.Context())
+	sets, err := pxClient.GetFirewallIPSetsIn(c.Context(), t.scope)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 	return RespondItems(c, sets)
 }
 
+// createFirewallIPSet is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // CreateFirewallIPSet handles POST /api/v1/clusters/:cluster_id/firewall/ipset.
-func (h *NetworkHandler) CreateFirewallIPSet(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) createFirewallIPSet(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name, comment := p.String("name"), p.String("comment")
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.CreateFirewallIPSet(c.Context(), name, comment); err != nil {
+	if err := pxClient.CreateFirewallIPSetIn(c.Context(), t.scope, name, comment); err != nil {
 		return mapDuplicateNameError("An IP set with that name already exists", err)
 	}
 	details, _ := json.Marshal(map[string]string{"name": name})
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset", auditkey.FirewallName(name), "created", details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_ipset", auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "created", details)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
 }
 
@@ -777,12 +759,9 @@ func (h *NetworkHandler) CreateFirewallIPSet(c fiber.Ctx, p *apischema.Params) e
 const firewallIPSetStaleMessage = "The IP set changed since it was loaded, so nothing was changed. " +
 	"Reload it and try again."
 
+// updateFirewallIPSet is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // UpdateFirewallIPSet handles PUT /api/v1/clusters/:cluster_id/firewall/ipset/:name.
-func (h *NetworkHandler) UpdateFirewallIPSet(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) updateFirewallIPSet(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
 	digest, _ := p.OptString("digest")
 	req := proxmox.FirewallIPSetUpdate{
@@ -790,11 +769,11 @@ func (h *NetworkHandler) UpdateFirewallIPSet(c fiber.Ctx, p *apischema.Params) e
 		Comment: optStringPtr(p.OptString("comment")),
 		Digest:  digest,
 	}
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.UpdateFirewallIPSet(c.Context(), name, req); err != nil {
+	if err := pxClient.UpdateFirewallIPSetIn(c.Context(), t.scope, name, req); err != nil {
 		if proxmox.IsAlreadyExistsError(err) {
 			return fiber.NewError(fiber.StatusConflict, "An IP set with that name already exists")
 		}
@@ -803,26 +782,23 @@ func (h *NetworkHandler) UpdateFirewallIPSet(c fiber.Ctx, p *apischema.Params) e
 	// As an alias's: a rename is filed under the old name, naming the new.
 	detailMap := map[string]any{"name": name, "fields": auditFieldNames(req)}
 	if req.Rename != "" && auditkey.FirewallName(req.Rename) != auditkey.FirewallName(name) {
-		detailMap["rename"] = auditkey.FirewallName(req.Rename)
+		detailMap["rename"] = auditkey.InGuest(t.vmid, auditkey.FirewallName(req.Rename))
 	}
 	details, _ := json.Marshal(detailMap)
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset", auditkey.FirewallName(name), "updated", details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_ipset", auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "updated", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
+// deleteFirewallIPSet is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // DeleteFirewallIPSet handles DELETE /api/v1/clusters/:cluster_id/firewall/ipset/:name.
-func (h *NetworkHandler) DeleteFirewallIPSet(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) deleteFirewallIPSet(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
 	force, _ := p.OptBool("force")
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteFirewallIPSet(c.Context(), name, force); err != nil {
+	if err := pxClient.DeleteFirewallIPSetIn(c.Context(), t.scope, name, force); err != nil {
 		return mapProxmoxError(err)
 	}
 	detailMap := map[string]any{"name": name}
@@ -831,34 +807,28 @@ func (h *NetworkHandler) DeleteFirewallIPSet(c fiber.Ctx, p *apischema.Params) e
 		detailMap["force"] = true
 	}
 	details, _ := json.Marshal(detailMap)
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset", auditkey.FirewallName(name), "deleted", details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_ipset", auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "deleted", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
+// listFirewallIPSetEntries is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // ListFirewallIPSetEntries handles GET /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries.
-func (h *NetworkHandler) ListFirewallIPSetEntries(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) listFirewallIPSetEntries(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	entries, err := pxClient.GetFirewallIPSetEntries(c.Context(), name)
+	entries, err := pxClient.GetFirewallIPSetEntriesIn(c.Context(), t.scope, name)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 	return RespondItems(c, entries)
 }
 
+// addFirewallIPSetEntry is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // AddFirewallIPSetEntry handles POST /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries.
-func (h *NetworkHandler) AddFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) addFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
 	req := proxmox.FirewallIPSetEntryParams{
 		CIDR: p.String("cidr"),
@@ -867,38 +837,35 @@ func (h *NetworkHandler) AddFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params)
 		NoMatch: optIntPtr(p.OptInt("nomatch")),
 		Comment: p.String("comment"),
 	}
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.AddFirewallIPSetEntry(c.Context(), name, req); err != nil {
+	if err := pxClient.AddFirewallIPSetEntryIn(c.Context(), t.scope, name, req); err != nil {
 		return mapProxmoxError(err)
 	}
-	details, _ := json.Marshal(map[string]string{"set": auditkey.FirewallName(name), "cidr": req.CIDR})
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset_entry", auditkey.IPSetEntry(name, req.CIDR), "created", details)
+	details, _ := json.Marshal(map[string]string{"set": auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "cidr": req.CIDR})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_ipset_entry", auditkey.InGuest(t.vmid, auditkey.IPSetEntry(name, req.CIDR)), "created", details)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
 }
 
+// updateFirewallIPSetEntry is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // UpdateFirewallIPSetEntry handles PUT /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries/:cidr.
 // Proxmox's update_ip replaces both nomatch and comment, so the entry is read
 // first and what the caller left out is sent as it stands: a comment edit
 // keeps an exclusion an exclusion.
-func (h *NetworkHandler) UpdateFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) updateFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
 	// Decoded as the delete decodes it: the slash of a CIDR arrives escaped.
 	cidr, err := accessParam(p.String("cidr"), "IP set entry")
 	if err != nil {
 		return err
 	}
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	entries, err := pxClient.GetFirewallIPSetEntries(c.Context(), name)
+	entries, err := pxClient.GetFirewallIPSetEntriesIn(c.Context(), t.scope, name)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -917,22 +884,19 @@ func (h *NetworkHandler) UpdateFirewallIPSetEntry(c fiber.Ctx, p *apischema.Para
 	if digest, _ := p.OptString("digest"); digest != "" {
 		req.Digest = digest
 	}
-	if err := pxClient.UpdateFirewallIPSetEntry(c.Context(), name, cidr, req); err != nil {
+	if err := pxClient.UpdateFirewallIPSetEntryIn(c.Context(), t.scope, name, cidr, req); err != nil {
 		return mapProxmoxDieError(fiber.StatusConflict, firewallIPSetStaleMessage, staleDigestPhrases, err)
 	}
 	details, _ := json.Marshal(map[string]any{
-		"set": auditkey.FirewallName(name), "cidr": cidr, "nomatch": req.NoMatch, "comment_set": req.Comment != "",
+		"set": auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "cidr": cidr, "nomatch": req.NoMatch, "comment_set": req.Comment != "",
 	})
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset_entry", auditkey.IPSetListed(name, cidr), "updated", details)
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_ipset_entry", auditkey.InGuest(t.vmid, auditkey.IPSetListed(name, cidr)), "updated", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
+// deleteFirewallIPSetEntry is the one body behind the cluster's route and a guest's (firewall_guest_sets.go).
 // DeleteFirewallIPSetEntry handles DELETE /api/v1/clusters/:cluster_id/firewall/ipset/:name/entries/:cidr.
-func (h *NetworkHandler) DeleteFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params) error {
-	clusterID, err := parseParamUUID(p.String("cluster_id"))
-	if err != nil {
-		return err
-	}
+func (h *NetworkHandler) deleteFirewallIPSetEntry(c fiber.Ctx, p *apischema.Params, t fwSetTarget) error {
 	name := p.String("name")
 	// An entry id is a CIDR, so a correct client percent-encodes its slash and
 	// Fiber hands back exactly that: "192.0.2.0%2F24". Decoding is what makes
@@ -946,15 +910,15 @@ func (h *NetworkHandler) DeleteFirewallIPSetEntry(c fiber.Ctx, p *apischema.Para
 		return err
 	}
 	digest, _ := p.OptString("digest")
-	pxClient, err := h.createProxmoxClient(c, clusterID)
+	pxClient, err := h.createProxmoxClient(c, t.clusterID)
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteFirewallIPSetEntry(c.Context(), name, cidr, digest); err != nil {
+	if err := pxClient.DeleteFirewallIPSetEntryIn(c.Context(), t.scope, name, cidr, digest); err != nil {
 		return mapProxmoxDieError(fiber.StatusConflict, firewallIPSetStaleMessage, staleDigestPhrases, err)
 	}
-	details, _ := json.Marshal(map[string]string{"set": auditkey.FirewallName(name), "cidr": cidr})
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_ipset_entry", auditkey.IPSetListed(name, cidr), "deleted", details)
+	details, _ := json.Marshal(map[string]string{"set": auditkey.InGuest(t.vmid, auditkey.FirewallName(name)), "cidr": cidr})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(t.clusterID), "firewall_ipset_entry", auditkey.InGuest(t.vmid, auditkey.IPSetListed(name, cidr)), "deleted", details)
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 

@@ -262,6 +262,10 @@ WITH guests AS MATERIALIZED (
                FROM audit_log b
                WHERE o.whole
                  AND b.resource_type = o.resource_type
+                 -- A guest's aliases and IP sets are filed under vm/<vmid>/ in the
+                 -- cluster's own types; a tab's History is the cluster's, not theirs.
+                 AND NOT (o.resource_type IN ('firewall_alias', 'firewall_ipset', 'firewall_ipset_entry')
+                          AND b.resource_id ~ '^vm/[0-9]+/')
                  AND ($34::bool OR b.cluster_id = $24::uuid)
                  AND ($32::bool OR b.vmid IS NULL)
                  AND ($28::text IS NULL OR b.source = $28::text

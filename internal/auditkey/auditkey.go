@@ -193,3 +193,15 @@ func SDNSubnetID(cidr string, listed []string) (id string, ok bool) {
 	}
 	return "", false
 }
+
+// InGuest files an alias, IP set or entry key (FirewallName, IPSetEntry,
+// IPSetListed) of one guest's firewall under the guest, as its rules are filed
+// under vm/<vmid>; vmid 0 is the cluster's own tree, whose keys stand as they
+// are. An object's name has no slash (pve-object-id), so a key cannot read as
+// another guest's.
+func InGuest(vmid int, key string) string {
+	if vmid == 0 {
+		return key
+	}
+	return "vm/" + strconv.Itoa(vmid) + "/" + key
+}

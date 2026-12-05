@@ -218,6 +218,11 @@ func auditkeyCall(e ast.Expr) string {
 	if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "auditkey" {
 		return ""
 	}
+	// A guest's key wraps the cluster's spelling (auditkey.InGuest(vmid, key)):
+	// it is the inner call that spells the name.
+	if sel.Sel.Name == "InGuest" && len(call.Args) == 2 {
+		return auditkeyCall(call.Args[1])
+	}
 	return sel.Sel.Name
 }
 

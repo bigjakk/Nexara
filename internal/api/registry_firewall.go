@@ -581,7 +581,7 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	})
 
 	// ── Aliases ───────────────────────────────────────────────────────
-	reg.Register(Endpoint{
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        firewallScope + "/aliases",
 		Description: "List the cluster's firewall aliases — named addresses a rule can refer to.",
@@ -589,8 +589,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(nil),
 		Handler:     h.ListFirewallAliases,
-	})
-	reg.Register(Endpoint{
+	}, h.ListGuestFirewallAliases)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        firewallScope + "/aliases",
 		Description: "Create a firewall alias. A name already in use comes back as a conflict, not a gateway error.",
@@ -616,8 +616,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			// into a 400 that says so.
 		}),
 		Handler: h.CreateFirewallAlias,
-	})
-	reg.Register(Endpoint{
+	}, h.CreateGuestFirewallAlias)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodPut,
 		Path:        firewallScope + "/aliases/:name",
 		Description: "Change a firewall alias, or rename it. A field left out keeps its current value.",
@@ -640,8 +640,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			// that disagreed with the path used to be silently dropped.
 		}),
 		Handler: h.UpdateFirewallAlias,
-	})
-	reg.Register(Endpoint{
+	}, h.UpdateGuestFirewallAlias)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodDelete,
 		Path:        firewallScope + "/aliases/:name",
 		Description: "Delete a firewall alias. Requires delete:network, as every firewall delete does.",
@@ -654,10 +654,10 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 					"Omitted or empty, the delete is unconditional."),
 		}),
 		Handler: h.DeleteFirewallAlias,
-	})
+	}, h.DeleteGuestFirewallAlias)
 
 	// ── IP sets ───────────────────────────────────────────────────────
-	reg.Register(Endpoint{
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        firewallScope + "/ipset",
 		Description: "List the cluster's firewall IP sets.",
@@ -665,8 +665,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(nil),
 		Handler:     h.ListFirewallIPSets,
-	})
-	reg.Register(Endpoint{
+	}, h.ListGuestFirewallIPSets)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        firewallScope + "/ipset",
 		Description: "Create an empty firewall IP set. A name already in use comes back as a conflict.",
@@ -677,8 +677,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"comment": optString(512, "<string>", "Free-text note stored with the IP set."),
 		}),
 		Handler: h.CreateFirewallIPSet,
-	})
-	reg.Register(Endpoint{
+	}, h.CreateGuestFirewallIPSet)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method: fiber.MethodPut,
 		Path:   firewallScope + "/ipset/:name",
 		Description: "Rename a firewall IP set or change its comment, as Proxmox's IP set edit does. Rules " +
@@ -694,8 +694,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 					"Omitted or empty, the change is unconditional."),
 		}),
 		Handler: h.UpdateFirewallIPSet,
-	})
-	reg.Register(Endpoint{
+	}, h.UpdateGuestFirewallIPSet)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method: fiber.MethodDelete,
 		Path:   firewallScope + "/ipset/:name",
 		Description: "Delete a firewall IP set. Proxmox refuses one that still has entries unless force is " +
@@ -711,8 +711,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			},
 		}),
 		Handler: h.DeleteFirewallIPSet,
-	})
-	reg.Register(Endpoint{
+	}, h.DeleteGuestFirewallIPSet)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        firewallScope + "/ipset/:name/entries",
 		Description: "List the addresses in one firewall IP set.",
@@ -720,8 +720,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(apischema.Properties{"name": pveObjectNameParam("IP set to read.")}),
 		Handler:     h.ListFirewallIPSetEntries,
-	})
-	reg.Register(Endpoint{
+	}, h.ListGuestFirewallIPSetEntries)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        firewallScope + "/ipset/:name/entries",
 		Description: "Add an address to a firewall IP set.",
@@ -754,8 +754,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"comment": optString(512, "<string>", "Free-text note stored with the entry."),
 		}),
 		Handler: h.AddFirewallIPSetEntry,
-	})
-	reg.Register(Endpoint{
+	}, h.AddGuestFirewallIPSetEntry)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method: fiber.MethodPut,
 		Path:   firewallScope + "/ipset/:name/entries/:cidr",
 		Description: "Change one IP set entry's nomatch and comment. Proxmox replaces both, so a field left " +
@@ -779,8 +779,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 					"Omitted uses the digest of the set read just before the write."),
 		}),
 		Handler: h.UpdateFirewallIPSetEntry,
-	})
-	reg.Register(Endpoint{
+	}, h.UpdateGuestFirewallIPSetEntry)
+	registerFirewallSetEndpoint(reg, Endpoint{
 		Method:      fiber.MethodDelete,
 		Path:        firewallScope + "/ipset/:name/entries/:cidr",
 		Description: "Remove one address from a firewall IP set. Requires delete:network.",
@@ -794,7 +794,7 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 					"since. Omitted or empty, the delete is unconditional."),
 		}),
 		Handler: h.DeleteFirewallIPSetEntry,
-	})
+	}, h.DeleteGuestFirewallIPSetEntry)
 
 	// ── Security groups ───────────────────────────────────────────────
 	reg.Register(Endpoint{
