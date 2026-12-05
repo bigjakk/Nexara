@@ -16,6 +16,11 @@ import type {
   CephPoolDefaults,
   CephPoolStatus,
   CephMon,
+  CephMgr,
+  CephMDS,
+  CephServiceAction,
+  CephServiceActionResponse,
+  CephServiceKind,
   CephFS,
   CephCrushRule,
   CephClusterMetric,
@@ -111,6 +116,26 @@ export function useCephMonitors(clusterId: string) {
       apiClient.list<CephMon>(
         apiPath`/api/v1/clusters/${clusterId}/ceph/monitors`,
       ),
+    enabled: clusterId.length > 0,
+  });
+}
+
+export function useCephManagers(clusterId: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "managers"],
+    queryFn: () =>
+      apiClient.list<CephMgr>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/managers`,
+      ),
+    enabled: clusterId.length > 0,
+  });
+}
+
+export function useCephMDS(clusterId: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "mds"],
+    queryFn: () =>
+      apiClient.list<CephMDS>(apiPath`/api/v1/clusters/${clusterId}/ceph/mds`),
     enabled: clusterId.length > 0,
   });
 }
@@ -287,6 +312,44 @@ export function useCephOSDAction() {
       if (data.upid !== undefined && data.upid !== "") {
         setTimeout(() => void invalidate(), DAEMON_SETTLE_MS);
       }
+    },
+  });
+}
+
+interface ServiceActionParams {
+  clusterId: string;
+  kind: CephServiceKind;
+  name: string;
+  action: CephServiceAction;
+  /** Stop and restart of a monitor or metadata server: go ahead although Ceph says it is not safe. */
+  overrideCephSafety?: boolean;
+}
+
+/** Start, stop or restart one monitor, manager or metadata server. */
+export function useCephServiceAction() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      clusterId,
+      kind,
+      name,
+      action,
+      overrideCephSafety,
+    }: ServiceActionParams) =>
+      apiClient.post<CephServiceActionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/${kind}/${name}/${action}`,
+        overrideCephSafety === true ? { override_ceph_safety: true } : {},
+      ),
+    onSuccess: (_data, variables) => {
+      const invalidate = () =>
+        queryClient.invalidateQueries({
+          queryKey: ["clusters", variables.clusterId, "ceph"],
+        });
+      // The answer is a dispatched task: read again once the daemon has settled.
+      void invalidate();
+      setTimeout(() => void invalidate(), DAEMON_SETTLE_MS);
     },
   });
 }

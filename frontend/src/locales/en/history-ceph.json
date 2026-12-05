@@ -40,7 +40,22 @@
     "mds_create": "Metadata server created",
     "mds_destroy": "Metadata server destroyed",
     "fs_create": "CephFS created",
-    "fs_destroy": "CephFS destroyed"
+    "fs_destroy": "CephFS destroyed",
+    "mon_start": "Monitor started",
+    "mon_stop": "Monitor stopped",
+    "mon_restart": "Monitor restarted",
+    "mon_stop_failed": "Monitor stop failed (override used)",
+    "mon_restart_failed": "Monitor restart failed (override used)",
+    "mgr_start": "Manager started",
+    "mgr_stop": "Manager stopped",
+    "mgr_restart": "Manager restarted",
+    "mgr_stop_failed": "Manager stop failed (override used)",
+    "mgr_restart_failed": "Manager restart failed (override used)",
+    "mds_start": "Metadata server started",
+    "mds_stop": "Metadata server stopped",
+    "mds_restart": "Metadata server restarted",
+    "mds_stop_failed": "Metadata server stop failed (override used)",
+    "mds_restart_failed": "Metadata server restart failed (override used)"
   },
   "empty": "Nothing has been recorded for this cluster's Ceph yet."
 }

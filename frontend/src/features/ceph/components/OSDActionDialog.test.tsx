@@ -3,7 +3,8 @@ import { screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient, ApiClientError } from "@/lib/api-client";
-import { API_HINT, OSDActionDialog } from "./OSDActionDialog";
+import { OSDActionDialog } from "./OSDActionDialog";
+import { API_HINT } from "../lib/ceph-safety";
 import type {
   CephOSD,
   CephOSDPreflight,

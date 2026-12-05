@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/page/Panel";
 import { Segmented } from "@/components/ui/segmented";
@@ -18,6 +19,8 @@ import {
   useCephOSDs,
   useCephPools,
   useCephMonitors,
+  useCephManagers,
+  useCephMDS,
   useCephFS,
   useCephCrushRules,
 } from "@/features/ceph/api/ceph-queries";
@@ -26,6 +29,8 @@ import { OSDTable } from "@/features/ceph/components/OSDTable";
 import { PoolTable } from "@/features/ceph/components/PoolTable";
 import { PoolCreateDialog } from "@/features/ceph/components/PoolCreateDialog";
 import { MonitorList } from "@/features/ceph/components/MonitorList";
+import { ManagerList } from "@/features/ceph/components/ManagerList";
+import { MDSList } from "@/features/ceph/components/MDSList";
 import { CrushTree } from "@/features/ceph/components/CrushTree";
 import { CephMetricsChart } from "@/features/ceph/components/CephMetricsChart";
 import { ApiClientError } from "@/lib/api-client";
@@ -92,10 +97,13 @@ function CephNotice({
 }
 
 export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
+  const { t } = useTranslation("ceph");
   const statusQuery = useCephStatus(clusterId);
   const osdsQuery = useCephOSDs(clusterId);
   const poolsQuery = useCephPools(clusterId);
   const monitorsQuery = useCephMonitors(clusterId);
+  const managersQuery = useCephManagers(clusterId);
+  const mdsQuery = useCephMDS(clusterId);
   const fsQuery = useCephFS(clusterId);
   const crushRulesQuery = useCephCrushRules(clusterId);
 
@@ -103,6 +111,8 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
   const osds = osdsQuery.data ?? [];
   const pools = poolsQuery.data ?? [];
   const monitors = monitorsQuery.data ?? [];
+  const managers = managersQuery.data ?? [];
+  const mdsServers = mdsQuery.data ?? [];
   const filesystems = fsQuery.data ?? [];
   const crushRules = crushRulesQuery.data ?? [];
 
@@ -219,13 +229,9 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
     );
   }
 
-  // A view that is no longer on offer (the last CephFS gone, History no longer
-  // granted) falls back to the overview instead of an empty tab.
-  const shown =
-    (view === "fs" && filesystems.length === 0) ||
-    (view === "history" && !canHistory)
-      ? "overview"
-      : view;
+  // A view that is no longer on offer (History no longer granted) falls back to
+  // the overview instead of an empty tab.
+  const shown = view === "history" && !canHistory ? "overview" : view;
 
   return (
     <div className="space-y-4">
@@ -266,14 +272,10 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
               value: "monitors",
               label: `Monitors (${String(status.monmap.num_mons)})`,
             },
-            ...(filesystems.length > 0
-              ? [
-                  {
-                    value: "fs",
-                    label: `CephFS (${String(filesystems.length)})`,
-                  },
-                ]
-              : []),
+            {
+              value: "fs",
+              label: `CephFS (${String(filesystems.length)})`,
+            },
             ...(canHistory ? [{ value: "history", label: "History" }] : []),
           ]}
         />
@@ -314,15 +316,15 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
           aria-label="Monitors"
           aria-labelledby={undefined}
         >
-          <MonitorList monitors={monitors} clusterId={clusterId} />
+          <div className="space-y-4">
+            <MonitorList monitors={monitors} clusterId={clusterId} />
+            <ManagerList managers={managers} clusterId={clusterId} />
+          </div>
         </TabsContent>
 
-        {filesystems.length > 0 && (
-          <TabsContent
-            value="fs"
-            aria-label="CephFS"
-            aria-labelledby={undefined}
-          >
+        <TabsContent value="fs" aria-label="CephFS" aria-labelledby={undefined}>
+          <div className="space-y-4">
+            <MDSList servers={mdsServers} clusterId={clusterId} />
             <Panel
               flush
               title="CephFS"
@@ -355,11 +357,21 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
                       </TableCell>
                     </TableRow>
                   ))}
+                  {filesystems.length === 0 && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell
+                        colSpan={3}
+                        className="py-8 text-center text-muted-foreground"
+                      >
+                        {t("services.noFilesystems")}
+                      </TableCell>
+                    </TableRow>
+                  )}
                 </TableBody>
               </Table>
             </Panel>
-          </TabsContent>
-        )}
+          </div>
+        </TabsContent>
 
         <HistoryTabContent history={history} label="History" />
       </Tabs>

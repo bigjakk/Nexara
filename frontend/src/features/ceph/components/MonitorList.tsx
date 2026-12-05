@@ -11,9 +11,11 @@ import {
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { useMediaQuery } from "@/hooks/useIsMobile";
+import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
 import { cephVersion } from "../lib/ceph-version";
 import type { CephMon } from "../types/ceph";
+import { CephServiceMenu } from "./CephServiceMenu";
 
 /** The columns that fold below md. */
 const MID = "hidden md:table-cell";
@@ -27,6 +29,8 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
   const { t } = useTranslation("ceph");
   // Tailwind's md, for the empty row that spans the live columns.
   const mid = useMediaQuery("(min-width: 48rem)");
+  const { canManage, canView } = usePermissions();
+  const hasMenu = canManage("ceph") || canView("node");
   return (
     <Panel
       flush
@@ -48,6 +52,7 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
             <TableHead className={MID}>Address</TableHead>
             <TableHead className={MID}>{t("osdVersion")}</TableHead>
             <TableHead className="text-right">Rank</TableHead>
+            {hasMenu && <TableHead className="w-12" />}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -73,12 +78,23 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
               <TableCell className="text-right font-mono tabular-nums">
                 {mon.rank}
               </TableCell>
+              {hasMenu && (
+                <TableCell className="text-right">
+                  <CephServiceMenu
+                    clusterId={clusterId}
+                    kind="monitors"
+                    name={mon.name}
+                    host={mon.host}
+                    state={mon.state}
+                  />
+                </TableCell>
+              )}
             </TableRow>
           ))}
           {monitors.length === 0 && (
             <TableRow className="hover:bg-transparent">
               <TableCell
-                colSpan={mid ? 6 : 4}
+                colSpan={(mid ? 6 : 4) + (hasMenu ? 1 : 0)}
                 className="py-8 text-center text-muted-foreground"
               >
                 No monitors found.

@@ -11,6 +11,8 @@ const mockUseCephStatus = vi.fn();
 const mockUseCephOSDs = vi.fn();
 const mockUseCephPools = vi.fn();
 const mockUseCephMonitors = vi.fn();
+const mockUseCephManagers = vi.fn();
+const mockUseCephMDS = vi.fn();
 const mockUseCephFS = vi.fn();
 const mockUseCephCrushRules = vi.fn();
 
@@ -20,6 +22,9 @@ vi.mock("@/features/ceph/api/ceph-queries", () => ({
   useCephPools: (...args: unknown[]) => mockUseCephPools(...args) as unknown,
   useCephMonitors: (...args: unknown[]) =>
     mockUseCephMonitors(...args) as unknown,
+  useCephManagers: (...args: unknown[]) =>
+    mockUseCephManagers(...args) as unknown,
+  useCephMDS: (...args: unknown[]) => mockUseCephMDS(...args) as unknown,
   useCephFS: (...args: unknown[]) => mockUseCephFS(...args) as unknown,
   useCephCrushRules: (...args: unknown[]) =>
     mockUseCephCrushRules(...args) as unknown,
@@ -77,6 +82,8 @@ function settleSupportingQueries() {
   mockUseCephOSDs.mockReturnValue(empty);
   mockUseCephPools.mockReturnValue(empty);
   mockUseCephMonitors.mockReturnValue(empty);
+  mockUseCephManagers.mockReturnValue(empty);
+  mockUseCephMDS.mockReturnValue(empty);
   mockUseCephFS.mockReturnValue(empty);
   mockUseCephCrushRules.mockReturnValue(empty);
 }

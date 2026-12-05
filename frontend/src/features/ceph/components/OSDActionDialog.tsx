@@ -21,22 +21,7 @@ import type {
   CephOSDPreflight,
   CephSafetyReport,
 } from "../types/ceph";
-
-/** The slugs of the 409 and 503 a stop or restart answers Ceph's verdict with (handlers.CephNotOKToStopCode, CephSafetyUnavailableCode). */
-const CEPH_SAFETY_REFUSALS = new Set([
-  "ceph_not_ok_to_stop",
-  "ceph_safety_unavailable",
-]);
-
-/** The API hint the server ends a refusal with; the dialog has its own wording. */
-export const API_HINT =
-  " Nothing was done; override_ceph_safety=true proceeds anyway.";
-
-function refusalText(err: Error): string {
-  return err.message.endsWith(API_HINT)
-    ? err.message.slice(0, -API_HINT.length)
-    : err.message;
-}
+import { CEPH_SAFETY_REFUSALS, refusalText } from "../lib/ceph-safety";
 
 /** Whether Ceph's verdict stands in the way: it said no, or could not be asked. */
 function cephObjects(safety: CephSafetyReport | undefined): boolean {

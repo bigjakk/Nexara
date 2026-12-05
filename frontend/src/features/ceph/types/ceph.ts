@@ -220,6 +220,40 @@ export interface CephMon {
   direxists: boolean;
 }
 
+/** The Ceph daemons a service action addresses one at a time; the route's segment. */
+export type CephServiceKind = "monitors" | "managers" | "mds";
+
+export type CephServiceAction = "start" | "stop" | "restart";
+
+export interface CephServiceActionResponse {
+  status: string;
+  /** "mon.pve-01". */
+  service: string;
+  action: CephServiceAction;
+  node?: string;
+  upid?: string;
+}
+
+export interface CephMgr {
+  name: string;
+  addr: string;
+  host: string;
+  /** "active" or "standby"; "stopped" or "unknown" when Ceph does not see it. */
+  state?: string;
+  ceph_version?: string;
+  ceph_version_short?: string;
+  service: boolean;
+  direxists: boolean;
+}
+
+export interface CephMDS extends CephMgr {
+  /** -1 for a standby; absent for a daemon Ceph does not see. */
+  rank?: number;
+  standby_replay: boolean;
+  /** The file system it serves; absent for a standby. */
+  fs_name?: string;
+}
+
 export interface CephFS {
   name: string;
   metadata_pool: string;

@@ -1,0 +1,146 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen } from "@testing-library/react";
+import { renderWithProviders } from "@/test/test-utils";
+import { setupUser } from "@/test/user";
+import { grantPermissions } from "@/test/permissions";
+import { apiClient, ApiClientError } from "@/lib/api-client";
+import { API_HINT } from "../lib/ceph-safety";
+import { ManagerList } from "./ManagerList";
+import { MDSList } from "./MDSList";
+import { MonitorList } from "./MonitorList";
+import type { CephMDS, CephMgr, CephMon } from "../types/ceph";
+
+vi.mock("@/lib/api-client", async () =>
+  (await import("@/test/mocks")).apiClientMock(),
+);
+
+const CLUSTER = "cccccccc-0000-0000-0000-000000000005";
+const base = {
+  addr: "192.0.2.1:6800",
+  host: "pve-01",
+  service: true,
+  direxists: true,
+};
+const mon: CephMon = {
+  ...base,
+  name: "pve-01",
+  rank: 0,
+  quorum: true,
+  state: "running",
+};
+const mgr: CephMgr = { ...base, name: "pve-01", state: "active" };
+const mds: CephMDS = {
+  ...base,
+  name: "pve-01",
+  state: "up:active",
+  standby_replay: false,
+  rank: 0,
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  grantPermissions("view:ceph", "manage:ceph");
+  vi.mocked(apiClient.post).mockResolvedValue({ status: "dispatched" });
+});
+
+// Each panel's row menu sends Restart to its own route, after a confirmation.
+describe("the monitor, manager and metadata server panels", () => {
+  it.each([
+    [
+      "monitors",
+      "mon.pve-01",
+      <MonitorList key="a" monitors={[mon]} clusterId={CLUSTER} />,
+    ],
+    [
+      "managers",
+      "mgr.pve-01",
+      <ManagerList key="b" managers={[mgr]} clusterId={CLUSTER} />,
+    ],
+    [
+      "mds",
+      "mds.pve-01",
+      <MDSList key="c" servers={[mds]} clusterId={CLUSTER} />,
+    ],
+  ])("restarts a daemon through /ceph/%s", async (segment, service, panel) => {
+    const user = setupUser();
+    renderWithProviders(panel);
+
+    await user.click(
+      screen.getByRole("button", { name: `Actions for ${service}` }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Restart" }));
+    expect(apiClient.post).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("button", { name: "Restart" }));
+
+    expect(apiClient.post).toHaveBeenCalledWith(
+      `/api/v1/clusters/${CLUSTER}/ceph/${segment}/pve-01/restart`,
+      {},
+    );
+  });
+
+  // Ceph's refusal of a stop is shown in its words, and only the ticked box sends the override.
+  it("stops anyway only after Ceph's refusal and the operator's tick", async () => {
+    vi.mocked(apiClient.post).mockRejectedValueOnce(
+      new ApiClientError(409, {
+        error: "ceph_not_ok_to_stop",
+        message: `Ceph says it is not safe to stop mon.pve-01: the last monitor.${API_HINT}`,
+      }),
+    );
+    const user = setupUser();
+    renderWithProviders(<MonitorList monitors={[mon]} clusterId={CLUSTER} />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Actions for mon.pve-01" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Stop" }));
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+
+    expect(await screen.findByText(/the last monitor\./)).toBeVisible();
+    const anyway = screen.getByRole("button", { name: "Stop anyway" });
+    expect(anyway).toBeDisabled();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(anyway);
+
+    expect(vi.mocked(apiClient.post).mock.calls[1]?.[1]).toEqual({
+      override_ceph_safety: true,
+    });
+  });
+
+  // After a refusal, an error from the override send is shown, and a 503 is headed as unanswered.
+  it("shows a failure of the override send after a 503", async () => {
+    vi.mocked(apiClient.post)
+      .mockRejectedValueOnce(
+        new ApiClientError(503, {
+          error: "ceph_safety_unavailable",
+          message: `Ceph could not be asked.${API_HINT}`,
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiClientError(502, {
+          error: "bad_gateway",
+          message: "node unreachable",
+        }),
+      );
+    const user = setupUser();
+    renderWithProviders(<MonitorList monitors={[mon]} clusterId={CLUSTER} />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Actions for mon.pve-01" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Stop" }));
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(await screen.findByText("Ceph could not be asked")).toBeVisible();
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Stop anyway" }));
+
+    expect(await screen.findByText("node unreachable")).toBeVisible();
+  });
+
+  it("offers no menu without manage:ceph or view:node", () => {
+    grantPermissions("view:ceph");
+    renderWithProviders(<ManagerList managers={[mgr]} clusterId={CLUSTER} />);
+    expect(
+      screen.queryByRole("button", { name: /Actions for/ }),
+    ).not.toBeInTheDocument();
+  });
+});
