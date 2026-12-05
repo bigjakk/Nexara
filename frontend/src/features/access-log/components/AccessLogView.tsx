@@ -1,4 +1,5 @@
 import {
+  type ReactNode,
   useCallback,
   useEffect,
   useId,
@@ -95,7 +96,14 @@ function statusClass(status: number | undefined): string {
  * every few seconds; filters on user, client, method, status, path and time.
  * Serves a Proxmox VE node and a PBS server.
  */
-export function AccessLogView({ host }: { host: HostRef }) {
+export function AccessLogView({
+  host,
+  notice,
+}: {
+  host: HostRef;
+  /** Replaces the failure notice for a read PBS refused, when it has something to say. */
+  notice?: ((error: unknown) => ReactNode) | undefined;
+}) {
   const { t } = useTranslation("access-log");
   const ids = useId();
   const [live, setLive] = useState(true);
@@ -286,12 +294,14 @@ export function AccessLogView({ host }: { host: HostRef }) {
         />
       ) : (
         <div className="px-[18px] pb-1">
-          <QueryStateNotice
-            query={query}
-            subject={t("subject")}
-            empty={t("empty")}
-            skeletonClassName="h-64 w-full"
-          />
+          {notice?.(query.error) ?? (
+            <QueryStateNotice
+              query={query}
+              subject={t("subject")}
+              empty={t("empty")}
+              skeletonClassName="h-64 w-full"
+            />
+          )}
         </div>
       )}
     </Panel>

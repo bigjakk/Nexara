@@ -94,6 +94,7 @@ func (s *Server) buildRegistry() *Registry {
 		registerPBSAdminEndpoints(reg, s.backupHandler)
 		registerPBSMetricEndpoints(reg, s.backupHandler)
 		registerPBSRealmEndpoints(reg, s.backupHandler)
+		registerPBSLogEndpoints(reg, s.backupHandler)
 	}
 	if s.vmImportHandler != nil {
 		registerVMImportEndpoints(reg, s.vmImportHandler)

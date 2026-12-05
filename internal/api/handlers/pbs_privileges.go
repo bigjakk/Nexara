@@ -39,6 +39,9 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"apt-write", "/", "Sys.Modify", "Refresh, changelogs and repository changes", false},
 	{"subscription", "/system", "Sys.Modify", "uploading, checking and removing the subscription key", false},
 	// A
+	{"access-log", "/system/log", "Sys.Audit", "the Access Log", false},
+	{"update-history", "/", "Sys.Audit", "Update History and its changelogs", false},
+	{"update-history-termlog", "/system/log", "Sys.Audit", "the Terminal log of an Update History transaction", false},
 	// C
 	{"certificates", "/system/certificates", "Sys.Modify", "Certificates and ACME accounts and plugins, even to read them", false},
 	{"acme-domains", "/system", "Sys.Audit", "the ACME account and domains of the node settings", false},

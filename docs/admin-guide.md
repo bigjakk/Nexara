@@ -1587,6 +1587,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Audit` | `/` | Updates, package versions and Repositories |
 | `Sys.Modify` | `/` | Refresh, changelogs and repository changes |
 | `Sys.Modify` | `/system` | uploading, checking and removing the subscription key |
+| `Sys.Audit` | `/system/log` | Access Log, and the terminal log of an Update History transaction |
+| `Sys.Audit` | `/` | Update History and its changelogs |
 | `Sys.Modify` | `/system/certificates` | the Certificates tab, ACME accounts and plugins, even to read them |
 | `Sys.Audit` | `/system` | the ACME account and domains of the node settings |
 | `Sys.Modify` | `/system` | changing the ACME account and domains |
@@ -1646,6 +1648,14 @@ The server page's **Administration** group holds the tabs for the server's own a
 Each package has a **Changelog**, and **All changelogs** shows the changelog entries of every pending update at once, from the release that has the call (4.2.15, provisional); a server without it says so in the window. Both need `manage:pbs` and `Sys.Modify` on `/`, because PBS downloads them from the repositories.
 
 **Repositories** lists the server's APT repository files with each repository, the standard repositories PBS offers it (**Add** for one that is not configured) and any warnings, as PBS's panel does. A switch enables or disables an entry, and Add needs `manage:pbs` and `Sys.Modify` on `/`; the list needs `Sys.Audit` on `/`. Each change carries the digest of the list it was made from, so a change made from a stale list is refused with a conflict, never overwritten. The **Dashboard** has the **Repository Status** line beside it, in PBS's words: updates and a production-ready Enterprise repository, an Enterprise repository that needs a valid subscription, a non-production repository, or none enabled.
+
+### PBS Access Log and Update History
+
+Two **Administration** tabs read PBS's own logs, from PBS 4.2.15 (provisional: the release that carries them is not final); on an older server the tabs are not offered, and the routes answer 501. Both need `view:pbs`.
+
+**Access Log** is the server's API access log, as the node's [Access log](#node-management) is: newest requests first, **Live mode**, **Filters**, **Details** and **Statistics**. PBS adds a **User agent** column and a table of user agents in the statistics; the route also takes it as a filter. It needs `Sys.Audit` on `/system/log`, and PBS redacts a request's query values for everyone but `root@pam`.
+
+**Update History** lists the server's apt transactions with their packages, changelogs and terminal log, as the node's **Update history** does. It needs `Sys.Audit` on `/`; the **Terminal log** needs `Sys.Audit` on `/system/log` instead.
 
 ### PBS Certificates and ACME
 

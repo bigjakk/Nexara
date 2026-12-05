@@ -141,6 +141,32 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     ),
   },
   // A: Notifications (configuration 70), Update History (administration 50), Access Log (administration 70)
+  {
+    id: "update-history",
+    group: "administration",
+    order: 50,
+    labelKey: "apt-history:tab",
+    can: (c) => c.server("view", "pbs"),
+    minVersion: "APT_HISTORY",
+    component: lazy(() =>
+      import("./update-history/UpdateHistoryTab").then((m) => ({
+        default: m.UpdateHistoryTab,
+      })),
+    ),
+  },
+  {
+    id: "access-log",
+    group: "administration",
+    order: 70,
+    labelKey: "access-log:tab",
+    can: (c) => c.server("view", "pbs"),
+    minVersion: "ACCESS_LOG",
+    component: lazy(() =>
+      import("./access-log/AccessLogTab").then((m) => ({
+        default: m.AccessLogTab,
+      })),
+    ),
+  },
   // C
   {
     id: "disks",

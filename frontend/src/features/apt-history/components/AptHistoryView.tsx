@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
@@ -60,7 +60,17 @@ import type { AptHistoryEntry, AptHistoryPackage } from "../types/apt-history";
  * upgrades, days, package and text, with a transaction's summary and the
  * packages it changed. Serves a Proxmox VE node and a PBS server.
  */
-export function AptHistoryView({ host }: { host: HostRef }) {
+export function AptHistoryView({
+  host,
+  notice,
+  termLog = true,
+}: {
+  host: HostRef;
+  /** Replaces the failure notice for a read PBS refused, when it has something to say. */
+  notice?: ((error: unknown) => ReactNode) | undefined;
+  /** False hides the Terminal log tab: a PBS token may lack the privilege it needs. */
+  termLog?: boolean | undefined;
+}) {
   const { t } = useTranslation("apt-history");
   const ids = useId();
   const query = useAptHistory(host);
@@ -227,7 +237,7 @@ export function AptHistoryView({ host }: { host: HostRef }) {
           </div>
           <div className="px-[18px] py-3">
             {entry ? (
-              <Details host={host} entry={entry} />
+              <Details host={host} entry={entry} termLog={termLog} />
             ) : (
               <p className="text-sm text-muted-foreground">{t("select")}</p>
             )}
@@ -235,12 +245,14 @@ export function AptHistoryView({ host }: { host: HostRef }) {
         </>
       ) : (
         <div className="px-[18px] pb-1">
-          <QueryStateNotice
-            query={query}
-            subject={t("subject")}
-            empty={t("empty")}
-            skeletonClassName="h-48 w-full"
-          />
+          {notice?.(query.error) ?? (
+            <QueryStateNotice
+              query={query}
+              subject={t("subject")}
+              empty={t("empty")}
+              skeletonClassName="h-48 w-full"
+            />
+          )}
         </div>
       )}
     </Panel>
@@ -319,7 +331,15 @@ function StatusText({ entry }: { entry: AptHistoryEntry }) {
 }
 
 /** One transaction: when, how long, how it ended, its command, and tabs for what it changed. */
-function Details({ host, entry }: { host: HostRef; entry: AptHistoryEntry }) {
+function Details({
+  host,
+  entry,
+  termLog,
+}: {
+  host: HostRef;
+  entry: AptHistoryEntry;
+  termLog: boolean;
+}) {
   const { t } = useTranslation("apt-history");
   const [tab, setTab] = useState("packages");
   const info = [
@@ -348,7 +368,9 @@ function Details({ host, entry }: { host: HostRef; entry: AptHistoryEntry }) {
         <TabsList>
           <TabsTrigger value="packages">{t("tabs.packages")}</TabsTrigger>
           <TabsTrigger value="changelogs">{t("tabs.changelogs")}</TabsTrigger>
-          <TabsTrigger value="termlog">{t("tabs.termlog")}</TabsTrigger>
+          {termLog && (
+            <TabsTrigger value="termlog">{t("tabs.termlog")}</TabsTrigger>
+          )}
         </TabsList>
         <TabsContent value="packages" className="mt-3">
           <PackagesTab host={host} entry={entry} />
@@ -356,9 +378,11 @@ function Details({ host, entry }: { host: HostRef; entry: AptHistoryEntry }) {
         <TabsContent value="changelogs" className="mt-3">
           <TransactionChangelogs host={host} entry={entry} />
         </TabsContent>
-        <TabsContent value="termlog" className="mt-3">
-          <TermLog host={host} entry={entry} />
-        </TabsContent>
+        {termLog && (
+          <TabsContent value="termlog" className="mt-3">
+            <TermLog host={host} entry={entry} />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

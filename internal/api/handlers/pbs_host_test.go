@@ -88,6 +88,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		"traffic": "true", "traffic-write": "false",
 		"realms": "false", "realms-allocate": "false",
 		"s3": "false", "s3-write": "false", "s3-buckets": "true", "s3-check": "false", "datastore-allocate": "false",
+		"access-log": "false", "update-history": "true", "update-history-termlog": "false",
 	}
 	if len(held) != len(want) {
 		t.Errorf("held = %v, want %v", held, want)
