@@ -804,6 +804,40 @@
     "moveResizeWait": "Move and resize wait until this disk's queued change applies at the VM's next start, or is reverted."
   },
   "guestAgent": {
+    "menu": "Guest agent actions",
+    "cancel": "Cancel",
+    "setPassword": "Set password",
+    "setPasswordAction": "Setting the password of {{username}}",
+    "setPasswordHint": "Sets the password inside the guest through its agent. It is sent once and never kept or shown.",
+    "passwordSet": "The password of {{username}} was set.",
+    "username": "User",
+    "password": "New password",
+    "crypted": "The password is already a crypt() hash",
+    "actions": {
+      "fsfreeze-freeze": "Freeze filesystems",
+      "fsfreeze-thaw": "Thaw filesystems",
+      "fstrim": "Trim filesystems",
+      "shutdown": "Shut down through the agent",
+      "suspend-ram": "Suspend to RAM",
+      "suspend-disk": "Suspend to disk",
+      "suspend-hybrid": "Hybrid suspend"
+    },
+    "confirm": {
+      "fsfreeze-freeze": "Every write in the guest blocks until the filesystems are thawed. Thaw them again from this menu.",
+      "shutdown": "The guest shuts down from inside, as its operating system would.",
+      "suspend-ram": "The guest suspends to RAM and stops answering until it is woken.",
+      "suspend-disk": "The guest suspends to disk and stops answering until it is started again.",
+      "suspend-hybrid": "The guest suspends to disk and RAM and stops answering until it is woken."
+    },
+    "done": {
+      "fsfreeze-freeze": "Filesystems frozen.",
+      "fsfreeze-thaw": "Filesystems thawed.",
+      "fstrim": "Filesystems trimmed.",
+      "shutdown": "Shutdown sent to the guest.",
+      "suspend-ram": "Suspend sent to the guest.",
+      "suspend-disk": "Suspend sent to the guest.",
+      "suspend-hybrid": "Suspend sent to the guest."
+    },
     "timeZone": "Time zone",
     "filesystemState": "Freeze status",
     "frozen": "Frozen: writes are blocked",

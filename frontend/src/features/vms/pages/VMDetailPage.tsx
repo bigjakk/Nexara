@@ -87,6 +87,7 @@ import {
   GuestInterfacesTable,
 } from "../components/GuestInterfacesTable";
 import { GuestAgentDetails } from "../components/GuestAgentDetails";
+import { GuestAgentActions } from "../components/GuestAgentActions";
 import type { ResourceKind } from "../types/vm";
 import type { ResourceStatus } from "@/features/inventory/types/inventory";
 import type { TimeRange } from "@/types/api";
@@ -847,6 +848,7 @@ function GuestAgentSection({
           ) : (
             "Not running"
           )}
+          <GuestAgentActions clusterId={clusterId} vmId={vmId} />
         </span>
       }
     >
