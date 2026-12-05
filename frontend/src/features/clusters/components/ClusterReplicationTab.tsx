@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Panel } from "@/components/page/Panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,6 +43,12 @@ import type {
   ReplicationJob,
   ReplicationJobChange,
 } from "@/features/replication/api/replication-queries";
+import {
+  DEFAULT_SCHEDULE,
+  nextJobId,
+} from "@/features/replication/lib/replication-form";
+import { ScheduleBuilder } from "@/features/backup/components/ScheduleBuilder";
+import { ScheduleSimulatorDialog } from "@/features/backup/components/ScheduleSimulatorDialog";
 import { NextRun } from "@/features/backup/components/VerifyJobTable";
 import { formatRunDuration } from "@/features/backup/lib/verify-job";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
@@ -372,34 +378,50 @@ function CreateJobForm({
   const jobsQuery = useReplicationJobs(clusterId);
   const createJob = useCreateReplicationJob(clusterId);
   const settle = useSaveOutcome();
+  // Proxmox's Add window reads the list as it opens: never number from a stale one.
+  const refetchJobs = jobsQuery.refetch;
+  useEffect(() => {
+    void refetchJobs();
+  }, [refetchJobs]);
 
   const [selectedGuest, setSelectedGuest] = useState("");
   const [target, setTarget] = useState("");
-  const [schedule, setSchedule] = useState("*/15");
+  const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
   const [rate, setRate] = useState("");
   const [comment, setComment] = useState("");
+  const [enabled, setEnabled] = useState(true);
 
-  // Auto-generate job number for selected guest
-  const nextJobNum = useMemo(() => {
-    if (!selectedGuest) return 0;
-    const existing = (jobsQuery.data ?? []).filter(
-      (j) => String(j.guest) === selectedGuest,
-    );
-    return existing.length;
-  }, [jobsQuery.data, selectedGuest]);
+  // As Proxmox's Add window: the guest's highest job number plus one.
+  const jobId = useMemo(
+    () => (selectedGuest ? nextJobId(selectedGuest, jobsQuery.data ?? []) : ""),
+    [jobsQuery.data, selectedGuest],
+  );
+  // A guest's own node is no target; an offline node cannot take one.
+  const guestNodeId = (vmsQuery.data ?? []).find(
+    (vm) => String(vm.vmid) === selectedGuest,
+  )?.node_id;
+  const targets = (nodesQuery.data ?? []).filter(
+    (n) => n.status === "online" && n.id !== guestNodeId,
+  );
 
   const handleCreate = (e: React.SyntheticEvent) => {
     e.preventDefault();
+    // A submit from the schedule simulator's portal bubbles through React.
+    if (e.target !== e.currentTarget) return;
     if (!selectedGuest || !target) return;
-    const jobId = `${selectedGuest}-${String(nextJobNum)}`;
+    const sched = schedule.trim();
     settle(
       createJob.mutateAsync({
         id: jobId,
         type: "local",
         target,
-        schedule: schedule || "*/15",
+        // Proxmox omits the default schedule and an empty field.
+        ...(sched !== "" && sched !== DEFAULT_SCHEDULE
+          ? { schedule: sched }
+          : {}),
         ...(rate ? { rate } : {}),
         ...(comment ? { comment } : {}),
+        ...(enabled ? {} : { disable: 1 }),
       }),
       {
         action: t("clusterReplicationTabActions.creatingReplicationJobJobId", {
@@ -436,7 +458,7 @@ function CreateJobForm({
             <SelectValue placeholder="Select target node..." />
           </SelectTrigger>
           <SelectContent>
-            {(nodesQuery.data ?? []).map((node) => (
+            {targets.map((node) => (
               <SelectItem key={node.name} value={node.name}>
                 {node.name}
               </SelectItem>
@@ -446,13 +468,12 @@ function CreateJobForm({
       </div>
 
       <div className="space-y-2">
-        <Label>Schedule (cron)</Label>
-        <Input
-          value={schedule}
-          onChange={(e) => {
-            setSchedule(e.target.value);
-          }}
-          placeholder="*/15"
+        <Label>Schedule</Label>
+        <ScheduleBuilder value={schedule} onChange={setSchedule} />
+        <ScheduleSimulatorDialog
+          clusterId={clusterId}
+          schedule={schedule}
+          variant="button"
         />
       </div>
 
@@ -478,10 +499,26 @@ function CreateJobForm({
         />
       </div>
 
-      {selectedGuest && (
-        <p className="text-xs text-muted-foreground">
-          Job ID: {selectedGuest}-{String(nextJobNum)}
-        </p>
+      <div className="space-y-2">
+        <Label>Enabled</Label>
+        <Select
+          value={enabled ? "0" : "1"}
+          onValueChange={(v) => {
+            setEnabled(v === "0");
+          }}
+        >
+          <SelectTrigger>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="0">{t("common:enabled")}</SelectItem>
+            <SelectItem value="1">{t("common:disabled")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {jobId && (
+        <p className="text-xs text-muted-foreground">Job ID: {jobId}</p>
       )}
 
       {createJob.isError && (
@@ -496,7 +533,12 @@ function CreateJobForm({
 
       <Button
         type="submit"
-        disabled={!selectedGuest || !target || createJob.isPending}
+        disabled={
+          !selectedGuest ||
+          !targets.some((n) => n.name === target) ||
+          schedule.trim() === "" ||
+          createJob.isPending
+        }
       >
         {createJob.isPending ? "Creating..." : "Create"}
       </Button>
@@ -505,9 +547,6 @@ function CreateJobForm({
 }
 
 // --- Edit Job Dialog ---
-
-/** The schedule Proxmox runs a job on when it names none. */
-const DEFAULT_SCHEDULE = "*/15";
 
 interface JobDraft {
   schedule: string;

@@ -93,6 +93,7 @@ export function useCreateReplicationJob(clusterId: string) {
       schedule?: string;
       rate?: string;
       comment?: string;
+      disable?: number;
     }) =>
       apiClient.post(apiPath`/api/v1/clusters/${clusterId}/replication`, data),
     onSuccess: () => {

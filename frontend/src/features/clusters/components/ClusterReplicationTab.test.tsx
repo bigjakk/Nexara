@@ -9,6 +9,9 @@ import type { ReplicationJob } from "@/features/replication/api/replication-quer
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ canManage: () => true }),
 }));
+vi.mock("@/hooks/usePermissions", () => ({
+  usePermissions: () => ({ hasPermission: () => true }),
+}));
 
 const CLUSTER = "cccccccc-0000-0000-0000-000000000003";
 const JOBS_PATH = `/api/v1/clusters/${CLUSTER}/replication`;
@@ -28,6 +31,12 @@ const JOBS: ReplicationJob[] = [
     target: "pve-03",
     guest: 102,
   },
+];
+
+const NODES = [
+  { id: "n1", name: "pve-01", status: "online" },
+  { id: "n2", name: "pve-02", status: "online" },
+  { id: "n3", name: "pve-03", status: "offline" },
 ];
 
 /** The jobs the stubbed list returns. */
@@ -91,7 +100,14 @@ beforeEach(() => {
         return Promise.resolve(json(200, job));
       }
       if (url in logPages) return Promise.resolve(json(200, logPages[url]));
-      const items = url === JOBS_PATH ? served : [];
+      const items =
+        url === JOBS_PATH
+          ? served
+          : url === `/api/v1/clusters/${CLUSTER}/nodes`
+            ? NODES
+            : url === `/api/v1/clusters/${CLUSTER}/vms`
+              ? [{ vmid: 101, name: "linux01", type: "qemu", node_id: "n1" }]
+              : [];
       return Promise.resolve(json(200, { items, total: items.length }));
     }),
   );
@@ -411,5 +427,67 @@ describe("ClusterReplicationTab — a job's log", () => {
     await waitFor(() => {
       expect(screen.queryByText("Syncing")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("ClusterReplicationTab — creating a job", () => {
+  it("numbers past the highest id, offers online non-source targets, and sends disable when off", async () => {
+    served = [{ ...(JOBS[0] as ReplicationJob), id: "101-1" }];
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /create job/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const [guest, target, enabled] = within(dialog).getAllByRole("combobox");
+    await user.click(guest as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: /101/ }));
+    expect(within(dialog).getByText("Job ID: 101-2")).toBeInTheDocument();
+    await user.click(target as HTMLElement);
+    expect(screen.queryByRole("option", { name: "pve-01" })).toBeNull();
+    expect(screen.queryByRole("option", { name: "pve-03" })).toBeNull();
+    await user.click(await screen.findByRole("option", { name: "pve-02" }));
+    await user.click(enabled as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: "Disabled" }));
+    await user.click(within(dialog).getByRole("button", { name: "Create" }));
+    await waitFor(() => {
+      expect(writes).toEqual([`POST ${JOBS_PATH}`]);
+    });
+    expect(bodies[0]).toEqual({
+      id: "101-2",
+      type: "local",
+      target: "pve-02",
+      disable: 1,
+    });
+  });
+});
+
+describe("ClusterReplicationTab — the schedule simulator inside Add", () => {
+  it("does not create the job when Simulate is pressed", async () => {
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: /create job/i }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const [guest, target] = within(dialog).getAllByRole("combobox");
+    await user.click(guest as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: /101/ }));
+    await user.click(target as HTMLElement);
+    await user.click(await screen.findByRole("option", { name: "pve-02" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Schedule simulator" }),
+    );
+    const sim = await screen.findByRole("dialog", {
+      name: "Schedule simulator",
+    });
+    await user.click(within(sim).getByRole("button", { name: "Simulate" }));
+    expect(writes).toEqual([]);
   });
 });
