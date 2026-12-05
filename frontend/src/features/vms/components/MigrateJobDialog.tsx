@@ -73,6 +73,7 @@ import {
   AlertTriangle,
   Loader2,
 } from "lucide-react";
+import { contentAllows } from "@/features/storage/lib/content-types";
 
 type WizardStep = "config" | "preflight" | "progress";
 
@@ -536,8 +537,7 @@ export function MigrateJobDialog({
   // excludes only its OWN current storage).
   const compatibleStorage = uniqueTargetStorage.filter((s) => {
     if (!s.active || !s.enabled) return false;
-    const contentType = vmType === "lxc" ? "rootdir" : "images";
-    return s.content.includes(contentType);
+    return contentAllows(s.content, vmType === "lxc" ? "ct-vol" : "vm-vol");
   });
 
   // Single-target list: also excludes every storage already holding a disk (a
@@ -555,7 +555,7 @@ export function MigrateJobDialog({
       s.node_id === targetNodeId &&
       s.active &&
       s.enabled &&
-      s.content.includes("images"),
+      contentAllows(s.content, "vm-vol"),
   );
   const liveTargetStorage =
     movesLocalDisks && localDiskStorage.some((s) => s.storage === targetStorage)

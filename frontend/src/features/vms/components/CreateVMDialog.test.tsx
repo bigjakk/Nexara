@@ -533,6 +533,22 @@ describe("CreateVMDialog, stores left unset", () => {
     );
   });
 
+  // Proxmox's disk picker asks for vm-vol; a store limited to it is offered.
+  it("lists a store whose content is vm-vol only", async () => {
+    server.routes[STORAGE] = () =>
+      json({
+        items: [{ ...THIN, storage: "store03", content: "vm-vol" }],
+        total: 1,
+      });
+    const { next } = await openFilledIn();
+    await next(); // OS
+    await next(); // System
+    await next(); // Disks
+    expect(
+      await screen.findByRole("option", { name: "store03" }),
+    ).toBeInTheDocument();
+  });
+
   it("holds the wizard at Disks while no store holds images, and says why, until the disk is removed", async () => {
     server.routes[STORAGE] = () => json({ items: [], total: 0 });
     const { user, next } = await openFilledIn();

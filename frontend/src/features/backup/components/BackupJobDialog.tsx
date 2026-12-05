@@ -233,7 +233,7 @@ export function BackupJobDialog({
     () =>
       filterStorageByContent(
         storageQuery.data,
-        "images",
+        "vm-vol",
         nodesQuery.data,
         node,
       ).map((s) => s.storage),

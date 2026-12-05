@@ -1082,7 +1082,7 @@ state of its nodes, and opens to a row per node, each leading to that node's sto
 **Add storage** on the Storage page or a cluster's Storage tab, or right-click a
 cluster in the Storage view (`manage:storage`; that menu opens only with it). Give it an **ID** (letters, digits, `.`, `-` and `_`), a **Type**,
 that type's fields, its **Content types**, optionally the **Nodes** it is on, and
-**Enable** it. The types are Directory, BTRFS, NFS, CIFS/SMB, GlusterFS, LVM, LVM-Thin,
+**Enable** it. The types are Directory, BTRFS, NFS, CIFS/SMB, GlusterFS (while a node runs Proxmox VE 8), LVM, LVM-Thin,
 ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
 
 Each type offers the content types Proxmox lets it hold, and preselects what Proxmox's own editor does:

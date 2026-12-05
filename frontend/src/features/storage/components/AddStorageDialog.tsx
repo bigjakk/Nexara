@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { PVE_FEATURES, isNodePVEAtLeast } from "@/lib/pve-version";
 import { Plus } from "lucide-react";
 import {
   Dialog,
@@ -154,6 +155,22 @@ export function AddStorageDialog({
   const isISCSI = storageType === "iscsi";
 
   const { data: clusterNodes } = useClusterNodes(clusterId);
+  // PVE 9 dropped GlusterFS (libpve-storage-perl 9.0.1): offered while a node
+  // below it, or one not known yet, could still hold the plugin.
+  const offeredTypes = useMemo(
+    () =>
+      ALL_STORAGE_TYPES.filter(
+        (t) =>
+          t !== "glusterfs" ||
+          !clusterNodes?.length ||
+          // An unknown version is not at least anything: still offered.
+          clusterNodes.some(
+            (n) =>
+              !isNodePVEAtLeast(n.pve_version, PVE_FEATURES.GLUSTERFS_DROPPED),
+          ),
+      ),
+    [clusterNodes],
+  );
   const typeFields = useMemo(
     () => offeredFields(STORAGE_TYPE_FIELDS[storageType], clusterNodes, {}),
     [storageType, clusterNodes],
@@ -500,7 +517,7 @@ export function AddStorageDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {ALL_STORAGE_TYPES.map((t) => (
+                  {offeredTypes.map((t) => (
                     <SelectItem key={t} value={t}>
                       {STORAGE_TYPE_LABELS[t]}
                     </SelectItem>

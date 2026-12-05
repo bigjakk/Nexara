@@ -147,7 +147,7 @@ export function CreateCTDialog({
   }, [templateContent]);
 
   const rootdirStoragePools = useMemo(
-    () => filterStorageByContent(storageList, "rootdir", nodes, node),
+    () => filterStorageByContent(storageList, "ct-vol", nodes, node),
     [storageList, nodes, node],
   );
 

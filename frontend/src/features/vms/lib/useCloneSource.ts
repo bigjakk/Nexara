@@ -8,6 +8,7 @@ import {
   useVM,
 } from "../api/vm-queries";
 import type { CloneRequest, ResourceKind } from "../types/vm";
+import { contentAllows } from "@/features/storage/lib/content-types";
 
 export type CloneMode = "linked" | "full";
 
@@ -112,7 +113,7 @@ export function useCloneSource(
       (s) =>
         s.active &&
         s.enabled &&
-        s.content.includes(isCT ? "rootdir" : "images"),
+        contentAllows(s.content, isCT ? "ct-vol" : "vm-vol"),
     ) ?? [];
   const storageOptions = [...new Set(usable.map((s) => s.storage))].sort();
 

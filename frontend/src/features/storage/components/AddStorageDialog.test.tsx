@@ -6,6 +6,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/test-utils";
 import { deferred } from "@/test/fake-server";
 import { fill, setupUser } from "@/test/user";
+import { makeNode } from "@/test/cluster.fixtures";
 import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
 import { usePBSKeyStore } from "@/stores/pbs-key-store";
@@ -763,5 +764,32 @@ describe("AddStorageDialog — scan pickers", () => {
           .map((q) => q.queryKey),
       ),
     ).not.toContain("CANARY");
+  });
+});
+
+// libpve-storage-perl 9.0.1 dropped GlusterFS: offered while a node is older.
+describe("AddStorageDialog — GlusterFS", () => {
+  it.each([
+    ["pve-manager/9.3.1/abcdef01", false],
+    ["pve-manager/8.4.1/abcdef01", true],
+    ["", true],
+  ])("with a node at %s, offers it: %s", async (pve_version, offered) => {
+    mockedList.mockResolvedValue([makeNode({ pve_version })]);
+    renderWithProviders(<AddStorageDialog clusterId="c1" />);
+    await user.click(screen.getByRole("button", { name: "Add storage" }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenCalled();
+    });
+    const typeSelect = screen
+      .getAllByRole("combobox")
+      .find((el) => el.textContent.includes("Directory"));
+    if (!typeSelect) throw new Error("no Type select");
+    await user.click(typeSelect);
+    await screen.findByRole("option", { name: "NFS" });
+    await waitFor(() => {
+      expect(!!screen.queryByRole("option", { name: "GlusterFS" })).toBe(
+        offered,
+      );
+    });
   });
 });

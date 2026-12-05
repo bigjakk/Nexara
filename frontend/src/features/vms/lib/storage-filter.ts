@@ -1,9 +1,11 @@
 import type { NodeResponse, StorageResponse } from "@/types/api";
+import { contentAllows } from "@/features/storage/lib/content-types";
 
 /**
  * filterStorageByContent returns the storages that are usable from the given
- * target node for the given Proxmox content type (e.g. "vztmpl", "rootdir",
- * "images").
+ * target node for the given Proxmox content type (e.g. "vztmpl", "vm-vol",
+ * "ct-vol"). A volume type is allowed by its generic type and the other way
+ * round (contentAllows), so a store limited to `vm-vol` serves VM disks.
  *
  * Why two filters? `storage_pools` in our DB has one row per (cluster, node,
  * storage) tuple. For a shared storage (NFS/CephFS/RBD/etc.) every node owns
@@ -56,12 +58,7 @@ export function filterStorageByContent(
       if (!s.active || !s.enabled) return false;
       const own = ownRow.get(s.storage);
       if (own && (!own.active || !own.enabled)) return false;
-      if (
-        !s.content
-          .split(",")
-          .map((c) => c.trim())
-          .includes(contentType)
-      ) {
+      if (!contentAllows(s.content.replace(/\s+/g, ""), contentType)) {
         return false;
       }
       // Restrict to storages reachable from the target node. Shared storages

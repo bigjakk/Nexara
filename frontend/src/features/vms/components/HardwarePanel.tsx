@@ -195,6 +195,7 @@ import { describeError } from "@/lib/api-error";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { checkInteger, checkMacAddress } from "@/lib/field-checks";
 import i18n from "@/lib/i18n";
+import { contentAllows } from "@/features/storage/lib/content-types";
 
 const DISK_KEY_RE = /^(scsi|ide|sata|virtio|efidisk|tpmstate|unused)\d+$/;
 
@@ -1029,7 +1030,20 @@ function HardwarePanelBody({
     if (!storages) return [];
     const seen = new Set<string>();
     return storages.filter((s) => {
-      if (!s.content.includes("images") || !s.enabled || !s.active)
+      if (!contentAllows(s.content, "vm-vol") || !s.enabled || !s.active)
+        return false;
+      if (seen.has(s.storage)) return false;
+      seen.add(s.storage);
+      return true;
+    });
+  }, [storages]);
+  // VM State storage: vm-state volumes only (Proxmox's Options.js); a vm-vol
+  // store is refused for them (storage_excludes_vmstate).
+  const vmStateStorages = useMemo(() => {
+    if (!storages) return [];
+    const seen = new Set<string>();
+    return storages.filter((s) => {
+      if (!contentAllows(s.content, "vm-state") || !s.enabled || !s.active)
         return false;
       if (seen.has(s.storage)) return false;
       seen.add(s.storage);
@@ -4354,9 +4368,9 @@ function HardwarePanelBody({
                         <option value="">{t("hardwarePanel.automatic")}</option>
                         <CurrentValueOption
                           value={storedSelects.vmstatestorage}
-                          known={diskStorages.map((st) => st.storage)}
+                          known={vmStateStorages.map((st) => st.storage)}
                         />
-                        {diskStorages.map((st) => (
+                        {vmStateStorages.map((st) => (
                           <option key={st.id} value={st.storage}>
                             {st.storage} ({st.type})
                           </option>

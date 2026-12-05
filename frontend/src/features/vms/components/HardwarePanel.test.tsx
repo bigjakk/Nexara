@@ -2099,3 +2099,25 @@ describe("HardwarePanel unused disk attach", () => {
     });
   });
 });
+
+// Proxmox offers vm-state volumes for the saved state, and a vm-vol-only store
+// is refused for them (storage_excludes_vmstate).
+describe("HardwarePanel VM state storage", () => {
+  it("lists a vm-state store and not a vm-vol one", async () => {
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === STORAGE_URL
+          ? [
+              { ...imageStorage, storage: "store04", content: "vm-state" },
+              { ...imageStorage, storage: "store05", content: "vm-vol" },
+            ]
+          : [],
+      ),
+    );
+    await renderPanel(nicVM());
+    await user.click(screen.getByText("Advanced options"));
+    const select = control(document.body, "VM state storage");
+    await within(select).findByText("store04 (lvmthin)");
+    expect(within(select).queryByText("store05 (lvmthin)")).toBeNull();
+  });
+});

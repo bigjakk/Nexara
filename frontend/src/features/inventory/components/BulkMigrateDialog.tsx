@@ -58,6 +58,7 @@ import {
 import type { InventoryRow } from "../types/inventory";
 import type { Row } from "@tanstack/react-table";
 import { ArrowLeftRight, CheckCircle2, XCircle, Loader2 } from "lucide-react";
+import { contentAllows } from "@/features/storage/lib/content-types";
 
 type WizardStep = "config" | "preflight" | "progress";
 
@@ -264,8 +265,8 @@ export function BulkMigrateDialog({
   const hasCTs = rows.some((r) => r.original.type === "ct");
   const filteredTargetStorage = uniqueTargetStorage.filter((s) => {
     if (!s.active || !s.enabled) return false;
-    if (hasVMs && s.content.includes("images")) return true;
-    if (hasCTs && s.content.includes("rootdir")) return true;
+    if (hasVMs && contentAllows(s.content, "vm-vol")) return true;
+    if (hasCTs && contentAllows(s.content, "ct-vol")) return true;
     return false;
   });
 

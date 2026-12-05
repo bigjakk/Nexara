@@ -1391,7 +1391,7 @@ function ContainerResourcesPanelBody({
   // ("does not allow content type 'rootdir'").
   const storageOptions = useMemo(
     () =>
-      filterStorageByContent(storageList, "rootdir", nodes, nodeName).map(
+      filterStorageByContent(storageList, "ct-vol", nodes, nodeName).map(
         (s) => s.storage,
       ),
     [storageList, nodes, nodeName],

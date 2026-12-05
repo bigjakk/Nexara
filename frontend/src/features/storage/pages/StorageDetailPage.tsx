@@ -61,6 +61,7 @@ import {
   STATE_LABEL,
 } from "../lib/store-rows";
 import type { StorageContentItem } from "../types/storage";
+import { contentAllows } from "@/features/storage/lib/content-types";
 
 /** The content filter's "every kind" choice; no Proxmox content kind is named this. */
 const ALL_KINDS = "all";
@@ -114,8 +115,8 @@ export function StorageDetailPage() {
         .filter(Boolean),
     [pool],
   );
-  const hasImages = contentTypes.includes("images");
-  const hasRootdir = contentTypes.includes("rootdir");
+  const hasImages = contentAllows(contentTypes, "vm-vol");
+  const hasRootdir = contentAllows(contentTypes, "ct-vol");
   const hasGuestVolumes = hasImages || hasRootdir;
   const hasVztmpl = contentTypes.includes("vztmpl");
   const hasIso = contentTypes.includes("iso");
@@ -143,7 +144,7 @@ export function StorageDetailPage() {
     return pools
       .filter(
         (p) =>
-          p.content.includes("images") &&
+          contentAllows(p.content, "vm-vol") &&
           p.storage !== pool.storage &&
           p.active &&
           p.enabled,
@@ -165,7 +166,8 @@ export function StorageDetailPage() {
           p.storage !== pool.storage &&
           p.active &&
           p.enabled &&
-          (p.content.includes("images") || p.content.includes("rootdir")),
+          (contentAllows(p.content, "vm-vol") ||
+            contentAllows(p.content, "ct-vol")),
       )
       .filter((p) => {
         if (seen.has(p.storage)) return false;

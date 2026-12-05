@@ -52,6 +52,7 @@ import type {
   StartImportRequest,
   StorageResponse,
 } from "@/types/api";
+import { contentAllows } from "@/features/storage/lib/content-types";
 
 interface ImportVMDialogProps {
   open: boolean;
@@ -233,7 +234,7 @@ export function ImportVMDialog({
           (s) =>
             s.active &&
             s.enabled &&
-            s.content.includes("images") &&
+            contentAllows(s.content, "vm-vol") &&
             (s.shared || s.node_id === targetNodeId),
         ),
       ),
@@ -247,7 +248,7 @@ export function ImportVMDialog({
           (s) =>
             s.active &&
             s.enabled &&
-            s.content.includes("images") &&
+            contentAllows(s.content, "vm-vol") &&
             fileBasedTypes.has(s.type) &&
             (s.shared || s.node_id === targetNodeId),
         ),

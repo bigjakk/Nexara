@@ -195,7 +195,7 @@ export function CreateVMDialog({
   // node has would be refused at create (see filterStorageByContent).
   const imageStorageOptions = useMemo(
     () =>
-      filterStorageByContent(storageList, "images", nodes, node).map(
+      filterStorageByContent(storageList, "vm-vol", nodes, node).map(
         (s) => s.storage,
       ),
     [storageList, nodes, node],

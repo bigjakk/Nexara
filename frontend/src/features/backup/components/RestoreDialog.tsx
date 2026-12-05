@@ -200,7 +200,7 @@ export function RestoreDialog(props: RestoreDialogProps) {
     () =>
       filterStorageByContent(
         allStorage,
-        isCT ? "rootdir" : "images",
+        isCT ? "ct-vol" : "vm-vol",
         nodes,
         targetNode,
       ),
