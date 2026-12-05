@@ -64,6 +64,7 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"traffic-write", "/", "Sys.Modify", "adding, changing and removing traffic control rules", false},
 	{"realms", "/access/domains", "Sys.Audit", "a realm's settings", false},
 	{"realms-allocate", "/access/domains", "Realm.Allocate", "listing the realms of a type, and adding, changing and removing realms", false},
+	{"datastore-allocate", "/datastore", "Datastore.Allocate", "Add Datastore and Remove Datastore", false},
 	{"s3", "/system/s3-endpoint", "Sys.Audit", "the S3 Endpoints list (per endpoint from PBS 4.0.9)", true},
 	{"s3-write", "/system/s3-endpoint", "Sys.Modify", "adding, changing and removing S3 endpoints (per endpoint from PBS 4.0.9)", true},
 	{"s3-buckets", "/", "Sys.Audit", "listing an S3 endpoint's buckets", false},

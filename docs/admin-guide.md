@@ -1615,6 +1615,7 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Modify` | `/system/s3-endpoint` and below | adding, changing and removing S3 endpoints (per endpoint from PBS 4.0.9) |
 | `Sys.Audit` | `/` | listing an S3 endpoint's buckets |
 | `Sys.Modify` | `/` | checking an S3 endpoint and resetting its counters |
+| `Datastore.Allocate` | `/datastore` | Add Datastore and Remove Datastore (a removable one also needs `Sys.Modify` on `/system/disks`) |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 

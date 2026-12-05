@@ -136,10 +136,9 @@ func maintenanceType(mode string) string {
 	return ""
 }
 
-// datastoreOptionsForm is the form a datastore options change sends PBS: each
-// option the caller named, a flag as true or false, the options to clear as repeated
-// delete keys, as PBS's GUI sends a list, and the digest.
-func datastoreOptionsForm(p *apischema.Params) url.Values {
+// datastoreSettingsForm is the options of a datastore the caller named, under
+// PBS's names, a flag as true or false: what a create and a change both send.
+func datastoreSettingsForm(p *apischema.Params) url.Values {
 	form := url.Values{}
 	for _, key := range pbsDatastoreTextOptions {
 		if v, ok := p.OptString(key); ok {
@@ -151,6 +150,14 @@ func datastoreOptionsForm(p *apischema.Params) url.Values {
 			form.Set(key, strconv.FormatBool(on))
 		}
 	}
+	return form
+}
+
+// datastoreOptionsForm is the form a datastore options change sends PBS: each
+// option the caller named, the options to clear as repeated delete keys, as
+// PBS's GUI sends a list, and the digest.
+func datastoreOptionsForm(p *apischema.Params) url.Values {
+	form := datastoreSettingsForm(p)
 	for _, key := range p.Strings("delete") {
 		form.Add("delete", key)
 	}

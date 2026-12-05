@@ -118,6 +118,8 @@ var pbsUPIDMethods = map[string]bool{
 	"ReloadNetwork": true,
 	// C: realms
 	"SyncRealm": true,
+	// C: datastores (CB3 create and remove, CB5 S3 refresh)
+	"CreatePBSDatastore": true, "DeletePBSDatastore": true,
 	// B: admin (BA1 RunServiceCommand, BA3 UpdateAptDatabase)
 	"RunServiceCommand": true, "UpdateAptDatabase": true,
 }

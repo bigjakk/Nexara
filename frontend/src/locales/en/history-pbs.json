@@ -47,6 +47,8 @@
     "pbs_directory_removed": "Directory storage removed",
     "pbs_zpool_created": "ZFS pool created",
     "pbs_shell_opened": "Shell opened",
+    "pbs_datastore_created": "Datastore created",
+    "pbs_datastore_removed": "Datastore removed",
     "pbs_s3_endpoint_created": "S3 endpoint added",
     "pbs_s3_endpoint_updated": "S3 endpoint changed",
     "pbs_s3_endpoint_deleted": "S3 endpoint removed",

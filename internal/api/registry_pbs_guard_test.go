@@ -47,6 +47,9 @@ const pbsSystemRouteCount = 7
 // pbsNetworkRouteCount is how many endpoints registerPBSNetworkEndpoints declares.
 const pbsNetworkRouteCount = 7
 
+// pbsDatastoreAdminRouteCount is how many endpoints registerPBSDatastoreAdminEndpoints declares.
+const pbsDatastoreAdminRouteCount = 2
+
 // pbsS3RouteCount is how many endpoints registerPBSS3Endpoints declares.
 const pbsS3RouteCount = 8
 
@@ -95,6 +98,7 @@ var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	registerPBSNetworkEndpoints(reg, h)
 	registerPBSShellEndpoints(reg, h)
 	registerPBSS3Endpoints(reg, h)
+	registerPBSDatastoreAdminEndpoints(reg, h)
 	registerPBSStatusEndpoints(reg, h)
 	registerPBSAdminEndpoints(reg, h)
 	registerPBSMetricEndpoints(reg, h)
@@ -166,6 +170,11 @@ func TestGuard_PBSServerRoutesGateThroughRequirePBSPerm(t *testing.T) {
 		// The second gate's action counts as described when the Description names it.
 		for _, m := range secondPermission.FindAllStringSubmatch(e.Description, -1) {
 			described[m[1]] = true
+		}
+		// A host route that asks delete:backup beyond its own gate (a create that
+		// reuses a datastore) names the action by it.
+		if gate == "requirePBSHostPerm" && strings.Contains(e.Description, "delete:backup") {
+			described["delete"] = true
 		}
 		handler := routeHandlerKey(e.Handler)
 		if !reachesFunc(graph, handler, "BackupHandler."+gate) {
