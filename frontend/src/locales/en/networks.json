@@ -528,5 +528,41 @@
     "noChanges": "No changes",
     "failed": "Could not run the dry-run on this node.",
     "olderNode": "Needs Proxmox VE 9.1.9"
+  },
+  "nodeFirewall": {
+    "options": "Options",
+    "optionsSubject": "this node's firewall options",
+    "noOptions": "Proxmox returned no firewall options for this node.",
+    "firewall": "Firewall",
+    "firewallHint": "While it is off, none of this node's rules or options apply.",
+    "off": "This node's firewall is off, so the rules below are not applied.",
+    "nosmurfs": "SMURFS filter",
+    "tcpflags": "TCP flags filter",
+    "ndp": "NDP",
+    "nftables": "nftables",
+    "nftablesHint": "Switches this node to the proxmox-firewall service. Forward rules apply only with it.",
+    "nf_conntrack_max": "nf_conntrack_max",
+    "nf_conntrack_tcp_timeout_established": "nf_conntrack_tcp_timeout_established",
+    "log_level_in": "log_level_in",
+    "log_level_out": "log_level_out",
+    "log_level_forward": "log_level_forward",
+    "tcp_flags_log_level": "tcp_flags_log_level",
+    "smurf_log_level": "smurf_log_level",
+    "default": "Default",
+    "atLeast": "At least {{min}}.",
+    "confirm": {
+      "enable": {
+        "onTitle": "Turn on this node's firewall?",
+        "offTitle": "Turn off this node's firewall?",
+        "on": "Its rules and options apply from the next firewall update, within about 10 seconds. Check that a rule still allows your access to the node.",
+        "off": "Proxmox stops applying this node's rules and options within about 10 seconds. Traffic they block gets through."
+      },
+      "nftables": {
+        "onTitle": "Switch this node to nftables?",
+        "offTitle": "Switch this node back to iptables?",
+        "on": "The proxmox-firewall service takes over from pve-firewall on this node, a tech preview on Proxmox VE 8. It is what makes forward rules apply.",
+        "off": "pve-firewall takes over again, and forward rules stop applying."
+      }
+    }
   }
 }
