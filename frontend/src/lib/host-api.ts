@@ -127,3 +127,13 @@ export function hostAccessLogPath(
     ? apiPath`/api/v1/pbs-servers/${host.pbsId}/access-log?${query}`
     : apiPath`/api/v1/pbs-servers/${host.pbsId}/access-log/stats?${query}`;
 }
+
+/** GET …/apt/history?query: the host's apt transactions. */
+export function hostAptHistoryPath(
+  host: HostRef,
+  query: URLSearchParams,
+): ApiPath {
+  return host.kind === "pve-node"
+    ? apiPath`/api/v1/clusters/${host.clusterId}/nodes/${host.node}/apt/history?${query}`
+    : apiPath`/api/v1/pbs-servers/${host.pbsId}/apt/history?${query}`;
+}

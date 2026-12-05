@@ -41,6 +41,7 @@ import { FirewallTab } from "../components/node/NodeFirewallTab";
 import { SyslogTab } from "../components/node/NodeSyslogTab";
 import { PCIDevicesTab } from "../components/node/NodePCIDevicesTab";
 import { AccessLogView } from "@/features/access-log/components/AccessLogView";
+import { AptHistoryView } from "@/features/apt-history/components/AptHistoryView";
 import { formatBytes, formatUptime } from "@/lib/format";
 import { PVE_FEATURES, offersOnNode } from "@/lib/pve-version";
 
@@ -146,6 +147,11 @@ export function NodeDetailPage() {
     cluster?.pve_version ?? "",
     node.pve_version,
     PVE_FEATURES.ACCESS_LOG,
+  );
+  const offersAptHistory = offersOnNode(
+    cluster?.pve_version ?? "",
+    node.pve_version,
+    PVE_FEATURES.APT_HISTORY,
   );
   const pveVersion = node.pve_version.replace(/^pve-manager\/([^/]+).*$/, "$1");
   const statusLabel =
@@ -405,6 +411,11 @@ export function NodeDetailPage() {
                 host={{ kind: "pve-node", clusterId, node: node.name }}
                 canManage={canManage("apt_repository")}
               />
+              {offersAptHistory && (
+                <AptHistoryView
+                  host={{ kind: "pve-node", clusterId, node: node.name }}
+                />
+              )}
             </>
           ) : (
             <OfflineNote>

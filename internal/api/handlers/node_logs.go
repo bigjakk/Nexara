@@ -115,3 +115,33 @@ func (h *NodeHandler) GetNodeAccessLogStats(c fiber.Ctx, p *apischema.Params) er
 	}
 	return c.JSON(stats)
 }
+
+// aptHistoryQueryFromParams reads the filters of an apt history route, which a
+// node and a PBS server share.
+func aptHistoryQueryFromParams(p *apischema.Params) proxmox.AptHistoryQuery {
+	q := proxmox.AptHistoryQuery{Package: p.String("package")}
+	if n, ok := p.OptInt("limit"); ok {
+		q.Limit = int(n)
+	}
+	q.Since = optInt64Ptr(p.OptInt("since"))
+	q.Until = optInt64Ptr(p.OptInt("until"))
+	return q
+}
+
+// GetNodeAptHistory handles GET …/nodes/:node_name/apt/history.
+func (h *NodeHandler) GetNodeAptHistory(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, nodeName, err := clusterAndNodeName(p)
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	entries, err := pxClient.GetNodeAptHistory(c.Context(), nodeName, aptHistoryQueryFromParams(p))
+	if err != nil {
+		slog.Error("node apt history read failed", "cluster_id", clusterID, "node", nodeName, "error", err)
+		return mapLogReadError(err, nodeName, "The update history", "9.3")
+	}
+	return RespondItems(c, entries)
+}

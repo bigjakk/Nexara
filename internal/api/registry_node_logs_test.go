@@ -15,7 +15,7 @@ import (
 )
 
 // nodeLogRouteCount is how many endpoints registerNodeLogEndpoints declares.
-const nodeLogRouteCount = 2
+const nodeLogRouteCount = 3
 
 // nodeLogPermissions is the permission of each route registerNodeLogEndpoints
 // declares: Proxmox asks Sys.Syslog or Sys.Audit, and Nexara's gate for a node
@@ -23,6 +23,7 @@ const nodeLogRouteCount = 2
 var nodeLogPermissions = map[string]string{
 	"GET " + nodeScope + "/:node_name/access-log":       "view:node",
 	"GET " + nodeScope + "/:node_name/access-log/stats": "view:node",
+	"GET " + nodeScope + "/:node_name/apt/history":      "view:node",
 }
 
 func TestNodeLogRoutesAreViewNode(t *testing.T) {
@@ -56,11 +57,14 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 			"auth_id=alice@pve&auth_id_exact=true&client=192.0.2.5&min_status=400&since=0&limit=2&cursor=c-1",
 			"access-log", "auth-id=alice%40pve&auth-id-exact=1&client=192.0.2.5&cursor=c-1&limit=2&min-status=400&since=0",
 			`{"data":{"complete":0,"entries":[],"gaps":[],"invalid-lines":0}}`, http.StatusOK},
-		{"a node before 9.3", "access-log", "", "access-log", "", "", http.StatusNotImplemented},
 		{"access log unset", "access-log", "", "access-log", "",
 			`{"data":{"complete":1,"entries":[],"gaps":[],"invalid-lines":0}}`, http.StatusOK},
 		{"statistics", "access-log/stats", "bucket=60&top=5&path_group=/nodes", "access-log/stats",
 			"bucket=60&path-group=%2Fnodes&top=5", `{"data":{}}`, http.StatusOK},
+		{"history", "apt/history", "package=pve-manager&limit=3", "apt/history", "limit=3&package=pve-manager",
+			`{"data":[]}`, http.StatusOK},
+		{"history unset", "apt/history", "", "apt/history", "", `{"data":[]}`, http.StatusOK},
+		{"a node before 9.3", "apt/history", "", "apt/history", "", "", http.StatusNotImplemented},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -74,7 +78,7 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 				queries = append(queries, r.URL.RawQuery)
 				mu.Unlock()
 				if tt.wantStatus == http.StatusNotImplemented {
-					http.Error(w, `{"message":"Method 'GET /nodes/pve-01/access-log' not implemented"}`, http.StatusNotImplemented)
+					http.Error(w, `{"message":"Method 'GET /nodes/pve-01/apt/history' not implemented"}`, http.StatusNotImplemented)
 					return true
 				}
 				w.Header().Set("Content-Type", "application/json")
@@ -87,6 +91,7 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 					h := handlers.NewNodeHandler(q, backupRunEncKey, nil)
 					return map[string]func(fiber.Ctx, *apischema.Params) error{
 						"access-log": h.GetNodeAccessLog, "access-log/stats": h.GetNodeAccessLogStats,
+						"apt/history": h.GetNodeAptHistory,
 					}[tt.route]
 				})
 			target := nodeRoute(path)

@@ -45,3 +45,16 @@ func (c *Client) GetNodeAccessLogStats(ctx context.Context, node string, q Acces
 	}
 	return stats, nil
 }
+
+// GetNodeAptHistory reads GET /nodes/{node}/apt/history.
+func (c *Client) GetNodeAptHistory(ctx context.Context, node string, q AptHistoryQuery) ([]AptHistoryEntry, error) {
+	path, err := nodeLogPath(node, "/apt/history", q.Values())
+	if err != nil {
+		return nil, err
+	}
+	var entries []AptHistoryEntry
+	if err := c.do(ctx, path, &entries); err != nil {
+		return nil, fmt.Errorf("get the apt history of %s: %w", node, err)
+	}
+	return entries, nil
+}

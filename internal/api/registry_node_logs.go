@@ -7,9 +7,11 @@ import (
 	"github.com/bigjakk/nexara/internal/api/handlers"
 )
 
-// Proxmox's pattern for a cursor (pve-manager PVE/API2/AccessLog.pm).
+// Proxmox's pattern for a cursor (pve-manager PVE/API2/AccessLog.pm), and for
+// a package name in the history (PVE/API2/APT.pm).
 const (
 	accessLogCursorPattern = `^[A-Za-z0-9._-]+$`
+	aptHistoryPackageRule  = `^[a-z0-9][-+.a-z0-9]+$`
 )
 
 func accessLogText(maxLen int, description string) apischema.Property {
@@ -104,5 +106,34 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"top": accessLogInt(1, 100, "How many values with the most requests each table lists."),
 		})),
 		Handler: h.GetNodeAccessLogStats,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/apt/history",
+		Description: "List the apt transactions on a node, as Proxmox's Updates > History does (Proxmox VE 9.3; an " +
+			"older node answers 501): command-line, comment, start-time, start-index, end-time, error, running, " +
+			"requested-by and the packages each changed. Proxmox asks Sys.Audit on the node.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters: nodeParams(apischema.Properties{
+			"limit": {
+				Type:        apischema.Integer,
+				Optional:    true,
+				Minimum:     apischema.Ptr(1.0),
+				Typetext:    "<integer>",
+				Description: "List at most this many transactions.",
+			},
+			"package": {
+				Type:        apischema.String,
+				Optional:    true,
+				Pattern:     aptHistoryPackageRule,
+				MaxLength:   apischema.Ptr(128),
+				Typetext:    "<package>",
+				Description: "Only transactions that changed this package.",
+			},
+			"since": accessLogInt(0, 253402300799, "Only transactions that started at or after this unix time."),
+			"until": accessLogInt(0, 253402300799, "Only transactions that started at or before this unix time."),
+		}),
+		Handler: h.GetNodeAptHistory,
 	})
 }

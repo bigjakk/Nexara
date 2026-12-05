@@ -1,3 +1,71 @@
 {
-  "title": "Update history"
+  "title": "Update history",
+  "subject": "the update history",
+  "loading": "Loading history…",
+  "reload": "Reload",
+  "empty": "No update history available.",
+  "noMatch": "No transactions match the filters.",
+  "select": "Select a transaction to see its details.",
+  "status": "Status",
+  "statuses": {
+    "all": "All",
+    "ok": "OK",
+    "failed": "Failed",
+    "interrupted": "Interrupted",
+    "running": "Running"
+  },
+  "major": "Major upgrades",
+  "majorHint": "Only transactions that changed the major release of Debian or Ceph",
+  "since": "Since",
+  "until": "Until",
+  "packages": "Package names",
+  "search": "Search",
+  "searchHint": "Command line or user",
+  "unknown": "Unknown",
+  "columns": {
+    "start": "Start time",
+    "duration": "Duration",
+    "command": "Command line",
+    "changes": "Changes",
+    "status": "Status"
+  },
+  "requestedBy": "Requested by {{user}}",
+  "packagesTitle": "Packages",
+  "copyList": "Copy list",
+  "copied": "Copied",
+  "noPackages": "No package changes recorded.",
+  "yes": "Yes",
+  "packageColumns": {
+    "action": "Action",
+    "package": "Package",
+    "arch": "Architecture",
+    "oldVersion": "Old version",
+    "newVersion": "New version",
+    "automatic": "Automatic"
+  },
+  "actions": {
+    "install": "Install",
+    "reinstall": "Reinstall",
+    "upgrade": "Upgrade",
+    "downgrade": "Downgrade",
+    "remove": "Remove",
+    "purge": "Purge",
+    "disappear": "Disappear"
+  },
+  "summaries": {
+    "install_one": "{{count}} installed",
+    "install_other": "{{count}} installed",
+    "reinstall_one": "{{count}} reinstalled",
+    "reinstall_other": "{{count}} reinstalled",
+    "upgrade_one": "{{count}} upgraded",
+    "upgrade_other": "{{count}} upgraded",
+    "downgrade_one": "{{count}} downgraded",
+    "downgrade_other": "{{count}} downgraded",
+    "remove_one": "{{count}} removed",
+    "remove_other": "{{count}} removed",
+    "purge_one": "{{count}} purged",
+    "purge_other": "{{count}} purged",
+    "disappear_one": "{{count}} disappeared",
+    "disappear_other": "{{count}} disappeared"
+  }
 }
