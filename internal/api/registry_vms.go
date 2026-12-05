@@ -600,6 +600,7 @@ const bothGuestKindsReason = "the resource depends on the guest's type, which is
 // bothGuestKindsReason. None is Advisory: none of these filters a listing
 // through accessibleClusters instead of gating it.
 func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimiter fiber.Handler) {
+	registerVMSnapshotConfigEndpoints(reg, h)
 	// ── Virtual machines ──────────────────────────────────────────────
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,

@@ -394,7 +394,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 // later migration adding its own routes cannot make this number drift
 // without saying so: a single total would be a number anyone could raise
 // to make the test pass again.
-const vmRouteCount = 52
+const vmRouteCount = 54
 
 // registryDomainRouteCounts names every migrated domain and how many
 // routes it declares, keyed by the function that declares them.
@@ -1472,6 +1472,10 @@ func TestSnapshotNameParamRefusesTraversal(t *testing.T) {
 		{fiber.MethodPost, clusterScope + "/vms/:vm_id/snapshots/:snap_name/rollback", nil},
 		{fiber.MethodDelete, containerScope + "/:ct_id/snapshots/:snap_name", ctRoute},
 		{fiber.MethodPost, containerScope + "/:ct_id/snapshots/:snap_name/rollback", ctRoute},
+		{fiber.MethodGet, clusterScope + "/vms/:vm_id/snapshots/:snap_name/config", nil},
+		{fiber.MethodPut, clusterScope + "/vms/:vm_id/snapshots/:snap_name/config", nil},
+		{fiber.MethodGet, containerScope + "/:ct_id/snapshots/:snap_name/config", ctRoute},
+		{fiber.MethodPut, containerScope + "/:ct_id/snapshots/:snap_name/config", ctRoute},
 	}
 	// Each is a snapshot name a caller could put in the path segment, with
 	// the layer that must refuse it. Naming the layer is the point: a test
@@ -1527,7 +1531,7 @@ func TestSnapshotNameParamRefusesTraversal(t *testing.T) {
 				// Pattern also refuses, and pass for the wrong reason.
 				target := render(strings.Replace(rt.path, ":snap_name", payload.value, 1))
 
-				status, env := send(t, app, httptest.NewRequest(rt.method, target, nil))
+				status, env := send(t, app, snapshotPathRequest(rt.method, target))
 				if cap.called {
 					t.Fatalf("snap_name %q reached the handler; the declaration is the first layer that "+
 						"keeps a snapshot path segment from walking out of the snapshot it addresses",
@@ -1561,7 +1565,7 @@ func TestSnapshotNameParamRefusesTraversal(t *testing.T) {
 				}
 			}
 			target := strings.Replace(render(rt.path), ":snap_name", "snap01", 1)
-			if status, env := send(t, app, httptest.NewRequest(rt.method, target, nil)); status != fiber.StatusNoContent {
+			if status, env := send(t, app, snapshotPathRequest(rt.method, target)); status != fiber.StatusNoContent {
 				t.Fatalf("status = %d (%q), want 204 — a legitimate snapshot name must reach the "+
 					"handler, or the refusals above prove nothing", status, env.Message)
 			}
@@ -1570,6 +1574,14 @@ func TestSnapshotNameParamRefusesTraversal(t *testing.T) {
 			}
 		})
 	}
+}
+
+// snapshotPathRequest is the probe request: a PUT carries the description its route requires.
+func snapshotPathRequest(method, target string) *http.Request {
+	if method != fiber.MethodPut {
+		return httptest.NewRequest(method, target, nil)
+	}
+	return jsonRequest(method, target, `{"description":"x"}`)
 }
 
 // The task viewer's Stop: the SPA's encoded UPID reaches Proxmox's DELETE on the

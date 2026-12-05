@@ -1366,6 +1366,8 @@ permission, and nothing is asked of Proxmox.
 | GET | `/clusters/:cluster_id/vms/:vm_id/snapshots` | `view:vm` | — | List a VM's snapshots, excluding the synthetic "current" row. |
 | POST | `/clusters/:cluster_id/vms/:vm_id/snapshots` | `execute:vm` | body: `snap_name` `description?` `vmstate?` | Take a snapshot of a VM, optionally including its RAM. |
 | DELETE | `/clusters/:cluster_id/vms/:vm_id/snapshots/:snap_name` | `delete:vm` | query: `force?` | Delete one of a VM's snapshots. The audit row records force. |
+| GET | `/clusters/:cluster_id/vms/:vm_id/snapshots/:snap_name/config` | `view:vm` | — | Read one of a VM's snapshots as Proxmox keeps it: the configuration the VM had, with its description, time and parent. A cloud-init password is always masked. "current" is no snapshot: 400. |
+| PUT | `/clusters/:cluster_id/vms/:vm_id/snapshots/:snap_name/config` | `execute:vm` | body: `description` | Change the description of one of a VM's snapshots, the only thing Proxmox lets be changed. The audit row names the snapshot, not the text. |
 | POST | `/clusters/:cluster_id/vms/:vm_id/snapshots/:snap_name/rollback` | `execute:vm` | body: `start?` `sync_time_on_resume?` | Roll a VM back to one of its snapshots, discarding everything written since. The audit row records start and, when sent, sync_time_on_resume. |
 | POST | `/clusters/:cluster_id/vms/:vm_id/status` | `execute:vm` | body: `action` `force_stop?` `overrule_shutdown?` `state_storage?` `timeout?` | Change a VM's power state. An option sent with an action it does not apply to answers 400. |
 
@@ -1406,6 +1408,8 @@ be read, edited or deleted here afterwards.
 | GET | `/clusters/:cluster_id/containers/:ct_id/snapshots` | `view:container` | — | List a container's snapshots, excluding the synthetic "current" row. |
 | POST | `/clusters/:cluster_id/containers/:ct_id/snapshots` | `execute:container` | body: `snap_name` `description?` | Take a snapshot of a container. |
 | DELETE | `/clusters/:cluster_id/containers/:ct_id/snapshots/:snap_name` | `delete:container` | query: `force?` | Delete one of a container's snapshots. |
+| GET | `/clusters/:cluster_id/containers/:ct_id/snapshots/:snap_name/config` | `view:container` | — | Read one of a container's snapshots as Proxmox keeps it: the configuration the container had, with its description, time and parent. Its env is masked without manage:container. "current" is no snapshot: 400. |
+| PUT | `/clusters/:cluster_id/containers/:ct_id/snapshots/:snap_name/config` | `execute:container` | body: `description` | Change the description of one of a container's snapshots, the only thing Proxmox lets be changed. The audit row names the snapshot, not the text. |
 | POST | `/clusters/:cluster_id/containers/:ct_id/snapshots/:snap_name/rollback` | `execute:container` | body: `start?` | Roll a container back to one of its snapshots, discarding everything written since. |
 | POST | `/clusters/:cluster_id/containers/:ct_id/status` | `execute:container` | body: `action` `debug?` `force_stop?` `overrule_shutdown?` `timeout?` | Change a container's power state. An option sent with an action it does not apply to answers 400. |
 | POST | `/clusters/:cluster_id/containers/:ct_id/volumes/move` | `execute:container` | body: `storage` `volume` `bwlimit_kib?` `delete?` | Move one of a container's volumes onto another storage. |
