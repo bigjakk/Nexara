@@ -74,6 +74,7 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"s3-write", "/system/s3-endpoint", "Sys.Modify", "adding, changing and removing S3 endpoints (per endpoint from PBS 4.0.9)", true},
 	{"s3-buckets", "/", "Sys.Audit", "listing an S3 endpoint's buckets", false},
 	{"s3-check", "/", "Sys.Modify", "checking an S3 endpoint and resetting its counters", false},
+	// D
 }
 
 // pbsNeedByID finds a need by its id.

@@ -122,6 +122,14 @@ export const PBS_FEATURES = {
   NETWORK_AUTO_METHOD: "4.2.7",
   /** ZFS recordsize (changelog 4.2.11). */
   ZFS_RECORD_SIZE: "4.2.11",
+  /** A remote's node-proxy option (changelog 4.1.6-1 "fix #3723: api: remote: optionally use node proxy config"). */
+  REMOTE_NODE_PROXY: "4.1.6",
+  /** /config/encryption-keys (changelog 4.1.9-1: a new 'encryption-keys' section-config plus CRUD API). */
+  ENCRYPTION_KEYS: "4.1.9",
+  /** A datastore's notes, provisional: pbs-api-types 1.0.23-1 (2026-11-15) and Notes.js at source HEAD, past the 4.2.14-1 block, which does not name it. */
+  DATASTORE_NOTES: "4.2.15",
+  /** GET /status/metrics, the pull metrics (changelog 3.2.8-1). */
+  PULL_METRICS: "3.2.8",
 } as const;
 
 /**

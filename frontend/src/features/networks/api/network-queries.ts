@@ -249,20 +249,23 @@ export function useSaveFirewallOptions(clusterId: string) {
 // --- SDN ---
 
 /** An SDN list as a picker reads it ("plain": the configuration as edited),
- *  or as a grid does ("pending": the applied values with each change not yet
- *  applied beside them, and an object deleted but not applied still listed). */
-export type SDNListView = "plain" | "pending";
+ *  as a grid does ("pending": the applied values with each change not yet
+ *  applied beside them, and an object deleted but not applied still listed),
+ *  or as it runs ("running": only what has been applied, `?running=1`). */
+export type SDNListView = "plain" | "pending" | "running";
 
-const viewKey = (view: SDNListView) => (view === "pending" ? ["pending"] : []);
+const viewKey = (view: SDNListView) => (view === "plain" ? [] : [view]);
+
+/** The list view as query parameters (empty for plain, which apiPath drops). */
+const viewParams = (view: SDNListView) =>
+  new URLSearchParams(view === "plain" ? {} : { [view]: "1" });
 
 export function useSDNZones(clusterId: string, view: SDNListView = "plain") {
   return useQuery({
     queryKey: ["sdn", "zones", clusterId, ...viewKey(view)],
     queryFn: () =>
       apiClient.list<SDNZone>(
-        view === "pending"
-          ? apiPath`/api/v1/clusters/${clusterId}/sdn/zones?pending=1`
-          : apiPath`/api/v1/clusters/${clusterId}/sdn/zones`,
+        apiPath`/api/v1/clusters/${clusterId}/sdn/zones?${viewParams(view)}`,
       ),
     enabled: clusterId.length > 0,
   });
@@ -273,9 +276,7 @@ export function useSDNVNets(clusterId: string, view: SDNListView = "plain") {
     queryKey: ["sdn", "vnets", clusterId, ...viewKey(view)],
     queryFn: () =>
       apiClient.list<SDNVNet>(
-        view === "pending"
-          ? apiPath`/api/v1/clusters/${clusterId}/sdn/vnets?pending=1`
-          : apiPath`/api/v1/clusters/${clusterId}/sdn/vnets`,
+        apiPath`/api/v1/clusters/${clusterId}/sdn/vnets?${viewParams(view)}`,
       ),
     enabled: clusterId.length > 0,
   });
@@ -456,9 +457,7 @@ export function useSDNSubnets(
     queryKey: ["sdn", "subnets", clusterId, vnet, ...viewKey(view)],
     queryFn: () =>
       apiClient.list<SDNSubnet>(
-        view === "pending"
-          ? apiPath`/api/v1/clusters/${clusterId}/sdn/vnets/${vnet}/subnets?pending=1`
-          : apiPath`/api/v1/clusters/${clusterId}/sdn/vnets/${vnet}/subnets`,
+        apiPath`/api/v1/clusters/${clusterId}/sdn/vnets/${vnet}/subnets?${viewParams(view)}`,
       ),
     enabled: clusterId.length > 0 && vnet.length > 0,
   });
@@ -566,9 +565,7 @@ export function useSDNControllers(
     queryKey: ["sdn", "controllers", clusterId, ...viewKey(view)],
     queryFn: () =>
       apiClient.list<SDNController>(
-        view === "pending"
-          ? apiPath`/api/v1/clusters/${clusterId}/sdn/controllers?pending=1`
-          : apiPath`/api/v1/clusters/${clusterId}/sdn/controllers`,
+        apiPath`/api/v1/clusters/${clusterId}/sdn/controllers?${viewParams(view)}`,
       ),
     enabled: clusterId.length > 0,
   });

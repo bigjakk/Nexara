@@ -92,6 +92,31 @@ const (
 	// migrate-to-expression; Notifications.pm checks every node (pve-manager
 	// changelog 9.2.26).
 	CapNodeNotifyMatchExpression = "9.2.26"
+	// CapNodeFirewallNftables — the firewall's nftables option (pve-firewall
+	// 5.0.4 "add configuration option for new nftables firewall tech-preview",
+	// released as 8.2).
+	CapNodeFirewallNftables = "8.2.0"
+	// CapNodeFirewallForward — log_level_forward with the forward chain
+	// (pve-firewall 5.1.0, released as 8.3).
+	CapNodeFirewallForward = "8.3.0"
+	// CapCustomCPUModels — custom CPU models, cluster-wide CRUD (pve-manager
+	// 9.1.15 "add a new Datacenter > Custom CPU Models panel"; qemu-server
+	// 9.1.13 custom-cpu-models ACL; in apidoc-9.2.32).
+	CapCustomCPUModels = "9.1.15"
+	// CapClusterBulkActions — /cluster/bulk-action/guest/* (pve-manager
+	// changelog:2230-2231).
+	CapClusterBulkActions = "9.0.13"
+	// CapNodeBulkMaxWorkers — max-workers on the bulk calls (pve-manager
+	// 9.1.2, changelog:2053-2075; the alias fix is 9.1.3).
+	CapNodeBulkMaxWorkers = "9.1.2"
+	// CapNodeSuspendAll — a node's suspendall (pve-manager 8.0.8,
+	// changelog:3666-3669).
+	CapNodeSuspendAll = "8.0.8"
+	// CapNodeHAMigrateOptions — HA migrate's skip-config-check and
+	// with-conntrack-state: pve-ha-manager 5.2.6 (changelog:61-67); pve-manager
+	// 9.2.33 is the first to require pve-ha-manager >= 5.2.7
+	// (debian/control:93), so 9.2.33 is the floor; absent from the 9.2.32 apidoc.
+	CapNodeHAMigrateOptions = "9.2.33"
 )
 
 // PBS capability thresholds, compared with VersionAtLeast against the server's
@@ -112,6 +137,14 @@ const (
 	CapPBSJournalFilters = "4.2.3"
 	// CapPBSIdentity — GET /nodes/{node}/identity (4.1.10).
 	CapPBSIdentity = "4.1.10"
+	// CapPBSEncryptionKeys — /config/encryption-keys (4.1.9-1: a new
+	// 'encryption-keys' section-config plus CRUD API).
+	CapPBSEncryptionKeys = "4.1.9"
+	// CapPBSPullMetrics — GET /status/metrics (3.2.8-1).
+	CapPBSPullMetrics = "3.2.8"
+	// CapPBSRemovableDatastore — removable-datastore and backing-device
+	// (3.2.12-1, changelog:1962).
+	CapPBSRemovableDatastore = "3.2.12"
 )
 
 // IdentityRefusesTarget is the migration rule that needs no uid, as Proxmox's

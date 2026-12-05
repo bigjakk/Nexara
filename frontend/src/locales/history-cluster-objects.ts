@@ -12,6 +12,7 @@ import poolsEN from "./en/history-pools.json";
 import poolEN from "./en/history-pool.json";
 import mappingsEN from "./en/history-mappings.json";
 import usbMappingEN from "./en/history-usb-mapping.json";
+import dirMappingEN from "./en/history-dir-mapping.json";
 import pciMappingEN from "./en/history-pci-mapping.json";
 import accessEN from "./en/history-access.json";
 import accessUserEN from "./en/history-access-user.json";
@@ -58,6 +59,7 @@ export const historyClusterObjectsEN = {
   "history-pool": poolEN,
   "history-mappings": mappingsEN,
   "history-usb-mapping": usbMappingEN,
+  "history-dir-mapping": dirMappingEN,
   "history-pci-mapping": pciMappingEN,
   "history-access": accessEN,
   "history-access-user": accessUserEN,

@@ -335,4 +335,5 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       import("./system/PBSOtherTab").then((m) => ({ default: m.PBSOtherTab })),
     ),
   },
+  // D
 ];

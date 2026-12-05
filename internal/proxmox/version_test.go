@@ -73,6 +73,9 @@ func TestNodeVersionAtLeast(t *testing.T) {
 		{"", CapNodeMigrateConntrack, false},
 		{"pve-manager/9.2.33/1a2b3c4d", CapNodeGuestIdentity, true},
 		{"pve-manager/9.2.32/1a2b3c4d", CapNodeGuestIdentity, false},
+		{"pve-manager/9.1.14/1a2b3c4d", CapCustomCPUModels, false},
+		{"pve-manager/9.1.15/1a2b3c4d", CapCustomCPUModels, true},
+		{"pve-manager/9.2.32/1a2b3c4d", CapNodeHAMigrateOptions, false},
 	} {
 		if got := NodeVersionAtLeast(tt.stored, tt.min); got != tt.want {
 			t.Errorf("NodeVersionAtLeast(%q, %q) = %v, want %v", tt.stored, tt.min, got, tt.want)

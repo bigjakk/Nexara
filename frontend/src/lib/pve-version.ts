@@ -110,6 +110,36 @@ export const PVE_FEATURES = {
   NOTIFICATIONS: "8.1",
   /** Webhook notification endpoints (pve-manager 8.2.9 "api: add routes for webhook notification endpoints", released as 8.3). */
   NOTIFY_WEBHOOK: "8.3",
+  /** The firewall's nftables option (pve-firewall 5.0.4 "add configuration option for new nftables firewall tech-preview", released as 8.2). */
+  FIREWALL_NFTABLES: "8.2",
+  /** /sdn/fabrics as an ACL path (libpve-access-control 9.0.1, changelog:179). */
+  ACL_SDN_FABRICS: "9.0",
+  /** TFA reads by a token (libpve-access-control 8.0.2, changelog:352). */
+  TFA_TOKEN_READ: "8.1",
+  /** Realm sync jobs (libpve-access-control changelog:390). */
+  REALM_SYNC_JOBS: "8.0",
+  /** unlock-tfa (libpve-access-control changelog:428). */
+  UNLOCK_TFA: "8.0",
+  /** A realm's check-connection (libpve-access-control 8.0.5, 2023-08, changelog:320). */
+  REALM_CHECK_CONNECTION: "8.1",
+  /** An OIDC realm's groups-claim, groups-autocreate, groups-overwrite and query-userinfo (libpve-access-control 8.2.1, 2025-04-04, changelog:195-208; pve-manager 8.4.0, 2025-04-09). */
+  REALM_OIDC_GROUPS: "8.4",
+  /** An OIDC realm's audiences (libpve-access-control 9.1.1, 2026-05-15, changelog:95-97; pve-manager 9.2.0, 2026-05-20). */
+  REALM_OIDC_AUDIENCES: "9.2",
+  /** A mapped PCI device's live migration (pve-manager 8.3.6 block "fix #5175: ui: allow configuring and live-migration of mapped PCI", released as 8.4; libpve-guest-common-perl 5.1.7). */
+  PCI_MAPPING_LIVE_MIGRATION: "8.4",
+  /** GlusterFS is dropped (libpve-storage-perl 9.0.1, changelog:870): offered below it only. */
+  GLUSTERFS_DROPPED: "9.0",
+  /** A ZFS storage's base path (libpve-storage-perl 9.0.4, changelog:829). */
+  ZFS_BASE_PATH: "9.0",
+  /** A storage's identity (libpve-storage-perl 9.1.3, 13 May 2026, before pve-manager 9.2.0, 20 May 2026). */
+  STORAGE_IDENTITY: "9.2",
+  /** SDN rollback, lock and release (libpve-network-perl 1.1.3, 2025-07-29: "add rollback endpoint", "lock and release endpoints"). */
+  SDN_ROLLBACK_LOCK: "9.0",
+  /** A VNet's firewall (pve-firewall 5.1.0 "add base endpoints for vnet-level firewall"). */
+  SDN_VNET_FIREWALL: "8.3",
+  /** A node's SDN EVPN status: mac-vrf, ip-vrf, bridge status (libpve-network-perl 1.2.0). */
+  SDN_NODE_EVPN_STATUS: "9.1",
 } as const;
 
 /**
@@ -206,6 +236,32 @@ export const PVE_NODE_FEATURES = {
   CT_ENTRYPOINT_ENV: "9.0.16",
   /** A matcher's expression and migrate-to-expression; Notifications.pm checks every node (pve-manager changelog 9.2.26). */
   NOTIFY_MATCH_EXPRESSION: "9.2.26",
+  /** Custom CPU models, cluster-wide CRUD (pve-manager 9.1.15 "add a new Datacenter > Custom CPU Models panel"; qemu-server 9.1.13 custom-cpu-models ACL; in apidoc-9.2.32). */
+  CUSTOM_CPU_MODELS: "9.1.15",
+  /** The cluster bulk-action calls /cluster/bulk-action/guest/* (pve-manager changelog:2230-2231). */
+  CLUSTER_BULK_ACTIONS: "9.0.13",
+  /** `max-workers` on the bulk calls (pve-manager changelog:2053-2075; alias fix 9.1.3, :2031-2035). */
+  BULK_MAX_WORKERS: "9.1.2",
+  /** A node's suspendall (pve-manager 8.0.8, changelog:3666-3669). */
+  SUSPEND_ALL: "8.0.8",
+  /** HA migrate's skip-config-check and with-conntrack-state (pve-ha-manager 5.2.6 changelog:61-67, needs pve-manager 9.2.31 on all nodes; debian/control:93 needs pve-ha-manager 5.2.7, released just before 9.2.33; absent from the 9.2.32 apidoc). */
+  HA_MIGRATE_OPTIONS: "9.2.33",
+  /** The ACL path /nodes/<n>/certificates (pve-manager changelog:712-716; libpve-access-control :62). */
+  ACL_NODE_CERTIFICATES: "9.2.26",
+  /** A storage plugin's metadata call (pve-manager changelog:575; libpve-storage-perl 9.1.17 changelog:219). */
+  STORAGE_PLUGIN_METADATA: "9.2.29",
+  /** Storage volume types, accepted once every node runs 9.2.29 (pve-manager changelog:579-582). */
+  STORAGE_VOLUME_TYPES: "9.2.29",
+  /** The NVMe-oF storage type (libpve-storage-perl 9.1.23 changelog:68-70). */
+  STORAGE_NVMEOF: "9.2.38",
+  /** The SDN dry-run diff view (pve-manager 9.1.9 "add a dry-run diff view"; libpve-network-perl 1.3.0). */
+  SDN_DRY_RUN: "9.1.9",
+  /** A zone's VRF, simple zones' static routes (pve-manager 9.2.34; libpve-network-perl 1.6.11; not in the 9.2.32 apidoc). */
+  SDN_ZONE_VRF: "9.2.34",
+  /** Muting and unmuting a Ceph health check (pve-manager 9.2.12 "allow muting and unmuting a health check"). */
+  CEPH_HEALTH_MUTE: "9.2.12",
+  /** Ceph's guided rolling restart (pve-manager 9.2.5 "add guided rolling-restart"). */
+  CEPH_RESTART_BULK: "9.2.5",
 } as const;
 
 /**

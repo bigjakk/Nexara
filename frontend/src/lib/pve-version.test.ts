@@ -84,6 +84,8 @@ describe("isNodePVEAtLeast", () => {
     ["BALLOONING_TARGET", "8.3.5", "8.3.6"],
     ["WOL_BIND_BROADCAST", "8.1.8", "8.1.9"],
     ["LOCATION", "9.1.12", "9.1.13"],
+    ["CUSTOM_CPU_MODELS", "9.1.14", "9.1.15"],
+    ["HA_MIGRATE_OPTIONS", "9.2.32", "9.2.33"],
   ] as const)("%s starts at its own patch release", (feature, below, from) => {
     const floor = PVE_NODE_FEATURES[feature];
     expect(floor).toBe(from);

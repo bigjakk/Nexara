@@ -54,6 +54,8 @@ import pbsCertificatesEN from "@/locales/en/pbs-certificates.json";
 import pbsDisksEN from "@/locales/en/pbs-disks.json";
 import pbsMetricsEN from "@/locales/en/pbs-metrics.json";
 import pbsS3EN from "@/locales/en/pbs-s3.json";
+import pbsRemotesEN from "@/locales/en/pbs-remotes.json";
+import pbsEncryptionKeysEN from "@/locales/en/pbs-encryption-keys.json";
 
 export const defaultNS = "common";
 
@@ -109,6 +111,8 @@ export const resources = {
     "pbs-disks": pbsDisksEN,
     "pbs-metrics": pbsMetricsEN,
     "pbs-s3": pbsS3EN,
+    "pbs-remotes": pbsRemotesEN,
+    "pbs-encryption-keys": pbsEncryptionKeysEN,
   },
 } as const;
 
