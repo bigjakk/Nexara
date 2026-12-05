@@ -1,3 +1,50 @@
 {
-  "title": "Metrics"
+  "title": "Metric Server",
+  "tabs": {
+    "metricServer": "Metric Server"
+  },
+  "hint": "PBS pushes its metrics to the InfluxDB servers listed here. An enabled server is tested when it is saved.",
+  "none": "No metric server is configured.",
+  "add": {
+    "http": "Add InfluxDB (HTTP)",
+    "udp": "Add InfluxDB (UDP)"
+  },
+  "types": {
+    "http": "InfluxDB (HTTP)",
+    "udp": "InfluxDB (UDP)"
+  },
+  "columns": {
+    "type": "Type",
+    "server": "Target server"
+  },
+  "fields": {
+    "name": "Name",
+    "enabled": "Enabled",
+    "enabledHint": "PBS tests the connection before it saves an enabled server.",
+    "url": "URL",
+    "organization": "Organization",
+    "bucket": "Bucket",
+    "token": "Token",
+    "tokenHint": "PBS never shows the token. Leave it empty to keep the one it has.",
+    "tokenRequired": "The URL changed, so the token must be entered again, or removed.",
+    "unchanged": "Unchanged",
+    "clearToken": "Remove the stored token",
+    "batchSize": "Batch size",
+    "host": "Host",
+    "port": "Port",
+    "mtu": "MTU",
+    "comment": "Comment"
+  },
+  "dialog": {
+    "titleHttp": "InfluxDB (HTTP)",
+    "titleUdp": "InfluxDB (UDP)",
+    "add": "Add {{type}}",
+    "edit": "Edit {{type}}: {{name}}",
+    "saving": "Saving the metric server {{name}}",
+    "saveFailed": "The metric server could not be saved.",
+    "working": "Saving..."
+  },
+  "removeAria": "Remove {{name}}",
+  "removeTitle": "Remove the metric server {{name}}?",
+  "removeDescription": "PBS stops sending its metrics there. The server itself is not touched."
 }

@@ -236,6 +236,19 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       })),
     ),
   },
+  // CM: Metric Server (configuration 20)
+  {
+    id: "metric-server",
+    group: "configuration",
+    order: 20,
+    labelKey: "pbs-metrics:tabs.metricServer",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./metrics/PBSMetricServersTab").then((m) => ({
+        default: m.PBSMetricServersTab,
+      })),
+    ),
+  },
   {
     id: "options",
     group: "configuration",
