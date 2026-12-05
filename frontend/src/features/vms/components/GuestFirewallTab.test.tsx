@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
-import { listOf, stubApi } from "@/test/fetch-stub";
+import { screen, waitFor } from "@testing-library/react";
+import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
 import { grantPermissions } from "@/test/permissions";
+import { setupUser } from "@/test/user";
 import { renderWithProviders } from "@/test/test-utils";
 import { GuestFirewallTab } from "./GuestFirewallTab";
 
@@ -40,4 +41,35 @@ it("names a network device without Firewall ticked as what keeps the rules from 
   expect(
     screen.queryByText("This guest's firewall is off."),
   ).not.toBeInTheDocument();
+});
+
+// A guest's IP sets are the guest's own firewall tree, not the cluster's: the
+// set is listed and created under /vms/{vmid}/firewall/ipset.
+it("adds an IP set on the guest's own firewall tree", async () => {
+  grantPermissions("view:network", "manage:network");
+  stubApi({
+    [`${C}/firewall/options`]: { enable: 1 },
+    [`${C}/vms/101/firewall/options`]: { enable: true, digest: "d" },
+    [`${C}/vms/vm-01/config`]: {
+      net0: "virtio=02:00:00:00:00:01,bridge=vmbr0",
+    },
+    [`${C}/vms/101/firewall/rules`]: listOf([]),
+    [`${C}/vms/101/firewall/ipset`]: listOf([]),
+  });
+  const user = setupUser();
+  renderWithProviders(
+    <GuestFirewallTab clusterId="c1" vmId="vm-01" vmid={101} kind="vm" />,
+    { router: false },
+  );
+
+  await user.click(await screen.findByRole("button", { name: "IP sets" }));
+  await user.click(await screen.findByRole("button", { name: "Add IP set" }));
+  await user.type(await screen.findByLabelText("Name"), "set01");
+  await user.click(screen.getByRole("button", { name: "Create" }));
+
+  await waitFor(() => {
+    expect(bodiesOf("POST", `${C}/vms/101/firewall/ipset`)).toEqual([
+      { name: "set01" },
+    ]);
+  });
 });

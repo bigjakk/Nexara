@@ -9,6 +9,15 @@ import {
 import { apiPath, type ApiPath } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { isStaleRuleList } from "./firewall-rule-digest";
+import {
+  entriesPath,
+  entryPath,
+  setPath,
+  setsKey,
+  setsNamed,
+  setsPath,
+  type FirewallSetScope,
+} from "../lib/firewall-scope";
 
 export interface FirewallAlias {
   name: string;
@@ -52,37 +61,34 @@ export interface FirewallLogEntry {
   [key: string]: unknown;
 }
 
-// Aliases
-export function useFirewallAliases(clusterId: string) {
+// Aliases and IP sets, of the cluster or of one guest (see FirewallSetScope).
+
+/** The alias and IP set list keys of a scope, and the entry list keys under a set. */
+const aliasesKey = (scope: FirewallSetScope) => [...setsKey(scope), "aliases"];
+const ipsetKey = (scope: FirewallSetScope) => [...setsKey(scope), "ipset"];
+
+export function useFirewallAliases(scope: FirewallSetScope) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "firewall", "aliases"],
-    queryFn: () =>
-      apiClient.list<FirewallAlias>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/aliases`,
-      ),
-    enabled: clusterId.length > 0,
+    queryKey: aliasesKey(scope),
+    queryFn: () => apiClient.list<FirewallAlias>(setsPath(scope, "aliases")),
+    enabled: setsNamed(scope),
   });
 }
 
-export function useCreateFirewallAlias(clusterId: string) {
+export function useCreateFirewallAlias(scope: FirewallSetScope) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: { name: string; cidr: string; comment?: string }) =>
-      apiClient.post(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/aliases`,
-        data,
-      ),
+      apiClient.post(setsPath(scope, "aliases"), data),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "aliases"],
-      });
+      void qc.invalidateQueries({ queryKey: aliasesKey(scope) });
     },
   });
 }
 
 /** An alias's edit: rename, address and comment, with the list's digest.
  *  The dialog shows a failure itself. */
-export function useUpdateFirewallAlias(clusterId: string) {
+export function useUpdateFirewallAlias(scope: FirewallSetScope) {
   const qc = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
@@ -95,15 +101,9 @@ export function useUpdateFirewallAlias(clusterId: string) {
       cidr: string;
       comment: string;
       digest: string;
-    }) =>
-      apiClient.put(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/aliases/${name}`,
-        data,
-      ),
+    }) => apiClient.put(setPath(scope, "aliases", name), data),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "aliases"],
-      });
+      void qc.invalidateQueries({ queryKey: aliasesKey(scope) });
     },
   });
 }
@@ -118,12 +118,9 @@ function isStale(error: Error | null): boolean {
  * Proxmox's own GUI sends none). A failure is toasted by the app's net; on a
  * stale list (409) the list is read again.
  */
-export function useDeleteFirewallAlias(clusterId: string) {
+export function useDeleteFirewallAlias(scope: FirewallSetScope) {
   const qc = useQueryClient();
-  const reload = () =>
-    qc.invalidateQueries({
-      queryKey: ["clusters", clusterId, "firewall", "aliases"],
-    });
+  const reload = () => qc.invalidateQueries({ queryKey: aliasesKey(scope) });
   return useMutation({
     mutationFn: ({
       name,
@@ -131,12 +128,7 @@ export function useDeleteFirewallAlias(clusterId: string) {
     }: {
       name: string;
       digest?: string | undefined;
-    }) =>
-      apiClient.delete(
-        digest
-          ? apiPath`/api/v1/clusters/${clusterId}/firewall/aliases/${name}?digest=${digest}`
-          : apiPath`/api/v1/clusters/${clusterId}/firewall/aliases/${name}`,
-      ),
+    }) => apiClient.delete(setPath(scope, "aliases", name, digest)),
     onMutate: () => sessionScope(),
     onSuccess: reload,
     onSettled: (_data, error, _vars, ended) =>
@@ -145,36 +137,28 @@ export function useDeleteFirewallAlias(clusterId: string) {
 }
 
 // IP Sets
-export function useFirewallIPSets(clusterId: string) {
+export function useFirewallIPSets(scope: FirewallSetScope) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "firewall", "ipset"],
-    queryFn: () =>
-      apiClient.list<FirewallIPSet>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset`,
-      ),
-    enabled: clusterId.length > 0,
+    queryKey: ipsetKey(scope),
+    queryFn: () => apiClient.list<FirewallIPSet>(setsPath(scope, "ipset")),
+    enabled: setsNamed(scope),
   });
 }
 
-export function useCreateFirewallIPSet(clusterId: string) {
+export function useCreateFirewallIPSet(scope: FirewallSetScope) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: { name: string; comment?: string }) =>
-      apiClient.post(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset`,
-        data,
-      ),
+      apiClient.post(setsPath(scope, "ipset"), data),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "ipset"],
-      });
+      void qc.invalidateQueries({ queryKey: ipsetKey(scope) });
     },
   });
 }
 
 /** An IP set's rename or comment edit, with the list's digest. The dialog
  *  shows a failure itself. */
-export function useUpdateFirewallIPSet(clusterId: string) {
+export function useUpdateFirewallIPSet(scope: FirewallSetScope) {
   const qc = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
@@ -186,59 +170,48 @@ export function useUpdateFirewallIPSet(clusterId: string) {
       rename?: string;
       comment: string;
       digest: string;
-    }) =>
-      apiClient.put(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${name}`,
-        data,
-      ),
+    }) => apiClient.put(setPath(scope, "ipset", name), data),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "ipset"],
-      });
+      void qc.invalidateQueries({ queryKey: ipsetKey(scope) });
     },
   });
 }
 
-export function useDeleteFirewallIPSet(clusterId: string) {
+export function useDeleteFirewallIPSet(scope: FirewallSetScope) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (name: string) =>
-      apiClient.delete(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${name}`,
-      ),
+      apiClient.delete(setPath(scope, "ipset", name)),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "ipset"],
-      });
+      void qc.invalidateQueries({ queryKey: ipsetKey(scope) });
     },
   });
 }
 
-export function useFirewallIPSetEntries(clusterId: string, setName: string) {
+export function useFirewallIPSetEntries(
+  scope: FirewallSetScope,
+  setName: string,
+) {
   return useQuery({
-    queryKey: ["clusters", clusterId, "firewall", "ipset", setName, "entries"],
+    queryKey: [...ipsetKey(scope), setName, "entries"],
     queryFn: () =>
-      apiClient.list<FirewallIPSetEntry>(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries`,
-      ),
-    enabled: clusterId.length > 0 && setName.length > 0,
+      apiClient.list<FirewallIPSetEntry>(entriesPath(scope, setName)),
+    enabled: setsNamed(scope) && setName.length > 0,
   });
 }
 
 /** Adds an entry. The dialog shows a failure itself. */
-export function useAddFirewallIPSetEntry(clusterId: string, setName: string) {
+export function useAddFirewallIPSetEntry(
+  scope: FirewallSetScope,
+  setName: string,
+) {
   const qc = useQueryClient();
   return useMutation({
     ...errorsHandledLocally,
     mutationFn: (data: { cidr: string; nomatch?: number; comment?: string }) =>
-      apiClient.post(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries`,
-        data,
-      ),
+      apiClient.post(entriesPath(scope, setName), data),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "ipset", setName],
-      });
+      void qc.invalidateQueries({ queryKey: [...ipsetKey(scope), setName] });
     },
   });
 }
@@ -246,7 +219,7 @@ export function useAddFirewallIPSetEntry(clusterId: string, setName: string) {
 /** An entry's edit: nomatch and comment both, as Proxmox replaces both, with
  *  the set's digest. The dialog shows a failure itself. */
 export function useUpdateFirewallIPSetEntry(
-  clusterId: string,
+  scope: FirewallSetScope,
   setName: string,
 ) {
   const qc = useQueryClient();
@@ -260,15 +233,9 @@ export function useUpdateFirewallIPSetEntry(
       nomatch: number;
       comment: string;
       digest: string;
-    }) =>
-      apiClient.put(
-        apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries/${cidr}`,
-        data,
-      ),
+    }) => apiClient.put(entryPath(scope, setName, cidr), data),
     onSuccess: () => {
-      void qc.invalidateQueries({
-        queryKey: ["clusters", clusterId, "firewall", "ipset", setName],
-      });
+      void qc.invalidateQueries({ queryKey: [...ipsetKey(scope), setName] });
     },
   });
 }
@@ -276,14 +243,12 @@ export function useUpdateFirewallIPSetEntry(
 /** Removes an entry with the digest of the set's entries as listed; see
  *  useDeleteFirewallAlias. */
 export function useDeleteFirewallIPSetEntry(
-  clusterId: string,
+  scope: FirewallSetScope,
   setName: string,
 ) {
   const qc = useQueryClient();
   const reload = () =>
-    qc.invalidateQueries({
-      queryKey: ["clusters", clusterId, "firewall", "ipset", setName],
-    });
+    qc.invalidateQueries({ queryKey: [...ipsetKey(scope), setName] });
   return useMutation({
     mutationFn: ({
       cidr,
@@ -291,12 +256,7 @@ export function useDeleteFirewallIPSetEntry(
     }: {
       cidr: string;
       digest?: string | undefined;
-    }) =>
-      apiClient.delete(
-        digest
-          ? apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries/${cidr}?digest=${digest}`
-          : apiPath`/api/v1/clusters/${clusterId}/firewall/ipset/${setName}/entries/${cidr}`,
-      ),
+    }) => apiClient.delete(entryPath(scope, setName, cidr, digest)),
     onMutate: () => sessionScope(),
     onSuccess: reload,
     onSettled: (_data, error, _vars, ended) =>

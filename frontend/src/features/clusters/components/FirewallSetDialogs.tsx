@@ -30,9 +30,13 @@ import {
 } from "@/features/networks/api/firewall-extra-queries";
 import { useFirewallRefs } from "@/features/networks/api/firewall-rule-queries";
 import { scopedRef } from "@/features/networks/lib/firewall-rules";
+import {
+  setsRefOf,
+  type FirewallSetScope,
+} from "@/features/networks/lib/firewall-scope";
 
 /**
- * The cluster firewall's edit dialogs, as Proxmox's (panel/IPSet.js,
+ * The firewall's edit dialogs (the cluster's, or a guest's aliases and IP sets), as Proxmox's (panel/IPSet.js,
  * grid/FirewallAliases.js, dc/SecurityGroups.js): an IP set's name and comment,
  * an entry's address, nomatch and comment, an alias's name, address and
  * comment, and a security group's name and comment. Renaming an alias or an IP
@@ -105,13 +109,13 @@ export type EntryDialogState =
   { mode: "add" } | { mode: "edit"; entry: FirewallIPSetEntry };
 
 export function IPSetEntryDialog({
-  clusterId,
+  scope,
   setName,
   existing,
   state,
   onClose,
 }: {
-  clusterId: string;
+  scope: FirewallSetScope;
   setName: string;
   /** The set's entries now, which the address suggestions leave out. */
   existing: readonly FirewallIPSetEntry[];
@@ -126,7 +130,7 @@ export function IPSetEntryDialog({
     >
       {(s) => (
         <EntryForm
-          clusterId={clusterId}
+          scope={scope}
           setName={setName}
           existing={existing}
           entry={s.mode === "edit" ? s.entry : null}
@@ -138,13 +142,13 @@ export function IPSetEntryDialog({
 }
 
 function EntryForm({
-  clusterId,
+  scope,
   setName,
   existing,
   entry,
   onClose,
 }: {
-  clusterId: string;
+  scope: FirewallSetScope;
   setName: string;
   existing: readonly FirewallIPSetEntry[];
   entry: FirewallIPSetEntry | null;
@@ -152,15 +156,12 @@ function EntryForm({
 }) {
   const { t } = useTranslation("networks");
   const id = useId();
-  const add = useAddFirewallIPSetEntry(clusterId, setName);
-  const update = useUpdateFirewallIPSetEntry(clusterId, setName);
+  const add = useAddFirewallIPSetEntry(scope, setName);
+  const update = useUpdateFirewallIPSetEntry(scope, setName);
   const settle = useSaveOutcome();
   // Proxmox's entry editor offers the aliases (pveIPRefSelector, ref_type
   // alias), leaving out those the set already has.
-  const refs = useFirewallRefs(
-    { ruleSet: "cluster", clusterId, id: "" },
-    entry === null,
-  );
+  const refs = useFirewallRefs(setsRefOf(scope), entry === null);
   const taken = new Set(existing.map((e) => e.cidr));
   const aliases = (refs.data ?? [])
     .filter((r) => r.type === "alias")
@@ -288,12 +289,12 @@ function EntryForm({
 
 /** An IP set's rename and comment edit (Proxmox's IPSet Edit). */
 export function IPSetEditDialog({
-  clusterId,
+  scope,
   target,
   onClose,
   onRenamed,
 }: {
-  clusterId: string;
+  scope: FirewallSetScope;
   target: FirewallIPSet | null;
   onClose: () => void;
   /** A rename went through: the set's old name and its new one. */
@@ -303,7 +304,7 @@ export function IPSetEditDialog({
     <StateDialog target={target} identity={(s) => s.name} onClose={onClose}>
       {(s) => (
         <SetForm
-          clusterId={clusterId}
+          scope={scope}
           set={s}
           onClose={onClose}
           onRenamed={onRenamed}
@@ -314,19 +315,19 @@ export function IPSetEditDialog({
 }
 
 function SetForm({
-  clusterId,
+  scope,
   set,
   onClose,
   onRenamed,
 }: {
-  clusterId: string;
+  scope: FirewallSetScope;
   set: FirewallIPSet;
   onClose: () => void;
   onRenamed: (from: string, to: string) => void;
 }) {
   const { t } = useTranslation("networks");
   const id = useId();
-  const update = useUpdateFirewallIPSet(clusterId);
+  const update = useUpdateFirewallIPSet(scope);
   const settle = useSaveOutcome();
   const [name, setName] = useState(set.name);
   const [comment, setComment] = useState(set.comment ?? "");
@@ -408,33 +409,33 @@ function SetForm({
 
 /** An alias's edit (Proxmox's Alias Edit): name, address and comment. */
 export function AliasEditDialog({
-  clusterId,
+  scope,
   target,
   onClose,
 }: {
-  clusterId: string;
+  scope: FirewallSetScope;
   target: FirewallAlias | null;
   onClose: () => void;
 }) {
   return (
     <StateDialog target={target} identity={(a) => a.name} onClose={onClose}>
-      {(a) => <AliasForm clusterId={clusterId} alias={a} onClose={onClose} />}
+      {(a) => <AliasForm scope={scope} alias={a} onClose={onClose} />}
     </StateDialog>
   );
 }
 
 function AliasForm({
-  clusterId,
+  scope,
   alias,
   onClose,
 }: {
-  clusterId: string;
+  scope: FirewallSetScope;
   alias: FirewallAlias;
   onClose: () => void;
 }) {
   const { t } = useTranslation("networks");
   const id = useId();
-  const update = useUpdateFirewallAlias(clusterId);
+  const update = useUpdateFirewallAlias(scope);
   const settle = useSaveOutcome();
   const [name, setName] = useState(alias.name);
   const [cidr, setCidr] = useState(alias.cidr);

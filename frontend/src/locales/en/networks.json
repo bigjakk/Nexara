@@ -266,14 +266,23 @@
     "radv": "Router Advertisement",
     "macfilter": "MAC filter",
     "ipfilter": "IP filter",
-    "ipfilterHint": "Each network device may then send only from the addresses in its ipfilter-net<N> IP set, which Nexara cannot edit yet. With none, a VM's device keeps only its link-local IPv6 address, which cuts off its IPv4; a container keeps the addresses in its config.",
+    "ipfilterHint": "Each network device may then send only from the addresses in its ipfilter-net<N> IP set (see IP sets). With none, a VM's device keeps only its link-local IPv6 address, which cuts off its IPv4; a container keeps the addresses in its config.",
     "ipfilterTitle": "Turn on IP filter?",
-    "ipfilterVM": "With no ipfilter-net<N> IP set, this VM's network devices may send only from their link-local IPv6 addresses, which cuts off its IPv4. Nexara cannot add those sets yet.",
+    "ipfilterVM": "With no ipfilter-net<N> IP set, this VM's network devices may send only from their link-local IPv6 addresses, which cuts off its IPv4. Add those sets under IP sets first.",
     "ipfilterContainer": "Each network device may then send only from the addresses in the container's config and in its ipfilter-net<N> IP set.",
     "policy_in": "Input Policy",
     "policy_out": "Output Policy",
     "log_level_in": "log_level_in",
-    "log_level_out": "log_level_out"
+    "log_level_out": "log_level_out",
+    "views": {
+      "label": "Firewall view",
+      "rules": "Rules",
+      "options": "Options",
+      "aliases": "Aliases",
+      "ipsets": "IP sets",
+      "log": "Log"
+    },
+    "ipsetsHint": "An IP set named ipfilter-net<N> limits the addresses network device N may send from, once IP filter is on."
   },
   "firewallSetDialogs": {
     "cancel": "Cancel",
