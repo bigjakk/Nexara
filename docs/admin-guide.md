@@ -1721,6 +1721,13 @@ The server page's **Storage / Disks** tab (under Administration, `view:pbs`) is 
 
 **ZFS** lists the pools with their size, free and allocated space, fragmentation, health and deduplication; **Detail** shows a pool's scan, status, errors and device tree. **Create: ZFS** (`manage:pbs`) builds a pool from unused disks with a RAID level, compression, ashift and, from PBS 4.2.11, a record size, and adds it as a datastore unless unticked. Only what differs from PBS's defaults is sent, and PBS checks the number of disks against the RAID level. ZFS does not work on disks behind a hardware RAID controller.
 
+
+### PBS S3 endpoints and S3 datastores
+
+The server page's **S3 Endpoints** tab (Configuration, `view:pbs`, PBS 4.0.4) lists the endpoints in PBS's `s3.cfg`: id, endpoint, port, region and fingerprint. **Add** and **Edit** (`manage:pbs`) take PBS's own fields: the endpoint (an address or a name that may hold `{{bucket}}` and `{{region}}`, without a scheme), port, path style, region, access and secret key, the server certificate's SHA-256 fingerprint for a self-signed one, and under **Advanced** the rate and burst limits (PBS 4.0.21), the request limits and node proxy (4.2.4) and the provider quirks (4.0.10), each shown only when the server's version has it. **Remove** (`delete:pbs`) is refused by PBS while a datastore uses the endpoint.
+
+The **keys are write-only**: PBS answers the access key and never the secret one, and Nexara passes neither on. An edit shows "Unchanged" and sends a key only when one is typed; no key is kept by Nexara, logged or written to History. A change is checked against the `s3.cfg` it was read from, so one made meanwhile on PBS is refused and the tab asks you to reload. Nexara's token needs `Sys.Audit` or `Sys.Modify` on `/system/s3-endpoint` and below (per endpoint from PBS 4.0.9).
+
 ---
 
 ## Veeam Backup & Replication

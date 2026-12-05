@@ -102,6 +102,8 @@ export const PBS_FEATURES = {
   S3_LIST_BUCKETS: "4.0.8",
   /** provider-quirks (changelog 4.0.10). */
   S3_PROVIDER_QUIRKS: "4.0.10",
+  /** The delete-objects-via-delete-object quirk (changelog 4.1.6). */
+  S3_DELETE_OBJECTS_QUIRK: "4.1.6",
   /** S3 rate-in/out and burst-in/out (changelog 4.0.21). */
   S3_RATE_LIMITS: "4.0.21",
   /** a traffic rule's users (changelog 4.0.21). */

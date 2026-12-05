@@ -237,6 +237,19 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     ),
   },
   {
+    id: "s3-endpoints",
+    group: "configuration",
+    order: 40,
+    labelKey: "pbs-s3:title",
+    can: (c) => c.server("view", "pbs"),
+    minVersion: "S3_BACKEND",
+    component: lazy(() =>
+      import("./s3/PBSS3EndpointsTab").then((m) => ({
+        default: m.PBSS3EndpointsTab,
+      })),
+    ),
+  },
+  {
     id: "network",
     group: "configuration",
     order: 10,

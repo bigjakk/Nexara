@@ -1,3 +1,53 @@
 {
-  "title": "S3 endpoints"
+  "title": "S3 Endpoints",
+  "endpoints": {
+    "add": "Add",
+    "empty": "No S3 endpoints.",
+    "readFailed": "the server's S3 endpoints",
+    "id": "ID",
+    "endpoint": "Endpoint",
+    "port": "Port",
+    "region": "Region",
+    "fingerprint": "Fingerprint",
+    "removeAria": "Remove S3 endpoint {{name}}",
+    "removeTitle": "Remove S3 endpoint {{name}}?",
+    "removeDescription": "The endpoint is removed from PBS's configuration. PBS refuses one a datastore still uses."
+  },
+  "dialog": {
+    "addTitle": "Add S3 endpoint",
+    "editTitle": "Edit S3 endpoint {{name}}",
+    "saveAction": "Saving S3 endpoint {{name}}",
+    "saving": "Saving…",
+    "id": "S3 Endpoint ID",
+    "idInvalid": "3 to 32 characters: letters, digits, dots, dashes and underscores.",
+    "endpoint": "Endpoint",
+    "endpointHint": "An IP or FQDN. {{bucket}} and {{region}} are replaced.",
+    "port": "Port",
+    "portDefault": "default (443)",
+    "region": "Region",
+    "regionDefault": "default (us-west-1)",
+    "accessKey": "Access Key",
+    "secretKey": "Secret Key",
+    "unchanged": "Unchanged",
+    "fingerprint": "Fingerprint",
+    "fingerprintHint": "The server certificate's SHA-256 fingerprint, needed for a self-signed certificate.",
+    "pathStyle": "Path Style",
+    "pathStyleHint": "Use path style over vhost style bucket addressing.",
+    "advanced": "Advanced",
+    "rateIn": "Rate In",
+    "rateOut": "Rate Out",
+    "burstIn": "Burst In",
+    "burstOut": "Burst Out",
+    "unlimited": "Unlimited",
+    "sameAsRate": "Same as Rate",
+    "limitActive": "PUT/POST/DELETE request limit (#/s)",
+    "limitPassive": "GET/HEAD request limit (#/s)",
+    "useNodeProxy": "Use node proxy",
+    "useNodeProxyHint": "Use the server's HTTP proxy configuration for S3 connections.",
+    "quirks": {
+      "skip-if-none-match-header": "Skip If-None-Match header",
+      "delete-objects-via-delete-object": "DeleteObjects via deleteObject"
+    },
+    "keyAgain": "Changing the endpoint's address or connection settings needs the access key and the secret key entered again."
+  }
 }
