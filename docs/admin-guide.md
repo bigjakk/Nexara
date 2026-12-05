@@ -1692,6 +1692,14 @@ The server page's **Access control** group holds PBS's own access screens, read 
 
 **Two Factor Authentication** lists each user's second factors (never their secrets). PBS asks the password of the caller's user to change one unless the caller is root@pam, and Nexara holds no password: **Edit** and **Remove** are therefore available only with a root@pam token. There is no Add, since a second factor's secret would pass through Nexara. **Unlock TFA** is in User Management. In **Change owner** on a backup group, the new owner is offered from PBS's users and their tokens.
 
+### PBS Realms
+
+**Realms** (under **Access control**, `view:pbs`) lists the server's authentication realms: **Realm**, **Type**, **Default** and **Comment**. **Add**, **Edit** and **Remove** need `manage:pbs` (`delete:pbs` to remove) and `manage:access`, and Nexara's token needs `Realm.Allocate` on `/access/domains`. The `pam` and `pbs` realms are edited, never removed; their settings need PBS 3.3.7.
+
+- **OpenID Connect Server** takes PBS's own fields: **Issuer URL**, **Realm**, **Client ID**, **Client Key**, **Autocreate Users**, **Username Claim** (chosen when the realm is added), **Scopes**, **Prompt**, **ACR Values** and, from PBS 4.2.1, **Audiences**. The client key is write-only: PBS keeps it, no screen, log or History row shows it, and an edit that leaves it empty keeps the stored one.
+- **Default realm** makes the login offer that realm. PBS clears the flag of a realm whose change does not send it, so every save of the default realm sends it again.
+- An edit sends only what changed; an emptied field or an unticked box is cleared. A save after the server's realms changed meanwhile is refused with a note to reload.
+
 ### PBS Storage and Disks
 
 The server page's **Storage / Disks** tab (under Administration, `view:pbs`) is PBS's own, with **Disks**, **Directory** and **ZFS** as sub-tabs. Nexara's token needs `Sys.Audit` on `/system/disks` to read them and `Sys.Modify` to change anything; without it the tab shows PBS's refusal and the privilege.

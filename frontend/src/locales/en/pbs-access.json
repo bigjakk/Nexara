@@ -4,7 +4,8 @@
     "users": "User Management",
     "tfa": "Two Factor Authentication",
     "tokens": "API Token",
-    "permissions": "Permissions"
+    "permissions": "Permissions",
+    "realms": "Realms"
   },
   "common": {
     "user": "User",
@@ -141,5 +142,50 @@
     "removeBody": "The {{type}} entry '{{description}}' of {{userid}} is removed from PBS.",
     "saveFailed": "PBS could not change the second factor.",
     "unlockNote": "Unlock stays in User Management."
+  },
+  "realms": {
+    "title": "Realms",
+    "addMenu": "Add",
+    "add": "Add",
+    "save": "Save",
+    "edit": "Edit",
+    "remove": "Remove",
+    "realm": "Realm",
+    "type": "Type",
+    "defaultColumn": "Default",
+    "default": "Default realm",
+    "defaultHint": "Set this realm as the default for login.",
+    "empty": "PBS lists no realms.",
+    "types": {
+      "pam": "Linux PAM",
+      "pbs": "Proxmox Backup authentication server",
+      "openid": "OpenID Connect Server",
+      "ldap": "LDAP Server",
+      "ad": "Active Directory Server"
+    },
+    "addOpenId": "Add OpenID Connect Server",
+    "editTitle": "Edit {{realm}}",
+    "issuerUrl": "Issuer URL",
+    "clientId": "Client ID",
+    "clientKey": "Client key",
+    "clientKeyHint": "Kept by PBS and never shown again.",
+    "clientKeyKept": "A key is set. Leave this empty to keep it.",
+    "usernameClaim": "Username claim",
+    "defaultOption": "Default",
+    "scopes": "Scopes",
+    "scopesDefault": "Default (email profile)",
+    "prompt": "Prompt",
+    "promptDefault": "Auth-provider default",
+    "acrValues": "ACR values",
+    "audiences": "Audiences",
+    "autocreate": "Autocreate users",
+    "autocreateHint": "Create a user on first login when none exists.",
+    "saving": "Saving realm {{realm}}",
+    "adding": "Adding realm {{realm}}",
+    "removing": "Removing realm {{realm}}",
+    "removeTitle": "Remove realm {{realm}}?",
+    "removeBody": "Users of this realm can no longer log in. The users stay in PBS. This cannot be undone.",
+    "saveFailed": "PBS could not save the realm.",
+    "stale": "PBS's realms changed since this opened. Reload and save again."
   }
 }

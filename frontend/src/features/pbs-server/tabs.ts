@@ -214,6 +214,18 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     ),
   },
   {
+    id: "realms",
+    group: "access",
+    order: 50,
+    labelKey: "pbs-access:tabs.realms",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./access/realms/PBSRealmsPanel").then((m) => ({
+        default: m.PBSRealmsPanel,
+      })),
+    ),
+  },
+  {
     id: "notes",
     group: "server",
     order: 20,
