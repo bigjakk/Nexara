@@ -74,12 +74,13 @@ var pbsDatastoreDeletable = []string{
 // itself: the calendar event, the property strings, the user.
 func pbsDatastoreOptionParams() apischema.Properties {
 	return apischema.Properties{
-		// SINGLE_LINE_COMMENT_SCHEMA, as PBS's API viewer publishes it.
+		// PBS's DataStoreConfig comment (pbs-api-types datastore.rs): lines allowed,
+		// no other control character, up to 8192 characters.
 		"comment": {
 			Type: apischema.String, Optional: true, Typetext: "<string>",
-			Pattern: `^[[:^cntrl:]]*$`, MaxLength: apischema.Ptr(128),
-			Description: "The datastore's comment, which PBS shows on its Summary: one line of up to 128 " +
-				"characters. Empty clears it.",
+			Pattern: `\A(?:[^\p{Cc}]|\n)*\z`, MaxLength: apischema.Ptr(8192),
+			Description: "The datastore's comment, which PBS shows on its Summary: several lines of Markdown " +
+				"up to 8192 characters (PBS 4.2.15; an older PBS refuses more than one line of 128). Empty clears it.",
 		},
 		"gc-schedule": {
 			Type: apischema.String, Optional: true, Typetext: "<calendar-event>",

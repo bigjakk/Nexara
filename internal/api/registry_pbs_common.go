@@ -49,6 +49,17 @@ var pbsDigestParam = apischema.Property{
 		"since; omitted, the change is made whatever has changed.",
 }
 
+// pbsSingleLineCommentParam is PBS's SINGLE_LINE_COMMENT_SCHEMA: one line of up
+// to 128 characters. The listing types (jobs, remotes, users) keep it; the
+// datastore's own comment is multi-line (pbsDatastoreOptionParams).
+func pbsSingleLineCommentParam() apischema.Property {
+	return apischema.Property{
+		Type: apischema.String, Optional: true, Typetext: "<string>",
+		Pattern: `^[[:^cntrl:]]*$`, MaxLength: apischema.Ptr(128),
+		Description: "One line of up to 128 characters. Empty clears it.",
+	}
+}
+
 // pbsSaveTokenParam is what a PBS config read answers in place of the digest for
 // a file that holds a secret (handlers.pbsConfigToken): an HMAC of the digest, sent
 // back with the write it opened.

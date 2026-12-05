@@ -160,10 +160,9 @@ var pbsNewJobIDParam = apischema.Property{
 	Description: "The new job's id, PBS's id. Omitted, Nexara makes one as PBS's GUI does.",
 }
 
-// pbsJobCommentParam is SINGLE_LINE_COMMENT_SCHEMA, as the datastore's comment
-// declares it (pbsDatastoreOptionParams).
+// pbsJobCommentParam is SINGLE_LINE_COMMENT_SCHEMA (pbsSingleLineCommentParam).
 var pbsJobCommentParam = func() apischema.Property {
-	p := pbsDatastoreOptionParams()["comment"]
+	p := pbsSingleLineCommentParam()
 	p.Description = "One line of up to 128 characters."
 	return p
 }()

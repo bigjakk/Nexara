@@ -222,8 +222,8 @@ func pbsSyncJobParams(create bool) apischema.Properties {
 			Description: "When PBS runs the job, as a calendar event, e.g. \"hourly\". Without one it runs " +
 				"only on demand.",
 		},
-		// SINGLE_LINE_COMMENT_SCHEMA, the datastore options' declaration.
-		"comment": described(pbsDatastoreOptionParams()["comment"],
+		// SINGLE_LINE_COMMENT_SCHEMA.
+		"comment": described(pbsSingleLineCommentParam(),
 			"The job's comment: one line of up to 128 characters. Empty clears it."),
 	}
 	if create {

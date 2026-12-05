@@ -50,10 +50,10 @@ var pbsUserIDParam = func() apischema.Property {
 	return p
 }()
 
-// pbsSingleLine is a PBS text field of one line, as the datastore comment is
-// declared (SINGLE_LINE_COMMENT_SCHEMA's pattern), within min and max characters.
+// pbsSingleLine is a PBS text field of one line (SINGLE_LINE_COMMENT_SCHEMA's
+// pattern, as pbsSingleLineCommentParam declares it), within min and max characters.
 func pbsSingleLine(minLen, maxLen int, typetext, description string) apischema.Property {
-	p := pbsDatastoreOptionParams()["comment"]
+	p := pbsSingleLineCommentParam()
 	p.MinLength = apischema.Ptr(minLen)
 	p.MaxLength = apischema.Ptr(maxLen)
 	p.Typetext = typetext
