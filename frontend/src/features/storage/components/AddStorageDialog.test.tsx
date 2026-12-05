@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/test-utils";
@@ -10,6 +10,7 @@ import { apiClient } from "@/lib/api-client";
 import { useAuthStore } from "@/stores/auth-store";
 import { usePBSKeyStore } from "@/stores/pbs-key-store";
 import { AddStorageDialog } from "./AddStorageDialog";
+import { SCAN_DEBOUNCE_MS } from "./ScanField";
 import { PendingPBSKeyDialog } from "./PendingPBSKey";
 import type { StorageWriteResponse } from "../types/storage";
 
@@ -680,5 +681,87 @@ describe("AddStorageDialog — this cluster's Ceph", () => {
         content: "images",
       },
     });
+  });
+});
+
+describe("AddStorageDialog — scan pickers", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const SCAN_NODES = [
+    {
+      name: "pve-01",
+      status: "online",
+      pve_version: "pve-manager/9.3.1/abcdef",
+    },
+  ];
+
+  beforeEach(() => {
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/api/v1/clusters/c1/nodes"
+          ? SCAN_NODES
+          : path.startsWith("/api/v1/clusters/c1/scan/nfs")
+            ? [{ path: "/export/backups", options: "rw" }]
+            : [],
+      ),
+    );
+  });
+
+  it("offers a typed NFS server's exports and fills the pick into the export", async () => {
+    await openAdd("NFS");
+    fill(screen.getByLabelText(/^Server/), "192.0.2.30");
+    await user.click(
+      await screen.findByRole(
+        "combobox",
+        { name: /Export path/ },
+        { timeout: 3000 },
+      ),
+    );
+    await user.click(await screen.findByText("/export/backups"));
+
+    expect(mockedList).toHaveBeenCalledWith(
+      "/api/v1/clusters/c1/scan/nfs?node=pve-01&server=192.0.2.30",
+    );
+    expect(
+      screen.getByRole("combobox", { name: /Export path/ }),
+    ).toHaveTextContent("/export/backups");
+  });
+
+  it("scans CIFS only when asked, with the password in the body and in no cache key", async () => {
+    mockedPost.mockResolvedValue({
+      items: [{ share: "backups", description: "" }],
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const queryClient = await openAdd("CIFS/SMB");
+    fill(screen.getByLabelText(/^Server/), "nas01");
+    fill(screen.getByLabelText("Password"), "CANARY-share-password");
+    const scanButton = screen.getByRole("button", { name: "Scan for shares" });
+    await waitFor(() => {
+      expect(scanButton).toBeEnabled();
+    });
+    // Past the debounce an NFS scan would have fired; a login must wait for the click.
+    await act(() => vi.advanceTimersByTimeAsync(SCAN_DEBOUNCE_MS + 100));
+    expect(mockedPost).not.toHaveBeenCalled();
+
+    await user.click(scanButton);
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith("/api/v1/clusters/c1/scan/cifs", {
+        server: "nas01",
+        node: "pve-01",
+        password: "CANARY-share-password",
+      });
+    });
+    expect(JSON.stringify(mockedList.mock.calls)).not.toContain("CANARY");
+    expect(
+      JSON.stringify(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .map((q) => q.queryKey),
+      ),
+    ).not.toContain("CANARY");
   });
 });

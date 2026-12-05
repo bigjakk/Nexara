@@ -4,8 +4,8 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { apiClient, openApiRequest } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiClient, openApiRequest, type ListResponse } from "@/lib/api-client";
+import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { signedInUserID, usePBSKeyStore } from "@/stores/pbs-key-store";
 import type { ClusterResponse, StorageResponse } from "@/types/api";
@@ -22,6 +22,8 @@ import type {
   ApplianceTemplate,
   ISCSITarget,
   NodeStorage,
+  ScanKind,
+  ScanOption,
 } from "../types/storage";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
@@ -517,6 +519,95 @@ export function useISCSITargets(clusterId: string, portal: string) {
     enabled: clusterId.length > 0 && trimmed.length > 0,
     retry: false,
     staleTime: 30_000,
+  });
+}
+
+/** The form fields that name a scan's target, per kind; the password is never one. */
+export const SCAN_TARGET_FIELDS: Record<ScanKind, readonly string[]> = {
+  nfs: ["server"],
+  cifs: ["server", "username", "domain"],
+  lvm: [],
+  lvmthin: ["vgname"],
+  zfs: [],
+};
+
+/** Rows of each scan's answer, as {value, detail}. */
+const SCAN_ROWS: Record<ScanKind, (row: Record<string, string>) => ScanOption> =
+  {
+    nfs: (r) => ({ value: r["path"] ?? "", detail: r["options"] ?? "" }),
+    cifs: (r) => ({ value: r["share"] ?? "", detail: r["description"] ?? "" }),
+    lvm: (r) => ({ value: r["vg"] ?? "", detail: "" }),
+    lvmthin: (r) => ({ value: r["lv"] ?? "", detail: "" }),
+    zfs: (r) => ({ value: r["pool"] ?? "", detail: "" }),
+  };
+
+/**
+ * What Add storage's pickers discover (GET/POST .../scan/<kind>): a server's NFS
+ * exports and CIFS shares, a node's volume groups,
+ * thin pools and ZFS pools. `params` are the form's values, `node` the node that
+ * scans; the target is what the user typed (the node dials it), so nothing stored
+ * is sent.
+ *
+ * CIFS sends a password, in a POST body. It is not in the query key
+ * (the key is what the cache and devtools show), the entry is dropped the moment
+ * nothing observes it (`gcTime: 0`), and a failed scan is never retried: a
+ * second attempt is a second login. It runs only when the caller refetches (a click).
+ */
+export function useStorageScan(
+  clusterId: string,
+  kind: ScanKind,
+  params: Record<string, string>,
+  node: string,
+  enabled: boolean,
+  manual: boolean,
+) {
+  const target = SCAN_TARGET_FIELDS[kind].map((k) => (params[k] ?? "").trim());
+  return useQuery({
+    queryKey: ["clusters", clusterId, "scan", kind, node, ...target],
+    queryFn: async () => {
+      const field = (k: string) => (params[k] ?? "").trim();
+      let rows: Record<string, string>[];
+      if (kind === "cifs") {
+        const body: Record<string, string> = {
+          server: field("server"),
+          node,
+        };
+        for (const k of ["username", "domain"]) {
+          if (field(k) !== "") body[k] = field(k);
+        }
+        // Not trimmed: a password may begin or end with a space.
+        const password = params["password"] ?? "";
+        if (password !== "") body["password"] = password;
+        const path = apiPath`/api/v1/clusters/${clusterId}/scan/cifs`;
+        rows = (
+          await apiClient.post<ListResponse<Record<string, string>>>(path, body)
+        ).items;
+      } else {
+        const q = queryParams({
+          node,
+          server: kind === "nfs" ? field("server") : undefined,
+          vg: kind === "lvmthin" ? field("vgname") : undefined,
+        });
+        const path =
+          kind === "nfs"
+            ? apiPath`/api/v1/clusters/${clusterId}/scan/nfs?${q}`
+            : kind === "lvm"
+              ? apiPath`/api/v1/clusters/${clusterId}/scan/lvm?${q}`
+              : kind === "lvmthin"
+                ? apiPath`/api/v1/clusters/${clusterId}/scan/lvmthin?${q}`
+                : apiPath`/api/v1/clusters/${clusterId}/scan/zfs?${q}`;
+        rows = await apiClient.list<Record<string, string>>(path);
+      }
+      return rows.map(SCAN_ROWS[kind]).filter((o) => o.value !== "");
+    },
+    // A manual scan (it sends a password) runs on refetch() only: not on mount,
+    // and not again on a reconnect or a refocus, each of which would be a second login.
+    enabled: clusterId.length > 0 && enabled && !manual,
+    refetchOnReconnect: !manual,
+    refetchOnWindowFocus: !manual,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

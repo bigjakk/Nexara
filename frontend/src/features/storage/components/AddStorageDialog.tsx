@@ -38,6 +38,7 @@ import {
 } from "../lib/storage-edit";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { PBSEncryptionField } from "./PBSEncryptionField";
+import { ScanField } from "./ScanField";
 import { PBSDatastoreField, PBSServerSource } from "./PBSServerSource";
 import { PBSNamespaceSelect } from "@/features/backup/components/PBSNamespaceSelect";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -577,6 +578,19 @@ export function AddStorageDialog({
                       id={`field-${field.key}`}
                       clusterId={clusterId}
                       portal={params[field.scanFrom ?? "portal"] ?? ""}
+                      value={params[field.key] ?? ""}
+                      onChange={(v) => {
+                        handleParamChange(field.key, v);
+                      }}
+                      placeholder={field.placeholder}
+                    />
+                  ) : field.scan !== undefined ? (
+                    <ScanField
+                      id={`field-${field.key}`}
+                      clusterId={clusterId}
+                      kind={field.scan}
+                      params={params}
+                      restrictNodes={nodes}
                       value={params[field.key] ?? ""}
                       onChange={(v) => {
                         handleParamChange(field.key, v);

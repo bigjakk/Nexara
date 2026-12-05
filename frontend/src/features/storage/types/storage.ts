@@ -230,6 +230,15 @@ export interface StorageConfigResponse {
   "on-volume-remove"?: string;
 }
 
+/** What a picker in Add storage discovers (see useStorageScan). */
+export type ScanKind = "nfs" | "cifs" | "lvm" | "lvmthin" | "zfs";
+
+/** One thing a scan found: an export path, share, VG, thin pool or pool. */
+export interface ScanOption {
+  value: string;
+  detail: string;
+}
+
 /** Metadata describing a field in the storage form */
 export interface StorageFieldDef {
   key: string;
@@ -242,11 +251,12 @@ export interface StorageFieldDef {
   /**
    * Renders the field as a discovery-backed combobox instead of a plain input.
    * "iscsi" scans the portal named by `scanFrom` for advertised target IQNs,
-   * the way the PVE GUI fills its Target dropdown. Manual entry stays available
-   * for portals that refuse discovery.
+   * the way the PVE GUI fills its Target dropdown. The other kinds (ScanKind)
+   * read the form fields they need by key (SCAN_TARGET_FIELDS). Manual entry
+   * stays available for a target that refuses discovery.
    */
-  scan?: "iscsi";
-  /** Key of the field whose value drives `scan` (e.g. the portal address). */
+  scan?: "iscsi" | ScanKind;
+  /** Key of the field whose value drives an iSCSI `scan` (the portal address). */
   scanFrom?: string;
   /**
    * With Monitor hosts empty, the storage is on this cluster's own Ceph, and
@@ -479,6 +489,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       required: true,
       placeholder: "/export/share",
       fixed: true,
+      scan: "nfs",
     },
     { key: "options", label: "NFS options", placeholder: "vers=4.2" },
     PREALLOCATION_FIELD,
@@ -498,6 +509,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       required: true,
       placeholder: "backups",
       fixed: true,
+      scan: "cifs",
     },
     { key: "username", label: "Username", placeholder: "admin" },
     { key: "password", label: "Password", type: "password" },
@@ -532,6 +544,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       required: true,
       placeholder: "pve",
       fixed: true,
+      scan: "lvm",
     },
     { key: "base", label: "Base volume", fixed: true },
     {
@@ -563,6 +576,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       required: true,
       placeholder: "pve",
       fixed: true,
+      scan: "lvm",
     },
     {
       key: "thinpool",
@@ -570,6 +584,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       required: true,
       placeholder: "data",
       fixed: true,
+      scan: "lvmthin",
     },
   ],
   zfspool: [
@@ -579,6 +594,7 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       required: true,
       placeholder: "rpool/data",
       fixed: true,
+      scan: "zfs",
     },
     { key: "blocksize", label: "Block size", placeholder: "8k" },
     { key: "sparse", label: "Sparse volumes", type: "checkbox" },

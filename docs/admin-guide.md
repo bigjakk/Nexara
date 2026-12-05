@@ -1104,6 +1104,12 @@ CephFS from Proxmox VE 8.3, with a warning when some node is older.
 - **iSCSI and iSCSI Direct.** Shortly after you type the **Portal (IP or host)** a node
   scans it and preselects the first target. **Rescan portal** repeats that, and you can
   type an IQN yourself; a failed scan warns and does not block the form.
+- **NFS, CIFS, LVM, LVM-Thin and ZFS** list what a node can see: an NFS server's **Export path**s, a
+  CIFS server's **Share name**s, a node's volume groups, a volume group's thin pools and its ZFS
+  pools. NFS lists the exports shortly after you type the server; CIFS only when you press **Scan**, with
+  the login you typed (the password goes in the request body; Nexara neither returns nor logs it, but the node's `pveproxy` access log records it, as with Proxmox's own GUI). The LVM, LVM-Thin
+  and ZFS scans run on a **Scan node**: the first of **Nodes**, else the first online node. What you type
+  is always accepted, so a server that refuses a scan still works.
 - **RBD and CephFS.** Filling **Monitor hosts** makes the storage external, so
   **Keyring** or **Secret key** becomes required. Left empty, the storage is on this
   cluster's own Ceph: **Ceph pool** lists its pools for RBD (those with the `rbd`
