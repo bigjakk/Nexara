@@ -148,14 +148,21 @@ func (e slugError) ErrorSlug() string { return e.slug }
 func askCephSafety(ctx context.Context, client *proxmox.Client, node string, osd cephOSDResponse, action string) cephSafetyReport {
 	// Skipped only for an OSD KNOWN to be down or destroyed: a missing or
 	// unrecognised status (it is omitempty) is asked, not read as down.
-	if (action != "stop" && action != "restart") || osd.Status == "down" || osd.Status == "destroyed" {
+	return askDaemonSafety(ctx, client, node, "osd", strconv.Itoa(osd.ID),
+		osd.Status == "down" || osd.Status == "destroyed", action)
+}
+
+// askDaemonSafety is askCephSafety for any daemon type cmd-safety knows (osd,
+// mon, mds). known down skips the question: a daemon that is down costs nothing to stop.
+func askDaemonSafety(ctx context.Context, client *proxmox.Client, node, daemonType, id string, down bool, action string) cephSafetyReport {
+	if (action != "stop" && action != "restart") || down {
 		return cephSafetyReport{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, cephSafetyTimeout)
 	defer cancel()
-	verdict, err := client.CephCmdSafety(ctx, node, "osd", strconv.Itoa(osd.ID), "stop")
+	verdict, err := client.CephCmdSafety(ctx, node, daemonType, id, "stop")
 	if err != nil {
-		slog.Warn("ceph cmd-safety could not be asked", "node", node, "osd", osd.ID, "error", err)
+		slog.Warn("ceph cmd-safety could not be asked", "node", node, "daemon", daemonType+"."+id, "error", err)
 		return cephSafetyReport{Asked: true, Error: "Ceph could not be asked whether this is safe " +
 			"(no active manager, the host unreachable, or the API token lacking Sys.Audit on /)."}
 	}
@@ -570,7 +577,11 @@ func (h *CephHandler) osdDaemonAction(c fiber.Ctx, p *apischema.Params, action s
 // cephSafetyRefusal is the 409 (Ceph says no) or 503 (Ceph could not be asked)
 // of a stop or restart sent without override_ceph_safety.
 func cephSafetyRefusal(osd cephOSDResponse, action string, report cephSafetyReport) error {
-	name := osdDisplayName(osd)
+	return cephDaemonSafetyRefusal(osdDisplayName(osd), action, report)
+}
+
+// cephDaemonSafetyRefusal is cephSafetyRefusal for a daemon named name ("osd.3", "mon.pve-01").
+func cephDaemonSafetyRefusal(name, action string, report cephSafetyReport) error {
 	if report.Error != "" {
 		return slugError{slug: CephSafetyUnavailableCode, err: fiber.NewError(fiber.StatusServiceUnavailable,
 			report.Error+CephSafetyAPIHint)}
@@ -621,14 +632,19 @@ func (h *CephHandler) loadOSDContext(c fiber.Ctx, clusterID uuid.UUID, osdID int
 	return nil, fiber.NewError(fiber.StatusNotFound, fmt.Sprintf("OSD %d not found in this cluster", osdID))
 }
 
-// daemonNode resolves the cluster node running the target OSD's daemon. The host
-// comes from the CRUSH map — operator-controlled data that would land in the
-// request path — so it is matched against the cluster's known nodes rather than
-// forwarded on trust.
+// daemonNode resolves the cluster node running the target OSD's daemon.
 func (h *CephHandler) daemonNode(c fiber.Ctx, clusterID uuid.UUID, osd cephOSDResponse) (string, error) {
-	if osd.Host == "" {
+	return h.cephDaemonHost(c, clusterID, osdDisplayName(osd), osd.Host)
+}
+
+// cephDaemonHost resolves the cluster node running the daemon called label
+// ("osd.3", "mon.pve-01"). The host comes from Ceph's own data, operator-controlled
+// text that would land in the request path, so it is matched against the
+// cluster's known nodes rather than forwarded on trust.
+func (h *CephHandler) cephDaemonHost(c fiber.Ctx, clusterID uuid.UUID, label, host string) (string, error) {
+	if host == "" {
 		return "", fiber.NewError(fiber.StatusUnprocessableEntity, fmt.Sprintf(
-			"Cannot determine which node runs osd.%d — Ceph reported no host for it", osd.ID))
+			"Cannot determine which node runs %s — Ceph reported no host for it", label))
 	}
 
 	nodes, err := h.queries.ListNodesByCluster(c.Context(), clusterID)
@@ -636,12 +652,12 @@ func (h *CephHandler) daemonNode(c fiber.Ctx, clusterID uuid.UUID, osd cephOSDRe
 		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to list cluster nodes")
 	}
 	for _, n := range nodes {
-		if n.Name == osd.Host {
+		if n.Name == host {
 			return n.Name, nil
 		}
 	}
 	return "", fiber.NewError(fiber.StatusUnprocessableEntity, fmt.Sprintf(
-		"Ceph reports osd.%d on host %q, which is not a known node in this cluster", osd.ID, osd.Host))
+		"Ceph reports %s on host %q, which is not a known node in this cluster", label, host))
 }
 
 // osdDisplayName prefers the CRUSH name ("osd.3") and falls back to composing

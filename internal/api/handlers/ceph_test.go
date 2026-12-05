@@ -196,7 +196,8 @@ func cephMember(t *testing.T, srv *httptest.Server, reply map[string]string) *pr
 	t.Helper()
 	capture := &proxmoxCapture{}
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		capture.record(r.URL.Path, nil)
+		_ = r.ParseForm()
+		capture.record(r.URL.Path, r.PostForm)
 		body, ok := reply[r.URL.Path]
 		if !ok {
 			w.WriteHeader(595)
@@ -272,6 +273,22 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	app.Post(base+"/osds/:osd_id/stop", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.StopOSD))
 	app.Post(base+"/osds/:osd_id/restart", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.RestartOSD))
 	app.Post(base+"/osds/:osd_id/out", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.SetOSDOut))
+	app.Get(base+"/managers", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListManagers))
+	app.Get(base+"/mds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListMDS))
+	serviceAction := compiledMirror(t, apischema.Properties{
+		"cluster_id":           apischema.StdOption("cluster-id"),
+		"name":                 {Type: apischema.String},
+		"override_ceph_safety": {Type: apischema.Boolean, Optional: true},
+	})
+	for segment, actions := range map[string][3]func(fiber.Ctx, *apischema.Params) error{
+		"monitors": {h.StartMonitor, h.StopMonitor, h.RestartMonitor},
+		"managers": {h.StartManager, h.StopManager, h.RestartManager},
+		"mds":      {h.StartMDS, h.StopMDS, h.RestartMDS},
+	} {
+		for i, verb := range []string{"start", "stop", "restart"} {
+			app.Post(base+"/"+segment+"/:name/"+verb, withRequestParams(t, serviceAction, []string{"cluster_id", "name"}, actions[i]))
+		}
+	}
 	return app, cluster.ID
 }
 

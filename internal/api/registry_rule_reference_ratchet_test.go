@@ -56,6 +56,7 @@ var ruleReferenceSites = []string{
 	"registry_backup.go restoreBackupParams [storage] = storage-id-or-empty",
 	"registry_ceph.go cephPoolNameParam = ceph-pool-name",
 	"registry_ceph.go createCephPoolParams [name] = ceph-pool-name",
+	"registry_ceph_services.go cephServiceNameParam = ceph-service-id",
 	"registry_containers.go createCTParams [storage] = storage-id-or-empty",
 	"registry_containers.go registerContainerEndpoints [size] = disk-resize",
 	"registry_containers.go registerContainerEndpoints [target_storage] = storage-id-or-empty",

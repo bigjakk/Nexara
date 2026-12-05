@@ -545,6 +545,22 @@ func patternRules() []RuleDoc {
 			Rejects: []string{"", "1snap", "snap.1", ".", "..", "-snap"},
 		},
 		{
+			Name: "ceph-service-id",
+			Kind: KindPattern,
+			Permits: "the id of a Ceph monitor, manager or metadata server: letters and digits, with dashes " +
+				"between them, none at either end.",
+			Rule:         `^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$`,
+			RuleIsRegex:  true,
+			Origin:       OriginProxmox,
+			Upstream:     "pve-manager PVE/Ceph/Services.pm SERVICE_REGEX (the `service` parameter of ceph/start, stop and restart)",
+			UpstreamRule: `[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?`,
+			// Character for character upstream's. The routes take it as a path
+			// parameter beside the type, and the client joins both into the one
+			// service value (cephServicePattern, 200 characters at most).
+			Accepts: []string{"pve-01", "a", "0", "mds1-b"},
+			Rejects: []string{"", "-a", "a-", "a.b", "a_b", "a b", "a/b", "."},
+		},
+		{
 			Name: "ceph-pool-name",
 			Kind: KindPattern,
 			Permits: "a Ceph pool name: anything at all except a colon, a slash, a backslash and whitespace, " +

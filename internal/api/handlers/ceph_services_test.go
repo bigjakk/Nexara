@@ -1,0 +1,177 @@
+package handlers
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v3"
+
+	db "github.com/bigjakk/nexara/internal/db/generated"
+)
+
+// Shapes from pve-manager MGR.pm and MDS.pm index: a standby MDS has rank -1 and
+// no fs_name (null), a configured daemon Ceph does not see only a state.
+func TestCephManagerAndMDSListsPassOnWhatProxmoxSends(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewUnstartedServer(nil)
+	cephMember(t, srv, map[string]string{
+		"/api2/json/nodes/pve-01/ceph/mgr": `[{"name":"pve-01","host":"pve-01","addr":"192.0.2.1:6800/1","state":"active",` +
+			`"service":true,"direxists":true,"ceph_version_short":"19.2.3"},{"name":"pve-02","host":"pve-02","state":"stopped"}]`,
+		"/api2/json/nodes/pve-01/ceph/mds": `[{"name":"pve-01","host":"pve-01","state":"up:active","rank":0,"fs_name":"cephfs",` +
+			`"standby_replay":false,"service":true},{"name":"pve-02","host":"pve-02","state":"up:standby","rank":-1,"fs_name":null,` +
+			`"standby_replay":true},{"name":"pve-03","host":"pve-03","state":"unknown"}]`,
+	})
+	srv.Start()
+	app, clusterID := cephReadApp(t, srv.URL, []db.Node{{Name: "pve-01", Status: "online"}}, nil)
+	for _, tt := range []struct{ route, want string }{
+		{"/managers", `"state":"active","ceph_version_short":"19.2.3","service":true,"direxists":true},` +
+			`{"name":"pve-02","addr":"","host":"pve-02","state":"stopped","service":false,"direxists":false}`},
+		{"/mds", `"service":true,"direxists":false,"rank":0,"standby_replay":false,"fs_name":"cephfs"},` +
+			`{"name":"pve-02","addr":"","host":"pve-02","state":"up:standby","service":false,"direxists":false,` +
+			`"rank":-1,"standby_replay":true},{"name":"pve-03","addr":"","host":"pve-03","state":"unknown",` +
+			`"service":false,"direxists":false,"standby_replay":false}`},
+	} {
+		status, body := cephCall(t, app, http.MethodGet, "/api/v1/clusters/"+clusterID.String()+"/ceph"+tt.route)
+		if status != http.StatusOK || !strings.Contains(body, tt.want) {
+			t.Errorf("GET %s = %d %s, want 200 holding %s", tt.route, status, body, tt.want)
+		}
+	}
+}
+
+// A monitor or metadata server stop or restart asks Ceph and is refused without
+// override_ceph_safety (never sent); a manager is never asked; a start is not
+// asked; the daemon must be in Ceph's list and its host a node of the cluster.
+// The audit identity is the one the collector files the same UPID under.
+func TestCephServiceActions(t *testing.T) {
+	t.Parallel()
+	const (
+		unsafe = `{"safe":0,"status":"Error EBUSY: the last monitor would leave quorum"}`
+		mons   = `[{"name":"pve-01","host":"pve-01","state":"running"},{"name":"pve-02","host":"pve-02","state":"stopped"},` +
+			`{"name":"ghost","host":"pve-99","state":"running"},{"name":"nohost","state":"running"}]`
+		mgrs    = `[{"name":"pve-01","host":"pve-01","state":"active"},{"name":"pve-02","host":"pve-02","state":"standby"}]`
+		mgrSolo = `[{"name":"pve-01","host":"pve-01","state":"active"}]`
+		mdss    = `[{"name":"pve-01","host":"pve-01","state":"up:active","rank":0,"fs_name":"cephfs"}]`
+	)
+	lists := map[string]string{"monitors": mons, "managers": mgrs, "mds": mdss}
+	listPath := map[string]string{"monitors": "mon", "managers": "mgr", "mds": "mds"}
+	for _, tt := range []struct {
+		name, segment, id, action string
+		safety                    string // cmd-safety reply; "" is an unanswered question
+		override                  bool
+		wantStatus                int
+		wantSent, wantAsked       bool
+		wantAudit                 string
+	}{
+		{"mon stop unsafe is refused", "monitors", "pve-01", "stop", unsafe, false, 409, false, true, ""},
+		{"mon stop unsafe with the override", "monitors", "pve-01", "stop", unsafe, true, 200, true, true, "mon_stop"},
+		{"mon restart unanswered is refused", "monitors", "pve-01", "restart", "", false, 503, false, true, ""},
+		{"mds stop unsafe is refused", "mds", "pve-01", "stop", unsafe, false, 409, false, true, ""},
+		{"mon stop of a stopped one is not asked", "monitors", "pve-02", "stop", unsafe, false, 200, true, false, "mon_stop"},
+		{"mon start is not asked", "monitors", "pve-01", "start", unsafe, false, 200, true, false, "mon_start"},
+		{"mgr stop with a standby is not asked", "managers", "pve-01", "stop", unsafe, false, 200, true, false, "mgr_stop"},
+		{"mgr stop of the active one, no standby", "managers", "pve-01", "stop", "", false, 409, false, false, ""},
+		{"mgr restart of the active one, no standby, override", "managers", "pve-01", "restart", "", true, 200, true, false, "mgr_restart"},
+		{"mds restart safe", "mds", "pve-01", "restart", `{"safe":1}`, false, 200, true, true, "mds_restart"},
+		{"a name Ceph does not list", "monitors", "nope", "start", "", false, 404, false, false, ""},
+		{"a host that is not a node", "monitors", "ghost", "start", "", false, 422, false, false, ""},
+		{"a daemon with no host", "monitors", "nohost", "start", "", false, 422, false, false, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewUnstartedServer(nil)
+			actPath := "/api2/json/nodes/pve-01/ceph/" + tt.action
+			if tt.id == "pve-02" {
+				actPath = "/api2/json/nodes/pve-02/ceph/" + tt.action
+			}
+			list := lists[tt.segment]
+			if strings.Contains(tt.name, "no standby") {
+				list = mgrSolo
+			}
+			reply := map[string]string{
+				"/api2/json/nodes/pve-01/ceph/" + listPath[tt.segment]: list,
+				actPath: `"UPID:pve-01:0000A1B2:00000001:6A8CE407:srv` + tt.action + `:` + listPath[tt.segment] + `.` + tt.id + `:user@pam:"`,
+			}
+			if tt.safety != "" {
+				reply["/api2/json/nodes/pve-01/ceph/cmd-safety"] = tt.safety
+			}
+			member := cephMember(t, srv, reply)
+			srv.Start()
+			captured := &captureDBTX{}
+			nodes := []db.Node{{Name: "pve-01", Status: "online"}, {Name: "pve-02", Status: "online"}}
+			app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+			})
+			body := `{}`
+			if tt.override {
+				body = `{"override_ceph_safety":true}`
+			}
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/clusters/"+clusterID.String()+"/ceph/"+tt.segment+"/"+tt.id+"/"+tt.action, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			_ = resp.Body.Close()
+			seen := member.seen()
+			sent := slices.Contains(seen, actPath)
+			asked := slices.Contains(seen, "/api2/json/nodes/pve-01/ceph/cmd-safety")
+			audits := captured.auditInserts(t)
+			if resp.StatusCode != tt.wantStatus || sent != tt.wantSent || asked != tt.wantAsked {
+				t.Fatalf("status %d sent=%v asked=%v; want %d sent=%v asked=%v", resp.StatusCode, sent, asked, tt.wantStatus, tt.wantSent, tt.wantAsked)
+			}
+			if tt.wantAudit == "" {
+				if len(audits) != 0 {
+					t.Errorf("audits %v, want none", audits)
+				}
+				return
+			}
+			wantType := "ceph_" + listPath[tt.segment]
+			if len(audits) != 1 || audits[0].Action != tt.wantAudit || audits[0].ResourceType != wantType || audits[0].ResourceID != tt.id {
+				t.Errorf("audits %v; want one %s on %s/%s", audits, tt.wantAudit, wantType, tt.id)
+			}
+			if got := strings.Contains(string(audits[0].Details), `"ceph_safety_override":true`); got != tt.override {
+				t.Errorf("override recorded = %v, want %v", got, tt.override)
+			}
+		})
+	}
+}
+
+// A used override whose dispatch Proxmox then refuses is still recorded, as its own action.
+func TestCephServiceOverrideWithFailedDispatchIsAudited(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ segment, typ, list, want string }{
+		{"monitors", "mon", `[{"name":"pve-01","host":"pve-01","state":"running"}]`, "mon_stop_failed"},
+		{"mds", "mds", `[{"name":"pve-01","host":"pve-01","state":"up:active"}]`, "mds_stop_failed"},
+		{"managers", "mgr", `[{"name":"pve-01","host":"pve-01","state":"active"}]`, "mgr_stop_failed"},
+	} {
+		t.Run(tt.segment, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewUnstartedServer(nil)
+			cephMember(t, srv, map[string]string{
+				"/api2/json/nodes/pve-01/ceph/" + tt.typ:  tt.list,
+				"/api2/json/nodes/pve-01/ceph/cmd-safety": `{"safe":0,"status":"no"}`,
+			}) // the daemon action itself is unanswered: 595
+			srv.Start()
+			captured := &captureDBTX{}
+			nodes := []db.Node{{Name: "pve-01", Status: "online"}}
+			app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+			})
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/clusters/"+clusterID.String()+"/ceph/"+tt.segment+"/pve-01/stop",
+				strings.NewReader(`{"override_ceph_safety":true}`))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			_ = resp.Body.Close()
+			audits := captured.auditInserts(t)
+			if resp.StatusCode < 400 || len(audits) != 1 || audits[0].Action != tt.want {
+				t.Errorf("status %d, audits %v; want an error and exactly one %s row", resp.StatusCode, audits, tt.want)
+			}
+		})
+	}
+}

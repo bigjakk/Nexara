@@ -227,6 +227,8 @@ func TestIngestTask_FilesObjectTasksUnderTheirIdentity(t *testing.T) {
 		{"pool", "cephsetpool", "pool01", "ceph_pool", "pool01", "update", "Update Ceph pool pool01"},
 		{"OSD daemon restart is an OSD action", "srvrestart", "osd.3", "ceph_osd", "3", "osd_restart", "Restart Ceph OSD 3"},
 		{"monitor daemon start", "srvstart", "mon.pve-01", "ceph_mon", "pve-01", "mon_start", "Start Ceph MON pve-01"},
+		{"manager daemon stop", "srvstop", "mgr.pve-01", "ceph_mgr", "pve-01", "mgr_stop", "Stop Ceph MGR pve-01"},
+		{"metadata server daemon restart", "srvrestart", "mds.pve-01", "ceph_mds", "pve-01", "mds_restart", "Restart Ceph MDS pve-01"},
 		{"a node service is not Ceph", "srvrestart", "pveproxy", "proxmox_task", "pveproxy", "srvrestart", "srvrestart pveproxy"},
 		{"certificate renewal is keyed by its node", "acmerenew", "", "certificate", "pve-01", "renewed", "Renew certificate for pve-01"},
 		{"and by its node whatever the id says", "acmerenew", "other-node", "certificate", "pve-01", "renewed", "Renew certificate for pve-01"},
