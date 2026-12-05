@@ -135,5 +135,33 @@ func registerPBSDatastoreAdminEndpoints(reg *Registry, h *handlers.BackupHandler
 		Parameters:  pbsStoreParams(nil),
 		Handler:     h.GetPBSS3Statistics,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/datastores/:store/status",
+		Description: "Read a datastore's status live from PBS, as its Summary does: total, used and avail bytes " +
+			"(0 where the token may not audit the datastore), the backend type and, from PBS 4.1.7, an S3 " +
+			"datastore's counters. With verbose PBS also walks the datastore and answers counts, the groups " +
+			"holding snapshots and those snapshots per backup type ct, host, vm and other (a type with none is " +
+			"left out), and gc-status, the last garbage collection. Requires view:backup on the server's " +
+			"cluster, or the instance-wide view:backup when it is standalone; PBS asks Nexara's token for " +
+			"Datastore.Audit or Datastore.Backup on the datastore for the sizes.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters: pbsStoreParams(apischema.Properties{
+			"verbose": optFlag("Include the per-type counts and the last garbage collection."),
+		}),
+		Handler: h.GetPBSDatastoreStatus,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/datastores/:store/active-operations",
+		Description: "Read the read and write operations running on a datastore, which a maintenance mode " +
+			"waits on. Requires view:backup on the server's cluster, or the instance-wide view:backup when it " +
+			"is standalone; PBS asks Nexara's token for Datastore.Audit on the datastore.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(nil),
+		Handler:     h.GetPBSDatastoreActiveOperations,
+	})
 	registerPBSDatastoreMountEndpoints(reg, h)
 }

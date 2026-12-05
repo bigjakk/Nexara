@@ -183,3 +183,41 @@ func TestPBSS3RefreshAndStatistics(t *testing.T) {
 		t.Errorf("a local datastore's statistics = %d %s, want null counters", status, body)
 	}
 }
+
+// The status and the active operations are PBS's own objects: verbose is sent
+// only when set, a type PBS did not count is left out of counts, and the sizes
+// of a caller PBS would not let audit stay 0.
+func TestPBSDatastoreStatusAndActiveOperations(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	store := apischema.Properties{"store": {Type: apischema.String}, "verbose": {Type: apischema.Boolean, Optional: true}}
+	h.mount(http.MethodGet, "/datastores/:store/status", compiledMirror(t, store), h.handler.GetPBSDatastoreStatus)
+	h.mount(http.MethodGet, "/datastores/:store/active-operations",
+		compiledMirror(t, apischema.Properties{"store": {Type: apischema.String}}), h.handler.GetPBSDatastoreActiveOperations)
+
+	h.answer(http.MethodGet, "/datastore/datastore01/status", pbsData(`{"total":10,"used":1,"avail":9,"backend-type":"filesystem",`+
+		`"counts":{"vm":{"groups":2,"snapshots":5},"ct":{"groups":1,"snapshots":1}},`+
+		`"gc-status":{"upid":null,"index-file-count":0,"index-data-bytes":0,"disk-bytes":0,"disk-chunks":0,"removed-bytes":0,"removed-chunks":0}}`))
+	status, body := h.call(t, http.MethodGet, "/datastores/datastore01/status?verbose=true", "")
+	if status != http.StatusOK || !strings.Contains(body, `"counts":{"ct":{"groups":1,"snapshots":1},"vm":{"groups":2,"snapshots":5}}`) ||
+		!strings.Contains(body, `"total":10`) {
+		t.Fatalf("verbose status = %d %s, want the counts without the types PBS left out", status, body)
+	}
+	calls := h.capture.received()
+	if last := calls[len(calls)-1]; last.Target != "/api2/json/admin/datastore/datastore01/status?verbose=1" {
+		t.Errorf("PBS saw %v, want verbose=1", last)
+	}
+	if status, _ := h.call(t, http.MethodGet, "/datastores/datastore01/status", ""); status != http.StatusOK {
+		t.Fatalf("plain status = %d", status)
+	}
+	calls = h.capture.received()
+	if last := calls[len(calls)-1]; strings.Contains(last.Target, "verbose") {
+		t.Errorf("PBS saw %v, want no verbose parameter unless set", last)
+	}
+
+	h.answer(http.MethodGet, "/datastore/datastore01/active-operations", pbsData(`{"read":1,"write":2}`))
+	if status, body := h.call(t, http.MethodGet, "/datastores/datastore01/active-operations", ""); status != http.StatusOK ||
+		!jsonEqual(body, `{"read":1,"write":2}`) {
+		t.Errorf("active operations = %d %s", status, body)
+	}
+}
