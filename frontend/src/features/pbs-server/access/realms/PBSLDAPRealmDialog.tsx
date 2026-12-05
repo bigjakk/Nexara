@@ -39,7 +39,8 @@ import {
   realmChangeBody,
   type DirectoryRealmDraft,
 } from "./lib/realm-forms";
-import { PinnedRealmRead, RealmDialog, selectClass } from "./RealmEditShell";
+import { selectClass } from "@/components/realms/RealmShell";
+import { PinnedRealmRead, RealmDialog } from "./RealmEditShell";
 
 /** The code of the server's refusal of a weaker transport (confirm_gate.go). */
 const INSECURE_TRANSPORT = "insecure_ldap_transport_confirm_required";

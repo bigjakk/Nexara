@@ -26,7 +26,8 @@ import {
   realmChangeBody,
   type OpenIDRealmDraft,
 } from "./lib/realm-forms";
-import { PinnedRealmRead, RealmDialog, selectClass } from "./RealmEditShell";
+import { selectClass } from "@/components/realms/RealmShell";
+import { PinnedRealmRead, RealmDialog } from "./RealmEditShell";
 
 const PROMPTS = ["none", "login", "consent", "select_account"];
 const CLAIMS = ["subject", "username", "email"];

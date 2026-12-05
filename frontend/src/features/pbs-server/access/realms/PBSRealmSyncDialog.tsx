@@ -26,7 +26,7 @@ import {
   joinRemoveVanished,
   syncDefaults,
 } from "./lib/realm-forms";
-import { selectClass } from "./RealmEditShell";
+import { selectClass } from "@/components/realms/RealmShell";
 
 /**
  * PBS's Realm Sync (widget-toolkit window/SyncWindow.js): Enable new and Remove
