@@ -1659,6 +1659,10 @@ Two **Administration** tabs read PBS's own logs, from PBS 4.2.15 (provisional: t
 
 **Update History** lists the server's apt transactions with their packages, changelogs and terminal log, as the node's **Update history** does. It needs `Sys.Audit` on `/`; the **Terminal log** needs `Sys.Audit` on `/system/log` instead.
 
+### PBS Notifications
+
+The server page's **Configuration** group has **Notifications** (PBS 3.2 and later): the server's own targets, where it sends its datastore, sync, verify and system messages, and the matchers that route them, edited as in [a cluster's notifications](#pools-replication-and-cluster-options). This is PBS's own system, not Nexara's alerts. **Add** offers SMTP, Sendmail and Gotify, and Webhook from PBS 3.2.13; the matcher editor builds match rules as expressions from PBS 4.2.10 and edits flat rules before. **Test** sends a message through a target. Reading needs `view:pbs`; opening a target's detail, and every change and **Test**, need `manage:pbs`, and PBS needs `Sys.Audit` or `Sys.Modify` on `/system/notifications`. An SMTP password, a Gotify token and a webhook's secret values are write-only: PBS never returns them, and changing a target's address without entering them again is refused. Each change is on the server's **History**, by name and the fields changed.
+
 ### PBS Certificates and ACME
 
 The **Certificates** tab (under **Configuration**) shows the certificate PBS serves, as PBS's own panel does: subject, issuer, names, key, validity and fingerprint, with **View certificate** for the PEM. **Upload custom certificate** takes a certificate chain and, optionally, its private key (PBS keeps the one it has when none is given) and **Delete custom certificate** goes back to PBS's self-signed one. The tab, like the rest of Nexara's reads of it, needs `Sys.Modify` on `/system/certificates` for the token: PBS asks it even to read. Changing the certificate needs `manage:pbs` and `manage:certificate` on the server.

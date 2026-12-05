@@ -1,6 +1,7 @@
 {
   "title": "Notifications",
   "tab": "Notifications",
+  "pbsAside": "This server's own notifications: where it sends its datastore, sync, verify and system messages. Nexara's own alerts use Notification channels, on the Alerts page.",
   "aside": "Proxmox VE's own notifications: where it sends its backup, replication and system messages. Nexara's own alerts use Notification channels, on the Alerts page.",
   "needsVersion": "Proxmox VE notifications need version 8.1.",
   "types": {

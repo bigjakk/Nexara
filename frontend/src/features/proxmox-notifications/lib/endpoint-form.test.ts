@@ -165,6 +165,21 @@ describe("create", () => {
     expect(checkEndpointValues("webhook", false, "", values, openedUrl)).toEqual(expected);
   });
 
+  // The API refuses these characters in a header or secret name, and so does the dialog.
+  it.each([
+    ["X-Token", {}],
+    ["a,b", { pairs: true }],
+    ["a=b", { pairs: true }],
+    ['a"b', { pairs: true }],
+  ])("webhook header name %s", (name, expected) => {
+    const values = {
+      ...endpointValuesOf({}),
+      url: "https://example.com/hook",
+      headers: [{ name, value: "v" }],
+    };
+    expect(checkEndpointValues("webhook", false, "", values)).toEqual(expected);
+  });
+
   it("sendmail needs a recipient", () => {
     const values = endpointValuesOf({});
     expect(checkEndpointValues("sendmail", true, "mail01", values)).toEqual({

@@ -142,6 +142,19 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
   },
   // A: Notifications (configuration 70), Update History (administration 50), Access Log (administration 70)
   {
+    id: "notifications",
+    group: "configuration",
+    order: 70,
+    labelKey: "proxmox-notifications:tab",
+    can: (c) => c.server("view", "pbs"),
+    minVersion: "NOTIFICATIONS",
+    component: lazy(() =>
+      import("./notifications/NotificationsTab").then((m) => ({
+        default: m.NotificationsTab,
+      })),
+    ),
+  },
+  {
     id: "update-history",
     group: "administration",
     order: 50,

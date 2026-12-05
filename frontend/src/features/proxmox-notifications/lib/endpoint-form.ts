@@ -224,9 +224,9 @@ export function checkEndpointValues(
   return found;
 }
 
-/** A header or secret name: not empty, and nothing that would break the name=..,value=.. entry. */
+/** A header or secret name: not empty, and nothing that would break the name=..,value=.. entry (a comma, an equals sign or a quote). */
 function validPairName(name: string): boolean {
-  return name.trim() !== "" && !/[,=]/.test(name);
+  return name.trim() !== "" && !/[,="]/.test(name);
 }
 
 function listsDiffer(a: string[], b: string[]): boolean {

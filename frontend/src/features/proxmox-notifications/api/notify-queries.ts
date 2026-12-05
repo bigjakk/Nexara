@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath, queryParams, type ApiPath } from "@/lib/api-path";
+import { pbsHostKey } from "@/lib/host-ref";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type { EndpointRead, EndpointType } from "../lib/endpoint-form";
 
@@ -104,6 +105,33 @@ export function pveNotifySource(
         apiPath`/api/v1/clusters/${clusterId}/notifications/matchers/${name}?${queryParams({ migrate_to_expression: migrate ? "true" : undefined })}`,
       test: (name) =>
         apiPath`/api/v1/clusters/${clusterId}/notifications/targets/${name}/test`,
+    },
+  };
+}
+
+/** A Proxmox Backup Server's own notifications, its /config/notifications. */
+export function pbsNotifySource(
+  pbsId: string,
+  caps: NotifyCaps,
+  canManage: boolean,
+): NotifySource {
+  return {
+    key: [...pbsHostKey(pbsId), "notifications"],
+    caps,
+    canManage,
+    paths: {
+      targets: apiPath`/api/v1/pbs-servers/${pbsId}/notifications/targets`,
+      matchers: apiPath`/api/v1/pbs-servers/${pbsId}/notifications/matchers`,
+      matcherFields: apiPath`/api/v1/pbs-servers/${pbsId}/notifications/matcher-fields`,
+      matcherFieldValues: apiPath`/api/v1/pbs-servers/${pbsId}/notifications/matcher-field-values`,
+      endpoints: (type) =>
+        apiPath`/api/v1/pbs-servers/${pbsId}/notifications/endpoints/${type}`,
+      endpoint: (type, name) =>
+        apiPath`/api/v1/pbs-servers/${pbsId}/notifications/endpoints/${type}/${name}`,
+      matcher: (name, migrate = false) =>
+        apiPath`/api/v1/pbs-servers/${pbsId}/notifications/matchers/${name}?${queryParams({ migrate_to_expression: migrate ? "true" : undefined })}`,
+      test: (name) =>
+        apiPath`/api/v1/pbs-servers/${pbsId}/notifications/targets/${name}/test`,
     },
   };
 }
