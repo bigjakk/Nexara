@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  THRESHOLD_KEYS,
   TUNING_KEYS,
   flagOptionChange,
   maintenanceChange,
@@ -9,9 +10,12 @@ import {
   parseNotify,
   printMaintenance,
   printNotify,
+  readKeys,
   textOptionChange,
+  thresholdsChange,
   tuningChange,
   type NotifyChoices,
+  type ThresholdKey,
   type TuningKey,
 } from "./datastore-options";
 
@@ -167,5 +171,41 @@ it("deletes tuning when every field is back at its default", () => {
   ) as Record<TuningKey, string>;
   expect(tuningChange("chunk-order=none,sync-level=file", defaults)).toEqual({
     delete: ["tuning"],
+  });
+});
+
+// An edit keeps the keys it shows no field for, an emptied field leaves its key
+// out, and nothing left deletes the option; an emptied schedule is a delete.
+it.each([
+  [
+    "a limit set beside one already there",
+    "s3-get=1000",
+    { "s3-upload": "10GiB" },
+    { "notification-thresholds": "s3-get=1000,s3-upload=10GiB" },
+  ],
+  [
+    "a limit emptied",
+    "s3-get=1000,s3-upload=10GiB",
+    { "s3-get": "" },
+    { "notification-thresholds": "s3-upload=10GiB" },
+  ],
+  [
+    "the last limit emptied",
+    "s3-get=1000",
+    { "s3-get": "" },
+    { delete: ["notification-thresholds"] },
+  ],
+  ["nothing moved", "s3-get=1000", {}, {}],
+])("thresholds: %s", (_name, stored, edit, want) => {
+  const fields = {
+    ...readKeys(stored, THRESHOLD_KEYS),
+    ...edit,
+  } as Record<ThresholdKey, string>;
+  expect(thresholdsChange(stored, fields)).toEqual(want);
+});
+
+it("deletes the counter reset schedule once it is emptied", () => {
+  expect(textOptionChange("counter-reset-schedule", "monthly", "")).toEqual({
+    delete: ["counter-reset-schedule"],
   });
 });

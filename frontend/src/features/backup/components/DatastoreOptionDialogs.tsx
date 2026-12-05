@@ -40,6 +40,8 @@ import {
   parseNotify,
   readKeys,
   textOptionChange,
+  THRESHOLD_KEYS,
+  thresholdsChange,
   tuningChange,
   unsetNotificationMode,
   type DatastoreOptionsChange,
@@ -62,7 +64,9 @@ export type DatastoreOptionEditor =
   | "maintenance"
   | "tuning"
   | "gcOnUnmount"
-  | "timeSkew";
+  | "timeSkew"
+  | "thresholds"
+  | "counterReset";
 
 interface DatastoreOptionDialogProps {
   pbsId: string;
@@ -309,6 +313,10 @@ function OptionEditor({
       return <GCOnUnmountEditor key={generation} {...props} />;
     case "timeSkew":
       return <TimeSkewEditor key={generation} {...props} />;
+    case "thresholds":
+      return <ThresholdsEditor key={generation} {...props} />;
+    case "counterReset":
+      return <CounterResetEditor key={generation} {...props} />;
   }
 }
 
@@ -807,6 +815,88 @@ function TimeSkewEditor({ opened, footer }: EditorProps) {
           opened["max-snapshot-time-skew"],
           text,
         ),
+      )}
+    </>
+  );
+}
+
+/**
+ * Notification Thresholds (NotificationThresholds.js), an S3 datastore's: the
+ * request counts and traffic sizes, each empty for none; all of them empty is
+ * a delete. The keys no field shows are kept.
+ */
+function ThresholdsEditor({ opened, footer }: EditorProps) {
+  const { t } = useTranslation("backup");
+  const [fields, setFields] = useState(
+    readKeys(opened["notification-thresholds"], THRESHOLD_KEYS),
+  );
+  return (
+    <>
+      <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5">
+        {THRESHOLD_KEYS.map((key) => (
+          <Fragment key={key}>
+            <Label htmlFor={`ds-threshold-${key}`} className="font-normal">
+              {t(`datastoreOptions.thresholds.${key}`)}
+            </Label>
+            <Input
+              id={`ds-threshold-${key}`}
+              inputMode={
+                key === "s3-upload" || key === "s3-download"
+                  ? "text"
+                  : "numeric"
+              }
+              placeholder={t("datastoreOptions.thresholds.none")}
+              value={fields[key]}
+              onChange={(e) => {
+                setFields((f) => ({ ...f, [key]: e.target.value.trim() }));
+              }}
+            />
+          </Fragment>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {t("datastoreOptions.thresholds.sizeHint")}
+      </p>
+      {footer(thresholdsChange(opened["notification-thresholds"], fields))}
+    </>
+  );
+}
+
+/** Threshold Reset Schedule (ThresholdResetScheduleEdit.js): empty is "none (disabled)", a delete. */
+function CounterResetEditor({ opened, footer }: EditorProps) {
+  const { t } = useTranslation("backup");
+  const stored = opened["counter-reset-schedule"] ?? "";
+  const [scheduled, setScheduled] = useState(stored !== "");
+  const [schedule, setSchedule] = useState(stored || "monthly");
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id="ds-counter-reset-scheduled"
+          checked={scheduled}
+          onCheckedChange={(checked) => {
+            setScheduled(checked === true);
+          }}
+        />
+        <Label htmlFor="ds-counter-reset-scheduled" className="font-normal">
+          {t("datastoreOptions.counterReset.scheduled")}
+        </Label>
+      </div>
+      {scheduled ? (
+        <ScheduleBuilder value={schedule} onChange={setSchedule} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          {t("datastoreOptions.counterReset.none")}
+        </p>
+      )}
+      {footer(
+        scheduled && schedule.trim() === ""
+          ? null
+          : textOptionChange(
+              "counter-reset-schedule",
+              stored,
+              scheduled ? schedule : "",
+            ),
       )}
     </>
   );

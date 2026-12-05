@@ -400,6 +400,25 @@
       "always": "Always",
       "error": "Errors",
       "never": "Never"
+    },
+    "thresholds": {
+      "title": "Notification thresholds",
+      "description": "When the Proxmox Backup Server notifies of the S3 requests and traffic of {{store}}: counts, and sizes such as 10 GiB. Empty is none.",
+      "none": "none",
+      "sizeHint": "The counters are compared with these until they are reset; a size is a number with a unit, such as 10GiB.",
+      "s3-get": "GET",
+      "s3-put": "PUT",
+      "s3-post": "POST",
+      "s3-head": "HEAD",
+      "s3-delete": "DELETE",
+      "s3-upload": "Upload",
+      "s3-download": "Download"
+    },
+    "counterReset": {
+      "title": "Threshold reset schedule",
+      "description": "When the Proxmox Backup Server resets the S3 counters of {{store}} that the thresholds are compared with.",
+      "scheduled": "Reset on a schedule",
+      "none": "None (disabled): the counters are reset only by hand."
     }
   },
   "pruneDialog": {

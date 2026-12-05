@@ -27,7 +27,11 @@ export type DatastoreOptionsChange = Omit<DatastoreOptionsUpdate, "digest">;
  * itself), delete when it was emptied, nothing when it stayed.
  */
 export function textOptionChange(
-  key: "comment" | "gc-schedule" | "max-snapshot-time-skew",
+  key:
+    | "comment"
+    | "gc-schedule"
+    | "max-snapshot-time-skew"
+    | "counter-reset-schedule",
   stored: string | undefined,
   text: string,
 ): DatastoreOptionsChange {
@@ -187,6 +191,37 @@ export function tuningChange(
   const next = writeKeys(stored, fields);
   if (next === (stored ?? "")) return {};
   return next === "" ? { delete: ["tuning"] } : { tuning: next };
+}
+
+/**
+ * The keys of PBS's Notification Thresholds editor (NotificationThresholds.js):
+ * the S3 request counts, then the traffic sizes.
+ */
+export const THRESHOLD_KEYS = [
+  "s3-get",
+  "s3-put",
+  "s3-post",
+  "s3-head",
+  "s3-delete",
+  "s3-upload",
+  "s3-download",
+] as const;
+export type ThresholdKey = (typeof THRESHOLD_KEYS)[number];
+
+/**
+ * The thresholds editor's change: each field in place, an empty one left out,
+ * and `notification-thresholds` deleted once nothing is left, as PBS's editor
+ * deletes it.
+ */
+export function thresholdsChange(
+  stored: string | undefined,
+  fields: Record<ThresholdKey, string>,
+): DatastoreOptionsChange {
+  const next = writeKeys(stored, fields);
+  if (next === (stored ?? "")) return {};
+  return next === ""
+    ? { delete: ["notification-thresholds"] }
+    : { "notification-thresholds": next };
 }
 
 /** A datastore's maintenance mode: PBS's type and its message. */

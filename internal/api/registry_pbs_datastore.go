@@ -65,7 +65,7 @@ func registerPBSDatastoreEndpoints(reg *Registry, h *handlers.BackupHandler) {
 // moved into prune jobs, the S3 thresholds), which Nexara does not edit.
 var pbsDatastoreDeletable = []string{
 	"comment", "gc-schedule", "verify-new", "notify", "notify-user", "notification-mode", "maintenance-mode",
-	"tuning", "gc-on-unmount", "max-snapshot-time-skew",
+	"tuning", "gc-on-unmount", "max-snapshot-time-skew", "notification-thresholds", "counter-reset-schedule",
 }
 
 // pbsDatastoreOptionParams are the options the Configuration card edits,
@@ -128,6 +128,18 @@ func pbsDatastoreOptionParams() apischema.Properties {
 			Type: apischema.String, Optional: true, Typetext: "<time span>",
 			Description: "How far ahead of the server's clock a new snapshot's time may be, e.g. \"5m\", up " +
 				"to a day (PBS 4.2.9). Name it in delete for PBS's minute.",
+		},
+		"notification-thresholds": {
+			Type: apischema.String, Optional: true, MaxLength: apischema.Ptr(512),
+			Typetext: "[s3-get=<N>][,s3-put=<N>][,s3-post=<N>][,s3-head=<N>][,s3-delete=<N>][,s3-upload=<size>][,s3-download=<size>]",
+			Description: "When PBS notifies of an S3 datastore's use: request counts (s3-get, s3-put, s3-post, " +
+				"s3-head, s3-delete) and traffic sizes (s3-upload, s3-download, such as \"10 GiB\") that, once " +
+				"passed, raise a notification. A property string (PBS 4.1.7). Name it in delete for none.",
+		},
+		"counter-reset-schedule": {
+			Type: apischema.String, Optional: true, Typetext: "<calendar-event>",
+			Description: "When PBS resets those counters, as a calendar event, e.g. \"monthly\" (PBS 4.1.7). Name " +
+				"it in delete for never.",
 		},
 		"delete": {
 			Type: apischema.Array, Optional: true,

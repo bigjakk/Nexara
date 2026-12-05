@@ -26,6 +26,10 @@ export interface PBSDatastoreConfig {
   "gc-on-unmount"?: boolean;
   /** A time span such as "5m" (PBS 4.2.9); unset is a minute. */
   "max-snapshot-time-skew"?: string;
+  /** An S3 datastore's request and traffic limits, `s3-get=1000,s3-upload=10GiB` (PBS 4.1.7). */
+  "notification-thresholds"?: string;
+  /** When PBS zeroes the counters those limits are compared with (PBS 4.1.7). */
+  "counter-reset-schedule"?: string;
   /**
    * The digest of PBS's configuration file, read with it. A change sends it
    * back, and PBS refuses the change if the file has changed since.
@@ -47,7 +51,9 @@ export type DatastoreOptionKey =
   | "maintenance-mode"
   | "tuning"
   | "gc-on-unmount"
-  | "max-snapshot-time-skew";
+  | "max-snapshot-time-skew"
+  | "notification-thresholds"
+  | "counter-reset-schedule";
 
 /**
  * PUT …/datastores/:store/config: only the options it names are sent, delete
@@ -65,6 +71,8 @@ export interface DatastoreOptionsUpdate {
   tuning?: string;
   "gc-on-unmount"?: boolean;
   "max-snapshot-time-skew"?: string;
+  "notification-thresholds"?: string;
+  "counter-reset-schedule"?: string;
   delete?: DatastoreOptionKey[];
   digest?: string;
 }

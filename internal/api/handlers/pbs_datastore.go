@@ -43,7 +43,7 @@ func (h *BackupHandler) GetDatastoreConfig(c fiber.Ctx, p *apischema.Params) err
 var (
 	pbsDatastoreTextOptions = []string{
 		"comment", "gc-schedule", "notify", "notify-user", "notification-mode", "maintenance-mode", "tuning",
-		"max-snapshot-time-skew",
+		"max-snapshot-time-skew", "notification-thresholds", "counter-reset-schedule",
 	}
 	pbsDatastoreFlagOptions = []string{"verify-new", "gc-on-unmount"}
 )

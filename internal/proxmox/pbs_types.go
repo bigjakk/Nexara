@@ -416,6 +416,17 @@ type PBSDatastoreRRDEntry struct {
 	ReadIOs    *float64 `json:"read_ios,omitempty"`
 	WriteIOs   *float64 `json:"write_ios,omitempty"`
 	IOTicks    *float64 `json:"io_ticks,omitempty"`
+	// The S3 series of an S3 datastore (PBS 4.1.7), under the RRD's own names:
+	// the rate in bytes per second, and the totals since the counters were reset.
+	S3Uploaded        *float64 `json:"s3/uploaded,omitempty"`
+	S3Downloaded      *float64 `json:"s3/downloaded,omitempty"`
+	S3TotalUploaded   *float64 `json:"s3/total/uploaded,omitempty"`
+	S3TotalDownloaded *float64 `json:"s3/total/downloaded,omitempty"`
+	S3TotalGet        *float64 `json:"s3/total/get,omitempty"`
+	S3TotalPut        *float64 `json:"s3/total/put,omitempty"`
+	S3TotalPost       *float64 `json:"s3/total/post,omitempty"`
+	S3TotalHead       *float64 `json:"s3/total/head,omitempty"`
+	S3TotalDelete     *float64 `json:"s3/total/delete,omitempty"`
 }
 
 // RestoreParams holds parameters for restoring a VM/CT from a PBS backup.

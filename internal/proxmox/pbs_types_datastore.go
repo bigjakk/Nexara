@@ -35,6 +35,11 @@ type PBSDatastoreConfig struct {
 	// MaxSnapshotTimeSkew is how far ahead of the server's clock a snapshot's
 	// time may be, a time span such as "5m" (PBS 4.2.9; unset, a minute).
 	MaxSnapshotTimeSkew string `json:"max-snapshot-time-skew,omitempty"`
+	// NotificationThresholds is a property string of an S3 datastore's request
+	// and traffic limits (s3-get=…,s3-upload=…), and CounterResetSchedule when
+	// PBS zeroes the counters they are compared with (PBS 4.1.7).
+	NotificationThresholds string `json:"notification-thresholds,omitempty"`
+	CounterResetSchedule   string `json:"counter-reset-schedule,omitempty"`
 	// Digest is not one of the datastore's keys: PBS answers its config file's
 	// digest beside them (response.Digest), GetDatastoreConfig sets it, and a
 	// change sends it back so that PBS refuses it if the file changed since.

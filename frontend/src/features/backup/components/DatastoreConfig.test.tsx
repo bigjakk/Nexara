@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { ApiClientError, apiClient } from "@/lib/api-client";
@@ -155,5 +155,46 @@ it("confirms putting a datastore offline before it sends the mode", async () => 
   expect(mockedPut).toHaveBeenCalledWith(expect.anything(), {
     "maintenance-mode": "type=offline",
     digest,
+  });
+});
+
+// An S3 datastore's thresholds row edits the property string in place and
+// keeps the keys it did not touch (PBS 4.1.7).
+it("edits an S3 datastore's notification thresholds", async () => {
+  const user = setupUser();
+  mockedGet.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith("/config")
+        ? {
+            ...configWithoutPrune,
+            backend: "type=s3,client=endpoint01,bucket=bucket01",
+            "notification-thresholds": "s3-get=1000",
+            digest: "d".repeat(64),
+          }
+        : { version: "4.2", release: "14" },
+    ),
+  );
+  mockedList.mockResolvedValue([]);
+  mockedPut.mockResolvedValue({});
+  renderWithProviders(
+    <DatastoreConfig pbsId="pbs-1" store={STORE} canManage />,
+  );
+
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Edit the notification thresholds",
+    }),
+  );
+  await user.type(await screen.findByLabelText("Upload"), "10GiB");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => {
+    expect(mockedPut).toHaveBeenCalledWith(
+      "/api/v1/pbs-servers/pbs-1/datastores/datastore01/config",
+      {
+        "notification-thresholds": "s3-get=1000,s3-upload=10GiB",
+        digest: "d".repeat(64),
+      },
+    );
   });
 });

@@ -68,7 +68,8 @@ func TestGetDatastoreConfigAnswersPBSsObjectAndDigest(t *testing.T) {
 			`"maintenance-mode":"type=read-only,message=\"disk swap\"","max-snapshot-time-skew":"5m"}`,
 		`{"name":"datastore02","path":"datastore02","backing-device":"00000000-0000-4000-8000-000000000002",` +
 			`"gc-on-unmount":true}`,
-		`{"name":"datastore03","path":"/mnt/cache03","backend":"type=s3,client=endpoint01,bucket=bucket01"}`,
+		`{"name":"datastore03","path":"/mnt/cache03","backend":"type=s3,client=endpoint01,bucket=bucket01",` +
+			`"notification-thresholds":"s3-get=1000,s3-upload=10GiB","counter-reset-schedule":"monthly"}`,
 	} {
 		var want map[string]any
 		if err := json.Unmarshal([]byte(pbs), &want); err != nil {
@@ -146,6 +147,14 @@ func TestUpdateDatastoreConfigSendsOnlyWhatWasNamed(t *testing.T) {
 		{
 			name: "a maintenance PBS sets itself", body: `{"maintenance-mode":"type=delete","digest":"` + digest + `"}`,
 			status: http.StatusBadRequest,
+		},
+		{
+			name:    "S3 thresholds set, the reset schedule cleared",
+			body:    `{"notification-thresholds":"s3-get=1000,s3-upload=10GiB","delete":["counter-reset-schedule"],"digest":"` + digest + `"}`,
+			pbs:     pbsData("null"),
+			status:  http.StatusOK,
+			form:    url.Values{"notification-thresholds": {"s3-get=1000,s3-upload=10GiB"}, "delete": {"counter-reset-schedule"}, "digest": {digest}},
+			details: map[string]any{"datastore": "datastore01", "resource_name": "datastore01", "fields": []any{"counter-reset-schedule", "notification-thresholds"}},
 		},
 		{
 			name: "a stale digest", body: `{"delete":["comment","verify-new"],"digest":"` + digest + `"}`,

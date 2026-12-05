@@ -1735,6 +1735,8 @@ The **keys are write-only**: PBS answers the access key and never the secret one
 
 An S3 datastore's panel on Backup says so. Its usage is labelled **Local Cache Usage**, since the data is in the bucket; beside it are the S3 endpoint and bucket and, from PBS 4.1.7, the **S3 traffic** and **S3 requests** PBS has counted since its counters were last reset. **Refresh contents from S3 bucket** (`manage:backup`) has PBS read the bucket again and rebuild the local cache. It asks first, since the datastore is in maintenance ("S3 Refresh") while the task runs and backups to it fail until it ends. PBS asks Nexara's token for `Datastore.Modify` on the datastore.
 
+Two more rows join an S3 datastore's **Configuration** (PBS 4.1.7): **Notification thresholds**, request counts (GET, PUT, POST, HEAD, DELETE) and traffic sizes (upload, download, such as `10GiB`) above which PBS notifies, each empty for none, and the **Threshold reset schedule**, when PBS zeroes the counters those are compared with. The **I/O** chart of an S3 datastore adds PBS's three S3 charts: requests by kind, the download and upload rate, and the totals since the last reset. PBS can also zero the counters on demand; Nexara offers that only through its API (`POST /pbs-servers/{id}/s3-endpoints/{endpoint}/reset-counters`), as PBS's own interface does.
+
 ---
 
 ## Veeam Backup & Replication

@@ -216,6 +216,16 @@ export interface PBSDatastoreRRDEntry {
   read_ios?: number | null;
   write_ios?: number | null;
   io_ticks?: number | null;
+  /** An S3 datastore's series (PBS 4.1.7): bytes per second, then totals since the counters were reset. */
+  "s3/uploaded"?: number | null;
+  "s3/downloaded"?: number | null;
+  "s3/total/uploaded"?: number | null;
+  "s3/total/downloaded"?: number | null;
+  "s3/total/get"?: number | null;
+  "s3/total/put"?: number | null;
+  "s3/total/post"?: number | null;
+  "s3/total/head"?: number | null;
+  "s3/total/delete"?: number | null;
 }
 
 /**

@@ -9,6 +9,7 @@ import { usePBSGCStatus } from "../api/pbs-datastore-queries";
 import { dedupFactor } from "../lib/datastore-facts";
 import {
   backendLabel,
+  backendType,
   maintenanceLabel,
   unsetNotificationMode,
 } from "../lib/datastore-options";
@@ -90,6 +91,7 @@ export function DatastoreConfig({
   const comment = config.comment ?? "";
   const maintenance = maintenanceLabel(config["maintenance-mode"]);
   const backend = backendLabel(config.backend);
+  const isS3 = backendType(config.backend) === "s3";
   // A field the server's version lacks shows only once something has set it.
   const offers = (floor: string, set: unknown) =>
     pbsOffers(version, floor) || set !== undefined;
@@ -196,6 +198,35 @@ export function DatastoreConfig({
             {edit("timeSkew", "Edit the maximum snapshot time skew")}
           </PropertyRow>
         )}
+        {/* An S3 datastore's notification limits and when their counters reset. */}
+        {isS3 &&
+          offers(
+            PBS_FEATURES.S3_STATISTICS,
+            config["notification-thresholds"],
+          ) && (
+            <PropertyRow label="Notification thresholds">
+              {config["notification-thresholds"] ? (
+                <span className="font-mono text-[12.5px]">
+                  {config["notification-thresholds"]}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">None</span>
+              )}
+              {edit("thresholds", "Edit the notification thresholds")}
+            </PropertyRow>
+          )}
+        {isS3 &&
+          offers(
+            PBS_FEATURES.S3_STATISTICS,
+            config["counter-reset-schedule"],
+          ) && (
+            <PropertyRow label="Threshold reset schedule">
+              {config["counter-reset-schedule"] || (
+                <span className="text-muted-foreground">None (disabled)</span>
+              )}
+              {edit("counterReset", "Edit the threshold reset schedule")}
+            </PropertyRow>
+          )}
         {(comment !== "" || canManage) && (
           <PropertyRow label="Comment">
             {comment === "" ? (
