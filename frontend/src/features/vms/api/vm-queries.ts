@@ -683,6 +683,47 @@ export function useVMPending(clusterId: string, vmId: string, digest: string) {
   });
 }
 
+/**
+ * The VM's cloud-init options as its config drive has them (GET …/cloudinit):
+ * a row with `pending` or `delete` is not in the image yet. Under the config
+ * key, so a config write refreshes it.
+ */
+export function useVMCloudInit(clusterId: string, vmId: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "vms", vmId, "config", "cloudinit"],
+    queryFn: () =>
+      apiClient.list<PendingConfigRow>(
+        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/cloudinit`,
+      ),
+    enabled: clusterId.length > 0 && vmId.length > 0,
+  });
+}
+
+/** Regenerates the VM's cloud-init drive from its configuration. */
+export function useRegenerateVMCloudInit() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, vmId }: { clusterId: string; vmId: string }) =>
+      apiClient.put<{ status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/cloudinit`,
+        {},
+      ),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: [
+          "clusters",
+          variables.clusterId,
+          "vms",
+          variables.vmId,
+          "config",
+          "cloudinit",
+        ],
+      });
+    },
+  });
+}
+
 // --- Container Config ---
 
 // The key a container's config is cached under. The resources panel reads

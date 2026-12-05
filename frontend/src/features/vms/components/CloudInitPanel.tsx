@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Disc, Save } from "lucide-react";
+import { Disc, RefreshCw, Save } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,7 +12,13 @@ import {
   SettingsSection,
 } from "@/components/page/Settings";
 import { useCluster } from "@/features/clusters/api/cluster-queries";
-import { useVMConfig, useSetVMConfig } from "../api/vm-queries";
+import {
+  useRegenerateVMCloudInit,
+  useSetVMConfig,
+  useVMCloudInit,
+  useVMConfig,
+} from "../api/vm-queries";
+import type { PendingConfigRow } from "../lib/pending-config";
 import { isStaleDigest, pveBoolean } from "../lib/vm-config-parsers";
 import type { VMConfig } from "../types/vm";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
@@ -152,6 +159,14 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
   }, [refetch, clusterId, vmId]);
   const { opened, generation, reload } = usePinnedRead(query);
   const setConfigMutation = useSetVMConfig();
+  const regenerate = useRegenerateVMCloudInit();
+  // Keys changed since the image was made; a failed read just shows no marks.
+  const image = useVMCloudInit(clusterId, vmId);
+  const notInImage = new Map<string, PendingConfigRow>(
+    (image.data ?? [])
+      .filter((row) => row.pending !== undefined || row.delete)
+      .map((row) => [row.key, row]),
+  );
   const settle = useSaveOutcome();
   // The config route takes manage:vm; without it the fields only show.
   const readOnly = !usePermissions().hasPermission("manage", "vm");
@@ -210,6 +225,19 @@ export function CloudInitPanel({ clusterId, vmId }: CloudInitPanelProps) {
       saving={setConfigMutation.isPending}
       error={setConfigMutation.isError ? setConfigMutation.error.message : ""}
       saved={setConfigMutation.isSuccess}
+      notInImage={notInImage}
+      regenerating={regenerate.isPending}
+      onRegenerate={() => {
+        settle(regenerate.mutateAsync({ clusterId, vmId }), {
+          action: t("cloudInitPanel.regeneratingTheImage"),
+          // Proxmox rewrites the config, so the digest the next Save sends moves.
+          onSuccess: () => {
+            void reload();
+          },
+          onError: () => undefined, // shown in the form from the mutation's state
+        });
+      }}
+      regenerateError={regenerate.isError ? regenerate.error.message : ""}
       onReload={() => {
         setConfigMutation.reset();
         void reload();
@@ -236,6 +264,10 @@ function CloudInitForm({
   saving,
   error,
   saved,
+  notInImage,
+  regenerating,
+  regenerateError,
+  onRegenerate,
   onReload,
   onSave,
 }: {
@@ -246,6 +278,11 @@ function CloudInitForm({
   /** The last Save's failure, "" for none. */
   error: string;
   saved: boolean;
+  /** Keys whose value is not in the cloud-init image yet, by key. */
+  notInImage: Map<string, PendingConfigRow>;
+  regenerating: boolean;
+  regenerateError: string;
+  onRegenerate: () => void;
   onReload: () => void;
   onSave: (fields: Record<string, string>) => void;
 }) {
@@ -255,6 +292,26 @@ function CloudInitForm({
     setDraft((d) => ({ ...d, ...change }));
   };
   const passwordSet = stored(config, "cipassword") !== "";
+  /** The label of the row for `key`, marked when the image lacks its value. */
+  const labelFor = (text: string, key: string) => {
+    const row = notInImage.get(key);
+    if (!row) return text;
+    return (
+      <>
+        {text}{" "}
+        <Badge
+          variant="info"
+          title={
+            row.value === undefined
+              ? undefined
+              : t("cloudInitPanel.imageHas", { value: decodedKeys(row.value) })
+          }
+        >
+          {t("cloudInitPanel.notInImage")}
+        </Badge>
+      </>
+    );
+  };
 
   return (
     <SettingsSection
@@ -263,7 +320,7 @@ function CloudInitForm({
       className="max-w-3xl"
     >
       <SettingRow
-        label={t("cloudInitPanel.user")}
+        label={labelFor(t("cloudInitPanel.user"), "ciuser")}
         description={t("cloudInitPanel.theAccountCloudInitSets")}
         htmlFor="ci-user"
       >
@@ -278,7 +335,7 @@ function CloudInitForm({
         />
       </SettingRow>
       <SettingRow
-        label={t("cloudInitPanel.password")}
+        label={labelFor(t("cloudInitPanel.password"), "cipassword")}
         description={
           draft.removePassword
             ? t("cloudInitPanel.passwordRemovedOnSave")
@@ -315,7 +372,7 @@ function CloudInitForm({
         )}
       </SettingRow>
       <SettingRow
-        label={t("cloudInitPanel.dnsDomain")}
+        label={labelFor(t("cloudInitPanel.dnsDomain"), "searchdomain")}
         description={t("cloudInitPanel.emptyUsesTheHostS")}
         htmlFor="ci-searchdomain"
       >
@@ -330,7 +387,7 @@ function CloudInitForm({
         />
       </SettingRow>
       <SettingRow
-        label={t("cloudInitPanel.dnsServers")}
+        label={labelFor(t("cloudInitPanel.dnsServers"), "nameserver")}
         description={t("cloudInitPanel.emptyUsesTheHostS")}
         htmlFor="ci-nameserver"
       >
@@ -345,7 +402,7 @@ function CloudInitForm({
         />
       </SettingRow>
       <SettingRow
-        label={t("cloudInitPanel.sshPublicKeys")}
+        label={labelFor(t("cloudInitPanel.sshPublicKeys"), "sshkeys")}
         description={t("cloudInitPanel.oneKeyPerLineThey")}
         htmlFor="ci-sshkeys"
         className="sm:grid-cols-1"
@@ -364,7 +421,7 @@ function CloudInitForm({
       </SettingRow>
       {offersUpgrade && (
         <SettingRow
-          label={t("cloudInitPanel.upgradePackages")}
+          label={labelFor(t("cloudInitPanel.upgradePackages"), "ciupgrade")}
           description={t("cloudInitPanel.upgradePackagesHint")}
           htmlFor="ci-upgrade"
         >
@@ -381,7 +438,10 @@ function CloudInitForm({
       {nicKeys(config).map((nic) => (
         <SettingRow
           key={nic}
-          label={t("cloudInitPanel.ipConfigNet", { net: nic })}
+          label={labelFor(
+            t("cloudInitPanel.ipConfigNet", { net: nic }),
+            `ipconfig${nic.slice(3)}`,
+          )}
           description={t("cloudInitPanel.theInterfaceSAddress")}
           htmlFor={`ci-ipconfig-${nic}`}
         >
@@ -418,11 +478,30 @@ function CloudInitForm({
               )}
             </p>
           )}
+          {regenerateError !== "" && (
+            <p className="mr-auto text-sm text-destructive">
+              {regenerateError}
+            </p>
+          )}
           {saved && (
             <p className="mr-auto text-sm text-muted-foreground">
               {t("cloudInitPanel.cloudInitConfigurationSaved")}
             </p>
           )}
+          <Button
+            variant="outline"
+            className="gap-2"
+            onClick={onRegenerate}
+            disabled={
+              regenerating ||
+              saving ||
+              Object.keys(cloudInitFields(config, draft, offersUpgrade))
+                .length > 0
+            }
+          >
+            <RefreshCw className="h-4 w-4" />
+            {t("cloudInitPanel.regenerateImage")}
+          </Button>
           <Button
             className="gap-2"
             onClick={() => {

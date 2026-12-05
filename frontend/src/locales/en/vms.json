@@ -821,11 +821,15 @@
     "unsavedChanges": "Unsaved changes"
   },
   "cloudInitPanel": {
+    "regeneratingTheImage": "Regenerating the cloud-init image",
+    "regenerateImage": "Regenerate image",
+    "notInImage": "Not in the image yet",
+    "imageHas": "The image has: {{value}}",
     "savingTheCloudInitSettings": "Saving the cloud-init settings",
     "noCloudInitDrive": "No cloud-init drive",
     "noCloudInitDriveDetected": "No cloud-init drive detected. Add a cloud-init drive (IDE, SCSI, etc.) to this VM on the Hardware tab to configure cloud-init settings.",
     "cloudInit": "Cloud-init",
-    "whatTheGuestIsGiven": "What the guest is given on its cloud-init drive: an account, its network and the keys that may sign in. Changes reach the guest when its cloud-init drive is regenerated, at its next start.",
+    "whatTheGuestIsGiven": "What the guest is given on its cloud-init drive: an account, its network and the keys that may sign in. Changes reach the guest when its cloud-init drive is regenerated, at its next start or with Regenerate image.",
     "readFailed": "The VM's configuration could not be read",
     "user": "User",
     "theAccountCloudInitSets": "The account cloud-init sets up. Empty keeps the image's default user.",

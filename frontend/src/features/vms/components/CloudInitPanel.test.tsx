@@ -27,6 +27,7 @@ function vmConfig(extra: Record<string, unknown> = {}) {
 
 /** The config GET answers `config`; the cluster's (its version) `cluster`. */
 function serve(config: Record<string, unknown>, cluster?: object) {
+  vi.mocked(apiClient.list).mockResolvedValue([]);
   vi.mocked(apiClient.get).mockImplementation((path: string) => {
     if (path === CONFIG_URL) return Promise.resolve({ ...config });
     if (cluster && path === "/api/v1/clusters/c1")
@@ -96,7 +97,8 @@ it.each<
   [
     "Remove password deletes the one set",
     { cipassword: "**********" },
-    (user) => user.click(screen.getByRole("button", { name: "Remove password" })),
+    (user) =>
+      user.click(screen.getByRole("button", { name: "Remove password" })),
     { delete: "cipassword" },
   ],
   [
@@ -178,5 +180,51 @@ it.each([
     expect(
       screen.queryByRole("switch", { name: "Upgrade packages" }) !== null,
     ).toBe(offered);
+  });
+});
+
+// A key changed since the image was made is marked, with the image's value on
+// hover; Regenerate image sends the PUT.
+it("marks a key not in the image yet and regenerates it", async () => {
+  grantPermissions("manage:vm");
+  serve(vmConfig({ ciuser: "bob" }));
+  vi.mocked(apiClient.list).mockResolvedValue([
+    { key: "ciuser", value: "ubuntu", pending: "bob" },
+  ]);
+  vi.mocked(apiClient.put).mockResolvedValue({ status: "ok" });
+  const user = renderPanel();
+
+  const mark = await screen.findByText("Not in the image yet");
+  expect(mark).toHaveAttribute("title", "The image has: ubuntu");
+  await user.click(screen.getByRole("button", { name: "Regenerate image" }));
+  await waitFor(() => {
+    expect(apiClient.put).toHaveBeenCalledWith(
+      "/api/v1/clusters/c1/vms/vm-1/cloudinit",
+      {},
+    );
+  });
+});
+
+// Regenerate builds from the saved config: it waits while edits are unsaved,
+// and rereads the config after, whose digest Proxmox moved.
+it("disables Regenerate for unsaved edits and rereads the config after", async () => {
+  grantPermissions("manage:vm");
+  serve(vmConfig());
+  vi.mocked(apiClient.put).mockResolvedValue({ status: "ok" });
+  const user = renderPanel();
+
+  const button = await screen.findByRole("button", {
+    name: "Regenerate image",
+  });
+  await user.type(screen.getByLabelText("User"), "2");
+  expect(button).toBeDisabled();
+  await user.clear(screen.getByLabelText("User"));
+  await user.type(screen.getByLabelText("User"), "ubuntu");
+  expect(button).toBeEnabled();
+
+  const reads = vi.mocked(apiClient.get).mock.calls.length;
+  await user.click(button);
+  await waitFor(() => {
+    expect(vi.mocked(apiClient.get).mock.calls.length).toBeGreaterThan(reads);
   });
 });
