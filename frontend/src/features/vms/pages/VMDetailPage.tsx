@@ -78,6 +78,7 @@ import { PVEArchivePanel } from "../components/PVEArchivePanel";
 import { VeeamProtectionCard } from "../components/VeeamProtectionCard";
 import { GuestHistoryTab } from "../components/GuestHistoryTab";
 import { GuestFirewallTab } from "../components/GuestFirewallTab";
+import { ReplicationJobsPanel } from "@/features/clusters/components/ReplicationJobsPanel";
 import { LiveBlockJobsCard } from "../components/LiveBlockJobRows";
 import { GuestNotesPanel } from "../components/GuestNotesPanel";
 import { GuestRecentPanel } from "../components/GuestRecentPanel";
@@ -122,6 +123,7 @@ export function VMDetailPage() {
   const canRename = hasPermission("manage", kind === "ct" ? "container" : "vm");
   // The guest firewall routes take view:network, as the cluster's do.
   const canFirewall = hasPermission("view", "network");
+  const canReplication = hasPermission("view", "replication");
   // Manage HA writes the guest's HA resource, which takes manage:ha.
   const canManageHA = hasPermission("manage", "ha");
   const validTabs = [
@@ -135,6 +137,7 @@ export function VMDetailPage() {
           "schedules",
         ]
       : ["overview", "resources", "snapshots", "backups", "schedules"]),
+    ...(canReplication ? ["replication"] : []),
     ...(canFirewall ? ["firewall"] : []),
     ...(canHistory ? ["history"] : []),
   ];
@@ -469,6 +472,9 @@ export function VMDetailPage() {
           )}
           <TabsTrigger value="backups">Backups</TabsTrigger>
           <TabsTrigger value="schedules">Schedules</TabsTrigger>
+          {canReplication && (
+            <TabsTrigger value="replication">Replication</TabsTrigger>
+          )}
           {canFirewall && <TabsTrigger value="firewall">Firewall</TabsTrigger>}
           {canHistory && (
             <TabsTrigger ref={historyTabRef} value="history">
@@ -664,6 +670,12 @@ export function VMDetailPage() {
             node={nodeName}
           />
         </TabsContent>
+
+        {canReplication && (
+          <TabsContent value="replication" className="mt-4">
+            <ReplicationJobsPanel clusterId={clusterId} guest={vm.vmid} />
+          </TabsContent>
+        )}
 
         {canFirewall && (
           <TabsContent value="firewall" className="mt-4">

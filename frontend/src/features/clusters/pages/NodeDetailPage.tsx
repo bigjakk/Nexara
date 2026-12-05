@@ -44,6 +44,7 @@ import { ServicesTab } from "../components/node/NodeServicesTab";
 import { FirewallTab } from "../components/node/NodeFirewallTab";
 import { SyslogTab } from "../components/node/NodeSyslogTab";
 import { PCIDevicesTab } from "../components/node/NodePCIDevicesTab";
+import { ReplicationJobsPanel } from "../components/ReplicationJobsPanel";
 import { AccessLogView } from "@/features/access-log/components/AccessLogView";
 import { AptHistoryView } from "@/features/apt-history/components/AptHistoryView";
 import { formatBytes, formatUptime } from "@/lib/format";
@@ -106,6 +107,7 @@ export function NodeDetailPage() {
   // without both grants the tab would be a table of refusals.
   const canHistory =
     hasPermission("view", "audit") && hasPermission("view", "task");
+  const canReplication = hasPermission("view", "replication");
   // A failed action, and the note that a support bundle is on its way, get
   // the full width under the header; the buttons sit in the header's corner.
   const [bannerSlot, setBannerSlot] = useState<HTMLDivElement | null>(null);
@@ -237,6 +239,9 @@ export function NodeDetailPage() {
           )}
           <TabsTrigger value="pci">PCI devices</TabsTrigger>
           <TabsTrigger value="updates">Updates</TabsTrigger>
+          {canReplication && (
+            <TabsTrigger value="replication">Replication</TabsTrigger>
+          )}
           {canHistory && <TabsTrigger value="history">History</TabsTrigger>}
         </TabsList>
 
@@ -435,6 +440,15 @@ export function NodeDetailPage() {
             </OfflineNote>
           )}
         </TabsContent>
+
+        {canReplication && (
+          <TabsContent value="replication" className="mt-4">
+            <ReplicationJobsPanel
+              clusterId={clusterId}
+              sourceNode={node.name}
+            />
+          </TabsContent>
+        )}
 
         {/* History Tab */}
         {canHistory && (

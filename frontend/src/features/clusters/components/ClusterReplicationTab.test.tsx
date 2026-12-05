@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { ClusterReplicationTab } from "./ClusterReplicationTab";
+import { ReplicationJobsPanel } from "./ReplicationJobsPanel";
 import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
 import type { ReplicationJob } from "@/features/replication/api/replication-queries";
 
@@ -489,5 +490,50 @@ describe("ClusterReplicationTab — the schedule simulator inside Add", () => {
     });
     await user.click(within(sim).getByRole("button", { name: "Simulate" }));
     expect(writes).toEqual([]);
+  });
+});
+
+describe("ReplicationJobsPanel — on a guest and on a node", () => {
+  it("lists only the guest's jobs and Add fixes the guest", async () => {
+    renderWithProviders(
+      <ReplicationJobsPanel clusterId={CLUSTER} guest={101} />,
+      {
+        client: createTestQueryClient({ keepCache: true }),
+        router: false,
+      },
+    );
+    const user = userEvent.setup();
+    expect(
+      await screen.findByRole("button", {
+        name: "Delete replication job 101-0",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete replication job 102-0" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: /create job/i }));
+    const dialog = await screen.findByRole("dialog");
+    // The guest is shown, not chosen: only the target is a picker before Enabled.
+    expect(within(dialog).getAllByRole("combobox")).toHaveLength(2);
+    expect(within(dialog).getByText("Job ID: 101-1")).toBeInTheDocument();
+  });
+
+  it("lists the jobs a node sources", async () => {
+    served = [
+      JOBS[0] as ReplicationJob,
+      { ...(JOBS[1] as ReplicationJob), source: "pve-02" },
+    ];
+    renderWithProviders(
+      <ReplicationJobsPanel clusterId={CLUSTER} sourceNode="pve-02" />,
+      { client: createTestQueryClient({ keepCache: true }), router: false },
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "Delete replication job 102-0",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete replication job 101-0" }),
+    ).toBeNull();
   });
 });
