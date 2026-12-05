@@ -507,6 +507,8 @@ var stringCandidatePool = []string{
 	strings.Repeat("0f", 32),
 	// A PBS subscription key (the pattern of PBS's SUBSCRIPTION_KEY_SCHEMA), of nothing real.
 	"pbsc-0123456789",
+	// A realm sync's remove-vanished (pbsRealmSyncOptionsPattern).
+	"acl;entry",
 }
 
 // sweepValueOverrides supplies a value for a parameter NAME when the schema-only value

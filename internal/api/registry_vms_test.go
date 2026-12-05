@@ -435,6 +435,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerPBSStatusEndpoints":      pbsStatusRouteCount,
 	"registerPBSAdminEndpoints":       pbsAdminRouteCount,
 	"registerPBSMetricEndpoints":      pbsMetricRouteCount,
+	"registerPBSRealmEndpoints":       pbsRealmRouteCount,
 	"registerVMImportEndpoints":       vmImportRouteCount,
 	"registerReportEndpoints":         reportRouteCount,
 	"registerVeeamEndpoints":          veeamRouteCount,
@@ -525,6 +526,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerPBSStatusEndpoints":      0,
 		"registerPBSAdminEndpoints":       0,
 		"registerPBSMetricEndpoints":      0,
+		"registerPBSRealmEndpoints":       0,
 		"registerVMImportEndpoints":       0,
 		"registerReportEndpoints":         0,
 		"registerVeeamEndpoints":          0,
@@ -686,6 +688,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerPBSMetricEndpoints(reg, s.backupHandler)
 	declared["registerPBSMetricEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerPBSRealmEndpoints(reg, s.backupHandler)
+	declared["registerPBSRealmEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerVMImportEndpoints(reg, s.vmImportHandler)

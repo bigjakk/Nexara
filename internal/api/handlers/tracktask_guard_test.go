@@ -115,6 +115,8 @@ var pbsUPIDMethods = map[string]bool{
 	// C: disks
 	"InitPBSDiskGPT": true, "WipePBSDisk": true, "CreatePBSDirectory": true, "CreatePBSZpool": true,
 	"ReloadNetwork": true,
+	// C: realms
+	"SyncRealm": true,
 	// B: admin (BA1 RunServiceCommand, BA3 UpdateAptDatabase)
 	"RunServiceCommand": true, "UpdateAptDatabase": true,
 }

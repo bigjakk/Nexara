@@ -62,6 +62,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"metrics-write", "/", "Sys.Modify", "adding, changing and removing metric servers", false},
 	{"traffic", "/", "Sys.Audit", "the Traffic Control list and its current rates", false},
 	{"traffic-write", "/", "Sys.Modify", "adding, changing and removing traffic control rules", false},
+	{"realms", "/access/domains", "Sys.Audit", "a realm's settings", false},
+	{"realms-allocate", "/access/domains", "Realm.Allocate", "listing the realms of a type, and adding, changing and removing realms", false},
 }
 
 // pbsNeedByID finds a need by its id.
