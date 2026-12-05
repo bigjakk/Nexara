@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -773,14 +772,18 @@ func (s *Syncer) SyncCluster(ctx context.Context, cluster db.Cluster) (*ClusterM
 	// Collect storage-replication job status.
 	s.syncReplication(ctx, client, cluster.ID, proxmox.AskableNodeNames(nodes))
 
-	// Sync Ceph data once per cluster using the first node not offline.
-	if i := slices.IndexFunc(nodes, func(n proxmox.NodeListEntry) bool { return askable[n.Node] }); i >= 0 {
-		cephResult := s.syncCeph(ctx, client, cluster.ID, nodes[i].Node)
-		if cephResult != nil {
-			result.CephCluster = cephResult.CephCluster
-			result.CephOSDs = cephResult.CephOSDs
-			result.CephPools = cephResult.CephPools
+	// Sync Ceph data once per cluster, asking the nodes not offline in order
+	// until one runs Ceph.
+	var askableInOrder []string
+	for _, n := range nodes {
+		if askable[n.Node] {
+			askableInOrder = append(askableInOrder, n.Node)
 		}
+	}
+	if cephResult := s.syncCeph(ctx, client, cluster.ID, askableInOrder); cephResult != nil {
+		result.CephCluster = cephResult.CephCluster
+		result.CephOSDs = cephResult.CephOSDs
+		result.CephPools = cephResult.CephPools
 	}
 
 	// Check for inventory changes: VM status/placement/identity, node state,
@@ -1469,24 +1472,36 @@ type cephCollectionResult struct {
 	CephPools   []cephPoolMetricSnapshot
 }
 
-// syncCeph syncs Ceph data once per cluster. Returns nil if Ceph is not available.
-func (s *Syncer) syncCeph(ctx context.Context, client ProxmoxClient, clusterID uuid.UUID, nodeName string) *cephCollectionResult {
-	status, err := client.GetCephStatus(ctx, nodeName)
-	if err != nil {
-		// Ceph not installed or not configured — skip silently.
-		// Proxmox returns 404 when ceph is not configured, and 500
-		// with "binary not installed" when ceph-mon is not present.
-		errMsg := err.Error()
-		if errors.Is(err, proxmox.ErrNotFound) ||
-			strings.Contains(errMsg, "binary not installed") ||
-			strings.Contains(errMsg, "ceph-mon") {
+// syncCeph syncs Ceph data once per cluster. It asks nodeNames in order: a node
+// without ceph-mon ("binary not installed" is that node's answer alone) is
+// skipped for the next, while a cluster without Ceph (404, or pveceph not
+// initialized, which is cluster-wide) ends the walk. Returns nil if Ceph is not
+// available. OSDs and pools are read from the node whose status answered.
+func (s *Syncer) syncCeph(ctx context.Context, client ProxmoxClient, clusterID uuid.UUID, nodeNames []string) *cephCollectionResult {
+	var (
+		status   *proxmox.CephStatus
+		nodeName string
+	)
+	for _, name := range nodeNames {
+		st, err := client.GetCephStatus(ctx, name)
+		if err == nil {
+			status, nodeName = st, name
+			break
+		}
+		if proxmox.IsCephNotInstalled(err) {
+			continue
+		}
+		if errors.Is(err, proxmox.ErrNotFound) || proxmox.IsCephNotInitialized(err) {
 			return nil
 		}
 		s.logger.Warn("failed to get ceph status",
 			"cluster_id", clusterID,
-			"node", nodeName,
+			"node", name,
 			"error", err,
 		)
+		return nil
+	}
+	if status == nil {
 		return nil
 	}
 

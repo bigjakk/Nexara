@@ -149,21 +149,30 @@ func TestDiffCephObjects(t *testing.T) {
 // cephFakeClient answers the three reads syncCeph makes.
 type cephFakeClient struct {
 	ProxmoxClient
-	osds    *proxmox.CephOSDResponse
-	osdErr  error
-	pools   []proxmox.CephPool
-	poolErr error
+	statusErr map[string]error // per node; absent answers
+	asked     []string         // nodes GetCephStatus was asked, in order
+	readNodes []string         // nodes the OSD and pool reads went to
+	osds      *proxmox.CephOSDResponse
+	osdErr    error
+	pools     []proxmox.CephPool
+	poolErr   error
 }
 
-func (c *cephFakeClient) GetCephStatus(context.Context, string) (*proxmox.CephStatus, error) {
+func (c *cephFakeClient) GetCephStatus(_ context.Context, node string) (*proxmox.CephStatus, error) {
+	c.asked = append(c.asked, node)
+	if err := c.statusErr[node]; err != nil {
+		return nil, err
+	}
 	return &proxmox.CephStatus{}, nil
 }
 
-func (c *cephFakeClient) GetCephOSDs(context.Context, string) (*proxmox.CephOSDResponse, error) {
+func (c *cephFakeClient) GetCephOSDs(_ context.Context, node string) (*proxmox.CephOSDResponse, error) {
+	c.readNodes = append(c.readNodes, node)
 	return c.osds, c.osdErr
 }
 
-func (c *cephFakeClient) GetCephPools(context.Context, string) ([]proxmox.CephPool, error) {
+func (c *cephFakeClient) GetCephPools(_ context.Context, node string) ([]proxmox.CephPool, error) {
+	c.readNodes = append(c.readNodes, node)
 	return c.pools, c.poolErr
 }
 
@@ -201,7 +210,7 @@ func TestSyncCephRecordsWhatChanged(t *testing.T) {
 	client := &cephFakeClient{osds: cephTree(), pools: cephPools(3)}
 	pass := func() []string {
 		before := len(mq.objectChanges)
-		s.syncCeph(context.Background(), client, clusterID, "pve-01")
+		s.syncCeph(context.Background(), client, clusterID, []string{"pve-01"})
 		got := make([]string, 0, len(mq.objectChanges)-before)
 		for _, ch := range mq.objectChanges[before:] {
 			got = append(got, ch.ResourceType+"/"+ch.ResourceID+" "+ch.Change+" "+ch.Node)
@@ -249,7 +258,7 @@ func TestSyncCephRecordsTheNooutFlagOnAnOSDThatWentOut(t *testing.T) {
 		tree.Root.Children[0].Children[1].In = &in
 		tree.Flags = flags
 		client.osds = tree
-		s.syncCeph(context.Background(), client, clusterID, "pve-01")
+		s.syncCeph(context.Background(), client, clusterID, []string{"pve-01"})
 	}
 	noout := func(row int) any {
 		var detail map[string]map[string]any
@@ -579,4 +588,44 @@ func TestCephReadingsSurviveARestart(t *testing.T) {
 				len(mq.objectChanges), mq.readings[cluster.String()+"/ceph_osd"].ReadAt.Sub(start))
 		}
 	})
+}
+
+// TestSyncCephWalksPastNodesWithoutCeph: a compute-only first member must not
+// hide a cluster's Ceph; "not initialized" is cluster-wide, so one ask ends it.
+func TestSyncCephWalksPastNodesWithoutCeph(t *testing.T) {
+	t.Parallel()
+	notInstalled := errors.New("500 binary not installed: /usr/bin/ceph-mon")
+	tests := map[string]struct {
+		errs      map[string]error
+		wantData  bool
+		wantAsked []string
+		wantReads []string
+	}{
+		"first node not installed": {
+			errs:     map[string]error{"pve-01": notInstalled},
+			wantData: true, wantAsked: []string{"pve-01", "pve-02"}, wantReads: []string{"pve-02", "pve-02"},
+		},
+		"no node installed": {
+			errs:      map[string]error{"pve-01": notInstalled, "pve-02": notInstalled, "pve-03": notInstalled},
+			wantAsked: []string{"pve-01", "pve-02", "pve-03"},
+		},
+		"not initialized": {
+			errs:      map[string]error{"pve-01": errors.New("500 pveceph configuration not initialized")},
+			wantAsked: []string{"pve-01"},
+		},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := &Syncer{queries: newMockQueries(), logger: testLogger()}
+			client := &cephFakeClient{statusErr: tc.errs, osds: cephTree(), pools: cephPools(3)}
+			got := s.syncCeph(context.Background(), client, uuid.New(), []string{"pve-01", "pve-02", "pve-03"})
+			if (got != nil) != tc.wantData {
+				t.Errorf("result present = %v, want %v", got != nil, tc.wantData)
+			}
+			if !reflect.DeepEqual(client.asked, tc.wantAsked) || !reflect.DeepEqual(client.readNodes, tc.wantReads) {
+				t.Errorf("asked %v, reads %v; want %v, %v", client.asked, client.readNodes, tc.wantAsked, tc.wantReads)
+			}
+		})
+	}
 }
