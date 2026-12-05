@@ -88,7 +88,6 @@ export function DatastoreConfig({
         <Pencil className="h-3.5 w-3.5" />
       </Button>
     ) : null;
-  const comment = config.comment ?? "";
   const maintenance = maintenanceLabel(config["maintenance-mode"]);
   const backend = backendLabel(config.backend);
   const isS3 = backendType(config.backend) === "s3";
@@ -227,16 +226,6 @@ export function DatastoreConfig({
               {edit("counterReset", "Edit the threshold reset schedule")}
             </PropertyRow>
           )}
-        {(comment !== "" || canManage) && (
-          <PropertyRow label="Comment">
-            {comment === "" ? (
-              <span className="text-muted-foreground">None</span>
-            ) : (
-              comment
-            )}
-            {edit("comment", "Edit the comment")}
-          </PropertyRow>
-        )}
       </PropertyList>
       {editing !== null && (
         <DatastoreOptionDialog

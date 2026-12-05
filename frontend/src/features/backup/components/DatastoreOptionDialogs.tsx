@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
@@ -321,22 +322,40 @@ function OptionEditor({
 }
 
 /**
- * The datastore's comment, which PBS's Summary shows as its notes: one line of
- * up to 128 characters, as PBS's API holds it (SINGLE_LINE_COMMENT_SCHEMA).
+ * The datastore's comment, which PBS's Summary shows as its notes (Notes.js):
+ * Markdown over several lines, up to 8192 characters, from PBS 4.2.15. An older
+ * server holds one line of 128 (SINGLE_LINE_COMMENT_SCHEMA), unless a comment
+ * with a line break is already stored (set by its CLI): an input would strip it.
  */
-function CommentEditor({ opened, footer }: EditorProps) {
+function CommentEditor({ opened, version, footer }: EditorProps) {
   const { t } = useTranslation("backup");
   const [text, setText] = useState(opened.comment ?? "");
+  const multiline =
+    pbsOffers(version, PBS_FEATURES.DATASTORE_NOTES) ||
+    (opened.comment ?? "").includes("\n");
   return (
     <>
-      <Input
-        aria-label={t("datastoreOptions.comment.title")}
-        value={text}
-        maxLength={128}
-        onChange={(e) => {
-          setText(e.target.value);
-        }}
-      />
+      {multiline ? (
+        <Textarea
+          aria-label={t("datastoreOptions.comment.title")}
+          className="min-h-40 font-mono text-[12.5px]"
+          value={text}
+          maxLength={8192}
+          placeholder={t("datastoreOptions.comment.placeholder")}
+          onChange={(e) => {
+            setText(e.target.value);
+          }}
+        />
+      ) : (
+        <Input
+          aria-label={t("datastoreOptions.comment.title")}
+          value={text}
+          maxLength={128}
+          onChange={(e) => {
+            setText(e.target.value);
+          }}
+        />
+      )}
       {footer(textOptionChange("comment", opened.comment, text))}
     </>
   );

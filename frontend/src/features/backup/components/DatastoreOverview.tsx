@@ -34,6 +34,7 @@ import type { PBSDatastoreStatus } from "../types/backup";
 import { CapacityForecastView } from "./CapacityForecastChart";
 import { DatastoreChart, DatastoreUsageView } from "./DatastoreChart";
 import { AddDatastoreButton } from "./AddDatastoreButton";
+import { DatastoreComment } from "./DatastoreComment";
 import { DatastoreConfig } from "./DatastoreConfig";
 import { DatastoreS3Stats } from "./DatastoreS3Stats";
 import { DatastoreIOView } from "./DatastoreIOChart";
@@ -432,6 +433,11 @@ function DatastorePanel({
             />
           </div>
         </div>
+        <DatastoreComment
+          pbsId={pbsId}
+          store={ds.store}
+          canManage={canManage}
+        />
       </div>
       <PBSTaskDialog
         pbsId={pbsId}

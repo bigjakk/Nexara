@@ -328,7 +328,8 @@
     "reload": "Reload",
     "comment": {
       "title": "Comment",
-      "description": "One line about {{store}}, which the Proxmox Backup Server shows in its Summary."
+      "description": "Notes about {{store}}, which the Proxmox Backup Server shows in its Summary. Markdown works on 4.2.15 and later; before that, one line.",
+      "placeholder": "You can use Markdown for rich text formatting."
     },
     "gcSchedule": {
       "title": "Garbage collection schedule",

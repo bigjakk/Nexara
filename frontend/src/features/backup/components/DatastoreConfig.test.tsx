@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { ApiClientError, apiClient } from "@/lib/api-client";
+import { DatastoreComment } from "./DatastoreComment";
 import { DatastoreConfig } from "./DatastoreConfig";
 import type { PBSPruneJob } from "../types/backup";
 
@@ -65,6 +66,57 @@ describe("DatastoreConfig", () => {
   });
 });
 
+// PBS 4.2.15 holds Markdown notes: they render, the editor keeps every line and
+// Save sends them with the read's digest. Before it the editor is one line,
+// unless a stored comment already has a line break (an input would strip it).
+const NOTE = "# Title\n- a";
+it.each([
+  { version: "4.2.15", stored: NOTE, tag: "TEXTAREA" },
+  { version: "4.2.15", stored: "one", tag: "TEXTAREA" },
+  { version: "4.1.6", stored: "one", tag: "INPUT" },
+  { version: "4.1.6", stored: NOTE, tag: "TEXTAREA" },
+])(
+  "edits $stored on PBS $version in a $tag",
+  async ({ version, stored, tag }) => {
+    const user = setupUser();
+    const digest = "d".repeat(64);
+    mockedGet.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.endsWith("/config")
+          ? { ...configWithoutPrune, comment: stored, digest }
+          : path.endsWith("/node-status")
+            ? { version: version.slice(0, 3), release: version.slice(4) }
+            : {},
+      ),
+    );
+    mockedPut.mockResolvedValue({ status: "updated" });
+    renderWithProviders(
+      <DatastoreComment pbsId="pbs-1" store={STORE} canManage />,
+    );
+
+    if (stored === NOTE && version === "4.2.15") {
+      expect(
+        await screen.findByRole("heading", { name: "Title" }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole("listitem")).toHaveTextContent("a");
+    }
+    await user.click(
+      await screen.findByRole("button", { name: "Edit the comment" }),
+    );
+    const box = await screen.findByRole("textbox", { name: "Comment" });
+    expect(box.tagName).toBe(tag);
+    expect(box).toHaveValue(stored);
+    if (stored === NOTE && version === "4.2.15") {
+      await user.type(box, "b");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(mockedPut).toHaveBeenCalledWith(expect.anything(), {
+        comment: `${NOTE}b`,
+        digest,
+      });
+    }
+  },
+);
+
 // An editor starts from a read of its own, not the card's minutes-old copy,
 // and sends only what changed with THAT read's digest; a stale digest (409)
 // offers Reload, which starts the form over from a new read and its digest.
@@ -90,7 +142,7 @@ it("sends only the change and the digest of the read the editor opened with", as
     )
     .mockResolvedValueOnce({ status: "updated" });
   renderWithProviders(
-    <DatastoreConfig pbsId="pbs-1" store={STORE} canManage />,
+    <DatastoreComment pbsId="pbs-1" store={STORE} canManage />,
   );
 
   const rewrite = async () => {
