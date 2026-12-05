@@ -76,3 +76,23 @@ func (w pbsS3EndpointWire) endpoint() PBSS3Endpoint {
 type PBSS3Bucket struct {
 	Name string `json:"name"`
 }
+
+// PBSS3Statistics is an S3 datastore's request and traffic counters since they
+// were last reset (pbs-api-types S3Statistics, PBS 4.1.7).
+type PBSS3Statistics struct {
+	Downloaded int64 `json:"downloaded"`
+	Uploaded   int64 `json:"uploaded"`
+	Get        int64 `json:"get"`
+	Post       int64 `json:"post"`
+	Put        int64 `json:"put"`
+	Head       int64 `json:"head"`
+	Delete     int64 `json:"delete"`
+}
+
+// PBSDatastoreS3Status is what GET /admin/datastore/{store}/status says of the
+// datastore's backend: its type and, for an S3 one from PBS 4.1.7, the counters.
+// The sizes PBS answers beside them are not passed on: the datastore list has them.
+type PBSDatastoreS3Status struct {
+	BackendType  string           `json:"backend-type"`
+	S3Statistics *PBSS3Statistics `json:"s3-statistics"`
+}

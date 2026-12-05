@@ -152,3 +152,34 @@ func TestDeletePBSDatastore(t *testing.T) {
 		}
 	})
 }
+
+// S3 refresh is a task PBS starts with a PUT and Nexara tracks; the statistics
+// are PBS's counters under its names, null where PBS (before 4.1.7) has none.
+func TestPBSS3RefreshAndStatistics(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	store := apischema.Properties{"store": {Type: apischema.String}}
+	h.mount(http.MethodPost, "/datastores/:store/s3-refresh", compiledMirror(t, store), h.handler.RefreshPBSS3Datastore)
+	h.mount(http.MethodGet, "/datastores/:store/s3-statistics", compiledMirror(t, store), h.handler.GetPBSS3Statistics)
+
+	h.answer(http.MethodPut, "/datastore/datastore01/s3-refresh", pbsData(`"`+pbsUPIDSample+`"`))
+	status, body := h.call(t, http.MethodPost, "/datastores/datastore01/s3-refresh", "")
+	if status != http.StatusOK || !jsonEqual(body, `{"upid":"`+pbsUPIDSample+`"}`) {
+		t.Fatalf("refresh = %d %s", status, body)
+	}
+	if len(h.dbtx.queried("InsertPBSTaskHistory")) != 1 {
+		t.Error("the refresh task was not tracked")
+	}
+
+	h.answer(http.MethodGet, "/datastore/datastore01/status", pbsData(`{"total":10,"used":1,"avail":9,"backend-type":"s3",`+
+		`"s3-statistics":{"downloaded":2048,"uploaded":1024,"get":5,"post":0,"put":3,"head":1,"delete":2}}`))
+	want := `{"backend-type":"s3","s3-statistics":{"downloaded":2048,"uploaded":1024,"get":5,"post":0,"put":3,"head":1,"delete":2}}`
+	if status, body := h.call(t, http.MethodGet, "/datastores/datastore01/s3-statistics", ""); status != http.StatusOK || !jsonEqual(body, want) {
+		t.Errorf("statistics = %d %s, want %s", status, body, want)
+	}
+	h.answer(http.MethodGet, "/datastore/datastore02/status", pbsData(`{"total":10,"used":1,"avail":9,"backend-type":"filesystem"}`))
+	if status, body := h.call(t, http.MethodGet, "/datastores/datastore02/s3-statistics", ""); status != http.StatusOK ||
+		!jsonEqual(body, `{"backend-type":"filesystem","s3-statistics":null}`) {
+		t.Errorf("a local datastore's statistics = %d %s, want null counters", status, body)
+	}
+}

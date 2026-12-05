@@ -1,44 +1,40 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { CheckField } from "@/components/page/Field";
 import { TypeToConfirmDialog } from "@/components/TypeToConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { usePBSServerCan } from "@/features/pbs-server/hooks/usePBSServerCan";
-import {
-  refreshAfterDatastoreTask,
-  useRemovePBSDatastore,
-} from "../api/pbs-datastore-admin-queries";
-import { PBSTaskDialog } from "./PBSTaskDialog";
+import { useRemovePBSDatastore } from "../api/pbs-datastore-admin-queries";
 
 /**
  * PBS's Remove Datastore (www/datastore/OptionView.js): a window that asks the
  * datastore's name, with "Destroy all data" and "Keep configured jobs and
  * permissions". Destroying data takes delete:backup beyond delete:pbs, so that
- * box is off without it. The removal is a task, shown when it starts; the
- * server's lists are read again when it is closed. This component keeps the
- * mutation, so the task shows whatever became of the dialog.
+ * box is off without it. The removal is a task, handed to onStarted: its window
+ * belongs to the page, not to this datastore's panel, which goes with it.
  */
 export function RemoveDatastoreDialog({
   pbsId,
   store,
   s3,
+  onStarted,
 }: {
   pbsId: string;
   store: string;
   /** An S3 datastore: the data is the bucket's objects and the local cache. */
   s3: boolean;
+  onStarted: (upid: string, title: string) => void;
 }) {
   const { t } = useTranslation("backup");
-  const queryClient = useQueryClient();
   const can = usePBSServerCan(pbsId);
   const remove = useRemovePBSDatastore(pbsId);
   const [open, setOpen] = useState(false);
-  const [task, setTask] = useState<string | null>(null);
   const [destroyData, setDestroyData] = useState(false);
   const [keepJobConfigs, setKeepJobConfigs] = useState(false);
   const canDestroy = can.server("delete", "backup");
+  // PBS removes every job and permission of the store whatever Nexara can see.
+  const canCleanup = canDestroy && can.server("manage", "access");
   const kind = s3 ? "s3" : "local";
 
   const close = () => {
@@ -86,6 +82,11 @@ export function RemoveDatastoreDialog({
               checked={keepJobConfigs}
               onCheckedChange={setKeepJobConfigs}
             />
+            {!keepJobConfigs && !canCleanup && (
+              <p className="text-sm text-destructive">
+                {t("datastore.remove.needsAccess")}
+              </p>
+            )}
           </div>
         )}
         confirmLabel={t("datastore.remove.confirm")}
@@ -98,20 +99,10 @@ export function RemoveDatastoreDialog({
             },
             {
               onSuccess: (started) => {
-                setTask(started.upid);
+                onStarted(started.upid, t("datastore.remove.task", { store }));
               },
             },
           );
-        }}
-      />
-      <PBSTaskDialog
-        pbsId={pbsId}
-        upid={task}
-        title={t("datastore.remove.task", { store })}
-        canStop={can.server("manage", "backup")}
-        onClose={() => {
-          setTask(null);
-          refreshAfterDatastoreTask(queryClient, pbsId);
         }}
       />
     </>

@@ -227,3 +227,50 @@ func (h *BackupHandler) DeletePBSDatastore(c fiber.Ctx, p *apischema.Params) err
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_datastore_removed")
 	return c.JSON(fiber.Map{"upid": upid})
 }
+
+// RefreshPBSS3Datastore handles POST /api/v1/pbs-servers/:pbs_id/datastores/:store/s3-refresh.
+func (h *BackupHandler) RefreshPBSS3Datastore(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	cluster, err := h.requirePBSPerm(c, pbsID, "manage")
+	if err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	store := p.String("store")
+	upid, err := client.RefreshPBSS3Datastore(c.Context(), store)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	h.trackPBSTask(c, pbsTaskParams{Cluster: cluster, PBSID: pbsID, Store: store, Action: "datastore_s3_refresh_started",
+		UPID: upid, Description: "Refresh datastore " + store + " from its S3 bucket"})
+	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "datastore_s3_refresh_started")
+	return c.JSON(fiber.Map{"upid": upid})
+}
+
+// GetPBSS3Statistics handles GET /api/v1/pbs-servers/:pbs_id/datastores/:store/s3-statistics.
+func (h *BackupHandler) GetPBSS3Statistics(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	status, err := client.GetDatastoreS3Status(ctx, p.String("store"))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return c.JSON(status)
+}

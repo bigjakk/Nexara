@@ -1733,6 +1733,8 @@ The **keys are write-only**: PBS answers the access key and never the secret one
 
 **Remove** (`delete:pbs`, on each datastore) asks you to type the datastore's name, as PBS does. By default only the configuration goes. **Destroy all data** (for an S3 datastore, *Remove data from S3 bucket and local cache*) also deletes the contents and needs `delete:backup`; the box is off without it. Unless **Keep configured jobs and permissions** is ticked, PBS removes the datastore's verify, sync, prune and tape jobs and its permissions first, which also takes `delete:backup` (when it has jobs) and `manage:access` (when it has permissions), and the server's History counts what went, also when the removal then fails. Removing is a task.
 
+An S3 datastore's panel on Backup says so. Its usage is labelled **Local Cache Usage**, since the data is in the bucket; beside it are the S3 endpoint and bucket and, from PBS 4.1.7, the **S3 traffic** and **S3 requests** PBS has counted since its counters were last reset. **Refresh contents from S3 bucket** (`manage:backup`) has PBS read the bucket again and rebuild the local cache. It asks first, since the datastore is in maintenance ("S3 Refresh") while the task runs and backups to it fail until it ends. PBS asks Nexara's token for `Datastore.Modify` on the datastore.
+
 ---
 
 ## Veeam Backup & Replication

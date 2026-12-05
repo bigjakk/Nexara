@@ -60,6 +60,7 @@
     "datastore_verify_started": "Verification started",
     "datastore_prune_started": "Prune started",
     "datastore_options_updated": "Datastore options changed",
+    "datastore_s3_refresh_started": "S3 refresh started",
     "snapshot_deleted": "Snapshot deleted",
     "snapshot_protected": "Snapshot protected",
     "snapshot_unprotected": "Snapshot unprotected",

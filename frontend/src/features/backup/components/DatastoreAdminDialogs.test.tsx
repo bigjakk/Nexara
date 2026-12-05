@@ -75,11 +75,20 @@ describe("RemoveDatastoreDialog", () => {
   it("sends destroy-data only when ticked, after the typed name", async () => {
     const user = setupUser();
     renderWithProviders(
-      <RemoveDatastoreDialog pbsId="p1" store="datastore01" s3 />,
+      <RemoveDatastoreDialog
+        pbsId="p1"
+        store="datastore01"
+        s3
+        onStarted={vi.fn()}
+      />,
     );
 
     await user.click(await screen.findByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("alertdialog");
+    // Without manage:access the jobs and permissions PBS removes are not ours to remove.
+    expect(
+      within(dialog).getByText(/needs delete:backup and manage:access/),
+    ).toBeInTheDocument();
     const confirm = within(dialog).getByRole("button", { name: "Remove" });
     expect(confirm).toBeDisabled();
     await user.type(within(dialog).getByRole("textbox"), "datastore01");

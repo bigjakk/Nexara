@@ -289,15 +289,21 @@ export function maintenanceLabel(mode: string | undefined): string | null {
   return found.message === "" ? label : `${label}: ${found.message}`;
 }
 
+/** A backend property string's type ("s3"), its default key; "" when it names none. */
+export function backendType(backend: string | undefined): string {
+  let type = "";
+  for (const seg of splitSegments(backend ?? "")) {
+    if (isDefaultKeySegment(seg, "type")) type = seg.value;
+  }
+  return type;
+}
+
 /**
  * An S3 datastore's backend in words, "" for one on a filesystem: `type` is
  * the default key, as PBS's GUI reads it (OptionView.js removeDatastore).
  */
 export function backendLabel(backend: string | undefined): string {
-  let type = "";
-  for (const seg of splitSegments(backend ?? "")) {
-    if (isDefaultKeySegment(seg, "type")) type = seg.value;
-  }
+  const type = backendType(backend);
   if (type === "" || type === "filesystem") return "";
   const { bucket, client } = readKeys(backend, ["bucket", "client"]);
   return type === "s3" ? `S3, bucket ${bucket} on ${client}` : type;

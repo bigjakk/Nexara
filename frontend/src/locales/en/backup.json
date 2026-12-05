@@ -306,6 +306,18 @@
         "s3": "All backup snapshots and their data will be permanently destroyed, in the bucket and in the local cache!"
       },
       "needsAccess": "Removing the datastore's jobs and permissions needs delete:backup and manage:access, which this account lacks. Tick Keep configured jobs and permissions, or ask for them."
+    },
+    "s3": {
+      "refresh": "Refresh contents from S3 bucket",
+      "refreshTitle": "Refresh {{store}} from its S3 bucket?",
+      "refreshDescription": "PBS reads the bucket and rebuilds the local cache. The datastore is in maintenance while it runs, and backups to it fail until it is done.",
+      "refreshConfirm": "Refresh",
+      "refreshTask": "Refresh datastore {{store}} from its S3 bucket",
+      "endpoint": "S3 Endpoint",
+      "bucket": "Bucket {{bucket}}",
+      "traffic": "S3 traffic",
+      "requests": "S3 requests",
+      "requestKinds": "GET {{get}}, PUT {{put}}, POST {{post}}, HEAD {{head}}, DELETE {{delete}}"
     }
   },
   "datastoreOptions": {

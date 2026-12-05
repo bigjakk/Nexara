@@ -115,3 +115,30 @@ func (c *PBSClient) s3Operation(ctx context.Context, id, op, bucket, storePrefix
 	}
 	return nil
 }
+
+// RefreshPBSS3Datastore has PBS refresh an S3 datastore's local cache from the
+// bucket as a task and returns its UPID (admin/datastore.rs s3_refresh). The
+// datastore is in maintenance ("S3 Refresh") while it runs.
+func (c *PBSClient) RefreshPBSS3Datastore(ctx context.Context, store string) (string, error) {
+	if err := validatePathSegment("datastore name", store); err != nil {
+		return "", err
+	}
+	var upid optionalUPID
+	if err := c.doPut(ctx, "/admin/datastore/"+url.PathEscape(store)+"/s3-refresh", nil, &upid); err != nil {
+		return "", fmt.Errorf("refresh PBS S3 datastore %s: %w", store, err)
+	}
+	return string(upid), nil
+}
+
+// GetDatastoreS3Status reads the datastore's backend type and S3 counters. A
+// PBS before 4.1.7 answers none, which is a nil S3Statistics.
+func (c *PBSClient) GetDatastoreS3Status(ctx context.Context, store string) (*PBSDatastoreS3Status, error) {
+	if err := validatePathSegment("datastore name", store); err != nil {
+		return nil, err
+	}
+	var status PBSDatastoreS3Status
+	if err := c.do(ctx, "/admin/datastore/"+url.PathEscape(store)+"/status", &status); err != nil {
+		return nil, fmt.Errorf("get S3 statistics of PBS datastore %s: %w", store, err)
+	}
+	return &status, nil
+}

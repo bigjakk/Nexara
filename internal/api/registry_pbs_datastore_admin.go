@@ -109,4 +109,30 @@ func registerPBSDatastoreAdminEndpoints(reg *Registry, h *handlers.BackupHandler
 		}),
 		Handler: h.DeletePBSDatastore,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   pbsBackupScope + "/datastores/:store/s3-refresh",
+		Description: "Refresh an S3 datastore's local cache from its bucket (PBS 4.0.4), as PBS's Refresh " +
+			"contents from S3 bucket does: the datastore is in maintenance while the task runs. Answers {upid}, " +
+			"the task, which Nexara records. Requires manage:backup on the server's cluster, or the " +
+			"instance-wide manage:backup when it is standalone; PBS asks Nexara's token for Datastore.Modify on " +
+			"the datastore.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(nil),
+		Handler:     h.RefreshPBSS3Datastore,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/datastores/:store/s3-statistics",
+		Description: "Read a datastore's backend type and, for an S3 datastore from PBS 4.1.7, its counters since " +
+			"they were last reset: bytes downloaded and uploaded and the GET, POST, PUT, HEAD and DELETE " +
+			"requests; s3-statistics is null otherwise. Requires view:backup on the server's cluster, or the " +
+			"instance-wide view:backup when it is standalone; PBS asks Nexara's token for Datastore.Audit on " +
+			"the datastore.",
+		Group:       "Backup",
+		Permissions: Permissions{Deferred: backupDeferredReason},
+		Parameters:  pbsStoreParams(nil),
+		Handler:     h.GetPBSS3Statistics,
+	})
 }

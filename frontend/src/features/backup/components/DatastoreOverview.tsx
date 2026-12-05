@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ScrollText } from "lucide-react";
 import { Panel } from "@/components/page/Panel";
 import { Button } from "@/components/ui/button";
 import { Stat, StatStrip, type StatTone } from "@/components/page/StatStrip";
 import { Segmented } from "@/components/ui/segmented";
+import { usePBSServerCan } from "@/features/pbs-server/hooks/usePBSServerCan";
 import { PBSDatastorePermissionsButton } from "@/features/pbs-server/access/components/PBSDatastorePermissionsButton";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { backupHistories } from "@/features/history/lib/backup-histories";
@@ -15,8 +17,9 @@ import {
   usePBSSnapshots,
   usePBSVerifyJobs,
 } from "../api/backup-queries";
+import { refreshAfterDatastoreTask } from "../api/pbs-datastore-admin-queries";
 import { usePBSGCStatus } from "../api/pbs-datastore-queries";
-import { maintenanceLabel } from "../lib/datastore-options";
+import { backendType, maintenanceLabel } from "../lib/datastore-options";
 import {
   FORECAST_HORIZON_DAYS,
   capacityForecast,
@@ -32,6 +35,7 @@ import { CapacityForecastView } from "./CapacityForecastChart";
 import { DatastoreChart, DatastoreUsageView } from "./DatastoreChart";
 import { AddDatastoreButton } from "./AddDatastoreButton";
 import { DatastoreConfig } from "./DatastoreConfig";
+import { DatastoreS3Stats } from "./DatastoreS3Stats";
 import { DatastoreIOView } from "./DatastoreIOChart";
 import {
   IO_TIMEFRAMES,
@@ -43,6 +47,7 @@ import { GCDialog } from "./GCDialog";
 import { PBSTaskDialog } from "./PBSTaskDialog";
 import { PruneDialog } from "./PruneDialog";
 import { RemoveDatastoreDialog } from "./RemoveDatastoreDialog";
+import { S3RefreshButton } from "./S3RefreshButton";
 
 interface DatastoreOverviewProps {
   datastores: PBSDatastoreStatus[];
@@ -62,19 +67,28 @@ export function DatastoreOverview({
   pbsId,
   canManage,
 }: DatastoreOverviewProps) {
-  if (datastores.length === 0) {
-    return (
-      <Panel actions={<AddDatastoreButton pbsId={pbsId} />}>
-        <p className="text-sm text-muted-foreground">No datastores found.</p>
-      </Panel>
-    );
-  }
+  const queryClient = useQueryClient();
+  const can = usePBSServerCan(pbsId);
+  // The task an add or a remove started. Its window is held here, above both the
+  // Add button (which moves when the first datastore appears) and the panel of a
+  // datastore being removed (which goes), so neither takes it down.
+  const [task, setTask] = useState<{ upid: string; title: string } | null>(
+    null,
+  );
+  const follow = (upid: string, title: string) => {
+    setTask({ upid, title });
+  };
 
   return (
     <div className="space-y-4">
       <div className="flex justify-end empty:hidden">
-        <AddDatastoreButton pbsId={pbsId} />
+        <AddDatastoreButton pbsId={pbsId} onStarted={follow} />
       </div>
+      {datastores.length === 0 && (
+        <Panel>
+          <p className="text-sm text-muted-foreground">No datastores found.</p>
+        </Panel>
+      )}
       {datastores.length > 1 && <DatastoreChart pbsId={pbsId} />}
       {datastores.map((ds) => (
         <DatastorePanel
@@ -82,8 +96,19 @@ export function DatastoreOverview({
           pbsId={pbsId}
           datastore={ds}
           canManage={canManage}
+          onTask={follow}
         />
       ))}
+      <PBSTaskDialog
+        pbsId={pbsId}
+        upid={task?.upid ?? null}
+        title={task?.title ?? ""}
+        canStop={can.server("manage", "backup")}
+        onClose={() => {
+          setTask(null);
+          refreshAfterDatastoreTask(queryClient, pbsId);
+        }}
+      />
     </div>
   );
 }
@@ -140,10 +165,12 @@ function DatastorePanel({
   pbsId,
   datastore: ds,
   canManage,
+  onTask,
 }: {
   pbsId: string;
   datastore: PBSDatastoreStatus;
   canManage: boolean;
+  onTask: (upid: string, title: string) => void;
 }) {
   const [view, setView] = useState<DatastoreView>("usage");
   const [usageWindow, setUsageWindow] = useState<UsageTimeframe>("24h");
@@ -154,6 +181,10 @@ function DatastorePanel({
   const { data: snapshots } = usePBSSnapshots(pbsId);
   const { data: verifyJobs } = usePBSVerifyJobs(pbsId);
   const { data: config } = useDatastoreConfig(pbsId, ds.store);
+  // PBS names the backend in the usage list from 4.1.6; its configuration has
+  // had it since the backend did, as PBS's own interface reads it.
+  const isS3 =
+    ds["backend-type"] === "s3" || backendType(config?.backend) === "s3";
   const { data: gc } = usePBSGCStatus(pbsId, ds.store);
   const week = usePBSDatastoreMetrics(pbsId, "7d");
   const usageWeek = { isLoading: week.isLoading, isError: week.isError };
@@ -241,7 +272,8 @@ function DatastorePanel({
           <RemoveDatastoreDialog
             pbsId={pbsId}
             store={ds.store}
-            s3={ds["backend-type"] === "s3"}
+            s3={isS3}
+            onStarted={onTask}
           />
           {gc?.upid && (
             <Button
@@ -258,6 +290,7 @@ function DatastorePanel({
           )}
           {canManage && (
             <>
+              {isS3 && <S3RefreshButton pbsId={pbsId} store={ds.store} />}
               <GCDialog pbsId={pbsId} store={ds.store} />
               <PruneDialog pbsId={pbsId} store={ds.store} />
             </>
@@ -267,7 +300,7 @@ function DatastorePanel({
     >
       <StatStrip className="pb-4">
         <Stat
-          label="Used"
+          label={isS3 ? "Local Cache Usage" : "Used"}
           value={sized ? formatBytes(ds.used ?? 0) : "—"}
           sub={
             !sized
@@ -309,6 +342,13 @@ function DatastorePanel({
           sub={gcSub(lastGC)}
           tone={gcTone}
         />
+        {isS3 && (
+          <DatastoreS3Stats
+            pbsId={pbsId}
+            store={ds.store}
+            backend={config?.backend}
+          />
+        )}
         {stillBad > 0 && (
           <Stat label="Bad chunks" value={String(stillBad)} tone="bad" />
         )}
