@@ -1573,7 +1573,7 @@ Each registered Proxmox Backup Server has a page of its own, laid out as PBS's o
 
 ### Opening the Server Page
 
-Click a server's name on **Backup** › **Proxmox Backup Server**, or **Open server page**; the page is at `/backup/pbs/<server id>`, and its crumb returns to the same server on **Backup**. The header names the server and shows its state (**Connected**, **Unreachable** or **Status unavailable**), its address, its PBS version and its uptime, with **Edit** (or **Configuration**, read-only, without `manage:pbs` on the server) and **Delete** (`delete:pbs`). The list of tabs is grouped: on a narrow screen it becomes a select. A tab is shown only to a role that may use it, and, where a feature needs a newer PBS, only on a server that has it. The **Tasks** tab is the server's task log, as on **Backup**, and **History** is what was done to the server in Nexara.
+Click a server's name on **Backup** › **Proxmox Backup Server**, or **Open server page**; the page is at `/backup/pbs/<server id>`, and its crumb returns to the same server on **Backup**. The header names the server and shows its state (**Connected**, **Unreachable** or **Status unavailable**), its address, its PBS version and its uptime, with **Edit** (or **Configuration**, read-only, without `manage:pbs` on the server) and **Delete** (`delete:pbs`). The list of tabs is grouped: on a narrow screen it becomes a select. A tab is shown only to a role that may use it, and, where a feature needs a newer PBS, only on a server that has it. The **Tasks** tab is the server's task log, as on **Backup**, and **History** is what was done to the server in Nexara, with the runs of the server's own scheduled jobs.
 
 Adding a server, and editing one whose address or credentials changed, runs a check first: whether the address answers, whether PBS accepts the token and whether the token holds the privileges the page needs. A problem is shown with **Save anyway**; the check never blocks saving, so a PBS that is down for maintenance can still be registered. Editing without retyping the secret checks with the stored one only while the address and the certificate fingerprint are unchanged. The check stores nothing and needs `manage:pbs`.
 
@@ -1704,7 +1704,7 @@ The shell opens at PBS's **login prompt**, not a root shell, as a node shell doe
 
 ### PBS Tasks in Activity and Tasks
 
-A PBS task that Nexara starts (a garbage collection, a verify, a prune, a sync or verify job run from Nexara, a namespace or group move) is recorded as a task, running, and followed until PBS says how it ended. The collector reads the outcome on its next pass over the server, so a short task shows its result within one sync interval. Tasks PBS starts by its own schedule are not recorded; the server page's **Tasks** tab lists all of the server's tasks, as PBS does.
+A PBS task that Nexara starts (a garbage collection, a verify, a prune, a sync or verify job run from Nexara, a namespace or group move) is recorded as a task, running, and followed until PBS says how it ended. The collector reads the outcome on its next pass over the server, so a short task shows its result within one sync interval. The runs of the jobs PBS starts by its own schedule (garbage collection, sync, verification and prune jobs) are recorded too, once Nexara's token may see them: with `Sys.Audit` on `/system/tasks`, or the privilege on the job itself. A run that fails reaches Activity once, as the first of a streak of failures of that job, and later failed runs stay out of Activity until it succeeds; runs that succeed are not in Activity. The server page's **Tasks** tab lists all of the server's tasks, as PBS does.
 
 - **Activity.** The task has a row with its status and, when expanded, PBS's own log, read again every two seconds while it runs. **Stop** is offered while it runs to a user who may manage the server's backups.
 - **Tasks page.** The **Tasks** tab of the **Events** page lists it with **PBS · server name** in the Cluster column, a link to the server's own **Tasks** tab, and opens its status and log in a dialog.
@@ -1859,7 +1859,7 @@ Nexara collects every Proxmox task into its task history, including the terminal
 |--------|------|--------|---------|
 | `pve_backup_failed` | count | **cluster only** | `vzdump` backups that failed inside the Duration window |
 | `pve_task_failed` | count | **cluster only** | Tasks of **any** type that failed inside the Duration window |
-| `pbs_task_failed` | count | global, cluster | Proxmox Backup Server tasks Nexara started that failed inside the Duration window |
+| `pbs_task_failed` | count | global, cluster | Proxmox Backup Server tasks that failed inside the Duration window, including the runs of its own scheduled jobs |
 
 Three things to know before creating one:
 
@@ -1869,7 +1869,7 @@ Three things to know before creating one:
 
 Both are cluster-scoped because a task's node is stored by name while an alert rule targets a node by ID. The alert names the failed tasks, so the node is one click away on the **Tasks** tab of the **Events** page.
 
-A third metric, `pbs_task_failed`, does the same for the Proxmox Backup Server tasks Nexara started (a garbage collection, a verify, a prune, a job run from Nexara): its scope is **global** (every PBS server) or **cluster** (the servers attached to that cluster), and a global rule needs install-wide `manage:alert`. The alert names the server and the latest failure. A task with no known outcome is never counted: neither the `unknown` PBS reports when it cannot read a task's end, nor `outcome unknown, check the server` (the server's certificate changed while the task ran), nor a `vanished` task, one whose status could not be read for a day (the Tasks tab shows that one as Failed, not Unknown). PBS's own scheduled jobs are not counted, as Nexara does not record them.
+A third metric, `pbs_task_failed`, does the same for the Proxmox Backup Server tasks Nexara started (a garbage collection, a verify, a prune, a job run from Nexara) and the runs of the server's own scheduled jobs: its scope is **global** (every PBS server) or **cluster** (the servers attached to that cluster), and a global rule needs install-wide `manage:alert`. The alert names the server and the latest failure. A task with no known outcome is never counted: neither the `unknown` PBS reports when it cannot read a task's end, nor `outcome unknown, check the server` (the server's certificate changed while the task ran), nor a `vanished` task, one whose status could not be read for a day (the Tasks tab shows that one as Failed, not Unknown). A scheduled job's runs are counted when Nexara's token may see them (see [PBS Tasks in Activity and Tasks](#pbs-tasks-in-activity-and-tasks)).
 
 ---
 

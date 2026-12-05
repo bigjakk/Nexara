@@ -1333,8 +1333,8 @@ type Querier interface {
 	// HashAggregate above leaves their relative order unspecified otherwise, so
 	// two identical requests could return rows in different orders.
 	GetPBSDatastoreMetricsHistory(ctx context.Context, arg GetPBSDatastoreMetricsHistoryParams) ([]GetPBSDatastoreMetricsHistoryRow, error)
-	// GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks Nexara
-	// started on it failed in a window, and the latest failure. A row whose exit text is one
+	// GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks on record
+	// (Nexara's and the server's own scheduled runs) failed in a window, and the latest failure. A row whose exit text is one
 	// of excluded_exits is not a failure: PBS's "unknown", Nexara's "outcome unknown, check
 	// the server" (neither says the task failed) and "vanished" (a read PBS refused). The Go
 	// caller owns that list (pbsTaskNotFailureExits). Windowed on when the task ENDED, as
@@ -3673,6 +3673,9 @@ type Querier interface {
 	// index on unfinished (cluster, storage, version) can reject a concurrent
 	// duplicate; the UPID only exists after that call returns.
 	SetVirtioWinDownloadUPID(ctx context.Context, arg SetVirtioWinDownloadUPIDParams) error
+	// ShowFailedRoutinePBSTask puts the routine entry of a PBS task that failed back in the
+	// Activity feed, as ShowFailedRoutineTask does for PVE's. idx_audit_log_pbs_upid serves it.
+	ShowFailedRoutinePBSTask(ctx context.Context, arg ShowFailedRoutinePBSTaskParams) error
 	// ShowFailedRoutineTask puts the routine entry of a task that failed back in the
 	// Activity feed: a task is filed routine while it runs (the collector's
 	// routineTask), and stays so unless it fails. idx_audit_log_upid serves it.

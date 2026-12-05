@@ -41,8 +41,8 @@ type GetPBSFailedTaskStatsRow struct {
 	LatestExit  string      `json:"latest_exit"`
 }
 
-// GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks Nexara
-// started on it failed in a window, and the latest failure. A row whose exit text is one
+// GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks on record
+// (Nexara's and the server's own scheduled runs) failed in a window, and the latest failure. A row whose exit text is one
 // of excluded_exits is not a failure: PBS's "unknown", Nexara's "outcome unknown, check
 // the server" (neither says the task failed) and "vanished" (a read PBS refused). The Go
 // caller owns that list (pbsTaskNotFailureExits). Windowed on when the task ENDED, as
@@ -238,4 +238,24 @@ func (q *Queries) PreviousPBSJobRunFailed(ctx context.Context, arg PreviousPBSJo
 	var failed bool
 	err := row.Scan(&failed)
 	return failed, err
+}
+
+const showFailedRoutinePBSTask = `-- name: ShowFailedRoutinePBSTask :exec
+UPDATE audit_log SET routine = false
+WHERE resource_type = 'pbs_server'
+  AND resource_id = $1::text
+  AND details->>'pbs_upid' = $2::text
+  AND routine
+`
+
+type ShowFailedRoutinePBSTaskParams struct {
+	PbsServerID string `json:"pbs_server_id"`
+	Upid        string `json:"upid"`
+}
+
+// ShowFailedRoutinePBSTask puts the routine entry of a PBS task that failed back in the
+// Activity feed, as ShowFailedRoutineTask does for PVE's. idx_audit_log_pbs_upid serves it.
+func (q *Queries) ShowFailedRoutinePBSTask(ctx context.Context, arg ShowFailedRoutinePBSTaskParams) error {
+	_, err := q.db.Exec(ctx, showFailedRoutinePBSTask, arg.PbsServerID, arg.Upid)
+	return err
 }

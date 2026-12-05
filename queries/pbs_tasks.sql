@@ -15,8 +15,8 @@ WHERE pbs_server_id = $1 AND status = 'running'
 ORDER BY started_at, id
 LIMIT sqlc.arg('row_limit')::int;
 
--- GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks Nexara
--- started on it failed in a window, and the latest failure. A row whose exit text is one
+-- GetPBSFailedTaskStats is pbs_task_failed's read: per server, how many tasks on record
+-- (Nexara's and the server's own scheduled runs) failed in a window, and the latest failure. A row whose exit text is one
 -- of excluded_exits is not a failure: PBS's "unknown", Nexara's "outcome unknown, check
 -- the server" (neither says the task failed) and "vanished" (a read PBS refused). The Go
 -- caller owns that list (pbsTaskNotFailureExits). Windowed on when the task ENDED, as
@@ -64,3 +64,12 @@ SELECT COALESCE((
     ORDER BY t.started_at DESC
     LIMIT 1
 ), false)::boolean AS failed;
+
+-- ShowFailedRoutinePBSTask puts the routine entry of a PBS task that failed back in the
+-- Activity feed, as ShowFailedRoutineTask does for PVE's. idx_audit_log_pbs_upid serves it.
+-- name: ShowFailedRoutinePBSTask :exec
+UPDATE audit_log SET routine = false
+WHERE resource_type = 'pbs_server'
+  AND resource_id = sqlc.arg('pbs_server_id')::text
+  AND details->>'pbs_upid' = sqlc.arg('upid')::text
+  AND routine;

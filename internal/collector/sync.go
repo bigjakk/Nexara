@@ -197,6 +197,7 @@ type SyncQueries interface {
 	ListRunningPBSTaskHistory(ctx context.Context, arg db.ListRunningPBSTaskHistoryParams) ([]db.TaskHistory, error)
 	InsertExternalPBSTaskHistory(ctx context.Context, arg db.InsertExternalPBSTaskHistoryParams) (int64, error)
 	PreviousPBSJobRunFailed(ctx context.Context, arg db.PreviousPBSJobRunFailedParams) (bool, error)
+	ShowFailedRoutinePBSTask(ctx context.Context, arg db.ShowFailedRoutinePBSTaskParams) error
 	// Changes to the cluster page's objects (replication jobs, Ceph OSDs and pools)
 	MarkClusterObjectBaseline(ctx context.Context, arg db.MarkClusterObjectBaselineParams) error
 	InsertClusterObjectChange(ctx context.Context, arg db.InsertClusterObjectChangeParams) error
@@ -1947,8 +1948,8 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 
 	// The outcomes of the tasks on record, then the server's own scheduled job runs: a run
 	// is judged against its job's previous run, which must have ended by then.
-	s.ingestPBSJobTasks(ctx, server, client)
 	s.reconcilePBSTasks(ctx, server, client)
+	s.ingestPBSJobTasks(ctx, server, client)
 
 	// Emit pbs_change event so frontend caches auto-refresh.
 	if s.eventPub != nil {

@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,7 +41,7 @@ func (s *Syncer) reconcilePBSTasks(ctx context.Context, server db.PbsServer, cli
 		st, err := client.GetTaskStatus(ctx, row.Upid)
 		if err != nil {
 			if proxmox.IsCertificateMismatch(err) {
-				s.finalizePBSTask(ctx, server, row.Upid, "failed", proxmox.PBSOutcomeUnknownExit, time.Now())
+				s.finalizePBSTask(ctx, server, row, "failed", proxmox.PBSOutcomeUnknownExit, time.Now())
 				return
 			}
 			if errors.Is(err, proxmox.ErrConnectionFailed) {
@@ -49,7 +50,7 @@ func (s *Syncer) reconcilePBSTasks(ctx context.Context, server db.PbsServer, cli
 			// A refused or malformed status read (PBS answers "unknown" for a task it no longer
 			// holds): give up on one that has run past any plausible lifetime.
 			if time.Since(row.StartedAt) > staleTaskGrace {
-				s.finalizePBSTask(ctx, server, row.Upid, "failed", vanishedExitStatus, time.Now())
+				s.finalizePBSTask(ctx, server, row, "failed", vanishedExitStatus, time.Now())
 			}
 			continue
 		}
@@ -58,7 +59,7 @@ func (s *Syncer) reconcilePBSTasks(ctx context.Context, server db.PbsServer, cli
 		}
 		// PBS's "unknown" is not success, so it is stored failed, with that exit text.
 		status, exit := classifyTaskExit(st.ExitStatus)
-		s.finalizePBSTask(ctx, server, row.Upid, status, exit, pbsTaskEndTime(st, row))
+		s.finalizePBSTask(ctx, server, row, status, exit, pbsTaskEndTime(st, row))
 	}
 }
 
@@ -79,7 +80,7 @@ func (s *Syncer) settleTasksOnRefusedCertificate(ctx context.Context, server db.
 		return
 	}
 	for _, row := range rows {
-		s.finalizePBSTask(ctx, server, row.Upid, "failed", proxmox.PBSOutcomeUnknownExit, time.Now())
+		s.finalizePBSTask(ctx, server, row, "failed", proxmox.PBSOutcomeUnknownExit, time.Now())
 	}
 }
 
@@ -101,9 +102,25 @@ func pbsTaskEndTime(st *proxmox.PBSTaskStatus, row db.TaskHistory) time.Time {
 }
 
 // finalizePBSTask flips a still-running PBS task row to a terminal state and,
-// when a row changed, publishes task_update. A PBS task is never filed routine,
-// so there is nothing to put back in the Activity feed first.
-func (s *Syncer) finalizePBSTask(ctx context.Context, server db.PbsServer, upid, status, exitStatus string, finishedAt time.Time) {
+// when a row changed, publishes task_update.
+//
+// A run of a job PBS scheduled itself is filed routine while it runs
+// (ingestPBSJobTasks). One that ends in a real failure gets its entry back in the
+// Activity feed first, unless the job's previous run failed too: a repeated failure
+// is told once per outage. First, so a pass that stops between the two leaves the
+// row running for the next one to retry.
+func (s *Syncer) finalizePBSTask(ctx context.Context, server db.PbsServer, row db.TaskHistory, status, exitStatus string, finishedAt time.Time) {
+	upid := row.Upid
+	if status == "failed" && !slices.Contains(pbsNotFailureExits, exitStatus) &&
+		!s.pbsPreviousRunFailed(ctx, server, upid, row.TaskType, row.StartedAt) {
+		if err := s.queries.ShowFailedRoutinePBSTask(ctx, db.ShowFailedRoutinePBSTaskParams{
+			PbsServerID: server.ID.String(), Upid: upid,
+		}); err != nil {
+			s.logger.Warn("PBS task reconcile: could not show a failed task in Activity; it stays running until the next pass",
+				"pbs_id", server.ID, "upid", upid, "error", err)
+			return
+		}
+	}
 	n, err := s.queries.ReconcileTaskHistory(ctx, db.ReconcileTaskHistoryParams{
 		Upid:       upid,
 		Status:     status,

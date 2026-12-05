@@ -13,11 +13,11 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// MetricPBSTaskFailed counts the PBS tasks Nexara started that failed inside the
-// rule's duration_seconds window (the windowed kind, as pve_task_failed is). Scope
-// global covers every PBS server; scope cluster the servers attached to that
-// cluster. PBS's own scheduled jobs are not counted: only tasks Nexara started
-// are in task_history.
+// MetricPBSTaskFailed counts the PBS tasks in task_history that failed inside the
+// rule's duration_seconds window (the windowed kind, as pve_task_failed is): those
+// Nexara started and the runs of the server's own scheduled jobs the collector
+// ingests (ingestPBSJobTasks). Scope global covers every PBS server; scope cluster
+// the servers attached to that cluster.
 const MetricPBSTaskFailed = "pbs_task_failed"
 
 // pbsTaskNotFailureExits are the exit texts of a failed task_history row that do

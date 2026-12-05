@@ -27,13 +27,26 @@ func TestReconcilePBSTasks(t *testing.T) {
 		return pbsFakeTask{status: &proxmox.PBSTaskStatus{Status: "stopped", ExitStatus: exit, EndTime: endtime}}
 	}
 	type settled struct{ upid, status, exit string }
+	// A scheduled job's run: its UPID names the job, as PBS's does.
+	job := pbsJobUPID("garbage_collection", "datastore01", started.Unix())
 	tests := []struct {
-		name  string
-		rows  []db.TaskHistory
-		tasks map[string]pbsFakeTask
-		want  []settled
-		end   time.Time // the first settled row's finish time, when set
+		name       string
+		rows       []db.TaskHistory
+		tasks      map[string]pbsFakeTask
+		want       []settled
+		end        time.Time // the first settled row's finish time, when set
+		prevFailed bool      // the job's previous run failed
+		wantShown  int       // entries put back in Activity
 	}{
+		{name: "a failed job run is shown in Activity", rows: []db.TaskHistory{{Upid: job, TaskType: "garbage_collection", StartedAt: started}},
+			tasks: map[string]pbsFakeTask{job: stopped("tape error", end.Unix())},
+			want:  []settled{{job, "failed", "tape error"}}, wantShown: 1},
+		{name: "a failed run after a failed run stays routine", rows: []db.TaskHistory{{Upid: job, TaskType: "garbage_collection", StartedAt: started}},
+			tasks: map[string]pbsFakeTask{job: stopped("tape error", end.Unix())}, prevFailed: true,
+			want: []settled{{job, "failed", "tape error"}}},
+		{name: "unknown stays routine", rows: []db.TaskHistory{{Upid: job, TaskType: "garbage_collection", StartedAt: started}},
+			tasks: map[string]pbsFakeTask{job: stopped("unknown", 0)},
+			want:  []settled{{job, "failed", "unknown"}}},
 		{name: "running stays running", rows: []db.TaskHistory{{Upid: "UPID:a", StartedAt: started}},
 			tasks: map[string]pbsFakeTask{"UPID:a": {status: &proxmox.PBSTaskStatus{Status: "running"}}}},
 		{name: "OK at PBS's own end time", rows: []db.TaskHistory{{Upid: "UPID:a", StartedAt: started}},
@@ -60,7 +73,7 @@ func TestReconcilePBSTasks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			mq := &mockQueries{runningPBS: tt.rows}
+			mq := &mockQueries{runningPBS: tt.rows, pbsPrevFailed: tt.prevFailed}
 			s := &Syncer{queries: mq, logger: testLogger()}
 			s.reconcilePBSTasks(context.Background(), db.PbsServer{ID: uuid.New()}, &pbsFakeClient{tasks: tt.tasks})
 
@@ -70,6 +83,9 @@ func TestReconcilePBSTasks(t *testing.T) {
 			}
 			if fmt.Sprint(got) != fmt.Sprint(tt.want) {
 				t.Fatalf("settled %v, want %v", got, tt.want)
+			}
+			if len(mq.pbsShowFailed) != tt.wantShown {
+				t.Errorf("showed %v in Activity, want %d", mq.pbsShowFailed, tt.wantShown)
 			}
 			if !tt.end.IsZero() && !mq.reconcileCalls[0].FinishedAt.Time.Equal(tt.end) {
 				t.Errorf("finished at %v, want PBS's %v", mq.reconcileCalls[0].FinishedAt.Time, tt.end)
