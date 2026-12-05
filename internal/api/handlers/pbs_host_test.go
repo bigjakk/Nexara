@@ -87,6 +87,7 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		"console": "false", "metrics": "true", "metrics-write": "false",
 		"traffic": "true", "traffic-write": "false",
 		"realms": "false", "realms-allocate": "false",
+		"s3": "false", "s3-write": "false", "s3-buckets": "true", "s3-check": "false",
 	}
 	if len(held) != len(want) {
 		t.Errorf("held = %v, want %v", held, want)
@@ -97,8 +98,8 @@ func TestGetPBSPermissionsProbe(t *testing.T) {
 		}
 	}
 	calls := permissionsCalls(h)
-	if len(calls) != 15 {
-		t.Fatalf("PBS was asked %d times for permissions, want one per distinct path (15): %v", len(calls), calls)
+	if len(calls) != 16 {
+		t.Fatalf("PBS was asked %d times for permissions, want one per distinct path (16): %v", len(calls), calls)
 	}
 	if !strings.Contains(calls[0], "path="+url.QueryEscape("/system/status")) {
 		t.Errorf("the first ask is %q, want the status path", calls[0])

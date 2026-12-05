@@ -38,6 +38,7 @@ var identitySecretFiles = []string{
 	"pbs_network.go",
 	"pbs_shell.go",
 	"pbs_metrics.go",
+	"pbs_s3.go",
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential

@@ -47,6 +47,9 @@ const pbsSystemRouteCount = 7
 // pbsNetworkRouteCount is how many endpoints registerPBSNetworkEndpoints declares.
 const pbsNetworkRouteCount = 7
 
+// pbsS3RouteCount is how many endpoints registerPBSS3Endpoints declares.
+const pbsS3RouteCount = 8
+
 // pbsShellRouteCount is how many endpoints registerPBSShellEndpoints declares.
 const pbsShellRouteCount = 1
 
@@ -91,6 +94,7 @@ var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	registerPBSSystemEndpoints(reg, h)
 	registerPBSNetworkEndpoints(reg, h)
 	registerPBSShellEndpoints(reg, h)
+	registerPBSS3Endpoints(reg, h)
 	registerPBSStatusEndpoints(reg, h)
 	registerPBSAdminEndpoints(reg, h)
 	registerPBSMetricEndpoints(reg, h)
