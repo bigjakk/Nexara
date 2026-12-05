@@ -196,6 +196,7 @@ export function NodeDetailPage() {
               clusterId={clusterId}
               clusterPveVersion={cluster?.pve_version ?? ""}
               nodeVersions={(nodes ?? []).map((n) => n.pve_version)}
+              nodePveVersion={node.pve_version}
               nodeName={node.name}
               inMaintenance={node.ha_state === "maintenance"}
               otherNodes={(nodes ?? [])

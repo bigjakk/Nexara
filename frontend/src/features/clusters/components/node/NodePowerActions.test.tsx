@@ -90,6 +90,37 @@ describe("NodePowerActions", () => {
     });
   });
 
+  // Bulk actions: Suspend takes a VM (execute:vm) and a node from 8.0.8; Migrate
+  // needs another node (renderActions gives one); the menu needs manage:node and
+  // an execute grant.
+  it.each([
+    { granted: ["manage:node"], items: null },
+    {
+      granted: ["manage:node", "execute:container"],
+      items: ["Bulk start", "Bulk shutdown", "Bulk migrate"],
+    },
+    {
+      granted: ["manage:node", "execute:vm"],
+      items: ["Bulk start", "Bulk shutdown", "Bulk suspend", "Bulk migrate"],
+    },
+  ])("Bulk actions with $granted offers $items", async ({ granted, items }) => {
+    useAuthStore.setState({ user: null, permissions: granted });
+    stubApi({ [CONFIGURED]: { configured: true } });
+    renderActions();
+
+    const menu = screen.queryByRole("button", { name: "Bulk actions" });
+    if (items === null) {
+      expect(menu).toBeNull();
+      return;
+    }
+    await setupUser().click(menu as HTMLElement);
+    await waitFor(() => {
+      expect(
+        screen.queryAllByRole("menuitem").map((item) => item.textContent),
+      ).toEqual(items);
+    });
+  });
+
   // With no SSH credential, only a role that may set one (manage:ssh_credentials)
   // is told how to.
   it.each([

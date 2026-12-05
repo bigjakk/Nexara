@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import {
   ArrowRightLeft,
   FileText,
+  Layers,
   Loader2,
   MoreHorizontal,
   Power,
@@ -50,6 +51,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
 import { NodeShutdownConfirm } from "./NodeShutdownConfirm";
+import { BulkActionDialog } from "@/features/bulk/components/BulkActionDialog";
+import type { BulkAction } from "@/features/bulk/lib/bulk-filters";
+import { PVE_NODE_FEATURES, offersOnNode } from "@/lib/pve-version";
 import { useTaskLogStore } from "@/stores/task-log-store";
 
 /**
@@ -61,6 +65,7 @@ export function NodePowerActions({
   clusterId,
   clusterPveVersion,
   nodeVersions,
+  nodePveVersion = "",
   nodeName,
   otherNodes,
   inMaintenance,
@@ -73,6 +78,8 @@ export function NodePowerActions({
   clusterPveVersion: string;
   /** Every node's pve-manager version: the API needs them all at 9.2.33. */
   nodeVersions: readonly string[];
+  /** This node's own pve-manager version, which decides what bulk actions offer. */
+  nodePveVersion?: string;
   nodeName: string;
   otherNodes: string[];
   inMaintenance: boolean;
@@ -99,8 +106,12 @@ export function NodePowerActions({
   const report = useDownloadNodeReport(clusterId, nodeName);
   // Maintenance, evacuate, reboot and shutdown all take manage:node; without it
   // none is offered and the SSH check is not sent at all.
-  const { canManage } = useAuth();
+  const { canManage, canExecute } = useAuth();
   const canNode = canManage("node");
+  // Bulk actions also take execute on the kind of guest they power (suspend
+  // takes VMs only); the server holds each selection to it again.
+  const canPower = canExecute("vm") || canExecute("container");
+  const [bulk, setBulk] = useState<BulkAction | null>(null);
   // Setting the SSH credential takes manage:ssh_credentials.
   const canSetSSH = canManage("ssh_credentials");
   const nodeMaintenance = useNodeMaintenanceAccess(
@@ -269,6 +280,69 @@ export function NodePowerActions({
           Maintenance
         </Button>
       ) : null}
+
+      {canNode && canPower && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="gap-1.5">
+              <Layers className="h-4 w-4" />
+              {t("bulkActions.menu")}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={() => {
+                setBulk("startall");
+              }}
+            >
+              {t("bulkActions.startall")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => {
+                setBulk("stopall");
+              }}
+            >
+              {t("bulkActions.stopall")}
+            </DropdownMenuItem>
+            {canExecute("vm") &&
+              offersOnNode(
+                clusterPveVersion,
+                nodePveVersion,
+                PVE_NODE_FEATURES.SUSPEND_ALL,
+              ) && (
+                <DropdownMenuItem
+                  onClick={() => {
+                    setBulk("suspendall");
+                  }}
+                >
+                  {t("bulkActions.suspendall")}
+                </DropdownMenuItem>
+              )}
+            {otherNodes.length > 0 && (
+              <DropdownMenuItem
+                onClick={() => {
+                  setBulk("migrateall");
+                }}
+              >
+                {t("bulkActions.migrateall")}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {bulk !== null && (
+        <BulkActionDialog
+          clusterId={clusterId}
+          clusterPveVersion={clusterPveVersion}
+          node={nodeName}
+          nodePveVersion={nodePveVersion}
+          otherNodes={otherNodes}
+          action={bulk}
+          onClose={() => {
+            setBulk(null);
+          }}
+        />
+      )}
 
       {/* Every item takes manage:node: the support bundle (canReport) too. */}
       {canNode && (
