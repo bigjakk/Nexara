@@ -7,6 +7,7 @@ import { useFirewallOptions } from "@/features/networks/api/network-queries";
 import { useGuestFirewallOptions } from "@/features/networks/api/firewall-extra-queries";
 import { FirewallAliasesPanel } from "@/features/networks/components/FirewallAliasesPanel";
 import { FirewallIPSetsPanel } from "@/features/networks/components/FirewallIPSetsPanel";
+import { FirewallLogView } from "@/features/networks/components/FirewallLogView";
 import { FirewallRulesGrid } from "@/features/networks/components/FirewallRulesGrid";
 import { useContainerConfig, useVMConfig } from "../api/vm-queries";
 import { parseNet } from "../lib/vm-config-parsers";
@@ -23,8 +24,8 @@ interface GuestFirewallTabProps {
   kind: ResourceKind;
 }
 
-/** The views of the tab, in Proxmox's order (Config.js: Firewall, Options, Alias, IPSet). */
-const VIEWS = ["rules", "options", "aliases", "ipsets"] as const;
+/** The views of the tab, in Proxmox's order (Config.js: Firewall, Options, Alias, IPSet, Log). */
+const VIEWS = ["rules", "options", "aliases", "ipsets", "log"] as const;
 type View = (typeof VIEWS)[number];
 
 /** What keeps a guest's rules from applying, as far as was read. */
@@ -132,6 +133,9 @@ export function GuestFirewallTab({
           </p>
           <FirewallIPSetsPanel scope={{ clusterId, vmid: id }} />
         </>
+      )}
+      {view === "log" && (
+        <FirewallLogView clusterId={clusterId} vmid={id} scope="guest" />
       )}
     </div>
   );

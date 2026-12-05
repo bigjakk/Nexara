@@ -965,29 +965,52 @@ func (c *Client) GetNodeFirewallLog(ctx context.Context, node string, query Fire
 	if err := validateNodeName(node); err != nil {
 		return nil, 0, err
 	}
-	path := "/nodes/" + url.PathEscape(node) + "/firewall/log"
-	q := url.Values{}
-	if query.Limit > 0 {
-		q.Set("limit", strconv.Itoa(query.Limit))
-	}
-	if query.Start > 0 {
-		q.Set("start", strconv.Itoa(query.Start))
-	}
-	if query.Since != nil {
-		q.Set("since", strconv.FormatInt(*query.Since, 10))
-	}
-	if query.Until != nil {
-		q.Set("until", strconv.FormatInt(*query.Until, 10))
-	}
-	if len(q) > 0 {
-		path += "?" + q.Encode()
-	}
+	path := "/nodes/" + url.PathEscape(node) + "/firewall/log" + query.encode()
 	var entries []FirewallLogEntry
 	total, err := c.doWithTotal(ctx, path, &entries)
 	if err != nil {
 		return nil, 0, fmt.Errorf("get firewall log for node %s: %w", node, err)
 	}
 	return entries, total, nil
+}
+
+// GetGuestFirewallLog reads a page of one guest's firewall log, the lines of
+// the node's log that start with its VMID (pve-firewall API2/Firewall/VM.pm
+// log), with the number of lines Proxmox counts. The call goes to the guest's
+// node.
+func (c *Client) GetGuestFirewallLog(ctx context.Context, node, guestType string, vmid int, query FirewallLogQuery) ([]FirewallLogEntry, int, error) {
+	path, err := guestFirewallPath(node, guestType, vmid, "log")
+	if err != nil {
+		return nil, 0, err
+	}
+	var entries []FirewallLogEntry
+	total, err := c.doWithTotal(ctx, path+query.encode(), &entries)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get firewall log for %s %d on %s: %w", guestType, vmid, node, err)
+	}
+	return entries, total, nil
+}
+
+// encode is the query string of a firewall log read, with its leading "?", or
+// nothing: a limit or start that is not positive is left to Proxmox's default.
+func (q FirewallLogQuery) encode() string {
+	v := url.Values{}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	if q.Start > 0 {
+		v.Set("start", strconv.Itoa(q.Start))
+	}
+	if q.Since != nil {
+		v.Set("since", strconv.FormatInt(*q.Since, 10))
+	}
+	if q.Until != nil {
+		v.Set("until", strconv.FormatInt(*q.Until, 10))
+	}
+	if len(v) == 0 {
+		return ""
+	}
+	return "?" + v.Encode()
 }
 func (c *Client) GetNodeACMEConfig(ctx context.Context, node string) (*NodeACMEConfig, error) {
 	if err := validateNodeName(node); err != nil {

@@ -284,3 +284,42 @@ func TestGuestFirewallEntryAuditNamesTheGuestsSet(t *testing.T) {
 		t.Errorf("resource id %v, set %q; want vm/101/management/192.0.2.1 and vm/101/management", id, details["set"])
 	}
 }
+
+// A guest's log is read on its own tree with the page and window the caller
+// gave, and Proxmox's total comes back beside the lines.
+func TestGuestFirewallLogReachesTheGuestsTree(t *testing.T) {
+	t.Parallel()
+	target := "/api/v1/clusters/" + testClusterID + "/vms/101/firewall/log?limit=2&start=4&since=5"
+	for _, guestType := range []string{"qemu", "lxc"} {
+		t.Run(guestType, func(t *testing.T) {
+			t.Parallel()
+			r := fwRuleRoute{method: fiber.MethodGet, path: guestFirewallScope + "/log",
+				pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.GetGuestFirewallLog }}
+			pve := &fwRulePVE{reply: `[{"n":5,"t":"101 line"},{"n":6,"t":"101 line two"}]`, total: "42"}
+			app, _ := newFWRuleAppForGuest(t, r, pve, guestType)
+			req := httptest.NewRequest(fiber.MethodGet, target, nil)
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			var body struct {
+				Total int `json:"total"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || resp.StatusCode != fiber.StatusOK {
+				t.Fatalf("status = %d, decode: %v; want 200", resp.StatusCode, err)
+			}
+			w := pve.only(t)
+			if want := "/api2/json/nodes/pve-01/" + guestType + "/101/firewall/log"; w.path != want {
+				t.Fatalf("Proxmox received %s, want %s", w.path, want)
+			}
+			if got, want := w.query, (url.Values{"limit": {"2"}, "start": {"4"}, "since": {"5"}}); !reflect.DeepEqual(got, want) {
+				t.Errorf("Proxmox received query %v, want %v", got, want)
+			}
+			if body.Total != 42 {
+				t.Errorf("total = %d, want Proxmox's 42", body.Total)
+			}
+		})
+	}
+}

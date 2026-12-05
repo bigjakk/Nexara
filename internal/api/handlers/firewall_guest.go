@@ -135,3 +135,26 @@ func (h *NetworkHandler) ListGuestFirewallRefs(c fiber.Ctx, p *apischema.Params)
 	}
 	return RespondItems(c, refs)
 }
+
+// GetGuestFirewallLog handles GET /api/v1/clusters/:cluster_id/vms/:vm_id/firewall/log.
+// The lines are the guest's own, read on the node it runs on.
+func (h *NetworkHandler) GetGuestFirewallLog(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	vmid := int(p.Int("vm_id"))
+	nodeName, guestType, err := h.resolveGuest(c, clusterID, safeconv.Int32(vmid))
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	entries, total, err := pxClient.GetGuestFirewallLog(c.Context(), nodeName, guestType, vmid, firewallLogQuery(p))
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondList(c, entries, int64(total))
+}

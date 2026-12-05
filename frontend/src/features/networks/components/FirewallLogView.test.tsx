@@ -51,3 +51,21 @@ it("reads a time range as since and until, and pages it by Proxmox's total", asy
     ]),
   );
 });
+
+// A guest's log is read from the guest's own route, not a node's.
+it("reads a guest's log from the guest's route", async () => {
+  const api = stubApi({
+    "/api/v1/clusters/c1/vms/101/firewall/log?start=0&limit=500": {
+      items: [{ n: 1, t: "101 line" }],
+      total: 1,
+    },
+  });
+  renderWithProviders(
+    <FirewallLogView clusterId="c1" vmid="101" scope="guest" />,
+  );
+
+  await screen.findByText("101 line");
+  expect(api.sent).toEqual([
+    "GET /api/v1/clusters/c1/vms/101/firewall/log?start=0&limit=500",
+  ]);
+});

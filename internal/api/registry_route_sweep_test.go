@@ -729,6 +729,9 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"GET " + nodeScope + "/:node_name/firewall/log": {values: map[string]any{
 		"since": int64(1700000000), "until": int64(1700003600),
 	}},
+	"GET " + guestFirewallScope + "/log": {values: map[string]any{
+		"since": int64(1700000000), "until": int64(1700003600),
+	}},
 	// The access log, its statistics and the apt history take since and until as
 	// unix seconds, a transaction its start_time (pve-manager 9.2.31).
 	"GET " + nodeScope + "/:node_name/access-log": {values: map[string]any{

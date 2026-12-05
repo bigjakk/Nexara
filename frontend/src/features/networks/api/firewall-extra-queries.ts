@@ -485,3 +485,25 @@ export function useFirewallLog(
     placeholderData: (prev) => prev,
   });
 }
+
+/** A guest's firewall log through the guest's log route: the lines of its node's
+ *  log that start with its VMID. See useFirewallLog. */
+export function useGuestFirewallLog(
+  clusterId: string,
+  vmid: string,
+  page: FirewallLogPage,
+  live: boolean,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "vms", vmid, "firewall", "log", page],
+    queryFn: () =>
+      readFirewallLog(
+        (params) =>
+          apiPath`/api/v1/clusters/${clusterId}/vms/${vmid}/firewall/log?${params}`,
+        page,
+      ),
+    enabled: clusterId.length > 0 && vmid.length > 0,
+    refetchInterval: live ? 10_000 : false,
+    placeholderData: (prev) => prev,
+  });
+}

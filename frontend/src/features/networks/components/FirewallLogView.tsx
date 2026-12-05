@@ -18,6 +18,7 @@ import { useNodeFirewallLog } from "@/features/clusters/api/cluster-queries";
 import {
   FIREWALL_LOG_PAGE,
   useFirewallLog,
+  useGuestFirewallLog,
   type FirewallLogPage,
 } from "../api/firewall-extra-queries";
 
@@ -38,15 +39,15 @@ function epochOf(value: string): number | undefined {
 
 type LogMode = "live" | "range";
 
-interface FirewallLogViewProps {
+/** What is read: the cluster's firewall log or a node's (both Proxmox's node
+ *  log), or one guest's (the lines of its node's log that start with its VMID). */
+type FirewallLogViewProps = {
   clusterId: string;
-  node: string;
-  /** The route that reads it: the cluster's firewall log or the node's, both
-   *  Proxmox's node log. */
-  scope: "cluster" | "node";
   /** Controls beside the view's own, as the cluster's node picker. */
   actions?: ReactNode;
-}
+} & (
+  { scope: "cluster" | "node"; node: string } | { scope: "guest"; vmid: string }
+);
 
 /**
  * A node's firewall log as Proxmox's log view (proxmox-widget-toolkit
@@ -54,12 +55,10 @@ interface FirewallLogViewProps {
  * or the lines between Since and Until (three days back to now at first),
  * paged by Proxmox's total.
  */
-export function FirewallLogView({
-  clusterId,
-  node,
-  scope,
-  actions,
-}: FirewallLogViewProps) {
+export function FirewallLogView(props: FirewallLogViewProps) {
+  const { clusterId, actions, scope } = props;
+  const node = props.scope === "guest" ? "" : props.node;
+  const vmid = props.scope === "guest" ? props.vmid : "";
   const { t } = useTranslation("networks");
   const id = useId();
   const [mode, setMode] = useState<LogMode>("live");
@@ -94,7 +93,14 @@ export function FirewallLogView({
     page,
     live,
   );
-  const query = scope === "cluster" ? clusterLog : nodeLog;
+  const guestLog = useGuestFirewallLog(
+    scope === "guest" ? read : "",
+    vmid,
+    page,
+    live,
+  );
+  const query =
+    scope === "cluster" ? clusterLog : scope === "node" ? nodeLog : guestLog;
   const entries = badRange ? [] : (query.data?.items ?? []);
   const total = query.data?.total ?? 0;
   const first = entries[0]?.n;

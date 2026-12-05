@@ -947,6 +947,8 @@ func registerFirewallEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		})),
 		Handler: h.GetFirewallLog,
 	})
+
+	registerGuestFirewallLogEndpoint(reg, h)
 }
 
 // firewallLogWindowParams are a firewall log read's since and until, as
