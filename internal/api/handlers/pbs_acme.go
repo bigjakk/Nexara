@@ -336,6 +336,25 @@ func (h *BackupHandler) CreatePBSACMEPlugin(c fiber.Ctx, p *apischema.Params) er
 	return c.JSON(fiber.Map{"status": "created"})
 }
 
+// pbsACMEPluginRedirected reports whether an update moves a plugin's stored DNS
+// credentials to another provider without entering new ones: `api` changes (or is
+// cleared) while data is stored and the request neither replaces nor clears it.
+func pbsACMEPluginRedirected(stored *proxmox.PBSACMEPlugin, form url.Values) bool {
+	deleted := form["delete"]
+	newAPI := stored.API
+	if form.Has("api") {
+		newAPI = form.Get("api")
+	}
+	if slices.Contains(deleted, "api") {
+		newAPI = ""
+	}
+	secret := ""
+	if (len(stored.DataKeys) > 0 || stored.Type == "dns") && !form.Has("data") && !slices.Contains(deleted, "data") {
+		secret = "stored"
+	}
+	return credentialRedirected(newAPI, stored.API, secret, "")
+}
+
 // UpdatePBSACMEPlugin handles PUT /api/v1/pbs-servers/:pbs_id/acme/plugins/:plugin_id.
 // A data value replaces the plugin's whole data, as PBS does; the save token
 // stands for the plugin file the form was read from, in place of its digest.
@@ -354,17 +373,31 @@ func (h *BackupHandler) UpdatePBSACMEPlugin(c fiber.Ctx, p *apischema.Params) er
 	}
 	id := p.String("plugin_id")
 	token, _ := p.OptString("save_token")
+	// One read decides the token check, the credential gate and the digest the write
+	// carries, so PBS refuses the write if the file moved after the gate looked.
+	stored, fresh, err := client.GetPBSACMEPlugin(c.Context(), id)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
 	digest, err := pbsConfigSaveDigest(c.Context(), h.encryptionKey, pbsID, pbsCfgACMEPlugins, token,
-		func(ctx context.Context) (string, error) {
-			_, fresh, err := client.GetPBSACMEPlugin(ctx, id)
-			return fresh, err
-		})
+		func(context.Context) (string, error) { return fresh, nil })
 	if err != nil {
 		return err
 	}
+	if digest == "" {
+		digest = fresh
+	}
 	form := pbsACMEPluginSettings(p)
 	for _, key := range p.Strings("delete") {
+		if form.Has(key) {
+			return fiber.NewError(fiber.StatusBadRequest, key+" cannot be set and deleted in one request")
+		}
 		form.Add("delete", key)
+	}
+	if pbsACMEPluginRedirected(stored, form) {
+		h.auditPBS(c, scope, pbsID, "", "pbs_credential_redirect_refused", map[string]any{
+			"resource_name": id, "fields": []string{"api"}})
+		return errCredentialRedirect("DNS API", "API data")
 	}
 	if digest != "" {
 		form.Set("digest", digest)

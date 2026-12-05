@@ -109,6 +109,38 @@ func TestPBSACMEPluginReadAndWrite(t *testing.T) {
 	}
 }
 
+// Moving a plugin's DNS API without entering its data again would send the stored
+// credentials to another provider: refused and audited, and PBS is sent nothing.
+// With data the write goes through, pinned to the digest the check read.
+func TestPBSACMEPluginProviderChangeNeedsData(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	mountPBSACMERoutes(t, h)
+	h.answer(http.MethodGet, "/acme/plugins/dns01", pbsData(acmePluginJSON, acmeDigest1))
+	h.answer(http.MethodPut, "/acme/plugins/dns01", pbsData("null"))
+	for _, body := range []string{`{"api":"other"}`, `{"validation-delay":60,"delete":["validation-delay"]}`, `{"disable":true,"delete":["disable"]}`} {
+		if status, out := h.call(t, http.MethodPut, "/acme/plugins/dns01", body); status != http.StatusBadRequest {
+			t.Fatalf("%s = %d %s, want 400", body, status, out)
+		}
+	}
+	for _, call := range h.capture.received() {
+		if call.Method == http.MethodPut {
+			t.Fatalf("PBS was sent a write after a refused move: %v", call)
+		}
+	}
+	if a := h.dbtx.auditInserts(t); len(a) != 1 || a[0].Action != "pbs_credential_redirect_refused" ||
+		strings.Contains(string(a[0].Details), "other") {
+		t.Fatalf("audit rows = %+v, want one refusal naming no value", a)
+	}
+	if status, out := h.call(t, http.MethodPut, "/acme/plugins/dns01", `{"api":"other","data":"K=v"}`); status != http.StatusOK {
+		t.Fatalf("with data = %d %s, want 200", status, out)
+	}
+	calls := h.capture.received()
+	if got := calls[len(calls)-1].Form.Get("digest"); got != acmeDigest1 {
+		t.Errorf("digest = %q, want the read's %q", got, acmeDigest1)
+	}
+}
+
 // Registering an account is a task; the External Account Binding key goes to
 // PBS and into no audit row and no error text, and PBS's refusal of one half of
 // the pair is answered before it is asked.
