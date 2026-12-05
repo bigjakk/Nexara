@@ -213,6 +213,9 @@ var guestOtherActions = []string{
 	"set_pool", "guest_tools_policy_update", "migrate_created", "migrate_started", "migrate_cancelled",
 	"migrate_failed", "drs_migrate", "drs_migrate_failed", "drs_migrate_interrupted", "drs_advisory", "snapshot_resync",
 	"cloudinit_regenerated",
+	// the guest agent's actions and password (handlers/agent.go): nothing of the configuration
+	"agent_fsfreeze_freeze", "agent_fsfreeze_thaw", "agent_fstrim", "agent_shutdown", "agent_suspend_disk",
+	"agent_suspend_hybrid", "agent_suspend_ram", "agent_set_user_password",
 }
 
 func anyOf(words ...string) string { return "^(" + strings.Join(words, "|") + ")$" }

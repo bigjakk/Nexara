@@ -689,6 +689,9 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 				secrets = append(secrets, v)
 				switch key {
 				case "password", "otp":
+					// A guest agent's set-user-password: Proxmox hands qemu-ga
+					// base64(password), the spelling a refusal could repeat.
+					secrets = append(secrets, base64.StdEncoding.EncodeToString([]byte(v)))
 					// A second factor's typed response (tfaResponse): its code or key
 					// alone is a secret too.
 					for _, prefix := range tfaResponseTypes {

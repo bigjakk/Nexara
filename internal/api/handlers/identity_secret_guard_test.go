@@ -48,6 +48,8 @@ var identitySecretFiles = []string{
 	"sdn_lock.go",
 	"sdn.go", // its writes read the lock token
 	"pbs_encryption_keys.go",
+	// A guest user's password passes through (the agent's set-user-password).
+	"agent.go",
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential

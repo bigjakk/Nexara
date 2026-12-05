@@ -10,6 +10,9 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
+// agentActions is each parameterless agent action: the permission Nexara asks
+// (Proxmox asks VM.GuestAgent.FileSystemMgmt for the filesystem three and
+// VM.PowerMgmt for the rest) and what it does to the guest.
 func registerGuestAgentEndpoints(reg *Registry, h *handlers.VMHandler) {
 	reads := make([]string, 0, len(proxmox.GuestAgentReadCommands))
 	for command := range proxmox.GuestAgentReadCommands {
@@ -35,5 +38,63 @@ func registerGuestAgentEndpoints(reg *Registry, h *handlers.VMHandler) {
 			},
 		}),
 		Handler: h.ReadGuestAgent,
+	})
+	agentActions := []struct {
+		command, action, effect string
+		handler                 func(fiber.Ctx, *apischema.Params) error
+	}{
+		{"fsfreeze-freeze", "manage", "Freeze the guest's filesystems: every write in the guest blocks until they are thawed.", h.AgentFreeze},
+		{"fsfreeze-thaw", "manage", "Thaw the guest's frozen filesystems.", h.AgentThaw},
+		{"fstrim", "manage", "Trim the guest's mounted filesystems.", h.AgentTrim},
+		{"shutdown", "execute", "Shut the guest down through its agent.", h.AgentShutdown},
+		{"suspend-disk", "execute", "Suspend the guest to disk through its agent.", h.AgentSuspendDisk},
+		{"suspend-hybrid", "execute", "Suspend the guest to disk and RAM through its agent.", h.AgentSuspendHybrid},
+		{"suspend-ram", "execute", "Suspend the guest to RAM through its agent.", h.AgentSuspendRAM},
+	}
+	for _, a := range agentActions {
+		reg.Register(Endpoint{
+			Method:      fiber.MethodPost,
+			Path:        clusterScope + "/vms/:vm_id/agent/" + a.command,
+			Description: a.effect + " Proxmox's agent/" + a.command + "; refuses a container; answers {running, result}.",
+			Group:       "Virtual Machines",
+			Permissions: clusterCheck(a.action, "vm"),
+			Parameters:  vmParams(nil),
+			Handler:     a.handler,
+		})
+	}
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   clusterScope + "/vms/:vm_id/agent/set-user-password",
+		Description: "Set a guest user's password through the guest agent. The password is write-only: it is " +
+			"never answered, audited or logged. With crypted=true it is a crypt() hash. A guest login is as " +
+			"powerful as its console, so this also needs console:vm.",
+		Group: "Virtual Machines",
+		Permissions: Permissions{AllOf: []Check{
+			{Action: "manage", Resource: "vm", Scope: ScopeCluster},
+			{Action: "console", Resource: "vm", Scope: ScopeCluster},
+		}},
+		Parameters: vmParams(apischema.Properties{
+			"username": {
+				Type:        apischema.String,
+				MinLength:   apischema.Ptr(1),
+				MaxLength:   apischema.Ptr(256),
+				Typetext:    "<user>",
+				Description: "The guest user to set the password for.",
+			},
+			// Proxmox's own bounds (minLength 5, maxLength 1024).
+			"password": {
+				Type:        apischema.String,
+				MinLength:   apischema.Ptr(5),
+				MaxLength:   apischema.Ptr(1024),
+				Typetext:    "<password>",
+				Description: "The new password, 5 to 1024 characters.",
+			},
+			"crypted": {
+				Type:        apischema.Boolean,
+				Optional:    true,
+				Description: "True when password is already a crypt() hash.",
+			},
+		}),
+		Handler: h.SetGuestUserPassword,
 	})
 }

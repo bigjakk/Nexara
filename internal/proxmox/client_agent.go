@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // GuestAgentReadCommands are the guest agent commands that only read: the
@@ -20,6 +21,27 @@ var GuestAgentReadCommands = map[string]string{
 	"network-get-interfaces": "GET", "get-vcpus": "GET", "get-fsinfo": "GET", "get-disks": "GET",
 	"get-memory-blocks": "GET", "get-memory-block-info": "GET", "get-host-name": "GET",
 	"get-osinfo": "GET", "get-users": "GET", "get-timezone": "GET",
+}
+
+// GuestAgentActionCommands are the guest agent commands that change the guest
+// and take no parameter (the same table).
+var GuestAgentActionCommands = map[string]bool{
+	"fsfreeze-freeze": true, "fsfreeze-thaw": true, "fstrim": true,
+	"shutdown": true, "suspend-disk": true, "suspend-hybrid": true, "suspend-ram": true,
+}
+
+// IsAgentNoAnswer reports whether an agent action got no answer, which is not
+// a refusal: it may still be running. A freeze or fstrim outlasts the 30 s
+// pveproxy waits for a node's reply (it then relays 596, AnyEvent::HTTP's
+// timeout), a suspend that worked is never answered (QMPClient.pm: "got
+// timeout"), and the transport may give up first (ErrNoAnswerInTime).
+func IsAgentNoAnswer(err error) bool {
+	if errors.Is(err, ErrNoAnswerInTime) {
+		return true
+	}
+	var apiErr *APIError
+	return errors.As(err, &apiErr) &&
+		(apiErr.StatusCode == 596 || strings.Contains(apiErr.Message, "got timeout"))
 }
 
 func guestAgentPath(node string, vmid int, command string) (string, error) {
@@ -108,4 +130,57 @@ func (c *Client) GuestAgentRead(ctx context.Context, node string, vmid int, comm
 		return json.RawMessage("null"), nil
 	}
 	return out.Result, nil
+}
+
+// GuestAgentAction runs one parameterless agent command that changes the
+// guest (freeze, thaw, trim, shutdown, suspend) and returns its result. A
+// command outside GuestAgentActionCommands is refused unsent. Unlike a read,
+// an agent that is not running is the caller's error: nothing was done.
+func (c *Client) GuestAgentAction(ctx context.Context, node string, vmid int, command string) (json.RawMessage, error) {
+	if !GuestAgentActionCommands[command] {
+		return nil, fmt.Errorf("%w: %q is not a guest agent action", ErrInvalidInput, command)
+	}
+	path, err := guestAgentPath(node, vmid, command)
+	if err != nil {
+		return nil, err
+	}
+	var out guestAgentResult
+	if err := c.doPost(ctx, path, url.Values{}, &out); err != nil {
+		return nil, fmt.Errorf("guest agent %s on VM %d on %s: %w", command, vmid, node, err)
+	}
+	// A refused command did nothing: not a success to audit or toast.
+	if err := agentRefusal(command, out.Result); err != nil {
+		return nil, fmt.Errorf("guest agent %s on VM %d on %s: %w", command, vmid, node, err)
+	}
+	if out.Result == nil {
+		return json.RawMessage("null"), nil
+	}
+	return out.Result, nil
+}
+
+// GuestAgentSetUserPassword sets a guest user's password through the agent.
+// The password is sent in the request body only; the client's error scrub
+// removes it from any text Proxmox echoes (pvefield.Secret names it).
+func (c *Client) GuestAgentSetUserPassword(ctx context.Context, node string, vmid int, username, password string, crypted bool) error {
+	path, err := guestAgentPath(node, vmid, "set-user-password")
+	if err != nil {
+		return err
+	}
+	form := url.Values{}
+	form.Set("username", username)
+	form.Set("password", password)
+	if crypted {
+		form.Set("crypted", "1")
+	}
+	var out guestAgentResult
+	if err := c.doPost(ctx, path, form, &out); err != nil {
+		return fmt.Errorf("guest agent set-user-password on VM %d on %s: %w", vmid, node, err)
+	}
+	if err := agentRefusal("set-user-password", out.Result); err != nil {
+		// The guest's words, scrubbed of what was sent as any error text is.
+		refused := err.(*AgentRefusedError)
+		refused.Desc = cleanErrorText(refused.Desc, c.requestSecrets(form))
+		return fmt.Errorf("guest agent set-user-password on VM %d on %s: %w", vmid, node, refused)
+	}
+	return nil
 }

@@ -335,6 +335,8 @@ var vmRoutesWithDeferredPermission = map[string]string{
 var vmRoutesOutsideTheClusterCheckShape = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/next-vmid": "Alternatives: view:vm OR view:container, as the create and " +
 		"clone dialogs of both guest kinds fill in their VMID from it",
+	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/agent/set-user-password": "AllOf: manage:vm and console:vm, " +
+		"as a guest login is as powerful as the console",
 }
 
 // routesOutsideTheClusterCheckShape names every declared route that is deliberately NOT a plain
