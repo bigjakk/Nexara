@@ -93,6 +93,8 @@ func statusText(code int) string {
 		return "bad_gateway"
 	case 503:
 		return "service_unavailable"
+	case 504:
+		return "gateway_timeout"
 	default:
 		return "internal_server_error"
 	}

@@ -17,6 +17,12 @@ var (
 	// ErrConnectionFailed indicates the Proxmox host is unreachable.
 	ErrConnectionFailed = errors.New("connection failed")
 
+	// ErrNoAnswerInTime rides alongside ErrConnectionFailed when the request
+	// reached the server (the connection was made) and the answer did not come
+	// before a deadline: a write may have gone through. A dial that timed out
+	// is ErrConnectionFailed alone. Set from net.Error.Timeout(), never from text.
+	ErrNoAnswerInTime = errors.New("no answer in time")
+
 	// ErrInvalidResponse indicates the API returned an unparseable response.
 	ErrInvalidResponse = errors.New("invalid response")
 

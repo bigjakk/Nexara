@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -330,3 +332,32 @@ func TestShortPasswordLeavesIsLockedError(t *testing.T) {
 		t.Errorf("err = %v, want IsLockedError", err)
 	}
 }
+
+// A timeout after the connection was made is "no answer in time" (a write may
+// have gone through); a dial that timed out, or text that merely says timeout
+// (a server named timeout01), is plain unreachable.
+func TestConnectionFailedNoAnswerInTime(t *testing.T) {
+	t.Parallel()
+	a := &apiClient{}
+	for _, tt := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"a read that timed out", &net.OpError{Op: "read", Err: timeoutErr{}}, true},
+		{"a deadline", fmt.Errorf("Put: %w", context.DeadlineExceeded), true},
+		{"a dial that timed out", &net.OpError{Op: "dial", Err: timeoutErr{}}, false},
+		{"text naming timeout01", errors.New("dial tcp timeout01.example.com: connection refused"), false},
+	} {
+		got := a.connectionFailed(tt.err, nil)
+		if !errors.Is(got, ErrConnectionFailed) || errors.Is(got, ErrNoAnswerInTime) != tt.want {
+			t.Errorf("%s: %v, want no-answer-in-time = %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return true }

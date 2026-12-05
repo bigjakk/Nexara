@@ -58,6 +58,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"network", "/system/network/interfaces", "Sys.Audit", "the network interfaces", false},
 	{"network-write", "/system/network/interfaces", "Sys.Modify", "changing, applying and reverting the network interfaces", false},
 	{"console", "/system", "Sys.Console", "the Shell", false},
+	{"metrics", "/", "Sys.Audit", "the Metric Server list", false},
+	{"metrics-write", "/", "Sys.Modify", "adding, changing and removing metric servers", false},
 }
 
 // pbsNeedByID finds a need by its id.

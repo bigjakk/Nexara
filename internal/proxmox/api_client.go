@@ -575,7 +575,12 @@ func (a *apiClient) connectionFailed(err error, sent url.Values) error {
 	if a.onUnreachable != nil && dialFailed(err) {
 		a.onUnreachable()
 	}
-	return fmt.Errorf("%w: %s", ErrConnectionFailed, cleanErrorText(err.Error(), a.requestSecrets(sent)))
+	text := cleanErrorText(err.Error(), a.requestSecrets(sent))
+	var netErr net.Error
+	if (errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout())) && !dialFailed(err) {
+		return fmt.Errorf("%w: %w: %s", ErrConnectionFailed, ErrNoAnswerInTime, text)
+	}
+	return fmt.Errorf("%w: %s", ErrConnectionFailed, text)
 }
 
 // dialFailed reports whether a request failed to connect to the endpoint at

@@ -1603,6 +1603,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Audit` | `/system/network/interfaces` | the network interfaces |
 | `Sys.Modify` | `/system/network/interfaces` | changing, applying and reverting the network interfaces |
 | `Sys.Console` | `/system` | the Shell |
+| `Sys.Audit` | `/` | the Metric Server list |
+| `Sys.Modify` | `/` | adding, changing and removing metric servers |
 
 PBS's `Audit` role on `/` covers every read here, and `Admin` the writes. The version, the time and the token's own permissions need no privilege.
 

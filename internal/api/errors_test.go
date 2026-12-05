@@ -44,9 +44,9 @@ func TestStatusTextSlugs(t *testing.T) {
 		501: "not_implemented",
 		502: "bad_gateway",
 		503: "service_unavailable",
+		504: "gateway_timeout",
 		// Nothing the API sends today; each falls back.
 		500: "internal_server_error",
-		504: "internal_server_error",
 		599: "internal_server_error",
 	} {
 		if got := statusText(code); got != want {
@@ -81,6 +81,7 @@ var statusNamesTheAPISends = map[string]int{
 	"StatusInternalServerError":  fiber.StatusInternalServerError,
 	"StatusBadGateway":           fiber.StatusBadGateway,
 	"StatusServiceUnavailable":   fiber.StatusServiceUnavailable,
+	"StatusGatewayTimeout":       fiber.StatusGatewayTimeout,
 	"ErrRequestEntityTooLarge":   fiber.ErrRequestEntityTooLarge.Code,
 	"ErrUpgradeRequired":         fiber.ErrUpgradeRequired.Code,
 
