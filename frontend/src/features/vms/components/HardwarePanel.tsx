@@ -4951,6 +4951,8 @@ function HardwarePanelBody({
               <AddVirtioFSDialog
                 config={config}
                 edit={edit}
+                clusterId={clusterId}
+                nodeName={nodeName}
                 onAdd={stageDeviceEdit}
                 onClose={close}
               />

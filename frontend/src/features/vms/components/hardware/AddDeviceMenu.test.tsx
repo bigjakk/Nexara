@@ -1312,3 +1312,33 @@ describe("AddCloudInitDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Add" })).toBeDisabled();
   });
 });
+
+describe("AddVirtioFSDialog", () => {
+  const dirUrl = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/dir-mappings`;
+
+  // The Directory ID is picked from the node's directory mappings; a typed
+  // id stays possible when they cannot be read (the beforeEach list rejects).
+  it("picks the Directory ID from the node's mappings, and types it when they cannot be read", async () => {
+    const user = userEvent.setup();
+    mockedList.mockImplementation((path: string) =>
+      path === dirUrl
+        ? Promise.resolve([
+            { id: "share01", description: "", map: [], checks: [] },
+          ])
+        : Promise.reject(new Error(`unexpected list ${path}`)),
+    );
+    const { onAdd } = mount({});
+    let dialog = await openDialog(user, /virtiofs/i);
+    const select = await within(dialog).findByLabelText("Directory ID");
+    expect(select.tagName).toBe("SELECT");
+    await user.selectOptions(select, "share01");
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(onAdd).toHaveBeenCalledWith("virtiofs0", "dirid=share01");
+
+    mockedList.mockRejectedValue(new Error("down"));
+    dialog = await openDialog(user, /virtiofs/i);
+    await user.type(within(dialog).getByLabelText("Directory ID"), "typed01");
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    expect(onAdd).toHaveBeenLastCalledWith("virtiofs0", "dirid=typed01");
+  });
+});

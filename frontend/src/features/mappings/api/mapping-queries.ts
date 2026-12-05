@@ -429,3 +429,134 @@ export function usePCIMappingUsage(
     gcTime: 0,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Directory mappings (C·DM)
+// ---------------------------------------------------------------------------
+
+/** Every directory mapping read shares this prefix, as the USB ones do. */
+function dirMappingsKey(clusterId: string) {
+  return ["clusters", clusterId, "dir-mappings"] as const;
+}
+
+/**
+ * A directory mapping as GET …/nodes/:node/dir-mappings lists it: `map` holds
+ * the node entries (node=, path=), `checks` Proxmox's check of the mapping on
+ * that node.
+ */
+export interface DirMapping {
+  id: string;
+  description: string;
+  map: string[];
+  checks: MappingCheck[];
+}
+
+export function useNodeDirMappings(
+  clusterId: string,
+  nodeName: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: [...dirMappingsKey(clusterId), nodeName],
+    queryFn: () =>
+      apiClient.list<DirMapping>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/dir-mappings`,
+      ),
+    enabled: enabled && clusterId.length > 0 && nodeName.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * A directory mapping as the cluster's tab lists it (GET …/dir-mappings):
+ * ClusterUSBMapping's fields; `digest` is the whole directory.cfg's.
+ */
+export interface ClusterDirMapping {
+  id: string;
+  description: string;
+  map: string[];
+  digest: string;
+  node_checks: Record<string, MappingCheck[]>;
+  unchecked: Record<string, string>;
+}
+
+export function useClusterDirMappings(clusterId: string, enabled = true) {
+  return useQuery({
+    queryKey: dirMappingsKey(clusterId),
+    queryFn: () =>
+      apiClient.list<ClusterDirMapping>(
+        apiPath`/api/v1/clusters/${clusterId}/dir-mappings`,
+      ),
+    enabled: enabled && clusterId.length > 0,
+    staleTime: 30_000,
+  });
+}
+
+export interface CreateDirMappingRequest {
+  mapping_id: string;
+  node: string;
+  path: string;
+  description?: string;
+}
+
+export function useCreateDirMapping(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: CreateDirMappingRequest) =>
+      apiClient.post(apiPath`/api/v1/clusters/${clusterId}/dir-mappings`, data),
+    onSettled: () => {
+      refreshAfterWrite(qc, dirMappingsKey(clusterId));
+    },
+    onError: () => undefined,
+  });
+}
+
+/** PUT …/dir-mappings/:id: the WHOLE entry list, as for USB. */
+export interface UpdateDirMappingRequest {
+  id: string;
+  map: string[];
+  description?: string;
+  digest: string;
+}
+
+export function useUpdateDirMapping(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: UpdateDirMappingRequest) =>
+      apiClient.put(
+        apiPath`/api/v1/clusters/${clusterId}/dir-mappings/${id}`,
+        body,
+      ),
+    onSettled: () => {
+      refreshAfterWrite(qc, dirMappingsKey(clusterId));
+    },
+    onError: () => undefined,
+  });
+}
+
+export function useDeleteDirMapping(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, digest }: { id: string; digest: string }) =>
+      apiClient.delete(
+        apiPath`/api/v1/clusters/${clusterId}/dir-mappings/${id}?digest=${digest}`,
+      ),
+    onSettled: () => {
+      refreshAfterWrite(qc, dirMappingsKey(clusterId));
+    },
+    onError: () => undefined,
+  });
+}
+
+/** useUSBMappingsSettled for the directory mapping listings. */
+export function useDirMappingsSettled(clusterId: string) {
+  const qc = useQueryClient();
+  return useCallback(
+    () =>
+      qc.refetchQueries(
+        { queryKey: dirMappingsKey(clusterId), type: "active" },
+        { cancelRefetch: false },
+      ),
+    [qc, clusterId],
+  );
+}

@@ -68,6 +68,7 @@ import {
 import {
   useCreatePCIMapping,
   useCreateUSBMapping,
+  useNodeDirMappings,
   useNodePCIMappings,
   useNodeUSBMappings,
   type PCIMapping,
@@ -374,6 +375,8 @@ export function AddDeviceMenu({
       {dialog === "virtiofs" && (
         <AddVirtioFSDialog
           config={config}
+          clusterId={clusterId}
+          nodeName={nodeName}
           onAdd={onAddDevice}
           onClose={() => {
             setDialog(null);
@@ -1906,11 +1909,16 @@ export function AddRNGDialog({
 export function AddVirtioFSDialog({
   config,
   edit,
+  clusterId = "",
+  nodeName = "",
   onAdd,
   onClose,
 }: {
   config: VMConfig;
   edit?: DeviceEdit;
+  /** With the node, lets the Directory ID be picked from its mappings. */
+  clusterId?: string;
+  nodeName?: string;
   onAdd: (key: string, value: string) => void;
   onClose: () => void;
 }) {
@@ -1923,6 +1931,12 @@ export function AddVirtioFSDialog({
     setShare((prev) => ({ ...prev, ...partial }));
   };
 
+  // Proxmox's selector (VirtiofsEdit.js pveDirMapSelector) lists the
+  // directory mappings checked against the VM's node. A typed id stays
+  // possible when the list cannot be read or is empty.
+  const dirMappings = useNodeDirMappings(clusterId, nodeName);
+  const mappingIds = (dirMappings.data ?? []).map((m) => m.id);
+  const pickFromList = dirMappings.isSuccess && mappingIds.length > 0;
   const idx = findNextIndex(config, "virtiofs", 9);
   const key = edit?.key ?? `virtiofs${String(idx)}`;
   const canAdd = (edit !== undefined || idx >= 0) && share.dirid.length > 0;
@@ -1954,14 +1968,37 @@ export function AddVirtioFSDialog({
             <Label htmlFor="vfs-dirid" className="text-xs">
               {t("addDeviceMenu.directoryID")}
             </Label>
-            <Input
-              id="vfs-dirid"
-              value={share.dirid}
-              onChange={(e) => {
-                update({ dirid: e.target.value });
-              }}
-              placeholder="share-name"
-            />
+            {pickFromList ? (
+              <select
+                id="vfs-dirid"
+                className={selectClass}
+                value={share.dirid}
+                onChange={(e) => {
+                  update({ dirid: e.target.value });
+                }}
+              >
+                <option value="">{t("addDeviceMenu.selectDirectory")}</option>
+                {/* An id this node's list lacks stays selectable, so an
+                    edit does not silently change it. */}
+                {(mappingIds.includes(share.dirid) || share.dirid === ""
+                  ? mappingIds
+                  : [share.dirid, ...mappingIds]
+                ).map((id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input
+                id="vfs-dirid"
+                value={share.dirid}
+                onChange={(e) => {
+                  update({ dirid: e.target.value });
+                }}
+                placeholder="share-name"
+              />
+            )}
           </div>
           <div className="space-y-1">
             <Label htmlFor="vfs-cache" className="text-xs">

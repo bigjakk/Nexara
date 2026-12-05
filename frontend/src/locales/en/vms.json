@@ -752,6 +752,7 @@
     "periodMs": "Period (ms)",
     "addVirtioFSShareVirtiofsIdx": "Add VirtioFS share (virtiofs{{idx}})",
     "directoryID": "Directory ID",
+    "selectDirectory": "Select a directory mapping...",
     "cacheMode": "Cache mode",
     "directIO": "Direct I/O",
     "addEFIDisk": "Add EFI disk",
