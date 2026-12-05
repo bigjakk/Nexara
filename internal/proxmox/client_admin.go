@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 func (c *Client) GetCPUModels(ctx context.Context, node string) ([]CPUModel, error) {
@@ -101,16 +102,10 @@ func (c *Client) CreateResourcePool(ctx context.Context, params CreatePoolParams
 // refuses both at its declaration (pve-poolid-new, poolCreateIDParam in
 // internal/api/registry_pools.go). One made outside Nexara can still exist,
 // though, and Nexara can still create a guest INTO it, because CreateVM and
-// CreateCT send `pool` as a form field too — and a guest created there can
-// never be moved out through Nexara. Switching these three
-// methods to the forms PVE now prefers — PUT, DELETE and GET /pools with
-// poolid as a parameter; the {poolid} path forms are deprecated upstream —
-// takes the id out of this client's path, but fixes only that leg: Nexara's
-// own pool routes carry the id in their path too, and a browser resolves a
-// "." or ".." segment before the request leaves, so lifting the dot limit
-// also needs those routes to carry the id outside the path. Switching is a
-// decision not taken here. Group and role ids have no such form, so
-// validateAccessName's price stands.
+// CreateCT send `pool` as a form field too. On PVE 8.1+ the three methods send
+// the id as a parameter (validatePoolQueryID: dot segments refused, nesting
+// allowed), so a nested pool is reachable; this path-segment guard now covers
+// only the deprecated form used before 8.1.
 //
 // validateAccessName (client_access.go) is the precedent and the proof that
 // this is the house rule rather than a preference: PVE group and role ids are
@@ -132,19 +127,83 @@ func (c *Client) CreateResourcePool(ctx context.Context, params CreatePoolParams
 // poolCreateIDParam records: a pool PVE will happily create under a name this
 // URL shape cannot address.
 
-func (c *Client) GetResourcePool(ctx context.Context, poolID string) (*ResourcePoolDetail, error) {
-	if err := validatePathSegment("pool id", poolID); err != nil {
+// PoolPathFormVersion is the pveVersion to pass the three per-pool methods below
+// to force Proxmox's deprecated "/pools/{poolid}" path form, which cannot carry a
+// nested id: the one caller that needs it is the pre-8.1 two-call guest move.
+const PoolPathFormVersion = "8.0"
+
+// poolQueryForm reports whether a per-pool call goes to the query forms of
+// PVE 8.1 (GET and DELETE /pools?poolid=, PUT /pools with poolid in the body),
+// which carry a nested id. A cluster whose version is known to be older, and
+// only that, gets the deprecated path form; an unknown version tries the query
+// form like SetGuestPool does.
+func poolQueryForm(pveVersion string) bool {
+	if _, _, _, known := ParseVersion(pveVersion); known {
+		return VersionAtLeast(pveVersion, CapPoolMove)
+	}
+	return true
+}
+
+// validatePoolQueryID guards a pool id that travels as a parameter, never as a
+// path segment: nesting is legal ("a/b"), but an empty segment (which covers a
+// leading, trailing or doubled slash) and a "." or ".." segment are refused, so
+// no id can name a parent or another pool, and so are a backslash and control
+// characters, which end up in audit rows. Proxmox checks the charset and depth.
+func validatePoolQueryID(poolID string) error {
+	if poolID == "" {
+		return fmt.Errorf("%w: pool id is required", ErrInvalidInput)
+	}
+	if strings.Contains(poolID, `\`) || hasControlChar(poolID) {
+		return fmt.Errorf("%w: pool id %q contains a backslash or control character", ErrInvalidInput, poolID)
+	}
+	for _, seg := range strings.Split(poolID, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("%w: pool id %q has a bad segment %q", ErrInvalidInput, poolID, seg)
+		}
+	}
+	return nil
+}
+
+// GetResourcePool reads one pool with its members. From PVE 8.1 that is
+// GET /pools?poolid= (a one-element list), which fits a nested id; before, the
+// deprecated "/pools/{poolid}".
+func (c *Client) GetResourcePool(ctx context.Context, poolID, pveVersion string) (*ResourcePoolDetail, error) {
+	if !poolQueryForm(pveVersion) {
+		if err := validatePathSegment("pool id", poolID); err != nil {
+			return nil, err
+		}
+		var pool ResourcePoolDetail
+		if err := c.do(ctx, "/pools/"+url.PathEscape(poolID), &pool); err != nil {
+			return nil, fmt.Errorf("get resource pool %s: %w", poolID, err)
+		}
+		return &pool, nil
+	}
+	if err := validatePoolQueryID(poolID); err != nil {
 		return nil, err
 	}
-	path := "/pools/" + url.PathEscape(poolID)
-	var pool ResourcePoolDetail
-	if err := c.do(ctx, path, &pool); err != nil {
+	var pools []ResourcePoolDetail
+	if err := c.do(ctx, "/pools?"+url.Values{"poolid": {poolID}}.Encode(), &pools); err != nil {
 		return nil, fmt.Errorf("get resource pool %s: %w", poolID, err)
 	}
-	return &pool, nil
+	for i := range pools {
+		if pools[i].PoolID == poolID {
+			return &pools[i], nil
+		}
+	}
+	return nil, fmt.Errorf("get resource pool %s: %w", poolID, ErrNotFound)
 }
-func (c *Client) UpdateResourcePool(ctx context.Context, poolID string, params UpdatePoolParams) error {
-	if err := validatePathSegment("pool id", poolID); err != nil {
+
+// UpdateResourcePool changes a pool: PUT /pools with poolid in the body from
+// PVE 8.1, the deprecated "/pools/{poolid}" before.
+func (c *Client) UpdateResourcePool(ctx context.Context, poolID string, params UpdatePoolParams, pveVersion string) error {
+	queryForm := poolQueryForm(pveVersion)
+	var err error
+	if queryForm {
+		err = validatePoolQueryID(poolID)
+	} else {
+		err = validatePathSegment("pool id", poolID)
+	}
+	if err != nil {
 		return err
 	}
 	form := url.Values{}
@@ -167,6 +226,10 @@ func (c *Client) UpdateResourcePool(ctx context.Context, poolID string, params U
 		form.Set("allow-move", boolToPVE(*params.AllowMove))
 	}
 	path := "/pools/" + url.PathEscape(poolID)
+	if queryForm {
+		form.Set("poolid", poolID)
+		path = "/pools"
+	}
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update resource pool %s: %w", poolID, err)
 	}
@@ -206,11 +269,22 @@ func (c *Client) SetGuestPool(ctx context.Context, vmid int32, oldPool, newPool 
 	}
 	return nil
 }
-func (c *Client) DeleteResourcePool(ctx context.Context, poolID string) error {
-	if err := validatePathSegment("pool id", poolID); err != nil {
-		return err
+
+// DeleteResourcePool deletes an empty pool (Proxmox refuses one with members):
+// DELETE /pools?poolid= from PVE 8.1, the deprecated "/pools/{poolid}" before.
+func (c *Client) DeleteResourcePool(ctx context.Context, poolID, pveVersion string) error {
+	path := ""
+	if poolQueryForm(pveVersion) {
+		if err := validatePoolQueryID(poolID); err != nil {
+			return err
+		}
+		path = "/pools?" + url.Values{"poolid": {poolID}}.Encode()
+	} else {
+		if err := validatePathSegment("pool id", poolID); err != nil {
+			return err
+		}
+		path = "/pools/" + url.PathEscape(poolID)
 	}
-	path := "/pools/" + url.PathEscape(poolID)
 	if err := c.doDelete(ctx, path, nil); err != nil {
 		return fmt.Errorf("delete resource pool %s: %w", poolID, err)
 	}

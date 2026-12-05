@@ -88,8 +88,8 @@ func TestPoolVNetMember(t *testing.T) {
 	const member = `{"id":"network/vnet/zone01/vnet01","type":"network","network-type":"vnet",` +
 		`"network":"vnet/zone01/vnet01","text":"vnet01 (zone01)"}`
 	stub := &pve93Stub{answers: map[string]string{
-		"GET /pools/pool01": `{"data":{"poolid":"pool01","members":[` + member + `]}}`,
-		"PUT /pools/pool01": `{"data":null}`,
+		"GET /pools": `{"data":[{"poolid":"pool01","members":[` + member + `]}]}`,
+		"PUT /pools": `{"data":null}`,
 	}}
 	path := clusterScope + "/pools/:pool_id"
 	target := strings.Replace(backupRoute(path), ":pool_id", "pool01", 1)
@@ -109,7 +109,7 @@ func TestPoolVNetMember(t *testing.T) {
 			return handlers.NewPoolHandler(q, backupRunEncKey, nil).UpdatePool
 		})
 	status, body := sendAs(t, update, http.MethodPut, target, `{"network":"vnet/zone01/vnet01","delete":"1"}`)
-	if want := []string{"delete=1&network=vnet%2Fzone01%2Fvnet01"}; status != http.StatusOK || !slices.Equal(stub.sent(), want) {
+	if want := []string{"delete=1&network=vnet%2Fzone01%2Fvnet01&poolid=pool01"}; status != http.StatusOK || !slices.Equal(stub.sent(), want) {
 		t.Errorf("answered %d %s after sending %v; want 200 after %v", status, body, stub.sent(), want)
 	}
 	if audits := dbtx.decodedAudits(t); len(audits) != 1 || audits[0].details["network"] != "vnet/zone01/vnet01" {

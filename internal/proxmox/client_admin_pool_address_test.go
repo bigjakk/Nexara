@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// These guard GetResourcePool, UpdateResourcePool and DeleteResourcePool, which put a caller's
+// These guard the pre-8.1 path form (PoolPathFormVersion) of GetResourcePool, UpdateResourcePool and DeleteResourcePool, which put a caller's
 // pool id in the path: PVE's pool charset admits a leading dot, so "." and ".." passed the
 // route's old rule. They call the client directly, so either layer fails only its own tests.
 // The accepting half is load-bearing: a pool made at the PVE console as ".hidden" or "-lead"
@@ -31,20 +31,20 @@ var poolAddressMethods = map[string]poolAddressMethod{
 	"GetResourcePool": {
 		wire: func(poolID string) string { return "/api2/json/pools/" + url.PathEscape(poolID) },
 		call: func(c *Client, poolID string) error {
-			_, err := c.GetResourcePool(context.Background(), poolID)
+			_, err := c.GetResourcePool(context.Background(), poolID, PoolPathFormVersion)
 			return err
 		},
 	},
 	"UpdateResourcePool": {
 		wire: func(poolID string) string { return "/api2/json/pools/" + url.PathEscape(poolID) },
 		call: func(c *Client, poolID string) error {
-			return c.UpdateResourcePool(context.Background(), poolID, UpdatePoolParams{VMs: "101"})
+			return c.UpdateResourcePool(context.Background(), poolID, UpdatePoolParams{VMs: "101"}, PoolPathFormVersion)
 		},
 	},
 	"DeleteResourcePool": {
 		wire: func(poolID string) string { return "/api2/json/pools/" + url.PathEscape(poolID) },
 		call: func(c *Client, poolID string) error {
-			return c.DeleteResourcePool(context.Background(), poolID)
+			return c.DeleteResourcePool(context.Background(), poolID, PoolPathFormVersion)
 		},
 	},
 }
@@ -182,5 +182,49 @@ func TestCreateResourcePoolStillTakesANestedID(t *testing.T) {
 	if sent := *seen; len(sent) != 1 || sent[0] != "/api2/json/pools" {
 		t.Errorf("CreateResourcePool requested %q, want one POST to /api2/json/pools — the id is a "+
 			"form field, not a path segment", sent)
+	}
+}
+
+// TestPoolQueryForms: from 8.1 (or an unknown version) a pool id, nested included, travels as a
+// parameter and never in the path; a known 8.0 keeps the path form. Dot, empty and
+// trailing-slash segments are refused before the wire.
+func TestPoolQueryForms(t *testing.T) {
+	t.Parallel()
+	const nested = "a/b"
+	calls := map[string]func(*Client, string, string) error{
+		"get": func(c *Client, id, v string) error { _, err := c.GetResourcePool(context.Background(), id, v); return err },
+		"put": func(c *Client, id, v string) error {
+			return c.UpdateResourcePool(context.Background(), id, UpdatePoolParams{VMs: "101"}, v)
+		},
+		"del": func(c *Client, id, v string) error { return c.DeleteResourcePool(context.Background(), id, v) },
+	}
+	wire := map[string]map[string]string{
+		"9.2": {"get": "/api2/json/pools?poolid=a%2Fb", "put": "/api2/json/pools", "del": "/api2/json/pools?poolid=a%2Fb"},
+		"":    {"get": "/api2/json/pools?poolid=a%2Fb", "put": "/api2/json/pools", "del": "/api2/json/pools?poolid=a%2Fb"},
+	}
+	for version, byCall := range wire {
+		for name, want := range byCall {
+			srv, seen := newCaptureServer(t, `{"data":[{"poolid":"a/b"}]}`)
+			if err := calls[name](newTestClient(t, srv.URL), nested, version); err != nil {
+				t.Fatalf("%s v%q: %v", name, version, err)
+			}
+			if got := *seen; len(got) != 1 || got[0] != want {
+				t.Errorf("%s v%q requested %q, want %q", name, version, got, want)
+			}
+		}
+	}
+	for name, call := range calls {
+		srv, seen := newCaptureServer(t, `{"data":null}`)
+		if err := call(newTestClient(t, srv.URL), nested, PoolPathFormVersion); !errors.Is(err, ErrInvalidInput) || len(*seen) != 0 {
+			t.Errorf("%s on 8.0: err %v, sent %q; a nested id must be refused before the wire", name, err, *seen)
+		}
+		for _, id := range []string{"", ".", "..", "a/..", "./b", "a//b", "/a", "a/", `a\b`, "a\nb"} {
+			if err := call(newTestClient(t, srv.URL), id, "9.2"); !errors.Is(err, ErrInvalidInput) {
+				t.Errorf("%s(%q) = %v, want ErrInvalidInput", name, id, err)
+			}
+		}
+		if len(*seen) != 0 {
+			t.Errorf("%s: a refused id reached Proxmox: %q", name, *seen)
+		}
 	}
 }

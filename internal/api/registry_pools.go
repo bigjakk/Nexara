@@ -124,11 +124,52 @@ func poolCreateIDParam(description string) apischema.Property {
 	return p
 }
 
+// poolQueryIDParam is the pool id of the per-pool routes that carry it outside
+// the path (GET and DELETE ?pool_id=, PUT body pool_id): pve-poolid whole, so a
+// nested id ("infra/prod") passes, with no empty, leading or trailing segment.
+// A "." or ".." segment cannot address anything from a parameter, and the client
+// (proxmox.validatePoolQueryID) refuses it all the same.
+func poolQueryIDParam(source apischema.Source) apischema.Property {
+	return apischema.Property{
+		Type:        apischema.String,
+		Source:      source,
+		Pattern:     apischema.Rule("pve-poolid"),
+		MaxLength:   apischema.Ptr(100),
+		Typetext:    "<poolid>",
+		Description: "Proxmox resource pool id; may be nested, e.g. \"infra/prod\".",
+	}
+}
+
+// poolQueryParams is cluster_id plus the id as a query parameter, with extra.
+func poolQueryParams(source apischema.Source, extra apischema.Properties) apischema.Properties {
+	return clusterParams(withParams(apischema.Properties{"pool_id": poolQueryIDParam(source)}, extra))
+}
+
 // poolPathParams is the pair every per-pool route carries.
 func poolPathParams(extra apischema.Properties) apischema.Properties {
 	return clusterParams(withParams(apischema.Properties{
 		"pool_id": poolIDParam(apischema.SourcePath, "Proxmox resource pool id."),
 	}, extra))
+}
+
+// poolUpdateParams is what a pool update changes, on both PUT routes.
+func poolUpdateParams() apischema.Properties {
+	return apischema.Properties{
+		// Optional with NO default. The handler forwards a *string from
+		// p.OptString, which tells "leave the comment alone" from "clear
+		// it" with or without a default (apischema.Property.Default); a
+		// default would only document a comment that no omitted key
+		// writes.
+		"comment": optString(1024, "<string>", "Replacement comment. Omitted, the stored one is left alone; sent empty, it is cleared."),
+		"vms":     optString(4096, "<vmid[,vmid...]>", "Guests to add to the pool, as Proxmox's comma-separated VMID list."),
+		"storage": optString(4096, "<storage[,storage...]>", "Storages to add to the pool, comma-separated."),
+		"network": optString(4096, "<vnet/zone/vnet[/tag][,...]>", "VNets to add to the pool (Proxmox VE 9.3), as "+
+			"Proxmox's comma-separated network list: vnet/<zone>/<vnet>, with /<tag> or /* for VLAN tags."),
+		"delete": optString(4096, "<boolean>", "1 removes the guests, storages and VNets named in vms, storage and network instead of adding them."),
+		"allow-move": optFlag("Lets a guest that is in another pool join this one: Proxmox takes it out of that pool " +
+			"first, which needs Pool.Allocate there too. Sent to Proxmox VE 8.1 and later; an older cluster " +
+			"refuses such a guest."),
+	}
 }
 
 // registerPoolEndpoints declares PoolHandler's four routes.
@@ -162,7 +203,7 @@ func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        clusterScope + "/pools/:pool_id",
-		Description: "Get one resource pool with its member guests and storages.",
+		Description: "Get one resource pool with its member guests and storages. Superseded by GET .../pool?pool_id=, which also takes a nested id.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "pool"),
 		Parameters:  poolPathParams(nil),
@@ -174,34 +215,51 @@ func registerPoolEndpoints(reg *Registry, h *handlers.PoolHandler) {
 		Description: "Update a resource pool: change its comment, add guests, storages or VNets, or remove " +
 			"members with delete. The audit row names the guests, storages and VNets it added or removed, and carries " +
 			"comment_changed true when it set the comment, never the text; a guest moved out of another pool also gets " +
-			"a set_pool row naming both pools.",
+			"a set_pool row naming both pools. Superseded by PUT .../pool, which also takes a nested id.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "pool"),
-		Parameters: poolPathParams(apischema.Properties{
-			// Optional with NO default. The handler forwards a *string from
-			// p.OptString, which tells "leave the comment alone" from "clear
-			// it" with or without a default (apischema.Property.Default); a
-			// default would only document a comment that no omitted key
-			// writes.
-			"comment": optString(1024, "<string>", "Replacement comment. Omitted, the stored one is left alone; sent empty, it is cleared."),
-			"vms":     optString(4096, "<vmid[,vmid...]>", "Guests to add to the pool, as Proxmox's comma-separated VMID list."),
-			"storage": optString(4096, "<storage[,storage...]>", "Storages to add to the pool, comma-separated."),
-			"network": optString(4096, "<vnet/zone/vnet[/tag][,...]>", "VNets to add to the pool (Proxmox VE 9.3), as "+
-				"Proxmox's comma-separated network list: vnet/<zone>/<vnet>, with /<tag> or /* for VLAN tags."),
-			"delete": optString(4096, "<boolean>", "1 removes the guests, storages and VNets named in vms, storage and network instead of adding them."),
-			"allow-move": optFlag("Lets a guest that is in another pool join this one: Proxmox takes it out of that pool " +
-				"first, which needs Pool.Allocate there too. Sent to Proxmox VE 8.1 and later; an older cluster " +
-				"refuses such a guest."),
-		}),
-		Handler: h.UpdatePool,
+		Parameters:  poolPathParams(poolUpdateParams()),
+		Handler:     h.UpdatePool,
 	})
 	reg.Register(Endpoint{
 		Method:      fiber.MethodDelete,
 		Path:        clusterScope + "/pools/:pool_id",
-		Description: "Delete a resource pool. Proxmox refuses while the pool still has members.",
+		Description: "Delete a resource pool. Proxmox refuses while the pool still has members. Superseded by DELETE .../pool?pool_id=, which also takes a nested id.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("manage", "pool"),
 		Parameters:  poolPathParams(nil),
+		Handler:     h.DeletePool,
+	})
+	// The three routes below carry the id as a parameter, so a nested pool
+	// ("infra/prod") and a dotted one are addressable. PVE 8.1+ gets
+	// GET, PUT and DELETE /pools with poolid as a parameter.
+	reg.Register(Endpoint{
+		Method:      fiber.MethodGet,
+		Path:        clusterScope + "/pool",
+		Description: "Get one resource pool, nested ones included, with its member guests, storages and VNets. The id is the pool_id query parameter.",
+		Group:       "Virtual Machines",
+		Permissions: clusterCheck("view", "pool"),
+		Parameters:  poolQueryParams(apischema.SourceQuery, nil),
+		Handler:     h.GetPool,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   clusterScope + "/pool",
+		Description: "Update a resource pool, nested ones included: change its comment, add guests, storages or VNets, " +
+			"or remove members with delete. The id is the pool_id body field; the rest is as for PUT .../pools/{pool_id}.",
+		Group:       "Virtual Machines",
+		Permissions: clusterCheck("manage", "pool"),
+		Parameters:  poolQueryParams(apischema.SourceBody, poolUpdateParams()),
+		Handler:     h.UpdatePool,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   clusterScope + "/pool",
+		Description: "Delete a resource pool, nested ones included. Proxmox refuses while the pool still has members. " +
+			"The id is the pool_id query parameter.",
+		Group:       "Virtual Machines",
+		Permissions: clusterCheck("manage", "pool"),
+		Parameters:  poolQueryParams(apischema.SourceQuery, nil),
 		Handler:     h.DeletePool,
 	})
 }

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,8 +20,12 @@ import (
 )
 
 // poolRouteCount is how many endpoints registerPoolEndpoints declares. The
-// pool LISTING is VMHandler's and is counted under vmRouteCount.
-const poolRouteCount = 4
+// pool LISTING is VMHandler's and is counted under vmRouteCount. Four path-id
+// routes (poolLegacyRouteCount) plus the three parameter-id routes of /pool.
+const (
+	poolRouteCount       = 7
+	poolLegacyRouteCount = 4
+)
 
 // poolLegacyPermissions is the permission each handler checked with a
 // hand-placed requireClusterPerm call BEFORE Phase 6j, transcribed from
@@ -41,11 +47,11 @@ func declaredPoolEndpoints(t *testing.T) map[string]Endpoint {
 // deleting four requireClusterPerm calls a refactor rather than a change.
 func TestPoolRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	declared := declaredPoolEndpoints(t)
-	if len(declared) != poolRouteCount {
-		t.Fatalf("the registry declares %d pool routes, want %d", len(declared), poolRouteCount)
+	if len(declared) != poolLegacyRouteCount {
+		t.Fatalf("the registry declares %d pool routes, want %d", len(declared), poolLegacyRouteCount)
 	}
-	if len(poolLegacyPermissions) != poolRouteCount {
-		t.Fatalf("poolLegacyPermissions has %d entries, want %d", len(poolLegacyPermissions), poolRouteCount)
+	if len(poolLegacyPermissions) != poolLegacyRouteCount {
+		t.Fatalf("poolLegacyPermissions has %d entries, want %d", len(poolLegacyPermissions), poolLegacyRouteCount)
 	}
 
 	var view, manage int
@@ -343,15 +349,15 @@ func TestPoolDeleteAnswersEverySpellingOfAPoolID(t *testing.T) {
 		refusal string // a prefix of the refusal's message
 		pve     string // what the stand-in Proxmox was sent; "" for nothing
 	}{
-		{"pool01", fiber.StatusOK, "", "DELETE /api2/json/pools/pool01"},
+		{"pool01", fiber.StatusOK, "", "DELETE /api2/json/pools"}, // the 8.1 query form (unknown version): the id is not a path segment
 		{"..", fiber.StatusBadRequest, trailingSlashRefusal, ""}, // the cluster's path, with its slash
 		{".", fiber.StatusBadRequest, trailingSlashRefusal, ""},  // the collection's path, ditto
 		{"%2e%2e", fiber.StatusBadRequest, trailingSlashRefusal, ""},
 		{"%2E%2E", fiber.StatusBadRequest, trailingSlashRefusal, ""},
 		{"%252e%252e", fiber.StatusBadRequest, "pool_id: ", ""}, // "%2e%2e" to the rule, which admits no "%"
 		{"a%2fb", fiber.StatusBadRequest, "pool_id: ", ""},      // kept encoded, as "a%2Fb"
-		{"%41", fiber.StatusOK, "", "DELETE /api2/json/pools/A"},
-		{"pool01.", fiber.StatusOK, "", "DELETE /api2/json/pools/pool01."},
+		{"%41", fiber.StatusOK, "", "DELETE /api2/json/pools"},
+		{"pool01.", fiber.StatusOK, "", "DELETE /api2/json/pools"},
 	} {
 		t.Run(tt.segment, func(t *testing.T) {
 			// The handler needs the stand-in database newClusterDeleteApp builds.
@@ -391,8 +397,8 @@ func TestPoolUpdateMovesAGuestFromAnotherPool(t *testing.T) {
 		wantForm string
 		moved    bool
 	}{
-		{"9.3", "allow-move=1&vms=101", true},
-		{"8.0", "vms=101", false},
+		{"9.3", "/pools allow-move=1&poolid=pool02&vms=101", true},
+		{"8.0", "/pools/pool02 vms=101", false},
 	} {
 		t.Run(tt.version, func(t *testing.T) {
 			t.Parallel()
@@ -427,7 +433,7 @@ func TestPoolUpdateMovesAGuestFromAnotherPool(t *testing.T) {
 			status, body := sendBody(t, app, req)
 			mu.Lock()
 			defer mu.Unlock()
-			if want := []string{"/pools/pool02 " + tt.wantForm}; status != http.StatusOK || !slices.Equal(sent, want) {
+			if want := []string{tt.wantForm}; status != http.StatusOK || !slices.Equal(sent, want) {
 				t.Fatalf("answered %d %s after %v; want 200 after %v", status, body, sent, want)
 			}
 			var actions []string
@@ -440,6 +446,74 @@ func TestPoolUpdateMovesAGuestFromAnotherPool(t *testing.T) {
 			}
 			if !slices.Equal(actions, want) || !slices.Equal(dbtx.executed, []string{"UpdateVMPool"}) {
 				t.Errorf("audited %q and ran %v; want %q and UpdateVMPool", actions, dbtx.executed, want)
+			}
+		})
+	}
+}
+
+// TestPoolRoutesCarryTheIDOutsideThePath: GET and DELETE .../pool?pool_id= and PUT .../pool (pool_id in
+// the body) reach a nested or dotted pool through Proxmox's 8.1 query forms, and refuse an id that could
+// name a parent, another pool or nothing (the route's pattern or the client's segment check) before Proxmox.
+func TestPoolRoutesCarryTheIDOutsideThePath(t *testing.T) {
+	t.Parallel()
+	const path = clusterScope + "/pool"
+	for _, tt := range []struct {
+		method, id string
+		status     int
+		pve        string // what the stand-in Proxmox was sent; "" for nothing
+	}{
+		{http.MethodGet, "infra/prod", http.StatusOK, "GET /pools?poolid=infra%2Fprod"},
+		{http.MethodGet, ".hidden", http.StatusOK, "GET /pools?poolid=.hidden"},
+		{http.MethodDelete, "a/b", http.StatusOK, "DELETE /pools?poolid=a%2Fb"},
+		{http.MethodPut, "a/b", http.StatusOK, "PUT /pools poolid=a%2Fb&vms=101"},
+		{http.MethodGet, "..", http.StatusBadRequest, ""},
+		{http.MethodDelete, "a/..", http.StatusBadRequest, ""},
+		{http.MethodPut, "./b", http.StatusBadRequest, ""},
+		{http.MethodGet, "a//b", http.StatusBadRequest, ""},
+		{http.MethodGet, "/a", http.StatusBadRequest, ""},
+		{http.MethodDelete, "a/", http.StatusBadRequest, ""},
+		{http.MethodGet, "a/b/c/d", http.StatusBadRequest, ""},
+	} {
+		t.Run(tt.method+" "+tt.id, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var sent []string
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				if !strings.HasPrefix(r.URL.Path, "/api2/json/pools") {
+					return false
+				}
+				_ = r.ParseForm()
+				line := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api2/json")
+				if q := r.URL.RawQuery; q != "" {
+					line += "?" + q
+				}
+				if f := r.PostForm.Encode(); f != "" {
+					line += " " + f
+				}
+				mu.Lock()
+				sent = append(sent, line)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[{"poolid":"` + tt.id + `"}]}`))
+				return true
+			}}
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("view:pool", "manage:pool"), tt.method, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					h := handlers.NewPoolHandler(q, backupRunEncKey, nil)
+					return map[string]func(fiber.Ctx, *apischema.Params) error{
+						http.MethodGet: h.GetPool, http.MethodPut: h.UpdatePool, http.MethodDelete: h.DeletePool,
+					}[tt.method]
+				})
+			dbtx.lookups = map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID), PveVersion: "9.3"}}
+			target, body := backupRoute(path)+"?pool_id="+url.QueryEscape(tt.id), ""
+			if tt.method == http.MethodPut {
+				target, body = backupRoute(path), `{"pool_id":`+strconv.Quote(tt.id)+`,"vms":"101"}`
+			}
+			status, resp := sendAs(t, app, tt.method, target, body)
+			mu.Lock()
+			defer mu.Unlock()
+			if got := strings.Join(sent, ", "); status != tt.status || got != tt.pve {
+				t.Errorf("answered %d %s after %q; want %d after %q", status, resp, got, tt.status, tt.pve)
 			}
 		})
 	}

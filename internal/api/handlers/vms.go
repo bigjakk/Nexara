@@ -2525,12 +2525,12 @@ func (h *VMHandler) SetVMPool(c fiber.Ctx, p *apischema.Params) error {
 			if err := pxClient.UpdateResourcePool(c.Context(), oldPool, proxmox.UpdatePoolParams{
 				VMs:    vmidStr,
 				Delete: "1",
-			}); err != nil {
+			}, proxmox.PoolPathFormVersion); err != nil {
 				return err
 			}
 		}
 		if newPool != "" && newPool != oldPool {
-			return pxClient.UpdateResourcePool(c.Context(), newPool, proxmox.UpdatePoolParams{VMs: vmidStr})
+			return pxClient.UpdateResourcePool(c.Context(), newPool, proxmox.UpdatePoolParams{VMs: vmidStr}, proxmox.PoolPathFormVersion)
 		}
 		return nil
 	}

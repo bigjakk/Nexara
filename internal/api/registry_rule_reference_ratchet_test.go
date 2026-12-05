@@ -99,6 +99,7 @@ var ruleReferenceSites = []string{
 	"registry_pbs_jobs.go pbsNewJobIDParam = pbs-safe-id",
 	"registry_pools.go poolCreateIDParam = pve-poolid-new",
 	"registry_pools.go poolIDParam = path-safe-dotted-name",
+	"registry_pools.go poolQueryIDParam = pve-poolid",
 	"registry_reports.go createScheduleParams [email_channel_id] = uuid-or-empty",
 	"registry_rolling_update.go aptPackageNameParam = apt-package-name",
 	"registry_rolling_update.go createRollingUpdateParams [notify_channel_id] = uuid-or-empty",
