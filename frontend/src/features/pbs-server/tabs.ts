@@ -336,4 +336,16 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     ),
   },
   // D
+  {
+    id: "remotes",
+    group: "configuration",
+    order: 35,
+    labelKey: "pbs-remotes:tabs.remotes",
+    can: (c) => c.server("view", "backup"),
+    component: lazy(() =>
+      import("./remotes/PBSRemotesTab").then((m) => ({
+        default: m.PBSRemotesTab,
+      })),
+    ),
+  },
 ];

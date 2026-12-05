@@ -1,5 +1,28 @@
 {
   "tabs": {
     "remotes": "Remotes"
-  }
+  },
+  "add": "Add",
+  "empty": "No remotes. PBS lists only the remotes the token holds Remote.Audit on.",
+  "readFailed": "the server's remotes",
+  "name": "Remote ID",
+  "host": "Host",
+  "hostHint": "A name or an address, with :port when it is not 8007.",
+  "authId": "Auth ID",
+  "password": "Password",
+  "unchanged": "Unchanged",
+  "passwordAgain": "Changing where the remote is reached asks for its password again.",
+  "fingerprint": "Fingerprint",
+  "fingerprintHint": "The remote certificate's SHA-256 fingerprint, needed for a self-signed certificate.",
+  "comment": "Comment",
+  "useNodeProxy": "Use node proxy",
+  "useNodeProxyHint": "Reach the remote through the server's HTTP proxy.",
+  "addTitle": "Add remote",
+  "editTitle": "Edit remote {{name}}",
+  "saveAction": "Saving remote {{name}}",
+  "saving": "Saving…",
+  "idInvalid": "3 to 32 characters: letters, digits, dots, dashes and underscores.",
+  "removeAria": "Remove remote {{name}}",
+  "removeTitle": "Remove remote {{name}}?",
+  "removeDescription": "The remote is removed from PBS's configuration. PBS refuses one a sync job still uses."
 }
