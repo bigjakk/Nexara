@@ -50,6 +50,7 @@ import { CreateSDNControllerDialog } from "./CreateSDNControllerDialog";
 import { CreateSDNIPAMDialog } from "./CreateSDNIPAMDialog";
 import { CreateSDNDNSDialog } from "./CreateSDNDNSDialog";
 import { SDNDryRunDialog } from "./SDNDryRunDialog";
+import { SDNRevertDialog } from "./SDNRevertDialog";
 import { PendingNetworkDiff } from "./PendingNetworkChanges";
 import { subnetCIDR } from "../lib/sdn-edit";
 import {
@@ -375,8 +376,8 @@ function VNetSubnetsRow({
                 Nodes build their SDN network from the running config, which
                 only the SDN apply (PUT /cluster/sdn, "Apply sdn controller
                 changes && reload") replaces — the Apply changes button. The
-                SDN API's rollback (POST /cluster/sdn/rollback, which Nexara
-                does not call) rewrites subnets.cfg from the running config
+                SDN API's rollback (POST /cluster/sdn/rollback, the Revert
+                button) rewrites subnets.cfg from the running config
                 but does not touch the IPAM, so the dialog promises no undo. */}
             <ConfirmDeleteDialog
               target={pendingSubnetDelete}
@@ -736,6 +737,9 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                     <RefreshCw className="h-4 w-4" />
                     Apply changes
                   </Button>
+                )}
+                {canEdit && canRemove && (
+                  <SDNRevertDialog clusterId={clusterId} />
                 )}
                 {canEdit && view === "zones" && (
                   <CreateSDNZoneDialog clusterId={clusterId} />

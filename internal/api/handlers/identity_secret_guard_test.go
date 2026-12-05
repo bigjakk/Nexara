@@ -44,6 +44,9 @@ var identitySecretFiles = []string{
 	// The Add storage scans: a CIFS password passes through.
 	"storage_scan.go",
 	"pbs_remotes.go",
+	// The SDN lock: its token is a credential.
+	"sdn_lock.go",
+	"sdn.go", // its writes read the lock token
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential
@@ -56,6 +59,7 @@ var identitySecretishKey = []string{
 	"recovery_code", "recovery_codes", "refresh_token", "access_token",
 	"key", "api_key", "value", "ticket", "otp", "csrf", "privatekey",
 	"client-key", "secret-key", "access-key", "eab_hmac_key", "data",
+	"lock-token", "lock_token",
 }
 
 // identitySecretishField matches a struct field or method whose VALUE is a
@@ -64,6 +68,7 @@ var identitySecretishField = []string{
 	"password", "passwordhash", "bindpassword", "bindpasswordencrypted",
 	"clientsecret", "clientsecretencrypted", "totpsecret", "recoverycode",
 	"refreshtoken", "accesstoken", "keyhash", "fullkey", "plainsecret", "secret", "value",
+	"locktoken",
 }
 
 func parseIdentityFile(t *testing.T, name string) (*token.FileSet, *ast.File) {

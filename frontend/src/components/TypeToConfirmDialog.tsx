@@ -83,6 +83,8 @@ interface TypeToConfirmDialogProps<T> {
   /** The name to type, exactly. */
   name: (target: T) => string;
   confirmLabel: string;
+  /** False holds the confirm shut for a reason the typed name cannot show, such as a list still loading. */
+  canConfirm?: boolean;
   /** What else to read first, such as what the action affects. */
   details?: (target: T) => ReactNode;
 }
@@ -100,6 +102,7 @@ export function TypeToConfirmDialog<T>({
   description,
   name,
   confirmLabel,
+  canConfirm = true,
   details,
 }: TypeToConfirmDialogProps<T>) {
   const id = useId();
@@ -142,7 +145,7 @@ export function TypeToConfirmDialog<T>({
               {/* The one filled red control: everything else here is quiet. */}
               <AlertDialogAction
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                disabled={typed !== expected}
+                disabled={typed !== expected || !canConfirm}
                 onClick={() => {
                   // Only an open dialog confirms: the closing content is still
                   // clickable for the length of its animation.

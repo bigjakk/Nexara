@@ -102,6 +102,30 @@ func (q *Queries) GetLastLDAPSyncFailure(ctx context.Context, configID string) (
 	return failure, err
 }
 
+const getLatestSDNLockAction = `-- name: GetLatestSDNLockAction :one
+SELECT action, user_id
+FROM audit_log
+WHERE cluster_id = $1
+  AND resource_type = 'sdn'
+  AND action IN ('sdn_lock_acquired', 'sdn_lock_released')
+ORDER BY created_at DESC
+LIMIT 1
+`
+
+type GetLatestSDNLockActionRow struct {
+	Action string      `json:"action"`
+	UserID pgtype.UUID `json:"user_id"`
+}
+
+// The latest take or release of a cluster's SDN lock, whose user is the likely
+// holder when the answer is a take (sdn_lock_acquired).
+func (q *Queries) GetLatestSDNLockAction(ctx context.Context, clusterID pgtype.UUID) (GetLatestSDNLockActionRow, error) {
+	row := q.db.QueryRow(ctx, getLatestSDNLockAction, clusterID)
+	var i GetLatestSDNLockActionRow
+	err := row.Scan(&i.Action, &i.UserID)
+	return i, err
+}
+
 const insertAuditLog = `-- name: InsertAuditLog :exec
 INSERT INTO audit_log (cluster_id, user_id, resource_type, resource_id, action, details, vmid, routine)
 VALUES ($1, $2, $3, $4, $5, $6,

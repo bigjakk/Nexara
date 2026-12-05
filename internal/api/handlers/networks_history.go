@@ -29,7 +29,7 @@ func NetworksHistory() HistoryKind {
 			"other"},
 		Default: "other",
 		Rules: []HistoryRule{
-			{Category: "applied", Field: HistoryFieldAction, Equals: []string{"network_applied", "network_reverted", "sdn_applied"}},
+			{Category: "applied", Field: HistoryFieldAction, Equals: []string{"network_applied", "network_reverted", "sdn_applied", "sdn_reverted"}},
 			typeRule("interfaces", "network"),
 			typeRule("zones", "sdn_zone"),
 			typeRule("vnets", "sdn_vnet"),

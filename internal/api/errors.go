@@ -81,6 +81,8 @@ func statusText(code int) string {
 		return "unsupported_media_type"
 	case 422:
 		return "unprocessable_entity"
+	case 423:
+		return "locked"
 	case 426:
 		return "upgrade_required"
 	case 429:

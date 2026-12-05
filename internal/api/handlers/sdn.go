@@ -50,7 +50,7 @@ const sdnConfigStaleMessage = "The SDN configuration changed since this opened. 
 
 // sdnUpdateError maps an SDN update's error, a stale digest to 409.
 func sdnUpdateError(err error) error {
-	return mapProxmoxDieError(fiber.StatusConflict, sdnConfigStaleMessage, staleDigestPhrases, err)
+	return sdnLockOr(err, mapProxmoxDieError(fiber.StatusConflict, sdnConfigStaleMessage, staleDigestPhrases, err))
 }
 
 // sdnViewOf is the view a list route was asked for: its pending and running
@@ -80,7 +80,7 @@ func sdnDeletes(p *apischema.Params, flags map[string]string, emptyLists ...stri
 		if k, ok := sdnBodyKey[option]; ok {
 			key = k
 		}
-		if sdnIsSet(p.Raw()[key]) {
+		if sdnParamIsSet(p, key) {
 			return c, fiber.NewError(fiber.StatusBadRequest, "cannot set and delete "+option+" in one request")
 		}
 	}
@@ -237,8 +237,9 @@ func (h *NetworkHandler) CreateSDNZone(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.CreateSDNZone(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return sdnWriteError(err)
 	}
 
 	details, _ := json.Marshal(map[string]string{"zone": req.Zone, "type": req.Type})
@@ -271,6 +272,7 @@ func (h *NetworkHandler) UpdateSDNZone(c fiber.Ctx, p *apischema.Params) error {
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("zones", zone))
 	req.Delete = sdnKeepDeletes(clears, before)
 	req.Digest = p.String("digest")
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.UpdateSDNZone(c.Context(), zone, req); err != nil {
 		return sdnUpdateError(err)
 	}
@@ -294,8 +296,8 @@ func (h *NetworkHandler) DeleteSDNZone(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	if err := pxClient.DeleteSDNZone(c.Context(), zone); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteSDNZone(c.Context(), zone, p.String("lock-token")); err != nil {
+		return sdnWriteError(err)
 	}
 
 	details, _ := json.Marshal(map[string]string{"zone": zone})
@@ -361,8 +363,9 @@ func (h *NetworkHandler) CreateSDNVNet(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.CreateSDNVNet(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return sdnWriteError(err)
 	}
 
 	details, _ := json.Marshal(map[string]string{"vnet": req.VNet, "zone": req.Zone})
@@ -396,6 +399,7 @@ func (h *NetworkHandler) UpdateSDNVNet(c fiber.Ctx, p *apischema.Params) error {
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("vnets", vnet))
 	req.Delete = sdnKeepDeletes(clears, before)
 	req.Digest = p.String("digest")
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.UpdateSDNVNet(c.Context(), vnet, req); err != nil {
 		return sdnUpdateError(err)
 	}
@@ -419,8 +423,8 @@ func (h *NetworkHandler) DeleteSDNVNet(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	if err := pxClient.DeleteSDNVNet(c.Context(), vnet); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteSDNVNet(c.Context(), vnet, p.String("lock-token")); err != nil {
+		return sdnWriteError(err)
 	}
 
 	details, _ := json.Marshal(map[string]string{"vnet": vnet})
@@ -535,8 +539,9 @@ func (h *NetworkHandler) CreateSDNSubnet(c fiber.Ctx, p *apischema.Params) error
 		return err
 	}
 
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.CreateSDNSubnet(c.Context(), vnet, req); err != nil {
-		return mapProxmoxError(err)
+		return sdnWriteError(err)
 	}
 
 	details, _ := json.Marshal(map[string]string{"vnet": vnet, "subnet": req.Subnet})
@@ -567,6 +572,7 @@ func (h *NetworkHandler) UpdateSDNSubnet(c fiber.Ctx, p *apischema.Params) error
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDNSubnet(vnet, subnet))
 	req.Delete = sdnKeepDeletes(clears, before)
 	req.Digest = p.String("digest")
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.UpdateSDNSubnet(c.Context(), vnet, subnet, req); err != nil {
 		return sdnUpdateError(err)
 	}
@@ -590,8 +596,8 @@ func (h *NetworkHandler) DeleteSDNSubnet(c fiber.Ctx, p *apischema.Params) error
 		return err
 	}
 
-	if err := pxClient.DeleteSDNSubnet(c.Context(), vnet, subnet); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteSDNSubnet(c.Context(), vnet, subnet, p.String("lock-token")); err != nil {
+		return sdnWriteError(err)
 	}
 
 	details, _ := json.Marshal(map[string]string{"vnet": vnet, "subnet": subnet})
@@ -615,9 +621,9 @@ func (h *NetworkHandler) ApplySDN(c fiber.Ctx, p *apischema.Params) error {
 	// Proxmox applies in a background task (reloadnetworkall) and answers with
 	// its UPID. Tracked, the task is this request's: left to the collector it
 	// would be ingested a second time as one Nexara never dispatched.
-	upid, err := pxClient.ApplySDN(c.Context())
+	upid, err := pxClient.ApplySDN(c.Context(), p.String("lock-token"), sdnReleaseLock(p))
 	if err != nil {
-		return mapNamedOpError("apply SDN configuration", err)
+		return sdnLockOr(err, mapNamedOpError("apply SDN configuration", err))
 	}
 
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
@@ -769,8 +775,9 @@ func (h *NetworkHandler) CreateSDNController(c fiber.Ctx, p *apischema.Params) e
 	if err != nil {
 		return err
 	}
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.CreateSDNController(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return sdnWriteError(err)
 	}
 	details, _ := json.Marshal(map[string]string{"controller": req.Controller, "type": req.Type})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_controller", req.Controller, "sdn_controller_created", details)
@@ -798,6 +805,7 @@ func (h *NetworkHandler) UpdateSDNController(c fiber.Ctx, p *apischema.Params) e
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("controllers", controller))
 	req.Delete = sdnKeepDeletes(clears, before)
 	req.Digest = p.String("digest")
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.UpdateSDNController(c.Context(), controller, req); err != nil {
 		return sdnUpdateError(err)
 	}
@@ -817,8 +825,8 @@ func (h *NetworkHandler) DeleteSDNController(c fiber.Ctx, p *apischema.Params) e
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteSDNController(c.Context(), controller); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteSDNController(c.Context(), controller, p.String("lock-token")); err != nil {
+		return sdnWriteError(err)
 	}
 	details, _ := json.Marshal(map[string]string{"controller": controller})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_controller", controller, "sdn_controller_deleted", details)
@@ -899,8 +907,9 @@ func (h *NetworkHandler) CreateSDNIPAM(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.CreateSDNIPAM(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return sdnWriteError(err)
 	}
 	// Name and type only: view:audit is granted to every Viewer by default,
 	// and req.Token is a credential.
@@ -928,6 +937,7 @@ func (h *NetworkHandler) UpdateSDNIPAM(c fiber.Ctx, p *apischema.Params) error {
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("ipams", ipam))
 	req.Delete = sdnKeepDeletes(clears, before)
 	req.Digest = p.String("digest")
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.UpdateSDNIPAM(c.Context(), ipam, req); err != nil {
 		return sdnUpdateError(err)
 	}
@@ -947,8 +957,8 @@ func (h *NetworkHandler) DeleteSDNIPAM(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteSDNIPAM(c.Context(), ipam); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteSDNIPAM(c.Context(), ipam, p.String("lock-token")); err != nil {
+		return sdnWriteError(err)
 	}
 	details, _ := json.Marshal(map[string]string{"ipam": ipam})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_ipam", ipam, "sdn_ipam_deleted", details)
@@ -1025,8 +1035,9 @@ func (h *NetworkHandler) CreateSDNDNS(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.CreateSDNDNS(c.Context(), req); err != nil {
-		return mapProxmoxError(err)
+		return sdnWriteError(err)
 	}
 	// Name and type only: req.Key is a credential.
 	details, _ := json.Marshal(map[string]string{"dns": req.DNS, "type": req.Type})
@@ -1053,6 +1064,7 @@ func (h *NetworkHandler) UpdateSDNDNS(c fiber.Ctx, p *apischema.Params) error {
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectSDN("dns", dns))
 	req.Delete = sdnKeepDeletes(clears, before)
 	req.Digest = p.String("digest")
+	req.LockToken = p.String("lock-token")
 	if err := pxClient.UpdateSDNDNS(c.Context(), dns, req); err != nil {
 		return sdnUpdateError(err)
 	}
@@ -1072,8 +1084,8 @@ func (h *NetworkHandler) DeleteSDNDNS(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if err := pxClient.DeleteSDNDNS(c.Context(), dns); err != nil {
-		return mapProxmoxError(err)
+	if err := pxClient.DeleteSDNDNS(c.Context(), dns, p.String("lock-token")); err != nil {
+		return sdnWriteError(err)
 	}
 	details, _ := json.Marshal(map[string]string{"dns": dns})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "sdn_dns", dns, "sdn_dns_deleted", details)

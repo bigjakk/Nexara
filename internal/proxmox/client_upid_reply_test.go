@@ -21,7 +21,7 @@ func TestTaskStartingCallsTolerateAReplyWithoutAUPID(t *testing.T) {
 			return c.UpdateACMEAccount(ctx, "default", UpdateACMEAccountParams{Contact: "admin@example.com"})
 		},
 		"DeleteACMEAccount":  func(c *Client) (string, error) { return c.DeleteACMEAccount(ctx, "default") },
-		"ApplySDN":           func(c *Client) (string, error) { return c.ApplySDN(ctx) },
+		"ApplySDN":           func(c *Client) (string, error) { return c.ApplySDN(ctx, "", nil) },
 		"ApplyNetworkConfig": func(c *Client) (string, error) { return c.ApplyNetworkConfig(ctx, "pve-01", nil) },
 	}
 	for _, reply := range []struct{ name, data, want string }{

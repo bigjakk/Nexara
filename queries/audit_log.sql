@@ -352,3 +352,14 @@ SELECT DISTINCT u.id, u.email, u.display_name
 FROM audit_log a
 JOIN users u ON u.id = a.user_id
 ORDER BY u.display_name;
+
+-- The latest take or release of a cluster's SDN lock, whose user is the likely
+-- holder when the answer is a take (sdn_lock_acquired).
+-- name: GetLatestSDNLockAction :one
+SELECT action, user_id
+FROM audit_log
+WHERE cluster_id = $1
+  AND resource_type = 'sdn'
+  AND action IN ('sdn_lock_acquired', 'sdn_lock_released')
+ORDER BY created_at DESC
+LIMIT 1;

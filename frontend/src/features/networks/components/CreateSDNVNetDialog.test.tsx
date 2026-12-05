@@ -37,6 +37,38 @@ function open(vnet: SDNVNet | undefined) {
 }
 
 describe("CreateSDNVNetDialog — edit", () => {
+  // A held SDN lock is a 423 whose sentence names the way out; it is not a
+  // stale digest, so Reload is not offered and Save stays usable.
+  it("shows the lock sentence, not the stale notice, when the lock is held", async () => {
+    const sentence = "Proxmox's SDN lock is held; release it with force=true.";
+    stubApi(
+      {
+        [`${SDN}/zones`]: ZONES,
+        [VNET_PATH]: { vnet: "vnet01", zone: "zone01" },
+      },
+      {
+        [`PUT ${VNET_PATH}`]: () =>
+          new Response(JSON.stringify({ error: "locked", message: sentence }), {
+            status: 423,
+            headers: { "Content-Type": "application/json" },
+          }),
+      },
+    );
+    const user = setupUser();
+    renderWithProviders(
+      <CreateSDNVNetDialog
+        clusterId="c1"
+        initialData={{ vnet: "vnet01", zone: "zone01" }}
+      />,
+      { client: clusterAt("9.0") },
+    );
+    await user.click(screen.getByRole("button", { name: "Edit VNet vnet01" }));
+    await user.click(await screen.findByRole("button", { name: "Save" }));
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(screen.queryByText(/Reload/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
   // Left out, an unticked box changed nothing on Proxmox while the save
   // reported success; delete names the option to clear.
   it("deletes a box unticked on an existing VNet", async () => {

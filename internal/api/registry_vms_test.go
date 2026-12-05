@@ -379,6 +379,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 		auditRoutesOutsideTheClusterCheckShape,
 		historyRoutesOutsideTheClusterCheckShape,
 		clusterPageHistoryRoutesOutsideTheClusterCheckShape,
+		sdnRoutesOutsideTheClusterCheckShape,
 		settingsRoutesOutsideTheClusterCheckShape,
 		historyRoutesOutsideTheClusterCheckShape,
 		rollingRoutesOutsideTheClusterCheckShape,

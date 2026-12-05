@@ -573,5 +573,14 @@
         "off": "pve-firewall takes over again, and forward rules stop applying."
       }
     }
+  },
+  "sdnRevert": {
+    "button": "Revert",
+    "title": "Revert pending SDN changes",
+    "description": "This discards every SDN change not yet applied, including changes other people made, and puts the configuration back to what is running. IPAM entries made when objects were created stay. Pending fabrics, route maps and prefix lists are discarded too but not listed here.",
+    "confirm": "Revert changes",
+    "loading": "Reading the pending changes...",
+    "nothing": "Nothing is pending.",
+    "unreadable": "Could not read the pending changes."
   }
 }

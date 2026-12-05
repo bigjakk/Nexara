@@ -107,6 +107,8 @@ var nonUPIDStringMethods = map[string]bool{
 	"GetRealmSyncAttributes": true, "GetRealmSyncDefaults": true,
 	// returns the guest's hostname as its agent reports it
 	"GetGuestAgentHostName": true,
+	// returns the SDN lock's token, a credential
+	"AcquireSDNLock": true,
 }
 
 // pbsUPIDMethods are the *proxmox.PBSClient methods that start a PBS task and return its UPID.

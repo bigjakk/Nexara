@@ -158,6 +158,7 @@ func (c *Client) GetSDNController(ctx context.Context, controller string) (*SDNC
 }
 func (c *Client) CreateSDNZone(ctx context.Context, params CreateSDNZoneParams) error {
 	form := sdnZoneCreateToForm(params)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPost(ctx, "/cluster/sdn/zones", form, nil); err != nil {
 		return fmt.Errorf("create SDN zone %s: %w", params.Zone, err)
 	}
@@ -166,20 +167,22 @@ func (c *Client) CreateSDNZone(ctx context.Context, params CreateSDNZoneParams) 
 func (c *Client) UpdateSDNZone(ctx context.Context, zone string, params UpdateSDNZoneParams) error {
 	form := sdnZoneUpdateToForm(params)
 	path := "/cluster/sdn/zones/" + url.PathEscape(zone)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN zone %s: %w", zone, err)
 	}
 	return nil
 }
-func (c *Client) DeleteSDNZone(ctx context.Context, zone string) error {
+func (c *Client) DeleteSDNZone(ctx context.Context, zone string, lockToken string) error {
 	path := "/cluster/sdn/zones/" + url.PathEscape(zone)
-	if err := c.doDelete(ctx, path, nil); err != nil {
+	if err := c.doDeleteSDN(ctx, path, lockToken); err != nil {
 		return fmt.Errorf("delete SDN zone %s: %w", zone, err)
 	}
 	return nil
 }
 func (c *Client) CreateSDNVNet(ctx context.Context, params CreateSDNVNetParams) error {
 	form := sdnVNetCreateToForm(params)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPost(ctx, "/cluster/sdn/vnets", form, nil); err != nil {
 		return fmt.Errorf("create SDN vnet %s: %w", params.VNet, err)
 	}
@@ -188,14 +191,15 @@ func (c *Client) CreateSDNVNet(ctx context.Context, params CreateSDNVNetParams) 
 func (c *Client) UpdateSDNVNet(ctx context.Context, vnet string, params UpdateSDNVNetParams) error {
 	form := sdnVNetUpdateToForm(params)
 	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN vnet %s: %w", vnet, err)
 	}
 	return nil
 }
-func (c *Client) DeleteSDNVNet(ctx context.Context, vnet string) error {
+func (c *Client) DeleteSDNVNet(ctx context.Context, vnet string, lockToken string) error {
 	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet)
-	if err := c.doDelete(ctx, path, nil); err != nil {
+	if err := c.doDeleteSDN(ctx, path, lockToken); err != nil {
 		return fmt.Errorf("delete SDN vnet %s: %w", vnet, err)
 	}
 	return nil
@@ -211,6 +215,7 @@ func (c *Client) GetSDNSubnets(ctx context.Context, vnet string, view SDNView) (
 func (c *Client) CreateSDNSubnet(ctx context.Context, vnet string, params CreateSDNSubnetParams) error {
 	form := sdnSubnetCreateToForm(params)
 	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet) + "/subnets"
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPost(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("create SDN subnet %s on %s: %w", params.Subnet, vnet, err)
 	}
@@ -219,14 +224,15 @@ func (c *Client) CreateSDNSubnet(ctx context.Context, vnet string, params Create
 func (c *Client) UpdateSDNSubnet(ctx context.Context, vnet string, subnet string, params UpdateSDNSubnetParams) error {
 	form := sdnSubnetUpdateToForm(params)
 	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet) + "/subnets/" + url.PathEscape(subnet)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN subnet %s on %s: %w", subnet, vnet, err)
 	}
 	return nil
 }
-func (c *Client) DeleteSDNSubnet(ctx context.Context, vnet string, subnet string) error {
+func (c *Client) DeleteSDNSubnet(ctx context.Context, vnet string, subnet string, lockToken string) error {
 	path := "/cluster/sdn/vnets/" + url.PathEscape(vnet) + "/subnets/" + url.PathEscape(subnet)
-	if err := c.doDelete(ctx, path, nil); err != nil {
+	if err := c.doDeleteSDN(ctx, path, lockToken); err != nil {
 		return fmt.Errorf("delete SDN subnet %s on %s: %w", subnet, vnet, err)
 	}
 	return nil
@@ -234,9 +240,13 @@ func (c *Client) DeleteSDNSubnet(ctx context.Context, vnet string, subnet string
 
 // ApplySDN applies the pending SDN configuration. Proxmox does it in a
 // reloadnetworkall task and returns its UPID.
-func (c *Client) ApplySDN(ctx context.Context) (string, error) {
+//
+// A held SDN lock needs its token (lockToken, sent only when set); releaseLock,
+// when set, says whether Proxmox frees the lock after a successful apply
+// (its default is to).
+func (c *Client) ApplySDN(ctx context.Context, lockToken string, releaseLock *bool) (string, error) {
 	var upid optionalUPID
-	if err := c.doPut(ctx, "/cluster/sdn", nil, &upid); err != nil {
+	if err := c.doPut(ctx, "/cluster/sdn", sdnLockForm(lockToken, releaseLock), &upid); err != nil {
 		return "", fmt.Errorf("apply SDN config: %w", err)
 	}
 	return string(upid), nil
@@ -281,6 +291,7 @@ func (c *Client) CreateSDNController(ctx context.Context, params CreateSDNContro
 	}
 	sdnControllerOptionsToForm(form, params.EBGP, params.BGPMultipath,
 		params.BGPMode, params.PeerGroupName, params.Fabric, params.RouteMapIn, params.RouteMapOut)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPost(ctx, "/cluster/sdn/controllers", form, nil); err != nil {
 		return fmt.Errorf("create SDN controller %s: %w", params.Controller, err)
 	}
@@ -320,14 +331,15 @@ func (c *Client) UpdateSDNController(ctx context.Context, controller string, par
 	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/controllers/" + url.PathEscape(controller)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN controller %s: %w", controller, err)
 	}
 	return nil
 }
-func (c *Client) DeleteSDNController(ctx context.Context, controller string) error {
+func (c *Client) DeleteSDNController(ctx context.Context, controller string, lockToken string) error {
 	path := "/cluster/sdn/controllers/" + url.PathEscape(controller)
-	if err := c.doDelete(ctx, path, nil); err != nil {
+	if err := c.doDeleteSDN(ctx, path, lockToken); err != nil {
 		return fmt.Errorf("delete SDN controller %s: %w", controller, err)
 	}
 	return nil
@@ -355,6 +367,7 @@ func (c *Client) CreateSDNIPAM(ctx context.Context, params CreateSDNIPAMParams) 
 	if params.Fingerprint != "" {
 		form.Set("fingerprint", params.Fingerprint)
 	}
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPost(ctx, "/cluster/sdn/ipams", form, nil); err != nil {
 		return fmt.Errorf("create SDN IPAM %s: %w", params.IPAM, err)
 	}
@@ -377,14 +390,15 @@ func (c *Client) UpdateSDNIPAM(ctx context.Context, ipam string, params UpdateSD
 	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/ipams/" + url.PathEscape(ipam)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN IPAM %s: %w", ipam, err)
 	}
 	return nil
 }
-func (c *Client) DeleteSDNIPAM(ctx context.Context, ipam string) error {
+func (c *Client) DeleteSDNIPAM(ctx context.Context, ipam string, lockToken string) error {
 	path := "/cluster/sdn/ipams/" + url.PathEscape(ipam)
-	if err := c.doDelete(ctx, path, nil); err != nil {
+	if err := c.doDeleteSDN(ctx, path, lockToken); err != nil {
 		return fmt.Errorf("delete SDN IPAM %s: %w", ipam, err)
 	}
 	return nil
@@ -407,6 +421,7 @@ func (c *Client) CreateSDNDNS(ctx context.Context, params CreateSDNDNSParams) er
 		form.Set("key", params.Key)
 	}
 	sdnDNSOptionsToForm(form, params.Fingerprint, params.TTL, params.ReverseMaskV6)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPost(ctx, "/cluster/sdn/dns", form, nil); err != nil {
 		return fmt.Errorf("create SDN DNS %s: %w", params.DNS, err)
 	}
@@ -424,14 +439,15 @@ func (c *Client) UpdateSDNDNS(ctx context.Context, dns string, params UpdateSDND
 	sdnSetDigest(form, params.Digest)
 	sdnSetDelete(form, params.Delete)
 	path := "/cluster/sdn/dns/" + url.PathEscape(dns)
+	sdnSetLockToken(form, params.LockToken)
 	if err := c.doPut(ctx, path, form, nil); err != nil {
 		return fmt.Errorf("update SDN DNS %s: %w", dns, err)
 	}
 	return nil
 }
-func (c *Client) DeleteSDNDNS(ctx context.Context, dns string) error {
+func (c *Client) DeleteSDNDNS(ctx context.Context, dns string, lockToken string) error {
 	path := "/cluster/sdn/dns/" + url.PathEscape(dns)
-	if err := c.doDelete(ctx, path, nil); err != nil {
+	if err := c.doDeleteSDN(ctx, path, lockToken); err != nil {
 		return fmt.Errorf("delete SDN DNS %s: %w", dns, err)
 	}
 	return nil

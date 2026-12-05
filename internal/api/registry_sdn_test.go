@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"reflect"
 	"slices"
@@ -19,7 +20,7 @@ import (
 // sdnRouteCount is how many endpoints registerSDNEndpoints declares. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum
 // of per-domain constants rather than one number.
-const sdnRouteCount = 31
+const sdnRouteCount = 35
 
 // sdnLegacyPermissions is what each handler checked with a hand-placed call
 // BEFORE Phase 6e (the four single reads came later, view:network as the lists), transcribed from
@@ -51,6 +52,9 @@ var sdnLegacyPermissions = map[string]string{
 	"PUT /api/v1/clusters/:cluster_id/sdn/apply":                          "manage:network",
 	"GET /api/v1/clusters/:cluster_id/sdn/apply-impact":                   "view:network",
 	"GET /api/v1/clusters/:cluster_id/sdn/dry-run":                        "view:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/pending":                        "view:network",
+	"POST /api/v1/clusters/:cluster_id/sdn/lock":                          "manage:network",
+	"DELETE /api/v1/clusters/:cluster_id/sdn/lock":                        "manage:network",
 	"GET /api/v1/clusters/:cluster_id/sdn/controllers":                    "view:network",
 	"POST /api/v1/clusters/:cluster_id/sdn/controllers":                   "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/sdn/controllers/:controller":        "manage:network",
@@ -66,11 +70,54 @@ var sdnLegacyPermissions = map[string]string{
 }
 
 func TestSDNRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
-	assertNetworkTally(t, sdnLegacyPermissions, sdnRouteCount, ScopeCluster, map[string]int{
-		"view:network":   12,
-		"manage:network": 13,
+	// sdnRouteCount less the revert, which holds two permissions and is pinned below.
+	assertNetworkTally(t, sdnLegacyPermissions, sdnRouteCount-1, ScopeCluster, map[string]int{
+		"view:network":   13,
+		"manage:network": 15,
 		"delete:network": 6,
 	})
+}
+
+// A revert without confirm is a 400 from the schema, not a misleading "moved" 409.
+func TestSDNRevertRequiresConfirm(t *testing.T) {
+	for _, e := range sharedRouteStub(t).registry.Endpoints() {
+		if e.Method == fiber.MethodPost && e.Path == sdnScope+"/rollback" {
+			if e.Parameters["confirm"].Optional {
+				t.Error("confirm is optional on the revert")
+			}
+			return
+		}
+	}
+	t.Fatal("the revert is not declared")
+}
+
+// sdnRoutesOutsideTheClusterCheckShape is the revert, gated on two Checks.
+var sdnRoutesOutsideTheClusterCheckShape = map[string]string{
+	"POST /api/v1/clusters/:cluster_id/sdn/rollback": "AllOf: manage:network and delete:network, as it deletes staged objects",
+}
+
+// The revert deletes other people's staged objects, so manage:network alone
+// does not open it: it takes delete:network too.
+func TestSDNRevertNeedsManageAndDelete(t *testing.T) {
+	var revert Endpoint
+	for _, e := range sharedRouteStub(t).registry.Endpoints() {
+		if e.Method == fiber.MethodPost && e.Path == sdnScope+"/rollback" {
+			revert = e
+		}
+	}
+	for granted, want := range map[string]int{"manage:network": fiber.StatusForbidden,
+		"delete:network": fiber.StatusForbidden, "manage:network delete:network": fiber.StatusNoContent} {
+		grants := map[string]bool{}
+		for _, g := range strings.Fields(granted) {
+			grants[g] = true
+		}
+		cap := &capture{}
+		app := newRegistryApp(t, stubAuth(grants), gatedEndpoint(cap, revert.Permissions))
+		status, _ := send(t, app, authedRequest(http.MethodPost, "/api/v1/clusters/"+testClusterID+"/widgets"))
+		if status != want || cap.called != (want == fiber.StatusNoContent) {
+			t.Errorf("holding %s: status %d, handler ran %v; want %d", granted, status, cap.called, want)
+		}
+	}
 }
 
 // TestEveryDeclaredSDNRouteIsInTheTally is the other direction, and a
@@ -83,7 +130,7 @@ func TestEveryDeclaredSDNRouteIsInTheTally(t *testing.T) {
 			continue
 		}
 		seen++
-		if _, listed := sdnLegacyPermissions[e.Method+" "+e.Path]; listed {
+		if _, listed := sdnLegacyPermissions[e.Method+" "+e.Path]; listed || e.Path == sdnScope+"/rollback" {
 			continue
 		}
 		t.Errorf("%s %s is declared under the SDN scope but is not in sdnLegacyPermissions — "+

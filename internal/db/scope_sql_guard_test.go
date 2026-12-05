@@ -98,6 +98,8 @@ var auditReadsExemptFromScope = map[string]string{
 	// The digest's task counts: one cluster by a required arg, audit_log only
 	// tested for whether an HA request has a linked worker, and counts returned.
 	"tasks.sql.CountTaskHistoryByStatusInWindow": "one cluster by a required arg; audit_log only tests an HA request's link, counts returned",
+	// The SDN lock: read for force-release's likely holder, never served to a caller.
+	"audit_log.sql.GetLatestSDNLockAction": "force-release's likely holder: filtered to the path's cluster (manage:network there) and written only into that cluster's own audit row",
 }
 
 // readsAuditLogRe identifies a query that reads audit_log, through FROM or a

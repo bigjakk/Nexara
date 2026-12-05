@@ -576,6 +576,44 @@ export function useApplySDN(clusterId: string) {
   });
 }
 
+/** What a revert would discard, and the fingerprint it must quote. */
+export interface SDNPendingList {
+  pending: Record<string, { id: string; state: string }[]>;
+  fingerprint: string;
+}
+
+export function useSDNPending(clusterId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["sdn", "pending", clusterId],
+    queryFn: () =>
+      apiClient.get<SDNPendingList>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/pending`,
+      ),
+    enabled: enabled && clusterId.length > 0,
+    // The list is the one the caller confirms: read afresh, never kept.
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
+/**
+ * Revert: discards every pending SDN change in the cluster (POST
+ * /cluster/sdn/rollback). The lock-token is the API's, not the app's.
+ */
+export function useRevertSDN(clusterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (confirm: string) =>
+      apiClient.post<{ status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/rollback`,
+        { confirm },
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["sdn"] });
+    },
+  });
+}
+
 // --- SDN Controllers ---
 
 export function useSDNControllers(

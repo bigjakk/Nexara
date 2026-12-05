@@ -2735,6 +2735,9 @@ type SDNController struct {
 
 // CreateSDNControllerParams holds parameters for creating an SDN controller.
 type CreateSDNControllerParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken    string `json:"-"`
 	Controller   string `json:"controller"`
 	Type         string `json:"type"`
 	ASN          int    `json:"asn,omitempty"`
@@ -2759,6 +2762,9 @@ type CreateSDNControllerParams struct {
 
 // UpdateSDNControllerParams holds parameters for updating an SDN controller.
 type UpdateSDNControllerParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken    string `json:"-"`
 	ASN          int    `json:"asn,omitempty"`
 	Peers        string `json:"peers,omitempty"`
 	Nodes        string `json:"nodes,omitempty"`
@@ -2799,6 +2805,9 @@ type SDNIPAM struct {
 
 // CreateSDNIPAMParams holds parameters for creating an IPAM plugin.
 type CreateSDNIPAMParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken string `json:"-"`
 	IPAM      string `json:"ipam"`
 	Type      string `json:"type"`
 	URL       string `json:"url,omitempty"`
@@ -2810,6 +2819,9 @@ type CreateSDNIPAMParams struct {
 
 // UpdateSDNIPAMParams holds parameters for updating an IPAM plugin.
 type UpdateSDNIPAMParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken string `json:"-"`
 	URL       string `json:"url,omitempty"`
 	Token     string `json:"token,omitempty"`
 	SectionID int    `json:"section,omitempty"`
@@ -2837,10 +2849,13 @@ type SDNDNS struct {
 
 // CreateSDNDNSParams holds parameters for creating a DNS plugin.
 type CreateSDNDNSParams struct {
-	DNS  string `json:"dns"`
-	Type string `json:"type"`
-	URL  string `json:"url,omitempty"`
-	Key  string `json:"key,omitempty"`
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken string `json:"-"`
+	DNS       string `json:"dns"`
+	Type      string `json:"type"`
+	URL       string `json:"url,omitempty"`
+	Key       string `json:"key,omitempty"`
 
 	Fingerprint   string `json:"fingerprint,omitempty"`
 	TTL           int    `json:"ttl,omitempty"`
@@ -2849,8 +2864,11 @@ type CreateSDNDNSParams struct {
 
 // UpdateSDNDNSParams holds parameters for updating a DNS plugin.
 type UpdateSDNDNSParams struct {
-	URL string `json:"url,omitempty"`
-	Key string `json:"key,omitempty"`
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken string `json:"-"`
+	URL       string `json:"url,omitempty"`
+	Key       string `json:"key,omitempty"`
 
 	Fingerprint   string `json:"fingerprint,omitempty"`
 	TTL           int    `json:"ttl,omitempty"`
@@ -2865,6 +2883,9 @@ type UpdateSDNDNSParams struct {
 
 // CreateSDNZoneParams holds parameters for creating an SDN zone.
 type CreateSDNZoneParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken    string `json:"-"`
 	Zone         string `json:"zone"`
 	Type         string `json:"type"`
 	Bridge       string `json:"bridge,omitempty"`
@@ -2897,6 +2918,9 @@ type CreateSDNZoneParams struct {
 
 // UpdateSDNZoneParams holds parameters for updating an SDN zone.
 type UpdateSDNZoneParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken    string `json:"-"`
 	Bridge       string `json:"bridge,omitempty"`
 	Tag          int    `json:"tag,omitempty"`
 	VLANProtocol string `json:"vlan-protocol,omitempty"`
@@ -2934,6 +2958,9 @@ type UpdateSDNZoneParams struct {
 
 // CreateSDNVNetParams holds parameters for creating an SDN VNet.
 type CreateSDNVNetParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken string `json:"-"`
 	VNet      string `json:"vnet"`
 	Zone      string `json:"zone"`
 	Tag       int    `json:"tag,omitempty"`
@@ -2944,6 +2971,9 @@ type CreateSDNVNetParams struct {
 
 // UpdateSDNVNetParams holds parameters for updating an SDN VNet.
 type UpdateSDNVNetParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken string `json:"-"`
 	Zone      string `json:"zone,omitempty"`
 	Tag       int    `json:"tag,omitempty"`
 	Alias     string `json:"alias,omitempty"`
@@ -2959,6 +2989,9 @@ type UpdateSDNVNetParams struct {
 
 // CreateSDNSubnetParams holds parameters for creating an SDN subnet.
 type CreateSDNSubnetParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken     string   `json:"-"`
 	Subnet        string   `json:"subnet"`
 	Gateway       string   `json:"gateway,omitempty"`
 	SNAT          int      `json:"snat,omitempty"`
@@ -2970,6 +3003,9 @@ type CreateSDNSubnetParams struct {
 
 // UpdateSDNSubnetParams holds parameters for updating an SDN subnet.
 type UpdateSDNSubnetParams struct {
+	// LockToken is the SDN lock's token when one is held (never in a log or an
+	// audit row, hence no JSON name); Proxmox refuses every write without it.
+	LockToken     string   `json:"-"`
 	Gateway       string   `json:"gateway,omitempty"`
 	SNAT          int      `json:"snat,omitempty"`
 	DHCPRange     []string `json:"dhcp-range,omitempty"`

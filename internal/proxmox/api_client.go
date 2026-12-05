@@ -287,6 +287,12 @@ func (a *apiClient) doPost(ctx context.Context, path string, params url.Values, 
 
 // doDelete performs an authenticated DELETE request.
 func (a *apiClient) doDelete(ctx context.Context, path string, dst interface{}) error {
+	return a.doDeleteSent(ctx, path, nil, dst)
+}
+
+// doDeleteSent is doDelete for a path whose query string carries sent, so an
+// error text drops the secrets among its values like a form's does.
+func (a *apiClient) doDeleteSent(ctx context.Context, path string, sent url.Values, dst interface{}) error {
 	apiURL := a.baseURL + "/api2/json" + path
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, apiURL, nil)
@@ -297,11 +303,11 @@ func (a *apiClient) doDelete(ctx context.Context, path string, dst interface{}) 
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return a.connectionFailed(err, nil)
+		return a.connectionFailed(err, sent)
 	}
 	defer resp.Body.Close()
 
-	body, err := a.readBody(resp, nil)
+	body, err := a.readBody(resp, sent)
 	if err != nil {
 		return err
 	}
@@ -641,6 +647,8 @@ var extraSecretFormKeys = map[string]bool{
 	"header": true, "body": true,
 	// A proxy URL may carry user:password@ (PBS's node http-proxy, PVE's http_proxy).
 	"http-proxy": true, "http_proxy": true,
+	// The SDN lock's token: whoever holds it may write the SDN configuration.
+	"lock-token": true,
 }
 
 // targetEndpointSecret is the secret half of the API token in a target-endpoint

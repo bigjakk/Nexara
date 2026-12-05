@@ -375,6 +375,7 @@ func sdnDNSSettings() apischema.Properties {
 // it.
 func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	registerSDNPendingEndpoints(reg, h)
+	registerSDNLockEndpoints(reg, h)
 	// ── Zones ─────────────────────────────────────────────────────────
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
@@ -403,7 +404,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"and does nothing until apply runs.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnZoneSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnZoneSettings(), apischema.Properties{
 			"zone": pveObjectNameParam("Name for the zone. Proxmox caps this at 8 characters for most zone types."),
 			"type": sdnTypeParam("<simple|vlan|qinq|vxlan|evpn>", "Zone plugin. Which of the settings below apply depends on it."),
 		})),
@@ -416,7 +417,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"value. The zone's type cannot be changed.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnZoneSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnZoneSettings(), apischema.Properties{
 			"zone":   pveObjectNameParam("Zone to change."),
 			"digest": sdnDigestParam,
 			"delete": sdnDeleteParam(sdnSettingKeys(sdnZoneSettings())...),
@@ -440,7 +441,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Delete an SDN zone. Proxmox refuses while a VNet still uses it.",
 		Group:       "SDN",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters:  clusterParams(apischema.Properties{"zone": pveObjectNameParam("Zone to delete.")}),
+		Parameters:  sdnDeleteParams(apischema.Properties{"zone": pveObjectNameParam("Zone to delete.")}),
 		Handler:     h.DeleteSDNZone,
 	})
 
@@ -469,7 +470,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Create an SDN VNet inside a zone. Lands in the pending SDN configuration until apply runs.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnVNetSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnVNetSettings(), apischema.Properties{
 			"vnet": pveObjectNameParam("Name for the VNet, which becomes the bridge guests attach to."),
 			"zone": pveObjectNameParam("Zone the VNet belongs to."),
 		})),
@@ -482,7 +483,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"sent, so Proxmox keeps its current value.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnVNetSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnVNetSettings(), apischema.Properties{
 			"vnet":   pveObjectNameParam("VNet to change."),
 			"digest": sdnDigestParam,
 			"delete": sdnDeleteParam("tag", "alias", "vlanaware", "isolate-ports"),
@@ -505,7 +506,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Delete an SDN VNet. Proxmox refuses while the VNet has subnets.",
 		Group:       "SDN",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters:  clusterParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to delete.")}),
+		Parameters:  sdnDeleteParams(apischema.Properties{"vnet": pveObjectNameParam("VNet to delete.")}),
 		Handler:     h.DeleteSDNVNet,
 	})
 
@@ -539,7 +540,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"is why the id in the path of the update and delete routes looks nothing like what is sent here.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnSubnetSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnSubnetSettings(), apischema.Properties{
 			"vnet": pveObjectNameParam("VNet to add the subnet to."),
 			"subnet": {
 				Type: apischema.String,
@@ -578,7 +579,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"changed — delete the subnet and add the new one.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnSubnetSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnSubnetSettings(), apischema.Properties{
 			"vnet": pveObjectNameParam("VNet the subnet belongs to."),
 			// NOT the CIDR the create body takes — see sdnSubnetIDParam.
 			"subnet": sdnSubnetIDParam,
@@ -596,7 +597,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Delete a subnet from an SDN VNet.",
 		Group:       "SDN",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters: clusterParams(apischema.Properties{
+		Parameters: sdnDeleteParams(apischema.Properties{
 			"vnet":   pveObjectNameParam("VNet the subnet belongs to."),
 			"subnet": sdnSubnetIDParam,
 		}),
@@ -622,7 +623,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"zone, VNet or subnet change exists only on paper.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters:  clusterParams(nil),
+		Parameters:  sdnWriteParams(apischema.Properties{"release-lock": sdnReleaseLockParam}),
 		Handler:     h.ApplySDN,
 	})
 
@@ -652,7 +653,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Create an SDN controller.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnControllerSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnControllerSettings(), apischema.Properties{
 			"controller": pveObjectNameParam("Name for the controller."),
 			"type":       sdnTypeParam("<bgp|evpn|isis>", "Controller plugin."),
 		})),
@@ -664,7 +665,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Change an SDN controller. A setting left out is not sent, so Proxmox keeps its current value.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnControllerSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnControllerSettings(), apischema.Properties{
 			"controller": pveObjectNameParam("Controller to change."),
 			"digest":     sdnDigestParam,
 			"delete":     sdnDeleteParam(sdnSettingKeys(sdnControllerSettings())...),
@@ -680,7 +681,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Delete an SDN controller. Proxmox refuses while a zone still binds to it.",
 		Group:       "SDN",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters:  clusterParams(apischema.Properties{"controller": pveObjectNameParam("Controller to delete.")}),
+		Parameters:  sdnDeleteParams(apischema.Properties{"controller": pveObjectNameParam("Controller to delete.")}),
 		Handler:     h.DeleteSDNController,
 	})
 
@@ -701,7 +702,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"and is not recorded in Nexara's audit log.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnIPAMSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnIPAMSettings(), apischema.Properties{
 			"ipam": pveObjectNameParam("Name for the IPAM plugin."),
 			"type": sdnTypeParam("<pve|phpipam|netbox>", "IPAM plugin. pve is Proxmox's built-in allocator and needs no url or token."),
 		})),
@@ -713,7 +714,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Change an IPAM plugin's endpoint or credentials. A setting left out is not sent.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnIPAMSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnIPAMSettings(), apischema.Properties{
 			"ipam":   pveObjectNameParam("IPAM plugin to change."),
 			"digest": sdnPluginDigestParam,
 			"delete": sdnPluginDeleteParam(sdnIPAMSettings(), "url", "token", "section"),
@@ -726,7 +727,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Delete an IPAM plugin. Proxmox refuses while a zone still uses it.",
 		Group:       "SDN",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters:  clusterParams(apischema.Properties{"ipam": pveObjectNameParam("IPAM plugin to delete.")}),
+		Parameters:  sdnDeleteParams(apischema.Properties{"ipam": pveObjectNameParam("IPAM plugin to delete.")}),
 		Handler:     h.DeleteSDNIPAM,
 	})
 
@@ -747,7 +748,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 			"and is not recorded in Nexara's audit log.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnDNSSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnDNSSettings(), apischema.Properties{
 			"dns":  pveObjectNameParam("Name for the DNS plugin."),
 			"type": sdnTypeParam("<powerdns>", "DNS plugin."),
 		})),
@@ -759,7 +760,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Change an SDN DNS plugin's endpoint or key. A setting left out is not sent.",
 		Group:       "SDN",
 		Permissions: clusterCheck("manage", "network"),
-		Parameters: clusterParams(withParams(sdnDNSSettings(), apischema.Properties{
+		Parameters: sdnWriteParams(withParams(sdnDNSSettings(), apischema.Properties{
 			"dns":    pveObjectNameParam("DNS plugin to change."),
 			"digest": sdnPluginDigestParam,
 			"delete": sdnPluginDeleteParam(sdnDNSSettings(), "url", "key"),
@@ -772,7 +773,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Description: "Delete an SDN DNS plugin. Proxmox refuses while a zone still uses it.",
 		Group:       "SDN",
 		Permissions: clusterCheck("delete", "network"),
-		Parameters:  clusterParams(apischema.Properties{"dns": pveObjectNameParam("DNS plugin to delete.")}),
+		Parameters:  sdnDeleteParams(apischema.Properties{"dns": pveObjectNameParam("DNS plugin to delete.")}),
 		Handler:     h.DeleteSDNDNS,
 	})
 }

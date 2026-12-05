@@ -1284,6 +1284,9 @@ type Querier interface {
 	GetLatestCephOSDMetrics(ctx context.Context, clusterID uuid.UUID) ([]CephOsdMetric, error)
 	GetLatestCephPoolMetrics(ctx context.Context, clusterID uuid.UUID) ([]CephPoolMetric, error)
 	GetLatestPBSDatastoreMetrics(ctx context.Context, pbsServerID uuid.UUID) ([]PbsDatastoreMetric, error)
+	// The latest take or release of a cluster's SDN lock, whose user is the likely
+	// holder when the answer is a take (sdn_lock_acquired).
+	GetLatestSDNLockAction(ctx context.Context, clusterID pgtype.UUID) (GetLatestSDNLockActionRow, error)
 	GetMaintenanceWindow(ctx context.Context, id uuid.UUID) (MaintenanceWindow, error)
 	GetMigrationJob(ctx context.Context, id uuid.UUID) (MigrationJob, error)
 	// Pressure stall information (PSI): guests' in vm_metrics, written with the

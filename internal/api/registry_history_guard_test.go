@@ -61,6 +61,9 @@ var clusterObjectAudits = map[string][]string{
 	"NetworkHandler.UpdateSDNDNS":        {"sdn_dns"},
 	"NetworkHandler.DeleteSDNDNS":        {"sdn_dns"},
 	"NetworkHandler.ApplySDN":            {"sdn"},
+	"NetworkHandler.RevertSDN":           {"sdn"},
+	"NetworkHandler.AcquireSDNLock":      {"sdn"},
+	"NetworkHandler.ReleaseSDNLock":      {"sdn"},
 
 	"NetworkHandler.CreateNetworkInterface": {"network"},
 	"NetworkHandler.UpdateNetworkInterface": {"network"},
