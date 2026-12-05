@@ -149,6 +149,53 @@ export function useACMEPlugins(clusterId: string) {
   });
 }
 
+/** One plugin as its editor reads it: never the DNS credentials, only whether any are stored. */
+export interface ACMEPluginForEdit extends ACMEPlugin {
+  has_data: boolean;
+  /** The save token to send back on PUT (not Proxmox's digest); absent for a plugin file with none. */
+  digest?: string;
+}
+
+/** One plugin, read afresh for its editor; dropped from the cache once the editor closes. */
+export function useACMEPlugin(clusterId: string, id: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "acme", "plugin", id],
+    queryFn: () =>
+      apiClient.get<ACMEPluginForEdit>(
+        apiPath`/api/v1/clusters/${clusterId}/acme/plugins/${id}`,
+      ),
+    enabled: clusterId.length > 0 && id.length > 0,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
+export interface ACMEPluginUpdate {
+  api?: string;
+  /** The whole set of DNS credentials, KEY=VALUE per line; replaces the stored set. */
+  data?: string;
+  "validation-delay"?: number;
+  delete?: string[];
+  digest?: string;
+}
+
+export function useUpdateACMEPlugin(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    // The variables hold the credentials the user typed: dropped once the dialog lets go.
+    gcTime: 0,
+    mutationFn: ({ id, body }: { id: string; body: ACMEPluginUpdate }) =>
+      apiClient.put(
+        apiPath`/api/v1/clusters/${clusterId}/acme/plugins/${id}`,
+        body,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["clusters", clusterId, "acme"] });
+    },
+  });
+}
+
 export function useCreateACMEPlugin(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({

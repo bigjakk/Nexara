@@ -453,5 +453,20 @@
     "noGuests": "No guest matches.",
     "selected": "{{selected}} of {{total}} selected",
     "started": "{{action}} on {{node}}"
+  },
+  "editACMEPluginDialog": {
+    "title": "Edit ACME plugin",
+    "readFailed": "The plugin could not be read.",
+    "saving": "Saving ACME plugin {{id}}",
+    "saveFailed": "The plugin could not be saved.",
+    "pluginId": "Plugin ID",
+    "delay": "Validation delay (seconds)",
+    "api": "DNS API",
+    "dataHint": "Leave empty to keep the stored credentials; filled in, they replace the whole set.",
+    "needsData": "A new DNS API needs its credentials entered.",
+    "stale": "The plugin changed since you opened it.",
+    "reload": "Reload",
+    "save": "Save",
+    "apiData": "API data (KEY=VALUE, one per line)"
   }
 }

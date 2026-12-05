@@ -32,7 +32,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Plus, RefreshCw, Trash2, ShieldCheck } from "lucide-react";
+import { Pencil, Plus, RefreshCw, Trash2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { ApiClientError, sessionScope } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
@@ -64,6 +64,7 @@ import {
   parseDomainEntry,
   removeDomainWrite,
 } from "@/features/acme/lib/node-acme";
+import { EditACMEPluginDialog } from "@/features/acme/components/EditACMEPluginDialog";
 import { ViewCertificateButton } from "@/features/acme/components/ViewCertificateButton";
 import { publicKeyText } from "@/features/acme/lib/public-key-text";
 import { getSchemaDataFields } from "@/features/acme/lib/schema-fields";
@@ -204,11 +205,13 @@ function AccountsTab({ clusterId }: { clusterId: string }) {
 // --- Plugins Tab ---
 
 function PluginsTab({ clusterId }: { clusterId: string }) {
+  const { t } = useTranslation("clusters");
   const { canManage } = useAuth();
   const pluginsQuery = useACMEPlugins(clusterId);
   const deletePlugin = useDeleteACMEPlugin(clusterId);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
 
   return (
     <Panel
@@ -294,6 +297,19 @@ function PluginsTab({ clusterId }: { clusterId: string }) {
                   </TableCell>
                   {canManage("certificate") && (
                     <TableCell className="py-1 text-right">
+                      {p.type === "dns" && (
+                        <Button
+                          aria-label={`Edit plugin ${p.plugin}`}
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground"
+                          onClick={() => {
+                            setEditing(p.plugin);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
                       <Button
                         aria-label={`Delete plugin ${p.plugin}`}
                         variant="ghost"
@@ -312,6 +328,29 @@ function PluginsTab({ clusterId }: { clusterId: string }) {
             </TableBody>
           </Table>
         )}
+
+        <Dialog
+          open={editing !== null}
+          onOpenChange={(v) => {
+            if (!v) setEditing(null);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{t("editACMEPluginDialog.title")}</DialogTitle>
+            </DialogHeader>
+            {editing !== null && (
+              <EditACMEPluginDialog
+                key={editing}
+                clusterId={clusterId}
+                id={editing}
+                onClose={() => {
+                  setEditing(null);
+                }}
+              />
+            )}
+          </DialogContent>
+        </Dialog>
 
         <Dialog
           open={deleteConfirm !== null}

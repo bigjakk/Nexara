@@ -1693,6 +1693,50 @@ describe("ClusterACMETab plugins", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Data" })).toBeNull();
   });
+
+  // The edit sends the changed key and the save token it was read with, and never
+  // credentials it was not given.
+  it("Edit sends a delay change with the read's token and no data", async () => {
+    const user = userEvent.setup();
+    const PLUGINS = `/api/v1/clusters/${CLUSTER}/acme/plugins`;
+    listMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === PLUGINS
+          ? [{ plugin: "plugin01", type: "dns", api: "cf" }]
+          : [],
+      ),
+    );
+    getMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === `${PLUGINS}/plugin01`
+          ? {
+              plugin: "plugin01",
+              type: "dns",
+              api: "cf",
+              has_data: true,
+              digest: "v1.token",
+            }
+          : null,
+      ),
+    );
+    putMock.mockResolvedValue({ status: "ok" });
+    renderTab();
+
+    await user.click(screen.getByRole("button", { name: "Plugins" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Edit plugin plugin01" }),
+    );
+    const delay = await screen.findByLabelText("Validation delay (seconds)");
+    await user.type(delay, "60");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(putMock).toHaveBeenCalledWith(`${PLUGINS}/plugin01`, {
+        "validation-delay": 60,
+        digest: "v1.token",
+      });
+    });
+  });
 });
 
 describe("ClusterACMETab certificate details and accounts", () => {
