@@ -319,3 +319,39 @@ export function useDeleteCephPool() {
     },
   });
 }
+
+// --- Health-check mutes ---
+
+interface HealthMuteParams {
+  clusterId: string;
+  code: string;
+  /** false unmutes; ttl and sticky then stay unsent. */
+  value: boolean;
+  ttl?: string;
+  sticky?: boolean;
+}
+
+export function useCephHealthMute() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, code, value, ttl, sticky }: HealthMuteParams) =>
+      apiClient.put(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/health-mute/${code}`,
+        value
+          ? {
+              value,
+              ...(ttl !== undefined && ttl !== "" ? { ttl } : {}),
+              ...(sticky === true ? { sticky } : {}),
+            }
+          : { value },
+      ),
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["clusters", variables.clusterId, "ceph", "status"],
+      });
+    },
+  });
+}
+

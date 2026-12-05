@@ -11,7 +11,7 @@ import (
 // CephHistory is the Ceph tab's kind: the cluster's OSDs, pools, monitors,
 // managers, metadata servers and filesystems, told apart by type.
 func CephHistory() HistoryKind {
-	types := []string{"ceph_osd", "ceph_pool", "ceph_mon", "ceph_mgr", "ceph_mds", "ceph_fs"}
+	types := []string{"ceph_osd", "ceph_pool", "ceph_mon", "ceph_mgr", "ceph_mds", "ceph_fs", "ceph_health"}
 	return HistoryKind{
 		Name:       "ceph",
 		Categories: []string{"osds", "pools", "monitors", "filesystems", "other"},

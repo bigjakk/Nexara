@@ -339,6 +339,8 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Parameters:  clusterParams(nil),
 		Handler:     h.GetPoolMetrics,
 	})
+
+	registerCephHealthEndpoints(reg, h)
 }
 
 // createCephPoolParams is the body of POST /clusters/:cluster_id/ceph/pools.

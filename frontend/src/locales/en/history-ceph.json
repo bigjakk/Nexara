@@ -12,7 +12,8 @@
     "ceph_mon": "Monitor",
     "ceph_mgr": "Manager",
     "ceph_mds": "Metadata server",
-    "ceph_fs": "CephFS"
+    "ceph_fs": "CephFS",
+    "ceph_health": "Health check"
   },
   "actions": {
     "osd_in": "OSD marked in",
@@ -22,6 +23,8 @@
     "osd_restart": "OSD restarted",
     "osd_stop_failed": "OSD stop failed (override used)",
     "osd_restart_failed": "OSD restart failed (override used)",
+    "health_muted": "Health check muted",
+    "health_unmuted": "Health check unmuted",
     "osd_flag_set": "OSD flag set",
     "osd_flag_unset": "OSD flag cleared",
     "osd_create": "OSD created",

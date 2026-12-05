@@ -1,8 +1,14 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip, type StatTone } from "@/components/page/StatStrip";
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { formatRunDuration } from "@/features/backup/lib/verify-job";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { formatBytes, formatBytesPerSecond, formatPercent } from "@/lib/format";
+import { everyNodeAtLeast, PVE_NODE_FEATURES } from "@/lib/pve-version";
 import { cn } from "@/lib/utils";
 import {
   cephHealthLabel,
@@ -11,8 +17,10 @@ import {
   recoveryProgress,
   type CephSeverity,
 } from "../lib/ceph-health";
+import { useCephHealthMute } from "../api/ceph-queries";
 import type { CephStatus } from "../types/ceph";
 import { CephHealthChecks } from "./CephHealthChecks";
+import { CephHealthMuteDialog } from "./CephHealthMuteDialog";
 
 const HEALTH_TONE: Record<CephSeverity, StatTone> = {
   ok: "default",
@@ -33,8 +41,29 @@ const HEALTH_DOT: Record<CephSeverity, string> = {
  * capacity and the daemon counts in one strip, and the health checks behind
  * a warning or an error under it.
  */
-export function CephStatusPanel({ status }: { status: CephStatus }) {
+export function CephStatusPanel({
+  status,
+  clusterId,
+}: {
+  status: CephStatus;
+  clusterId: string;
+}) {
   const { t } = useTranslation("ceph");
+  const { canManage } = usePermissions();
+  const nodes = useClusterNodes(clusterId);
+  const muteApi = useCephHealthMute();
+  const [muting, setMuting] = useState<string | null>(null);
+  const [unmuting, setUnmuting] = useState<string | null>(null);
+  // The confirm closes as it sends, so a failure is toasted by the hook.
+  const settle = useSaveOutcome(unmuting);
+  // Offered once the nodes are read, and only if none is known to lack the route.
+  const canMute =
+    canManage("ceph") &&
+    nodes.data !== undefined &&
+    everyNodeAtLeast(
+      nodes.data.map((n) => n.pve_version),
+      PVE_NODE_FEATURES.CEPH_HEALTH_MUTE,
+    );
   const { health, pgmap, osdmap, monmap } = status;
   const severity = cephSeverity(health.status);
   const checks = health.checks;
@@ -170,9 +199,46 @@ export function CephStatusPanel({ status }: { status: CephStatus }) {
       {checks.length > 0 && (
         <div className="mt-4 border-t px-[18px] pt-3.5">
           <h3 className="mb-2 text-[13.5px] font-semibold">Health checks</h3>
-          <CephHealthChecks checks={checks} />
+          <CephHealthChecks
+            checks={checks}
+            {...(canMute
+              ? {
+                  onMute: (c: { type: string }) => {
+                    setMuting(c.type);
+                  },
+                  onUnmute: (c: { type: string }) => {
+                    setUnmuting(c.type);
+                  },
+                }
+              : {})}
+          />
         </div>
       )}
+      {muting !== null && (
+        <CephHealthMuteDialog
+          clusterId={clusterId}
+          code={muting}
+          onClose={() => {
+            setMuting(null);
+          }}
+        />
+      )}
+      <ConfirmDeleteDialog
+        target={unmuting}
+        destructive={false}
+        onClose={() => {
+          setUnmuting(null);
+        }}
+        title={(code) => t("unmuteTitle", { code })}
+        description={() => t("unmuteDesc")}
+        confirmLabel={t("unmute")}
+        onConfirm={(code) => {
+          settle(muteApi.mutateAsync({ clusterId, code, value: false }), {
+            action: t("unmuteFailed", { code }),
+            onError: () => undefined, // the dialog is gone: toasted
+          });
+        }}
+      />
     </Panel>
   );
 }

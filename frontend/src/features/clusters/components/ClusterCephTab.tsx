@@ -247,7 +247,7 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
         </p>
       )}
 
-      <CephStatusPanel status={status} />
+      <CephStatusPanel status={status} clusterId={clusterId} />
 
       <Tabs value={shown} onValueChange={setView}>
         <Segmented

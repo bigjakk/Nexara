@@ -147,7 +147,7 @@ func TestClusterPageHistoryRoutes(t *testing.T) {
 		{"access/roles/:roleid", "access/roles/role01", accessScope + "/roles/:roleid", "pve_role=role01 pve_acl.roles∋role01"},
 		{"replication", "replication", replicationScope, "replication*"},
 		{"replication/:job_id", "replication/100-0", replicationScope + "/:job_id", "replication=100-0"},
-		{"ceph", "ceph", cephScope + "/status", "ceph_osd* ceph_pool* ceph_mon* ceph_mgr* ceph_mds* ceph_fs*"},
+		{"ceph", "ceph", cephScope + "/status", "ceph_osd* ceph_pool* ceph_mon* ceph_mgr* ceph_mds* ceph_fs* ceph_health*"},
 		{"ceph/osds/:osd_id", "ceph/osds/12", cephScope + "/osds", "ceph_osd=12"},
 		{"ceph/pools/:pool_name", "ceph/pools/pool%23x", cephScope + "/pools", "ceph_pool=pool#x"},
 		{"ceph/monitors/:monitor", "ceph/monitors/pve-01", cephScope + "/monitors", "ceph_mon=pve-01"},

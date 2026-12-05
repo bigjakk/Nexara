@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 20
+const cephRouteCount = 21
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -63,6 +63,7 @@ var cephLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/ceph/metrics":                 "view:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/osds/metrics":            "view:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/pools/metrics":           "view:ceph",
+	"PUT /api/v1/clusters/:cluster_id/ceph/health-mute/:code":       "manage:ceph",
 }
 
 // The pool edit is one of the cluster page's object mutations
@@ -70,6 +71,7 @@ var cephLegacyPermissions = map[string]string{
 // as the catch-all rule for shared tables asks.
 func init() {
 	clusterObjectAudits["CephHandler.UpdatePool"] = []string{"ceph_pool"}
+	clusterObjectAudits["CephHandler.SetHealthMute"] = []string{"ceph_health"}
 }
 
 // declaredCephEndpoints returns every declaration whose path is under the

@@ -23,6 +23,8 @@ vi.mock("@/features/ceph/api/ceph-queries", () => ({
   useCephFS: (...args: unknown[]) => mockUseCephFS(...args) as unknown,
   useCephCrushRules: (...args: unknown[]) =>
     mockUseCephCrushRules(...args) as unknown,
+  // The status panel's Mute and Unmute; nothing here presses them.
+  useCephHealthMute: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 
 // Recharts needs a laid-out container jsdom never gives it, and the chart is

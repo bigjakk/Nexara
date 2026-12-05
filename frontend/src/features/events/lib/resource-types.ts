@@ -15,6 +15,7 @@ export const resourceTypes = [
   { value: "ceph_mgr", label: "Ceph manager" },
   { value: "ceph_mds", label: "Ceph MDS" },
   { value: "ceph_fs", label: "CephFS" },
+  { value: "ceph_health", label: "Ceph health check" },
   { value: "certificate", label: "Certificate" },
   { value: "auth", label: "Auth" },
   { value: "task", label: "Task" },

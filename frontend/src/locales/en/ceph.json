@@ -80,5 +80,22 @@
   },
   "poolDeleteDialogActions": {
     "destroyingPoolName": "Destroying pool {{name}}"
-  }
+  },
+  "mute": "Mute",
+  "unmute": "Unmute",
+  "muteTitle": "Mute {{code}}",
+  "muteDesc": "A muted check stays listed but no longer counts towards the cluster's health.",
+  "muteDuration": "Duration",
+  "muteDurationHint": "For example 2h or 1d12h. Leave empty for no expiry.",
+  "muteDurationInvalid": "Not a duration Ceph accepts, such as 2h, 3d or 1d12h.",
+  "muteKeep": "Keep the mute even when the check gets worse",
+  "muteWorking": "Muting...",
+  "muteFailed": "Muting {{code}}",
+  "unmuteTitle": "Unmute health check {{code}}?",
+  "unmuteDesc": "The check counts towards the cluster's health again.",
+  "unmuteFailed": "Unmuting {{code}}",
+  "presetHour": "1 hour",
+  "presetDay": "1 day",
+  "presetWeek": "1 week",
+  "presetFourWeeks": "4 weeks"
 }
