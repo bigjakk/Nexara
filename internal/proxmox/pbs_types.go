@@ -275,7 +275,9 @@ type PBSTask struct {
 	EndTime   int64  `json:"endtime,omitempty"`
 	Status    string `json:"status,omitempty"`
 	Type      string `json:"worker_type"`
-	User      string `json:"user"`
+	// WorkerID names what the task works on: a datastore, or a job's own colon-joined id.
+	WorkerID string `json:"worker_id"`
+	User     string `json:"user"`
 }
 
 // PBSTaskStatus represents a detailed task status.

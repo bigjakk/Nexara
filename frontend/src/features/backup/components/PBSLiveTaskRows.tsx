@@ -64,6 +64,8 @@ export function PBSLiveTaskRows({
 
   const startedHere = new Map<string, HistoryEntry>();
   for (const entry of entries) {
+    // A scheduled run's entry names its task too, but nobody here started it.
+    if (entry.action === "pbs_job_task") continue;
     const upid = entryPbsUpid(entry);
     if (upid !== "") startedHere.set(upid, entry);
   }

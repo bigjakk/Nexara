@@ -32,6 +32,7 @@ func PBSHistory() HistoryKind {
 // pbsHistoryRules are the type filter's categories, matched in order.
 var pbsHistoryRules = []HistoryRule{
 	{Category: "jobs", Field: HistoryFieldEntry, Equals: []string{"observed"}},
+	{Category: "jobs", Field: HistoryFieldAction, Equals: []string{"pbs_job_task"}}, // before pbs\_%
 	{Category: "server", Field: HistoryFieldAction, Like: []string{`pbs\_%`}},
 	{Category: "snapshots", Field: HistoryFieldAction, Like: []string{`snapshot\_%`, `namespace\_%`, `backup\_group\_%`}},
 	{Category: "maintenance", Field: HistoryFieldAction, Equals: []string{

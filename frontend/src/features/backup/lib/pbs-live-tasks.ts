@@ -50,7 +50,10 @@ export function pbsUpidStart(upid: string): number | undefined {
   return start === undefined ? undefined : parseInt(start, 16);
 }
 
-/** The PBS task an entry records Nexara starting (details.pbs_upid), or "". */
+/**
+ * The PBS task an entry names (details.pbs_upid), or "": one Nexara started, or
+ * a scheduled run the collector recorded (action pbs_job_task).
+ */
 export function entryPbsUpid(entry: HistoryEntry): string {
   const upid = parseDetails(entry.details)["pbs_upid"];
   return typeof upid === "string" ? upid : "";

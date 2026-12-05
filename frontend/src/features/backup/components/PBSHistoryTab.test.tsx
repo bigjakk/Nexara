@@ -174,6 +174,29 @@ describe("a PBS server's History tab", () => {
     }
   });
 
+  // A scheduled run's entry carries pbs_upid as well, but Nexara did not start it.
+  it("does not mark a scheduled job run as started in Nexara", async () => {
+    vi.mocked(apiClient.page).mockResolvedValue({
+      items: [
+        makeHistoryEntry({
+          id: "audit:8",
+          resource_type: "pbs_server",
+          action: "pbs_job_task",
+          category: "jobs",
+          user_display_name: "Alice",
+          details: JSON.stringify({ pbs_upid: GC_UPID }),
+        }),
+      ],
+      total: 1,
+    });
+    mount();
+
+    const live = await screen.findAllByTestId("pbs-live-task");
+    for (const row of live) {
+      expect(within(row).queryByText(/Started in Nexara/)).toBeNull();
+    }
+  });
+
   // The live rows are held to the time filter as the entries are, and an entry
   // is left out only for a task that is shown: the garbage collection began
   // before the last 24 hours, so its row goes and its entry comes back.

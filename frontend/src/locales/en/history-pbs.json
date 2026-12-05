@@ -8,10 +8,11 @@
     "other": "Other"
   },
   "categoryNotes": {
-    "jobs": "Jobs created, changed, run or removed in Nexara, and, once Nexara has seen them, jobs edited in the Proxmox Backup Server itself."
+    "jobs": "Jobs created, changed, run or removed in Nexara, the runs the Proxmox Backup Server schedules itself, and, once Nexara has seen them, jobs edited on the server."
   },
   "empty": "Nothing has been recorded for this Proxmox Backup Server yet.",
   "actions": {
+    "pbs_job_task": "Scheduled job run",
     "pbs_created": "Server added",
     "pbs_updated": "Server changed",
     "pbs_deleted": "Server removed",

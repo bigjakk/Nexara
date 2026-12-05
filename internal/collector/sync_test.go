@@ -66,6 +66,8 @@ type mockQueries struct {
 
 	runningTasks   []db.TaskHistory
 	runningPBS     []db.TaskHistory // ListRunningPBSTaskHistory's answer
+	pbsExternal    []db.InsertExternalPBSTaskHistoryParams
+	pbsPrevFailed  bool // PreviousPBSJobRunFailed's answer
 	reconcileCalls []db.ReconcileTaskHistoryParams
 	showFailed     []db.ShowFailedRoutineTaskParams
 	showFailedErr  error // when set, ShowFailedRoutineTask fails
@@ -723,6 +725,15 @@ func (m *mockQueries) ListRunningTaskHistoryByCluster(_ context.Context, _ uuid.
 
 func (m *mockQueries) ListRunningPBSTaskHistory(context.Context, db.ListRunningPBSTaskHistoryParams) ([]db.TaskHistory, error) {
 	return m.runningPBS, nil
+}
+
+func (m *mockQueries) InsertExternalPBSTaskHistory(_ context.Context, arg db.InsertExternalPBSTaskHistoryParams) (int64, error) {
+	m.pbsExternal = append(m.pbsExternal, arg)
+	return 1, nil
+}
+
+func (m *mockQueries) PreviousPBSJobRunFailed(context.Context, db.PreviousPBSJobRunFailedParams) (bool, error) {
+	return m.pbsPrevFailed, nil
 }
 
 func (m *mockQueries) ReconcileTaskHistory(_ context.Context, arg db.ReconcileTaskHistoryParams) (int64, error) {

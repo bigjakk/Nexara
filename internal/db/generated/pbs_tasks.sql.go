@@ -73,6 +73,51 @@ func (q *Queries) GetPBSFailedTaskStats(ctx context.Context, arg GetPBSFailedTas
 	return items, nil
 }
 
+const insertExternalPBSTaskHistory = `-- name: InsertExternalPBSTaskHistory :execrows
+INSERT INTO task_history (
+    pbs_server_id, user_id, upid, description, status, exit_status,
+    node, task_type, started_at, finished_at, source
+)
+VALUES ($1, $2, $3, $4, $5, $6, 'localhost', $7, $8, $9, 'proxmox')
+ON CONFLICT (upid) DO NOTHING
+`
+
+type InsertExternalPBSTaskHistoryParams struct {
+	PbsServerID pgtype.UUID        `json:"pbs_server_id"`
+	UserID      uuid.UUID          `json:"user_id"`
+	Upid        string             `json:"upid"`
+	Description string             `json:"description"`
+	Status      string             `json:"status"`
+	ExitStatus  string             `json:"exit_status"`
+	TaskType    string             `json:"task_type"`
+	StartedAt   time.Time          `json:"started_at"`
+	FinishedAt  pgtype.Timestamptz `json:"finished_at"`
+}
+
+// InsertExternalPBSTaskHistory records a task the PBS ran on its own (a scheduled garbage
+// collection, sync, verification or prune job), found in its task list by the collector.
+// Attributed to the system user, stored fully formed when it already ended. ON CONFLICT
+// keeps it idempotent across passes and across two registrations of one PBS, and never
+// replaces a row Nexara dispatched: :execrows is 0 for those, so the caller files no
+// second audit entry.
+func (q *Queries) InsertExternalPBSTaskHistory(ctx context.Context, arg InsertExternalPBSTaskHistoryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertExternalPBSTaskHistory,
+		arg.PbsServerID,
+		arg.UserID,
+		arg.Upid,
+		arg.Description,
+		arg.Status,
+		arg.ExitStatus,
+		arg.TaskType,
+		arg.StartedAt,
+		arg.FinishedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertPBSTaskHistory = `-- name: InsertPBSTaskHistory :exec
 INSERT INTO task_history (pbs_server_id, user_id, upid, description, status, node, task_type)
 VALUES ($1, $2, $3, $4, 'running', $5, $6)
@@ -154,4 +199,43 @@ func (q *Queries) ListRunningPBSTaskHistory(ctx context.Context, arg ListRunning
 		return nil, err
 	}
 	return items, nil
+}
+
+const previousPBSJobRunFailed = `-- name: PreviousPBSJobRunFailed :one
+SELECT COALESCE((
+    SELECT t.status = 'failed' AND t.exit_status <> ALL($1::text[])
+    FROM task_history t
+    WHERE t.pbs_server_id = $2::uuid
+      AND t.task_type = $3::text
+      AND split_part(t.upid, ':', 8) = $4::text
+      AND t.started_at < $5::timestamptz
+    ORDER BY t.started_at DESC
+    LIMIT 1
+), false)::boolean AS failed
+`
+
+type PreviousPBSJobRunFailedParams struct {
+	ExcludedExits []string  `json:"excluded_exits"`
+	PbsServerID   uuid.UUID `json:"pbs_server_id"`
+	TaskType      string    `json:"task_type"`
+	WorkerID      string    `json:"worker_id"`
+	StartedAt     time.Time `json:"started_at"`
+}
+
+// PreviousPBSJobRunFailed says whether the run of the same PBS job before the one that
+// started at started_at ended in a failure: the server's newest earlier task_history row of
+// that task_type and worker id (field 8 of a PBS UPID, which names the job), whoever started
+// it. A failure is an exit outside excluded_exits (the Go caller owns that list, as for
+// GetPBSFailedTaskStats). No earlier run, or one still running, is false.
+func (q *Queries) PreviousPBSJobRunFailed(ctx context.Context, arg PreviousPBSJobRunFailedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, previousPBSJobRunFailed,
+		arg.ExcludedExits,
+		arg.PbsServerID,
+		arg.TaskType,
+		arg.WorkerID,
+		arg.StartedAt,
+	)
+	var failed bool
+	err := row.Scan(&failed)
+	return failed, err
 }

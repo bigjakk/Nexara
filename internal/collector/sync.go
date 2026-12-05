@@ -195,6 +195,8 @@ type SyncQueries interface {
 	ReconcileTaskHistory(ctx context.Context, arg db.ReconcileTaskHistoryParams) (int64, error)
 	ShowFailedRoutineTask(ctx context.Context, arg db.ShowFailedRoutineTaskParams) error
 	ListRunningPBSTaskHistory(ctx context.Context, arg db.ListRunningPBSTaskHistoryParams) ([]db.TaskHistory, error)
+	InsertExternalPBSTaskHistory(ctx context.Context, arg db.InsertExternalPBSTaskHistoryParams) (int64, error)
+	PreviousPBSJobRunFailed(ctx context.Context, arg db.PreviousPBSJobRunFailedParams) (bool, error)
 	// Changes to the cluster page's objects (replication jobs, Ceph OSDs and pools)
 	MarkClusterObjectBaseline(ctx context.Context, arg db.MarkClusterObjectBaselineParams) error
 	InsertClusterObjectChange(ctx context.Context, arg db.InsertClusterObjectChangeParams) error
@@ -312,6 +314,7 @@ type PBSProxmoxClient interface {
 	GetSyncJobs(ctx context.Context) ([]proxmox.PBSSyncJob, error)
 	GetVerifyJobs(ctx context.Context) ([]proxmox.PBSVerifyJob, error)
 	GetTaskStatus(ctx context.Context, upid string) (*proxmox.PBSTaskStatus, error)
+	GetTasks(ctx context.Context, q proxmox.PBSTaskQuery) ([]proxmox.PBSTask, int, error)
 	GetVersion(ctx context.Context) (*proxmox.PBSVersion, error)
 	GetIdentity(ctx context.Context) (string, error)
 }
@@ -373,6 +376,7 @@ type Syncer struct {
 	logger               *slog.Logger
 	outages              outages     // each cluster's current outage, told once (outage.go)
 	pbsOutages           outages     // each PBS server's, for the server log only
+	pbsJobTaskSince      sync.Map    // PBS server ID → int64: the newest task start its last read returned (ingestPBSJobTasks)
 	fastSyncInFlight     sync.Map    // cluster ID → struct{}: whose SyncAllResources pass is running
 	fullSyncInFlight     sync.Map    // cluster ID → struct{}: whose SyncAll pass is running
 	pbsSyncInFlight      sync.Map    // PBS server ID → struct{}: whose SyncAllPBS pass is running
@@ -1941,7 +1945,9 @@ func (s *Syncer) syncPBSServer(ctx context.Context, server db.PbsServer) (*PBSMe
 		}
 	}
 
-	// The tasks Nexara started on this server: their outcomes, once PBS has them.
+	// The outcomes of the tasks on record, then the server's own scheduled job runs: a run
+	// is judged against its job's previous run, which must have ended by then.
+	s.ingestPBSJobTasks(ctx, server, client)
 	s.reconcilePBSTasks(ctx, server, client)
 
 	// Emit pbs_change event so frontend caches auto-refresh.

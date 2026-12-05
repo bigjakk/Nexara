@@ -33,3 +33,34 @@ WHERE pbs_server_id = ANY(@pbs_server_ids::uuid[])
   AND exit_status <> ALL(@excluded_exits::text[])
   AND COALESCE(finished_at, started_at) >= @since::timestamptz
 GROUP BY pbs_server_id;
+
+-- InsertExternalPBSTaskHistory records a task the PBS ran on its own (a scheduled garbage
+-- collection, sync, verification or prune job), found in its task list by the collector.
+-- Attributed to the system user, stored fully formed when it already ended. ON CONFLICT
+-- keeps it idempotent across passes and across two registrations of one PBS, and never
+-- replaces a row Nexara dispatched: :execrows is 0 for those, so the caller files no
+-- second audit entry.
+-- name: InsertExternalPBSTaskHistory :execrows
+INSERT INTO task_history (
+    pbs_server_id, user_id, upid, description, status, exit_status,
+    node, task_type, started_at, finished_at, source
+)
+VALUES ($1, $2, $3, $4, $5, $6, 'localhost', $7, $8, $9, 'proxmox')
+ON CONFLICT (upid) DO NOTHING;
+
+-- PreviousPBSJobRunFailed says whether the run of the same PBS job before the one that
+-- started at started_at ended in a failure: the server's newest earlier task_history row of
+-- that task_type and worker id (field 8 of a PBS UPID, which names the job), whoever started
+-- it. A failure is an exit outside excluded_exits (the Go caller owns that list, as for
+-- GetPBSFailedTaskStats). No earlier run, or one still running, is false.
+-- name: PreviousPBSJobRunFailed :one
+SELECT COALESCE((
+    SELECT t.status = 'failed' AND t.exit_status <> ALL(@excluded_exits::text[])
+    FROM task_history t
+    WHERE t.pbs_server_id = @pbs_server_id::uuid
+      AND t.task_type = @task_type::text
+      AND split_part(t.upid, ':', 8) = @worker_id::text
+      AND t.started_at < @started_at::timestamptz
+    ORDER BY t.started_at DESC
+    LIMIT 1
+), false)::boolean AS failed;

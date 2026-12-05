@@ -34,6 +34,9 @@ type pbsFakeClient struct {
 	snapshotsErrFor                              string                 // the datastore/ns whose snapshots cannot be listed
 	hang                                         chan struct{}          // when set, a snapshot listing answers once it is closed, or fails when its context ends
 	tasks                                        map[string]pbsFakeTask // GetTaskStatus's answer per UPID; a UPID not here is not found
+	listed                                       []proxmox.PBSTask      // GetTasks's answer, in PBS's list shape
+	listedTotal                                  int                    // and its total, when not len(listed)
+	listErr                                      error                  // GetTasks fails with this
 	version                                      string                 // GetVersion's answer: "4.2.14" when empty
 	identity                                     string                 // GetIdentity's answer
 	identityAsked                                int                    // how many times GetIdentity was called
@@ -52,6 +55,10 @@ func (c *pbsFakeClient) GetTaskStatus(_ context.Context, upid string) (*proxmox.
 		return nil, proxmox.ErrNotFound
 	}
 	return t.status, t.err
+}
+
+func (c *pbsFakeClient) GetTasks(context.Context, proxmox.PBSTaskQuery) ([]proxmox.PBSTask, int, error) {
+	return c.listed, cmp.Or(c.listedTotal, len(c.listed)), c.listErr
 }
 
 func (c *pbsFakeClient) GetVersion(context.Context) (*proxmox.PBSVersion, error) {

@@ -1599,6 +1599,13 @@ type Querier interface {
 	InsertClusterObjectChange(ctx context.Context, arg InsertClusterObjectChangeParams) error
 	InsertDRSHistory(ctx context.Context, arg InsertDRSHistoryParams) (DrsHistory, error)
 	InsertDRSRule(ctx context.Context, arg InsertDRSRuleParams) (DrsRule, error)
+	// InsertExternalPBSTaskHistory records a task the PBS ran on its own (a scheduled garbage
+	// collection, sync, verification or prune job), found in its task list by the collector.
+	// Attributed to the system user, stored fully formed when it already ended. ON CONFLICT
+	// keeps it idempotent across passes and across two registrations of one PBS, and never
+	// replaces a row Nexara dispatched: :execrows is 0 for those, so the caller files no
+	// second audit entry.
+	InsertExternalPBSTaskHistory(ctx context.Context, arg InsertExternalPBSTaskHistoryParams) (int64, error)
 	// InsertExternalTaskHistory records a PVE-native (non-Nexara) task discovered by
 	// the collector. Unlike InsertTaskHistory it sets started_at/finished_at/
 	// exit_status explicitly, so a task already finished when first seen is stored
@@ -3167,6 +3174,12 @@ type Querier interface {
 	// The engine pauses a job itself when a node has waited too long for Ceph; the
 	// reason is what the job view shows, and a resume clears it.
 	PauseRollingUpdateJobWithReason(ctx context.Context, arg PauseRollingUpdateJobWithReasonParams) (int64, error)
+	// PreviousPBSJobRunFailed says whether the run of the same PBS job before the one that
+	// started at started_at ended in a failure: the server's newest earlier task_history row of
+	// that task_type and worker id (field 8 of a PBS UPID, which names the job), whoever started
+	// it. A failure is an exit outside excluded_exits (the Go caller owns that list, as for
+	// GetPBSFailedTaskStats). No earlier run, or one still running, is false.
+	PreviousPBSJobRunFailed(ctx context.Context, arg PreviousPBSJobRunFailedParams) (bool, error)
 	// PruneCVEScanHistory deletes each cluster's scans beyond its newest keep,
 	// counted in the created_at order ListCVEScans and GetLatestCVEScan read. A
 	// scan's node rows and vulnerabilities go with it by cascade (000020; 000139
