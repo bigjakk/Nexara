@@ -36,7 +36,10 @@ describe("SnapshotPanel", () => {
       />,
     );
     expect(await screen.findByText("before-upgrade")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    // Edit stays, to read the settings; its dialog is read-only.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Edit",
+    ]);
   });
 
   // Proxmox lists the running state as a snapshot named "current". It is not
@@ -68,7 +71,7 @@ describe("SnapshotPanel", () => {
     expect(screen.getByText(/^2 taken, the newest on /)).toBeInTheDocument();
     const rows = screen.getAllByRole("listitem");
     expect(rows).toHaveLength(3);
-    for (const [index, actions] of [2, 2, 0].entries()) {
+    for (const [index, actions] of [3, 3, 0].entries()) {
       const row = rows[index];
       if (!row) throw new Error(`no row ${String(index)}`);
       expect(within(row).queryAllByRole("button")).toHaveLength(actions);
@@ -119,5 +122,45 @@ describe("SnapshotPanel", () => {
     await user.click(screen.getByRole("button", { name: "Take snapshot" }));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(screen.queryByText("Task failed: snapshot is locked")).toBeNull();
+  });
+  // Proxmox's Snapshots → Edit window: the settings, and only a changed
+  // description is sent.
+  it.each([
+    ["vm", "vms"],
+    ["ct", "containers"],
+  ] as const)("edits a %s snapshot's description", async (kind, coll) => {
+    mockedList.mockResolvedValue([
+      { name: "before-upgrade", snap_time: 1767225600, description: "clean" },
+    ]);
+    vi.mocked(apiClient.get).mockResolvedValue({
+      description: "clean",
+      snaptime: 1767225600,
+      memory: 2048,
+    });
+    vi.mocked(apiClient.put).mockResolvedValue({ status: "updated" });
+    const user = userEvent.setup();
+    renderWithProviders(
+      <SnapshotPanel
+        clusterId={CLUSTER}
+        resourceId={VM}
+        kind={kind}
+        resourceName="linux01"
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(await screen.findByText("memory")).toBeInTheDocument();
+    expect(screen.queryByText("snaptime")).toBeNull();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    const box = screen.getByRole("textbox");
+    await user.clear(box);
+    await user.type(box, "before the upgrade");
+    await user.click(save);
+    await waitFor(() => {
+      expect(apiClient.put).toHaveBeenCalledWith(
+        `/api/v1/clusters/${CLUSTER}/${coll}/${VM}/snapshots/before-upgrade/config`,
+        { description: "before the upgrade" },
+      );
+    });
   });
 });

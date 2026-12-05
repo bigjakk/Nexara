@@ -1,6 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, CornerDownRight, RotateCcw, Trash2 } from "lucide-react";
+import {
+  Camera,
+  CornerDownRight,
+  Pencil,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/page/Panel";
@@ -12,6 +18,7 @@ import {
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import { useGuestActionAllowed } from "../lib/vm-action-defs";
 import { CreateSnapshotDialog } from "./CreateSnapshotDialog";
+import { EditSnapshotDialog } from "./EditSnapshotDialog";
 import type { ResourceKind, Snapshot } from "../types/vm";
 import { formatExactDate } from "@/lib/format";
 import { DateTime } from "@/components/DateTime";
@@ -62,6 +69,7 @@ export function SnapshotPanel({
   const [failedUpid, setFailedUpid] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [confirmRollback, setConfirmRollback] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Snapshot | null>(null);
 
   function handleDelete(name: string) {
     setFailedUpid(null);
@@ -207,12 +215,24 @@ export function SnapshotPanel({
                 rollbackPending={rollbackMutation.isPending}
                 canRollback={allowed("rollback", kind)}
                 canDelete={allowed("delete-snapshot", kind)}
+                onEdit={setEditing}
                 formatDate={formatDate}
               />
             ))}
           </ul>
         )}
       </Panel>
+
+      <EditSnapshotDialog
+        snapshot={editing}
+        onOpenChange={(open) => {
+          if (!open) setEditing(null);
+        }}
+        clusterId={clusterId}
+        resourceId={resourceId}
+        kind={kind}
+        canEdit={allowed("snapshot", kind)}
+      />
 
       <CreateSnapshotDialog
         open={createOpen}
@@ -240,6 +260,7 @@ interface SnapshotNodeProps {
   rollbackPending: boolean;
   canRollback: boolean;
   canDelete: boolean;
+  onEdit: (snap: Snapshot) => void;
   formatDate: (ts: number | undefined) => ReactNode;
 }
 
@@ -257,6 +278,7 @@ function SnapshotNode({
   rollbackPending,
   canRollback,
   canDelete,
+  onEdit,
   formatDate,
 }: SnapshotNodeProps) {
   const { t } = useTranslation("vms");
@@ -304,8 +326,19 @@ function SnapshotNode({
           </span>
         )}
 
-        {!isCurrent && (canRollback || canDelete) && (
+        {!isCurrent && (
           <div className="flex gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="gap-1.5 px-2"
+              onClick={() => {
+                onEdit(snap);
+              }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              {t("snapshotPanel.edit")}
+            </Button>
             {!canRollback ? null : confirmRollback === snap.name ? (
               <>
                 <Button
@@ -395,6 +428,7 @@ function SnapshotNode({
           rollbackPending={rollbackPending}
           canRollback={canRollback}
           canDelete={canDelete}
+          onEdit={onEdit}
           formatDate={formatDate}
         />
       ))}

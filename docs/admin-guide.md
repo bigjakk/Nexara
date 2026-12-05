@@ -1878,6 +1878,7 @@ Filter by cluster, guest type (VMs / containers), age bucket (older than 7 days,
 ### Acting on a Snapshot
 
 - **Open guest** — jump to the guest's detail page
+- **Edit** — on a guest's own **Snapshots** tab, each snapshot has Proxmox's Edit window: its time, a **Description** you can change, and its settings as Proxmox keeps them (a container's environment is hidden without `manage:container`). Changing the description needs `execute:vm` or `execute:container`; without it the window is read-only
 - **Refresh from Proxmox** — re-read that one guest's snapshots immediately instead of waiting for the next collector pass
 - **Delete snapshot** — inline confirm, then the delete runs as a Proxmox task and the row clears when it succeeds. Deleting needs `delete:vm` for VMs or `delete:container` for containers; without it the button is disabled
 

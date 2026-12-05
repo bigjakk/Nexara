@@ -868,7 +868,15 @@
     "rollback": "Rollback",
     "delete": "Delete",
     "taken": "{{number}} taken",
-    "takenNewestOn": "{{number}} taken, the newest on {{date}}"
+    "takenNewestOn": "{{number}} taken, the newest on {{date}}",
+    "edit": "Edit",
+    "editTitle": "Snapshot {{name}}",
+    "editing": "Editing snapshot {{name}}",
+    "description": "Description",
+    "settings": "Settings",
+    "close": "Close",
+    "save": "Save",
+    "saving": "Saving..."
   },
   "cloneDialogActions": {
     "action": "Cloning {{sourceName}}"
