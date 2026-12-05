@@ -54,6 +54,9 @@ func pciMappingUpdateMirror(t *testing.T) apischema.Properties {
 		"replace":     {Type: apischema.String, Optional: true, Requires: []string{"add_node", "add_path"}},
 		"description": {Type: apischema.String, Optional: true},
 		"digest":      {Type: apischema.String},
+		"mdev":        {Type: apischema.Boolean, Optional: true},
+
+		"live_migration_capable": {Type: apischema.Boolean, Optional: true},
 	})
 }
 
@@ -83,7 +86,7 @@ func pciUpdate(t *testing.T, f *mappingFakeClient, body map[string]any) (pciMapp
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	return updatePCIMappingRequest(context.Background(), f, memberOf("pve-01", "pve-02"), p)
+	return updatePCIMappingRequest(context.Background(), f, memberOf("pve-01", "pve-02"), p, pciFlagsFromParams(p, "9.2"))
 }
 
 // A stale digest stops the update at the listing: no device is read and nothing is
@@ -107,12 +110,12 @@ func TestUpdatePCIMappingRequest_NodeMembershipFirst(t *testing.T) {
 		t.Fatalf("Validate: %v", err)
 	}
 	f := mappingGPUFake(false)
-	_, err = updatePCIMappingRequest(context.Background(), f, memberOf("pve-01", "pve-02"), p)
+	_, err = updatePCIMappingRequest(context.Background(), f, memberOf("pve-01", "pve-02"), p, pciMappingFlags{})
 	wantStatus(t, err, fiber.StatusNotFound)
 	lookupFails := func(context.Context, string) (bool, error) {
 		return false, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
 	}
-	_, err = updatePCIMappingRequest(context.Background(), f, lookupFails, p)
+	_, err = updatePCIMappingRequest(context.Background(), f, lookupFails, p, pciMappingFlags{})
 	wantStatus(t, err, fiber.StatusInternalServerError)
 	f.requireCalls(t)
 }
@@ -570,5 +573,67 @@ func TestScanPCIMappingUsage(t *testing.T) {
 	want := []mappingGuest{{VMID: 101, Name: "linux01", Node: "pve-01", Keys: []string{"hostpci3"}}}
 	if !reflect.DeepEqual(usage.Users, want) || usage.Checked != 2 || usage.MappingID != "gpu01" {
 		t.Errorf("usage = %+v, want users %+v", usage, want)
+	}
+}
+
+// The two flags of a PCI mapping: only a flag that differs from the stored one is
+// sent, false clears, an added device is checked against the flag the update
+// sets, and a cluster known to predate live migration refuses true.
+func TestUpdatePCIMappingRequest_Flags(t *testing.T) {
+	keep := []any{gpuFirst, gpuSecond, gpuOther}
+	for _, tt := range []struct {
+		name      string
+		body      map[string]any
+		release   string
+		mdev      *bool
+		live      *bool
+		wantError string
+	}{
+		{"nothing sent", map[string]any{}, "9.2", nil, nil, ""},
+		{"live set", map[string]any{"live_migration_capable": true}, "9.2", nil, pciFlag(true), ""},
+		{"live already as stored", map[string]any{"live_migration_capable": false}, "9.2", nil, nil, ""},
+		{"mdev set", map[string]any{"mdev": true}, "9.2", pciFlag(true), nil, ""},
+		{"live true on an old cluster", map[string]any{"live_migration_capable": true}, "8.3", nil, nil, "8.4"},
+		{"live true on an unknown release is left to Proxmox", map[string]any{"live_migration_capable": true}, "", nil, pciFlag(true), ""},
+		{"live false on an old cluster is dropped", map[string]any{"live_migration_capable": false}, "8.3", nil, nil, ""},
+		{"an added device is checked against the new mdev flag",
+			map[string]any{"mdev": true, "add_node": "pve-01", "add_path": "0000:09:00.0"}, "9.2", nil, nil, "cannot provide mediated devices"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := mappingGPUFake(false)
+			tt.body["mapping_id"], tt.body["map"], tt.body["digest"] = "gpu01", keep, "d1"
+			p, err := pciMappingUpdateMirror(t).Validate(tt.body)
+			if err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+			upd, err := updatePCIMappingRequest(context.Background(), f, memberOf("pve-01", "pve-02"), p, pciFlagsFromParams(p, tt.release))
+			if tt.wantError != "" {
+				wantStatus(t, err, fiber.StatusBadRequest)
+				if !strings.Contains(err.Error(), tt.wantError) || len(f.updated) != 0 {
+					t.Errorf("err = %v, wrote %+v", err, f.updated)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("update: %v", err)
+			}
+			if !reflect.DeepEqual(upd.params.MDev, tt.mdev) || !reflect.DeepEqual(upd.params.LiveMigrationCapable, tt.live) {
+				t.Errorf("mdev %v live %v, want %v %v", deref(upd.params.MDev), deref(upd.params.LiveMigrationCapable), deref(tt.mdev), deref(tt.live))
+			}
+		})
+	}
+}
+
+// An explicit mdev wins over the device of the only entry, as on create: Proxmox's
+// PUT takes any pairing and only a VM start refuses one.
+func TestUpdatePCIMappingRequest_ExplicitMdevWinsForTheOnlyEntry(t *testing.T) {
+	f := &mappingFakeClient{devices: pciTestDevices, pciListing: []proxmox.PCIMapping{{ID: "gpu01", Digest: "d1", MDev: true, Map: []string{gpuOther}}}}
+	upd, err := pciUpdate(t, f, map[string]any{"map": []any{gpuOther}, "replace": gpuOther, "add_node": "pve-02",
+		"add_path": "0000:03:00.0", "mdev": false, "digest": "d1"})
+	if err != nil {
+		t.Fatalf("pciUpdate: %v", err)
+	}
+	if upd.params.MDev == nil || *upd.params.MDev {
+		t.Errorf("mdev = %v, want false", deref(upd.params.MDev))
 	}
 }

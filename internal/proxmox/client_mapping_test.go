@@ -116,6 +116,20 @@ func TestMappingWrites_SendExactly(t *testing.T) {
 		{"PCI update, only the flag removed",
 			pciUpdate(UpdatePCIMappingParams{Map: []string{pciEntry}, MDev: &no, Digest: mappingTestDigest}),
 			http.MethodPut, pciMappingsPath + "/gpu01", url.Values{"map": {pciEntry}, "delete": {"mdev"}, "digest": {mappingTestDigest}}},
+		{"PCI create, live migration capable",
+			mappingCall((*Client).CreatePCIMapping, CreatePCIMappingParams{ID: "nic01", LiveMigrationCapable: true,
+				Entry: PCIMapEntry{Node: "pve-02", Path: "0000:02:00", ID: "1234:0002"}}),
+			http.MethodPost, pciMappingsPath,
+			url.Values{"id": {"nic01"}, "map": {"id=1234:0002,node=pve-02,path=0000:02:00"}, "live-migration-capable": {"1"}}},
+		// A flag is set or removed, never both: the removal is one delete list.
+		{"PCI update, live migration set, mdev removed",
+			pciUpdate(UpdatePCIMappingParams{Map: []string{pciEntry}, MDev: &no, LiveMigrationCapable: &yes, Digest: mappingTestDigest}),
+			http.MethodPut, pciMappingsPath + "/gpu01",
+			url.Values{"map": {pciEntry}, "live-migration-capable": {"1"}, "delete": {"mdev"}, "digest": {mappingTestDigest}}},
+		{"PCI update, live migration removed",
+			pciUpdate(UpdatePCIMappingParams{Map: []string{pciEntry}, LiveMigrationCapable: &no, Digest: mappingTestDigest}),
+			http.MethodPut, pciMappingsPath + "/gpu01",
+			url.Values{"map": {pciEntry}, "delete": {"live-migration-capable"}, "digest": {mappingTestDigest}}},
 		{"PCI delete", mappingCall((*Client).DeletePCIMapping, "gpu01"), http.MethodDelete, pciMappingsPath + "/gpu01", url.Values{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

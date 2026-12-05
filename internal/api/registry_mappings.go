@@ -296,8 +296,8 @@ func registerResourceMappingEndpoints(reg *Registry, h *handlers.VMHandler, usag
 		// there.
 		Description: "Create a PCI resource mapping with one node entry, so a VM can pass that node's device " +
 			"through as mapping=<mapping_id>. Only the node and the device's address are taken from the " +
-			"request: the entry's device and subsystem ids, its IOMMU group and the mapping's mediated-device " +
-			"flag are copied from the node's own report of the device, because Proxmox refuses to start a VM " +
+			"request: the entry's device and subsystem ids, its IOMMU group and, unless mdev is sent, the mapping's " +
+			"mediated-device flag are copied from the node's own report of the device, because Proxmox refuses to start a VM " +
 			"whose device does not match its mapping exactly. An address without the function maps the whole " +
 			"device, every function passed through as one. The mapping may name any device the node " +
 			"reports, its own disk and network controllers included: a VM starting with it takes the " +
@@ -318,6 +318,18 @@ func registerResourceMappingEndpoints(reg *Registry, h *handlers.VMHandler, usag
 			"path": pciAddressParam,
 			"description": optString(4096, "<string>",
 				"Description Proxmox shows for the mapping. A single line: Proxmox refuses a line break."),
+			"mdev": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Description: "The mapping's \"Use with Mediated Devices\" flag. Omitted, it follows the device Proxmox reports. Proxmox refuses to start a VM whose " +
+					"device and this flag disagree, and a mismatched entry stops the node's other entries too.",
+			},
+			"live_migration_capable": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Description: "The mapping's \"Live Migration Capable\" flag (experimental in Proxmox): a VM using it " +
+					"may be live-migrated. Omitted or false, it is not set. Needs Proxmox VE 8.4 or later; refused when the cluster is known to be older.",
+			},
 		}),
 		Handler: h.CreatePCIMapping,
 	})
@@ -361,7 +373,7 @@ func registerResourceMappingEndpoints(reg *Registry, h *handlers.VMHandler, usag
 			"functions. With replace, an entry of map on add_node, the new entry takes that one's place and " +
 			"keeps its entry description; the same device again brings the entry's ids and group up to date. " +
 			"The mapping's mdev flag must match every entry's device: while other entries remain, a device " +
-			"that does not is refused; as the only entry, the device sets the flag. add_node is checked first, " +
+			"that does not is refused; as the only entry, the device sets the flag unless mdev is sent, which then wins (as on create; a VM start refuses a mismatch). add_node is checked first, " +
 			"404 when it is not a node of the cluster. digest is the listing's: then the update is refused " +
 			"with 409 when any PCI mapping changed since, before any device is read, and with 404 when no " +
 			"mapping has that id — whatever the digest, when the cluster has no PCI mapping at all. Needs the " +
@@ -418,6 +430,18 @@ func registerResourceMappingEndpoints(reg *Registry, h *handlers.VMHandler, usag
 				MaxLength:   apischema.Ptr(64),
 				Typetext:    "<digest>",
 				Description: "digest of the listing this update is based on, exactly as the listing returns it.",
+			},
+			"mdev": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Description: "The mapping's \"Use with Mediated Devices\" flag. Omitted, it is left as it is; false removes it. Proxmox refuses to start a VM whose " +
+					"device and this flag disagree, and a mismatched entry stops the node's other entries too.",
+			},
+			"live_migration_capable": {
+				Type:     apischema.Boolean,
+				Optional: true,
+				Description: "The mapping's \"Live Migration Capable\" flag (experimental in Proxmox): a VM using it " +
+					"may be live-migrated. Omitted, it is left as it is; false removes it. Needs Proxmox VE 8.4 or later; refused when the cluster is known to be older.",
 			},
 		}),
 		Handler: h.UpdatePCIMapping,

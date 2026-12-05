@@ -233,6 +233,7 @@ func TestCreatePCIMappingRefusesMalformedBodies(t *testing.T) {
 			mappingBody{name: "the whole device, without a function", body: `{"mapping_id":"gpu01","node":"pve-01","path":"0000:01:00"}`},
 			mappingBody{name: "a domain wider than four digits", body: `{"mapping_id":"gpu01","node":"pve-01","path":"10000:01:00.0"}`},
 			mappingBody{name: "a path of 64 characters", body: `{"mapping_id":"gpu01","node":"pve-01","path":"` + strings.Repeat("0", 56) + `:01:00.0"}`},
+			mappingBody{name: "both flags", body: `{` + valid + `,"mdev":false,"live_migration_capable":true}`},
 		),
 		[]mappingBody{
 			{name: "no path", body: `{"mapping_id":"gpu01","node":"pve-01"}`},
@@ -248,7 +249,6 @@ func TestCreatePCIMappingRefusesMalformedBodies(t *testing.T) {
 			{name: "a description over 4096 characters", body: with(`"Example GPU"`, fmt.Sprintf("%q", strings.Repeat("d", 4097)))},
 			{name: "a device id the node did not report", body: `{` + valid + `,"device_id":"1234:5678"}`},
 			{name: "an IOMMU group the node did not report", body: `{` + valid + `,"iommugroup":1}`},
-			{name: "an mdev flag the node did not report", body: `{` + valid + `,"mdev":true}`},
 			{name: "the Proxmox spelling of the id", body: `{"id":"gpu01","node":"pve-01","path":"0000:01:00.0"}`},
 		})
 }
@@ -353,6 +353,7 @@ func TestUpdatePCIMappingRefusesMalformedBodies(t *testing.T) {
 			mappingBody{name: "the whole device added", body: `{` + m + `,"add_node":"pve-02","add_path":"0000:02:00",` + d + `}`},
 			mappingBody{name: "an entry replaced", body: `{` + m + `,"add_node":"pve-01","add_path":"0000:02:00.0","replace":` + entry + `,` + d + `}`},
 			mappingBody{name: "the description removed", body: `{` + m + `,"description":"",` + d + `}`},
+			mappingBody{name: "both flags", body: `{` + m + `,"mdev":true,"live_migration_capable":false,` + d + `}`},
 		),
 		[]mappingBody{
 			{name: "no map", body: `{` + d + `}`},
@@ -374,7 +375,6 @@ func TestUpdatePCIMappingRefusesMalformedBodies(t *testing.T) {
 			{name: "a device id", body: add(`"id":"1234:5678",`)},
 			{name: "an IOMMU group", body: add(`"iommugroup":1,`)},
 			{name: "a subsystem id", body: add(`"subsystem_id":"abcd:ef01",`)},
-			{name: "an mdev flag", body: `{` + m + `,"mdev":true,` + d + `}`},
 			{name: "a node and path of Proxmox's spelling", body: `{` + m + `,"node":"pve-01","path":"0000:02:00.0",` + d + `}`},
 			{name: "a map entry that is not a string", body: `{"map":[{"node":"pve-01"}],` + d + `}`},
 			{name: "a digest over 64 characters", body: `{` + m + `,"digest":"` + strings.Repeat("a", 65) + `"}`},

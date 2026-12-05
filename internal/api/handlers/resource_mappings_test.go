@@ -90,13 +90,13 @@ func TestListNodeMappings(t *testing.T) {
 func TestCreatePCIMapping_AsksNothingOfANodeOutsideTheCluster(t *testing.T) {
 	fake := &mappingFakeClient{devices: map[string][]proxmox.NodePCIDevice{
 		"pve-01": {{ID: "0000:01:00.0", Vendor: "0x1234", Device: "0x5678", IOMMUGroup: -1}}}}
-	_, err := createPCIMapping(context.Background(), fake, memberOf("pve-01"), "gpu01", "pve-09", "0000:01:00.0", "")
+	_, err := createPCIMapping(context.Background(), fake, memberOf("pve-01"), "gpu01", "pve-09", "0000:01:00.0", "", pciMappingFlags{})
 	wantStatus(t, err, fiber.StatusNotFound)
 
 	lookupFails := func(context.Context, string) (bool, error) {
 		return false, fiber.NewError(fiber.StatusInternalServerError, "Failed to look up the node")
 	}
-	_, err = createPCIMapping(context.Background(), fake, lookupFails, "gpu01", "pve-01", "0000:01:00.0", "")
+	_, err = createPCIMapping(context.Background(), fake, lookupFails, "gpu01", "pve-01", "0000:01:00.0", "", pciMappingFlags{})
 	wantStatus(t, err, fiber.StatusInternalServerError)
 	fake.requireCalls(t)
 }
@@ -106,7 +106,7 @@ func TestCreatePCIMapping_BuildsTheEntryFromTheNodesDevice(t *testing.T) {
 	fake := &mappingFakeClient{devices: map[string][]proxmox.NodePCIDevice{"pve-01": {
 		{ID: "0000:01:00.0", Vendor: "0x1234", Device: "0x5678", SubsystemVendor: "0xabcd", SubsystemDevice: "0xef01", IOMMUGroup: group, MDev: true},
 	}}}
-	got, err := createPCIMapping(context.Background(), fake, memberOf("pve-01"), "gpu01", "pve-01", "0000:01:00", "Example GPU")
+	got, err := createPCIMapping(context.Background(), fake, memberOf("pve-01"), "gpu01", "pve-01", "0000:01:00", "Example GPU", pciMappingFlags{})
 	if err != nil {
 		t.Fatalf("createPCIMapping: %v", err)
 	}
@@ -145,7 +145,7 @@ func TestCreatePCIMapping_Refusals(t *testing.T) {
 			"0000:01:00.0", fiber.StatusConflict, "A PCI mapping with that ID already exists", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := createPCIMapping(context.Background(), tt.fake, memberOf("pve-01"), "gpu01", "pve-01", tt.path, "")
+			_, err := createPCIMapping(context.Background(), tt.fake, memberOf("pve-01"), "gpu01", "pve-01", tt.path, "", pciMappingFlags{})
 			wantStatus(t, err, tt.want)
 			var fe *fiber.Error
 			if errors.As(err, &fe) && tt.wantMessage != "" && fe.Message != tt.wantMessage {
@@ -1432,6 +1432,38 @@ func TestDeleteUSBMapping_Flow(t *testing.T) {
 			}
 			if got := outcome.snapshot != nil && len(outcome.snapshot.Map) == 1; got != tt.wantEntries {
 				t.Errorf("snapshot holds the entries = %v, want %v", got, tt.wantEntries)
+			}
+		})
+	}
+}
+
+// An explicit mdev beats the device's own capability, and live migration is sent
+// only when asked for and the cluster can have it.
+func TestCreatePCIMapping_Flags(t *testing.T) {
+	no, yes := false, true
+	for _, tt := range []struct {
+		name      string
+		flags     pciMappingFlags
+		mdev, liv bool
+		wantErr   bool
+	}{
+		{"the device's own mdev", pciMappingFlags{}, true, false, false},
+		{"mdev sent false", pciMappingFlags{mdev: &no}, false, false, false},
+		{"live sent", pciMappingFlags{live: &yes}, true, true, false},
+		{"live true on an old cluster", pciMappingFlags{live: &yes, liveUnsupported: true}, false, false, true},
+		{"live false on an old cluster", pciMappingFlags{live: &no, liveUnsupported: true}, true, false, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &mappingFakeClient{devices: map[string][]proxmox.NodePCIDevice{"pve-01": {
+				{ID: "0000:01:00.0", Vendor: "0x1234", Device: "0x5678", IOMMUGroup: 1, MDev: true}}}}
+			got, err := createPCIMapping(context.Background(), fake, memberOf("pve-01"), "gpu01", "pve-01", "0000:01:00.0", "", tt.flags)
+			if tt.wantErr {
+				wantStatus(t, err, fiber.StatusBadRequest)
+				fake.requireCalls(t)
+				return
+			}
+			if err != nil || got.MDev != tt.mdev || got.LiveMigrationCapable != tt.liv {
+				t.Errorf("got %+v, %v; want mdev %v live %v", got, err, tt.mdev, tt.liv)
 			}
 		})
 	}

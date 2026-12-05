@@ -146,6 +146,58 @@ type pciMappingCreator interface {
 	CreatePCIMapping(ctx context.Context, params proxmox.CreatePCIMappingParams) error
 }
 
+// pciMappingFlags are a PCI mapping request's two optional flags, nil when the
+// caller sent none. liveUnsupported says the cluster is known to be older than
+// pveLiveMigrationRelease, whose Proxmox does not know the key.
+type pciMappingFlags struct {
+	mdev, live      *bool
+	liveUnsupported bool
+}
+
+// pveLiveMigrationRelease is the first release with a PCI mapping's
+// live-migration-capable (PCI_MAPPING_LIVE_MIGRATION in pve-version.ts).
+const pveLiveMigrationRelease = "8.4"
+
+// liveMigration is the live flag to send: true is refused for a cluster that
+// cannot have it, false is dropped there (nothing to clear), nil stays nil.
+func (f pciMappingFlags) liveMigration() (*bool, error) {
+	switch {
+	case f.live == nil || !f.liveUnsupported:
+		return f.live, nil
+	case *f.live:
+		return nil, fiber.NewError(fiber.StatusBadRequest,
+			"live_migration_capable needs Proxmox VE "+pveLiveMigrationRelease+" or later on the cluster.")
+	}
+	return nil, nil
+}
+
+// pciFlagsFromParams reads the flags of a create or update request. release
+// is the cluster's Proxmox release; one known to be older than
+// pveLiveMigrationRelease cannot have the live flag, and an unknown one is
+// left to Proxmox's own answer.
+func pciFlagsFromParams(p *apischema.Params, release string) pciMappingFlags {
+	var f pciMappingFlags
+	if v, ok := p.OptBool("mdev"); ok {
+		f.mdev = &v
+	}
+	if v, ok := p.OptBool("live_migration_capable"); ok {
+		f.live = &v
+		if _, _, _, known := proxmox.ParseVersion(release); known {
+			f.liveUnsupported = !proxmox.VersionAtLeast(release, pveLiveMigrationRelease)
+		}
+	}
+	return f
+}
+
+// pciFlagsFromRequest is pciFlagsFromParams with the cluster's stored release.
+func (h *VMHandler) pciFlagsFromRequest(ctx context.Context, clusterID uuid.UUID, p *apischema.Params) pciMappingFlags {
+	release := ""
+	if cluster, err := h.queries.GetCluster(ctx, clusterID); err == nil {
+		release = cluster.PveVersion
+	}
+	return pciFlagsFromParams(p, release)
+}
+
 // createPCIMapping creates mapping id with one entry for node's device at
 // path, the entry built from the node's own report of the device
 // (proxmox.PCIMapEntryForDevice says why nothing else will do), and returns
@@ -157,7 +209,11 @@ type pciMappingCreator interface {
 // member, and not only a malformed one, would have the node connect out where
 // the caller chose, and answer with what it found there.
 func createPCIMapping(ctx context.Context, px pciMappingCreator, isMember func(context.Context, string) (bool, error),
-	id, node, path, description string) (proxmox.CreatePCIMappingParams, error) {
+	id, node, path, description string, flags pciMappingFlags) (proxmox.CreatePCIMappingParams, error) {
+	live, err := flags.liveMigration()
+	if err != nil {
+		return proxmox.CreatePCIMappingParams{}, err
+	}
 	member, err := isMember(ctx, node)
 	if err != nil {
 		return proxmox.CreatePCIMappingParams{}, err
@@ -177,7 +233,14 @@ func createPCIMapping(ctx context.Context, px pciMappingCreator, isMember func(c
 	if err != nil {
 		return proxmox.CreatePCIMappingParams{}, mapProxmoxError(err)
 	}
-	params := proxmox.CreatePCIMappingParams{ID: id, Description: description, Entry: entry, MDev: mdev}
+	// An explicit mdev wins over the device's own capability, as Proxmox's
+	// form lets the flag be changed after the preset; a VM then refuses to
+	// start, which the registry's description says.
+	if flags.mdev != nil {
+		mdev = *flags.mdev
+	}
+	params := proxmox.CreatePCIMappingParams{ID: id, Description: description, Entry: entry, MDev: mdev,
+		LiveMigrationCapable: live != nil && *live}
 	if err := px.CreatePCIMapping(ctx, params); err != nil {
 		return proxmox.CreatePCIMappingParams{}, mapMappingCreateError("PCI", err)
 	}
@@ -202,6 +265,9 @@ func pciMappingCreateDetails(params proxmox.CreatePCIMappingParams) json.RawMess
 	if params.MDev {
 		detail["mdev"] = true
 	}
+	if params.LiveMigrationCapable {
+		detail["live_migration_capable"] = true
+	}
 	details, _ := json.Marshal(detail)
 	return details
 }
@@ -217,7 +283,8 @@ func (h *VMHandler) CreatePCIMapping(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	created, err := createPCIMapping(c.Context(), pxClient, h.nodeInCluster(clusterID),
-		p.String("mapping_id"), p.String("node"), p.String("path"), p.String("description"))
+		p.String("mapping_id"), p.String("node"), p.String("path"), p.String("description"),
+		h.pciFlagsFromRequest(c.Context(), clusterID, p))
 	if err != nil {
 		return err
 	}
@@ -1366,7 +1433,7 @@ type clusterPCIMapping struct {
 	// compares with every entry's device.
 	MDev bool `json:"mdev"`
 	// LiveMigrationCapable is its "Live Migration Capable" flag: shown here,
-	// set in Proxmox.
+	// and set by the create and update routes from Proxmox VE 8.4.
 	LiveMigrationCapable bool `json:"live_migration_capable"`
 	// UnreadableEntries says, for each entry proxmox.ParsePCIMapEntry
 	// refuses, why — keyed by the entry as stored. An update keeps entries
@@ -1530,7 +1597,7 @@ func pciMdevMismatch(id, node, path string, deviceMDev bool) error {
 	}
 	return fiber.NewError(fiber.StatusBadRequest, side+". Proxmox refuses to start a VM with an entry whose "+
 		"device does not match the mapping's mdev flag, and a mismatched entry stops the node's other entries "+
-		"too. Change the flag in Proxmox, or replace the mapping's only entry, which the flag then follows.")
+		"too. Change the mapping's mdev flag first, or replace its only entry, which the flag then follows.")
 }
 
 // updatePCIMappingRequest makes the update the request asks for — everything
@@ -1554,7 +1621,11 @@ func pciMdevMismatch(id, node, path string, deviceMDev bool) error {
 //  8. The PUT carries the caller's digest, which Proxmox checks again under
 //     its lock.
 func updatePCIMappingRequest(ctx context.Context, px pciMappingEditor, isMember func(context.Context, string) (bool, error),
-	p *apischema.Params) (pciMappingUpdate, error) {
+	p *apischema.Params, flags pciMappingFlags) (pciMappingUpdate, error) {
+	live, err := flags.liveMigration()
+	if err != nil {
+		return pciMappingUpdate{}, err
+	}
 	id := p.String("mapping_id")
 	keep := p.Strings("map")
 	digest := p.String("digest")
@@ -1610,7 +1681,16 @@ func updatePCIMappingRequest(ctx context.Context, px pciMappingEditor, isMember 
 	}
 	upd := pciMappingUpdate{id: id, removed: removed}
 	final := slices.Clone(keep)
-	var mdev *bool
+	// Only a flag that differs from the stored one is sent.
+	var mdev, liveOut *bool
+	flag := bool(current.MDev)
+	if flags.mdev != nil && *flags.mdev != flag {
+		mdev = flags.mdev
+		flag = *flags.mdev
+	}
+	if live != nil && *live != bool(current.LiveMigrationCapable) {
+		liveOut = live
+	}
 
 	if adding {
 		at := -1
@@ -1649,10 +1729,12 @@ func updatePCIMappingRequest(ctx context.Context, px pciMappingEditor, isMember 
 		if replacing {
 			others--
 		}
-		switch flag := bool(current.MDev); {
+		switch {
 		case deviceMDev == flag:
 		case others > 0:
 			return pciMappingUpdate{}, pciMdevMismatch(id, addNode, addPath, deviceMDev)
+		case flags.mdev != nil:
+			// As on create, the flag the caller sent wins; a VM start refuses a mismatch.
 		default:
 			mdev = &deviceMDev
 		}
@@ -1667,7 +1749,7 @@ func updatePCIMappingRequest(ctx context.Context, px pciMappingEditor, isMember 
 		upd.added = &entry
 	}
 
-	params := proxmox.UpdatePCIMappingParams{Map: final, MDev: mdev, Digest: digest}
+	params := proxmox.UpdatePCIMappingParams{Map: final, MDev: mdev, LiveMigrationCapable: liveOut, Digest: digest}
 	if description, set := p.OptString("description"); set {
 		params.Description = &description
 	}
@@ -1688,7 +1770,8 @@ func (h *VMHandler) UpdatePCIMapping(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	upd, err := updatePCIMappingRequest(c.Context(), pxClient, h.nodeInCluster(clusterID), p)
+	upd, err := updatePCIMappingRequest(c.Context(), pxClient, h.nodeInCluster(clusterID), p,
+		h.pciFlagsFromRequest(c.Context(), clusterID, p))
 	if err != nil {
 		return err
 	}
@@ -1756,6 +1839,9 @@ func pciMappingUpdateDetails(upd pciMappingUpdate, written []string) json.RawMes
 	}
 	if upd.params.MDev != nil {
 		detail["mdev"] = *upd.params.MDev
+	}
+	if upd.params.LiveMigrationCapable != nil {
+		detail["live_migration_capable"] = *upd.params.LiveMigrationCapable
 	}
 	if d := upd.params.Description; d != nil {
 		if *d == "" {

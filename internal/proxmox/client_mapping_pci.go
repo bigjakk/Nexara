@@ -254,6 +254,10 @@ type CreatePCIMappingParams struct {
 	// set exactly when the device can provide mediated devices — the second
 	// value PCIMapEntryForDevice returns.
 	MDev bool
+	// LiveMigrationCapable is the mapping's "Live Migration Capable" flag
+	// (pve-manager 8.4's); false sends nothing, so an older node never sees
+	// the key.
+	LiveMigrationCapable bool
 }
 
 // CreatePCIMapping creates a PCI mapping with a single node entry.
@@ -284,6 +288,9 @@ func (c *Client) CreatePCIMapping(ctx context.Context, params CreatePCIMappingPa
 	}
 	if params.MDev {
 		form.Set("mdev", "1")
+	}
+	if params.LiveMigrationCapable {
+		form.Set("live-migration-capable", "1")
 	}
 	if err := c.doPost(ctx, "/cluster/mapping/pci", form, nil); err != nil {
 		return fmt.Errorf("create PCI mapping %s: %w", params.ID, err)
@@ -451,6 +458,10 @@ type UpdatePCIMappingParams struct {
 	// (true) or removes it (false). Nil leaves it as it is. Proxmox compares
 	// the flag with every entry's device when a VM starts (PCIMapping.MDev).
 	MDev *bool
+	// LiveMigrationCapable is MDev's counterpart for "Live Migration
+	// Capable": true sets it, false removes it, nil leaves it. Only a node
+	// of pve-manager 8.4 or later knows the key.
+	LiveMigrationCapable *bool
 	// Digest is the pci.cfg digest of the listing this update is based on
 	// (PCIMapping.Digest), required for UpdateUSBMappingParams.Digest's
 	// reason.
@@ -501,6 +512,13 @@ func (c *Client) UpdatePCIMapping(ctx context.Context, id string, params UpdateP
 			form.Set("mdev", "1")
 		} else {
 			remove = append(remove, "mdev")
+		}
+	}
+	if params.LiveMigrationCapable != nil {
+		if *params.LiveMigrationCapable {
+			form.Set("live-migration-capable", "1")
+		} else {
+			remove = append(remove, "live-migration-capable")
 		}
 	}
 	if len(remove) > 0 {
