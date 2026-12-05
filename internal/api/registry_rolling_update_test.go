@@ -807,7 +807,7 @@ func TestPackageRefreshIsARoutineTask(t *testing.T) {
 	}
 }
 
-// All changelogs (pve-manager 9.3) answers Proxmox's groups, its booleans read
+// All changelogs (pve-manager 9.2.31) answers Proxmox's groups, its booleans read
 // as Perl writes them (1) and answered as JSON booleans.
 func TestPackageChangelogsAnswerProxmoxsGroups(t *testing.T) {
 	t.Parallel()

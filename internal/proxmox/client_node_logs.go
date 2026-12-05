@@ -7,7 +7,7 @@ import (
 	"strconv"
 )
 
-// The node's access log and apt history, pve-manager 9.3. An older node
+// The node's access log and apt history, pve-manager 9.2.31. An older node
 // answers each call with a 501, which the handler words.
 
 func nodeLogPath(node, sub string, q url.Values) (string, error) {

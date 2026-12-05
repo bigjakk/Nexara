@@ -3191,7 +3191,7 @@ type AptPackageVersion struct {
 }
 
 // AptChangelogGroup is one source package of GET
-// /nodes/{node}/apt/update-changelogs (pve-manager 9.3): the binary packages
+// /nodes/{node}/apt/update-changelogs (pve-manager 9.2.31): the binary packages
 // the pending updates change and the changelog entries between their
 // versions, or why the changelog could not be read.
 type AptChangelogGroup struct {

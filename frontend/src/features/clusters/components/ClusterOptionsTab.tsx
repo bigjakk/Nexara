@@ -48,6 +48,7 @@ import {
   useCorosyncNodes,
 } from "../api/cluster-options-queries";
 import type { ClusterOptions } from "../api/cluster-options-queries";
+import { useClusterNodes } from "../api/cluster-queries";
 import { notesReadRefusal } from "../api/node-options-queries";
 import {
   parsePropString,
@@ -544,6 +545,7 @@ function GeneralSection({
   pveVersion: string;
 }) {
   const { t } = useTranslation("clusters");
+  const clusterNodesQuery = useClusterNodes(clusterId);
   const crsDynamicSupported = isPVEAtLeast(
     pveVersion,
     PVE_FEATURES.CRS_DYNAMIC,
@@ -581,6 +583,7 @@ function GeneralSection({
     pveVersion,
     PVE_FEATURES.DC_TOKEN_POLICY,
     optionsQuery.data?.["token-policy"],
+    (clusterNodesQuery.data ?? []).map((n) => n.pve_version),
   );
   const consentTextOffered = datacenterOptionOffered(
     pveVersion,

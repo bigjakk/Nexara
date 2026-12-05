@@ -91,7 +91,7 @@ function statusClass(status: number | undefined): string {
 
 /**
  * A host's API access log as Proxmox's Access Log panel shows it
- * (proxmox-widget-toolkit panel/AccessLogView.js, pve-manager 9.3): the newest
+ * (proxmox-widget-toolkit panel/AccessLogView.js, pve-manager 9.2.31): the newest
  * requests first, paged back as the view scrolls; Live mode follows the log
  * every few seconds; filters on user, client, method, status, path and time.
  * Serves a Proxmox VE node and a PBS server.

@@ -1,5 +1,5 @@
 /**
- * Proxmox's API access log (pve-manager 9.3, and PBS's own): the page the
+ * Proxmox's API access log (pve-manager 9.2.31, and PBS's own): the page the
  * route answers, under Proxmox's hyphenated names.
  */
 export interface AccessLogEntry {

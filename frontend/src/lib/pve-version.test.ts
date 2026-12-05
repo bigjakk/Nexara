@@ -113,15 +113,48 @@ describe("identityRefusesTarget", () => {
 
 describe("offersOnNode", () => {
   it.each([
-    ["both known and at the floor", "9.3", "pve-manager/9.3.1/0123abcd", true],
-    ["cluster release below", "9.2", "pve-manager/9.3.1/0123abcd", false],
-    ["node below", "9.3", "pve-manager/9.2.32/0123abcd", false],
-    ["cluster unknown, node at", "", "pve-manager/9.3.1/0123abcd", true],
-    ["cluster unknown, node below", "", "pve-manager/9.2.32/0123abcd", false],
-    ["node unknown, cluster at", "9.3", "", true],
-    ["node unknown, cluster below", "9.2", "", false],
-    ["both unknown", "", "", true],
-  ] as const)("%s", (_name, release, node, offered) => {
-    expect(offersOnNode(release, node, "9.3")).toBe(offered);
+    [
+      "both known and at the floor",
+      "9.3",
+      "pve-manager/9.3.1/0123abcd",
+      "9.3",
+      true,
+    ],
+    [
+      "cluster release below",
+      "9.2",
+      "pve-manager/9.3.1/0123abcd",
+      "9.3",
+      false,
+    ],
+    ["node below", "9.3", "pve-manager/9.2.32/0123abcd", "9.3", false],
+    ["cluster unknown, node at", "", "pve-manager/9.3.1/0123abcd", "9.3", true],
+    [
+      "cluster unknown, node below",
+      "",
+      "pve-manager/9.2.32/0123abcd",
+      "9.3",
+      false,
+    ],
+    ["node unknown, cluster at", "9.3", "", "9.3", true],
+    ["node unknown, cluster below", "9.2", "", "9.3", false],
+    ["both unknown", "", "", "", true],
+    // A patch floor against a release with no patch: the node's own version decides.
+    [
+      "9.2.32 node, 9.2.31 floor",
+      "9.2",
+      "pve-manager/9.2.32/0123abcd",
+      PVE_FEATURES.ACCESS_LOG,
+      true,
+    ],
+    [
+      "9.2.30 node, 9.2.31 floor",
+      "9.2",
+      "pve-manager/9.2.30/0123abcd",
+      PVE_FEATURES.APT_HISTORY,
+      false,
+    ],
+  ] as const)("%s", (_name, release, node, floor, offered) => {
+    expect(offersOnNode(release, node, floor || "9.3")).toBe(offered);
   });
 });

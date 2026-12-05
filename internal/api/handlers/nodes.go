@@ -67,7 +67,7 @@ func nodeMaintenanceCommand(enable bool, nodeName string) string {
 }
 
 // SetNodeMaintenance handles POST /clusters/:cluster_id/nodes/:node_name/maintenance.
-// Body: {"enable": true|false}. Proxmox VE 9.3 takes the request through its API
+// Body: {"enable": true|false}. Proxmox VE 9.2.33 takes the request through its API
 // (PUT /nodes/{node}/maintenance), which runs `ha-manager crm-command
 // node-maintenance enable|disable <node>` on the node that receives it. An older
 // cluster has no such call, so Nexara runs that command over SSH with the
@@ -99,6 +99,9 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 	if !done {
 		result, err := rolling.RunNodeCommand(ctx, h.queries, h.encryptionKey, clusterID, nodeName, nodeMaintenanceCommand(enable, nodeName))
 		if refusal != nil && errors.Is(err, rolling.ErrSSHNotConfigured) {
+			if errors.Is(refusal, errMaintenanceNotImplemented) {
+				return errMaintenanceNotImplemented
+			}
 			return mapProxmoxError(refusal)
 		}
 		if err != nil {
@@ -122,6 +125,13 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 	return c.JSON(fiber.Map{"status": "ok"})
 }
 
+// errMaintenanceNotImplemented answers a 501 from the node that took the call
+// when the cluster has no SSH credential to fall back on. It is the status of a
+// refusal, and not logged as an error.
+var errMaintenanceNotImplemented = fiber.NewError(fiber.StatusForbidden,
+	"Proxmox VE node maintenance through the API needs pve-manager 9.2.33 on the node that takes the call; "+
+		"update it, or add SSH credentials for this cluster")
+
 // setNodeMaintenanceViaAPI sends the request through Proxmox's API when the
 // cluster has it, and reports whether that did it. A cluster known to be older
 // than CapNodeMaintenanceAPI is left to the SSH command; one whose version is
@@ -132,7 +142,7 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 func (h *NodeHandler) setNodeMaintenanceViaAPI(ctx context.Context, c fiber.Ctx, clusterID uuid.UUID, nodeName string, enable bool) (done bool, refusal, err error) {
 	if cluster, cerr := h.queries.GetCluster(ctx, clusterID); cerr == nil {
 		if _, _, _, known := proxmox.ParseVersion(cluster.PveVersion); known &&
-			!proxmox.VersionAtLeast(cluster.PveVersion, proxmox.CapNodeMaintenanceAPI) {
+			!proxmox.ReleaseMayHave(cluster.PveVersion, proxmox.CapNodeMaintenanceAPI) {
 			return false, nil, nil
 		}
 	}
@@ -146,7 +156,7 @@ func (h *NodeHandler) setNodeMaintenanceViaAPI(ctx context.Context, c fiber.Ctx,
 	case err == nil:
 		return true, nil, nil
 	case errors.As(err, &apiErr) && apiErr.StatusCode == fiber.StatusNotImplemented:
-		return false, nil, nil
+		return false, errMaintenanceNotImplemented, nil
 	case errors.Is(err, proxmox.ErrForbidden):
 		return false, err, nil
 	default:

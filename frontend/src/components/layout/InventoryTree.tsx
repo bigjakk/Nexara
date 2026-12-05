@@ -98,6 +98,8 @@ interface NodeBranchProps {
   clusterId: string;
   /** The cluster's Proxmox VE release, which decides how maintenance is set. */
   clusterPveVersion: string;
+  /** Every node's pve-manager version: the API needs them all at 9.2.33. */
+  nodeVersions: readonly string[];
   /** What the filter box keeps and holds open; null when it is empty. */
   filter: TreeFilterResult | null;
 }
@@ -107,6 +109,7 @@ function NodeBranch({
   vms,
   clusterId,
   clusterPveVersion,
+  nodeVersions,
   filter,
 }: NodeBranchProps) {
   const navigate = useNavigate();
@@ -129,6 +132,7 @@ function NodeBranch({
   const nodeMaintenance = useNodeMaintenanceAccess(
     clusterId,
     clusterPveVersion,
+    nodeVersions,
   );
   const canMaintenance = nodeMaintenance.available;
   const [maintOpen, setMaintOpen] = useState(false);
@@ -460,6 +464,7 @@ function ClusterBranch({ cluster, filter }: ClusterBranchProps) {
                       vms={vms ?? []}
                       clusterId={cluster.id}
                       clusterPveVersion={cluster.pve_version}
+                      nodeVersions={nodes.map((n) => n.pve_version)}
                       filter={filtered}
                     />
                   ))}

@@ -423,7 +423,7 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   nodeScope + "/:node_name/maintenance",
-		Description: "Enter or leave HA node maintenance. On Proxmox VE 9.3 it goes through Proxmox's API, " +
+		Description: "Enter or leave HA node maintenance. On Proxmox VE 9.2.33 it goes through Proxmox's API, " +
 			"which needs Sys.Modify on / for the token; an older cluster, or a token Proxmox refuses, runs " +
 			"ha-manager over SSH with the cluster's stored credentials. A cluster with neither can use evacuate instead.",
 		Group:       "Nodes",

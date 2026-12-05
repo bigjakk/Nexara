@@ -4,7 +4,11 @@
 import type { TokenPolicy } from "@/features/access/lib/token-policy";
 import { fromBase64, toBase64 } from "@/lib/base64-text";
 import type { Checked } from "@/lib/field-checks";
-import { isPVEAtLeast, isPVEVersionKnown } from "@/lib/pve-version";
+import {
+  everyNodeAtLeast,
+  isPVEVersionKnown,
+  releaseMayHave,
+} from "@/lib/pve-version";
 import type { DatacenterPropertyObject } from "../api/cluster-options-queries";
 import {
   buildLocation,
@@ -29,17 +33,19 @@ export function optionText(v: unknown): string {
 /**
  * Whether to offer the editor of an option newer than some releases: when the
  * cluster's release has it, when it is already set, or when the release is not
- * known. Proxmox refuses an option its version lacks with a message of its own.
+ * known. A floor with a patch also needs every node in `nodeVersions` at it.
+ * Proxmox refuses an option its version lacks with a message of its own.
  */
 export function datacenterOptionOffered(
   pveVersion: string,
   floor: string,
   stored: unknown,
+  nodeVersions: readonly string[] = [],
 ): boolean {
   return (
     stored !== undefined ||
     !isPVEVersionKnown(pveVersion) ||
-    isPVEAtLeast(pveVersion, floor)
+    (releaseMayHave(pveVersion, floor) && everyNodeAtLeast(nodeVersions, floor))
   );
 }
 

@@ -48,7 +48,7 @@ func TestNodeLogRoutesAreViewNode(t *testing.T) {
 // Each log route reads its own Proxmox path and sends only what the caller set,
 // under Proxmox's hyphenated names (an unset key, even a defaulted one, is a
 // filter nobody asked for); the termlog is always styled; and a node before
-// 9.3 answers 501, which says so by name.
+// 9.2.31 answers 501, which says so by name.
 func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -73,7 +73,7 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 			`{"data":"Unpacking\n"}`, http.StatusOK},
 		{"installed changelog", "apt/installed-changelog", "name=pve-manager&since_version=9.2.0&to_version=9.3.1",
 			"apt/installed-changelog", "name=pve-manager&since-version=9.2.0&to-version=9.3.1", `{"data":[]}`, http.StatusOK},
-		{"a node before 9.3", "apt/history", "", "apt/history", "", "", http.StatusNotImplemented},
+		{"a node before 9.2.31", "apt/history", "", "apt/history", "", "", http.StatusNotImplemented},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -114,8 +114,8 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 			if status != tt.wantStatus || !slices.Equal(queries, []string{tt.wantQuery}) {
 				t.Fatalf("answered %d %s after asking %q; want %d after %q", status, body, queries, tt.wantStatus, tt.wantQuery)
 			}
-			if tt.wantStatus == http.StatusNotImplemented && !containsAll(string(body), "needs Proxmox VE 9.3", "pve-01") {
-				t.Errorf("the 501 reads %s, want it to name 9.3 and the node", body)
+			if tt.wantStatus == http.StatusNotImplemented && !containsAll(string(body), "needs Proxmox VE 9.2.31", "pve-01") {
+				t.Errorf("the 501 reads %s, want it to name 9.2.31 and the node", body)
 			}
 		})
 	}

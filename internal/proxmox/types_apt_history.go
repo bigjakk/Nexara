@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-// AptHistoryQuery filters GET …/apt/history (pve-manager 9.3, and the Proxmox
+// AptHistoryQuery filters GET …/apt/history (pve-manager 9.2.31, and the Proxmox
 // Backup Server's own); only what is set is sent. Since and Until are unix
 // times, pointers because 0 is one.
 type AptHistoryQuery struct {

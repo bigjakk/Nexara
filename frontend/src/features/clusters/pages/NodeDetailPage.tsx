@@ -142,7 +142,7 @@ export function NodeDetailPage() {
   // Who is shown the timezone and DNS dialogs, and who makes the reads they edit
   // from: see NodeSystemPanel.
   const canEditSettings = online && canManage("node");
-  // The access log is Proxmox VE 9.3's: an older cluster or node has no such tab.
+  // The access log is Proxmox VE 9.2.31's: an older cluster or node has no such tab.
   const offersAccessLog = offersOnNode(
     cluster?.pve_version ?? "",
     node.pve_version,
@@ -194,6 +194,7 @@ export function NodeDetailPage() {
             <NodePowerActions
               clusterId={clusterId}
               clusterPveVersion={cluster?.pve_version ?? ""}
+              nodeVersions={(nodes ?? []).map((n) => n.pve_version)}
               nodeName={node.name}
               inMaintenance={node.ha_state === "maintenance"}
               otherNodes={(nodes ?? [])

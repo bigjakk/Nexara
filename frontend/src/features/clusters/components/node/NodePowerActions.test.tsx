@@ -16,11 +16,13 @@ afterEach(() => {
 function renderActions(
   client = createTestQueryClient(),
   clusterPveVersion = "",
+  nodeVersions: string[] = [],
 ) {
   renderWithProviders(
     <NodePowerActions
       clusterId="c1"
       clusterPveVersion={clusterPveVersion}
+      nodeVersions={nodeVersions}
       nodeName="pve-01"
       otherNodes={["pve-02"]}
       inMaintenance={false}
@@ -111,6 +113,21 @@ describe("NodePowerActions", () => {
       ).toHaveAttribute("title", title);
     },
   );
+
+  // The call has no proxyto: a 9.2 cluster with a node below 9.2.33 keeps the SSH
+  // check, so with no credential Maintenance stays disabled with its hint.
+  it("keeps the SSH check on a 9.2 cluster with a 9.2.32 node", async () => {
+    useAuthStore.setState({ user: null, permissions: ["manage:node"] });
+    const api = stubApi({ [CONFIGURED]: { configured: false } });
+    renderActions(createTestQueryClient(), "9.2", [
+      "pve-manager/9.2.32/0123abcd",
+    ]);
+
+    expect(
+      await screen.findByRole("button", { name: "Maintenance" }),
+    ).toBeDisabled();
+    expect(api.sent).toContain(`GET ${CONFIGURED}`);
+  });
 
   // "Allow local disk migration" is ticked by default, as in Proxmox's bulk
   // migrate, and the evacuate sends what it says.

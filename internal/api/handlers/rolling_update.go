@@ -838,7 +838,7 @@ func (h *RollingUpdateHandler) PackageChangelog(c fiber.Ctx, p *apischema.Params
 }
 
 // PackageChangelogs handles GET /api/v1/clusters/:cluster_id/nodes/:node/packages/changelogs:
-// Proxmox's All Changelogs (pve-manager 9.3), grouped by source package.
+// Proxmox's All Changelogs (pve-manager 9.2.31), grouped by source package.
 func (h *RollingUpdateHandler) PackageChangelogs(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {

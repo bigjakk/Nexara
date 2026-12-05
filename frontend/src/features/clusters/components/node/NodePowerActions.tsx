@@ -60,6 +60,7 @@ import { useTaskLogStore } from "@/stores/task-log-store";
 export function NodePowerActions({
   clusterId,
   clusterPveVersion,
+  nodeVersions,
   nodeName,
   otherNodes,
   inMaintenance,
@@ -70,6 +71,8 @@ export function NodePowerActions({
   clusterId: string;
   /** The cluster's Proxmox VE release, which decides how maintenance is set. */
   clusterPveVersion: string;
+  /** Every node's pve-manager version: the API needs them all at 9.2.33. */
+  nodeVersions: readonly string[];
   nodeName: string;
   otherNodes: string[];
   inMaintenance: boolean;
@@ -103,6 +106,7 @@ export function NodePowerActions({
   const nodeMaintenance = useNodeMaintenanceAccess(
     clusterId,
     clusterPveVersion,
+    nodeVersions,
   );
   const setPanelOpen = useTaskLogStore((s) => s.setPanelOpen);
   const setFocusedTask = useTaskLogStore((s) => s.setFocusedTask);

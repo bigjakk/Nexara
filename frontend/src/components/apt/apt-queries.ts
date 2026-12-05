@@ -75,7 +75,7 @@ export interface UpdateChangelogs {
 }
 
 /**
- * Proxmox's All changelogs of the host (pve-manager 9.3, a PBS from
+ * Proxmox's All changelogs of the host (pve-manager 9.2.31, a PBS from
  * apt/update-changelogs), read while `enabled`. A PBS server without the call
  * answers offered false rather than failing.
  */

@@ -212,7 +212,7 @@ func updateClusterOptionsParams() apischema.Properties {
 		"token-policy": clusterOptionString(512,
 			"[require-expiry=<1|0>][,max-lifetime=<seconds>][,default-to-max-lifetime=<1|0>]"+
 				"[,disallow-expiry-extension=<1|0>][,allow-extension-on-regenerate=<1|0>][,require-privilege-separation=<1|0>]",
-			"The policy Proxmox applies to the API tokens it creates or changes (Proxmox VE 9.3). Omitted, left as it is; cleared through delete."),
+			"The policy Proxmox applies to the API tokens it creates or changes (Proxmox VE 9.2.31). Omitted, left as it is; cleared through delete."),
 		"consent-text": clusterOptionString(65536, "<base64>",
 			"The text Proxmox's sign-in page shows first, base64-encoded. Omitted, left as it is; cleared through delete."),
 		"location": clusterOptionString(512, "latitude=<n>,longitude=<n>[,name=<text>]",

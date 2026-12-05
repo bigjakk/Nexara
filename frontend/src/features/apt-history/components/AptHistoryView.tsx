@@ -55,7 +55,7 @@ import type { AptHistoryEntry, AptHistoryPackage } from "../types/apt-history";
 
 /**
  * A host's apt history as Proxmox's Update History shows it
- * (proxmox-widget-toolkit node/APTHistory.js, pve-manager 9.3): the apt
+ * (proxmox-widget-toolkit node/APTHistory.js, pve-manager 9.2.31): the apt
  * transactions newest first, filtered in the browser by status, major
  * upgrades, days, package and text, with a transaction's summary and the
  * packages it changed. Serves a Proxmox VE node and a PBS server.

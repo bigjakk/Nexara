@@ -1,5 +1,5 @@
 /**
- * Proxmox's apt history (pve-manager 9.3, and PBS's own): one transaction of
+ * Proxmox's apt history (pve-manager 9.2.31, and PBS's own): one transaction of
  * the apt log, under Proxmox's hyphenated names.
  */
 export interface AptHistoryPackage {

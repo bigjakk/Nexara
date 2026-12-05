@@ -120,7 +120,11 @@ it("offers maintenance on a 9.3 node that has no SSH credential", async () => {
       { ...cluster("c1", "cluster01"), pve_version: "9.3" },
     ]),
     "/api/v1/clusters/c1/nodes": listOf([
-      makeNode({ id: "n1", name: "pve-01" }),
+      makeNode({
+        id: "n1",
+        name: "pve-01",
+        pve_version: "pve-manager/9.3.1/0123abcd",
+      }),
     ]),
     "/api/v1/clusters/c1/vms": listOf([]),
     "/api/v1/clusters/c1/ssh-credentials/configured": { configured: false },

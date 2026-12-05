@@ -870,7 +870,7 @@ func (c *Client) RefreshNodeAptIndex(ctx context.Context, node string, opts ...A
 }
 
 // GetNodeAptUpdateChangelogs reads GET /nodes/{node}/apt/update-changelogs,
-// which pve-manager 9.3 brought: the changelog entries of the pending updates,
+// which pve-manager 9.2.31 brought: the changelog entries of the pending updates,
 // grouped by source package.
 func (c *Client) GetNodeAptUpdateChangelogs(ctx context.Context, node string) ([]AptChangelogGroup, error) {
 	if err := validateNodeName(node); err != nil {

@@ -33,6 +33,8 @@ function parseVersion(v: string): [number, number, number] | null {
  * PVE_FEATURES maps a capability to the minimum Proxmox VE release that
  * introduced it. Pair with isPVEAtLeast, e.g.:
  *   isPVEAtLeast(cluster.pve_version, PVE_FEATURES.CRS_DYNAMIC)
+ * A floor that names a patch ("9.2.31") would fail that on every "9.2" cluster:
+ * use releaseMayHave plus the nodes' own versions (offersOnNode, everyNodeAtLeast).
  */
 export const PVE_FEATURES = {
   /** HA node/resource affinity rules (HA groups deprecated). */
@@ -43,8 +45,8 @@ export const PVE_FEATURES = {
   CRS_DYNAMIC: "9.2",
   /** Cluster-wide Arm/Disarm HA maintenance. */
   HA_ARM_DISARM: "9.2",
-  /** HA node maintenance through the API (PUT /nodes/{node}/maintenance), no SSH. */
-  NODE_MAINTENANCE_API: "9.3",
+  /** HA node maintenance through the API (PUT /nodes/{node}/maintenance), no SSH: pve-manager 9.2.33 (changelog block, "fix #6144"). */
+  NODE_MAINTENANCE_API: "9.2.33",
   /** SDN zone, VNet and subnet updates that merge (partial body, `delete`). */
   SDN_PARTIAL_UPDATE: "8.1",
   /** A backup job's notification-mode. */
@@ -64,8 +66,8 @@ export const PVE_FEATURES = {
   STORAGE_VOLUME_CHAIN: "9.0",
   /** External metric server type opentelemetry (pve-manager 9.0.0~12). */
   METRIC_OTEL: "9.0",
-  /** All pending updates' changelogs at once (pve-manager 9.2.31, released as 9.3). */
-  APT_UPDATE_CHANGELOGS: "9.3",
+  /** All pending updates' changelogs at once (pve-manager 9.2.31 changelog block; answered 200 by a live 9.2.32 node). */
+  APT_UPDATE_CHANGELOGS: "9.2.31",
   /** A new password has 8 characters at least (libpve-access-control 8.2.0, pve-manager 8.2.9, released as 8.3). */
   USER_PASSWORD_MIN8: "8.3",
   /** The machine option's vIOMMU (qemu-server 8.1.2, pve-manager 8.2.1, released as 8.2). */
@@ -80,8 +82,8 @@ export const PVE_FEATURES = {
   DC_CONSENT_TEXT: "8.4",
   /** The datacenter location option (pve-cluster 9.1.4 "add 'location' property"; pve-manager 9.1.13, before 9.2.0, as PVE_NODE_FEATURES.LOCATION). */
   DC_LOCATION: "9.2",
-  /** The datacenter API token policy (pve-cluster 9.1.11 "add the 'token-policy' option"; pve-manager 9.2.31 UI, released as 9.3; apidoc 9.3.1 only). */
-  DC_TOKEN_POLICY: "9.3",
+  /** The datacenter API token policy (pve-cluster 9.1.11 "add the 'token-policy' option"; pve-manager 9.2.31 changelog block, the UI; not in the 9.2.32 apidoc). */
+  DC_TOKEN_POLICY: "9.2.31",
   /** An HA resource's auto-rebalance (pve-ha-manager 5.2.2 "fix #7557: introduce 'auto-rebalance' property"; pve-manager 9.1.13 UI, released as 9.2). */
   HA_AUTO_REBALANCE: "9.2",
   /** A VM's ciupgrade settable by a token (qemu-server 8.0.7), first released as 8.1. */
@@ -100,10 +102,10 @@ export const PVE_FEATURES = {
   SDN_ROUTE_MAPS: "9.2",
   /** An IPAM's and DNS server's fingerprint (pve-manager 8.3.5 "add fingerprint textfield", released as 8.4). */
   SDN_FINGERPRINT: "8.4",
-  /** The node access-log and its stats (in the 9.3.1 apidoc, not 9.2.32's; pve-manager 9.2.31 changelog, released as 9.3). */
-  ACCESS_LOG: "9.3",
-  /** The node apt history, termlog and changelog calls (the same apidoc diff; pve-manager 9.2.31 changelog, released as 9.3). */
-  APT_HISTORY: "9.3",
+  /** The node access-log and its stats (pve-manager 9.2.31 changelog block; answered 200 by a live 9.2.32 node, though the 9.2.32 apidoc lacks it). */
+  ACCESS_LOG: "9.2.31",
+  /** The node apt history, termlog and changelog calls (pve-manager 9.2.31 changelog block; answered 200 by a live 9.2.32 node). */
+  APT_HISTORY: "9.2.31",
   /** The notification matcher API (pve-manager 8.0.8 "matcher based routing", released as 8.1). */
   NOTIFICATIONS: "8.1",
   /** Webhook notification endpoints (pve-manager 8.2.9 "api: add routes for webhook notification endpoints", released as 8.3). */
@@ -225,6 +227,16 @@ export function identityRefusesTarget(
   return !isPVEVersionKnown(source) || isPVEAtLeast(source, floor);
 }
 
+/**
+ * Whether a cluster's release ("9.2", no patch) can have `floor`, which may
+ * name a patch ("9.2.31"): the release is compared with the floor's x.y only,
+ * and the nodes' own versions decide the rest.
+ */
+export function releaseMayHave(release: string, floor: string): boolean {
+  const [major = "", minor = "0"] = floor.split(".");
+  return isPVEAtLeast(release, `${major}.${minor}`);
+}
+
 /** No node is known to run a pve-manager older than `floor`. */
 export function everyNodeAtLeast(
   nodeVersions: readonly string[],
@@ -248,7 +260,7 @@ export function offersOnNode(
 ): boolean {
   return (
     (!isPVEVersionKnown(clusterRelease) ||
-      isPVEAtLeast(clusterRelease, floor)) &&
+      releaseMayHave(clusterRelease, floor)) &&
     (!isPVEVersionKnown(nodePVEVersion(nodeVersion)) ||
       isNodePVEAtLeast(nodeVersion, floor))
   );

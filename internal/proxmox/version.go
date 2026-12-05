@@ -21,15 +21,17 @@ const (
 	// CapHAArmDisarm — cluster-wide Arm/Disarm HA maintenance (PVE 9.2).
 	CapHAArmDisarm = "9.2"
 	// CapNodeMaintenanceAPI — PUT /nodes/{node}/maintenance, HA node
-	// maintenance without a shell. It arrived in pve-manager 9.2.33, but a
-	// cluster's stored version is its release ("9.2"), so the gate is 9.3.
-	CapNodeMaintenanceAPI = "9.3"
-	// CapAccessLog — the node access-log and its stats (in the 9.3.1 apidoc,
-	// not 9.2.32's; pve-manager 9.2.31 changelog, released as 9.3).
-	CapAccessLog = "9.3"
-	// CapAPTHistory — the node apt history, termlog and changelog calls (the
-	// same apidoc diff, pve-manager 9.2.31 changelog, released as 9.3).
-	CapAPTHistory = "9.3"
+	// maintenance without a shell (pve-manager 9.2.33 changelog block, "fix
+	// #6144"). A cluster's stored version is its release ("9.2"): compare it
+	// with ReleaseMayHave.
+	CapNodeMaintenanceAPI = "9.2.33"
+	// CapAccessLog — the node access-log and its stats (pve-manager 9.2.31
+	// changelog block; a live 9.2.32 node answers 200, though the 9.2.32
+	// apidoc lacks it).
+	CapAccessLog = "9.2.31"
+	// CapAPTHistory — the node apt history, termlog and changelog calls
+	// (pve-manager 9.2.31 changelog block; a live 9.2.32 node answers 200).
+	CapAPTHistory = "9.2.31"
 	// CapNotifications — the notification matcher API (pve-manager 8.0.8
 	// "matcher based routing", released as 8.1).
 	CapNotifications = "8.1"
@@ -176,6 +178,14 @@ func ParseVersion(s string) (major, minor, patch int, ok bool) {
 		patch, _ = strconv.Atoi(m[3])
 	}
 	return major, minor, patch, true
+}
+
+// ReleaseMayHave reports whether a cluster's release ("9.2", no patch) can have
+// a capability whose floor names a patch ("9.2.33"): the release is compared
+// with the floor's major.minor only, and a node's own version decides the rest.
+func ReleaseMayHave(release, floor string) bool {
+	major, minor, _, ok := ParseVersion(floor)
+	return ok && VersionAtLeast(release, strconv.Itoa(major)+"."+strconv.Itoa(minor))
 }
 
 // VersionAtLeast reports whether the Proxmox version current is >= minVer,

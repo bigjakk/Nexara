@@ -371,7 +371,7 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Method: fiber.MethodGet,
 		Path:   rollingNodeScope + "/packages/changelogs",
 		Description: "The changelog entries of every pending update on one node, grouped by source package: " +
-			"Proxmox's All Changelogs (apt/update-changelogs), from Proxmox VE 9.3 (an older node has no such call). Gated like a " +
+			"Proxmox's All Changelogs (apt/update-changelogs), from Proxmox VE 9.2.31 (an older node has no such call). Gated like a " +
 			"package's changelog (Sys.Modify on the node there). Each group has source, packages " +
 			"(package, action, old-version, new-version, arch, automatic), entries (package, version, " +
 			"distributions, urgency, changes, maintainer, date), error and unlisted-version.",

@@ -302,6 +302,7 @@ describe("a failed save", () => {
       <NodePowerActions
         clusterId="c1"
         clusterPveVersion=""
+        nodeVersions={[]}
         nodeName="pve-01"
         otherNodes={["pve-02"]}
         inMaintenance={false}

@@ -11,9 +11,9 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
-// mapLogReadError answers a failed read of a log Proxmox VE 9.3 brought. It is
-// for a PVE node: only a PVE 501 (a node before 9.3) is worded, as `needs` plus
-// " on <node>." (e.g. "The access log needs Proxmox VE 9.3"); a 503 stays a 503
+// mapLogReadError answers a failed read of a log Proxmox VE 9.2.31 brought. It is
+// for a PVE node: only a PVE 501 (a node before 9.2.31) is worded, as `needs` plus
+// " on <node>." (e.g. "The access log needs Proxmox VE 9.2.31"); a 503 stays a 503
 // (Proxmox is busy reading the log); anything else is mapProxmoxError's.
 func mapLogReadError(err error, node, needs string) error {
 	var apiErr *proxmox.APIError

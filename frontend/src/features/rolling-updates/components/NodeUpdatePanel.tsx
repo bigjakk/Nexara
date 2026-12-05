@@ -19,7 +19,7 @@ import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner
 import { useAuth } from "@/hooks/useAuth";
 import {
   isNodePVEAtLeast,
-  isPVEAtLeast,
+  releaseMayHave,
   isPVEVersionKnown,
   nodePVEVersion,
   PVE_FEATURES,
@@ -110,12 +110,12 @@ export function NodeUpdatePanel({
     update.mutate({ clusterId, nodeName });
   }
 
-  // All Changelogs reads apt/update-changelogs, which Proxmox VE 9.3 brought;
+  // All Changelogs reads apt/update-changelogs, which Proxmox VE 9.2.31 brought;
   // the cluster's release is its API node's, so mid-upgrade this node's own
   // version decides too. A version not known yet is asked anyway.
   const changelogsKnown =
     (!isPVEVersionKnown(clusterPveVersion) ||
-      isPVEAtLeast(clusterPveVersion, PVE_FEATURES.APT_UPDATE_CHANGELOGS)) &&
+      releaseMayHave(clusterPveVersion, PVE_FEATURES.APT_UPDATE_CHANGELOGS)) &&
     (!isPVEVersionKnown(nodePVEVersion(nodePveVersion)) ||
       isNodePVEAtLeast(nodePveVersion, PVE_FEATURES.APT_UPDATE_CHANGELOGS));
 

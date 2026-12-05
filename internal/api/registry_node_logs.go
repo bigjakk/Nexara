@@ -76,16 +76,16 @@ func aptTransactionParams() apischema.Properties {
 	}
 }
 
-// registerNodeLogEndpoints declares the node reads pve-manager 9.3 brought: the
-// access log and the apt history. A node before 9.3 answers 501, which the
-// handlers word as "needs Proxmox VE 9.3".
+// registerNodeLogEndpoints declares the node reads pve-manager 9.2.31 brought: the
+// access log and the apt history. A node before 9.2.31 answers 501, which the
+// handlers word as "needs Proxmox VE 9.2.31".
 func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 	logParams := accessLogFilterParams()
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/access-log",
 		Description: "Read a page of a node's API access log, newest request first, as Proxmox's Access Log " +
-			"panel does (Proxmox VE 9.3; an older node answers 501). Page back with cursor, the next-cursor of " +
+			"panel does (Proxmox VE 9.2.31; an older node answers 501). Page back with cursor, the next-cursor of " +
 			"the previous page; follow the log with after, the head-cursor of an earlier page, which cannot be " +
 			"combined with cursor. The answer is Proxmox's: entries (time, utc-offset, auth-id, client, method, " +
 			"uri, status, size), gaps, invalid-lines, next-cursor, head-cursor and whether the page is complete. " +
@@ -104,7 +104,7 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/access-log/stats",
 		Description: "Statistics of a node's API access log over the same filters: the totals, a histogram, and " +
-			"the clients, users, path groups and statuses with the most requests (Proxmox VE 9.3; an older " +
+			"the clients, users, path groups and statuses with the most requests (Proxmox VE 9.2.31; an older " +
 			"node answers 501). bucket is the histogram's bucket length in seconds, top how many values each " +
 			"table lists (Proxmox's default is 10). Proxmox asks Sys.Syslog on the node.",
 		Group:       "Nodes",
@@ -124,7 +124,7 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/apt/history",
-		Description: "List the apt transactions on a node, as Proxmox's Updates > History does (Proxmox VE 9.3; an " +
+		Description: "List the apt transactions on a node, as Proxmox's Updates > History does (Proxmox VE 9.2.31; an " +
 			"older node answers 501): command-line, comment, start-time, start-index, end-time, error, running, " +
 			"requested-by and the packages each changed. Proxmox asks Sys.Audit on the node.",
 		Group:       "Nodes",
@@ -154,7 +154,7 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/apt/transaction-changelogs",
 		Description: "The changelog entries of one apt transaction, grouped by source package like All Changelogs " +
-			"(Proxmox VE 9.3; an older node answers 501). Name the transaction by start_time and start_index " +
+			"(Proxmox VE 9.2.31; an older node answers 501). Name the transaction by start_time and start_index " +
 			"from the history. Proxmox asks Sys.Audit on the node.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
@@ -165,7 +165,7 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/apt/termlog",
 		Description: "The terminal output of one apt transaction, answered as {\"text\"} with bold, dim and the basic " +
-			"colours kept as SGR escape sequences (Proxmox VE 9.3; an older node answers 501). Name the " +
+			"colours kept as SGR escape sequences (Proxmox VE 9.2.31; an older node answers 501). Name the " +
 			"transaction by start_time and start_index from the history. Proxmox asks Sys.Syslog on the node.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),
@@ -176,7 +176,7 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Method: fiber.MethodGet,
 		Path:   nodeScope + "/:node_name/apt/installed-changelog",
 		Description: "The changelog entries of an installed package, newest first, optionally only those later than " +
-			"since_version and up to to_version (Proxmox VE 9.3; an older node answers 501). Proxmox asks " +
+			"since_version and up to to_version (Proxmox VE 9.2.31; an older node answers 501). Proxmox asks " +
 			"Sys.Audit on the node.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("view", "node"),

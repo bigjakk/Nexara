@@ -5,7 +5,7 @@ import (
 	"strconv"
 )
 
-// AccessLogQuery is the filter of Proxmox's access log (pve-manager 9.3, and
+// AccessLogQuery is the filter of Proxmox's access log (pve-manager 9.2.31, and
 // the Proxmox Backup Server's own): the page's position and size, and what a
 // request has to match. A zero value, an empty string and a nil pointer are
 // "not set", and Values sends only what is set: an old Proxmox refuses a key

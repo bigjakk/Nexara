@@ -379,7 +379,7 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   accessScope + "/token-policy",
-		Description: "The datacenter token policy the token dialogs follow (Proxmox VE 9.3): token_policy holds " +
+		Description: "The datacenter token policy the token dialogs follow (Proxmox VE 9.2.31): token_policy holds " +
 			"its six keys (require-expiry, max-lifetime, default-to-max-lifetime, disallow-expiry-extension, " +
 			"allow-extension-on-regenerate and require-privilege-separation), or is null when none is set and on " +
 			"an older Proxmox, and now is Nexara's clock in " +

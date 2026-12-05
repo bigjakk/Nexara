@@ -117,7 +117,7 @@ func TestPoolVNetMember(t *testing.T) {
 	}
 }
 
-// On 9.3 node maintenance goes through Proxmox's API. A cluster known to be older, an API
+// From 9.2.33 node maintenance goes through Proxmox's API. A cluster known to be older, an API
 // node without the call (501) or a refusal (403) gets the ha-manager command over SSH, which
 // first reads the SSH credential; with none stored here, a refusal is answered as itself.
 func TestNodeMaintenanceUsesTheAPIFrom93(t *testing.T) {
@@ -129,9 +129,10 @@ func TestNodeMaintenanceUsesTheAPIFrom93(t *testing.T) {
 		wantAPI, wantSSH bool
 	}{
 		{"9.3", "9.3", 0, http.StatusOK, true, false},
-		{"9.3, API node without the call", "9.3", http.StatusNotImplemented, http.StatusBadGateway, true, true},
+		{"9.3, API node without the call", "9.3", http.StatusNotImplemented, http.StatusForbidden, true, true},
 		{"9.3, token without Sys.Modify", "9.3", http.StatusForbidden, http.StatusForbidden, true, true},
-		{"9.2", "9.2", 0, http.StatusBadGateway, false, true},
+		{"9.2, patch unknown", "9.2", 0, http.StatusOK, true, false},
+		{"9.1", "9.1", 0, http.StatusBadGateway, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

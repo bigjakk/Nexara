@@ -1034,7 +1034,7 @@ export interface AptPackageVersion extends Omit<AptPackage, "OldVersion"> {
 }
 
 /**
- * One source package of Proxmox's All Changelogs (pve-manager 9.3): the
+ * One source package of Proxmox's All Changelogs (pve-manager 9.2.31): the
  * binary packages the pending updates change, and the changelog entries
  * between their versions, or why the changelog could not be read.
  */

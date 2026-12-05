@@ -350,12 +350,13 @@ describe("NodeUpdatePanel", () => {
     },
   );
 
-  // All changelogs reads apt/update-changelogs, which Proxmox VE 9.3 brought:
-  // a 9.2 node has no such call, in a 9.2 cluster or in one upgrading to 9.3.
+  // All changelogs reads apt/update-changelogs, which Proxmox VE 9.2.31 brought:
+  // an older node has no such call, in a 9.1 cluster or in one upgrading.
   it.each([
     { release: "9.3", node: "pve-manager/9.3.1/0123abcd", offered: true },
-    { release: "9.2", node: "pve-manager/9.2.32/0123abcd", offered: false },
-    { release: "9.3", node: "pve-manager/9.2.32/0123abcd", offered: false },
+    { release: "9.2", node: "pve-manager/9.2.32/0123abcd", offered: true },
+    { release: "9.1", node: "pve-manager/9.1.8/0123abcd", offered: false },
+    { release: "9.3", node: "pve-manager/9.2.30/0123abcd", offered: false },
   ])(
     "on Proxmox VE $release, node $node, offers All changelogs: $offered",
     async ({ release, node, offered }) => {
