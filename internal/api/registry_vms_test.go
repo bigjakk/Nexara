@@ -469,6 +469,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerFirewallTemplateEndpoints": firewallTemplateRouteCount,
 
 	"registerMetricsEndpoints":         metricsRouteCount,
+	"registerRRDEndpoints":             rrdRouteCount,
 	"registerPoolEndpoints":            poolRouteCount,
 	"registerAptRepositoryEndpoints":   aptRouteCount,
 	"registerMetricServerEndpoints":    metricServerRouteCount,
@@ -567,6 +568,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerFirewallTemplateEndpoints": 0,
 
 		"registerMetricsEndpoints":         0,
+		"registerRRDEndpoints":             0,
 		"registerPoolEndpoints":            0,
 		"registerAptRepositoryEndpoints":   0,
 		"registerMetricServerEndpoints":    0,
@@ -825,6 +827,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerMetricsEndpoints(reg, s.metricsHandler)
 	declared["registerMetricsEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerRRDEndpoints(reg, s.nodeHandler, s.vmHandler, s.containerHandler)
+	declared["registerRRDEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerPoolEndpoints(reg, s.poolHandler)

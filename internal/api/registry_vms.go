@@ -185,6 +185,9 @@ func (s *Server) buildRegistry() *Registry {
 	if s.guestSnapshotHandler != nil {
 		registerGuestSnapshotEndpoints(reg, s.guestSnapshotHandler)
 	}
+	if s.nodeHandler != nil && s.vmHandler != nil && s.containerHandler != nil {
+		registerRRDEndpoints(reg, s.nodeHandler, s.vmHandler, s.containerHandler)
+	}
 	if s.favoritesHandler != nil {
 		registerFavoritesEndpoints(reg, s.favoritesHandler)
 	}

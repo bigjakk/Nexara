@@ -74,7 +74,10 @@ var containerLegacyPermissions = map[string]string{
 // the /containers prefix, keyed "METHOD path".
 func declaredContainerEndpoints(t *testing.T) map[string]Endpoint {
 	t.Helper()
-	return declaredEndpointsWhere(t, underPath(containerScope))
+	return declaredEndpointsWhere(t, func(e Endpoint) bool {
+		_, rrd := rrdPermissions[e.Method+" "+e.Path] // counted with registerRRDEndpoints
+		return !rrd && underPath(containerScope)(e)
+	})
 }
 
 // TestContainerRoutesDeclareTheSamePermissionTheyEnforced is the tally
