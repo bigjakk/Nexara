@@ -3,6 +3,7 @@ import { Pencil, Plus, Replace, Trash2, X } from "lucide-react";
 import { Panel } from "@/components/page/Panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -28,7 +29,15 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
-import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
+import {
+  useCluster,
+  useClusterNodes,
+} from "@/features/clusters/api/cluster-queries";
+import {
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  PVE_FEATURES,
+} from "@/lib/pve-version";
 import {
   useNodePCIDevices,
   type NodePCIDevice,
@@ -65,6 +74,7 @@ import {
   cleanDeviceText,
   MAPPING_ID_PATTERN,
 } from "../lib/usb-mapping";
+import { AddPCIMappingDialog } from "./AddPCIMappingDialog";
 import { MappingDeleteDescription } from "./MappingDeleteDescription";
 import { NodeCheckResult } from "./NodeCheckResult";
 import { PCIDevicePicker } from "./PCIDevicePicker";
@@ -160,6 +170,13 @@ export function PCIMappingsCard({ clusterId }: { clusterId: string }) {
   const canEdit = canManage("cluster");
   const listQuery = useClusterPCIMappings(clusterId);
   const nodesQuery = useClusterNodes(clusterId);
+  // Live Migration Capable needs Proxmox VE 8.4; a release not known yet is
+  // offered it, and the server refuses it on a cluster it knows is older.
+  const pveRelease = useCluster(clusterId).data?.pve_version ?? "";
+  const offersLiveMigration =
+    !isPVEVersionKnown(pveRelease) ||
+    isPVEAtLeast(pveRelease, PVE_FEATURES.PCI_MAPPING_LIVE_MIGRATION);
+  const [adding, setAdding] = useState(false);
   const removeEntries = useUpdatePCIMapping(clusterId);
   const deleteMapping = useDeletePCIMapping(clusterId);
   const settled = usePCIMappingsSettled(clusterId);
@@ -281,6 +298,21 @@ export function PCIMappingsCard({ clusterId }: { clusterId: string }) {
           ? undefined
           : `${String(mappings.length)} ${mappings.length === 1 ? "mapping" : "mappings"}`
       }
+      actions={
+        canEdit && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setActionError("");
+              setAdding(true);
+            }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add mapping
+          </Button>
+        )
+      }
     >
       <div className="max-w-[80ch] space-y-1 px-[18px] pb-3 text-sm text-muted-foreground">
         <p>
@@ -389,7 +421,7 @@ export function PCIMappingsCard({ clusterId }: { clusterId: string }) {
               subject="the PCI mappings"
               empty={
                 canEdit
-                  ? "This cluster has no PCI mappings yet. Add a host PCI device to a VM to create one."
+                  ? "This cluster has no PCI mappings yet. Add one here, or add a host PCI device to a VM."
                   : "This cluster has no PCI mappings yet."
               }
             />
@@ -397,9 +429,21 @@ export function PCIMappingsCard({ clusterId }: { clusterId: string }) {
         )}
       </div>
 
+      {adding && (
+        <AddPCIMappingDialog
+          clusterId={clusterId}
+          clusterNodes={clusterNodes}
+          existingIds={new Set(mappings.map((m) => m.id))}
+          offersLiveMigration={offersLiveMigration}
+          onClose={() => {
+            setAdding(false);
+          }}
+        />
+      )}
       {edit !== null && (
         <EditMappingDialog
           clusterId={clusterId}
+          offersLiveMigration={offersLiveMigration}
           target={edit}
           clusterNodes={clusterNodes}
           onSaved={(id, write) => {
@@ -601,7 +645,7 @@ function MappingRows({
                 onClick={onEditDescription}
               >
                 <Pencil className="h-3.5 w-3.5" />
-                Edit description
+                Edit
               </Button>
               <Button
                 variant="ghost"
@@ -759,7 +803,7 @@ function NodeStatus({
 }
 
 // ---------------------------------------------------------------------------
-// Add device, Replace device, Edit description
+// Add device, Replace device, Edit
 // ---------------------------------------------------------------------------
 
 /**
@@ -773,6 +817,7 @@ function EditMappingDialog({
   clusterId,
   target,
   clusterNodes,
+  offersLiveMigration,
   onSaved,
   onClose,
   fallbackFocus,
@@ -780,6 +825,7 @@ function EditMappingDialog({
   clusterId: string;
   target: EditTarget;
   clusterNodes: string[];
+  offersLiveMigration: boolean;
   onSaved: (id: string, write: Promise<unknown>) => void;
   onClose: () => void;
   fallbackFocus: () => HTMLElement | null;
@@ -830,6 +876,14 @@ function EditMappingDialog({
   // Proxmox's section config drops the white space around a description
   // when it reads pci.cfg back, so none is written.
   const trimmedDescription = description.trim();
+  // The two flags, as the form has them; a save sends only one that changed.
+  const [mdevOn, setMdevOn] = useState(target.mapping.mdev);
+  const [liveOn, setLiveOn] = useState(target.mapping.live_migration_capable);
+  const [mdevAck, setMdevAck] = useState(false);
+  const mdevChanged = mdevOn !== pinned.mdev;
+  const liveChanged =
+    offersLiveMigration && liveOn !== pinned.live_migration_capable;
+  const descriptionChanged = trimmedDescription !== pinned.description.trim();
 
   // The node's other entries, which the device must not repeat or overlap —
   // the entry being replaced aside, and any Nexara cannot read, which holds
@@ -871,7 +925,7 @@ function EditMappingDialog({
       pciEntryMatches(replacedRaw, pick.expected.entry) &&
       flagChange === undefined;
   } else if (target.kind === "description") {
-    unchanged = trimmedDescription === pinned.description.trim();
+    unchanged = !descriptionChanged && !mdevChanged && !liveChanged;
   }
 
   const risks =
@@ -900,6 +954,7 @@ function EditMappingDialog({
     unreadable === 0 &&
     !unchanged &&
     descriptionError === "" &&
+    (!mdevChanged || mdevAck) &&
     deviceReady;
 
   function clearError() {
@@ -915,7 +970,11 @@ function EditMappingDialog({
           ? {
               id: saving.id,
               map: saving.map,
-              description: trimmedDescription,
+              ...(descriptionChanged
+                ? { description: trimmedDescription }
+                : {}),
+              ...(mdevChanged ? { mdev: mdevOn } : {}),
+              ...(liveChanged ? { live_migration_capable: liveOn } : {}),
               digest: saving.digest,
             }
           : {
@@ -948,7 +1007,7 @@ function EditMappingDialog({
       ? `Add a device to ${pinned.id}`
       : target.kind === "replace"
         ? `Replace ${target.entry.path} on ${target.entry.node}`
-        : `Edit the description of ${pinned.id}`;
+        : `Edit ${pinned.id}`;
   const devicesFailed = devicesQuery.isError
     ? `Could not list the node's PCI devices${describeError(devicesQuery.error) ? `: ${describeError(devicesQuery.error)}` : "."} Type the device's address; Nexara reads the device from the node when it saves.`
     : "";
@@ -1059,7 +1118,7 @@ function EditMappingDialog({
                 : `${pick.path} cannot provide mediated devices, but ${pinned.id} is set to use them.`}{" "}
               Proxmox refuses to start a VM with an entry that does not match
               the mapping&apos;s flag, and one that does not stops the
-              node&apos;s other entries too. Change the flag in Proxmox first.
+              node&apos;s other entries too. Change the flag with Edit first.
             </p>
           )}
           {flagChange !== undefined && (
@@ -1117,6 +1176,67 @@ function EditMappingDialog({
                 <p className="text-xs text-muted-foreground">
                   Stored now: {cleanDeviceText(pinned.description) || "none"}
                 </p>
+              )}
+            </div>
+          )}
+          {target.kind === "description" && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5">
+                <Checkbox
+                  id="edit-pci-mapping-mdev"
+                  checked={mdevOn}
+                  disabled={busy}
+                  onCheckedChange={(v) => {
+                    setMdevOn(v === true);
+                    setMdevAck(false);
+                    clearError();
+                  }}
+                />
+                <Label htmlFor="edit-pci-mapping-mdev" className="text-sm">
+                  Use with mediated devices
+                </Label>
+              </div>
+              {mdevChanged && (
+                <div className="space-y-1.5 rounded-[8px] bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-800 dark:text-amber-300">
+                  <p>
+                    Proxmox refuses to start a VM whose device and this flag
+                    disagree, and a mismatched entry stops the node&apos;s other
+                    entries too. Check that every entry&apos;s device{" "}
+                    {mdevOn ? "can" : "cannot"} provide mediated devices.
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <Checkbox
+                      id="edit-pci-mapping-mdev-ack"
+                      checked={mdevAck}
+                      disabled={busy}
+                      onCheckedChange={(v) => {
+                        setMdevAck(v === true);
+                      }}
+                    />
+                    <Label
+                      htmlFor="edit-pci-mapping-mdev-ack"
+                      className="text-xs"
+                    >
+                      Change the flag anyway
+                    </Label>
+                  </div>
+                </div>
+              )}
+              {offersLiveMigration && (
+                <div className="flex items-center gap-1.5">
+                  <Checkbox
+                    id="edit-pci-mapping-live"
+                    checked={liveOn}
+                    disabled={busy}
+                    onCheckedChange={(v) => {
+                      setLiveOn(v === true);
+                      clearError();
+                    }}
+                  />
+                  <Label htmlFor="edit-pci-mapping-live" className="text-sm">
+                    Live migration capable
+                  </Label>
+                </div>
               )}
             </div>
           )}

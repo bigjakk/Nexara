@@ -24,6 +24,7 @@ vi.mock("@/lib/api-client", async () =>
 
 const mockedGet = vi.mocked(apiClient.get);
 const mockedList = vi.mocked(apiClient.list);
+const mockedPost = vi.mocked(apiClient.post);
 const mockedPut = vi.mocked(apiClient.put);
 const mockedDelete = vi.mocked(apiClient.delete);
 
@@ -185,6 +186,8 @@ beforeEach(() => {
     }
     return Promise.reject(new Error(`unexpected list ${path}`));
   });
+  mockedGet.mockResolvedValue({ pve_version: "9.2" });
+  mockedPost.mockResolvedValue({ status: "ok" });
   mockedPut.mockResolvedValue({ status: "ok" });
   mockedDelete.mockResolvedValue({ status: "ok" });
 });
@@ -238,7 +241,7 @@ const inRow = async (row: Promise<HTMLElement>, name: RegExp) =>
 const openAddDevice = (user: User, id = "gpu01") =>
   openIn(user, inRow(mappingRow(id), /Add device/), "dialog");
 const openEdit = (user: User, id = "gpu01") =>
-  openIn(user, inRow(mappingRow(id), /Edit description/), "dialog");
+  openIn(user, inRow(mappingRow(id), /^Edit$/), "dialog");
 const openReplace = async (user: User, id: string, text: string) =>
   openIn(user, replaceButton(await entryRow(id, text)), "dialog");
 const openRemove = (user: User, id: string, text: string) =>
@@ -313,7 +316,7 @@ describe("PCIMappingsCard listing", () => {
       within(header).getByRole("button", { name: /Add device/ }),
     ).toBeDisabled();
     expect(
-      within(header).getByRole("button", { name: /Edit description/ }),
+      within(header).getByRole("button", { name: /^Edit$/ }),
     ).toBeDisabled();
     expect(
       within(header).getByRole("button", { name: /Delete/ }),
@@ -432,7 +435,7 @@ describe("PCIMappingsCard listing", () => {
       within(header).getByRole("button", { name: /Add device/ }),
     ).toBeDisabled();
     expect(
-      within(header).getByRole("button", { name: /Edit description/ }),
+      within(header).getByRole("button", { name: /^Edit$/ }),
     ).toBeDisabled();
     expect(
       within(header).getByRole("button", { name: /Delete/ }),
@@ -929,5 +932,86 @@ describe("PCIMappingsCard remove and delete", () => {
         /Nothing was removed from gpu01. The cluster's PCI mappings changed since this was loaded/,
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("PCIMappingsCard flags", () => {
+  it("Add mapping sends the device with both flags, and a flag the device disagrees with waits for a confirmation", async () => {
+    const user = userEvent.setup();
+    renderCard(card());
+    await user.click(
+      await screen.findByRole("button", { name: "Add mapping" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Name"), "vgpu02");
+    await user.selectOptions(within(dialog).getByLabelText("Node"), "pve-01");
+    await user.selectOptions(
+      await within(dialog).findByLabelText("Device"),
+      "0000:04:00.0",
+    );
+    const mdev = within(dialog).getByLabelText("Use with mediated devices");
+    expect(mdev).toBeChecked();
+    await user.click(within(dialog).getByLabelText("Live migration capable"));
+    const risk = within(dialog).queryByLabelText(ACK);
+    if (risk) await user.click(risk);
+    // The device can provide mediated devices: turning the flag off asks.
+    await user.click(mdev);
+    const create = within(dialog).getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    await user.click(within(dialog).getByLabelText("Create it anyway"));
+    await user.click(create);
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith(LIST_URL, {
+        mapping_id: "vgpu02",
+        node: "pve-01",
+        path: "0000:04:00.0",
+        mdev: false,
+        live_migration_capable: true,
+      });
+    });
+  });
+
+  it("Add mapping on a node whose device list failed sends a ticked mdev as chosen", async () => {
+    const user = userEvent.setup();
+    renderCard(card());
+    await user.click(
+      await screen.findByRole("button", { name: "Add mapping" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Name"), "gpu02");
+    await user.selectOptions(within(dialog).getByLabelText("Node"), "pve-02");
+    await user.type(
+      await within(dialog).findByPlaceholderText(/PCI address/),
+      "0000:03:00.0",
+    );
+    await user.click(
+      within(dialog).getByLabelText("Use with mediated devices"),
+    );
+    expect(within(dialog).getByText(/Could not list the node/)).toBeVisible();
+    const risk = within(dialog).queryByLabelText(ACK);
+    if (risk) await user.click(risk);
+    await user.click(within(dialog).getByRole("button", { name: "Create" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith(LIST_URL, {
+        mapping_id: "gpu02",
+        node: "pve-02",
+        path: "0000:03:00.0",
+        mdev: true,
+      });
+    });
+  });
+
+  it("Edit clears live migration and sends nothing else", async () => {
+    const user = userEvent.setup();
+    renderCard(card());
+    const dialog = await openEdit(user, "vgpu01");
+    await user.click(within(dialog).getByLabelText("Live migration capable"));
+    await user.click(save(dialog));
+    const vgpu = baseMappings().find((m) => m.id === "vgpu01");
+    await expectPut("vgpu01", {
+      map: vgpu?.map,
+      live_migration_capable: false,
+      digest: "d1",
+    });
   });
 });

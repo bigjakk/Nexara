@@ -116,6 +116,10 @@ export interface CreatePCIMappingRequest {
   node: string;
   path: string;
   description?: string;
+  /** Omitted, the flag follows the device the node reports. */
+  mdev?: boolean;
+  /** Needs Proxmox VE 8.4 (PVE_FEATURES.PCI_MAPPING_LIVE_MIGRATION). */
+  live_migration_capable?: boolean;
 }
 
 export function useCreatePCIMapping(clusterId: string) {
@@ -357,6 +361,10 @@ export interface UpdatePCIMappingRequest {
   add_path?: string;
   replace?: string;
   description?: string;
+  /** Omitted leaves the flag, false removes it. */
+  mdev?: boolean;
+  /** As `mdev`; sent only to a cluster that has the flag. */
+  live_migration_capable?: boolean;
   digest: string;
 }
 
