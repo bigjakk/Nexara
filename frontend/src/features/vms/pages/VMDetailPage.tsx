@@ -86,6 +86,7 @@ import {
   ContainerNetworkPanel,
   GuestInterfacesTable,
 } from "../components/GuestInterfacesTable";
+import { GuestAgentDetails } from "../components/GuestAgentDetails";
 import type { ResourceKind } from "../types/vm";
 import type { ResourceStatus } from "@/features/inventory/types/inventory";
 import type { TimeRange } from "@/types/api";
@@ -886,6 +887,7 @@ function GuestAgentSection({
             />
           </DefGrid>
           <GuestInterfacesTable interfaces={data.network_interfaces ?? []} />
+          <GuestAgentDetails clusterId={clusterId} vmId={vmId} />
         </div>
       )}
     </Panel>

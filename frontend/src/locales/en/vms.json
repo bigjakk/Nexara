@@ -803,6 +803,16 @@
     "revertFailed": "Revert failed: {{message}}",
     "moveResizeWait": "Move and resize wait until this disk's queued change applies at the VM's next start, or is reverted."
   },
+  "guestAgent": {
+    "timeZone": "Time zone",
+    "filesystemState": "Freeze status",
+    "frozen": "Frozen: writes are blocked",
+    "thawed": "Thawed",
+    "users": "Logged-in users",
+    "filesystems": "Mounted filesystems",
+    "usedOf": "{{used}} of {{total}}",
+    "andMore": "and {{count}} more"
+  },
   "guestInterfaces": {
     "network": "Network",
     "networkInterfaces": "Network interfaces",
