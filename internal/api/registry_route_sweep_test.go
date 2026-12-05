@@ -692,6 +692,7 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	// optional values would otherwise do.
 	"PUT " + clusterScope + "/notifications/matchers/:name": {values: map[string]any{"delete": []any{}}},
 	"PUT " + pbsNotifyScope + "/matchers/:name":             {values: map[string]any{"delete": []any{}}},
+	"PUT " + nodeScope + "/:node_name/firewall/options":     {values: map[string]any{"delete": []any{}}},
 	"PUT " + sdnScope + "/zones/:zone":                      {values: map[string]any{"delete": []any{}}},
 	"PUT " + sdnScope + "/vnets/:vnet":                      {values: map[string]any{"delete": []any{}}},
 	"PUT " + sdnScope + "/vnets/:vnet/subnets/:subnet":      {values: map[string]any{"delete": []any{}}},

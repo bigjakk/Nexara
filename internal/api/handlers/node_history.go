@@ -21,7 +21,7 @@ func NodeHistory() HistoryKind {
 		Default: "other",
 		Rules:   nodeHistoryRules,
 		Select:  selectNode,
-		ObjectTypes: []string{"node", "network", "firewall_rule", "apt_repository", "ceph_osd", "storage", "backup",
+		ObjectTypes: []string{"node", "network", "firewall_rule", "firewall_options", "apt_repository", "ceph_osd", "storage", "backup",
 			"auth", "rolling_update", "usb_mapping", "pci_mapping", "dir_mapping", "certificate", "acme_config"},
 		// What the observer files under the node (internal/collector
 		// observer_kinds.go, noticeTarget): its options, DNS and time and the
@@ -58,7 +58,7 @@ var nodeHistoryRules = []HistoryRule{
 	{Category: "maintenance", Field: HistoryFieldWorker, Equals: []string{"migrateall"}},
 	{Category: "power", Field: HistoryFieldAction, Equals: []string{"reboot", "shutdown", "start_all", "stop_all", "suspend_all", "wakeonlan"}},
 	{Category: "power", Field: HistoryFieldWorker, Equals: []string{"startall", "stopall", "suspendall", "wakeonlan"}},
-	{Category: "network", Field: HistoryFieldResourceType, Equals: []string{"network", "firewall_rule"}},
+	{Category: "network", Field: HistoryFieldResourceType, Equals: []string{"network", "firewall_rule", "firewall_options"}},
 	// A node firewall rule filed under node / <node>, as before its rows moved
 	// to firewall_rule / node/<node>.
 	{Category: "network", Field: HistoryFieldAction, Equals: []string{
@@ -90,6 +90,7 @@ func selectNode(_ context.Context, r HistoryRequest) (HistorySelection, error) {
 		{ResourceType: "node", Value: name},
 		{ResourceType: "network", Value: name},
 		{ResourceType: "firewall_rule", Value: "node/" + name},
+		{ResourceType: "firewall_options", Value: "node/" + name},
 		{ResourceType: "certificate", Value: name},
 		{ResourceType: "acme_config", Value: name},
 	}}

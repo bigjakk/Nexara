@@ -146,6 +146,8 @@ type fwRuleDBTX struct {
 	mu        sync.Mutex
 	audits    int
 	guestType string
+	// nodeVersion, when set, is the pve_version a node row reads.
+	nodeVersion string
 }
 
 func (d *fwRuleDBTX) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {
@@ -166,6 +168,9 @@ func (d *fwRuleDBTX) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
 	if strings.Contains(sql, "-- name: GetVMByClusterAndVmid ") {
 		return fwGuestRow{guestType: d.guestType}
 	}
+	if d.nodeVersion != "" && strings.Contains(sql, "-- name: GetNodeByClusterAndName ") {
+		return fwNodeVersionRow{version: d.nodeVersion}
+	}
 	return fwNodeNameRow{}
 }
 
@@ -183,6 +188,23 @@ func (fwNodeNameRow) Scan(dest ...any) error {
 			*s = "pve-01"
 		}
 	}
+	return nil
+}
+
+// fwNodeVersionRow is a nodes row whose pve_version (the eighth column) reads
+// version, the other text columns "pve-01".
+type fwNodeVersionRow struct{ version string }
+
+func (r fwNodeVersionRow) Scan(dest ...any) error {
+	if err := (fwNodeNameRow{}).Scan(dest...); err != nil {
+		return err
+	}
+	const versionColumn = 7
+	v, ok := dest[versionColumn].(*string)
+	if !ok {
+		return errHACreateUnexpectedQuery
+	}
+	*v = r.version
 	return nil
 }
 

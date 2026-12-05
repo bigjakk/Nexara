@@ -390,7 +390,8 @@ func TestEveryDeclaredNodeRouteIsInTheTally(t *testing.T) {
 		_, inLogTally := nodeLogPermissions[key]
 		_, inBulkTally := nodeBulkPermissions[key]
 		_, inSystemTally := nodeSystemPermissions[key]
-		inStorageTally = inStorageTally || inLogTally || inBulkTally || inSystemTally
+		_, inFirewallOptionTally := nodeFirewallOptionPermissions[key]
+		inStorageTally = inStorageTally || inLogTally || inBulkTally || inSystemTally || inFirewallOptionTally
 		if inNodeTally || inACMETally || inRollingTally || inAptTally || inMetricsTally || inHistoryTally ||
 			inStorageTally || vmDialogRoutes[key] {
 			continue
