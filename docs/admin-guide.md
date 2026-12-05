@@ -1650,6 +1650,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Modify` | `/` | checking an S3 endpoint and resetting its counters |
 | `Remote.Audit` | `/remote` and below | the Remotes list and a remote's settings |
 | `Remote.Modify` | `/remote` and below | adding, changing and removing remotes |
+| `Sys.Audit` | `/system/encryption-keys` and below | the Encryption Keys list |
+| `Sys.Modify` | `/system/encryption-keys` and below | adding, archiving and removing sync encryption keys |
 | `Datastore.Allocate` | `/datastore` | Add Datastore and Remove Datastore (a removable one also needs `Sys.Modify` on `/system/disks`) |
 | `Sys.Modify` | `/system/disks` | Mount and Unmount of a removable datastore, together with `Datastore.Modify` on the datastore |
 
@@ -1776,6 +1778,12 @@ The server page's **Storage / Disks** tab (under Administration, `view:pbs`) is 
 The server page's **Remotes** tab (Configuration, `view:backup`) lists the remotes in PBS's `remote.cfg`, the servers its sync jobs pull from and push to: ID, host (with `:port` unless 8007), auth ID, fingerprint and comment. PBS lists only the remotes Nexara's token holds `Remote.Audit` on. **Add** and **Edit** (`manage:pbs`) take PBS's own fields: the id (fixed once made), host, auth ID, password, the certificate's SHA-256 fingerprint for a self-signed one, a comment and, from PBS 4.1.6, **Use node proxy**. **Remove** (`delete:pbs`) is refused by PBS while a sync job uses the remote.
 
 The **password is write-only**: PBS never answers it and Nexara neither keeps, logs nor writes it to History. An edit shows "Unchanged" and sends it only when one is typed. Changing the host, the port, the fingerprint or Use node proxy asks for the password again, since the stored one would otherwise go to the new address. A change is checked against the `remote.cfg` it was read from, so one made meanwhile on PBS is refused. Changing a remote's host, port or auth ID moves its sync jobs to a new source, so it also needs `delete:backup` when one of them removes vanished groups. Nexara's token needs `Remote.Audit` or `Remote.Modify` on `/remote` and below.
+
+### PBS Encryption Keys
+
+The server page's **Encryption Keys** tab (Configuration, `view:pbs`, PBS 4.1.9) lists the keys PBS's sync jobs encrypt with: ID, hint, fingerprint, created and archived. Tape keys are not covered. **Add** (`manage:pbs`) has PBS make a key or take a key file you upload; PBS refuses one with a password.
+
+**The key is shown once**, in the window that follows the Add, with **Copy key** and **Download** (`<id>.enc`). Escape and a click outside do not close it, only **Close** does. Nexara does not keep it, log it or write it to History, and PBS does not show it again: **losing it makes any backup created with it unusable**. **Toggle archived** (`manage:pbs`) stops a key encrypting new content, or restores it; PBS refuses to archive a sync job's active key. **Remove** is offered for an archived key, asks you to type its ID, and needs `delete:pbs` and `delete:backup`, since what was encrypted with it can no longer be read. PBS refuses a key a sync job uses. Nexara's token needs `Sys.Audit` or `Sys.Modify` on `/system/encryption-keys` and below.
 
 ### PBS S3 endpoints and S3 datastores
 

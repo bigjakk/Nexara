@@ -348,4 +348,17 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       })),
     ),
   },
+  {
+    id: "encryption-keys",
+    group: "configuration",
+    order: 65,
+    labelKey: "pbs-encryption-keys:tabs.encryptionKeys",
+    can: (c) => c.server("view", "pbs"),
+    minVersion: "ENCRYPTION_KEYS",
+    component: lazy(() =>
+      import("./encryption-keys/PBSEncryptionKeysTab").then((m) => ({
+        default: m.PBSEncryptionKeysTab,
+      })),
+    ),
+  },
 ];

@@ -1,5 +1,43 @@
 {
   "tabs": {
     "encryptionKeys": "Encryption Keys"
+  },
+  "empty": "No encryption keys. PBS lists only the keys the token holds Sys.Audit on.",
+  "readFailed": "the server's encryption keys",
+  "keyId": "Key ID",
+  "hint": "Hint",
+  "fingerprint": "Fingerprint",
+  "created": "Created",
+  "archived": "Archived",
+  "addTitle": "Add encryption key",
+  "idInvalid": "3 to 32 characters: letters, digits, dots, dashes and underscores.",
+  "source": "Key source",
+  "sourceNew": "Auto-generate a new encryption key",
+  "sourceUpload": "Upload an existing encryption key",
+  "keyFile": "Key file",
+  "chooseFile": "Choose a key file",
+  "notJson": "That is not valid JSON.",
+  "notAKey": "That does not look like a Proxmox Backup key file.",
+  "creating": "Adding encryption key {{id}}",
+  "saving": "Adding\u2026",
+  "saveFailed": "The key could not be added.",
+  "keyLost": "Encryption key {{id}} was added, but its key could not be shown. Archive it, then remove it, and add another.",
+  "archiveAria": "Archive key {{id}}",
+  "restoreAria": "Restore key {{id}}",
+  "removeAria": "Remove key {{id}}",
+  "toggleArchived": "Toggle archived",
+  "archiveTitle": "Archive key {{id}}?",
+  "archiveDescription": "Archiving will render the key unusable to encrypt new content, proceed?",
+  "restoreTitle": "Restore key {{id}}?",
+  "restoreDescription": "Are you sure you want to restore the archived key to be active again?",
+  "removeTitle": "Remove key {{id}}?",
+  "removeDescription": "Make sure you have a backup of the encryption key! You will not be able to decrypt contents encrypted with this key once removed. PBS refuses a key a sync job uses.",
+  "show": {
+    "title": "Important: save your encryption key",
+    "description": "Key {{id}} is shown only now. Nexara and PBS cannot show it again.",
+    "warning": "Please save the encryption key - losing it will render any backup created with it unusable.",
+    "copy": "Copy key",
+    "download": "Download",
+    "copyFailed": "Copying failed. Select the key and copy it by hand."
   }
 }
