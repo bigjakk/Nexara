@@ -6,7 +6,7 @@ import { useTaskStatus } from "@/features/tasks/api/tasks-queries";
 interface TaskProgressBannerProps {
   clusterId: string;
   upid: string | null;
-  onComplete?: (success: boolean) => void;
+  onComplete?: (success: boolean, exitStatus?: string) => void;
   description?: string;
 }
 
@@ -35,9 +35,9 @@ export function TaskProgressBanner({
       void queryClient.invalidateQueries({
         queryKey: ["recent-activity"],
       });
-      onComplete?.(isOk);
+      onComplete?.(isOk, task.exit_status);
     }
-  }, [isStopped, isOk, upid, onComplete, queryClient]);
+  }, [isStopped, isOk, upid, onComplete, queryClient, task]);
 
   if (!upid) return null;
 

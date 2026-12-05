@@ -130,6 +130,7 @@ import {
 } from "./hardware/HardwareRows";
 import { RowsReadOnlyContext } from "./hardware/read-only";
 import { TaskProgressBanner } from "./TaskProgressBanner";
+import { useTaskLog } from "@/features/tasks/api/tasks-queries";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   clearSaveBarClass,
@@ -418,6 +419,8 @@ function useVolumeResize(clusterId: string, ctId: string, disk: string) {
   // The resize task while it runs, and after it failed, for Proxmox's error.
   const [upid, setUpid] = useState<string | null>(null);
   const [resized, setResized] = useState(false);
+  // The UPID of a resize that ended well: its log is read for warnings.
+  const [warnedUpid, setWarnedUpid] = useState<string | null>(null);
   const resizeMutation = useResizeContainerDisk();
   const settle = useSaveOutcome();
   return {
@@ -425,6 +428,7 @@ function useVolumeResize(clusterId: string, ctId: string, disk: string) {
     setSize: setResizeSize,
     isPending: resizeMutation.isPending,
     resized,
+    warned: warnedUpid === null ? null : { clusterId, upid: warnedUpid },
     error: resizeMutation.isError ? resizeMutation.error.message : null,
     task:
       upid === null
@@ -438,14 +442,17 @@ function useVolumeResize(clusterId: string, ctId: string, disk: string) {
                 queryKey: containerConfigKey(clusterId, ctId),
               });
               if (ok) {
+                // pve-container's resize2fs failure is a bare `warn`: the task
+                // still ends OK, so the log is read after every good end.
+                setWarnedUpid(upid);
                 setUpid(null);
-                setResized(true);
               }
             },
           },
     send: () => {
       setUpid(null);
       setResized(false);
+      setWarnedUpid(null);
       settle(
         resizeMutation.mutateAsync({
           clusterId,
@@ -477,6 +484,43 @@ function useCanMoveVolume(): boolean {
   return usePermissions().hasPermission("execute", "container");
 }
 
+/** A resize that ended well: Resized, or the warnings its log holds. */
+function ResizeWarnings({
+  clusterId,
+  upid,
+}: {
+  clusterId: string;
+  upid: string;
+}) {
+  const { t } = useTranslation("vms");
+  const log = useTaskLog(clusterId, upid, true);
+  const warnings = (log.data ?? [])
+    .map((l) => l.t)
+    .filter((line) =>
+      /^(WARN: )?Failed to update the container's filesystem|^WARN: /.test(
+        line,
+      ),
+    );
+  if (log.isPending) return null;
+  if (warnings.length === 0) {
+    return (
+      <span className="text-[12.5px] text-muted-foreground">
+        {t("containerResourcesPanel.resized")}
+      </span>
+    );
+  }
+  return (
+    <div className="order-last basis-full text-[12.5px] text-amber-600 dark:text-amber-400">
+      <p>{t("containerResourcesPanel.resizedWithWarning")}</p>
+      {warnings.map((line, i) => (
+        <p key={i} className="font-mono">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /**
  * How the last resize went, on the row itself: it shows with the fields shut.
  * Its task's banner, on a line of its own under the row, says it runs and, if
@@ -498,6 +542,14 @@ function ResizeResult({ resize }: { resize: VolumeResize }) {
           onComplete={resize.task.onEnd}
         />
       </div>
+    );
+  }
+  if (resize.warned !== null) {
+    return (
+      <ResizeWarnings
+        clusterId={resize.warned.clusterId}
+        upid={resize.warned.upid}
+      />
     );
   }
   if (resize.resized) {

@@ -23,6 +23,10 @@ const UPID =
 const LVEXTEND_FAILED =
   "command 'lvextend -L 9437184k vg01/vm-101-disk-0' failed: exit code 5";
 
+// Perl's bare `warn` in the resize worker: no WARN: prefix, and the task ends OK.
+const RESIZE2FS_WARNING =
+  "Failed to update the container's filesystem: command 'resize2fs' failed";
+
 beforeEach(() => {
   vi.resetAllMocks();
   grantPermissions("manage:container", "execute:container");
@@ -34,66 +38,77 @@ beforeEach(() => {
 // read again once it has ended, when the new size is in it.
 describe("ContainerResourcesPanel resize", () => {
   it.each([
-    ["OK", "Resized", true],
-    [LVEXTEND_FAILED, `Task failed: ${LVEXTEND_FAILED}`, false],
-  ])("follows the resize task ending %s", async (exitStatus, said, resized) => {
-    const task = deferred<unknown>();
-    let configReads = 0;
-    vi.mocked(apiClient.get).mockImplementation((path: string) => {
-      if (path === CONFIG_URL) {
-        configReads += 1;
-        return Promise.resolve({
-          hostname: "linux01",
-          cores: 2,
-          memory: 1024,
-          rootfs: "store01:vm-101-disk-0,size=8G",
-        });
-      }
-      if (path.startsWith(`/api/v1/clusters/${CLUSTER}/tasks/`)) {
-        return task.promise;
-      }
-      return Promise.reject(new Error(`unexpected GET ${path}`));
-    });
-    vi.mocked(apiClient.post).mockResolvedValue({
-      upid: UPID,
-      status: "dispatched",
-    });
-    const user = setupUser();
-    renderWithProviders(
-      <ContainerResourcesPanel
-        clusterId={CLUSTER}
-        ctId={CT}
-        ctStatus="stopped"
-        nodeName="pve-01"
-      />,
-    );
+    ["OK", [], "Resized", true],
+    ["OK", [RESIZE2FS_WARNING], RESIZE2FS_WARNING, false],
+    [LVEXTEND_FAILED, [], `Task failed: ${LVEXTEND_FAILED}`, false],
+  ])(
+    "follows the resize task ending %s",
+    async (exitStatus, log, said, resized) => {
+      // A good end reads the log: a resize2fs warning is shown, not "Resized".
+      vi.mocked(apiClient.list).mockResolvedValue(
+        log.map((t, n) => ({ n, t })),
+      );
+      const task = deferred<unknown>();
+      let configReads = 0;
+      vi.mocked(apiClient.get).mockImplementation((path: string) => {
+        if (path === CONFIG_URL) {
+          configReads += 1;
+          return Promise.resolve({
+            hostname: "linux01",
+            cores: 2,
+            memory: 1024,
+            rootfs: "store01:vm-101-disk-0,size=8G",
+          });
+        }
+        if (path.startsWith(`/api/v1/clusters/${CLUSTER}/tasks/`)) {
+          return task.promise;
+        }
+        return Promise.reject(new Error(`unexpected GET ${path}`));
+      });
+      vi.mocked(apiClient.post).mockResolvedValue({
+        upid: UPID,
+        status: "dispatched",
+      });
+      const user = setupUser();
+      renderWithProviders(
+        <ContainerResourcesPanel
+          clusterId={CLUSTER}
+          ctId={CT}
+          ctStatus="stopped"
+          nodeName="pve-01"
+        />,
+      );
 
-    await user.click(
-      await screen.findByRole("button", { name: "Edit rootfs" }),
-    );
-    fill(screen.getByRole("textbox", { name: "Resize to" }), "+1G");
-    await user.click(screen.getByRole("button", { name: "Resize" }));
-    expect(await screen.findByText("Task running…")).toBeVisible();
-    expect(screen.queryByText("Resized")).toBeNull();
-    const readsWhileRunning = configReads;
+      await user.click(
+        await screen.findByRole("button", { name: "Edit rootfs" }),
+      );
+      fill(screen.getByRole("textbox", { name: "Resize to" }), "+1G");
+      await user.click(screen.getByRole("button", { name: "Resize" }));
+      expect(await screen.findByText("Task running…")).toBeVisible();
+      expect(screen.queryByText("Resized")).toBeNull();
+      const readsWhileRunning = configReads;
 
-    task.resolve({
-      status: "stopped",
-      exit_status: exitStatus,
-      type: "resize",
-      upid: UPID,
-      node: "pve-01",
-      pid: 4660,
-      start_time: 1694498816,
-    });
-    expect(await screen.findByText(said)).toBeVisible();
-    expect(screen.queryByText("Resized") !== null).toBe(resized);
-    await waitFor(() => {
-      expect(configReads).toBeGreaterThan(readsWhileRunning);
-    });
-    expect(apiClient.post).toHaveBeenCalledWith(
-      `/api/v1/clusters/${CLUSTER}/containers/${CT}/disks/resize`,
-      { disk: "rootfs", size: "+1G" },
-    );
-  });
+      task.resolve({
+        status: "stopped",
+        exit_status: exitStatus,
+        type: "resize",
+        upid: UPID,
+        node: "pve-01",
+        pid: 4660,
+        start_time: 1694498816,
+      });
+      expect(await screen.findByText(said)).toBeVisible();
+      expect(screen.queryByText("Resized") !== null).toBe(resized);
+      if (log.length > 0) {
+        expect(screen.getByText("Resized, with a warning:")).toBeVisible();
+      }
+      await waitFor(() => {
+        expect(configReads).toBeGreaterThan(readsWhileRunning);
+      });
+      expect(apiClient.post).toHaveBeenCalledWith(
+        `/api/v1/clusters/${CLUSTER}/containers/${CT}/disks/resize`,
+        { disk: "rootfs", size: "+1G" },
+      );
+    },
+  );
 });

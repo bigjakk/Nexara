@@ -348,6 +348,7 @@
     "moveVolume": "Move volume",
     "resizingDisk": "Resizing {{disk}}",
     "resized": "Resized",
+    "resizedWithWarning": "Resized, with a warning:",
     "saveOrUndoFirst": "Save the other changes first, or undo them.",
     "resizeTo": "Resize to",
     "resize": "Resize",
