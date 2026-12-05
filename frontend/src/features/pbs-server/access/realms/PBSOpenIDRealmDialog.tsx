@@ -102,6 +102,7 @@ function OpenIDForm({
   const settle = useSaveOutcome();
   const version = usePBSVersion(pbsId);
   const offersAudiences = pbsOffers(version, PBS_FEATURES.OPENID_AUDIENCES);
+  const offersDefault = pbsOffers(version, PBS_FEATURES.SIMPLE_REALM_CONFIG);
   const [draft, setDraft] = useState(() => openIdRealmDraft(opened));
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
@@ -111,7 +112,13 @@ function OpenIDForm({
   };
 
   const change = opened === null ? null : openIdRealmChange(opened, draft);
+  // PBS would send the stored client key to a new issuer: it is entered again.
+  const keyRequired =
+    opened !== null &&
+    opened["client-key-set"] &&
+    draft.issuerUrl.trim() !== opened["issuer-url"];
   const complete =
+    (!keyRequired || draft.clientKey !== "") &&
     draft.issuerUrl.trim() !== "" &&
     draft.clientId.trim() !== "" &&
     (opened !== null || draft.realm.trim().length >= 2);
@@ -192,9 +199,11 @@ function OpenIDForm({
             label={t("realms.clientKey")}
             htmlFor="pbs-openid-client-key"
             hint={
-              opened?.["client-key-set"] === true
-                ? t("realms.clientKeyKept")
-                : t("realms.clientKeyHint")
+              keyRequired
+                ? t("realms.clientKeyRequired")
+                : opened?.["client-key-set"] === true
+                  ? t("realms.clientKeyKept")
+                  : t("realms.clientKeyHint")
             }
           >
             <Input
@@ -302,15 +311,17 @@ function OpenIDForm({
               patch({ autocreate: checked });
             }}
           />
-          <CheckField
-            id="pbs-openid-default"
-            label={t("realms.default")}
-            hint={t("realms.defaultHint")}
-            checked={draft.default}
-            onCheckedChange={(checked) => {
-              patch({ default: checked });
-            }}
-          />
+          {offersDefault && (
+            <CheckField
+              id="pbs-openid-default"
+              label={t("realms.default")}
+              hint={t("realms.defaultHint")}
+              checked={draft.default}
+              onCheckedChange={(checked) => {
+                patch({ default: checked });
+              }}
+            />
+          )}
         </div>
       </div>
       {stale && reload !== undefined && (

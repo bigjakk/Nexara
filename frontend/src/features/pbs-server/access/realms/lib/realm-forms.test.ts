@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { PBSOpenIDRealmRead } from "../api/pbs-realm-queries";
+import type {
+  PBSLDAPRealmRead,
+  PBSOpenIDRealmRead,
+} from "../api/pbs-realm-queries";
 import {
+  directoryNeedsPassword,
+  directoryRealmChange,
+  directoryRealmDraft,
   isEmptyChange,
   openIdRealmChange,
   openIdRealmCreateBody,
@@ -73,5 +79,78 @@ describe("realm forms", () => {
       "client-id": "client02",
       autocreate: true,
     });
+  });
+});
+
+const LDAP: PBSLDAPRealmRead = {
+  realm: "realm02",
+  type: "ldap",
+  server1: "192.0.2.60",
+  "base-dn": "dc=example,dc=com",
+  "user-attr": "uid",
+  "bind-dn": "cn=user,dc=example,dc=com",
+  "sync-attributes": "email=mail",
+  "sync-defaults-options": "enable-new=true,remove-vanished=acl",
+  save_token: "v1.token01",
+};
+
+describe("directory realm forms", () => {
+  it.each([
+    {
+      name: "an untouched realm moves nothing, whatever spelling its sync options use",
+      edit: {},
+      set: {},
+      clear: [],
+    },
+    {
+      name: "Anonymous Search clears the bind DN and the stored password",
+      edit: { anonymous: true },
+      set: {},
+      clear: ["bind-dn", "password"],
+    },
+    {
+      name: "the bind password and the attributes are written when changed",
+      edit: { password: "pw-sentinel", firstname: "givenName" },
+      set: {
+        password: "pw-sentinel",
+        "sync-attributes": "email=mail,firstname=givenName",
+      },
+      clear: [],
+    },
+    {
+      name: "a new server with no bind account removes the stored password",
+      edit: { anonymous: true, server1: "192.0.2.61" },
+      set: { server1: "192.0.2.61" },
+      clear: ["bind-dn", "password"],
+    },
+    {
+      name: "removing the last vanished option rewrites the defaults, keeping the rest",
+      edit: { removeVanished: new Set<string>() },
+      set: { "sync-defaults-options": "enable-new=true" },
+      clear: [],
+    },
+  ])("$name", ({ edit, set, clear }) => {
+    const draft = { ...directoryRealmDraft(LDAP), ...edit };
+    const change = directoryRealmChange("ldap", LDAP, draft);
+    expect(change.set).toEqual(set);
+    expect([...change.clear].sort()).toEqual(clear);
+  });
+});
+
+describe("directoryNeedsPassword", () => {
+  it.each([
+    { name: "a comment alone", edit: { comment: "c1" }, needs: false },
+    { name: "a new server", edit: { server1: "192.0.2.61" }, needs: true },
+    { name: "a new port", edit: { port: "636" }, needs: true },
+    { name: "a new mode", edit: { mode: "ldaps" }, needs: true },
+    { name: "a new bind account", edit: { bindDn: "cn=other" }, needs: true },
+    {
+      name: "a new server with no bind account still has a password to carry",
+      edit: { anonymous: true, server1: "192.0.2.61" },
+      needs: true,
+    },
+  ])("$name", ({ edit, needs }) => {
+    const draft = { ...directoryRealmDraft(LDAP), ...edit };
+    expect(directoryNeedsPassword(LDAP, draft)).toBe(needs);
   });
 });

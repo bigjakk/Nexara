@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -31,12 +38,17 @@ import { PBSPrivilegeNotice } from "../../components/PBSPrivilegeNotice";
 import { usePBSServerCan } from "../../hooks/usePBSServerCan";
 import { usePBSRealms, type PBSRealm } from "../api/pbs-access-queries";
 import { useDeletePBSRealm, type PBSRealmKind } from "./api/pbs-realm-queries";
+import { PBSLDAPRealmDialog } from "./PBSLDAPRealmDialog";
 import { PBSOpenIDRealmDialog } from "./PBSOpenIDRealmDialog";
+import { PBSRealmSyncDialog } from "./PBSRealmSyncDialog";
 import { PBSSimpleRealmDialog } from "./PBSSimpleRealmDialog";
 
 /** What the editor opened is: a realm of a kind, or a new realm of one. */
 type Editor =
-  { kind: "pam" | "pbs" } | { kind: "openid"; realm: string | null };
+  | { kind: "pam" | "pbs" }
+  | { kind: "openid"; realm: string | null }
+  | { kind: "ldap" | "ad"; realm: string | null }
+  | { kind: "sync"; directory: "ldap" | "ad"; realm: string };
 
 function isKnownKind(type: string): type is PBSRealmKind {
   return ["pam", "pbs", "openid", "ldap", "ad"].includes(type);
@@ -58,10 +70,13 @@ export function PBSRealmsPanel({ pbsId }: { pbsId: string }) {
   const removable =
     can.server("delete", "pbs") && can.server("manage", "access");
   const simpleEditable = pbsOffers(version, PBS_FEATURES.SIMPLE_REALM_CONFIG);
+  const offersAd = pbsOffers(version, PBS_FEATURES.AD_REALM);
   const realms = query.data ?? [];
 
   const editable = (realm: PBSRealm) =>
     realm.type === "openid" ||
+    realm.type === "ldap" ||
+    realm.type === "ad" ||
     ((realm.type === "pam" || realm.type === "pbs") && simpleEditable);
 
   const open = (realm: PBSRealm) => {
@@ -69,6 +84,8 @@ export function PBSRealmsPanel({ pbsId }: { pbsId: string }) {
       setEditor({ kind: realm.type });
     } else if (realm.type === "openid") {
       setEditor({ kind: "openid", realm: realm.realm });
+    } else if (realm.type === "ldap" || realm.type === "ad") {
+      setEditor({ kind: realm.type, realm: realm.realm });
     }
   };
 
@@ -94,6 +111,22 @@ export function PBSRealmsPanel({ pbsId }: { pbsId: string }) {
               >
                 {t("realms.types.openid")}
               </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => {
+                  setEditor({ kind: "ldap", realm: null });
+                }}
+              >
+                {t("realms.types.ldap")}
+              </DropdownMenuItem>
+              {offersAd && (
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setEditor({ kind: "ad", realm: null });
+                  }}
+                >
+                  {t("realms.types.ad")}
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         }
@@ -163,6 +196,23 @@ export function PBSRealmsPanel({ pbsId }: { pbsId: string }) {
                           <Pencil className="h-4 w-4" />
                         </Button>
                       )}
+                      {(realm.type === "ldap" || realm.type === "ad") && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`${t("realms.sync")} ${realm.realm}`}
+                          disabled={!writable}
+                          onClick={() => {
+                            setEditor({
+                              kind: "sync",
+                              directory: realm.type as "ldap" | "ad",
+                              realm: realm.realm,
+                            });
+                          }}
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                        </Button>
+                      )}
                       {realm.type !== "pam" && realm.type !== "pbs" && (
                         <Button
                           variant="ghost"
@@ -185,24 +235,44 @@ export function PBSRealmsPanel({ pbsId }: { pbsId: string }) {
         )}
       </Panel>
 
-      {editor !== null &&
-        (editor.kind === "openid" ? (
-          <PBSOpenIDRealmDialog
-            pbsId={pbsId}
-            realm={editor.realm}
-            onClose={() => {
-              setEditor(null);
-            }}
-          />
-        ) : (
-          <PBSSimpleRealmDialog
-            pbsId={pbsId}
-            kind={editor.kind}
-            onClose={() => {
-              setEditor(null);
-            }}
-          />
-        ))}
+      {editor?.kind === "openid" && (
+        <PBSOpenIDRealmDialog
+          pbsId={pbsId}
+          realm={editor.realm}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
+      {(editor?.kind === "pam" || editor?.kind === "pbs") && (
+        <PBSSimpleRealmDialog
+          pbsId={pbsId}
+          kind={editor.kind}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
+      {(editor?.kind === "ldap" || editor?.kind === "ad") && (
+        <PBSLDAPRealmDialog
+          pbsId={pbsId}
+          kind={editor.kind}
+          realm={editor.realm}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
+      {editor?.kind === "sync" && (
+        <PBSRealmSyncDialog
+          pbsId={pbsId}
+          kind={editor.directory}
+          realm={editor.realm}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
       <ConfirmDeleteDialog
         target={removing}
         onClose={() => {

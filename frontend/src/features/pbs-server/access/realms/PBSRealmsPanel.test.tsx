@@ -48,18 +48,18 @@ describe("PBSRealmsPanel", () => {
     expect(screen.queryByRole("button", { name: "Remove pam" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Edit realm01" }));
-    const issuer = await screen.findByLabelText("Issuer URL");
+    const comment = await screen.findByLabelText("Comment");
     await waitFor(() => {
-      expect(issuer).toHaveValue("https://192.0.2.50");
+      expect(comment).toHaveValue("c1");
     });
-    await user.clear(issuer);
-    await user.type(issuer, "https://192.0.2.51");
+    await user.clear(comment);
+    await user.type(comment, "c2");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
       expect(apiClient.put).toHaveBeenCalledWith(
         "/api/v1/pbs-servers/p1/access/domains/openid/realm01",
-        { "issuer-url": "https://192.0.2.51", save_token: "v1.token01" },
+        { comment: "c2", save_token: "v1.token01" },
       );
     });
   });

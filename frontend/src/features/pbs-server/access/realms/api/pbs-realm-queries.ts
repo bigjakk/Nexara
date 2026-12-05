@@ -70,7 +70,7 @@ export function usePBSOpenIDRealm(pbsId: string, realm: string) {
 }
 
 /** A change to a realm: the realm list and every realm read are read again. */
-function useInvalidateRealms(pbsId: string) {
+export function useInvalidateRealms(pbsId: string) {
   const qc = useQueryClient();
   return () =>
     qc.invalidateQueries({ queryKey: [...pbsHostKey(pbsId), "access"] });
@@ -104,6 +104,8 @@ export function useCreatePBSOpenIDRealm(pbsId: string) {
         apiPath`/api/v1/pbs-servers/${pbsId}/access/domains/openid`,
         body,
       ),
+    // The body holds a client key or a bind password: nothing is kept once it settles.
+    gcTime: 0,
     ...errorsHandledLocally,
     onSuccess: invalidate,
   });
@@ -117,6 +119,8 @@ export function useUpdatePBSOpenIDRealm(pbsId: string, realm: string) {
         apiPath`/api/v1/pbs-servers/${pbsId}/access/domains/openid/${realm}`,
         body,
       ),
+    // The body holds a client key or a bind password: nothing is kept once it settles.
+    gcTime: 0,
     ...errorsHandledLocally,
     onSuccess: invalidate,
   });
@@ -132,5 +136,103 @@ export function useDeletePBSRealm(pbsId: string) {
       ),
     ...errorsHandledLocally,
     onSuccess: invalidate,
+  });
+}
+
+/** An LDAP or Active Directory realm. PBS never answers the bind password. */
+export interface PBSLDAPRealmRead extends SaveToken {
+  realm: string;
+  type: string;
+  server1: string;
+  server2?: string;
+  port?: number;
+  mode?: string;
+  verify?: boolean;
+  capath?: string;
+  "base-dn"?: string;
+  "bind-dn"?: string;
+  "user-attr"?: string;
+  filter?: string;
+  "user-classes"?: string;
+  "sync-attributes"?: string;
+  "sync-defaults-options"?: string;
+  comment?: string;
+  default?: boolean;
+}
+
+export function usePBSDirectoryRealm(
+  pbsId: string,
+  kind: PBSDirectoryKind,
+  realm: string,
+  opts: { fresh?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: [...realmKey(pbsId), kind, realm],
+    ...(opts.fresh === true ? { staleTime: 0 } : {}),
+    queryFn: () =>
+      apiClient.get<PBSLDAPRealmRead>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/domains/${kind}/${realm}`,
+      ),
+    retry: false,
+  });
+}
+
+export function useCreatePBSDirectoryRealm(
+  pbsId: string,
+  kind: PBSDirectoryKind,
+) {
+  const invalidate = useInvalidateRealms(pbsId);
+  return useMutation({
+    mutationFn: (body: Record<string, string | boolean | number>) =>
+      apiClient.post(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/domains/${kind}`,
+        body,
+      ),
+    // The body holds a client key or a bind password: nothing is kept once it settles.
+    gcTime: 0,
+    ...errorsHandledLocally,
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdatePBSDirectoryRealm(
+  pbsId: string,
+  kind: PBSDirectoryKind,
+  realm: string,
+) {
+  const invalidate = useInvalidateRealms(pbsId);
+  return useMutation({
+    mutationFn: (body: PBSRealmChange) =>
+      apiClient.put(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/domains/${kind}/${realm}`,
+        body,
+      ),
+    // The body holds a client key or a bind password: nothing is kept once it settles.
+    gcTime: 0,
+    ...errorsHandledLocally,
+    onSuccess: invalidate,
+  });
+}
+
+/** What a realm sync is asked: PBS's own three, each only when set. */
+export interface PBSRealmSyncRequest {
+  "dry-run": boolean;
+  "enable-new": boolean;
+  "remove-vanished"?: string;
+}
+
+/** Starts a realm's user sync; PBS answers the task's UPID. */
+export function useSyncPBSRealm(
+  pbsId: string,
+  kind: PBSDirectoryKind,
+  realm: string,
+) {
+  return useMutation({
+    mutationFn: (body: PBSRealmSyncRequest) =>
+      apiClient.post<{ upid: string }>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/access/domains/${kind}/${realm}/sync`,
+        body,
+      ),
+    ...errorsHandledLocally,
   });
 }
