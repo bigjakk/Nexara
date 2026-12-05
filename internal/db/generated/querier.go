@@ -3985,7 +3985,7 @@ type Querier interface {
 	// Storage-replication job status: configuration from /cluster/replication, run state
 	// (fail_count, error) from each node's /nodes/{node}/replication, so failing jobs can surface in the health indicator.
 	//
-	// schedule, rate, disable and comment are the job's configuration as listed;
+	// schedule, rate, disable, skip_freeze_fs and comment are the job's configuration as listed;
 	// the triggers on this table (migrations/000120) record a change to one of them,
 	// a job appearing, and a job going. Run state — fail_count, error, last_seen_at —
 	// changes on a healthy job every pass and is not watched.

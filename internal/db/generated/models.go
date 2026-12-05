@@ -1050,18 +1050,19 @@ type RemovedCluster struct {
 }
 
 type ReplicationJob struct {
-	ClusterID  uuid.UUID   `json:"cluster_id"`
-	JobID      string      `json:"job_id"`
-	Guest      int32       `json:"guest"`
-	Node       string      `json:"node"`
-	Target     string      `json:"target"`
-	FailCount  int32       `json:"fail_count"`
-	Error      string      `json:"error"`
-	LastSeenAt time.Time   `json:"last_seen_at"`
-	Schedule   pgtype.Text `json:"schedule"`
-	Rate       pgtype.Text `json:"rate"`
-	Disable    pgtype.Int4 `json:"disable"`
-	Comment    pgtype.Text `json:"comment"`
+	ClusterID    uuid.UUID   `json:"cluster_id"`
+	JobID        string      `json:"job_id"`
+	Guest        int32       `json:"guest"`
+	Node         string      `json:"node"`
+	Target       string      `json:"target"`
+	FailCount    int32       `json:"fail_count"`
+	Error        string      `json:"error"`
+	LastSeenAt   time.Time   `json:"last_seen_at"`
+	Schedule     pgtype.Text `json:"schedule"`
+	Rate         pgtype.Text `json:"rate"`
+	Disable      pgtype.Int4 `json:"disable"`
+	Comment      pgtype.Text `json:"comment"`
+	SkipFreezeFs pgtype.Int4 `json:"skip_freeze_fs"`
 }
 
 type ReportRun struct {

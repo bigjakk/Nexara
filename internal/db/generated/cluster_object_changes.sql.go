@@ -50,6 +50,7 @@ WITH rules(resource_type, change, field, direction, audit_type, action, match, n
     ('replication', 'changed', 'schedule', '',      'replication', 'updated',      'object', true,  '',       false, false, ''),
     ('replication', 'changed', 'rate',     '',      'replication', 'updated',      'object', true,  '',       false, false, ''),
     ('replication', 'changed', 'disable',  '',      'replication', 'updated',      'object', true,  '',       false, false, ''),
+    ('replication', 'changed', 'skip-freeze-fs', '', 'replication', 'updated',      'object', true,  '',       false, false, ''),
     ('replication', 'changed', 'comment',  '',      'replication', 'updated',      'object', true,  '',       false, false, '')
 ), todo AS (
     -- What each pending change needs explained: each field that changed, or the

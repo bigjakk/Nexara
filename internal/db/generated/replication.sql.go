@@ -25,40 +25,42 @@ func (q *Queries) DeleteStaleReplicationJobs(ctx context.Context, clusterID uuid
 
 const upsertReplicationJob = `-- name: UpsertReplicationJob :exec
 
-INSERT INTO replication_jobs (cluster_id, job_id, guest, node, target, fail_count, error, schedule, rate, disable, comment, last_seen_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text, $9::text, $10::int, $11::text, now())
+INSERT INTO replication_jobs (cluster_id, job_id, guest, node, target, fail_count, error, schedule, rate, disable, comment, skip_freeze_fs, last_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text, $9::text, $10::int, $11::text, $12::int, now())
 ON CONFLICT (cluster_id, job_id) DO UPDATE SET
     guest = EXCLUDED.guest,
     node = EXCLUDED.node,
     target = EXCLUDED.target,
-    fail_count = CASE WHEN $12::bool THEN EXCLUDED.fail_count ELSE replication_jobs.fail_count END,
-    error = CASE WHEN $12::bool THEN EXCLUDED.error ELSE replication_jobs.error END,
+    fail_count = CASE WHEN $13::bool THEN EXCLUDED.fail_count ELSE replication_jobs.fail_count END,
+    error = CASE WHEN $13::bool THEN EXCLUDED.error ELSE replication_jobs.error END,
     schedule = EXCLUDED.schedule,
     rate = EXCLUDED.rate,
     disable = EXCLUDED.disable,
     comment = EXCLUDED.comment,
+    skip_freeze_fs = EXCLUDED.skip_freeze_fs,
     last_seen_at = now()
 `
 
 type UpsertReplicationJobParams struct {
-	ClusterID   uuid.UUID `json:"cluster_id"`
-	JobID       string    `json:"job_id"`
-	Guest       int32     `json:"guest"`
-	Node        string    `json:"node"`
-	Target      string    `json:"target"`
-	FailCount   int32     `json:"fail_count"`
-	Error       string    `json:"error"`
-	Schedule    string    `json:"schedule"`
-	Rate        string    `json:"rate"`
-	Disable     int32     `json:"disable"`
-	Comment     string    `json:"comment"`
-	StatusKnown bool      `json:"status_known"`
+	ClusterID    uuid.UUID `json:"cluster_id"`
+	JobID        string    `json:"job_id"`
+	Guest        int32     `json:"guest"`
+	Node         string    `json:"node"`
+	Target       string    `json:"target"`
+	FailCount    int32     `json:"fail_count"`
+	Error        string    `json:"error"`
+	Schedule     string    `json:"schedule"`
+	Rate         string    `json:"rate"`
+	Disable      int32     `json:"disable"`
+	Comment      string    `json:"comment"`
+	SkipFreezeFs int32     `json:"skip_freeze_fs"`
+	StatusKnown  bool      `json:"status_known"`
 }
 
 // Storage-replication job status: configuration from /cluster/replication, run state
 // (fail_count, error) from each node's /nodes/{node}/replication, so failing jobs can surface in the health indicator.
 //
-// schedule, rate, disable and comment are the job's configuration as listed;
+// schedule, rate, disable, skip_freeze_fs and comment are the job's configuration as listed;
 // the triggers on this table (migrations/000120) record a change to one of them,
 // a job appearing, and a job going. Run state — fail_count, error, last_seen_at —
 // changes on a healthy job every pass and is not watched.
@@ -75,6 +77,7 @@ func (q *Queries) UpsertReplicationJob(ctx context.Context, arg UpsertReplicatio
 		arg.Rate,
 		arg.Disable,
 		arg.Comment,
+		arg.SkipFreezeFs,
 		arg.StatusKnown,
 	)
 	return err

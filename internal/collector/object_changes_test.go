@@ -293,8 +293,9 @@ func TestSyncCephRecordsTheNooutFlagOnAnOSDThatWentOut(t *testing.T) {
 func TestSyncReplicationMarksTheBaselineAfterEveryWholePass(t *testing.T) {
 	t.Parallel()
 	clusterID := uuid.New()
+	skip := proxmox.FlexBool(true)
 	client := &replFakeClient{jobs: []proxmox.ReplicationJob{
-		{ID: "100-0", Guest: 100, Target: "pve-02", Schedule: "*/15", Rate: "10", Disable: 1, Comment: "nightly"},
+		{ID: "100-0", Guest: 100, Target: "pve-02", Schedule: "*/15", Rate: "10", Disable: 1, Comment: "nightly", SkipFreezeFS: &skip},
 	}}
 
 	t.Run("a whole listing", func(t *testing.T) {
@@ -306,7 +307,7 @@ func TestSyncReplicationMarksTheBaselineAfterEveryWholePass(t *testing.T) {
 		if len(mq.baselineMarks) != 2 || mq.baselineMarks[1].ClusterID != clusterID || mq.baselineMarks[1].ResourceType != "replication" {
 			t.Errorf("baseline marks = %+v, want one per pass for this cluster's replication", mq.baselineMarks)
 		}
-		if got := mq.replicationUpserts[0]; got.Schedule != "*/15" || got.Rate != "10" || got.Disable != 1 || got.Comment != "nightly" {
+		if got := mq.replicationUpserts[0]; got.Schedule != "*/15" || got.Rate != "10" || got.Disable != 1 || got.Comment != "nightly" || got.SkipFreezeFs != 1 {
 			t.Errorf("the job's configuration did not reach the upsert: %+v", got)
 		}
 	})

@@ -59,7 +59,7 @@ func TestClusterObjectChanges(t *testing.T) {
 
 	type job struct {
 		id, node, target, schedule, rate, comment string
-		disable, failCount                        int32
+		disable, failCount, skipFreezeFs          int32
 		runError                                  string
 		unread                                    bool // the job's node could not be read: run state is not written
 	}
@@ -71,7 +71,7 @@ func TestClusterObjectChanges(t *testing.T) {
 		if err := q.UpsertReplicationJob(ctx, gen.UpsertReplicationJobParams{
 			ClusterID: cluster, JobID: j.id, Guest: 100, Node: j.node, Target: j.target,
 			FailCount: j.failCount, Error: j.runError, StatusKnown: !j.unread,
-			Schedule: j.schedule, Rate: j.rate, Disable: j.disable, Comment: j.comment,
+			Schedule: j.schedule, Rate: j.rate, Disable: j.disable, Comment: j.comment, SkipFreezeFs: j.skipFreezeFs,
 		}); err != nil {
 			t.Fatalf("upsert %s: %v", j.id, err)
 		}
@@ -202,6 +202,13 @@ func TestClusterObjectChanges(t *testing.T) {
 	}
 	upsert(objChangesOther, job{id: "200-0", target: "pve-02", schedule: "*/15", rate: "10", comment: "x"})
 	expectN("the first reading of a job from before 000120", objChangesOther, 0)
+
+	// skip-freeze-fs (000173): its first reading is no change, an edit is one row.
+	upsert(objChangesOther, job{id: "200-0", target: "pve-02", schedule: "*/15", rate: "10", comment: "x", skipFreezeFs: 1})
+	if c := expectN("skip-freeze-fs edited", objChangesOther, 1)[0]; !reflect.DeepEqual(c.Fields, []string{"skip-freeze-fs"}) ||
+		!jsonEq(detail(c)["skip-freeze-fs"], map[string]any{"from": float64(0), "to": float64(1)}) {
+		t.Errorf("skip-freeze-fs row = %v %s, want the field from 0 to 1", c.Fields, c.Detail)
+	}
 
 	exec("age a job", `UPDATE replication_jobs SET last_seen_at = now() - interval '20 minutes'
 		WHERE cluster_id = $1 AND job_id = '101-0'`, objChangesCluster)

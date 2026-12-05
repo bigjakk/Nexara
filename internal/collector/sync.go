@@ -2048,6 +2048,14 @@ func reportedClusterID(entries []proxmox.ClusterStatusEntry) string {
 	return ""
 }
 
+// skipFreezeFS is the job's skip-freeze-fs as the column stores it: 1 when set.
+func skipFreezeFS(j proxmox.ReplicationJob) int32 {
+	if j.SkipFreezeFS != nil && bool(*j.SkipFreezeFS) {
+		return 1
+	}
+	return 0
+}
+
 // syncReplication collects storage-replication job status so failing jobs can
 // surface in the health indicator. A runtime type assertion keeps the
 // collector's ProxmoxClient interface (and its test fakes) unchanged.
@@ -2077,6 +2085,8 @@ func (s *Syncer) syncReplication(ctx context.Context, client ProxmoxClient, clus
 			Rate:      j.Rate.String(),
 			Disable:   safeconv.Int32(j.Disable),
 			Comment:   j.Comment,
+			// An unset key is 0, as in Proxmox's replication.cfg.
+			SkipFreezeFs: skipFreezeFS(j),
 			// An unread node must not wipe a failure already recorded.
 			StatusKnown: j.StatusKnown,
 		}); upErr != nil {
