@@ -2075,12 +2075,18 @@ func (h *VMHandler) GetGuestAgentInfo(c fiber.Ctx, p *apischema.Params) error {
 // agent is not answering.
 func readGuestAgent(ctx context.Context, px *proxmox.Client, node string, vmid int) (guestAgentResponse, error) {
 	osInfo, err := px.GetGuestAgentOSInfo(ctx, node, vmid)
+	if proxmox.IsAgentRefused(err) {
+		// An agent that refuses even get-osinfo (a frozen one does) is there but
+		// says nothing the card can list: running, so the card can show why.
+		return guestAgentResponse{Running: true}, nil
+	}
 	if err != nil || osInfo == nil {
 		return guestAgentResponse{}, err
 	}
 
+	// Like the hostname, one row: a refusal loses the interfaces, not the card.
 	ifaces, err := px.GetGuestAgentNetworkInterfaces(ctx, node, vmid)
-	if err != nil {
+	if err != nil && !proxmox.IsAgentRefused(err) {
 		return guestAgentResponse{}, err
 	}
 

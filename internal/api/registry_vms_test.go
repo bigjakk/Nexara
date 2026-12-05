@@ -424,6 +424,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerMigrationEndpoints":          migrationRouteCount,
 	"registerClusterOptionsEndpoints":     clusterOptionsRouteCount,
 	"registerGuestToolsEndpoints":         guestToolsRouteCount,
+	"registerGuestAgentEndpoints":         guestAgentRouteCount,
 	"registerVirtioWinEndpoints":          virtioWinRouteCount,
 	"registerPBSEndpoints":                pbsRouteCount,
 	"registerBackupEndpoints":             backupRouteCount - backupRoutesMovedToPBSAreas,
@@ -530,6 +531,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerMigrationEndpoints":          0,
 		"registerClusterOptionsEndpoints":     0,
 		"registerGuestToolsEndpoints":         0,
+		"registerGuestAgentEndpoints":         0,
 		"registerVirtioWinEndpoints":          0,
 		"registerPBSEndpoints":                0,
 		"registerBackupEndpoints":             0,
@@ -666,6 +668,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerGuestToolsEndpoints(reg, s.guestToolsHandler)
 	declared["registerGuestToolsEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerGuestAgentEndpoints(reg, s.vmHandler)
+	declared["registerGuestAgentEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerVirtioWinEndpoints(reg, s.virtioWinHandler)

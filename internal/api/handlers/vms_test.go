@@ -63,6 +63,38 @@ func TestReadGuestAgentHostname(t *testing.T) {
 	}
 }
 
+// get-osinfo is what says the agent is there. A frozen agent refuses it (200 with
+// result.error): present, so the card can say Frozen; a missing agent is 500.
+func TestReadGuestAgentRefusedOSInfoIsStillRunning(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, body string
+		code       int
+		want       bool
+	}{
+		{"frozen agent refuses", `{"data":{"result":{"error":{"class":"GenericError","desc":"command is disabled"}}}}`, http.StatusOK, true},
+		{"no agent", `{"data":null,"message":"QEMU guest agent is not running"}`, http.StatusInternalServerError, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.code)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			t.Cleanup(srv.Close)
+			client, err := proxmox.NewClient(proxmox.ClientConfig{BaseURL: srv.URL, TokenID: "user@pam!test", TokenSecret: "secret"})
+			if err != nil {
+				t.Fatalf("NewClient: %v", err)
+			}
+			got, err := readGuestAgent(context.Background(), client, "pve-01", 100)
+			if err != nil || got.Running != tt.want {
+				t.Errorf("running=%v err=%v, want running=%v", got.Running, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestExtractNodeFromUPID(t *testing.T) {
 	tests := []struct {
 		upid string

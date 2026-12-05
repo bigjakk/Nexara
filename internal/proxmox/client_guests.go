@@ -3,6 +3,7 @@ package proxmox
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -1575,7 +1576,7 @@ func (c *Client) GetGuestAgentOSInfo(ctx context.Context, node string, vmid int)
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/agent/get-osinfo"
 	var wrapper struct {
-		Result GuestOSInfo `json:"result"`
+		Result json.RawMessage `json:"result"`
 	}
 	if err := c.do(ctx, path, &wrapper); err != nil {
 		if isAgentNotRunning(err) {
@@ -1583,7 +1584,16 @@ func (c *Client) GetGuestAgentOSInfo(ctx context.Context, node string, vmid int)
 		}
 		return nil, fmt.Errorf("get guest agent OS info for VM %d on %s: %w", vmid, node, err)
 	}
-	return &wrapper.Result, nil
+	if err := agentRefusal("get-osinfo", wrapper.Result); err != nil {
+		return nil, fmt.Errorf("get guest agent OS info for VM %d on %s: %w", vmid, node, err)
+	}
+	var info GuestOSInfo
+	if len(wrapper.Result) > 0 {
+		if err := json.Unmarshal(wrapper.Result, &info); err != nil {
+			return nil, fmt.Errorf("get guest agent OS info for VM %d on %s: %w: %s", vmid, node, ErrInvalidResponse, err)
+		}
+	}
+	return &info, nil
 }
 
 // GetGuestAgentHostName returns the guest's hostname as its agent reports it
@@ -1619,7 +1629,7 @@ func (c *Client) GetGuestAgentNetworkInterfaces(ctx context.Context, node string
 	}
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/agent/network-get-interfaces"
 	var wrapper struct {
-		Result []GuestNetworkInterface `json:"result"`
+		Result json.RawMessage `json:"result"`
 	}
 	if err := c.do(ctx, path, &wrapper); err != nil {
 		if isAgentNotRunning(err) {
@@ -1627,7 +1637,16 @@ func (c *Client) GetGuestAgentNetworkInterfaces(ctx context.Context, node string
 		}
 		return nil, fmt.Errorf("get guest agent network interfaces for VM %d on %s: %w", vmid, node, err)
 	}
-	return wrapper.Result, nil
+	if err := agentRefusal("network-get-interfaces", wrapper.Result); err != nil {
+		return nil, fmt.Errorf("get guest agent network interfaces for VM %d on %s: %w", vmid, node, err)
+	}
+	var ifaces []GuestNetworkInterface
+	if len(wrapper.Result) > 0 {
+		if err := json.Unmarshal(wrapper.Result, &ifaces); err != nil {
+			return nil, fmt.Errorf("get guest agent network interfaces for VM %d on %s: %w: %s", vmid, node, ErrInvalidResponse, err)
+		}
+	}
+	return ifaces, nil
 }
 
 // maxGuestFileWriteBytes bounds a single agent/file-write. Proxmox validates
