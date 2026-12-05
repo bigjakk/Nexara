@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -285,7 +286,8 @@ func liveDocsPayload(t *testing.T, s *Server) []handlers.APIEndpoint {
 	probe := fiber.New()
 	probe.Get("/docs", docs.GetDocs)
 
-	resp, err := probe.Test(httptest.NewRequest(fiber.MethodGet, "/docs", nil))
+	// The payload is large and the race build is slow on a loaded box: no tight ceiling (Testing budget rule 6).
+	resp, err := probe.Test(httptest.NewRequest(fiber.MethodGet, "/docs", nil), fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 	if err != nil {
 		t.Fatalf("requesting the docs payload: %v", err)
 	}

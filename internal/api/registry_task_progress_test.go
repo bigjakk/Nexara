@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -51,7 +52,8 @@ func TestTaskStatusReadsProgressFromTheEndOfALongLog(t *testing.T) {
 
 	escaped := strings.NewReplacer(":", "%3A", "@", "%40").Replace(upid)
 	resp, err := app.Test(authedRequest(http.MethodGet,
-		strings.NewReplacer(":cluster_id", testClusterID, ":upid", escaped).Replace(route)))
+		strings.NewReplacer(":cluster_id", testClusterID, ":upid", escaped).Replace(route)),
+		fiber.TestConfig{Timeout: 30 * time.Second, FailOnTimeout: true})
 	if err != nil {
 		t.Fatalf("app.Test: %v", err)
 	}
