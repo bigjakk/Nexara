@@ -41,12 +41,14 @@ export function useResourcePools(clusterId: string) {
   });
 }
 
+// A pool id travels as pool_id (query or body), never as a path segment, so a
+// nested id ("infra/prod") needs no special case.
 export function useResourcePool(clusterId: string, poolId: string) {
   return useQuery({
     queryKey: ["clusters", clusterId, "pools", poolId],
     queryFn: () =>
       apiClient.get<ResourcePoolDetail>(
-        apiPath`/api/v1/clusters/${clusterId}/pools/${poolId}`,
+        apiPath`/api/v1/clusters/${clusterId}/pool?pool_id=${poolId}`,
       ),
     enabled: clusterId.length > 0 && poolId.length > 0,
   });
@@ -79,10 +81,10 @@ export function useUpdatePool(clusterId: string) {
       /** A guest in another pool leaves it as it joins this one. */
       "allow-move"?: boolean;
     }) =>
-      apiClient.put(
-        apiPath`/api/v1/clusters/${clusterId}/pools/${poolid}`,
-        data,
-      ),
+      apiClient.put(apiPath`/api/v1/clusters/${clusterId}/pool`, {
+        pool_id: poolid,
+        ...data,
+      }),
     // Returned, not voided: the mutation stays pending until the pools are
     // read again, so the pool's member list never shows a member the PUT
     // already removed beside a Remove button that is enabled again (a second
@@ -97,7 +99,9 @@ export function useDeletePool(clusterId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (poolId: string) =>
-      apiClient.delete(apiPath`/api/v1/clusters/${clusterId}/pools/${poolId}`),
+      apiClient.delete(
+        apiPath`/api/v1/clusters/${clusterId}/pool?pool_id=${poolId}`,
+      ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["clusters", clusterId, "pools"] });
     },

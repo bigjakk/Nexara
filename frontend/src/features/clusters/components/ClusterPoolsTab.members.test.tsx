@@ -22,6 +22,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 const CLUSTER = "cccccccc-0000-0000-0000-000000000003";
 const POOLS_PATH = `/api/v1/clusters/${CLUSTER}/pools`;
+const POOL_PATH = `/api/v1/clusters/${CLUSTER}/pool`;
 
 const POOL: ResourcePoolDetail = {
   poolid: "pool01",
@@ -113,7 +114,7 @@ beforeEach(() => {
         const items = [{ poolid: "pool01", comment: "web tier" }];
         return Promise.resolve(json(200, { items, total: items.length }));
       }
-      if (url === `${POOLS_PATH}/pool01`) {
+      if (url === `${POOL_PATH}?pool_id=pool01`) {
         poolReads++;
         return answerPoolRead();
       }
@@ -153,21 +154,21 @@ const SITES = [
     button: "Remove linux02",
     title: "Remove linux02 (102) from pool pool01?",
     says: "The guest itself is not changed",
-    sends: `PUT ${POOLS_PATH}/pool01 ${JSON.stringify({ vms: "102", delete: "1" })}`,
+    sends: `PUT ${POOL_PATH} ${JSON.stringify({ pool_id: "pool01", vms: "102", delete: "1" })}`,
   },
   {
     what: "a storage",
     button: "Remove store02",
     title: "Remove storage store02 from pool pool01?",
     says: "The storage itself is not changed",
-    sends: `PUT ${POOLS_PATH}/pool01 ${JSON.stringify({ storage: "store02", delete: "1" })}`,
+    sends: `PUT ${POOL_PATH} ${JSON.stringify({ pool_id: "pool01", storage: "store02", delete: "1" })}`,
   },
   {
     what: "a VNet",
     button: "Remove vnet01 (zone01)",
     title: "Remove VNet vnet01 (zone01) from pool pool01?",
     says: "The VNet itself is not changed",
-    sends: `PUT ${POOLS_PATH}/pool01 ${JSON.stringify({ network: "vnet/zone01/vnet01", delete: "1" })}`,
+    sends: `PUT ${POOL_PATH} ${JSON.stringify({ pool_id: "pool01", network: "vnet/zone01/vnet01", delete: "1" })}`,
   },
 ];
 
@@ -436,7 +437,7 @@ describe("ClusterPoolsTab — adding a guest", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add 1 VM" }));
     await waitFor(() => {
       expect(writes).toEqual([
-        `PUT ${POOLS_PATH}/pool01 ${JSON.stringify({ vms: "103", "allow-move": true })}`,
+        `PUT ${POOL_PATH} ${JSON.stringify({ pool_id: "pool01", vms: "103", "allow-move": true })}`,
       ]);
     });
   });

@@ -81,25 +81,18 @@ interface ClusterPoolsTabProps {
 }
 
 /**
- * Why Nexara cannot address this pool, or null when it can.
- *
- * Two kinds of pool id are out of reach. One no browser can send as a path
- * segment — exactly "." or ".." (unaddressableHint, lib/api-path.ts). And a
- * NESTED one ("infra/prod"): the SPA sends it as one encoded segment
- * ("infra%2Fprod"), and the per-pool routes refuse the "%"
- * (path-safe-dotted-name; poolIDParam in internal/api/registry_pools.go says
- * why), so every read, edit or delete of it would come back a 400. Not
- * sending it also means a nested id made of dot segments ("../../x") never
- * reaches a reverse proxy that might decode the slash and resolve the dots.
+ * Why Nexara cannot manage this pool, or null when it can. A pool id travels
+ * as a parameter, so a nested one ("infra/prod") is fine; only a "." or ".."
+ * segment is refused, by the server, as it could name a parent.
  */
 function poolHint(poolid: string): string | null {
-  const hint = unaddressableHint(poolid);
-  if (hint !== null) {
-    return hint;
+  for (const segment of poolid.split("/")) {
+    const hint = unaddressableHint(segment);
+    if (hint !== null) {
+      return hint;
+    }
   }
-  return poolid.includes("/")
-    ? `Nexara cannot manage the nested pool "${poolid}": it addresses a pool by a single path segment. Use the Proxmox web UI.`
-    : null;
+  return null;
 }
 
 export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
@@ -230,15 +223,17 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
                     </TableCell>
                     <TableCell className="font-medium">
                       {pool.poolid}
-                      {poolHint(pool.poolid) === null && (
-                        <ClusterHistoryButton
-                          history={clusterHistories.pool(
-                            clusterId,
-                            pool.poolid,
-                          )}
-                          title={pool.poolid}
-                        />
-                      )}
+                      {/* The History route is path-bound, so a nested pool has none. */}
+                      {poolHint(pool.poolid) === null &&
+                        !pool.poolid.includes("/") && (
+                          <ClusterHistoryButton
+                            history={clusterHistories.pool(
+                              clusterId,
+                              pool.poolid,
+                            )}
+                            title={pool.poolid}
+                          />
+                        )}
                     </TableCell>
                     <TableCell className="text-muted-foreground">
                       {pool.comment || "—"}

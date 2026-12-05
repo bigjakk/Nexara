@@ -12,16 +12,19 @@ import {
 
 const CLUSTER = "cccccccc-0000-0000-0000-000000000003";
 const POOLS_PATH = `/api/v1/clusters/${CLUSTER}/pools`;
+const POOL_PATH = `/api/v1/clusters/${CLUSTER}/pool`;
 
 const listMock = vi.fn();
 const getMock = vi.fn();
 const deleteMock = vi.fn();
+const putMock = vi.fn();
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock({
     list: (path: string) => listMock(path) as unknown,
     get: (path: string) => getMock(path) as unknown,
     delete: (...args: unknown[]) => deleteMock(...args) as unknown,
+    put: (...args: unknown[]) => putMock(...args) as unknown,
   }),
 );
 
@@ -78,7 +81,7 @@ describe("deleting a pool", () => {
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
-  it("sends exactly one DELETE, to that pool's own path, on Confirm", async () => {
+  it("sends exactly one DELETE, naming that pool, on Confirm", async () => {
     const user = userEvent.setup();
     renderTab();
 
@@ -95,7 +98,7 @@ describe("deleting a pool", () => {
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
-    expect(deleteMock.mock.calls).toEqual([[`${POOLS_PATH}/pool01`]]);
+    expect(deleteMock.mock.calls).toEqual([[`${POOL_PATH}?pool_id=pool01`]]);
   });
 });
 
@@ -143,48 +146,39 @@ describe("a pool Nexara cannot address", () => {
     await waitFor(() => {
       expect(getMock).toHaveBeenCalled();
     });
-    expect(getMock.mock.calls).toEqual([[`${POOLS_PATH}/pool01`]]);
+    expect(getMock.mock.calls).toEqual([[`${POOL_PATH}?pool_id=pool01`]]);
     expect(deleteMock).not.toHaveBeenCalled();
   });
 });
 
 describe("a nested pool", () => {
-  // Proxmox creates "infra/prod"; the SPA would send it as the one segment
-  // "infra%2Fprod", and the per-pool routes refuse the "%"
-  // (path-safe-dotted-name), so every action on it could only answer 400.
-  it("keeps its row, shows why in place of its actions, and is never read", async () => {
-    listMock.mockImplementation((path: string) =>
-      Promise.resolve(
-        path === POOLS_PATH
-          ? [
-              { poolid: "pool01", comment: "web tier" },
-              { poolid: "infra/prod", comment: "nested" },
-            ]
-          : [],
-      ),
-    );
+  // The id travels as pool_id, so "infra/prod" is read, edited and deleted like any other.
+  it("is edited through PUT .../pool with its id in the body, and has no History", async () => {
+    listMock.mockResolvedValue([{ poolid: "infra/prod", comment: "nested" }]);
+    getMock.mockResolvedValue({ poolid: "infra/prod", comment: "nested" });
+    putMock.mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderTab();
 
     await screen.findByText("nested");
     const row = rowOf("nested");
-    expectOnScreen(
-      within(row).getByText(
-        /Nexara cannot manage the nested pool "infra\/prod"/,
-      ),
+    expect(within(row).queryByRole("button", { name: /history/i })).toBeNull();
+    await user.click(
+      within(row).getByRole("button", { name: "Edit infra/prod" }),
     );
-    expect(within(row).queryAllByRole("button")).toEqual([]);
-    expect(
-      within(rowOf("web tier")).getByRole("button", { name: "Delete pool01" }),
-    ).toBeEnabled();
+    const dialog = await screen.findByRole("dialog");
+    const input = await within(dialog).findByDisplayValue("nested");
+    await user.clear(input);
+    await user.type(input, "renamed");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await user.click(screen.getByText("nested"));
     await waitFor(() => {
-      expect(
-        screen.getAllByText(/Nexara cannot manage the nested pool/),
-      ).toHaveLength(2);
+      expect(putMock).toHaveBeenCalled();
     });
-    expect(getMock).not.toHaveBeenCalled();
+    expect(getMock).toHaveBeenCalledWith(`${POOL_PATH}?pool_id=infra%2Fprod`);
+    expect(putMock.mock.calls).toEqual([
+      [POOL_PATH, { pool_id: "infra/prod", comment: "renamed" }],
+    ]);
   });
 });
 
