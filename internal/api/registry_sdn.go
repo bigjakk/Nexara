@@ -349,10 +349,10 @@ func sdnDNSSettings() apischema.Properties {
 	}
 }
 
-// registerSDNEndpoints declares the 30 SDN routes served by NetworkHandler.
+// registerSDNEndpoints declares the 31 SDN routes served by NetworkHandler.
 //
 // Every one of them is the uniform shape: resolve the cluster from the path,
-// then one static requireClusterPerm. So all 30 declare a plain
+// then one static requireClusterPerm. So all 31 declare a plain
 // cluster-scoped Check — nothing here is Deferred, Advisory, Public,
 // SelfService or global.
 //
@@ -374,6 +374,7 @@ func sdnDNSSettings() apischema.Properties {
 // declarable. pveObjectNameParam's leading-alphanumeric anchor is what closes
 // it.
 func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
+	registerSDNPendingEndpoints(reg, h)
 	// ── Zones ─────────────────────────────────────────────────────────
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,

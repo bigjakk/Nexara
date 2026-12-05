@@ -19,7 +19,7 @@ import (
 // sdnRouteCount is how many endpoints registerSDNEndpoints declares. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum
 // of per-domain constants rather than one number.
-const sdnRouteCount = 30
+const sdnRouteCount = 31
 
 // sdnLegacyPermissions is what each handler checked with a hand-placed call
 // BEFORE Phase 6e (the four single reads came later, view:network as the lists), transcribed from
@@ -50,6 +50,7 @@ var sdnLegacyPermissions = map[string]string{
 	"DELETE /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/subnets/:subnet": "delete:network",
 	"PUT /api/v1/clusters/:cluster_id/sdn/apply":                          "manage:network",
 	"GET /api/v1/clusters/:cluster_id/sdn/apply-impact":                   "view:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/dry-run":                        "view:network",
 	"GET /api/v1/clusters/:cluster_id/sdn/controllers":                    "view:network",
 	"POST /api/v1/clusters/:cluster_id/sdn/controllers":                   "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/sdn/controllers/:controller":        "manage:network",
@@ -66,7 +67,7 @@ var sdnLegacyPermissions = map[string]string{
 
 func TestSDNRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	assertNetworkTally(t, sdnLegacyPermissions, sdnRouteCount, ScopeCluster, map[string]int{
-		"view:network":   11,
+		"view:network":   12,
 		"manage:network": 13,
 		"delete:network": 6,
 	})

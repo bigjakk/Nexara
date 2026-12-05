@@ -540,6 +540,27 @@ export function useSDNApplyImpact(clusterId: string, enabled: boolean) {
   });
 }
 
+/** What an SDN apply would change on one node: unified diffs, empty when unchanged. */
+export interface SDNDryRun {
+  "frr-diff"?: string;
+  "interfaces-diff"?: string;
+}
+
+/** The apply's dry-run on one node; the server has masked credentials in it. */
+export function useSDNDryRun(clusterId: string, node: string) {
+  return useQuery({
+    queryKey: ["sdn", "dry-run", clusterId, node],
+    queryFn: () =>
+      apiClient.get<SDNDryRun>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/dry-run?node=${node}`,
+      ),
+    enabled: clusterId.length > 0 && node.length > 0,
+    // A diff is read afresh each time, and not kept.
+    gcTime: 0,
+    staleTime: 0,
+  });
+}
+
 export function useApplySDN(clusterId: string) {
   const queryClient = useQueryClient();
   return useMutation({

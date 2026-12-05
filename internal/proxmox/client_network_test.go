@@ -477,3 +477,36 @@ func TestGetNodeNetworkChanges(t *testing.T) {
 		})
 	}
 }
+
+func TestGetSDNDryRun(t *testing.T) {
+	t.Parallel()
+	// Proxmox leaves a key out when its file would not change.
+	for name, tc := range map[string]struct {
+		body, frr, ifaces string
+	}{
+		"both":     {`{"data":{"frr-diff":"+a","interfaces-diff":"-b"}}`, "+a", "-b"},
+		"absent":   {`{"data":{}}`, "", ""},
+		"one only": {`{"data":{"interfaces-diff":"+x"}}`, "", "+x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var gotPath, gotQuery string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+			out, err := newTestClient(t, srv.URL).GetSDNDryRun(context.Background(), "pve-01")
+			if err != nil {
+				t.Fatalf("GetSDNDryRun: %v", err)
+			}
+			if gotPath != "/api2/json/cluster/sdn/dry-run" || gotQuery != "node=pve-01" {
+				t.Errorf("asked %s?%s", gotPath, gotQuery)
+			}
+			if out.FRRDiff != tc.frr || out.InterfacesDiff != tc.ifaces {
+				t.Errorf("got %+v", out)
+			}
+		})
+	}
+}

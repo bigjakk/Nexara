@@ -61,6 +61,8 @@ describe("SDNTable — what a role is offered", () => {
 
   it.each([
     { permissions: [], manage: false, remove: false },
+    // A viewer also gets the Dry-run button, so the actions block renders.
+    { permissions: ["view:network"], manage: false, remove: false },
     { permissions: ["manage:network"], manage: true, remove: false },
     { permissions: ["delete:network"], manage: false, remove: true },
   ])(

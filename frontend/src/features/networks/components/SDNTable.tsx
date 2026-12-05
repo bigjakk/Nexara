@@ -49,6 +49,7 @@ import { CreateSDNSubnetDialog } from "./CreateSDNSubnetDialog";
 import { CreateSDNControllerDialog } from "./CreateSDNControllerDialog";
 import { CreateSDNIPAMDialog } from "./CreateSDNIPAMDialog";
 import { CreateSDNDNSDialog } from "./CreateSDNDNSDialog";
+import { SDNDryRunDialog } from "./SDNDryRunDialog";
 import { PendingNetworkDiff } from "./PendingNetworkChanges";
 import { subnetCIDR } from "../lib/sdn-edit";
 import {
@@ -690,7 +691,7 @@ export function SDNTable({ clusterId }: SDNTableProps) {
   const answerStamp = Math.max(impact.dataUpdatedAt, impact.errorUpdatedAt);
   const applyNodeChanges = !checking && ackedAt === answerStamp;
   const needsAck = checking || impact.isError || impactNodes.length > 0;
-  const { canManage, canDelete } = usePermissions();
+  const { canManage, canDelete, canView } = usePermissions();
   const access: SDNAccess = {
     canEdit: canManage("network"),
     canRemove: canDelete("network"),
@@ -717,33 +718,40 @@ export function SDNTable({ clusterId }: SDNTableProps) {
           title="SDN"
           aside={`${countOf(zones?.length ?? 0, "zone", "zones")}, ${countOf(vnets?.length ?? 0, "VNet", "VNets")}. A change reaches the nodes when it is applied.`}
           actions={
-            canEdit ? (
+            canEdit || canView("network") ? (
               <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setAckedAt(null);
-                    setApplyOpen(true);
-                  }}
-                  disabled={applySDN.isPending}
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  Apply changes
-                </Button>
-                {view === "zones" && (
+                {canView("network") && (
+                  <SDNDryRunDialog clusterId={clusterId} />
+                )}
+                {canEdit && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setAckedAt(null);
+                      setApplyOpen(true);
+                    }}
+                    disabled={applySDN.isPending}
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    Apply changes
+                  </Button>
+                )}
+                {canEdit && view === "zones" && (
                   <CreateSDNZoneDialog clusterId={clusterId} />
                 )}
-                {view === "vnets" && (
+                {canEdit && view === "vnets" && (
                   <CreateSDNVNetDialog clusterId={clusterId} />
                 )}
-                {view === "controllers" && (
+                {canEdit && view === "controllers" && (
                   <CreateSDNControllerDialog clusterId={clusterId} />
                 )}
-                {view === "ipam" && (
+                {canEdit && view === "ipam" && (
                   <CreateSDNIPAMDialog clusterId={clusterId} />
                 )}
-                {view === "dns" && <CreateSDNDNSDialog clusterId={clusterId} />}
+                {canEdit && view === "dns" && (
+                  <CreateSDNDNSDialog clusterId={clusterId} />
+                )}
               </>
             ) : undefined
           }

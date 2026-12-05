@@ -516,5 +516,17 @@
     "changed": "Changed",
     "deleted": "Deleted",
     "pendingChanges": "Pending changes: {{changes}}"
+  },
+  "sdnDryRun": {
+    "button": "Dry-run",
+    "title": "Dry-run of Apply changes",
+    "description": "What applying the pending configuration would change on a node, as a diff of its FRR and SDN interfaces files. Passwords and keys are hidden.",
+    "node": "Node",
+    "pickNode": "Pick a node",
+    "frr": "FRR configuration",
+    "interfaces": "Interfaces configuration",
+    "noChanges": "No changes",
+    "failed": "Could not run the dry-run on this node.",
+    "olderNode": "Needs Proxmox VE 9.1.9"
   }
 }
