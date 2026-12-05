@@ -23,7 +23,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -49,6 +48,7 @@ import {
   type UpdateACLInput,
   type AccessACLEntry,
   type AccessCapabilities,
+  holdsPrivilege,
   useAccessACL,
   useAccessGroups,
   useAccessRoles,
@@ -58,6 +58,8 @@ import {
 import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
 import { isOverridable, refusedBeyondOverride } from "./selfCredentialRefusal";
 import { useInCluster, useSingleFlight } from "./accessSaves";
+import { PermPathPicker } from "./PermPathPicker";
+import { TokenPicker } from "./TokenPicker";
 
 interface Props {
   clusterId: string;
@@ -108,7 +110,14 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
     entry: AccessACLEntry;
   } | null>(null);
 
-  const manageable = canManage("access") && capabilities.canModifyACL;
+  // Offered to whoever may manage access in Nexara, not only to a token that
+  // holds Permissions.Modify: Proxmox lets VM.Allocate, Datastore.Allocate,
+  // Pool.Allocate or SDN.Allocate on a path change that path's ACL, and refuses
+  // in its own words what the token may not do.
+  const manageable = canManage("access");
+  const lacksAudit =
+    capabilities.privileges !== undefined &&
+    !holdsPrivilege(capabilities.privileges, "/access", "Sys.Audit");
 
   // The hook opts out of the global error toast for grant and revoke alike, so
   // each save settles through its promise: one that settles after the dialog
@@ -292,14 +301,12 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
               <form onSubmit={handleGrant} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="acl-path">{t("acl.path")}</Label>
-                  <Input
+                  <PermPathPicker
+                    clusterId={clusterId}
                     id="acl-path"
                     value={path}
-                    onChange={(e) => {
-                      setPath(e.target.value);
-                    }}
+                    onChange={setPath}
                     placeholder="/vms/100"
-                    required
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
                     <Trans
@@ -360,14 +367,12 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
                   </Label>
                   {subjectKind === "token" ? (
                     <>
-                      <Input
+                      <TokenPicker
                         id="acl-subject"
                         value={subject}
-                        onChange={(e) => {
-                          setSubject(e.target.value);
-                        }}
+                        onChange={setSubject}
+                        users={usersQuery.data}
                         placeholder="user@pve!tokenname"
-                        required
                       />
                       <p className="mt-1 text-xs text-muted-foreground">
                         <Trans
@@ -460,9 +465,14 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
           <p className="max-w-[75ch] px-[18px] pb-3 text-[12.5px] text-muted-foreground">
             <Trans
               t={t}
-              i18nKey="acl.readOnly"
+              i18nKey="acl.delegated"
               components={{ code: <code className="font-mono" /> }}
             />
+          </p>
+        )}
+        {lacksAudit && (
+          <p className="max-w-[75ch] px-[18px] pb-3 text-[12.5px] text-muted-foreground">
+            {t("acl.listNarrowed")}
           </p>
         )}
         {revokeError && (
