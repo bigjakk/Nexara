@@ -149,6 +149,20 @@ func (c *Client) ShutdownNode(ctx context.Context, node string) error {
 	}
 	return nil
 }
+
+// WakeNode asks the node answering the call to send a Wake-on-LAN packet for
+// node (Nodes.pm, wakeonlan), and returns the MAC address it used. The call has
+// no proxyto: the receiving node sends the packet, so it cannot wake itself.
+func (c *Client) WakeNode(ctx context.Context, node string) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	var mac string
+	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/wakeonlan", url.Values{}, &mac); err != nil {
+		return "", fmt.Errorf("wake node %s: %w", node, err)
+	}
+	return mac, nil
+}
 func (c *Client) GetNodeSubscription(ctx context.Context, node string) (*NodeSubscription, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err

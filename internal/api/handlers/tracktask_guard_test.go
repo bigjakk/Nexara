@@ -95,6 +95,7 @@ var nonUPIDStringMethods = map[string]bool{
 	"GetACMETOS":            true, // returns the ACME Terms-of-Service URL
 	"GetNodeReport":         true, // returns the pvereport bundle text, generated synchronously
 	"GetNodeNetworkChanges": true, // returns the diff text of a node's staged interfaces.new
+	"WakeNode":              true, // returns the MAC the Wake-on-LAN packet was sent to
 
 	// returns the digest of a node's config file, read for the save check
 	"GetNodeConfigDigest": true,

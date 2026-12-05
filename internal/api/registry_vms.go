@@ -30,6 +30,7 @@ func (s *Server) buildRegistry() *Registry {
 	if s.nodeHandler != nil {
 		registerNodeEndpoints(reg, s.nodeHandler)
 		registerNodeLogEndpoints(reg, s.nodeHandler)
+		registerNodeBulkEndpoints(reg, s.nodeHandler)
 	}
 	if s.storageHandler != nil {
 		registerStorageEndpoints(reg, s.storageHandler)

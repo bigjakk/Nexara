@@ -19,6 +19,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { NodeAptRepositories } from "../components/NodeAptRepositories";
 import { NodeHistoryTab } from "../components/NodeHistoryTab";
 import { NodePowerActions } from "../components/node/NodePowerActions";
+import { WakeNodeButton } from "@/features/bulk/components/WakeNodeButton";
 import { NodeMetricsPanel } from "../components/node/NodeMetricsPanel";
 import { NodeGuestsPanel } from "../components/node/NodeGuestsPanel";
 import { NodeHardwarePanel } from "../components/node/NodeHardwarePanel";
@@ -210,7 +211,9 @@ export function NodeDetailPage() {
                 </Button>
               )}
             </NodePowerActions>
-          ) : undefined
+          ) : (
+            <WakeNodeButton clusterId={clusterId} nodeName={node.name} />
+          )
         }
       />
       <div ref={setBannerSlot} className="space-y-2 empty:hidden" />

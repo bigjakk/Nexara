@@ -343,6 +343,10 @@ Nexara's nodes follow the Proxmox cluster's members. A node removed with `pvecm 
 
 The node's guests, storage and hardware rows go with it. Proxmox keeps a removed node's guest configurations under `/etc/pve/nodes/<node>/` and goes on listing those guests on that node, so move their configurations to a member and they come back as usual. The node's CVE scan results, alert rules and alerts, maintenance windows, metrics, audit entries and tasks stay. Its node alert rules are turned off and its open alerts resolved, with the usual "resolved" notification for one that fired; the `node_removed` entry counts both. Meanwhile its node alert rules stay listed, turned off, and its maintenance windows stay listed but cover nothing. A node that rejoins under the same name appears again on the next pass, as a new node, and its alert rules and maintenance windows follow it back: the rules that were on are turned on again. A rule or window you pointed at another node meanwhile stays where you put it. Rules and windows of a node removed by a release before this one do not follow it back.
 
+### Node Bulk Actions and Wake-on-LAN
+
+**Wake-on-LAN.** A node that is not online shows **Wake-on-LAN** in its header (`manage:node`). Another node of the cluster, the one Nexara is connected to, sends the packet with the MAC address stored in the target's [Options](#node-options), and Nexara shows that address. Proxmox refuses a node that has no MAC address stored and the node that receives the call, which cannot wake itself, and Nexara shows its sentence.
+
 ---
 
 ## Node Options

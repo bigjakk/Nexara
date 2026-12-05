@@ -408,5 +408,10 @@
     "dialogTitle": "Edit datacenter notes",
     "help": "Notes are shown as Markdown, as in Proxmox. Only users who can manage this cluster can read them in Nexara, so keep credentials out.",
     "saving": "Saving the datacenter notes"
+  },
+  "bulkActions": {
+    "wake": "Wake-on-LAN",
+    "wakeSent": "Wake-on-LAN packet sent for {{node}}: {{mac}}",
+    "wakeHint": "Sends a Wake-on-LAN packet to this node from another node, using the MAC address in this node's options."
   }
 }

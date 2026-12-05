@@ -1189,6 +1189,7 @@ leaves provenance intact.
 | GET | `/clusters/:cluster_id/nodes/:node_name/time` | `view:node` | — | Read a node's timezone and its clock, as both UTC and node-local epoch seconds. |
 | PUT | `/clusters/:cluster_id/nodes/:node_name/time` | `manage:node` | body: `timezone` | Set a node's timezone. |
 | GET | `/clusters/:cluster_id/nodes/:node_name/usb-mappings` | `view:node` | — | List the cluster's USB resource mappings, each checked against this node: a mapping's errors say why it would not work here — a warning when it has no entry for the node, an error when its entry names hardware the node does not have. Proxmox lists only the mappings the cluster's token holds a Mapping privilege on. |
+| POST | `/clusters/:cluster_id/nodes/:node_name/wakeonlan` | `manage:node` | — | Send a Wake-on-LAN packet to a node that is off, from the node Nexara is connected to, using the MAC address stored in the target's options. Answers that MAC address. Proxmox refuses a node without a stored MAC and the node that receives the call (it cannot wake itself): both answer 400 with Proxmox's sentence. |
 
 <!-- END GENERATED ROUTES: Nodes -->
 
