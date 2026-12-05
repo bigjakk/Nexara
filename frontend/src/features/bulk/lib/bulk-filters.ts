@@ -4,6 +4,22 @@ import { splitTags } from "@/lib/tags";
 /** The four node calls, in the spelling of Proxmox's paths. */
 export type BulkAction = "startall" | "stopall" | "suspendall" | "migrateall";
 
+/**
+ * The text key of an action. The datacenter's suspend only pauses VMs in RAM
+ * (Proxmox's window sends no to-disk); the node's hibernates them.
+ */
+export function actionKey(action: BulkAction, node: string | null): string {
+  return node === null && action === "suspendall" ? "suspendallRam" : action;
+}
+
+/** The datacenter's spelling of each (/cluster/bulk-action/guest/…). */
+export const CLUSTER_PATH: Record<BulkAction, string> = {
+  startall: "start",
+  stopall: "shutdown",
+  suspendall: "suspend",
+  migrateall: "migrate",
+};
+
 /** The filters of Proxmox's Bulk Action window (window/BulkAction.js). */
 export interface BulkFilters {
   /** Case-insensitive part of the name. */

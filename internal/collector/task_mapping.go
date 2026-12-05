@@ -100,6 +100,12 @@ var proxmoxTaskMap = map[string]taskMapping{
 	"migrateall": {ResourceType: "node", Action: "migrate_all"},
 	"aptupdate":  {ResourceType: "node", Action: "apt_update"},
 
+	// The datacenter's Bulk actions: the cluster's own, whichever node ran the worker.
+	"bulk-start":    {ResourceType: "cluster", Action: "bulk_start", Fixed: "cluster", Describe: "Bulk start of guests"},
+	"bulk-shutdown": {ResourceType: "cluster", Action: "bulk_shutdown", Fixed: "cluster", Describe: "Bulk shutdown of guests"},
+	"bulk-suspend":  {ResourceType: "cluster", Action: "bulk_suspend", Fixed: "cluster", Describe: "Bulk suspend of guests"},
+	"bulk-migrate":  {ResourceType: "cluster", Action: "bulk_migrate", Fixed: "cluster", Describe: "Bulk migration of guests"},
+
 	// Storage. Only imgdel and prunebackups name their storage. imgcopy is the
 	// worker Proxmox runs for an upload and for a volume copy alike, and has no id
 	// at all; download's is the encoded file name. Neither says which storage, so

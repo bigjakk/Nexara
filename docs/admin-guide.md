@@ -233,6 +233,10 @@ These are also on a guest's right-click menu, with **Console**: in the tree, the
 
 Tick rows in a guest table (Inventory, a cluster's or node's VMs, a folder's) and the toolbar offers **Start**, **Shutdown**, **Reboot** and **Migrate**, with **Stop** and **Delete** under its **⋯** menu. Stop, Shutdown and Delete ask first, without a typed name, and the progress count includes failures.
 
+The toolbar sends one request per guest, at most four at a time (Proxmox's own default for parallel jobs), so a long selection does not start every task at once.
+
+**Datacenter bulk actions.** The cluster's header has **Bulk actions** (`execute:vm` or `execute:container`, and Proxmox VE 9.0.13 or later on every node): the node's Bulk Action window over every guest of the cluster, as Proxmox's Datacenter menu has it. **Bulk migrate** is offered with a second online node and always migrates online. One Proxmox worker handles the guests, each in its own task, and it ends in error when one of them failed. The API is `POST /api/v1/clusters/:cluster_id/bulk-action/guest/{start,shutdown,suspend,migrate}`: `vms` limits it to those VMIDs, and without it every guest is reached, so the caller needs `execute:vm` and `execute:container`; with `vms` each guest needs the permission of its kind. `max_workers` is 1 to 64 on every release, and without `vms` the caller also needs `manage:node`, as the node calls do. The datacenter's **Bulk suspend (pause in RAM)** only pauses running VMs in memory, as Proxmox's window does, while the node's Bulk suspend hibernates them to disk; `to_disk` and and `statestorage` (suspend) are API-only. The task appears in the cluster's History.
+
 ### Searching Guests
 
 The search box above a guest table (the help icon beside it shows this syntax) takes filters and plain words. A chip under the box shows each filter it recognised.

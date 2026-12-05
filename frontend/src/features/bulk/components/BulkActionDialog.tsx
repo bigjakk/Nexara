@@ -25,11 +25,12 @@ import {
 } from "@/lib/pve-version";
 import { splitTags } from "@/lib/tags";
 import { useTaskLogStore } from "@/stores/task-log-store";
-import { useNodeBulkAction, type NodeBulkBody } from "../api/bulk-queries";
+import { useBulkAction, type BulkBody } from "../api/bulk-queries";
 import {
   activeFilterCount,
   defaultFilters,
   filterGuests,
+  actionKey,
   type BulkAction,
   type BulkFilters,
 } from "../lib/bulk-filters";
@@ -39,9 +40,10 @@ const SELECT_CLASS =
   "flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring";
 
 /**
- * Proxmox's Bulk Action window for one node: options of the action, filters
- * over the node's guests (all that match start out selected), and one button
- * that sends the selection as a single task, which then opens in the task log.
+ * Proxmox's Bulk Action window for one node, or (no node) the datacenter:
+ * options of the action, filters over its guests (all that match start out
+ * selected), and one button that sends the selection as a single task, which
+ * then opens in the task log.
  */
 export function BulkActionDialog({
   clusterId,
@@ -54,9 +56,10 @@ export function BulkActionDialog({
 }: {
   clusterId: string;
   clusterPveVersion: string;
-  node: string;
+  /** The node, or null for every guest of the cluster. */
+  node: string | null;
   nodePveVersion: string;
-  /** The other online nodes: where a migration can go. */
+  /** The other online nodes (all of them, for the cluster): where a migration can go. */
   otherNodes: readonly string[];
   action: BulkAction;
   onClose: () => void;
@@ -65,21 +68,21 @@ export function BulkActionDialog({
   const { canExecute } = useAuth();
   const nodes = useClusterNodes(clusterId);
   const vms = useClusterVMs(clusterId);
-  const mutation = useNodeBulkAction(clusterId, node, action);
-  const settle = useSaveOutcome(`${clusterId}/${node}/${action}`);
+  const mutation = useBulkAction(clusterId, node, action);
+  const settle = useSaveOutcome(`${clusterId}/${node ?? "cluster"}/${action}`);
   const setPanelOpen = useTaskLogStore((s) => s.setPanelOpen);
   const setFocusedTask = useTaskLogStore((s) => s.setFocusedTask);
 
-  // Only the guests the caller may power, of this node.
+  // Only the guests the caller may power, of this node (every node for the cluster).
   const nodeId = nodes.data?.find((n) => n.name === node)?.id;
   const guests = useMemo(
     () =>
       (vms.data ?? []).filter(
         (g) =>
-          g.node_id === nodeId &&
+          (node === null || g.node_id === nodeId) &&
           canExecute(g.type === "lxc" ? "container" : "vm"),
       ),
-    [vms.data, nodeId, canExecute],
+    [vms.data, node, nodeId, canExecute],
   );
 
   const [filters, setFilters] = useState<BulkFilters>(() =>
@@ -102,8 +105,10 @@ export function BulkActionDialog({
 
   // Proxmox's migrate has its own count (maxworkers) on every release; the
   // others take one from 9.1.2, and the server sends it only to a node whose
-  // version is known to have it.
+  // version is known to have it. The datacenter's calls all take one: the
+  // server spells it for the oldest node.
   const hasWorkers =
+    node === null ||
     action === "migrateall" ||
     (isNodePVEAtLeast(nodePveVersion, PVE_NODE_FEATURES.BULK_MAX_WORKERS) &&
       offersOnNode(
@@ -147,9 +152,10 @@ export function BulkActionDialog({
     !mutation.isPending;
 
   const send = () => {
-    const body: NodeBulkBody = { vms: selected.map((g) => g.vmid) };
+    const body: BulkBody = { vms: selected.map((g) => g.vmid) };
     if (hasWorkers && workers !== "") body.max_workers = workersValue;
-    if (action === "startall") body.force = true;
+    // Only a node's start has Force; the datacenter's migrate is always online.
+    if (action === "startall" && node !== null) body.force = true;
     if (action === "stopall") {
       body.force_stop = force;
       if (timeout !== "") body.timeout = timeoutValue;
@@ -157,12 +163,18 @@ export function BulkActionDialog({
     if (action === "migrateall") {
       body.target = target;
       body.with_local_disks = localDisks;
+      if (node === null) body.online = true;
     }
     setError(null);
-    const description = t("bulkActions.started", {
-      action: t(`bulkActions.${action}`),
-      node,
-    });
+    const description =
+      node === null
+        ? t("bulkActions.startedCluster", {
+            action: t(`bulkActions.${actionKey(action, node)}`),
+          })
+        : t("bulkActions.started", {
+            action: t(`bulkActions.${actionKey(action, node)}`),
+            node,
+          });
     const open = (data: { upid: string }) => {
       setFocusedTask({ clusterId, upid: data.upid, description });
       setPanelOpen(true);
@@ -190,7 +202,8 @@ export function BulkActionDialog({
       <DialogContent className="max-w-3xl">
         <DialogHeader>
           <DialogTitle>
-            {t(`bulkActions.${action}`)} — {node}
+            {t(`bulkActions.${actionKey(action, node)}`)} —{" "}
+            {node ?? t("bulkActions.cluster")}
           </DialogTitle>
         </DialogHeader>
 
@@ -452,7 +465,9 @@ export function BulkActionDialog({
             Cancel
           </Button>
           <Button onClick={send} disabled={!ready}>
-            {t(`bulkActions.${action}Button`, { count: selected.length })}
+            {t(`bulkActions.${actionKey(action, node)}Button`, {
+              count: selected.length,
+            })}
           </Button>
         </div>
       </DialogContent>

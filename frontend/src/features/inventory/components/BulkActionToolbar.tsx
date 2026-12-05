@@ -36,6 +36,11 @@ import {
 import type { InventoryRow } from "../types/inventory";
 import type { ResourceKind } from "@/features/vms/types/vm";
 import { BulkMigrateDialog } from "./BulkMigrateDialog";
+import { forEachLimited } from "../lib/for-each-limited";
+
+// Proxmox's own default for a bulk action's parallel jobs: a large selection
+// no longer starts every guest's task at once.
+const BULK_IN_FLIGHT = 4;
 
 interface BulkActionToolbarProps {
   table: Table<InventoryRow>;
@@ -83,7 +88,7 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
     const rows = vmCtRows;
     setProgress({ done: 0, total: rows.length });
     let done = 0;
-    const promises = rows.map((row) =>
+    await forEachLimited(rows, BULK_IN_FLIGHT, (row) =>
       actionMutation
         .mutateAsync({
           clusterId: row.original.clusterId,
@@ -100,7 +105,6 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
           setProgress({ done, total: rows.length });
         }),
     );
-    await Promise.all(promises);
     setTimeout(() => {
       setProgress(null);
       table.resetRowSelection(true);
@@ -112,7 +116,7 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
     closeDeleteDialog();
     setProgress({ done: 0, total: rows.length });
     let done = 0;
-    const promises = rows.map((row) =>
+    await forEachLimited(rows, BULK_IN_FLIGHT, (row) =>
       destroyMutation
         .mutateAsync({
           clusterId: row.original.clusterId,
@@ -130,7 +134,6 @@ export function BulkActionToolbar({ table }: BulkActionToolbarProps) {
           setProgress({ done, total: rows.length });
         }),
     );
-    await Promise.all(promises);
     setTimeout(() => {
       setProgress(null);
       table.resetRowSelection(true);

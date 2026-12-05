@@ -67,6 +67,9 @@ var clusterHistoryRules = []HistoryRule{
 	{Category: "sync", Field: HistoryFieldAction, Equals: []string{
 		"sync_failed", "tls_fingerprint_mismatch", "cluster_endpoint_failover", "tls_fingerprint_verified",
 		"sync_restored", "cluster_endpoint_restored"}},
+	{Category: "guests", Field: HistoryFieldAction, Equals: []string{
+		"bulk_start", "bulk_shutdown", "bulk_suspend", "bulk_migrate"}},
+	{Category: "guests", Field: HistoryFieldWorker, Like: []string{"bulk-%"}},
 	{Category: "backup", Field: HistoryFieldResourceType, Equals: []string{
 		"backup", "backup_job", "pbs_server", "veeam_server", "veeam_job", "veeam_session"}},
 	{Category: "backup", Field: HistoryFieldWorker, Equals: []string{"vzdump", "qmrestore", "vzrestore"}},

@@ -53,7 +53,7 @@ var upidMethods = map[string]bool{
 	"CreateNodeLVM": true, "DeleteNodeLVM": true,
 	"CreateNodeLVMThin": true, "DeleteNodeLVMThin": true,
 	"CreateNodeDirectory": true, "DeleteNodeDirectory": true, "InitializeGPT": true, "WipeDisk": true,
-	"NodeBulkAction": true, "ServiceAction": true, "RefreshNodeAptIndex": true,
+	"NodeBulkAction": true, "ClusterBulkAction": true, "ServiceAction": true, "RefreshNodeAptIndex": true,
 	"OrderNodeCertificate": true, "RenewNodeCertificate": true, "RevokeNodeCertificate": true,
 
 	// Ceph (internal/proxmox/client_storage.go). Note the OSD in/out mon

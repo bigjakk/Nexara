@@ -74,6 +74,7 @@ import type {
   StorageResponse,
 } from "@/types/api";
 import type { AggregatedMetrics, VmLiveMetric } from "@/types/ws";
+import { ClusterBulkMenu } from "@/features/bulk/components/ClusterBulkMenu";
 import { ClusterCephTab } from "../components/ClusterCephTab";
 import {
   ClusterCertificateBanner,
@@ -333,6 +334,11 @@ export function ClusterDetailPage() {
               }
               actions={
                 <>
+                  <ClusterBulkMenu
+                    clusterId={clusterId ?? ""}
+                    clusterPveVersion={cluster.pve_version}
+                    nodes={nodes}
+                  />
                   {/* Named for what it edits: tabs below have rows with an
                       Edit button of their own. */}
                   {canEditCluster && (

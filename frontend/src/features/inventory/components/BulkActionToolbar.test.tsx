@@ -73,3 +73,50 @@ describe("bulk delete", () => {
     expect(screen.getByLabelText(PURGE)).not.toBeChecked();
   });
 });
+
+// Proxmox's own default for parallel jobs: six selected guests start four
+// requests, and the fifth waits for one of them to answer.
+describe("bulk start", () => {
+  it("never has more than four requests in flight", async () => {
+    grantPermissions(...GUEST_ACTION_PERMISSIONS);
+    const rows = Array.from({ length: 6 }, (_, i) => ({
+      original: { ...row.original, id: `vm-${String(i)}` },
+    }));
+    const sixRows = {
+      getFilteredSelectedRowModel: () => ({ rows }),
+      resetRowSelection: vi.fn(),
+    } as unknown as Table<InventoryRow>;
+    const releases: (() => void)[] = [];
+    let inFlight = 0;
+    let peak = 0;
+    vi.mocked(apiClient.post).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          peak = Math.max(peak, ++inFlight);
+          releases.push(() => {
+            inFlight--;
+            resolve({ upid: "", status: "OK" });
+          });
+        }),
+    );
+    renderWithProviders(<BulkActionToolbar table={sixRows} />);
+    await setupUser().click(
+      await screen.findByRole("button", { name: /Start/ }),
+    );
+
+    await waitFor(() => {
+      expect(releases).toHaveLength(4);
+    });
+    // Each answer lets the next one start.
+    for (let i = 0; i < 6; i++) {
+      await waitFor(() => {
+        expect(releases.length).toBeGreaterThan(i);
+      });
+      releases[i]?.();
+    }
+    await waitFor(() => {
+      expect(vi.mocked(apiClient.post)).toHaveBeenCalledTimes(6);
+    });
+    expect(peak).toBe(4);
+  });
+});

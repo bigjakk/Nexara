@@ -349,6 +349,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 	out := map[string]string{}
 	for _, m := range []map[string]string{
 		vmRoutesOutsideTheClusterCheckShape,
+		clusterBulkRoutesOutsideTheClusterCheckShape,
 		migrationRoutesOutsideTheClusterCheckShape,
 		storageRoutesOutsideTheClusterCheckShape,
 		virtioWinRoutesOutsideTheClusterCheckShape,
@@ -410,6 +411,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerNodeLogEndpoints":            nodeLogRouteCount,
 	"registerNodeFirewallOptionEndpoints": nodeFirewallOptionRouteCount,
 	"registerNodeBulkEndpoints":           nodeBulkRouteCount,
+	"registerClusterBulkEndpoints":        clusterBulkRouteCount,
 	"registerNodeSystemEndpoints":         nodeSystemRouteCount,
 	"registerStorageEndpoints":            storageRouteCount,
 	"registerStorageScanEndpoints":        storageScanRouteCount,
@@ -510,11 +512,13 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerContainerEndpoints":          0,
 		"registerNodeEndpoints":               0,
 		"registerNodeLogEndpoints":            0,
-		"registerNodeFirewallOptionEndpoints": 0,
 		"registerNodeBulkEndpoints":           0,
+		"registerClusterBulkEndpoints":        0,
+		"registerNodeFirewallOptionEndpoints": 0,
 		"registerNodeSystemEndpoints":         0,
-		"registerStorageEndpoints":            0,
 		"registerStorageScanEndpoints":        0,
+		"registerPBSRemoteEndpoints":          0,
+		"registerStorageEndpoints":            0,
 		"registerCephEndpoints":               0,
 		"registerHAEndpoints":                 0,
 		"registerDRSEndpoints":                0,
@@ -540,7 +544,6 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerPBSNetworkEndpoints":         0,
 		"registerPBSShellEndpoints":           0,
 		"registerPBSS3Endpoints":              0,
-		"registerPBSRemoteEndpoints":          0,
 		"registerPBSDatastoreAdminEndpoints":  0,
 		"registerPBSStatusEndpoints":          0,
 		"registerPBSAdminEndpoints":           0,
@@ -617,6 +620,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerNodeSystemEndpoints(reg, s.nodeHandler)
 	declared["registerNodeSystemEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerClusterBulkEndpoints(reg, s.nodeHandler)
+	declared["registerClusterBulkEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerStorageEndpoints(reg, s.storageHandler)

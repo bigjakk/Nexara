@@ -422,6 +422,9 @@
     "startallButton_other": "Start {{count}} guests",
     "stopallButton_one": "Shut down {{count}} guest",
     "stopallButton_other": "Shut down {{count}} guests",
+    "suspendallRam": "Bulk suspend (pause in RAM)",
+    "suspendallRamButton_one": "Suspend {{count}} guest",
+    "suspendallRamButton_other": "Suspend {{count}} guests",
     "suspendallButton_one": "Suspend {{count}} guest",
     "suspendallButton_other": "Suspend {{count}} guests",
     "migrateallButton_one": "Migrate {{count}} guest",
@@ -452,7 +455,9 @@
     "typeCT": "CT",
     "noGuests": "No guest matches.",
     "selected": "{{selected}} of {{total}} selected",
-    "started": "{{action}} on {{node}}"
+    "started": "{{action}} on {{node}}",
+    "startedCluster": "{{action}} in the cluster",
+    "cluster": "Cluster"
   },
   "editACMEPluginDialog": {
     "title": "Edit ACME plugin",

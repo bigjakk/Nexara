@@ -203,7 +203,8 @@ func bulkVMIDs(p *apischema.Params) ([]int, error) {
 // the inventory: a guest destroyed and recreated as the other kind under the
 // same VMID is not yet in the inventory as what it now is. A read that fails
 // refuses the request. Without vms, or with an id this node does not list, both
-// kinds are reached.
+// kinds are reached. An empty nodeName reads the whole cluster (the datacenter's
+// bulk actions).
 func (h *NodeHandler) requireBulkPower(c fiber.Ctx, pxClient *proxmox.Client, clusterID uuid.UUID, nodeName string, vmids []int) error {
 	needVM, needCT := len(vmids) == 0, len(vmids) == 0
 	if len(vmids) > 0 {
@@ -213,8 +214,12 @@ func (h *NodeHandler) requireBulkPower(c fiber.Ctx, pxClient *proxmox.Client, cl
 		}
 		kinds := make(map[int]string, len(resources))
 		for _, r := range resources {
-			if r.Node == nodeName {
-				kinds[r.VMID] = r.Type
+			if nodeName == "" || r.Node == nodeName {
+				if prev, seen := kinds[r.VMID]; seen && prev != r.Type {
+					kinds[r.VMID] = "both" // a conflict reaches both kinds
+				} else {
+					kinds[r.VMID] = r.Type
+				}
 			}
 		}
 		for _, id := range vmids {

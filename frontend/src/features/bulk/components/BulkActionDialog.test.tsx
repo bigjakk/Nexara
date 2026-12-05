@@ -16,9 +16,12 @@ afterEach(() => {
   grantPermissions();
 });
 
+const CLUSTER_SHUTDOWN = "/api/v1/clusters/c1/bulk-action/guest/shutdown";
+
 function renderDialog(
   clusterVersion = "9.2",
   nodeVersion = "pve-manager/9.2.1/abc",
+  node: string | null = "pve-01",
 ) {
   stubApi(
     {
@@ -40,13 +43,17 @@ function renderDialog(
         status: "ok",
         upid: "UPID:pve-01:1:1:1:stopall::u@pam:",
       },
+      [`POST ${CLUSTER_SHUTDOWN}`]: {
+        status: "ok",
+        upid: "UPID:pve-01:1:1:1:bulk-shutdown::u@pam:",
+      },
     },
   );
   renderWithProviders(
     <BulkActionDialog
       clusterId="c1"
       clusterPveVersion={clusterVersion}
-      node="pve-01"
+      node={node}
       nodePveVersion={nodeVersion}
       otherNodes={["pve-02"]}
       action="stopall"
@@ -69,6 +76,23 @@ describe("BulkActionDialog", () => {
     await waitFor(() => {
       expect(bodiesOf("POST", STOPALL)).toEqual([
         { vms: [101, 200], force_stop: true, timeout: 60 },
+      ]);
+    });
+  });
+
+  // The datacenter's window lists every node's guests, always offers Parallel
+  // jobs, and posts to the cluster route.
+  it("without a node, Shutdown posts every node's guests to the cluster route", async () => {
+    grantPermissions("execute:vm", "execute:container");
+    renderDialog("9.1", "", null);
+    const user = setupUser();
+    await user.type(await screen.findByLabelText("Parallel jobs"), "2");
+    await user.click(
+      await screen.findByRole("button", { name: "Shut down 3 guests" }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", CLUSTER_SHUTDOWN)).toEqual([
+        { vms: [101, 200, 300], max_workers: 2, force_stop: true },
       ]);
     });
   });
