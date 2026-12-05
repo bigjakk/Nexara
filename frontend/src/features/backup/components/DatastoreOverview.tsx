@@ -45,6 +45,7 @@ import {
   type UsageTimeframe,
 } from "./datastore-timeframes";
 import { GCDialog } from "./GCDialog";
+import { MountButtons } from "./MountButtons";
 import { PBSTaskDialog } from "./PBSTaskDialog";
 import { PruneDialog } from "./PruneDialog";
 import { RemoveDatastoreDialog } from "./RemoveDatastoreDialog";
@@ -292,6 +293,13 @@ function DatastorePanel({
           {canManage && (
             <>
               {isS3 && <S3RefreshButton pbsId={pbsId} store={ds.store} />}
+              <MountButtons
+                pbsId={pbsId}
+                store={ds.store}
+                config={config}
+                mountStatus={ds["mount-status"]}
+                onTask={onTask}
+              />
               <GCDialog pbsId={pbsId} store={ds.store} />
               <PruneDialog pbsId={pbsId} store={ds.store} />
             </>

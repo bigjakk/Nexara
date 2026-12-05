@@ -307,6 +307,15 @@
       },
       "needsAccess": "Removing the datastore's jobs and permissions needs delete:backup and manage:access, which this account lacks. Tick Keep configured jobs and permissions, or ask for them."
     },
+    "mount": {
+      "mount": "Mount",
+      "unmount": "Unmount",
+      "task": "Mount datastore {{store}}",
+      "unmountTask": "Unmount datastore {{store}}",
+      "unmountTitle": "Unmount {{store}}?",
+      "unmountDescription": "Backups and syncs to {{store}} fail until it is mounted again. PBS waits for its running tasks first.",
+      "unmountDescriptionGC": "Backups and syncs to {{store}} fail until it is mounted again. PBS waits for its running tasks first, and collects garbage first."
+    },
     "s3": {
       "refresh": "Refresh contents from S3 bucket",
       "refreshTitle": "Refresh {{store}} from its S3 bucket?",

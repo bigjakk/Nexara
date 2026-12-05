@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/test-utils";
 import { setupUser } from "@/test/user";
 import { apiClient } from "@/lib/api-client";
@@ -153,6 +153,58 @@ it("reads a year of I/O from PBS's RRD", async () => {
   await waitFor(() => {
     expect(apiClient.list).toHaveBeenCalledWith(
       "/api/v1/pbs-servers/p1/datastores/datastore01/rrd?timeframe=year&cf=AVERAGE",
+    );
+  });
+});
+
+// A removable datastore offers Mount while its device is out and Unmount while
+// it is in; Unmount asks first, and each opens the task PBS started.
+it("offers a removable datastore Mount and Unmount, and Unmount asks first", async () => {
+  const user = setupUser();
+  vi.mocked(apiClient.list).mockResolvedValue([]);
+  vi.mocked(apiClient.get).mockResolvedValue({
+    "backing-device": "00000000-0000-4000-8000-000000000001",
+  });
+  vi.mocked(apiClient.post).mockResolvedValue({
+    upid: "UPID:pbs-01:0000ABCD:00012345:00000000:66F00000:mount-device:datastore01:root@pam:",
+  });
+  const store = { store: "datastore01", total: null, used: null, avail: null };
+  const first = renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[{ ...store, "mount-status": "notmounted" }]}
+      canManage
+    />,
+  );
+
+  await user.click(await screen.findByRole("button", { name: "Mount" }));
+  await waitFor(() => {
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/pbs-servers/p1/datastores/datastore01/mount",
+    );
+  });
+  expect(screen.queryByRole("button", { name: "Unmount" })).toBeNull();
+
+  vi.mocked(apiClient.post).mockClear();
+  // The mount's task window is modal: start over for the mounted store.
+  first.unmount();
+  renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[{ ...store, "mount-status": "mounted" }]}
+      canManage
+    />,
+  );
+  await user.click(await screen.findByRole("button", { name: "Unmount" }));
+  expect(apiClient.post).not.toHaveBeenCalled();
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Unmount",
+    }),
+  );
+  await waitFor(() => {
+    expect(apiClient.post).toHaveBeenCalledWith(
+      "/api/v1/pbs-servers/p1/datastores/datastore01/unmount",
     );
   });
 });
