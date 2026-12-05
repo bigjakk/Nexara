@@ -99,15 +99,24 @@ func (c *Client) CreateACMEPlugin(ctx context.Context, params CreateACMEPluginPa
 	}
 	return nil
 }
-func (c *Client) GetACMEPlugin(ctx context.Context, id string) (*ACMEPlugin, error) {
-	path := "/cluster/acme/plugins/" + url.PathEscape(id)
-	var plugin ACMEPlugin
-	if err := c.do(ctx, path, &plugin); err != nil {
-		return nil, fmt.Errorf("get ACME plugin %s: %w", id, err)
+
+// ValidateACMEPluginUpdate refuses a key both sent and named in delete: Proxmox
+// clears before it sets, so the request would contradict itself.
+func ValidateACMEPluginUpdate(params UpdateACMEPluginParams) error {
+	for _, k := range params.Delete {
+		if (k == "api" && params.API != "") || (k == "data" && params.Data != "") ||
+			(k == "validation-delay" && params.ValidationDelay != nil) ||
+			(k == "disable" && params.Disable != nil) || (k == "nodes" && params.Nodes != "") {
+			return fmt.Errorf("%w: %s is both set and deleted", ErrInvalidInput, k)
+		}
 	}
-	return &plugin, nil
+	return nil
 }
+
 func (c *Client) UpdateACMEPlugin(ctx context.Context, id string, params UpdateACMEPluginParams) error {
+	if err := ValidateACMEPluginUpdate(params); err != nil {
+		return err
+	}
 	form := url.Values{}
 	if params.API != "" {
 		form.Set("api", params.API)

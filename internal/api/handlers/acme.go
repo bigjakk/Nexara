@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
@@ -339,7 +340,71 @@ func (h *ACMEHandler) CreatePlugin(c fiber.Ctx, p *apischema.Params) error {
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"status": "ok"})
 }
 
+// acmePluginView is GET .../acme/plugins/:plugin_id: the list's fields, whether
+// credentials are stored, and the save token. Never the data itself.
+type acmePluginView struct {
+	proxmox.ACMEPlugin
+	HasData bool   `json:"has_data"`
+	Digest  string `json:"digest,omitempty"`
+}
+
+// GetPlugin handles GET /clusters/:cluster_id/acme/plugins/:plugin_id. `digest` is
+// the save token of plugins.cfg (pveConfigToken), not Proxmox's own, which hashes
+// the credentials stored in the same file.
+func (h *ACMEHandler) GetPlugin(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	pluginID := p.String("plugin_id")
+	// The token is a write's: handed to a viewer it would show when the credentials
+	// were rotated (the file's digest moves with them), so only a writer gets one.
+	canWrite, err := hasClusterPerm(c, "manage", "certificate", clusterID)
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	plugin, digest, hasData, err := pxClient.GetACMEPluginForEdit(c.Context(), pluginID)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	token := ""
+	if canWrite {
+		if token, err = readPVEConfigToken(h.encryptionKey, clusterID, pveCfgACMEPlugins, pluginID, digest); err != nil {
+			return err
+		}
+	}
+	return c.JSON(acmePluginView{ACMEPlugin: *plugin, HasData: hasData, Digest: token})
+}
+
+// acmePluginRedirected reports whether an update moves a plugin's stored DNS
+// credentials to another provider without supplying new ones: the DNS API changes
+// (set to another, or cleared) while data is stored and neither replaced nor
+// cleared with the same request. Proxmox sends the stored data to the API named.
+func acmePluginRedirected(stored *proxmox.ACMEPlugin, hasData bool, req proxmox.UpdateACMEPluginParams) bool {
+	newAPI := stored.API
+	if req.API != "" {
+		newAPI = req.API
+	}
+	if slices.Contains(req.Delete, "api") {
+		newAPI = ""
+	}
+	storedSecret := ""
+	// A DNS plugin holds credentials even if Proxmox ever masks `data` on the read.
+	if (hasData || stored.Type == "dns") && !slices.Contains(req.Delete, "data") {
+		storedSecret = "stored"
+	}
+	return credentialRedirected(newAPI, stored.API, storedSecret, req.Data)
+}
+
 // UpdatePlugin handles PUT /clusters/:cluster_id/acme/plugins/:plugin_id.
+//
+// `digest` is the save token. The plugin is read once: that read decides the token
+// check (409), the credential gate (400, audited) and the digest the write carries,
+// so Proxmox refuses the write if plugins.cfg moved after the gate looked.
 func (h *ACMEHandler) UpdatePlugin(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
@@ -353,15 +418,30 @@ func (h *ACMEHandler) UpdatePlugin(c fiber.Ctx, p *apischema.Params) error {
 		Disable:         optBoolPtr(p.OptBool("disable")),
 		Nodes:           p.String("nodes"),
 		Delete:          p.Strings("delete"),
-		Digest:          p.String("digest"),
 	}
+	token := p.String("digest")
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
 	}
+	if err := proxmox.ValidateACMEPluginUpdate(req); err != nil {
+		return mapProxmoxError(err)
+	}
+	stored, readDigest, hasData, err := pxClient.GetACMEPluginForEdit(c.Context(), pluginID)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	if req.Digest, err = pveConfigSaveDigest(h.encryptionKey, clusterID, pveCfgACMEPlugins, pluginID, readDigest, token); err != nil {
+		return err
+	}
+	if acmePluginRedirected(stored, hasData, req) {
+		details, _ := json.Marshal(map[string]string{"id": pluginID, "field": "api"})
+		AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "acme_plugin", pluginID, "credential_redirect_refused", details)
+		return errCredentialRedirect("DNS API", "API data")
+	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectACMEPlugin(pluginID))
 	if err := pxClient.UpdateACMEPlugin(c.Context(), pluginID, req); err != nil {
-		return mapProxmoxError(err)
+		return mapProxmoxDieError(fiber.StatusConflict, pveConfigChangedMessage, staleDigestPhrases, err)
 	}
 	// The client sends data base64-encoded (UpdateACMEPlugin), as Proxmox
 	// keeps it.

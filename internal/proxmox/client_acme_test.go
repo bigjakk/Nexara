@@ -2,6 +2,7 @@ package proxmox
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -72,5 +73,28 @@ func TestCreateACMEAccountOmitsAnEmptyName(t *testing.T) {
 				t.Errorf("contact = %q, want it sent alongside", got)
 			}
 		})
+	}
+}
+
+// A key both sent and named in delete is refused before anything is sent; the edit read
+// returns Proxmox's raw digest and strips the credentials.
+func TestACMEPluginEditClient(t *testing.T) {
+	t.Parallel()
+	delay := 60
+	c := newTestClient(t, "http://127.0.0.1:1")
+	for _, p := range []UpdateACMEPluginParams{
+		{Data: "K=v", Delete: []string{"data"}}, {ValidationDelay: &delay, Delete: []string{"validation-delay"}},
+	} {
+		if err := c.UpdateACMEPlugin(context.Background(), "plugin01", p); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("UpdateACMEPlugin(%+v) = %v, want ErrInvalidInput", p, err)
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"plugin":"plugin01","type":"dns","api":"cf","data":"SzE9dg==","digest":"abc123"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	plugin, digest, hasData, err := newTestClient(t, srv.URL).GetACMEPluginForEdit(context.Background(), "plugin01")
+	if err != nil || digest != "abc123" || !hasData || plugin.Data != "" || plugin.API != "cf" {
+		t.Errorf("GetACMEPluginForEdit = %+v, %q, %v, %v", plugin, digest, hasData, err)
 	}
 }

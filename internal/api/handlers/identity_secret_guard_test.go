@@ -30,6 +30,8 @@ var identitySecretFiles = []string{
 	"pbs_certificates.go",
 	"pbs_node_certificates.go",
 	"pbs_acme.go",
+	// A cluster ACME plugin's DNS API data is request-only.
+	"acme.go",
 	// A PBS server's users, tokens and ACL: a password and a token secret pass through.
 	"pbs_access.go",
 	"pbs_access_token.go",

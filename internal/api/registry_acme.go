@@ -209,11 +209,26 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 		Handler:     h.CreatePlugin,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   acmeScope + "/plugins/:plugin_id",
+		Description: "Get one ACME challenge plugin for editing: the list's fields, `has_data` (whether DNS " +
+			"API credentials are stored) and `digest`, the save token to send with the PUT. The credentials " +
+			"themselves are never returned.",
+		Group:       "Certificates",
+		Permissions: acmeView(),
+		Parameters: clusterParams(apischema.Properties{
+			"plugin_id": acmeObjectNameParam("ACME plugin id, as GET .../acme/plugins reports it."),
+		}),
+		Handler: h.GetPlugin,
+	})
+	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   acmeScope + "/plugins/:plugin_id",
 		Description: "Change an ACME plugin. Every parameter is optional and an omitted or EMPTY one " +
 			"leaves the stored value alone; clearing one means naming it in `delete`, which Proxmox " +
-			"applies before the values sent.",
+			"applies before the values sent, so a key both sent and named in `delete` is refused. " +
+			"Changing the DNS API while credentials are stored needs `data` re-entered: the stored " +
+			"credentials are only sent to the provider they were saved for.",
 		Group:       "Certificates",
 		Permissions: acmeManage(),
 		Parameters: clusterParams(withParams(updateACMEPluginParams(), apischema.Properties{
@@ -485,10 +500,9 @@ func createACMEPluginParams() apischema.Properties {
 // Proxmox has one to send.
 func updateACMEPluginParams() apischema.Properties {
 	return withParams(acmePluginFieldParams(), apischema.Properties{
-		"digest": optString(128, "<digest>",
-			"Proxmox's digest of the plugin configuration this edit was based on. No Nexara read returns "+
-				"it, because it hashes the file that holds the DNS credentials; a caller that has it from "+
-				"Proxmox may send it to make the write a compare-and-swap. Omitted, the write is unconditional."),
+		"digest": optString(128, "<token>",
+			"The `digest` GET .../acme/plugins/:plugin_id returned, a save token: the write is refused "+
+				"with 409 if the plugin configuration changed since. Omitted, the write is unconditional."),
 		"delete": {
 			Type:     apischema.Array,
 			Optional: true,

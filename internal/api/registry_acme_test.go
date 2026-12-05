@@ -21,10 +21,10 @@ import (
 // loosened a parameter would show up here.
 
 // acmeRouteCount is how many endpoints registerACMEEndpoints declares. It is ALL
-// 18 of ACMEHandler's routes; nothing in this domain was left legacy. See
+// 19 of ACMEHandler's routes; nothing in this domain was left legacy. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum of
 // per-domain constants.
-const acmeRouteCount = 18
+const acmeRouteCount = 19
 
 const (
 	testACMEAccountName = "default"
@@ -58,6 +58,7 @@ var acmeLegacyPermissions = map[string]string{
 	"PUT /api/v1/clusters/:cluster_id/acme/accounts/:name":                "manage",
 	"DELETE /api/v1/clusters/:cluster_id/acme/accounts/:name":             "manage",
 	"GET /api/v1/clusters/:cluster_id/acme/plugins":                       "view",
+	"GET /api/v1/clusters/:cluster_id/acme/plugins/:plugin_id":            "view",
 	"POST /api/v1/clusters/:cluster_id/acme/plugins":                      "manage",
 	"PUT /api/v1/clusters/:cluster_id/acme/plugins/:plugin_id":            "manage",
 	"DELETE /api/v1/clusters/:cluster_id/acme/plugins/:plugin_id":         "manage",
@@ -131,8 +132,8 @@ func TestACMERoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// mistake worth catching here is a WRITE declared view: ordering a
 	// certificate restarts pveproxy, and revoking one drops every client that
 	// pinned it.
-	if view != 8 || manage != 10 {
-		t.Errorf("the tally hoists %d view and %d manage checks, want 8 / 10", view, manage)
+	if view != 9 || manage != 10 {
+		t.Errorf("the tally hoists %d view and %d manage checks, want 9 / 10", view, manage)
 	}
 
 	for key := range declared {

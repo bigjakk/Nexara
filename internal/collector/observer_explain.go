@@ -789,6 +789,8 @@ var observedActionsExplainingNothing = map[string][]string{
 	"acme_account": {"updated"},
 	// Unlock TFA clears a lock the observer does not compare.
 	"pve_user": {"tfa_unlocked"},
+	// A refused move of a plugin's stored DNS credentials writes nothing.
+	"acme_plugin": {"credential_redirect_refused"},
 }
 
 // observedGlobalRules is the rules for the global kinds' rows. A PBS sync or
