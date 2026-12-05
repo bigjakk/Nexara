@@ -95,6 +95,7 @@ func (s *Server) buildRegistry() *Registry {
 		registerPBSShellEndpoints(reg, s.backupHandler)
 		registerPBSS3Endpoints(reg, s.backupHandler)
 		registerPBSRemoteEndpoints(reg, s.backupHandler)
+		registerPBSEncryptionKeyEndpoints(reg, s.backupHandler)
 		registerPBSDatastoreAdminEndpoints(reg, s.backupHandler)
 		registerPBSStatusEndpoints(reg, s.backupHandler)
 		registerPBSAdminEndpoints(reg, s.backupHandler)

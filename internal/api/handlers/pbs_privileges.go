@@ -78,6 +78,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"mount", "/system/disks", "Sys.Modify", "Mount and Unmount of a removable datastore, with Datastore.Modify on the datastore", false},
 	{"remotes", "/remote", "Remote.Audit", "the Remotes list and a remote's settings", true},
 	{"remotes-write", "/remote", "Remote.Modify", "adding, changing and removing remotes", true},
+	{"encryption-keys", "/system/encryption-keys", "Sys.Audit", "the Encryption Keys list", true},
+	{"encryption-keys-write", "/system/encryption-keys", "Sys.Modify", "adding, archiving and removing sync encryption keys", true},
 }
 
 // pbsNeedByID finds a need by its id.

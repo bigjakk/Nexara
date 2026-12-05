@@ -47,6 +47,7 @@ var identitySecretFiles = []string{
 	// The SDN lock: its token is a credential.
 	"sdn_lock.go",
 	"sdn.go", // its writes read the lock token
+	"pbs_encryption_keys.go",
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential

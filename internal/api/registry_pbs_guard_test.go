@@ -56,6 +56,9 @@ const pbsS3RouteCount = 8
 // pbsRemoteRouteCount is how many endpoints registerPBSRemoteEndpoints declares.
 const pbsRemoteRouteCount = 4
 
+// pbsEncryptionKeyRouteCount is how many endpoints registerPBSEncryptionKeyEndpoints declares.
+const pbsEncryptionKeyRouteCount = 4
+
 // pbsShellRouteCount is how many endpoints registerPBSShellEndpoints declares.
 const pbsShellRouteCount = 1
 
@@ -108,6 +111,7 @@ var pbsAreaRoutesOutsideTheClusterCheckShape = func() map[string]string {
 	registerPBSShellEndpoints(reg, h)
 	registerPBSS3Endpoints(reg, h)
 	registerPBSRemoteEndpoints(reg, h)
+	registerPBSEncryptionKeyEndpoints(reg, h)
 	registerPBSDatastoreAdminEndpoints(reg, h)
 	registerPBSStatusEndpoints(reg, h)
 	registerPBSAdminEndpoints(reg, h)
