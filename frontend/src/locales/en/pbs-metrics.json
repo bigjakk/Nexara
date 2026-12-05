@@ -1,7 +1,8 @@
 {
   "title": "Metric Server",
   "tabs": {
-    "metricServer": "Metric Server"
+    "metricServer": "Metric Server",
+    "trafficControl": "Traffic Control"
   },
   "hint": "PBS pushes its metrics to the InfluxDB servers listed here. An enabled server is tested when it is saved.",
   "none": "No metric server is configured.",
@@ -46,5 +47,37 @@
   },
   "removeAria": "Remove {{name}}",
   "removeTitle": "Remove the metric server {{name}}?",
-  "removeDescription": "PBS stops sending its metrics there. The server itself is not touched."
+  "removeDescription": "PBS stops sending its metrics there. The server itself is not touched.",
+  "traffic": {
+    "title": "Traffic Control",
+    "hint": "Rules limit the traffic PBS accepts from the networks and users they name. The rates in use refresh while this tab is open.",
+    "none": "No traffic control rule is configured.",
+    "add": "Add",
+    "addTitle": "Add traffic control rule",
+    "editTitle": "Edit traffic control rule: {{name}}",
+    "rule": "Rule",
+    "rateIn": "Rate In",
+    "rateInUsed": "Rate In Used",
+    "rateOut": "Rate Out",
+    "rateOutUsed": "Rate Out Used",
+    "burstIn": "Burst In",
+    "burstOut": "Burst Out",
+    "users": "Users",
+    "networks": "Networks",
+    "timeframes": "Timeframes",
+    "unit": "Unit",
+    "unlimited": "Unlimited",
+    "sameAsRate": "Same as Rate",
+    "allNetworks": "0.0.0.0/0, ::/0 (Apply on all Networks)",
+    "networksHint": "Source networks in CIDR notation, separated by commas.",
+    "allUsers": "Applies to all users",
+    "noUsers": "No users to choose from.",
+    "always": "Apply Always",
+    "timeframesHint": "One per line, for example mon,tue,wed 08:00-17:00.",
+    "saving": "Saving the traffic control rule {{name}}",
+    "saveFailed": "The rule could not be saved.",
+    "removeAria": "Remove {{name}}",
+    "removeTitle": "Remove the traffic control rule {{name}}?",
+    "removeDescription": "PBS stops limiting the traffic the rule covered."
+  }
 }

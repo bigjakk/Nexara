@@ -236,7 +236,7 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
       })),
     ),
   },
-  // CM: Metric Server (configuration 20)
+  // CM: Metric Server (configuration 20), Traffic Control (configuration 55)
   {
     id: "metric-server",
     group: "configuration",
@@ -246,6 +246,18 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     component: lazy(() =>
       import("./metrics/PBSMetricServersTab").then((m) => ({
         default: m.PBSMetricServersTab,
+      })),
+    ),
+  },
+  {
+    id: "traffic-control",
+    group: "configuration",
+    order: 55,
+    labelKey: "pbs-metrics:tabs.trafficControl",
+    can: (c) => c.server("view", "pbs"),
+    component: lazy(() =>
+      import("./metrics/PBSTrafficControlTab").then((m) => ({
+        default: m.PBSTrafficControlTab,
       })),
     ),
   },
