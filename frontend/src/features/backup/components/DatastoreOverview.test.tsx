@@ -208,3 +208,36 @@ it("offers a removable datastore Mount and Unmount, and Unmount asks first", asy
     );
   });
 });
+
+// Backup groups is PBS's total of groups holding snapshots, by type in PBS's
+// order; a type PBS left out is not listed.
+it("counts the backup groups per type from the verbose status", async () => {
+  vi.mocked(apiClient.list).mockResolvedValue([]);
+  vi.mocked(apiClient.get).mockImplementation((path: string) =>
+    Promise.resolve(
+      path.includes("/status")
+        ? {
+            total: 100,
+            used: 10,
+            avail: 90,
+            counts: {
+              vm: { groups: 3, snapshots: 9 },
+              ct: { groups: 1, snapshots: 2 },
+            },
+          }
+        : {},
+    ),
+  );
+  renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[{ store: "datastore01", total: 100, used: 10, avail: 90 }]}
+      canManage={false}
+    />,
+  );
+
+  expect(await screen.findByText("VM 3 · CT 1")).toBeInTheDocument();
+  expect(
+    screen.getByText("Backup groups").nextElementSibling,
+  ).toHaveTextContent("4");
+});

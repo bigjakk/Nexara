@@ -324,6 +324,18 @@ export function maintenanceLabel(mode: string | undefined): string | null {
   return found.message === "" ? label : `${label}: ${found.message}`;
 }
 
+/**
+ * The tasks a maintenance mode is waiting on (Utils.js renderMaintenance):
+ * writes, and for offline and unmount reads too.
+ */
+export function conflictingTasks(
+  mode: string | undefined,
+  ops: { read: number; write: number },
+): number {
+  const type = parseMaintenance(mode)?.type;
+  return ops.write + (type === "offline" || type === "unmount" ? ops.read : 0);
+}
+
 /** A backend property string's type ("s3"), its default key; "" when it names none. */
 export function backendType(backend: string | undefined): string {
   let type = "";

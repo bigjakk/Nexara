@@ -1,3 +1,4 @@
+import type { PBSTypeCounts } from "../api/pbs-datastore-admin-queries";
 import type {
   PBSDatastoreMetric,
   PBSDatastoreRRDEntry,
@@ -277,4 +278,21 @@ export function capacityForecast(
   }
 
   return { points, fullDate, totalCapacity: latestTotal };
+}
+
+/**
+ * The groups holding snapshots, over every backup type PBS counted, and the
+ * types in PBS's Summary order (VM, CT, Host) with Other last; a type PBS left
+ * out is left out here.
+ */
+export function backupGroupFacts(
+  counts: Partial<Record<"ct" | "host" | "vm" | "other", PBSTypeCounts>>,
+): {
+  total: number;
+  byType: { type: "vm" | "ct" | "host" | "other"; groups: number }[];
+} {
+  const byType = (["vm", "ct", "host", "other"] as const)
+    .map((type) => ({ type, groups: counts[type]?.groups ?? 0 }))
+    .filter((c) => c.groups > 0);
+  return { total: byType.reduce((n, c) => n + c.groups, 0), byType };
 }

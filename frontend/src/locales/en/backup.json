@@ -249,6 +249,17 @@
     "description": "This will start garbage collection on datastore <strong>{{store}}</strong>. This removes unreferenced chunks and reclaims disk space.",
     "taskTitle": "Garbage collection on {{store}}"
   },
+  "datastoreCounts": {
+    "groups": "Backup groups",
+    "type": {
+      "vm": "VM {{count}}",
+      "ct": "CT {{count}}",
+      "host": "Host {{count}}",
+      "other": "Other {{count}}"
+    },
+    "conflicting_one": "{{count}} conflicting task still active.",
+    "conflicting_other": "{{count}} conflicting tasks still active."
+  },
   "datastore": {
     "add": {
       "button": "Add Datastore",

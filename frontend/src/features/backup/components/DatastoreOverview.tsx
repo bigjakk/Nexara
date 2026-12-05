@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { ScrollText } from "lucide-react";
 import { Panel } from "@/components/page/Panel";
 import { Button } from "@/components/ui/button";
@@ -17,11 +18,15 @@ import {
   usePBSSnapshots,
   usePBSVerifyJobs,
 } from "../api/backup-queries";
-import { refreshAfterDatastoreTask } from "../api/pbs-datastore-admin-queries";
+import {
+  refreshAfterDatastoreTask,
+  usePBSDatastoreCounts,
+} from "../api/pbs-datastore-admin-queries";
 import { usePBSGCStatus } from "../api/pbs-datastore-queries";
 import { backendType, maintenanceLabel } from "../lib/datastore-options";
 import {
   FORECAST_HORIZON_DAYS,
+  backupGroupFacts,
   capacityForecast,
   estimatedFull,
   lastGarbageCollection,
@@ -174,6 +179,7 @@ function DatastorePanel({
   canManage: boolean;
   onTask: (upid: string, title: string) => void;
 }) {
+  const { t } = useTranslation("backup");
   const [view, setView] = useState<DatastoreView>("usage");
   const [usageWindow, setUsageWindow] = useState<UsageTimeframe>("24h");
   const [ioWindow, setIoWindow] = useState<IOTimeframe>("hour");
@@ -188,6 +194,8 @@ function DatastorePanel({
   const isS3 =
     ds["backend-type"] === "s3" || backendType(config?.backend) === "s3";
   const { data: gc } = usePBSGCStatus(pbsId, ds.store);
+  const { data: counted } = usePBSDatastoreCounts(pbsId, ds.store);
+  const groups = counted?.counts ? backupGroupFacts(counted.counts) : null;
   const week = usePBSDatastoreMetrics(pbsId, "7d");
   const usageWeek = { isLoading: week.isLoading, isError: week.isError };
 
@@ -338,6 +346,20 @@ function DatastorePanel({
           tone={
             snapshots !== undefined && snaps.count === 0 ? "quiet" : "default"
           }
+        />
+        <Stat
+          label={t("datastoreCounts.groups")}
+          value={groups === null ? "—" : String(groups.total)}
+          sub={
+            groups === null || groups.byType.length === 0
+              ? undefined
+              : groups.byType
+                  .map((c) =>
+                    t(`datastoreCounts.type.${c.type}`, { count: c.groups }),
+                  )
+                  .join(" · ")
+          }
+          tone={groups !== null && groups.total === 0 ? "quiet" : "default"}
         />
         <Stat
           label="Garbage collection"

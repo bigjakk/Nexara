@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   THRESHOLD_KEYS,
+  conflictingTasks,
   TUNING_KEYS,
   flagOptionChange,
   maintenanceChange,
@@ -207,5 +208,16 @@ it.each([
 it("deletes the counter reset schedule once it is emptied", () => {
   expect(textOptionChange("counter-reset-schedule", "monthly", "")).toEqual({
     delete: ["counter-reset-schedule"],
+  });
+});
+
+// PBS counts a read as conflicting only for the modes that need the datastore idle.
+describe("conflictingTasks", () => {
+  it.each([
+    ["type=read-only", 2],
+    ["type=offline", 5],
+    ['type=unmount,message="x"', 5],
+  ])("%s waits on %d tasks", (mode, want) => {
+    expect(conflictingTasks(mode, { read: 3, write: 2 })).toBe(want);
   });
 });

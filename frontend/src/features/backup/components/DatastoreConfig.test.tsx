@@ -250,3 +250,22 @@ it("edits an S3 datastore's notification thresholds", async () => {
     );
   });
 });
+
+// A mode that is set shows the tasks it still waits on; none, nothing.
+it("counts the conflicting tasks of a maintenance mode", async () => {
+  mockedGet.mockImplementation((path: string) =>
+    Promise.resolve(
+      path.endsWith("/active-operations")
+        ? { read: 1, write: 2 }
+        : { ...configWithoutPrune, "maintenance-mode": "type=offline" },
+    ),
+  );
+  mockedList.mockResolvedValue([]);
+  renderWithProviders(
+    <DatastoreConfig pbsId="pbs-1" store={STORE} canManage />,
+  );
+
+  expect(
+    await screen.findByText("3 conflicting tasks still active."),
+  ).toBeInTheDocument();
+});

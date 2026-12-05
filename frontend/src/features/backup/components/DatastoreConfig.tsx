@@ -1,15 +1,18 @@
 import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Pencil } from "lucide-react";
 import { PropertyList, PropertyRow } from "@/components/page/Panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatBytes } from "@/lib/format";
 import { useDatastoreConfig, usePruneJobs } from "../api/backup-queries";
+import { usePBSActiveOperations } from "../api/pbs-datastore-admin-queries";
 import { usePBSGCStatus } from "../api/pbs-datastore-queries";
 import { dedupFactor } from "../lib/datastore-facts";
 import {
   backendLabel,
   backendType,
+  conflictingTasks,
   maintenanceLabel,
   unsetNotificationMode,
 } from "../lib/datastore-options";
@@ -51,6 +54,9 @@ export function DatastoreConfig({
     isLoading: pruneLoading,
     isError: pruneFailed,
   } = usePruneJobs(pbsId, store);
+  const { t } = useTranslation("backup");
+  const modeSet = (config?.["maintenance-mode"] ?? "") !== "";
+  const { data: operations } = usePBSActiveOperations(pbsId, store, modeSet);
 
   if (isLoading) {
     return <Skeleton className="h-32" />;
@@ -169,6 +175,17 @@ export function DatastoreConfig({
             ) : (
               <span className={WARN_TEXT}>{maintenance}</span>
             )}
+            {operations !== undefined &&
+              conflictingTasks(config["maintenance-mode"], operations) > 0 && (
+                <span className="ml-1 text-muted-foreground">
+                  {t("datastoreCounts.conflicting", {
+                    count: conflictingTasks(
+                      config["maintenance-mode"],
+                      operations,
+                    ),
+                  })}
+                </span>
+              )}
             {edit("maintenance", "Edit the maintenance mode")}
           </PropertyRow>
         )}
