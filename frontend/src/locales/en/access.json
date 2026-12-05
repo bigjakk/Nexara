@@ -21,8 +21,8 @@
   },
   "realms": {
     "title": "Authentication realms",
-    "aside_one": "{{count}} realm, read-only here",
-    "aside_other": "{{count}} realms, read-only here",
+    "aside_one": "{{count}} realm",
+    "aside_other": "{{count}} realms",
     "intro": "Editing a realm needs the <code>Realm.Allocate</code> privilege, which only the Administrator role carries. Manage realms in the Proxmox UI under <em>Datacenter → Permissions → Realms</em>.",
     "none": "No realms found.",
     "realm": "Realm",
@@ -92,6 +92,27 @@
       "vanishedAcl": "ACL",
       "vanishedEntry": "Entry",
       "vanishedProperties": "Properties"
+    },
+    "sync": {
+      "open": "Sync {{realm}}",
+      "action": "Sync",
+      "title": "Sync realm {{realm}}",
+      "body": "Imports the realm's users and groups from its directory into Proxmox.",
+      "scope": "Scope",
+      "scopeChoose": "Choose what to sync",
+      "enableNew": "Enable new",
+      "removeVanished": "Remove vanished",
+      "defaultsHint": "Default sync options can be set by editing the realm in Proxmox.",
+      "preview": "Preview",
+      "sync": "Sync",
+      "syncing": "Syncing realm {{realm}}",
+      "failed": "The sync could not be started.",
+      "previewTask": "Preview sync of realm {{realm}}",
+      "syncTask": "Sync realm {{realm}}",
+      "removeTitle": "Sync {{realm}} and remove?",
+      "removeBody": "Users, groups or their properties that are no longer in the directory are removed from Proxmox ({{what}}). This cannot be undone.",
+      "overrideTitle": "Syncing this realm can cut off Nexara",
+      "overrideAction": "Sync and remove"
     }
   },
   "groups": {

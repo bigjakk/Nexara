@@ -12,11 +12,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 
+import { useAuth } from "@/hooks/useAuth";
 import { useAccessDomains } from "../api/access-queries";
 import { RealmDetailsDialog } from "./RealmDetailsDialog";
+import { RealmSyncDialog } from "./realms/RealmSyncDialog";
 
 /**
- * Authentication realms, read-only.
+ * Authentication realms, read-only apart from Sync (LDAP and AD, manage:access).
  *
  * Creating or editing a realm requires the Realm.Allocate privilege, which
  * Proxmox keeps in its root privilege tier — no built-in role except
@@ -29,7 +31,9 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
   const { t } = useTranslation("access");
   const domainsQuery = useAccessDomains(clusterId);
   const count = domainsQuery.data?.length ?? 0;
+  const { canManage } = useAuth();
   const [shown, setShown] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState<string | null>(null);
 
   return (
     <Panel
@@ -91,7 +95,22 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
                 <TableCell className="text-muted-foreground">
                   {domain.comment || "—"}
                 </TableCell>
-                <TableCell className="py-1 text-right">
+                <TableCell className="py-1 text-right whitespace-nowrap">
+                  {canManage("access") &&
+                    (domain.type === "ldap" || domain.type === "ad") && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={t("realms.sync.open", {
+                          realm: domain.realm,
+                        })}
+                        onClick={() => {
+                          setSyncing(domain.realm);
+                        }}
+                      >
+                        {t("realms.sync.action")}
+                      </Button>
+                    )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -109,6 +128,15 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
             ))}
           </TableBody>
         </Table>
+      )}
+      {syncing !== null && (
+        <RealmSyncDialog
+          clusterId={clusterId}
+          realm={syncing}
+          onClose={() => {
+            setSyncing(null);
+          }}
+        />
       )}
       {shown !== null && (
         <RealmDetailsDialog
