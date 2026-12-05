@@ -276,4 +276,49 @@ describe("CreateCTDialog", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   });
+
+  // Proxmox's wizard defaults: Nesting ticked (cleared while privileged),
+  // NIC firewall on, IPv4 Static and empty, CPU units left to Proxmox.
+  it.each([
+    ["the defaults", false, false, "nesting=1", undefined],
+    ["a privileged container", true, false, undefined, undefined],
+    ["CPU units typed as 1024", false, true, "nesting=1", "1024"],
+  ])(
+    "creates with %s as Proxmox's wizard does",
+    async (_name, privileged, units, features, cpuunits) => {
+      serve();
+      vi.mocked(apiClient.post).mockClear();
+      vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:x" });
+      const user = await openWithTemplate();
+      if (privileged) {
+        await user.click(screen.getByRole("button", { name: /^General/ }));
+        await user.click(
+          screen.getByRole("checkbox", { name: "Unprivileged container" }),
+        );
+        expect(
+          screen.getByRole("checkbox", { name: "Nesting" }),
+        ).toBeDisabled();
+        await user.click(screen.getByRole("button", { name: /^Template/ }));
+      }
+      if (units) {
+        await user.click(screen.getByRole("button", { name: /^CPU and/ }));
+        await user.type(screen.getByLabelText("CPU units"), "1024");
+      }
+      await user.click(screen.getByRole("button", { name: "Review" }));
+      await user.click(
+        screen.getByRole("button", { name: "Create container" }),
+      );
+
+      await waitFor(() => {
+        expect(apiClient.post).toHaveBeenCalled();
+      });
+      const body = vi.mocked(apiClient.post).mock.calls[0]?.[1] as {
+        net0: string;
+        extra?: Record<string, string>;
+      };
+      expect(body.net0).toBe("name=eth0,bridge=vmbr0,firewall=1");
+      expect(body.extra?.["features"]).toBe(features);
+      expect(body.extra?.["cpuunits"]).toBe(cpuunits);
+    },
+  );
 });

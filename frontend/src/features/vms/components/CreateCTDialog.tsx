@@ -194,7 +194,8 @@ export function CreateCTDialog({
   const [hostname, setHostname] = useState("");
   const [pool, setPool] = useState("");
   const [unprivileged, setUnprivileged] = useState(true);
-  const [nesting, setNesting] = useState(false);
+  // Proxmox's wizard ticks Nesting, and disables and clears it while privileged.
+  const [nesting, setNesting] = useState(true);
 
   // Step 2: Template
   const [selectedTemplate, setSelectedTemplate] = useState("");
@@ -218,7 +219,8 @@ export function CreateCTDialog({
   // Step 4: CPU & Memory
   const [cores, setCores] = useState("1");
   const [cpuLimit, setCpuLimit] = useState("");
-  const [cpuUnits, setCpuUnits] = useState("1024");
+  // Empty: Proxmox's default, which is 100 on cgroup v2 and 1024 on v1.
+  const [cpuUnits, setCpuUnits] = useState("");
   const [arch, setArch] = useState("amd64");
   const [memory, setMemory] = useState("512");
   const [swap, setSwap] = useState("512");
@@ -229,9 +231,9 @@ export function CreateCTDialog({
   const [macAddress, setMacAddress] = useState("");
   const [vlanTag, setVlanTag] = useState("");
   const [rateLimit, setRateLimit] = useState("");
-  const [firewall, setFirewall] = useState(false);
+  const [firewall, setFirewall] = useState(true);
   const [mtu, setMtu] = useState("");
-  const [ipv4Mode, setIpv4Mode] = useState<IPv4Mode>("dhcp");
+  const [ipv4Mode, setIpv4Mode] = useState<IPv4Mode>("static");
   const [ipv4Addr, setIpv4Addr] = useState("");
   const [ipv4Gw, setIpv4Gw] = useState("");
   const [ipv6Mode, setIpv6Mode] = useState<IPv6Mode>("none");
@@ -311,12 +313,12 @@ export function CreateCTDialog({
 
     // Features
     const featureParts: string[] = [];
-    if (nesting) featureParts.push("nesting=1");
+    if (nesting && unprivileged) featureParts.push("nesting=1");
     if (featureParts.length > 0) extra["features"] = featureParts.join(",");
 
     // CPU
     if (cpuLimit) extra["cpulimit"] = cpuLimit;
-    if (cpuUnits && cpuUnits !== "1024") extra["cpuunits"] = cpuUnits;
+    if (cpuUnits) extra["cpuunits"] = cpuUnits;
     if (arch && arch !== "amd64") extra["arch"] = arch;
 
     // Options
@@ -369,7 +371,7 @@ export function CreateCTDialog({
     setNode("");
     setPool("");
     setUnprivileged(true);
-    setNesting(false);
+    setNesting(true);
     setTemplateStorageId("");
     setSelectedTemplate("");
     setTemplateTyped(false);
@@ -377,7 +379,7 @@ export function CreateCTDialog({
     setDiskSize("8");
     setCores("1");
     setCpuLimit("");
-    setCpuUnits("1024");
+    setCpuUnits("");
     setArch("amd64");
     setMemory("512");
     setSwap("512");
@@ -386,9 +388,9 @@ export function CreateCTDialog({
     setMacAddress("");
     setVlanTag("");
     setRateLimit("");
-    setFirewall(false);
+    setFirewall(true);
     setMtu("");
-    setIpv4Mode("dhcp");
+    setIpv4Mode("static");
     setIpv4Addr("");
     setIpv4Gw("");
     setIpv6Mode("none");
@@ -633,7 +635,8 @@ export function CreateCTDialog({
                   id="ct-nesting"
                   label="Nesting"
                   hint="Lets the container run containers of its own, such as Docker."
-                  checked={nesting}
+                  checked={nesting && unprivileged}
+                  disabled={!unprivileged}
                   onCheckedChange={setNesting}
                 />
               </FieldGrid>
@@ -785,6 +788,7 @@ export function CreateCTDialog({
                       <Input
                         id="ct-cpu-units"
                         type="number"
+                        placeholder="Default"
                         min={8}
                         max={500000}
                         value={cpuUnits}
@@ -805,6 +809,8 @@ export function CreateCTDialog({
                         <option value="i386">i386</option>
                         <option value="arm64">arm64</option>
                         <option value="armhf">armhf</option>
+                        <option value="riscv32">riscv32</option>
+                        <option value="riscv64">riscv64</option>
                       </NativeSelect>
                     </Field>
                   </FieldGrid>
@@ -1203,7 +1209,7 @@ export function CreateCTDialog({
                     <PropertyRow label="Unprivileged">
                       {unprivileged ? "Yes" : "No"}
                     </PropertyRow>
-                    {nesting && (
+                    {nesting && unprivileged && (
                       <PropertyRow label="Nesting">Enabled</PropertyRow>
                     )}
                   </PropertyList>
@@ -1248,7 +1254,7 @@ export function CreateCTDialog({
                       {ipv4Mode === "dhcp"
                         ? "DHCP"
                         : ipv4Mode === "static"
-                          ? ipv4Addr
+                          ? ipv4Addr || "None"
                           : "None"}
                     </PropertyRow>
                     {ipv6Mode !== "none" && (
