@@ -417,6 +417,10 @@ The CPU, memory, disk and network charts on the dashboard, a node's page and a g
 - **Nodes** keep it in their RRD, at one-minute steps for a day. A background pass copies new steps every `NODE_PRESSURE_SYNC_INTERVAL` (default `5m`; `0` turns it off), so a node's pressure survives a Nexara outage of up to a day.
 - Pressure is kept as long as the other raw metrics, 30 days.
 
+### History from Proxmox
+
+A node's **Summary** and a guest's **Overview** carry a collapsed **History from Proxmox** panel. Opened, it charts Proxmox's own RRD history, the series its web interface draws, for the **Hour**, **Day**, **Week**, **Month** or **Year**, as the **Average** or the **Maximum** of each step. Nothing is read until it is opened. It reaches back further than Nexara's 30 days and before Nexara was installed, and it holds series Nexara does not collect: a node's IO delay, load average and ZFS ARC, and a QEMU guest's host memory. The API serves the same history at `/nodes/:node_name/rrddata`, `/vms/:vm_id/rrddata` and `/containers/:ct_id/rrddata`.
+
 ---
 
 ## Block Jobs

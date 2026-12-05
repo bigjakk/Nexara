@@ -5,6 +5,9 @@ import { ResourceTable } from "@/features/inventory/components/ResourceTable";
 import { InventoryUnavailableNote } from "@/features/inventory/components/InventoryUnavailableNote";
 import { useInventoryData } from "@/features/inventory/api/inventory-queries";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
+import { nodeRRDSource } from "@/features/dashboard/api/rrd-queries";
+import { ProxmoxHistoryPanel } from "@/features/dashboard/components/ProxmoxHistoryPanel";
+import { NODE_RRD_CHARTS } from "@/features/dashboard/lib/rrd";
 import { EmptyState } from "@/components/EmptyState";
 import { DetailHeader, Fact, StatusFact } from "@/components/page/DetailHeader";
 import { Button } from "@/components/ui/button";
@@ -251,6 +254,10 @@ export function NodeDetailPage() {
                 cpuCount={node.cpu_count}
                 loadAvg={node.load_avg}
                 ioWait={node.io_wait}
+              />
+              <ProxmoxHistoryPanel
+                source={nodeRRDSource(clusterId, node.name)}
+                charts={NODE_RRD_CHARTS}
               />
               <NodeGuestsPanel
                 rows={nodeVmRows}

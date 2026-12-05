@@ -34,6 +34,9 @@ import {
   useVMPressure,
 } from "@/features/dashboard/api/historical-queries";
 import { PressureChart } from "@/features/dashboard/components/PressureChart";
+import { ProxmoxHistoryPanel } from "@/features/dashboard/components/ProxmoxHistoryPanel";
+import { guestRRDSource } from "@/features/dashboard/api/rrd-queries";
+import { guestRRDCharts } from "@/features/dashboard/lib/rrd";
 import { useLiveSeries } from "@/features/dashboard/hooks/useLiveSeries";
 import { latestValue, seriesTail } from "@/lib/metric-series";
 import { useConsoleStore } from "@/stores/console-store";
@@ -485,6 +488,10 @@ export function VMDetailPage() {
                 liveMetric={liveMetric}
                 memTotalBytes={vm.mem_total}
                 cpuCount={vm.cpu_count}
+              />
+              <ProxmoxHistoryPanel
+                source={guestRRDSource(clusterId, vmId, kind === "vm")}
+                charts={guestRRDCharts(kind === "vm")}
               />
               {/* Guest Agent — QEMU VMs only, when running */}
               {kind === "vm" && normalizedStatus === "running" && (
