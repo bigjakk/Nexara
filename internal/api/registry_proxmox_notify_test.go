@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -304,7 +305,7 @@ func TestNotifyEndpointWritesReachProxmoxAsItTakesThem(t *testing.T) {
 			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage, body: `{"port":465,"comment":"x"}`,
 			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTP}, status: 200,
 			want: []notifyCall{{"GET", base + "smtp/hzsmtp01", "", nil}, {"GET", base + "smtp/hzsmtp01", "", nil},
-				{"PUT", base + "smtp/hzsmtp01", "", url.Values{"port": {"465"}, "comment": {"x"}}}}},
+				{"PUT", base + "smtp/hzsmtp01", "", url.Values{"port": {"465"}, "comment": {"x"}, "digest": {"d1"}}}}},
 		{name: "an SMTP login re-added with a new server after username was deleted", method: "PUT", route: smtp + "/:name",
 			target: notifyURL(smtp+"/:name", "name", "hzsmtp01"), grants: manage, body: `{"server":"192.0.2.99","username":"hz"}`,
 			replies: map[string]string{"GET " + base + "smtp/hzsmtp01": storedSMTPNoLogin}, status: 400,
@@ -413,5 +414,20 @@ func TestNotifyMatcherWritesAndTest(t *testing.T) {
 			t.Parallel()
 			runNotifyCase(t, tt)
 		})
+	}
+}
+
+// A header or secret entry is name=<name> with an optional non-empty base64
+// value: an empty one would read as unset and keep the stored secret.
+func TestNotifyEntryPatternRefusesEmptyValuesAndQuotes(t *testing.T) {
+	t.Parallel()
+	re := regexp.MustCompile(notifyEntryPattern)
+	for entry, want := range map[string]bool{
+		"name=tok": true, "name=tok,value=c2VjcmV0": true, "name=tok,value=": false,
+		`name=tok,value=""`: false, "name=": false, `name="tok"`: false,
+	} {
+		if re.MatchString(entry) != want {
+			t.Errorf("entry %q accepted = %v, want %v", entry, !want, want)
+		}
 	}
 }

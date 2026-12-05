@@ -42,6 +42,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"access-log", "/system/log", "Sys.Audit", "the Access Log", false},
 	{"update-history", "/", "Sys.Audit", "Update History and its changelogs", false},
 	{"update-history-termlog", "/system/log", "Sys.Audit", "the Terminal log of an Update History transaction", false},
+	{"notifications", "/system/notifications", "Sys.Audit", "Notifications", false},
+	{"notifications-write", "/system/notifications", "Sys.Modify", "adding, changing, removing and testing notification targets and matchers", false},
 	// C
 	{"certificates", "/system/certificates", "Sys.Modify", "Certificates and ACME accounts and plugins, even to read them", false},
 	{"acme-domains", "/system", "Sys.Audit", "the ACME account and domains of the node settings", false},

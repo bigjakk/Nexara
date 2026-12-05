@@ -53,6 +53,8 @@ var bodyNodeExempt = map[string]string{
 	"POST " + clusterScope + "/notifications/matchers target": "proxmox-notify's matcher `target` lists " +
 		"notification targets (endpoint names), not a node, and nothing dials it",
 	"PUT " + clusterScope + "/notifications/matchers/:name target": "as POST …/notifications/matchers",
+	"POST " + pbsNotifyScope + "/matchers target":                  "as POST …/notifications/matchers, on a PBS server",
+	"PUT " + pbsNotifyScope + "/matchers/:name target":             "as POST …/notifications/matchers, on a PBS server",
 	"POST " + clusterScope + "/ha/rules nodes": "pve-ha-manager API2/HA/Rules.pm create_rule/update_rule " +
 		"hold every listed node to PVE::Cluster::check_node_exists (the in-memory corosync node list, no " +
 		"lookup) before storing the rule, and nothing dials a rule's nodes",

@@ -158,6 +158,21 @@ func notifyStrings(maxLen int, typetext, description string) apischema.Property 
 	}
 }
 
+// notifyEntryPattern is the form of a header or secret entry:
+// name=<name>[,value=<base64>]. It refuses a quote and an empty value, which
+// proxmox-schema reads as unset: proxmox-notify would keep the stored secret
+// while the entry looked like a replacement.
+const notifyEntryPattern = `^name=[^,"=]+(,value=[A-Za-z0-9+/]+={0,2})?$`
+
+// notifyEntries is notifyStrings for the header and secret entries.
+func notifyEntries(typetext, description string) apischema.Property {
+	p := notifyStrings(8192, typetext, description)
+	items := *p.Items
+	items.Pattern = notifyEntryPattern
+	p.Items = &items
+	return p
+}
+
 // notifyDeleteParam is the settings an update clears, as Proxmox's
 // Deletable*Property enums name them.
 func notifyDeleteParam(options ...string) apischema.Property {
@@ -256,11 +271,11 @@ func webhookBody() apischema.Properties {
 			"secrets are kept is refused: send every secret with its value again."),
 		"method": {Type: apischema.String, Optional: true, Enum: []string{"post", "put", "get"},
 			Typetext: "<post|put|get>", Description: "The HTTP method; required on create."},
-		"header": notifyStrings(8192, "name=<name>,value=<base64>",
+		"header": notifyEntries("name=<name>,value=<base64>",
 			"HTTP headers, one entry each, as Proxmox formats them: name=<name>,value=<base64 of the value>. "+
 				"Their values can hold a credential, so they are returned only to manage:cluster."),
 		"body": optString(65536, "<base64>", "The HTTP body, base64 encoded."),
-		"secret": notifyStrings(8192, "name=<name>,value=<base64>",
+		"secret": notifyEntries("name=<name>,value=<base64>",
 			"Secrets that Proxmox substitutes into the URL, headers and body, one entry each: "+
 				"name=<name>,value=<base64 of the value>. An entry on an update with no value keeps the stored "+
 				"secret of that name; leaving secret out keeps them all; delete=secret removes them."+notifyWriteOnly),

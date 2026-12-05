@@ -509,6 +509,7 @@ var stringCandidatePool = []string{
 	"pbsc-0123456789",
 	// A realm sync's remove-vanished (pbsRealmSyncOptionsPattern).
 	"acl;entry",
+	"name=hz01,value=aHowMQ==", // a webhook header or secret entry
 }
 
 // sweepValueOverrides supplies a value for a parameter NAME when the schema-only value
@@ -687,12 +688,16 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"PUT " + clusterScope + "/backup-archives/protected": archiveSweepOverride,
 	// An SDN update refuses an option both sent and named in delete, and the
 	// with-optional variant sends every setting, so delete is sent empty.
-	"PUT " + sdnScope + "/zones/:zone":                 {values: map[string]any{"delete": []any{}}},
-	"PUT " + sdnScope + "/vnets/:vnet":                 {values: map[string]any{"delete": []any{}}},
-	"PUT " + sdnScope + "/vnets/:vnet/subnets/:subnet": {values: map[string]any{"delete": []any{}}},
-	"PUT " + sdnScope + "/controllers/:controller":     {values: map[string]any{"delete": []any{}}},
-	"PUT " + sdnScope + "/ipams/:ipam":                 {values: map[string]any{"delete": []any{}}},
-	"PUT " + sdnScope + "/dns/:dns":                    {values: map[string]any{"delete": []any{}}},
+	// A matcher update refuses a key sent and deleted together, which the sweep's
+	// optional values would otherwise do.
+	"PUT " + clusterScope + "/notifications/matchers/:name": {values: map[string]any{"delete": []any{}}},
+	"PUT " + pbsNotifyScope + "/matchers/:name":             {values: map[string]any{"delete": []any{}}},
+	"PUT " + sdnScope + "/zones/:zone":                      {values: map[string]any{"delete": []any{}}},
+	"PUT " + sdnScope + "/vnets/:vnet":                      {values: map[string]any{"delete": []any{}}},
+	"PUT " + sdnScope + "/vnets/:vnet/subnets/:subnet":      {values: map[string]any{"delete": []any{}}},
+	"PUT " + sdnScope + "/controllers/:controller":          {values: map[string]any{"delete": []any{}}},
+	"PUT " + sdnScope + "/ipams/:ipam":                      {values: map[string]any{"delete": []any{}}},
+	"PUT " + sdnScope + "/dns/:dns":                         {values: map[string]any{"delete": []any{}}},
 	// A handler rule: the node must be the one the UPID names (the collector
 	// polls the task there), and sweepValueOverrides' upid names pve-01.
 	"POST " + taskHistoryScope: {values: map[string]any{"node": "pve-01"}},

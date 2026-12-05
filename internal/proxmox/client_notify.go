@@ -82,8 +82,13 @@ func (n *NotifyClient) Endpoint(ctx context.Context, endpointType, name string) 
 		return nil, err
 	}
 	var endpoint NotifyEndpoint
-	if err := n.a.do(ctx, path, &endpoint); err != nil {
+	digest, err := n.a.doWithDigest(ctx, path, &endpoint)
+	if err != nil {
 		return nil, fmt.Errorf("get notification endpoint %s: %w", name, err)
+	}
+	// A Proxmox Backup Server sends the digest beside data; Proxmox VE inside it.
+	if digest != "" {
+		endpoint.Digest = digest
 	}
 	endpoint.Type = endpointType
 	return &endpoint, nil
@@ -101,8 +106,12 @@ func (n *NotifyClient) Matcher(ctx context.Context, name string, migrate bool) (
 		path += "?" + url.Values{"migrate-to-expression": {"1"}}.Encode()
 	}
 	var matcher NotifyMatcher
-	if err := n.a.do(ctx, path, &matcher); err != nil {
+	digest, err := n.a.doWithDigest(ctx, path, &matcher)
+	if err != nil {
 		return nil, fmt.Errorf("get notification matcher %s: %w", name, err)
+	}
+	if digest != "" {
+		matcher.Digest = digest
 	}
 	return &matcher, nil
 }

@@ -112,7 +112,15 @@
     "pbs_service_reload": "Service reloaded",
     "pbs_apt_update": "Package lists refreshed",
     "pbs_apt_repository_added": "Repository added",
-    "pbs_apt_repository_changed": "Repository changed"
+    "pbs_apt_repository_changed": "Repository changed",
+    "pbs_notification_target_created": "Notification target added",
+    "pbs_notification_target_updated": "Notification target changed",
+    "pbs_notification_target_deleted": "Notification target removed",
+    "pbs_notification_target_tested": "Notification target tested",
+    "pbs_notification_credential_redirect_refused": "Notification target change refused: it would send a stored secret to a new address",
+    "pbs_notification_matcher_created": "Notification matcher added",
+    "pbs_notification_matcher_updated": "Notification matcher changed",
+    "pbs_notification_matcher_deleted": "Notification matcher removed"
   },
   "taskTypes": {
     "qmrestore": "Restore",

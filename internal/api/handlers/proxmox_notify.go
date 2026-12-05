@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -256,6 +259,71 @@ func notifyUpdateFields(p *apischema.Params) (cleared []string, digest string) {
 	return p.Strings("delete"), p.String("digest")
 }
 
+// notifyDeleteConflict refuses a key that an update both sends and clears.
+// proxmox-notify clears first and then applies the sent value, so the update
+// would read as unchanged to anything judging the sent value alone.
+func notifyDeleteConflict(form url.Values) error {
+	for _, key := range form["delete"] {
+		if form.Has(key) {
+			return fiber.NewError(fiber.StatusBadRequest, key+" cannot be set and deleted in one request")
+		}
+	}
+	return nil
+}
+
+// notifyPinned pins an update that sent no digest to the digest of the read its
+// redirect gate judged from, so a change made in between is refused (409).
+func notifyPinned(params proxmox.NotifyEndpointParams, digest string) proxmox.NotifyEndpointParams {
+	if digest == "" {
+		return params
+	}
+	switch p := params.(type) {
+	case proxmox.SendmailParams:
+		p.Digest = cmp.Or(p.Digest, digest)
+		return p
+	case proxmox.SMTPParams:
+		p.Digest = cmp.Or(p.Digest, digest)
+		return p
+	case proxmox.GotifyParams:
+		p.Digest = cmp.Or(p.Digest, digest)
+		return p
+	case proxmox.WebhookParams:
+		p.Digest = cmp.Or(p.Digest, digest)
+		return p
+	}
+	return params
+}
+
+// notifyWebhookTestFailure is what a failed Test of a webhook target answers:
+// its templates can render a secret through url-encode or json, which Proxmox's
+// exact-match mask of its error text does not catch, so the text is withheld.
+const notifyWebhookTestFailure = "The test notification failed. The reason is in the server's system log."
+
+// notifyTestError words a failed Test. A webhook target's own error text is
+// replaced; a refusal or a missing route keeps its words, and so does every
+// other kind.
+func notifyTestError(ctx context.Context, client *proxmox.NotifyClient, name string, mapped error) error {
+	var fe *fiber.Error
+	if !errors.As(mapped, &fe) || (fe.Code != fiber.StatusBadGateway && fe.Code != fiber.StatusBadRequest) {
+		return mapped
+	}
+	var withheld error = fiber.NewError(fiber.StatusBadRequest, notifyWebhookTestFailure)
+	if fe.Code == fiber.StatusBadGateway {
+		withheld = fiber.NewError(fiber.StatusBadGateway, notifyWebhookTestFailure)
+	}
+	targets, err := client.Targets(ctx)
+	if err != nil {
+		// Whether this is a webhook is unknown: withhold the text.
+		return withheld
+	}
+	for _, t := range targets {
+		if t.Name == name && t.Type == "webhook" {
+			return withheld
+		}
+	}
+	return mapped
+}
+
 func notifySecrets(values []string) []proxmox.NotifySecret {
 	out := make([]proxmox.NotifySecret, len(values))
 	for i, v := range values {
@@ -384,7 +452,11 @@ func (h *NotifyHandler) updateEndpoint(c fiber.Ctx, p *apischema.Params, params 
 		return err
 	}
 	client := pxClient.Notifications()
-	if err := h.notifyRedirectRefusal(c, clusterID, client, name, params); err != nil {
+	if err := notifyDeleteConflict(params.Form(name, true)); err != nil {
+		return err
+	}
+	params, err = h.notifyRedirectRefusal(c, clusterID, client, name, params)
+	if err != nil {
 		return err
 	}
 	typ := params.EndpointType()
@@ -430,32 +502,56 @@ func (h *NotifyHandler) DeleteEndpoint(c fiber.Ctx, p *apischema.Params) error {
 // not replace the secret. The refusal is audited by field name alone: a
 // webhook's URL can carry a credential, and view:audit is a default Viewer grant.
 func (h *NotifyHandler) notifyRedirectRefusal(c fiber.Ctx, clusterID uuid.UUID, client *proxmox.NotifyClient,
-	name string, params proxmox.NotifyEndpointParams) error {
+	name string, params proxmox.NotifyEndpointParams) (proxmox.NotifyEndpointParams, error) {
+	redirect, digest, err := notifyRedirectCheck(c.Context(), client, name, params)
+	if err != nil {
+		return params, mapNotifyError(err)
+	}
+	if redirect == nil {
+		return notifyPinned(params, digest), nil
+	}
+	details, _ := json.Marshal(map[string]string{"name": name, "type": params.EndpointType(), "field": redirect.field})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_target", name,
+		"credential_redirect_refused", details)
+	return params, errCredentialRedirect(redirect.addressNoun, redirect.credentialNoun)
+}
+
+// notifyRedirect is an endpoint update that would deliver a kept secret to an
+// address the caller chose: the field that moves it, and the nouns of its refusal.
+type notifyRedirect struct{ field, addressNoun, credentialNoun string }
+
+// notifyRedirectCheck is the test of the gate, shared by the cluster's and a PBS
+// server's notifications: nil when the update moves nothing a kept secret
+// reaches, and the client's own error when the stored endpoint could not be read.
+// The second result is the digest of the read the gate judged from, "" when it
+// read nothing: an update that sent none is pinned to it.
+func notifyRedirectCheck(ctx context.Context, client *proxmox.NotifyClient,
+	name string, params proxmox.NotifyEndpointParams) (*notifyRedirect, string, error) {
 	var addressField, addressNoun, credentialNoun string
 	switch p := params.(type) {
 	case proxmox.GotifyParams:
 		if p.Server == "" || p.Token != "" {
-			return nil
+			return nil, "", nil
 		}
 		addressField, addressNoun, credentialNoun = "server", "server URL", "token"
 	case proxmox.SMTPParams:
 		// A password sent, or deleted, leaves nothing stored to deliver.
 		moves := p.Server != "" || p.Port != nil || p.Mode != "" || slices.Contains(p.Delete, "port")
 		if !moves || p.Password != "" || slices.Contains(p.Delete, "password") {
-			return nil
+			return nil, "", nil
 		}
 		addressField, addressNoun, credentialNoun = "server", "server, port or mode", "password"
 	case proxmox.WebhookParams:
 		addressField, addressNoun, credentialNoun = webhookTouch(p)
 		if addressField == "" || webhookReplacesAllSecrets(p) {
-			return nil
+			return nil, "", nil
 		}
 	default:
-		return nil
+		return nil, "", nil
 	}
-	stored, err := client.Endpoint(c.Context(), params.EndpointType(), name)
+	stored, err := client.Endpoint(ctx, params.EndpointType(), name)
 	if err != nil {
-		return mapNotifyError(err)
+		return nil, "", err
 	}
 	var moved bool
 	switch p := params.(type) {
@@ -475,12 +571,9 @@ func (h *NotifyHandler) notifyRedirectRefusal(c fiber.Ctx, clusterID uuid.UUID, 
 				slices.ContainsFunc(p.Secret, webhookEntryHasValue))
 	}
 	if !moved {
-		return nil
+		return nil, stored.Digest, nil
 	}
-	details, _ := json.Marshal(map[string]string{"name": name, "type": params.EndpointType(), "field": addressField})
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_target", name,
-		"credential_redirect_refused", details)
-	return errCredentialRedirect(addressNoun, credentialNoun)
+	return &notifyRedirect{addressField, addressNoun, credentialNoun}, stored.Digest, nil
 }
 
 // smtpAddress is the host and port an SMTP endpoint would send to once p is
@@ -529,9 +622,11 @@ func webhookTouch(p proxmox.WebhookParams) (field, addressNoun, credentialNoun s
 
 // webhookEntryHasValue is whether a header or secret entry, name=<n>,value=<b64>,
 // carries a value; a secret entry without one names a stored secret to keep.
+// An empty value is none: proxmox-schema reads it as unset and proxmox-notify
+// keeps the stored secret, so it must not count as replacing it.
 func webhookEntryHasValue(entry proxmox.NotifySecret) bool {
 	for part := range strings.SplitSeq(string(entry), ",") {
-		if strings.HasPrefix(part, "value=") {
+		if value, ok := strings.CutPrefix(part, "value="); ok && strings.Trim(value, `"`) != "" {
 			return true
 		}
 	}
@@ -605,6 +700,9 @@ func (h *NotifyHandler) UpdateMatcher(c fiber.Ctx, p *apischema.Params) error {
 	}
 	name, params := p.String("name"), matcherParams(p)
 	params.Delete, params.Digest = notifyUpdateFields(p)
+	if err := notifyDeleteConflict(params.Form(name, true)); err != nil {
+		return err
+	}
 	if err := h.expressionRefusalFor(c, clusterID, params); err != nil {
 		return err
 	}
@@ -655,7 +753,7 @@ func (h *NotifyHandler) TestTarget(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := client.TestTarget(c.Context(), name); err != nil {
-		return mapNotifyError(err)
+		return notifyTestError(c.Context(), client, name, mapNotifyError(err))
 	}
 	details, _ := json.Marshal(map[string]string{"name": name})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "notification_target", name, "tested", details)

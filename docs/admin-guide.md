@@ -1589,6 +1589,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Modify` | `/system` | uploading, checking and removing the subscription key |
 | `Sys.Audit` | `/system/log` | Access Log, and the terminal log of an Update History transaction |
 | `Sys.Audit` | `/` | Update History and its changelogs |
+| `Sys.Audit` | `/system/notifications` | the Notifications targets and matchers |
+| `Sys.Modify` | `/system/notifications` | adding, changing, removing and testing notification targets and matchers |
 | `Sys.Modify` | `/system/certificates` | the Certificates tab, ACME accounts and plugins, even to read them |
 | `Sys.Audit` | `/system` | the ACME account and domains of the node settings |
 | `Sys.Modify` | `/system` | changing the ACME account and domains |
