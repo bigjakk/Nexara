@@ -6,6 +6,7 @@ import { apiPath, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
   CephStatus,
+  CephFlagsResponse,
   CephOSD,
   CephOSDAction,
   CephOSDActionResponse,
@@ -355,3 +356,47 @@ export function useCephHealthMute() {
   });
 }
 
+// --- Global OSD flags ---
+
+/** Read afresh whenever the Global flags dialog opens: it works out its change against this read. */
+export function useCephFlags(clusterId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "flags"],
+    queryFn: () =>
+      apiClient.get<CephFlagsResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/flags`,
+      ),
+    enabled: enabled && clusterId.length > 0,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
+interface SetFlagsParams {
+  clusterId: string;
+  /** Only the flags to change, each to the state asked for. */
+  flags: Record<string, boolean>;
+}
+
+export function useSetCephFlags() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, flags }: SetFlagsParams) =>
+      apiClient.put<{ upid: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/flags`,
+        flags,
+      ),
+    onSuccess: (_data, variables) => {
+      const invalidate = () =>
+        queryClient.invalidateQueries({
+          queryKey: ["clusters", variables.clusterId, "ceph"],
+        });
+      void invalidate();
+      // Proxmox applies the flags in a worker; read the status again after it.
+      setTimeout(() => void invalidate(), DAEMON_SETTLE_MS);
+    },
+  });
+}

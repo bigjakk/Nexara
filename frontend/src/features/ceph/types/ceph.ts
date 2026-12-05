@@ -285,3 +285,16 @@ export interface CephClusterMetric {
   read_bytes_sec: number;
   write_bytes_sec: number;
 }
+
+/** One entry of Proxmox's global OSD flag list. */
+export interface CephFlag {
+  name: string;
+  description: string;
+  value: boolean;
+}
+
+export interface CephFlagsResponse {
+  flags: CephFlag[];
+  /** Present only for a caller who may view rolling updates. */
+  rolling_update_running?: boolean;
+}

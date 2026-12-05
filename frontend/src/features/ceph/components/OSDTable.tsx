@@ -38,6 +38,7 @@ import { ClusterHistoryButton } from "@/features/history/components/ClusterHisto
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { cn } from "@/lib/utils";
 import { cephVersion, compareCephVersions } from "../lib/ceph-version";
+import { CephGlobalFlagsDialog } from "./CephGlobalFlagsDialog";
 import { OSDActionDialog } from "./OSDActionDialog";
 import { OSDGrid } from "./OSDGrid";
 import type { CephOSD, CephOSDAction } from "../types/ceph";
@@ -59,6 +60,7 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
     osd: CephOSD;
     action: CephOSDAction;
   } | null>(null);
+  const [flagsOpen, setFlagsOpen] = useState(false);
   const { expanded, toggle } = useExpandedRows();
   // Tailwind's lg and md, for the rows that span the live columns.
   const wide = useMediaQuery("(min-width: 64rem)");
@@ -90,6 +92,17 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
       <Panel
         flush
         title="OSDs"
+        actions={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setFlagsOpen(true);
+            }}
+          >
+            {t("flags.button")}
+          </Button>
+        }
         aside={
           sorted.length === 0 ? undefined : (
             <>
@@ -284,6 +297,14 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
         </Table>
       </Panel>
 
+      {flagsOpen && (
+        <CephGlobalFlagsDialog
+          clusterId={clusterId}
+          onClose={() => {
+            setFlagsOpen(false);
+          }}
+        />
+      )}
       <OSDActionDialog
         clusterId={clusterId}
         osd={pending?.osd ?? null}

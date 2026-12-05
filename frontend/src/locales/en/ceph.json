@@ -97,5 +97,31 @@
   "presetHour": "1 hour",
   "presetDay": "1 day",
   "presetWeek": "1 week",
-  "presetFourWeeks": "4 weeks"
+  "presetFourWeeks": "4 weeks",
+  "flags": {
+    "button": "Global flags",
+    "title": "Global OSD flags",
+    "desc": "These flags apply to the whole cluster. Only the ones you change are sent.",
+    "enable": "Enable",
+    "name": "Name",
+    "description": "Description",
+    "loading": "Reading the flags...",
+    "readFailed": "The flags could not be read.",
+    "apply": "Apply",
+    "applying": "Applying...",
+    "confirmTitle": "Apply these flags?",
+    "confirmApply": "Apply anyway",
+    "pauseWarning": "pause stops ALL client reads and writes in the cluster, so every guest on Ceph storage stalls until it is cleared.",
+    "effect": {
+      "norecover": "norecover suspends recovery of placement groups, so lost redundancy is not restored.",
+      "nobackfill": "nobackfill suspends backfilling, so data is not copied to OSDs that need it.",
+      "norebalance": "norebalance suspends rebalancing of placement groups.",
+      "noout": "noout keeps Ceph from marking down OSDs out, so their data is not re-replicated.",
+      "nodown": "nodown makes Ceph ignore OSD failure reports, so a dead OSD stays marked up.",
+      "noup": "noup keeps OSDs from being marked up when they start.",
+      "noin": "noin keeps OSDs that were out from being marked in when they start."
+    },
+    "rollingWarning": "A rolling update is running: without noout, Ceph marks a rebooting node's OSDs out.",
+    "failed": "Setting the Ceph flags"
+  }
 }
