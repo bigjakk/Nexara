@@ -4,15 +4,17 @@ import (
 	"context"
 	"crypto/hmac"
 	"encoding/base64"
+	"net/url"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/crypto"
 )
 
 // The save token for PBS config files that hold a secret (node.cfg, domains.cfg,
-// the ACME plugin file, metricserver.cfg, s3.cfg). It is node_config_token.go's
+// the ACME plugin file, metricserver.cfg, s3.cfg, remote.cfg). It is node_config_token.go's
 // construction for PBS: a read hands out an HMAC of the file's SHA-256 digest
 // under a key only Nexara has, never the digest itself, because a digest of a
 // file with secrets in it can be tested against guesses offline. The save sends
@@ -32,6 +34,7 @@ const (
 	pbsCfgACMEPlugins = "acme/plugins.cfg"
 	pbsCfgMetrics     = "metricserver.cfg"
 	pbsCfgS3          = "s3.cfg"
+	pbsCfgRemote      = "remote.cfg"
 )
 
 // pbsConfigTokenMessage is what the tag is computed over: the server (a fixed 16
@@ -112,4 +115,16 @@ func readPBSConfigToken(encryptionKey string, pbsID uuid.UUID, file, digest stri
 		return "", fiber.NewError(fiber.StatusInternalServerError, "Failed to build the save token")
 	}
 	return token, nil
+}
+
+// pbsDeleteList adds an update's delete list to its form, refusing a setting that
+// is both set and cleared.
+func pbsDeleteList(p *apischema.Params, form url.Values) error {
+	for _, key := range p.Strings("delete") {
+		if form.Has(key) {
+			return fiber.NewError(fiber.StatusBadRequest, key+" cannot be set and deleted in one request")
+		}
+		form.Add("delete", key)
+	}
+	return nil
 }

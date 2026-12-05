@@ -79,18 +79,6 @@ func pbsS3Redirected(form url.Values) []string {
 	return keys
 }
 
-// pbsS3Clear adds an update's delete list to its form, refusing a setting that is
-// both set and cleared.
-func pbsS3Clear(p *apischema.Params, form url.Values) error {
-	for _, key := range p.Strings("delete") {
-		if form.Has(key) {
-			return fiber.NewError(fiber.StatusBadRequest, key+" cannot be set and deleted in one request")
-		}
-		form.Add("delete", key)
-	}
-	return nil
-}
-
 // pbsS3AuditFields are the names of the settings a write sent, the keys left out.
 func pbsS3AuditFields(form url.Values) []string {
 	return slices.DeleteFunc(auditFieldNames(form), func(name string) bool {
@@ -215,7 +203,7 @@ func (h *BackupHandler) UpdatePBSS3Endpoint(c fiber.Ctx, p *apischema.Params) er
 		return err
 	}
 	form := pbsS3Form(p)
-	if err := pbsS3Clear(p, form); err != nil {
+	if err := pbsDeleteList(p, form); err != nil {
 		return err
 	}
 	id := p.String("endpoint_id")

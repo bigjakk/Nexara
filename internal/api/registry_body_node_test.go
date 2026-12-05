@@ -50,6 +50,8 @@ var bodyNodeExempt = map[string]string{
 	"POST " + pbsBackupScope + "/s3-endpoints use-node-proxy": "a boolean (PBS's S3 use-node-proxy: use the " +
 		"PBS host's HTTP proxy), not a node, and nothing dials it",
 	"PUT " + pbsBackupScope + "/s3-endpoints/:endpoint_id use-node-proxy": "as POST …/s3-endpoints",
+	"POST " + pbsBackupScope + "/remotes use-node-proxy":                  "as POST …/s3-endpoints, for a remote's connections",
+	"PUT " + pbsBackupScope + "/remotes/:remote use-node-proxy":           "as POST …/remotes",
 	"POST " + clusterScope + "/notifications/matchers target": "proxmox-notify's matcher `target` lists " +
 		"notification targets (endpoint names), not a node, and nothing dials it",
 	"PUT " + clusterScope + "/notifications/matchers/:name target": "as POST …/notifications/matchers",

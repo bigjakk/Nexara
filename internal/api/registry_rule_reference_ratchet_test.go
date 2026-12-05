@@ -92,6 +92,7 @@ var ruleReferenceSites = []string{
 	"registry_pbs_realms.go pbsRealmParam = pbs-safe-id",
 	"registry_pbs_s3.go pbsS3IDParam = pbs-safe-id",
 	"registry_pbs_s3.go pbsS3StoreParam = pbs-safe-id",
+	"registry_pbs_remotes.go pbsRemoteNameParam = pbs-safe-id",
 	"registry_pbs_datastore_admin.go pbsNewDatastoreNameParam = pbs-safe-id",
 	"registry_pbs_content.go registerPBSContentEndpoints = pbs-safe-id",
 	"registry_pbs_history.go pbsHistoryRoute [datastore] = pbs-safe-id-or-empty",

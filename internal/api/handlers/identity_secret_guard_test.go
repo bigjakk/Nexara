@@ -43,6 +43,7 @@ var identitySecretFiles = []string{
 	"pbs_s3.go",
 	// The Add storage scans: a CIFS password passes through.
 	"storage_scan.go",
+	"pbs_remotes.go",
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential

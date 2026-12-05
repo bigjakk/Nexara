@@ -76,6 +76,8 @@ var pbsTokenNeeds = []pbsTokenNeed{
 	{"s3-check", "/", "Sys.Modify", "checking an S3 endpoint and resetting its counters", false},
 	// D
 	{"mount", "/system/disks", "Sys.Modify", "Mount and Unmount of a removable datastore, with Datastore.Modify on the datastore", false},
+	{"remotes", "/remote", "Remote.Audit", "the Remotes list and a remote's settings", true},
+	{"remotes-write", "/remote", "Remote.Modify", "adding, changing and removing remotes", true},
 }
 
 // pbsNeedByID finds a need by its id.

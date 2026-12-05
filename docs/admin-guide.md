@@ -1636,6 +1636,8 @@ The token needs, on top of the `Datastore.*` privileges the Backup page lists:
 | `Sys.Modify` | `/system/s3-endpoint` and below | adding, changing and removing S3 endpoints (per endpoint from PBS 4.0.9) |
 | `Sys.Audit` | `/` | listing an S3 endpoint's buckets |
 | `Sys.Modify` | `/` | checking an S3 endpoint and resetting its counters |
+| `Remote.Audit` | `/remote` and below | the Remotes list and a remote's settings |
+| `Remote.Modify` | `/remote` and below | adding, changing and removing remotes |
 | `Datastore.Allocate` | `/datastore` | Add Datastore and Remove Datastore (a removable one also needs `Sys.Modify` on `/system/disks`) |
 | `Sys.Modify` | `/system/disks` | Mount and Unmount of a removable datastore, together with `Datastore.Modify` on the datastore |
 
