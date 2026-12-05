@@ -38,7 +38,7 @@ import (
 // derived, so that a declaration that stops being recognised moves a number somebody
 // has to update deliberately.
 const (
-	bodyNodeServeRouteCount   = 38
+	bodyNodeServeRouteCount   = 39
 	bodyNodeHandlerRouteCount = 7
 )
 

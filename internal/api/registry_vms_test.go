@@ -410,6 +410,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerNodeLogEndpoints":           nodeLogRouteCount,
 	"registerNodeBulkEndpoints":          nodeBulkRouteCount,
 	"registerStorageEndpoints":           storageRouteCount,
+	"registerStorageScanEndpoints":       storageScanRouteCount,
 	"registerCephEndpoints":              cephRouteCount,
 	"registerHAEndpoints":                haRouteCount,
 	"registerDRSEndpoints":               drsRouteCount,
@@ -507,6 +508,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerNodeLogEndpoints":           0,
 		"registerNodeBulkEndpoints":          0,
 		"registerStorageEndpoints":           0,
+		"registerStorageScanEndpoints":       0,
 		"registerCephEndpoints":              0,
 		"registerHAEndpoints":                0,
 		"registerDRSEndpoints":               0,
@@ -604,6 +606,9 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerStorageEndpoints(reg, s.storageHandler)
 	declared["registerStorageEndpoints"] = reg.Len() - before
+	before = reg.Len()
+	registerStorageScanEndpoints(reg, s.storageHandler)
+	declared["registerStorageScanEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerCephEndpoints(reg, s.cephHandler)

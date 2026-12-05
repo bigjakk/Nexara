@@ -155,6 +155,38 @@ func (a *apiClient) do(ctx context.Context, path string, dst interface{}) error 
 	return err
 }
 
+// doQuery is do for a GET whose query carries a credential (a CIFS or PBS scan,
+// which Proxmox only takes as GET parameters). The query is handed to
+// readBody and connectionFailed as what was sent, so an error text that
+// repeats it (net/http quotes the URL in a dial error, Proxmox may echo a
+// parameter) is cleaned of it like a POST's body. The query is built here and
+// never appears in a log or an error of this package.
+func (a *apiClient) doQuery(ctx context.Context, path string, query url.Values, dst interface{}) error {
+	apiURL := a.baseURL + "/api2/json" + path
+	if len(query) > 0 {
+		apiURL += "?" + query.Encode()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
+	if err != nil {
+		// url.Error would quote the URL, and with it the query.
+		return errors.New("build request")
+	}
+	a.applyAuth(req)
+
+	resp, err := a.httpClient.Do(req)
+	if err != nil {
+		return a.connectionFailed(err, query)
+	}
+	defer resp.Body.Close()
+
+	body, err := a.readBody(resp, query)
+	if err != nil {
+		return err
+	}
+	return unmarshalData(body, dst)
+}
+
 // doEnvelope is do that also hands back the envelope, for the few answers
 // that carry an attribute beside "data" (the node network index's "changes").
 func (a *apiClient) doEnvelope(ctx context.Context, path string, dst interface{}) (response, error) {

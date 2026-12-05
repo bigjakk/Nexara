@@ -36,6 +36,9 @@ import (
 // than leaving it to be noticed as a gap.
 const storageRouteCount = 14
 
+// storageScanRouteCount is registerStorageScanEndpoints: nfs, cifs, lvm, lvmthin, zfs.
+const storageScanRouteCount = 5
+
 const testStorageID = "9e8d7c6b-5a49-4382-9271-000000000012"
 
 // storageRoute renders one storage route's path with the test ids

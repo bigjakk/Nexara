@@ -34,6 +34,7 @@ func (s *Server) buildRegistry() *Registry {
 	}
 	if s.storageHandler != nil {
 		registerStorageEndpoints(reg, s.storageHandler)
+		registerStorageScanEndpoints(reg, s.storageHandler)
 	}
 	if s.cephHandler != nil {
 		registerCephEndpoints(reg, s.cephHandler)
