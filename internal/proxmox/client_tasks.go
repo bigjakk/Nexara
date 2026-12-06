@@ -3,6 +3,7 @@ package proxmox
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -158,6 +159,16 @@ func (c *Client) StopNodeTask(ctx context.Context, node string, upid string) err
 	}
 	return nil
 }
+
+// nodeTaskMaxPages bounds GetNodeTasks: 20 pages of the page size. A node that
+// starts more tasks than that between two passes is logged, not walked on.
+const nodeTaskMaxPages = 20
+
+// GetNodeTasks lists a node's tasks that started since a time, newest first,
+// running ones included. Proxmox answers one page at a time and the collector's
+// watermark moves past whatever a page did not hold, so the call reads on until a
+// short page: a node that started more than limit tasks between two passes
+// loses none of them.
 func (c *Client) GetNodeTasks(ctx context.Context, node string, since int64, limit int) ([]NodeTask, error) {
 	if err := validateNodeName(node); err != nil {
 		return nil, err
@@ -165,15 +176,100 @@ func (c *Client) GetNodeTasks(ctx context.Context, node string, since int64, lim
 	if limit <= 0 {
 		limit = 500
 	}
-	// source=all returns both active (running) and archived (finished) tasks;
-	// PVE's default is archive-only, which would hide in-progress tasks the
-	// collector ingests for live status tracking.
-	path := "/nodes/" + url.PathEscape(node) + "/tasks?limit=" + strconv.Itoa(limit) + "&since=" + strconv.FormatInt(since, 10) + "&start=0&source=all"
-	var tasks []NodeTask
-	if err := c.do(ctx, path, &tasks); err != nil {
-		return nil, fmt.Errorf("get tasks on %s: %w", node, err)
+	var out []NodeTask
+	seen := map[string]bool{}
+	for page := 0; page < nodeTaskMaxPages; page++ {
+		// source=all returns both active (running) and archived (finished) tasks;
+		// PVE's default is archive-only, which would hide in-progress tasks the
+		// collector ingests for live status tracking.
+		path := "/nodes/" + url.PathEscape(node) + "/tasks?limit=" + strconv.Itoa(limit) + "&since=" + strconv.FormatInt(since, 10) +
+			"&start=" + strconv.Itoa(page*limit) + "&source=all"
+		var tasks []NodeTask
+		if err := c.do(ctx, path, &tasks); err != nil {
+			return nil, fmt.Errorf("get tasks on %s: %w", node, err)
+		}
+		// A task that ended between two pages moves from the active list into the
+		// archive and could be listed twice.
+		for i := range tasks {
+			if !seen[tasks[i].UPID] {
+				seen[tasks[i].UPID] = true
+				out = append(out, tasks[i])
+			}
+		}
+		if len(tasks) < limit {
+			return out, nil
+		}
 	}
-	return tasks, nil
+	slog.Warn("node task list hit the page cap; the oldest tasks of this pass are not read", "node", node, "pages", nodeTaskMaxPages)
+	return out, nil
+}
+
+// NodeTaskQuery is the filter and page of a node's task archive read, as
+// Proxmox's Tasks.pm takes them. Zero values are left out.
+type NodeTaskQuery struct {
+	Start, Limit int
+	UserFilter   string
+	TypeFilter   string
+	VMID         *int
+	Errors       bool
+	// Source is archive (Proxmox's default), active or all.
+	Source       string
+	Since, Until *int64
+	// StatusFilter is any of ok, warning, error, unknown.
+	StatusFilter []string
+}
+
+func (q NodeTaskQuery) encode() string {
+	v := url.Values{}
+	if q.Start > 0 {
+		v.Set("start", strconv.Itoa(q.Start))
+	}
+	if q.Limit > 0 {
+		v.Set("limit", strconv.Itoa(q.Limit))
+	}
+	if q.UserFilter != "" {
+		v.Set("userfilter", q.UserFilter)
+	}
+	if q.TypeFilter != "" {
+		v.Set("typefilter", q.TypeFilter)
+	}
+	if q.VMID != nil {
+		v.Set("vmid", strconv.Itoa(*q.VMID))
+	}
+	if q.Errors {
+		v.Set("errors", "1")
+	}
+	if q.Source != "" {
+		v.Set("source", q.Source)
+	}
+	if q.Since != nil {
+		v.Set("since", strconv.FormatInt(*q.Since, 10))
+	}
+	if q.Until != nil {
+		v.Set("until", strconv.FormatInt(*q.Until, 10))
+	}
+	if len(q.StatusFilter) > 0 {
+		v.Set("statusfilter", strings.Join(q.StatusFilter, ","))
+	}
+	if len(v) == 0 {
+		return ""
+	}
+	return "?" + v.Encode()
+}
+
+// ListNodeTasks reads one page of a node's task archive, newest first, with
+// the number of tasks every filter matched (Proxmox's total), so a screen can
+// page through what Proxmox keeps.
+func (c *Client) ListNodeTasks(ctx context.Context, node string, q NodeTaskQuery) ([]NodeTask, int, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, 0, err
+	}
+	var tasks []NodeTask
+	total, err := c.doWithTotal(ctx, "/nodes/"+url.PathEscape(node)+"/tasks"+q.encode(), &tasks)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list tasks on %s: %w", node, err)
+	}
+	return tasks, total, nil
 }
 
 // FindNodeTask returns the node task list's entry for one task, which carries

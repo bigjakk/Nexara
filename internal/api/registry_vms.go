@@ -1216,6 +1216,55 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler:     h.StopTask,
 	})
 
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/nodes/:node_name/tasks",
+		Description: "List a node's tasks as Proxmox keeps them, newest first, filtered and paged on the node: " +
+			"Proxmox's own Task History, which reaches back past what Nexara's task history retains. total counts " +
+			"every task the filters match. Proxmox shows others' tasks only to a token with Sys.Audit on the node. " +
+			"statusfilter is a comma-separated list of ok, warning, error and unknown.",
+		Group:       "Tasks",
+		Permissions: clusterCheck("view", "task"),
+		Parameters: nodeParams(apischema.Properties{
+			"start": {
+				Type: apischema.Integer, Optional: true, Default: 0, Minimum: apischema.Ptr(0.0),
+				Typetext: "<integer>", Description: "List tasks beginning from this offset.",
+			},
+			"limit": {
+				Type: apischema.Integer, Optional: true, Default: 50,
+				Minimum: apischema.Ptr(1.0), Maximum: apischema.Ptr(500.0),
+				Typetext: "<integer>", Description: "Maximum tasks to return.",
+			},
+			"since": {
+				Type: apischema.Integer, Optional: true, Typetext: "<epoch>",
+				Description: "Only tasks that started at or after this Unix time (seconds).",
+			},
+			"until": {
+				Type: apischema.Integer, Optional: true, Typetext: "<epoch>",
+				Description: "Only tasks that started at or before this Unix time (seconds).",
+			},
+			"typefilter": optString(64, "<string>", "Only tasks of this type (for example qmstart or vzdump)."),
+			"userfilter": optString(128, "<string>", "Only tasks whose user contains this."),
+			"vmid": {
+				Type: apischema.Integer, Optional: true,
+				Minimum: apischema.Ptr(100.0), Maximum: apischema.Ptr(999999999.0),
+				Typetext: "<integer>", Description: "Only tasks for this guest.",
+			},
+			"errors": {
+				Type: apischema.Boolean, Optional: true, Description: "Only tasks that did not end OK: errors, warnings and unknown.",
+			},
+			"source": {
+				Type: apischema.String, Optional: true, Default: "archive",
+				Enum:        []string{"archive", "active", "all"},
+				Typetext:    "<archive|active|all>",
+				Description: "Finished tasks (the default), running ones, or both.",
+			},
+			"statusfilter": optString(64, "<status>[,<status>…]",
+				"Only tasks that ended with any of these: ok, warning, error, unknown. Ignored with errors."),
+		}),
+		Handler: h.ListNodeTasks,
+	})
+
 	// ── Node hardware and inventory, for the VM dialogs ───────────────
 	for _, r := range []struct {
 		suffix      string

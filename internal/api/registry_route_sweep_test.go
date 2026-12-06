@@ -515,7 +515,7 @@ var stringCandidatePool = []string{
 	// A realm sync's remove-vanished (pbsRealmSyncOptionsPattern).
 	"acl;entry",
 	"name=hz01,value=aHowMQ==", // a webhook header or secret entry
-	"02:00:00:00:00:01", // a unicast MAC (SDN IPAM mappings)
+	"02:00:00:00:00:01",        // a unicast MAC (SDN IPAM mappings)
 }
 
 // sweepValueOverrides supplies a value for a parameter NAME when the schema-only value
@@ -726,6 +726,10 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 		"devices": []any{"sdb"}, "recordsize": "128k",
 	}},
 	"GET " + pbsBackupScope + "/tasks": {values: map[string]any{
+		"since": int64(1700000000), "until": int64(1700003600), "statusfilter": "ok",
+	}},
+	// A node's task list takes since and until as Unix seconds, and statusfilter as a list.
+	"GET " + clusterScope + "/nodes/:node_name/tasks": {values: map[string]any{
 		"since": int64(1700000000), "until": int64(1700003600), "statusfilter": "ok",
 	}},
 	// The firewall logs take since and until as Unix seconds too (pve-firewall

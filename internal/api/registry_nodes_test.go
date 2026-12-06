@@ -366,6 +366,7 @@ func TestEveryDeclaredNodeRouteIsInTheTally(t *testing.T) {
 		"GET " + clusterScope + "/nodes/:node_name/usb-mappings":          true,
 		"GET " + clusterScope + "/nodes/:node_name/pci-mappings":          true,
 		"GET " + clusterScope + "/nodes/:node_name/dir-mappings":          true,
+		"GET " + clusterScope + "/nodes/:node_name/tasks":                 true, // BT1: the node's Task History
 	}
 	s := sharedRouteStub(t)
 	seen := 0

@@ -805,6 +805,53 @@ func (h *VMHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, result)
 }
 
+// ListNodeTasks handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/tasks,
+// a page of the node's own task archive with Proxmox's total for the filters.
+func (h *VMHandler) ListNodeTasks(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	query := proxmox.NodeTaskQuery{
+		Start:      int(p.Int("start")),
+		Limit:      int(p.Int("limit")),
+		TypeFilter: p.String("typefilter"),
+		UserFilter: p.String("userfilter"),
+		Errors:     p.Bool("errors"),
+		Source:     p.String("source"),
+	}
+	for _, s := range strings.Split(p.String("statusfilter"), ",") {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s == "" {
+			continue
+		}
+		if !slices.Contains([]string{"ok", "warning", "error", "unknown"}, s) {
+			return fiber.NewError(fiber.StatusBadRequest, "statusfilter takes ok, warning, error and unknown")
+		}
+		query.StatusFilter = append(query.StatusFilter, s)
+	}
+	if v, ok := p.OptInt("vmid"); ok {
+		vmid := int(v)
+		query.VMID = &vmid
+	}
+	if v, ok := p.OptInt("since"); ok {
+		query.Since = &v
+	}
+	if v, ok := p.OptInt("until"); ok {
+		query.Until = &v
+	}
+
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	tasks, total, err := pxClient.ListNodeTasks(c.Context(), p.String("node_name"), query)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	return RespondList(c, tasks, int64(total))
+}
+
 // StopTask handles POST /api/v1/clusters/:cluster_id/tasks/:upid/stop, Proxmox's
 // task viewer Stop. Proxmox lets a token stop its own tasks, and any other only
 // with Sys.Modify on the node (pve-manager Tasks.pm stop_task), so a task Nexara
