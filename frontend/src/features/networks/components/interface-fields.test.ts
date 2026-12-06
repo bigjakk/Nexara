@@ -9,6 +9,7 @@ import {
   interfaceGateways,
   interfacePorts,
   isValidVRF,
+  vrfChoices,
   supportsBondPrimary,
   supportsHashPolicy,
 } from "./interface-fields";
@@ -307,5 +308,25 @@ describe("table cell helpers", () => {
       interfaceGateways(iface({ gateway: "10.0.0.1", gateway6: "fd00::1" })),
     ).toBe("10.0.0.1, fd00::1");
     expect(interfaceGateways(iface())).toBe("--");
+  });
+});
+
+// Proxmox's picker (SDNZoneSelector.js, vrfOnly): simple zones with a dedicated
+// VRF, on this node or on none in particular, as vrf_<zone>, sorted.
+describe("vrfChoices", () => {
+  it("offers the dedicated-VRF simple zones of the node", () => {
+    const zones = [
+      { zone: "zoneb", type: "simple", "dedicated-vrf": 1 },
+      {
+        zone: "zonea",
+        type: "simple",
+        "dedicated-vrf": 1,
+        nodes: "pve-01,pve-02",
+      },
+      { zone: "zonec", type: "simple", "dedicated-vrf": 1, nodes: "pve-02" },
+      { zone: "zoned", type: "simple" },
+      { zone: "zonee", type: "evpn", "dedicated-vrf": 1 },
+    ];
+    expect(vrfChoices(zones, "pve-01")).toEqual(["vrf_zonea", "vrf_zoneb"]);
   });
 });

@@ -26,7 +26,9 @@ import {
   useUpdateNetworkInterface,
   useNodeNetworkInterface,
   useNodeNetworkInterfaces,
+  useSDNZones,
 } from "../api/network-queries";
+import { usePermissions } from "@/hooks/usePermissions";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import type {
@@ -51,6 +53,7 @@ import {
   supportsBondPrimary,
   supportsHashPolicy,
   VRF_MAX_LENGTH,
+  vrfChoices,
   type ForwardChoice,
   type ForwardSuggestion,
 } from "./interface-fields";
@@ -240,6 +243,15 @@ function InterfaceForm({
   const showForward = fields.ipForward;
   // What is typed; trimmed, it is what is checked and sent.
   const vrfInput = form.vrf ?? "";
+  // Proxmox's picker lists the applied zones with a dedicated VRF
+  // (SDNZoneSelector.js); typed values are kept. Without view:network the
+  // zones cannot be read and the field stays plain text.
+  const canViewNetwork = usePermissions().canView("network");
+  const zones = useSDNZones(
+    showVRF && canViewNetwork ? clusterId : "",
+    "running",
+  );
+  const vrfOptions = vrfChoices(zones.data ?? [], nodeName);
   const vrf = vrfInput.trim();
   const vrfBad = showVRF && vrf !== "" && !isValidVRF(vrf);
   // Proxmox's load: an SDN fabric's interface takes no VRF, and one it has
@@ -645,6 +657,7 @@ function InterfaceForm({
             <Label htmlFor="iface-vrf">{t("interfaceForm.vrf")}</Label>
             <Input
               id="iface-vrf"
+              list={vrfOptions.length > 0 ? "iface-vrf-choices" : undefined}
               placeholder={t("interfaceForm.vrfNoOverride")}
               maxLength={VRF_MAX_LENGTH}
               value={vrfInput}
@@ -654,6 +667,13 @@ function InterfaceForm({
                 changeVRF(e.target.value);
               }}
             />
+            {vrfOptions.length > 0 && (
+              <datalist id="iface-vrf-choices">
+                {vrfOptions.map((v) => (
+                  <option key={v} value={v} />
+                ))}
+              </datalist>
+            )}
             {vrfBad && (
               <p className="text-xs text-destructive">
                 {t("interfaceForm.vrfRefused")}

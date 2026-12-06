@@ -7,6 +7,7 @@ import {
 import type {
   NetworkInterface,
   NetworkInterfaceOptions,
+  SDNZone,
 } from "../types/network";
 
 /**
@@ -221,6 +222,25 @@ const VRF_PATTERN = /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/;
 
 export function isValidVRF(vrf: string): boolean {
   return vrf.length <= VRF_MAX_LENGTH && VRF_PATTERN.test(vrf);
+}
+
+/**
+ * The VRFs Proxmox's picker offers (form/SDNZoneSelector.js, vrfOnly): the
+ * applied simple zones with a dedicated VRF, the ones on this node (a zone
+ * naming no nodes is on all of them), as the `vrf_<zone>` interface each makes,
+ * in zone order.
+ */
+export function vrfChoices(zones: SDNZone[], nodeName: string): string[] {
+  return zones
+    .filter(
+      (z) =>
+        z.type === "simple" &&
+        z["dedicated-vrf"] === 1 &&
+        (!z.nodes || z.nodes.split(",").includes(nodeName)),
+    )
+    .map((z) => z.zone)
+    .sort()
+    .map((zone) => `vrf_${zone}`);
 }
 
 /** IPv4 forwarding as the dialog offers it: Default leaves the key out. */
