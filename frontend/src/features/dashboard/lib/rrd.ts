@@ -120,6 +120,19 @@ export function guestRRDCharts(isVM: boolean): readonly RRDChartSpec[] {
   ];
 }
 
+/** storage/Summary.js:38 (Usage): the pool's size and what is used of it. */
+export const STORAGE_RRD_CHARTS: readonly RRDChartSpec[] = [
+  {
+    id: "usage",
+    title: "Usage",
+    unit: "bytes",
+    series: [
+      { key: "total", label: "Total" },
+      { key: "used", label: "Used" },
+    ],
+  },
+];
+
 export type RRDRow = { timestamp: number } & Record<string, number | null>;
 
 /**

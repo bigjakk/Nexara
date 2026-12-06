@@ -208,11 +208,12 @@ func TestEveryDeclaredStorageRouteIsInTheTally(t *testing.T) {
 		}
 		seen++
 		_, inHistoryTally := historyRoutesOutsideTheClusterCheckShape[key]
-		if _, listed := storageLegacyPermissions[key]; listed || inHistoryTally {
+		_, inMetaTally := storageMetaPermissions[key]
+		if _, listed := storageLegacyPermissions[key]; listed || inHistoryTally || inMetaTally {
 			continue
 		}
-		t.Errorf("%s is declared but is not in storageLegacyPermissions — a new storage route must be "+
-			"added to the tally, or the tally stops being a review surface", key)
+		t.Errorf("%s is declared but is in neither storageLegacyPermissions nor storageMetaPermissions — a new storage route must be "+
+			"added to a tally, or the tally stops being a review surface", key)
 	}
 	if seen == 0 {
 		t.Fatal("no declared route matched the storage scope; this guard would pass vacuously")

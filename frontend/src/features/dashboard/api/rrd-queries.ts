@@ -50,3 +50,15 @@ export function guestRRDSource(
       apiPath`/api/v1/clusters/${clusterId}/${kind}/${guestId}/rrddata?${queryParams({ timeframe, cf })}`,
   };
 }
+
+/** A storage's history, by its Nexara row id. */
+export function storageRRDSource(
+  clusterId: string,
+  storageId: string,
+): RRDSource {
+  return {
+    queryKey: ["proxmox-rrd", clusterId, "storage", storageId],
+    path: (timeframe, cf) =>
+      apiPath`/api/v1/clusters/${clusterId}/storage/${storageId}/rrddata?${queryParams({ timeframe, cf })}`,
+  };
+}

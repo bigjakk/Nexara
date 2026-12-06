@@ -23,6 +23,9 @@ import { EmptyState } from "@/components/EmptyState";
 import { DetailHeader, Fact, StatusFact } from "@/components/page/DetailHeader";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
+import { storageRRDSource } from "@/features/dashboard/api/rrd-queries";
+import { ProxmoxHistoryPanel } from "@/features/dashboard/components/ProxmoxHistoryPanel";
+import { STORAGE_RRD_CHARTS } from "@/features/dashboard/lib/rrd";
 import {
   HistoryTabContent,
   HistoryTabTrigger,
@@ -386,6 +389,11 @@ export function StorageDetailPage() {
           />
         </StatStrip>
       </Panel>
+
+      <ProxmoxHistoryPanel
+        source={storageRRDSource(clusterId, pool.id)}
+        charts={STORAGE_RRD_CHARTS}
+      />
 
       <Tabs defaultValue="content">
         <TabsList>

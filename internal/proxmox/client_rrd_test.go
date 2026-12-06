@@ -27,6 +27,9 @@ func TestRRDReads_KeepNumericSeriesAndSendTheQuery(t *testing.T) {
 		{"ct", "/api2/json/nodes/pve-01/lxc/102/rrddata", "cf=AVERAGE&timeframe=day", func(c *Client) ([]RRDStep, error) {
 			return c.GetGuestRRD(context.Background(), "pve-01", "lxc", 102, "day", "AVERAGE")
 		}},
+		{"storage", "/api2/json/nodes/pve-01/storage/store01/rrddata", "cf=MAX&timeframe=day", func(c *Client) ([]RRDStep, error) {
+			return c.GetStorageRRDData(context.Background(), "pve-01", "store01", "day", "MAX")
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

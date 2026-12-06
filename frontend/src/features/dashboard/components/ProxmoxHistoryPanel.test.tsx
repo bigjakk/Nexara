@@ -4,8 +4,17 @@ import { onlineManager } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { apiClient } from "@/lib/api-client";
 import { renderWithProviders } from "@/test/test-utils";
-import { guestRRDSource, nodeRRDSource } from "../api/rrd-queries";
-import { NODE_RRD_CHARTS, rrdHasData, rrdRows } from "../lib/rrd";
+import {
+  guestRRDSource,
+  nodeRRDSource,
+  storageRRDSource,
+} from "../api/rrd-queries";
+import {
+  NODE_RRD_CHARTS,
+  rrdHasData,
+  rrdRows,
+  STORAGE_RRD_CHARTS,
+} from "../lib/rrd";
 import { ProxmoxHistoryPanel } from "./ProxmoxHistoryPanel";
 
 vi.mock("@/lib/api-client", async () =>
@@ -32,6 +41,7 @@ describe("RRD sources", () => {
     ["node", nodeRRDSource("c1", "pve-01")],
     ["vm", guestRRDSource("c1", "g1", true)],
     ["container", guestRRDSource("c1", "g1", false)],
+    ["storage", storageRRDSource("c1", "s1")],
   ])("keeps a %s's key out of the event-invalidated prefix", (_, source) => {
     expect(source.queryKey[0]).not.toBe("clusters");
   });
@@ -57,6 +67,29 @@ describe("ProxmoxHistoryPanel", () => {
         "/api/v1/clusters/c1/nodes/pve-01/rrddata?timeframe=week&cf=MAX",
       );
     });
+  });
+
+  it("draws a storage's Usage from the pool's rrddata", async () => {
+    vi.mocked(apiClient.list)
+      .mockReset()
+      .mockResolvedValue([{ time: 100, total: 1000, used: 250 }]);
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ProxmoxHistoryPanel
+        source={storageRRDSource("c1", "s1")}
+        charts={STORAGE_RRD_CHARTS}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /show/i }));
+    await waitFor(() => {
+      expect(apiClient.list).toHaveBeenCalledWith(
+        "/api/v1/clusters/c1/storage/s1/rrddata?timeframe=hour&cf=AVERAGE",
+      );
+    });
+    expect(await screen.findByTestId("rrd-chart-usage")).toBeInTheDocument();
+    expect(
+      screen.queryByText("No data in this range."),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a paused read as paused, not as a failure", async () => {
