@@ -19,7 +19,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCreateStorage } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -33,12 +32,12 @@ import {
 import {
   checkboxChecked,
   checkboxValue,
-  contentSomeNodesDrop,
   offeredContent,
   offeredFields,
 } from "../lib/storage-edit";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { PBSEncryptionField } from "./PBSEncryptionField";
+import { ContentTypePicker } from "./ContentTypePicker";
 import { ScanField } from "./ScanField";
 import { PBSDatastoreField, PBSServerSource } from "./PBSServerSource";
 import { PBSNamespaceSelect } from "@/features/backup/components/PBSNamespaceSelect";
@@ -46,8 +45,6 @@ import { usePermissions } from "@/hooks/usePermissions";
 import type { StorageType, StorageContentType } from "../types/storage";
 import {
   CEPH_SECRET_FIELD,
-  STORAGE_CONTENT_OPTIONS,
-  STORAGE_CONTENT_SINCE,
   STORAGE_TYPE_DEFAULT_CONTENT,
   STORAGE_TYPE_LABELS,
   STORAGE_TYPE_FIELDS,
@@ -179,7 +176,6 @@ export function AddStorageDialog({
     () => offeredContent(storageType, clusterNodes, new Set()),
     [storageType, clusterNodes],
   );
-  const droppedBySome = contentSomeNodesDrop(availableContent, clusterNodes);
   const isPBS = storageType === "pbs";
   // As Proxmox: the tab is for types that can hold backups, and masked while
   // the content has none.
@@ -747,37 +743,12 @@ export function AddStorageDialog({
                 </p>
               </div>
             ) : (
-              <div className="space-y-1.5">
-                <Label>Content types</Label>
-                <div className="flex flex-wrap gap-2">
-                  {STORAGE_CONTENT_OPTIONS.filter((ct) =>
-                    availableContent.includes(ct.value),
-                  ).map((ct) => (
-                    <Badge
-                      key={ct.value}
-                      variant={
-                        selectedContent.has(ct.value) ? "default" : "outline"
-                      }
-                      className="cursor-pointer select-none"
-                      onClick={() => {
-                        toggleContent(ct.value);
-                      }}
-                    >
-                      {ct.label}
-                    </Badge>
-                  ))}
-                </div>
-                {droppedBySome.map((ct) => (
-                  <p
-                    key={ct}
-                    className="text-xs text-amber-600 dark:text-amber-500"
-                  >
-                    Nodes older than {STORAGE_CONTENT_SINCE[ct]} drop{" "}
-                    {STORAGE_CONTENT_OPTIONS.find((o) => o.value === ct)?.label}
-                    .
-                  </p>
-                ))}
-              </div>
+              <ContentTypePicker
+                available={availableContent}
+                selected={selectedContent}
+                onToggle={toggleContent}
+                nodes={clusterNodes}
+              />
             )}
 
             {/* Nodes restriction */}

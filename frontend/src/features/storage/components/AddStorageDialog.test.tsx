@@ -557,6 +557,37 @@ describe("AddStorageDialog — content", () => {
   });
 });
 
+// ContentTypeSelector.js: volume types on request, once every node accepts them.
+describe("AddStorageDialog — volume types", () => {
+  it("offers them when every node is at 9.2.29, and sends a volume type in place of its generic type", async () => {
+    mockedList.mockResolvedValue([
+      makeNode({ pve_version: "pve-manager/9.2.32/abcdef01" }),
+    ]);
+    await openAdd("Directory");
+    fill(screen.getByLabelText(/^Directory path/), "/srv/store01");
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Volume types" }),
+    );
+    await user.click(screen.getByText("Disk images (all VM)"));
+    await user.click(screen.getByText("VM disk"));
+    await user.click(screen.getByText("ISO images"));
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    expect(sentBody()).toMatchObject({ params: { content: "vm-vol,iso" } });
+  });
+
+  it("does not offer them while a node is older", async () => {
+    mockedList.mockResolvedValue([
+      makeNode({ pve_version: "pve-manager/9.2.20/abcdef01" }),
+    ]);
+    await openAdd("Directory");
+    await screen.findByText("Disk images");
+    expect(screen.queryByRole("checkbox", { name: "Volume types" })).toBeNull();
+  });
+});
+
 describe("AddStorageDialog — Shared", () => {
   it("sends shared=1 for a Directory store when ticked, and no volume chain when not", async () => {
     await openAdd("Directory");

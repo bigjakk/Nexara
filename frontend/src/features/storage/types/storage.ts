@@ -116,7 +116,9 @@ export type StorageContentType =
   | "backup"
   | "snippets"
   | "import"
-  | "vm-vol";
+  | "vm-vol"
+  | "vm-state"
+  | "ct-vol";
 
 /** The content types the storage dialogs offer, in their order. */
 export const STORAGE_CONTENT_OPTIONS: {
@@ -130,6 +132,20 @@ export const STORAGE_CONTENT_OPTIONS: {
   { value: "backup", label: "Backups" },
   { value: "snippets", label: "Snippets" },
   { value: "import", label: "Import" },
+];
+
+/**
+ * The volume types of the generic types above, as Proxmox's content selector
+ * offers them (Utils.js contentTypes), each beside the generic type it belongs to.
+ */
+export const STORAGE_VOLUME_TYPE_OPTIONS: {
+  value: StorageContentType;
+  label: string;
+  generic: StorageContentType;
+}[] = [
+  { value: "vm-vol", label: "VM disk", generic: "images" },
+  { value: "vm-state", label: "VM state", generic: "images" },
+  { value: "ct-vol", label: "Container volume", generic: "rootdir" },
 ];
 
 /** The release a content type first came with, for one that is newer than the dialogs' oldest. */
