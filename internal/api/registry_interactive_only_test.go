@@ -134,6 +134,18 @@ var interactiveOnlyRoutes = []struct {
 		target: "/api/v1/pbs-servers/3f2504e0-4f89-11d3-9a0c-0305e82c3301/console-token", body: `{}`,
 		why: "type into a PBS server's shell",
 	},
+	{
+		method: fiber.MethodPost, path: "/api/v1/clusters/:cluster_id/vms/:vm_id/monitor", handler: "VMHandler.RunMonitorCommand",
+		target: "/api/v1/clusters/3f2504e0-4f89-11d3-9a0c-0305e82c3301/vms/3f2504e0-4f89-11d3-9a0c-0305e82c3302/monitor",
+		body:   `{"command":"info version"}`,
+		why:    "run commands in a guest's QEMU monitor",
+	},
+	{
+		method: fiber.MethodPut, path: "/api/v1/clusters/:cluster_id/vms/:vm_id/sendkey", handler: "VMHandler.SendVMKey",
+		target: "/api/v1/clusters/3f2504e0-4f89-11d3-9a0c-0305e82c3301/vms/3f2504e0-4f89-11d3-9a0c-0305e82c3302/sendkey",
+		body:   `{"key":"ctrl-alt-delete"}`,
+		why:    "type into a guest's console",
+	},
 }
 
 // stubAuthKeyAware stands in for authRequired where a test is about what the registry
@@ -351,10 +363,10 @@ func TestGuard_InteractiveOnlyRoutesAreExactlyTheCredentialRoutes(t *testing.T) 
 	for _, r := range interactiveOnlyRoutes {
 		want[r.method+" "+r.path] = r.why
 	}
-	if len(want) != 16 {
-		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 16 this guard was written for: change-password, the five TOTP "+
+	if len(want) != 18 {
+		t.Fatalf("interactiveOnlyRoutes lists %d routes, want the 18 this guard was written for: change-password, the five TOTP "+
 			"credential routes, logout-all, the revoking of one session, the creation of an API key, and the account's own "+
-			"sessions list, profile, hub token, identity, 2FA status, console token and PBS shell token", len(want))
+			"sessions list, profile, hub token, identity, 2FA status, console token, PBS shell token, and a guest's monitor and key sender", len(want))
 	}
 
 	for key, why := range want {

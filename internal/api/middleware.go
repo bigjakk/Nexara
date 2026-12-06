@@ -879,6 +879,22 @@ func (s *Server) clusterCreateLimiter() fiber.Handler {
 	})
 }
 
+// guestMonitorLimiter caps the QEMU monitor and sendkey routes at 60 a minute per
+// user, in one bucket: each call types into a running guest or runs a command in
+// its monitor, so a script holding a session cannot flood either.
+func (s *Server) guestMonitorLimiter() fiber.Handler {
+	return limiter.New(limiter.Config{
+		Max:        60,
+		Expiration: 1 * time.Minute,
+		KeyGenerator: func(c fiber.Ctx) string {
+			if uid, ok := c.Locals("user_id").(uuid.UUID); ok {
+				return "user:" + uid.String() + ":guest-monitor"
+			}
+			return c.IP() + ":guest-monitor"
+		},
+	})
+}
+
 // mappingUsageLimiter caps GET .../usb-mappings/:mapping_id/usage and
 // GET .../pci-mappings/:mapping_id/usage at 10/min per user, the two together:
 // buildRegistry makes ONE instance and both routes take it, so a user's checks

@@ -216,6 +216,8 @@ var guestOtherActions = []string{
 	// the guest agent's actions and password (handlers/agent.go): nothing of the configuration
 	"agent_fsfreeze_freeze", "agent_fsfreeze_thaw", "agent_fstrim", "agent_shutdown", "agent_suspend_disk",
 	"agent_suspend_hybrid", "agent_suspend_ram", "agent_set_user_password",
+	// the monitor route and the key sender (handlers/monitor.go): nothing of the configuration
+	"monitor_command", "sendkey",
 }
 
 func anyOf(words ...string) string { return "^(" + strings.Join(words, "|") + ")$" }

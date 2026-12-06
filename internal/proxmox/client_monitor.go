@@ -92,32 +92,102 @@ func keepUnparsed(kept []string, line string) []string {
 // GetBlockJobs reads a running VM's QEMU block jobs through PVE's monitor
 // endpoint, with the fixed HMP command `info block-jobs`. Proxmox VE 9 runs
 // `info` commands for a holder of Sys.Audit or Sys.Modify on the VM, Proxmox
-// VE 8 for VM.Monitor; other commands need more, up to root, and some amount
-// to a shell on the node. There is deliberately no method taking a command:
-// the endpoint runs whatever it is given (TestOnlyOneMonitorCommand).
-//
-// The endpoint answers a failure — a stopped VM, a QEMU that did not answer —
+// VE 8 for VM.Monitor. This method sends nothing the caller chose: the one
+// method that does is RunMonitorCommand, which only the monitor route calls
+// (TestOnlyOneMonitorCommand).
+func (c *Client) GetBlockJobs(ctx context.Context, node string, vmid int) (BlockJobs, error) {
+	out, err := c.postMonitor(ctx, node, vmid, "info block-jobs")
+	if err != nil {
+		return BlockJobs{}, fmt.Errorf("read VM %d block jobs on %s: %w", vmid, node, err)
+	}
+	return parseBlockJobs(out), nil
+}
+
+// RunMonitorCommand runs one QEMU monitor (HMP) command the caller chose and
+// answers QEMU's text. It sends only a command Proxmox lists as help/info or
+// Sys.Modify; a root-only or unlisted one is a *MonitorRefusedError, unsent
+// (Proxmox VE 9.0.3 and later refuse those for a token as well; on older
+// versions this refusal is the only barrier). The
+// permission to ask this of Nexara follows the class (ClassifyHMPCommand) and
+// is the caller's to check first. Its one caller is the monitor route.
+func (c *Client) RunMonitorCommand(ctx context.Context, node string, vmid int, command string) (string, error) {
+	name, class, err := ClassifyHMPCommand(command)
+	if err == nil {
+		err = RefuseHMPClass(name, class)
+	}
+	if err != nil {
+		return "", err
+	}
+	out, err := c.postMonitor(ctx, node, vmid, command)
+	if err != nil {
+		return "", fmt.Errorf("run monitor command %q on VM %d on %s: %w", name, vmid, node, err)
+	}
+	return cutMonitorOutput(out), nil
+}
+
+// maxMonitorOutputBytes bounds what one monitor command's answer carries
+// (info registers, a memory dump with x ... can print without end).
+const maxMonitorOutputBytes = 1 << 20
+
+// cutMonitorOutput keeps the first MiB of an answer, whole characters, and says so.
+func cutMonitorOutput(out string) string {
+	if len(out) <= maxMonitorOutputBytes {
+		return out
+	}
+	return strings.ToValidUTF8(out[:maxMonitorOutputBytes], "") + "\n(cut at 1 MiB)\n"
+}
+
+// postMonitor posts one HMP command to the VM's monitor endpoint. That
+// endpoint answers a failure — a stopped VM, a QEMU that did not answer —
 // with 200 and text starting "ERROR: " (qemu-server: `$res = "ERROR: $@" if
 // $@`); that comes back as the *APIError any other refusal would be.
-func (c *Client) GetBlockJobs(ctx context.Context, node string, vmid int) (BlockJobs, error) {
+func (c *Client) postMonitor(ctx context.Context, node string, vmid int, command string) (string, error) {
 	if err := validateNodeName(node); err != nil {
-		return BlockJobs{}, err
+		return "", err
 	}
 	if err := validateVMID(vmid); err != nil {
-		return BlockJobs{}, err
+		return "", err
 	}
 	form := url.Values{}
-	form.Set("command", "info block-jobs")
+	form.Set("command", command)
 	var out string
 	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/monitor"
 	if err := c.doPost(ctx, path, form, &out); err != nil {
-		return BlockJobs{}, fmt.Errorf("read VM %d block jobs on %s: %w", vmid, node, err)
+		return "", err
 	}
 	// The reply is QEMU's text relayed verbatim, so it is held to what an
 	// error answer is held to in readBody: cut, cleaned and scrubbed.
 	if msg, failed := strings.CutPrefix(strings.TrimSpace(out), "ERROR: "); failed {
-		return BlockJobs{}, fmt.Errorf("read VM %d block jobs on %s: %w", vmid, node,
-			&APIError{StatusCode: http.StatusInternalServerError, Message: cleanErrorText(msg, c.requestSecrets(form))})
+		return "", &APIError{StatusCode: http.StatusInternalServerError, Message: cleanErrorText(msg, c.requestSecrets(form))}
 	}
-	return parseBlockJobs(out), nil
+	return out, nil
+}
+
+// sendKeyPattern is the spelling of a key: QEMU's key names joined by "-".
+var sendKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_]+(-[A-Za-z0-9_]+)*$`)
+
+// SendKey presses a key combination on a running VM's keyboard (Proxmox's
+// PUT qemu/{vmid}/sendkey, which asks VM.Console on the VM and relays
+// `sendkey <key>` to the monitor). key is QEMU's own encoding, "ctrl-alt-delete";
+// the caller has checked its shape (a space would add the monitor's hold-time
+// argument). skiplock, root-only in Proxmox, is never sent.
+func (c *Client) SendKey(ctx context.Context, node string, vmid int, key string) error {
+	// Proxmox pastes the key into the monitor line, so a space would add an
+	// argument. The refusal names no part of the key: it may be a typed password.
+	if !sendKeyPattern.MatchString(key) || len(key) > 64 {
+		return fmt.Errorf("%w: a key is QEMU's key names joined by \"-\", at most 64 characters", ErrInvalidInput)
+	}
+	if err := validateNodeName(node); err != nil {
+		return err
+	}
+	if err := validateVMID(vmid); err != nil {
+		return err
+	}
+	form := url.Values{}
+	form.Set("key", key)
+	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/sendkey"
+	if err := c.doPut(ctx, path, form, nil); err != nil {
+		return fmt.Errorf("send a key to VM %d on %s: %w", vmid, node, err)
+	}
+	return nil
 }

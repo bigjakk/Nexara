@@ -1,0 +1,131 @@
+package handlers
+
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/proxmox"
+)
+
+// monitorAnswer is what a monitor command printed.
+type monitorAnswer struct {
+	Output string `json:"output"`
+}
+
+// monitorAuditArgsLimit bounds how much of a command line the audit row keeps.
+const monitorAuditArgsLimit = 200
+
+// monitorSecretCommands carry a secret or typed text in their arguments, so
+// the audit row names them without it.
+var monitorSecretCommands = map[string]bool{
+	"set_password": true, "expire_password": true, "ringbuf_write": true, "sendkey": true,
+}
+
+// cutRunes is s cut to at most n characters.
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "..."
+	}
+	return s
+}
+
+// RunMonitorCommand handles POST /api/v1/clusters/:cluster_id/vms/:vm_id/monitor.
+//
+// The route declares Permissions{Deferred} and installs no middleware, so this
+// is the gate. console:vm always; a command Proxmox lists as Sys.Modify can
+// stop or reset the guest and destroy its disks (qemu-io, delvm, block_resize,
+// commit), so it also needs manage:cluster, manage:vm, execute:vm and
+// delete:vm. help, ? and info need console:vm alone. A root-only or unlisted
+// command is refused 400 for every caller and audited as refused: on Proxmox VE
+// before 9.0.3 this is the only barrier, as qemu-server has no classes there.
+// The audit row names the command and class and keeps the first 200 characters
+// of the line, except for the commands in monitorSecretCommands.
+func (h *VMHandler) RunMonitorCommand(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, vmID, err := guestIDs(p)
+	if err != nil {
+		return err
+	}
+	if err := requireClusterPerm(c, "console", "vm", clusterID); err != nil {
+		return err
+	}
+	command := p.String("command")
+	name, class, err := proxmox.ClassifyHMPCommand(command)
+	if err != nil {
+		return monitorRefusal(err)
+	}
+	if class == proxmox.HMPModify {
+		for _, need := range [][2]string{{"manage", "cluster"}, {"manage", "vm"}, {"execute", "vm"}, {"delete", "vm"}} {
+			if err := requireClusterPerm(c, need[0], need[1], clusterID); err != nil {
+				return err
+			}
+		}
+	}
+	vm, node, cluster, px, err := h.resolveVM(c, clusterID, vmID)
+	if err != nil {
+		return err
+	}
+	if vm.Type != "qemu" {
+		return fiber.NewError(fiber.StatusBadRequest, "Only a QEMU VM has a monitor")
+	}
+	audit := func(classLabel, outcome string, withLine bool) {
+		// An unlisted name is whatever was typed (a password, a pasted line): never stored.
+		shown := name
+		if class == proxmox.HMPUnknown {
+			shown = "(unlisted)"
+		}
+		fields := map[string]string{"command": cutRunes(shown, 64), "class": classLabel, "outcome": outcome}
+		if withLine && !monitorSecretCommands[name] {
+			fields["line"] = cutRunes(strings.TrimSpace(command), monitorAuditArgsLimit)
+		}
+		details, _ := json.Marshal(fields)
+		AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), "monitor_command", details)
+	}
+	if class != proxmox.HMPNone && class != proxmox.HMPModify {
+		audit("refused", "refused", false)
+		return monitorRefusal(proxmox.RefuseHMPClass(name, class))
+	}
+	out, runErr := px.RunMonitorCommand(c.Context(), node.Name, int(vm.Vmid), command)
+	outcome := "ok"
+	if runErr != nil {
+		outcome = "error"
+	}
+	classLabel := "info"
+	if class == proxmox.HMPModify {
+		classLabel = "modify"
+	}
+	audit(classLabel, outcome, true)
+	if runErr != nil {
+		return mapProxmoxError(runErr)
+	}
+	return c.JSON(monitorAnswer{Output: out})
+}
+
+// monitorRefusal answers a command Nexara will not send: 400, in Proxmox's words.
+func monitorRefusal(err error) error {
+	return fiber.NewError(fiber.StatusBadRequest, err.Error())
+}
+
+// SendVMKey handles PUT /api/v1/clusters/:cluster_id/vms/:vm_id/sendkey. The
+// audit row names no key: keys can be a password typed into the guest.
+func (h *VMHandler) SendVMKey(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, vmID, err := guestIDs(p)
+	if err != nil {
+		return err
+	}
+	key := p.String("key")
+	vm, node, cluster, px, err := h.resolveVM(c, clusterID, vmID)
+	if err != nil {
+		return err
+	}
+	if vm.Type != "qemu" {
+		return fiber.NewError(fiber.StatusBadRequest, "Only a QEMU VM has a keyboard to send keys to")
+	}
+	if err := px.SendKey(c.Context(), node.Name, int(vm.Vmid), key); err != nil {
+		return mapProxmoxError(err)
+	}
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), "sendkey", json.RawMessage(`{}`))
+	return c.JSON(fiber.Map{"status": "ok"})
+}

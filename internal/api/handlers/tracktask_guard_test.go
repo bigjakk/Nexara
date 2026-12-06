@@ -100,6 +100,7 @@ var nonUPIDStringMethods = map[string]bool{
 	"GetNodeReport":         true, // returns the pvereport bundle text, generated synchronously
 	"GetNodeNetworkChanges": true, // returns the diff text of a node's staged interfaces.new
 	"WakeNode":              true, // returns the MAC the Wake-on-LAN packet was sent to
+	"RunMonitorCommand":     true, // returns what a QEMU monitor command printed
 
 	// returns the digest of a node's config file, read for the save check
 	"GetNodeConfigDigest": true,

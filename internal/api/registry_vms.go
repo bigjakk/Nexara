@@ -24,6 +24,7 @@ func (s *Server) buildRegistry() *Registry {
 	if s.vmHandler != nil {
 		registerVMEndpoints(reg, s.vmHandler, s.mappingUsageLimiter())
 		registerGuestAgentEndpoints(reg, s.vmHandler)
+		registerMonitorEndpoints(reg, s.vmHandler, s.guestMonitorLimiter())
 	}
 	if s.containerHandler != nil {
 		registerContainerEndpoints(reg, s.containerHandler)

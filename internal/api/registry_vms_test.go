@@ -337,6 +337,8 @@ var vmRoutesOutsideTheClusterCheckShape = map[string]string{
 		"clone dialogs of both guest kinds fill in their VMID from it",
 	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/agent/set-user-password": "AllOf: manage:vm and console:vm, " +
 		"as a guest login is as powerful as the console",
+	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/monitor": "Deferred: console:vm, plus manage:cluster for a " +
+		"Sys.Modify-class command, which only the body names",
 }
 
 // routesOutsideTheClusterCheckShape names every declared route that is deliberately NOT a plain
@@ -427,6 +429,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerClusterOptionsEndpoints":     clusterOptionsRouteCount,
 	"registerGuestToolsEndpoints":         guestToolsRouteCount,
 	"registerGuestAgentEndpoints":         guestAgentRouteCount,
+	"registerMonitorEndpoints":            monitorRouteCount,
 	"registerVirtioWinEndpoints":          virtioWinRouteCount,
 	"registerPBSEndpoints":                pbsRouteCount,
 	"registerBackupEndpoints":             backupRouteCount - backupRoutesMovedToPBSAreas,
@@ -534,6 +537,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerClusterOptionsEndpoints":     0,
 		"registerGuestToolsEndpoints":         0,
 		"registerGuestAgentEndpoints":         0,
+		"registerMonitorEndpoints":            0,
 		"registerVirtioWinEndpoints":          0,
 		"registerPBSEndpoints":                0,
 		"registerBackupEndpoints":             0,
@@ -674,6 +678,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerGuestAgentEndpoints(reg, s.vmHandler)
 	declared["registerGuestAgentEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerMonitorEndpoints(reg, s.vmHandler, s.guestMonitorLimiter())
+	declared["registerMonitorEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerVirtioWinEndpoints(reg, s.virtioWinHandler)

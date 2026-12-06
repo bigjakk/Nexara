@@ -67,33 +67,117 @@ func TestGetBlockJobsReadsPVEsErrorText(t *testing.T) {
 	}
 }
 
-// TestOnlyOneMonitorCommand pins the one place this package reaches PVE's QEMU
-// monitor, and that it sends a read-only `info` command. The endpoint runs any
-// HMP command it is given, and some (migrate "exec:...") are a shell on the
-// node for a token allowed to send them.
-func TestOnlyOneMonitorCommand(t *testing.T) {
+// RunMonitorCommand (which sends a caller's command) is called only by the
+// monitor handler, and postMonitor (which sends it unchecked) only here: the
+// class table is the one way in. Calls elsewhere are what this fails on.
+func TestMonitorCallersAreTheHandlerAlone(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob("*.go")
+	allowed := map[string]string{
+		".RunMonitorCommand(": filepath.Join("internal", "api", "handlers", "monitor.go"),
+		"postMonitor(":        filepath.Join("internal", "proxmox", "client_monitor.go"),
+	}
+	seen := 0
+	err := filepath.WalkDir(filepath.Join("..", ".."), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "node_modules", ".git", "frontend", "wt":
+				return filepath.SkipDir
+			}
+			// A nested checkout (a worktree copy) has its own .git.
+			if _, err := os.Stat(filepath.Join(path, ".git")); err == nil && path != filepath.Join("..", "..") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(filepath.Join("..", ".."), path)
+		for call, home := range allowed {
+			if strings.Contains(string(src), call) {
+				seen++
+				if rel != home {
+					t.Errorf("%s calls %s, which only %s may", rel, call, home)
+				}
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var calls []string
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
-		}
-		src, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for range strings.Count(string(src), `"/monitor"`) {
-			calls = append(calls, f)
-		}
-		if f == "client_monitor.go" && !strings.Contains(string(src), `form.Set("command", "info block-jobs")`) {
-			t.Error("client_monitor.go no longer sends the fixed `info block-jobs` command")
+	if seen < 2 {
+		t.Errorf("found %d of the two call sites, so this guard read nothing", seen)
+	}
+}
+
+// RunMonitorCommand sends a help/info or Sys.Modify command verbatim and
+// refuses a root-only, unlisted or malformed one unsent, in Proxmox's words;
+// "x/4x" is a name of its own, which Proxmox lists nowhere.
+func TestRunMonitorCommandSendsOnlyListedClasses(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		command string
+		want    string // the refusal; empty = sent
+	}{
+		{"info version", ""},
+		{"  stop", ""},
+		{"system_reset", ""},
+		{"migrate -d exec:cat", "root-only command 'migrate'"},
+		{"device_add usb-host", "root-only command 'device_add'"},
+		{"x/4x 0", "command 'x/4x' non-existent or not assigned a required permission yet, limiting to root user"},
+		{"frobnicate", "command 'frobnicate' non-existent or not assigned a required permission yet, limiting to root user"},
+		{"stop\ndevice_add x", "the monitor command must be one line of text"},
+		{"gpa2hpa 0", "root-only command 'gpa2hpa'"},
+		{"stop\u00a0x", "command 'stop\u00a0x' non-existent or not assigned a required permission yet, limiting to root user"},
+		{"   ", "no command specified"},
+	} {
+		srv, seen := newRecordingServer(t, `{"data":"QEMU 9.2\n"}`)
+		out, err := newTestClient(t, srv.URL).RunMonitorCommand(context.Background(), "pve-01", 101, tt.command)
+		var refused *MonitorRefusedError
+		switch {
+		case tt.want == "" && (err != nil || out != "QEMU 9.2\n" || len(*seen) != 1 || (*seen)[0].form.Get("command") != tt.command):
+			t.Errorf("%q: out=%q err=%v sent=%d, want one send of the command", tt.command, out, err, len(*seen))
+		case tt.want != "" && (!errors.As(err, &refused) || refused.Message != tt.want || len(*seen) != 0):
+			t.Errorf("%q: err=%v sent=%d, want %q unsent", tt.command, err, len(*seen), tt.want)
 		}
 	}
-	if len(calls) != 1 || calls[0] != "client_monitor.go" {
-		t.Errorf("the monitor path appears in %v, want once, in client_monitor.go", calls)
+}
+
+// ClassifyHMPCommand reads the class table as transcribed from qemu-server's
+// HMPPerms.pm: its 119 names, 3 help/info, 68 Sys.Modify and 48 root-only.
+func TestHMPClassCounts(t *testing.T) {
+	t.Parallel()
+	counts := map[HMPClass]int{}
+	for _, class := range hmpCommandPerms {
+		counts[class]++
+	}
+	if counts[HMPNone] != 3 || counts[HMPModify] != 68 || counts[HMPRoot] != 48 || len(hmpCommandPerms) != 119 {
+		t.Errorf("class counts = %v, want 3 none, 68 modify, 48 root", counts)
+	}
+}
+
+// An answer over 1 MiB comes back cut, with its marker; a key that is not QEMU's
+// spelling never reaches Proxmox, and the refusal does not repeat it.
+func TestMonitorOutputIsBoundedAndKeysAreShapeChecked(t *testing.T) {
+	t.Parallel()
+	srv, _ := newRecordingServer(t, `{"data":"`+strings.Repeat("a", 2<<20)+`"}`)
+	out, err := newTestClient(t, srv.URL).RunMonitorCommand(context.Background(), "pve-01", 101, "info registers")
+	if err != nil || len(out) > 1<<20+32 || !strings.HasSuffix(out, "(cut at 1 MiB)\n") {
+		t.Errorf("len=%d err=%v tail=%q, want a cut answer with the marker", len(out), err, out[max(0, len(out)-20):])
+	}
+	for _, key := range []string{"ctrl-alt-delete 5000", "a\nstop", "", "pa55 word"} {
+		srv, seen := newRecordingServer(t, `{"data":null}`)
+		err := newTestClient(t, srv.URL).SendKey(context.Background(), "pve-01", 101, key)
+		if !errors.Is(err, ErrInvalidInput) || len(*seen) != 0 || (key != "" && strings.Contains(err.Error(), key[:4])) {
+			t.Errorf("key %q: err=%v sent=%d, want a refusal without the key, unsent", key, err, len(*seen))
+		}
 	}
 }
