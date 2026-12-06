@@ -43,6 +43,7 @@ import { DisksTab } from "../components/node/NodeDisksTab";
 import { ServicesTab } from "../components/node/NodeServicesTab";
 import { FirewallTab } from "../components/node/NodeFirewallTab";
 import { SyslogTab } from "../components/node/NodeSyslogTab";
+import { NodeTaskHistory } from "../components/node/NodeTaskHistory";
 import { PCIDevicesTab } from "../components/node/NodePCIDevicesTab";
 import { ReplicationJobsPanel } from "../components/ReplicationJobsPanel";
 import { AccessLogView } from "@/features/access-log/components/AccessLogView";
@@ -108,6 +109,7 @@ export function NodeDetailPage() {
   const canHistory =
     hasPermission("view", "audit") && hasPermission("view", "task");
   const canReplication = hasPermission("view", "replication");
+  const canTasks = hasPermission("view", "task");
   // A failed action, and the note that a support bundle is on its way, get
   // the full width under the header; the buttons sit in the header's corner.
   const [bannerSlot, setBannerSlot] = useState<HTMLDivElement | null>(null);
@@ -243,6 +245,9 @@ export function NodeDetailPage() {
             <TabsTrigger value="replication">Replication</TabsTrigger>
           )}
           {canHistory && <TabsTrigger value="history">History</TabsTrigger>}
+          {canTasks && (
+            <TabsTrigger value="task-history">Task History</TabsTrigger>
+          )}
         </TabsList>
 
         {/* Summary Tab */}
@@ -454,6 +459,19 @@ export function NodeDetailPage() {
         {canHistory && (
           <TabsContent value="history" className="mt-4">
             <NodeHistoryTab clusterId={clusterId} nodeName={node.name} />
+          </TabsContent>
+        )}
+
+        {/* Task History Tab: Proxmox's own task archive for the node */}
+        {canTasks && (
+          <TabsContent value="task-history" className="mt-4">
+            {online ? (
+              <NodeTaskHistory clusterId={clusterId} nodeName={node.name} />
+            ) : (
+              <OfflineNote>
+                The task history can be read only while the node is online.
+              </OfflineNote>
+            )}
           </TabsContent>
         )}
       </Tabs>
