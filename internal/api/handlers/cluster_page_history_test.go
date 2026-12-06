@@ -94,6 +94,7 @@ func TestClusterPageHistoryCategories(t *testing.T) {
 		{NetworkInterfaceHistory(), "audit", "network_reverted", "network", "", "applied"},
 		{NetworkInterfaceHistory(), "audit", "interface_created", "network", "", "lifecycle"},
 		{SDNVNetHistory(), "audit", "sdn_subnet_deleted", "sdn_subnet", "", "subnets"},
+		{SDNVNetHistory(), "audit", "firewall_rule_created", "firewall_rule", "", "firewall"},
 		{FirewallIPSetHistory(), "audit", "created", "firewall_ipset_entry", "", "entries"},
 		{FirewallIPSetHistory(), "audit", "deleted", "firewall_ipset", "", "lifecycle"},
 		{FirewallGroupHistory(), "audit", "rule_updated", "firewall_security_group_rule", "", "rules"},

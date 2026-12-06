@@ -76,15 +76,16 @@ func SDNZoneHistory() HistoryKind {
 	return objectHistory("sdn-zone", "zone", []string{"sdn_zone"}, "sdn_zone")
 }
 
-// SDNVNetHistory is one SDN VNet's kind: its own rows and its subnets', which
-// name it.
+// SDNVNetHistory is one SDN VNet's kind: its own rows, its subnets', which
+// name it, and its firewall's rules and options, filed at vnet/<vnet>.
 func SDNVNetHistory() HistoryKind {
 	return HistoryKind{
 		Name:       "sdn-vnet",
-		Categories: []string{"lifecycle", "config", "subnets", "other"},
+		Categories: []string{"lifecycle", "config", "subnets", "firewall", "other"},
 		Default:    "other",
 		Rules: []HistoryRule{
 			typeRule("subnets", "sdn_subnet"),
+			typeRule("firewall", "firewall_rule", "firewall_options"),
 			ruleCreatedDeleted, ruleUpdated, ruleObserved,
 		},
 		Select: func(_ context.Context, r HistoryRequest) (HistorySelection, error) {
@@ -92,9 +93,11 @@ func SDNVNetHistory() HistoryKind {
 			return HistorySelection{Objects: []HistoryObject{
 				{ResourceType: "sdn_vnet", Value: vnet},
 				{ResourceType: "sdn_subnet", DetailKey: "vnet", Value: vnet},
+				{ResourceType: "firewall_rule", Value: "vnet/" + vnet},
+				{ResourceType: "firewall_options", Value: "vnet/" + vnet},
 			}}, nil
 		},
-		ObjectTypes:   []string{"sdn_vnet", "sdn_subnet"},
+		ObjectTypes:   []string{"sdn_vnet", "sdn_subnet", "firewall_rule", "firewall_options"},
 		ObservedTypes: observedOf("sdn_vnet"),
 	}
 }

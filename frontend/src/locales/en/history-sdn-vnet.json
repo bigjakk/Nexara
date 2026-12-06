@@ -3,11 +3,14 @@
     "lifecycle": "Create / delete",
     "config": "Configuration",
     "subnets": "Subnets",
+    "firewall": "Firewall",
     "other": "Other"
   },
   "types": {
     "sdn_vnet": "VNet",
-    "sdn_subnet": "Subnet"
+    "sdn_subnet": "Subnet",
+    "firewall_rule": "Firewall rule",
+    "firewall_options": "Firewall options"
   },
   "actions": {
     "sdn_vnet_created": "VNet created",
@@ -15,7 +18,11 @@
     "sdn_vnet_deleted": "VNet deleted",
     "sdn_subnet_created": "Subnet created",
     "sdn_subnet_updated": "Subnet changed",
-    "sdn_subnet_deleted": "Subnet deleted"
+    "sdn_subnet_deleted": "Subnet deleted",
+    "firewall_rule_created": "Firewall rule added",
+    "firewall_rule_updated": "Firewall rule changed",
+    "firewall_rule_deleted": "Firewall rule deleted",
+    "firewall_options_updated": "Firewall options changed"
   },
   "empty": "Nothing has been recorded for this VNet yet."
 }

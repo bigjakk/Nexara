@@ -11,8 +11,10 @@ import (
 // cluster's, or one guest's (pve-firewall serves the same alias and IP set
 // routes under /cluster/firewall and /nodes/{node}/{qemu|lxc}/{vmid}/firewall).
 // The zero value is the cluster's. A further tree is one more kind and one more
-// case in path.
+// case in path. A VNet's tree (VNetFirewallScope) holds rules and options only:
+// the alias and IP set methods are not for it.
 type FirewallScope struct {
+	vnet      string
 	guest     bool
 	node      string
 	guestType string
@@ -28,16 +30,35 @@ func GuestFirewallScope(node, guestType string, vmid int) FirewallScope {
 	return FirewallScope{guest: true, node: node, guestType: guestType, vmid: vmid}
 }
 
+// VNetFirewallScope is one SDN VNet's firewall (pve-network serves it at
+// /cluster/sdn/vnets/{vnet}/firewall, from pve-firewall API2/Firewall/Vnet.pm).
+func VNetFirewallScope(vnet string) FirewallScope { return FirewallScope{vnet: vnet} }
+
 // path is a part of the scope's firewall tree ("aliases", "ipset/<name>").
 func (s FirewallScope) path(part string) (string, error) {
+	if s.vnet != "" {
+		return "/cluster/sdn/vnets/" + url.PathEscape(s.vnet) + "/firewall/" + part, nil
+	}
 	if s.guest {
 		return guestFirewallPath(s.node, s.guestType, s.vmid, part)
 	}
 	return "/cluster/firewall/" + part, nil
 }
 
+// setPath is path for the alias and IP set calls: a VNet's firewall has none
+// (Vnet.pm mounts rules and options only), so its scope is refused here.
+func (s FirewallScope) setPath(part string) (string, error) {
+	if s.vnet != "" {
+		return "", fmt.Errorf("%w: a VNet's firewall has no aliases or IP sets", ErrInvalidInput)
+	}
+	return s.path(part)
+}
+
 // describe names a guest scope in an error; the cluster's is left implied.
 func (s FirewallScope) describe() string {
+	if s.vnet != "" {
+		return " for VNet " + s.vnet
+	}
 	if s.guest {
 		return " for " + s.guestType + " " + strconv.Itoa(s.vmid) + " on " + s.node
 	}
@@ -46,7 +67,7 @@ func (s FirewallScope) describe() string {
 
 // GetFirewallAliasesIn lists the scope's aliases.
 func (c *Client) GetFirewallAliasesIn(ctx context.Context, scope FirewallScope) ([]FirewallAlias, error) {
-	path, err := scope.path("aliases")
+	path, err := scope.setPath("aliases")
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +79,7 @@ func (c *Client) GetFirewallAliasesIn(ctx context.Context, scope FirewallScope) 
 }
 
 func (c *Client) CreateFirewallAliasIn(ctx context.Context, scope FirewallScope, params FirewallAliasParams) error {
-	path, err := scope.path("aliases")
+	path, err := scope.setPath("aliases")
 	if err != nil {
 		return err
 	}
@@ -75,7 +96,7 @@ func (c *Client) CreateFirewallAliasIn(ctx context.Context, scope FirewallScope,
 }
 
 func (c *Client) GetFirewallAliasIn(ctx context.Context, scope FirewallScope, name string) (*FirewallAlias, error) {
-	path, err := scope.path("aliases/" + url.PathEscape(name))
+	path, err := scope.setPath("aliases/" + url.PathEscape(name))
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +124,7 @@ func (c *Client) UpdateFirewallAliasIn(ctx context.Context, scope FirewallScope,
 	if params.Rename != "" {
 		form.Set("rename", params.Rename)
 	}
-	path, err := scope.path("aliases/" + url.PathEscape(name))
+	path, err := scope.setPath("aliases/" + url.PathEscape(name))
 	if err != nil {
 		return err
 	}
@@ -117,7 +138,7 @@ func (c *Client) UpdateFirewallAliasIn(ctx context.Context, scope FirewallScope,
 // alias list's: Proxmox's remove_alias refuses the delete once the list changed
 // since it was read (Aliases.pm).
 func (c *Client) DeleteFirewallAliasIn(ctx context.Context, scope FirewallScope, name, digest string) error {
-	path, err := scope.path("aliases/" + url.PathEscape(name))
+	path, err := scope.setPath("aliases/" + url.PathEscape(name))
 	if err != nil {
 		return err
 	}
@@ -128,7 +149,7 @@ func (c *Client) DeleteFirewallAliasIn(ctx context.Context, scope FirewallScope,
 }
 
 func (c *Client) GetFirewallIPSetsIn(ctx context.Context, scope FirewallScope) ([]FirewallIPSet, error) {
-	path, err := scope.path("ipset")
+	path, err := scope.setPath("ipset")
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +161,7 @@ func (c *Client) GetFirewallIPSetsIn(ctx context.Context, scope FirewallScope) (
 }
 
 func (c *Client) CreateFirewallIPSetIn(ctx context.Context, scope FirewallScope, name, comment string) error {
-	path, err := scope.path("ipset")
+	path, err := scope.setPath("ipset")
 	if err != nil {
 		return err
 	}
@@ -163,7 +184,7 @@ func (c *Client) UpdateFirewallIPSetIn(ctx context.Context, scope FirewallScope,
 	if err := validatePathSegment("IP set name", name); err != nil {
 		return err
 	}
-	path, err := scope.path("ipset")
+	path, err := scope.setPath("ipset")
 	if err != nil {
 		return err
 	}
@@ -189,7 +210,7 @@ func (c *Client) UpdateFirewallIPSetIn(ctx context.Context, scope FirewallScope,
 // refuses one that still has entries ("IPSet '<name>' is not empty"); with it
 // the entries go too (IPSet.pm).
 func (c *Client) DeleteFirewallIPSetIn(ctx context.Context, scope FirewallScope, name string, force bool) error {
-	path, err := scope.path("ipset/" + url.PathEscape(name))
+	path, err := scope.setPath("ipset/" + url.PathEscape(name))
 	if err != nil {
 		return err
 	}
@@ -203,7 +224,7 @@ func (c *Client) DeleteFirewallIPSetIn(ctx context.Context, scope FirewallScope,
 }
 
 func (c *Client) GetFirewallIPSetEntriesIn(ctx context.Context, scope FirewallScope, name string) ([]FirewallIPSetEntry, error) {
-	path, err := scope.path("ipset/" + url.PathEscape(name))
+	path, err := scope.setPath("ipset/" + url.PathEscape(name))
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +236,7 @@ func (c *Client) GetFirewallIPSetEntriesIn(ctx context.Context, scope FirewallSc
 }
 
 func (c *Client) AddFirewallIPSetEntryIn(ctx context.Context, scope FirewallScope, setName string, params FirewallIPSetEntryParams) error {
-	path, err := scope.path("ipset/" + url.PathEscape(setName))
+	path, err := scope.setPath("ipset/" + url.PathEscape(setName))
 	if err != nil {
 		return err
 	}
@@ -264,7 +285,7 @@ func (c *Client) UpdateFirewallIPSetEntryIn(ctx context.Context, scope FirewallS
 	if err := validatePathSegmentAllowingSlash("IP set entry", cidr); err != nil {
 		return err
 	}
-	path, err := scope.path("ipset/" + url.PathEscape(setName) + "/" + url.PathEscape(cidr))
+	path, err := scope.setPath("ipset/" + url.PathEscape(setName) + "/" + url.PathEscape(cidr))
 	if err != nil {
 		return err
 	}
@@ -298,7 +319,7 @@ func (c *Client) DeleteFirewallIPSetEntryIn(ctx context.Context, scope FirewallS
 	if err := validatePathSegmentAllowingSlash("IP set entry", cidr); err != nil {
 		return err
 	}
-	path, err := scope.path("ipset/" + url.PathEscape(setName) + "/" + url.PathEscape(cidr))
+	path, err := scope.setPath("ipset/" + url.PathEscape(setName) + "/" + url.PathEscape(cidr))
 	if err != nil {
 		return err
 	}

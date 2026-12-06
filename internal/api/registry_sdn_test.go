@@ -20,7 +20,7 @@ import (
 // sdnRouteCount is how many endpoints registerSDNEndpoints declares. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum
 // of per-domain constants rather than one number.
-const sdnRouteCount = 35
+const sdnRouteCount = 41
 
 // sdnLegacyPermissions is what each handler checked with a hand-placed call
 // BEFORE Phase 6e (the four single reads came later, view:network as the lists), transcribed from
@@ -67,14 +67,22 @@ var sdnLegacyPermissions = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/sdn/dns":                           "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/sdn/dns/:dns":                       "manage:network",
 	"DELETE /api/v1/clusters/:cluster_id/sdn/dns/:dns":                    "delete:network",
+
+	// A VNet's firewall (added 2026-12, no legacy handler).
+	"GET /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/firewall/rules":         "view:network",
+	"POST /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/firewall/rules":        "manage:network",
+	"PUT /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/firewall/rules/:pos":    "manage:network",
+	"DELETE /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/firewall/rules/:pos": "delete:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/firewall/options":       "view:network",
+	"PUT /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/firewall/options":       "manage:network",
 }
 
 func TestSDNRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// sdnRouteCount less the revert, which holds two permissions and is pinned below.
 	assertNetworkTally(t, sdnLegacyPermissions, sdnRouteCount-1, ScopeCluster, map[string]int{
-		"view:network":   13,
-		"manage:network": 15,
-		"delete:network": 6,
+		"view:network":   15,
+		"manage:network": 18,
+		"delete:network": 7,
 	})
 }
 

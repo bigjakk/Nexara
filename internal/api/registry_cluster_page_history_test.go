@@ -155,7 +155,7 @@ func TestClusterPageHistoryRoutes(t *testing.T) {
 		{"networks/interfaces/:node_name/:iface", "networks/interfaces/pve-01/vmbr0", networkScope + "/:node_name",
 			"network=pve-01/vmbr0 network=pve-01"},
 		{"networks/zones/:zone", "networks/zones/zone01", sdnScope + "/zones", "sdn_zone=zone01"},
-		{"networks/vnets/:vnet", "networks/vnets/vnet01", sdnScope + "/vnets", "sdn_vnet=vnet01 sdn_subnet.vnet=vnet01"},
+		{"networks/vnets/:vnet", "networks/vnets/vnet01", sdnScope + "/vnets", "sdn_vnet=vnet01 sdn_subnet.vnet=vnet01 firewall_rule=vnet/vnet01 firewall_options=vnet/vnet01"},
 		{"networks/vnets/:vnet/subnets/:subnet", "networks/vnets/vnet01/subnets/zone01-192.0.2.0-24",
 			sdnScope + "/vnets/:vnet/subnets", "sdn_subnet=vnet01/zone01-192.0.2.0-24"},
 		{"networks/controllers/:controller", "networks/controllers/ctl01", sdnScope + "/controllers", "sdn_controller=ctl01"},

@@ -96,3 +96,48 @@ func TestFirewallSetCallRefusesAnUnknownGuestType(t *testing.T) {
 		t.Fatalf("err = %v, requests = %d; want ErrUnknownGuestType and none", err, len(*seen))
 	}
 }
+
+// A VNet's rules and options are on /cluster/sdn/vnets/{vnet}/firewall, the
+// VNet name is one path segment, and the options PUT sends only what is given.
+func TestVNetFirewallCallsFollowTheVNetsTree(t *testing.T) {
+	ctx := context.Background()
+	enable, fwd := 1, "DROP"
+	const prefix = "/api2/json/cluster/sdn/vnets/vnet01/firewall/"
+	for _, tt := range []struct {
+		name, method, suffix string
+		call                 func(c *Client) error
+	}{
+		{"rules", http.MethodGet, "rules", func(c *Client) error { _, err := c.GetVNetFirewallRules(ctx, "vnet01"); return err }},
+		{"create", http.MethodPost, "rules", func(c *Client) error {
+			return c.CreateVNetFirewallRule(ctx, "vnet01", FirewallRuleParams{Type: "forward", Action: "DROP"})
+		}},
+		{"update", http.MethodPut, "rules/2", func(c *Client) error {
+			return c.UpdateVNetFirewallRule(ctx, "vnet01", 2, FirewallRuleUpdate{Action: strPtr("ACCEPT")}, "")
+		}},
+		{"delete", http.MethodDelete, "rules/2", func(c *Client) error { return c.DeleteVNetFirewallRule(ctx, "vnet01", 2, "") }},
+		{"options", http.MethodGet, "options", func(c *Client) error { _, err := c.GetVNetFirewallOptions(ctx, "vnet01"); return err }},
+		{"set options", http.MethodPut, "options", func(c *Client) error {
+			return c.SetVNetFirewallOptions(ctx, "vnet01", VNetFirewallOptionsUpdate{Enable: &enable, PolicyForward: &fwd})
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, seen := newFWDigestCaptureServer(t)
+			err := tt.call(newTestClient(t, srv.URL))
+			if err != nil && tt.method != http.MethodGet {
+				t.Fatalf("call: %v", err)
+			}
+			if len(*seen) != 1 || (*seen)[0].method != tt.method || (*seen)[0].path != prefix+tt.suffix {
+				t.Fatalf("sent %v, want %s %s", *seen, tt.method, prefix+tt.suffix)
+			}
+		})
+	}
+	srv, seen := newFWDigestCaptureServer(t)
+	c := newTestClient(t, srv.URL)
+	if _, err := c.GetVNetFirewallRules(ctx, "a/b"); !errors.Is(err, ErrInvalidInput) || len(*seen) != 0 {
+		t.Errorf("a VNet named a/b: err %v, %d requests; want ErrInvalidInput and none", err, len(*seen))
+	}
+	// A VNet's firewall has no aliases or IP sets: the set calls refuse its scope.
+	if _, err := c.GetFirewallAliasesIn(ctx, VNetFirewallScope("vnet01")); !errors.Is(err, ErrInvalidInput) || len(*seen) != 0 {
+		t.Errorf("aliases of a VNet: err %v, %d requests; want ErrInvalidInput and none", err, len(*seen))
+	}
+}
