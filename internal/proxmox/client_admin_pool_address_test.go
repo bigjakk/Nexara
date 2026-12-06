@@ -192,7 +192,10 @@ func TestPoolQueryForms(t *testing.T) {
 	t.Parallel()
 	const nested = "a/b"
 	calls := map[string]func(*Client, string, string) error{
-		"get": func(c *Client, id, v string) error { _, err := c.GetResourcePool(context.Background(), id, v); return err },
+		"get": func(c *Client, id, v string) error {
+			_, err := c.GetResourcePool(context.Background(), id, v)
+			return err
+		},
 		"put": func(c *Client, id, v string) error {
 			return c.UpdateResourcePool(context.Background(), id, UpdatePoolParams{VMs: "101"}, v)
 		},

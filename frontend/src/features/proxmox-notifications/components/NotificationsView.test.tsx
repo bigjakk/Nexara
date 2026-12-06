@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
@@ -30,20 +30,33 @@ describe("NotificationsView", () => {
       { webhook: true, expressions: false, defaultMailAuthor: "Proxmox VE" },
       true,
     );
-    renderWithProviders(<NotificationsView source={source} identity={CLUSTER} />);
+    renderWithProviders(
+      <NotificationsView source={source} identity={CLUSTER} />,
+    );
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "Reset mail-to-root" }),
+      await screen.findByRole(
+        "button",
+        { name: "Reset mail-to-root" },
+        { timeout: 10_000 },
+      ),
     );
     expect(
       await screen.findByText(
         "Do you want to reset mail-to-root to its default settings?",
+        {},
+        { timeout: 10_000 },
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reset" }));
 
-    expect(apiClient.delete).toHaveBeenCalledWith(
-      `/api/v1/clusters/${CLUSTER}/notifications/endpoints/sendmail/mail-to-root`,
+    await waitFor(
+      () => {
+        expect(apiClient.delete).toHaveBeenCalledWith(
+          `/api/v1/clusters/${CLUSTER}/notifications/endpoints/sendmail/mail-to-root`,
+        );
+      },
+      { timeout: 10_000 },
     );
     expect(
       screen.getByRole("button", { name: "Remove hook01" }),

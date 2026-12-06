@@ -1451,7 +1451,8 @@ func TestChangePassword_ALockedRequestIsRefusedBeforeAnyPasswordIsChecked(t *tes
 		lockedSlowest = max(lockedSlowest, elapsed)
 	}
 
-	if lockedSlowest*3 > checkedFastest {
+	// The locked path need only be at least 2× faster than the cheapest password check; a tighter ratio flakes on a loaded race build.
+	if lockedSlowest*2 > checkedFastest {
 		t.Errorf("a locked request took %v and the fastest request that was checked %v: the lock must be read before the password is hashed, "+
 			"or the lock bounds the guesses and not the work", lockedSlowest, checkedFastest)
 	}

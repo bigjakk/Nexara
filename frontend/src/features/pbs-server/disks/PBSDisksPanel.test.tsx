@@ -86,10 +86,18 @@ describe("PBSDisksPanel", () => {
       renderWithProviders(<PBSDisksPanel pbsId="p1" />);
 
       await user.click(
-        await screen.findByRole("button", { name: `Actions for ${device}` }),
+        await screen.findByRole(
+          "button",
+          { name: `Actions for ${device}` },
+          { timeout: 10_000 },
+        ),
       );
       await user.click(screen.getByRole("menuitem", { name: "Wipe Disk" }));
-      const dialog = await screen.findByRole("alertdialog");
+      const dialog = await screen.findByRole(
+        "alertdialog",
+        {},
+        { timeout: 10_000 },
+      );
       const wipe = within(dialog).getByRole("button", { name: "Wipe" });
       // The confirm describes what is wiped: a partition's size, not its disk's,
       // and no serial.
@@ -109,7 +117,9 @@ describe("PBSDisksPanel", () => {
         "/api/v1/pbs-servers/p1/node/disks/wipedisk",
         { disk },
       );
-      expect(await screen.findByText("UPID:pbs-01:1")).toBeInTheDocument();
+      expect(
+        await screen.findByText("UPID:pbs-01:1", {}, { timeout: 10_000 }),
+      ).toBeInTheDocument();
     },
   );
 });

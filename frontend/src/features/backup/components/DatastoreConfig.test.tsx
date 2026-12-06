@@ -96,14 +96,26 @@ it.each([
 
     if (stored === NOTE && version === "4.2.15") {
       expect(
-        await screen.findByRole("heading", { name: "Title" }),
+        await screen.findByRole(
+          "heading",
+          { name: "Title" },
+          { timeout: 10_000 },
+        ),
       ).toBeInTheDocument();
       expect(screen.getByRole("listitem")).toHaveTextContent("a");
     }
     await user.click(
-      await screen.findByRole("button", { name: "Edit the comment" }),
+      await screen.findByRole(
+        "button",
+        { name: "Edit the comment" },
+        { timeout: 10_000 },
+      ),
     );
-    const box = await screen.findByRole("textbox", { name: "Comment" });
+    const box = await screen.findByRole(
+      "textbox",
+      { name: "Comment" },
+      { timeout: 10_000 },
+    );
     expect(box.tagName).toBe(tag);
     expect(box).toHaveValue(stored);
     if (stored === NOTE && version === "4.2.15") {

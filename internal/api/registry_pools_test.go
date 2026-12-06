@@ -350,8 +350,8 @@ func TestPoolDeleteAnswersEverySpellingOfAPoolID(t *testing.T) {
 		pve     string // what the stand-in Proxmox was sent; "" for nothing
 	}{
 		{"pool01", fiber.StatusOK, "", "DELETE /api2/json/pools"}, // the 8.1 query form (unknown version): the id is not a path segment
-		{"..", fiber.StatusBadRequest, trailingSlashRefusal, ""}, // the cluster's path, with its slash
-		{".", fiber.StatusBadRequest, trailingSlashRefusal, ""},  // the collection's path, ditto
+		{"..", fiber.StatusBadRequest, trailingSlashRefusal, ""},  // the cluster's path, with its slash
+		{".", fiber.StatusBadRequest, trailingSlashRefusal, ""},   // the collection's path, ditto
 		{"%2e%2e", fiber.StatusBadRequest, trailingSlashRefusal, ""},
 		{"%2E%2E", fiber.StatusBadRequest, trailingSlashRefusal, ""},
 		{"%252e%252e", fiber.StatusBadRequest, "pool_id: ", ""}, // "%2e%2e" to the rule, which admits no "%"
