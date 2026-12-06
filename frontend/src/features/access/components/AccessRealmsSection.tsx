@@ -28,6 +28,7 @@ import { useAccessCapabilities, useAccessDomains } from "../api/access-queries";
 import { useDeleteAccessRealm } from "../api/realm-queries";
 import { RealmDetailsDialog } from "./RealmDetailsDialog";
 import { LDAPRealmDialog } from "./realms/LDAPRealmDialog";
+import { OpenIDRealmDialog } from "./realms/OpenIDRealmDialog";
 import { RealmSyncDialog } from "./realms/RealmSyncDialog";
 import { SimpleRealmDialog } from "./realms/SimpleRealmDialog";
 import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
@@ -36,6 +37,7 @@ import { isOverridable } from "./selfCredentialRefusal";
 /** What the editor opened is: a realm of a kind, or a new realm of one. */
 type Editor =
   | { kind: "simple"; realm: string }
+  | { kind: "openid"; realm: string | null }
   | { kind: "ldap" | "ad"; realm: string | null };
 
 /** The realms Proxmox's own window offers no Remove for: its built-in ones. */
@@ -102,6 +104,7 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
                 [
                   ["ad", "realms.details.typeAd"],
                   ["ldap", "realms.details.typeLdap"],
+                  ["openid", "realms.details.typeOpenid"],
                 ] as const
               ).map(([kind, label]) => (
                 <DropdownMenuItem
@@ -188,7 +191,7 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
                         {t("realms.sync.action")}
                       </Button>
                     )}
-                  {writable && domain.type !== "openid" && (
+                  {writable && (
                     <Button
                       variant="ghost"
                       size="icon"
@@ -197,7 +200,11 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
                       })}
                       onClick={() => {
                         const type = domain.type ?? "";
-                        if (type === "ldap" || type === "ad") {
+                        if (
+                          type === "ldap" ||
+                          type === "ad" ||
+                          type === "openid"
+                        ) {
                           setEditor({ kind: type, realm: domain.realm });
                         } else {
                           setEditor({ kind: "simple", realm: domain.realm });
@@ -250,6 +257,15 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
       )}
       {editor?.kind === "simple" && (
         <SimpleRealmDialog
+          clusterId={clusterId}
+          realm={editor.realm}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
+      {editor?.kind === "openid" && (
+        <OpenIDRealmDialog
           clusterId={clusterId}
           realm={editor.realm}
           onClose={() => {
