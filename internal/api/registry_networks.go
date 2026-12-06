@@ -375,7 +375,7 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        networkScope + "/:node_name",
-		Description: "List one node's live network interfaces, including any pending, unapplied changes.",
+		Description: "List one node's live network interfaces, including any pending, unapplied changes. Each answers what Proxmox lists of it, read only: altnames (sorted, absent when none), exists, families, priority, link-type, vlan-protocol, uplink-id, bridge-access, bridge-learning, bridge-arp-nd-suppress, bridge-unicast-flood, bridge-multicast-flood and the vxlan-* settings.",
 		Group:       "Networks",
 		Permissions: clusterCheck("view", "network"),
 		Parameters: nodeParams(apischema.Properties{

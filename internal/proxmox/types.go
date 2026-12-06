@@ -725,7 +725,7 @@ func (l *SemicolonList) UnmarshalJSON(b []byte) error {
 }
 
 // FlexBool decodes a Proxmox boolean that may arrive as 0/1, true/false, or
-// "0"/"1" depending on the endpoint and PVE release.
+// "0"/"1", or "on"/"off" and "yes"/"no", depending on the endpoint and PVE release.
 type FlexBool bool
 
 func (fb *FlexBool) UnmarshalJSON(b []byte) error {
@@ -743,6 +743,16 @@ func (fb *FlexBool) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &s); err == nil {
 		// ParseBool covers "1"/"0"/"true"/"false"/"t"/"f"; anything else is
 		// treated as false rather than failing the surrounding response.
+		// on/off and yes/no too, as proxmox-serde's deserialize_bool reads them
+		// (a bridge port's flags arrive so: pve-common Network/Interfaces.pm).
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "on", "yes":
+			*fb = true
+			return nil
+		case "off", "no":
+			*fb = false
+			return nil
+		}
 		parsed, err := strconv.ParseBool(s)
 		*fb = FlexBool(err == nil && parsed)
 		return nil
@@ -2049,6 +2059,29 @@ type NetworkInterface struct {
 	// interface follows its defaults (pve-common Network/Interfaces.pm).
 	VRF       string   `json:"vrf,omitempty"`
 	IPForward *FlexInt `json:"ip-forward,omitempty"`
+
+	// What the list reads of an interface and Nexara used to drop (pve-manager
+	// API2/Network.pm index, 9.3.1). Read only, nothing here is sent. Altnames
+	// is a sorted array, or absent. A boolean or number that is absent stays
+	// out of the answer.
+	Altnames     FlexStrings `json:"altnames,omitempty"`
+	Exists       *FlexBool   `json:"exists,omitempty"`
+	Families     FlexStrings `json:"families,omitempty"`
+	Priority     *FlexInt    `json:"priority,omitempty"`
+	LinkType     string      `json:"link-type,omitempty"`
+	VLANProtocol string      `json:"vlan-protocol,omitempty"`
+	UplinkID     string      `json:"uplink-id,omitempty"`
+
+	BridgeAccess         *FlexInt  `json:"bridge-access,omitempty"`
+	BridgeLearning       *FlexBool `json:"bridge-learning,omitempty"`
+	BridgeARPNDSuppress  *FlexBool `json:"bridge-arp-nd-suppress,omitempty"`
+	BridgeUnicastFlood   *FlexBool `json:"bridge-unicast-flood,omitempty"`
+	BridgeMulticastFlood *FlexBool `json:"bridge-multicast-flood,omitempty"`
+
+	VXLANID            *FlexInt `json:"vxlan-id,omitempty"`
+	VXLANSvcNodeIP     string   `json:"vxlan-svcnodeip,omitempty"`
+	VXLANPhysDev       string   `json:"vxlan-physdev,omitempty"`
+	VXLANLocalTunnelIP string   `json:"vxlan-local-tunnelip,omitempty"`
 }
 
 // NetworkInterfaceConfig is one interface as GET /nodes/{node}/network/{iface}

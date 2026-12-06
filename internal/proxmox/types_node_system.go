@@ -1,5 +1,7 @@
 package proxmox
 
+import "encoding/json"
+
 // ZFSPoolDetail is GET /nodes/{node}/disks/zfs/{name}: `zpool status`'s own
 // fields beside the pool's vdev tree (pve-storage API2/Disks/ZFS.pm). A field
 // zpool does not print is null.
@@ -31,4 +33,26 @@ type ZFSVdev struct {
 type NodeHosts struct {
 	Data   string `json:"data"`
 	Digest string `json:"digest"`
+}
+
+// FlexStrings is a list Proxmox sends as an array and, for a single entry on
+// some releases, as one string. Null and absent are no entries.
+type FlexStrings []string
+
+func (f *FlexStrings) UnmarshalJSON(b []byte) error {
+	var list []string
+	if err := json.Unmarshal(b, &list); err == nil {
+		*f = list
+		return nil
+	}
+	var one string
+	if err := json.Unmarshal(b, &one); err != nil {
+		return err
+	}
+	if one == "" {
+		*f = nil
+		return nil
+	}
+	*f = FlexStrings{one}
+	return nil
 }

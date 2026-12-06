@@ -543,7 +543,8 @@ func TestNodeNetworkParamsNeedTheNodeFloor(t *testing.T) {
 			[]string{"regenerate-frr requires Proxmox VE 9.0.0 or newer on pve-01"}},
 		{"the read", fiber.MethodGet, networkScope + "/:node_name/:iface", node + "/vmbr0", "", older, get,
 			fiber.StatusOK, []string{"GET /api2/json/nodes/pve-01/network/vmbr0 "},
-			[]string{`{"iface":"vmbr0","type":"bridge",`, `"vrf":"vrf01","ip-forward":1,"vrf-readonly":1}`}},
+			[]string{`{"iface":"vmbr0","type":"bridge",`, `"vrf":"vrf01","ip-forward":1,`,
+				`"exists":true,"families":["inet"],"priority":3,"vrf-readonly":1}`}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

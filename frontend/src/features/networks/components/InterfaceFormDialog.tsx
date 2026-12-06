@@ -369,6 +369,13 @@ function InterfaceForm({
           )}
         </Field>
 
+        {/* Read only, as Proxmox's editor shows them (NetworkEdit.js). */}
+        {isEdit && (opened.altnames?.length ?? 0) > 0 && (
+          <Field label={t("interfaceForm.altNames")}>
+            <Input value={(opened.altnames ?? []).join(", ")} disabled />
+          </Field>
+        )}
+
         {fields.ip && (
           <>
             <Field label="IPv4/CIDR">

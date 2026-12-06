@@ -301,3 +301,28 @@ it.each([
     }
   },
 );
+
+// Proxmox's Alternative Names column: drawn, with the names, only when some
+// interface has them; the edit form shows them read only.
+it("shows an interface's alternative names, and no column without any", async () => {
+  grantPermissions("manage:network");
+  const withNames = {
+    ...VMBR0,
+    iface: "eno1",
+    type: "eth",
+    altnames: ["enp1s0", "enx02"],
+  };
+  stubApi({
+    [NODE_PATH]: listOf([VMBR0, withNames]),
+    [`${NODE_PATH}/eno1`]: withNames,
+  });
+  const user = setupUser();
+  renderWithProviders(<NetworkTab clusterId="c1" nodeName="pve-01" />);
+  await screen.findByText("enp1s0, enx02");
+  expect(screen.getByText("Alternative Names")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Edit eno1" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    await within(dialog).findByDisplayValue("enp1s0, enx02"),
+  ).toBeDisabled();
+});

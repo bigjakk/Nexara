@@ -92,6 +92,10 @@ export function NetworkTab({
   const canEdit = canManage("network");
   const canRemove = canDelete("network");
   const count = networkInterfaces?.length ?? 0;
+  // Proxmox's grid has the column for every node and leaves it empty without
+  // names; here it appears only when some interface has one.
+  const showAltNames =
+    networkInterfaces?.some((i) => (i.altnames?.length ?? 0) > 0) ?? false;
 
   return (
     <div className="space-y-4">
@@ -131,6 +135,9 @@ export function NetworkTab({
             <TableHeader>
               <TableRow>
                 <TableHead>Interface</TableHead>
+                {showAltNames && (
+                  <TableHead>{t("interfaceForm.altNames")}</TableHead>
+                )}
                 <TableHead>State</TableHead>
                 <TableHead>Autostart</TableHead>
                 <TableHead>Ports</TableHead>
@@ -164,6 +171,11 @@ export function NetworkTab({
                       )}
                     </div>
                   </TableCell>
+                  {showAltNames && (
+                    <TableCell className="font-mono text-[12.5px]">
+                      {orDash(iface.altnames?.join(", "))}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <StateText tone={iface.active ? "ok" : "off"}>
                       {iface.active ? "Up" : "Down"}

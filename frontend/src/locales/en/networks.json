@@ -377,7 +377,8 @@
     "forwardDefault": "Default",
     "forwardEnabled": "Enabled",
     "forwardDisabled": "Disabled",
-    "vrfInline": "VRF {{vrf}}"
+    "vrfInline": "VRF {{vrf}}",
+    "altNames": "Alternative Names"
   },
   "cidr": "CIDR",
   "gateway": "Gateway",

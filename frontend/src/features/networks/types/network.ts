@@ -47,6 +47,8 @@ export interface NetworkInterface extends NetworkInterfaceOptions {
    *  `delete` resets them. */
   bridge_stp?: string;
   bridge_fd?: string;
+  /** Other names the kernel knows the interface by (Proxmox 9.3 and later), sorted; absent when none. */
+  altnames?: string[];
 }
 
 /** One interface's own read (GET …/networks/:node/:iface), which an edit

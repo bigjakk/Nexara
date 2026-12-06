@@ -2,6 +2,7 @@ package proxmox
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -72,5 +73,49 @@ func TestNodeSystemWritesScrubTheirSecretsFromErrors(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), secret) {
 			t.Errorf("error %v, want a refusal without %q", err, secret)
 		}
+	}
+}
+
+// The list's read-only fields (API2/Network.pm index): altnames as an array, a
+// lone string or absent, the booleans and numbers in either spelling, and what
+// is absent stays absent in the answer.
+func TestNetworkInterfaceDecodesTheListsReadOnlyFields(t *testing.T) {
+	t.Parallel()
+	rows := []struct {
+		name, body string
+		check      func(t *testing.T, i NetworkInterface, out string)
+	}{
+		{"array", `{"iface":"eno1","altnames":["enp1s0","enx02"],"exists":1,"families":["inet","inet6"],"priority":"3",
+			"link-type":"eth","bridge-learning":"on","bridge-arp-nd-suppress":"yes","bridge-unicast-flood":"off","bridge-access":"20","vxlan-id":100,"vlan-protocol":"802.1q","uplink-id":"u1"}`,
+			func(t *testing.T, i NetworkInterface, _ string) {
+				if len(i.Altnames) != 2 || i.Altnames[1] != "enx02" || len(i.Families) != 2 || !bool(*i.Exists) ||
+					*i.Priority != 3 || !bool(*i.BridgeLearning) || !bool(*i.BridgeARPNDSuppress) || bool(*i.BridgeUnicastFlood) || *i.BridgeAccess != 20 || *i.VXLANID != 100 ||
+					i.LinkType != "eth" || i.VLANProtocol != "802.1q" || i.UplinkID != "u1" {
+					t.Errorf("decoded %+v", i)
+				}
+			}},
+		{"one string", `{"iface":"eno1","altnames":"enp1s0"}`,
+			func(t *testing.T, i NetworkInterface, _ string) {
+				if len(i.Altnames) != 1 || i.Altnames[0] != "enp1s0" {
+					t.Errorf("altnames %v", i.Altnames)
+				}
+			}},
+		{"absent", `{"iface":"eno1"}`,
+			func(t *testing.T, i NetworkInterface, out string) {
+				if i.Altnames != nil || i.Exists != nil || strings.Contains(out, "altnames") || strings.Contains(out, "exists") {
+					t.Errorf("absent fields came back: %+v %s", i, out)
+				}
+			}},
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var i NetworkInterface
+			if err := json.Unmarshal([]byte(tc.body), &i); err != nil {
+				t.Fatal(err)
+			}
+			out, _ := json.Marshal(i)
+			tc.check(t, i, string(out))
+		})
 	}
 }
