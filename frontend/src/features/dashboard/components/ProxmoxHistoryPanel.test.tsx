@@ -14,7 +14,8 @@ vi.mock("@/lib/api-client", async () =>
 
 describe("rrdRows", () => {
   it("scales fractions, converts to ms and nulls a series Proxmox left out", () => {
-    const cpu = NODE_RRD_CHARTS[0]!;
+    const cpu = NODE_RRD_CHARTS.find((c) => c.id === "cpu");
+    if (!cpu) throw new Error("NODE_RRD_CHARTS has no cpu chart");
     const rows = rrdRows([{ time: 100, cpu: 0.25 }, { time: 160 }], cpu);
     expect(rows).toEqual([
       { timestamp: 100_000, cpu: 25, iowait: null },
