@@ -3,11 +3,12 @@ package api
 import "testing"
 
 // storageMetaRouteCount is how many endpoints registerStorageMetaEndpoints declares.
-const storageMetaRouteCount = 1
+const storageMetaRouteCount = 2
 
 // storageMetaPermissions is the permission each storage-meta route gates on.
 var storageMetaPermissions = map[string]string{
-	"GET /api/v1/clusters/:cluster_id/storage/:storage_id/rrddata": "view:storage",
+	"GET /api/v1/clusters/:cluster_id/storage/:storage_id/rrddata":  "view:storage",
+	"GET /api/v1/clusters/:cluster_id/storage/:storage_id/oci-tags": "manage:storage",
 }
 
 func TestStorageMetaRoutesDeclareTheirPermission(t *testing.T) {

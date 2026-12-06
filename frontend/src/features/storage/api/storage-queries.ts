@@ -388,6 +388,25 @@ export function usePullOCIImage() {
   });
 }
 
+/** The tags of an OCI repository, asked of the pool's node (skopeo) on demand. */
+export function useOCITags() {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      clusterId,
+      storageId,
+      reference,
+    }: {
+      clusterId: string;
+      storageId: string;
+      reference: string;
+    }) =>
+      apiClient.list<string>(
+        apiPath`/api/v1/clusters/${clusterId}/storage/${storageId}/oci-tags?${queryParams({ reference })}`,
+      ),
+  });
+}
+
 // --- Download URL to storage ---
 
 interface DownloadURLParams {

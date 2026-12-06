@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
-import { usePullOCIImage } from "../api/storage-queries";
+import { useOCITags, usePullOCIImage } from "../api/storage-queries";
+import { splitOCIReference } from "../lib/oci-reference";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useTranslation } from "react-i18next";
 
@@ -47,22 +48,43 @@ export function OCIPullDialog({
     onOpenChange?.(v);
   };
   const [reference, setReference] = useState("");
+  const [tag, setTag] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [filename, setFilename] = useState("");
   const [taskUpid, setTaskUpid] = useState<string | null>(null);
   const [failedUpid, setFailedUpid] = useState<string | null>(null);
   const pullMutation = usePullOCIImage();
+  const tagsMutation = useOCITags();
   const settle = useSaveOutcome(open);
   const queryClient = useQueryClient();
 
-  const referenceTrimmed = reference.trim();
+  const repoTrimmed = reference.trim();
+  const tagTrimmed = tag.trim();
+  const referenceTrimmed = tagTrimmed
+    ? `${repoTrimmed}:${tagTrimmed}`
+    : repoTrimmed;
+  const canQueryTags = splitOCIReference(repoTrimmed)?.tag === "";
   const filenameTrimmed = filename.trim();
-  const referenceValid =
+  const referencePatternOk =
     referenceTrimmed.length > 0 &&
     referenceTrimmed.length <= 512 &&
     REFERENCE_PATTERN.test(referenceTrimmed);
+  // Proxmox's oci-registry-pull takes `reference:tag` only: a tag is required.
+  const referenceValid = referencePatternOk && tagTrimmed.length > 0;
   const filenameValid =
     filenameTrimmed.length === 0 ||
     (filenameTrimmed.length <= 64 && FILENAME_PATTERN.test(filenameTrimmed));
+
+  // A typed `repo:tag` moves its tag to the Tag box, but never mid-typing: only
+  // when the field is left (a paste included).
+  function moveTagOut(text: string): boolean {
+    const split = splitOCIReference(text.trim());
+    if (!split?.tag) return false;
+    setReference(split.repo);
+    setTag(split.tag);
+    setTags([]);
+    return true;
+  }
 
   function handleSubmit() {
     if (!referenceValid || !filenameValid) return;
@@ -93,6 +115,9 @@ export function OCIPullDialog({
 
   function handleReset() {
     setReference("");
+    setTag("");
+    setTags([]);
+    tagsMutation.reset();
     setFilename("");
     setTaskUpid(null);
     setFailedUpid(null);
@@ -149,6 +174,10 @@ export function OCIPullDialog({
               value={reference}
               onChange={(e) => {
                 setReference(e.target.value);
+                setTags([]);
+              }}
+              onBlur={(e) => {
+                moveTagOut(e.target.value);
               }}
               disabled={isBusy}
               autoComplete="off"
@@ -159,7 +188,54 @@ export function OCIPullDialog({
               Examples: <code>docker.io/library/hello-world:latest</code>,{" "}
               <code>ghcr.io/owner/repo:v1.2.3</code>.
             </p>
-            {reference !== "" && !referenceValid && (
+            <div className="flex items-end gap-2">
+              <div className="flex-1 space-y-1">
+                <Label htmlFor="oci-tag">Tag</Label>
+                <Input
+                  id="oci-tag"
+                  list="oci-tag-options"
+                  placeholder="latest"
+                  value={tag}
+                  onChange={(e) => {
+                    setTag(e.target.value);
+                  }}
+                  disabled={isBusy}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <datalist id="oci-tag-options">
+                  {tags.map((name) => (
+                    <option key={name} value={name} />
+                  ))}
+                </datalist>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!canQueryTags || isBusy || tagsMutation.isPending}
+                onClick={() => {
+                  tagsMutation.mutate(
+                    { clusterId, storageId, reference: repoTrimmed },
+                    {
+                      onSuccess: (names) => {
+                        setTags(names);
+                        setTag("");
+                      },
+                    },
+                  );
+                }}
+              >
+                {tagsMutation.isPending ? "Querying…" : "Query tags"}
+              </Button>
+            </div>
+            {tagsMutation.isError && (
+              <p className="text-xs text-destructive">
+                {tagsMutation.error instanceof Error
+                  ? tagsMutation.error.message
+                  : "Could not list the tags"}
+              </p>
+            )}
+            {reference !== "" && !referencePatternOk && (
               <p className="text-xs text-destructive">
                 Reference must be 1–512 chars and contain only{" "}
                 <code>A-Z a-z 0-9 . _ - / : @</code>.

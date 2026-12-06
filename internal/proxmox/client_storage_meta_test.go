@@ -1,6 +1,13 @@
 package proxmox
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"reflect"
+	"testing"
+)
 
 func TestUPIDStartTime(t *testing.T) {
 	t.Parallel()
@@ -21,5 +28,30 @@ func TestUPIDStartTime(t *testing.T) {
 				t.Errorf("UPIDStartTime(%q) = %d, %v; want %d, %v", tt.upid, got, ok, tt.want, tt.ok)
 			}
 		})
+	}
+}
+
+// The reference is Proxmox's pattern, tag-less: a tag, a scheme or a flag-like value never
+// reaches the node, and a valid one is sent as the one query parameter.
+func TestQueryOCIRepoTags(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/api2/json/nodes/pve-01/query-oci-repo-tags": func(w http.ResponseWriter, r *http.Request) {
+			if got := r.URL.RawQuery; got != "reference=docker.io%2Flibrary%2Falpine" {
+				t.Errorf("query = %q", got)
+			}
+			jsonResponse(w, json.RawMessage(`["3.19","latest"]`))
+		},
+	})
+	defer srv.Close()
+	c := newTestClient(t, srv.URL)
+	tags, err := c.QueryOCIRepoTags(context.Background(), "pve-01", "docker.io/library/alpine")
+	if err != nil || !reflect.DeepEqual(tags, []string{"3.19", "latest"}) {
+		t.Errorf("tags %v, err %v", tags, err)
+	}
+	for _, ref := range []string{"docker.io/library/alpine:3.19", "https://docker.io/x", "-x", "Alpine", ""} {
+		if _, err := c.QueryOCIRepoTags(context.Background(), "pve-01", ref); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%q: err = %v, want ErrInvalidInput", ref, err)
+		}
 	}
 }

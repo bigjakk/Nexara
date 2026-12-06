@@ -8,6 +8,31 @@ import (
 	"strconv"
 )
 
+// ociRepoPattern is pve-manager's pattern of query-oci-repo-tags' reference
+// (API2/Nodes.pm): a repository with an optional registry host, and no tag.
+var ociRepoPattern = regexp.MustCompile(`^(?:(?:[a-zA-Z\d]|[a-zA-Z\d][a-zA-Z\d-]*[a-zA-Z\d])` +
+	`(?:\.(?:[a-zA-Z\d]|[a-zA-Z\d][a-zA-Z\d-]*[a-zA-Z\d]))*(?::\d+)?/)?[a-z\d]+` +
+	`(?:(?:[._]|__|[-]*)[a-z\d]+)*(?:/[a-z\d]+(?:(?:[._]|__|[-]*)[a-z\d]+)*)*$`)
+
+// QueryOCIRepoTags lists the tags of an OCI repository
+// (GET /nodes/{node}/query-oci-repo-tags, Sys.AccessNetwork on the node):
+// the node runs skopeo against the registry the reference names.
+func (c *Client) QueryOCIRepoTags(ctx context.Context, node, reference string) ([]string, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	if len(reference) > 512 || !ociRepoPattern.MatchString(reference) {
+		return nil, fmt.Errorf("%w: OCI repository reference %q", ErrInvalidInput, reference)
+	}
+	q := url.Values{}
+	q.Set("reference", reference)
+	var tags []string
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/query-oci-repo-tags?"+q.Encode(), &tags); err != nil {
+		return nil, fmt.Errorf("query OCI tags of %s on %s: %w", reference, node, err)
+	}
+	return tags, nil
+}
+
 // taskUPIDPattern is widget-toolkit's parse_task_upid (src/Utils.js): PVE's
 // UPID:node:pid:pstart:starttime:type:id:user: and PBS's, which has a task id
 // before the start time. Group 1 is the start time, in hex seconds.
