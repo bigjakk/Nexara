@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -129,7 +130,16 @@ type storageContentResponse struct {
 	Protected       bool   `json:"protected,omitempty"`
 	Encrypted       bool   `json:"encrypted,omitempty"`
 	VerifyState     string `json:"verify_state,omitempty"`
+	// The key's fingerprint, when PBS names one (Proxmox's "Key fingerprint" tooltip),
+	// and when the last verification task started (epoch seconds).
+	EncryptionFingerprint string `json:"encryption_fingerprint,omitempty"`
+	VerifiedAt            int64  `json:"verified_at,omitempty"`
 }
+
+// keyFingerprintPattern is what Proxmox's GUI takes for a fingerprint in the
+// encrypted field (Utils.js render_backup_encryption); anything else, "1"
+// included, is an encrypted backup with no key to name.
+var keyFingerprintPattern = regexp.MustCompile(`^[a-fA-F0-9]{2}:`)
 
 // newStorageContentResponse is one listed volume as the content route answers it.
 func newStorageContentResponse(item proxmox.StorageContent) storageContentResponse {
@@ -152,8 +162,14 @@ func newStorageContentResponse(item proxmox.StorageContent) storageContentRespon
 		size := int64(*item.ApproximateSize)
 		r.ApproximateSize = &size
 	}
+	if keyFingerprintPattern.MatchString(string(item.Encrypted)) {
+		r.EncryptionFingerprint = string(item.Encrypted)
+	}
 	if item.Verification != nil {
 		r.VerifyState = item.Verification.State
+		if t, ok := proxmox.UPIDStartTime(item.Verification.UPID); ok {
+			r.VerifiedAt = t
+		}
 	}
 	return r
 }

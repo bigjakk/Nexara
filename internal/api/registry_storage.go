@@ -176,7 +176,8 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 			"volume's volid, format, size, ctime, content and vmid, and, as Proxmox lists them, vtype (vm-vol, " +
 			"vm-state, ct-vol), a linked clone's parent, used, approximate_size (in place of size where " +
 			"Proxmox can only estimate it, as for an inactive qcow2 LV on LVM), and a backup's notes (first " +
-			"line), protected, encrypted and verify_state (ok or failed; PBS only).",
+			"line), protected, encrypted (with encryption_fingerprint where PBS names the key) and verify_state " +
+			"(ok or failed, with verified_at: when that task started, epoch seconds); PBS only.",
 		Group:       "Storage",
 		Permissions: clusterCheck("view", "storage"),
 		Parameters:  storageRowParams(nil),

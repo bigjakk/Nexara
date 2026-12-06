@@ -250,7 +250,10 @@ describe("StorageContentTable, a backup's attributes", () => {
             notes: "linux01 before upgrade",
             protected: true,
             encrypted: true,
-            verify_state: "failed",
+            verify_state: "ok",
+            encryption_fingerprint:
+              "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",
+            verified_at: 1_700_000_000,
           },
         ]}
         clusterId={CLUSTER}
@@ -265,6 +268,16 @@ describe("StorageContentTable, a backup's attributes", () => {
       within(row).getByRole("img", { name: "Protected" }),
     ).toBeInTheDocument();
     expect(row).toHaveTextContent("Yes");
-    expect(row).toHaveTextContent("Failed");
+    expect(row).toHaveTextContent("OK");
+    // Older than 30 days: the warning, and Proxmox's wording for it.
+    expect(
+      within(row).getByLabelText("Verified over 30 days ago"),
+    ).toBeVisible();
+    expect(
+      within(row).getByTitle(/^Last verify task over 30 days ago: /),
+    ).toBeInTheDocument();
+    expect(
+      within(row).getByTitle("Key fingerprint aa:bb:cc:dd:ee:ff:00:11"),
+    ).toBeInTheDocument();
   });
 });

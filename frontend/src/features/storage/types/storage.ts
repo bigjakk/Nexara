@@ -21,6 +21,9 @@ export interface StorageContentItem {
   /** A PBS backup's encryption, and its last verification ("ok" or "failed"). */
   encrypted?: boolean;
   verify_state?: string;
+  /** The backup key's fingerprint, when PBS names one; and when the last verification started (epoch seconds). */
+  encryption_fingerprint?: string;
+  verified_at?: number;
 }
 
 export interface UploadRequest {

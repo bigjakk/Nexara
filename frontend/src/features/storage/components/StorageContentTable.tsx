@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, ShieldCheck, Trash2 } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -43,6 +43,31 @@ interface StorageContentTableProps {
 function verifyStateText(state: string | undefined): string {
   if (!state) return "None";
   return state === "ok" ? "OK" : "Failed";
+}
+
+const VERIFY_STALE_SECONDS = 30 * 24 * 60 * 60;
+
+/** Proxmox's Key fingerprint tooltip: its first 23 characters (render_pbs_fingerprint). */
+function fingerprintTip(item: StorageContentItem): string | undefined {
+  return item.encryption_fingerprint
+    ? `Key fingerprint ${item.encryption_fingerprint.substring(0, 23)}`
+    : undefined;
+}
+
+/** Proxmox's verification tooltip and warning: an OK verify older than 30 days. */
+function verifyTip(item: StorageContentItem): {
+  tip?: string;
+  stale: boolean;
+} {
+  if (item.verify_state !== "ok" || !item.verified_at) return { stale: false };
+  const when = formatDate(item.verified_at);
+  const stale = Date.now() / 1000 - item.verified_at > VERIFY_STALE_SECONDS;
+  return {
+    stale,
+    tip: stale
+      ? `Last verify task over 30 days ago: ${when}`
+      : `Last verify task started on ${when}`,
+  };
 }
 
 /** A disk image: content kinds whose volume belongs to a guest's disks. */
@@ -366,17 +391,29 @@ export function StorageContentTable({
               </TableCell>
               {pbs && (
                 <>
-                  <TableCell className="hidden text-muted-foreground md:table-cell">
+                  <TableCell
+                    className="hidden text-muted-foreground md:table-cell"
+                    title={fingerprintTip(item)}
+                  >
                     {item.content === "backup"
                       ? item.encrypted
                         ? "Yes"
                         : "No"
                       : "—"}
                   </TableCell>
-                  <TableCell className="hidden text-muted-foreground md:table-cell">
+                  <TableCell
+                    className="hidden text-muted-foreground md:table-cell"
+                    title={verifyTip(item).tip}
+                  >
                     {item.content === "backup"
                       ? verifyStateText(item.verify_state)
                       : "—"}
+                    {item.content === "backup" && verifyTip(item).stale && (
+                      <AlertTriangle
+                        aria-label="Verified over 30 days ago"
+                        className="ml-1 inline h-3.5 w-3.5 text-amber-500"
+                      />
+                    )}
                   </TableCell>
                 </>
               )}
