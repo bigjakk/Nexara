@@ -25,6 +25,7 @@ func (s *Server) buildRegistry() *Registry {
 		registerVMEndpoints(reg, s.vmHandler, s.mappingUsageLimiter())
 		registerGuestAgentEndpoints(reg, s.vmHandler)
 		registerMonitorEndpoints(reg, s.vmHandler, s.guestMonitorLimiter())
+		registerVMDiskImportEndpoint(reg, s.vmHandler)
 	}
 	if s.containerHandler != nil {
 		registerContainerEndpoints(reg, s.containerHandler)
@@ -878,8 +879,9 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Write Proxmox configuration keys on a VM. The write goes out with the cluster's API token, " +
 			"so manage:vm here can attach any resource mapping that token can use — a USB or PCI device " +
 			"(usbN or hostpciN mapping=<id>) or a VirtioFS directory; Nexara has no per-mapping permission. " +
-			"A drive value carrying import-from is refused with 400: a disk import goes through " +
-			"POST /api/v1/clusters/:cluster_id/vm-imports. So is a drive naming a volume the VM does not have " +
+			"A drive value carrying import-from is refused with 400: a new guest from an import goes through " +
+			"POST /api/v1/clusters/:cluster_id/vm-imports, a disk of this VM through " +
+			"POST /api/v1/clusters/:cluster_id/vms/:vm_id/disks/import. So is a drive naming a volume the VM does not have " +
 			"(another guest's disk, a container's, an import source's), which the token could attach: a new " +
 			"volume, an ISO, none or a volume the VM's configuration names already are accepted, and 502 answers " +
 			"when that configuration cannot be read first. A CD-ROM line naming an ISO is hardware configuration " +

@@ -339,6 +339,8 @@ var vmRoutesOutsideTheClusterCheckShape = map[string]string{
 		"as a guest login is as powerful as the console",
 	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/monitor": "Deferred: console:vm, plus manage:cluster for a " +
 		"Sys.Modify-class command, which only the body names",
+	"POST /api/v1/clusters/:cluster_id/vms/:vm_id/disks/import": "AllOf: manage:vm and manage:vm_import, " +
+		"as it reads an import source a config write alone may not",
 }
 
 // routesOutsideTheClusterCheckShape names every declared route that is deliberately NOT a plain
@@ -430,6 +432,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerGuestToolsEndpoints":         guestToolsRouteCount,
 	"registerGuestAgentEndpoints":         guestAgentRouteCount,
 	"registerMonitorEndpoints":            monitorRouteCount,
+	"registerVMDiskImportEndpoint":        vmDiskImportRouteCount,
 	"registerVirtioWinEndpoints":          virtioWinRouteCount,
 	"registerPBSEndpoints":                pbsRouteCount,
 	"registerBackupEndpoints":             backupRouteCount - backupRoutesMovedToPBSAreas,
@@ -538,6 +541,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerGuestToolsEndpoints":         0,
 		"registerGuestAgentEndpoints":         0,
 		"registerMonitorEndpoints":            0,
+		"registerVMDiskImportEndpoint":        0,
 		"registerVirtioWinEndpoints":          0,
 		"registerPBSEndpoints":                0,
 		"registerBackupEndpoints":             0,
@@ -682,6 +686,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerMonitorEndpoints(reg, s.vmHandler, s.guestMonitorLimiter())
 	declared["registerMonitorEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerVMDiskImportEndpoint(reg, s.vmHandler)
+	declared["registerVMDiskImportEndpoint"] = reg.Len() - before
 
 	before = reg.Len()
 	registerVirtioWinEndpoints(reg, s.virtioWinHandler)

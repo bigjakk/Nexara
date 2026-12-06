@@ -2986,7 +2986,7 @@ func refuseImportFrom(prefix string, drives map[string]string) error {
 	}
 	slices.Sort(keys)
 	return fiber.NewError(fiber.StatusBadRequest, prefix+keys[0]+
-		" imports a disk (import-from), which is not accepted here: an import goes through POST /api/v1/clusters/:cluster_id/vm-imports")
+		" imports a disk (import-from), which is not accepted here: a new guest goes through POST /api/v1/clusters/:cluster_id/vm-imports, a disk of this one through POST /api/v1/clusters/:cluster_id/vms/:vm_id/disks/import")
 }
 
 // isoVolume is an ISO on a file-based store, the one shape Proxmox gives one.

@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -549,4 +552,100 @@ func atoiSafe(s string) int {
 		return 0
 	}
 	return n
+}
+
+// ImportDiskSourceRe is the one volume an Import Hard Disk takes: a file of an
+// import storage, <storage>:import/<file>. It names no path and no other
+// volume type, so the disk of another guest, an ESXi source's VMX and an absolute
+// path (which only root@pam may give) are all outside it.
+var ImportDiskSourceRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*:import/[^/,=\x00-\x1f\x7f]+$`)
+
+// ImportDiskFormats are the image formats an Import Hard Disk takes
+// (HDEdit.js importFormats: qcow2, vmdk, raw).
+var ImportDiskFormats = []string{"qcow2", "raw", "vmdk"}
+
+// importDiskForbiddenOptions are the keys of a drive string the import writes
+// itself or that would name another volume: a second import-from, file and its
+// alias volume, and the format the allocation names.
+var importDiskForbiddenOptions = []string{"import-from", "file", "volume", "format"}
+
+// ImportDiskParams is one Import Hard Disk: the new drive
+// <bus><index>: <storage>:0,import-from=<source>[,format=<format>][,<options>].
+type ImportDiskParams struct {
+	Bus     string
+	Index   int
+	Storage string // storage the new volume is allocated on
+	Source  string // ImportDiskSourceRe
+	Format  string // "" lets the storage decide
+	// Options are the new disk's own options (cache, discard, iothread, ...),
+	// as parsed key/value pairs. Never an import-from, file, volume or format.
+	Options map[string]string
+	Digest  string // config digest the slot was chosen against; required
+}
+
+// DiskKey is the VM config key the import writes, e.g. "scsi1".
+func (p ImportDiskParams) DiskKey() string { return p.Bus + strconv.Itoa(p.Index) }
+
+// Validate rejects what would restructure the drive string.
+func (p ImportDiskParams) Validate() error {
+	maxIndex, known := MaxDiskIndex(p.Bus)
+	if !known {
+		return fmt.Errorf("%w: bus must be one of: %s", ErrInvalidInput, strings.Join(DiskBuses, ", "))
+	}
+	if p.Index < 0 || p.Index > maxIndex {
+		return fmt.Errorf("%w: %s index must be between 0 and %d", ErrInvalidInput, p.Bus, maxIndex)
+	}
+	if p.Storage == "" || strings.ContainsAny(p.Storage, ":,=") {
+		return fmt.Errorf("%w: storage %q is not a storage id", ErrInvalidInput, p.Storage)
+	}
+	if !ImportDiskSourceRe.MatchString(p.Source) {
+		return fmt.Errorf("%w: source must be an image of an import storage, <storage>:import/<file>", ErrInvalidInput)
+	}
+	if p.Format != "" && !slices.Contains(ImageFormats, p.Format) {
+		return fmt.Errorf("%w: format must be one of: %s", ErrInvalidInput, strings.Join(ImageFormats, ", "))
+	}
+	if p.Digest == "" {
+		return fmt.Errorf("%w: digest is required, from the config read that chose this slot", ErrInvalidInput)
+	}
+	for k, v := range p.Options {
+		if k == "" || v == "" || strings.ContainsAny(k+v, ",\x00\n\r") || strings.Contains(k, "=") ||
+			slices.Contains(importDiskForbiddenOptions, strings.ToLower(k)) {
+			return fmt.Errorf("%w: option %q cannot be set on an imported disk", ErrInvalidInput, k)
+		}
+	}
+	return nil
+}
+
+// ImportVMDisk imports an image of an import storage as a new disk of a VM,
+// through POST /nodes/{node}/qemu/{vmid}/config, the asynchronous config API
+// (qemu-server update_vm_async), and returns its task. It is the one place a
+// config write carries import-from: the PUT route and VM create refuse it
+// (handlers refuseImportFrom), because only this call's handler checks the
+// source and holds manage:vm_import.
+func (c *Client) ImportVMDisk(ctx context.Context, node string, vmid int, params ImportDiskParams) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	if err := validateVMID(vmid); err != nil {
+		return "", err
+	}
+	if err := params.Validate(); err != nil {
+		return "", err
+	}
+	value := params.Storage + ":0,import-from=" + params.Source
+	if params.Format != "" {
+		value += ",format=" + params.Format
+	}
+	for _, k := range slices.Sorted(maps.Keys(params.Options)) {
+		value += "," + k + "=" + params.Options[k]
+	}
+	form := url.Values{}
+	form.Set(params.DiskKey(), value)
+	form.Set("digest", params.Digest)
+	var upid string
+	path := "/nodes/" + url.PathEscape(node) + "/qemu/" + strconv.Itoa(vmid) + "/config"
+	if err := c.doPost(ctx, path, form, &upid); err != nil {
+		return "", fmt.Errorf("import disk into VM %d on %s: %w", vmid, node, err)
+	}
+	return upid, nil
 }

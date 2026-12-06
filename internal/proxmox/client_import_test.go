@@ -3,6 +3,7 @@ package proxmox
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"strconv"
@@ -487,5 +488,46 @@ func TestImportMetadataDecode_FromJSON(t *testing.T) {
 	}
 	if meta.FlatCreateArgs()["memory"] != "4096" {
 		t.Errorf("memory flatten = %q", meta.FlatCreateArgs()["memory"])
+	}
+}
+
+// An imported disk's drive string is the allocation, the import source and the sorted
+// options, and nothing the caller gave can name another volume or restructure it.
+func TestImportVMDisk(t *testing.T) {
+	var form map[string][]string
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/api2/json/nodes/pve1/qemu/101/config": func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			form = r.PostForm
+			jsonResponse(w, "UPID:pve1:0000A1B2:00C0FFEE:66F1A2B3:qmconfig:101:user@pam!test:")
+		},
+	})
+	defer srv.Close()
+	c := newTestClient(t, srv.URL)
+	ok := ImportDiskParams{Bus: "scsi", Index: 1, Storage: "store01", Source: "store02:import/a.qcow2",
+		Format: "raw", Options: map[string]string{"discard": "on", "cache": "none"}, Digest: "aabbccdd"}
+	if upid, err := c.ImportVMDisk(context.Background(), "pve1", 101, ok); err != nil || upid == "" {
+		t.Fatalf("ImportVMDisk = %q, %v", upid, err)
+	}
+	if got, want := form["scsi1"], []string{"store01:0,import-from=store02:import/a.qcow2,format=raw,cache=none,discard=on"}; len(got) != 1 || got[0] != want[0] {
+		t.Errorf("scsi1 = %q, want %q", got, want)
+	}
+
+	for name, mutate := range map[string]func(*ImportDiskParams){
+		"a path":                 func(p *ImportDiskParams) { p.Source = "/etc/passwd" },
+		"a guest's volume":       func(p *ImportDiskParams) { p.Source = "store01:101/vm-101-disk-0.raw" },
+		"a nested path":          func(p *ImportDiskParams) { p.Source = "store02:import/../101/a.raw" },
+		"a comma in source":      func(p *ImportDiskParams) { p.Source = "store02:import/a,file=store01:x" },
+		"a second source":        func(p *ImportDiskParams) { p.Options = map[string]string{"import-from": "store01:x"} },
+		"a file option":          func(p *ImportDiskParams) { p.Options = map[string]string{"FILE": "store01:x"} },
+		"a comma in a value":     func(p *ImportDiskParams) { p.Options = map[string]string{"cache": "none,file=store01:x"} },
+		"no digest":              func(p *ImportDiskParams) { p.Digest = "" },
+		"a storage with a colon": func(p *ImportDiskParams) { p.Storage = "store01:5" },
+	} {
+		p := ok
+		mutate(&p)
+		if _, err := c.ImportVMDisk(context.Background(), "pve1", 101, p); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
+		}
 	}
 }
