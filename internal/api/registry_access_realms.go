@@ -2,11 +2,13 @@ package api
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // accessRealmSyncRemoveVanishedPattern is proxmox's sync-remove-vanished pattern,
@@ -59,6 +61,7 @@ func registerAccessRealmEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	})
 
 	registerAccessRealmWriteEndpoints(reg, h)
+	registerAccessRealmSyncJobEndpoints(reg, h)
 }
 
 // accessRealmIDParam is the realm path parameter.
@@ -200,4 +203,95 @@ func registerAccessRealmWriteEndpoints(reg *Registry, h *handlers.AccessHandler)
 		}),
 		Handler: h.DeleteDomain,
 	})
+}
+
+// accessSyncJobIDPattern is pve-configid, at most 64 long.
+const accessSyncJobIDPattern = `^[A-Za-z][A-Za-z0-9_-]+$`
+
+var accessSyncJobIDParam = apischema.Property{
+	Type: apischema.String, Pattern: accessSyncJobIDPattern, MaxLength: apischema.Ptr(64),
+	Typetext: "<id>", Description: "The job's id, as GET .../access/realm-sync-jobs reports it.",
+}
+
+// accessSyncJobSettings are the options of a job, under Proxmox's names.
+func accessSyncJobSettings() apischema.Properties {
+	return apischema.Properties{
+		"schedule": optString(128, "<calendar event>", "When the job runs, as a Proxmox calendar event."),
+		"scope": {
+			Type: apischema.String, Optional: true, Enum: []string{"users", "groups", "both"},
+			Typetext: "<users|groups|both>", Description: "What to sync.",
+		},
+		"enabled":         optTristateBool("Whether the job runs on its schedule (Proxmox's default is yes)."),
+		"enable-new":      optTristateBool("Enable newly synced users immediately (Proxmox's default is yes)."),
+		"remove-vanished": {Type: apischema.String, Optional: true, Pattern: accessRealmSyncRemoveVanishedPattern, MaxLength: apischema.Ptr(32), Typetext: "([acl;]properties;entry)|none", Description: "What to remove when it vanishes from the directory, joined by \";\": acl, properties, entry; or none."},
+		"comment":         optString(512, "<text>", "A description."),
+	}
+}
+
+// registerAccessRealmSyncJobEndpoints declares the realm sync jobs.
+func registerAccessRealmSyncJobEndpoints(reg *Registry, h *handlers.AccessHandler) {
+	const guard = "A job that is enabled runs on its own, so one for the realm of the token Nexara authenticates with " +
+		"(or a groups sync of a realm one of whose groups its user is in) is refused with 409 unless force=true, as a sync is. " +
+		"A job that removes (remove-vanished naming acl, entry or properties) deletes PVE users, groups or their ACL entries " +
+		"when it runs, which is the manage:access permission deleting a user needs. "
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet, Path: accessScope + "/realm-sync-jobs",
+		Description: "List the realm sync jobs, with each one's last and next run (seconds since the epoch).",
+		Group:       "Proxmox Access Control", Permissions: accessView(), Parameters: clusterParams(nil),
+		Handler: h.ListRealmSyncJobs,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet, Path: accessScope + "/realm-sync-jobs/:job_id",
+		Description: "Read one realm sync job.",
+		Group:       "Proxmox Access Control", Permissions: accessView(),
+		Parameters: clusterParams(apischema.Properties{"job_id": accessSyncJobIDParam}),
+		Handler:    h.GetRealmSyncJob,
+	})
+	create := withParams(accessSyncJobSettings(), apischema.Properties{
+		"job_id": {Type: apischema.String, Pattern: accessSyncJobIDPattern, MaxLength: apischema.Ptr(64), Typetext: "<id>", Description: "The new job's id."},
+		"realm":  withRealmDescription(accessRealmIDParam, "The LDAP or Active Directory realm to sync. Fixed after."),
+		"force":  accessForceParam("the realm's users"),
+	})
+	create["schedule"] = withRequired(create["schedule"])
+	create["scope"] = withRequired(create["scope"])
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost, Path: accessScope + "/realm-sync-jobs",
+		Description: "Add a realm sync job, as Proxmox's Add: job_id, realm, schedule and scope are required. " + guard +
+			"Needs Realm.AllocateUser on the realm and User.Modify on /access/groups.",
+		Group: "Proxmox Access Control", Permissions: accessManage(), Parameters: clusterParams(create),
+		Handler: h.CreateRealmSyncJob,
+	})
+	update := withParams(accessSyncJobSettings(), apischema.Properties{
+		"job_id": accessSyncJobIDParam,
+		"force":  accessForceParam("the realm's users"),
+		"delete": {
+			Type: apischema.Array, Optional: true,
+			Items:     &apischema.Property{Type: apischema.String, Enum: slices.Clone(proxmox.DeletableRealmSyncJobKeys)},
+			MaxLength: apischema.Ptr(len(proxmox.DeletableRealmSyncJobKeys)), Typetext: "<option>[,<option>...]",
+			Description: "Options to clear: " + strings.Join(proxmox.DeletableRealmSyncJobKeys, ", ") + ". One both sent and named here is a 400.",
+		},
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut, Path: accessScope + "/realm-sync-jobs/:job_id",
+		Description: "Change a realm sync job: only the options named. The realm cannot change. " + guard,
+		Group:       "Proxmox Access Control", Permissions: accessManage(), Parameters: clusterParams(update),
+		Handler: h.UpdateRealmSyncJob,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete, Path: accessScope + "/realm-sync-jobs/:job_id",
+		Description: "Remove a realm sync job and its run state.",
+		Group:       "Proxmox Access Control", Permissions: accessManage(),
+		Parameters: clusterParams(apischema.Properties{"job_id": accessSyncJobIDParam}),
+		Handler:    h.DeleteRealmSyncJob,
+	})
+}
+
+func withRealmDescription(p apischema.Property, description string) apischema.Property {
+	p.Description = description
+	return p
+}
+
+func withRequired(p apischema.Property) apischema.Property {
+	p.Optional = false
+	return p
 }

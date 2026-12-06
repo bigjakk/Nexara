@@ -21,7 +21,7 @@ import (
 // ALL 40 of AccessHandler's routes; nothing in this domain was left legacy. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum of
 // per-domain constants.
-const accessRouteCount = 35
+const accessRouteCount = 40
 
 const (
 	testAccessUserID  = "nexara%40pve"
@@ -79,7 +79,13 @@ var accessLegacyPermissions = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/access/domains":          "manage",
 	"PUT /api/v1/clusters/:cluster_id/access/domains/:realm":    "manage",
 	"DELETE /api/v1/clusters/:cluster_id/access/domains/:realm": "manage",
-	"GET /api/v1/clusters/:cluster_id/access/permissions":       "view",
+	// Realm sync jobs (BC5).
+	"GET /api/v1/clusters/:cluster_id/access/realm-sync-jobs":            "view",
+	"GET /api/v1/clusters/:cluster_id/access/realm-sync-jobs/:job_id":    "view",
+	"POST /api/v1/clusters/:cluster_id/access/realm-sync-jobs":           "manage",
+	"PUT /api/v1/clusters/:cluster_id/access/realm-sync-jobs/:job_id":    "manage",
+	"DELETE /api/v1/clusters/:cluster_id/access/realm-sync-jobs/:job_id": "manage",
+	"GET /api/v1/clusters/:cluster_id/access/permissions":                "view",
 	// Added after the migration, declared view as the other reads are.
 	"GET /api/v1/clusters/:cluster_id/access/token-policy": "view",
 	// Second factors (BA2): four reads and Unlock TFA.
