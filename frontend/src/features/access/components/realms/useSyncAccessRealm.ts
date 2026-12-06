@@ -5,7 +5,8 @@ import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 
 export interface SyncAccessRealmBody {
   scope?: string;
-  enable_new: boolean;
+  /** Left out, the realm's own default applies. */
+  enable_new?: boolean;
   /** Joined by ";", or "none": always sent, so what is confirmed is what runs. */
   remove_vanished: string;
   dry_run: boolean;

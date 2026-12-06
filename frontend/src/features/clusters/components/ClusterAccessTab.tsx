@@ -15,6 +15,7 @@ import { useAccessCapabilities } from "@/features/access/api/access-queries";
 import { AccessACLSection } from "@/features/access/components/AccessACLSection";
 import { AccessGroupsSection } from "@/features/access/components/AccessGroupsSection";
 import { AccessRealmsSection } from "@/features/access/components/AccessRealmsSection";
+import { RealmSyncJobsPanel } from "@/features/access/components/realms/RealmSyncJobsPanel";
 import { AccessRolesSection } from "@/features/access/components/AccessRolesSection";
 import { AccessTFASection } from "@/features/access/components/AccessTFASection";
 import { AccessTokensSection } from "@/features/access/components/AccessTokensSection";
@@ -53,6 +54,10 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
   const offersTFA =
     !isPVEVersionKnown(release) ||
     releaseMayHave(release, PVE_FEATURES.TFA_TOKEN_READ);
+  // Realm sync jobs are Proxmox's from 8.0.
+  const offersSyncJobs =
+    !isPVEVersionKnown(release) ||
+    releaseMayHave(release, PVE_FEATURES.REALM_SYNC_JOBS);
   const history = clusterHistories.access(clusterId);
   const canHistory = useCanViewHistory(
     history.permission,
@@ -145,7 +150,10 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
         aria-label="Realms"
         aria-labelledby={undefined}
       >
-        <AccessRealmsSection clusterId={clusterId} />
+        <div className="space-y-4">
+          <AccessRealmsSection clusterId={clusterId} />
+          {offersSyncJobs && <RealmSyncJobsPanel clusterId={clusterId} />}
+        </div>
       </TabsContent>
       <HistoryTabContent history={history} label="History" />
     </Tabs>

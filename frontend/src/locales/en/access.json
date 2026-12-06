@@ -152,6 +152,32 @@
       "removeBody": "Proxmox keeps the realm's users, but they can no longer sign in. Type the realm's name to confirm.",
       "removeAction": "Remove realm",
       "removeConflictTitle": "Removing this realm can cut off Nexara"
+    },
+    "jobs": {
+      "title": "Realm sync jobs",
+      "none": "No realm sync jobs configured.",
+      "enabled": "Enabled",
+      "name": "Name",
+      "schedule": "Schedule",
+      "nextRun": "Next run",
+      "edit": "Edit job {{id}}",
+      "remove": "Remove job {{id}}",
+      "runNow": "Run job {{id}} now",
+      "runNowTitle": "Run now",
+      "addTitle": "Add realm sync job",
+      "editTitle": "Edit realm sync job {{id}}",
+      "defaultsHint": "Default sync options can be set by editing the realm.",
+      "chooseRealm": "Choose a realm",
+      "enable": "Enable job",
+      "comment": "Job comment",
+      "saving": "Saving realm sync job",
+      "saveFailed": "The job could not be saved.",
+      "removing": "Removing realm sync job {{id}}",
+      "removeFailed": "The job could not be removed.",
+      "removeTitle": "Remove job {{id}}?",
+      "removeBody": "The job no longer runs. Users it synced stay.",
+      "overrideTitle": "This job can cut off Nexara",
+      "overrideAction": "Save job"
     }
   },
   "groups": {
