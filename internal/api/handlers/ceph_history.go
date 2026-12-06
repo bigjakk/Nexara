@@ -72,13 +72,17 @@ func CephPoolHistory() HistoryKind {
 	}
 }
 
-// CephMonitorHistory is one Ceph monitor's kind: its creation and removal.
+// CephMonitorHistory is one Ceph monitor's kind: its creation and removal, and
+// the start, stop and restart (and a failed one) it was ordered.
 func CephMonitorHistory() HistoryKind {
 	return HistoryKind{
-		Name:        "ceph-monitor",
-		Categories:  []string{"lifecycle", "other"},
-		Default:     "other",
-		Rules:       []HistoryRule{ruleCreatedDeleted},
+		Name:       "ceph-monitor",
+		Categories: []string{"lifecycle", "state", "other"},
+		Default:    "other",
+		Rules: []HistoryRule{
+			ruleCreatedDeleted,
+			{Category: "state", Field: HistoryFieldAction, Like: []string{`mon\_%`}},
+		},
 		Select:      SelectObjects("monitor", HistoryObject{ResourceType: "ceph_mon"}),
 		ObjectTypes: []string{"ceph_mon"},
 	}

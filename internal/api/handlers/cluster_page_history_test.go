@@ -91,6 +91,7 @@ func TestClusterPageHistoryCategories(t *testing.T) {
 		{CephOSDHistory(), "observed", "changed", "ceph_osd", "", "state"},
 		{CephPoolHistory(), "audit", "update", "ceph_pool", "", "config"},
 		{CephMonitorHistory(), "audit", "mon_destroy", "ceph_mon", "", "lifecycle"},
+		{CephMonitorHistory(), "audit", "mon_restart_failed", "ceph_mon", "", "state"},
 		{NetworkInterfaceHistory(), "audit", "network_reverted", "network", "", "applied"},
 		{NetworkInterfaceHistory(), "audit", "interface_created", "network", "", "lifecycle"},
 		{SDNVNetHistory(), "audit", "sdn_subnet_deleted", "sdn_subnet", "", "subnets"},

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 func mountPBSDatastoreAdmin(t *testing.T, h *pbsUPIDHarness) {
@@ -219,5 +221,38 @@ func TestPBSDatastoreStatusAndActiveOperations(t *testing.T) {
 	if status, body := h.call(t, http.MethodGet, "/datastores/datastore01/active-operations", ""); status != http.StatusOK ||
 		!jsonEqual(body, `{"read":1,"write":2}`) {
 		t.Errorf("active operations = %d %s", status, body)
+	}
+}
+
+// A datastore in offline maintenance or being unmounted refuses the status read
+// with a sentence of PBS's; that is 409 datastore_in_maintenance, other refusals
+// stay a 502.
+func TestPBSDatastoreStatusInMaintenance(t *testing.T) {
+	t.Parallel()
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/datastores/:store/status", compiledMirror(t, apischema.Properties{
+		"store": {Type: apischema.String}, "verbose": {Type: apischema.Boolean, Optional: true},
+	}), h.handler.GetPBSDatastoreStatus)
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"offline maintenance", "offline maintenance mode: swapping the disk", http.StatusConflict},
+		{"unmounting", "datastore is being unmounted", http.StatusConflict},
+		{"S3 refresh", "S3 refresh maintenance mode: syncing", http.StatusConflict},
+		{"deleting", "datastore is being deleted", http.StatusConflict},
+		{"another refusal", "unable to open chunk store", http.StatusBadGateway},
+	} {
+		h.answer(http.MethodGet, "/datastore/datastore01/status", pbsAnswer{status: http.StatusBadRequest, body: tc.body})
+		status, body := h.call(t, http.MethodGet, "/datastores/datastore01/status", "")
+		if status != tc.want || !strings.Contains(body, tc.body) {
+			t.Errorf("%s: %d %s, want %d with PBS's sentence", tc.name, status, body, tc.want)
+		}
+		var named interface{ ErrorSlug() string }
+		mapped := mapPBSDatastoreReadError(&proxmox.APIError{StatusCode: http.StatusBadRequest, Message: tc.body})
+		if got := errors.As(mapped, &named); got != (tc.want == http.StatusConflict) ||
+			(got && named.ErrorSlug() != "datastore_in_maintenance") {
+			t.Errorf("%s: slug carried = %v, want it only on the 409", tc.name, got)
+		}
 	}
 }

@@ -144,7 +144,8 @@ func registerPBSDatastoreAdminEndpoints(reg *Registry, h *handlers.BackupHandler
 			"holding snapshots and those snapshots per backup type ct, host, vm and other (a type with none is " +
 			"left out), and gc-status, the last garbage collection. Requires view:backup on the server's " +
 			"cluster, or the instance-wide view:backup when it is standalone; PBS asks Nexara's token for " +
-			"Datastore.Audit or Datastore.Backup on the datastore for the sizes.",
+			"Datastore.Audit or Datastore.Backup on the datastore for the sizes. A datastore in offline maintenance " +
+			"or S3 refresh maintenance, or being unmounted or deleted, answers 409 datastore_in_maintenance with PBS's own sentence.",
 		Group:       "Backup",
 		Permissions: Permissions{Deferred: backupDeferredReason},
 		Parameters: pbsStoreParams(apischema.Properties{

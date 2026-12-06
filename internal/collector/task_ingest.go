@@ -373,7 +373,10 @@ func (s *Syncer) ingestTask(ctx context.Context, cluster db.Cluster, nodeName st
 		detailMap["resource_name"] = resourceName
 	}
 	if reassignVMID != "" {
-		detailMap["vmid"] = reassignVMID
+		// A number, as every other writer of details.vmid records it (vmidFromUPID).
+		if n, err := strconv.Atoi(reassignVMID); err == nil {
+			detailMap["vmid"] = n
+		}
 	}
 	if mismatch {
 		detailMap["identity_mismatch"] = true

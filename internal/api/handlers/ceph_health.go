@@ -13,16 +13,25 @@ import (
 // runs no Ceph, so the SPA can tell it from any other 409.
 const CephNotInstalledCode = "ceph_not_installed"
 
-// cephNotInstalledError is the one answer for "binary not installed": 409, since
-// the cluster's state, not the request or the gateway, is what refuses it.
+// cephNotInstalledError is the answer for "binary not installed" of a route the
+// API node alone answers: 409, since the cluster's state, not the request or the
+// gateway, is what refuses it.
 func cephNotInstalledError() error {
 	return slugError{slug: CephNotInstalledCode, err: fiber.NewError(fiber.StatusConflict,
 		"The cluster's API node has no Ceph, so there is nothing to read or change through it")}
 }
 
+// cephWalkNotInstalledError is the same 409 and slug for a /nodes walk
+// (cephWalk): every member it could reach said "binary not installed".
+func cephWalkNotInstalledError() error {
+	return slugError{slug: CephNotInstalledCode, err: fiber.NewError(fiber.StatusConflict,
+		"No reachable member of the cluster runs Ceph, so there is nothing to read or change through it")}
+}
+
 // cephClusterError maps an error of a /cluster/ceph route. Those routes are
 // answered by the node behind the API address only, so one without Ceph says
-// "binary not installed" though another member runs it.
+// "binary not installed" though another member runs it. A /nodes walk, which
+// asks the members in turn, ends in cephWalkNotInstalledError instead.
 func cephClusterError(err error) error {
 	if proxmox.IsCephNotInstalled(err) {
 		return cephNotInstalledError()

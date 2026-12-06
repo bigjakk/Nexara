@@ -184,7 +184,7 @@ func TestCephServiceListsWithoutCeph(t *testing.T) {
 	app, clusterID := cephReadApp(t, srv.URL, threeNodes, nil)
 	for _, route := range []string{"/managers", "/mds"} {
 		status, body := cephCall(t, app, http.MethodGet, "/api/v1/clusters/"+clusterID.String()+"/ceph"+route)
-		if status != http.StatusConflict || !strings.Contains(body, "API node has no Ceph") {
+		if status != http.StatusConflict || !strings.Contains(body, "No reachable member of the cluster runs Ceph") {
 			t.Errorf("GET %s = %d %s, want 409 naming the missing Ceph", route, status, body)
 		}
 	}

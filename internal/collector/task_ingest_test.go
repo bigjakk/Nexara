@@ -673,3 +673,28 @@ func TestSyncTasks_WatermarkGuard(t *testing.T) {
 		}
 	})
 }
+
+// A disk reassignment's audit row records the source guest's vmid as a JSON
+// number, the type every other writer of details.vmid uses.
+func TestIngestTask_ReassignmentRecordsItsVMIDAsANumber(t *testing.T) {
+	t.Parallel()
+	q := newMockQueries()
+	s := &Syncer{queries: q, logger: testLogger()}
+	task := proxmox.NodeTask{
+		UPID: "UPID:pve-01:00001A2B:00C0FFEE:6540A1B2:qmmove:101-scsi0>102-scsi1:root@pam:",
+		Type: "qmmove", ID: "101-scsi0>102-scsi1", Status: "OK", StartTime: time.Now().Add(-time.Minute).Unix(),
+	}
+	if _, err := s.ingestTask(context.Background(), db.Cluster{ID: uuid.New()}, "pve-01", task, nil, nil); err != nil {
+		t.Fatalf("ingestTask: %v", err)
+	}
+	if len(q.auditWithSourceCalls) != 1 {
+		t.Fatalf("recorded %d audit rows, want 1", len(q.auditWithSourceCalls))
+	}
+	var details map[string]any
+	if err := json.Unmarshal(q.auditWithSourceCalls[0].Details, &details); err != nil {
+		t.Fatalf("details: %v", err)
+	}
+	if got, ok := details["vmid"].(float64); !ok || got != 101 {
+		t.Errorf("details.vmid = %#v, want the number 101", details["vmid"])
+	}
+}

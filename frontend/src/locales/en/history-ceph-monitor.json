@@ -1,6 +1,7 @@
 {
   "categories": {
     "lifecycle": "Create / destroy",
+    "state": "State",
     "other": "Other"
   },
   "actions": {
