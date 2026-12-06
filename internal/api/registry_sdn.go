@@ -377,6 +377,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	registerSDNPendingEndpoints(reg, h)
 	registerSDNLockEndpoints(reg, h)
 	registerSDNFirewallEndpoints(reg, h)
+	registerSDNIPAMMappingEndpoints(reg, h)
 	// ── Zones ─────────────────────────────────────────────────────────
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,

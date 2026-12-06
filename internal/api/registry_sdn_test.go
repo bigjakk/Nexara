@@ -20,7 +20,7 @@ import (
 // sdnRouteCount is how many endpoints registerSDNEndpoints declares. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum
 // of per-domain constants rather than one number.
-const sdnRouteCount = 41
+const sdnRouteCount = 45
 
 // sdnLegacyPermissions is what each handler checked with a hand-placed call
 // BEFORE Phase 6e (the four single reads came later, view:network as the lists), transcribed from
@@ -63,6 +63,10 @@ var sdnLegacyPermissions = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/sdn/ipams":                         "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/sdn/ipams/:ipam":                    "manage:network",
 	"DELETE /api/v1/clusters/:cluster_id/sdn/ipams/:ipam":                 "delete:network",
+	"GET /api/v1/clusters/:cluster_id/sdn/ipams/:ipam/status":             "view:network",
+	"POST /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/ips":               "manage:network",
+	"PUT /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/ips":                "manage:network",
+	"DELETE /api/v1/clusters/:cluster_id/sdn/vnets/:vnet/ips":             "delete:network",
 	"GET /api/v1/clusters/:cluster_id/sdn/dns":                            "view:network",
 	"POST /api/v1/clusters/:cluster_id/sdn/dns":                           "manage:network",
 	"PUT /api/v1/clusters/:cluster_id/sdn/dns/:dns":                       "manage:network",
@@ -80,9 +84,9 @@ var sdnLegacyPermissions = map[string]string{
 func TestSDNRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	// sdnRouteCount less the revert, which holds two permissions and is pinned below.
 	assertNetworkTally(t, sdnLegacyPermissions, sdnRouteCount-1, ScopeCluster, map[string]int{
-		"view:network":   15,
-		"manage:network": 18,
-		"delete:network": 7,
+		"view:network":   16,
+		"manage:network": 20,
+		"delete:network": 8,
 	})
 }
 
@@ -438,6 +442,9 @@ func TestSDNPathIDsRefuseATraversalSegment(t *testing.T) {
 		{fiber.MethodDelete, sdnScope + "/controllers/:controller", "controller"},
 		{fiber.MethodPut, sdnScope + "/ipams/:ipam", "ipam"},
 		{fiber.MethodDelete, sdnScope + "/ipams/:ipam", "ipam"},
+		{fiber.MethodGet, sdnScope + "/ipams/:ipam/status", "ipam"},
+		{fiber.MethodPost, sdnScope + "/vnets/:vnet/ips", "vnet"},
+		{fiber.MethodDelete, sdnScope + "/vnets/:vnet/ips", "vnet"},
 		{fiber.MethodPut, sdnScope + "/dns/:dns", "dns"},
 		{fiber.MethodDelete, sdnScope + "/dns/:dns", "dns"},
 	} {
@@ -479,6 +486,8 @@ var sdnValidValues = map[string]any{
 	"controller": "storectl",
 	"ipam":       "storeipam",
 	"dns":        "storedns",
+	"ip":         "192.0.2.10",
+	"mac":        "02:00:00:00:00:01",
 	"type":       "simple",
 }
 
@@ -864,5 +873,38 @@ func TestSDNListsReadThePendingView(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A mapping's ip and mac are validated here, as Proxmox's formats do, and the
+// update's VMID stays in Proxmox's range; the writes carry no lock-token.
+func TestSDNIPMappingRoutesValidateAddresses(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		overrides map[string]any
+		wantParam string
+	}{
+		{"good", nil, ""},
+		{"bad mac", map[string]any{"mac": "02:00:00:00:00"}, "mac"},
+		{"multicast mac", map[string]any{"mac": "01:00:00:00:00:01"}, "mac"},
+		{"bad ip", map[string]any{"ip": "192.0.2.300"}, "ip"},
+		{"vmid below 100", map[string]any{"vmid": 99}, "vmid"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := declaredEndpoint(t, fiber.MethodPut, sdnScope+"/vnets/:vnet/ips")
+			_, err := e.Parameters.Validate(sdnParamsWith(t, e, tt.overrides))
+			if (err == nil) != (tt.wantParam == "") || (err != nil && !strings.HasPrefix(err.Error(), tt.wantParam+":")) {
+				t.Errorf("err = %v, want a refusal of %q", err, tt.wantParam)
+			}
+		})
+	}
+	// A guest's uppercase MAC reaches Proxmox as written: the IPAM matches case-sensitively.
+	e := declaredEndpoint(t, fiber.MethodPut, sdnScope+"/vnets/:vnet/ips")
+	got, err := e.Parameters.Validate(sdnParamsWith(t, e, map[string]any{"mac": "BC:24:11:AA:BB:CC"}))
+	if err != nil || got.String("mac") != "BC:24:11:AA:BB:CC" {
+		t.Errorf("uppercase MAC: %v, %v", got, err)
+	}
+	if _, ok := declaredEndpoint(t, fiber.MethodPost, sdnScope+"/vnets/:vnet/ips").Parameters["lock-token"]; ok {
+		t.Error("the IP mapping routes declare lock-token, which Proxmox's Ips.pm does not know")
 	}
 }

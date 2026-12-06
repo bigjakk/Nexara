@@ -789,6 +789,8 @@ var observedActionsExplainingNothing = map[string][]string{
 		"suspend_all", "migrate_all",
 		// The hosts file and the subscription are files the observer does not read.
 		"hosts_updated", "subscription_key_set", "subscription_checked", "subscription_key_removed"},
+	// A VNet's IP mappings live in the IPAM database, which the observer does not read.
+	"sdn_vnet":    {"sdn_ip_created", "sdn_ip_updated", "sdn_ip_deleted"},
 	"usb_mapping": {"already_deleted"},
 	"pci_mapping": {"already_deleted"},
 	"dir_mapping": {"already_deleted"},
