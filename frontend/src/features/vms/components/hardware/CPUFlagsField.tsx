@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { cpuFlags as fallbackCpuFlags } from "../../lib/vm-config-constants";
 import { useCPUFlags } from "@/features/clusters/api/cluster-queries";
+import { useClusterCPUFlags } from "@/features/clusters/api/cpu-model-queries";
 import { cn } from "@/lib/utils";
 import { fieldSelectClass } from "./field-classes";
 import type { CPUFlagState } from "../../lib/vm-config-parsers";
@@ -23,6 +24,7 @@ export function CPUFlagsField({
   onChange,
   knownNames = [],
   readOnly = false,
+  allFlags = false,
 }: {
   clusterId: string;
   nodeName: string;
@@ -30,11 +32,19 @@ export function CPUFlagsField({
   onChange: (next: CPUFlagStates) => void;
   knownNames?: readonly string[];
   readOnly?: boolean;
+  /**
+   * Every flag QEMU understands, for a custom CPU model, instead of the set a
+   * VM may name (Proxmox's restrictToVMFlags: false). Support is then the
+   * cluster's: nodeName is not asked about.
+   */
+  allFlags?: boolean;
 }) {
   const { t } = useTranslation("vms");
   const cpuFlagStates = states;
   const setCpuFlagCount = Object.keys(states).length;
-  const { data: rawCpuFlags } = useCPUFlags(clusterId, nodeName);
+  const nodeFlags = useCPUFlags(clusterId, allFlags ? "" : nodeName);
+  const clusterFlags = useClusterCPUFlags(clusterId, allFlags);
+  const rawCpuFlags = allFlags ? clusterFlags.data : nodeFlags.data;
   const cpuFlagList = useMemo(() => {
     // Falls back to the built-in list when the cluster predates the endpoint.
     // Nothing is then known about per-node support: null, not "no node".
@@ -94,7 +104,7 @@ export function CPUFlagsField({
               ? "unknown"
               : flag.supportedOn.length === 0
                 ? "nowhere"
-                : flag.supportedOn.includes(nodeName)
+                : allFlags || flag.supportedOn.includes(nodeName)
                   ? "here"
                   : "elsewhere";
           return (

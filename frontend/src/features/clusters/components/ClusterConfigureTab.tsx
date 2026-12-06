@@ -6,6 +6,7 @@ import {
 } from "../lib/configure-sections";
 import { ClusterACMETab } from "./ClusterACMETab";
 import { ClusterAccessTab } from "./ClusterAccessTab";
+import { CustomCPUModelsSection } from "./CustomCPUModelsSection";
 import { ClusterDRSTab } from "./ClusterDRSTab";
 import { ClusterFirewallTab } from "./ClusterFirewallTab";
 import { ClusterHATab } from "./ClusterHATab";
@@ -70,6 +71,10 @@ function SectionContent({
       return <ClusterPoolsTab clusterId={clusterId} />;
     case "mappings":
       return <ClusterResourceMappingsTab clusterId={clusterId} />;
+    case "cpu-models":
+      return (
+        <CustomCPUModelsSection clusterId={clusterId} pveVersion={pveVersion} />
+      );
     case "guest-tools":
       return <ClusterGuestToolsTab clusterId={clusterId} />;
     case "metric-servers":

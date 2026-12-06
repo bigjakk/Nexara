@@ -11,6 +11,7 @@ export const CONFIGURE_GROUPS = [
       { value: "options", label: "Options" },
       { value: "pools", label: "Resource pools" },
       { value: "mappings", label: "Resource mappings" },
+      { value: "cpu-models", label: "Custom CPU models" },
       { value: "guest-tools", label: "Guest tools" },
       { value: "metric-servers", label: "Metric servers" },
       { value: "notifications", label: "Notifications" },
