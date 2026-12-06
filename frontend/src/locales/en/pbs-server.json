@@ -141,7 +141,7 @@
       "key": "Subscription key",
       "uploadBody": "PBS checks the key with the Proxmox shop. The key is not shown again.",
       "removeTitle": "Remove the subscription key?",
-      "removeBody": "The server falls back to no subscription, and its enterprise repository stops working.",
+      "removeBody": "This deletes the subscription key file and the apt login for the enterprise repository. Updates from that repository fail until a key is set again; nothing else changes.",
       "checking": "Checking the subscription",
       "removing": "Removing the subscription key",
       "uploading": "Uploading the subscription key",

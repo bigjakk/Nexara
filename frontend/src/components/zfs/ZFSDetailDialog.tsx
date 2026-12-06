@@ -127,7 +127,7 @@ export function ZFSDetailDialog({
                     <TableHead className="text-right">
                       {t("zfs.cksum")}
                     </TableHead>
-                    <TableHead>{t("zfs.status")}</TableHead>
+                    <TableHead>{t("zfs.message")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>

@@ -200,7 +200,7 @@ Click **Create** in the top bar and choose **Virtual machine** or **Container**,
 
 ### The Guest Page
 
-A VM's tabs are **Overview**, **Hardware**, **Snapshots**, **Cloud-init**, **Guest tools** (Windows guests), **Backups**, **Schedules** and **History**. A container's have **Resources** in place of Hardware, and no Cloud-init or Guest tools. The header leads with the console (**VNC console** or **Attach**), then the power actions in one split button (the one that fits the guest's state, the rest under its arrow), **Snapshot** and **Migrate**; **Clone**, **Clone to template**, **Convert to template** and **Destroy** are under **More actions** (**⋯**).
+A VM's tabs are **Overview**, **Hardware**, **Snapshots**, **Cloud-init**, **Guest tools** (Windows guests), **Backups**, **Schedules**, **Replication**, **Firewall** and **History**. A container's have **Resources** in place of Hardware, and no Cloud-init or Guest tools. The header leads with the console (**VNC console** or **Attach**), then the power actions in one split button (the one that fits the guest's state, the rest under its arrow), **Snapshot** and **Migrate**; **Clone**, **Clone to template**, **Convert to template** and **Destroy** are under **More actions** (**⋯**).
 
 The Overview's **Notes** panel shows the guest's notes as Markdown, as Proxmox's Summary does (raw HTML shows as text, a link opens in a new tab, and a remote image shows as a link). **Edit notes** (`manage:vm` / `manage:container`) reads the configuration again and saves up to 8,192 characters; if the configuration changed in Proxmox meanwhile, Save is refused and you open Edit notes again.
 
@@ -237,7 +237,7 @@ Tick rows in a guest table (Inventory, a cluster's or node's VMs, a folder's) an
 
 The toolbar sends one request per guest, at most four at a time (Proxmox's own default for parallel jobs), so a long selection does not start every task at once.
 
-**Datacenter bulk actions.** The cluster's header has **Bulk actions** (`execute:vm` or `execute:container`, and Proxmox VE 9.0.13 or later on every node): the node's Bulk Action window over every guest of the cluster, as Proxmox's Datacenter menu has it. **Bulk migrate** is offered with a second online node and always migrates online. One Proxmox worker handles the guests, each in its own task, and it ends in error when one of them failed. The API is `POST /api/v1/clusters/:cluster_id/bulk-action/guest/{start,shutdown,suspend,migrate}`: `vms` limits it to those VMIDs, and without it every guest is reached, so the caller needs `execute:vm` and `execute:container`; with `vms` each guest needs the permission of its kind. `max_workers` is 1 to 64 on every release, and without `vms` the caller also needs `manage:node`, as the node calls do. The datacenter's **Bulk suspend (pause in RAM)** only pauses running VMs in memory, as Proxmox's window does, while the node's Bulk suspend hibernates them to disk; `to_disk` and and `statestorage` (suspend) are API-only. The task appears in the cluster's History.
+**Datacenter bulk actions.** The cluster's header has **Bulk actions** (`execute:vm` or `execute:container`, and Proxmox VE 9.0.13 or later on every node): the node's Bulk Action window over every guest of the cluster, as Proxmox's Datacenter menu has it. **Bulk migrate** is offered with a second online node and always migrates online. One Proxmox worker handles the guests, each in its own task, and it ends in error when one of them failed. The API is `POST /api/v1/clusters/:cluster_id/bulk-action/guest/{start,shutdown,suspend,migrate}`: `vms` limits it to those VMIDs, and without it every guest is reached, so the caller needs `execute:vm` and `execute:container`; with `vms` each guest needs the permission of its kind. `max_workers` is 1 to 64 on every release, and without `vms` the caller also needs `manage:node`, as the node calls do. The datacenter's **Bulk suspend (pause in RAM)** only pauses running VMs in memory, as Proxmox's window does, while the node's Bulk suspend hibernates them to disk; `to_disk` and `statestorage` (suspend) are API-only. The task appears in the cluster's History.
 
 ### Searching Guests
 
@@ -321,7 +321,7 @@ A folder's page has **Overview** (its totals, subfolders and guests), **History*
 
 ## Node Management
 
-A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **Firewall**, **Syslog**, **Access log** (Proxmox VE 9.2.31), **PCI devices**, **Updates** and **History**. While it is online, its header has **Shell** and **Enter maintenance** (or **Exit maintenance**); the rest are under **More actions** (**⋯**):
+A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **Firewall**, **Syslog**, **Access log** (Proxmox VE 9.2.31), **PCI devices**, **Updates**, **Replication** and **History**. While it is online, its header has **Shell** and **Enter maintenance** (or **Exit maintenance**); the rest are under **More actions** (**⋯**):
 
 - **Shell** — see [Consoles](#consoles)
 - **Enter maintenance** / **Exit maintenance** — see [Node Maintenance](#node-maintenance)
@@ -723,7 +723,7 @@ token**), "Regenerating this token can cut off Nexara's access" (**Regenerate
 token**) and, for an edit, "Saving this edit can cut off Nexara's access"
 or, of a token, "Saving this token can cut off Nexara's access" (**Save
 anyway**). Type the user id — the full `user@realm!token` id for a
-token — to enable the button. An edit sends only the fields you changed, and
+token, or for a realm sync the realm name — to enable the button. An edit sends only the fields you changed, and
 **Save anyway** re-sends exactly the edit that was refused, with
 `?force=true`; Cancel or Escape on that dialog goes back to the form with the
 edit intact. While a delete, revoke, regenerate, token save or forced save is

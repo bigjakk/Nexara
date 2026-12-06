@@ -27,7 +27,8 @@ func registerClusterBulkEndpoints(reg *Registry, h *handlers.NodeHandler) {
 				"timeout":    clusterBulkTimeout("Seconds a guest gets to shut down when its own setting names none. Proxmox's default is 180."),
 			}},
 		{"suspend", "Suspend the VMs of the cluster, in the one worker Proxmox's datacenter Bulk Suspend runs; " +
-			"containers are skipped, as are VMs that are not running.",
+			"containers are skipped, as are VMs that are not running. Without to_disk, suspend only pauses the VMs in RAM " +
+			"(Proxmox's window sends no to_disk).",
 			h.SuspendGuestsInCluster, apischema.Properties{
 				"to_disk": optTristateBool("Suspend to disk (hibernate): the VM is resumed by its next start. Proxmox's default is off."),
 				"statestorage": func() apischema.Property {
@@ -53,7 +54,7 @@ func registerClusterBulkEndpoints(reg *Registry, h *handlers.NodeHandler) {
 				"of them. The answer is the worker's task; it ends in error when a guest failed, and its log says which. " +
 				"Needs Proxmox VE " + proxmox.CapClusterBulkActions + " or newer on every node. max_workers is how many guests are handled at once (1 to 64) on every " +
 				"release; Nexara spells it for the oldest node. Without vms the caller also needs manage:node, as the " +
-				"node's calls do. Suspend only pauses the VMs in RAM (Proxmox's window sends no to_disk).",
+				"node's calls do.",
 			Group: "Clusters",
 			// Either guest permission opens the route; the handler then holds the caller
 			// to the kind of each guest the call reaches (both, without vms).

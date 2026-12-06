@@ -119,6 +119,7 @@
     "detailTitle": "Status: {{name}}",
     "scan": "Scan",
     "status": "Status",
+    "message": "Message",
     "action": "Action",
     "errors": "Errors",
     "devicesTree": "Devices",

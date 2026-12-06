@@ -29,7 +29,7 @@ func registerAccessRealmEndpoints(reg *Registry, h *handlers.AccessHandler) {
 			"entries, which is the manage:access permission this route needs, as deleting a user is. A " +
 			"real sync of the realm of the token Nexara authenticates with, or a groups sync of a realm one of whose groups " +
 			"its user is in, is refused with 409 unless force=true, whatever remove_vanished says: the sync overwrites enable " +
-			"and expire and replaces group members. A sync with no scope, sent or in the realm's defaults, is refused with 400. Scope and remove_vanished not sent " +
+			"and expire and replaces group members. A sync with no scope, sent or in the realm's defaults, is refused with 400. Scope, remove_vanished and enable_new not sent " +
 			"are read from the realm's defaults and sent. Proxmox asks Realm.AllocateUser on the realm and User.Modify on /access/groups. " +
 			"Audited as pve_realm sync, or sync_preview for a dry run.",
 		Group:       "Proxmox Access Control",
@@ -55,7 +55,7 @@ func registerAccessRealmEndpoints(reg *Registry, h *handlers.AccessHandler) {
 					"entry; or none. Not sent: the realm's own default applies.",
 			},
 			"dry_run": optTristateBool("Only report what a sync would do: nothing is written."),
-			"force":   accessForceParam("the realm's users"),
+			"force":   realmSyncForceParam(),
 		}),
 		Handler: h.SyncDomain,
 	})
@@ -294,4 +294,16 @@ func withRealmDescription(p apischema.Property, description string) apischema.Pr
 func withRequired(p apischema.Property) apischema.Property {
 	p.Optional = false
 	return p
+}
+
+// realmSyncForceParam is accessForceParam for a realm sync, whose guard reads
+// the token's user and, with groups in scope, the user's groups.
+func realmSyncForceParam() apischema.Property {
+	prop := accessForceParam("")
+	prop.Description = "Proceed even though the sync would overwrite the users of the realm of the credential " +
+		"Nexara uses to reach this cluster, or replace the members of a group its user is in. Omitted, " +
+		"such a sync is refused with 409 and an explanation, as is one Nexara could not check because it " +
+		"could not read the user's groups; 500 (404 if the cluster does not exist) when it cannot read the " +
+		"cluster's record, and nothing is changed."
+	return prop
 }
