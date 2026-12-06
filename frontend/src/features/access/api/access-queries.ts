@@ -123,9 +123,15 @@ export interface AccessDomain {
 /**
  * One realm's configuration, under Proxmox's key names (Auth/LDAP.pm, AD.pm,
  * OpenId.pm). Never its secrets: no client key, Yubico API key or bind password
- * is ever sent, and no digest either.
+ * is ever sent, and no digest either; a writer is told only whether the first
+ * two are set.
  */
 export interface AccessDomainDetail extends AccessDomain {
+  /** A writer's token for the realm file as read: sent back with a change. */
+  save_token?: string;
+  /** Whether an OpenID client key and a Yubico API key are stored (a writer's to know). */
+  client_key_set?: boolean;
+  tfa_key_set?: boolean;
   /** The rest of the two-factor setting: TOTP digits and step, a Yubico API id and url. */
   tfa_options?: { digits?: number; step?: number; id?: string; url?: string };
   server1?: string;
@@ -139,6 +145,7 @@ export interface AccessDomainDetail extends AccessDomain {
   user_attr?: string;
   filter?: string;
   user_classes?: string;
+  group_dn?: string;
   group_filter?: string;
   group_classes?: string;
   group_name_attr?: string;
