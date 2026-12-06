@@ -5,7 +5,9 @@ import {
 } from "../types/storage";
 import type { StorageContentType, StorageType } from "../types/storage";
 import {
+  checkboxChecked,
   checkboxValue,
+  fieldShown,
   nodeSupport,
   offeredContent,
   offeredFields,
@@ -166,5 +168,34 @@ describe("offered content", () => {
     const old = nodes("pve-manager/8.2.7/abcdef01");
     expect(offeredContent("nfs", old, new Set())).not.toContain("import");
     expect(offeredContent("nfs", old, new Set(["import"]))).toContain("import");
+  });
+});
+
+// Write cache is the inverse of nowritecache (ZFSEdit.js submitWriteCache).
+describe("an inverted checkbox and a provider-bound field", () => {
+  const writeCache = STORAGE_TYPE_FIELDS.zfs.find(
+    (f) => f.key === "nowritecache",
+  );
+  const lio = STORAGE_TYPE_FIELDS.zfs.find((f) => f.key === "lio_tpg");
+
+  it.each([
+    [undefined, true],
+    ["", true],
+    ["1", false],
+  ])("nowritecache %j shows Write cache ticked: %s", (value, ticked) => {
+    if (!writeCache) throw new Error("no nowritecache field");
+    expect(checkboxChecked(writeCache, value)).toBe(ticked);
+  });
+
+  it("writes nowritecache=1 only when unticked, and nothing when ticked", () => {
+    if (!writeCache) throw new Error("no nowritecache field");
+    expect(checkboxValue(writeCache, false)).toBe("1");
+    expect(checkboxValue(writeCache, true)).toBe("");
+  });
+
+  it("shows a provider's fields for that provider alone", () => {
+    if (!lio) throw new Error("no lio_tpg field");
+    expect(fieldShown(lio, { iscsiprovider: "LIO" })).toBe(true);
+    expect(fieldShown(lio, { iscsiprovider: "comstar" })).toBe(false);
   });
 });

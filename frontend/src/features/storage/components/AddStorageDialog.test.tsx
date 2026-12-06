@@ -588,6 +588,56 @@ describe("AddStorageDialog — volume types", () => {
   });
 });
 
+// ZFSEdit.js: the provider decides which fields apply, and Write cache is the
+// inverse of nowritecache.
+describe("AddStorageDialog — ZFS over iSCSI", () => {
+  async function fillZFS() {
+    await openAdd("ZFS over iSCSI");
+    fill(screen.getByLabelText(/^Portal/), "192.0.2.10");
+    fill(screen.getByLabelText(/^Pool/), "pool01");
+    fill(screen.getByLabelText(/^Target\*?$/), "iqn.2024-01.com.example:t1");
+  }
+
+  it("sends Proxmox's defaults, and nowritecache when Write cache is unticked", async () => {
+    await fillZFS();
+    await user.click(screen.getByRole("checkbox", { name: /Write cache/ }));
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    expect(sentBody()).toMatchObject({
+      type: "zfs",
+      params: {
+        portal: "192.0.2.10",
+        pool: "pool01",
+        blocksize: "4k",
+        iscsiprovider: "comstar",
+        nowritecache: "1",
+        content: "images",
+      },
+    });
+  });
+
+  it("asks LIO for a target portal group and sends no COMSTAR group", async () => {
+    await fillZFS();
+    fill(screen.getByLabelText(/^Target group/), "tg01");
+    await pick(/iSCSI provider/, "LIO");
+    expect(screen.queryByLabelText(/^Target group/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Create storage" }),
+    ).toBeDisabled();
+    fill(screen.getByLabelText(/^Target portal group/), "1");
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    const body = sentBody() as { params: Record<string, string> };
+    expect(body.params).toMatchObject({ iscsiprovider: "LIO", lio_tpg: "1" });
+    expect(body.params).not.toHaveProperty("comstar_tg");
+    expect(body.params).not.toHaveProperty("nowritecache");
+  });
+});
+
 describe("AddStorageDialog — Shared", () => {
   it("sends shared=1 for a Directory store when ticked, and no volume chain when not", async () => {
     await openAdd("Directory");

@@ -371,7 +371,7 @@ func createStorageParams() apischema.Properties {
 			// us, so unlike a raidlevel or an image format it is ours to
 			// close.
 			Enum:        slices.Clone(handlers.StorageTypes),
-			Typetext:    "<dir|nfs|cifs|lvm|lvmthin|zfspool|iscsi|iscsidirect|rbd|cephfs|glusterfs|btrfs|pbs>",
+			Typetext:    "<dir|nfs|cifs|lvm|lvmthin|zfspool|zfs|iscsi|iscsidirect|rbd|cephfs|glusterfs|btrfs|pbs>",
 			Description: "Proxmox storage plugin to create the pool with.",
 		},
 		"params": storagePluginParams(

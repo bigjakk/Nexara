@@ -1106,13 +1106,15 @@ state of its nodes, and opens to a row per node, each leading to that node's sto
 cluster in the Storage view (`manage:storage`; that menu opens only with it). Give it an **ID** (letters, digits, `.`, `-` and `_`), a **Type**,
 that type's fields, its **Content types**, optionally the **Nodes** it is on, and
 **Enable** it. The types are Directory, BTRFS, NFS, CIFS/SMB, GlusterFS (while a node runs Proxmox VE 8), LVM, LVM-Thin,
-ZFS, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
+ZFS, ZFS over iSCSI, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
 
 Each type offers the content types Proxmox lets it hold, and preselects what Proxmox's own editor does:
 **Disk images** for Directory, NFS, CIFS/SMB and RBD; disk images and **Container volumes** for BTRFS, LVM,
 LVM-Thin and ZFS; **Backups** for CephFS (which holds no guest volumes) and Proxmox Backup Server.
 **Import** (OVA and disk images for the import wizard) is offered on Directory, BTRFS, NFS, CIFS/SMB and
-CephFS from Proxmox VE 8.3, with a warning when some node is older.
+CephFS from Proxmox VE 8.3, with a warning when some node is older. Tick **Volume types** (every node on
+9.2.29 or later, or a store that uses one already) to pick **VM disk**, **VM state** or **Container volume**
+in place of the generic type that holds them.
 
 - **Directory and LVM** have a **Shared** box, for a file system or LUN already shared between
   nodes; picking an LVM base volume ticks it. **Preallocation** is offered on Directory, BTRFS, NFS
@@ -1124,6 +1126,10 @@ CephFS from Proxmox VE 8.3, with a warning when some node is older.
 - **Backup Retention** tab (Directory, BTRFS, NFS, CIFS, CephFS and PBS, while the storage holds
   backups): Keep all backups or the six keep counts, and the maximum of protected backups (-1 is
   unlimited). A new storage keeps all backups; Edit sends only what changed.
+- **ZFS over iSCSI** takes the **Portal**, **Pool**, **Block size**, **Target** and an **iSCSI provider**
+  (COMSTAR, istgt, IET or LIO); COMSTAR adds **Target group** and **Host group**, LIO requires a **Target
+  portal group**, and **Write cache** is offered for COMSTAR and istgt. Proxmox logs in to the portal as
+  root with an SSH key under `/etc/pve/priv/zfs`, which Nexara cannot place for you.
 - **iSCSI and iSCSI Direct.** Shortly after you type the **Portal (IP or host)** a node
   scans it and preselects the first target. **Rescan portal** repeats that, and you can
   type an IQN yourself; a failed scan warns and does not block the form.

@@ -56,7 +56,8 @@ export function checkboxChecked(
   field: StorageFieldDef,
   value: string | undefined,
 ): boolean {
-  return (value ?? "").split(",").includes(field.valueOn ?? "1");
+  const on = (value ?? "").split(",").includes(field.valueOn ?? "1");
+  return field.inverted === true ? !on : on;
 }
 
 /** The value a checkbox field writes. A deleteEmpty one writes nothing when unticked. */
@@ -64,8 +65,32 @@ export function checkboxValue(
   field: StorageFieldDef,
   checked: boolean,
 ): string {
+  // An inverted checkbox writes the setting while unticked.
+  if (field.inverted === true) {
+    return checked ? (field.deleteEmpty ? "" : "0") : (field.valueOn ?? "1");
+  }
   if (checked) return field.valueOn ?? "1";
   return field.deleteEmpty ? "" : "0";
+}
+
+/** Whether a field shows for the form's values (visibleWhen); one without the rule always does. */
+export function fieldShown(
+  field: StorageFieldDef,
+  params: Record<string, string>,
+): boolean {
+  const rule = field.visibleWhen;
+  return rule === undefined || rule.in.includes(params[rule.key] ?? "");
+}
+
+/** What Add starts a type's fields with. */
+export function fieldDefaults(
+  fields: readonly StorageFieldDef[],
+): Record<string, string> {
+  return Object.fromEntries(
+    fields.flatMap((f) =>
+      f.defaultValue === undefined ? [] : [[f.key, f.defaultValue]],
+    ),
+  );
 }
 
 /**

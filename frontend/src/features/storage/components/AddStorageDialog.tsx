@@ -32,6 +32,8 @@ import {
 import {
   checkboxChecked,
   checkboxValue,
+  fieldDefaults,
+  fieldShown,
   offeredContent,
   offeredFields,
 } from "../lib/storage-edit";
@@ -198,7 +200,7 @@ export function AddStorageDialog({
   const hasAllRequired = useMemo(() => {
     if (!storageName.trim()) return false;
     for (const field of typeFields) {
-      if (supplied.has(field.key)) continue;
+      if (supplied.has(field.key) || !fieldShown(field, params)) continue;
       if (field.required && !params[field.key]?.trim()) return false;
     }
     // Required once showing, as the Proxmox GUI has it (allowBlank: false in
@@ -218,9 +220,9 @@ export function AddStorageDialog({
     encryption,
   ]);
 
-  function resetForm() {
+  function resetForm(type: StorageType = storageType) {
     setStorageName("");
-    setParams({});
+    setParams(fieldDefaults(STORAGE_TYPE_FIELDS[type]));
     pickedKeys.current.clear();
     setSelectedContent(new Set());
     setNodes("");
@@ -257,7 +259,7 @@ export function AddStorageDialog({
 
   function handleTypeChange(newType: StorageType) {
     setStorageType(newType);
-    setParams({});
+    setParams(fieldDefaults(STORAGE_TYPE_FIELDS[newType]));
     pickedKeys.current.clear();
     // What Proxmox's editor for the type preselects.
     setSelectedContent(new Set(STORAGE_TYPE_DEFAULT_CONTENT[newType]));
@@ -329,11 +331,13 @@ export function AddStorageDialog({
 
     // A ticked-off setting of a newer plugin option is left out, not sent as 0:
     // an older node would refuse the key.
+    // A field the form hides (another provider's) is left out too.
     const leftOut = new Set(
       typeFields
         .filter(
           (field) =>
-            field.deleteEmpty === true && (params[field.key] ?? "") === "",
+            !fieldShown(field, params) ||
+            (field.deleteEmpty === true && (params[field.key] ?? "") === ""),
         )
         .map((field) => field.key),
     );
@@ -423,7 +427,7 @@ export function AddStorageDialog({
       onOpenChange={(v) => {
         setOpen(v);
         if (v) {
-          resetForm();
+          resetForm("dir");
           setStorageType("dir");
           setSelectedContent(new Set(STORAGE_TYPE_DEFAULT_CONTENT["dir"]));
         } else {
@@ -545,7 +549,10 @@ export function AddStorageDialog({
 
             {/* Type-specific fields */}
             {typeFields
-              .filter((field) => !supplied.has(field.key))
+              .filter(
+                (field) =>
+                  !supplied.has(field.key) && fieldShown(field, params),
+              )
               .map((field) => (
                 <div key={field.key} className="space-y-1.5">
                   <Label htmlFor={`field-${field.key}`}>

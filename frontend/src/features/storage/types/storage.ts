@@ -99,6 +99,7 @@ export type StorageType =
   | "lvm"
   | "lvmthin"
   | "zfspool"
+  | "zfs"
   | "iscsi"
   | "iscsidirect"
   | "rbd"
@@ -304,6 +305,12 @@ export interface StorageFieldDef {
   valueOn?: string;
   /** Shown under the field on Edit only. */
   editWarning?: string;
+  /** What Add starts the field with, as Proxmox's editor does. */
+  defaultValue?: string;
+  /** Shown, and required if `required`, only while another field of the form holds one of these values. */
+  visibleWhen?: { key: string; in: readonly string[] };
+  /** A checkbox that is ticked while the setting is NOT on (Proxmox's "Write cache" for nowritecache). */
+  inverted?: boolean;
 }
 
 /** A target IQN advertised by an iSCSI portal, from GET /clusters/:id/scan/iscsi */
@@ -327,6 +334,7 @@ export const STORAGE_TYPE_CONTENT: Record<StorageType, StorageContentType[]> = {
   lvm: ["images", "rootdir"],
   lvmthin: ["images", "rootdir"],
   zfspool: ["images", "rootdir"],
+  zfs: ["images"],
   iscsi: ["images"],
   iscsidirect: ["images"],
   rbd: ["images", "rootdir"],
@@ -352,6 +360,7 @@ export const STORAGE_TYPE_DEFAULT_CONTENT: Record<
   lvm: ["images", "rootdir"],
   lvmthin: ["images", "rootdir"],
   zfspool: ["images", "rootdir"],
+  zfs: ["images"],
   iscsi: ["images"],
   iscsidirect: ["images"],
   rbd: ["images"],
@@ -369,6 +378,7 @@ export const STORAGE_TYPE_LABELS: Record<StorageType, string> = {
   lvm: "LVM",
   lvmthin: "LVM-Thin",
   zfspool: "ZFS",
+  zfs: "ZFS over iSCSI",
   iscsi: "iSCSI",
   iscsidirect: "iSCSI Direct",
   rbd: "RBD (Ceph)",
@@ -711,6 +721,73 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
         { value: "rdma", label: "RDMA" },
         { value: "unix", label: "Unix" },
       ],
+    },
+  ],
+  zfs: [
+    {
+      key: "portal",
+      label: "Portal",
+      required: true,
+      placeholder: "192.0.2.10",
+      fixed: true,
+      help: "Proxmox logs in to the portal as root with an SSH key it keeps under /etc/pve/priv/zfs; Nexara cannot place it.",
+    },
+    { key: "pool", label: "Pool", required: true, fixed: true },
+    {
+      key: "blocksize",
+      label: "Block size",
+      required: true,
+      fixed: true,
+      defaultValue: "4k",
+      placeholder: "4k",
+    },
+    { key: "target", label: "Target", required: true, fixed: true },
+    {
+      key: "iscsiprovider",
+      label: "iSCSI provider",
+      required: true,
+      fixed: true,
+      type: "select",
+      defaultValue: "comstar",
+      options: [
+        { value: "comstar", label: "Comstar" },
+        { value: "istgt", label: "istgt" },
+        { value: "iet", label: "IET" },
+        { value: "LIO", label: "LIO" },
+      ],
+    },
+    {
+      key: "comstar_tg",
+      label: "Target group",
+      visibleWhen: { key: "iscsiprovider", in: ["comstar"] },
+    },
+    {
+      key: "comstar_hg",
+      label: "Host group",
+      visibleWhen: { key: "iscsiprovider", in: ["comstar"] },
+    },
+    {
+      key: "lio_tpg",
+      label: "Target portal group",
+      required: true,
+      visibleWhen: { key: "iscsiprovider", in: ["LIO"] },
+    },
+    { key: "sparse", label: "Thin provision", type: "checkbox" },
+    {
+      key: "nowritecache",
+      label: "Write cache",
+      type: "checkbox",
+      help: "Write cache",
+      inverted: true,
+      deleteEmpty: true,
+      visibleWhen: { key: "iscsiprovider", in: ["comstar", "istgt"] },
+    },
+    {
+      key: "zfs-base-path",
+      label: "Base path",
+      placeholder: "/dev/zvol",
+      help: "Where Proxmox looks for the created block devices; found for you when empty.",
+      since: PVE_FEATURES.ZFS_BASE_PATH,
     },
   ],
   pbs: [

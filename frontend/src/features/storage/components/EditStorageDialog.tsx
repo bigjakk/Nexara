@@ -24,6 +24,7 @@ import { useStorageConfig, useUpdateStorage } from "../api/storage-queries";
 import { ApiClientError } from "@/lib/api-client";
 import {
   checkboxChecked,
+  fieldShown,
   checkboxValue,
   offeredContent,
   offeredFields,
@@ -551,124 +552,132 @@ export function EditStorageDialog({
                 </div>
 
                 {/* Type-specific fields */}
-                {shownFields.map((field) => (
-                  <div key={field.key} className="space-y-1.5">
-                    <Label htmlFor={`edit-${field.key}`}>
-                      {field.label}
-                      {field.required && (
-                        <span className="ml-1 text-destructive">*</span>
-                      )}
-                    </Label>
-                    {field.fixed ? (
-                      <>
+                {shownFields
+                  .filter((field) => fieldShown(field, params))
+                  .map((field) => (
+                    <div key={field.key} className="space-y-1.5">
+                      <Label htmlFor={`edit-${field.key}`}>
+                        {field.label}
+                        {field.required && (
+                          <span className="ml-1 text-destructive">*</span>
+                        )}
+                      </Label>
+                      {field.fixed ? (
+                        <>
+                          <Input
+                            id={`edit-${field.key}`}
+                            value={params[field.key] ?? ""}
+                            disabled
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Set when the storage was created — Proxmox does not
+                            allow changing it.
+                          </p>
+                        </>
+                      ) : field.scan === "iscsi" && !readOnly ? (
+                        <ISCSITargetField
+                          id={`edit-${field.key}`}
+                          clusterId={clusterId}
+                          portal={params[field.scanFrom ?? "portal"] ?? ""}
+                          value={params[field.key] ?? ""}
+                          onChange={(v) => {
+                            handleParamChange(field.key, v);
+                          }}
+                          placeholder={field.placeholder}
+                        />
+                      ) : field.type === "select" && field.options ? (
+                        <Select
+                          value={
+                            params[field.key] ||
+                            (field.options.some((o) => o.value === "")
+                              ? "_empty"
+                              : "")
+                          }
+                          onValueChange={(v) => {
+                            handleParamChange(
+                              field.key,
+                              v === "_empty" ? "" : v,
+                            );
+                          }}
+                          disabled={readOnly}
+                        >
+                          <SelectTrigger id={`edit-${field.key}`}>
+                            <SelectValue placeholder="Select..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {field.options.map((opt) => (
+                              <SelectItem
+                                key={opt.value}
+                                value={opt.value || "_empty"}
+                              >
+                                {opt.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : field.type === "checkbox" ? (
+                        <div className="flex items-center gap-2">
+                          <Checkbox
+                            id={`edit-${field.key}`}
+                            checked={checkboxChecked(field, params[field.key])}
+                            onCheckedChange={(checked) => {
+                              handleParamChange(
+                                field.key,
+                                checkboxValue(field, checked === true),
+                              );
+                            }}
+                            disabled={readOnly || field.fixedOnEdit === true}
+                          />
+                          <Label
+                            htmlFor={`edit-${field.key}`}
+                            className="text-sm font-normal"
+                          >
+                            {field.help ?? "Enable"}
+                          </Label>
+                        </div>
+                      ) : (
                         <Input
                           id={`edit-${field.key}`}
+                          type={
+                            field.type === "password"
+                              ? "password"
+                              : field.type === "number"
+                                ? "number"
+                                : "text"
+                          }
                           value={params[field.key] ?? ""}
-                          disabled
+                          onChange={(e) => {
+                            handleParamChange(field.key, e.target.value);
+                          }}
+                          // A storage credential, never the Nexara login a browser
+                          // would otherwise offer to fill in.
+                          autoComplete={
+                            field.type === "password"
+                              ? "new-password"
+                              : undefined
+                          }
+                          placeholder={field.placeholder}
                         />
+                      )}
+                      {field.help !== undefined &&
+                        field.type !== "checkbox" && (
+                          <p className="text-xs text-muted-foreground">
+                            {field.help}
+                          </p>
+                        )}
+                      {field.fixedOnEdit === true && (
                         <p className="text-xs text-muted-foreground">
                           Set when the storage was created — Proxmox does not
                           allow changing it.
                         </p>
-                      </>
-                    ) : field.scan === "iscsi" && !readOnly ? (
-                      <ISCSITargetField
-                        id={`edit-${field.key}`}
-                        clusterId={clusterId}
-                        portal={params[field.scanFrom ?? "portal"] ?? ""}
-                        value={params[field.key] ?? ""}
-                        onChange={(v) => {
-                          handleParamChange(field.key, v);
-                        }}
-                        placeholder={field.placeholder}
+                      )}
+                      <FieldNotes
+                        field={field}
+                        nodes={clusterNodes}
+                        editing={!readOnly}
                       />
-                    ) : field.type === "select" && field.options ? (
-                      <Select
-                        value={
-                          params[field.key] ||
-                          (field.options.some((o) => o.value === "")
-                            ? "_empty"
-                            : "")
-                        }
-                        onValueChange={(v) => {
-                          handleParamChange(field.key, v === "_empty" ? "" : v);
-                        }}
-                        disabled={readOnly}
-                      >
-                        <SelectTrigger id={`edit-${field.key}`}>
-                          <SelectValue placeholder="Select..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {field.options.map((opt) => (
-                            <SelectItem
-                              key={opt.value}
-                              value={opt.value || "_empty"}
-                            >
-                              {opt.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : field.type === "checkbox" ? (
-                      <div className="flex items-center gap-2">
-                        <Checkbox
-                          id={`edit-${field.key}`}
-                          checked={checkboxChecked(field, params[field.key])}
-                          onCheckedChange={(checked) => {
-                            handleParamChange(
-                              field.key,
-                              checkboxValue(field, checked === true),
-                            );
-                          }}
-                          disabled={readOnly || field.fixedOnEdit === true}
-                        />
-                        <Label
-                          htmlFor={`edit-${field.key}`}
-                          className="text-sm font-normal"
-                        >
-                          {field.help ?? "Enable"}
-                        </Label>
-                      </div>
-                    ) : (
-                      <Input
-                        id={`edit-${field.key}`}
-                        type={
-                          field.type === "password"
-                            ? "password"
-                            : field.type === "number"
-                              ? "number"
-                              : "text"
-                        }
-                        value={params[field.key] ?? ""}
-                        onChange={(e) => {
-                          handleParamChange(field.key, e.target.value);
-                        }}
-                        // A storage credential, never the Nexara login a browser
-                        // would otherwise offer to fill in.
-                        autoComplete={
-                          field.type === "password" ? "new-password" : undefined
-                        }
-                        placeholder={field.placeholder}
-                      />
-                    )}
-                    {field.help !== undefined && field.type !== "checkbox" && (
-                      <p className="text-xs text-muted-foreground">
-                        {field.help}
-                      </p>
-                    )}
-                    {field.fixedOnEdit === true && (
-                      <p className="text-xs text-muted-foreground">
-                        Set when the storage was created — Proxmox does not
-                        allow changing it.
-                      </p>
-                    )}
-                    <FieldNotes
-                      field={field}
-                      nodes={clusterNodes}
-                      editing={!readOnly}
-                    />
-                  </div>
-                ))}
+                    </div>
+                  ))}
 
                 {clearsMonhost && (
                   <p className="text-xs text-muted-foreground">

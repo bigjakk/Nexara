@@ -682,7 +682,7 @@ func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
 // is a type this API could not usefully accept anyway.
 var StorageTypes = []string{
 	"dir", "btrfs", "nfs", "cifs", "glusterfs",
-	"lvm", "lvmthin", "zfspool",
+	"lvm", "lvmthin", "zfspool", "zfs",
 	"iscsi", "iscsidirect", "rbd", "cephfs", "pbs",
 }
 
