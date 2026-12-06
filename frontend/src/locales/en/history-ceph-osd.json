@@ -10,6 +10,8 @@
     "osd_start": "Started",
     "osd_stop": "Stopped",
     "osd_restart": "Restarted",
+    "osd_scrub": "Scrubbed",
+    "osd_deep_scrub": "Deep scrubbed",
     "osd_stop_failed": "Stop failed (override used)",
     "osd_restart_failed": "Restart failed (override used)",
     "osd_destroy": "Destroyed"

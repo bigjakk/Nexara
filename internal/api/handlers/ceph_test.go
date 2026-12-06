@@ -197,7 +197,7 @@ func cephMember(t *testing.T, srv *httptest.Server, reply map[string]string) *pr
 	capture := &proxmoxCapture{}
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
-		capture.record(r.URL.Path, r.PostForm)
+		capture.record(r.URL.Path, r.Form) // query and body
 		body, ok := reply[r.URL.Path]
 		if !ok {
 			w.WriteHeader(595)
@@ -273,6 +273,16 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	app.Post(base+"/osds/:osd_id/stop", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.StopOSD))
 	app.Post(base+"/osds/:osd_id/restart", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.RestartOSD))
 	app.Post(base+"/osds/:osd_id/out", withRequestParams(t, osdAction, []string{"cluster_id", "osd_id"}, h.SetOSDOut))
+	osdRead := compiledMirror(t, apischema.Properties{
+		"cluster_id": apischema.StdOption("cluster-id"),
+		"osd_id":     {Type: apischema.Integer},
+		"type":       {Type: apischema.String, Optional: true},
+		"deep":       {Type: apischema.Boolean, Optional: true},
+	})
+	for path, get := range map[string]func(fiber.Ctx, *apischema.Params) error{"metadata": h.GetOSDMetadata, "lv-info": h.GetOSDLVInfo} {
+		app.Get(base+"/osds/:osd_id/"+path, withRequestParams(t, osdRead, []string{"cluster_id", "osd_id"}, get))
+	}
+	app.Post(base+"/osds/:osd_id/scrub", withRequestParams(t, osdRead, []string{"cluster_id", "osd_id"}, h.ScrubOSD))
 	app.Get(base+"/managers", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListManagers))
 	app.Get(base+"/mds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListMDS))
 	serviceAction := compiledMirror(t, apischema.Properties{
@@ -868,4 +878,75 @@ func TestDeletePoolForwardsRemoveStorages(t *testing.T) {
 			t.Errorf("DELETE %q = %d %s, Proxmox asked %q; want 202 and %q", tt.query, status, body, got, tt.want)
 		}
 	}
+}
+
+// Details and scrub go to the OSD's own host (pve-02), never the node that answered the tree.
+// metadata and lv-info relay Proxmox's shape; deep is sent only when set; the audit action names it.
+func TestOSDDetailsAndScrubGoToTheOSDsHost(t *testing.T) {
+	t.Parallel()
+	const tree = `{"root":{"type":"root","children":[{"type":"host","name":"pve-02","children":[{"type":"osd","id":4,"name":"osd.4","status":"down","in":1}]}]}}`
+	const meta = `{"osd":{"hostname":"pve-02","id":4,"mem_usage":0,"osd_data":"/var/lib/ceph/osd/ceph-4","osd_objectstore":"bluestore",` +
+		`"version":"19.2.3 (squid)","front_addr":"[v2:192.0.2.2:6800/1234,v1:192.0.2.2:6801/1234]","back_addr":"[v2:192.0.2.3:6802/1234,v1:192.0.2.3:6803/1234]","hb_front_addr":"","hb_back_addr":""},` +
+		`"devices":[{"device":"block","dev_node":"/dev/dm-1","physical_device":"sda","size":1000,"support_discard":true,"type":"ssd"}]}`
+	for _, tt := range []struct {
+		name, method, route, body, wantPath, wantForm, wantAudit, wantAction string
+	}{
+		{"metadata, unit down", "GET", "metadata", "", "/api2/json/nodes/pve-02/ceph/osd/4/metadata", "", "", ""},
+		{"lv-info", "GET", "lv-info?type=db", "", "/api2/json/nodes/pve-02/ceph/osd/4/lv-info", "", "", ""},
+		{"scrub", "POST", "scrub", `{}`, "/api2/json/nodes/pve-02/ceph/osd/4/scrub", "", "osd_scrub", "scrub"},
+		{"deep scrub", "POST", "scrub", `{"deep":true}`, "/api2/json/nodes/pve-02/ceph/osd/4/scrub", "1", "osd_deep_scrub", "deep-scrub"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewUnstartedServer(nil)
+			member := cephMember(t, srv, map[string]string{
+				"/api2/json/nodes/pve-01/ceph/osd":            tree,
+				"/api2/json/nodes/pve-02/ceph/osd/4/metadata": meta,
+				"/api2/json/nodes/pve-02/ceph/osd/4/lv-info":  `{"lv_name":"osd-block-x","lv_size":1000,"creation_time":"2026-01-01 00:00:00 +0000"}`,
+				"/api2/json/nodes/pve-02/ceph/osd/4/scrub":    `null`,
+			})
+			srv.Start()
+			captured := &captureDBTX{}
+			nodes := []db.Node{{Name: "pve-01", Status: "online"}, {Name: "pve-02", Status: "online"}}
+			app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+			})
+			req := httptest.NewRequest(tt.method, "/api/v1/clusters/"+clusterID.String()+"/ceph/osds/4/"+tt.route, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			out, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode != 200 || !slices.Contains(member.seen(), tt.wantPath) {
+				t.Fatalf("status %d %s, seen %v; want 200 and %s", resp.StatusCode, out, member.seen(), tt.wantPath)
+			}
+			if tt.method == "GET" && !strings.Contains(string(out), `"lv_name"`) && !strings.Contains(string(out), `"osd_objectstore":"bluestore"`) {
+				t.Errorf("body %s lacks Proxmox's fields", out)
+			}
+			if tt.route == "lv-info?type=db" && lastForm(member).Get("type") != "db" {
+				t.Errorf("lv-info type reached Proxmox as %q, want db", lastForm(member).Get("type"))
+			}
+			if tt.wantAction != "" && !strings.Contains(string(out), `"action":"`+tt.wantAction+`"`) {
+				t.Errorf("answer %s, want action %q", out, tt.wantAction)
+			}
+			if got := lastForm(member).Get("deep"); got != tt.wantForm {
+				t.Errorf("deep sent as %q, want %q", got, tt.wantForm)
+			}
+			audits := captured.auditInserts(t)
+			if tt.wantAudit == "" && len(audits) != 0 || tt.wantAudit != "" && (len(audits) != 1 || audits[0].Action != tt.wantAudit) {
+				t.Errorf("audits %v, want %q", audits, tt.wantAudit)
+			}
+		})
+	}
+}
+
+// lastForm is the form of the last request the fake member saw.
+func lastForm(m *proxmoxCapture) url.Values {
+	forms := m.sentForms()
+	if len(forms) == 0 {
+		return url.Values{}
+	}
+	return forms[len(forms)-1]
 }

@@ -332,3 +332,45 @@ export interface CephFlagsResponse {
   /** Present only for a caller who may view rolling updates. */
   rolling_update_running?: boolean;
 }
+
+/** GET .../osds/:id/metadata, as Proxmox's OSD details window reads it. */
+export interface CephOSDDetails {
+  osd: {
+    hostname: string;
+    id: number;
+    mem_usage: number;
+    osd_data: string;
+    osd_objectstore: string;
+    /** Absent while the OSD's unit is down. */
+    pid?: number;
+    version: string;
+    front_addr: string;
+    back_addr: string;
+    hb_front_addr: string;
+    hb_back_addr: string;
+    /** Only Proxmox 9.1.18 and later says. */
+    encrypted?: boolean;
+  };
+  devices: CephOSDDevice[];
+}
+
+export type CephOSDDeviceType = "block" | "db" | "wal";
+
+export interface CephOSDDevice {
+  device: CephOSDDeviceType;
+  dev_node: string;
+  physical_device: string;
+  size: number;
+  support_discard: boolean;
+  type: string;
+}
+
+/** GET .../osds/:id/lv-info: the logical volume behind one device. */
+export interface CephOSDLVInfo {
+  creation_time: string;
+  lv_name: string;
+  lv_path: string;
+  lv_size: number;
+  lv_uuid: string;
+  vg_name: string;
+}

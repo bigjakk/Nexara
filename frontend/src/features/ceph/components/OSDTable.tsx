@@ -29,6 +29,8 @@ import {
   RotateCw,
   LogIn,
   LogOut,
+  ScanSearch,
+  Search,
 } from "lucide-react";
 import { useExpandedRows } from "@/hooks/useExpandedRows";
 import { useMediaQuery } from "@/hooks/useIsMobile";
@@ -40,6 +42,8 @@ import { cn } from "@/lib/utils";
 import { cephVersion, compareCephVersions } from "../lib/ceph-version";
 import { CephGlobalFlagsDialog } from "./CephGlobalFlagsDialog";
 import { OSDActionDialog } from "./OSDActionDialog";
+import { OSDDetailsDialog } from "./OSDDetailsDialog";
+import { OSDScrubDialog } from "./OSDScrubDialog";
 import { OSDGrid } from "./OSDGrid";
 import type { CephOSD, CephOSDAction } from "../types/ceph";
 
@@ -55,11 +59,16 @@ interface OSDTableProps {
 
 export function OSDTable({ osds, clusterId }: OSDTableProps) {
   const { t } = useTranslation("ceph");
-  const { canManage } = usePermissions();
+  const { canManage, canView } = usePermissions();
   const [pending, setPending] = useState<{
     osd: CephOSD;
     action: CephOSDAction;
   } | null>(null);
+  const [scrubbing, setScrubbing] = useState<{
+    osd: CephOSD;
+    deep: boolean;
+  } | null>(null);
+  const [detailsOf, setDetailsOf] = useState<CephOSD | null>(null);
   const [flagsOpen, setFlagsOpen] = useState(false);
   const { expanded, toggle } = useExpandedRows();
   // Tailwind's lg and md, for the rows that span the live columns.
@@ -67,6 +76,7 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
   const mid = useMediaQuery("(min-width: 48rem)");
 
   const canManageCeph = canManage("ceph");
+  const canViewCeph = canView("ceph");
   const sorted = [...osds].sort((a, b) => a.id - b.id);
   const columnCount =
     6 + (mid ? 1 : 0) + (wide ? WIDE_COLUMNS : 0) + (canManageCeph ? 1 : 0);
@@ -255,6 +265,9 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
                           onSelect={(action) => {
                             setPending({ osd, action });
                           }}
+                          onScrub={(deep) => {
+                            setScrubbing({ osd, deep });
+                          }}
                         />
                       </TableCell>
                     )}
@@ -278,6 +291,18 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
                               : "—")}
                         </DetailField>
                       </DefGrid>
+                      {canViewCeph && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="mt-3"
+                          onClick={() => {
+                            setDetailsOf(osd);
+                          }}
+                        >
+                          {t("osdDetails")}
+                        </Button>
+                      )}
                     </ExpandedDetailRow>
                   )}
                 </Fragment>
@@ -302,6 +327,27 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
           clusterId={clusterId}
           onClose={() => {
             setFlagsOpen(false);
+          }}
+        />
+      )}
+      {detailsOf !== null && (
+        <OSDDetailsDialog
+          clusterId={clusterId}
+          osdId={detailsOf.id}
+          name={detailsOf.name || `osd.${String(detailsOf.id)}`}
+          onClose={() => {
+            setDetailsOf(null);
+          }}
+        />
+      )}
+      {scrubbing !== null && (
+        <OSDScrubDialog
+          clusterId={clusterId}
+          osdId={scrubbing.osd.id}
+          name={scrubbing.osd.name || `osd.${String(scrubbing.osd.id)}`}
+          deep={scrubbing.deep}
+          onClose={() => {
+            setScrubbing(null);
           }}
         />
       )}
@@ -378,10 +424,13 @@ function OSDState({ osd }: { osd: CephOSD }) {
 function OSDActionsMenu({
   osd,
   onSelect,
+  onScrub,
 }: {
   osd: CephOSD;
   onSelect: (action: CephOSDAction) => void;
+  onScrub: (deep: boolean) => void;
 }) {
+  const { t } = useTranslation("ceph");
   const isUp = osd.up === 1;
   const isIn = osd.in === 1;
 
@@ -442,6 +491,23 @@ function OSDActionsMenu({
         >
           <RotateCw className="mr-2 h-4 w-4" />
           Restart daemon
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() => {
+            onScrub(false);
+          }}
+        >
+          <Search className="mr-2 h-4 w-4" />
+          {t("scrub.menu")}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            onScrub(true);
+          }}
+        >
+          <ScanSearch className="mr-2 h-4 w-4" />
+          {t("scrub.deepMenu")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

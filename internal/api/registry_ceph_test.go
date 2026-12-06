@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 34
+const cephRouteCount = 37
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -60,6 +60,9 @@ var cephLegacyPermissions = map[string]string{
 	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/start":     "manage:ceph",
 	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/stop":      "manage:ceph",
 	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/restart":   "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/metadata":   "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/lv-info":    "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/scrub":     "manage:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/managers":                "view:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/mds":                     "view:ceph",
 	"POST /api/v1/clusters/:cluster_id/ceph/monitors/:name/start":   "manage:ceph",

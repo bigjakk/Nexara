@@ -10,6 +10,9 @@ import type {
   CephOSD,
   CephOSDAction,
   CephOSDActionResponse,
+  CephOSDDetails,
+  CephOSDDeviceType,
+  CephOSDLVInfo,
   CephOSDPreflight,
   CephPool,
   CephPoolActionResponse,
@@ -270,6 +273,56 @@ export function useCephOSDPreflight(
     staleTime: 0,
     gcTime: 0,
     retry: false,
+  });
+}
+
+/** One OSD's details, read from its own host when the dialog opens. */
+export function useCephOSDDetails(clusterId: string, osdId: number) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "osds", osdId, "metadata"],
+    queryFn: () =>
+      apiClient.get<CephOSDDetails>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/osds/${osdId}/metadata`,
+      ),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** The logical volume behind one device, read on request. */
+export function useCephOSDLVInfo(
+  clusterId: string,
+  osdId: number,
+  device: CephOSDDeviceType,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "osds", osdId, "lv-info", device],
+    queryFn: () =>
+      apiClient.get<CephOSDLVInfo>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/osds/${osdId}/lv-info?type=${device}`,
+      ),
+    enabled,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+interface OSDScrubParams {
+  clusterId: string;
+  osdId: number;
+  deep: boolean;
+}
+
+/** Scrub one OSD; Proxmox answers at once and the scrub runs in Ceph. */
+export function useCephOSDScrub() {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, osdId, deep }: OSDScrubParams) =>
+      apiClient.post<CephOSDActionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/osds/${osdId}/scrub`,
+        deep ? { deep: true } : {},
+      ),
   });
 }
 

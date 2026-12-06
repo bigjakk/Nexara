@@ -38,6 +38,7 @@ var clusterObjectAudits = map[string][]string{
 	"CephHandler.StartOSD":   {"ceph_osd"},
 	"CephHandler.StopOSD":    {"ceph_osd"},
 	"CephHandler.RestartOSD": {"ceph_osd"},
+	"CephHandler.ScrubOSD":   {"ceph_osd"},
 	"PoolHandler.CreatePool": {"pool"},
 	"PoolHandler.UpdatePool": {"pool", "vm"}, // a guest moved out of another pool: SetVMPool's set_pool row
 	"PoolHandler.DeletePool": {"pool"},

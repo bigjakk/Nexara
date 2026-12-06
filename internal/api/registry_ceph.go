@@ -296,6 +296,50 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 		})
 	}
 
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   cephScope + "/osds/:osd_id/metadata",
+		Description: "Read one OSD's details from its own host, as Proxmox's OSD details window does: the osd " +
+			"(hostname, id, mem_usage, osd_data, osd_objectstore, version, the four addresses, and pid while the unit " +
+			"runs and encrypted on newer Proxmox) and its devices (block, db, wal).",
+		Group:       "Ceph",
+		Permissions: clusterCheck("view", "ceph"),
+		Parameters:  osdParams(nil),
+		Handler:     h.GetOSDMetadata,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   cephScope + "/osds/:osd_id/lv-info",
+		Description: "Read the logical volume behind one of an OSD's devices from its own host: creation_time, " +
+			"lv_name, lv_path, lv_size, lv_uuid and vg_name. type defaults to block on Proxmox.",
+		Group:       "Ceph",
+		Permissions: clusterCheck("view", "ceph"),
+		Parameters: osdParams(apischema.Properties{"type": {
+			Type:        apischema.String,
+			Enum:        slices.Clone(handlers.CephOSDDeviceTypes),
+			Optional:    true,
+			Typetext:    "<block|db|wal>",
+			Description: "The OSD device.",
+		}}),
+		Handler: h.GetOSDLVInfo,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   cephScope + "/osds/:osd_id/scrub",
+		Description: "Ask Ceph to scrub one OSD, a deep scrub with deep. Sent to the OSD's own host. Proxmox runs a " +
+			"monitor command and answers at once, so no task is spawned; the scrub itself runs in the background and " +
+			"can slow the cluster while it does.",
+		Group:       "Ceph",
+		Permissions: clusterCheck("manage", "ceph"),
+		Parameters: osdParams(apischema.Properties{"deep": {
+			Type:        apischema.Boolean,
+			Optional:    true,
+			Typetext:    "<boolean>",
+			Description: "Deep scrub instead of a normal one.",
+		}}),
+		Handler: h.ScrubOSD,
+	})
+
 	registerCephServiceEndpoints(reg, h)
 
 	// ── Collected metrics ─────────────────────────────────────────────

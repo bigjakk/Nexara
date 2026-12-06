@@ -21,6 +21,8 @@
     "osd_start": "OSD started",
     "osd_stop": "OSD stopped",
     "osd_restart": "OSD restarted",
+    "osd_scrub": "OSD scrubbed",
+    "osd_deep_scrub": "OSD deep scrubbed",
     "osd_stop_failed": "OSD stop failed (override used)",
     "osd_restart_failed": "OSD restart failed (override used)",
     "health_muted": "Health check muted",
