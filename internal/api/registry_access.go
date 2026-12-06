@@ -235,9 +235,9 @@ func accessExpireParam(description string) apischema.Property {
 	}
 }
 
-// registerAccessEndpoints declares all 32 of AccessHandler's routes.
+// registerAccessEndpoints declares all 40 of AccessHandler's routes.
 //
-// Every one of them is a plain cluster-scoped Check — 18 view:access and 14
+// Every one of them is a plain cluster-scoped Check — 19 view:access and 21
 // manage:access — and none is Deferred, Advisory or global. That uniformity is
 // the domain's own shape rather than a simplification: each route acts on ONE
 // cluster's Proxmox access model, reached through that cluster's own API token,
@@ -561,16 +561,15 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 		Handler: h.UpdateACL,
 	})
 
-	// ── Realms (read-only) and the capability probe ───────────────────
+	// ── Realms and the capability probe ───────────────────────────────
 	//
-	// There is no realm write route, and its absence is deliberate: creating,
-	// editing or deleting a realm needs PVE's Realm.Allocate privilege, which
-	// sits in Proxmox's root tier and is carried by no built-in role except
-	// Administrator.
+	// A realm's create, change and removal (registry_access_realms.go) need PVE's
+	// Realm.Allocate privilege, which sits in Proxmox's root tier and is carried by no
+	// built-in role except Administrator: they fail with Proxmox's own 403 without it.
 	reg.Register(Endpoint{
 		Method:      fiber.MethodGet,
 		Path:        accessScope + "/domains",
-		Description: "List the cluster's authentication realms. Read-only.",
+		Description: "List the cluster's authentication realms.",
 		Group:       "Proxmox Access Control",
 		Permissions: accessView(),
 		Parameters:  clusterParams(nil),
@@ -579,7 +578,7 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   accessScope + "/domains/:realm",
-		Description: "Get one realm's configuration, without its secrets. Read-only. realm, type, comment, " +
+		Description: "Get one realm's configuration, without its secrets. realm, type, comment, " +
 			"default and tfa are as in the realm list: tfa is the two-factor type alone (yubico or oath, or " +
 			"empty when there is none). tfa_options holds the rest of that setting but its key: a TOTP " +
 			"realm's digits and step, a Yubico realm's API id and url; it is left out when the setting has " +
@@ -590,7 +589,9 @@ func registerAccessEndpoints(reg *Registry, h *handlers.AccessHandler) {
 			"client-id, autocreate, username-claim, scopes, prompt, acr-values, groups-claim, " +
 			"groups-autocreate, groups-overwrite, query-userinfo and audiences. The OpenID client key, the " +
 			"Yubico API key and the LDAP bind password are never returned, and neither is the digest of " +
-			"the configuration file that holds them.",
+			"the configuration file that holds them. A caller with manage:access also gets save_token, a token for " +
+			"the file as it is (send it back to PUT so the write is refused if the file changed), and client_key_set " +
+			"and tfa_key_set: whether those two keys are stored.",
 		Group:       "Proxmox Access Control",
 		Permissions: accessView(),
 		Parameters: clusterParams(apischema.Properties{

@@ -471,7 +471,12 @@ func TestGuard_CredentialReadsAreShapedBeforeResponding(t *testing.T) {
 		},
 		{clientCall: "GetNodeSubscription", shaper: "nodeSubscriptionForRead"},
 		{clientCall: "GetAccessDomains", shaper: "accessDomainsForRead"},
-		{clientCall: "GetAccessDomain", shaper: "accessDomainForRead"},
+		{
+			clientCall: "GetAccessDomainForEdit", shaper: "accessDomainViewOf",
+			exempt: map[string]string{
+				"UpdateDomain": "reads the realm to gate the write on it; never returns it, and the keys it holds stay in the request",
+			},
+		},
 		{
 			clientCall: "GetStorageConfig",
 			shaper:     "newStorageConfigResponse",

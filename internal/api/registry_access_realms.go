@@ -1,6 +1,8 @@
 package api
 
 import (
+	"slices"
+
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
@@ -54,5 +56,148 @@ func registerAccessRealmEndpoints(reg *Registry, h *handlers.AccessHandler) {
 			"force":   accessForceParam("the realm's users"),
 		}),
 		Handler: h.SyncDomain,
+	})
+
+	registerAccessRealmWriteEndpoints(reg, h)
+}
+
+// accessRealmIDParam is the realm path parameter.
+var accessRealmIDParam = apischema.Property{
+	Type:        apischema.String,
+	Pattern:     accessRealmPattern,
+	MaxLength:   apischema.Ptr(32),
+	Typetext:    "<realm>",
+	Description: "Authentication realm id, as GET .../access/domains reports it.",
+}
+
+// accessRealmSettings are the settings of every kind of realm, under Proxmox's names. The
+// handler holds a request to its kind's own (a ldap setting on an openid realm is a 400).
+func accessRealmSettings() apischema.Properties {
+	text := optString
+	props := apischema.Properties{
+		"server1":               text(256, "<address>", "LDAP or Active Directory: server IP address or DNS name."),
+		"server2":               text(256, "<address>", "LDAP or Active Directory: fallback server."),
+		"base_dn":               text(256, "<dn>", "LDAP or Active Directory: base domain name."),
+		"bind_dn":               text(256, "<dn>", "LDAP or Active Directory: the account that binds."),
+		"user_attr":             text(256, "<attribute>", "LDAP or Active Directory: user attribute name."),
+		"domain":                text(256, "<domain>", "Active Directory domain name."),
+		"filter":                text(2048, "<filter>", "LDAP or Active Directory: filter for the user sync."),
+		"sync_attributes":       text(1024, "<attr=value,...>", "LDAP or Active Directory: which directory attribute fills which user field."),
+		"user_classes":          text(1024, "<class,...>", "LDAP or Active Directory: the object classes of users."),
+		"group_dn":              text(256, "<dn>", "LDAP or Active Directory: base domain name of the group sync."),
+		"group_name_attr":       text(256, "<attribute>", "LDAP or Active Directory: the attribute a group's name is read from."),
+		"group_filter":          text(2048, "<filter>", "LDAP or Active Directory: filter for the group sync."),
+		"group_classes":         text(1024, "<class,...>", "LDAP or Active Directory: the object classes of groups."),
+		"sync-defaults-options": text(256, "<scope=..,enable-new=..,remove-vanished=..>", "LDAP or Active Directory: the options a sync applies when not sent them."),
+		"mode":                  {Type: apischema.String, Optional: true, Enum: []string{"ldap", "ldap+starttls", "ldaps"}, Typetext: "<ldap|ldap+starttls|ldaps>", Description: "LDAP or Active Directory: the protocol (Proxmox's default is ldap)."},
+		"comment":               text(4096, "<text>", "A description."),
+		"issuer-url":            text(256, "<url>", "OpenID Connect: the issuer URL. A new one needs the client key sent again when one is stored."),
+		"client-id":             text(256, "<id>", "OpenID Connect: the client id."),
+		"username-claim":        text(256, "<claim>", "OpenID Connect: the claim the user name comes from. Set on creation only."),
+		"scopes":                text(256, "<scopes>", "OpenID Connect: the scopes requested."),
+		"prompt":                text(256, "<prompt>", "OpenID Connect: whether the provider prompts the user."),
+		"acr-values":            text(256, "<values>", "OpenID Connect: authentication context class references."),
+		"audiences":             text(1024, "<audiences>", "OpenID Connect: further accepted audiences (Proxmox 9.2)."),
+		"groups-claim":          text(256, "<claim>", "OpenID Connect: the claim groups are read from (Proxmox 8.4)."),
+		"password": text(256, "<password>", "LDAP or Active Directory: the bind password. Write-only: it is never returned, "+
+			"logged or audited."),
+		"client-key": text(256, "<key>", "OpenID Connect: the client key. Write-only: it is never returned, logged or audited."),
+		"tfa": text(128, "<type=oath|yubico,...>", "A second factor, as Proxmox's property string. A Yubico key left out keeps the "+
+			"stored one while the URL is the stored one. Write-only in its key."),
+		"verify":            optTristateBool("LDAP or Active Directory: verify the server's certificate (with ldaps or STARTTLS)."),
+		"case-sensitive":    optTristateBool("LDAP or Active Directory: user names are case-sensitive."),
+		"default":           optTristateBool("Make this the default realm. Proxmox clears the flag of the others."),
+		"autocreate":        optTristateBool("OpenID Connect: create users that do not exist."),
+		"groups-autocreate": optTristateBool("OpenID Connect: create groups that do not exist (Proxmox 8.4)."),
+		"groups-overwrite":  optTristateBool("OpenID Connect: replace the user's groups on every login (Proxmox 8.4)."),
+		"query-userinfo":    optTristateBool("OpenID Connect: ask the userinfo endpoint for claims (Proxmox 8.4)."),
+		"port": {Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(1.0), Maximum: apischema.Ptr(65535.0),
+			Typetext: "<port>", Description: "LDAP or Active Directory: the server port."},
+	}
+	for _, key := range handlers.RealmAllKeys() {
+		if _, ok := props[key]; !ok {
+			panic("accessRealmSettings: no declaration for " + key)
+		}
+	}
+	return props
+}
+
+// registerAccessRealmWriteEndpoints declares realm create, change and removal.
+func registerAccessRealmWriteEndpoints(reg *Registry, h *handlers.AccessHandler) {
+	const secrets = "The bind password, the OpenID client key and a Yubico API key are write-only: " +
+		"never returned, logged or audited (the audit row names what was sent). "
+	create := withParams(accessRealmSettings(), apischema.Properties{
+		"realm": {
+			Type: apischema.String, Pattern: accessRealmPattern, MaxLength: apischema.Ptr(32), Typetext: "<realm>",
+			Description: "The new realm's id. pam and pve are reserved.",
+		},
+		"type": {
+			Type: apischema.String, Enum: []string{"ldap", "ad", "openid"}, Typetext: "<ldap|ad|openid>",
+			Description: "The kind of realm.",
+		},
+		"check_connection": optTristateBool("LDAP or Active Directory: bind to the directory before saving, so a wrong server " +
+			"or password is refused (Proxmox 8.1)."),
+		"acknowledge_insecure_tls": optTristateBool("Confirm a realm whose connection is not encrypted or whose server " +
+			"certificate is not verified. Without it such a request is refused with 422."),
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   accessScope + "/domains",
+		Description: "Add an LDAP, Active Directory or OpenID Connect realm, as Proxmox's Add. Its settings are Proxmox's own names, " +
+			"each the kind's own (a ldap setting on an openid realm is a 400); ldap needs server1, base_dn and user_attr, ad " +
+			"server1 and domain, openid issuer-url and client-id. " + secrets + "A connection that is not encrypted, or is " +
+			"not verified, is refused with 422 until acknowledge_insecure_tls. Needs Proxmox's Realm.Allocate, which " +
+			"is the manage:access permission here.",
+		Group:       "Proxmox Access Control",
+		Permissions: accessManage(),
+		Parameters:  clusterParams(create),
+		Handler:     h.CreateDomain,
+	})
+	update := withParams(accessRealmSettings(), apischema.Properties{
+		"realm": accessRealmIDParam,
+		"check_connection": optTristateBool("LDAP or Active Directory: bind to the directory before saving (Proxmox 8.1), " +
+			"with the password sent or the one stored."),
+		"acknowledge_insecure_tls": optTristateBool("Confirm a change that makes the connection unencrypted or its " +
+			"certificate unverified. Without it such a request is refused with 422."),
+		"save_token": optString(128, "<token>", "The save_token GET .../access/domains/:realm returned: the write is refused "+
+			"with 409 if the realm configuration changed since. Omitted, the write is unconditional but still pinned to the "+
+			"read that the checks below were made on."),
+		"delete": {
+			Type: apischema.Array, Optional: true,
+			Items:     &apischema.Property{Type: apischema.String, Enum: slices.Clone(handlers.RealmDeletableKeys())},
+			MaxLength: apischema.Ptr(len(handlers.RealmDeletableKeys())), Typetext: "<setting>[,<setting>...]",
+			Description: "Settings to clear (the optional ones of the realm's kind). A setting both sent and named here is a 400. " +
+				"Naming password clears the stored bind password.",
+		},
+	})
+	delete(update, "type")
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   accessScope + "/domains/:realm",
+		Description: "Change a realm, as Proxmox's Edit: only the settings named, and delete clears the optional ones. pam and pve take " +
+			"comment, default and tfa. " + secrets + "A stored credential only ever goes to the address it was saved for: " +
+			"moving an LDAP or Active Directory realm's server1, server2, port, mode, verify or bind_dn (the bind password is " +
+			"assumed stored), an OpenID realm's issuer-url while a client key is stored, or a Yubico URL, without sending the " +
+			"credential again (or clearing it) is refused with 400 and audited. A Yubico key left out of tfa keeps the stored one. " +
+			"The write is pinned to the read the checks were made on, so Proxmox refuses it if the file moved since. A change that " +
+			"weakens the connection is refused with 422 until acknowledge_insecure_tls.",
+		Group:       "Proxmox Access Control",
+		Permissions: accessManage(),
+		Parameters:  clusterParams(update),
+		Handler:     h.UpdateDomain,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodDelete,
+		Path:   accessScope + "/domains/:realm",
+		Description: "Remove a realm. Proxmox keeps its users, who can no longer sign in. " +
+			"pam and pve cannot be removed. The realm of the " +
+			"token Nexara authenticates with is refused with 409 unless force=true.",
+		Group:       "Proxmox Access Control",
+		Permissions: accessManage(),
+		Parameters: clusterParams(apischema.Properties{
+			"realm": accessRealmIDParam,
+			"force": accessForceParam("the realm's user"),
+		}),
+		Handler: h.DeleteDomain,
 	})
 }

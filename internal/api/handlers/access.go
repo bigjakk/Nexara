@@ -1310,7 +1310,7 @@ func (h *AccessHandler) GetDomain(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	domain, err := pxClient.GetAccessDomain(c.Context(), realm)
+	edit, err := pxClient.GetAccessDomainForEdit(c.Context(), realm)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
@@ -1318,7 +1318,19 @@ func (h *AccessHandler) GetDomain(c fiber.Ctx, p *apischema.Params) error {
 	// key with it, and view:access is held by every built-in Viewer. The client
 	// reduces it to its type, as Proxmox's own realm list does, and keeps the
 	// other options but the key; shape it again.
-	return c.JSON(accessDomainForRead(*domain))
+	// The token and whether a key is set are a writer's: handed to a viewer the
+	// token would show when a credential was rotated (the file's digest moves with it).
+	canWrite, err := hasClusterPerm(c, "manage", AccessResource, clusterID)
+	if err != nil {
+		return err
+	}
+	token := ""
+	if canWrite {
+		if token, err = readPVEConfigToken(h.encryptionKey, clusterID, pveCfgDomains, realm, edit.Digest); err != nil {
+			return err
+		}
+	}
+	return c.JSON(accessDomainViewOf(edit, token, canWrite))
 }
 
 // accessDomainForRead is the body of GET .../access/domains/:realm: the realm's

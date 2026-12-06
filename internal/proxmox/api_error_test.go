@@ -232,6 +232,10 @@ func TestErrorTextHoldsNoReflectedSecret(t *testing.T) {
 				return `{"errors":{"http-proxy":"bad proxy 'alice:pr0xy-pass-xyz' at 192.0.2.9"}}`
 			},
 			nil, isRejection, "", false, []string{"pr0xy-pass-xyz"}},
+		{"a realm's Yubico API key, echoed without its property string", 400,
+			url.Values{"tfa": {"type=yubico,id=77,key=yubi-key-value-0123"}},
+			func(string, string) string { return `{"errors":{"tfa":"invalid key 'yubi-key-value-0123'"}}` },
+			nil, isRejection, "", false, []string{"yubi-key-value-0123"}},
 		{"a refused redirect", 302, pw, nil, nil, func(err error) bool { return errors.Is(err, ErrConnectionFailed) }, "", false, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

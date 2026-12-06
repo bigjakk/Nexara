@@ -649,6 +649,8 @@ var extraSecretFormKeys = map[string]bool{
 	"http-proxy": true, "http_proxy": true,
 	// The SDN lock's token: whoever holds it may write the SDN configuration.
 	"lock-token": true,
+	// A realm's second factor: the Yubico API key sits inside the property string.
+	"tfa": true,
 }
 
 // targetEndpointSecret is the secret half of the API token in a target-endpoint
@@ -708,6 +710,9 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 					}
 				case "http-proxy", "http_proxy":
 					secrets = append(secrets, proxyUserinfo(v)...)
+				case "tfa":
+					// Proxmox's refusal can name the key alone, without "key=".
+					secrets = append(secrets, RealmTFAKeys(v)...)
 				case "header", "secret":
 					// A webhook's header or secret entry, name=<name>,value=<base64>:
 					// the decoded value is what a refusal naming one could repeat.

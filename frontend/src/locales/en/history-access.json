@@ -5,6 +5,7 @@
     "groups": "Groups",
     "roles": "Roles",
     "permissions": "Permissions",
+    "realms": "Realms",
     "other": "Other"
   },
   "types": {
@@ -12,7 +13,9 @@
     "pve_token": "API token",
     "pve_group": "Group",
     "pve_role": "Role",
-    "pve_acl": "Permission"
+    "pve_acl": "Permission",
+    "pve_realm": "Realm",
+    "pve_realm_sync_job": "Realm sync job"
   },
   "empty": "Nothing has been recorded for this cluster's access control yet."
 }

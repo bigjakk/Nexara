@@ -139,7 +139,7 @@ func TestClusterPageHistoryRoutes(t *testing.T) {
 		{"mappings/usb/:mapping_id", "mappings/usb/map01", clusterScope + "/usb-mappings", "usb_mapping=map01"},
 		{"mappings/pci/:mapping_id", "mappings/pci/map02", clusterScope + "/pci-mappings", "pci_mapping=map02"},
 		{"mappings/dir/:mapping_id", "mappings/dir/map03", clusterScope + "/dir-mappings", "dir_mapping=map03"},
-		{"access", "access", accessScope + "/users", "pve_user* pve_token* pve_group* pve_role* pve_acl*"},
+		{"access", "access", accessScope + "/users", "pve_user* pve_token* pve_group* pve_role* pve_acl* pve_realm* pve_realm_sync_job*"},
 		{"access/users/:userid", "access/users/alice%40pve", accessScope + "/users/:userid",
 			"pve_user=alice@pve pve_token.userid=alice@pve pve_acl.users∋alice@pve"},
 		{"access/groups/:groupid", "access/groups/group01", accessScope + "/groups/:groupid",

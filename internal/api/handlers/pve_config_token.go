@@ -27,6 +27,8 @@ const pveConfigChangedMessage = "The configuration changed since it was read —
 // The files a token can be minted for.
 const (
 	pveCfgACMEPlugins = "acme/plugins.cfg"
+	// pveCfgDomains is the realm file, which holds OpenID client keys and Yubico API keys.
+	pveCfgDomains = "domains.cfg"
 )
 
 // pveConfigTokenMessage is what the tag covers: the cluster, then the file, the

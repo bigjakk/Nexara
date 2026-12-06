@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"sort"
 	"strings"
@@ -372,5 +374,37 @@ func TestRealmTFAOptions(t *testing.T) {
 				t.Errorf("realmTFAOptions(%q) = %+v, want %+v", tc.tfa, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestRealmWriteVerbs: the realm write verbs send Proxmox's own keys, refuse a key both
+// set and deleted before anything leaves, and GetAccessDomainForEdit keeps the two
+// secrets of the section apart from what it decodes.
+func TestRealmWriteVerbs(t *testing.T) {
+	t.Parallel()
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		seen = append(seen, r.Method+" "+r.URL.Path+" "+r.PostForm.Encode())
+		_, _ = w.Write([]byte(`{"data":{"type":"openid","issuer-url":"https://192.0.2.50","client-key":"k","digest":"d",` +
+			`"tfa":"type=yubico,id=1,key=yk,url=https://192.0.2.60"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	c := newTestClient(t, srv.URL)
+	edit, err := c.GetAccessDomainForEdit(context.Background(), "realm01")
+	if err != nil || !edit.ClientKeySet || edit.TFAKey != "yk" || edit.Digest != "d" || edit.Detail.TFA != "yubico" {
+		t.Fatalf("GetAccessDomainForEdit = %+v, %v", edit, err)
+	}
+	if out, _ := json.Marshal(edit); strings.Contains(string(out), "yk") {
+		t.Errorf("the Yubico key is serialized: %s", out)
+	}
+	if err := c.UpdateAccessDomain(context.Background(), "realm01", url.Values{"comment": {"x"}, "delete": {"comment"}}); err == nil {
+		t.Error("a key both set and deleted was sent")
+	}
+	if err := c.UpdateAccessDomain(context.Background(), "realm01", url.Values{"comment": {"x"}, "digest": {"d"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := seen[len(seen)-1]; got != "PUT /api2/json/access/domains/realm01 comment=x&digest=d" {
+		t.Errorf("update sent %q", got)
 	}
 }

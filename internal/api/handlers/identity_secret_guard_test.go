@@ -32,6 +32,8 @@ var identitySecretFiles = []string{
 	"pbs_acme.go",
 	// A cluster ACME plugin's DNS API data is request-only.
 	"acme.go",
+	// A realm's bind password, OpenID client key and Yubico API key are request-only.
+	"access_realm_write.go",
 	// A PBS server's users, tokens and ACL: a password and a token secret pass through.
 	"pbs_access.go",
 	"pbs_access_token.go",

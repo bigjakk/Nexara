@@ -9,7 +9,7 @@ import (
 func AccessHistory() HistoryKind {
 	return HistoryKind{
 		Name:       "access",
-		Categories: []string{"users", "tokens", "groups", "roles", "permissions", "other"},
+		Categories: []string{"users", "tokens", "groups", "roles", "permissions", "realms", "other"},
 		Default:    "other",
 		Rules: []HistoryRule{
 			typeRule("users", "pve_user"),
@@ -17,9 +17,10 @@ func AccessHistory() HistoryKind {
 			typeRule("groups", "pve_group"),
 			typeRule("roles", "pve_role"),
 			typeRule("permissions", "pve_acl"),
+			typeRule("realms", "pve_realm", "pve_realm_sync_job"),
 		},
-		Select:        SelectTypes("pve_user", "pve_token", "pve_group", "pve_role", "pve_acl"),
-		ObjectTypes:   []string{"pve_user", "pve_token", "pve_group", "pve_role", "pve_acl"},
+		Select:        SelectTypes("pve_user", "pve_token", "pve_group", "pve_role", "pve_acl", "pve_realm", "pve_realm_sync_job"),
+		ObjectTypes:   []string{"pve_user", "pve_token", "pve_group", "pve_role", "pve_acl", "pve_realm", "pve_realm_sync_job"},
 		ObservedTypes: observedOf("pve_user", "pve_token", "pve_group", "pve_role", "pve_acl"),
 	}
 }

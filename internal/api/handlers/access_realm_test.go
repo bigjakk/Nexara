@@ -169,7 +169,7 @@ func TestAccessRealmShapersReduceEveryForm(t *testing.T) {
 // mistake: the response call's argument must BE a call of the shaper.
 func TestGuard_RealmReadsRespondWithTheirShapers(t *testing.T) {
 	reads := []struct{ handler, respond, shaper string }{
-		{"GetDomain", "JSON", "accessDomainForRead"},
+		{"GetDomain", "JSON", "accessDomainViewOf"},
 		{"ListDomains", "RespondItems", "accessDomainsForRead"},
 	}
 

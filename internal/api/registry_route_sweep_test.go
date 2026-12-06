@@ -971,6 +971,9 @@ var sweepExpectedFindings = map[string]string{
 	// Redis error, an outage as much as "no key", to this 400, and
 	// recovery-codes/regenerate maps a DB error the same way: the disconnected stores reach
 	// the real branch.
+	// One route declares the settings of every kind of realm and the handler refuses another kind's:
+	// no single synthesized request names one kind's and no other's.
+	"POST " + clusterScope + "/access/domains":                   "the settings of every kind are declared on one route; a request names one kind's",
 	"POST " + pathPrefix + "auth/totp/setup/verify":              "needs a real pending TOTP secret from a prior POST .../totp/setup in the same session",
 	"POST " + pathPrefix + "auth/totp/recovery-codes/regenerate": "needs TOTP already enabled for the caller, which only a prior real enrollment establishes",
 }
