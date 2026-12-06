@@ -25,3 +25,10 @@ type ZFSVdev struct {
 	Msg      *string   `json:"msg"`
 	Children []ZFSVdev `json:"children"`
 }
+
+// NodeHosts is GET /nodes/{node}/hosts: the whole /etc/hosts and the digest
+// Proxmox compares a write against (pve-manager API2/Nodes.pm).
+type NodeHosts struct {
+	Data   string `json:"data"`
+	Digest string `json:"digest"`
+}

@@ -33,6 +33,7 @@ import {
   nodeOffersVRF,
 } from "@/features/networks/components/interface-fields";
 import { useClusterNodes } from "../../api/cluster-queries";
+import { NodeHostsPanel } from "./NodeHostsPanel";
 import { NoValue, StateText } from "./StateText";
 
 /** Proxmox's grid: Enabled, Disabled, or Default while it is not set. */
@@ -77,6 +78,9 @@ export function NetworkTab({
     useClusterNodes(clusterId).data?.find((n) => n.name === nodeName)
       ?.pve_version ?? "";
   const vrfOffered = nodeOffersVRF(nodeVersion);
+  const nodeOnline =
+    useClusterNodes(clusterId).data?.find((n) => n.name === nodeName)
+      ?.status === "online";
   const deleteIface = useDeleteNetworkInterface(clusterId, nodeName);
   const [editIface, setEditIface] = useState<NetworkInterface | null>(null);
   const [pendingDelete, setPendingDelete] = useState<NetworkInterface | null>(
@@ -84,7 +88,7 @@ export function NetworkTab({
   );
   // An interface's update route takes manage:network on the cluster, its
   // delete delete:network.
-  const { canManage, canDelete } = usePermissions();
+  const { canView, canManage, canDelete } = usePermissions();
   const canEdit = canManage("network");
   const canRemove = canDelete("network");
   const count = networkInterfaces?.length ?? 0;
@@ -244,6 +248,15 @@ export function NetworkTab({
       </Panel>
 
       <PendingNetworkChanges clusterId={clusterId} nodeName={nodeName} />
+
+      {canView("node") && (
+        <NodeHostsPanel
+          clusterId={clusterId}
+          nodeName={nodeName}
+          online={nodeOnline}
+          canEdit={canManage("node")}
+        />
+      )}
 
       {editIface && (
         <InterfaceFormDialog

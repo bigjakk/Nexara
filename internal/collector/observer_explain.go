@@ -786,7 +786,9 @@ var observedActionsExplainingNothing = map[string][]string{
 		"delete_directory", "delete_lvm", "delete_lvmthin", "delete_zfs_pool", "download", "download_report", "evacuate", "image_copy",
 		"initialize_gpt", "node_maintenance_enter", "node_maintenance_exit", "node_removed", "read_memory_modules", "reboot",
 		"service_reload", "shutdown", "start_all", "stop_all", "wakeonlan", "wipe_disk",
-		"suspend_all", "migrate_all"},
+		"suspend_all", "migrate_all",
+		// The hosts file and the subscription key are files the observer does not read.
+		"hosts_updated"},
 	"usb_mapping": {"already_deleted"},
 	"pci_mapping": {"already_deleted"},
 	"dir_mapping": {"already_deleted"},

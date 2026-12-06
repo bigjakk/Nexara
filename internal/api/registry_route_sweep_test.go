@@ -508,6 +508,8 @@ var stringCandidatePool = []string{
 	strings.Repeat("0f", 32),
 	// A PBS subscription key (the pattern of PBS's SUBSCRIPTION_KEY_SCHEMA), of nothing real.
 	"pbsc-0123456789",
+	// A PVE config digest (pve-config-digest): 40 lowercase hex characters, of nothing real.
+	strings.Repeat("0", 40),
 	// A realm sync's remove-vanished (pbsRealmSyncOptionsPattern).
 	"acl;entry",
 	"name=hz01,value=aHowMQ==", // a webhook header or secret entry

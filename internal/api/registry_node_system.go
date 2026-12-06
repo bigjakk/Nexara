@@ -22,4 +22,49 @@ func registerNodeSystemEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		}),
 		Handler: h.GetZFSPool,
 	})
+	registerNodeHostsEndpoints(reg, h)
+}
+
+// nodeHostsMaxLength bounds the hosts text a write sends: pveproxy refuses a
+// larger request body with 501, which the handler answers as 413.
+const nodeHostsMaxLength = 65536
+
+func registerNodeHostsEndpoints(reg *Registry, h *handlers.NodeHandler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   nodeScope + "/:node_name/hosts",
+		Description: "Read a node's /etc/hosts whole, with the digest a write must send back. " +
+			"Proxmox answers only a token with Sys.Audit on /.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("view", "node"),
+		Parameters:  nodeParams(nil),
+		Handler:     h.GetNodeHosts,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   nodeScope + "/:node_name/hosts",
+		Description: "Replace a node's /etc/hosts. The whole file is written, so send every line you want kept. " +
+			"A digest that no longer matches the file answers 409. An edit that adds, removes or changes a line " +
+			"naming a cluster node, or a loopback line, also needs manage:cluster. The node's own name must keep resolving to its " +
+			"cluster address, or the node stops working in the cluster.",
+		Group:       "Nodes",
+		Permissions: clusterCheck("manage", "node"),
+		Parameters: nodeParams(apischema.Properties{
+			"data": {
+				Type:        apischema.String,
+				MinLength:   apischema.Ptr(1),
+				MaxLength:   apischema.Ptr(nodeHostsMaxLength),
+				Typetext:    "<string>",
+				Description: "The new content of /etc/hosts: one IP address and its names per line.",
+			},
+			"digest": {
+				Type:        apischema.String,
+				Pattern:     `^[0-9a-f]{40}$`,
+				MaxLength:   apischema.Ptr(40),
+				Typetext:    "<digest>",
+				Description: "The digest the read returned. Required: an empty one would skip Proxmox's check.",
+			},
+		}),
+		Handler: h.SetNodeHosts,
+	})
 }

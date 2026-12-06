@@ -21,3 +21,32 @@ func (c *Client) GetZFSPoolDetail(ctx context.Context, node, pool string) (*ZFSP
 	}
 	return &detail, nil
 }
+
+// GetNodeHosts reads GET /nodes/{node}/hosts: the whole /etc/hosts and its digest.
+func (c *Client) GetNodeHosts(ctx context.Context, node string) (*NodeHosts, error) {
+	if err := validateNodeName(node); err != nil {
+		return nil, err
+	}
+	var hosts NodeHosts
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/hosts", &hosts); err != nil {
+		return nil, fmt.Errorf("get node %s hosts: %w", node, err)
+	}
+	return &hosts, nil
+}
+
+// SetNodeHosts writes POST /nodes/{node}/hosts: the whole file, which Proxmox
+// refuses when digest no longer matches the file (the GUI always sends it). The
+// text goes under `data`, which a refusal's error text never repeats
+// (requestSecrets).
+func (c *Client) SetNodeHosts(ctx context.Context, node, data, digest string) error {
+	if err := validateNodeName(node); err != nil {
+		return err
+	}
+	form := url.Values{}
+	form.Set("data", data)
+	form.Set("digest", digest)
+	if err := c.doPost(ctx, "/nodes/"+url.PathEscape(node)+"/hosts", form, nil); err != nil {
+		return fmt.Errorf("set node %s hosts: %w", node, err)
+	}
+	return nil
+}

@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v3"
@@ -13,12 +15,14 @@ import (
 )
 
 // nodeSystemRouteCount is how many endpoints registerNodeSystemEndpoints declares.
-const nodeSystemRouteCount = 1
+const nodeSystemRouteCount = 3
 
 // nodeSystemPermissions is the permission of each route registerNodeSystemEndpoints
 // declares; TestEveryDeclaredNodeRouteIsInTheTally defers to it.
 var nodeSystemPermissions = map[string]string{
 	"GET " + nodeScope + "/:node_name/disks/zfs/:pool_name": "view:node",
+	"GET " + nodeScope + "/:node_name/hosts":                "view:node",
+	"PUT " + nodeScope + "/:node_name/hosts":                "manage:node",
 }
 
 func TestNodeSystemRoutesAreDeclaredWithTheirPermission(t *testing.T) {
@@ -89,5 +93,87 @@ func TestNodeZFSPoolDetailPassesTheTreeThrough(t *testing.T) {
 	if got.State != "DEGRADED" || got.Action != nil || len(got.Children) != 2 || len(disks) != 2 ||
 		disks[0].Cksum == nil || *disks[0].Cksum != 1.2 || disks[1].State != "REMOVED" {
 		t.Fatalf("the tree came back as %s", body)
+	}
+}
+
+// A hosts write sends the whole text and the digest to Proxmox's POST, answers a
+// stale digest 409, files only line and byte counts, and an edit of a line naming
+// a cluster node or a loopback address also needs manage:cluster.
+func TestNodeHostsWrite(t *testing.T) {
+	t.Parallel()
+	const (
+		digest = "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+		stored = "127.0.0.1 localhost\n192.0.2.11 pve-01.example.com pve-01\n192.0.2.50 nas01.example.com nas01\n"
+	)
+	for _, tc := range []struct {
+		name, text, sentDigest string
+		grants                 []string
+		status                 int
+		wantPosted             bool
+	}{
+		{"an unrelated line", stored + "192.0.2.51 nas02\n", digest, []string{"manage:node"}, http.StatusOK, true},
+		{"a comment", stored + "# note\n", digest, []string{"manage:node"}, http.StatusOK, true},
+		{"a member's address", strings.Replace(stored, "192.0.2.11", "192.0.2.66", 1), digest,
+			[]string{"manage:node"}, http.StatusForbidden, false},
+		{"a localhost name at a new address", stored + "192.0.2.66 localhost\n", digest,
+			[]string{"manage:node"}, http.StatusForbidden, false},
+		{"a node only Proxmox lists", stored + "192.0.2.67 pve-03.example.com pve-03\n", digest,
+			[]string{"manage:node"}, http.StatusForbidden, false},
+		{"a loopback line", strings.Replace(stored, "127.0.0.1", "127.0.0.2", 1), digest,
+			[]string{"manage:node"}, http.StatusForbidden, false},
+		{"a member's address with manage:cluster", strings.Replace(stored, "192.0.2.11", "192.0.2.66", 1), digest,
+			[]string{"manage:node", "manage:cluster"}, http.StatusOK, true},
+		{"a stale digest", stored + "192.0.2.51 nas02\n", "0000000000000000000000000000000000000000",
+			[]string{"manage:node"}, http.StatusConflict, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var form url.Values
+			pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/api2/json/nodes" {
+					// pve-03 is listed by Proxmox and not yet stored by the collector.
+					_, _ = w.Write([]byte(`{"data":[{"node":"pve-01"},{"node":"pve-02"},{"node":"pve-03"}]}`))
+					return true
+				}
+				if r.URL.Path != "/api2/json/nodes/pve-01/hosts" {
+					return false
+				}
+				if r.Method == http.MethodGet {
+					body, _ := json.Marshal(map[string]any{"data": map[string]string{"data": stored, "digest": digest}})
+					_, _ = w.Write(body)
+					return true
+				}
+				_ = r.ParseForm()
+				form = r.PostForm
+				_, _ = w.Write([]byte(`{"data":null}`))
+				return true
+			}}
+			path := nodeScope + "/:node_name/hosts"
+			app, dbtx := newPVEAppAs(t, pve, grantsOf(tc.grants...), fiber.MethodPut, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewNodeHandler(q, backupRunEncKey, nil).SetNodeHosts
+				})
+			dbtx.lists = map[string][]any{"ListNodesByCluster": {db.Node{Name: "pve-01"}, db.Node{Name: "pve-02"}}}
+			body, _ := json.Marshal(map[string]string{"data": tc.text, "digest": tc.sentDigest})
+			status, answer := sendAs(t, app, http.MethodPut, nodeRoute(path), string(body))
+			if status != tc.status || (form != nil) != tc.wantPosted {
+				t.Fatalf("answered %d %s (posted %v), want %d (posted %v)", status, answer, form != nil, tc.status, tc.wantPosted)
+			}
+			audits := dbtx.decodedAudits(t)
+			if !tc.wantPosted {
+				if len(audits) != 0 {
+					t.Error("a refused write was audited")
+				}
+				return
+			}
+			if form.Get("data") != tc.text || form.Get("digest") != digest {
+				t.Errorf("Proxmox got %v", form)
+			}
+			if len(audits) != 1 || audits[0].action != "hosts_updated" || strings.Contains(audits[0].raw, "pve-01.example.com") ||
+				audits[0].details["bytes"] == nil {
+				t.Fatalf("audit rows %+v, want one hosts_updated carrying counts only", audits)
+			}
+		})
 	}
 }

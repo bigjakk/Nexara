@@ -72,6 +72,7 @@ var nodeHistoryRules = []HistoryRule{
 	{Category: "certificates", Field: HistoryFieldResourceType, Equals: []string{"certificate", "acme_config"}},
 	{Category: "certificates", Field: HistoryFieldWorker, Like: []string{"acme%"}},
 	{Category: "options", Field: HistoryFieldAction, Equals: []string{"set_options", "set_dns", "set_timezone"}},
+	{Category: "options", Field: HistoryFieldAction, Equals: []string{"hosts_updated"}},
 	// An edit seen in Proxmox the rules above did not place: the node's
 	// options, DNS and time.
 	{Category: "options", Field: HistoryFieldEntry, Equals: []string{"observed"}},
