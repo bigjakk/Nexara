@@ -1323,6 +1323,10 @@ A controller's editor has Proxmox's fields for its type. A BGP controller needs 
 
 Each SDN grid has a **State** column, as Proxmox's: *New*, *Changed* or *Deleted* for a change not yet applied, with the changed settings in its tooltip, and the grid shows the values the next **Apply changes** makes live. A deleted object stays listed, struck through and without Edit or Delete, until then.
 
+### VNet Firewall
+
+On Proxmox VE 8.3 and later, **Configure** → **Networks** → **SDN** has a **VNet firewall** view (`view:network`). Pick a VNet from those already applied (a VNet only just created is not listed until **Apply changes**), then **Rules**, with the cluster's editor, or **Options**: **Firewall** (off by default), **Forward Policy** (`ACCEPT` or `DROP`) and `log_level_forward`, each saved as it changes (`manage:network`). Proxmox takes only the forward direction, security groups and no interface in a VNet's rules. They are enforced only by the nftables firewall (`proxmox-firewall`), which is off by default: a node on the default iptables firewall ignores them, however they are set here. Proxmox VE 8.3 drops `log_level_forward` when it reads a VNet's options (Proxmox bug 5925, fixed in 8.4), so the setting shows its default there although it was saved. A rule list or an option set that changed since it was read is refused, and reloaded. Turning the VNet firewall on or off asks first, naming a `DROP` forward policy.
+
 ---
 
 ## Certificates (ACME)

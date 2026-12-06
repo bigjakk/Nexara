@@ -52,6 +52,13 @@ import { CreateSDNDNSDialog } from "./CreateSDNDNSDialog";
 import { SDNDryRunDialog } from "./SDNDryRunDialog";
 import { SDNRevertDialog } from "./SDNRevertDialog";
 import { PendingNetworkDiff } from "./PendingNetworkChanges";
+import { useCluster } from "@/features/clusters/api/cluster-queries";
+import {
+  isPVEAtLeast,
+  isPVEVersionKnown,
+  PVE_FEATURES,
+} from "@/lib/pve-version";
+import { SDNVNetFirewall } from "./SDNVNetFirewall";
 import { subnetCIDR } from "../lib/sdn-edit";
 import {
   sdnPendingChanges,
@@ -654,6 +661,7 @@ const SDN_VIEWS = [
   { value: "controllers", label: "Controllers" },
   { value: "ipam", label: "IPAM" },
   { value: "dns", label: "DNS" },
+  { value: "vnetfw", label: "VNet firewall" },
 ] as const;
 
 function countOf(count: number, one: string, many: string): string {
@@ -702,6 +710,11 @@ export function SDNTable({ clusterId }: SDNTableProps) {
   // The panels are Radix tab panels, so only the kind on show is mounted and
   // reads its data; the switch in the panel picks it.
   const [view, setView] = useState("zones");
+  // A VNet's firewall is Proxmox 8.3's; offered while the release is unknown.
+  const pveVersion = useCluster(clusterId).data?.pve_version ?? "";
+  const vnetFirewall =
+    !isPVEVersionKnown(pveVersion) ||
+    isPVEAtLeast(pveVersion, PVE_FEATURES.SDN_VNET_FIREWALL);
 
   if (zonesLoading || vnetsLoading) {
     return (
@@ -765,7 +778,9 @@ export function SDNTable({ clusterId }: SDNTableProps) {
               aria-label="SDN objects"
               value={view}
               onValueChange={setView}
-              options={SDN_VIEWS}
+              options={SDN_VIEWS.filter(
+                (v) => v.value !== "vnetfw" || vnetFirewall,
+              )}
             />
           </div>
 
@@ -936,6 +951,15 @@ export function SDNTable({ clusterId }: SDNTableProps) {
             className="mt-0"
           >
             <DNSTab clusterId={clusterId} {...access} />
+          </TabsContent>
+
+          <TabsContent
+            value="vnetfw"
+            aria-label="VNet firewall"
+            aria-labelledby={undefined}
+            className="mt-0"
+          >
+            <SDNVNetFirewall clusterId={clusterId} />
           </TabsContent>
         </Panel>
       </Tabs>

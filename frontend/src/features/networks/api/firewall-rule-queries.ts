@@ -39,6 +39,16 @@ export function rulesKey(ref: RuleSetRef): readonly string[] {
     case "vm":
     case "ct":
       return ["firewall", "vm-rules", ref.clusterId, ref.id];
+    case "vnet":
+      return [
+        "clusters",
+        ref.clusterId,
+        "sdn",
+        "vnets",
+        ref.id,
+        "firewall",
+        "rules",
+      ];
   }
 }
 
@@ -54,6 +64,8 @@ export function ruleSetOwner(ref: RuleSetRef): string {
     case "vm":
     case "ct":
       return `guest ${ref.id}`;
+    case "vnet":
+      return `VNet ${ref.id}`;
   }
 }
 
@@ -69,6 +81,8 @@ function rulesPath(ref: RuleSetRef): ApiPath {
     case "vm":
     case "ct":
       return apiPath`/api/v1/clusters/${c}/vms/${ref.id}/firewall/rules`;
+    case "vnet":
+      return apiPath`/api/v1/clusters/${c}/sdn/vnets/${ref.id}/firewall/rules`;
   }
 }
 
@@ -84,6 +98,8 @@ function rulePath(ref: RuleSetRef, pos: number): ApiPath {
     case "vm":
     case "ct":
       return apiPath`/api/v1/clusters/${c}/vms/${ref.id}/firewall/rules/${pos}`;
+    case "vnet":
+      return apiPath`/api/v1/clusters/${c}/sdn/vnets/${ref.id}/firewall/rules/${pos}`;
   }
 }
 
@@ -101,6 +117,8 @@ function ruleDeletePath(ref: RuleSetRef, pos: number, digest: string): ApiPath {
     case "vm":
     case "ct":
       return apiPath`/api/v1/clusters/${c}/vms/${ref.id}/firewall/rules/${pos}?digest=${d}`;
+    case "vnet":
+      return apiPath`/api/v1/clusters/${c}/sdn/vnets/${ref.id}/firewall/rules/${pos}?digest=${d}`;
   }
 }
 

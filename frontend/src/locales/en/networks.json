@@ -259,7 +259,7 @@
     "dropsInbound": "Inbound traffic without an ACCEPT rule is dropped.",
     "rejectsInbound": "Inbound traffic without an ACCEPT rule is rejected.",
     "clusterOff": "Firewall still disabled at datacenter level: nothing applies until the cluster firewall is on.",
-    "turnOnPlain": "Its rules and options apply from the next firewall update, within about 10 seconds.",
+    "turnOnPlain": "Its rules and options apply only on nodes running the nftables firewall; nodes on the default iptables firewall ignore them.",
     "turnOffDescription": "Proxmox stops applying this guest's rules and options within about 10 seconds.",
     "dhcp": "DHCP",
     "ndp": "NDP",
@@ -283,6 +283,27 @@
       "log": "Log"
     },
     "ipsetsHint": "An IP set named ipfilter-net<N> limits the addresses network device N may send from, once IP filter is on."
+  },
+  "vnetFirewall": {
+    "none": "No VNet has been applied yet. A VNet's firewall is set once its configuration is applied.",
+    "vnet": "VNet",
+    "vnetsSubject": "the applied VNets",
+    "view": "VNet firewall view",
+    "views": { "rules": "Rules", "options": "Options" },
+    "rules": "Firewall rules",
+    "rulesSubject": "this VNet's firewall rules",
+    "options": "Options",
+    "optionsSubject": "this VNet's firewall options",
+    "noOptions": "Proxmox returned no firewall options for this VNet.",
+    "firewall": "Firewall",
+    "firewallHint": "While it is off, none of this VNet's rules or options apply. They apply only on nodes running the nftables firewall, which is off by default.",
+    "policy_forward": "Forward Policy",
+    "log_level_forward": "log_level_forward",
+    "turnOnTitle": "Turn on this VNet's firewall?",
+    "turnOffTitle": "Turn off this VNet's firewall?",
+    "dropsForwarded": "On nodes running the nftables firewall, forwarded traffic without an ACCEPT rule will be dropped. Nodes on the default iptables firewall do not apply VNet rules.",
+    "turnOnPlain": "Its rules and options apply only on nodes running the nftables firewall; nodes on the default iptables firewall ignore them.",
+    "turnOffDescription": "Nodes running the nftables firewall stop applying this VNet's rules and options."
   },
   "firewallSetDialogs": {
     "cancel": "Cancel",

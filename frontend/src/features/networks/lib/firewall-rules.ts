@@ -15,8 +15,9 @@ import type {
  * defaults and the values Proxmox's pickers list.
  */
 
-/** The five rule sets: a cluster's, a node's, a security group's and a guest's. */
-export type RuleSet = "cluster" | "node" | "group" | "vm" | "ct";
+/** The six rule sets: a cluster's, a node's, a security group's, a guest's
+ *  (a VM's or a container's) and an SDN VNet's. */
+export type RuleSet = "cluster" | "node" | "group" | "vm" | "ct" | "vnet";
 
 export interface RuleLevel {
   /** The directions a rule of this set may take; the first is the default. */
@@ -35,6 +36,8 @@ export const RULE_LEVELS: Record<RuleSet, RuleLevel> = {
   group: { directions: ["in", "out", "forward"], iface: false, groups: false },
   vm: { directions: ["in", "out"], iface: true, groups: true },
   ct: { directions: ["in", "out"], iface: true, groups: true },
+  // FirewallRules.js: firewall_type vnet allows forward only, no interface.
+  vnet: { directions: ["forward"], iface: false, groups: true },
 };
 
 /** ALLOWED_ACTIONS: a forward rule cannot REJECT. */
