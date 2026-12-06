@@ -9,13 +9,23 @@ import (
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
+// CephNotInstalledCode is the error slug of a Ceph route whose answering node
+// runs no Ceph, so the SPA can tell it from any other 409.
+const CephNotInstalledCode = "ceph_not_installed"
+
+// cephNotInstalledError is the one answer for "binary not installed": 409, since
+// the cluster's state, not the request or the gateway, is what refuses it.
+func cephNotInstalledError() error {
+	return slugError{slug: CephNotInstalledCode, err: fiber.NewError(fiber.StatusConflict,
+		"The cluster's API node has no Ceph, so there is nothing to read or change through it")}
+}
+
 // cephClusterError maps an error of a /cluster/ceph route. Those routes are
 // answered by the node behind the API address only, so one without Ceph says
-// "binary not installed" though another member runs it: say that, not a bare 502.
-func cephClusterError(err error, change string) error {
+// "binary not installed" though another member runs it.
+func cephClusterError(err error) error {
 	if proxmox.IsCephNotInstalled(err) {
-		return fiber.NewError(fiber.StatusBadGateway,
-			"The node behind the cluster's API address has no Ceph, and Proxmox "+change+" only through it")
+		return cephNotInstalledError()
 	}
 	return mapProxmoxError(err)
 }
@@ -36,7 +46,7 @@ func (h *CephHandler) SetHealthMute(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	if err := px.SetCephHealthMute(c.Context(), code, mute, ttl, sticky); err != nil {
-		return cephClusterError(err, "mutes health checks")
+		return cephClusterError(err)
 	}
 
 	action, detail := "health_unmuted", map[string]any{}
@@ -69,7 +79,7 @@ func (h *CephHandler) GetFlags(c fiber.Ctx, p *apischema.Params) error {
 	}
 	flags, err := px.GetCephFlags(c.Context())
 	if err != nil {
-		return cephClusterError(err, "changes Ceph flags")
+		return cephClusterError(err)
 	}
 	if flags == nil {
 		flags = []proxmox.CephFlag{}
@@ -118,7 +128,7 @@ func (h *CephHandler) SetFlags(c fiber.Ctx, p *apischema.Params) error {
 	}
 	upid, err := px.SetCephFlags(c.Context(), flags)
 	if err != nil {
-		return cephClusterError(err, "changes Ceph flags")
+		return cephClusterError(err)
 	}
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 		ClusterID:    clusterID,

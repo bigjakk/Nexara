@@ -104,7 +104,7 @@ func cephWalk[T any](h *CephHandler, c fiber.Ctx, clusterID uuid.UUID, write boo
 		}
 		lastErr = rerr
 	}
-	return zero, nil, "", mapProxmoxError(lastErr)
+	return zero, nil, "", cephClusterError(lastErr)
 }
 
 // cephReadOrder is the order a walk asks the nodes in: the first one the

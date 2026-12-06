@@ -473,7 +473,7 @@ Nearly all errors return a consistent envelope. The exceptions are a rate limite
 `internal_server_error`, `not_implemented`, `bad_gateway`,
 `service_unavailable`, `gateway_timeout`), unless an endpoint sends a more
 specific one of its own — cluster onboarding's `tfa_required` and
-`token_exists`, the `*_confirm_required` confirmation gates, and the two
+`token_exists`, `ceph_not_installed` (409: the cluster's API node runs no Ceph), the `*_confirm_required` confirmation gates, and the two
 below, among others; `message` is the human-readable detail. Some of those
 endpoint-specific errors also carry an optional `details` object of
 structured context: `token_exists` does, and so do most of the

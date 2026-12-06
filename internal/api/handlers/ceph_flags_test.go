@@ -106,13 +106,13 @@ func TestCephGlobalFlagsRoutes(t *testing.T) {
 		t.Errorf("GET without view:rolling_update = %s, want no rolling_update_running", body)
 	}
 
-	// An API node without Ceph is explained, not relayed as a bare 502.
+	// An API node without Ceph is a 409 of its own, not a bare 502.
 	nope := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, `{"data":null,"message":"binary not installed: /usr/bin/ceph-mon\n"}`, http.StatusInternalServerError)
 	}))
 	t.Cleanup(nope.Close)
 	app3, target3 := cephFlagsApp(t, nope, &captureDBTX{}, "view:ceph")
-	if status, body := cephCall(t, app3, http.MethodGet, target3); status != http.StatusBadGateway || !strings.Contains(body, "has no Ceph") {
-		t.Errorf("GET on a node without Ceph = %d %s, want 502 naming the missing Ceph", status, body)
+	if status, body := cephCall(t, app3, http.MethodGet, target3); status != http.StatusConflict || !strings.Contains(body, "API node has no Ceph") {
+		t.Errorf("GET on a node without Ceph = %d %s, want 409 ceph_not_installed", status, body)
 	}
 }

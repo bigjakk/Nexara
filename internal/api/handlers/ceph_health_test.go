@@ -35,7 +35,7 @@ func TestSetHealthMute(t *testing.T) {
 		{"lowercase code", "osdmap_flags", `{"value":true}`, 200, `{"data":null}`, nil, 400, ""},
 		{"API node without Ceph", "OSD_DOWN", `{"value":true}`, 500,
 			`{"data":null,"message":"binary not installed: /usr/bin/ceph-mon\n"}`,
-			url.Values{"value": {"1"}}, 502, ""},
+			url.Values{"value": {"1"}}, 409, ""},
 		{"check not raised", "OSD_DOWN", `{"value":true}`, 400,
 			`{"data":null,"errors":{"code":"cannot mute 'OSD_DOWN', ceph does not currently report it"}}`,
 			url.Values{"value": {"1"}}, 400, ""},
@@ -78,7 +78,7 @@ func TestSetHealthMute(t *testing.T) {
 			body, _ := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
 
-			if tt.name == "API node without Ceph" && !strings.Contains(string(body), "has no Ceph") {
+			if tt.name == "API node without Ceph" && !strings.Contains(string(body), "API node has no Ceph") {
 				t.Errorf("body %s, want the API-node-has-no-Ceph sentence", body)
 			}
 			if resp.StatusCode != tt.wantStatus {

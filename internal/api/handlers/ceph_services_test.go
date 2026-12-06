@@ -175,3 +175,20 @@ func TestCephServiceOverrideWithFailedDispatchIsAudited(t *testing.T) {
 		})
 	}
 }
+
+// A cluster whose nodes run no Ceph answers the manager and MDS lists 409
+// 409, not Proxmox's raw "binary not installed" as a 502.
+func TestCephServiceListsWithoutCeph(t *testing.T) {
+	t.Parallel()
+	srv, _ := noCephCluster(t, false)
+	app, clusterID := cephReadApp(t, srv.URL, threeNodes, nil)
+	for _, route := range []string{"/managers", "/mds"} {
+		status, body := cephCall(t, app, http.MethodGet, "/api/v1/clusters/"+clusterID.String()+"/ceph"+route)
+		if status != http.StatusConflict || !strings.Contains(body, "API node has no Ceph") {
+			t.Errorf("GET %s = %d %s, want 409 naming the missing Ceph", route, status, body)
+		}
+	}
+	if got := cephNotInstalledError().(slugError).ErrorSlug(); got != "ceph_not_installed" {
+		t.Errorf("slug = %q, want ceph_not_installed", got)
+	}
+}
