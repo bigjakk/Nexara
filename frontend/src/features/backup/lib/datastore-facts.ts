@@ -296,3 +296,41 @@ export function backupGroupFacts(
     .filter((c) => c.groups > 0);
   return { total: byType.reduce((n, c) => n + c.groups, 0), byType };
 }
+
+/** One sample of PBS's own month of usage. */
+export interface UsageHistoryPoint {
+  /** Milliseconds since the epoch. */
+  timestamp: number;
+  /** Used over total, in percent. */
+  percent: number;
+}
+
+/**
+ * PBS's month of usage as its Summary draws it (DataStoreListSummary.js): a
+ * sample every `history-delta` seconds from `history-start`, a null carried
+ * over from the last value (none before the first sample). PBS keeps used over total, so the
+ * chart is a percent whatever the capacity was when each sample was taken.
+ */
+export function usageHistorySeries(
+  ds: Pick<PBSDatastoreStatus, "history" | "history-start" | "history-delta">,
+): UsageHistoryPoint[] {
+  const start = ds["history-start"];
+  const delta = ds["history-delta"];
+  if (ds.history === undefined || start === undefined || delta === undefined) {
+    return [];
+  }
+  // A null before the first sample is no usage yet, not 0%: the series starts
+  // at the first sample. After it a null carries the last value, as PBS does.
+  const points: UsageHistoryPoint[] = [];
+  let last: number | null = null;
+  ds.history.forEach((value, i) => {
+    if (value !== null) last = value;
+    if (last !== null) {
+      points.push({
+        timestamp: (start + i * delta) * 1000,
+        percent: last * 100,
+      });
+    }
+  });
+  return points;
+}

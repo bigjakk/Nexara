@@ -45,10 +45,12 @@ import { DatastoreS3Stats } from "./DatastoreS3Stats";
 import { DatastoreIOView } from "./DatastoreIOChart";
 import {
   IO_TIMEFRAMES,
+  PBS_USAGE_MONTH,
   USAGE_TIMEFRAMES,
   type IOTimeframe,
-  type UsageTimeframe,
+  type UsageWindow,
 } from "./datastore-timeframes";
+import { DatastoreHistoryView } from "./DatastoreHistoryChart";
 import { GCDialog } from "./GCDialog";
 import { MountButtons } from "./MountButtons";
 import { PBSTaskDialog } from "./PBSTaskDialog";
@@ -181,7 +183,7 @@ function DatastorePanel({
 }) {
   const { t } = useTranslation("backup");
   const [view, setView] = useState<DatastoreView>("usage");
-  const [usageWindow, setUsageWindow] = useState<UsageTimeframe>("24h");
+  const [usageWindow, setUsageWindow] = useState<UsageWindow>("24h");
   const [ioWindow, setIoWindow] = useState<IOTimeframe>("hour");
   const [gcLog, setGcLog] = useState<string | null>(null);
 
@@ -420,10 +422,16 @@ function DatastorePanel({
                     aria-label="Time range"
                     value={usageWindow}
                     onValueChange={setUsageWindow}
-                    options={USAGE_TIMEFRAMES.map((tf) => ({
-                      value: tf,
-                      label: tf,
-                    }))}
+                    options={[
+                      ...USAGE_TIMEFRAMES.map((tf) => ({
+                        value: tf,
+                        label: tf,
+                      })),
+                      {
+                        value: PBS_USAGE_MONTH,
+                        label: t("datastoreCounts.pbsMonth"),
+                      },
+                    ]}
                   />
                 )}
                 {view === "io" && (
@@ -436,7 +444,10 @@ function DatastorePanel({
                 )}
               </div>
             </div>
-            {view === "usage" && (
+            {view === "usage" && usageWindow === PBS_USAGE_MONTH && (
+              <DatastoreHistoryView datastore={ds} s3={isS3} />
+            )}
+            {view === "usage" && usageWindow !== PBS_USAGE_MONTH && (
               <DatastoreUsageView
                 pbsId={pbsId}
                 store={ds.store}

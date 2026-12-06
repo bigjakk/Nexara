@@ -251,6 +251,10 @@
   },
   "datastoreCounts": {
     "groups": "Backup groups",
+    "pbsMonth": "30d (PBS)",
+    "usage": "Usage",
+    "cacheUsage": "Cache usage",
+    "noHistory": "PBS has no usage history for this datastore.",
     "type": {
       "vm": "VM {{count}}",
       "ct": "CT {{count}}",

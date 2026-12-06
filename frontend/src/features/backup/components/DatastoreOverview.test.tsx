@@ -241,3 +241,22 @@ it("counts the backup groups per type from the verbose status", async () => {
     screen.getByText("Backup groups").nextElementSibling,
   ).toHaveTextContent("4");
 });
+
+// The 30d (PBS) window is PBS's own history; with none it says so in words.
+it("offers PBS's own month of usage as a window", async () => {
+  const user = setupUser();
+  vi.mocked(apiClient.list).mockResolvedValue([]);
+  vi.mocked(apiClient.get).mockResolvedValue({});
+  renderWithProviders(
+    <DatastoreOverview
+      pbsId="p1"
+      datastores={[{ store: "datastore01", total: 100, used: 10, avail: 90 }]}
+      canManage={false}
+    />,
+  );
+
+  await user.click(await screen.findByRole("button", { name: "30d (PBS)" }));
+  expect(
+    screen.getByText("PBS has no usage history for this datastore."),
+  ).toBeInTheDocument();
+});

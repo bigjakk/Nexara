@@ -16,3 +16,8 @@ export const IO_TIMEFRAMES = [
   { value: "year", label: "1y" },
 ] as const;
 export type IOTimeframe = (typeof IO_TIMEFRAMES)[number]["value"];
+
+// PBS's own month of usage, from the usage list (DataStoreListSummary.js), is
+// one more window of a datastore's Usage chart beside Nexara's samples.
+export const PBS_USAGE_MONTH = "pbs-30d";
+export type UsageWindow = UsageTimeframe | typeof PBS_USAGE_MONTH;

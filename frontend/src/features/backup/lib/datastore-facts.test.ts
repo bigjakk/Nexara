@@ -14,6 +14,7 @@ import {
   lastGarbageCollection,
   runStateTone,
   snapshotFacts,
+  usageHistorySeries,
   verifyFacts,
 } from "./datastore-facts";
 
@@ -222,5 +223,24 @@ describe("capacityForecast", () => {
     const forecast = capacityForecast(samples([300, 300, 290]), STORE);
     expect(forecast.fullDate).toBeNull();
     expect(forecast.points).toHaveLength(3);
+  });
+});
+
+// A null sample carries the last value (0 before any), as PBS's Summary does,
+// and each step is one delta on from the start; without a start there is none.
+describe("usageHistorySeries", () => {
+  it("starts at the first sample, carries later nulls and steps by the delta, as percent", () => {
+    expect(
+      usageHistorySeries({
+        history: [null, 0.25, null, 0.5],
+        "history-start": 1000,
+        "history-delta": 60,
+      }),
+    ).toEqual([
+      { timestamp: 1_060_000, percent: 25 },
+      { timestamp: 1_120_000, percent: 25 },
+      { timestamp: 1_180_000, percent: 50 },
+    ]);
+    expect(usageHistorySeries({ history: [0.1] })).toEqual([]);
   });
 });
