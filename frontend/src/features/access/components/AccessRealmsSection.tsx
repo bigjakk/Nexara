@@ -1,8 +1,14 @@
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
 import { Trans, useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { TypeToConfirmDialog } from "@/components/TypeToConfirmDialog";
 import { Panel } from "@/components/page/Panel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,13 +27,16 @@ import { describeError } from "@/lib/api-error";
 import { useAccessCapabilities, useAccessDomains } from "../api/access-queries";
 import { useDeleteAccessRealm } from "../api/realm-queries";
 import { RealmDetailsDialog } from "./RealmDetailsDialog";
+import { LDAPRealmDialog } from "./realms/LDAPRealmDialog";
 import { RealmSyncDialog } from "./realms/RealmSyncDialog";
 import { SimpleRealmDialog } from "./realms/SimpleRealmDialog";
 import { SelfCredentialConfirm } from "./SelfCredentialConfirm";
 import { isOverridable } from "./selfCredentialRefusal";
 
 /** What the editor opened is: a realm of a kind, or a new realm of one. */
-type Editor = { kind: "simple"; realm: string };
+type Editor =
+  | { kind: "simple"; realm: string }
+  | { kind: "ldap" | "ad"; realm: string | null };
 
 /** The realms Proxmox's own window offers no Remove for: its built-in ones. */
 const BUILT_IN = new Set(["pam", "pve"]);
@@ -78,6 +87,36 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
       flush
       title={t("realms.title")}
       aside={count === 0 ? undefined : t("realms.aside", { count })}
+      actions={
+        writable ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm">
+                <Plus className="mr-1.5 h-4 w-4" />
+                {t("realms.form.addMenu")}
+                <ChevronDown className="ml-1 h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {(
+                [
+                  ["ad", "realms.details.typeAd"],
+                  ["ldap", "realms.details.typeLdap"],
+                ] as const
+              ).map(([kind, label]) => (
+                <DropdownMenuItem
+                  key={kind}
+                  onSelect={() => {
+                    setEditor({ kind, realm: null });
+                  }}
+                >
+                  {t(label)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : undefined
+      }
     >
       <p className="max-w-[75ch] px-[18px] pb-3 text-sm text-muted-foreground">
         <Trans
@@ -149,21 +188,25 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
                         {t("realms.sync.action")}
                       </Button>
                     )}
-                  {writable &&
-                    (domain.type === "pam" || domain.type === "pve") && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={t("realms.form.edit", {
-                          realm: domain.realm,
-                        })}
-                        onClick={() => {
+                  {writable && domain.type !== "openid" && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("realms.form.edit", {
+                        realm: domain.realm,
+                      })}
+                      onClick={() => {
+                        const type = domain.type ?? "";
+                        if (type === "ldap" || type === "ad") {
+                          setEditor({ kind: type, realm: domain.realm });
+                        } else {
                           setEditor({ kind: "simple", realm: domain.realm });
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    )}
+                        }
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                  )}
                   {writable && !BUILT_IN.has(domain.realm) && (
                     <Button
                       variant="ghost"
@@ -208,6 +251,16 @@ export function AccessRealmsSection({ clusterId }: { clusterId: string }) {
       {editor?.kind === "simple" && (
         <SimpleRealmDialog
           clusterId={clusterId}
+          realm={editor.realm}
+          onClose={() => {
+            setEditor(null);
+          }}
+        />
+      )}
+      {(editor?.kind === "ldap" || editor?.kind === "ad") && (
+        <LDAPRealmDialog
+          clusterId={clusterId}
+          kind={editor.kind}
           realm={editor.realm}
           onClose={() => {
             setEditor(null);
