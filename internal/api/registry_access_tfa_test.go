@@ -81,7 +81,10 @@ func TestAccessUnlockTFA(t *testing.T) {
 		name      string
 		pveStatus int
 		pveBody   string
-		want      auditWant
+		// userBody/userStatus: the follow-up read of the PVE user.
+		userBody   string
+		userStatus int
+		want       auditWant
 	}{
 		{
 			name: "a locked user", pveBody: `{"data":1}`,
@@ -98,6 +101,23 @@ func TestAccessUnlockTFA(t *testing.T) {
 			},
 		},
 		{
+			// proxmox-tfa answers "no such user" for a user with no TFA entry.
+			name: "no TFA entry, user exists", pveStatus: http.StatusInternalServerError,
+			pveBody: `{"data":null,"message":"no such user\n"}`, userBody: `{"data":{"enable":1}}`,
+			want: auditWant{
+				status: fiber.StatusOK, body: []string{`"was_locked":false`}, method: http.MethodPut, path: unlock,
+				after: "/api2/json/access/users/" + alice,
+				audit: auditRow("pve_user", alice, "tfa_unlocked", `{"userid":"alice@pve","was_locked":false}`),
+			},
+		},
+		{
+			name: "no TFA entry, no such PVE user", pveStatus: http.StatusInternalServerError,
+			pveBody: `{"data":null,"message":"no such user\n"}`, userStatus: http.StatusInternalServerError,
+			userBody: `{"data":null,"message":"no such user ('alice@pve')\n"}`,
+			want: auditWant{status: fiber.StatusNotFound, method: http.MethodPut, path: unlock,
+				after: "/api2/json/access/users/" + alice},
+		},
+		{
 			name: "Proxmox refuses", pveStatus: http.StatusForbidden,
 			pveBody: `{"data":null,"message":"Permission check failed (permission denied)"}`,
 			want:    auditWant{status: fiber.StatusForbidden, method: http.MethodPut, path: unlock},
@@ -112,6 +132,14 @@ func TestAccessUnlockTFA(t *testing.T) {
 				pve.refuse(tt.want.path, tt.pveStatus, tt.pveBody)
 			} else {
 				pve.reply(tt.want.path, tt.pveBody)
+			}
+			if tt.userBody != "" {
+				user := "GET /api2/json/access/users/" + alice
+				if tt.userStatus != 0 {
+					pve.refuse(user, tt.userStatus, tt.userBody)
+				} else {
+					pve.reply(user, tt.userBody)
+				}
 			}
 			req := jsonRequest(http.MethodPut, strings.Replace(accessRoute(accessScope+"/users/:userid/unlock-tfa"), testAccessUserID, "alice%40pve", 1), "")
 			req.Header.Set("X-Test-User", "yes")

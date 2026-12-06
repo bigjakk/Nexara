@@ -67,7 +67,7 @@ func registerAccessTFAEndpoints(reg *Registry, h *handlers.AccessHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   accessScope + "/users/:userid/unlock-tfa",
-		Description: "Unlock a user's second factors, locked after too many failed attempts. Answers was_locked: false when nothing was locked. Needs User.Modify on the user's " +
+		Description: "Unlock a user's second factors, locked after too many failed attempts. Answers was_locked: false when nothing was locked, including a user with no second factor at all, and 404 when the PVE user does not exist. Needs User.Modify on the user's " +
 			"group; the audit row names the user and whether it was locked.",
 		Group:       "Proxmox Access Control",
 		Permissions: accessManage(),

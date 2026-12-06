@@ -465,7 +465,8 @@ func TestGuard_CredentialReadsAreShapedBeforeResponding(t *testing.T) {
 		{
 			clientCall: "GetAccessUser", shaper: "accessUserDetailForRead",
 			exempt: map[string]string{
-				"userGroupsOf": "returns only the user's groups to the self-credential guard; never the user, never keys",
+				"userGroupsOf":  "returns only the user's groups to the self-credential guard; never the user, never keys",
+				"UnlockUserTFA": "reads the user only to tell it exists; answers was_locked, never the user",
 			},
 		},
 		{clientCall: "GetNodeSubscription", shaper: "nodeSubscriptionForRead"},

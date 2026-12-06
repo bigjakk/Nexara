@@ -2,10 +2,13 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // ListTFA handles GET /clusters/:cluster_id/access/tfa.
@@ -108,7 +111,19 @@ func (h *AccessHandler) UnlockUserTFA(c fiber.Ctx, p *apischema.Params) error {
 	}
 	wasLocked, err := pxClient.UnlockAccessUserTFA(c.Context(), userid)
 	if err != nil {
-		return mapProxmoxError(err)
+		// proxmox-tfa's unlock_tfa says "no such user" for a user with no
+		// second-factor entry: nothing was locked, which is not a missing PVE
+		// user. Only the user read can tell the two apart.
+		if !strings.Contains(err.Error(), "no such user") {
+			return mapProxmoxError(err)
+		}
+		if _, uerr := pxClient.GetAccessUser(c.Context(), userid); uerr != nil {
+			if errors.Is(uerr, proxmox.ErrNotFound) || strings.Contains(uerr.Error(), "no such user") {
+				return fiber.NewError(fiber.StatusNotFound, "No such user")
+			}
+			return mapProxmoxError(uerr)
+		}
+		wasLocked = false
 	}
 	details, _ := json.Marshal(map[string]any{"userid": userid, "was_locked": wasLocked})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "pve_user", userid, "tfa_unlocked", details)
