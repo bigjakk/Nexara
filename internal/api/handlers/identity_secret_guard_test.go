@@ -50,6 +50,9 @@ var identitySecretFiles = []string{
 	"pbs_encryption_keys.go",
 	// A guest user's password passes through (the agent's set-user-password).
 	"agent.go",
+	// A node's subscription key is request-only.
+	"node_system.go",
+	"pbs_subscription.go",
 }
 
 // identitySecretishKey matches audit-detail keys that would leak a credential

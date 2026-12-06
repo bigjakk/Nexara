@@ -2,8 +2,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Panel, DefGrid } from "@/components/page/Panel";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   AlertDialog,
@@ -15,14 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { UploadKeyDialog } from "@/components/subscription/UploadKeyDialog";
 import { DateTime } from "@/components/DateTime";
 import { DetailField } from "@/components/DetailField";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -128,7 +119,7 @@ export function SubscriptionTab({ pbsId }: { pbsId: string }) {
         )}
       </Panel>
       {keyOpen && (
-        <UploadKeyDialog
+        <PBSUploadKeyDialog
           pbsId={pbsId}
           onClose={() => {
             setKeyOpen(false);
@@ -168,8 +159,8 @@ export function SubscriptionTab({ pbsId }: { pbsId: string }) {
   );
 }
 
-/** The key's field is a password one and is gone with the dialog: the key is write-only. */
-function UploadKeyDialog({
+/** The PBS server's key upload: the shared dialog, with this tab's words and its own mutation. */
+function PBSUploadKeyDialog({
   pbsId,
   onClose,
 }: {
@@ -178,64 +169,20 @@ function UploadKeyDialog({
 }) {
   const { t } = useTranslation("pbs-server");
   const change = usePBSSubscriptionChange(pbsId);
-  const settle = useSaveOutcome(true);
-  const [key, setKey] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = () => {
-    setError(null);
-    settle(change.mutateAsync({ action: "set", key: key.trim() }), {
-      action: t("status.subscription.uploading"),
-      onSuccess: onClose,
-      onError: (err) => {
-        setError(describeError(err));
-      },
-    });
-  };
-
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+    <UploadKeyDialog
+      id="pbs-subscription-key"
+      texts={{
+        title: t("status.subscription.upload"),
+        description: t("status.subscription.uploadBody"),
+        fieldLabel: t("status.subscription.key"),
+        submit: t("status.subscription.upload"),
+        cancel: t("status.power.cancel"),
+        action: t("status.subscription.uploading"),
       }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("status.subscription.upload")}</DialogTitle>
-          <DialogDescription>
-            {t("status.subscription.uploadBody")}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-2">
-          <Label htmlFor="pbs-subscription-key">
-            {t("status.subscription.key")}
-          </Label>
-          <Input
-            id="pbs-subscription-key"
-            type="password"
-            autoComplete="off"
-            value={key}
-            onChange={(e) => {
-              setKey(e.target.value);
-            }}
-          />
-          {error !== null && (
-            <p className="text-sm text-destructive">{error}</p>
-          )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            {t("status.power.cancel")}
-          </Button>
-          <Button
-            disabled={key.trim() === "" || change.isPending}
-            onClick={submit}
-          >
-            {t("status.subscription.upload")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      save={(key) => change.mutateAsync({ action: "set", key })}
+      pending={change.isPending}
+      onClose={onClose}
+    />
   );
 }

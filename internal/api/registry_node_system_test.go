@@ -15,7 +15,7 @@ import (
 )
 
 // nodeSystemRouteCount is how many endpoints registerNodeSystemEndpoints declares.
-const nodeSystemRouteCount = 3
+const nodeSystemRouteCount = 6
 
 // nodeSystemPermissions is the permission of each route registerNodeSystemEndpoints
 // declares; TestEveryDeclaredNodeRouteIsInTheTally defers to it.
@@ -23,6 +23,9 @@ var nodeSystemPermissions = map[string]string{
 	"GET " + nodeScope + "/:node_name/disks/zfs/:pool_name": "view:node",
 	"GET " + nodeScope + "/:node_name/hosts":                "view:node",
 	"PUT " + nodeScope + "/:node_name/hosts":                "manage:node",
+	"PUT " + nodeScope + "/:node_name/subscription":         "manage:node",
+	"POST " + nodeScope + "/:node_name/subscription":        "manage:node",
+	"DELETE " + nodeScope + "/:node_name/subscription":      "manage:node",
 }
 
 func TestNodeSystemRoutesAreDeclaredWithTheirPermission(t *testing.T) {
@@ -175,5 +178,67 @@ func TestNodeHostsWrite(t *testing.T) {
 				t.Fatalf("audit rows %+v, want one hosts_updated carrying counts only", audits)
 			}
 		})
+	}
+}
+
+// The subscription writes answer the GET's withheld view, audit with no details,
+// send the key, and a malformed key is a 400 before Proxmox is asked.
+func TestNodeSubscriptionKeyIsWriteOnly(t *testing.T) {
+	t.Parallel()
+	const key = "pve2c-0123456789"
+	var calls []string
+	var put url.Values
+	refuse := false
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api2/json/nodes/pve-01/subscription" {
+			return false
+		}
+		calls = append(calls, r.Method)
+		_ = r.ParseForm()
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut && refuse {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"data":null,"message":"shop unreachable\n"}`))
+			return true
+		}
+		if r.Method == http.MethodPut {
+			put = r.PostForm
+			_, _ = w.Write([]byte(`{"data":null}`))
+			return true
+		}
+		_, _ = w.Write([]byte(`{"data":{"status":"active","key":"` + key + `","serverid":"0123","signature":"AAAA","level":"c"}}`))
+		return true
+	}}
+	path := nodeScope + "/:node_name/subscription"
+	app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:node"), fiber.MethodPut, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewNodeHandler(q, backupRunEncKey, nil).SetNodeSubscriptionKey
+		})
+	status, bad := sendAs(t, app, http.MethodPut, nodeRoute(path), `{"key":"not-a-key"}`)
+	if status != http.StatusBadRequest || len(calls) != 0 {
+		t.Fatalf("a malformed key answered %d %s after %v, want 400 before any call", status, bad, calls)
+	}
+	status, answer := sendAs(t, app, http.MethodPut, nodeRoute(path), `{"key":"`+key+`"}`)
+	if status != http.StatusOK || put.Get("key") != key {
+		t.Fatalf("answered %d %s, Proxmox got %v", status, answer, put)
+	}
+	for _, leak := range []string{key, "0123", "AAAA"} {
+		if strings.Contains(string(answer), leak) {
+			t.Errorf("the answer carries %q: %s", leak, answer)
+		}
+	}
+	audits := dbtx.decodedAudits(t)
+	if len(audits) != 1 || audits[0].action != "subscription_key_set" || strings.Contains(audits[0].raw, key) ||
+		audits[0].details["outcome"] != "ok" {
+		t.Fatalf("audit rows %+v, want one subscription_key_set, outcome ok, without the key", audits)
+	}
+	// A refusal after the key was stored is audited as failed.
+	refuse = true
+	if status, _ = sendAs(t, app, http.MethodPut, nodeRoute(path), `{"key":"`+key+`"}`); status == http.StatusOK {
+		t.Fatal("a refused set answered 200")
+	}
+	audits = dbtx.decodedAudits(t)
+	if len(audits) != 2 || audits[1].details["outcome"] != "failed" || strings.Contains(audits[1].raw, key) {
+		t.Fatalf("audit rows %+v, want the failed set audited with outcome failed", audits)
 	}
 }

@@ -787,8 +787,8 @@ var observedActionsExplainingNothing = map[string][]string{
 		"initialize_gpt", "node_maintenance_enter", "node_maintenance_exit", "node_removed", "read_memory_modules", "reboot",
 		"service_reload", "shutdown", "start_all", "stop_all", "wakeonlan", "wipe_disk",
 		"suspend_all", "migrate_all",
-		// The hosts file and the subscription key are files the observer does not read.
-		"hosts_updated"},
+		// The hosts file and the subscription are files the observer does not read.
+		"hosts_updated", "subscription_key_set", "subscription_checked", "subscription_key_removed"},
 	"usb_mapping": {"already_deleted"},
 	"pci_mapping": {"already_deleted"},
 	"dir_mapping": {"already_deleted"},

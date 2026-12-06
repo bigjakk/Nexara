@@ -23,6 +23,7 @@ func registerNodeSystemEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Handler: h.GetZFSPool,
 	})
 	registerNodeHostsEndpoints(reg, h)
+	registerNodeSubscriptionEndpoints(reg, h)
 }
 
 // nodeHostsMaxLength bounds the hosts text a write sends: pveproxy refuses a
@@ -66,5 +67,50 @@ func registerNodeHostsEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			},
 		}),
 		Handler: h.SetNodeHosts,
+	})
+}
+
+// nodeSubscriptionAnswer is what the three writes say of their answer.
+const nodeSubscriptionAnswer = " Answers the subscription as the GET shows it, never the key. Proxmox needs " +
+	"Sys.Modify on the node."
+
+func registerNodeSubscriptionEndpoints(reg *Registry, h *handlers.NodeHandler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   nodeScope + "/:node_name/subscription",
+		Description: "Set a node's subscription key, which Proxmox stores and checks online. The key is " +
+			"write-only: it is never returned, logged or audited." + nodeSubscriptionAnswer,
+		Group:       "Nodes",
+		Permissions: clusterCheck("manage", "node"),
+		Parameters: nodeParams(apischema.Properties{
+			"key": {
+				Type:      apischema.String,
+				Pattern:   `^pve[1248][cbsp]-(arm-)?[0-9a-f]{10}$`,
+				MaxLength: apischema.Ptr(32),
+				Typetext:  "<pve?x-xxxxxxxxxx>",
+				Description: "The subscription key, trimmed, as Proxmox's key pattern (pve, the socket count 1, 2, 4 or 8, " +
+					"the level c, b, s or p, an optional arm- marker, then ten hexadecimal digits).",
+			},
+		}),
+		Handler: h.SetNodeSubscriptionKey,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   nodeScope + "/:node_name/subscription",
+		Description: "Have a node check its subscription again, even one checked lately (force), as Proxmox's " +
+			"Check does. A node without a key answers at once." + nodeSubscriptionAnswer,
+		Group:       "Nodes",
+		Permissions: clusterCheck("manage", "node"),
+		Parameters:  nodeParams(nil),
+		Handler:     h.CheckNodeSubscription,
+	})
+	reg.Register(Endpoint{
+		Method:      fiber.MethodDelete,
+		Path:        nodeScope + "/:node_name/subscription",
+		Description: "Remove a node's subscription key." + nodeSubscriptionAnswer,
+		Group:       "Nodes",
+		Permissions: clusterCheck("manage", "node"),
+		Parameters:  nodeParams(nil),
+		Handler:     h.DeleteNodeSubscription,
 	})
 }

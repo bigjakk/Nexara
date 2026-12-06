@@ -14,6 +14,7 @@ import {
   useNodeSubscription,
   type NodeStatusResponse,
 } from "../../api/node-status-queries";
+import { NodeSubscriptionActions } from "./NodeSubscriptionActions";
 import {
   DNSReadNote,
   EditDNSDialog,
@@ -145,7 +146,7 @@ export function NodeSystemPanel({
         <PropertyRow label="Search domain">
           <Value>{node.dns_search || "—"}</Value>
         </PropertyRow>
-        {subStatus && (
+        {(subStatus || (canEdit && online)) && (
           <PropertyRow label="Subscription">
             <Value>{`${subStatus}${subLevel ? ` (${subLevel})` : ""}`}</Value>
             {/* Proxmox's Status row says why a subscription is not active. */}
@@ -153,6 +154,13 @@ export function NodeSystemPanel({
               <span className="block text-xs text-muted-foreground">
                 {sub.message}
               </span>
+            )}
+            {canEdit && online && (
+              <NodeSubscriptionActions
+                key={`subscription-${node.id}`}
+                clusterId={clusterId}
+                nodeName={node.name}
+              />
             )}
           </PropertyRow>
         )}

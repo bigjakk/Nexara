@@ -49,3 +49,36 @@ export function useSaveNodeHosts(clusterId: string, nodeName: string) {
       }),
   });
 }
+
+/** One write of a node's subscription: the key, a forced check, or the key's removal. */
+export type NodeSubscriptionChange =
+  { action: "set"; key: string } | { action: "check" } | { action: "remove" };
+
+/**
+ * PUT, POST or DELETE …/subscription. The variables hold the key, so the call
+ * is dropped as soon as nothing observes it (`gcTime: 0`) and the hook is
+ * mounted by the dialog that sends it: the key is write-only. Each answers the
+ * subscription as the GET shows it, and the read is made again.
+ */
+export function useNodeSubscriptionChange(clusterId: string, nodeName: string) {
+  const queryClient = useQueryClient();
+  const path = apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/subscription`;
+  return useMutation({
+    ...errorsHandledLocally,
+    gcTime: 0,
+    mutationFn: (change: NodeSubscriptionChange) => {
+      switch (change.action) {
+        case "set":
+          return apiClient.put<unknown>(path, { key: change.key });
+        case "check":
+          return apiClient.post<unknown>(path);
+        case "remove":
+          return apiClient.delete<unknown>(path);
+      }
+    },
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["clusters", clusterId, "nodes", nodeName, "subscription"],
+      }),
+  });
+}

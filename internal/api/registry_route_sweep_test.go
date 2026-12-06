@@ -510,6 +510,8 @@ var stringCandidatePool = []string{
 	"pbsc-0123456789",
 	// A PVE config digest (pve-config-digest): 40 lowercase hex characters, of nothing real.
 	strings.Repeat("0", 40),
+	// A PVE subscription key (API2/Subscription.pm key_pattern), of nothing real.
+	"pve2c-0123456789",
 	// A realm sync's remove-vanished (pbsRealmSyncOptionsPattern).
 	"acl;entry",
 	"name=hz01,value=aHowMQ==", // a webhook header or secret entry
