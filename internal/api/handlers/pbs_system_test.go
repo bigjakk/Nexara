@@ -201,3 +201,24 @@ func TestPBSDNSAndTime(t *testing.T) {
 		t.Errorf("PUT forms = %v, want %v", forms, want)
 	}
 }
+
+// WebAuthn is PBS's object as it answers it, {} when PBS answers null, and a
+// read only: no PUT is mounted.
+func TestPBSWebAuthnRead(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, data, want string }{
+		{"configured", `{"rp":"example.com","origin":"https://pbs.example.com:8007","id":"example.com","allow-subdomains":true}`,
+			`{"rp":"example.com","origin":"https://pbs.example.com:8007","id":"example.com","allow-subdomains":true}`},
+		{"not configured", `null`, `{}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSHarness(t)
+			h.mount(http.MethodGet, "/webauthn", nil, h.handler.GetPBSWebAuthn)
+			h.answer(http.MethodGet, "/config/access/tfa/webauthn", pbsData(tt.data))
+			if status, body := h.call(t, http.MethodGet, "/webauthn", ""); status != 200 || !jsonEqual(body, tt.want) {
+				t.Errorf("webauthn read = %d %s", status, body)
+			}
+		})
+	}
+}

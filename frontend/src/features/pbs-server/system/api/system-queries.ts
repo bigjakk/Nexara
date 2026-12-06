@@ -22,6 +22,14 @@ export interface PBSNodeOptions {
   save_token: string;
 }
 
+/** PBS's WebAuthn relying party; {} when none is configured. */
+export interface PBSWebAuthnConfig {
+  rp?: string;
+  origin?: string;
+  id?: string;
+  "allow-subdomains"?: boolean;
+}
+
 export interface PBSNodeNotes {
   description: string;
   save_token: string;
@@ -58,6 +66,19 @@ export function usePBSNodeOptions(pbsId: string) {
     queryFn: () =>
       apiClient.get<PBSNodeOptions>(
         apiPath`/api/v1/pbs-servers/${pbsId}/node/options`,
+      ),
+    enabled: pbsId.length > 0,
+    retry: false,
+  });
+}
+
+/** The server's WebAuthn settings (PBS answers any token; view:pbs here). */
+export function usePBSWebAuthn(pbsId: string) {
+  return useQuery({
+    queryKey: [...pbsHostKey(pbsId), "webauthn"] as const,
+    queryFn: () =>
+      apiClient.get<PBSWebAuthnConfig>(
+        apiPath`/api/v1/pbs-servers/${pbsId}/webauthn`,
       ),
     enabled: pbsId.length > 0,
     retry: false,

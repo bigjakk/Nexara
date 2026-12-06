@@ -35,3 +35,14 @@ type PBSTime struct {
 	Time      int64  `json:"time"`
 	Localtime int64  `json:"localtime"`
 }
+
+// PBSWebAuthnConfig is the server's WebAuthn relying party as GET
+// /config/access/tfa/webauthn answers it (proxmox-tfa WebauthnConfig). PBS
+// answers null when none is configured; origin and allow-subdomains are
+// optional.
+type PBSWebAuthnConfig struct {
+	RP              string `json:"rp,omitempty"`
+	Origin          string `json:"origin,omitempty"`
+	ID              string `json:"id,omitempty"`
+	AllowSubdomains *bool  `json:"allow-subdomains,omitempty"`
+}

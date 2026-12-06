@@ -311,3 +311,27 @@ func (h *BackupHandler) SetPBSTimezone(c fiber.Ctx, p *apischema.Params) error {
 	h.eventPub.SystemEvent(c.Context(), events.KindPBSChange, "pbs_timezone_updated")
 	return c.JSON(fiber.Map{"status": "updated"})
 }
+
+// GetPBSWebAuthn handles GET /api/v1/pbs-servers/:pbs_id/webauthn: PBS's
+// WebAuthn relying party, or {} when none is set. Read-only: PBS lets only
+// root@pam change it.
+func (h *BackupHandler) GetPBSWebAuthn(c fiber.Ctx, p *apischema.Params) error {
+	pbsID, err := pbsIDFromParams(p)
+	if err != nil {
+		return err
+	}
+	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+		return err
+	}
+	client, err := h.createPBSClient(c, pbsID)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := h.readContext(c)
+	defer cancel()
+	cfg, err := client.GetWebAuthnConfig(ctx)
+	if err != nil {
+		return mapPBSHostError(err, "webauthn")
+	}
+	return c.JSON(cfg)
+}

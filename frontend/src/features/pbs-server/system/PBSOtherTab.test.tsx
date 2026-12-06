@@ -35,3 +35,28 @@ describe("PBS Other on an older server", () => {
     });
   });
 });
+
+describe("PBS Other WebAuthn", () => {
+  it.each([
+    [
+      {
+        rp: "pbs-rp",
+        origin: "https://pbs.example.com:8007",
+        id: "example.com",
+      },
+      "pbs-rp",
+    ],
+    [{}, "Not configured"],
+  ])("shows PBS's settings read-only: %j", async (webauthn, text) => {
+    grantPermissions("view:pbs", "manage:pbs");
+    stubApi({
+      "/api/v1/pbs-servers": listOf([]),
+      "/api/v1/pbs-servers/p1/node/options": { config: {}, save_token: "t" },
+      "/api/v1/pbs-servers/p1/webauthn": webauthn,
+    });
+    renderWithProviders(<PBSOtherTab pbsId="p1" />);
+    expect(await screen.findByText("Relying Party")).toBeInTheDocument();
+    expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Origin").length).toBeGreaterThan(0);
+  });
+});

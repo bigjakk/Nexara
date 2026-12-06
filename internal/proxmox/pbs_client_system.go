@@ -79,3 +79,14 @@ func (c *PBSClient) SetTimezone(ctx context.Context, timezone string) error {
 	}
 	return nil
 }
+
+// GetWebAuthnConfig reads the server's WebAuthn settings, which PBS answers to
+// anybody (src/api2/config/access/tfa.rs). Unconfigured, PBS answers null and
+// this returns the empty config.
+func (c *PBSClient) GetWebAuthnConfig(ctx context.Context) (*PBSWebAuthnConfig, error) {
+	var cfg PBSWebAuthnConfig
+	if err := c.do(ctx, "/config/access/tfa/webauthn", &cfg); err != nil {
+		return nil, fmt.Errorf("get PBS WebAuthn settings: %w", err)
+	}
+	return &cfg, nil
+}

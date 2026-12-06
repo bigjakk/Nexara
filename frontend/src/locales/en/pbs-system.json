@@ -40,6 +40,15 @@
     "saved": "Saved.",
     "changed": "The options changed in Proxmox Backup Server since this opened. Reload and try again."
   },
+  "webauthn": {
+    "title": "WebAuthn TFA",
+    "description": "Only root@pam can change these, in Proxmox Backup Server.",
+    "subject": "the WebAuthn settings",
+    "rp": "Relying Party",
+    "origin": "Origin",
+    "id": "ID",
+    "notConfigured": "Not configured"
+  },
   "server": "the server",
   "time": {
     "title": "Time",

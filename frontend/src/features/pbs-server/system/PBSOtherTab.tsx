@@ -37,6 +37,7 @@ import { usePBSServerCan } from "../hooks/usePBSServerCan";
 import { isPBSRefusal } from "../lib/refusal";
 import {
   usePBSNodeOptions,
+  usePBSWebAuthn,
   useUpdatePBSNodeOptions,
   type PBSNodeConfig,
   type PBSNodeOptionsUpdate,
@@ -86,6 +87,15 @@ function locationProblem(l: LocationFields): boolean {
  * save token of the read the form came from.
  */
 export function PBSOtherTab({ pbsId }: { pbsId: string }) {
+  return (
+    <div className="space-y-6">
+      <PBSGeneralOptions pbsId={pbsId} />
+      <WebAuthnSettings pbsId={pbsId} />
+    </div>
+  );
+}
+
+function PBSGeneralOptions({ pbsId }: { pbsId: string }) {
   const { t } = useTranslation("pbs-system");
   const query = usePBSNodeOptions(pbsId);
   if (query.data === undefined) {
@@ -108,6 +118,42 @@ export function PBSOtherTab({ pbsId }: { pbsId: string }) {
       config={query.data.config}
       token={query.data.save_token}
     />
+  );
+}
+
+/** PBS's WebAuthn TFA panel: Relying Party, Origin and ID, read-only (root@pam changes them in PBS). */
+function WebAuthnSettings({ pbsId }: { pbsId: string }) {
+  const { t } = useTranslation("pbs-system");
+  const query = usePBSWebAuthn(pbsId);
+  const config = query.data;
+  const notConfigured = t("webauthn.notConfigured");
+  return (
+    <SettingsSection
+      title={t("webauthn.title")}
+      description={t("webauthn.description")}
+    >
+      {config === undefined ? (
+        <QueryStateNotice
+          query={query}
+          subject={t("webauthn.subject")}
+          empty={null}
+        />
+      ) : (
+        (
+          [
+            [t("webauthn.rp"), config.rp],
+            [t("webauthn.origin"), config.origin],
+            [t("webauthn.id"), config.id],
+          ] as const
+        ).map(([label, value]) => (
+          <SettingRow key={label} label={label}>
+            <span className="text-sm">
+              {value === undefined || value === "" ? notConfigured : value}
+            </span>
+          </SettingRow>
+        ))
+      )}
+    </SettingsSection>
   );
 }
 

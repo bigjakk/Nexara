@@ -68,6 +68,18 @@ func registerPBSSystemEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Handler:     h.GetPBSDNS,
 	})
 	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/webauthn",
+		Description: "Read the server's WebAuthn TFA settings live (Relying Party, Origin, ID), answered as PBS's own " +
+			"object, or {} when none is configured. Read-only: PBS lets only root@pam change them. Requires " +
+			"view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone; PBS answers " +
+			"the read to any token.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters:  pbsParams(nil),
+		Handler:     h.GetPBSWebAuthn,
+	})
+	reg.Register(Endpoint{
 		Method: fiber.MethodPut,
 		Path:   pbsBackupScope + "/node/dns",
 		Description: "Change the server's DNS settings, as PBS's Edit does: only what the body names is sent, a " +

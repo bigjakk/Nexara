@@ -42,7 +42,7 @@ const pbsAccessRouteCount = 20
 const pbsDiskRouteCount = 10
 
 // pbsSystemRouteCount is how many endpoints registerPBSSystemEndpoints declares.
-const pbsSystemRouteCount = 7
+const pbsSystemRouteCount = 8
 
 // pbsNetworkRouteCount is how many endpoints registerPBSNetworkEndpoints declares.
 const pbsNetworkRouteCount = 7
