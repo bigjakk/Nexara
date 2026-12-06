@@ -22,7 +22,10 @@
     "firewall_rule_created": "Firewall rule added",
     "firewall_rule_updated": "Firewall rule changed",
     "firewall_rule_deleted": "Firewall rule deleted",
-    "firewall_options_updated": "Firewall options changed"
+    "firewall_options_updated": "Firewall options changed",
+    "sdn_ip_created": "DHCP mapping added",
+    "sdn_ip_updated": "DHCP mapping changed",
+    "sdn_ip_deleted": "DHCP mapping removed"
   },
   "empty": "Nothing has been recorded for this VNet yet."
 }

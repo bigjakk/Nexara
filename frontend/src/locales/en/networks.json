@@ -405,6 +405,33 @@
     "saving": "Saving controller {{controller}}",
     "creating": "Creating controller {{controller}}"
   },
+  "sdnIpam": {
+    "tab": "DHCP mappings",
+    "none": "Mappings need the built-in IPAM (pve); this cluster has none.",
+    "empty": "No DHCP mappings. A zone with DHCP lists the addresses its VNets hand out here.",
+    "loading": "Loading…",
+    "gateway": "Gateway",
+    "columns": {
+      "name": "Name / VMID",
+      "subnet": "Subnet",
+      "ip": "IP address",
+      "mac": "MAC address",
+      "gateway": "Gateway"
+    },
+    "add": "Add mapping",
+    "addTo": "Add a mapping to VNet {{vnet}}",
+    "edit": "Edit mapping {{mac}}",
+    "ipLabel": "IP address",
+    "macLabel": "MAC address",
+    "macFixed": "The MAC address of a mapping cannot be changed; remove it and add another.",
+    "vmidLabel": "VMID",
+    "vmidHint": "The guest the address belongs to. Optional.",
+    "reserved": "Takes effect at once; there is nothing to apply.",
+    "saving": "Saving the mapping {{ip}}",
+    "deleteTitle": "Remove DHCP mapping {{mac}} / {{ip}}?",
+    "deleteBody": "Proxmox removes the mapping from VNet {{vnet}} at once. The guest keeps the address it has until its lease runs out.",
+    "deleteConfirm": "Remove mapping"
+  },
   "sdnIPAMActions": {
     "saving": "Saving IPAM {{ipam}}",
     "creating": "Creating IPAM {{ipam}}"

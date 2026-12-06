@@ -281,6 +281,18 @@ export interface SDNIPAM {
   fingerprint?: string;
 }
 
+/** One address of the built-in IPAM's table (GET /sdn/ipams/pve/status). */
+export interface SDNIPMapping {
+  zone: string;
+  vnet: string;
+  subnet: string;
+  ip: string;
+  mac?: string;
+  vmid?: number;
+  hostname?: string;
+  gateway?: boolean;
+}
+
 export interface SDNDNS {
   dns: string;
   type: string;

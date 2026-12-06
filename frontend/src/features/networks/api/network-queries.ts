@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient, ApiClientError, sessionScope } from "@/lib/api-client";
-import { apiPath, keepColons } from "@/lib/api-path";
+import { apiPath, keepColons, queryParams } from "@/lib/api-path";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import type {
   NodeInterfaces,
@@ -15,6 +15,7 @@ import type {
   SDNSubnet,
   SDNController,
   SDNIPAM,
+  SDNIPMapping,
   SDNDNS,
   CreateSDNZoneRequest,
   UpdateSDNZoneRequest,
@@ -746,6 +747,67 @@ export function useDeleteSDNIPAM(clusterId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: ["sdn", "ipams", clusterId],
+      });
+    },
+  });
+}
+
+// --- SDN IPAM mappings (the built-in IPAM's DHCP table) ---
+
+export function useSDNIPMappings(clusterId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["sdn", "ip-mappings", clusterId],
+    queryFn: () =>
+      apiClient.list<SDNIPMapping>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/ipams/pve/status`,
+      ),
+    enabled: enabled && clusterId.length > 0,
+  });
+}
+
+interface SDNIPMappingInput {
+  vnet: string;
+  /** The VNet's zone: PVE 8 requires it, newer Proxmox ignores it. */
+  zone: string;
+  ip: string;
+  mac: string;
+  vmid?: number;
+}
+
+/** Adds (no `existing`) or moves (`existing`) a mapping; Proxmox's edit takes
+ *  the MAC as the key and the new IP. */
+export function useSaveSDNIPMapping(clusterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      vnet,
+      update,
+      ...body
+    }: SDNIPMappingInput & { update: boolean }) => {
+      const path = apiPath`/api/v1/clusters/${clusterId}/sdn/vnets/${vnet}/ips`;
+      return update
+        ? apiClient.put<{ status: string }>(path, body)
+        : apiClient.post<{ status: string }>(path, body);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["sdn", "ip-mappings", clusterId],
+      });
+    },
+  });
+}
+
+export function useDeleteSDNIPMapping(clusterId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ vnet, zone, ip, mac }: Omit<SDNIPMappingInput, "vmid">) =>
+      apiClient.delete<{ status: string }>(
+        apiPath`/api/v1/clusters/${clusterId}/sdn/vnets/${vnet}/ips?${queryParams({ zone, ip, mac })}`,
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: ["sdn", "ip-mappings", clusterId],
       });
     },
   });

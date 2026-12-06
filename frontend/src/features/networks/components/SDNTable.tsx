@@ -49,6 +49,7 @@ import { CreateSDNSubnetDialog } from "./CreateSDNSubnetDialog";
 import { CreateSDNControllerDialog } from "./CreateSDNControllerDialog";
 import { CreateSDNIPAMDialog } from "./CreateSDNIPAMDialog";
 import { CreateSDNDNSDialog } from "./CreateSDNDNSDialog";
+import { SDNIPAMMappings } from "./SDNIPAMMappings";
 import { SDNDryRunDialog } from "./SDNDryRunDialog";
 import { SDNRevertDialog } from "./SDNRevertDialog";
 import { PendingNetworkDiff } from "./PendingNetworkChanges";
@@ -660,6 +661,7 @@ const SDN_VIEWS = [
   { value: "vnets", label: "VNets" },
   { value: "controllers", label: "Controllers" },
   { value: "ipam", label: "IPAM" },
+  { value: "dhcp", label: "DHCP mappings" },
   { value: "dns", label: "DNS" },
   { value: "vnetfw", label: "VNet firewall" },
 ] as const;
@@ -942,6 +944,15 @@ export function SDNTable({ clusterId }: SDNTableProps) {
             className="mt-0"
           >
             <IPAMTab clusterId={clusterId} {...access} />
+          </TabsContent>
+
+          <TabsContent
+            value="dhcp"
+            aria-label="DHCP mappings"
+            aria-labelledby={undefined}
+            className="mt-0"
+          >
+            <SDNIPAMMappings clusterId={clusterId} {...access} />
           </TabsContent>
 
           <TabsContent
