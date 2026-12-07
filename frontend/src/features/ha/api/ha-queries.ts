@@ -315,6 +315,50 @@ export function useDeleteHAResource(clusterId: string) {
   });
 }
 
+/** A resource that stands in the way of a requested move. */
+export interface HAMotionBlocker {
+  sid: string;
+  /** "node-affinity" or "resource-affinity". */
+  cause: string;
+}
+
+/**
+ * What Proxmox answers an HA migrate or relocate. The request is only QUEUED:
+ * the HA manager moves the guest on a later round, or does not.
+ */
+export interface HAMotionAnswer {
+  status: string;
+  sid: string;
+  requested_node: string;
+  /** Resources in positive affinity, requested to the same node. */
+  comigrated_resources: string[];
+  blocking_resources: HAMotionBlocker[];
+}
+
+/** Ask the HA manager to migrate (online) or relocate (stop, move, start) a resource. */
+export function useMoveHAResource(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      sid,
+      mode,
+      node,
+    }: {
+      sid: string;
+      mode: "migrate" | "relocate";
+      node: string;
+    }) =>
+      apiClient.post<HAMotionAnswer>(
+        apiPath`/api/v1/clusters/${clusterId}/ha/resources/${sid}/${mode}`,
+        { node },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["clusters", clusterId, "ha"] });
+    },
+  });
+}
+
 /** The cluster's HA groups; `fresh` reads them again on mount, as useHARules. */
 export function useHAGroups(
   clusterId: string,

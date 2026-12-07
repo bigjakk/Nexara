@@ -46,5 +46,27 @@
     "readFailed": "Couldn't read the HA resources.",
     "addTitle": "Add {{sid}} to HA",
     "editTitle": "Edit HA resource {{sid}}"
+  },
+  "haMotionDialog": {
+    "migrateTitle": "Migrate {{sid}}",
+    "relocateTitle": "Relocate {{sid}}",
+    "migrateIntro": "Asks the HA manager to migrate {{sid}} online. The manager acts on the request on a later round.",
+    "relocateIntro": "Relocate stops the guest, moves it and starts it on the target. The HA manager acts on the request on a later round.",
+    "stoppedNote": "This resource is requested stopped: Proxmox accepts a migration but does not move a stopped guest.",
+    "target": "Target node",
+    "noTarget": "No other online node.",
+    "migrate": "Migrate",
+    "relocate": "Relocate",
+    "queued": "Requested. {{sid}} has not moved yet: the HA manager decides, on a later round, whether and when it does. Check its state in the HA status.",
+    "alongTitle": "Requested along with it",
+    "blockingTitle": "Standing in the way",
+    "causeNodeAffinity": "a node-affinity rule",
+    "causeResourceAffinity": "a resource-affinity rule",
+    "close": "Close",
+    "migrateIntroCT": "HA always stops a container, moves it and starts it on the target. The HA manager acts on the request on a later round.",
+    "blocked": "Proxmox will not move {{sid}} to {{node}}, and nothing was queued.",
+    "lateRequested": "{{sid}}: move to {{node}} requested; the HA manager decides on a later round.",
+    "lateBlocked": "{{sid}}: Proxmox will not move it to {{node}}.",
+    "action": "Requesting the move of {{sid}}"
   }
 }

@@ -37,11 +37,14 @@ import {
   AlertTriangle,
   Check,
   Loader2,
+  MoveRight,
   Pencil,
   Plus,
+  RefreshCw,
   Trash2,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { usePermissions } from "@/hooks/usePermissions";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
@@ -78,6 +81,10 @@ import {
   HARuleForm,
 } from "@/features/ha/components/HARuleForm";
 import { HARuleErrorsDialog } from "@/features/ha/components/HARuleErrorsDialog";
+import {
+  HAMotionDialog,
+  type HAMotionTarget,
+} from "@/features/ha/components/HAMotionDialog";
 import { NodePriorityGrid } from "@/features/ha/components/NodePriorityGrid";
 import { HAMaintenanceCard } from "@/features/ha/components/HAMaintenanceCard";
 import { useClusterVMs, useClusterNodes } from "../api/cluster-queries";
@@ -203,6 +210,8 @@ function vmToSID(vm: VMResponse): string {
 export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const { t } = useTranslation("clusters");
   const { canManage } = useAuth();
+  // Moving a resource is the guest's own execute permission as well as manage:ha.
+  const { canExecute } = usePermissions();
   // PVE 9 deprecated HA groups in favor of node-affinity rules and soft-disables
   // the groups write API once migrated. Gate group creation/editing accordingly.
   const groupsDeprecated = isPVEAtLeast(pveVersion, PVE_FEATURES.HA_RULES);
@@ -246,6 +255,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   // --- Resource dialog state ---
   const [resCreateOpen, setResCreateOpen] = useState(false);
   const [resEditing, setResEditing] = useState<HAResource | null>(null);
+  const [resMoving, setResMoving] = useState<HAMotionTarget | null>(null);
 
   // --- Group dialog state ---
   const [grpCreateOpen, setGrpCreateOpen] = useState(false);
@@ -816,6 +826,36 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                       </TableCell>
                       {canManage("ha") && (
                         <TableCell className="whitespace-nowrap text-right">
+                          {canExecute(res.type === "ct" ? "container" : "vm") &&
+                            (["migrate", "relocate"] as const).map((mode) => (
+                              <Button
+                                key={mode}
+                                aria-label={`${mode === "migrate" ? "Migrate" : "Relocate"} resource ${res.sid}`}
+                                title={
+                                  mode === "migrate" ? "Migrate" : "Relocate"
+                                }
+                                variant="ghost"
+                                size="sm"
+                                className={ROW_ACTION}
+                                onClick={() => {
+                                  const live = serviceBySID.get(res.sid);
+                                  setResMoving({
+                                    mode,
+                                    sid: res.sid,
+                                    currentNode: live?.node,
+                                    stopped:
+                                      res.state === "stopped" ||
+                                      res.state === "disabled",
+                                  });
+                                }}
+                              >
+                                {mode === "migrate" ? (
+                                  <MoveRight className="h-4 w-4" />
+                                ) : (
+                                  <RefreshCw className="h-4 w-4" />
+                                )}
+                              </Button>
+                            ))}
                           <Button
                             aria-label={`Edit resource ${res.sid}`}
                             variant="ghost"
@@ -852,6 +892,15 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
               </p>
             ))}
         </Panel>
+
+        <HAMotionDialog
+          clusterId={clusterId}
+          target={resMoving}
+          nodes={nodesQuery.data ?? []}
+          onClose={() => {
+            setResMoving(null);
+          }}
+        />
 
         {/* Edit-resource dialog */}
         <Dialog
