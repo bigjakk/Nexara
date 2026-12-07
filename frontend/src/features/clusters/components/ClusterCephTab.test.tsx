@@ -15,6 +15,7 @@ const mockUseCephManagers = vi.fn();
 const mockUseCephMDS = vi.fn();
 const mockUseCephFS = vi.fn();
 const mockUseCephCrushRules = vi.fn();
+const mockUseCephMetadata = vi.fn();
 
 vi.mock("@/features/ceph/api/ceph-queries", () => ({
   useCephStatus: (...args: unknown[]) => mockUseCephStatus(...args) as unknown,
@@ -28,6 +29,8 @@ vi.mock("@/features/ceph/api/ceph-queries", () => ({
   useCephFS: (...args: unknown[]) => mockUseCephFS(...args) as unknown,
   useCephCrushRules: (...args: unknown[]) =>
     mockUseCephCrushRules(...args) as unknown,
+  useCephMetadata: (...args: unknown[]) =>
+    mockUseCephMetadata(...args) as unknown,
   // The status panel's Mute and Unmute; nothing here presses them.
   useCephHealthMute: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
@@ -86,6 +89,7 @@ function settleSupportingQueries() {
   mockUseCephMDS.mockReturnValue(empty);
   mockUseCephFS.mockReturnValue(empty);
   mockUseCephCrushRules.mockReturnValue(empty);
+  mockUseCephMetadata.mockReturnValue(queryResult());
 }
 
 /** Fixed so the banner's rendered age is deterministic. */
@@ -438,5 +442,29 @@ describe("ClusterCephTab", () => {
     await userEvent.click(screen.getByRole("button", { name: /CephFS \(1\)/ }));
 
     expect(screen.getByText("pool01_data, pool01_ec")).toBeInTheDocument();
+  });
+
+  // 12.24: the Overview's Services panel is built from the metadata read.
+  it("shows each node's daemons in the Overview's Services panel", () => {
+    mockUseCephStatus.mockReturnValue(succeededResult(healthyStatus));
+    mockUseCephMetadata.mockReturnValue(
+      queryResult({
+        data: {
+          mon: [{ id: "a@pve-01", name: "a", host: "pve-01", service: true }],
+          mgr: [],
+          mds: [],
+          osd: [],
+          nodes: [{ name: "pve-01", parts: ["19", "2", "3"] }],
+        },
+        status: "success",
+        isPending: false,
+        isSuccess: true,
+      }),
+    );
+
+    renderWithProviders(<ClusterCephTab clusterId="test-cluster-id" />);
+
+    expect(screen.getByText("Services")).toBeInTheDocument();
+    expect(screen.getByText("pve-01")).toBeInTheDocument();
   });
 });

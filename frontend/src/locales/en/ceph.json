@@ -70,6 +70,8 @@
   "walDevice": "WAL device",
   "notApplicable": "N/A",
   "osdVersionRestart": "A newer version is installed on this host: restart the OSD to run it.",
+  "daemonVersionRestart": "A newer version is installed on this host: restart the service to run it.",
+  "daemonVersionUpgrade": "Other nodes have a newer version: upgrade this host and restart the service.",
   "osdVersionUpgrade": "Other nodes have a newer version: upgrade this host and restart the OSD.",
   "mon": "MON",
   "address": "Address",
@@ -168,6 +170,23 @@
     },
     "rollingWarning": "A rolling update is running: without noout, Ceph marks a rebooting node's OSDs out.",
     "failed": "Setting the Ceph flags"
+  },
+  "servicesPanel": {
+    "title": "Services",
+    "node": "Node",
+    "monitors": "Monitors",
+    "managers": "Managers",
+    "mds": "Metadata servers",
+    "osds": "OSDs",
+    "osdCount_one": "1 OSD",
+    "osdCount_other": "{{count}} OSDs",
+    "quorum": "in quorum",
+    "outOfQuorum": "out of quorum",
+    "stopped": "stopped",
+    "active": "active",
+    "standby": "standby",
+    "unknown": "",
+    "rank": "rank {{rank}}, {{status}}"
   },
   "services": {
     "actions": "Actions for {{name}}",

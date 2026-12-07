@@ -32,6 +32,7 @@ import { MonitorList } from "@/features/ceph/components/MonitorList";
 import { ManagerList } from "@/features/ceph/components/ManagerList";
 import { MDSList } from "@/features/ceph/components/MDSList";
 import { CrushTree } from "@/features/ceph/components/CrushTree";
+import { CephServicesPanel } from "@/features/ceph/components/CephServicesPanel";
 import { CephMetricsChart } from "@/features/ceph/components/CephMetricsChart";
 import { CephConfigView } from "@/features/ceph/components/CephConfigView";
 import { CephLogView } from "@/features/ceph/components/CephLogView";
@@ -291,6 +292,7 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
           className="space-y-4"
         >
           <CephMetricsChart clusterId={clusterId} status={status} />
+          <CephServicesPanel clusterId={clusterId} status={status} />
           {osds.length > 0 && <CrushTree osds={osds} crushRules={crushRules} />}
         </TabsContent>
 

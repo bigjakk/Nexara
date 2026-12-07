@@ -22,7 +22,6 @@ import {
 import {
   ChevronDown,
   ChevronRight,
-  CircleArrowUp,
   MoreHorizontal,
   Play,
   Square,
@@ -40,6 +39,7 @@ import { ClusterHistoryButton } from "@/features/history/components/ClusterHisto
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { cn } from "@/lib/utils";
 import { cephVersion, compareCephVersions } from "../lib/ceph-version";
+import { CephVersionMark } from "./CephVersionMark";
 import { CephGlobalFlagsDialog } from "./CephGlobalFlagsDialog";
 import { CephBulkRestartButton } from "./CephBulkRestartDialog";
 import { OSDActionDialog } from "./OSDActionDialog";
@@ -378,26 +378,18 @@ function OSDVersion({
   osd: CephOSD;
   newest: string | undefined;
 }) {
-  const { t } = useTranslation("ceph");
   const version = cephVersion(osd);
-  if (version === undefined) return "—";
-  if (newest === undefined || compareCephVersions(version, newest) >= 0)
-    return version;
-  const hint =
-    osd.host_version !== undefined &&
-    compareCephVersions(osd.host_version, newest) === 0
-      ? t("osdVersionRestart")
-      : t("osdVersionUpgrade");
-  return (
-    <span
-      className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-400"
-      title={hint}
-    >
-      <CircleArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-      {version}
-      <span className="sr-only">{hint}</span>
-    </span>
-  );
+  const behind =
+    version !== undefined &&
+    newest !== undefined &&
+    compareCephVersions(version, newest) < 0;
+  const lag = !behind
+    ? undefined
+    : osd.host_version !== undefined &&
+        compareCephVersions(osd.host_version, newest) === 0
+      ? "restart"
+      : "upgrade";
+  return <CephVersionMark version={version} lag={lag} />;
 }
 
 /** Up and in is the quiet state; down is red and out is amber. */
