@@ -289,7 +289,10 @@
     "vnet": "VNet",
     "vnetsSubject": "the applied VNets",
     "view": "VNet firewall view",
-    "views": { "rules": "Rules", "options": "Options" },
+    "views": {
+      "rules": "Rules",
+      "options": "Options"
+    },
     "rules": "Firewall rules",
     "rulesSubject": "this VNet's firewall rules",
     "options": "Options",
@@ -655,5 +658,41 @@
       "needHop": "Either a gateway or an interface is required.",
       "needIface": "An interface is required for an IPv6 link-local gateway."
     }
+  },
+  "sdnStatus": {
+    "nodes": "Node",
+    "none": "No zones are configured, or the role may not audit any.",
+    "subject": "the SDN status",
+    "unreadable": "Could not read this node.",
+    "noNodes": "No nodes to read.",
+    "zoneOnNode": "{{zone}} on {{node}}",
+    "description": "Live status of the zone on this node, read from the node.",
+    "views": {
+      "content": "Content",
+      "bridges": "Bridges",
+      "ipVrf": "IP-VRF",
+      "macVrf": "MAC-VRF"
+    },
+    "view": "View",
+    "vnet": "VNet",
+    "vnetColumn": "VNet",
+    "status": "Status",
+    "message": "Message",
+    "noContent": "This zone has no VNets on the node.",
+    "noBridges": "No bridges.",
+    "noRoutes": "No routes.",
+    "vlanAware": "VLAN-aware",
+    "port": "Port",
+    "guest": "Guest",
+    "nic": "NIC",
+    "vlans": "VLANs",
+    "primaryVlan": "PVID",
+    "ip": "IP",
+    "mac": "MAC",
+    "nexthop": "Next hop",
+    "nexthops": "Next hops",
+    "metric": "Metric",
+    "protocol": "Protocol",
+    "offline": "Offline"
   }
 }

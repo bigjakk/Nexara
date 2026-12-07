@@ -61,6 +61,7 @@ import {
   PVE_FEATURES,
 } from "@/lib/pve-version";
 import { SDNVNetFirewall } from "./SDNVNetFirewall";
+import { SDNStatusView } from "./SDNStatusView";
 import { subnetCIDR } from "../lib/sdn-edit";
 import {
   sdnPendingChanges,
@@ -664,6 +665,7 @@ const SDN_VIEWS = [
   { value: "ipam", label: "IPAM" },
   { value: "dhcp", label: "DHCP mappings" },
   { value: "dns", label: "DNS" },
+  { value: "status", label: "Status" },
   { value: "vnetfw", label: "VNet firewall" },
 ] as const;
 
@@ -967,6 +969,15 @@ export function SDNTable({ clusterId }: SDNTableProps) {
             className="mt-0"
           >
             <DNSTab clusterId={clusterId} {...access} />
+          </TabsContent>
+
+          <TabsContent
+            value="status"
+            aria-label="Status"
+            aria-labelledby={undefined}
+            className="mt-0"
+          >
+            <SDNStatusView clusterId={clusterId} />
           </TabsContent>
 
           <TabsContent
