@@ -1265,6 +1265,24 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler: h.ListNodeTasks,
 	})
 
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/log",
+		Description: "Read the cluster log, Proxmox's clog: task starts and ends of every node, sign-in failures, " +
+			"HA and replication messages, newest first, each with time, priority (pri, 3 and below an error), " +
+			"tag, pid, node, user and msg. Proxmox shows every entry only to a token with Sys.Syslog on /, and " +
+			"otherwise just the token's own.",
+		Group:       "Clusters",
+		Permissions: clusterCheck("view", "node"),
+		Parameters: clusterParams(apischema.Properties{
+			"max": {
+				Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(1.0),
+				Typetext: "<integer>", Description: "Maximum number of entries.",
+			},
+		}),
+		Handler: h.GetClusterLog,
+	})
+
 	// ── Node hardware and inventory, for the VM dialogs ───────────────
 	for _, r := range []struct {
 		suffix      string

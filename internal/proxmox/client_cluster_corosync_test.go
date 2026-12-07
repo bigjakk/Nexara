@@ -298,3 +298,29 @@ func TestCorosyncReadsCarryEveryLinkAndThePreferredNode(t *testing.T) {
 		t.Errorf("/join nodelist ring7_addr = %v, want 192.0.2.81", ring7)
 	}
 }
+
+// The cluster log reads as clog writes it: numbers for uid, time, pri and pid,
+// the id Proxmox stamps, and the cap sent only when set.
+func TestGetClusterLogDecodesClogEntries(t *testing.T) {
+	t.Parallel()
+	srv, seen := newCaptureServer(t, `{"data":[{"id":"7:pve-01","uid":7,"time":1700000000,"pri":3,"tag":"pvedaemon","pid":4242,`+
+		`"node":"pve-01","user":"alice@pve","msg":"authentication failure"}]}`)
+	c := newTestClient(t, srv.URL)
+	for _, tt := range []struct {
+		max  int
+		want string
+	}{{0, "/api2/json/cluster/log"}, {50, "/api2/json/cluster/log?max=50"}} {
+		entries, err := c.GetClusterLog(context.Background(), tt.max)
+		if err != nil || len(entries) != 1 {
+			t.Fatalf("GetClusterLog(%d) = %v, %v", tt.max, entries, err)
+		}
+		e := entries[0]
+		if e.Pri != 3 || e.PID != 4242 || e.Time != 1700000000 || e.Tag != "pvedaemon" || e.Node != "pve-01" ||
+			e.User != "alice@pve" || e.Msg != "authentication failure" || e.ID != "7:pve-01" {
+			t.Errorf("entry = %+v", e)
+		}
+		if got := (*seen)[len(*seen)-1]; got != tt.want {
+			t.Errorf("max %d requested %s, want %s", tt.max, got, tt.want)
+		}
+	}
+}

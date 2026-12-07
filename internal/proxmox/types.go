@@ -4363,6 +4363,21 @@ type ClusterJoinInfo struct {
 	Totem         interface{}    `json:"totem,omitempty"`
 }
 
+// ClusterLogEntry is one line of the cluster log, pmxcfs's clog: what the nodes
+// report to the whole cluster (task starts and ends, sign-in failures, HA and
+// replication messages). Pri is a syslog priority, 3 and below an error.
+type ClusterLogEntry struct {
+	ID   string  `json:"id,omitempty"`
+	UID  FlexInt `json:"uid"`
+	Time FlexInt `json:"time"`
+	Pri  FlexInt `json:"pri"`
+	Tag  string  `json:"tag"`
+	PID  FlexInt `json:"pid"`
+	Node string  `json:"node"`
+	User string  `json:"user"`
+	Msg  string  `json:"msg"`
+}
+
 // CorosyncNode represents a corosync node.
 // Proxmox returns nodeid and quorum_votes as strings, not integers.
 //

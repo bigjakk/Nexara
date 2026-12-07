@@ -83,6 +83,7 @@ import {
 import { ClusterConfigureTab } from "../components/ClusterConfigureTab";
 import { AcceptClusterName } from "../components/AcceptClusterName";
 import { ClusterHistoryTab } from "../components/ClusterHistoryTab";
+import { ClusterLogTab } from "../components/ClusterLogTab";
 import {
   DEFAULT_CONFIGURE_SECTION,
   isConfigureSection,
@@ -201,6 +202,8 @@ export function ClusterDetailPage() {
   // without both grants the tab would be a table of refusals.
   const canHistory =
     hasPermission("view", "audit") && hasPermission("view", "task");
+  // The cluster log is read under the node's view grant, as a node's syslog is.
+  const canLog = hasPermission("view", "node");
   // The header offers only what the server would allow: its Update and
   // Delete routes ask for these.
   const canEditCluster = hasPermission("manage", "cluster");
@@ -421,6 +424,7 @@ export function ClusterDetailPage() {
               {!noCeph && <TabsTrigger value="ceph">Ceph</TabsTrigger>}
               <TabsTrigger value="configure">Configure</TabsTrigger>
               {canHistory && <TabsTrigger value="history">History</TabsTrigger>}
+              {canLog && <TabsTrigger value="log">Log</TabsTrigger>}
             </TabsList>
 
             <TabsContent value="overview" className="mt-5 space-y-4">
@@ -499,6 +503,12 @@ export function ClusterDetailPage() {
             {canHistory && (
               <TabsContent value="history">
                 <ClusterHistoryTab clusterId={clusterId ?? ""} />
+              </TabsContent>
+            )}
+
+            {canLog && (
+              <TabsContent value="log">
+                <ClusterLogTab clusterId={clusterId ?? ""} />
               </TabsContent>
             )}
 

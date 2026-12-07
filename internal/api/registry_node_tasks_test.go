@@ -54,3 +54,38 @@ func TestListNodeTasksRoute(t *testing.T) {
 		t.Errorf("an unknown status answered %d, want 400", status)
 	}
 }
+
+// The cluster log route forwards max only when set and answers Proxmox's entries.
+func TestClusterLogRoute(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var queries []string
+	pve := &backupRunPVE{handle: func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/api2/json/cluster/log" {
+			return false
+		}
+		mu.Lock()
+		queries = append(queries, r.URL.RawQuery)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"7:pve-01","uid":7,"time":1700000000,"pri":3,"tag":"pvedaemon","pid":4242,` +
+			`"node":"pve-01","user":"alice@pve","msg":"authentication failure"}]}`))
+		return true
+	}}
+	path := clusterScope + "/log"
+	app, dbtx := newPVEAppAs(t, pve, grantsOf("view:node"), fiber.MethodGet, path,
+		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+			return handlers.NewVMHandler(q, backupRunEncKey, nil).GetClusterLog
+		})
+	dbtx.lookups = map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID)}}
+	target := strings.Replace(path, ":cluster_id", testClusterID, 1)
+	for _, q := range []string{"", "?max=20"} {
+		status, body := sendAs(t, app, http.MethodGet, target+q, "")
+		if status != http.StatusOK || !strings.Contains(string(body), `"msg":"authentication failure"`) || !strings.Contains(string(body), `"pri":3`) {
+			t.Fatalf("answered %d %s", status, body)
+		}
+	}
+	if len(queries) != 2 || queries[0] != "" || queries[1] != "max=20" {
+		t.Errorf("Proxmox saw %q, want [\"\" \"max=20\"]", queries)
+	}
+}

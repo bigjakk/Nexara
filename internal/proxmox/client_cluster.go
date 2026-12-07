@@ -190,6 +190,22 @@ func (c *Client) GetClusterConfig(ctx context.Context) (*ClusterConfig, error) {
 	return &ClusterConfig{Nodes: join.NodeList, Totem: join.Totem}, nil
 }
 
+// GetClusterLog reads the cluster log, newest entries first as Proxmox lists
+// them. limit is Proxmox's own cap; zero leaves it to Proxmox. Proxmox shows
+// every entry only to a token with Sys.Syslog on /, and otherwise just the
+// token's own.
+func (c *Client) GetClusterLog(ctx context.Context, limit int) ([]ClusterLogEntry, error) {
+	path := "/cluster/log"
+	if limit > 0 {
+		path += "?max=" + strconv.Itoa(limit)
+	}
+	var entries []ClusterLogEntry
+	if err := c.do(ctx, path, &entries); err != nil {
+		return nil, fmt.Errorf("get cluster log: %w", err)
+	}
+	return entries, nil
+}
+
 // GetClusterJoinInfo returns what a node needs to join this cluster: the
 // corosync nodelist, the totem config, each node's certificate fingerprint
 // and the config digest.
