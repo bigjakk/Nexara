@@ -7,6 +7,58 @@ export interface CephStatus {
   pgmap: CephPGMap;
   osdmap: CephOSDMap;
   monmap: CephMonMap;
+  /** Monitors in quorum, by name. */
+  quorum_names: string[];
+  /** The active manager and the standbys; absent with no manager. */
+  mgrmap?: CephMgrMap;
+  /** Each metadata server that holds a rank; absent with no file system. */
+  fsmap?: CephFSMap;
+}
+
+export interface CephMgrMap {
+  active_name: string;
+  standbys: string[];
+}
+
+export interface CephFSMap {
+  by_rank: { name: string; rank: number; status: string }[];
+}
+
+/** One monitor, manager or metadata server of Ceph's metadata. */
+export interface CephMetaDaemon {
+  /** `name@host`, Proxmox's key. */
+  id: string;
+  name: string;
+  host: string;
+  addr?: string;
+  ceph_version?: string;
+  ceph_version_short?: string;
+  service: boolean;
+}
+
+export interface CephMetaOSD {
+  id: number;
+  host?: string;
+  ceph_version?: string;
+  ceph_version_short?: string;
+  objectstore?: string;
+}
+
+/** The Ceph version installed on one node. */
+export interface CephMetaNode {
+  name: string;
+  version?: string;
+  parts: string[];
+  buildcommit?: string;
+}
+
+/** GET /ceph/metadata: Proxmox's Services panel data. */
+export interface CephMetadata {
+  mon: CephMetaDaemon[];
+  mgr: CephMetaDaemon[];
+  mds: CephMetaDaemon[];
+  osd: CephMetaOSD[];
+  nodes: CephMetaNode[];
 }
 
 export interface CephHealth {

@@ -1421,6 +1421,35 @@ type CephStatus struct {
 	OSDMap CephOSDMap `json:"osdmap"`
 	MonMap CephMonMap `json:"monmap"`
 	Quorum []int      `json:"quorum,omitempty"`
+
+	// The daemons' own maps, which Proxmox's Services panel reads (12.24): who is
+	// in quorum, which manager is active, and which metadata server holds which
+	// rank. Absent on a cluster with none of them.
+	QuorumNames []string    `json:"quorum_names,omitempty"`
+	MgrMap      *CephMgrMap `json:"mgrmap,omitempty"`
+	FSMap       *CephFSMap  `json:"fsmap,omitempty"`
+}
+
+// CephMgrMap is the part of Ceph's manager map the status carries: the active
+// manager and the standbys.
+type CephMgrMap struct {
+	ActiveName string `json:"active_name"`
+	Standbys   []struct {
+		Name string `json:"name"`
+	} `json:"standbys"`
+}
+
+// CephFSMap is the part of Ceph's file system map the status carries: each
+// metadata server that holds a rank, with its state (up:active, ...).
+type CephFSMap struct {
+	ByRank []CephFSRank `json:"by_rank"`
+}
+
+// CephFSRank is one metadata server holding a rank of a file system.
+type CephFSRank struct {
+	Name   string  `json:"name"`
+	Rank   FlexInt `json:"rank"`
+	Status string  `json:"status"`
 }
 
 // CephHealth represents the Ceph health summary.

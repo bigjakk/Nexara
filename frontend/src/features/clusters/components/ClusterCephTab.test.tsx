@@ -111,6 +111,7 @@ const healthyStatus: CephStatus = {
     nearfull: false,
   },
   monmap: { num_mons: 3 },
+  quorum_names: [],
 };
 
 function succeededResult(data: CephStatus) {

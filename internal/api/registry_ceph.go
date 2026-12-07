@@ -341,6 +341,7 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 	})
 
 	registerCephServiceEndpoints(reg, h)
+	registerCephMetadataEndpoints(reg, h)
 
 	// ── Collected metrics ─────────────────────────────────────────────
 	reg.Register(Endpoint{

@@ -35,6 +35,10 @@ type cephStatusResponse struct {
 	PGMap  cephPGMapResponse  `json:"pgmap"`
 	OSDMap cephOSDMapResponse `json:"osdmap"`
 	MonMap cephMonMapResponse `json:"monmap"`
+	// The daemons' maps, as the Services panel reads them (12.24).
+	QuorumNames []string            `json:"quorum_names"`
+	MgrMap      *cephMgrMapResponse `json:"mgrmap,omitempty"`
+	FSMap       *cephFSMapResponse  `json:"fsmap,omitempty"`
 }
 
 type cephHealthResponse struct {
@@ -242,7 +246,10 @@ func (h *CephHandler) GetStatus(c fiber.Ctx, p *apischema.Params) error {
 			Full:     status.OSDMap.Full || cephCheckRaised(status.Health, "OSD_FULL"),
 			NearFull: status.OSDMap.NearFull || cephCheckRaised(status.Health, "OSD_NEARFULL"),
 		},
-		MonMap: cephMonMapResponse{NumMons: status.MonMap.MonCount()},
+		MonMap:      cephMonMapResponse{NumMons: status.MonMap.MonCount()},
+		QuorumNames: cephQuorumNames(status),
+		MgrMap:      cephMgrMapOf(status.MgrMap),
+		FSMap:       cephFSMapOf(status.FSMap),
 	})
 }
 

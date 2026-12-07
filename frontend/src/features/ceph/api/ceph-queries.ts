@@ -20,6 +20,7 @@ import type {
   CephPoolStatus,
   CephMon,
   CephMgr,
+  CephMetadata,
   CephMDS,
   CephServiceAction,
   CephServiceActionResponse,
@@ -123,6 +124,20 @@ export function useCephMonitors(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/ceph/monitors`,
       ),
     enabled: clusterId.length > 0,
+  });
+}
+
+/** Ceph's metadata, the Services panel's versions and hosts. */
+export function useCephMetadata(clusterId: string) {
+  const refetchInterval = useRefreshInterval(60_000);
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "metadata"],
+    queryFn: () =>
+      apiClient.get<CephMetadata>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/metadata`,
+      ),
+    enabled: clusterId.length > 0,
+    refetchInterval,
   });
 }
 
