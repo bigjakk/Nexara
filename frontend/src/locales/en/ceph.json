@@ -228,5 +228,32 @@
     "started": "Rolling restart started. Follow it under Tasks.",
     "startedDry": "Dry run started. The plan is in the task log.",
     "failed": "Starting the rolling restart"
+  },
+  "config": {
+    "segment": "Configuration",
+    "view": "Configuration view",
+    "file": "File",
+    "database": "Database",
+    "crush": "CRUSH map",
+    "fileTitle": "ceph.conf",
+    "crushTitle": "CRUSH map",
+    "dbTitle": "Configuration database",
+    "filter": "Filter by section or name",
+    "section": "Section",
+    "name": "Name",
+    "value": "Value",
+    "level": "Level",
+    "runtime": "Runtime",
+    "mask": "Mask",
+    "hidden": "Hidden",
+    "hiddenHint": "Credentials are never shown.",
+    "yes": "Yes",
+    "no": "No",
+    "empty": "The configuration database is empty.",
+    "noMatch": "No option matches the filter.",
+    "emptyFile": "The configuration file is empty.",
+    "emptyCrush": "The CRUSH map is empty.",
+    "count_one": "1 option",
+    "count_other": "{{count}} options"
   }
 }

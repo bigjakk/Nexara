@@ -25,6 +25,8 @@ import type {
   CephServiceActionResponse,
   CephServiceKind,
   CephFS,
+  CephConfigEntry,
+  CephConfigText,
   CephCrushRule,
   CephClusterMetric,
   CreatePoolRequest,
@@ -567,5 +569,40 @@ export function useCephBulkRestart() {
         queryKey: ["clusters", variables.clusterId, "ceph"],
       });
     },
+  });
+}
+
+// --- Configuration (the server masks credentials) ---
+
+export function useCephConfigRaw(clusterId: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "config", "raw"],
+    queryFn: () =>
+      apiClient.get<CephConfigText>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/config/raw`,
+      ),
+    enabled: clusterId.length > 0,
+  });
+}
+
+export function useCephConfigDB(clusterId: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "config", "db"],
+    queryFn: () =>
+      apiClient.list<CephConfigEntry>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/config/db`,
+      ),
+    enabled: clusterId.length > 0,
+  });
+}
+
+export function useCephCrushMap(clusterId: string) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "crush"],
+    queryFn: () =>
+      apiClient.get<CephConfigText>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/crush`,
+      ),
+    enabled: clusterId.length > 0,
   });
 }

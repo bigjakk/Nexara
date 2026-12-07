@@ -283,6 +283,11 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 		app.Get(base+"/osds/:osd_id/"+path, withRequestParams(t, osdRead, []string{"cluster_id", "osd_id"}, get))
 	}
 	app.Post(base+"/osds/:osd_id/scrub", withRequestParams(t, osdRead, []string{"cluster_id", "osd_id"}, h.ScrubOSD))
+	for path, get := range map[string]func(fiber.Ctx, *apischema.Params) error{
+		"/config/raw": h.GetConfigRaw, "/config/db": h.GetConfigDB, "/crush": h.GetCrush,
+	} {
+		app.Get(base+path, withRequestParams(t, clusterOnly, []string{"cluster_id"}, get))
+	}
 	app.Get(base+"/managers", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListManagers))
 	app.Get(base+"/mds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListMDS))
 	serviceAction := compiledMirror(t, apischema.Properties{

@@ -374,3 +374,22 @@ export interface CephOSDLVInfo {
   lv_uuid: string;
   vg_name: string;
 }
+
+/** One option of Ceph's configuration database (`ceph config dump`). */
+export interface CephConfigEntry {
+  section: string;
+  name: string;
+  /** Empty when masked: a credential's value never leaves the server. */
+  value: string;
+  level?: string;
+  can_update_at_runtime: boolean;
+  /** A placement such as `host:pve-01` or `class:ssd`; absent for none. */
+  mask?: string;
+  /** The value was hidden (empty) or had a URL's credentials removed. */
+  masked: boolean;
+}
+
+/** ceph.conf or the CRUSH map as text, credentials already masked. */
+export interface CephConfigText {
+  text: string;
+}

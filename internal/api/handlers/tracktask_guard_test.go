@@ -103,6 +103,8 @@ var nonUPIDStringMethods = map[string]bool{
 	"GetNodeNetworkChanges": true, // returns the diff text of a node's staged interfaces.new
 	"WakeNode":              true, // returns the MAC the Wake-on-LAN packet was sent to
 	"RunMonitorCommand":     true, // returns what a QEMU monitor command printed
+	"GetCephConfigRaw":      true, // returns the text of ceph.conf
+	"GetCephCrush":          true, // returns the CRUSH map text
 
 	// returns the digest of a node's config file, read for the save check
 	"GetNodeConfigDigest": true,
