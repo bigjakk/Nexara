@@ -170,6 +170,10 @@ export function useUpdateClusterTags(clusterId: string) {
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["clusters", clusterId, "tags"] });
+      // The guests' tag chips and editor read the style and lists from the options.
+      void qc.invalidateQueries({
+        queryKey: ["clusters", clusterId, "options"],
+      });
     },
   });
 }

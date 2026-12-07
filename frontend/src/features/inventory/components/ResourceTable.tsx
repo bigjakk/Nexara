@@ -1,3 +1,4 @@
+import { GuestTags } from "@/components/tags/GuestTags";
 import {
   useState,
   useEffect,
@@ -710,12 +711,10 @@ function buildColumns(
     columnHelper.accessor("tags", {
       header: "Tags",
       enableSorting: false,
-      cell: ({ getValue }) => {
+      cell: ({ getValue, row }) => {
         const tags = getValue();
         if (!tags) return null;
-        return (
-          <span className="text-[12.5px] text-muted-foreground">{tags}</span>
-        );
+        return <GuestTags tags={tags} clusterId={row.original.clusterId} />;
       },
       enableHiding: true,
     }) as ColumnDef<InventoryRow>,

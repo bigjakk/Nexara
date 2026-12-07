@@ -1,3 +1,4 @@
+import { GuestTags } from "@/components/tags/GuestTags";
 import { useState, useRef, useEffect } from "react";
 import { VMGuestToolsCard } from "@/features/guest-tools/components/VMGuestToolsCard";
 import { VMGuestToolsSummary } from "@/features/guest-tools/components/VMGuestToolsSummary";
@@ -371,7 +372,11 @@ export function VMDetailPage() {
             )}
             {vm.ha_state !== "" && <Fact label="HA">{vm.ha_state}</Fact>}
             <PoolFact clusterId={clusterId} vmId={vmId} currentPool={vm.pool} />
-            {vm.tags.trim() !== "" && <Fact label="Tags">{vm.tags}</Fact>}
+            {vm.tags.trim() !== "" && (
+              <Fact label="Tags">
+                <GuestTags tags={vm.tags} clusterId={clusterId} shape="full" />
+              </Fact>
+            )}
             {/* Proxmox VE 9.3's guest identity, kept across restores and migrations. */}
             {(vm.uid ?? "") !== "" && (
               <Fact label="Unique ID">
