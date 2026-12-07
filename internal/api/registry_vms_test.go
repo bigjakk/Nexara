@@ -361,6 +361,7 @@ var routesOutsideTheClusterCheckShape = func() map[string]string {
 		virtioWinRoutesOutsideTheClusterCheckShape,
 		pbsRoutesOutsideTheClusterCheckShape,
 		firewallTemplateRoutesOutsideTheClusterCheckShape,
+		acmeCustomCertificateRoutes,
 		backupRoutesOutsideTheClusterCheckShape,
 		downloadRoutesOutsideTheClusterCheckShape,
 		pbsAreaRoutesOutsideTheClusterCheckShape,

@@ -381,6 +381,7 @@ func TestEveryDeclaredNodeRouteIsInTheTally(t *testing.T) {
 			inNodeTally = true
 		}
 		_, inACMETally := acmeLegacyPermissions[key]
+		inACMETally = inACMETally || inCustomCertificateRoutes(key)
 		_, inRollingTally := rollingLegacyPermissions[key]
 		_, inAptTally := aptLegacyPermissions[key]
 		_, inMetricsTally := metricsLegacyPermissions[key]

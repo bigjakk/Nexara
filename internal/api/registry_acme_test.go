@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,7 +25,7 @@ import (
 // 19 of ACMEHandler's routes; nothing in this domain was left legacy. See
 // vmRouteCount in registry_vms_test.go for why the registry total is a sum of
 // per-domain constants.
-const acmeRouteCount = 19
+const acmeRouteCount = 21 // 19 in acmeLegacyPermissions and the two acmeCustomCertificateRoutes
 
 const (
 	testACMEAccountName = "default"
@@ -73,6 +74,15 @@ var acmeLegacyPermissions = map[string]string{
 	"DELETE /api/v1/clusters/:cluster_id/nodes/:node/certificates/revoke": "manage",
 }
 
+// acmeCustomCertificateRoutes take manage:certificate AND manage:cluster: a caller who chooses a
+// member's key chooses the fingerprint endpoint failover trusts.
+var acmeCustomCertificateRoutes = map[string]string{
+	"POST /api/v1/clusters/:cluster_id/nodes/:node/certificates/custom":   "needs manage:certificate and manage:cluster: it chooses the key a member serves, which failover then trusts",
+	"DELETE /api/v1/clusters/:cluster_id/nodes/:node/certificates/custom": "needs manage:certificate and manage:cluster: it changes what a member serves, which failover then trusts",
+}
+
+func inCustomCertificateRoutes(key string) bool { _, ok := acmeCustomCertificateRoutes[key]; return ok }
+
 // declaredACMEEndpoints returns every declaration in this domain, keyed "METHOD path". The membership
 // test is STRUCTURAL (the path prefix, or the resource the declaration names) and deliberately not "is it
 // in acmeLegacyPermissions": filtering on the tally's own keys makes the reverse check of
@@ -97,9 +107,9 @@ func TestACMERoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	if len(declared) != acmeRouteCount {
 		t.Fatalf("the registry declares %d ACME routes, want %d", len(declared), acmeRouteCount)
 	}
-	if len(acmeLegacyPermissions) != acmeRouteCount {
-		t.Fatalf("acmeLegacyPermissions has %d entries, want %d — the table must cover every migrated route",
-			len(acmeLegacyPermissions), acmeRouteCount)
+	if len(acmeLegacyPermissions)+len(acmeCustomCertificateRoutes) != acmeRouteCount {
+		t.Fatalf("acmeLegacyPermissions has %d entries and %d custom-certificate routes, want %d together",
+			len(acmeLegacyPermissions), len(acmeCustomCertificateRoutes), acmeRouteCount)
 	}
 
 	view, manage := 0, 0
@@ -137,7 +147,7 @@ func TestACMERoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 	}
 
 	for key := range declared {
-		if _, listed := acmeLegacyPermissions[key]; !listed {
+		if _, listed := acmeLegacyPermissions[key]; !listed && !inCustomCertificateRoutes(key) {
 			t.Errorf("%s is declared but is not in acmeLegacyPermissions — a new ACME route must be "+
 				"added to the tally, or the tally stops being a review surface", key)
 		}
@@ -187,6 +197,31 @@ func TestACMERoutesAreGatedByTheirDeclaration(t *testing.T) {
 				t.Error("the handler ran for a request carrying no session")
 			}
 		})
+	}
+}
+
+// A custom certificate's upload and delete need BOTH manage:certificate and manage:cluster.
+func TestACMECustomCertificateRoutesNeedBothPermissions(t *testing.T) {
+	for key := range acmeCustomCertificateRoutes {
+		method, path, _ := strings.Cut(key, " ")
+		e := declaredEndpoint(t, method, path)
+		if got := e.Permissions.Describe(); got != "manage:certificate + manage:cluster" {
+			t.Fatalf("%s declares %q, want manage:certificate + manage:cluster", key, got)
+		}
+		cap := &capture{}
+		gated := e
+		gated.Handler = cap.handler()
+		target := acmeRoute(path)
+		for _, held := range []string{"manage:certificate", "manage:cluster"} {
+			app := newRegistryApp(t, stubAuth(map[string]bool{held: true}), gated)
+			if status, _ := send(t, app, authedRequest(method, target)); status != fiber.StatusForbidden || cap.called {
+				t.Errorf("%s: a caller holding only %s got %d (handler ran: %v), want 403", key, held, status, cap.called)
+			}
+		}
+		app := newRegistryApp(t, stubAuth(map[string]bool{"manage:certificate": true, "manage:cluster": true}), gated)
+		if status, _ := send(t, app, authedRequest(method, target)); status == fiber.StatusForbidden {
+			t.Errorf("%s: a caller holding both got 403", key)
+		}
 	}
 }
 
@@ -284,7 +319,9 @@ func TestACMEPathSegmentsAreAnchored(t *testing.T) {
 // client, not just these.
 func TestACMENodeRoutesUseTheNodeNameFormat(t *testing.T) {
 	nodeRoutes := 0
-	for key := range acmeLegacyPermissions {
+	keys := slices.Collect(maps.Keys(acmeLegacyPermissions))
+	keys = slices.AppendSeq(keys, maps.Keys(acmeCustomCertificateRoutes))
+	for _, key := range keys {
 		method, path, _ := strings.Cut(key, " ")
 		if !strings.Contains(path, "/nodes/:node") {
 			continue
@@ -303,8 +340,8 @@ func TestACMENodeRoutesUseTheNodeNameFormat(t *testing.T) {
 			t.Errorf("%s: node is optional; every one of these routes acts on exactly one node", key)
 		}
 	}
-	if nodeRoutes != 6 {
-		t.Fatalf("found %d per-node ACME routes, want 6", nodeRoutes)
+	if nodeRoutes != 8 {
+		t.Fatalf("found %d per-node ACME routes, want 8", nodeRoutes)
 	}
 
 	// The format refuses a traversal segment, which is what the three routes

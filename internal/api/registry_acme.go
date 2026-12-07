@@ -369,6 +369,7 @@ func registerACMEEndpoints(reg *Registry, h *handlers.ACMEHandler) {
 		Parameters:  acmeNodeParams(nil),
 		Handler:     h.RevokeNodeCertificate,
 	})
+	registerNodeCertificateEndpoints(reg, h)
 }
 
 // acmeContactParam is the account's contact address list.

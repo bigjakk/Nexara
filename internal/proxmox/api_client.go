@@ -703,6 +703,10 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 					}
 				case "env":
 					secrets = append(secrets, secretEntries(v)...)
+				case "key":
+					// A PEM private key: a refusal can repeat one body line, or the
+					// text from its header on, rather than the whole value.
+					secrets = append(secrets, pemKeySecrets(v)...)
 				case "data":
 					if decoded, err := base64.StdEncoding.DecodeString(v); err == nil {
 						secrets = append(secrets, string(decoded))
@@ -738,6 +742,23 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 		}
 	}
 	return newErrorSecrets(secrets...)
+}
+
+// pemKeySecrets are the parts of a PEM private key a refusal may repeat besides
+// the whole value: the text from its first BEGIN line on, and each base64 body
+// line of at least secretWindow bytes (the -----BEGIN/END----- lines carry none
+// of the key and stay readable).
+func pemKeySecrets(v string) []string {
+	var out []string
+	if i := strings.Index(v, "-----BEGIN"); i > 0 {
+		out = append(out, v[i:])
+	}
+	for _, line := range strings.FieldsFunc(v, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if line = strings.TrimSpace(line); len(line) >= secretWindow && !strings.HasPrefix(line, "-----") {
+			out = append(out, line)
+		}
+	}
+	return out
 }
 
 // errorSecrets are the values an error text must not repeat, each in the
