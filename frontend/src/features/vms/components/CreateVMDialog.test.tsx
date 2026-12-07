@@ -438,6 +438,47 @@ describe("CreateVMDialog, disk formats", () => {
     expect(sent.body?.scsi0).toMatch(/^store03:32(,|$)/);
     expect(sent.body?.scsi0).not.toContain("format=");
   });
+  // A thick LVM store that keeps snapshots as a volume chain takes qcow2:
+  // the node says so (formats=1), which the store's type could not.
+  it("offers the formats the node reports for a store, and sends the one picked", async () => {
+    const sent = captureCreate();
+    server.routes[STORAGE] = () =>
+      json({ items: [{ ...THIN, storage: "store03", type: "lvm" }], total: 1 });
+    server.routes[
+      `GET /api/v1/clusters/${CLUSTER}/nodes/pve-01/storage?content=images&format=1`
+    ] = () =>
+      json({
+        items: [
+          {
+            storage: "store03",
+            type: "lvm",
+            content: "images",
+            enabled: true,
+            active: true,
+            shared: false,
+            total: 0,
+            used: 0,
+            avail: 0,
+            formats: { supported: ["raw", "qcow2"], default: "raw" },
+          },
+        ],
+        total: 1,
+      });
+    const { user, next } = await openFilledIn();
+    for (let step = 0; step < 3; step++) await next(); // OS, System, Disks
+    const format = await screen.findByLabelText("Format");
+    await waitFor(() => {
+      expect(format).toBeEnabled();
+    });
+    await user.selectOptions(format, ["qcow2"]);
+    for (let step = 0; step < 5; step++) await next();
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.scsi0).toMatch(/^store03:32,format=qcow2(,|$)/);
+  });
 });
 
 // Proxmox unescapes sshkeys once and refuses "+" for a space, so the dialog

@@ -21,8 +21,10 @@ import {
 } from "@/features/clusters/api/cluster-queries";
 import {
   useDownloadURL,
+  useNodeStorageFormats,
   useUploadFile,
 } from "@/features/storage/api/storage-queries";
+import { diskFormatChoices } from "@/features/storage/lib/disk-move";
 import { useResourcePools } from "@/features/pools/api/pool-queries";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -278,6 +280,21 @@ export function ImportVMDialog({
     );
     return pool?.type ?? "";
   }, [storageList, targetStorage, targetNodeId]);
+
+  // The formats the target takes, as its node reports them; the three the
+  // import knows until it does, or when it reports none.
+  const targetNodeStores = useNodeStorageFormats(
+    clusterId,
+    targetNode,
+    "images",
+    open && targetStorage !== "",
+  );
+  const targetFormats = diskFormatChoices(
+    targetStorageType,
+    targetNodeStores.data?.find((s) => s.storage === targetStorage)?.formats,
+  );
+  const diskFormatOptions =
+    targetFormats.length > 0 ? targetFormats : ["qcow2", "raw", "vmdk"];
 
   // OVA extraction needs a file-based storage. If the disks land on a block storage, a
   // file-based working storage is effectively required — warn and preselect one.
@@ -565,7 +582,8 @@ export function ImportVMDialog({
     if (bridge) body.bridge = bridge;
     if (vmid) body.vmid = Number(vmid);
     if (name) body.name = name;
-    if (diskFormat) body.disk_format = diskFormat;
+    if (diskFormat && diskFormatOptions.includes(diskFormat))
+      body.disk_format = diskFormat;
 
     // Customize-step overrides (omit blanks so the source-derived value is kept).
     if (cores) body.cores = Number(cores);
@@ -1160,9 +1178,11 @@ export function ImportVMDialog({
                     }}
                   >
                     <option value="">Storage default</option>
-                    <option value="qcow2">qcow2</option>
-                    <option value="raw">raw</option>
-                    <option value="vmdk">vmdk</option>
+                    {diskFormatOptions.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

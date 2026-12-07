@@ -252,6 +252,7 @@ vi.mock("@/features/storage/api/storage-queries", () => ({
   useClusterStorage: () => ({
     data: [],
   }),
+  useNodeStorageFormats: () => ({ data: undefined }),
 }));
 
 function pageRoutes() {

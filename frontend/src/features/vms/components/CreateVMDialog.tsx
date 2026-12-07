@@ -32,7 +32,10 @@ import {
   useCPUModels,
   useCluster,
 } from "@/features/clusters/api/cluster-queries";
-import { useStorageContent } from "@/features/storage/api/storage-queries";
+import {
+  useNodeStorageFormats,
+  useStorageContent,
+} from "@/features/storage/api/storage-queries";
 import {
   useClusterVMIDs,
   useSuggestedVMID,
@@ -232,10 +235,26 @@ export function CreateVMDialog({
   const noImageStore = !storagePending && imageStorageOptions.length === 0;
   const diskStoreType = (disk: DiskEntry) =>
     storageTypes.get(storeOf(disk.storage));
+  // What the node says each store takes for a new disk; until it answers, the
+  // store's type decides (the helpers' fallback).
+  const { data: nodeStores } = useNodeStorageFormats(
+    clusterId,
+    node,
+    "images",
+    node !== "",
+  );
+  const storeFormats = (store: string) =>
+    nodeStores?.find((s) => s.storage === store)?.formats;
+  const diskStoreFormats = (disk: DiskEntry) =>
+    storeFormats(storeOf(disk.storage));
 
   /** The format a disk gets: its choice if its store takes it, else raw. */
   function effectiveFormat(disk: DiskEntry): string {
-    return diskFormatFor(diskStoreType(disk), disk.format);
+    return diskFormatFor(
+      diskStoreType(disk),
+      disk.format,
+      diskStoreFormats(disk),
+    );
   }
 
   // ISO stores on the chosen node, by row id (content is read through it): an
@@ -310,7 +329,7 @@ export function CreateVMDialog({
   const [efiStorage, setEfiStorage] = useState("");
   const [tpmEnabled, setTpmEnabled] = useState(false);
   const [tpmStorage, setTpmStorage] = useState("");
-  const [tpmFormat, setTpmFormat] = useState("qcow2");
+  const [tpmFormat, setTpmFormat] = useState("");
   // Proxmox's wizard fields beside these, each sent only when set: its
   // Graphic card ("" Default), Pre-Enroll keys (ticked) and TPM Version.
   const [vga, setVga] = useState("");
@@ -324,7 +343,7 @@ export function CreateVMDialog({
       bus: "scsi",
       size: "32",
       storage: "",
-      format: "qcow2",
+      format: "",
       options: newDriveOptions("scsi", scsihw),
     },
   ]);
@@ -593,7 +612,7 @@ export function CreateVMDialog({
           bus,
           size: "32",
           storage: prev[0]?.storage ?? "",
-          format: "qcow2",
+          format: "",
           options: newDriveOptions(bus, scsihw),
         },
       ];
@@ -620,7 +639,11 @@ export function CreateVMDialog({
     const store = storeOf(disk.storage);
     if (!store || !disk.size) return "";
     let volume = `${store}:${disk.size}`;
-    const format = diskFormatToSend(diskStoreType(disk), disk.format);
+    const format = diskFormatToSend(
+      diskStoreType(disk),
+      disk.format,
+      diskStoreFormats(disk),
+    );
     if (format) volume += `,format=${format}`;
     return buildDriveOptions(disk.options, volume, disk.bus);
   }
@@ -683,7 +706,11 @@ export function CreateVMDialog({
   function buildEfiDisk0(): string {
     const store = storeOf(efiStorage);
     if (!efiDisk || !store) return "";
-    const format = diskFormatToSend(storageTypes.get(store), "qcow2");
+    const format = diskFormatToSend(
+      storageTypes.get(store),
+      "",
+      storeFormats(store),
+    );
     const formatPart = format ? `,format=${format}` : "";
     const keys = efiPreEnrolled ? ",pre-enrolled-keys=1" : "";
     return `${store}:1${formatPart},efitype=4m${keys}`;
@@ -693,7 +720,11 @@ export function CreateVMDialog({
     const store = storeOf(tpmStorage);
     if (!tpmEnabled || !store) return "";
     const format = offersTpmFormat
-      ? diskFormatToSend(storageTypes.get(store), tpmFormat)
+      ? diskFormatToSend(
+          storageTypes.get(store),
+          tpmFormat,
+          storeFormats(store),
+        )
       : undefined;
     return `${store}:1${format ? `,format=${format}` : ""},version=${tpmVersion}`;
   }
@@ -854,7 +885,7 @@ export function CreateVMDialog({
         bus: "scsi",
         size: "32",
         storage: "",
-        format: "qcow2",
+        format: "",
         options: newDriveOptions("scsi", INITIAL_SCSIHW),
       },
     ]);
@@ -1570,10 +1601,12 @@ export function CreateVMDialog({
                         value={diskFormatFor(
                           storageTypes.get(storeOf(tpmStorage)),
                           tpmFormat,
+                          storeFormats(storeOf(tpmStorage)),
                         )}
                         disabled={
                           diskFormatOptions(
                             storageTypes.get(storeOf(tpmStorage)),
+                            storeFormats(storeOf(tpmStorage)),
                           ).length === 1
                         }
                         onChange={(e) => {
@@ -1582,6 +1615,7 @@ export function CreateVMDialog({
                       >
                         {diskFormatOptions(
                           storageTypes.get(storeOf(tpmStorage)),
+                          storeFormats(storeOf(tpmStorage)),
                         ).map((f) => (
                           <option key={f.value} value={f.value}>
                             {f.label}
@@ -1690,13 +1724,19 @@ export function CreateVMDialog({
                           id={`vm-disk-format-${String(disk.id)}`}
                           value={effectiveFormat(disk)}
                           disabled={
-                            diskFormatOptions(diskStoreType(disk)).length === 1
+                            diskFormatOptions(
+                              diskStoreType(disk),
+                              diskStoreFormats(disk),
+                            ).length === 1
                           }
                           onChange={(e) => {
                             updateDisk(disk.id, { format: e.target.value });
                           }}
                         >
-                          {diskFormatOptions(diskStoreType(disk)).map((f) => (
+                          {diskFormatOptions(
+                            diskStoreType(disk),
+                            diskStoreFormats(disk),
+                          ).map((f) => (
                             <option key={f.value} value={f.value}>
                               {f.label}
                             </option>
@@ -2375,8 +2415,12 @@ export function CreateVMDialog({
                       >
                         {disk.size} GiB
                         {` on ${storeOf(disk.storage)}`} (
-                        {diskFormatSummary(diskStoreType(disk), disk.format)})
-                        {disk.options.discard ? ", TRIM" : ""}
+                        {diskFormatSummary(
+                          diskStoreType(disk),
+                          disk.format,
+                          diskStoreFormats(disk),
+                        )}
+                        ){disk.options.discard ? ", TRIM" : ""}
                         {disk.options.ssd && busTakes(disk.bus, "ssd")
                           ? ", SSD"
                           : ""}

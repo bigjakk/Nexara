@@ -53,6 +53,7 @@ import {
 } from "../api/vm-queries";
 import {
   useClusterStorage,
+  useNodeStorageFormats,
   useStorageContent,
 } from "@/features/storage/api/storage-queries";
 import { useNodeBridges } from "@/features/clusters/api/cluster-queries";
@@ -1001,7 +1002,7 @@ function HardwarePanelBody({
   const [addDiskBus, setAddDiskBus] = useState("scsi");
   const [addDiskStorage, setAddDiskStorage] = useState("");
   const [addDiskSize, setAddDiskSize] = useState("32");
-  const [addDiskFormat, setAddDiskFormat] = useState("qcow2");
+  const [addDiskFormat, setAddDiskFormat] = useState("");
   const [addDiskOptions, setAddDiskOptions] = useState<DriveOptions>(() =>
     newDriveOptions("scsi", DEFAULT_SCSIHW),
   );
@@ -1056,7 +1057,20 @@ function HardwarePanelBody({
   const addDiskType = diskStorages.find(
     (s) => s.storage === addDiskStorage,
   )?.type;
-  const addDiskFormats = diskFormatsForStorageType(addDiskType);
+  // The node's answer for the store, which wins over the type while it is read.
+  const addDiskNodeStores = useNodeStorageFormats(
+    clusterId,
+    nodeName,
+    "images",
+    showAddDisk,
+  );
+  const addDiskStoreFormats = addDiskNodeStores.data?.find(
+    (s) => s.storage === addDiskStorage,
+  )?.formats;
+  const addDiskFormats = diskFormatsForStorageType(
+    addDiskType,
+    addDiskStoreFormats,
+  );
   const addDiskProblem = driveLimitProblem(
     buildDriveOptions(addDiskOptions, "", addDiskBus),
   );
@@ -1170,14 +1184,16 @@ function HardwarePanelBody({
         key,
         storage: addDiskStorage,
         size: addDiskSize,
-        format: diskFormatToSend(addDiskType, addDiskFormat) ?? "",
+        format:
+          diskFormatToSend(addDiskType, addDiskFormat, addDiskStoreFormats) ??
+          "",
         bus: addDiskBus,
         options: addDiskOptions,
       },
     ]);
     setShowAddDisk(false);
     setAddDiskSize("32");
-    setAddDiskFormat("qcow2");
+    setAddDiskFormat("");
   }
 
   function toggleAttach(key: string) {
@@ -2904,13 +2920,20 @@ function HardwarePanelBody({
                         <Field label={t("hardwarePanel.format")}>
                           <select
                             className={fieldSelectClass}
-                            value={diskFormatFor(addDiskType, addDiskFormat)}
+                            value={diskFormatFor(
+                              addDiskType,
+                              addDiskFormat,
+                              addDiskStoreFormats,
+                            )}
                             disabled={addDiskFormats.length === 1}
                             onChange={(e) => {
                               setAddDiskFormat(e.target.value);
                             }}
                           >
-                            {diskFormatOptions(addDiskType).map((f) => (
+                            {diskFormatOptions(
+                              addDiskType,
+                              addDiskStoreFormats,
+                            ).map((f) => (
                               <option key={f.value} value={f.value}>
                                 {f.label}
                               </option>

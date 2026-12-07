@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useClusterStorage } from "@/features/clusters/api/cluster-queries";
-import { storageSupportsFormatChoice } from "@/features/storage/types/storage";
+import { useNodeStorageFormats } from "@/features/storage/api/storage-queries";
+import { diskFormatChoices } from "@/features/storage/lib/disk-move";
+import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import {
   useGuestFeature,
   useResourcePools,
@@ -36,8 +38,11 @@ export interface CloneSource {
   /** The full clone's storage; "" is the source's. */
   storage: string;
   setStorage: (storage: string) => void;
-  /** Whether a format is chosen: a VM full clone onto a file store. */
+  /** Whether a format is chosen: a VM full clone onto a store that takes more than one. */
   formatOffered: boolean;
+  /** The formats the store takes, as its node says (its type's until it does). */
+  formatChoices: string[];
+  /** The chosen format, else the store's default. */
   format: string;
   setFormat: (format: string) => void;
   pool: string;
@@ -74,11 +79,8 @@ export function useCloneSource(
   const isCT = kind === "ct";
   const running =
     isCT && status !== undefined && status.toLowerCase() !== "stopped";
-  const { data: guest } = useVM(
-    clusterId,
-    open && template === undefined ? resourceId : "",
-    kind,
-  );
+  const { data: guest } = useVM(clusterId, open ? resourceId : "", kind);
+  const { data: clusterNodes } = useClusterNodes(open ? clusterId : "");
   const isTemplate = template ?? guest?.template === true;
   const { data: storageList } = useClusterStorage(clusterId);
   const { data: pools } = useResourcePools(open ? clusterId : "");
@@ -91,7 +93,7 @@ export function useCloneSource(
   const [snapChoice, setSnapChoice] = useState<string | null>(null);
   const [modeChoice, setModeChoice] = useState<CloneMode | null>(null);
   const [storage, setStorage] = useState("");
-  const [format, setFormat] = useState("qcow2");
+  const [format, setFormat] = useState("");
   const [pool, setPool] = useState("");
 
   // Proxmox lists snapshots in no particular order: newest is by snap_time.
@@ -130,18 +132,41 @@ export function useCloneSource(
     open,
   );
   const allowedNodes = feature?.nodes;
-  const formatOffered =
-    !isCT &&
-    full &&
-    storage !== "" &&
-    storageSupportsFormatChoice(
-      usable.find((s) => s.storage === storage)?.type,
-    );
+  // The formats the store takes, as the guest's node reports them (Proxmox's
+  // Clone window asks its target node; this asks the source's, which holds the
+  // storages the full clone starts from).
+  const nodeName =
+    clusterNodes?.find((n) => n.id === guest?.node_id)?.name ?? "";
+  const formatWanted = !isCT && full && storage !== "";
+  const nodeStores = useNodeStorageFormats(
+    clusterId,
+    nodeName,
+    "images",
+    open && formatWanted,
+  );
+  const storeFormats = nodeStores.data?.find(
+    (s) => s.storage === storage,
+  )?.formats;
+  const formatChoices = diskFormatChoices(
+    usable.find((s) => s.storage === storage)?.type,
+    storeFormats,
+  );
+  const formatOffered = formatWanted && formatChoices.length > 1;
+  // The pick if the store takes it, else qcow2, raw, then the store's default
+  // (DiskStorageSelector.js changeStorage).
+  const effectiveFormat = formatChoices.includes(format)
+    ? format
+    : (["qcow2", "raw"].find((f) => formatChoices.includes(f)) ??
+      (storeFormats !== undefined &&
+      formatChoices.includes(storeFormats.default)
+        ? storeFormats.default
+        : formatChoices[0]) ??
+      "");
 
   const options: CloneOptions = {
     ...(full ? { full: true } : {}),
     ...(full && storage !== "" ? { storage } : {}),
-    ...(formatOffered ? { format } : {}),
+    ...(formatOffered ? { format: effectiveFormat } : {}),
     ...(pool !== "" ? { pool } : {}),
     ...(snapname !== "" ? { snapname } : {}),
   };
@@ -160,7 +185,8 @@ export function useCloneSource(
     storage,
     setStorage,
     formatOffered,
-    format,
+    formatChoices,
+    format: effectiveFormat,
     setFormat,
     pool,
     setPool,
@@ -172,7 +198,7 @@ export function useCloneSource(
       setSnapChoice(null);
       setModeChoice(null);
       setStorage("");
-      setFormat("qcow2");
+      setFormat("");
       setPool("");
     },
   };

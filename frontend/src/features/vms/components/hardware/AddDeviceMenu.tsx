@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNodeStorageFormats } from "@/features/storage/api/storage-queries";
 import {
   ChevronDown,
   Plus,
@@ -404,6 +405,8 @@ export function AddDeviceMenu({
       {dialog === "efi" && (
         <AddEFIDialog
           config={config}
+          clusterId={clusterId}
+          nodeName={nodeName}
           diskStorages={diskStorages}
           onAdd={onAddDevice}
           onClose={() => {
@@ -413,6 +416,8 @@ export function AddDeviceMenu({
       )}
       {dialog === "tpm" && (
         <AddTPMDialog
+          clusterId={clusterId}
+          nodeName={nodeName}
           diskStorages={diskStorages}
           offersFormat={offersTpmFormat}
           onAdd={onAddDevice}
@@ -2133,26 +2138,35 @@ function mdevTypeLabel(m: NodePCIMdevType): string {
  */
 function AddEFIDialog({
   config,
+  clusterId,
+  nodeName,
   diskStorages,
   onAdd,
   onClose,
 }: {
   config: VMConfig;
+  clusterId: string;
+  nodeName: string;
   diskStorages: Array<{ storage: string; type: string }>;
   onAdd: (key: string, value: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("vms");
   const [storage, setStorage] = useState(diskStorages[0]?.storage ?? "");
-  const [format, setFormat] = useState("qcow2");
+  const [format, setFormat] = useState("");
   const [preEnrolledKeys, setPreEnrolledKeys] = useState(true);
   const storeType = diskStorages.find((s) => s.storage === storage)?.type;
-  const formats = diskFormatOptions(storeType);
+  // What the node says the store takes; the store's type until it answers.
+  const nodeStores = useNodeStorageFormats(clusterId, nodeName, "images");
+  const storeFormats = nodeStores.data?.find(
+    (s) => s.storage === storage,
+  )?.formats;
+  const formats = diskFormatOptions(storeType, storeFormats);
   const usesOvmf = config["bios"] === "ovmf";
 
   function handleAdd() {
     if (!storage) return;
-    const sent = diskFormatToSend(storeType, format);
+    const sent = diskFormatToSend(storeType, format, storeFormats);
     onAdd(
       "efidisk0",
       buildEFIDisk({
@@ -2200,7 +2214,7 @@ function AddEFIDialog({
             <select
               id="add-efi-format"
               className={selectClass}
-              value={diskFormatFor(storeType, format)}
+              value={diskFormatFor(storeType, format, storeFormats)}
               disabled={formats.length === 1}
               onChange={(e) => {
                 setFormat(e.target.value);
@@ -2254,11 +2268,15 @@ function AddEFIDialog({
  * offers one, as the EFI disk's.
  */
 function AddTPMDialog({
+  clusterId,
+  nodeName,
   diskStorages,
   offersFormat,
   onAdd,
   onClose,
 }: {
+  clusterId: string;
+  nodeName: string;
   diskStorages: Array<{ storage: string; type: string }>;
   offersFormat: boolean;
   onAdd: (key: string, value: string) => void;
@@ -2267,13 +2285,19 @@ function AddTPMDialog({
   const { t } = useTranslation("vms");
   const [storage, setStorage] = useState(diskStorages[0]?.storage ?? "");
   const [version, setVersion] = useState("v2.0");
-  const [format, setFormat] = useState("qcow2");
+  const [format, setFormat] = useState("");
   const storeType = diskStorages.find((s) => s.storage === storage)?.type;
-  const formats = diskFormatOptions(storeType);
+  const nodeStores = useNodeStorageFormats(clusterId, nodeName, "images");
+  const storeFormats = nodeStores.data?.find(
+    (s) => s.storage === storage,
+  )?.formats;
+  const formats = diskFormatOptions(storeType, storeFormats);
 
   function handleAdd() {
     if (!storage) return;
-    const sent = offersFormat ? diskFormatToSend(storeType, format) : undefined;
+    const sent = offersFormat
+      ? diskFormatToSend(storeType, format, storeFormats)
+      : undefined;
     onAdd(
       "tpmstate0",
       buildTPMState({
@@ -2317,7 +2341,7 @@ function AddTPMDialog({
               <select
                 id="add-tpm-format"
                 className={selectClass}
-                value={diskFormatFor(storeType, format)}
+                value={diskFormatFor(storeType, format, storeFormats)}
                 disabled={formats.length === 1}
                 onChange={(e) => {
                   setFormat(e.target.value);

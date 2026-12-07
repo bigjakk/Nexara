@@ -77,3 +77,43 @@ describe("busTakes", () => {
     expect(busTakes(bus, "ro")).toBe(iothread);
   });
 });
+
+// GET /nodes/{node}/storage?format=1 answers per store; it wins over the type table.
+describe("the node's formats for a store", () => {
+  const raw = { supported: ["raw", "subvol"], default: "raw" };
+  const chain = { supported: ["raw", "qcow2"], default: "raw" };
+  const dir = { supported: ["raw", "qcow2", "vmdk"], default: "raw" };
+
+  it.each([
+    ["btrfs", raw, ["raw"], undefined, "raw"],
+    ["lvm", chain, ["raw", "qcow2"], "qcow2", "qcow2"],
+    ["dir", dir, ["raw", "qcow2", "vmdk"], "qcow2", "qcow2"],
+    [
+      "x",
+      { supported: ["vmdk"], default: "vmdk" },
+      ["vmdk"],
+      undefined,
+      "vmdk",
+    ],
+    ["dir", undefined, ["qcow2", "raw", "vmdk"], "qcow2", "qcow2"],
+  ])(
+    "a %s store (%j) offers %j; untouched it sends %s and shows %s",
+    (type, formats, offered, sent, shown) => {
+      expect([...diskFormatsForStorageType(type, formats)].sort()).toEqual(
+        [...offered].sort(),
+      );
+      // "" is the dialogs' not-yet-picked: qcow2 if taken, else raw, else the default.
+      expect(diskFormatToSend(type, "", formats)).toBe(sent);
+      expect(diskFormatFor(type, "", formats)).toBe(shown);
+    },
+  );
+
+  it("sends a choice the store takes and falls back from one it does not", () => {
+    expect(diskFormatFor("lvm", "qcow2", chain)).toBe("qcow2");
+    expect(diskFormatFor("btrfs", "qcow2", raw)).toBe("raw");
+    expect(diskFormatOptions("lvm", chain).map((o) => o.value)).toEqual([
+      "raw",
+      "qcow2",
+    ]);
+  });
+});

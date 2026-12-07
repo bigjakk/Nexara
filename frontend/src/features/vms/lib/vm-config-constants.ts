@@ -446,10 +446,34 @@ export const diskFormats = [
 const FILE_IMAGE_STORAGE_TYPES = new Set(["dir", "nfs", "cifs", "glusterfs"]);
 
 /**
- * The disk formats a store of this type takes, the default first. Unknown
- * (the node's default storage, or a list not loaded yet) offers them all.
+ * What the node says a store takes (GET /nodes/{node}/storage?format=1), as
+ * Proxmox's disk storage selector reads it. Every helper below prefers it to
+ * the type table, which answers only while the node's answer is not known.
+ * subvol is a container volume, never a VM disk's format.
  */
-export function diskFormatsForStorageType(type: string | undefined): string[] {
+type StoreFormats = { supported: string[]; default: string } | undefined;
+
+function nodeFormats(formats: StoreFormats): string[] | undefined {
+  const supported = formats?.supported.filter((f) => f !== "subvol");
+  if (supported === undefined || supported.length === 0) return undefined;
+  // The store's default first, as the table lists them.
+  return [
+    ...supported.filter((f) => f === formats?.default),
+    ...supported.filter((f) => f !== formats?.default),
+  ];
+}
+
+/**
+ * The disk formats a store takes, the default first. From the node's answer
+ * when there is one, else from the store's type; unknown (the node's default
+ * storage, or a list not loaded yet) offers them all.
+ */
+export function diskFormatsForStorageType(
+  type: string | undefined,
+  formats?: StoreFormats,
+): string[] {
+  const fromNode = nodeFormats(formats);
+  if (fromNode !== undefined) return fromNode;
   if (type === undefined || FILE_IMAGE_STORAGE_TYPES.has(type)) {
     return diskFormats.map((f) => f.value);
   }
@@ -457,59 +481,80 @@ export function diskFormatsForStorageType(type: string | undefined): string[] {
 }
 
 // A thick LVM store picks a new disk's format itself, in a way Nexara cannot
-// see: raw, or on Proxmox VE 9 qcow2 when it keeps snapshots as a volume chain
-// (snapshot-as-volume-chain, which Nexara's storage rows do not carry). The
-// dialogs said "raw" for both.
+// see without the node's answer: raw, or on Proxmox VE 9 qcow2 when it keeps
+// snapshots as a volume chain (snapshot-as-volume-chain, which Nexara's storage
+// rows do not carry). The dialogs said "raw" for both.
 const STORE_PICKS_FORMAT_TYPES = new Set(["lvm"]);
 
-/** The format choices a new disk is offered on a store of this type. */
+/** The format choices a new disk is offered on a store. */
 export function diskFormatOptions(
   type: string | undefined,
+  formats?: StoreFormats,
 ): { value: string; label: string }[] {
-  if (type !== undefined && STORE_PICKS_FORMAT_TYPES.has(type)) {
+  if (
+    nodeFormats(formats) === undefined &&
+    type !== undefined &&
+    STORE_PICKS_FORMAT_TYPES.has(type)
+  ) {
     return [
       { value: "raw", label: i18n.t("vms:vmConfigConstants.storePicksFormat") },
     ];
   }
-  const allowed = diskFormatsForStorageType(type);
-  return diskFormats
-    .filter((f) => allowed.includes(f.value))
-    .map((f) => ({ value: f.value, label: f.label }));
+  return diskFormatsForStorageType(type, formats).map((value) => ({
+    value,
+    label: diskFormats.find((f) => f.value === value)?.label ?? value,
+  }));
 }
 
 /** A new disk's format in a summary line: diskFormatFor's, or the store's. */
 export function diskFormatSummary(
   type: string | undefined,
   chosen: string,
+  formats?: StoreFormats,
 ): string {
-  return type !== undefined && STORE_PICKS_FORMAT_TYPES.has(type)
+  return nodeFormats(formats) === undefined &&
+    type !== undefined &&
+    STORE_PICKS_FORMAT_TYPES.has(type)
     ? i18n.t("vms:vmConfigConstants.storePicksFormatShort")
-    : diskFormatFor(type, chosen);
+    : diskFormatFor(type, chosen, formats);
 }
 
 /**
- * The format a new disk is shown in on a store of this type: `chosen` where
- * the store takes it, else the store's own.
+ * The format a new disk is shown in on a store: `chosen` where the store takes
+ * it, else as Proxmox's DiskStorageSelector picks (changeStorage): qcow2 when
+ * the store takes it, else raw, else the store's own default.
  */
 export function diskFormatFor(
   type: string | undefined,
   chosen: string,
+  formats?: StoreFormats,
 ): string {
-  const allowed = diskFormatsForStorageType(type);
-  return allowed.includes(chosen) ? chosen : (allowed[0] ?? "raw");
+  const allowed = diskFormatsForStorageType(type, formats);
+  if (allowed.includes(chosen)) return chosen;
+  const preferred = ["qcow2", "raw"].find((f) => allowed.includes(f));
+  if (preferred !== undefined) return preferred;
+  const fallback = formats?.default;
+  return fallback !== undefined && allowed.includes(fallback)
+    ? fallback
+    : (allowed[0] ?? "raw");
 }
 
 /**
- * The format= to send for a new disk, or undefined to leave it to the store. A
- * file store needs it: left out, it makes the disk in its default, raw,
- * whatever was chosen. Any other store is left to its own default, which it is
- * certain to take (raw; on Proxmox VE 9, qcow2 for an LVM store with
- * snapshot-as-volume-chain, which this list cannot tell apart).
+ * The format= to send for a new disk, or undefined to leave it to the store.
+ * Sent whenever the store offers more than one format: left out, a file
+ * store makes the disk in its default whatever was chosen. With the node's
+ * answer that is any store with a choice; without it, a file store.
  */
 export function diskFormatToSend(
   type: string | undefined,
   chosen: string,
+  formats?: StoreFormats,
 ): string | undefined {
+  if (nodeFormats(formats) !== undefined) {
+    return diskFormatsForStorageType(type, formats).length > 1
+      ? diskFormatFor(type, chosen, formats)
+      : undefined;
+  }
   return type !== undefined && FILE_IMAGE_STORAGE_TYPES.has(type)
     ? diskFormatFor(type, chosen)
     : undefined;

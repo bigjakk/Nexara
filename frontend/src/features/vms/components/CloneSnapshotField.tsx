@@ -129,9 +129,9 @@ export function CloneOptionFields({
               source.setFormat(e.target.value);
             }}
           >
-            {DISK_IMAGE_FORMATS.map((f) => (
-              <option key={f.value} value={f.value}>
-                {f.label}
+            {source.formatChoices.map((f) => (
+              <option key={f} value={f}>
+                {DISK_IMAGE_FORMATS.find((d) => d.value === f)?.label ?? f}
               </option>
             ))}
           </NativeSelect>
