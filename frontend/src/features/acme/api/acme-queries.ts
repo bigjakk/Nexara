@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, queryParams } from "@/lib/api-path";
 
 /**
  * Opts a mutation out of the global error toast in lib/query-client.ts.
@@ -358,6 +358,59 @@ export function useRenewNodeCertificate(clusterId: string) {
       apiClient.put<{ upid: string }>(
         apiPath`/api/v1/clusters/${clusterId}/nodes/${node}/certificates/renew`,
         { force },
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["clusters", clusterId] });
+    },
+  });
+}
+
+/** What an upload or a delete of a node's custom certificate answers. */
+export interface CustomCertificateAnswer {
+  certificate?: NodeCertificate;
+  /** "yes": the node api_url names; "no": another member's direct address; "may": cannot be told. */
+  affects_pin: "yes" | "may" | "no";
+  /** Failover trusts the node's new fingerprint as the collector reads it. */
+  affects_failover: boolean;
+  restarted: boolean;
+}
+
+/**
+ * Installs a custom certificate. The mutation carries the private key, so it is
+ * dropped the moment it settles (gcTime 0) and the dialog reads the outcome from
+ * the promise instead of the toast.
+ */
+export function useUploadNodeCertificate(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    gcTime: 0,
+    mutationFn: ({
+      node,
+      ...body
+    }: {
+      node: string;
+      certificates: string;
+      key?: string;
+      force?: boolean;
+      restart?: boolean;
+    }) =>
+      apiClient.post<CustomCertificateAnswer>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${node}/certificates/custom`,
+        body,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["clusters", clusterId] });
+    },
+  });
+}
+
+export function useDeleteNodeCertificate(clusterId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ node, restart }: { node: string; restart?: boolean }) =>
+      apiClient.delete<CustomCertificateAnswer>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${node}/certificates/custom?${queryParams({ restart: restart === true ? "true" : undefined })}`,
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["clusters", clusterId] });

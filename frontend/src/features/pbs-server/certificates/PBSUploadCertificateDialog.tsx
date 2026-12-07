@@ -26,7 +26,7 @@ interface PBSUploadCertificateDialogProps {
 }
 
 /** A PEM file's text into a field: PBS's From File button. */
-function FromFile({
+export function FromFile({
   label,
   onText,
 }: {

@@ -8,6 +8,8 @@
     "ordered": "Certificate ordered",
     "renewed": "Certificate renewed",
     "revoked": "Certificate revoked",
+    "custom_uploaded": "Custom certificate uploaded",
+    "custom_deleted": "Custom certificate deleted",
     "updated": "ACME settings changed"
   },
   "empty": "Nothing has been recorded for this node's certificate yet."

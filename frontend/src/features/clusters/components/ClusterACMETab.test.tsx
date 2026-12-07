@@ -67,8 +67,13 @@ vi.mock("@/lib/api-client", async () =>
 
 // Whether the user may manage certificates, which every write here takes.
 let mockCanManage = true;
+// manage:cluster, which Upload and Delete of a custom certificate need as well.
+let mockCanManageCluster = true;
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ canManage: () => mockCanManage }),
+  useAuth: () => ({
+    canManage: (resource: string) =>
+      mockCanManage && (resource !== "cluster" || mockCanManageCluster),
+  }),
 }));
 
 // The app's mutation-error net toasts through sonner, so this one mock sees every
@@ -184,6 +189,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   putMock.mockResolvedValue({ status: "ok" });
   mockCanManage = true;
+  mockCanManageCluster = true;
 });
 
 describe("ClusterACMETab node certificates view", () => {
@@ -1328,6 +1334,19 @@ describe("a save that settles after its session ended", () => {
 
 describe("ClusterACMETab Order Certificate and Renew", () => {
   const CERTS = `/api/v1/clusters/${CLUSTER}/nodes/${NODE}/certificates`;
+
+  // A custom certificate's key is chosen by the caller, so Upload also takes manage:cluster.
+  it.each([
+    [true, true],
+    [false, false],
+  ])("with manage:cluster %s, shows Upload: %s", async (cluster, shown) => {
+    mockCanManageCluster = cluster;
+    serve([{ digest: "d1" }]);
+    renderTab();
+    await openCertificatesTab(userEvent.setup());
+    await screen.findByRole("button", { name: "Order certificate" });
+    expect(!!screen.queryByRole("button", { name: "Upload" })).toBe(shown);
+  });
 
   it.each([
     {

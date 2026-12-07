@@ -32,7 +32,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Pencil, Plus, RefreshCw, Trash2, ShieldCheck } from "lucide-react";
+import {
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  ShieldCheck,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import { ApiClientError, sessionScope } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
@@ -47,6 +54,7 @@ import {
   useACMEChallengeSchema,
   useCreateACMEPlugin,
   useDeleteACMEPlugin,
+  useDeleteNodeCertificate,
   useNodeCertificates,
   useOrderNodeCertificate,
   useRenewNodeCertificate,
@@ -65,6 +73,8 @@ import {
   removeDomainWrite,
 } from "@/features/acme/lib/node-acme";
 import { EditACMEPluginDialog } from "@/features/acme/components/EditACMEPluginDialog";
+import { CustomCertificateDialog } from "@/features/acme/components/CustomCertificateDialog";
+import { PIN_SENTENCE, warnPin } from "@/features/acme/lib/pin-warning";
 import { ViewCertificateButton } from "@/features/acme/components/ViewCertificateButton";
 import { publicKeyText } from "@/features/acme/lib/public-key-text";
 import { getSchemaDataFields } from "@/features/acme/lib/schema-fields";
@@ -625,6 +635,16 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
   const [selectedNode, setSelectedNode] = useState("");
   const orderCert = useOrderNodeCertificate(clusterId);
   const renewCert = useRenewNodeCertificate(clusterId);
+  const deleteCustomCert = useDeleteNodeCertificate(clusterId);
+  // The node and whether it serves a certificate of its own, read when Upload is
+  // pressed: certNode follows the node list, which must not retarget the dialog.
+  const [uploadTarget, setUploadTarget] = useState<{
+    node: string;
+    replaces: boolean;
+  } | null>(null);
+  const [pendingDeleteCert, setPendingDeleteCert] = useState<{
+    node: string;
+  } | null>(null);
   const { setFocusedTask, setPanelOpen } = useTaskLogStore();
   // Order Certificate and Renew only set this; the request goes from the
   // confirmation, for the node the button was pressed on.
@@ -1109,6 +1129,9 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
     accountsQuery.data !== undefined &&
     !accountsQuery.data.some((a) => (a.name ?? "default") === account);
   const canManageCerts = canManage("certificate");
+  // Upload and Delete choose what a member serves, and with it the fingerprint
+  // failover trusts: the routes need manage:cluster as well.
+  const canChangeCustomCert = canManageCerts && canManage("cluster");
   // The certificates and the domains are a node's, read through it. With no
   // node list (a role that may view certificates but not list nodes) there is
   // no node to ask, and "none found" would be a statement nobody checked.
@@ -1197,6 +1220,38 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
                 <RefreshCw className="h-4 w-4" />
                 {renewCert.isPending ? "Renewing..." : "Renew"}
               </Button>
+              {canChangeCustomCert && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setUploadTarget({
+                        node: certNode,
+                        replaces: replacesInstalled,
+                      });
+                    }}
+                    title="Upload a custom certificate and key"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Upload
+                  </Button>
+                  {replacesInstalled && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setPendingDeleteCert({ node: certNode });
+                      }}
+                      disabled={deleteCustomCert.isPending}
+                      title="Delete the certificate the node serves in place of its own"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Delete
+                    </Button>
+                  )}
+                </>
+              )}
             </>
           ) : undefined
         }
@@ -1571,6 +1626,37 @@ function CertificatesTab({ clusterId }: { clusterId: string }) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <CustomCertificateDialog
+        clusterId={clusterId}
+        target={uploadTarget}
+        onClose={() => {
+          setUploadTarget(null);
+        }}
+      />
+      {/* pve-manager PVE/API2/Certificates.pm remove_custom_cert: unlinks
+          pveproxy-ssl.pem and its key, and the GUI reloads pveproxy. */}
+      <ConfirmDeleteDialog
+        target={pendingDeleteCert}
+        onClose={() => {
+          setPendingDeleteCert(null);
+        }}
+        onConfirm={(p) => {
+          deleteCustomCert.mutate(
+            { node: p.node, restart: true },
+            {
+              onSuccess: (answer) => {
+                warnPin(p.node, answer);
+              },
+            },
+          );
+        }}
+        title={(p) => `Delete the custom certificate of ${p.node}?`}
+        description={(p) =>
+          `This removes the certificate and key ${p.node} serves in place of its own, custom or ordered, and reloads pveproxy, which serves its web UI and API, so ${p.node} serves its self-signed certificate again. ${PIN_SENTENCE}`
+        }
+        confirmLabel="Delete certificate"
+      />
 
       {/*
         pve-manager PVE/API2/ACME.pm: new_certificate and renew_certificate
