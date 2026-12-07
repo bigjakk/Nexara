@@ -501,13 +501,17 @@
     "dhcp": "Automatic DHCP",
     "requiredWarning": "Proxmox's editor requires this.",
     "ipamUseHint": "Grant the cluster's API token SDN.Use on /sdn/ipams/pve.",
-    "vrfReadOnly": "Dedicated VRF: {{vrf}}. Static routes: {{routes}}. Edit these in Proxmox.",
+    "vrfReadOnly": "Dedicated VRF: {{vrf}}. Static routes: {{routes}}. Changing these needs every node on pve-manager 9.2.34 or later.",
     "columns": {
       "ipam": "IPAM",
       "domain": "Domain",
       "dns": "DNS",
       "reverseDns": "Reverse DNS"
-    }
+    },
+    "dedicatedVrf": "Dedicated VRF",
+    "staticRoutes": "Static routes",
+    "routesNeedVrf": "Requires a dedicated VRF.",
+    "routesNeedModify": "Changing the routes, nodes or VRF of a zone with routes needs Sys.Modify on every node of the zone."
   },
   "sdnVNetDialog": {
     "createButton": "Create VNet",
@@ -631,5 +635,25 @@
     "loading": "Reading the pending changes...",
     "nothing": "Nothing is pending.",
     "unreadable": "Could not read the pending changes."
+  },
+  "sdnRoutes": {
+    "addTitle": "Add static route",
+    "editTitle": "Edit static route",
+    "prefix": "Destination prefix",
+    "via": "Gateway",
+    "iface": "Outgoing interface",
+    "distance": "Distance",
+    "add": "Add",
+    "edit": "Edit",
+    "remove": "Remove",
+    "none": "No static routes configured.",
+    "problems": {
+      "prefix": "Enter a prefix in CIDR notation, such as 192.0.2.0/24.",
+      "via": "Enter an IPv4 or IPv6 address.",
+      "iface": "Up to 15 characters, with no space, comma, equals sign or slash.",
+      "distance": "Enter a number from 1 to 255.",
+      "needHop": "Either a gateway or an interface is required.",
+      "needIface": "An interface is required for an IPv6 link-local gateway."
+    }
   }
 }

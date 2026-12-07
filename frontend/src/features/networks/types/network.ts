@@ -190,7 +190,7 @@ export interface SDNZone {
   fabric?: string;
   "vxlan-port"?: number;
   /** A simple zone's dedicated VRF, its static routes (property strings) and
-   *  the conntrack zone Proxmox assigns that VRF: read only here. */
+   *  the conntrack zone Proxmox assigns that VRF, which is never written. */
   "dedicated-vrf"?: number;
   route?: string[];
   "ct-zone"?: number;
@@ -331,6 +331,9 @@ export interface CreateSDNZoneRequest {
   fabric?: string;
   "vxlan-port"?: number;
   "bridge-disable-mac-learning"?: number;
+  /** A simple zone's dedicated VRF and its static routes (needs every node on 9.2.34). */
+  "dedicated-vrf"?: number;
+  route?: string[];
 }
 
 export interface UpdateSDNZoneRequest {
@@ -359,6 +362,9 @@ export interface UpdateSDNZoneRequest {
   fabric?: string;
   "vxlan-port"?: number;
   "bridge-disable-mac-learning"?: number;
+  "dedicated-vrf"?: number;
+  /** The list replaces the zone's; an empty one clears it (delete=route). */
+  route?: string[];
   /** Settings to clear: Proxmox keeps one that is merely left out. */
   delete?: string[];
   /** The digest of the read the dialog opened with; Proxmox refuses a stale one (409). */

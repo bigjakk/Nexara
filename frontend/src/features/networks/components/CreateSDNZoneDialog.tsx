@@ -23,8 +23,17 @@ import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
-import { PVE_FEATURES } from "@/lib/pve-version";
-import { useCluster } from "@/features/clusters/api/cluster-queries";
+import {
+  everyNodeAtLeast,
+  isPVEVersionKnown,
+  PVE_FEATURES,
+  PVE_NODE_FEATURES,
+  releaseMayHave,
+} from "@/lib/pve-version";
+import {
+  useCluster,
+  useClusterNodes,
+} from "@/features/clusters/api/cluster-queries";
 import {
   isStaleSDNSave,
   useCreateSDNZone,
@@ -42,6 +51,8 @@ import type {
 } from "../types/network";
 import { SDNNodePicker, SDNPicker } from "./SDNNodePicker";
 import { SDNStaleNotice } from "./SDNStaleNotice";
+import { SDNStaticRouteDialog } from "./SDNStaticRouteDialog";
+import { parseRoute, printRoute } from "../lib/sdn-routes";
 
 interface CreateSDNZoneDialogProps {
   clusterId: string;
@@ -82,6 +93,9 @@ interface ZoneDraft {
   disableArp: boolean;
   rtImport: string;
   secondaryControllers: string;
+  dedicatedVrf: boolean;
+  /** Static routes, one property string each. */
+  routes: string[];
 }
 
 /** The draft's text fields and its ticks. */
@@ -129,6 +143,8 @@ function zoneDraft(z: SDNZone | undefined): ZoneDraft {
     disableArp: Boolean(z?.["disable-arp-nd-suppression"]),
     rtImport: z?.["rt-import"] ?? "",
     secondaryControllers: (z?.["secondary-controllers"] ?? []).join(","),
+    dedicatedVrf: Boolean(z?.["dedicated-vrf"]),
+    routes: z?.route ?? [],
   };
 }
 
@@ -137,6 +153,8 @@ interface ZoneOffers {
   dhcp: boolean;
   fabric: boolean;
   secondaryControllers: boolean;
+  /** The dedicated VRF and its static routes: every node must have them. */
+  vrf: boolean;
 }
 
 const flag = (on: boolean): number => (on ? 1 : 0);
@@ -163,6 +181,10 @@ function zoneValues(
   switch (d.type) {
     case "simple":
       if (offers.dhcp) v["dhcp"] = d.dhcp ? "dnsmasq" : "";
+      if (offers.vrf) {
+        v["dedicated-vrf"] = flag(d.dedicatedVrf);
+        v["route"] = d.routes;
+      }
       break;
     case "vlan":
       v["bridge"] = d.bridge;
@@ -404,7 +426,17 @@ function ZoneForm({
   const dnsNames = namesOf(dnsPlugins, (d) => d.dns);
   const controllerNames = namesOf(controllers, (c) => c.controller);
 
+  const nodes = useClusterNodes(clusterId);
   const offers: ZoneOffers = {
+    vrf:
+      nodes.isSuccess &&
+      nodes.data.length > 0 &&
+      (!isPVEVersionKnown(version) ||
+        releaseMayHave(version, PVE_NODE_FEATURES.SDN_ZONE_VRF)) &&
+      everyNodeAtLeast(
+        nodes.data.map((n) => n.pve_version),
+        PVE_NODE_FEATURES.SDN_ZONE_VRF,
+      ),
     dhcp: sdnOffers(version, PVE_FEATURES.SDN_ZONE_DHCP, Boolean(opened?.dhcp)),
     fabric: sdnOffers(
       version,
@@ -502,6 +534,9 @@ function ZoneForm({
     />
   );
   const routes = opened?.route ?? [];
+  const [routeEdit, setRouteEdit] = useState<{
+    index: number | null;
+  } | null>(null);
 
   return (
     <div className="space-y-5">
@@ -741,18 +776,113 @@ function ZoneForm({
           {draft.type === "simple" &&
             offers.dhcp &&
             check("dhcp", t("sdnZoneDialog.dhcp"))}
-          {(Boolean(opened?.["dedicated-vrf"]) || routes.length > 0) && (
-            <p className="text-[12.5px] text-muted-foreground">
-              {t("sdnZoneDialog.vrfReadOnly", {
-                vrf: opened?.["dedicated-vrf"]
-                  ? t("common:yes")
-                  : t("common:no"),
-                routes: routes.length > 0 ? routes.join("; ") : "-",
-              })}
-            </p>
+          {draft.type === "simple" && offers.vrf && (
+            <>
+              {check("dedicatedVrf", t("sdnZoneDialog.dedicatedVrf"))}
+              <Field
+                label={t("sdnZoneDialog.staticRoutes")}
+                hint={
+                  draft.dedicatedVrf
+                    ? t("sdnZoneDialog.routesNeedModify")
+                    : t("sdnZoneDialog.routesNeedVrf")
+                }
+              >
+                <div className="space-y-2">
+                  {draft.routes.length === 0 ? (
+                    <p className="text-[12.5px] text-muted-foreground">
+                      {t("sdnRoutes.none")}
+                    </p>
+                  ) : (
+                    <ul className="space-y-1 text-sm">
+                      {draft.routes.map((raw, i) => (
+                        <li
+                          key={`${raw}-${String(i)}`}
+                          className="flex items-center gap-2"
+                        >
+                          <code className="min-w-0 flex-1 break-all text-[12.5px]">
+                            {raw}
+                          </code>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={readOnly}
+                            onClick={() => {
+                              setRouteEdit({ index: i });
+                            }}
+                          >
+                            {t("sdnRoutes.edit")}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={readOnly}
+                            onClick={() => {
+                              patch({
+                                routes: draft.routes.filter((_, j) => j !== i),
+                              });
+                            }}
+                          >
+                            {t("sdnRoutes.remove")}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={readOnly || !draft.dedicatedVrf}
+                    onClick={() => {
+                      setRouteEdit({ index: null });
+                    }}
+                  >
+                    {t("sdnRoutes.add")}
+                  </Button>
+                </div>
+              </Field>
+            </>
           )}
+          {!offers.vrf &&
+            (Boolean(opened?.["dedicated-vrf"]) || routes.length > 0) && (
+              <p className="text-[12.5px] text-muted-foreground">
+                {t("sdnZoneDialog.vrfReadOnly", {
+                  vrf: opened?.["dedicated-vrf"]
+                    ? t("common:yes")
+                    : t("common:no"),
+                  routes: routes.length > 0 ? routes.join("; ") : "-",
+                })}
+              </p>
+            )}
         </FormSection>
       </fieldset>
+
+      {routeEdit && (
+        <SDNStaticRouteDialog
+          route={
+            routeEdit.index === null
+              ? null
+              : parseRoute(draft.routes[routeEdit.index] ?? "")
+          }
+          onClose={() => {
+            setRouteEdit(null);
+          }}
+          onSave={(route) => {
+            const at = routeEdit.index;
+            patch({
+              routes:
+                at === null
+                  ? [...draft.routes, printRoute(route)]
+                  : draft.routes.map((raw, j) =>
+                      j === at ? printRoute(route, raw) : raw,
+                    ),
+            });
+            setRouteEdit(null);
+          }}
+        />
+      )}
 
       <SDNStaleNotice stale={stale} pending={pending} onReload={onReload} />
       {error && <p className="text-sm text-destructive">{error}</p>}

@@ -22,6 +22,15 @@ const SIMPLE: SDNZone = {
   digest: "0f1e2d3c",
 };
 
+const VRF_ZONE: SDNZone = {
+  zone: "zone01",
+  type: "simple",
+  ipam: "pve",
+  "dedicated-vrf": 1,
+  route: ["prefix=192.0.2.128/25,via=192.0.2.1"],
+  digest: "0f1e2d3c",
+};
+
 // Proxmox's per-type zone editors (www/manager6/sdn/zones/*Edit.js): the type's
 // fields and required ones, the preset built-in IPAM, and an edit that sends
 // what changed with the digest of the read it opened with.
@@ -109,13 +118,54 @@ it.each<{
       body: { delete: ["dhcp"], digest: "0f1e2d3c" },
     },
   },
+  {
+    name: "a simple zone's dedicated VRF with a static route, added in the dialog",
+    steps: async (user) => {
+      await user.type(screen.getByLabelText("ID"), "zone01");
+      expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+      await user.click(screen.getByLabelText("Dedicated VRF"));
+      await user.click(screen.getByRole("button", { name: "Add" }));
+      await user.type(
+        screen.getByLabelText("Destination prefix"),
+        "192.0.2.128/25",
+      );
+      await user.type(screen.getByLabelText("Gateway"), "192.0.2.1");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+    },
+    want: {
+      method: "POST",
+      path: `${SDN}/zones`,
+      body: {
+        zone: "zone01",
+        type: "simple",
+        ipam: "pve",
+        "dedicated-vrf": 1,
+        route: ["prefix=192.0.2.128/25,via=192.0.2.1"],
+      },
+    },
+  },
+  {
+    name: "an edit that removes the last route and unticks the VRF clears both by name",
+    zone: VRF_ZONE,
+    steps: async (user) => {
+      await user.click(await screen.findByRole("button", { name: "Remove" }));
+      await user.click(screen.getByLabelText("Dedicated VRF"));
+    },
+    want: {
+      method: "PUT",
+      path: `${SDN}/zones/zone01`,
+      body: { delete: ["dedicated-vrf", "route"], digest: "0f1e2d3c" },
+    },
+  },
 ])("$name", async ({ zone, steps, want }) => {
   stubApi({
-    [`${SDN}/zones/zone01`]: SIMPLE,
+    [`${SDN}/zones/zone01`]: zone ?? SIMPLE,
     [`${SDN}/ipams`]: listOf([{ ipam: "pve", type: "pve" }]),
     [`${SDN}/dns`]: listOf([]),
     [`${SDN}/controllers`]: listOf([{ controller: "ctl01", type: "evpn" }]),
-    "/api/v1/clusters/c1/nodes": listOf([makeNode({ name: "pve-01" })]),
+    "/api/v1/clusters/c1/nodes": listOf([
+      makeNode({ name: "pve-01", pve_version: "9.3.1" }),
+    ]),
   });
   const user = setupUser();
   renderWithProviders(
