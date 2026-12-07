@@ -101,6 +101,7 @@ export type StorageType =
   | "zfspool"
   | "zfs"
   | "iscsi"
+  | "nvmeof"
   | "iscsidirect"
   | "rbd"
   | "cephfs"
@@ -336,6 +337,7 @@ export const STORAGE_TYPE_CONTENT: Record<StorageType, StorageContentType[]> = {
   zfspool: ["images", "rootdir"],
   zfs: ["images"],
   iscsi: ["images"],
+  nvmeof: ["images"],
   iscsidirect: ["images"],
   rbd: ["images", "rootdir"],
   cephfs: ["iso", "vztmpl", "backup", "snippets", "import"],
@@ -362,10 +364,28 @@ export const STORAGE_TYPE_DEFAULT_CONTENT: Record<
   zfspool: ["images", "rootdir"],
   zfs: ["images"],
   iscsi: ["images"],
+  nvmeof: ["images"],
   iscsidirect: ["images"],
   rbd: ["images"],
   cephfs: ["backup"],
   pbs: ["backup"],
+};
+
+/**
+ * The types whose content is one choice, whether the volumes behind the target
+ * go to guests as disks ("images") or not ("none"), carried by a toggle.
+ */
+export const STORAGE_DIRECT_CONTENT: Partial<
+  Record<StorageType, { label: string; help: string }>
+> = {
+  iscsi: {
+    label: "Use LUNs directly",
+    help: "Attach the target's LUNs to guests as disks. Turn off to use the target only as a base for LVM on top of it.",
+  },
+  nvmeof: {
+    label: "Use namespaces directly",
+    help: "Attach the subsystem's namespaces to guests as disks. Turn off to use it only as a base for LVM on top of it.",
+  },
 };
 
 /** Labels for storage types */
@@ -380,6 +400,7 @@ export const STORAGE_TYPE_LABELS: Record<StorageType, string> = {
   zfspool: "ZFS",
   zfs: "ZFS over iSCSI",
   iscsi: "iSCSI",
+  nvmeof: "NVMe over Fabrics",
   iscsidirect: "iSCSI Direct",
   rbd: "RBD (Ceph)",
   cephfs: "CephFS",
@@ -788,6 +809,29 @@ export const STORAGE_TYPE_FIELDS: Record<StorageType, StorageFieldDef[]> = {
       placeholder: "/dev/zvol",
       help: "Where Proxmox looks for the created block devices; found for you when empty.",
       since: PVE_FEATURES.ZFS_BASE_PATH,
+    },
+  ],
+  nvmeof: [
+    {
+      key: "subsysnqn",
+      label: "Subsystem",
+      required: true,
+      placeholder: "nqn.2014-08.org.example:subsystem01",
+      fixed: true,
+    },
+    {
+      key: "portals",
+      label: "Portals",
+      required: true,
+      placeholder: "192.0.2.20,[2001:db8::20]:4421",
+      help: "TCP portals as IPv4 or bracketed IPv6 addresses with an optional port (4420), separated by commas.",
+    },
+    {
+      key: "fast-io-fail-tmo",
+      label: "Fail I/O After (s)",
+      type: "number",
+      placeholder: "120",
+      help: "Applies to newly connected paths. -1 disables the timeout.",
     },
   ],
   pbs: [

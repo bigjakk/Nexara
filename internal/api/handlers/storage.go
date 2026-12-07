@@ -683,7 +683,7 @@ func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
 var StorageTypes = []string{
 	"dir", "btrfs", "nfs", "cifs", "glusterfs",
 	"lvm", "lvmthin", "zfspool", "zfs",
-	"iscsi", "iscsidirect", "rbd", "cephfs", "pbs",
+	"iscsi", "nvmeof", "iscsidirect", "rbd", "cephfs", "pbs",
 }
 
 // StorageDownloadContents are the content kinds POST

@@ -1516,5 +1516,7 @@ export interface EsxiSourceRequest {
   username: string;
   password: string;
   skip_cert_verification: boolean;
+  /** Set when the host's API is not on 443. */
+  port?: number;
   nodes?: string;
 }

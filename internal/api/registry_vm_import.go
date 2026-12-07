@@ -341,6 +341,15 @@ func esxiSourceParams() apischema.Properties {
 			Typetext:    "<secret>",
 			Description: "Password for that account. Stored by Proxmox under /etc/pve/priv and never returned.",
 		},
+		"port": {
+			Type:     apischema.Integer,
+			Optional: true,
+			Minimum:  apischema.Ptr(1.0),
+			Maximum:  apischema.Ptr(65535.0),
+			Typetext: "<integer>",
+			Description: "Port of the host's API, when it is not the default. Sent as its own setting: " +
+				"Proxmox's GUI splits it off \"server:port\" (an IPv6 address in brackets) and so does Nexara's form.",
+		},
 		"skip_cert_verification": optFlag(
 			"Accept the host's TLS certificate without verifying it, which a self-signed ESXi needs."),
 		"nodes": optString(512, "<name>[,<name>...]",

@@ -765,6 +765,7 @@ type esxiSourceRequest struct {
 	Password             string
 	SkipCertVerification bool
 	Nodes                string // optional comma-separated node restriction
+	Port                 int64  // 0 leaves Proxmox's default (443)
 }
 
 func esxiSourceRequestFromParams(p *apischema.Params) esxiSourceRequest {
@@ -775,6 +776,7 @@ func esxiSourceRequestFromParams(p *apischema.Params) esxiSourceRequest {
 		Password:             p.String("password"),
 		SkipCertVerification: p.Bool("skip_cert_verification"),
 		Nodes:                p.String("nodes"),
+		Port:                 p.Int("port"),
 	}
 }
 
@@ -991,6 +993,9 @@ func esxiStorageForm(req esxiSourceRequest) url.Values {
 	form.Set("content", "import")
 	if req.SkipCertVerification {
 		form.Set("skip-cert-verification", "1")
+	}
+	if req.Port != 0 {
+		form.Set("port", strconv.FormatInt(req.Port, 10))
 	}
 	if req.Nodes != "" {
 		form.Set("nodes", req.Nodes)

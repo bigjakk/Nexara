@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useRegisterEsxiSource } from "../api/import-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { useTranslation } from "react-i18next";
+import { splitServerPort } from "../lib/esxi-server";
 
 interface EsxiSourceFormProps {
   clusterId: string;
@@ -31,9 +32,11 @@ export function EsxiSourceForm({
   const settle = useSaveOutcome();
 
   const storageValid = storageIdPattern.test(storage) && storage.length <= 64;
+  const target = splitServerPort(server);
   const canSubmit =
     storageValid &&
-    server.trim() !== "" &&
+    target.server !== "" &&
+    target.invalid !== true &&
     username.trim() !== "" &&
     password !== "";
 
@@ -44,7 +47,8 @@ export function EsxiSourceForm({
         clusterId,
         body: {
           storage: storage.trim(),
-          server: server.trim(),
+          server: target.server,
+          ...(target.port === undefined ? {} : { port: target.port }),
           username: username.trim(),
           password,
           skip_cert_verification: skipCert,
@@ -67,8 +71,9 @@ export function EsxiSourceForm({
       <div className="text-sm font-medium">Add ESXi / vCenter source</div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1">
-          <Label>Storage ID</Label>
+          <Label htmlFor="esxi-storage">Storage ID</Label>
           <Input
+            id="esxi-storage"
             value={storage}
             onChange={(e) => {
               setStorage(e.target.value);
@@ -84,20 +89,27 @@ export function EsxiSourceForm({
           )}
         </div>
         <div className="space-y-1">
-          <Label>Server</Label>
+          <Label htmlFor="esxi-server">Server</Label>
           <Input
+            id="esxi-server"
             value={server}
             onChange={(e) => {
               setServer(e.target.value);
             }}
-            placeholder="esxi.example.com"
+            placeholder="esxi.example.com[:port]"
             autoComplete="off"
             spellCheck={false}
           />
+          {target.invalid === true && (
+            <p className="text-xs text-destructive">
+              The port must be between 1 and 65535.
+            </p>
+          )}
         </div>
         <div className="space-y-1">
-          <Label>Username</Label>
+          <Label htmlFor="esxi-username">Username</Label>
           <Input
+            id="esxi-username"
             value={username}
             onChange={(e) => {
               setUsername(e.target.value);
@@ -108,8 +120,9 @@ export function EsxiSourceForm({
           />
         </div>
         <div className="space-y-1">
-          <Label>Password</Label>
+          <Label htmlFor="esxi-password">Password</Label>
           <Input
+            id="esxi-password"
             type="password"
             value={password}
             onChange={(e) => {

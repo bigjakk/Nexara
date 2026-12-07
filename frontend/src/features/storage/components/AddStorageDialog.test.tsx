@@ -638,6 +638,58 @@ describe("AddStorageDialog — ZFS over iSCSI", () => {
   });
 });
 
+// libpve-storage-perl 9.1.23: Proxmox refuses nvmeof until every node runs 9.2.38.
+describe("AddStorageDialog — NVMe over Fabrics", () => {
+  it.each([
+    [["pve-manager/9.2.38/abcdef01"], true],
+    [["pve-manager/9.2.38/abcdef01", "pve-manager/9.2.37/abcdef01"], false],
+  ])("with nodes %j, offers it: %s", async (versions, offered) => {
+    mockedList.mockResolvedValue(
+      versions.map((pve_version, i) =>
+        makeNode({ id: `n${String(i)}`, pve_version }),
+      ),
+    );
+    renderWithProviders(<AddStorageDialog clusterId="c1" />);
+    await user.click(screen.getByRole("button", { name: "Add storage" }));
+    const typeSelect = screen
+      .getAllByRole("combobox")
+      .find((el) => el.textContent.includes("Directory"));
+    if (!typeSelect) throw new Error("no Type select");
+    await user.click(typeSelect);
+    await screen.findByRole("option", { name: "NFS" });
+    await waitFor(() => {
+      expect(
+        !!screen.queryByRole("option", { name: "NVMe over Fabrics" }),
+      ).toBe(offered);
+    });
+  });
+
+  it("sends content none when namespaces are not used directly", async () => {
+    mockedList.mockResolvedValue([
+      makeNode({ pve_version: "pve-manager/9.2.38/abcdef01" }),
+    ]);
+    renderWithProviders(<AddStorageDialog clusterId="c1" />);
+    await user.click(screen.getByRole("button", { name: "Add storage" }));
+    await waitFor(() => {
+      expect(mockedList).toHaveBeenCalled();
+    });
+    await chooseType("NVMe over Fabrics");
+    fill(screen.getByLabelText(/^Subsystem/), "nqn.2014-08.org.example:s1");
+    fill(screen.getByLabelText(/^Portals/), "192.0.2.20");
+    await user.click(
+      screen.getByRole("checkbox", { name: "Use namespaces directly" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Create storage" }));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalled();
+    });
+    expect(sentBody()).toMatchObject({
+      type: "nvmeof",
+      params: { subsysnqn: "nqn.2014-08.org.example:s1", content: "none" },
+    });
+  });
+});
+
 describe("AddStorageDialog — Shared", () => {
   it("sends shared=1 for a Directory store when ticked, and no volume chain when not", async () => {
     await openAdd("Directory");

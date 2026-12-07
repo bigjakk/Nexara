@@ -106,3 +106,17 @@ func TestIsHTTPURL(t *testing.T) {
 		})
 	}
 }
+
+// Proxmox's ESXi editor sends the host's port as its own setting, and only when typed.
+func TestEsxiStorageFormPort(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		port int64
+		want string
+	}{{0, ""}, {8443, "8443"}} {
+		form := esxiStorageForm(esxiSourceRequest{Storage: "esxi01", Server: "esxi.example.com", Port: tt.port})
+		if got := form.Get("port"); got != tt.want || form.Has("port") != (tt.want != "") {
+			t.Errorf("port %d: form port = %q (present %v), want %q", tt.port, got, form.Has("port"), tt.want)
+		}
+	}
+}

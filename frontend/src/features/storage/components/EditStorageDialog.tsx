@@ -47,6 +47,7 @@ import type {
 } from "../types/storage";
 import {
   CEPH_SECRET_FIELD,
+  STORAGE_DIRECT_CONTENT,
   isFormStorageType,
   STORAGE_TYPE_FIELDS,
 } from "../types/storage";
@@ -217,7 +218,7 @@ export function EditStorageDialog({
   const sType = storageType as StorageType;
   // See AddStorageDialog: PVE carries "use LUNs directly" in the content field,
   // and offers it for the kernel iSCSI plugin only.
-  const isISCSI = sType === "iscsi";
+  const direct = known ? STORAGE_DIRECT_CONTENT[sType] : undefined;
   // A type without a form shows its content, nodes and enable, and the rest of
   // its config read-only.
   const typeFields = useMemo(
@@ -374,7 +375,7 @@ export function EditStorageDialog({
     const currentContent = cfg.content ?? "";
     if (!known) {
       // Which content a plugin takes is its own: not edited without a form.
-    } else if (isISCSI) {
+    } else if (direct !== undefined) {
       if (useLuns !== initialUseLuns) {
         submitParams["content"] = useLuns ? "images" : "none";
       }
@@ -710,8 +711,8 @@ export function EditStorageDialog({
 
                 {!known && <UnknownTypeConfig config={configQuery.data} />}
 
-                {/* Content Types (iSCSI expresses its single choice as the LUNs toggle) */}
-                {!known ? null : isISCSI ? (
+                {/* Content Types (iSCSI and NVMe-oF express their single choice as a toggle) */}
+                {!known ? null : direct !== undefined ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2">
                       <Checkbox
@@ -726,12 +727,11 @@ export function EditStorageDialog({
                         htmlFor="edit-storage-luns"
                         className="text-sm font-normal"
                       >
-                        Use LUNs directly
+                        {direct.label}
                       </Label>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Attach the target&apos;s LUNs to guests as disks. Turn off
-                      to use the target only as a base for LVM on top of it.
+                      {direct.help}
                     </p>
                   </div>
                 ) : (

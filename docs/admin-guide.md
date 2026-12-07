@@ -1106,7 +1106,7 @@ state of its nodes, and opens to a row per node, each leading to that node's sto
 cluster in the Storage view (`manage:storage`; that menu opens only with it). Give it an **ID** (letters, digits, `.`, `-` and `_`), a **Type**,
 that type's fields, its **Content types**, optionally the **Nodes** it is on, and
 **Enable** it. The types are Directory, BTRFS, NFS, CIFS/SMB, GlusterFS (while a node runs Proxmox VE 8), LVM, LVM-Thin,
-ZFS, ZFS over iSCSI, iSCSI, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
+ZFS, ZFS over iSCSI, iSCSI, NVMe over Fabrics, iSCSI Direct, RBD (Ceph), CephFS and Proxmox Backup Server.
 
 Each type offers the content types Proxmox lets it hold, and preselects what Proxmox's own editor does:
 **Disk images** for Directory, NFS, CIFS/SMB and RBD; disk images and **Container volumes** for BTRFS, LVM,
@@ -1130,6 +1130,10 @@ in place of the generic type that holds them.
   (COMSTAR, istgt, IET or LIO); COMSTAR adds **Target group** and **Host group**, LIO requires a **Target
   portal group**, and **Write cache** is offered for COMSTAR and istgt. Proxmox logs in to the portal as
   root with an SSH key under `/etc/pve/priv/zfs`, which Nexara cannot place for you.
+- **NVMe over Fabrics** (every node 9.2.38 or later, which Proxmox requires) takes a **Subsystem** NQN and
+  its **Portals** (IPv4 or bracketed IPv6, an optional port, comma separated), and **Use namespaces
+  directly** attaches the namespaces to guests as disks. **Fail I/O After (s)** is under advanced options in
+  Proxmox; leave it empty for 120. Nexara does not discover subsystems: type the NQN.
 - **iSCSI and iSCSI Direct.** Shortly after you type the **Portal (IP or host)** a node
   scans it and preselects the first target. **Rescan portal** repeats that, and you can
   type an IQN yourself; a failed scan warns and does not block the form.
@@ -1452,7 +1456,7 @@ Open **Imports** in the navigation rail to see imports and register sources for 
 1. On the **Imports** page, click **Add ESXi source** in the **Import sources** panel
 2. Fill in:
    - **Storage ID** — the name Proxmox will use for this source (must start with a letter; letters, digits, `-_.` only)
-   - **Server** — the ESXi or vCenter address
+   - **Server** — the ESXi or vCenter address, with a port after it (`esxi.example.com:8443`, `[2001:db8::5]:8443`) when the API is not on 443
    - **Username** / **Password**
    - Optionally tick **Skip TLS certificate verification** for self-signed ESXi hosts
 3. Click **Register source**

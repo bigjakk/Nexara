@@ -1,5 +1,10 @@
 import { useMemo, useRef, useState } from "react";
-import { PVE_FEATURES, isNodePVEAtLeast } from "@/lib/pve-version";
+import {
+  PVE_FEATURES,
+  PVE_NODE_FEATURES,
+  everyNodeAtLeast,
+  isNodePVEAtLeast,
+} from "@/lib/pve-version";
 import { Plus } from "lucide-react";
 import {
   Dialog,
@@ -47,6 +52,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import type { StorageType, StorageContentType } from "../types/storage";
 import {
   CEPH_SECRET_FIELD,
+  STORAGE_DIRECT_CONTENT,
   STORAGE_TYPE_DEFAULT_CONTENT,
   STORAGE_TYPE_LABELS,
   STORAGE_TYPE_FIELDS,
@@ -151,23 +157,34 @@ export function AddStorageDialog({
   // PVE models "use LUNs directly" as the content type rather than a flag of its
   // own, and offers it for the kernel iSCSI plugin only — iSCSI Direct always
   // exposes its LUNs as disk images.
-  const isISCSI = storageType === "iscsi";
+  const direct = STORAGE_DIRECT_CONTENT[storageType];
 
   const { data: clusterNodes } = useClusterNodes(clusterId);
   // PVE 9 dropped GlusterFS (libpve-storage-perl 9.0.1): offered while a node
-  // below it, or one not known yet, could still hold the plugin.
+  // below it, or one not known yet, could still hold the plugin. NVMe over
+  // Fabrics is the reverse: Proxmox refuses it until every node runs 9.2.38.
   const offeredTypes = useMemo(
     () =>
-      ALL_STORAGE_TYPES.filter(
-        (t) =>
+      ALL_STORAGE_TYPES.filter((t) => {
+        if (t === "nvmeof") {
+          return (
+            !!clusterNodes?.length &&
+            everyNodeAtLeast(
+              clusterNodes.map((n) => n.pve_version),
+              PVE_NODE_FEATURES.STORAGE_NVMEOF,
+            )
+          );
+        }
+        return (
           t !== "glusterfs" ||
           !clusterNodes?.length ||
           // An unknown version is not at least anything: still offered.
           clusterNodes.some(
             (n) =>
               !isNodePVEAtLeast(n.pve_version, PVE_FEATURES.GLUSTERFS_DROPPED),
-          ),
-      ),
+          )
+        );
+      }),
     [clusterNodes],
   );
   const typeFields = useMemo(
@@ -348,7 +365,7 @@ export function AddStorageDialog({
     // Add content types. For iSCSI the choice is binary and carried by the LUNs
     // toggle: "images" hands the LUNs to guests as disks, "none" leaves the
     // target as a raw base for an LVM group stacked on top of it.
-    if (isISCSI) {
+    if (direct !== undefined) {
       submitParams["content"] = useLuns ? "images" : "none";
     } else if (selectedContent.size > 0) {
       submitParams["content"] = Array.from(selectedContent).join(",");
@@ -729,8 +746,8 @@ export function AddStorageDialog({
               />
             )}
 
-            {/* Content Types (iSCSI expresses its single choice as the LUNs toggle) */}
-            {isISCSI ? (
+            {/* Content Types (iSCSI and NVMe-oF express their single choice as a toggle) */}
+            {direct !== undefined ? (
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <Checkbox
@@ -741,13 +758,10 @@ export function AddStorageDialog({
                     }}
                   />
                   <Label htmlFor="storage-luns" className="text-sm font-normal">
-                    Use LUNs directly
+                    {direct.label}
                   </Label>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Attach the target&apos;s LUNs to guests as disks. Turn off to
-                  use the target only as a base for LVM on top of it.
-                </p>
+                <p className="text-xs text-muted-foreground">{direct.help}</p>
               </div>
             ) : (
               <ContentTypePicker
