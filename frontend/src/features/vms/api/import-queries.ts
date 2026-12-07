@@ -237,3 +237,43 @@ export function useEnableImportContent() {
     },
   });
 }
+
+// --- Import Hard Disk (an import storage's image onto an existing VM) ---
+
+export interface ImportDiskParams {
+  clusterId: string;
+  vmId: string;
+  /** <storage>:import/<file>, as the import storage lists it. */
+  source: string;
+  targetStorage: string;
+  bus: string;
+  /** Left out, the server takes the lowest free slot. */
+  index?: number | undefined;
+  format?: string | undefined;
+  /** The new disk's options as a drive string's keys (cache=none,...). */
+  options?: string;
+}
+
+export function useImportVMDisk() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (p: ImportDiskParams) =>
+      apiClient.post<{ upid: string; status: string }>(
+        apiPath`/api/v1/clusters/${p.clusterId}/vms/${p.vmId}/disks/import`,
+        {
+          source: p.source,
+          target_storage: p.targetStorage,
+          bus: p.bus,
+          ...(p.index !== undefined ? { index: p.index } : {}),
+          ...(p.format ? { format: p.format } : {}),
+          ...(p.options ? { options: p.options } : {}),
+        },
+      ),
+    onSuccess: (_data, p) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["clusters", p.clusterId, "vms", p.vmId, "config"],
+      });
+    },
+  });
+}

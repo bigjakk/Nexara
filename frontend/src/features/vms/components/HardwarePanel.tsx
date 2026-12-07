@@ -2361,6 +2361,7 @@ function HardwarePanelBody({
         {/* Add device: the tab's one primary action. */}
         {!readOnly && (
           <AddDeviceMenu
+            vmId={vmId}
             // Staged adds count as taken — devices, and CD/DVD drives, which are
             // staged separately — so two added before a Save land in two slots
             // rather than the second replacing the first. The machine type is the

@@ -1109,5 +1109,26 @@
     "output": "Monitor output",
     "command": "Monitor command",
     "placeholder": "help"
+  },
+  "importDisk": {
+    "menu": "Import hard disk",
+    "noPermission": "Needs the import permission",
+    "title": "Import hard disk",
+    "note": "Adds an image of an import storage to this VM as a new disk. The image stays where it is.",
+    "sourceStorage": "Import storage",
+    "image": "Image",
+    "noImages": "No qcow2, vmdk or raw image in it.",
+    "noSources": "No import storage on this node.",
+    "loading": "Loading...",
+    "reloads": "Importing reloads this VM's configuration; unsaved changes in this panel will be discarded. Save first to keep them.",
+    "targetStorage": "Target storage",
+    "bus": "Bus",
+    "slot": "Slot",
+    "slotAuto": "Lowest free",
+    "format": "Format",
+    "select": "Select...",
+    "submit": "Import",
+    "working": "Importing...",
+    "task": "Import {{image}} as a disk"
   }
 }

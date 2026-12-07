@@ -13,6 +13,7 @@ import {
   FolderOpen,
   Terminal,
   Disc,
+  Download,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -99,6 +100,7 @@ import {
   MappingCheckList,
   PCIMappingCheckList,
 } from "@/features/mappings/components/MappingCheckList";
+import { ImportDiskDialog } from "./ImportDiskDialog";
 import type { VMConfig } from "../../types/vm";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
@@ -125,6 +127,8 @@ interface ISOFile {
 
 interface AddDeviceMenuProps {
   config: VMConfig;
+  /** The VM's row id, for Import hard disk. */
+  vmId?: string;
   /** For the USB dialog's mapping listing and create. */
   clusterId: string;
   /** The VM's node: mappings are checked, and created, for it. */
@@ -165,6 +169,7 @@ type DeviceDialog =
   | "tpm"
   | "cloudinit"
   | "cdrom"
+  | "importdisk"
   | null;
 
 function findNextIndex(config: VMConfig, prefix: string, max: number): number {
@@ -176,6 +181,7 @@ function findNextIndex(config: VMConfig, prefix: string, max: number): number {
 
 export function AddDeviceMenu({
   config,
+  vmId = "",
   clusterId,
   nodeName,
   pveRelease = "",
@@ -190,6 +196,7 @@ export function AddDeviceMenu({
   onAddDisk,
 }: AddDeviceMenuProps) {
   const { t } = useTranslation("vms");
+  const { canManage } = usePermissions();
   const [dialog, setDialog] = useState<DeviceDialog>(null);
   // An API token may add an RNG or a VirtioFS share from Proxmox VE 8.4
   // (qemu-server 8.3.10 and 8.3.11). A release not known is offered both.
@@ -219,6 +226,17 @@ export function AddDeviceMenu({
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem onClick={onAddDisk}>
             <HardDrive className="mr-2 h-4 w-4" /> {t("addDeviceMenu.hardDisk")}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              setDialog("importdisk");
+            }}
+            disabled={vmId === "" || !canManage("vm_import")}
+            title={
+              canManage("vm_import") ? undefined : t("importDisk.noPermission")
+            }
+          >
+            <Download className="mr-2 h-4 w-4" /> {t("importDisk.menu")}
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() => {
@@ -408,6 +426,18 @@ export function AddDeviceMenu({
           config={config}
           diskStorages={diskStorages}
           onAdd={onAddDevice}
+          onClose={() => {
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog === "importdisk" && (
+        <ImportDiskDialog
+          clusterId={clusterId}
+          vmId={vmId}
+          nodeName={nodeName}
+          scsihw={typeof config["scsihw"] === "string" ? config["scsihw"] : ""}
+          diskStorages={diskStorages}
           onClose={() => {
             setDialog(null);
           }}
