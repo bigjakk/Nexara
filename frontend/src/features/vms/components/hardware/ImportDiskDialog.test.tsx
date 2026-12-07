@@ -106,6 +106,45 @@ describe("Import hard disk", () => {
     });
   });
 
+  // The format list is what the node says the target store takes, not the
+  // store type's guess (an rbd store would be raw only).
+  it("lists the formats the node says the target store takes", async () => {
+    const base = mockedList.getMockImplementation();
+    mockedList.mockImplementation(async (path) =>
+      path.includes("format=1")
+        ? [
+            {
+              storage: "store01",
+              type: "rbd",
+              content: "images",
+              formats: { supported: ["raw", "qcow2"], default: "raw" },
+            },
+          ]
+        : (base?.(path) ?? []),
+    );
+    renderWithProviders(
+      <ImportDiskDialog
+        clusterId={CLUSTER}
+        vmId={VM}
+        nodeName="pve-01"
+        scsihw=""
+        diskStorages={[{ storage: "store01", type: "rbd", id: "s1" }]}
+        onClose={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.selectOptions(
+      await screen.findByLabelText("Target storage"),
+      "store01",
+    );
+    const format = screen.getByLabelText("Format");
+    await waitFor(() => {
+      expect(
+        Array.from((format as HTMLSelectElement).options).map((o) => o.value),
+      ).toEqual(["raw", "qcow2"]);
+    });
+  });
+
   // A listing that failed or is still coming is not "no import storage".
   it.each([
     [

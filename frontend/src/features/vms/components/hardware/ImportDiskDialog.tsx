@@ -1,3 +1,4 @@
+import { useNodeStorageFormats } from "@/features/storage/api/storage-queries";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -112,6 +113,11 @@ export function ImportDiskDialog({
       : t("importDisk.noImages");
 
   const targetType = diskStorages.find((s) => s.storage === target)?.type;
+  // What the node says the store takes; the store's type until it answers.
+  const nodeStores = useNodeStorageFormats(clusterId, nodeName, "images");
+  const targetFormats = nodeStores.data?.find(
+    (s) => s.storage === target,
+  )?.formats;
   const slotNumber = slot === "" ? undefined : Number(slot);
   const slotValid =
     slotNumber === undefined ||
@@ -141,7 +147,7 @@ export function ImportDiskDialog({
         targetStorage: target,
         bus,
         index: slotNumber,
-        format: diskFormatToSend(targetType, formatPick),
+        format: diskFormatToSend(targetType, formatPick, targetFormats),
         options: optionString,
       }),
       {
@@ -255,13 +261,16 @@ export function ImportDiskDialog({
               <Field label={t("importDisk.format")}>
                 <select
                   className={fieldSelectClass}
-                  value={diskFormatFor(targetType, formatPick)}
-                  disabled={diskFormatsForStorageType(targetType).length === 1}
+                  value={diskFormatFor(targetType, formatPick, targetFormats)}
+                  disabled={
+                    diskFormatsForStorageType(targetType, targetFormats)
+                      .length === 1
+                  }
                   onChange={(e) => {
                     setFormatPick(e.target.value);
                   }}
                 >
-                  {diskFormatOptions(targetType).map((f) => (
+                  {diskFormatOptions(targetType, targetFormats).map((f) => (
                     <option key={f.value} value={f.value}>
                       {f.label}
                     </option>
