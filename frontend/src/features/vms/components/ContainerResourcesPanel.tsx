@@ -26,6 +26,7 @@ import {
   PVE_NODE_FEATURES,
 } from "@/lib/pve-version";
 import { Button } from "@/components/ui/button";
+import { TagInput } from "@/components/tags/TagInput";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -3215,13 +3216,11 @@ function ContainerResourcesPanelBody({
                 />
               </Field>
               <Field label={t("containerResourcesPanel.tags")}>
-                <Input
+                <TagInput
                   value={tags}
-                  onChange={(e) => {
-                    setTags(e.target.value);
-                  }}
-                  placeholder="tag1;tag2"
-                  className={fieldInputClass}
+                  original={str(config["tags"])}
+                  onChange={setTags}
+                  clusterId={clusterId}
                 />
               </Field>
             </div>

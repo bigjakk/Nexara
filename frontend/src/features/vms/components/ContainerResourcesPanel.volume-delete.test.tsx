@@ -529,7 +529,10 @@ describe("ContainerResourcesPanel unused volume deletion", () => {
     // Shown again, the panel fetches the config afresh; let that land before
     // editing, or it would re-populate the fields over the edit.
     await waitFor(() => {
-      expect(mockedGet).toHaveBeenCalledTimes(2);
+      // Config reads only: the tag editor reads the cluster's options too.
+      expect(
+        mockedGet.mock.calls.filter(([path]) => path === CONFIG_URL),
+      ).toHaveLength(2);
     });
     await waitFor(() => {
       expect(queryClient.isFetching({ queryKey: CONFIG_KEY })).toBe(0);
@@ -807,9 +810,15 @@ describe("ContainerResourcesPanel unused volume deletion", () => {
     mockedPut.mockResolvedValue({ status: "ok" });
     const { queryClient, save } = await openPanel();
     const before = queryClient.getQueryState(CONFIG_KEY);
-    const tags = fieldInput("Tags");
-    expect(tags).toHaveValue("a;b");
-    fill(tags, "b;a");
+    // The tag editor's chips: take both off, then put them back as "b;a".
+    for (const tag of ["a", "b"]) {
+      await user.click(
+        screen.getByRole("button", { name: `Remove tag ${tag}` }),
+      );
+    }
+    for (const tag of ["b", "a"]) {
+      await user.type(fieldInput("Tags"), `${tag}{Enter}`);
+    }
 
     await user.click(save);
 
@@ -825,7 +834,11 @@ describe("ContainerResourcesPanel unused volume deletion", () => {
       [CONFIG_URL, { fields: { tags: "b;a" } }],
     ]);
     await waitFor(() => {
-      expect(fieldInput("Tags")).toHaveValue("a;b");
+      expect(
+        screen
+          .getAllByRole("button", { name: /^Remove tag/ })
+          .map((b) => b.getAttribute("aria-label")),
+      ).toEqual(["Remove tag a", "Remove tag b"]);
     });
     expect(save).toBeDisabled();
   });

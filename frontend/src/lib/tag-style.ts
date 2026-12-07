@@ -109,3 +109,39 @@ export function styleTags(
     return { tag, background: css(bg), color };
   });
 }
+
+/** What Proxmox lets a tag hold while typing (Utils.js tagCharRegex). */
+export const TAG_CHAR = /^[a-z0-9+_.-]+$/i;
+
+/** `text` without the characters a tag cannot hold. */
+export function keepTagChars(text: string): string {
+  // PVE_TAG_RE: the first character is a letter, a digit or _.
+  return text.replace(/[^a-z0-9+_.-]/gi, "").replace(/^[-+.]+/, "");
+}
+
+/**
+ * The tags that differ between `original` and `next` (added or removed) which
+ * Proxmox's tag access would refuse a caller without Sys.Modify on /
+ * (GuestHelpers.pm assert_tag_permissions): with `user-allow` list, existing or
+ * none, any tag outside `allowed`; in free mode (the default) the registered
+ * tags, which `allowed` leaves out for such a caller. Unknown options refuse none.
+ */
+export function tagsOutsideAllowed(
+  next: string,
+  original: string,
+  allowed: readonly string[] | undefined,
+  userAllow: string,
+  registered: readonly string[] = [],
+): string[] {
+  if (allowed === undefined) return [];
+  const free = userAllow === "" || userAllow === "free";
+  const before = splitTags(original);
+  const after = splitTags(next);
+  const changed = [
+    ...after.filter((t) => !before.includes(t)),
+    ...before.filter((t) => !after.includes(t)),
+  ];
+  return changed.filter(
+    (t) => !allowed.includes(t) && (!free || registered.includes(t)),
+  );
+}

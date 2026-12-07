@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { styleTags } from "./tag-style";
+import { styleTags, tagsOutsideAllowed } from "./tag-style";
 
 // Expected values come from running Proxmox's own stringToRGB / getTextContrastClass.
 describe("styleTags", () => {
@@ -42,5 +42,47 @@ describe("styleTags", () => {
       expected[0]?.length === 1 ? [t.tag] : [t.tag, t.background, t.color],
     );
     expect(got).toEqual(expected);
+  });
+});
+
+describe("tagsOutsideAllowed", () => {
+  it.each<
+    [string, string, string, string[] | undefined, string, string[], string[]]
+  >([
+    ["free allows any tag", "x;y", "x", ["y"], "free", [], []],
+    [
+      "a list refuses a new tag outside it",
+      "x;y",
+      "x",
+      ["z"],
+      "list",
+      ["y"],
+      [],
+    ],
+    ["a tag the guest already has is no change", "x", "x", [], "none", [], []],
+    ["unknown options refuse nothing", "x", "", undefined, "list", [], []],
+    [
+      "a list refuses removing a tag outside it",
+      "x",
+      "x;y",
+      ["x"],
+      "list",
+      ["y"],
+      [],
+    ],
+    ["free refuses a registered tag", "x;r", "x", ["x"], "free", ["r"], ["r"]],
+    [
+      "a registered tag in allowed is privileged",
+      "x;r",
+      "x",
+      ["r"],
+      "free",
+      [],
+      ["r"],
+    ],
+  ])("%s", (_name, next, original, allowed, mode, expected, registered) => {
+    expect(
+      tagsOutsideAllowed(next, original, allowed, mode, registered),
+    ).toEqual(expected);
   });
 });

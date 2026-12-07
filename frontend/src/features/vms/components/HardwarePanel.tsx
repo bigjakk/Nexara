@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { formatBytes } from "@/lib/format";
 import { Button } from "@/components/ui/button";
+import { TagInput } from "@/components/tags/TagInput";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
@@ -4959,13 +4960,11 @@ function HardwarePanelBody({
                 />
               </Field>
               <Field label={t("hardwarePanel.tags")}>
-                <Input
+                <TagInput
                   value={tags}
-                  onChange={(e) => {
-                    setTags(e.target.value);
-                  }}
-                  placeholder={t("hardwarePanel.semicolonSeparated")}
-                  className={fieldInputClass}
+                  original={str(config["tags"] ?? "")}
+                  onChange={setTags}
+                  clusterId={clusterId}
                 />
               </Field>
             </div>

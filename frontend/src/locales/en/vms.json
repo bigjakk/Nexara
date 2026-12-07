@@ -227,7 +227,6 @@
     "descriptionAndTags": "Description and tags",
     "description": "Description",
     "tags": "Tags",
-    "semicolonSeparated": "Semicolon-separated",
     "deleteUnusedDiskKey": "Delete unused disk {{key}}?",
     "thisWillPermanentlyDeleteSpan": "This will permanently delete <volume/> from storage, along with all data on it. This action cannot be undone.",
     "deletingReloadsThisVMS": "Deleting reloads this VM's configuration; unsaved changes in this panel will be discarded. Save first to keep them.",
@@ -1138,5 +1137,17 @@
     "submit": "Import",
     "working": "Importing...",
     "task": "Import {{image}} as a disk"
+  },
+  "tagInput": {
+    "placeholder": "Add a tag",
+    "remove": "Remove tag {{tag}}",
+    "suggestions": "Tags you can set",
+    "chars": "A tag holds letters, digits and + _ . - only.",
+    "outside": "The datacenter's tag access refuses changing {{tags}} unless the token has Sys.Modify on /.",
+    "edit": "Edit tags",
+    "title": "Tags of {{name}}",
+    "saving": "Saving the tags of {{name}}",
+    "saveFailed": "The tags could not be saved.",
+    "changed": "The guest's configuration changed in Proxmox meanwhile. Open the editor again."
   }
 }
