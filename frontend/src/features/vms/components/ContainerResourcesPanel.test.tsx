@@ -133,32 +133,36 @@ beforeEach(() => {
 it.each([
   [["view:container"], false],
   [["view:container", "execute:container"], true],
-])("with %j shows the resources read-only, offering a move: %s", (permissions, move) => {
-  grantPermissions(...permissions);
-  state.config = {
-    hostname: "linux01",
-    cores: 2,
-    memory: 1024,
-    rootfs: "store01:vm-200-disk-0,size=8G",
-  };
-  renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
+])(
+  "with %j shows the resources read-only, offering a move: %s",
+  (permissions, move) => {
+    grantPermissions(...permissions);
+    state.config = {
+      hostname: "linux01",
+      cores: 2,
+      memory: 1024,
+      rootfs: "store01:vm-200-disk-0,size=8G",
+    };
+    renderWithProviders(<ContainerResourcesPanel {...defaultProps} />);
 
-  expect(screen.getByRole("spinbutton", { name: "Cores" })).toBeDisabled();
-  for (const name of [
-    "Add network interface",
-    "Add mount point",
-    "Save changes",
-  ]) {
-    expect(screen.queryByRole("button", { name })).toBeNull();
-  }
-  // The root disk's options open to be read, without the resize.
-  fireEvent.click(screen.getByRole("button", { name: "Show rootfs" }));
-  expect(screen.queryByRole("button", { name: "Resize" })).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "Move rootfs to another storage" }) !==
-      null,
-  ).toBe(move);
-});
+    expect(screen.getByRole("spinbutton", { name: "Cores" })).toBeDisabled();
+    for (const name of [
+      "Add network interface",
+      "Add mount point",
+      "Save changes",
+    ]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    // The root disk's options open to be read, without the resize.
+    fireEvent.click(screen.getByRole("button", { name: "Show rootfs" }));
+    expect(screen.queryByRole("button", { name: "Resize" })).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Move rootfs to another storage",
+      }) !== null,
+    ).toBe(move);
+  },
+);
 
 /** The row of the device whose config key is `key`: the key's parent. */
 function deviceRow(key: string): HTMLElement {
@@ -517,6 +521,15 @@ describe("ContainerResourcesPanel change tracking", () => {
     expect(save).toBeDisabled();
 
     for (const label of [labels].flat()) {
+      if (label === "Tags") {
+        // The tag editor clears through its chips' remove buttons.
+        for (const chip of screen.getAllByRole("button", {
+          name: /^Remove tag /,
+        })) {
+          await user.click(chip);
+        }
+        continue;
+      }
       const field = screen
         .getByText(label)
         .parentElement?.querySelector("input, button");
