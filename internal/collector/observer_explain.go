@@ -447,7 +447,9 @@ var observedChangeRules = slices.Concat(
 	// one): an EVPN zone left with no mac is given one (Zones/EvpnPlugin.pm
 	// on_update_hook), so a zone's edit explains a mac appearing, never one
 	// changed.
-	sdnFields("sdn_zone"),
+	// A VRF edit also rewrites the zone's ct-zone (Zones.pm update_ct_zone).
+	sentFields("sdn_zone", "sdn_zone_created", "sdn_zone_updated", "sdn_zone_deleted",
+		map[string][]string{"dedicated-vrf": {"ct-zone"}}),
 	[]explainRule{{Kind: "sdn_zone", Change: "changed", AuditType: "sdn_zone", MatchKey: "id",
 		ActionRe: `^sdn_zone_updated$`, FieldRe: `^mac$`, Appeared: true}},
 	sdnFields("sdn_vnet"),

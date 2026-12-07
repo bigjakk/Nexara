@@ -314,6 +314,9 @@ func TestObservedChanges(t *testing.T) {
 	macFilled := seed(observedCluster, "sdn_zone", "zone01", 0, "changed", "", []string{"mac"}, at)
 	exec("an appeared field", `UPDATE cluster_object_changes SET detail = '{"fields_appeared":["mac"]}' WHERE id = $1`, macFilled)
 	macChanged := seed(observedCluster, "sdn_zone", "zone02", 0, "changed", "", []string{"mac"}, at)
+	// A zone's VRF edit: Proxmox rewrites ct-zone in the same write.
+	ctZone := seed(observedCluster, "sdn_zone", "zone03", 0, "changed", "", []string{"ct-zone"}, at)
+	audit(observedCluster, in, "sdn_zone", "zone03", 0, "sdn_zone_updated", map[string]any{"fields": []string{"dedicated-vrf"}})
 	for _, zone := range []string{"zone01", "zone02"} {
 		audit(observedCluster, in, "sdn_zone", zone, 0, "sdn_zone_updated", map[string]any{"fields": []string{"mtu"}})
 	}
@@ -581,6 +584,8 @@ func TestObservedChanges(t *testing.T) {
 		with(rule("ha_rule", "changed", "ha_rule", "id", false, "^updated$", "", "", ""), "fields_from", "keys"),
 		derived(with(rule("network", "changed", "network", "id", false, "^interface_updated$", "", "", ""),
 			"fields_from", "fields"), map[string][]string{"cidr": {"address", "netmask"}, "*": {"method"}}),
+		derived(with(rule("sdn_zone", "changed", "sdn_zone", "id", false, "^sdn_zone_updated$", "", "", ""),
+			"fields_from", "fields"), map[string][]string{"dedicated-vrf": {"ct-zone"}}),
 		appeared(rule("sdn_zone", "changed", "sdn_zone", "id", false, "^sdn_zone_updated$", "", "", "^mac$")),
 		with(rule("firewall_rule", "changed", "firewall_rule", "id", false, "^firewall_rule_updated$", "", "", "^rules$"),
 			"counts", "edit1"),
@@ -743,6 +748,7 @@ func TestObservedChanges(t *testing.T) {
 		{"an update that could not read its object first, what any update derives", sentUnverifiedDerived, "shown"},
 		{"a field filled in where there was none", macFilled, "explained"},
 		{"the same field changed", macChanged, "shown"},
+		{"a zone's ct-zone, derived from its VRF edit", ctZone, "explained"},
 		{"a rule updated, one in and one out", ruleEdited, "explained"},
 		{"a rule updated, and another added", ruleEditedAndAdded, "shown"},
 		{"a rule created, one in", groupRuleAdded, "explained"},

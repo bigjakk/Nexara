@@ -454,6 +454,7 @@ func sdnZoneCreateToForm(p CreateSDNZoneParams) url.Values {
 	}
 	sdnZoneOptionsToForm(form, p.DHCP, p.ExitNodesPrimary, p.RTImport, p.Fabric, p.SecondaryControllers,
 		p.ExitNodesLocalRouting, p.VXLANPort, p.BridgeDisableMacLearning)
+	sdnZoneVRFToForm(form, p.DedicatedVRF, p.Route)
 	return form
 }
 
@@ -510,6 +511,7 @@ func sdnZoneUpdateToForm(p UpdateSDNZoneParams) url.Values {
 	}
 	sdnZoneOptionsToForm(form, p.DHCP, p.ExitNodesPrimary, p.RTImport, p.Fabric, p.SecondaryControllers,
 		p.ExitNodesLocalRouting, p.VXLANPort, p.BridgeDisableMacLearning)
+	sdnZoneVRFToForm(form, p.DedicatedVRF, p.Route)
 	sdnSetDigest(form, p.Digest)
 	sdnSetDelete(form, p.Delete)
 	return form
@@ -538,6 +540,19 @@ func sdnZoneOptionsToForm(form url.Values, dhcp, exitPrimary, rtImport, fabric s
 	for _, c := range secondary {
 		if c != "" {
 			form.Add("secondary-controllers", c)
+		}
+	}
+}
+
+// sdnZoneVRFToForm writes a simple zone's dedicated VRF (when 1) and its static
+// routes, one route key each, the way Proxmox takes an array.
+func sdnZoneVRFToForm(form url.Values, dedicatedVRF int, routes []string) {
+	if dedicatedVRF != 0 {
+		form.Set("dedicated-vrf", strconv.Itoa(dedicatedVRF))
+	}
+	for _, r := range routes {
+		if r != "" {
+			form.Add("route", r)
 		}
 	}
 }

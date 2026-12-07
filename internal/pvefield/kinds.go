@@ -403,10 +403,10 @@ var (
 	// Zones/Plugin.pm encode_value: nodes and exitnodes join(',', keys %$value).
 	// secondary-controllers is an array, read back in the order written, which
 	// means nothing to EvpnPlugin.
-	SDNZone = Kind{Ignore: sdnIgnore, Sets: []string{"nodes", "exitnodes", "secondary-controllers"},
-		Stored: with(with(numbers("tag", "mtu", "vrf-vxlan", "advertise-subnets", "disable-arp-nd-suppression",
+	SDNZone = Kind{Ignore: sdnIgnore, Sets: []string{"nodes", "exitnodes", "secondary-controllers", "route"},
+		Stored: with(with(with(numbers("tag", "mtu", "vrf-vxlan", "advertise-subnets", "disable-arp-nd-suppression",
 			"vxlan-port", "exitnodes-local-routing", "bridge-disable-mac-learning", "dedicated-vrf", "ct-zone"),
-			"nodes", zoneNodes), "exitnodes", zoneNodes)}
+			"nodes", zoneNodes), "exitnodes", zoneNodes), "route", zoneRoutes)}
 	// pve-network: the plain view carries no pending or state, which only the
 	// pending view does; dropped should a release add them.
 	SDNVNet       = Kind{Ignore: sdnIgnore, Stored: numbers("tag", "vlanaware", "isolate-ports")}
@@ -470,6 +470,45 @@ var (
 	// (HA/Groups.pm encode_value).
 	HAGroup = Kind{Ignore: []string{"type"}, Sets: []string{"nodes"}}
 )
+
+// zoneRoutes is a simple zone's route list as the form sends it, entries joined
+// with commas and split where each prefix= begins (the key Proxmox prints
+// first), so the commas inside an entry stay in it.
+func zoneRoutes(sent string, _ map[string]string) (json.RawMessage, bool) {
+	items := []string{}
+	if sent != "" {
+		for i, part := range strings.Split(sent, ",prefix=") {
+			if i > 0 {
+				part = "prefix=" + part
+			}
+			items = append(items, canonicalRoute(part))
+		}
+	}
+	b, _ := json.Marshal(items)
+	return b, true
+}
+
+// canonicalRoute puts a route's keys in the order Proxmox prints them (sorted,
+// prefix first as the format's default), so a re-sent route reads as it was.
+func canonicalRoute(route string) string {
+	keys := []string{"prefix", "distance", "iface", "via"}
+	got := map[string]string{}
+	for _, seg := range strings.Split(route, ",") {
+		if k, v, ok := strings.Cut(seg, "="); ok {
+			got[k] = v
+		}
+	}
+	out := []string{}
+	for _, k := range keys {
+		if v, ok := got[k]; ok {
+			out = append(out, k+"="+v)
+		}
+	}
+	if len(out) == 0 {
+		return route
+	}
+	return strings.Join(out, ",")
+}
 
 // notifyEntries is a webhook's header or secret list as an update's form sends
 // it, entries joined with commas, split where each name= begins; a header's

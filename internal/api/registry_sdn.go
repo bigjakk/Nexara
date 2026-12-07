@@ -246,6 +246,16 @@ func sdnZoneSettings() apischema.Properties {
 		"vxlan-port": sdnZeroMeansUnsetParam(65535, "UDP port of a VXLAN zone's tunnels; Proxmox's default is 4789."),
 		"bridge-disable-mac-learning": sdnFlagParam(
 			"1 turns off MAC learning on the bridge ports of a VLAN, QinQ or EVPN zone."),
+		"dedicated-vrf": sdnFlagParam("1 gives a simple zone its own VRF. Its static routes need it. Needs pve-manager 9.2.34."),
+		"route": {
+			Type:      apischema.Array,
+			Optional:  true,
+			Items:     apischema.Ptr(apischema.Property{Type: apischema.String, MaxLength: apischema.Ptr(256), Description: "Static route."}),
+			MaxLength: apischema.Ptr(256),
+			Typetext:  "<route>",
+			Description: "Static routes of a simple zone, one property string each, installed in its dedicated VRF. " +
+				"The list replaces the zone's, and an empty list removes them all. Changing them needs Sys.Modify on every zone node.",
+		},
 	}
 }
 
@@ -393,7 +403,7 @@ func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 		Path:   sdnScope + "/zones/:zone",
 		Description: "Read one SDN zone as edited (not yet applied), with the digest an update sends back. " +
 			"Proxmox answers this read only with SDN.Allocate on the zone. A simple zone also carries " +
-			"its read-only dedicated-vrf, route and ct-zone.",
+			"its dedicated-vrf and route, and the ct-zone Proxmox assigns.",
 		Group:       "SDN",
 		Permissions: clusterCheck("view", "network"),
 		Parameters:  clusterParams(apischema.Properties{"zone": pveObjectNameParam("Zone to read.")}),

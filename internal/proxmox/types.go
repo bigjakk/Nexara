@@ -2676,7 +2676,7 @@ type SDNZone struct {
 	VXLANPort             FlexInt  `json:"vxlan-port,omitempty"`
 	// DedicatedVRF, Route and CTZone are a simple zone's dedicated VRF, its static
 	// routes (each prefix=<cidr>[,via=<ip>][,iface=<iface>][,distance=<n>]) and the
-	// conntrack zone Proxmox assigns that VRF. Read only here.
+	// conntrack zone Proxmox assigns that VRF, which is never written.
 	DedicatedVRF FlexInt         `json:"dedicated-vrf,omitempty"`
 	Route        json.RawMessage `json:"route,omitempty"`
 	CTZone       FlexInt         `json:"ct-zone,omitempty"`
@@ -2952,6 +2952,11 @@ type CreateSDNZoneParams struct {
 	Fabric                   string   `json:"fabric,omitempty"`
 	VXLANPort                int      `json:"vxlan-port,omitempty"`
 	BridgeDisableMacLearning int      `json:"bridge-disable-mac-learning,omitempty"`
+	// DedicatedVRF (1) and Route are a simple zone's dedicated VRF and its static
+	// routes, one prefix=<cidr>[,via=<ip>][,iface=<iface>][,distance=<n>] each
+	// (pve-network Zones/Plugin.pm), sent only on a node with SDN_ZONE_VRF.
+	DedicatedVRF int      `json:"dedicated-vrf,omitempty"`
+	Route        []string `json:"route,omitempty"`
 }
 
 // UpdateSDNZoneParams holds parameters for updating an SDN zone.
@@ -2985,6 +2990,9 @@ type UpdateSDNZoneParams struct {
 	Fabric                   string   `json:"fabric,omitempty"`
 	VXLANPort                int      `json:"vxlan-port,omitempty"`
 	BridgeDisableMacLearning int      `json:"bridge-disable-mac-learning,omitempty"`
+	// DedicatedVRF and Route: see CreateSDNZoneParams.
+	DedicatedVRF int      `json:"dedicated-vrf,omitempty"`
+	Route        []string `json:"route,omitempty"`
 
 	// Digest is the digest of the read the change was made from; a stale one
 	// is refused (pve-common assert_if_modified).
