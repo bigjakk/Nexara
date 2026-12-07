@@ -26,6 +26,7 @@ import {
   useClusterNodes,
   useClusterStorage,
   useClusterVMs,
+  useNodeBridges,
 } from "@/features/clusters/api/cluster-queries";
 import type { NodeResponse } from "@/types/api";
 import { useStorageContent } from "@/features/storage/api/storage-queries";
@@ -52,9 +53,17 @@ import {
   type NewMount,
 } from "../lib/ct-mountpoint";
 import {
+  buildCTNet,
+  emptyCTNet,
+  nicProblem,
+  offersHostManaged,
+  type CTNetEdit,
+} from "../lib/ct-net";
+import {
   ContainerMountPointFields,
   NewMountFields,
 } from "./ContainerMountPointFields";
+import { NICFields } from "./NICFields";
 
 interface CreateCTDialogProps {
   open: boolean;
@@ -108,6 +117,9 @@ const steps: readonly WizardStep<Step>[] = [
     hint: "Check the settings, then create the container.",
   },
 ];
+
+/** pve-container's $MAX_LXC_NETWORKS is 32: net0 is the form's own, net1 to net31 are these. */
+const MAX_EXTRA_NICS = 31;
 
 /** Proxmox's editor turns quota off on ZFS and in an unprivileged container (MPEdit.js). */
 function quotaOffFor(edit: MountPointEdit, off: boolean): MountPointEdit {
@@ -266,6 +278,18 @@ export function CreateCTDialog({
   const [ipv6Mode, setIpv6Mode] = useState<IPv6Mode>("none");
   const [ipv6Addr, setIpv6Addr] = useState("");
   const [ipv6Gw, setIpv6Gw] = useState("");
+  const [linkDown, setLinkDown] = useState(false);
+  const [hostManaged, setHostManaged] = useState(false);
+  // net1 and up, each as Proxmox's network editor has it (lxc/Network.js).
+  const [extraNics, setExtraNics] = useState<{ id: number; nic: CTNetEdit }[]>(
+    [],
+  );
+  const nicId = useRef(0);
+  const { data: bridges } = useNodeBridges(clusterId, node);
+  const bridgeList = useMemo(
+    () => (bridges ?? []).map((b) => b.iface).sort(),
+    [bridges],
+  );
   const nodeVersion = nodes?.find((n) => n.name === node)?.pve_version ?? "";
 
   // Step 6: DNS & Options
@@ -312,6 +336,7 @@ export function CreateCTDialog({
     return name.endsWith(".tar");
   }
 
+  const hostManagedOffered = offersHostManaged(nodeVersion, emptyCTNet());
   // Where Proxmox's editor turns quota off: ZFS, and an unprivileged container.
   const quotaOffOn = (storage: string) => {
     const type = rootdirStoragePools.find((p) => p.storage === storage)?.type;
@@ -344,6 +369,24 @@ export function CreateCTDialog({
       idmapRefused(m.edit.idmap)
     );
   };
+  const net0Problem =
+    nicProblem(
+      emptyCTNet({
+        hwaddr: macAddress,
+        hostManaged: hostManaged && hostManagedOffered,
+        linkDown,
+        ip6: ipv6Mode === "slaac" ? "auto" : "",
+      }),
+    ) !== null;
+  // Proxmox's editor refuses a name another interface has (Network.js).
+  const nicNames = [nicName, ...extraNics.map(({ nic }) => nic.name)];
+  const duplicateName = nicNames.find(
+    (n, i) => n !== "" && nicNames.indexOf(n) !== i,
+  );
+  const extraNicsProblem = extraNics.some(
+    ({ nic }) =>
+      nic.name === "" || nic.bridge === "" || nicProblem(nic) !== null,
+  );
 
   function buildNet0(): string {
     let net = `name=${nicName},bridge=${bridge}`;
@@ -352,6 +395,8 @@ export function CreateCTDialog({
     if (rateLimit) net += `,rate=${rateLimit}`;
     if (firewall) net += `,firewall=1`;
     if (mtu) net += `,mtu=${mtu}`;
+    if (linkDown) net += `,link_down=1`;
+    if (hostManaged && hostManagedOffered) net += `,host-managed=1`;
     if (ipv4Mode === "dhcp") net += `,ip=dhcp`;
     else if (ipv4Mode === "static" && ipv4Addr) {
       net += `,ip=${ipv4Addr}`;
@@ -401,6 +446,12 @@ export function CreateCTDialog({
         edit: quotaOffFor(m.edit, quotaOffOn(storage)),
       });
     }
+    extraNics.forEach(({ nic }, i) => {
+      extra[`net${String(i + 1)}`] = buildCTNet({
+        ...nic,
+        hostManaged: nic.hostManaged && hostManagedOffered,
+      });
+    });
 
     settle(
       createMutation.mutateAsync({
@@ -454,6 +505,9 @@ export function CreateCTDialog({
     setDiskSize("8");
     setRootEdit(readMountPointEdit(""));
     setMounts([]);
+    setLinkDown(false);
+    setHostManaged(false);
+    setExtraNics([]);
     setCores("1");
     setCpuLimit("");
     setCpuUnits("");
@@ -508,7 +562,13 @@ export function CreateCTDialog({
       case "cpu_memory":
         return Number(cores) > 0 && Number(memory) > 0;
       case "network":
-        return nicName !== "" && bridge !== "";
+        return (
+          nicName !== "" &&
+          bridge !== "" &&
+          !net0Problem &&
+          !extraNicsProblem &&
+          duplicateName === undefined
+        );
       case "dns_options":
         return !passwordMismatch;
       default:
@@ -1064,7 +1124,36 @@ export function CreateCTDialog({
                       onCheckedChange={setFirewall}
                       className="sm:col-span-2"
                     />
+                    <CheckField
+                      id="ct-link-down"
+                      label="Disconnect"
+                      hint="The link is down, as if the cable were unplugged."
+                      checked={linkDown}
+                      onCheckedChange={setLinkDown}
+                      className="sm:col-span-2"
+                    />
+                    {hostManagedOffered && (
+                      <CheckField
+                        id="ct-host-managed"
+                        label="Host-managed"
+                        hint="The host, not the container, sets the addresses."
+                        checked={hostManaged}
+                        onCheckedChange={setHostManaged}
+                        className="sm:col-span-2"
+                      />
+                    )}
                   </FieldGrid>
+                  {duplicateName !== undefined && (
+                    <p className="text-sm text-destructive">
+                      Interface name already in use: {duplicateName}.
+                    </p>
+                  )}
+                  {net0Problem && (
+                    <p className="text-sm text-destructive">
+                      Proxmox refuses this interface: check the MAC address, and
+                      Host-managed cannot use SLAAC on a connected link.
+                    </p>
+                  )}
                 </FormSection>
 
                 <FormSection title="IPv4">
@@ -1158,6 +1247,65 @@ export function CreateCTDialog({
                       </>
                     )}
                   </FieldGrid>
+                </FormSection>
+
+                <FormSection title="More interfaces">
+                  {extraNics.map(({ id, nic }, i) => (
+                    <div key={id} className="space-y-2 rounded-md border p-3">
+                      <p className="text-sm font-medium">
+                        {`net${String(i + 1)}`}
+                      </p>
+                      <NICFields
+                        nic={nic}
+                        onChange={(next) => {
+                          setExtraNics((prev) =>
+                            prev.map((x) =>
+                              x.id === id ? { id, nic: next } : x,
+                            ),
+                          );
+                        }}
+                        bridges={bridgeList}
+                        hostManagedOffered={hostManagedOffered}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setExtraNics((prev) =>
+                            prev.filter((x) => x.id !== id),
+                          );
+                        }}
+                      >
+                        {`Remove net${String(i + 1)}`}
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={extraNics.length >= MAX_EXTRA_NICS}
+                    onClick={() => {
+                      nicId.current += 1;
+                      const taken = new Set(nicNames);
+                      let n = 0;
+                      while (taken.has(`eth${String(n)}`)) n += 1;
+                      setExtraNics((prev) => [
+                        ...prev,
+                        {
+                          id: nicId.current,
+                          nic: emptyCTNet({
+                            name: `eth${String(n)}`,
+                            bridge: bridgeList[0] ?? "vmbr0",
+                            firewall: true,
+                          }),
+                        },
+                      ]);
+                    }}
+                  >
+                    Add interface
+                  </Button>
                 </FormSection>
               </div>
             )}
@@ -1416,6 +1564,14 @@ export function CreateCTDialog({
                     {firewall && (
                       <PropertyRow label="Firewall">Enabled</PropertyRow>
                     )}
+                    {linkDown && (
+                      <PropertyRow label="Disconnected">Yes</PropertyRow>
+                    )}
+                    {extraNics.map(({ id, nic }, i) => (
+                      <PropertyRow key={id} label={`net${String(i + 1)}`}>
+                        {nic.name} on {nic.bridge}
+                      </PropertyRow>
+                    ))}
                   </PropertyList>
                 </FormSection>
 

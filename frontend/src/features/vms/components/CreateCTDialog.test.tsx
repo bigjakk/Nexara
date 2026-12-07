@@ -321,9 +321,9 @@ describe("CreateCTDialog", () => {
       expect(body.extra?.["cpuunits"]).toBe(cpuunits);
     },
   );
-
-  // The Root disk step's options and mount points reach the body as Proxmox's editors write them.
-  it("sends root disk options and mount points", async () => {
+  // The Root disk step's options and mount points, and the Network step's
+  // Disconnect and further interfaces, reach the body as Proxmox's editors write them.
+  it("sends root disk options, mount points and more interfaces", async () => {
     serve();
     vi.mocked(apiClient.post).mockClear();
     vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:x" });
@@ -332,6 +332,14 @@ describe("CreateCTDialog", () => {
     await user.selectOptions(screen.getByLabelText("ACLs"), ["1"]);
     await user.click(screen.getByRole("button", { name: "Add mount point" }));
     await user.type(screen.getByLabelText("Path"), "/data");
+    await user.click(screen.getByRole("button", { name: /^Network/ }));
+    await user.click(screen.getByRole("checkbox", { name: "Disconnect" }));
+    await user.click(screen.getByRole("button", { name: "Add interface" }));
+    await user.click(
+      screen.getAllByRole("checkbox", {
+        name: "Host-managed",
+      })[1] as HTMLElement,
+    );
     await user.click(screen.getByRole("button", { name: "Review" }));
     await user.click(screen.getByRole("button", { name: "Create container" }));
 
@@ -340,10 +348,15 @@ describe("CreateCTDialog", () => {
     });
     const body = vi.mocked(apiClient.post).mock.calls[0]?.[1] as {
       rootfs: string;
+      net0: string;
       extra: Record<string, string>;
     };
     expect(body.rootfs).toBe("store01:8,acl=1");
+    expect(body.net0).toBe("name=eth0,bridge=vmbr0,firewall=1,link_down=1");
     expect(body.extra["mp0"]).toBe("store01:8,mp=/data,backup=1");
+    expect(body.extra["net1"]).toBe(
+      "name=eth1,bridge=vmbr0,firewall=1,host-managed=1",
+    );
   });
 
   // Proxmox refuses a mount point with no path.
@@ -353,5 +366,59 @@ describe("CreateCTDialog", () => {
     await user.click(screen.getByRole("button", { name: /^Root disk/ }));
     await user.click(screen.getByRole("button", { name: "Add mount point" }));
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
+
+  // Each is a value Proxmox refuses, so Next stays held on the Network step.
+  it.each([
+    [
+      "a bad MAC",
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.type(screen.getByLabelText("MAC address"), "zz");
+      },
+    ],
+    [
+      "Host-managed with SLAAC",
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.selectOptions(
+          screen.getAllByLabelText("Mode")[1] as HTMLElement,
+          ["slaac"],
+        );
+        await user.click(
+          screen.getByRole("checkbox", { name: "Host-managed" }),
+        );
+      },
+    ],
+    [
+      "a name another interface has",
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getByRole("button", { name: "Add interface" }));
+        const name = screen.getAllByLabelText("Name")[1] as HTMLElement;
+        await user.clear(name);
+        await user.type(name, "eth0");
+      },
+    ],
+  ])("holds Next on %s", async (_name, act) => {
+    serve();
+    const user = await openWithTemplate();
+    await user.click(screen.getByRole("button", { name: /^Network/ }));
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+    await act(user);
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
+
+  // Add, Add, remove net1, Add named net1 and net2 alike, and the container would not start.
+  it("names a new interface for the lowest name no interface has", async () => {
+    serve();
+    const user = await openWithTemplate();
+    await user.click(screen.getByRole("button", { name: /^Network/ }));
+    await user.click(screen.getByRole("button", { name: "Add interface" }));
+    await user.click(screen.getByRole("button", { name: "Add interface" }));
+    await user.click(screen.getByRole("button", { name: "Remove net1" }));
+    await user.click(screen.getByRole("button", { name: "Add interface" }));
+
+    expect(
+      screen.getAllByLabelText<HTMLInputElement>("Name").map((e) => e.value),
+    ).toEqual(["eth0", "eth2", "eth1"]);
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
   });
 });
