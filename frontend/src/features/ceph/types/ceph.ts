@@ -393,3 +393,10 @@ export interface CephConfigEntry {
 export interface CephConfigText {
   text: string;
 }
+
+/** One page of a node's Ceph cluster log (/var/log/ceph/ceph.log). */
+export interface CephLogResponse {
+  node: string;
+  lines: { n: number; t: string }[];
+  total: number;
+}

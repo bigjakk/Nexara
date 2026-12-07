@@ -255,5 +255,19 @@
     "emptyCrush": "The CRUSH map is empty.",
     "count_one": "1 option",
     "count_other": "{{count}} options"
+  },
+  "log": {
+    "segment": "Log",
+    "title": "Ceph log",
+    "node": "Node",
+    "anyNode": "A node running a monitor",
+    "empty": "The Ceph log has no entries.",
+    "subject": "the Ceph log",
+    "range": "{{from}}–{{to}} of {{total}} lines",
+    "first": "First page",
+    "previous": "Previous page",
+    "next": "Next page",
+    "last": "Last page",
+    "from": "From {{node}}"
   }
 }

@@ -288,6 +288,13 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 	} {
 		app.Get(base+path, withRequestParams(t, clusterOnly, []string{"cluster_id"}, get))
 	}
+	cephLog := compiledMirror(t, apischema.Properties{
+		"cluster_id": apischema.StdOption("cluster-id"),
+		"node":       {Type: apischema.String, Optional: true},
+		"start":      {Type: apischema.Integer, Optional: true, Default: -1, Minimum: apischema.Ptr(-1.0)},
+		"limit":      {Type: apischema.Integer, Optional: true, Default: 500},
+	})
+	app.Get(base+"/log", withRequestParams(t, cephLog, []string{"cluster_id"}, h.GetLog))
 	app.Get(base+"/managers", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListManagers))
 	app.Get(base+"/mds", withRequestParams(t, clusterOnly, []string{"cluster_id"}, h.ListMDS))
 	serviceAction := compiledMirror(t, apischema.Properties{

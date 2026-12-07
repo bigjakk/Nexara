@@ -34,6 +34,7 @@ import { MDSList } from "@/features/ceph/components/MDSList";
 import { CrushTree } from "@/features/ceph/components/CrushTree";
 import { CephMetricsChart } from "@/features/ceph/components/CephMetricsChart";
 import { CephConfigView } from "@/features/ceph/components/CephConfigView";
+import { CephLogView } from "@/features/ceph/components/CephLogView";
 import { ApiClientError } from "@/lib/api-client";
 import { describeError } from "@/lib/api-error";
 import { retryState, useSettledQueryError } from "@/hooks/useSettledQueryError";
@@ -278,6 +279,7 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
               label: `CephFS (${String(filesystems.length)})`,
             },
             { value: "config", label: t("config.segment") },
+            { value: "log", label: t("log.segment") },
             ...(canHistory ? [{ value: "history", label: "History" }] : []),
           ]}
         />
@@ -381,6 +383,14 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
           aria-labelledby={undefined}
         >
           <CephConfigView clusterId={clusterId} />
+        </TabsContent>
+
+        <TabsContent
+          value="log"
+          aria-label={t("log.segment")}
+          aria-labelledby={undefined}
+        >
+          <CephLogView clusterId={clusterId} />
         </TabsContent>
 
         <HistoryTabContent history={history} label="History" />

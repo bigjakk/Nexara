@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 42
+const cephRouteCount = 43
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -82,9 +82,10 @@ var cephLegacyPermissions = map[string]string{
 	"PUT /api/v1/clusters/:cluster_id/ceph/flags":                          "manage:ceph",
 	"POST /api/v1/clusters/:cluster_id/ceph/restart-bulk":                  "manage:ceph",
 	"POST /api/v1/clusters/:cluster_id/ceph/nodes/:node_name/restart-bulk": "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/config/raw":                     "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/config/db":                      "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/config/raw":                     "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/config/db":                      "manage:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/crush":                          "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/log":                            "view:ceph",
 }
 
 // The pool edit is one of the cluster page's object mutations

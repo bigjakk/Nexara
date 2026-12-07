@@ -27,6 +27,7 @@ import type {
   CephFS,
   CephConfigEntry,
   CephConfigText,
+  CephLogResponse,
   CephCrushRule,
   CephClusterMetric,
   CreatePoolRequest,
@@ -604,5 +605,26 @@ export function useCephCrushMap(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/ceph/crush`,
       ),
     enabled: clusterId.length > 0,
+  });
+}
+
+/** One page of the Ceph log; `start` undefined asks for the newest page. */
+export function useCephLog(
+  clusterId: string,
+  params: {
+    node?: string | undefined;
+    start?: number | undefined;
+    limit: number;
+  },
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "ceph", "log", params],
+    queryFn: () =>
+      apiClient.get<CephLogResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/log?${queryParams(params)}`,
+      ),
+    enabled: clusterId.length > 0,
+    staleTime: 30_000,
+    placeholderData: (prev) => prev,
   });
 }
