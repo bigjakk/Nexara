@@ -150,6 +150,19 @@ export const STORAGE_VOLUME_TYPE_OPTIONS: {
   { value: "ct-vol", label: "Container volume", generic: "rootdir" },
 ];
 
+/**
+ * Volume types a plugin's content does not include (plugindata of
+ * ISCSIPlugin, ISCSIDirectPlugin, NVMeOFPlugin: images and vm-vol, no vm-state);
+ * Proxmox refuses a save that names one.
+ */
+export const STORAGE_TYPE_NO_VOLUME_TYPES: Partial<
+  Record<string, StorageContentType[]>
+> = {
+  iscsi: ["vm-state"],
+  iscsidirect: ["vm-state"],
+  nvmeof: ["vm-state"],
+};
+
 /** The release a content type first came with, for one that is newer than the dialogs' oldest. */
 export const STORAGE_CONTENT_SINCE: Partial<
   Record<StorageContentType, string>
@@ -160,7 +173,8 @@ export const STORAGE_CONTENT_SINCE: Partial<
 /** Create storage request body */
 export interface CreateStorageRequest {
   storage: string;
-  type: StorageType;
+  /** A built-in type, or the type of a third-party plugin Proxmox lists. */
+  type: string;
   params: Record<string, string>;
   /**
    * For a pbs storage: a PBS server registered under Backup, whose address,
@@ -376,13 +390,16 @@ export const STORAGE_TYPE_DEFAULT_CONTENT: Record<
  * go to guests as disks ("images") or not ("none"), carried by a toggle.
  */
 export const STORAGE_DIRECT_CONTENT: Partial<
-  Record<StorageType, { label: string; help: string }>
+  Record<StorageType, { label: string; help: string; defaultOn: boolean }>
 > = {
   iscsi: {
+    defaultOn: true,
     label: "Use LUNs directly",
     help: "Attach the target's LUNs to guests as disks. Turn off to use the target only as a base for LVM on top of it.",
   },
   nvmeof: {
+    // NVMeOFEdit.js leaves it unticked: the new storage's content is none.
+    defaultOn: false,
     label: "Use namespaces directly",
     help: "Attach the subsystem's namespaces to guests as disks. Turn off to use it only as a base for LVM on top of it.",
   },
@@ -927,3 +944,32 @@ export const CEPH_SECRET_FIELD: Partial<
     help: "The Ceph user's secret key itself, not a path to it (ceph auth get-key client.<user> prints it).",
   },
 };
+
+/** One setting of a storage plugin's schema (GET .../plugins/storage). */
+export interface StoragePluginProperty {
+  type: string;
+  title?: string;
+  description?: string;
+  enum?: string[];
+  default?: string;
+  minimum?: number;
+  maximum?: number;
+  min_length?: number;
+  max_length?: number;
+  pattern?: string;
+  optional: boolean;
+  fixed: boolean;
+  /** A value Proxmox hands to the plugin and never stores or returns. */
+  sensitive: boolean;
+  advanced: boolean;
+  hidden: boolean;
+}
+
+/** A storage plugin and its metadata, as Proxmox describes it. */
+export interface StoragePlugin {
+  type: string;
+  origin: "builtin" | "custom";
+  display_name?: string;
+  content: { supported: string[]; default: string[] };
+  schema: Record<string, StoragePluginProperty>;
+}

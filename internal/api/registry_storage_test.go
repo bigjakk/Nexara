@@ -39,6 +39,9 @@ const storageRouteCount = 14
 // storageScanRouteCount is registerStorageScanEndpoints: nfs, cifs, lvm, lvmthin, zfs.
 const storageScanRouteCount = 5
 
+// storagePluginRouteCount is registerStoragePluginEndpoints: plugins/storage.
+const storagePluginRouteCount = 1
+
 const testStorageID = "9e8d7c6b-5a49-4382-9271-000000000012"
 
 // storageRoute renders one storage route's path with the test ids
@@ -338,10 +341,10 @@ func TestStorageCreateRequiresOnlyWhatTheHandlerDid(t *testing.T) {
 		t.Errorf("required parameters = %v, want %v", got, want)
 	}
 
-	// The type enum is the membership check the handler made, and it has to
-	// stay the same list.
-	if !slices.Equal(e.Parameters["type"].Enum, handlers.StorageTypes) {
-		t.Errorf("the type enum is %v, want handlers.StorageTypes %v", e.Parameters["type"].Enum, handlers.StorageTypes)
+	// The type is a spelling, not a list: a third-party plugin's type is
+	// checked against Proxmox's own list by the handler.
+	if len(e.Parameters["type"].Enum) != 0 {
+		t.Errorf("the type has an enum %v, which would refuse a third-party plugin", e.Parameters["type"].Enum)
 	}
 
 	for _, tt := range []struct {
@@ -354,7 +357,7 @@ func TestStorageCreateRequiresOnlyWhatTheHandlerDid(t *testing.T) {
 		{"no storage name", `{"type":"dir"}`, fiber.StatusBadRequest},
 		{"an empty storage name", `{"storage":"","type":"dir"}`, fiber.StatusBadRequest},
 		{"no type", `{"storage":"store01"}`, fiber.StatusBadRequest},
-		{"a type Proxmox does not have", `{"storage":"store01","type":"ntfs"}`, fiber.StatusBadRequest},
+		{"a type that is no name", `{"storage":"store01","type":"n t/fs"}`, fiber.StatusBadRequest},
 		// The settings can only arrive inside params now; spreading them
 		// across the top level used to be silently dropped.
 		{"a setting at the top level", `{"storage":"store01","type":"dir","path":"/mnt/store01"}`, fiber.StatusBadRequest},

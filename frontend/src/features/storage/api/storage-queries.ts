@@ -24,6 +24,7 @@ import type {
   NodeStorage,
   ScanKind,
   ScanOption,
+  StoragePlugin,
 } from "../types/storage";
 import { useRefreshInterval } from "@/lib/refresh-interval";
 
@@ -224,6 +225,29 @@ export function useStorageConfig(clusterId: string, storageId: string) {
     enabled: clusterId.length > 0 && storageId.length > 0,
     // The dialog pins the digest of what it read, so it reads fresh each open.
     staleTime: 0,
+  });
+}
+
+// --- Storage plugins ---
+
+/**
+ * The storage plugins of the cluster's API node, with their schemas (Proxmox VE
+ * 9.2.29 or later; an older node answers none). A schema names the sensitive
+ * settings and holds no value of any storage, so this is an ordinary cached read.
+ */
+export function useStoragePlugins(
+  clusterId: string,
+  origin: "builtin" | "custom",
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "storage-plugins", origin],
+    queryFn: () =>
+      apiClient.list<StoragePlugin>(
+        apiPath`/api/v1/clusters/${clusterId}/plugins/storage?${new URLSearchParams({ origin })}`,
+      ),
+    enabled: enabled && clusterId.length > 0,
+    staleTime: 5 * 60_000,
   });
 }
 

@@ -48,6 +48,7 @@ import type {
 import {
   CEPH_SECRET_FIELD,
   STORAGE_DIRECT_CONTENT,
+  STORAGE_TYPE_NO_VOLUME_TYPES,
   isFormStorageType,
   STORAGE_TYPE_FIELDS,
 } from "../types/storage";
@@ -84,7 +85,12 @@ interface EditStorageDialogProps {
 
 function getConfigValue(cfg: StorageConfigResponse, key: string): string {
   const record = cfg as unknown as Record<string, unknown>;
-  const val = record[key];
+  // A plugin's own keys (ZFS over iSCSI, NVMe-oF) arrive under `other`.
+  const fromOther =
+    cfg.other !== undefined && Object.hasOwn(cfg.other, key)
+      ? cfg.other[key]
+      : undefined;
+  const val: unknown = record[key] ?? fromOther;
   if (val === undefined || val === null) return "";
   if (typeof val === "string") return val;
   if (typeof val === "number") return String(val);
@@ -141,11 +147,14 @@ function UnknownTypeConfig({ config }: { config: StorageConfigResponse }) {
  */
 function SetOutsideNexara({
   other,
+  shown,
 }: {
   other: Record<string, string> | undefined;
+  /** The keys the form has a field for: not listed again. */
+  shown: ReadonlySet<string>;
 }) {
   const rows = Object.entries(other ?? {})
-    .filter(([, v]) => v !== "")
+    .filter(([k, v]) => v !== "" && !shown.has(k))
     .sort(([a], [b]) => a.localeCompare(b));
   if (rows.length === 0) return null;
   return (
@@ -741,6 +750,7 @@ export function EditStorageDialog({
                     onToggle={toggleContent}
                     nodes={clusterNodes}
                     readOnly={readOnly}
+                    excluded={STORAGE_TYPE_NO_VOLUME_TYPES[sType]}
                   />
                 )}
 
@@ -782,7 +792,12 @@ export function EditStorageDialog({
                   </p>
                 </div>
 
-                {known && <SetOutsideNexara other={configQuery.data.other} />}
+                {known && (
+                  <SetOutsideNexara
+                    other={configQuery.data.other}
+                    shown={new Set(typeFields.map((f) => f.key))}
+                  />
+                )}
               </fieldset>
             </TabsContent>
             <TabsContent value="retention">

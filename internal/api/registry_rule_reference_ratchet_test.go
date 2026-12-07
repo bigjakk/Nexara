@@ -111,6 +111,7 @@ var ruleReferenceSites = []string{
 	"registry_sdn.go sdnControllerSettings [node] = node-name-or-empty",
 	"registry_sdn.go sdnZoneSettings [exitnodes-primary] = node-name-or-empty",
 	"registry_sdn.go sdnSubnetIDParam = pve-object-id-colon",
+	"registry_storage.go createStorageParams [type] = pve-configid-existing",
 	"registry_storage_history.go storageHistoryRoute [node] = node-name-or-empty",
 	"registry_tasks.go registerTaskEndpoints [node] = node-name-or-empty",
 	"registry_tasks.go taskFilterClusterParam = uuid-or-empty",

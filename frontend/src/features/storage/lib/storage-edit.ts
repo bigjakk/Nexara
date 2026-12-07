@@ -73,6 +73,17 @@ export function checkboxValue(
   return field.deleteEmpty ? "" : "0";
 }
 
+/**
+ * A form value by its key: an own property only, so a plugin setting named like
+ * an Object.prototype member ("constructor") reads as unset, not as a function.
+ */
+export function own(
+  params: Record<string, string>,
+  key: string,
+): string | undefined {
+  return Object.hasOwn(params, key) ? params[key] : undefined;
+}
+
 /** Whether a field shows for the form's values (visibleWhen); one without the rule always does. */
 export function fieldShown(
   field: StorageFieldDef,

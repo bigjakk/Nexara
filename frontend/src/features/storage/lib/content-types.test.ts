@@ -37,6 +37,10 @@ describe("contentChoices", () => {
     expect(
       contentChoices(["images", "iso"], false).map((c) => c.value),
     ).toEqual(["images", "iso"]);
+    // iSCSI Direct takes vm-vol but not vm-state.
+    expect(
+      contentChoices(["images"], true, ["vm-state"]).map((c) => c.value),
+    ).toEqual(["images", "vm-vol"]);
     expect(usesVolumeType(["iso", "vm-vol"])).toBe(true);
     expect(usesVolumeType(["images"])).toBe(false);
   });

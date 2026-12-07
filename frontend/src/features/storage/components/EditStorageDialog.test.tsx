@@ -716,6 +716,30 @@ describe("EditStorageDialog — read-only", () => {
     expect(screen.getByText("create-subdirs")).toBeInTheDocument();
   });
 
+  // ZFS over iSCSI's own keys arrive under `other`: the form reads them from there.
+  it("fills a plugin's own keys from what the read held under other, and does not list them twice", async () => {
+    await openEditor(
+      {
+        storage: "store01",
+        type: "zfs",
+        content: "images",
+        other: {
+          portal: "192.0.2.10",
+          iscsiprovider: "LIO",
+          lio_tpg: "tpg1",
+          "create-subdirs": "0",
+        },
+      },
+      "zfs",
+      true,
+    );
+
+    expect(screen.getByLabelText(/^Target portal group/)).toHaveValue("tpg1");
+    expect(screen.queryByLabelText(/^Target group/)).toBeNull();
+    expect(screen.getByText("create-subdirs")).toBeInTheDocument();
+    expect(screen.queryByText("lio_tpg")).toBeNull();
+  });
+
   it("shows no keyring field for an external Ceph store", async () => {
     await openEditor(
       {
@@ -851,11 +875,8 @@ describe("EditStorageDialog — a type without a form", () => {
     expect(screen.queryByText("password")).toBeNull();
   });
 
-  // nvmeof (PVE 9.3) and a third-party plugin have no field map; the dialog used to throw.
-  it.each([
-    ["nvmeof", "NVMe over Fabrics"],
-    ["acme-plugin", "acme-plugin"],
-  ])(
+  // A third-party plugin has no field map; the dialog used to throw.
+  it.each([["acme-plugin", "acme-plugin"]])(
     "%s opens, lists its config read-only and edits nodes",
     async (type, label) => {
       const { user } = await openEditor(

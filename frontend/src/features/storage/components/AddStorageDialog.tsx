@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useCreateStorage } from "../api/storage-queries";
+import { useCreateStorage, useStoragePlugins } from "../api/storage-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import {
   CephPickField,
@@ -38,6 +38,7 @@ import {
   checkboxChecked,
   checkboxValue,
   fieldDefaults,
+  own,
   fieldShown,
   offeredContent,
   offeredFields,
@@ -46,13 +47,16 @@ import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { PBSEncryptionField } from "./PBSEncryptionField";
 import { ContentTypePicker } from "./ContentTypePicker";
 import { ScanField } from "./ScanField";
+import { pluginContent, pluginFields } from "../lib/plugin-fields";
 import { PBSDatastoreField, PBSServerSource } from "./PBSServerSource";
 import { PBSNamespaceSelect } from "@/features/backup/components/PBSNamespaceSelect";
 import { usePermissions } from "@/hooks/usePermissions";
-import type { StorageType, StorageContentType } from "../types/storage";
+import type { StorageContentType } from "../types/storage";
+import { isFormStorageType } from "../types/storage";
 import {
   CEPH_SECRET_FIELD,
   STORAGE_DIRECT_CONTENT,
+  STORAGE_TYPE_NO_VOLUME_TYPES,
   STORAGE_TYPE_DEFAULT_CONTENT,
   STORAGE_TYPE_LABELS,
   STORAGE_TYPE_FIELDS,
@@ -96,7 +100,7 @@ interface AddStorageDialogProps {
   onOpenChange?: (open: boolean) => void;
 }
 
-const ALL_STORAGE_TYPES = Object.keys(STORAGE_TYPE_LABELS) as StorageType[];
+const ALL_STORAGE_TYPES: string[] = Object.keys(STORAGE_TYPE_LABELS);
 
 /**
  * What the ID field keeps of what is typed, or of a datastore's name: the
@@ -121,7 +125,8 @@ export function AddStorageDialog({
     if (!controlled) setInternalOpen(v);
     onOpenChange?.(v);
   };
-  const [storageType, setStorageType] = useState<StorageType>("dir");
+  // A built-in type, or the type of a third-party plugin Proxmox lists.
+  const [storageType, setStorageType] = useState<string>("dir");
   const [storageName, setStorageName] = useState("");
   const [params, setParams] = useState<Record<string, string>>({});
   const [selectedContent, setSelectedContent] = useState<
@@ -130,6 +135,10 @@ export function AddStorageDialog({
   const [nodes, setNodes] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [useLuns, setUseLuns] = useState(true);
+  const directDefault = (type: string) =>
+    isFormStorageType(type)
+      ? (STORAGE_DIRECT_CONTENT[type]?.defaultOn ?? true)
+      : true;
   const [encryption, setEncryption] = useState<PBSEncryptionChoice>(() =>
     initialPBSEncryption(false),
   );
@@ -157,9 +166,23 @@ export function AddStorageDialog({
   // PVE models "use LUNs directly" as the content type rather than a flag of its
   // own, and offers it for the kernel iSCSI plugin only — iSCSI Direct always
   // exposes its LUNs as disk images.
-  const direct = STORAGE_DIRECT_CONTENT[storageType];
+  const builtin = isFormStorageType(storageType) ? storageType : undefined;
+  const direct =
+    builtin === undefined ? undefined : STORAGE_DIRECT_CONTENT[builtin];
 
   const { data: clusterNodes } = useClusterNodes(clusterId);
+  // Plugins installed separately have a form of their own, drawn from the schema
+  // Proxmox describes them with (nothing here for a node before 9.2.29).
+  const { data: customPlugins } = useStoragePlugins(clusterId, "custom", open);
+  const plugin =
+    builtin === undefined
+      ? customPlugins?.find((p) => p.type === storageType)
+      : undefined;
+  function fieldsFor(type: string) {
+    if (isFormStorageType(type)) return STORAGE_TYPE_FIELDS[type];
+    const found = customPlugins?.find((p) => p.type === type);
+    return found === undefined ? [] : pluginFields(found);
+  }
   // PVE 9 dropped GlusterFS (libpve-storage-perl 9.0.1): offered while a node
   // below it, or one not known yet, could still hold the plugin. NVMe over
   // Fabrics is the reverse: Proxmox refuses it until every node runs 9.2.38.
@@ -184,16 +207,34 @@ export function AddStorageDialog({
               !isNodePVEAtLeast(n.pve_version, PVE_FEATURES.GLUSTERFS_DROPPED),
           )
         );
-      }),
-    [clusterNodes],
+      }).concat(
+        (customPlugins ?? [])
+          .map((p) => p.type)
+          .filter((type) => !isFormStorageType(type)),
+      ),
+    [clusterNodes, customPlugins],
   );
   const typeFields = useMemo(
-    () => offeredFields(STORAGE_TYPE_FIELDS[storageType], clusterNodes, {}),
-    [storageType, clusterNodes],
+    () =>
+      offeredFields(
+        builtin !== undefined
+          ? STORAGE_TYPE_FIELDS[builtin]
+          : plugin === undefined
+            ? []
+            : pluginFields(plugin),
+        clusterNodes,
+        {},
+      ),
+    [builtin, plugin, clusterNodes],
   );
   const availableContent = useMemo(
-    () => offeredContent(storageType, clusterNodes, new Set()),
-    [storageType, clusterNodes],
+    () =>
+      builtin !== undefined
+        ? offeredContent(builtin, clusterNodes, new Set())
+        : plugin === undefined
+          ? []
+          : pluginContent(plugin).available,
+    [builtin, plugin, clusterNodes],
   );
   const isPBS = storageType === "pbs";
   // As Proxmox: the tab is for types that can hold backups, and masked while
@@ -206,7 +247,8 @@ export function AddStorageDialog({
   const supplied = useMemo(() => pbsSuppliedFields(source), [source]);
   const datastore = params["datastore"] ?? "";
   // Only an external Ceph cluster takes a credential here; see CEPH_SECRET_FIELD.
-  const cephSecretDef = CEPH_SECRET_FIELD[storageType];
+  const cephSecretDef =
+    builtin === undefined ? undefined : CEPH_SECRET_FIELD[builtin];
   const showCephSecret =
     cephSecretDef !== undefined && (params["monhost"] ?? "").trim() !== "";
   // Without Monitor hosts the storage is this cluster's own Ceph, whose pools
@@ -218,13 +260,15 @@ export function AddStorageDialog({
     if (!storageName.trim()) return false;
     for (const field of typeFields) {
       if (supplied.has(field.key) || !fieldShown(field, params)) continue;
-      if (field.required && !params[field.key]?.trim()) return false;
+      if (field.required && !own(params, field.key)?.trim()) return false;
     }
     // Required once showing, as the Proxmox GUI has it (allowBlank: false in
     // RBDEdit.js and CephFSEdit.js): left out, Proxmox would copy this
     // cluster's own admin keyring for a storage on another cluster.
     if (showCephSecret && !cephSecret.trim()) return false;
     if (isPBS && !pbsEncryptionReady(encryption)) return false;
+    // Proxmox's content selector of a third-party plugin has no empty choice.
+    if (plugin !== undefined && selectedContent.size === 0) return false;
     return true;
   }, [
     storageName,
@@ -235,16 +279,18 @@ export function AddStorageDialog({
     cephSecret,
     isPBS,
     encryption,
+    plugin,
+    selectedContent,
   ]);
 
-  function resetForm(type: StorageType = storageType) {
+  function resetForm(type: string = storageType) {
     setStorageName("");
-    setParams(fieldDefaults(STORAGE_TYPE_FIELDS[type]));
+    setParams(fieldDefaults(fieldsFor(type)));
     pickedKeys.current.clear();
     setSelectedContent(new Set());
     setNodes("");
     setEnabled(true);
-    setUseLuns(true);
+    setUseLuns(directDefault(type));
     setEncryption(initialPBSEncryption(false));
     setCephSecret("");
     setTab("settings");
@@ -274,13 +320,22 @@ export function AddStorageDialog({
     createMutation.reset();
   }
 
-  function handleTypeChange(newType: StorageType) {
+  function handleTypeChange(newType: string) {
     setStorageType(newType);
-    setParams(fieldDefaults(STORAGE_TYPE_FIELDS[newType]));
+    setParams(fieldDefaults(fieldsFor(newType)));
     pickedKeys.current.clear();
     // What Proxmox's editor for the type preselects.
-    setSelectedContent(new Set(STORAGE_TYPE_DEFAULT_CONTENT[newType]));
-    setUseLuns(true);
+    setSelectedContent(
+      new Set(
+        isFormStorageType(newType)
+          ? STORAGE_TYPE_DEFAULT_CONTENT[newType]
+          : (() => {
+              const found = customPlugins?.find((p) => p.type === newType);
+              return found === undefined ? [] : pluginContent(found).defaults;
+            })(),
+      ),
+    );
+    setUseLuns(directDefault(newType));
     setEncryption(initialPBSEncryption(false));
     setCephSecret("");
     setError(null);
@@ -354,7 +409,8 @@ export function AddStorageDialog({
         .filter(
           (field) =>
             !fieldShown(field, params) ||
-            (field.deleteEmpty === true && (params[field.key] ?? "") === ""),
+            (field.deleteEmpty === true &&
+              (own(params, field.key) ?? "") === ""),
         )
         .map((field) => field.key),
     );
@@ -527,7 +583,7 @@ export function AddStorageDialog({
               <Select
                 value={storageType}
                 onValueChange={(v) => {
-                  handleTypeChange(v as StorageType);
+                  handleTypeChange(v);
                 }}
               >
                 <SelectTrigger>
@@ -536,7 +592,9 @@ export function AddStorageDialog({
                 <SelectContent>
                   {offeredTypes.map((t) => (
                     <SelectItem key={t} value={t}>
-                      {STORAGE_TYPE_LABELS[t]}
+                      {isFormStorageType(t)
+                        ? STORAGE_TYPE_LABELS[t]
+                        : `${customPlugins?.find((p) => p.type === t)?.display_name ?? t} (plugin)`}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -594,7 +652,7 @@ export function AddStorageDialog({
                       id={`field-${field.key}`}
                       pbsId={source.server.id}
                       store={datastore}
-                      value={params[field.key] ?? ""}
+                      value={own(params, field.key) ?? ""}
                       onChange={(v) => {
                         handleParamChange(field.key, v);
                       }}
@@ -604,7 +662,7 @@ export function AddStorageDialog({
                       id={`field-${field.key}`}
                       clusterId={clusterId}
                       kind={field.pick}
-                      value={params[field.key] ?? ""}
+                      value={own(params, field.key) ?? ""}
                       onChange={(v, picked) => {
                         handleParamChange(field.key, v, picked);
                       }}
@@ -615,7 +673,7 @@ export function AddStorageDialog({
                       id={`field-${field.key}`}
                       clusterId={clusterId}
                       portal={params[field.scanFrom ?? "portal"] ?? ""}
-                      value={params[field.key] ?? ""}
+                      value={own(params, field.key) ?? ""}
                       onChange={(v) => {
                         handleParamChange(field.key, v);
                       }}
@@ -628,7 +686,7 @@ export function AddStorageDialog({
                       kind={field.scan}
                       params={params}
                       restrictNodes={nodes}
-                      value={params[field.key] ?? ""}
+                      value={own(params, field.key) ?? ""}
                       onChange={(v) => {
                         handleParamChange(field.key, v);
                       }}
@@ -637,7 +695,7 @@ export function AddStorageDialog({
                   ) : field.type === "select" && field.options ? (
                     <Select
                       value={
-                        params[field.key] ||
+                        own(params, field.key) ||
                         (field.options.some((o) => o.value === "")
                           ? "_empty"
                           : "")
@@ -676,7 +734,7 @@ export function AddStorageDialog({
                     <div className="flex items-center gap-2">
                       <Checkbox
                         id={`field-${field.key}`}
-                        checked={checkboxChecked(field, params[field.key])}
+                        checked={checkboxChecked(field, own(params, field.key))}
                         onCheckedChange={(checked) => {
                           handleParamChange(
                             field.key,
@@ -701,7 +759,7 @@ export function AddStorageDialog({
                             ? "number"
                             : "text"
                       }
-                      value={params[field.key] ?? ""}
+                      value={own(params, field.key) ?? ""}
                       onChange={(e) => {
                         handleParamChange(field.key, e.target.value);
                       }}
@@ -769,6 +827,8 @@ export function AddStorageDialog({
                 selected={selectedContent}
                 onToggle={toggleContent}
                 nodes={clusterNodes}
+                withVolumeTypes={builtin !== undefined}
+                excluded={STORAGE_TYPE_NO_VOLUME_TYPES[storageType]}
               />
             )}
 

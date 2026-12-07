@@ -664,28 +664,92 @@ describe("AddStorageDialog — NVMe over Fabrics", () => {
     });
   });
 
-  it("sends content none when namespaces are not used directly", async () => {
-    mockedList.mockResolvedValue([
-      makeNode({ pve_version: "pve-manager/9.2.38/abcdef01" }),
-    ]);
-    renderWithProviders(<AddStorageDialog clusterId="c1" />);
-    await user.click(screen.getByRole("button", { name: "Add storage" }));
-    await waitFor(() => {
-      expect(mockedList).toHaveBeenCalled();
-    });
-    await chooseType("NVMe over Fabrics");
-    fill(screen.getByLabelText(/^Subsystem/), "nqn.2014-08.org.example:s1");
-    fill(screen.getByLabelText(/^Portals/), "192.0.2.20");
-    await user.click(
-      screen.getByRole("checkbox", { name: "Use namespaces directly" }),
+  it.each([
+    [false, "none"],
+    [true, "images"],
+  ])(
+    "with Use namespaces directly ticked: %s, sends content %s",
+    async (ticked, content) => {
+      mockedList.mockResolvedValue([
+        makeNode({ pve_version: "pve-manager/9.2.38/abcdef01" }),
+      ]);
+      renderWithProviders(<AddStorageDialog clusterId="c1" />);
+      await user.click(screen.getByRole("button", { name: "Add storage" }));
+      await waitFor(() => {
+        expect(mockedList).toHaveBeenCalled();
+      });
+      await chooseType("NVMe over Fabrics");
+      fill(screen.getByLabelText(/^Subsystem/), "nqn.2014-08.org.example:s1");
+      fill(screen.getByLabelText(/^Portals/), "192.0.2.20");
+      // Proxmox's NVMeOFEdit starts it unticked.
+      const direct = screen.getByRole("checkbox", {
+        name: "Use namespaces directly",
+      });
+      expect(direct).not.toBeChecked();
+      if (ticked) await user.click(direct);
+      await user.click(screen.getByRole("button", { name: "Create storage" }));
+      await waitFor(() => {
+        expect(mockedPost).toHaveBeenCalled();
+      });
+      expect(sentBody()).toMatchObject({
+        type: "nvmeof",
+        params: { subsysnqn: "nqn.2014-08.org.example:s1", content },
+      });
+    },
+  );
+});
+
+// A plugin Proxmox lists as installed separately has no table here: its form is
+// drawn from the schema, and its sensitive setting is a password sent once.
+describe("AddStorageDialog — a third-party plugin", () => {
+  const PLUGIN = {
+    type: "custom01",
+    origin: "custom",
+    display_name: "Custom 01",
+    content: { supported: ["images", "iso"], default: ["images"] },
+    schema: {
+      endpoint: {
+        type: "string",
+        optional: false,
+        fixed: true,
+        sensitive: false,
+        advanced: false,
+        hidden: false,
+      },
+      apisecret: {
+        type: "string",
+        optional: false,
+        fixed: false,
+        sensitive: true,
+        advanced: false,
+        hidden: false,
+      },
+    },
+  };
+
+  it("creates it with its own settings, and keeps the secret out of the mutation cache", async () => {
+    mockedList.mockImplementation((url: string) =>
+      Promise.resolve(url.includes("/plugins/storage") ? [PLUGIN] : []),
     );
+    const queryClient = await openAdd("Custom 01 (plugin)");
+    fill(screen.getByLabelText(/^Endpoint/), "192.0.2.9");
+    const secret = screen.getByLabelText(/^Apisecret/);
+    expect(secret).toHaveAttribute("type", "password");
+    fill(secret, "CANARY-plugin-secret");
     await user.click(screen.getByRole("button", { name: "Create storage" }));
     await waitFor(() => {
       expect(mockedPost).toHaveBeenCalled();
     });
     expect(sentBody()).toMatchObject({
-      type: "nvmeof",
-      params: { subsysnqn: "nqn.2014-08.org.example:s1", content: "none" },
+      type: "custom01",
+      params: {
+        endpoint: "192.0.2.9",
+        apisecret: "CANARY-plugin-secret",
+        content: "images",
+      },
+    });
+    await waitFor(() => {
+      expect(mutationCacheHolds(queryClient, "CANARY")).toBe(false);
     });
   });
 });

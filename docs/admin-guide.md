@@ -1134,6 +1134,13 @@ in place of the generic type that holds them.
   its **Portals** (IPv4 or bracketed IPv6, an optional port, comma separated), and **Use namespaces
   directly** attaches the namespaces to guests as disks. **Fail I/O After (s)** is under advanced options in
   Proxmox; leave it empty for 120. Nexara does not discover subsystems: type the NQN.
+- **Third-party storage plugins** (Proxmox VE 9.2.29 or later) are listed under **Type** after the built-in ones,
+  marked **(plugin)**, by the name the plugin gives. Their form is drawn from the schema Proxmox describes the
+  plugin with: a setting the plugin marks sensitive is a password field, sent once with the create and never
+  returned, audited or kept by Nexara. Because a plugin's schema is only as honest as the plugin, Nexara also
+  scrubs every value of a third-party plugin's create or update, except its content, nodes and enable, from
+  the error text it shows. Editing such a storage changes only its nodes and whether it is enabled in Proxmox;
+  Nexara does not edit its other settings.
 - **iSCSI and iSCSI Direct.** Shortly after you type the **Portal (IP or host)** a node
   scans it and preselects the first target. **Rescan portal** repeats that, and you can
   type an IQN yourself; a failed scan warns and does not block the form.

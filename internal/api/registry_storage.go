@@ -343,8 +343,9 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 
 // createStorageParams is the body of POST /clusters/:cluster_id/storage.
 //
-// Two parameters are required, matching exactly what the handler refused:
-// an empty `storage`, and a `type` outside validStorageTypes. `params` is
+// Two parameters are required: `storage`, and a `type` that is a built-in
+// plugin (handlers.StorageTypes) or a third-party one Proxmox lists, which the
+// handler checks. `params` is
 // optional — a plugin with no required settings is created with none, and
 // the handler's loop over a nil map does nothing.
 func createStorageParams() apischema.Properties {
@@ -360,19 +361,14 @@ func createStorageParams() apischema.Properties {
 		},
 		"type": {
 			Type: apischema.String,
-			// Cloned rather than aliased, for the reason the VM status
-			// route's enum gives: Property.Enum is only deep-copied on the
-			// StdOption path, so sharing the package-level slice would give
-			// every Server's schema the same backing array.
-			//
-			// An Enum here is exactly the membership check the handler made —
-			// this vocabulary is the plugin set Nexara's own storage dialog
-			// knows how to fill in, not a value Proxmox versions underneath
-			// us, so unlike a raidlevel or an image format it is ours to
-			// close.
-			Enum:        slices.Clone(handlers.StorageTypes),
-			Typetext:    "<dir|nfs|cifs|lvm|lvmthin|zfspool|zfs|iscsi|nvmeof|iscsidirect|rbd|cephfs|glusterfs|btrfs|pbs>",
-			Description: "Proxmox storage plugin to create the pool with.",
+			// A built-in plugin of handlers.StorageTypes, the set Nexara's own
+			// dialog has a form for, or a third-party plugin Proxmox lists as
+			// installed separately (the handler asks it, customStorageClient).
+			// The pattern only bounds the spelling.
+			MaxLength:   apischema.Ptr(128),
+			Pattern:     apischema.Rule("pve-configid-existing"),
+			Typetext:    "<dir|nfs|cifs|lvm|lvmthin|zfspool|zfs|iscsi|nvmeof|iscsidirect|rbd|cephfs|glusterfs|btrfs|pbs|plugin-type>",
+			Description: "Proxmox storage plugin to create the pool with: a built-in type, or the type of a third-party plugin listed by GET /clusters/:cluster_id/plugins/storage.",
 		},
 		"params": storagePluginParams(
 			"Plugin-specific settings, as a flat object of string values — path for dir, server and " +

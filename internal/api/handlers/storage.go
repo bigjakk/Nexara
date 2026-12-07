@@ -670,16 +670,9 @@ func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
 // /clusters/:cluster_id/storage accepts, in the order the storage dialog
 // offers them.
 //
-// Exported so the route's declaration in internal/api/registry_storage.go
-// can use it as the `type` enum: the list that validates the request and
-// the list the dialog can fill settings in for are then the same list. It
-// replaced a map whose only reader was the hand-rolled "Invalid storage
-// type" check the schema now makes.
-//
-// This vocabulary is Nexara's own to close, unlike a ZFS raid level or an
-// image format: STORAGE_TYPE_FIELDS in the frontend has to know a plugin's
-// settings before the dialog can create one, so a type nothing here lists
-// is a type this API could not usefully accept anyway.
+// These are the built-in types the dialog has a form for. The route's `type`
+// is not an enum of them: a third-party plugin Proxmox lists (origin custom)
+// is accepted too, which storageWriteClient checks against Proxmox itself.
 var StorageTypes = []string{
 	"dir", "btrfs", "nfs", "cifs", "glusterfs",
 	"lvm", "lvmthin", "zfspool", "zfs",
@@ -892,9 +885,8 @@ func (h *StorageHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	// The schema's enum is StorageTypes and its storage-id format refuses an
-	// empty name, so the two hand-rolled checks the handler used to make are
-	// both gone — and each now answers with the field it is about.
+	// The schema's storage-id format refuses an empty name and its pattern bounds
+	// the type's spelling; whether the type exists is storageWriteClient's check.
 	storage, storageType := p.String("storage"), p.String("type")
 	params, err := stringMap("params", p.Object("params"))
 	if err != nil {
@@ -927,6 +919,11 @@ func (h *StorageHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	form.Set("storage", storage)
 	form.Set("type", storageType)
 
+	// A type that is not a built-in one is a third-party plugin Proxmox must
+	// list; its secrets are scrubbed from a refusal (storageWriteClient).
+	if pxClient, err = storageWriteClient(c.Context(), pxClient, storageType, form, true); err != nil {
+		return err
+	}
 	result, err := pxClient.CreateStorage(c.Context(), form)
 	if err != nil {
 		return mapProxmoxError(err)
@@ -977,6 +974,9 @@ func (h *StorageHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	before := readBefore(c.Context(), pxClient)(proxmox.ObjectStorage(pool.Storage))
+	if pxClient, err = storageWriteClient(c.Context(), pxClient, pool.Type, form, false); err != nil {
+		return err
+	}
 	result, err := pxClient.UpdateStorage(c.Context(), pool.Storage, form, deleteOptions)
 	if err != nil {
 		return mapProxmoxDieError(fiber.StatusConflict, storageStaleMessage, staleDigestPhrases, err)

@@ -8,6 +8,7 @@ import {
   checkboxChecked,
   checkboxValue,
   fieldShown,
+  own,
   nodeSupport,
   offeredContent,
   offeredFields,
@@ -197,5 +198,12 @@ describe("an inverted checkbox and a provider-bound field", () => {
     if (!lio) throw new Error("no lio_tpg field");
     expect(fieldShown(lio, { iscsiprovider: "LIO" })).toBe(true);
     expect(fieldShown(lio, { iscsiprovider: "comstar" })).toBe(false);
+  });
+});
+
+describe("own", () => {
+  it("reads an own value, and nothing for a name the object inherits", () => {
+    expect(own({ a: "1" }, "a")).toBe("1");
+    expect(own({}, "constructor")).toBeUndefined();
   });
 });

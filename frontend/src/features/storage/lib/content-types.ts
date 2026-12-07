@@ -50,12 +50,15 @@ export function usesVolumeType(content: Iterable<string>): boolean {
 export function contentChoices(
   available: readonly StorageContentType[],
   withVolumeTypes: boolean,
+  excluded: readonly StorageContentType[] = [],
 ): { value: StorageContentType; label: string }[] {
   const out: { value: StorageContentType; label: string }[] = [];
   for (const ct of STORAGE_CONTENT_OPTIONS) {
     if (!available.includes(ct.value)) continue;
     const volumes = withVolumeTypes
-      ? STORAGE_VOLUME_TYPE_OPTIONS.filter((v) => v.generic === ct.value)
+      ? STORAGE_VOLUME_TYPE_OPTIONS.filter(
+          (v) => v.generic === ct.value && !excluded.includes(v.value),
+        )
       : [];
     const all =
       volumes.length === 0

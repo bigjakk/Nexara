@@ -47,6 +47,8 @@ var identitySecretFiles = []string{
 	"pbs_s3.go",
 	// The Add storage scans: a CIFS password passes through.
 	"storage_scan.go",
+	// A third-party storage plugin's sensitive settings pass through its create and update.
+	"storage.go",
 	"pbs_remotes.go",
 	// The SDN lock: its token is a credential.
 	"sdn_lock.go",

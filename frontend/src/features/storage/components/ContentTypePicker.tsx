@@ -18,6 +18,10 @@ interface ContentTypePickerProps {
   onToggle: (ct: StorageContentType) => void;
   nodes: readonly { pve_version: string }[] | undefined;
   readOnly?: boolean | undefined;
+  /** Whether volume types may be offered; a third-party plugin's selector has none. */
+  withVolumeTypes?: boolean;
+  /** Volume types the storage type's plugin does not take. */
+  excluded?: readonly StorageContentType[] | undefined;
 }
 
 /**
@@ -31,17 +35,24 @@ export function ContentTypePicker({
   onToggle,
   nodes,
   readOnly,
+  withVolumeTypes = true,
+  excluded,
 }: ContentTypePickerProps) {
   const [requested, setRequested] = useState(false);
   const inUse = usesVolumeType(selected);
   const offered =
-    inUse ||
-    (everyNodeAtLeast(
-      (nodes ?? []).map((n) => n.pve_version),
-      PVE_NODE_FEATURES.STORAGE_VOLUME_TYPES,
-    ) &&
-      (available.includes("images") || available.includes("rootdir")));
-  const choices = contentChoices(available, offered && (requested || inUse));
+    withVolumeTypes &&
+    (inUse ||
+      (everyNodeAtLeast(
+        (nodes ?? []).map((n) => n.pve_version),
+        PVE_NODE_FEATURES.STORAGE_VOLUME_TYPES,
+      ) &&
+        (available.includes("images") || available.includes("rootdir"))));
+  const choices = contentChoices(
+    available,
+    offered && (requested || inUse),
+    excluded,
+  );
   const dropped = contentSomeNodesDrop(available, nodes);
   return (
     <div className="space-y-1.5">

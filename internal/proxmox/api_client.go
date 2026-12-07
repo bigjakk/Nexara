@@ -46,6 +46,11 @@ type apiClient struct {
 	// it.
 	tokenSecret string
 
+	// extraSecretKeys are form keys whose values an error text must not repeat
+	// beyond the fixed lists (Client.WithSecretKeys): a third-party storage
+	// plugin's sensitive settings.
+	extraSecretKeys map[string]bool
+
 	// uploadStall replaces UploadStallTimeout for this client's streamed
 	// uploads when it is not zero; tests shorten it.
 	uploadStall time.Duration
@@ -685,9 +690,9 @@ func (a *apiClient) requestSecrets(sent url.Values) *errorSecrets {
 	for key, values := range sent {
 		for _, v := range values {
 			switch {
-			case key == "target-endpoint":
+			case key == "target-endpoint" && !a.extraSecretKeys[key]:
 				secrets = append(secrets, targetEndpointSecret(v))
-			case pvefield.Secret(key) || extraSecretFormKeys[key]:
+			case pvefield.Secret(key) || extraSecretFormKeys[key] || a.extraSecretKeys[key]:
 				secrets = append(secrets, v)
 				switch key {
 				case "password", "otp":

@@ -85,6 +85,8 @@ type storageKeyCall struct {
 // dropped without a word and the answer carries no config.
 type storageKeyProxmox struct {
 	notPBS bool
+	// pool is the type of the pool an update addresses, for the third-party plugin's refusals.
+	pool string
 	mu     sync.Mutex
 	calls  []storageKeyCall
 }
@@ -104,6 +106,40 @@ func (p *storageKeyProxmox) count() int {
 func (p *storageKeyProxmox) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	form, _ := url.ParseQuery(string(body))
+
+	// GET /plugins/storage/plugin?origin=custom, in the shape of API2/Plugins/Storage/Plugin.pm
+	// (flags as 0/1, the properties' own x- keys): one third-party plugin, whose
+	// "apisecret" is sensitive. Recorded like any call, for the tests that count them.
+	if r.Method == http.MethodGet && r.URL.Path == "/api2/json/plugins/storage/plugin" {
+		p.mu.Lock()
+		p.calls = append(p.calls, storageKeyCall{method: r.Method, path: r.URL.Path, form: r.URL.Query()})
+		p.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"type":"custom01","origin":"custom","display-name":"Custom 01",` +
+			`"content":{"supported":["images","none"],"default":["images"]},"schema":{` +
+			`"endpoint":{"type":"string","optional":0,"fixed":1,"sensitive":0,"x-advanced":0,"x-hidden":0},` +
+			`"apisecret":{"type":"string","optional":0,"sensitive":1,"x-advanced":0,"x-hidden":0}}},` +
+			// A built-in plugin that is not one of Nexara's forms: not a third-party type.
+			`{"type":"esxi","origin":"builtin","content":{"supported":["import"],"default":["import"]},"schema":{}}]}`))
+		return
+	}
+	// A third-party plugin's write: refused, repeating the settings it was sent as
+	// a Proxmox parameter error repeats a value it could not take, unless the
+	// endpoint is the one this stand-in accepts.
+	if form.Get("type") == "custom01" || (r.Method == http.MethodPut && p.pool == "custom01") {
+		p.mu.Lock()
+		p.calls = append(p.calls, storageKeyCall{method: r.Method, path: r.URL.Path, form: form})
+		p.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if form.Get("endpoint") == "192.0.2.10" {
+			_, _ = w.Write([]byte(`{"data":{"storage":"store01","type":"custom01","config":{}}}`))
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"data":null,"message":"Parameter verification failed.\n","errors":{"apisecret":"value '` +
+			form.Get("apisecret") + form.Get("mystery") + `' is not accepted by the endpoint"}}`))
+		return
+	}
 
 	status := http.StatusOK
 	var answer string
@@ -264,7 +300,7 @@ func storageCreateMirror(t *testing.T) apischema.Properties {
 	return compiledMirror(t, apischema.Properties{
 		"cluster_id":    apischema.StdOption("cluster-id"),
 		"storage":       {Type: apischema.String, Format: "storage-id"},
-		"type":          {Type: apischema.String, Enum: slices.Clone(StorageTypes)},
+		"type":          {Type: apischema.String, Pattern: apischema.Rule("pve-configid-existing")},
 		"params":        {Type: apischema.Object, Optional: true},
 		"pbs_server_id": {Type: apischema.String, Optional: true, Format: "uuid"},
 	})
@@ -313,7 +349,7 @@ func newStorageKeyHarnessFor(t *testing.T, poolType string) *storageKeyHarness {
 	// publisher's, which both take slog.Default() — writes into it.
 	logs := captureProductionLog(t)
 
-	px := &storageKeyProxmox{notPBS: poolType != "pbs"}
+	px := &storageKeyProxmox{notPBS: poolType != "pbs", pool: poolType}
 	srv := httptest.NewServer(http.HandlerFunc(px.serve))
 	t.Cleanup(srv.Close)
 
@@ -899,5 +935,59 @@ func TestNewStorageConfigResponseOther(t *testing.T) {
 				t.Errorf("Other = %v, digest %q; want %v, %q", got.Other, got.Digest, tt.other, tt.digest)
 			}
 		})
+	}
+}
+
+// A third-party storage type must be a plugin Proxmox lists as installed
+// separately, and a refusal of its write, a create or an update, must not repeat
+// its settings: the schema's sensitive ones, and (fail closed) any other value.
+func TestStorageWriteOfAThirdPartyPlugin(t *testing.T) {
+	const canary = "CANARY-plugin-secret-material"
+	create := `{"storage":"store01","type":"custom01","params":{"endpoint":"192.0.2.9",%s}}`
+	tests := []struct {
+		name, method, body string
+		poolType           string
+		wantStatus         int
+		wantWrites         int
+	}{
+		{"an unlisted type", http.MethodPost, `{"storage":"store01","type":"nosuch01","params":{"apisecret":"` + canary + `"}}`, "pbs", 400, 0},
+		{"a built-in plugin that is not a form of Nexara's", http.MethodPost, `{"storage":"store01","type":"esxi","params":{"apisecret":"` + canary + `"}}`, "pbs", 400, 0},
+		{"a create refused", http.MethodPost, fmt.Sprintf(create, `"apisecret":"`+canary+`"`), "pbs", 400, 1},
+		{"a create refused, a setting the schema does not call sensitive", http.MethodPost, fmt.Sprintf(create, `"apisecret":"x","mystery":"`+canary+`"`), "pbs", 400, 1},
+		{"an update refused", http.MethodPut, `{"params":{"endpoint":"192.0.2.9","apisecret":"` + canary + `"}}`, "custom01", 400, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newStorageKeyHarnessFor(t, tt.poolType)
+			ex := h.do(t, tt.method, tt.body)
+			if ex.status != tt.wantStatus || len(ex.proxmox) != tt.wantWrites {
+				t.Fatalf("status = %d with %d writes (%s), want %d with %d", ex.status, len(ex.proxmox), ex.body, tt.wantStatus, tt.wantWrites)
+			}
+			for where, text := range map[string]string{"response": ex.body, "log": ex.log, "events": strings.Join(ex.events, "\n")} {
+				if strings.Contains(text, canary) {
+					t.Errorf("a plugin setting reached the %s: %s", where, text)
+				}
+			}
+			if tt.wantWrites > 0 && !strings.Contains(ex.body, "is not accepted") {
+				t.Errorf("the refusal's own words were lost: %s", ex.body)
+			}
+		})
+	}
+}
+
+// An accepted create of a third-party plugin writes one audit row, and neither it
+// nor the events hold its settings.
+func TestStorageCreateOfAThirdPartyPluginAudits(t *testing.T) {
+	const canary = "CANARY-plugin-secret-material"
+	h := newStorageKeyHarness(t)
+	ex := h.do(t, http.MethodPost, `{"storage":"store01","type":"custom01","params":{"endpoint":"192.0.2.10","apisecret":"`+canary+`"}}`)
+	if ex.status != http.StatusCreated {
+		t.Fatalf("status = %d (%s), want 201", ex.status, ex.body)
+	}
+	if len(ex.audits) != 1 {
+		t.Fatalf("%d audit rows, want 1", len(ex.audits))
+	}
+	if strings.Contains(fmt.Sprint(ex.audits, ex.events, ex.log, ex.body), canary) {
+		t.Error("a plugin setting reached an audit row, an event, the log or the response")
 	}
 }
