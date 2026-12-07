@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Dialog,
@@ -39,6 +39,22 @@ import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { usePermissions } from "@/hooks/usePermissions";
 import { TaskProgressBanner } from "./TaskProgressBanner";
 import { filterStorageByContent } from "../lib/storage-filter";
+import {
+  buildMountPoint,
+  freeMountPointKeys,
+  idmapRefused,
+  mountPathProblem,
+  mountPointOffers,
+  newMountValue,
+  newVolumeSizeRefused,
+  readMountPointEdit,
+  type MountPointEdit,
+  type NewMount,
+} from "../lib/ct-mountpoint";
+import {
+  ContainerMountPointFields,
+  NewMountFields,
+} from "./ContainerMountPointFields";
 
 interface CreateCTDialogProps {
   open: boolean;
@@ -92,6 +108,11 @@ const steps: readonly WizardStep<Step>[] = [
     hint: "Check the settings, then create the container.",
   },
 ];
+
+/** Proxmox's editor turns quota off on ZFS and in an unprivileged container (MPEdit.js). */
+function quotaOffFor(edit: MountPointEdit, off: boolean): MountPointEdit {
+  return edit.quota && off ? { ...edit, quota: false } : edit;
+}
 
 type IPv4Mode = "dhcp" | "static" | "none";
 type IPv6Mode = "dhcp" | "slaac" | "static" | "none";
@@ -215,6 +236,12 @@ export function CreateCTDialog({
     rootdirStoragePools[0];
   const noRootStore = !storagePending && rootStore === undefined;
   const [diskSize, setDiskSize] = useState("8");
+  // The root disk's options and the mount points a create adds (lxc/MPEdit.js).
+  const [rootEdit, setRootEdit] = useState<MountPointEdit>(() =>
+    readMountPointEdit(""),
+  );
+  const [mounts, setMounts] = useState<NewMount[]>([]);
+  const mountId = useRef(0);
 
   // Step 4: CPU & Memory
   const [cores, setCores] = useState("1");
@@ -239,6 +266,7 @@ export function CreateCTDialog({
   const [ipv6Mode, setIpv6Mode] = useState<IPv6Mode>("none");
   const [ipv6Addr, setIpv6Addr] = useState("");
   const [ipv6Gw, setIpv6Gw] = useState("");
+  const nodeVersion = nodes?.find((n) => n.name === node)?.pve_version ?? "";
 
   // Step 6: DNS & Options
   const [searchdomain, setSearchdomain] = useState("");
@@ -284,6 +312,39 @@ export function CreateCTDialog({
     return name.endsWith(".tar");
   }
 
+  // Where Proxmox's editor turns quota off: ZFS, and an unprivileged container.
+  const quotaOffOn = (storage: string) => {
+    const type = rootdirStoragePools.find((p) => p.storage === storage)?.type;
+    return unprivileged || type === "zfs" || type === "zfspool";
+  };
+  const mountOffers = mountPointOffers(nodeVersion, "");
+  const takenMountKeys = new Set(mounts.map((m) => m.key));
+  const freeMountKeys = freeMountPointKeys(takenMountKeys);
+  const addMount = () => {
+    const key = freeMountKeys[0];
+    if (key === undefined) return;
+    mountId.current += 1;
+    setMounts((prev) => [
+      ...prev,
+      {
+        id: mountId.current,
+        key,
+        from: { storage: rootStore?.storage ?? "", size: "8" },
+        edit: { ...readMountPointEdit(""), backup: true },
+      },
+    ]);
+  };
+  const mountProblem = (m: NewMount) => {
+    if (!("storage" in m.from)) return false;
+    const { storage, size } = m.from;
+    return (
+      !rootdirStoragePools.some((p) => p.storage === storage) ||
+      newVolumeSizeRefused(size) ||
+      mountPathProblem(m.edit.path) !== null ||
+      idmapRefused(m.edit.idmap)
+    );
+  };
+
   function buildNet0(): string {
     let net = `name=${nicName},bridge=${bridge}`;
     if (macAddress) net += `,hwaddr=${macAddress}`;
@@ -307,7 +368,13 @@ export function CreateCTDialog({
 
   function handleSubmit() {
     const rootName = rootStore?.storage ?? "";
-    const rootfs = rootName && diskSize ? `${rootName}:${diskSize}` : "";
+    const rootfs =
+      rootName && diskSize
+        ? buildMountPoint(
+            quotaOffFor(rootEdit, quotaOffOn(rootName)),
+            `${rootName}:${diskSize}`,
+          )
+        : "";
 
     const extra: Record<string, string> = {};
 
@@ -326,6 +393,14 @@ export function CreateCTDialog({
     if (protection) extra["protection"] = "1";
     if (startup) extra["startup"] = startup;
     if (cmode && cmode !== "tty") extra["cmode"] = cmode;
+
+    for (const m of mounts) {
+      const storage = "storage" in m.from ? m.from.storage : "";
+      extra[m.key] = newMountValue({
+        ...m,
+        edit: quotaOffFor(m.edit, quotaOffOn(storage)),
+      });
+    }
 
     settle(
       createMutation.mutateAsync({
@@ -377,6 +452,8 @@ export function CreateCTDialog({
     setTemplateTyped(false);
     setRootStorageName("");
     setDiskSize("8");
+    setRootEdit(readMountPointEdit(""));
+    setMounts([]);
     setCores("1");
     setCpuLimit("");
     setCpuUnits("");
@@ -422,7 +499,12 @@ export function CreateCTDialog({
       case "template":
         return ostemplate !== "";
       case "rootdisk":
-        return Number(diskSize) > 0 && rootStore !== undefined;
+        return (
+          Number(diskSize) > 0 &&
+          rootStore !== undefined &&
+          !idmapRefused(rootEdit.idmap) &&
+          !mounts.some(mountProblem)
+        );
       case "cpu_memory":
         return Number(cores) > 0 && Number(memory) > 0;
       case "network":
@@ -718,37 +800,91 @@ export function CreateCTDialog({
 
             {/* Step 3: Root Disk */}
             {step === "rootdisk" && (
-              <FieldGrid>
-                <Field label="Storage" htmlFor="ct-root-storage">
-                  <NativeSelect
-                    id="ct-root-storage"
-                    value={rootStore?.storage ?? ""}
-                    onChange={(e) => {
-                      setRootStorageName(e.target.value);
-                    }}
-                  >
-                    <option value="" disabled>
-                      Select storage
-                    </option>
-                    {rootdirStoragePools.map((p) => (
-                      <option key={p.storage} value={p.storage}>
-                        {p.storage}
+              <div className="space-y-4">
+                <FieldGrid>
+                  <Field label="Storage" htmlFor="ct-root-storage">
+                    <NativeSelect
+                      id="ct-root-storage"
+                      value={rootStore?.storage ?? ""}
+                      onChange={(e) => {
+                        setRootStorageName(e.target.value);
+                      }}
+                    >
+                      <option value="" disabled>
+                        Select storage
                       </option>
-                    ))}
-                  </NativeSelect>
-                </Field>
-                <Field label="Disk size (GiB)" htmlFor="ct-disk-size">
-                  <Input
-                    id="ct-disk-size"
-                    type="number"
-                    min={1}
-                    value={diskSize}
-                    onChange={(e) => {
-                      setDiskSize(e.target.value);
-                    }}
+                      {rootdirStoragePools.map((p) => (
+                        <option key={p.storage} value={p.storage}>
+                          {p.storage}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <Field label="Disk size (GiB)" htmlFor="ct-disk-size">
+                    <Input
+                      id="ct-disk-size"
+                      type="number"
+                      min={1}
+                      value={diskSize}
+                      onChange={(e) => {
+                        setDiskSize(e.target.value);
+                      }}
+                    />
+                  </Field>
+                </FieldGrid>
+                <FormSection title="Root disk options">
+                  <ContainerMountPointFields
+                    deviceKey="rootfs"
+                    edit={rootEdit}
+                    onChange={setRootEdit}
+                    offers={mountOffers}
+                    quotaAllowed={!quotaOffOn(rootStore?.storage ?? "")}
+                    privileged={!unprivileged}
                   />
-                </Field>
-              </FieldGrid>
+                </FormSection>
+                <FormSection title="Mount points">
+                  {mounts.map((m) => (
+                    <div key={m.id} className="space-y-2 rounded-md border p-3">
+                      <NewMountFields
+                        mount={m}
+                        onChange={(next) => {
+                          setMounts((prev) =>
+                            prev.map((x) => (x.id === next.id ? next : x)),
+                          );
+                        }}
+                        keys={[m.key, ...freeMountKeys]}
+                        storages={rootdirStoragePools.map((p) => p.storage)}
+                        offers={mountOffers}
+                        quotaAllowed={
+                          !quotaOffOn("storage" in m.from ? m.from.storage : "")
+                        }
+                        privileged={!unprivileged}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setMounts((prev) =>
+                            prev.filter((x) => x.id !== m.id),
+                          );
+                        }}
+                      >
+                        Remove {m.key}
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={freeMountKeys.length === 0 || noRootStore}
+                    onClick={addMount}
+                  >
+                    Add mount point
+                  </Button>
+                </FormSection>
+              </div>
             )}
 
             {/* Step 4: CPU & Memory */}
@@ -1225,6 +1361,14 @@ export function CreateCTDialog({
                       {diskSize} GiB
                       {rootStore ? ` on ${rootStore.storage}` : ""}
                     </PropertyRow>
+                    {mounts.map((m) => (
+                      <PropertyRow key={m.id} label={m.key}>
+                        {"storage" in m.from
+                          ? `${m.from.size} GiB on ${m.from.storage}`
+                          : m.from.volume}
+                        {m.edit.path ? `, at ${m.edit.path}` : ""}
+                      </PropertyRow>
+                    ))}
                   </PropertyList>
                 </FormSection>
 

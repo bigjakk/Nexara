@@ -321,4 +321,37 @@ describe("CreateCTDialog", () => {
       expect(body.extra?.["cpuunits"]).toBe(cpuunits);
     },
   );
+
+  // The Root disk step's options and mount points reach the body as Proxmox's editors write them.
+  it("sends root disk options and mount points", async () => {
+    serve();
+    vi.mocked(apiClient.post).mockClear();
+    vi.mocked(apiClient.post).mockResolvedValue({ upid: "UPID:pve-01:x" });
+    const user = await openWithTemplate();
+    await user.click(screen.getByRole("button", { name: /^Root disk/ }));
+    await user.selectOptions(screen.getByLabelText("ACLs"), ["1"]);
+    await user.click(screen.getByRole("button", { name: "Add mount point" }));
+    await user.type(screen.getByLabelText("Path"), "/data");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await user.click(screen.getByRole("button", { name: "Create container" }));
+
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalled();
+    });
+    const body = vi.mocked(apiClient.post).mock.calls[0]?.[1] as {
+      rootfs: string;
+      extra: Record<string, string>;
+    };
+    expect(body.rootfs).toBe("store01:8,acl=1");
+    expect(body.extra["mp0"]).toBe("store01:8,mp=/data,backup=1");
+  });
+
+  // Proxmox refuses a mount point with no path.
+  it("holds Next on a mount point with no path", async () => {
+    serve();
+    const user = await openWithTemplate();
+    await user.click(screen.getByRole("button", { name: /^Root disk/ }));
+    await user.click(screen.getByRole("button", { name: "Add mount point" }));
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
 });
