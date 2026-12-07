@@ -86,9 +86,9 @@ type storageKeyCall struct {
 type storageKeyProxmox struct {
 	notPBS bool
 	// pool is the type of the pool an update addresses, for the third-party plugin's refusals.
-	pool string
-	mu     sync.Mutex
-	calls  []storageKeyCall
+	pool  string
+	mu    sync.Mutex
+	calls []storageKeyCall
 }
 
 func (p *storageKeyProxmox) since(n int) []storageKeyCall {

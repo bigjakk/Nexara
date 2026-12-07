@@ -94,8 +94,8 @@ func TestExecuteIntraCluster_JobOptions(t *testing.T) {
 	newNodes, oldNode := "9.2.33", "9.1.0"
 	for _, tt := range []struct {
 		name, vmType, pre, caps, srcVer, tgtVer string
-		job                             db.MigrationJob
-		want                            string
+		job                                     db.MigrationJob
+		want                                    string
 	}{
 		{"VM, all supported", VMTypeQEMU, pre, capsOK, newNodes, newNodes,
 			db.MigrationJob{Online: true, SkipConfigCheck: true, WithConntrackState: true},
