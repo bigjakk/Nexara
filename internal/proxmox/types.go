@@ -4831,3 +4831,27 @@ type RealmTFAOptions struct {
 // AccessPermissions maps an ACL path to the privileges held on it, and whether
 // each propagates to child paths.
 type AccessPermissions map[string]map[string]FlexBool
+
+// BackupJobVolumeTree is a backup job's included_volumes answer (BackupJobVolumes).
+type BackupJobVolumeTree struct {
+	Children []BackupJobVolumeGuest `json:"children"`
+}
+
+// BackupJobVolumeGuest is one guest of the tree with its disks. Type is qemu
+// or lxc, or unknown for a guest removed but not purged, which has no name and
+// no volumes.
+type BackupJobVolumeGuest struct {
+	VMID     FlexInt                `json:"id"`
+	Type     string                 `json:"type"`
+	Name     string                 `json:"name,omitempty"`
+	Children []BackupJobVolumeEntry `json:"children,omitempty"`
+}
+
+// BackupJobVolumeEntry is one disk: its configuration key, its name, whether
+// the backup includes it and Proxmox's reason either way.
+type BackupJobVolumeEntry struct {
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Included FlexBool `json:"included"`
+	Reason   string   `json:"reason,omitempty"`
+}

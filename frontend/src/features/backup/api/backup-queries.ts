@@ -23,6 +23,7 @@ import type {
   BackupJob,
   BackupJobParams,
   BackupJobRunResult,
+  BackupJobVolumeTree,
   ChangeBackupOwnerRequest,
   CreateVeeamServerRequest,
   DeleteSnapshotRequest,
@@ -665,6 +666,23 @@ export function useBackupJobs(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/backup-jobs`,
       ),
     enabled: clusterId.length > 0,
+  });
+}
+
+/** A job's guests and disks with Proxmox's reasons, read while its Job Detail is open. */
+export function useBackupJobVolumes(
+  clusterId: string,
+  jobId: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "backup-jobs", jobId, "volumes"],
+    queryFn: () =>
+      apiClient.get<BackupJobVolumeTree>(
+        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${jobId}/included-volumes`,
+      ),
+    enabled: enabled && clusterId !== "" && jobId !== "",
+    staleTime: 0,
   });
 }
 

@@ -83,6 +83,7 @@ func (s *Server) buildRegistry() *Registry {
 	// other would have silently dropped them.
 	if s.backupHandler != nil {
 		registerBackupEndpoints(reg, s.backupHandler, s.backupArchiveRefreshLimiter())
+		registerBackupJobDetailEndpoints(reg, s.backupHandler)
 		// The PBS areas of the Backup page, one file each, every route under
 		// /pbs-servers/:pbs_id: the Snapshots tab's content, sync jobs, verify
 		// and prune jobs, and the datastore panel.

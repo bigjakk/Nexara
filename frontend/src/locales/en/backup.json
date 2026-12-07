@@ -659,6 +659,31 @@
     "failed": "Proxmox could not simulate it: {{error}}",
     "done": "Done"
   },
+  "jobDetail": {
+    "open": "Job detail",
+    "title": "Job detail: {{id}}",
+    "description": "The guests and disks this job backs up, and why, as Proxmox works it out.",
+    "search": "Search guests and disks",
+    "guest": "Guest image",
+    "type": "Type",
+    "included": "Backup job",
+    "reason": "Reason",
+    "include": "Included",
+    "exclude": "Excluded",
+    "loading": "Reading the job...",
+    "failed": "Proxmox could not read the job: {{error}}",
+    "none": "The job covers no guest.",
+    "noMatch": "Nothing matches.",
+    "unknown": "Removed from the cluster",
+    "reasons": {
+      "backup=yes": "Enabled",
+      "backup=no": "Disabled",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "not a volume": "Not a volume",
+      "efidisk but no OVMF BIOS": "EFI disk without OVMF BIOS"
+    }
+  },
   "guestNoPBSBackups": "No PBS backups of {{kind}} {{vmid}}.",
   "guestBackupVerdictLabel": "Backup protection",
   "guestVerdictRecent": "Protected",

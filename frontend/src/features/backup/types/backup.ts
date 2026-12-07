@@ -340,6 +340,26 @@ export interface PBSPruneResult {
   protected?: boolean;
 }
 
+/** One disk of a job's guest: whether the backup takes it, and Proxmox's reason. */
+export interface BackupJobVolume {
+  id: string;
+  name: string;
+  included: boolean;
+  reason?: string;
+}
+
+/** A guest a job covers; `unknown` is one removed but not purged. */
+export interface BackupJobVolumeGuest {
+  id: number;
+  type: "qemu" | "lxc" | "unknown";
+  name?: string;
+  children?: BackupJobVolume[];
+}
+
+export interface BackupJobVolumeTree {
+  children: BackupJobVolumeGuest[];
+}
+
 export interface BackupJob {
   id: string;
   enabled?: number;

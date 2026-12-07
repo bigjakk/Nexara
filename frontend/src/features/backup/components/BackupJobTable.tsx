@@ -44,6 +44,7 @@ import {
 } from "../lib/backup-job-options";
 import { BackupJobDialog } from "./BackupJobDialog";
 import { ScheduleSimulatorDialog } from "./ScheduleSimulatorDialog";
+import { BackupJobDetailDialog } from "./BackupJobDetailDialog";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { backupHistories } from "@/features/history/lib/backup-histories";
 import { DateTime } from "@/components/DateTime";
@@ -212,6 +213,10 @@ export function BackupJobTable({ jobs, clusterId }: BackupJobTableProps) {
                       <ClusterHistoryButton
                         history={backupHistories.backupJob(clusterId, job.id)}
                         title={job.id}
+                      />
+                      <BackupJobDetailDialog
+                        clusterId={clusterId}
+                        jobId={job.id}
                       />
                       {job.schedule && (
                         <ScheduleSimulatorDialog

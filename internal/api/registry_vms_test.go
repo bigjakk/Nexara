@@ -438,6 +438,7 @@ var registryDomainRouteCounts = map[string]int{
 	"registerVirtioWinEndpoints":          virtioWinRouteCount,
 	"registerPBSEndpoints":                pbsRouteCount,
 	"registerBackupEndpoints":             backupRouteCount - backupRoutesMovedToPBSAreas,
+	"registerBackupJobDetailEndpoints":    backupJobDetailRouteCount,
 	"registerPBSContentEndpoints":         pbsContentRouteCount,
 	"registerPBSSyncEndpoints":            pbsSyncRouteCount,
 	"registerPBSJobEndpoints":             pbsJobRouteCount,
@@ -549,6 +550,7 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 		"registerVirtioWinEndpoints":          0,
 		"registerPBSEndpoints":                0,
 		"registerBackupEndpoints":             0,
+		"registerBackupJobDetailEndpoints":    0,
 		"registerPBSContentEndpoints":         0,
 		"registerPBSSyncEndpoints":            0,
 		"registerPBSJobEndpoints":             0,
@@ -714,6 +716,10 @@ func TestRegistryDomainCountsAreIndividuallyRight(t *testing.T) {
 	before = reg.Len()
 	registerBackupEndpoints(reg, s.backupHandler, nil)
 	declared["registerBackupEndpoints"] = reg.Len() - before
+
+	before = reg.Len()
+	registerBackupJobDetailEndpoints(reg, s.backupHandler)
+	declared["registerBackupJobDetailEndpoints"] = reg.Len() - before
 
 	before = reg.Len()
 	registerPBSContentEndpoints(reg, s.backupHandler)
