@@ -1005,6 +1005,9 @@ type MigrateParams struct {
 // Nexara reads is decoded.
 type MigratePreconditions struct {
 	Running FlexBool `json:"running"`
+	// HasDBusVMState is whether the source node can carry the VM's conntrack
+	// state (qemu-server's dbus-vmstate helper); a container's answer has none.
+	HasDBusVMState FlexBool `json:"has-dbus-vmstate"`
 	// LocalDisks are the VM's volumes on storage that is not shared, CD/DVD
 	// drives and unused or snapshot-only volumes included. A container has none.
 	LocalDisks []MigrateLocalDisk `json:"local_disks"`
@@ -2424,6 +2427,14 @@ type RemoteMigrateCTParams struct {
 	Delete         bool           `json:"delete,omitempty"`
 	// AllowNewUID is as for a VM.
 	AllowNewUID bool `json:"allow-new-uid,omitempty"`
+	// Timeout is how long a restart migration waits for the container to shut
+	// down, in seconds; nil leaves Proxmox's 180.
+	Timeout *int `json:"timeout,omitempty"`
+}
+
+// QemuMigrationCaps is GET /nodes/{node}/capabilities/qemu/migration.
+type QemuMigrationCaps struct {
+	HasDBusVMState FlexBool `json:"has-dbus-vmstate"`
 }
 
 // GuestOSInfo represents the OS information returned by the QEMU guest agent.

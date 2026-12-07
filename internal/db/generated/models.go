@@ -644,8 +644,11 @@ type MigrationJob struct {
 	MigrationMode   string             `json:"migration_mode"`
 	TargetStorage   string             `json:"target_storage"`
 	// Target image format for storage moves (raw|qcow2|vmdk). Empty means the target storage decides. QEMU only — LXC volumes have no format choice.
-	DiskFormat  string             `json:"disk_format"`
-	HeartbeatAt pgtype.Timestamptz `json:"heartbeat_at"`
+	DiskFormat         string             `json:"disk_format"`
+	HeartbeatAt        pgtype.Timestamptz `json:"heartbeat_at"`
+	RestartTimeout     int32              `json:"restart_timeout"`
+	SkipConfigCheck    bool               `json:"skip_config_check"`
+	WithConntrackState bool               `json:"with_conntrack_state"`
 }
 
 type Node struct {

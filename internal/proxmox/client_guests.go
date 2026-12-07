@@ -1545,6 +1545,9 @@ func (c *Client) RemoteMigrateCT(ctx context.Context, node string, vmid int, par
 	if params.AllowNewUID {
 		form.Set("allow-new-uid", "1")
 	}
+	if params.Timeout != nil {
+		form.Set("timeout", strconv.Itoa(*params.Timeout))
+	}
 
 	path := "/nodes/" + url.PathEscape(node) + "/lxc/" + strconv.Itoa(vmid) + "/remote_migrate"
 	var upid string

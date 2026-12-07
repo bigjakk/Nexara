@@ -119,6 +119,9 @@ type migrationJobResponse struct {
 	TargetVMID      int32           `json:"target_vmid"`
 	TargetStorage   string          `json:"target_storage"`
 	DiskFormat      string          `json:"disk_format"`
+	RestartTimeout  int32           `json:"restart_timeout"`
+	SkipConfigCheck bool            `json:"skip_config_check"`
+	WithConntrack   bool            `json:"with_conntrack_state"`
 	Status          string          `json:"status"`
 	UPID            string          `json:"upid"`
 	Progress        float64         `json:"progress"`
@@ -149,6 +152,9 @@ func toMigrationJobResponse(j db.MigrationJob) migrationJobResponse {
 		TargetVMID:      j.TargetVmid,
 		TargetStorage:   j.TargetStorage,
 		DiskFormat:      j.DiskFormat,
+		RestartTimeout:  j.RestartTimeout,
+		SkipConfigCheck: j.SkipConfigCheck,
+		WithConntrack:   j.WithConntrackState,
 		Status:          j.Status,
 		UPID:            j.Upid,
 		Progress:        j.Progress,
@@ -273,6 +279,21 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 		return fiber.NewError(fiber.StatusBadRequest, "disk_format only applies to storage and both migration modes")
 	}
 
+	// Each option belongs to one kind of move; Proxmox has no such parameter
+	// elsewhere, so it is refused here rather than ignored.
+	restartTimeout := safeconv.Int32(int(p.Int("restart_timeout")))
+	skipConfigCheck := p.Bool("skip_config_check")
+	withConntrack := p.Bool("with_conntrack_state")
+	if restartTimeout > 0 && vmType != migration.VMTypeLXC {
+		return fiber.NewError(fiber.StatusBadRequest, "restart_timeout only applies to containers")
+	}
+	if withConntrack && (vmType != migration.VMTypeQEMU || migrationType != migration.TypeIntraCluster) {
+		return fiber.NewError(fiber.StatusBadRequest, "with_conntrack_state only applies to a VM's migration within a cluster")
+	}
+	if skipConfigCheck && migrationType != migration.TypeIntraCluster {
+		return fiber.NewError(fiber.StatusBadRequest, "skip_config_check only applies to a migration within a cluster")
+	}
+
 	// A source on Proxmox VE 9.2.33 or later refuses an older target cluster
 	// inside its task; it is refused here instead, from the versions Nexara
 	// keeps, with nothing sent to either cluster.
@@ -314,23 +335,26 @@ func (h *MigrationHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 
 	online := p.Bool("online")
 	job, err := h.queries.CreateMigrationJob(c.Context(), db.CreateMigrationJobParams{
-		SourceClusterID: srcClusterID,
-		TargetClusterID: tgtClusterID,
-		SourceNode:      sourceNode,
-		TargetNode:      targetNode,
-		Vmid:            vmid,
-		VmType:          vmType,
-		MigrationType:   migrationType,
-		StorageMap:      storageMapJSON,
-		NetworkMap:      networkMapJSON,
-		Online:          online,
-		BwlimitKib:      safeconv.Int32(int(p.Int("bwlimit_kib"))),
-		DeleteSource:    p.Bool("delete_source"),
-		TargetVmid:      safeconv.Int32(int(p.Int("target_vmid"))),
-		CreatedBy:       createdBy,
-		MigrationMode:   migrationMode,
-		TargetStorage:   targetStorage,
-		DiskFormat:      diskFormat,
+		SourceClusterID:    srcClusterID,
+		TargetClusterID:    tgtClusterID,
+		SourceNode:         sourceNode,
+		TargetNode:         targetNode,
+		Vmid:               vmid,
+		VmType:             vmType,
+		MigrationType:      migrationType,
+		StorageMap:         storageMapJSON,
+		NetworkMap:         networkMapJSON,
+		Online:             online,
+		BwlimitKib:         safeconv.Int32(int(p.Int("bwlimit_kib"))),
+		DeleteSource:       p.Bool("delete_source"),
+		TargetVmid:         safeconv.Int32(int(p.Int("target_vmid"))),
+		CreatedBy:          createdBy,
+		MigrationMode:      migrationMode,
+		TargetStorage:      targetStorage,
+		DiskFormat:         diskFormat,
+		RestartTimeout:     restartTimeout,
+		SkipConfigCheck:    skipConfigCheck,
+		WithConntrackState: withConntrack,
 	})
 	if err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to create migration job")

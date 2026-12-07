@@ -7,6 +7,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
+	"github.com/bigjakk/nexara/internal/proxmox"
 )
 
 // The shared declaration vocabulary — clusterScope, clusterCheck,
@@ -316,6 +317,23 @@ func createMigrationParams() apischema.Properties {
 			Typetext:    "<integer> (KiB/s, 0 for unlimited)",
 			Description: "Cap the transfer's bandwidth in KiB/s. 0 means no limit.",
 		},
+		"restart_timeout": {
+			Type:     apischema.Integer,
+			Optional: true,
+			Default:  0,
+			Minimum:  apischema.Ptr(0.0),
+			// The column is an int32.
+			Maximum:  apischema.Ptr(2147483647.0),
+			Typetext: "<integer> (seconds, 0 for Proxmox's default)",
+			Description: "A container's restart migration (online): how long Proxmox waits for it to shut " +
+				"down. 0 leaves Proxmox's 180 seconds. Containers only.",
+		},
+		"skip_config_check": optFlag("Skip Proxmox's check that the target node can parse the guest's config; " +
+			"an outdated target may then drop settings it cannot parse. Within a cluster only, and sent only " +
+			"when the source node runs Proxmox VE " + proxmox.CapNodeMigrateSkipConfigCheck + " or later."),
+		"with_conntrack_state": optFlag("Move a running VM's conntrack entries along, so its network " +
+			"connections survive. A live migration within a cluster only, and sent only when both nodes " +
+			"report support (Proxmox VE " + proxmox.CapNodeMigrateConntrack + " or later)."),
 		"target_vmid": {
 			Type:     apischema.Integer,
 			Optional: true,

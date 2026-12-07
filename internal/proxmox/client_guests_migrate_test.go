@@ -195,3 +195,37 @@ func TestRemoteMigrate_SendsAllowNewUIDOnlyWhenSet(t *testing.T) {
 		})
 	}
 }
+
+// A container's remote migration takes timeout, and the target's migration
+// capabilities read as qemu-server answers them: a 0/1 number.
+func TestRemoteMigrateCT_TimeoutAndMigrationCaps(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var sent string
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/api2/json/nodes/pve-01/lxc/101/remote_migrate": func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			mu.Lock()
+			sent = r.PostForm.Get("timeout")
+			mu.Unlock()
+			jsonResponse(w, "UPID:pve-01:00001234:0001ABCD:65000000:vzmigrate:101:user@pam:")
+		},
+		"/api2/json/nodes/pve-01/capabilities/qemu/migration": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"data":{"has-dbus-vmstate":1}}`))
+		},
+	})
+	defer srv.Close()
+	c := newTestClient(t, srv.URL)
+	timeout := 60
+	if _, err := c.RemoteMigrateCT(context.Background(), "pve-01", 101, RemoteMigrateCTParams{
+		TargetEndpoint: TargetEndpoint{Host: "192.0.2.10", APIToken: "nexara@pve!api=secret"}, TargetBridge: "vmbr0", Timeout: &timeout,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	caps, err := c.GetQemuMigrationCaps(context.Background(), "pve-01")
+	mu.Lock()
+	defer mu.Unlock()
+	if sent != "60" || err != nil || !bool(caps.HasDBusVMState) {
+		t.Errorf("timeout %q, caps %+v (err %v), want 60 and dbus", sent, caps, err)
+	}
+}

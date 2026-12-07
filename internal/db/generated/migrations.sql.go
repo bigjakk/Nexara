@@ -118,29 +118,33 @@ INSERT INTO migration_jobs (
     vmid, vm_type, migration_type,
     storage_map, network_map,
     online, bwlimit_kib, delete_source, target_vmid,
-    created_by, migration_mode, target_storage, disk_format
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-RETURNING id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at
+    created_by, migration_mode, target_storage, disk_format,
+    restart_timeout, skip_config_check, with_conntrack_state
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+RETURNING id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at, restart_timeout, skip_config_check, with_conntrack_state
 `
 
 type CreateMigrationJobParams struct {
-	SourceClusterID uuid.UUID       `json:"source_cluster_id"`
-	TargetClusterID uuid.UUID       `json:"target_cluster_id"`
-	SourceNode      string          `json:"source_node"`
-	TargetNode      string          `json:"target_node"`
-	Vmid            int32           `json:"vmid"`
-	VmType          string          `json:"vm_type"`
-	MigrationType   string          `json:"migration_type"`
-	StorageMap      json.RawMessage `json:"storage_map"`
-	NetworkMap      json.RawMessage `json:"network_map"`
-	Online          bool            `json:"online"`
-	BwlimitKib      int32           `json:"bwlimit_kib"`
-	DeleteSource    bool            `json:"delete_source"`
-	TargetVmid      int32           `json:"target_vmid"`
-	CreatedBy       pgtype.UUID     `json:"created_by"`
-	MigrationMode   string          `json:"migration_mode"`
-	TargetStorage   string          `json:"target_storage"`
-	DiskFormat      string          `json:"disk_format"`
+	SourceClusterID    uuid.UUID       `json:"source_cluster_id"`
+	TargetClusterID    uuid.UUID       `json:"target_cluster_id"`
+	SourceNode         string          `json:"source_node"`
+	TargetNode         string          `json:"target_node"`
+	Vmid               int32           `json:"vmid"`
+	VmType             string          `json:"vm_type"`
+	MigrationType      string          `json:"migration_type"`
+	StorageMap         json.RawMessage `json:"storage_map"`
+	NetworkMap         json.RawMessage `json:"network_map"`
+	Online             bool            `json:"online"`
+	BwlimitKib         int32           `json:"bwlimit_kib"`
+	DeleteSource       bool            `json:"delete_source"`
+	TargetVmid         int32           `json:"target_vmid"`
+	CreatedBy          pgtype.UUID     `json:"created_by"`
+	MigrationMode      string          `json:"migration_mode"`
+	TargetStorage      string          `json:"target_storage"`
+	DiskFormat         string          `json:"disk_format"`
+	RestartTimeout     int32           `json:"restart_timeout"`
+	SkipConfigCheck    bool            `json:"skip_config_check"`
+	WithConntrackState bool            `json:"with_conntrack_state"`
 }
 
 func (q *Queries) CreateMigrationJob(ctx context.Context, arg CreateMigrationJobParams) (MigrationJob, error) {
@@ -162,6 +166,9 @@ func (q *Queries) CreateMigrationJob(ctx context.Context, arg CreateMigrationJob
 		arg.MigrationMode,
 		arg.TargetStorage,
 		arg.DiskFormat,
+		arg.RestartTimeout,
+		arg.SkipConfigCheck,
+		arg.WithConntrackState,
 	)
 	var i MigrationJob
 	err := row.Scan(
@@ -193,6 +200,9 @@ func (q *Queries) CreateMigrationJob(ctx context.Context, arg CreateMigrationJob
 		&i.TargetStorage,
 		&i.DiskFormat,
 		&i.HeartbeatAt,
+		&i.RestartTimeout,
+		&i.SkipConfigCheck,
+		&i.WithConntrackState,
 	)
 	return i, err
 }
@@ -228,7 +238,7 @@ func (q *Queries) FailLapsedMigrationJob(ctx context.Context, arg FailLapsedMigr
 }
 
 const getMigrationJob = `-- name: GetMigrationJob :one
-SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at FROM migration_jobs WHERE id = $1
+SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at, restart_timeout, skip_config_check, with_conntrack_state FROM migration_jobs WHERE id = $1
 `
 
 func (q *Queries) GetMigrationJob(ctx context.Context, id uuid.UUID) (MigrationJob, error) {
@@ -263,12 +273,15 @@ func (q *Queries) GetMigrationJob(ctx context.Context, id uuid.UUID) (MigrationJ
 		&i.TargetStorage,
 		&i.DiskFormat,
 		&i.HeartbeatAt,
+		&i.RestartTimeout,
+		&i.SkipConfigCheck,
+		&i.WithConntrackState,
 	)
 	return i, err
 }
 
 const listLapsedMigrationJobs = `-- name: ListLapsedMigrationJobs :many
-SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at FROM migration_jobs
+SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at, restart_timeout, skip_config_check, with_conntrack_state FROM migration_jobs
 WHERE status = 'migrating'
   AND ((heartbeat_at IS NOT NULL AND heartbeat_at < now() - make_interval(secs => $1::float8))
     OR (heartbeat_at IS NULL AND updated_at < now() - make_interval(secs => $2::float8)))
@@ -321,6 +334,9 @@ func (q *Queries) ListLapsedMigrationJobs(ctx context.Context, arg ListLapsedMig
 			&i.TargetStorage,
 			&i.DiskFormat,
 			&i.HeartbeatAt,
+			&i.RestartTimeout,
+			&i.SkipConfigCheck,
+			&i.WithConntrackState,
 		); err != nil {
 			return nil, err
 		}
@@ -333,7 +349,7 @@ func (q *Queries) ListLapsedMigrationJobs(ctx context.Context, arg ListLapsedMig
 }
 
 const listMigrationJobs = `-- name: ListMigrationJobs :many
-SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at FROM migration_jobs
+SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at, restart_timeout, skip_config_check, with_conntrack_state FROM migration_jobs
 WHERE ($3::uuid[] IS NULL
        OR source_cluster_id = ANY($3::uuid[])
        OR target_cluster_id = ANY($3::uuid[]))
@@ -398,6 +414,9 @@ func (q *Queries) ListMigrationJobs(ctx context.Context, arg ListMigrationJobsPa
 			&i.TargetStorage,
 			&i.DiskFormat,
 			&i.HeartbeatAt,
+			&i.RestartTimeout,
+			&i.SkipConfigCheck,
+			&i.WithConntrackState,
 		); err != nil {
 			return nil, err
 		}
@@ -410,7 +429,7 @@ func (q *Queries) ListMigrationJobs(ctx context.Context, arg ListMigrationJobsPa
 }
 
 const listMigrationJobsByCluster = `-- name: ListMigrationJobsByCluster :many
-SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at FROM migration_jobs
+SELECT id, source_cluster_id, target_cluster_id, source_node, target_node, vmid, vm_type, migration_type, storage_map, network_map, online, bwlimit_kib, delete_source, target_vmid, status, upid, progress, check_results, error_message, created_by, started_at, completed_at, created_at, updated_at, migration_mode, target_storage, disk_format, heartbeat_at, restart_timeout, skip_config_check, with_conntrack_state FROM migration_jobs
 WHERE source_cluster_id = $1 OR target_cluster_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3
@@ -460,6 +479,9 @@ func (q *Queries) ListMigrationJobsByCluster(ctx context.Context, arg ListMigrat
 			&i.TargetStorage,
 			&i.DiskFormat,
 			&i.HeartbeatAt,
+			&i.RestartTimeout,
+			&i.SkipConfigCheck,
+			&i.WithConntrackState,
 		); err != nil {
 			return nil, err
 		}

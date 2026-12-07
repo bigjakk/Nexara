@@ -126,6 +126,8 @@ func (d *jobDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 			return structRow{err: d.lookErr}
 		case slices.Contains(d.members[cluster], node):
 			return structRow{t: d.t, v: db.Node{ClusterID: cluster, Name: node}}
+		case nodeNamed(d.nodes[cluster], node).Name != "":
+			return structRow{t: d.t, v: nodeNamed(d.nodes[cluster], node)}
 		}
 		return structRow{err: pgx.ErrNoRows}
 	default:

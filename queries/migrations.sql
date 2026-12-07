@@ -4,8 +4,9 @@ INSERT INTO migration_jobs (
     vmid, vm_type, migration_type,
     storage_map, network_map,
     online, bwlimit_kib, delete_source, target_vmid,
-    created_by, migration_mode, target_storage, disk_format
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+    created_by, migration_mode, target_storage, disk_format,
+    restart_timeout, skip_config_check, with_conntrack_state
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 RETURNING *;
 
 -- name: GetMigrationJob :one

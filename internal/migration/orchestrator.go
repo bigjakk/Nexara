@@ -532,6 +532,7 @@ func (o *Orchestrator) executeIntraCluster(ctx context.Context, client *proxmox.
 	switch job.VmType {
 	case VMTypeQEMU:
 		o.localDiskParams(ctx, client, job, &params)
+		o.skipConfigCheckParam(ctx, job, &params)
 		return client.MigrateVM(ctx, job.SourceNode, int(job.Vmid), params)
 	case VMTypeLXC:
 		// A live-mode job's volumes go to its target storage with the move, as
@@ -539,6 +540,11 @@ func (o *Orchestrator) executeIntraCluster(ctx context.Context, client *proxmox.
 		if job.MigrationMode == ModeLive {
 			params.TargetStorage = job.TargetStorage
 		}
+		if job.Online && job.RestartTimeout > 0 {
+			timeout := int(job.RestartTimeout)
+			params.Timeout = &timeout
+		}
+		o.skipConfigCheckParam(ctx, job, &params)
 		return client.MigrateCT(ctx, job.SourceNode, int(job.Vmid), params)
 	default:
 		return "", fmt.Errorf("unsupported VM type: %s", job.VmType)
@@ -555,6 +561,7 @@ func (o *Orchestrator) localDiskParams(ctx context.Context, client *proxmox.Clie
 		o.logger.Warn("migration: could not read the VM's migration preconditions", "job_id", job.ID, "error", err)
 		return
 	}
+	o.conntrackParam(ctx, client, job, pre, params)
 	if !pre.LiveLocalDisks() {
 		return
 	}
@@ -562,6 +569,57 @@ func (o *Orchestrator) localDiskParams(ctx context.Context, client *proxmox.Clie
 	if job.MigrationMode == ModeLive {
 		params.TargetStorage = job.TargetStorage
 	}
+}
+
+// nodePair reads the versions of the job's two nodes, of one cluster; ok is
+// false when either cannot be read.
+func (o *Orchestrator) nodePair(ctx context.Context, job db.MigrationJob) (src, tgt db.Node, ok bool) {
+	var err error
+	if src, err = o.queries.GetNodeByClusterAndName(ctx, db.GetNodeByClusterAndNameParams{ClusterID: job.SourceClusterID, Name: job.SourceNode}); err != nil {
+		return src, tgt, false
+	}
+	if tgt, err = o.queries.GetNodeByClusterAndName(ctx, db.GetNodeByClusterAndNameParams{ClusterID: job.SourceClusterID, Name: job.TargetNode}); err != nil {
+		return src, tgt, false
+	}
+	return src, tgt, true
+}
+
+// skipConfigCheckParam sends skip-config-check when the job has it and the source
+// node's Proxmox knows it: a node that does not refuses the whole request.
+func (o *Orchestrator) skipConfigCheckParam(ctx context.Context, job db.MigrationJob, params *proxmox.MigrateParams) {
+	if !job.SkipConfigCheck {
+		return
+	}
+	// Only the source node reads it (it checks the config there).
+	src, _, ok := o.nodePair(ctx, job)
+	if !ok || !proxmox.NodeVersionAtLeast(src.PveVersion, proxmox.CapNodeMigrateSkipConfigCheck) {
+		o.logger.Warn("migration: skip-config-check left out, the source node needs Proxmox VE "+proxmox.CapNodeMigrateSkipConfigCheck, "job_id", job.ID)
+		return
+	}
+	params.SkipConfigCheck = true
+}
+
+// conntrackParam sends with-conntrack-state for a running VM when the job asks
+// and both nodes report support, as Proxmox's Migrate window does; the source
+// reports it in its preconditions, the target in its migration capabilities
+// (a node without that endpoint has none).
+func (o *Orchestrator) conntrackParam(ctx context.Context, client *proxmox.Client, job db.MigrationJob, pre *proxmox.MigratePreconditions, params *proxmox.MigrateParams) {
+	if !job.WithConntrackState || !job.Online {
+		return
+	}
+	src, tgt, ok := o.nodePair(ctx, job)
+	supported := ok && bool(pre.HasDBusVMState) &&
+		proxmox.NodeVersionAtLeast(src.PveVersion, proxmox.CapNodeMigrateConntrack) &&
+		proxmox.NodeVersionAtLeast(tgt.PveVersion, proxmox.CapNodeMigrateConntrack)
+	if supported {
+		caps, err := client.GetQemuMigrationCaps(ctx, job.TargetNode)
+		supported = err == nil && bool(caps.HasDBusVMState)
+	}
+	if !supported {
+		o.logger.Warn("migration: conntrack state left out, both nodes need to report support", "job_id", job.ID)
+		return
+	}
+	params.WithConntrackState = true
 }
 
 // executeStorageMigration moves all disks of a VM to a target storage on the same node.
@@ -1083,6 +1141,10 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 			params.TargetStorage = formatMapping(storageMap)
 		}
 		params.AllowNewUID = mc.allowNewUID
+		if job.Online && job.RestartTimeout > 0 {
+			timeout := int(job.RestartTimeout)
+			params.Timeout = &timeout
+		}
 		upid, err = srcClient.RemoteMigrateCT(ctx, job.SourceNode, int(job.Vmid), params)
 
 	default:

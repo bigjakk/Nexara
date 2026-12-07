@@ -33,6 +33,19 @@ func (c *Client) GetCPUFlags(ctx context.Context, node string) ([]CPUFlag, error
 	return flags, nil
 }
 
+// GetQemuMigrationCaps reads what a node offers a VM migration (qemu-server
+// 9.0). An older node has no such endpoint and answers an error.
+func (c *Client) GetQemuMigrationCaps(ctx context.Context, node string) (QemuMigrationCaps, error) {
+	var caps QemuMigrationCaps
+	if err := validateNodeName(node); err != nil {
+		return caps, err
+	}
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/capabilities/qemu/migration", &caps); err != nil {
+		return caps, fmt.Errorf("get migration capabilities on %s: %w", node, err)
+	}
+	return caps, nil
+}
+
 func (c *Client) GetResourcePools(ctx context.Context) ([]ResourcePool, error) {
 	var pools []ResourcePool
 	if err := c.do(ctx, "/pools", &pools); err != nil {
