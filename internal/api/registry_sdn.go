@@ -385,6 +385,7 @@ func sdnDNSSettings() apischema.Properties {
 // it.
 func registerSDNEndpoints(reg *Registry, h *handlers.NetworkHandler) {
 	registerSDNPendingEndpoints(reg, h)
+	registerSDNStatusEndpoints(reg, h)
 	registerSDNLockEndpoints(reg, h)
 	registerSDNFirewallEndpoints(reg, h)
 	registerSDNIPAMMappingEndpoints(reg, h)
