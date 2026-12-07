@@ -24,8 +24,10 @@ import (
 type pve93Stub struct {
 	answers map[string]string
 	status  int
-	mu      sync.Mutex
-	forms   []string
+	// statuses overrides status for one "METHOD /path".
+	statuses map[string]int
+	mu       sync.Mutex
+	forms    []string
 }
 
 func (s *pve93Stub) pve() *backupRunPVE {
@@ -41,8 +43,12 @@ func (s *pve93Stub) pve() *backupRunPVE {
 			s.mu.Unlock()
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if s.status != 0 {
-			w.WriteHeader(s.status)
+		status := s.status
+		if st, ok := s.statuses[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api2/json")]; ok {
+			status = st
+		}
+		if status != 0 {
+			w.WriteHeader(status)
 		}
 		_, _ = w.Write([]byte(body))
 		return true

@@ -20,6 +20,9 @@ import (
 // of per-domain constants rather than one number.
 const haRouteCount = 17
 
+// haMotionRouteCount is how many endpoints registerHAMotionEndpoints declares.
+const haMotionRouteCount = 2
+
 // haRoute renders one HA route's path with the test ids substituted, so a
 // test can name the route the way the declaration does and still send a
 // real request at it.
@@ -68,7 +71,10 @@ var haLegacyPermissions = map[string]string{
 // /ha prefix, keyed "METHOD path".
 func declaredHAEndpoints(t *testing.T) map[string]Endpoint {
 	t.Helper()
-	return declaredEndpointsWhere(t, underPath(haScope))
+	// The two motion routes have their own registrar and tally (haMotionRouteCount).
+	return declaredEndpointsWhere(t, func(e Endpoint) bool {
+		return underPath(haScope)(e) && !strings.HasSuffix(e.Path, "/migrate") && !strings.HasSuffix(e.Path, "/relocate")
+	})
 }
 
 // TestHARoutesDeclareTheSamePermissionTheyEnforced is the tally that makes
@@ -760,6 +766,20 @@ func TestEveryHAEndpointIsDocumented(t *testing.T) {
 			if strings.TrimSpace(prop.Description) == "" {
 				t.Errorf("%s: parameter %q has no description", key, name)
 			}
+		}
+	}
+}
+
+// Both HA moves are manage:ha on the cluster, as the declaration is the only gate
+// before the handler's execute:<kind> check; an HA SID path with either spelling.
+func TestHAMotionRoutesDeclareManageHA(t *testing.T) {
+	for _, path := range []string{haScope + "/resources/:sid/migrate", haScope + "/resources/:sid/relocate"} {
+		e := declaredEndpoint(t, http.MethodPost, path)
+		if got := e.Permissions.Describe(); got != "manage:ha" || e.Permissions.Check.Scope != ScopeCluster {
+			t.Errorf("%s declares %q, want cluster-scoped manage:ha", path, got)
+		}
+		if e.Parameters["sid"].Pattern != haSIDParam.Pattern {
+			t.Errorf("%s: sid is not haSIDParam", path)
 		}
 	}
 }

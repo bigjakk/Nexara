@@ -48,6 +48,7 @@ func (s *Server) buildRegistry() *Registry {
 	}
 	if s.haHandler != nil {
 		registerHAEndpoints(reg, s.haHandler)
+		registerHAMotionEndpoints(reg, s.haHandler)
 	}
 	if s.drsHandler != nil {
 		registerDRSEndpoints(reg, s.drsHandler)

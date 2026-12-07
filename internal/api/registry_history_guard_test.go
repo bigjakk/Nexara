@@ -21,6 +21,8 @@ var clusterObjectAudits = map[string][]string{
 	"HAHandler.CreateResource":         {"ha_resource"},
 	"HAHandler.UpdateResource":         {"ha_resource"},
 	"HAHandler.DeleteResource":         {"ha_resource"},
+	"HAHandler.MigrateResource":        {"ha_resource"},
+	"HAHandler.RelocateResource":       {"ha_resource"},
 	"HAHandler.CreateGroup":            {"ha_group"},
 	"HAHandler.UpdateGroup":            {"ha_group"},
 	"HAHandler.DeleteGroup":            {"ha_group"},

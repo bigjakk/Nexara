@@ -797,6 +797,8 @@ var observedActionsExplainingNothing = map[string][]string{
 	"pci_mapping": {"already_deleted"},
 	"dir_mapping": {"already_deleted"},
 	"ha_rule":     {"already_deleted"},
+	// A queued HA move changes no resource configuration the observer reads.
+	"ha_resource": {"migrate_requested", "relocate_requested", "migrate_blocked", "relocate_blocked"},
 	// A test sends a message and a refused move of a stored secret writes
 	// nothing: neither changes what the observer reads of a target.
 	"notification_target": {"tested", "credential_redirect_refused"},
