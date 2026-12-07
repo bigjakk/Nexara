@@ -57,7 +57,19 @@
     "mds_stop": "Metadata server stopped",
     "mds_restart": "Metadata server restarted",
     "mds_stop_failed": "Metadata server stop failed (override used)",
-    "mds_restart_failed": "Metadata server restart failed (override used)"
+    "mds_restart_failed": "Metadata server restart failed (override used)",
+    "mon_bulk_restart": "Monitors restarted in turn",
+    "mon_bulk_restart_dry_run": "Rolling restart of the monitors planned (dry run)",
+    "mon_bulk_restart_failed": "Rolling restart of the monitors refused (forced)",
+    "mgr_bulk_restart": "Managers restarted in turn",
+    "mgr_bulk_restart_dry_run": "Rolling restart of the managers planned (dry run)",
+    "mgr_bulk_restart_failed": "Rolling restart of the managers refused (forced)",
+    "mds_bulk_restart": "Metadata servers restarted in turn",
+    "mds_bulk_restart_dry_run": "Rolling restart of the metadata servers planned (dry run)",
+    "mds_bulk_restart_failed": "Rolling restart of the metadata servers refused (forced)",
+    "osd_bulk_restart": "OSDs restarted in turn",
+    "osd_bulk_restart_dry_run": "Rolling restart of the OSDs planned (dry run)",
+    "osd_bulk_restart_failed": "Rolling restart of the OSDs refused (forced)"
   },
   "empty": "Nothing has been recorded for this cluster's Ceph yet."
 }

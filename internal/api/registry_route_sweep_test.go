@@ -978,6 +978,7 @@ var sweepExpectedFindings = map[string]string{
 	// the real branch.
 	// One route declares the settings of every kind of realm and the handler refuses another kind's:
 	// no single synthesized request names one kind's and no other's.
+	"POST " + cephScope + "/restart-bulk": "only_outdated is an OSD-only option and the handler refuses it with another type, as Proxmox does",
 	"POST " + clusterScope + "/access/domains":                   "the settings of every kind are declared on one route; a request names one kind's",
 	"POST " + pathPrefix + "auth/totp/setup/verify":              "needs a real pending TOTP secret from a prior POST .../totp/setup in the same session",
 	"POST " + pathPrefix + "auth/totp/recovery-codes/regenerate": "needs TOTP already enabled for the caller, which only a prior real enrollment establishes",

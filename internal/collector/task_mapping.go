@@ -197,6 +197,20 @@ func mapTask(taskType, taskID, node string) (mapping taskMapping, resourceID str
 			}
 		}
 	}
+	if taskType == "srvrestart" {
+		// The rolling restart (pve-manager 9.2.5): "cluster-<type>" and "<node>-osd".
+		// A real run and a dry run share the worker, so a task seen here is filed as the run.
+		if t, found := strings.CutPrefix(taskID, "cluster-"); found {
+			if kind, known := cephDaemonKinds[t+"."]; known {
+				return taskMapping{ResourceType: kind.resourceType, Action: t + "_bulk_restart",
+					Describe: "Rolling restart of Ceph " + t + " daemons"}, "cluster", true
+			}
+		}
+		if taskID == node+"-osd" && auditkey.ValidID(node) {
+			return taskMapping{ResourceType: "ceph_osd", Action: "osd_bulk_restart",
+				Describe: "Rolling restart of Ceph OSDs"}, node, true
+		}
+	}
 	if taskType == "srvreload" && taskID == "networking" {
 		return taskMapping{ResourceType: "network", Action: "network_applied", Describe: "Apply network configuration on"}, node, true
 	}

@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 37
+const cephRouteCount = 39
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -43,43 +43,45 @@ func cephRoute(path string) string {
 // into middleware; all five are manage:ceph. Both directions are compared (a table route with no
 // declaration, a declared Ceph route missing from the table) so neither list drifts from the other.
 var cephLegacyPermissions = map[string]string{
-	"GET /api/v1/clusters/:cluster_id/ceph/status":                  "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds":                    "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/pools":                   "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/monitors":                "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/fs":                      "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/rules":                   "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/pool-defaults":           "view:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/pools":                  "manage:ceph",
-	"DELETE /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":     "manage:ceph",
-	"PUT /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":        "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/pools/:pool_name/status": "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/preflight":  "view:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/in":        "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/out":       "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/start":     "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/stop":      "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/restart":   "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/metadata":   "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/lv-info":    "view:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/scrub":     "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/managers":                "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/mds":                     "view:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/monitors/:name/start":   "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/monitors/:name/stop":    "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/monitors/:name/restart": "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/managers/:name/start":   "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/managers/:name/stop":    "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/managers/:name/restart": "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/mds/:name/start":        "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/mds/:name/stop":         "manage:ceph",
-	"POST /api/v1/clusters/:cluster_id/ceph/mds/:name/restart":      "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/metrics":                 "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/osds/metrics":            "view:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/pools/metrics":           "view:ceph",
-	"PUT /api/v1/clusters/:cluster_id/ceph/health-mute/:code":       "manage:ceph",
-	"GET /api/v1/clusters/:cluster_id/ceph/flags":                   "view:ceph",
-	"PUT /api/v1/clusters/:cluster_id/ceph/flags":                   "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/status":                         "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds":                           "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pools":                          "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/monitors":                       "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/fs":                             "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/rules":                          "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pool-defaults":                  "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/pools":                         "manage:ceph",
+	"DELETE /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":            "manage:ceph",
+	"PUT /api/v1/clusters/:cluster_id/ceph/pools/:pool_name":               "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pools/:pool_name/status":        "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/preflight":         "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/in":               "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/out":              "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/start":            "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/stop":             "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/restart":          "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/metadata":          "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/lv-info":           "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/osds/:osd_id/scrub":            "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/managers":                       "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/mds":                            "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/monitors/:name/start":          "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/monitors/:name/stop":           "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/monitors/:name/restart":        "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/managers/:name/start":          "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/managers/:name/stop":           "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/managers/:name/restart":        "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/mds/:name/start":               "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/mds/:name/stop":                "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/mds/:name/restart":             "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/metrics":                        "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/osds/metrics":                   "view:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/pools/metrics":                  "view:ceph",
+	"PUT /api/v1/clusters/:cluster_id/ceph/health-mute/:code":              "manage:ceph",
+	"GET /api/v1/clusters/:cluster_id/ceph/flags":                          "view:ceph",
+	"PUT /api/v1/clusters/:cluster_id/ceph/flags":                          "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/restart-bulk":                  "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/nodes/:node_name/restart-bulk": "manage:ceph",
 }
 
 // The pool edit is one of the cluster page's object mutations
@@ -89,6 +91,9 @@ func init() {
 	clusterObjectAudits["CephHandler.UpdatePool"] = []string{"ceph_pool"}
 	clusterObjectAudits["CephHandler.SetHealthMute"] = []string{"ceph_health"}
 	clusterObjectAudits["CephHandler.SetFlags"] = []string{"ceph_osd"}
+	for _, name := range []string{"RestartBulkCluster", "RestartBulkNode"} {
+		clusterObjectAudits["CephHandler."+name] = []string{"ceph_mon", "ceph_mgr", "ceph_mds", "ceph_osd"}
+	}
 	for _, kind := range []struct{ name, resource string }{
 		{"Monitor", "ceph_mon"}, {"Manager", "ceph_mgr"}, {"MDS", "ceph_mds"},
 	} {
@@ -830,5 +835,47 @@ func TestCephDeclarationsShareNoEnumBackingArray(t *testing.T) {
 func TestCephRouteKeysAreUnique(t *testing.T) {
 	if got := len(declaredCephEndpoints(t)); got != len(slices.Sorted(maps.Keys(cephLegacyPermissions))) {
 		t.Errorf("the registry declares %d distinct Ceph route keys, the tally names %d", got, len(cephLegacyPermissions))
+	}
+}
+
+// The bulk restart's declared bodies reach the handler as it reads them: dry_run
+// required (a restart is dry_run:false, never an omitted key), force a boolean, the type in its enum, the timeout in Proxmox's
+// 30-1800; only_outdated of a type other than osd is the handler's refusal.
+func TestCephBulkRestartDeclaration(t *testing.T) {
+	t.Parallel()
+	cluster := cephRoute(cephScope + "/restart-bulk")
+	node := cephRoute(cephScope + "/nodes/pve-01/restart-bulk")
+	for _, tt := range []struct {
+		name, target, body string
+		want               int
+	}{
+		{"cluster dry run", cluster, `{"service_type":"mon","dry_run":true}`, fiber.StatusNoContent},
+		{"node form", node, `{"dry_run":true,"set_noout":false,"resume":true}`, fiber.StatusNoContent},
+		{"dry_run omitted", cluster, `{"service_type":"mon"}`, fiber.StatusBadRequest},
+		{"dry_run null", node, `{"dry_run":null}`, fiber.StatusBadRequest},
+		{"a real run", node, `{"dry_run":false}`, fiber.StatusNoContent},
+		{"no type", cluster, `{}`, fiber.StatusBadRequest},
+		{"rgw", cluster, `{"service_type":"rgw"}`, fiber.StatusBadRequest},
+		{"timeout 29", cluster, `{"service_type":"osd","timeout":29}`, fiber.StatusBadRequest},
+		{"timeout 1801", node, `{"timeout":1801}`, fiber.StatusBadRequest},
+		{"a type on the node form", node, `{"service_type":"osd"}`, fiber.StatusBadRequest},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cap := &capture{}
+			path := cephScope + "/restart-bulk"
+			if tt.target == node {
+				path = cephScope + "/nodes/:node_name/restart-bulk"
+			}
+			app := newRegistryApp(t, noAuth(), probeCephEndpoint(t, fiber.MethodPost, path, cap))
+			if status, env := send(t, app, jsonRequest(fiber.MethodPost, tt.target, tt.body)); status != tt.want {
+				t.Fatalf("status = %d (%q), want %d", status, env.Message, tt.want)
+			}
+			if tt.want == fiber.StatusNoContent {
+				if got := cap.params.Bool("dry_run"); got != strings.Contains(tt.body, `"dry_run":true`) {
+					t.Errorf("dry_run = %v for %s", got, tt.body)
+				}
+			}
+		})
 	}
 }
