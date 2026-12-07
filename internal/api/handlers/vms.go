@@ -1906,6 +1906,32 @@ type cpuModelResponse struct {
 	Abstract bool   `json:"abstract"`
 }
 
+type migrationCapabilitiesResponse struct {
+	HasDBusVMState bool `json:"has_dbus_vmstate"`
+}
+
+// GetMigrationCapabilities handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/migration-capabilities.
+func (h *VMHandler) GetMigrationCapabilities(c fiber.Ctx, p *apischema.Params) error {
+	clusterID, err := parseParamUUID(p.String("cluster_id"))
+	if err != nil {
+		return err
+	}
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	caps, err := pxClient.GetQemuMigrationCaps(c.Context(), p.String("node_name"))
+	if err != nil {
+		// A node older than Proxmox VE 9.0 has no such endpoint: it supports nothing.
+		var apiErr *proxmox.APIError
+		if errors.As(err, &apiErr) && (apiErr.StatusCode == 501 || apiErr.StatusCode == 404) {
+			return c.JSON(migrationCapabilitiesResponse{})
+		}
+		return mapProxmoxError(err)
+	}
+	return c.JSON(migrationCapabilitiesResponse{HasDBusVMState: bool(caps.HasDBusVMState)})
+}
+
 // ListCPUModels handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/cpu-models.
 func (h *VMHandler) ListCPUModels(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
@@ -2422,8 +2448,10 @@ type migrateNodeRefusalResponse struct {
 }
 
 type migratePreconditionsResponse struct {
-	Running    bool                       `json:"running"`
-	LocalDisks []migrateLocalDiskResponse `json:"local_disks"`
+	Running bool `json:"running"`
+	// HasDBusVMState is whether the source node can carry the VM's conntrack state.
+	HasDBusVMState bool                       `json:"has_dbus_vmstate"`
+	LocalDisks     []migrateLocalDiskResponse `json:"local_disks"`
 	// MovesLocalDisks is proxmox.MigratePreconditions.LiveLocalDisks: a migration
 	// now copies local disks, so it is sent with-local-disks.
 	MovesLocalDisks bool                                  `json:"moves_local_disks"`
@@ -2435,6 +2463,7 @@ type migratePreconditionsResponse struct {
 func toMigratePreconditionsResponse(pre *proxmox.MigratePreconditions) migratePreconditionsResponse {
 	resp := migratePreconditionsResponse{
 		Running:         bool(pre.Running),
+		HasDBusVMState:  bool(pre.HasDBusVMState),
 		LocalDisks:      make([]migrateLocalDiskResponse, 0, len(pre.LocalDisks)),
 		MovesLocalDisks: pre.LiveLocalDisks(),
 		NotAllowedNodes: make(map[string]migrateNodeRefusalResponse, len(pre.NotAllowedNodes)),

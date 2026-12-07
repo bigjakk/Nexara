@@ -1330,6 +1330,8 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 			"without the endpoint.", h.ListCPUModels},
 		{"/cpu-flags", "List the CPU flags a node offers, with which nodes support each.", h.ListCPUFlags},
 		{"/isos", "List every ISO on a node's ISO-capable storages.", h.ListNodeISOs},
+		{"/migration-capabilities", "What a node offers a VM migration: has_dbus_vmstate, whether it can carry a running " +
+			"VM's conntrack state. false on a node older than Proxmox VE 9.0, which has no such call.", h.GetMigrationCapabilities},
 	} {
 		reg.Register(Endpoint{
 			Method:      fiber.MethodGet,

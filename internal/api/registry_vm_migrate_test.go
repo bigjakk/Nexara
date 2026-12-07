@@ -164,11 +164,11 @@ func TestMigratePreconditionsRoutes(t *testing.T) {
 			target := strings.NewReplacer(":vm_id", testVMID, ":ct_id", testVMID).Replace(backupRoute(tt.path))
 			status, body := sendAs(t, app, http.MethodGet, target, "")
 			want := map[string]string{
-				"VM": `{"running":true,"local_disks":[{"volid":"store01:vm-101-disk-0","cdrom":false,"unused":false}],` +
+				"VM": `{"running":true,"has_dbus_vmstate":false,"local_disks":[{"volid":"store01:vm-101-disk-0","cdrom":false,"unused":false}],` +
 					`"moves_local_disks":true,"not_allowed_nodes":{"pve-02":{"blocking_ha_resources":` +
 					`[{"sid":"vm:102","cause":"resource-affinity"}],"guest_identity_unsupported":` +
 					`{"version":"9.2.32","required_version":"9.2.33"}}}}`,
-				"container": `{"running":true,"local_disks":[],"moves_local_disks":false,"not_allowed_nodes":` +
+				"container": `{"running":true,"has_dbus_vmstate":false,"local_disks":[],"moves_local_disks":false,"not_allowed_nodes":` +
 					`{"pve-02":{"guest_identity_unsupported":{"version":"9.2.32","required_version":"9.2.33"}}}}`,
 			}[tt.name]
 			if status != http.StatusOK || strings.TrimSpace(string(body)) != want {

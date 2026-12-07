@@ -72,6 +72,22 @@ export function useMigratePreconditions(
   });
 }
 
+/** What a node offers a VM migration: whether it can carry a running VM's conntrack state. */
+export function useMigrationCapabilities(
+  clusterId: string,
+  node: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["clusters", clusterId, "nodes", node, "migration-capabilities"],
+    queryFn: () =>
+      apiClient.get<{ has_dbus_vmstate: boolean }>(
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${node}/migration-capabilities`,
+      ),
+    enabled: enabled && clusterId.length > 0 && node.length > 0,
+  });
+}
+
 export function useMigrationJobsByCluster(
   clusterId: string,
   limit = 50,

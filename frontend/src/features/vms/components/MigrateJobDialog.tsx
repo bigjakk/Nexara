@@ -48,6 +48,7 @@ import {
   useCreateMigration,
   useRunPreFlightCheck,
   useExecuteMigration,
+  useMigrationCapabilities,
   useMigratePreconditions,
   useMigrationJob,
 } from "@/features/migrations/api/migration-queries";
@@ -147,6 +148,10 @@ export function MigrateJobDialog({
   const [diskTargets, setDiskTargets] = useState<Record<string, string>>({});
   // Across clusters: Proxmox's allow-new-uid, off by default.
   const [allowNewUID, setAllowNewUID] = useState(false);
+  const [restartTimeout, setRestartTimeout] = useState("");
+  const [skipConfigCheck, setSkipConfigCheck] = useState(false);
+  // Proxmox's Migrate window ticks it for a running VM.
+  const [conntrack, setConntrack] = useState(true);
 
   // Data hooks
   const { data: clusters } = useClusters();
@@ -323,6 +328,9 @@ export function MigrateJobDialog({
     setNetworkMap({});
     setDiskTargets({});
     setAllowNewUID(false);
+    setRestartTimeout("");
+    setSkipConfigCheck(false);
+    setConntrack(true);
   }
 
   function handleClose() {
@@ -376,6 +384,9 @@ export function MigrateJobDialog({
         !perDiskStorage
           ? targetStorage
           : liveTargetStorage,
+      restart_timeout: showRestartTimeout ? restartTimeoutSecs : 0,
+      skip_config_check: offersSkipConfigCheck && skipConfigCheck,
+      with_conntrack_state: liveVM && conntrack && sourceDBus && targetDBus,
     };
 
     // The check is a write to the job the create just made — it sets it to
@@ -562,12 +573,35 @@ export function MigrateJobDialog({
       ? targetStorage
       : "";
 
+  // The job's options. A container's shutdown timeout is for the restart move
+  // of a running one; conntrack state for a live move of a running VM, when the
+  // source (its preconditions) and the target (its capabilities) both report it.
+  const showRestartTimeout = kind === "ct" && isRunning;
+  const showMoveOptions =
+    migrationType === "intra-cluster" && migrationMode !== "storage";
+  // Only the source node reads skip-config-check (from 9.2.33 on).
+  const offersSkipConfigCheck =
+    showMoveOptions &&
+    isNodePVEAtLeast(
+      sourceNodes?.find((n) => n.name === currentNode)?.pve_version ?? "",
+      PVE_NODE_FEATURES.GUEST_IDENTITY,
+    );
+  const liveVM = kind !== "ct" && showMoveOptions && isRunning && online;
+  const sourceDBus = preconditions?.has_dbus_vmstate === true;
+  const { data: targetCaps, isError: targetCapsFailed } =
+    useMigrationCapabilities(clusterId, targetNode, liveVM && sourceDBus);
+  const targetDBus = targetCaps?.has_dbus_vmstate === true;
+  const { value: restartTimeoutSecs, invalid: restartTimeoutInvalid } =
+    parseBwlimit(restartTimeout);
+
   const hasPerDiskSelection = Object.values(diskTargets).some((v) => v !== "");
   const { value: bwlimitKib, invalid: bwlimitInvalid } = parseBwlimit(bwlimit);
 
   const isFormValid = (() => {
     // A malformed bandwidth limit blocks every mode.
-    if (bwlimitInvalid) return false;
+    if (bwlimitInvalid || (showRestartTimeout && restartTimeoutInvalid)) {
+      return false;
+    }
     if (migrationType === "cross-cluster") {
       return targetNode.length > 0 && targetClusterId.length > 0;
     }
@@ -1043,6 +1077,73 @@ export function MigrateJobDialog({
                       />
                     </div>
                   ))}
+                {showRestartTimeout && (
+                  <Field
+                    label={t("migrateRestartTimeout")}
+                    htmlFor="migrate-restart-timeout"
+                    hint={t("migrateRestartTimeoutHint")}
+                  >
+                    <Input
+                      id="migrate-restart-timeout"
+                      type="number"
+                      min={0}
+                      value={restartTimeout}
+                      onChange={(e) => {
+                        setRestartTimeout(e.target.value);
+                      }}
+                      placeholder="180"
+                      className="max-w-[10rem]"
+                    />
+                  </Field>
+                )}
+                {liveVM && sourceDBus && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-4">
+                      <Label htmlFor="migrate-conntrack">
+                        {t("migrateConntrack")}
+                      </Label>
+                      <Switch
+                        id="migrate-conntrack"
+                        checked={conntrack}
+                        onCheckedChange={setConntrack}
+                      />
+                    </div>
+                    {conntrack &&
+                      targetNode &&
+                      (targetCapsFailed || (targetCaps && !targetDBus)) && (
+                        <p className="text-[12.5px] leading-snug text-amber-600">
+                          {t("migrateConntrackTargetLacks")}
+                        </p>
+                      )}
+                    {!conntrack && targetDBus && (
+                      <p className="text-[12.5px] leading-snug text-amber-600">
+                        {t("migrateConntrackOff")}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {liveVM && preconditions && !sourceDBus && (
+                  <p className="text-[12.5px] leading-snug text-muted-foreground">
+                    {t("migrateConntrackSourceLacks")}
+                  </p>
+                )}
+                {offersSkipConfigCheck && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-4">
+                      <Label htmlFor="migrate-skip-config-check">
+                        {t("migrateSkipConfigCheck")}
+                      </Label>
+                      <Switch
+                        id="migrate-skip-config-check"
+                        checked={skipConfigCheck}
+                        onCheckedChange={setSkipConfigCheck}
+                      />
+                    </div>
+                    <p className="text-[12.5px] leading-snug text-muted-foreground">
+                      {t("migrateSkipConfigCheckHint")}
+                    </p>
+                  </div>
+                )}
                 {offersNewUID && (
                   <div className="flex items-center justify-between gap-4">
                     <Label htmlFor="migrate-new-uid">

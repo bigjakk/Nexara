@@ -40,6 +40,13 @@ func TestNodeCapabilityListsKeepProxmoxsFields(t *testing.T) {
 				`{"name":"host","vendor":"default","custom":false,"abstract":false}],"total":2}`,
 			func(h *handlers.VMHandler) func(fiber.Ctx, *apischema.Params) error { return h.ListCPUModels },
 		},
+		{
+			"migration capabilities", "/migration-capabilities", "/nodes/pve-01/capabilities/qemu/migration",
+			`{"has-dbus-vmstate":1}`, `{"has_dbus_vmstate":true}`,
+			func(h *handlers.VMHandler) func(fiber.Ctx, *apischema.Params) error {
+				return h.GetMigrationCapabilities
+			},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

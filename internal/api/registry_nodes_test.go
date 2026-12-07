@@ -355,18 +355,19 @@ func TestNodeRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 // one tally, and a copy here would be a second list.
 func TestEveryDeclaredNodeRouteIsInTheTally(t *testing.T) {
 	vmDialogRoutes := map[string]bool{
-		"GET " + clusterScope + "/nodes/:node_name/bridges":               true,
-		"GET " + clusterScope + "/nodes/:node_name/hardware/usb":          true,
-		"GET " + clusterScope + "/nodes/:node_name/hardware/pci":          true,
-		"GET " + clusterScope + "/nodes/:node_name/hardware/pci/:id/mdev": true, // GL6: the PCI dialog's MDev Type
-		"GET " + clusterScope + "/nodes/:node_name/machine-types":         true,
-		"GET " + clusterScope + "/nodes/:node_name/cpu-models":            true,
-		"GET " + clusterScope + "/nodes/:node_name/cpu-flags":             true,
-		"GET " + clusterScope + "/nodes/:node_name/isos":                  true,
-		"GET " + clusterScope + "/nodes/:node_name/usb-mappings":          true,
-		"GET " + clusterScope + "/nodes/:node_name/pci-mappings":          true,
-		"GET " + clusterScope + "/nodes/:node_name/dir-mappings":          true,
-		"GET " + clusterScope + "/nodes/:node_name/tasks":                 true, // BT1: the node's Task History
+		"GET " + clusterScope + "/nodes/:node_name/bridges":                true,
+		"GET " + clusterScope + "/nodes/:node_name/hardware/usb":           true,
+		"GET " + clusterScope + "/nodes/:node_name/hardware/pci":           true,
+		"GET " + clusterScope + "/nodes/:node_name/hardware/pci/:id/mdev":  true, // GL6: the PCI dialog's MDev Type
+		"GET " + clusterScope + "/nodes/:node_name/machine-types":          true,
+		"GET " + clusterScope + "/nodes/:node_name/cpu-models":             true,
+		"GET " + clusterScope + "/nodes/:node_name/cpu-flags":              true,
+		"GET " + clusterScope + "/nodes/:node_name/isos":                   true,
+		"GET " + clusterScope + "/nodes/:node_name/migration-capabilities": true,
+		"GET " + clusterScope + "/nodes/:node_name/usb-mappings":           true,
+		"GET " + clusterScope + "/nodes/:node_name/pci-mappings":           true,
+		"GET " + clusterScope + "/nodes/:node_name/dir-mappings":           true,
+		"GET " + clusterScope + "/nodes/:node_name/tasks":                  true, // BT1: the node's Task History
 	}
 	s := sharedRouteStub(t)
 	seen := 0

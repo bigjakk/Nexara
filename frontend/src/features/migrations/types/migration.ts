@@ -1,10 +1,5 @@
 export type MigrationStatus =
-  | "pending"
-  | "checking"
-  | "migrating"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "pending" | "checking" | "migrating" | "completed" | "failed" | "cancelled";
 
 export type MigrationType = "intra-cluster" | "cross-cluster";
 
@@ -73,6 +68,12 @@ export interface CreateMigrationRequest {
   target_storage: string;
   /** Target image format for storage moves; "" lets the storage decide. */
   disk_format: string;
+  /** A container's restart migration: seconds Proxmox waits for it to shut down; 0 leaves Proxmox's 180. */
+  restart_timeout?: number;
+  /** Within a cluster only; sent only when both nodes' Proxmox has it. */
+  skip_config_check?: boolean;
+  /** A running VM's conntrack state, within a cluster; sent only when both nodes report support. */
+  with_conntrack_state?: boolean;
 }
 
 /** A volume of the guest on storage that is not shared. */
@@ -94,6 +95,8 @@ export interface MigrateNodeRefusal {
 /** What a migration of the guest would meet, from Proxmox's migration preconditions. */
 export interface MigratePreconditions {
   running: boolean;
+  /** The source node can carry a running VM's conntrack state. */
+  has_dbus_vmstate?: boolean;
   local_disks: MigrateLocalDisk[];
   /** A migration now copies local disks of the running VM (with-local-disks). */
   moves_local_disks: boolean;

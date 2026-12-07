@@ -42,6 +42,7 @@ const NODES = ["pve-01", "pve-02"].map((name, i) => ({
   cluster_id: CLUSTER,
   name,
   status: "online",
+  pve_version: "pve-manager/9.3.1/0123abcd",
 }));
 
 let server: FakeServer;
@@ -479,4 +480,102 @@ describe("MigrateJobDialog, a container", () => {
       });
     },
   );
+});
+
+describe("MigrateJobDialog, the job's options", () => {
+  // A running VM's conntrack state goes along only when both nodes report it;
+  // a running container's shutdown timeout and a skipped config check ride too.
+  it.each([
+    [
+      "vm",
+      "vms",
+      true,
+      { with_conntrack_state: true, skip_config_check: true },
+    ],
+    [
+      "vm",
+      "vms",
+      false,
+      { with_conntrack_state: false, skip_config_check: true },
+    ],
+    [
+      "ct",
+      "containers",
+      true,
+      { restart_timeout: 60, skip_config_check: true },
+    ],
+  ] as const)(
+    "sends a %s's options",
+    async (kind, path, targetSupports, want) => {
+      let sent: Record<string, unknown> = {};
+      server.routes[
+        `GET /api/v1/clusters/${CLUSTER}/${path}/guest-01/migrate`
+      ] = () =>
+        json({
+          running: true,
+          has_dbus_vmstate: true,
+          local_disks: [],
+          moves_local_disks: false,
+        });
+      server.routes[
+        `GET /api/v1/clusters/${CLUSTER}/nodes/pve-02/migration-capabilities`
+      ] = () => json({ has_dbus_vmstate: targetSupports });
+      server.routes[CREATE] = (init) => {
+        sent = (
+          typeof init?.body === "string" ? JSON.parse(init.body) : {}
+        ) as Record<string, unknown>;
+        return created.promise;
+      };
+      await signInAs(ADMIN);
+      const user = userEvent.setup();
+      render(dialog("running", true, kind));
+
+      if (kind === "ct") {
+        await user.type(
+          await screen.findByLabelText("Shutdown timeout (s)"),
+          "60",
+        );
+      } else if (!targetSupports) {
+        // Proxmox ticks it; the target cannot, so it is not sent.
+        await screen.findByLabelText("Conntrack state");
+      }
+      await user.click(await screen.findByLabelText("Skip config check"));
+      const button = screen.getByRole("button", {
+        name: "Run pre-flight checks",
+      });
+      await waitFor(() => {
+        expect(button).toBeEnabled();
+      });
+      await user.click(button);
+      await waitFor(() => {
+        expect(sent).toMatchObject(want);
+      });
+    },
+  );
+
+  // Only the source node reads skip-config-check; a failed capabilities read
+  // counts as "target lacks support", as in Proxmox's window.
+  it("offers skip config check by the source's version and warns when the target's capabilities fail", async () => {
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/vms/guest-01/migrate`] =
+      () => json({ running: true, has_dbus_vmstate: true, local_disks: [] });
+    server.routes[
+      `GET /api/v1/clusters/${CLUSTER}/nodes/pve-02/migration-capabilities`
+    ] = () => json({ error: "forbidden", message: "no" }, 403);
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/nodes`] = () =>
+      json({
+        items: NODES.map((n) => ({
+          ...n,
+          pve_version:
+            n.name === "pve-01" ? "pve-manager/9.2.32/0123abcd" : n.pve_version,
+        })),
+        total: 2,
+      });
+    await signInAs(ADMIN);
+    render(dialog("running"));
+
+    expect(
+      await screen.findByText(/Cannot migrate conntrack state, target node/),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Skip config check")).toBeNull();
+  });
 });
