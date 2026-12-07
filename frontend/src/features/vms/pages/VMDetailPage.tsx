@@ -49,6 +49,7 @@ import {
 import { useClusterMetrics } from "@/hooks/useMetrics";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { usePermissions } from "@/hooks/usePermissions";
+import { ObjectPermissions } from "@/features/access/components/ObjectPermissions";
 import {
   useVM,
   useSetResourceConfig,
@@ -131,6 +132,8 @@ export function VMDetailPage() {
   const canManageHA = hasPermission("manage", "ha");
   // The QEMU monitor takes console:vm; a template has no process to ask.
   const canMonitor = kind === "vm" && canConsole("vm");
+  // The guest's ACL entries, as the cluster's Access control lists them.
+  const canViewAccess = hasPermission("view", "access");
   const validTabs = [
     ...(kind === "vm"
       ? [
@@ -145,6 +148,7 @@ export function VMDetailPage() {
     ...(canReplication ? ["replication"] : []),
     ...(canFirewall ? ["firewall"] : []),
     ...(canMonitor ? ["monitor"] : []),
+    ...(canViewAccess ? ["permissions"] : []),
     ...(canHistory ? ["history"] : []),
   ];
   const initialTab =
@@ -488,6 +492,9 @@ export function VMDetailPage() {
           {canMonitor && !vm.template && (
             <TabsTrigger value="monitor">Monitor</TabsTrigger>
           )}
+          {canViewAccess && (
+            <TabsTrigger value="permissions">Permissions</TabsTrigger>
+          )}
           {canHistory && (
             <TabsTrigger ref={historyTabRef} value="history">
               History
@@ -703,6 +710,15 @@ export function VMDetailPage() {
         {canMonitor && !vm.template && (
           <TabsContent value="monitor" className="mt-4">
             <MonitorTab clusterId={clusterId} vmId={vmId} />
+          </TabsContent>
+        )}
+
+        {canViewAccess && (
+          <TabsContent value="permissions" className="mt-4">
+            <ObjectPermissions
+              clusterId={clusterId}
+              path={`/vms/${String(vm.vmid)}`}
+            />
           </TabsContent>
         )}
 

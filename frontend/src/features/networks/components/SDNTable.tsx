@@ -41,6 +41,7 @@ import {
   useDeleteSDNDNS,
 } from "../api/network-queries";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { ObjectPermissionsButton } from "@/features/access/components/ObjectPermissions";
 import { ClusterHistoryButton } from "@/features/history/components/ClusterHistoryButton";
 import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { CreateSDNZoneDialog } from "./CreateSDNZoneDialog";
@@ -860,6 +861,10 @@ export function SDNTable({ clusterId }: SDNTableProps) {
                       <SDNStateCell row={rawZone} />
                       <TableCell className="py-1 text-right">
                         <div className="flex justify-end gap-1">
+                          <ObjectPermissionsButton
+                            clusterId={clusterId}
+                            path={`/sdn/zones/${zone.zone}`}
+                          />
                           <CreateSDNZoneDialog
                             clusterId={clusterId}
                             initialData={zone}

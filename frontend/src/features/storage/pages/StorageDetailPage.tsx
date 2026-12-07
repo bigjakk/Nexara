@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Segmented } from "@/components/ui/segmented";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ObjectPermissions } from "@/features/access/components/ObjectPermissions";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { DetailHeader, Fact, StatusFact } from "@/components/page/DetailHeader";
@@ -95,6 +96,7 @@ export function StorageDetailPage() {
   // What the store's routes take: manage:storage to edit it or add content,
   // delete:storage to remove it; Evacuate moves VM disks, manage:vm.
   const { hasPermission } = usePermissions();
+  const canViewAccess = hasPermission("view", "access");
   const canManageStorage = hasPermission("manage", "storage");
   const canDeleteStorage = hasPermission("delete", "storage");
   const canMoveVMDisks = hasPermission("manage", "vm");
@@ -425,6 +427,9 @@ export function StorageDetailPage() {
         <TabsList>
           <TabsTrigger value="content">Content</TabsTrigger>
           {hasGuestVolumes && <TabsTrigger value="guests">Guests</TabsTrigger>}
+          {canViewAccess && (
+            <TabsTrigger value="permissions">Permissions</TabsTrigger>
+          )}
           <HistoryTabTrigger history={storageHistory} />
         </TabsList>
 
@@ -570,6 +575,15 @@ export function StorageDetailPage() {
                 />
               )}
             </Panel>
+          </TabsContent>
+        )}
+
+        {canViewAccess && (
+          <TabsContent value="permissions" className="mt-5">
+            <ObjectPermissions
+              clusterId={clusterId}
+              path={`/storage/${pool.storage}`}
+            />
           </TabsContent>
         )}
 

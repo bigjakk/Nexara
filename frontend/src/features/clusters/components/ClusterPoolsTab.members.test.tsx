@@ -17,7 +17,7 @@ import type { ResourcePoolDetail } from "@/features/pools/api/pool-queries";
 vi.mock("sonner", async () => (await import("@/test/mocks")).sonnerMock());
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ canManage: () => true }),
+  useAuth: () => ({ canManage: () => true, canView: () => false }),
 }));
 
 const CLUSTER = "cccccccc-0000-0000-0000-000000000003";

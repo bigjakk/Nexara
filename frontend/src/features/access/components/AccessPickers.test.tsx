@@ -131,4 +131,52 @@ describe("Add permission pickers", () => {
     ).toBeEnabled();
     expect(screen.getByText(/only where Proxmox delegates it/)).toBeVisible();
   });
+
+  it("fixed to a path, lists only its entries and grants on it without Path or Propagate", async () => {
+    const user = setupUser();
+    const entry = (path: string, ugid: string) => ({
+      path,
+      type: "user",
+      ugid,
+      roleid: "PVEAuditor",
+      propagate: true,
+    });
+    const listed = mockedList.getMockImplementation();
+    mockedList.mockImplementation((path: string) =>
+      path === `${BASE}/access/acl`
+        ? Promise.resolve([
+            entry("/vms/100", "alice@pve"),
+            entry("/vms/1000", "bob@pve"),
+          ])
+        : (listed?.(path as Parameters<typeof apiClient.list>[0]) ??
+          Promise.resolve([])),
+    );
+    renderOnAppClient(
+      <AccessACLSection
+        clusterId={CLUSTER}
+        capabilities={capabilities(true)}
+        fixedPath="/vms/100"
+      />,
+    );
+    expect(await screen.findByText("alice@pve")).toBeVisible();
+    expect(screen.queryByText("bob@pve")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Grant access" }));
+    const dialog = await screen.findByRole("dialog", { name: "Grant access" });
+    expect(within(dialog).queryByLabelText("Path")).toBeNull();
+    expect(within(dialog).queryByLabelText(/Propagate/)).toBeNull();
+    await user.click(within(dialog).getByRole("combobox", { name: "Role" }));
+    await user.click(await screen.findByRole("option", { name: "PVEAuditor" }));
+    await user.click(within(dialog).getByRole("combobox", { name: "User" }));
+    await user.click(await screen.findByRole("option", { name: "alice@pve" }));
+    await user.click(within(dialog).getByRole("button", { name: "Grant" }));
+
+    await vi.waitFor(() => {
+      expect(mockedPut).toHaveBeenCalledWith(`${BASE}/access/acl`, {
+        path: "/vms/100",
+        roles: "PVEAuditor",
+        users: "alice@pve",
+      });
+    });
+  });
 });

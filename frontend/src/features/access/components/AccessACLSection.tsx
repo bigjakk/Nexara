@@ -64,7 +64,20 @@ import { TokenPicker } from "./TokenPicker";
 interface Props {
   clusterId: string;
   capabilities: AccessCapabilities;
+  /**
+   * Fixes the view to one object's path, as Proxmox's ACLView does: only the
+   * entries on exactly that path, the grant on it, and no Path or Propagate.
+   */
+  fixedPath?: string;
 }
+
+/** The allocate privilege Proxmox delegates a path's ACL to, by the path's tree. */
+const DELEGATED_ALLOCATE: Record<string, string> = {
+  vms: "VM.Allocate",
+  storage: "Datastore.Allocate",
+  pool: "Pool.Allocate",
+  sdn: "SDN.Allocate",
+};
 
 type SubjectKind = "user" | "group" | "token";
 
@@ -73,7 +86,11 @@ function entryKey(entry: AccessACLEntry): string {
   return `${entry.path}|${entry.type}|${entry.ugid}|${entry.roleid}`;
 }
 
-export function AccessACLSection({ clusterId, capabilities }: Props) {
+export function AccessACLSection({
+  clusterId,
+  capabilities,
+  fixedPath,
+}: Props) {
   const { t } = useTranslation("access");
   const { canManage } = useAuth();
   const aclQuery = useAccessACL(clusterId);
@@ -87,7 +104,8 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
   const inCluster = useInCluster(clusterId);
 
   const [grantOpen, setGrantOpen] = useState(false);
-  const [path, setPath] = useState("/");
+  const [typedPath, setPath] = useState("/");
+  const path = fixedPath ?? typedPath;
   const [role, setRole] = useState("");
   const [subjectKind, setSubjectKind] = useState<SubjectKind>("user");
   const [subject, setSubject] = useState("");
@@ -115,6 +133,20 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
   // Pool.Allocate or SDN.Allocate on a path change that path's ACL, and refuses
   // in its own words what the token may not do.
   const manageable = canManage("access");
+  // On a fixed path the grant is offered to whoever holds Permissions.Modify
+  // there or the delegated Allocate; unknown privileges leave it offered.
+  const delegatedPriv =
+    fixedPath === undefined
+      ? undefined
+      : DELEGATED_ALLOCATE[fixedPath.split("/")[1] ?? ""];
+  const grantBlockedHere =
+    fixedPath !== undefined &&
+    capabilities.privileges !== undefined &&
+    !holdsPrivilege(capabilities.privileges, fixedPath, "Permissions.Modify") &&
+    !(
+      delegatedPriv !== undefined &&
+      holdsPrivilege(capabilities.privileges, fixedPath, delegatedPriv)
+    );
   const lacksAudit =
     capabilities.privileges !== undefined &&
     !holdsPrivilege(capabilities.privileges, "/access", "Sys.Audit");
@@ -159,7 +191,7 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
         path: onPath,
         roles: role,
         [subjectField(subjectKind)]: to,
-        propagate,
+        ...(fixedPath === undefined ? { propagate } : {}),
       },
       to,
       false,
@@ -264,7 +296,11 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
     });
   };
 
-  const entryCount = aclQuery.data?.length ?? 0;
+  const entries =
+    fixedPath === undefined
+      ? aclQuery.data
+      : aclQuery.data?.filter((e) => e.path === fixedPath);
+  const entryCount = entries?.length ?? 0;
 
   return (
     <Panel
@@ -285,12 +321,14 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
               if (!open) setError("");
             }}
           >
-            <DialogTrigger asChild>
-              <Button size="sm">
-                <Plus className="h-4 w-4" />
-                {t("acl.grantAccess")}
-              </Button>
-            </DialogTrigger>
+            <span title={grantBlockedHere ? t("acl.noGrantHere") : undefined}>
+              <DialogTrigger asChild>
+                <Button size="sm" disabled={grantBlockedHere}>
+                  <Plus className="h-4 w-4" />
+                  {t("acl.grantAccess")}
+                </Button>
+              </DialogTrigger>
+            </span>
             <DialogContent className="max-w-md">
               <DialogHeader>
                 <DialogTitle>{t("acl.grantAccess")}</DialogTitle>
@@ -299,23 +337,25 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleGrant} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="acl-path">{t("acl.path")}</Label>
-                  <PermPathPicker
-                    clusterId={clusterId}
-                    id="acl-path"
-                    value={path}
-                    onChange={setPath}
-                    placeholder="/vms/100"
-                  />
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    <Trans
-                      t={t}
-                      i18nKey="acl.pathHint"
-                      components={{ code: <code className="font-mono" /> }}
+                {fixedPath === undefined && (
+                  <div className="space-y-2">
+                    <Label htmlFor="acl-path">{t("acl.path")}</Label>
+                    <PermPathPicker
+                      clusterId={clusterId}
+                      id="acl-path"
+                      value={path}
+                      onChange={setPath}
+                      placeholder="/vms/100"
                     />
-                  </p>
-                </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      <Trans
+                        t={t}
+                        i18nKey="acl.pathHint"
+                        components={{ code: <code className="font-mono" /> }}
+                      />
+                    </p>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="acl-role">{t("acl.role")}</Label>
@@ -408,16 +448,18 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
                   )}
                 </div>
 
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={propagate}
-                    onChange={(e) => {
-                      setPropagate(e.target.checked);
-                    }}
-                  />
-                  {t("acl.propagateToChildren")}
-                </label>
+                {fixedPath === undefined && (
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={propagate}
+                      onChange={(e) => {
+                        setPropagate(e.target.checked);
+                      }}
+                    />
+                    {t("acl.propagateToChildren")}
+                  </label>
+                )}
 
                 {error && <p className="text-sm text-destructive">{error}</p>}
 
@@ -497,7 +539,7 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
           <div className="px-[18px] pb-1">
             <Skeleton className="h-24 w-full" />
           </div>
-        ) : !aclQuery.data || aclQuery.data.length === 0 ? (
+        ) : !entries || entries.length === 0 ? (
           <p className="px-[18px] pb-1 text-sm text-muted-foreground">
             {t("acl.none")}
           </p>
@@ -505,11 +547,15 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("acl.path")}</TableHead>
+                {fixedPath === undefined && (
+                  <TableHead>{t("acl.path")}</TableHead>
+                )}
                 <TableHead>{t("common:type")}</TableHead>
                 <TableHead>{t("acl.subject")}</TableHead>
                 <TableHead>{t("acl.role")}</TableHead>
-                <TableHead>{t("acl.propagate")}</TableHead>
+                {fixedPath === undefined && (
+                  <TableHead>{t("acl.propagate")}</TableHead>
+                )}
                 {manageable && (
                   <TableHead className="w-0">
                     <span className="sr-only">{t("common:actions")}</span>
@@ -518,11 +564,13 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {aclQuery.data.map((entry) => (
+              {entries.map((entry) => (
                 <TableRow key={entryKey(entry)}>
-                  <TableCell className="font-mono text-[12.5px] font-medium">
-                    {entry.path}
-                  </TableCell>
+                  {fixedPath === undefined && (
+                    <TableCell className="font-mono text-[12.5px] font-medium">
+                      {entry.path}
+                    </TableCell>
+                  )}
                   <TableCell className="text-muted-foreground">
                     {entry.type}
                   </TableCell>
@@ -530,9 +578,11 @@ export function AccessACLSection({ clusterId, capabilities }: Props) {
                     {entry.ugid}
                   </TableCell>
                   <TableCell>{entry.roleid}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {entry.propagate ? t("common:yes") : t("common:no")}
-                  </TableCell>
+                  {fixedPath === undefined && (
+                    <TableCell className="text-muted-foreground">
+                      {entry.propagate ? t("common:yes") : t("common:no")}
+                    </TableCell>
+                  )}
                   {manageable && (
                     <TableCell className="py-1 text-right">
                       <Button

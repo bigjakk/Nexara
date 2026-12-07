@@ -234,3 +234,33 @@ describe("a PBS storage's identity", () => {
     expect(link).toHaveAttribute("href", "/backup/pbs/p1");
   });
 });
+
+// Proxmox's ACL path is the store's id, not Nexara's row id.
+describe("a store's Permissions tab", () => {
+  it("lists the entries on /storage/<storage id>", async () => {
+    const user = mountPage(false, () => Promise.resolve([PVE_01]), {
+      permissions: ["view:storage", "view:access"],
+    });
+    const entry = (path: string, ugid: string) => ({
+      path,
+      type: "user",
+      ugid,
+      roleid: "PVEAuditor",
+      propagate: true,
+    });
+    const listed = vi.mocked(apiClient.list).getMockImplementation();
+    vi.mocked(apiClient.list).mockImplementation((path: unknown) =>
+      String(path).endsWith("/access/acl")
+        ? Promise.resolve([
+            entry("/storage/store01", "alice@pve"),
+            entry("/storage/s1", "bob@pve"),
+          ])
+        : (listed?.(path as never) ?? Promise.resolve([])),
+    );
+
+    await user.click(await screen.findByRole("tab", { name: "Permissions" }));
+
+    expect(await screen.findByText("alice@pve")).toBeInTheDocument();
+    expect(screen.queryByText("bob@pve")).toBeNull();
+  });
+});

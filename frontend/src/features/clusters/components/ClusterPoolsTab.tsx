@@ -59,6 +59,7 @@ import {
 import { cn } from "@/lib/utils";
 import { unaddressableHint } from "@/lib/api-path";
 import { useAuth } from "@/hooks/useAuth";
+import { ObjectPermissionsButton } from "@/features/access/components/ObjectPermissions";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
 import {
   useResourcePools,
@@ -96,7 +97,7 @@ function poolHint(poolid: string): string | null {
 }
 
 export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
-  const { canManage } = useAuth();
+  const { canManage, canView } = useAuth();
   const poolsQuery = useResourcePools(clusterId);
   const createPool = useCreatePool(clusterId);
   const deletePool = useDeletePool(clusterId);
@@ -122,6 +123,7 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
   };
 
   const pools = poolsQuery.data ?? [];
+  const showActions = canManage("pool") || canView("access");
 
   return (
     <>
@@ -196,7 +198,7 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
                 <TableHead className="w-8"></TableHead>
                 <TableHead>Pool ID</TableHead>
                 <TableHead>Comment</TableHead>
-                {canManage("pool") && (
+                {showActions && (
                   <TableHead className="text-right">
                     <span className="sr-only">Actions</span>
                   </TableHead>
@@ -238,7 +240,7 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
                     <TableCell className="text-muted-foreground">
                       {pool.comment || "—"}
                     </TableCell>
-                    {canManage("pool") && (
+                    {showActions && (
                       <TableCell className="text-right">
                         {/* A pool Nexara cannot address (poolHint) keeps its
                             row, and shows why in place of its actions — the
@@ -254,30 +256,39 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
                           </span>
                         ) : (
                           <>
-                            <Button
-                              aria-label={`Edit ${pool.poolid}`}
-                              variant="ghost"
-                              size="sm"
-                              className="text-muted-foreground hover:text-foreground"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditPoolId(pool.poolid);
-                              }}
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              aria-label={`Delete ${pool.poolid}`}
-                              variant="ghost"
-                              size="sm"
-                              className="text-muted-foreground hover:text-destructive"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDeleteTarget(pool.poolid);
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            {/* Offered with view:access, apart from managing pools. */}
+                            <ObjectPermissionsButton
+                              clusterId={clusterId}
+                              path={`/pool/${pool.poolid}`}
+                            />
+                            {canManage("pool") && (
+                              <>
+                                <Button
+                                  aria-label={`Edit ${pool.poolid}`}
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-muted-foreground hover:text-foreground"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setEditPoolId(pool.poolid);
+                                  }}
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </Button>
+                                <Button
+                                  aria-label={`Delete ${pool.poolid}`}
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-muted-foreground hover:text-destructive"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeleteTarget(pool.poolid);
+                                  }}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </>
+                            )}
                           </>
                         )}
                       </TableCell>
@@ -286,10 +297,7 @@ export function ClusterPoolsTab({ clusterId }: ClusterPoolsTabProps) {
                   {expanded === pool.poolid && (
                     // The members sit in a recessed band under their pool.
                     <TableRow className="bg-foreground/[0.03] hover:bg-foreground/[0.03]">
-                      <TableCell
-                        colSpan={canManage("pool") ? 4 : 3}
-                        className="py-3"
-                      >
+                      <TableCell colSpan={showActions ? 4 : 3} className="py-3">
                         <PoolMembers
                           clusterId={clusterId}
                           poolId={pool.poolid}

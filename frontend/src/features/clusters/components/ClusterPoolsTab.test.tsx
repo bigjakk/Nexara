@@ -29,7 +29,7 @@ vi.mock("@/lib/api-client", async () =>
 );
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ canManage: () => true }),
+  useAuth: () => ({ canManage: () => true, canView: () => false }),
 }));
 
 function renderTab() {
