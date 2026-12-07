@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -172,4 +173,38 @@ func TestPreFlightChecksWithinAClusterCheckNoTargetVMID(t *testing.T) {
 	if !reflect.DeepEqual(names, []string{"target_node_online"}) || !report.Passed {
 		t.Errorf("checks %v (passed %v), want only target_node_online, passing", names, report.Passed)
 	}
+}
+
+// A remote move sends each storage the map leaves out as itself, so the
+// pre-check must find those active on the target as it does the mapped ones.
+func TestPreFlightChecksVerifyUnmappedStorages(t *testing.T) {
+	t.Parallel()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api2/json/nodes/pve-01/qemu/100/config", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":{"scsi0":"store01:vm-100-disk-0,size=8G","scsi1":"store02:vm-100-disk-1,size=8G"}}`))
+	})
+	mux.HandleFunc("/api2/json/nodes/pve-02/storage", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"storage":"store01","active":1,"enabled":1},{"storage":"store02","active":0,"enabled":1},{"storage":"store03","active":1,"enabled":1}]}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	client, err := proxmox.NewClient(proxmox.ClientConfig{BaseURL: srv.URL, TokenID: "user@pam!test", TokenSecret: "x"})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+
+	report, err := RunPreFlightChecks(context.Background(), client, client, "pve-01", "pve-02", 100,
+		VMTypeQEMU, TypeCrossCluster, StorageMapping{"store01": "store03"}, nil, 0)
+	if err != nil {
+		t.Fatalf("RunPreFlightChecks: %v", err)
+	}
+	for _, c := range report.Checks {
+		if c.Name == "storage_mappings" {
+			if c.Severity != SeverityFail || !strings.Contains(c.Message, "store02") || strings.Contains(c.Message, "store03") {
+				t.Errorf("storage_mappings = %v %q, want a failure naming only store02", c.Severity, c.Message)
+			}
+			return
+		}
+	}
+	t.Fatal("no storage_mappings check in the report")
 }

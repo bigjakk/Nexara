@@ -15,7 +15,7 @@ func RunPreFlightChecks(
 	targetClient *proxmox.Client,
 	sourceNode string,
 	targetNode string,
-	_ int,
+	vmid int,
 	vmType string,
 	migrationType string,
 	storageMap StorageMapping,
@@ -46,7 +46,10 @@ func RunPreFlightChecks(
 		report.addCheck(checkTargetVMIDAvailable(ctx, targetClient, targetNode, targetVMID, vmType))
 	}
 
-	report.addCheck(checkStorageMappings(ctx, targetClient, targetNode, storageMap))
+	// The storages the guest's volumes are on count as well, each mapped to
+	// itself when the map lacks it: that is what the migration sends.
+	_, storages := guestBridgesAndStorages(ctx, sourceClient, sourceNode, vmid, vmType)
+	report.addCheck(checkStorageMappings(ctx, targetClient, targetNode, withUnmappedStorages(storageMap, storages)))
 	report.addCheck(checkNetworkMappings(ctx, targetClient, targetNode, networkMap))
 
 	return report, nil

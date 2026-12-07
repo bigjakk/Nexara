@@ -1031,14 +1031,7 @@ func (o *Orchestrator) executeCrossCluster(ctx context.Context, srcClient *proxm
 	// Proxmox requires target-storage as well and refuses the identity map
 	// ("1"), so a storage the map lacks is sent as itself, as Proxmox maps an
 	// unlisted one (pve-common map_id).
-	for _, s := range storages {
-		if _, mapped := storageMap[s]; !mapped {
-			if storageMap == nil {
-				storageMap = StorageMapping{}
-			}
-			storageMap[s] = s
-		}
-	}
+	storageMap = withUnmappedStorages(storageMap, storages)
 
 	bridgeMapping := formatMapping(networkMap)
 
@@ -1782,6 +1775,21 @@ func guestBridgesAndStorages(ctx context.Context, client *proxmox.Client, node s
 		}
 	}
 	return detectBridges(cfg), storages
+}
+
+// withUnmappedStorages is the map with each of storages it lacks mapped to
+// itself, as Proxmox maps an unlisted one. The map given is not changed.
+func withUnmappedStorages(storageMap StorageMapping, storages []string) StorageMapping {
+	out := make(StorageMapping, len(storageMap)+len(storages))
+	for k, v := range storageMap {
+		out[k] = v
+	}
+	for _, s := range storages {
+		if _, mapped := out[s]; !mapped {
+			out[s] = s
+		}
+	}
+	return out
 }
 
 // detectBridges extracts bridge names from a VM/CT config's net* properties.
