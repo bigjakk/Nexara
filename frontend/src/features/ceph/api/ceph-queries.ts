@@ -516,3 +516,56 @@ export function useSetCephFlags() {
     },
   });
 }
+
+// --- Rolling restart ---
+
+export type CephBulkType = "mon" | "mgr" | "mds" | "osd";
+
+interface BulkRestartParams {
+  clusterId: string;
+  type: CephBulkType;
+  /** A node's name restarts that node's OSDs only; absent is cluster-wide. */
+  node?: string | undefined;
+  dryRun: boolean;
+  force: boolean;
+  onlyOutdated: boolean;
+}
+
+/** Proxmox's rolling restart: the plan only for a dry run, else the daemons in turn. */
+export function useCephBulkRestart() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({
+      clusterId,
+      type,
+      node,
+      dryRun,
+      force,
+      onlyOutdated,
+    }: BulkRestartParams) => {
+      // Only what is set is sent: the server leaves an omitted flag at Proxmox's default.
+      // dry_run is always sent: the server refuses a body that leaves it out.
+      const flags = {
+        dry_run: dryRun,
+        ...(force ? { force: true } : {}),
+        ...(onlyOutdated ? { only_outdated: true } : {}),
+      };
+      return node === undefined
+        ? apiClient.post<{ upid: string }>(
+            apiPath`/api/v1/clusters/${clusterId}/ceph/restart-bulk`,
+            { service_type: type, ...flags },
+          )
+        : apiClient.post<{ upid: string }>(
+            apiPath`/api/v1/clusters/${clusterId}/ceph/nodes/${node}/restart-bulk`,
+            flags,
+          );
+    },
+    onSuccess: (_data, variables) => {
+      void queryClient.invalidateQueries({
+        queryKey: ["clusters", variables.clusterId, "ceph"],
+      });
+    },
+  });
+}

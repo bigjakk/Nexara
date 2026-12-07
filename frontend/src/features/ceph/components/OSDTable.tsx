@@ -41,6 +41,7 @@ import { clusterHistories } from "@/features/history/lib/cluster-histories";
 import { cn } from "@/lib/utils";
 import { cephVersion, compareCephVersions } from "../lib/ceph-version";
 import { CephGlobalFlagsDialog } from "./CephGlobalFlagsDialog";
+import { CephBulkRestartButton } from "./CephBulkRestartDialog";
 import { OSDActionDialog } from "./OSDActionDialog";
 import { OSDDetailsDialog } from "./OSDDetailsDialog";
 import { OSDScrubDialog } from "./OSDScrubDialog";
@@ -103,15 +104,18 @@ export function OSDTable({ osds, clusterId }: OSDTableProps) {
         flush
         title="OSDs"
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setFlagsOpen(true);
-            }}
-          >
-            {t("flags.button")}
-          </Button>
+          <>
+            <CephBulkRestartButton clusterId={clusterId} type="osd" />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setFlagsOpen(true);
+              }}
+            >
+              {t("flags.button")}
+            </Button>
+          </>
         }
         aside={
           sorted.length === 0 ? undefined : (

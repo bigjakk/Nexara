@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { cephVersion } from "../lib/ceph-version";
 import type { CephMDS } from "../types/ceph";
 import { CephDaemonState } from "./CephDaemonState";
+import { CephBulkRestartButton } from "./CephBulkRestartDialog";
 import { CephServiceMenu } from "./CephServiceMenu";
 
 /** The columns that fold below md. */
@@ -35,6 +36,7 @@ export function MDSList({
     <Panel
       flush
       title={t("services.mds")}
+      actions={<CephBulkRestartButton clusterId={clusterId} type="mds" />}
       aside={
         servers.length === 0
           ? undefined

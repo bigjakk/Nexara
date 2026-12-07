@@ -203,5 +203,30 @@
     "countMDS_one": "1 metadata server",
     "countMDS_other": "{{count}} metadata servers",
     "noFilesystems": "No file systems found."
+  },
+  "bulk": {
+    "button": "Restart all",
+    "title": "Restart all {{type}} daemons",
+    "titleOsd": "Bulk restart OSDs",
+    "desc": "Restarts them one at a time, each after Ceph reports the previous one back up and the next safe to stop.",
+    "descOsd": "Restarts OSDs one at a time, each after Ceph reports the previous one back up and the next safe to stop. Allow about 2 minutes per OSD; noout is held per OSD while it runs.",
+    "scope": "Nodes",
+    "allNodes": "All nodes",
+    "nodeOsds": "{{node}} ({{count}} OSDs)",
+    "healthUnknown": "Ceph's health could not be judged for this restart (it needs Proxmox VE 9.2.12 or later, and a readable status). Proxmox still checks it when the restart starts; Force is not offered.",
+    "onlyOutdated": "Only OSDs running an older version than their host has installed",
+    "affected": "Affected OSDs: {{count}}",
+    "dryRun": "Dry run: write the plan to the task log and restart nothing",
+    "force": "Force: proceed despite the health warnings",
+    "rolling": "A rolling update is running. Restarting daemons now can take down what it is waiting on.",
+    "blocked": "Ceph's health refuses this restart: {{checks}}.",
+    "blockedForce": "Tick Force to go on despite a warning.",
+    "blockedError": "A HEALTH_ERR check cannot be forced past. A dry run still works.",
+    "restart": "Restart",
+    "runDry": "Run dry run",
+    "working": "Working...",
+    "started": "Rolling restart started. Follow it under Tasks.",
+    "startedDry": "Dry run started. The plan is in the task log.",
+    "failed": "Starting the rolling restart"
   }
 }

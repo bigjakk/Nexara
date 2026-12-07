@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { cephVersion } from "../lib/ceph-version";
 import type { CephMgr } from "../types/ceph";
 import { CephDaemonState } from "./CephDaemonState";
+import { CephBulkRestartButton } from "./CephBulkRestartDialog";
 import { CephServiceMenu } from "./CephServiceMenu";
 
 /** The columns that fold below md. */
@@ -35,6 +36,7 @@ export function ManagerList({
     <Panel
       flush
       title={t("services.managers")}
+      actions={<CephBulkRestartButton clusterId={clusterId} type="mgr" />}
       aside={
         managers.length === 0
           ? undefined
