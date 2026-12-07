@@ -1102,5 +1102,12 @@
     "working": "Reassigning...",
     "reload": "Reload and start again",
     "task": "Reassign {{key}} to {{name}} ({{vmid}})"
+  },
+  "monitor": {
+    "hint": "Runs a command in this VM's QEMU monitor. help and info need only console access; commands that change the VM also need manage:cluster, manage:vm, execute:vm and delete:vm, and Proxmox keeps the rest for root, so they are refused.",
+    "greeting": "Type 'help' for help.",
+    "output": "Monitor output",
+    "command": "Monitor command",
+    "placeholder": "help"
   }
 }

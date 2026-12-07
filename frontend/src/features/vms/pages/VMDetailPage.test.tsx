@@ -476,4 +476,27 @@ describe("VMDetailPage", () => {
       ).toBeInTheDocument();
     },
   );
+
+  // ?tab=monitor on a template must land on the Overview, not an empty panel.
+  it.each([
+    [false, "Monitor command"],
+    [true, null],
+  ])("a ?tab=monitor deep link, template=%s", (template, input) => {
+    grantPermissions(...GUEST_ACTION_PERMISSIONS, "console:vm");
+    mockCurrentVM = { ...mockVM, template, status: "stopped" };
+    renderWithProviders(pageRoutes(), {
+      router: {
+        initialEntries: ["/inventory/vm/cluster-1/vm-uuid-1?tab=monitor"],
+      },
+    });
+    const box = screen.queryByLabelText("Monitor command");
+    if (input) expect(box).toBeInTheDocument();
+    else {
+      expect(box).not.toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    }
+  });
 });

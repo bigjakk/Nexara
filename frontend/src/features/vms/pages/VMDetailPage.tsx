@@ -78,6 +78,7 @@ import { PVEArchivePanel } from "../components/PVEArchivePanel";
 import { VeeamProtectionCard } from "../components/VeeamProtectionCard";
 import { GuestHistoryTab } from "../components/GuestHistoryTab";
 import { GuestFirewallTab } from "../components/GuestFirewallTab";
+import { MonitorTab } from "../components/MonitorTab";
 import { ReplicationJobsPanel } from "@/features/clusters/components/ReplicationJobsPanel";
 import { LiveBlockJobsCard } from "../components/LiveBlockJobRows";
 import { GuestNotesPanel } from "../components/GuestNotesPanel";
@@ -128,6 +129,8 @@ export function VMDetailPage() {
   const canReplication = hasPermission("view", "replication");
   // Manage HA writes the guest's HA resource, which takes manage:ha.
   const canManageHA = hasPermission("manage", "ha");
+  // The QEMU monitor takes console:vm; a template has no process to ask.
+  const canMonitor = kind === "vm" && canConsole("vm");
   const validTabs = [
     ...(kind === "vm"
       ? [
@@ -141,6 +144,7 @@ export function VMDetailPage() {
       : ["overview", "resources", "snapshots", "backups", "schedules"]),
     ...(canReplication ? ["replication"] : []),
     ...(canFirewall ? ["firewall"] : []),
+    ...(canMonitor ? ["monitor"] : []),
     ...(canHistory ? ["history"] : []),
   ];
   const initialTab =
@@ -456,7 +460,10 @@ export function VMDetailPage() {
       <div ref={setBannerSlot} className="empty:hidden" />
 
       {/* Tabs */}
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs
+        value={tab === "monitor" && vm.template ? "overview" : tab}
+        onValueChange={setTab}
+      >
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           {kind === "vm" && (
@@ -478,6 +485,9 @@ export function VMDetailPage() {
             <TabsTrigger value="replication">Replication</TabsTrigger>
           )}
           {canFirewall && <TabsTrigger value="firewall">Firewall</TabsTrigger>}
+          {canMonitor && !vm.template && (
+            <TabsTrigger value="monitor">Monitor</TabsTrigger>
+          )}
           {canHistory && (
             <TabsTrigger ref={historyTabRef} value="history">
               History
@@ -687,6 +697,12 @@ export function VMDetailPage() {
               vmid={vm.vmid}
               kind={kind}
             />
+          </TabsContent>
+        )}
+
+        {canMonitor && !vm.template && (
+          <TabsContent value="monitor" className="mt-4">
+            <MonitorTab clusterId={clusterId} vmId={vmId} />
           </TabsContent>
         )}
 
