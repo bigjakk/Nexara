@@ -39,7 +39,12 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import { formatBytes, formatPercent } from "@/lib/format";
 import { usageLevel } from "@/lib/usage-level";
-import { useClusterStorage, useStorageContent } from "../api/storage-queries";
+import { usePBSServers } from "@/features/backup/api/backup-queries";
+import {
+  useClusterStorage,
+  useStorageContent,
+  useStorageIdentity,
+} from "../api/storage-queries";
 import { StorageContentTable } from "../components/StorageContentTable";
 import { StorageGuestTable } from "../components/StorageGuestTable";
 import { UploadDialog } from "../components/UploadDialog";
@@ -100,6 +105,17 @@ export function StorageDetailPage() {
     [pools, storageId],
   );
   const items: StorageContentItem[] = contentQuery.data ?? [];
+
+  // Which registered PBS server a PBS storage is, by Proxmox's instance id.
+  const identityQuery = useStorageIdentity(
+    clusterId,
+    storageId,
+    pool?.type === "pbs",
+  );
+  const pbsServerId = identityQuery.data?.pbs_server_id;
+  const pbsServerName = usePBSServers(pbsServerId !== undefined).data?.find(
+    (server) => server.id === pbsServerId,
+  )?.name;
 
   const hostNodeName = useMemo(() => {
     if (!pool || pool.shared) return null;
@@ -279,6 +295,16 @@ export function StorageDetailPage() {
               </Fact>
             ) : (
               <Fact label="Scope">Local</Fact>
+            )}
+            {pbsServerId !== undefined && (
+              <Fact label="PBS server">
+                <Link
+                  to={`/backup/pbs/${pbsServerId}`}
+                  className="hover:text-foreground hover:underline"
+                >
+                  {pbsServerName ?? "Registered server"}
+                </Link>
+              </Fact>
             )}
             <Fact label="Holds">{kinds !== "" ? kinds : "Nothing"}</Fact>
           </>

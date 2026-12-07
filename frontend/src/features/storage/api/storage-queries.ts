@@ -388,6 +388,32 @@ export function usePullOCIImage() {
   });
 }
 
+export interface StorageIdentity {
+  id: string;
+  type: string;
+  /** The registered PBS server this PBS storage is, when the caller may view it. */
+  pbs_server_id?: string;
+}
+
+/** What a PBS storage is, by Proxmox's instance id; a node without the route answers 501 and nothing shows. */
+export function useStorageIdentity(
+  clusterId: string,
+  storageId: string,
+  enabled: boolean,
+) {
+  return useQuery({
+    // Outside the ["clusters", ...] prefixes an inventory change refetches.
+    queryKey: ["storage-identity", clusterId, storageId],
+    queryFn: () =>
+      apiClient.get<StorageIdentity>(
+        apiPath`/api/v1/clusters/${clusterId}/storage/${storageId}/identity`,
+      ),
+    enabled,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+}
+
 /** The tags of an OCI repository, asked of the pool's node (skopeo) on demand. */
 export function useOCITags() {
   return useMutation({

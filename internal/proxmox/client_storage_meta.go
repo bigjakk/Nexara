@@ -66,3 +66,28 @@ func (c *Client) GetStorageRRDData(ctx context.Context, node, storage, timeframe
 	}
 	return steps, nil
 }
+
+// StorageIdentity is what Proxmox says a storage is: its type and a unique id
+// whose format the plugin decides. For a PBS storage the id is the server's
+// instance id (libpve-storage-perl 9.1.3).
+type StorageIdentity struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+}
+
+// GetStorageIdentity reads GET /nodes/{node}/storage/{storage}/identity
+// (Datastore.Audit or Datastore.AllocateSpace on /storage/{storage}). A plugin
+// without an identity, and a node that predates the route, answer with an error.
+func (c *Client) GetStorageIdentity(ctx context.Context, node, storage string) (StorageIdentity, error) {
+	if err := validateNodeName(node); err != nil {
+		return StorageIdentity{}, err
+	}
+	if !volumeStorageIDPattern.MatchString(storage) {
+		return StorageIdentity{}, fmt.Errorf("%w: storage id %q", ErrInvalidInput, storage)
+	}
+	var out StorageIdentity
+	if err := c.do(ctx, "/nodes/"+url.PathEscape(node)+"/storage/"+url.PathEscape(storage)+"/identity", &out); err != nil {
+		return StorageIdentity{}, fmt.Errorf("get storage %s identity on %s: %w", storage, node, err)
+	}
+	return out, nil
+}

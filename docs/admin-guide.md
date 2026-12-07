@@ -1178,7 +1178,8 @@ On a store's **Content** tab (`manage:storage` to add anything, `delete:storage`
   that node for the file's name, size and MIME type and fills the name in; an ISO named `.gz`, `.lzo`,
   `.zst` or `.bz2` gets that decompression
 - **Pull OCI image** — a container image as a template: Proxmox VE 9.1 or later, with `skopeo` on
-  the node. Proxmox calls this a technology preview
+  the node. Proxmox calls this a technology preview. **Query tags** asks the node for the repository's
+  tags, which the **Tag** box then offers; a typed `repo:tag` is split into the two.
 - **Browse appliances** — Proxmox's own appliance list, as the store's node has it (each node keeps its
   own, and the download runs there); reading it needs `view:storage`
 
@@ -1194,7 +1195,9 @@ strip below shows used, free and total space and its item count. Its tabs are
 - **Content** — the store's volumes. A store that holds more than one kind has a
   filter in the list's title row: **All**, then one per kind, such as **ISO images**,
   **CT templates** or **Backups**. A backup shows its notes (their first line) and a shield when it is
-  protected, and on a Proxmox Backup Server store whether it is **Encrypted** and its **Verify state**.
+  protected, and on a Proxmox Backup Server store whether it is **Encrypted** (hover for the key's fingerprint) and its **Verify state** (hover for when the
+  last verify task started; a warning marks one over 30 days old). A PBS store's page names the registered PBS
+  server it is, from Proxmox VE 9.2 with Proxmox Backup Server 4.1.10.
   A size Proxmox can only estimate (an inactive qcow2 volume on LVM) reads `~` before it, and a VM's
   saved state (from a snapshot with RAM or a hibernation) reads **VM state**.
 - **Guests** — on a store that holds `images` or `rootdir`: a guest-grouped view of

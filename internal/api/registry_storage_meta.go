@@ -40,4 +40,15 @@ func registerStorageMetaEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		}),
 		Handler: h.GetOCITags,
 	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   storageScope + "/:storage_id/identity",
+		Description: "Read a storage's identity from Proxmox: {id, type}. For a PBS storage the id is the server's " +
+			"instance id, and pbs_server_id names the registered PBS server with that instance id when the caller " +
+			"may view it. Needs Proxmox VE 9.2 and, for the instance id, Proxmox Backup Server 4.1.10; answers 501 where Proxmox VE lacks it.",
+		Group:       "Storage",
+		Permissions: clusterCheck("view", "storage"),
+		Parameters:  storageRowParams(nil),
+		Handler:     h.GetIdentity,
+	})
 }

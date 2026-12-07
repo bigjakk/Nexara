@@ -55,3 +55,21 @@ func TestQueryOCIRepoTags(t *testing.T) {
 		}
 	}
 }
+
+func TestGetStorageIdentity(t *testing.T) {
+	t.Parallel()
+	srv := newTestServer(t, map[string]http.HandlerFunc{
+		"/api2/json/nodes/pve-01/storage/store01/identity": func(w http.ResponseWriter, _ *http.Request) {
+			jsonResponse(w, json.RawMessage(`{"type":"pbs","id":"0123abcd"}`))
+		},
+	})
+	defer srv.Close()
+	c := newTestClient(t, srv.URL)
+	got, err := c.GetStorageIdentity(context.Background(), "pve-01", "store01")
+	if err != nil || got != (StorageIdentity{ID: "0123abcd", Type: "pbs"}) {
+		t.Errorf("got %+v, %v", got, err)
+	}
+	if _, err := c.GetStorageIdentity(context.Background(), "pve-01", "../x"); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("a path-shaped storage id: err = %v, want ErrInvalidInput", err)
+	}
+}

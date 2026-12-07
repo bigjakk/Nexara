@@ -204,3 +204,33 @@ describe("a store's actions", () => {
     }
   });
 });
+
+// A PBS storage links the registered server whose instance id it carries.
+describe("a PBS storage's identity", () => {
+  it("names the registered PBS server", async () => {
+    mountPage(false, () => Promise.resolve([PVE_01]), {
+      permissions: [...HISTORY_GRANTS, "view:backup"],
+      pools: [makeStorage({ id: "s1", storage: "store01", type: "pbs" })],
+    });
+    vi.mocked(apiClient.get).mockImplementation((path: unknown) =>
+      Promise.resolve(
+        String(path).endsWith("/identity")
+          ? { id: "inst-1", type: "pbs", pbs_server_id: "p1" }
+          : { pve_version: "9.0.0" },
+      ),
+    );
+    vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
+      const p = String(path);
+      if (p.endsWith("/pbs-servers"))
+        return Promise.resolve([{ id: "p1", name: "pbs-01" }]);
+      if (p.endsWith("/nodes")) return Promise.resolve([PVE_01]);
+      if (p.endsWith("/storage"))
+        return Promise.resolve([
+          makeStorage({ id: "s1", storage: "store01", type: "pbs" }),
+        ]);
+      return Promise.resolve([]);
+    });
+    const link = await screen.findByRole("link", { name: "pbs-01" });
+    expect(link).toHaveAttribute("href", "/backup/pbs/p1");
+  });
+});
