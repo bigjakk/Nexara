@@ -446,6 +446,12 @@ func createCephPoolParams() apischema.Properties {
 		"pg_num_min":        update["pg_num_min"],
 		"target_size":       update["target_size"],
 		"target_size_ratio": update["target_size_ratio"],
+		"erasure-coding": optString(256, "k=<integer>,m=<integer>[,failure-domain=<domain>][,device-class=<class>][,profile=<profile>]",
+			"Make an erasure-coded pool for RBD: Proxmox creates <name>-data (erasure) and <name>-metadata "+
+				"(replicated). pg_num applies to the data pool and the metadata pool gets 32 PGs; size, min_size and "+
+				"the CRUSH rule apply to the metadata pool. k is at least 2 "+
+				"and m at least 1; failure-domain defaults to host; a profile names an existing erasure code "+
+				"profile, and without one Proxmox creates it. add_storages then defaults on."),
 	}
 }
 

@@ -538,6 +538,12 @@ func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 		PGNumMin:        optIntPtr(p.OptInt("pg_num_min")),
 		TargetSize:      p.String("target_size"),
 		TargetSizeRatio: targetRatio,
+		ErasureCoding:   p.String("erasure-coding"),
+	}
+	if params.ErasureCoding != "" {
+		if err := proxmox.ValidateCephErasureCoding(params.ErasureCoding); err != nil {
+			return mapProxmoxError(err)
+		}
 	}
 	upid, nodeName, err := cephWrite(h, c, clusterID, func(px *proxmox.Client, ctx context.Context, node string) (string, error) {
 		return px.CreateCephPool(ctx, node, params)
@@ -554,6 +560,12 @@ func (h *CephHandler) CreatePool(c fiber.Ctx, p *apischema.Params) error {
 	// the storage configuration too.
 	if addStorages != nil {
 		extra["add_storages"] = *addStorages
+	}
+	if params.ErasureCoding != "" {
+		extra["erasure_coding"] = params.ErasureCoding
+		if addStorages == nil {
+			extra["add_storages"] = true // Proxmox turns it on for an erasure-coded pool
+		}
 	}
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 		ClusterID:    clusterID,

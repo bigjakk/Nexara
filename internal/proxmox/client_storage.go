@@ -1097,6 +1097,12 @@ func (c *Client) CreateCephPool(ctx context.Context, node string, params CephPoo
 	if params.TargetSizeRatio != nil {
 		form.Set("target_size_ratio", strconv.FormatFloat(*params.TargetSizeRatio, 'f', -1, 64))
 	}
+	if params.ErasureCoding != "" {
+		if err := ValidateCephErasureCoding(params.ErasureCoding); err != nil {
+			return "", err
+		}
+		form.Set("erasure-coding", params.ErasureCoding)
+	}
 	var upid string
 	path := "/nodes/" + url.PathEscape(node) + "/ceph/pool"
 	if err := c.doPost(ctx, path, form, &upid); err != nil {

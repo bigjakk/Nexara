@@ -1727,6 +1727,11 @@ type CephPoolCreateParams struct {
 	PGNumMin        *int     `json:"pg_num_min,omitempty"`
 	TargetSize      string   `json:"target_size,omitempty"`
 	TargetSizeRatio *float64 `json:"target_size_ratio,omitempty"`
+	// ErasureCoding is Proxmox's erasure-coding property string
+	// (k=<n>,m=<n>[,failure-domain=][,device-class=][,profile=]); set, it makes
+	// <name>-data (erasure) and <name>-metadata, and size, min_size and
+	// crush_rule apply to the metadata pool. API only, as in Proxmox's GUI.
+	ErasureCoding string `json:"erasure-coding,omitempty"`
 }
 
 // CephFS represents a CephFS filesystem from GET /nodes/{node}/ceph/fs.

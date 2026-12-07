@@ -169,6 +169,7 @@ func TestCreateCephPoolSendsThePVEParameterNames(t *testing.T) {
 		PGNumMin:        &pgNumMin,
 		TargetSize:      "100G",
 		TargetSizeRatio: &ratio,
+		ErasureCoding:   "k=4,m=2",
 	})
 	if err != nil {
 		t.Fatalf("CreateCephPool: %v", err)
@@ -186,6 +187,7 @@ func TestCreateCephPoolSendsThePVEParameterNames(t *testing.T) {
 		"pg_num_min":        "8",
 		"target_size":       "100G",
 		"target_size_ratio": "0.25",
+		"erasure-coding":    "k=4,m=2",
 	}
 	for k, v := range want {
 		if got := form.Get(k); got != v {
@@ -279,5 +281,41 @@ func TestGetCephCrushRulesReadsName(t *testing.T) {
 	}
 	if len(rules) != 2 || rules[0].Name != "replicated_rule" || rules[1].Name != "ssd_rule" {
 		t.Errorf("rules = %+v", rules)
+	}
+}
+
+// ValidateCephErasureCoding follows pve-common's parse_property_string: no
+// quoting, blank parts skipped, nothing trimmed, empty values refused.
+func TestValidateCephErasureCoding(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, ec string
+		ok       bool
+	}{
+		{"k and m", "k=4,m=2", true},
+		{"all keys", "k=2,m=1,failure-domain=osd,device-class=ssd,profile=profile01", true},
+		{"trailing comma", "k=4,m=2,", true},
+		{"blank part", "k=4,,m=2", true},
+		{"k below 2", "k=1,m=1", false},
+		{"m below 1", "k=2,m=0", false},
+		{"k missing", "m=2", false},
+		{"m missing", "k=2", false},
+		{"not an integer", "k=x,m=2", false},
+		{"unknown key", "k=2,m=1,plugin=isa", false},
+		{"duplicate key", "k=2,k=3,m=1", false},
+		{"bare token", "k=2,m=1,host", false},
+		{"space before a key", "k=2, m=1", false},
+		{"empty value", "k=2,m=1,profile=", false},
+		{"quoted value", `k=3,m=2,profile="a,b"`, false},
+		{"newline", "k=2,m=1\nprofile=x", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := ValidateCephErasureCoding(tc.ec)
+			if tc.ok != (err == nil) || (err != nil && !errors.Is(err, ErrInvalidInput)) {
+				t.Fatalf("ValidateCephErasureCoding(%q) = %v, want ok=%v", tc.ec, err, tc.ok)
+			}
+		})
 	}
 }

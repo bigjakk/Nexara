@@ -536,6 +536,8 @@ var sweepValueOverrides = map[string]any{
 	// `switch format { case "raw","qcow2","vmdk": ... }` by hand.
 	"format":      "raw",
 	"disk_format": "raw",
+	// ceph.go CreatePool: a property string, which needs k and m (ValidateCephErasureCoding).
+	"erasure-coding": "k=2,m=1",
 	// vms.go taskUPID: extractNodeFromUPID splits on ':' and reads field 1
 	// as the node name; this is what a real Proxmox UPID looks like.
 	"upid": "UPID:pve-01:00001A2B:00003344:5F2E1A00:qmstart:100:test-user@pve:",
