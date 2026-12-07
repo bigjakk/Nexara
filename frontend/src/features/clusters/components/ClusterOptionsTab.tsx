@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useId } from "react";
+import { ClusterInformation } from "./ClusterInformation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MarkdownNotes } from "@/components/MarkdownNotes";
@@ -436,6 +437,10 @@ export function ClusterOptionsTab({
         aria-labelledby={undefined}
         className="mt-4 space-y-4"
       >
+        <ClusterInformation
+          clusterId={clusterId}
+          nodeCount={nodesQuery.data?.length}
+        />
         <JoinInfoSection joinQuery={joinQuery} />
         <CorosyncNodesSection nodesQuery={nodesQuery} />
       </TabsContent>

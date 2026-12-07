@@ -89,3 +89,29 @@ func TestClusterLogRoute(t *testing.T) {
 		t.Errorf("Proxmox saw %q, want [\"\" \"max=20\"]", queries)
 	}
 }
+
+// The QDevice route answers Nexara's snake_case keys for Proxmox's spelled ones, and
+// {} stays empty so the screen can tell none is configured.
+func TestQDeviceRoute(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, answer, want string }{
+		{"none", `{"data":{}}`, `{}`},
+		{"configured", `{"data":{"State":"Connected","QNetd host":"192.0.2.40:5403","Tie-breaker":"Lowest node ID","Echo reply":"1"}}`,
+			`{"state":"Connected","qnetd_host":"192.0.2.40:5403","tie_breaker":"Lowest node ID","echo_reply":"1"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{"GET /cluster/config/qdevice": tt.answer}}
+			path := clusterScope + "/config/qdevice"
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("view:cluster"), fiber.MethodGet, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewVMHandler(q, backupRunEncKey, nil).GetQDeviceStatus
+				})
+			dbtx.lookups = map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID)}}
+			status, body := sendAs(t, app, http.MethodGet, strings.Replace(path, ":cluster_id", testClusterID, 1), "")
+			if status != http.StatusOK || strings.TrimSpace(string(body)) != tt.want {
+				t.Errorf("answered %d %s, want 200 %s", status, body, tt.want)
+			}
+		})
+	}
+}

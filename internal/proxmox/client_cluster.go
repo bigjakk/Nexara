@@ -206,6 +206,33 @@ func (c *Client) GetClusterLog(ctx context.Context, limit int) ([]ClusterLogEntr
 	return entries, nil
 }
 
+// GetClusterTotem reads the corosync totem settings as Proxmox returns them
+// (cluster_name, config_version, interface, ip_version, secauth, version, ...).
+// A node that is not in a cluster has none, which is not an error.
+func (c *Client) GetClusterTotem(ctx context.Context) (map[string]interface{}, error) {
+	totem := map[string]interface{}{}
+	if err := c.do(ctx, "/cluster/config/totem", &totem); err != nil {
+		if IsNotInClusterError(err) {
+			return map[string]interface{}{}, nil
+		}
+		return nil, fmt.Errorf("get cluster totem: %w", err)
+	}
+	return totem, nil
+}
+
+// GetQDeviceStatus reads the QDevice's status. Proxmox answers an empty object
+// where none is configured, and so does a node that is not in a cluster.
+func (c *Client) GetQDeviceStatus(ctx context.Context) (*QDeviceStatus, error) {
+	var status QDeviceStatus
+	if err := c.do(ctx, "/cluster/config/qdevice", &status); err != nil {
+		if IsNotInClusterError(err) {
+			return &QDeviceStatus{}, nil
+		}
+		return nil, fmt.Errorf("get qdevice status: %w", err)
+	}
+	return &status, nil
+}
+
 // GetClusterJoinInfo returns what a node needs to join this cluster: the
 // corosync nodelist, the totem config, each node's certificate fingerprint
 // and the config digest.

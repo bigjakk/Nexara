@@ -4378,6 +4378,19 @@ type ClusterLogEntry struct {
 	Msg  string  `json:"msg"`
 }
 
+// QDeviceStatus is what GET /cluster/config/qdevice reads from corosync-qdevice.
+// Proxmox answers an empty object while no QDevice is running, so every field is
+// empty then.
+type QDeviceStatus struct {
+	State        string `json:"State,omitempty"`
+	QNetdHost    string `json:"QNetd host,omitempty"`
+	Algorithm    string `json:"Algorithm,omitempty"`
+	TieBreaker   string `json:"Tie-breaker,omitempty"`
+	Model        string `json:"Model,omitempty"`
+	EchoReply    string `json:"Echo reply,omitempty"`
+	LastPollCall string `json:"Last poll call,omitempty"`
+}
+
 // CorosyncNode represents a corosync node.
 // Proxmox returns nodeid and quorum_votes as strings, not integers.
 //

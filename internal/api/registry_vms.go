@@ -1283,6 +1283,28 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Handler: h.GetClusterLog,
 	})
 
+	// The corosync reads of Cluster information, as the config/join read is gated.
+	for _, r := range []struct {
+		suffix      string
+		description string
+		handler     Handler
+	}{
+		{"/config/totem", "Read the corosync totem settings as Proxmox returns them: cluster_name, config_version, " +
+			"interface, ip_version, secauth and version. Empty or null when the node is not in a cluster.", h.GetClusterTotem},
+		{"/config/qdevice", "Read the QDevice's status: State, QNetd host, Algorithm, Tie-breaker, Model, Echo reply " +
+			"and Last poll call, as snake_case keys. An empty object where no QDevice is configured.", h.GetQDeviceStatus},
+	} {
+		reg.Register(Endpoint{
+			Method:      fiber.MethodGet,
+			Path:        clusterScope + r.suffix,
+			Description: r.description,
+			Group:       "Clusters",
+			Permissions: clusterCheck("view", "cluster"),
+			Parameters:  clusterParams(nil),
+			Handler:     r.handler,
+		})
+	}
+
 	// ── Node hardware and inventory, for the VM dialogs ───────────────
 	for _, r := range []struct {
 		suffix      string

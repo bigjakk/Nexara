@@ -324,3 +324,34 @@ func TestGetClusterLogDecodesClogEntries(t *testing.T) {
 		}
 	}
 }
+
+// The QDevice answers {} until one is configured, and its keys are corosync-qdevice's
+// own spelling; totem is the settings object as written, and a node outside a cluster
+// (424) has neither.
+func TestGetQDeviceStatusAndTotemDecode(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, body string
+		want       QDeviceStatus
+	}{
+		{"none configured", `{"data":{}}`, QDeviceStatus{}},
+		{"a QDevice", `{"data":{"State":"Connected","QNetd host":"192.0.2.40:5403","Algorithm":"Fifty-Fifty split",` +
+			`"Tie-breaker":"Node with lowest node ID","Model":"Net","Echo reply":"1","Last poll call":"2026-12-01 10:00:00"}}`,
+			QDeviceStatus{State: "Connected", QNetdHost: "192.0.2.40:5403", Algorithm: "Fifty-Fifty split",
+				TieBreaker: "Node with lowest node ID", Model: "Net", EchoReply: "1", LastPollCall: "2026-12-01 10:00:00"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv, _ := newCaptureServer(t, tt.body)
+			got, err := newTestClient(t, srv.URL).GetQDeviceStatus(context.Background())
+			if err != nil || *got != tt.want {
+				t.Fatalf("GetQDeviceStatus = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
+	}
+	srv, _ := newCaptureServer(t, `{"data":{"cluster_name":"cluster01","config_version":"3","ip_version":"ipv4-6"}}`)
+	totem, err := newTestClient(t, srv.URL).GetClusterTotem(context.Background())
+	if err != nil || totem["cluster_name"] != "cluster01" || totem["config_version"] != "3" {
+		t.Errorf("GetClusterTotem = %v, %v", totem, err)
+	}
+}
