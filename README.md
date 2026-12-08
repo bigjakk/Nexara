@@ -101,15 +101,16 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 
 ### Infrastructure
 - Multi-cluster management (unlimited clusters)
-- Real-time CPU, memory, disk, network metrics, with 1-hour and 6-hour charts drawn sample by sample, so a one-minute stall shows instead of being averaged away
+- Real-time CPU, memory, disk, network metrics, with 1-hour and 6-hour charts drawn sample by sample, so a one-minute stall shows instead of being averaged away, and Proxmox's own history of nodes, guests and storage from an hour to a year
 - **Pressure** — CPU, memory and IO pressure stall (PSI) charts for nodes and guests on Proxmox VE 9
-- VM/CT lifecycle — create, migrate, snapshot, clone, destroy
-- **VM import** — bring VMs over from ESXi/vCenter or OVA/OVF appliances (browser upload or URL)
-- Disk management — resize, attach/detach, and move between storages with format conversion (raw/qcow2/vmdk) and a bandwidth limit
+- VM/CT lifecycle — create, migrate, snapshot, clone, destroy, and bulk start, shut down, suspend or migrate the guests of a node or a cluster in one Proxmox task
+- **VM import** — bring VMs over from ESXi/vCenter or OVA/OVF appliances (browser upload or URL), or import one disk image into an existing VM
+- Disk management — resize, attach/detach, move between storages with format conversion (raw/qcow2/vmdk) and a bandwidth limit, or reassign a disk to another guest on the node
+- **Guest agent** — a VM's filesystems, logged-in users and time zone, with freeze, thaw, trim, shutdown, suspend and set-password through the QEMU guest agent
 - Template management and resource pools
 - **VM folders** — vCenter-style folder tree with a per-folder detail page (summary, guests, History, alerts)
 - **Favorites** — star clusters, nodes and guests to pin them above the inventory tree
-- **USB and PCI passthrough** — through Proxmox resource mappings, which Nexara builds from the node's own report of the device, so it works with an API token; the cluster's Resource mappings, under Configure, show Proxmox's check of each mapping on each node
+- **USB and PCI passthrough** — through Proxmox resource mappings, which Nexara builds from the node's own report of the device, so it works with an API token; the cluster's Resource mappings, under Configure, show Proxmox's check of each mapping on each node, and directory mappings give VMs VirtioFS shares
 - Live migration with pre-flight checks — within a cluster or across clusters, running VMs together with their local disks, with per-disk storage placement and network mapping, and each node Proxmox refuses shown with its reason
 - **Node evacuation** — bulk migrate a node's running guests off it
 - **Health rollup** — Ceph, disk S.M.A.R.T., quorum, storage, and task failures aggregated into one health indicator in the top bar, each issue dismissible
@@ -123,33 +124,38 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 - **DNS & timezone** — edit directly from the UI
 - **Memory modules** — every DIMM slot and the room left to grow, read with `dmidecode` over SSH
 - **Temperatures** — the node's hardware sensors
-- **Updates** — pending packages, and a one-node update in place without draining its guests
+- **Updates** — pending packages, the update history with each transaction's changelogs and terminal log (Proxmox VE 9.2.31+), and a one-node update in place without draining its guests
+- **Access log** — the node's API access log, live and filterable, with statistics of the top clients, users, paths and statuses (Proxmox VE 9.2.31+)
 - **Support bundle** — download a node's `pvereport`
-- **Disks** — S.M.A.R.T. data, ZFS/LVM/LVM-Thin/Directory creation with Proxmox-populated disk selectors, init GPT, wipe
+- **Disks** — S.M.A.R.T. data, ZFS/LVM/LVM-Thin/Directory creation with Proxmox-populated disk selectors, a ZFS pool's device tree and errors, init GPT, wipe
 - **Services** — view status, start/stop/restart node daemons
 - **APT repositories** — list, enable/disable and add the standard Proxmox repositories per node
-- **Firewall** — node-level rule CRUD with log viewer
+- **Firewall** — node-level rules and options, with log viewer
 - **Syslog** — real-time system log viewer with service filtering
-- **Network** — create, edit, delete interfaces; apply/revert config
+- **Network** — create, edit, delete interfaces; apply/revert config; the hosts file
+- **Wake-on-LAN** — wake a node that is off from its header
 - **Power** — shutdown, reboot with confirmation dialogs
 - **Maintenance** — per-node HA enter/exit and cluster-wide HA arm/disarm (PVE 9.2+), with maintenance indicators in the tree and node views
 
 ### Consoles
 - **Floating console** — detachable, draggable iLO/iDRAC-style window with power controls, keyboard macros, screenshots, and virtual-media (ISO) mounting — or a browser tab of its own per console, with fullscreen
 - **VNC** — browser-based graphical console (noVNC) for VMs, and a container's terminal
-- **Node shell** — the node's login prompt, in xterm.js
+- **Node shell** — a node's or a PBS server's login prompt, in xterm.js
+- **QEMU monitor** — run QEMU monitor commands on a VM, as Proxmox's Monitor tab does
 
 ### Storage & Backup
-- **Storage management** — add, edit and remove datastores across 13 storage types (Directory, BTRFS, NFS, CIFS/SMB, GlusterFS, LVM, LVM-Thin, ZFS, iSCSI, iSCSI Direct, RBD, CephFS, PBS), with iSCSI target discovery instead of hand-typed IQNs
+- **Storage management** — add, edit and remove datastores across 15 storage types (Directory, BTRFS, NFS, CIFS/SMB, GlusterFS, LVM, LVM-Thin, ZFS, ZFS over iSCSI, iSCSI, iSCSI Direct, NVMe over Fabrics, RBD, CephFS, PBS; NVMe over Fabrics once every node runs Proxmox VE 9.2.38, GlusterFS only before 9.0) and installed storage plugins (9.2.29+), with iSCSI target discovery and scans for NFS exports, SMB shares, LVM groups, thin pools and ZFS pools instead of hand-typed values
 - **Content management** — ISO/template upload, download-from-URL, OCI pulls, and the Proxmox appliance browser
 - **Proxmox VE backups** — the vzdump archives Proxmox VE keeps on NFS, SMB, directory and CephFS storage, listed per guest and per storage, restored, deleted, protected, opened to read the configuration they hold, and pruned after a preview
 - PBS integration with datastore monitoring, **namespaces** (every namespace's snapshots listed and acted on where they are) and PBS's **sync, verify and prune jobs**, with retention read from prune jobs rather than `datastore.cfg` alone
+- **PBS server administration** — a page per PBS server: dashboard, tasks, services, updates and repositories, syslog, network and time, certificates and ACME, users, API tokens, permissions, realms and second factors, remotes, encryption keys, S3 endpoints, metric servers, traffic control, notifications and disks; local, removable and S3 datastores added and removed; and a shell on the PBS host
+- **File restore** — browse a PBS backup's files and download one file, or a directory as a zip
 - Scheduled backups — target all guests, all-except-a-list, a resource pool, or a picked set of guests, on a schedule built from hourly/daily/weekly/monthly presets or a raw calendar string
 - Restore to any cluster and node whose Proxmox has a storage set up for that PBS server
 - **Snapshot inventory** — every guest snapshot across all clusters on one page, with age filters, snapshot-age alerts, and a scheduled snapshot report
 - **Veeam Backup & Replication** (VBR 13.1+) — inventory collection, job and session control, per-guest protection, and orphaned-restore-point detection. Backup objects are correlated to Proxmox guests on the **SMBIOS UUID**, not the name, so a rebuilt VM is never reported as protected by a backup of the machine it replaced
 - **Unified backup coverage** — one report across Proxmox VE, PBS *and* Veeam, with eligibility so Veeam's own worker appliances aren't counted as unprotected guests
-- Ceph management — health, OSD, pool and CephFS monitoring; pool create/delete; OSD mark in/out and daemon start/stop/restart with a redundancy pre-flight
+- Ceph management — health, OSD, pool and CephFS monitoring, with health checks muted for a time (Proxmox VE 9.2.12+); pool create/delete; OSD details, scrubs, mark in/out and the global flags; start/stop/restart of every daemon with a redundancy pre-flight, and a rolling restart with a dry run (9.2.5+); each node's daemons and their versions; `ceph.conf`, the configuration database, the CRUSH map and the Ceph log
 
 </td>
 </tr>
@@ -159,7 +165,7 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 ### Automation
 - **DRS** — automatic workload balancing with affinity rules; coexists with Proxmox 9.2's native CRS dynamic balancer (defers automatic moves to it), and keeps off the guests Veeam owns so a worker isn't migrated mid-backup
 - **Rolling updates** — drain/upgrade/reboot/restore pipeline (pauses native CRS auto-rebalance while running)
-- **Alert engine** — threshold alerts, escalation chains, 7 notification channels (SMTP, Slack, Discord, Teams, Telegram, Webhook, PagerDuty)
+- **Alert engine** — threshold alerts, escalation chains, 7 notification channels (SMTP, Slack, Discord, Teams, Telegram, Webhook, PagerDuty); Proxmox's own notification targets and matchers are managed per cluster and per PBS server
 - **CVE scanning** — each node's pending updates checked against the Debian Security Tracker on a schedule, ranked with EPSS and CISA's known-exploited list
 - **Scheduled tasks** — cron-based guest snapshots and reboots
 - **Windows guest tools** — track virtio-win driver and QEMU guest agent versions per guest, stage updates that apply on reboot, and pull virtio-win ISOs into Proxmox storage on a schedule you set (or from your own mirror, for air-gapped networks)
@@ -169,7 +175,7 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 
 ### Security & Enterprise
 - **RBAC** — granular roles and permissions
-- **Proxmox access control** — manage a cluster's own PVE users, API tokens, groups, roles and ACLs
+- **Proxmox access control** — manage a cluster's own PVE users, API tokens, groups, roles, ACLs and realms (with sync and sync jobs), and the permissions on a guest, storage, pool or SDN zone; see each user's second factors and unlock a locked one
 - **LDAP/AD** — JIT provisioning, group-to-role mapping
 - **OIDC/SSO** — Google, Okta, Keycloak, etc.
 - **2FA** — TOTP with recovery codes
@@ -201,10 +207,10 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 <td>
 
 ### Networking
-- Firewall management — rules at cluster, node and guest level in a rule editor at parity with Proxmox's, a guest's firewall options, the cluster's security groups, IP sets and aliases, reusable templates, and each node's firewall log
-- SDN — zones, VNets, subnets, controllers, IPAM, DNS plugins
+- Firewall management — rules at cluster, node, guest and VNet level in a rule editor at parity with Proxmox's, firewall options for guests and nodes, the cluster's security groups, IP sets and aliases (a guest's too), reusable templates, and the firewall log of each node and guest
+- SDN — zones, VNets, subnets, controllers, IPAM, DNS plugins, DHCP mappings, and a simple zone's dedicated VRF and static routes (Proxmox VE 9.2.34+); a Status view of every node's zones (EVPN's IP-VRF and MAC-VRF from 9.1); Revert (9.0+) and a dry run of Apply (9.1.9+)
 - Network interfaces — bridges, bonds, VLANs, OVS; create/edit dialogs at parity with Proxmox's own per-type options; inline edit, apply/revert
-- ACME certificate management per node
+- Certificates — ACME and custom certificates for nodes and PBS servers
 
 </td>
 <td>
@@ -214,6 +220,8 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 - **Installable PWA** — add Nexara to your phone's home screen as an app
 - **Topology map** — interactive React Flow infrastructure view
 - **Command palette** — press Ctrl+K to search and jump anywhere
+- **Built-in docs** — the Administration and Installation guides as the running version shipped them, with search; a page's **?** opens its section
+- **Markdown notes** — node, datacenter and guest notes render as Markdown, with raw HTML shown as text and remote images not loaded
 - **Theming** — dark/light mode, 9 accent colors
 - **Custom branding** — logo, favicon, app title
 - **Localization** — i18n framework with a language selector (English ships today; translations welcome)
