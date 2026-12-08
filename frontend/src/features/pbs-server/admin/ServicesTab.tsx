@@ -24,6 +24,7 @@ export function ServicesTab({ pbsId }: { pbsId: string }) {
       startOnly={START_ONLY}
       restartCommand="reload"
       canAct={can.server("manage", "pbs")}
+      canReadLog={can.server("manage", "pbs")}
       notice={(error) =>
         isPBSRefusal(error) ? <PBSPrivilegeNotice error={error} /> : null
       }

@@ -65,7 +65,8 @@ func registerPBSAdminEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			"identifiers and units need PBS " + proxmox.CapPBSJournalFilters + " and are refused with a 400 on a " +
 			"server known to be older. With structured the answer is an object: first_cursor, last_cursor, " +
 			"host, identifiers, units and entries; without it, the journal's text lines. PBS needs Sys.Audit " +
-			"on /system/log. Requires view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone.",
+			"on /system/log. Requires manage:pbs on the server's cluster, or the instance-wide manage:pbs when it " +
+			"is standalone: the journal can hold a secret, such as the error text of a failed notification test.",
 		Group:       "PBS Server",
 		Permissions: Permissions{Deferred: pbsHostDeferredReason},
 		Parameters:  pbsParams(journalParams()),
@@ -77,8 +78,8 @@ func registerPBSAdminEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Description: "Read a PBS server's syslog over a time window, as a service's log does on a server older " +
 			"than " + proxmox.CapPBSJournalFilters + ". since and until accept a wall clock, a relative offset " +
 			"such as \"-1h\", or a unix timestamp, and the latter two are rendered against the server's own clock. " +
-			"PBS needs Sys.Audit on /system/log. Requires view:pbs on the server's cluster, or the instance-wide " +
-			"view:pbs when it is standalone.",
+			"PBS needs Sys.Audit on /system/log. Requires manage:pbs on the server's cluster, or the instance-wide " +
+			"manage:pbs when it is standalone, as the journal does.",
 		Group:       "PBS Server",
 		Permissions: Permissions{Deferred: pbsHostDeferredReason},
 		Parameters:  pbsParams(syslogParams()),

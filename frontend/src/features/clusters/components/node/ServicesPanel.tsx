@@ -55,6 +55,7 @@ export function ServicesPanel({
   startOnly,
   restartCommand,
   canAct,
+  canReadLog = true,
   notice,
   taskBanner,
 }: {
@@ -71,6 +72,8 @@ export function ServicesPanel({
   restartCommand: "reload" | "restart";
   /** Start, Restart and Stop are offered; without it the list is read-only. */
   canAct: boolean;
+  /** Each service's System log is offered (a PBS server's needs manage:pbs). */
+  canReadLog?: boolean;
   /** Replaces the table for a read that failed, when it has something to say. */
   notice?: ((error: unknown) => ReactNode) | undefined;
   /** What follows a service action's task, when the host has tasks to follow. */
@@ -238,17 +241,19 @@ export function ServicesPanel({
                             )}
                           </>
                         )}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 gap-1.5 px-2"
-                          onClick={() => {
-                            setLogOf(svc.service);
-                          }}
-                        >
-                          <ScrollText className="h-3.5 w-3.5" />
-                          System log
-                        </Button>
+                        {canReadLog && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 gap-1.5 px-2"
+                            onClick={() => {
+                              setLogOf(svc.service);
+                            }}
+                          >
+                            <ScrollText className="h-3.5 w-3.5" />
+                            System log
+                          </Button>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>

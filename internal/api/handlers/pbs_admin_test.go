@@ -182,6 +182,25 @@ func TestPBSSyslogRendersARelativeWindowInTheServersClock(t *testing.T) {
 	}
 }
 
+// PBS's journal can hold a secret (a failed notification test's error text), so
+// its two readers need manage:pbs: view:pbs alone is refused before PBS is asked.
+func TestPBSJournalAndSyslogNeedManagePBS(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"/journal", "/syslog"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			h := newPBSAdminHarness(t)
+			h.engine = newGrantEngine("view:pbs")
+			if status, body := h.call(t, http.MethodGet, path, ""); status != http.StatusForbidden {
+				t.Fatalf("view:pbs only: status %d (%s), want 403", status, body)
+			}
+			if calls := h.capture.received(); len(calls) > 0 {
+				t.Errorf("PBS was asked %d times for a refused read", len(calls))
+			}
+		})
+	}
+}
+
 // Refresh is apt-get update on the server, a PBS task (aptupdate) that is tracked
 // as one. It reaches PBS with no parameters unless the caller sent one, and the
 // lab PBS takes no refresh from a test, so this is the proof of its wire shape.

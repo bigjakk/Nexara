@@ -120,13 +120,16 @@ func pbsJournalFilterRefusal(ctx context.Context, client *proxmox.PBSClient, sen
 }
 
 // GetPBSJournal handles GET /api/v1/pbs-servers/:pbs_id/journal: the server's
-// systemd journal by line count or cursor (Sys.Audit on /system/log).
+// systemd journal by line count or cursor (Sys.Audit on /system/log). It and
+// GetPBSSyslog ask manage, not view: PBS writes the error text of a failed
+// notification Test there (proxmox-notify), which a webhook template can fill
+// with a secret. A task's own log (view:backup) is not covered by this gate.
 func (h *BackupHandler) GetPBSJournal(c fiber.Ctx, p *apischema.Params) error {
 	pbsID, err := pbsIDFromParams(p)
 	if err != nil {
 		return err
 	}
-	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+	if _, err := h.requirePBSHostPerm(c, pbsID, "manage"); err != nil {
 		return err
 	}
 	opts, structured, err := journalOptionsFromParams(p)
@@ -164,7 +167,8 @@ func (h *BackupHandler) GetPBSSyslog(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.requirePBSHostPerm(c, pbsID, "view"); err != nil {
+	// manage, as the journal (see GetPBSJournal).
+	if _, err := h.requirePBSHostPerm(c, pbsID, "manage"); err != nil {
 		return err
 	}
 	client, err := h.createPBSClient(c, pbsID)

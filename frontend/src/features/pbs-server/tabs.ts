@@ -135,7 +135,8 @@ export const PBS_SERVER_TABS: readonly PBSServerTab[] = [
     group: "administration",
     order: 60,
     labelKey: "pbs-server:tabs.syslog",
-    can: (c) => c.server("view", "pbs"),
+    // manage, as the server's journal routes ask: PBS's journal can hold a secret.
+    can: (c) => c.server("manage", "pbs"),
     component: lazy(() =>
       import("./admin/SyslogTab").then((m) => ({ default: m.SyslogTab })),
     ),

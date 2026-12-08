@@ -43,6 +43,9 @@ it("offers a start-only PBS service no Stop, and Restart sends reload", async ()
   });
   const chrony = screen.getByRole("row", { name: /chrony/ });
   expect(within(chrony).getByRole("button", { name: /Stop/ })).toBeVisible();
+  expect(
+    within(chrony).getByRole("button", { name: /System log/ }),
+  ).toBeVisible();
   expect(within(proxy).queryByRole("button", { name: /Stop/ })).toBeNull();
 
   await userEvent.click(within(proxy).getByRole("button", { name: /Restart/ }));
@@ -56,4 +59,20 @@ it("offers a start-only PBS service no Stop, and Restart sends reload", async ()
       `POST ${SERVICES}/proxmox-backup-proxy/reload`,
     ]);
   });
+});
+
+// A service's System log reads the server's journal, which needs manage:pbs
+// (it can hold a secret), so a view:pbs reader is not offered it.
+it("offers a view:pbs reader no System log", async () => {
+  grantPermissions("view:pbs");
+  stubApi({
+    "/api/v1/pbs-servers": { items: [], total: 0 },
+    [SERVICES]: { items: [service("chrony", "running")], total: 1 },
+  });
+  renderWithProviders(<ServicesTab pbsId="p1" />);
+
+  const chrony = await screen.findByRole("row", { name: /chrony/ });
+  expect(
+    within(chrony).queryByRole("button", { name: /System log/ }),
+  ).toBeNull();
 });
