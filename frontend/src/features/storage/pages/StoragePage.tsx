@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { HardDrive } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -10,18 +10,37 @@ import { Stat, StatStrip } from "@/components/page/StatStrip";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import { NoClustersEmptyState } from "@/features/dashboard/components/NoClustersEmptyState";
 import { formatBytes, formatPercent } from "@/lib/format";
+import {
+  ListSearch,
+  type ListSearchHandle,
+} from "@/components/list-search/ListSearch";
+import { NoMatches } from "@/components/list-search/NoMatches";
+import {
+  FacetLayout,
+  FacetPanel,
+  FiltersToggle,
+} from "@/components/list-search/FacetPanel";
+import { useFiltersPanel } from "@/components/list-search/useFiltersPanel";
+import { EMPTY_QUERY, filterRows, isSearching } from "@/lib/list-search/engine";
+import { liveWords } from "@/lib/list-search/parse";
+import type { ListQuery } from "@/lib/list-search/types";
+import type { ClusterResponse } from "@/types/api";
 import { AddStorageDialog } from "../components/AddStorageDialog";
 import {
   ClusterStoresPanel,
   type ClusterReport,
 } from "../components/ClusterStoresPanel";
-import { storageSummary, storageTotals } from "../lib/store-rows";
+import { storageSummary, storageTotals, storeGroups } from "../lib/store-rows";
+import { storeSearch, type StoreItem } from "../lib/store-search";
+
+const NO_CLUSTERS: ClusterResponse[] = [];
+const NONE: ReadonlySet<string> = new Set();
 
 export function StoragePage() {
   const { t: td } = useTranslation("dashboard");
   const [searchParams] = useSearchParams();
   const clustersQuery = useClusters();
-  const clusters = clustersQuery.data ?? [];
+  const clusters = clustersQuery.data ?? NO_CLUSTERS;
   const clusterParam = searchParams.get("cluster") ?? "";
   const [selectedClusterId, setSelectedClusterId] =
     useState<string>(clusterParam);
@@ -37,8 +56,13 @@ export function StoragePage() {
   const selectedId = clusters.some((c) => c.id === selectedClusterId)
     ? selectedClusterId
     : "";
-  const shown =
-    selectedId === "" ? clusters : clusters.filter((c) => c.id === selectedId);
+  const shown = useMemo(
+    () =>
+      selectedId === ""
+        ? clusters
+        : clusters.filter((c) => c.id === selectedId),
+    [clusters, selectedId],
+  );
   const [only] = shown;
 
   // Each cluster's panel reads its own stores, with the hook every other
@@ -48,6 +72,38 @@ export function StoragePage() {
   const report = useCallback((clusterId: string, next: ClusterReport) => {
     setReports((prev) => ({ ...prev, [clusterId]: next }));
   }, []);
+
+  // The search reads every store the panels in view have read, and tells each
+  // panel which of its own it leaves.
+  const [query, setQuery] = useState<ListQuery>(EMPTY_QUERY);
+  const searchHandle = useRef<ListSearchHandle>(null);
+  const filtersPanel = useFiltersPanel();
+  const items = useMemo<StoreItem[]>(
+    () =>
+      shown.flatMap((cluster) =>
+        storeGroups(reports[cluster.id]?.rows ?? []).map((group) => ({
+          group,
+          clusterId: cluster.id,
+          clusterName: cluster.name,
+        })),
+      ),
+    [shown, reports],
+  );
+  const searching = isSearching(storeSearch, query);
+  const matched = useMemo(
+    () => filterRows(storeSearch, items, query),
+    [items, query],
+  );
+  const visible = useMemo(() => {
+    const byCluster = new Map<string, Set<string>>();
+    for (const item of matched) {
+      const ids = byCluster.get(item.clusterId) ?? new Set<string>();
+      ids.add(item.group.lead.pool.storage);
+      byCluster.set(item.clusterId, ids);
+    }
+    return byCluster;
+  }, [matched]);
+  const words = useMemo(() => liveWords(storeSearch, query.text), [query.text]);
 
   const loading = shown.some((c) => reports[c.id]?.isLoading ?? true);
   // A cluster that never answered has no stores to count, and is not one of
@@ -158,26 +214,78 @@ export function StoragePage() {
             </StatStrip>
           </Panel>
 
-          {/* With several clusters in view each panel says its own totals
-              and carries its own Add storage, which the header does for one. */}
-          {shown.map((cluster) => (
-            <ClusterStoresPanel
-              key={cluster.id}
-              clusterId={cluster.id}
-              title={cluster.name}
-              showTotals={shown.length > 1}
-              actions={
-                shown.length > 1 ? (
-                  <AddStorageDialog
-                    clusterId={cluster.id}
-                    clusterName={cluster.name}
-                    triggerVariant="outline"
-                  />
-                ) : undefined
-              }
-              onReport={report}
+          <div className="flex flex-wrap items-start gap-2">
+            <ListSearch
+              handle={searchHandle}
+              schema={storeSearch}
+              rows={items}
+              query={query}
+              onQueryChange={setQuery}
+              aria-label="Search stores"
+              placeholder="Search, or type a type, node or state"
+              className="min-w-[min(100%,16rem)] flex-[1_1_20rem] sm:max-w-2xl"
             />
-          ))}
+            <FiltersToggle
+              open={filtersPanel.open}
+              onOpenChange={filtersPanel.setOpen}
+              count={query.filters.length}
+            />
+          </div>
+
+          <FacetLayout
+            variant="page"
+            open={filtersPanel.open}
+            onOpenChange={filtersPanel.setOpen}
+            panel={
+              <FacetPanel
+                schema={storeSearch}
+                rows={items}
+                query={query}
+                onQueryChange={setQuery}
+              />
+            }
+          >
+            <div className="space-y-5">
+              {/* With several clusters in view each panel says its own totals
+                  and carries its own Add storage, which the header does for
+                  one. */}
+              {shown.map((cluster) => (
+                <ClusterStoresPanel
+                  key={cluster.id}
+                  clusterId={cluster.id}
+                  title={cluster.name}
+                  showTotals={shown.length > 1}
+                  actions={
+                    shown.length > 1 ? (
+                      <AddStorageDialog
+                        clusterId={cluster.id}
+                        clusterName={cluster.name}
+                        triggerVariant="outline"
+                      />
+                    ) : undefined
+                  }
+                  onReport={report}
+                  visible={
+                    searching ? (visible.get(cluster.id) ?? NONE) : undefined
+                  }
+                  words={words}
+                />
+              ))}
+              {searching && !loading && matched.length === 0 && (
+                <Panel>
+                  <NoMatches
+                    schema={storeSearch}
+                    rows={items}
+                    query={query}
+                    onQueryChange={setQuery}
+                    onDone={() => {
+                      searchHandle.current?.focus();
+                    }}
+                  />
+                </Panel>
+              )}
+            </div>
+          </FacetLayout>
         </>
       )}
     </div>

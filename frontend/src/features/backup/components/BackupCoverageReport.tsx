@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Table,
@@ -10,28 +10,61 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/features/inventory/components/StatusBadge";
-import { Input } from "@/components/ui/input";
-import { Search } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  ListSearch,
+  type ListSearchHandle,
+} from "@/components/list-search/ListSearch";
+import { Highlight, HighlightWords } from "@/components/list-search/Highlight";
+import { NoMatches } from "@/components/list-search/NoMatches";
+import {
+  FacetLayout,
+  FacetPanel,
+  FiltersToggle,
+} from "@/components/list-search/FacetPanel";
+import { useFiltersPanel } from "@/components/list-search/useFiltersPanel";
+import {
+  EMPTY_QUERY,
+  filterRows,
+  isSearching,
+  sameFilter,
+  setFieldFilter,
+} from "@/lib/list-search/engine";
+import { liveWords } from "@/lib/list-search/parse";
+import type { EnumFilter, ListQuery } from "@/lib/list-search/types";
 import { Panel } from "@/components/page/Panel";
 import { Stat, StatStrip } from "@/components/page/StatStrip";
 import { useBackupCoverage } from "../api/backup-queries";
 import { coverageStats } from "../lib/backup-summary";
 import { coverageNotes } from "../lib/backup-notes";
-import type {
-  BackupCoverageEntry,
-  BackupEligibility,
-  BackupProviderId,
-} from "../types/backup";
+import type { BackupCoverageEntry, BackupEligibility } from "../types/backup";
+import {
+  COVERAGE_LABEL,
+  coverageSearch,
+  freshestBackup,
+  PROVIDER_NAMES,
+} from "../lib/coverage-search";
 import { ProviderBadge } from "./ProviderIdentity";
 import { StateText } from "./StateText";
 
 /**
- * "targets" is every guest the Backup targets figure counts: all of them but
- * Veeam's own, which "all" lists too.
+ * What each figure of the strip lists, as the search's Coverage chip:
+ * "targets" is every guest the Backup targets figure counts, all but Veeam's
+ * own.
  */
-type CoverageFilter =
-  "all" | "targets" | BackupCoverageEntry["coverage_status"];
+const FIGURE_FILTER: Record<
+  "targets" | "recent" | "stale" | "none",
+  EnumFilter
+> = {
+  targets: {
+    field: "coverage",
+    op: "is",
+    values: [COVERAGE_LABEL.recent, COVERAGE_LABEL.stale, COVERAGE_LABEL.none],
+  },
+  recent: { field: "coverage", op: "is", values: [COVERAGE_LABEL.recent] },
+  stale: { field: "coverage", op: "is", values: [COVERAGE_LABEL.stale] },
+  none: { field: "coverage", op: "is", values: [COVERAGE_LABEL.none] },
+};
 
 function formatBackupAge(unixTs: number | null): string {
   if (unixTs == null) return "Never";
@@ -40,28 +73,6 @@ function formatBackupAge(unixTs: number | null): string {
   if (ageSec < 86400) return `${String(Math.floor(ageSec / 3600))}h ago`;
   return `${String(Math.floor(ageSec / 86400))}d ago`;
 }
-
-/**
- * The freshest backup from ANY provider. Reading only latest_backup showed
- * "Never" beside a "Protected" badge for every guest Veeam or Proxmox VE
- * protects, since that field is deliberately still the PBS figure.
- */
-function freshestBackup(entry: BackupCoverageEntry): number | null {
-  const points = [
-    entry.latest_backup,
-    entry.pve?.latest_archive ?? null,
-    entry.veeam?.latest_restore_point
-      ? Math.floor(new Date(entry.veeam.latest_restore_point).getTime() / 1000)
-      : null,
-  ].filter((p): p is number => p != null);
-  return points.length > 0 ? Math.max(...points) : null;
-}
-
-const PROVIDER_NAMES: Record<BackupProviderId, string> = {
-  pbs: "PBS",
-  pve: "Proxmox VE",
-  veeam: "Veeam",
-};
 
 const ELIGIBILITY_LABELS: Record<BackupEligibility, string> = {
   eligible: "",
@@ -149,28 +160,18 @@ function CoverageState({
 
 export function BackupCoverageReport() {
   const { data: entries, isLoading, isError, error } = useBackupCoverage();
-  const [search, setSearch] = useState("");
-  const [filterStatus, setFilterStatus] = useState<CoverageFilter>("all");
-
-  const filtered = useMemo(() => {
-    if (!entries) return [];
-    let result = entries;
-    if (filterStatus === "targets") {
-      result = result.filter((e) => e.coverage_status !== "not_eligible");
-    } else if (filterStatus !== "all") {
-      result = result.filter((e) => e.coverage_status === filterStatus);
-    }
-    if (search) {
-      const q = search.toLowerCase();
-      result = result.filter(
-        (e) =>
-          e.name.toLowerCase().includes(q) ||
-          String(e.vmid).includes(q) ||
-          e.cluster_name.toLowerCase().includes(q),
-      );
-    }
-    return result;
-  }, [entries, search, filterStatus]);
+  const all = useMemo(() => entries ?? [], [entries]);
+  const [query, setQuery] = useState<ListQuery>(EMPTY_QUERY);
+  const searchHandle = useRef<ListSearchHandle>(null);
+  const filtersPanel = useFiltersPanel();
+  const filtered = useMemo(
+    () => filterRows(coverageSearch, all, query),
+    [all, query],
+  );
+  const words = useMemo(
+    () => liveWords(coverageSearch, query.text),
+    [query.text],
+  );
 
   const stats = useMemo(() => coverageStats(entries ?? []), [entries]);
 
@@ -197,10 +198,23 @@ export function BackupCoverageReport() {
     );
   }
 
-  // Each figure is also the filter for the rows below: pressing one shows
-  // only those guests, pressing it again shows them all.
-  const pick = (status: CoverageFilter) => () => {
-    setFilterStatus(filterStatus === status ? "all" : status);
+  // Each figure is also the filter for the rows below, as the search's
+  // Coverage chip: pressing one shows only those guests, pressing it again
+  // shows them all.
+  const coverageFilters = query.filters.filter((f) => f.field === "coverage");
+  const isPressed = (figure: keyof typeof FIGURE_FILTER) =>
+    coverageFilters.length === 1 &&
+    coverageFilters[0] !== undefined &&
+    sameFilter(coverageFilters[0], FIGURE_FILTER[figure]);
+  const pick = (figure: keyof typeof FIGURE_FILTER) => () => {
+    setQuery({
+      ...query,
+      filters: setFieldFilter(
+        query.filters,
+        "coverage",
+        isPressed(figure) ? null : FIGURE_FILTER[figure],
+      ),
+    });
   };
 
   return (
@@ -216,7 +230,7 @@ export function BackupCoverageReport() {
                 : undefined
             }
             tone={stats.total === 0 ? "quiet" : "default"}
-            selected={filterStatus === "targets"}
+            selected={isPressed("targets")}
             onSelect={pick("targets")}
           />
           <Stat
@@ -224,7 +238,7 @@ export function BackupCoverageReport() {
             value={stats.recent}
             sub="Backed up in the last 24 hours"
             tone={stats.recent === 0 ? "quiet" : "default"}
-            selected={filterStatus === "recent"}
+            selected={isPressed("recent")}
             onSelect={pick("recent")}
           />
           <Stat
@@ -232,7 +246,7 @@ export function BackupCoverageReport() {
             value={stats.stale}
             sub="Last backup over 24 hours ago"
             tone={stats.stale === 0 ? "quiet" : "warn"}
-            selected={filterStatus === "stale"}
+            selected={isPressed("stale")}
             onSelect={pick("stale")}
           />
           <Stat
@@ -240,7 +254,7 @@ export function BackupCoverageReport() {
             value={stats.none}
             sub="No backup from any provider"
             tone={stats.none === 0 ? "quiet" : "bad"}
-            selected={filterStatus === "none"}
+            selected={isPressed("none")}
             onSelect={pick("none")}
           />
         </StatStrip>
@@ -250,108 +264,125 @@ export function BackupCoverageReport() {
         flush
         title="Guests"
         aside={
-          filtered.length === (entries?.length ?? 0)
-            ? undefined
-            : `${String(filtered.length)} of ${String(entries?.length ?? 0)}`
-        }
-        actions={
-          <>
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search VMs..."
-                aria-label="Search guests"
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                }}
-                className="h-8 w-52 pl-8"
-              />
-            </div>
-            <select
-              aria-label="Coverage"
-              className="h-8 rounded-md border bg-transparent px-2 text-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-              value={filterStatus}
-              onChange={(e) => {
-                setFilterStatus(e.target.value as CoverageFilter);
-              }}
-            >
-              <option value="all">All</option>
-              <option value="targets">Backup targets</option>
-              <option value="recent">Protected</option>
-              <option value="stale">Stale</option>
-              <option value="none">No backup</option>
-              <option value="not_eligible">Not a target</option>
-            </select>
-          </>
+          isSearching(coverageSearch, query)
+            ? `${String(filtered.length)} of ${String(all.length)}`
+            : undefined
         }
       >
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Guest</TableHead>
-              <TableHead>Cluster</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Coverage</TableHead>
-              <TableHead>Protected by</TableHead>
-              <TableHead>Last backup</TableHead>
-              <TableHead className="text-right">Backups</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.length === 0 && (
-              <TableRow>
-                <TableCell
-                  colSpan={7}
-                  className="py-8 text-center text-sm text-muted-foreground"
-                >
-                  {entries?.length === 0 ? "No VMs found." : "No matching VMs."}
-                </TableCell>
-              </TableRow>
-            )}
-            {filtered.map((entry) => (
-              <TableRow
-                key={`${entry.cluster_id}-${String(entry.vmid)}`}
-                className={
-                  entry.coverage_status === "not_eligible"
-                    ? "text-muted-foreground"
-                    : ""
-                }
-              >
-                <TableCell className="whitespace-nowrap">
-                  <span className="font-medium">
-                    {entry.name || `VM ${String(entry.vmid)}`}
-                  </span>
-                  <span className="ml-2 font-mono text-xs text-muted-foreground">
-                    {entry.type === "qemu" ? "VM" : "CT"} {entry.vmid}
-                  </span>
-                </TableCell>
-                <TableCell>{entry.cluster_name}</TableCell>
-                <TableCell>
-                  <StatusBadge
-                    status={entry.status}
-                    runState={entry.run_state}
-                  />
-                </TableCell>
-                <TableCell>
-                  <CoverageState status={entry.coverage_status} />
-                  <CoverageNotes entry={entry} />
-                </TableCell>
-                <TableCell>
-                  <ProtectionCell entry={entry} />
-                </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {formatBackupAge(freshestBackup(entry))}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {entry.backup_count +
-                    (entry.pve?.archive_count ?? 0) +
-                    (entry.veeam?.restore_point_count ?? 0)}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        {all.length > 0 && (
+          <div className="flex flex-wrap items-start gap-2 px-[18px] pb-3">
+            <ListSearch
+              handle={searchHandle}
+              schema={coverageSearch}
+              rows={all}
+              query={query}
+              onQueryChange={setQuery}
+              aria-label="Search guests"
+              placeholder="Search, or type a guest, provider or state"
+              className="min-w-[min(100%,16rem)] flex-[1_1_20rem] sm:max-w-2xl"
+            />
+            <FiltersToggle
+              open={filtersPanel.open}
+              onOpenChange={filtersPanel.setOpen}
+              count={query.filters.length}
+            />
+          </div>
+        )}
+        <FacetLayout
+          open={filtersPanel.open && all.length > 0}
+          onOpenChange={filtersPanel.setOpen}
+          panel={
+            <FacetPanel
+              schema={coverageSearch}
+              rows={all}
+              query={query}
+              onQueryChange={setQuery}
+            />
+          }
+        >
+          <HighlightWords words={words}>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Guest</TableHead>
+                  <TableHead>Cluster</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Coverage</TableHead>
+                  <TableHead>Protected by</TableHead>
+                  <TableHead>Last backup</TableHead>
+                  <TableHead className="text-right">Backups</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filtered.length === 0 && (
+                  <TableRow>
+                    <TableCell
+                      colSpan={7}
+                      className="py-8 text-center text-sm text-muted-foreground"
+                    >
+                      {all.length === 0 ? (
+                        "No VMs found."
+                      ) : (
+                        <NoMatches
+                          schema={coverageSearch}
+                          rows={all}
+                          query={query}
+                          onQueryChange={setQuery}
+                          onDone={() => {
+                            searchHandle.current?.focus();
+                          }}
+                        />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {filtered.map((entry) => (
+                  <TableRow
+                    key={`${entry.cluster_id}-${String(entry.vmid)}`}
+                    className={
+                      entry.coverage_status === "not_eligible"
+                        ? "text-muted-foreground"
+                        : ""
+                    }
+                  >
+                    <TableCell className="whitespace-nowrap">
+                      <span className="font-medium">
+                        <Highlight
+                          text={entry.name || `VM ${String(entry.vmid)}`}
+                        />
+                      </span>
+                      <span className="ml-2 font-mono text-xs text-muted-foreground">
+                        {entry.type === "qemu" ? "VM" : "CT"} {entry.vmid}
+                      </span>
+                    </TableCell>
+                    <TableCell>{entry.cluster_name}</TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        status={entry.status}
+                        runState={entry.run_state}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <CoverageState status={entry.coverage_status} />
+                      <CoverageNotes entry={entry} />
+                    </TableCell>
+                    <TableCell>
+                      <ProtectionCell entry={entry} />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
+                      {formatBackupAge(freshestBackup(entry))}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {entry.backup_count +
+                        (entry.pve?.archive_count ?? 0) +
+                        (entry.veeam?.restore_point_count ?? 0)}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </HighlightWords>
+        </FacetLayout>
       </Panel>
     </div>
   );

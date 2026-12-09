@@ -151,6 +151,14 @@ describe("ResourceTable", () => {
     expect(screen.getByText("db-01")).toBeInTheDocument();
     expect(screen.queryByText("web-01")).not.toBeInTheDocument();
     expect(screen.getByText("1 resource total (2 unfiltered)")).toBeVisible();
+    // The segment is the search's Status chip, and the chip is the segment.
+    await user.click(
+      screen.getByRole("button", { name: "Remove filter: Status is Stopped" }),
+    );
+    expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   // A row ticked under one filter can leave it (stopped while only running
@@ -198,12 +206,12 @@ describe("ResourceTable", () => {
     const db = makeRow({ key: "c1:vm:2", name: "db-01", status: "stopped" });
     const view = renderWithProviders(<ResourceTable data={[web, db]} />);
     const search = screen.getByPlaceholderText(/Search/);
-    await user.type(search, "status:running");
+    await user.type(search, "status:running{Enter}");
     await user.click(screen.getByRole("checkbox", { name: "Select row" }));
     expect(screen.getByText("1 selected")).toBeInTheDocument();
 
     view.rerender(<ResourceTable data={[{ ...web, status: "stopped" }, db]} />);
-    await user.clear(search);
+    await user.click(screen.getByRole("button", { name: "Clear the search" }));
 
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
     for (const box of screen.getAllByRole("checkbox", { name: "Select row" })) {
@@ -265,7 +273,7 @@ describe("ResourceTable", () => {
     renderWithProviders(<ResourceTable data={data} />);
 
     const searchInput = screen.getByPlaceholderText(/Search/);
-    await user.type(searchInput, "type:vm");
+    await user.type(searchInput, "type:vm{Enter}");
 
     // After typing, only VM should be shown (text includes unfiltered count)
     await waitFor(() => {

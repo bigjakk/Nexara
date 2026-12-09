@@ -20,7 +20,7 @@ const PERSPECTIVES: SegmentedOption<TreePerspective>[] = [
 ];
 
 /**
- * Narrows the tree to the rows whose name holds what is typed. It only looks
+ * Narrows the tree to the rows whose name holds each word typed. It only looks
  * at what the tree has loaded: a collapsed cluster stays as it is until it is
  * opened.
  */

@@ -72,7 +72,12 @@ it("filters the guests by the figure that is pressed", async () => {
   await user.click(screen.getByRole("button", { name: /^Backup targets/ }));
   expect(screen.queryByText("vbr01-worker01")).toBeNull();
   expect(screen.getByText("linux02")).toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText("Coverage"), "all");
+  // The figure is the search's Coverage chip: removing the chip lists all.
+  await user.click(
+    screen.getByRole("button", {
+      name: "Remove filter: Coverage is Protected, Stale or No backup",
+    }),
+  );
   expect(screen.getByText("vbr01-worker01")).toBeInTheDocument();
 });
 

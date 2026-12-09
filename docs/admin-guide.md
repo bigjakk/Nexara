@@ -243,28 +243,31 @@ The toolbar sends one request per guest, at most four at a time (Proxmox's own d
 
 **Datacenter bulk actions.** The cluster's header has **Bulk actions** (`execute:vm` or `execute:container`, and Proxmox VE 9.0.13 or later on every node): the node's Bulk Action window over every guest of the cluster, as Proxmox's Datacenter menu has it. **Bulk migrate** is offered with a second online node and always migrates online. One Proxmox worker handles the guests, each in its own task, and it ends in error when one of them failed. The API is `POST /api/v1/clusters/:cluster_id/bulk-action/guest/{start,shutdown,suspend,migrate}`: `vms` limits it to those VMIDs, and without it every guest is reached, so the caller needs `execute:vm` and `execute:container`; with `vms` each guest needs the permission of its kind. `max_workers` is 1 to 64 on every release, and without `vms` the caller also needs `manage:node`, as the node calls do. The datacenter's **Bulk suspend (pause in RAM)** only pauses running VMs in memory, as Proxmox's window does, while the node's Bulk suspend hibernates them to disk; `to_disk` and `statestorage` (suspend) are API-only. The task appears in the cluster's History.
 
-### Searching Guests
+### Searching Lists
 
-The search box above a guest table (the help icon beside it shows this syntax) takes filters and plain words. A chip under the box shows each filter it recognised.
+The guest tables (Inventory, and a cluster's, node's or folder's VMs), the **Storage** page, and Backup's **Archives** and **Coverage** lists share one search box.
 
-| Filter | Matches |
+- **Plain words** narrow the list as they are typed. Each word must appear somewhere in a row (its name, its VMID or any column the search knows, such as its node, tags or state), in any order: `web prod` finds a guest named web01 that is tagged prod. A word with `-` in front leaves out the rows that hold it.
+- **A value picked from the list under the box** becomes a filter. Type `pve-02`, `prod` or `stopped` and the list offers the fields that hold it (Node, Tag or Pool, Status), each with how many rows it would leave. `node:` lists that field's values, `cpu 80` offers above or below 80%, and a leading `-` offers each value as **is not**. On an empty box, **Narrow by** lists the fields.
+
+Each filter is a chip in the box, and filters combine with AND. Click a chip to change it: tick more values (a row matches any of them), switch **is** to **is not**, or pick another bound. Its **×** removes it, and so does Backspace in an empty box. **Filters** beside the box opens a panel of every field with how many rows each value would leave (a sheet on a phone). A search that leaves nothing offers to remove each filter that would bring rows back. On a guest table, **All**, **Running** and **Stopped** set the Status filter; on **Coverage**, the four figures set the Coverage filter.
+
+A search can also be typed in the search syntax. A filter typed in full applies as soon as a space follows it, and Enter, or leaving the box, turns it into a chip:
+
+| Typed | Filter |
 |--------|---------|
-| `type:` | `vm` (or `qemu`), `ct` (or `lxc`, `container`), `node` |
-| `status:` | The status, as part of the text: `status:running`. A VM that is up but halted also answers to its state, such as `status:io-error` |
-| `cluster:`, `node:`, `name:`, `pool:`, `tags:`, `ha:` | Text contained in the cluster name, node name, guest name, pool, tags or HA state, ignoring case |
-| `vmid:` | The exact VMID |
-| `template:` | `true` or `false` |
-| `cpu>80%`, `mem<50%` | Live CPU or memory use, as a percentage. A guest with no live reading matches neither |
+| `status:running,paused` | Status is Running or Paused. A VM that is up but halted also answers to its state: `status:io-error`, `status:asleep` |
+| `type:vm` | `vm` (or `qemu`), `ct` (or `lxc`, `container`), `node` |
+| `node:pve` | The value typed, or, when it names none exactly, every value holding it: here each node with `pve` in its name |
+| `vmid:101` | That VMID exactly |
+| `template:yes` | Templates (on a table that lists them) |
+| `!status:stopped`, `-status:stopped` | Not that value |
+| `cpu>80%`, `mem<50%`, `cpu > 80` | Live CPU or memory use. A guest with no reading, such as a stopped one, matches neither. A `-` in front turns the bound around: `-cpu>80%` is below 80% |
 | `cpus>4` (or `cores>4`) | The number of CPU cores |
 | `uptime>1d` | Uptime; the units are `s`, `m`, `h`, `d` and `w` |
+| `name:"my server"` | Plain text, quoted when it holds a space |
 
-- Comparisons use `>` and `<` only.
-- Filters combine with AND.
-- Commas give OR inside one filter: `status:running,paused`, `vmid:101,102`.
-- A `!` in front of a `key:value` filter negates it: `!status:stopped`. A `!` in front of a comparison is ignored, so `!cpu>80%` finds the same guests as `cpu>80%`; use the opposite comparison (`cpu<80%`) instead.
-- Quote a value that holds a space: `name:"my server"`.
-- Plain words are joined into one phrase and must appear in the guest's name, cluster, node, VMID or tags.
-- A word with a colon whose key is not in the table is searched as plain text.
+The other lists take their own fields the same way: `type:nfs` and `used>75%` on **Storage**, `guest:none` (an archive no guest holds) and `taken>30d` on **Archives**, `coverage:stale` and `job:no` on **Coverage**. A word with a colon whose key the list does not know is searched as plain text. The inventory tree's filter box also matches each word on its own.
 
 ---
 
@@ -1095,7 +1098,8 @@ The panel says whether HA is **Armed**, on **Standby**, **Disarming** or **Disar
 Open a cluster's **Storage** tab, switch the inventory tree to its **Storage** view
 and click a cluster, or search for "Storage" with Ctrl+K. The **Storage** page lists
 every cluster's stores under one capacity strip, a panel per cluster; pick a
-cluster in its header, or click one in the tree, to see it alone. The list shows each
+cluster in its header, or click one in the tree, to see it alone. The search above
+the panels narrows every panel at once ([Searching Lists](#searching-lists)). The list shows each
 storage once, as Proxmox's Datacenter > Storage does, shared storage first. A local
 store on several nodes, such as `local`, stands for its fullest node and the worst
 state of its nodes, and opens to a row per node, each leading to that node's store.
@@ -1549,7 +1553,7 @@ The Backup page's top tabs are **Proxmox Backup Server**, **Veeam** and **Covera
 - **Verification** — the PBS server's verify jobs, which re-check stored chunks for corruption, with PBS's own columns: datastore, namespace, max. depth, Skip verified, Re-verify after, schedule, last verification, duration, status, next run and comment (the narrower the screen, the fewer). **Add verify job** and each job's **Edit** (`manage:backup`) are PBS's own editor: the datastore (fixed once the job exists), the namespace and how many levels below it (empty is all), a schedule or none (the job then runs only when run now; a new job starts at daily), **Skip verified** with **Re-verify after** so many days (empty is never), a comment, and, from PBS 4.0.20, the read and verify threads, whose empty value takes the datastore's own defaults. Edit reads the job again when it opens and sends only what you changed; if the job changed on the PBS meanwhile, Save is refused and **Reload** starts over from the job as it is now. **Remove** (`delete:backup`) asks first; the snapshots the job verified keep their verification. **Run now** (`manage:backup`) and **Show log** open the job's task and its log. Nexara's PBS token needs `Datastore.Verify` on the job's datastore and namespace
 - **Prune** — the PBS server's prune jobs, read live from the PBS, with PBS's own columns: datastore, namespace, max. depth, schedule, what it keeps, last prune, duration, status, next run (Disabled for a disabled job) and comment. **Add prune job** and each job's **Edit** are PBS's own editor: the datastore (fixed once the job exists), the namespace and how many levels below it, the prune schedule (required; a new job starts at hourly), **Enabled** (unticked, the job prunes only when run now), the keep counts (an empty one does not apply, and with none set the job prunes nothing) and a comment, saved as a verify job's are, Reload included. **Run now** is a real prune, of a disabled job too, so it asks first, naming the datastore, namespace and depth it prunes; it and **Show log** open the job's task and its log. A prune job deletes backups, so adding, editing, running and removing one take `delete:backup`; stopping its task takes `manage:backup`. **Remove** asks first, and removes no snapshot. Nexara's PBS token needs `Datastore.Modify` on the job's datastore and namespace. The datastore's Configuration card still sums up the prune jobs that cover it
 - **Tasks** — the PBS server's own task log, so a stuck garbage collection or verify is visible without leaving Nexara. PBS filters and pages it, as in its own Tasks view: pick a **Since** and **Until** day, a datastore, a task type, a user, a result (OK, Unknown, Warnings, Errors) or **Running**, and step through 50 tasks at a time with the arrows. A result PBS reports as unknown reads as Unknown, not as a failure. PBS shows a token only its own tasks and the jobs it may run unless it holds `Sys.Audit` on `/system/tasks`, so a thin list can mean the token lacks it. A task's expanded log shows its last 5,000 lines when it is longer, and says how many there are, so the final result line is never cut off. A running task's log is read again as it runs, until it ends, and a stopped task's log (here and in a task's window) offers **Download**, the whole log as a file under PBS's own name. A running task offers **Stop** in its expanded row to holders of `manage:backup`, after a confirmation; PBS lets Nexara's token stop only the tasks it started unless it holds `Sys.Modify` on `/system/tasks`, and the stop is in the audit log
-- **Coverage**, at the top level — the one that matters at review time. A strip of four figures counts **Backup targets**, **Protected** (backed up in the last 24 hours), **Stale** (longer ago) and **No backup**, over a searchable per-guest table showing how long ago each guest was last backed up; click a figure to list only those guests, and click it again to list them all. A guest that has never been backed up reads "Never"
+- **Coverage**, at the top level — the one that matters at review time. A strip of four figures counts **Backup targets**, **Protected** (backed up in the last 24 hours), **Stale** (longer ago) and **No backup**, over a searchable per-guest table showing how long ago each guest was last backed up; click a figure to list only those guests (it sets the search's Coverage filter, [Searching Lists](#searching-lists)), and click it again to list them all. A guest that has never been backed up reads "Never"
 
   Coverage spans **both providers**: freshness is taken from the newest restore point either PBS or Veeam holds, so a guest protected only by Veeam is no longer reported as unprotected. PBS counts only through a `pbs` storage in the cluster **whose ID is the same as the datastore's name**; a storage with another ID leaves its guests reading **No backup**. A storage set to a **Namespace** counts the snapshots of that namespace alone: the same VMID in another namespace of the datastore may be another cluster's guest. Its backups count as **PBS** once Nexara reads its server's snapshots there, and as **Proxmox VE** until then. Each row also carries an **eligibility** verdict — Veeam's own worker appliances and the VBR server are not backup targets, and counting them as unprotected is how a coverage view teaches operators to ignore it. LXC containers are reported as backup targets but not Veeam-capable, since Veeam cannot back them up and PBS can.
 

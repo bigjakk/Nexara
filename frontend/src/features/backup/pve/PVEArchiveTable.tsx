@@ -1,8 +1,28 @@
-import { useMemo, useState } from "react";
-import { Lock, Search } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { Lock } from "lucide-react";
 import { TableBody, TableHeader, TableRow } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  ListSearch,
+  type ListSearchHandle,
+} from "@/components/list-search/ListSearch";
+import { Highlight, HighlightWords } from "@/components/list-search/Highlight";
+import { NoMatches } from "@/components/list-search/NoMatches";
+import {
+  FacetLayout,
+  FacetPanel,
+  FiltersToggle,
+} from "@/components/list-search/FacetPanel";
+import { useFiltersPanel } from "@/components/list-search/useFiltersPanel";
+import {
+  EMPTY_QUERY,
+  filterRows,
+  isSearching,
+  sameFilter,
+  setFieldFilter,
+} from "@/lib/list-search/engine";
+import { liveWords } from "@/lib/list-search/parse";
+import type { EnumFilter, ListQuery } from "@/lib/list-search/types";
 import type { ColumnDef } from "@/hooks/useColumnLayout";
 import { useDataTable } from "@/hooks/useDataTable";
 import { DataTableFrame } from "@/components/DataTableFrame";
@@ -19,6 +39,10 @@ import {
   usePVEBackupStorages,
 } from "../api/backup-queries";
 import type { PVEBackupArchiveListed } from "../types/backup";
+import { archiveSearch, NO_GUEST } from "../lib/archive-search";
+
+/** The "Only archives no guest holds" box, as the search's Guest chip. */
+const ORPHANS: EnumFilter = { field: "guest", op: "is", values: [NO_GUEST] };
 
 /** Past this many rows the list asks for a search rather than drawing more. */
 const MAX_ROWS = 500;
@@ -52,7 +76,9 @@ const COLUMNS: ColumnDef<PVEBackupArchiveListed, Key, ArchiveCtx>[] = [
     cell: (a) =>
       a.guest_name !== null ? (
         <span>
-          <span className="font-medium">{a.guest_name}</span>{" "}
+          <span className="font-medium">
+            <Highlight text={a.guest_name} />
+          </span>{" "}
           <span className="font-mono text-xs text-muted-foreground">
             {a.guest_type === "lxc" ? "CT" : "VM"} {a.vmid}
           </span>
@@ -174,27 +200,29 @@ export function PVEArchiveTable() {
     }),
     [storages.data],
   );
-  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState<ListQuery>(EMPTY_QUERY);
+  const searchHandle = useRef<ListSearchHandle>(null);
+  const filtersPanel = useFiltersPanel();
   const archives = useMemo(() => data ?? [], [data]);
   // An archive no guest holds the VMID of is a cleanup candidate, or the only
   // copy of a guest that was deleted: one filter away.
-  const [orphansOnly, setOrphansOnly] = useState(false);
+  const guestFilters = query.filters.filter((f) => f.field === "guest");
+  const orphansOnly =
+    guestFilters.length === 1 &&
+    guestFilters[0] !== undefined &&
+    sameFilter(guestFilters[0], ORPHANS);
   const orphans = useMemo(
     () => archives.filter((a) => a.guest_name === null).length,
     [archives],
   );
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return archives.filter(
-      (a) =>
-        (!orphansOnly || a.guest_name === null) &&
-        (q === "" ||
-          (a.guest_name ?? "").toLowerCase().includes(q) ||
-          String(a.vmid ?? "").includes(q) ||
-          a.notes.toLowerCase().includes(q) ||
-          a.storage.toLowerCase().includes(q)),
-    );
-  }, [archives, search, orphansOnly]);
+  const filtered = useMemo(
+    () => filterRows(archiveSearch, archives, query),
+    [archives, query],
+  );
+  const words = useMemo(
+    () => liveWords(archiveSearch, query.text),
+    [query.text],
+  );
   const { layout, rows, toggle, directionFor } = useDataTable(
     "pve-backup-archives",
     COLUMNS,
@@ -219,34 +247,26 @@ export function PVEArchiveTable() {
       flush
       title="Archives"
       aside={
-        search.trim() === "" && !orphansOnly
+        !isSearching(archiveSearch, query)
           ? `${String(archives.length)} listed`
           : `${String(filtered.length)} of ${String(archives.length)}`
       }
       actions={
         <>
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              aria-label="Search archives"
-              placeholder="Guest, VMID, notes or storage"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-              }}
-              className="h-8 w-60 pl-8"
-            />
-          </div>
           {(orphans > 0 || orphansOnly) && (
             <label className="flex items-center gap-1.5 text-sm">
               <input
                 type="checkbox"
                 checked={orphansOnly}
                 onChange={(e) => {
-                  setOrphansOnly(e.target.checked);
+                  setQuery({
+                    ...query,
+                    filters: setFieldFilter(
+                      query.filters,
+                      "guest",
+                      e.target.checked ? ORPHANS : null,
+                    ),
+                  });
                 }}
               />
               Only archives no guest holds ({orphans})
@@ -256,37 +276,77 @@ export function PVEArchiveTable() {
         </>
       }
     >
-      {archives.length === 0 || filtered.length === 0 ? (
-        <p className="px-[18px] py-6 text-center text-sm text-muted-foreground">
-          {archives.length === 0
-            ? "No archives on the backup storages Nexara has listed."
-            : "No archive matches the search and filter."}
-        </p>
-      ) : (
-        <>
-          <DataTableFrame layout={layout}>
-            <TableHeader>
-              <DataTableHeadRow
-                layout={layout}
-                directionFor={directionFor}
-                onSort={toggle}
-              />
-            </TableHeader>
-            <TableBody>
-              {shown.map((a) => (
-                <TableRow key={rowKey(a)}>
-                  <DataTableCells row={a} layout={layout} ctx={ctx} />
-                </TableRow>
-              ))}
-            </TableBody>
-          </DataTableFrame>
-          {rows.length > MAX_ROWS && (
-            <p className="px-[18px] pt-3 text-xs text-muted-foreground">
-              Showing {MAX_ROWS} of {rows.length}. Search to narrow the list.
-            </p>
-          )}
-        </>
+      {archives.length > 0 && (
+        <div className="flex flex-wrap items-start gap-2 px-[18px] pb-3">
+          <ListSearch
+            handle={searchHandle}
+            schema={archiveSearch}
+            rows={archives}
+            query={query}
+            onQueryChange={setQuery}
+            aria-label="Search archives"
+            placeholder="Search, or type a guest, storage or format"
+            className="min-w-[min(100%,16rem)] flex-[1_1_20rem] sm:max-w-2xl"
+          />
+          <FiltersToggle
+            open={filtersPanel.open}
+            onOpenChange={filtersPanel.setOpen}
+            count={query.filters.length}
+          />
+        </div>
       )}
+      <FacetLayout
+        open={filtersPanel.open && archives.length > 0}
+        onOpenChange={filtersPanel.setOpen}
+        panel={
+          <FacetPanel
+            schema={archiveSearch}
+            rows={archives}
+            query={query}
+            onQueryChange={setQuery}
+          />
+        }
+      >
+        {archives.length === 0 ? (
+          <p className="px-[18px] py-6 text-center text-sm text-muted-foreground">
+            No archives on the backup storages Nexara has listed.
+          </p>
+        ) : filtered.length === 0 ? (
+          <NoMatches
+            schema={archiveSearch}
+            rows={archives}
+            query={query}
+            onQueryChange={setQuery}
+            onDone={() => {
+              searchHandle.current?.focus();
+            }}
+          />
+        ) : (
+          <HighlightWords words={words}>
+            <DataTableFrame layout={layout}>
+              <TableHeader>
+                <DataTableHeadRow
+                  layout={layout}
+                  directionFor={directionFor}
+                  onSort={toggle}
+                />
+              </TableHeader>
+              <TableBody>
+                {shown.map((a) => (
+                  <TableRow key={rowKey(a)}>
+                    <DataTableCells row={a} layout={layout} ctx={ctx} />
+                  </TableRow>
+                ))}
+              </TableBody>
+            </DataTableFrame>
+            {rows.length > MAX_ROWS && (
+              <p className="px-[18px] pt-3 text-xs text-muted-foreground">
+                Showing {MAX_ROWS} of {rows.length}. Search to narrow the list.
+              </p>
+            )}
+          </HighlightWords>
+        )}
+      </FacetLayout>
     </Panel>
   );
 }

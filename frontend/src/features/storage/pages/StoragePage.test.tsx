@@ -13,32 +13,37 @@ vi.mock("@/lib/api-client", async () =>
 
 const GIB = 1024 ** 3;
 
+/** Two clusters: store01 on the first, store02 and store03 on the second. */
+function mockTwoClusters() {
+  vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
+    const p = String(path);
+    if (p.endsWith("/clusters")) {
+      return Promise.resolve([
+        makeCluster({ id: "c1", name: "cluster01" }),
+        makeCluster({ id: "c2", name: "cluster02" }),
+      ]);
+    }
+    if (p.endsWith("/c1/storage")) {
+      return Promise.resolve([
+        makeStorage({ id: "s1", storage: "store01", total: 100 * GIB }),
+      ]);
+    }
+    if (p.endsWith("/c2/storage")) {
+      return Promise.resolve([
+        makeStorage({ id: "s2", storage: "store02", total: 100 * GIB }),
+        makeStorage({ id: "s3", storage: "store03", total: 100 * GIB }),
+      ]);
+    }
+    return Promise.resolve([]);
+  });
+}
+
 // The page reads every cluster's stores at once; the header's switch and the
 // ?cluster= link narrow what it lists and sums to one of them.
 describe("StoragePage", () => {
   it("lists and sums every cluster's stores, then one cluster's once it is picked", async () => {
     const user = setupUser();
-    vi.mocked(apiClient.list).mockImplementation((path: unknown) => {
-      const p = String(path);
-      if (p.endsWith("/clusters")) {
-        return Promise.resolve([
-          makeCluster({ id: "c1", name: "cluster01" }),
-          makeCluster({ id: "c2", name: "cluster02" }),
-        ]);
-      }
-      if (p.endsWith("/c1/storage")) {
-        return Promise.resolve([
-          makeStorage({ id: "s1", storage: "store01", total: 100 * GIB }),
-        ]);
-      }
-      if (p.endsWith("/c2/storage")) {
-        return Promise.resolve([
-          makeStorage({ id: "s2", storage: "store02", total: 100 * GIB }),
-          makeStorage({ id: "s3", storage: "store03", total: 100 * GIB }),
-        ]);
-      }
-      return Promise.resolve([]);
-    });
+    mockTwoClusters();
 
     renderWithProviders(<StoragePage />);
 
@@ -56,6 +61,23 @@ describe("StoragePage", () => {
       screen.getByText("2 stores on 1 cluster, 0 B of 200.0 GiB used"),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "store01" })).toBeNull();
+  });
+
+  // The search reads every cluster's stores, and a panel it leaves none of goes.
+  it("lists only the stores the search leaves", async () => {
+    const user = setupUser();
+    mockTwoClusters();
+    renderWithProviders(<StoragePage />);
+    await screen.findByText("3 stores on 2 clusters, 0 B of 300.0 GiB used");
+
+    await user.type(
+      screen.getByRole("combobox", { name: "Search stores" }),
+      "store03",
+    );
+
+    expect(screen.getByRole("link", { name: "store03" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "store02" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "cluster01" })).toBeNull();
   });
 
   // A refresh that fails keeps the stores read before it: the panel goes on

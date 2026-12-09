@@ -56,7 +56,6 @@ import { classifyOS } from "@/lib/os-classify";
 import { guestState, isFaultState, isHaltedState } from "@/lib/guest-state";
 import { cn } from "@/lib/utils";
 import { MetricMiniBar } from "./MetricMiniBar";
-import { SearchBar, SearchFilterChips } from "./SearchBar";
 import { ColumnToggle } from "./ColumnToggle";
 import { BulkActionToolbar } from "./BulkActionToolbar";
 import { menuOpener } from "@/components/ui/return-focus";
@@ -79,21 +78,37 @@ import { useIsMobile } from "@/hooks/useIsMobile";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FavoritePlainItem } from "@/features/favorites/components/FavoriteMenuItem";
 import type { VMAction } from "@/features/vms/types/vm";
-import { applyFilter } from "../lib/search-parser";
 import {
-  filterByQuickStatus,
-  type QuickStatus,
-} from "../lib/inventory-summary";
+  ListSearch,
+  type ListSearchHandle,
+} from "@/components/list-search/ListSearch";
+import { Highlight, HighlightWords } from "@/components/list-search/Highlight";
+import { NoMatches } from "@/components/list-search/NoMatches";
+import {
+  FacetLayout,
+  FacetPanel,
+  FiltersToggle,
+} from "@/components/list-search/FacetPanel";
+import { useFiltersPanel } from "@/components/list-search/useFiltersPanel";
+import {
+  EMPTY_QUERY,
+  filterRows,
+  matchesFilter,
+  setFieldFilter,
+} from "@/lib/list-search/engine";
+import { liveWords } from "@/lib/list-search/parse";
+import {
+  isEnumFilter,
+  type EnumFilter,
+  type ListQuery,
+} from "@/lib/list-search/types";
+import { inventorySearch } from "../lib/inventory-search";
 import {
   loadColumnVisibility,
   saveColumnVisibility,
   getDefaultColumnVisibility,
 } from "../lib/column-presets";
-import type {
-  InventoryRow,
-  ParsedQuery,
-  ResourceType,
-} from "../types/inventory";
+import type { InventoryRow, ResourceType } from "../types/inventory";
 import { formatBytes, formatBytesPerSecond, formatUptime } from "@/lib/format";
 
 /** What an empty cell shows: present, not emphasised. */
@@ -554,7 +569,7 @@ function buildColumns(
             <span className="flex min-w-0 flex-col md:flex-row md:items-center md:gap-2">
               {r.type === "node" ? (
                 <span className="truncate font-medium" title={getValue()}>
-                  {getValue()}
+                  <Highlight text={getValue()} />
                 </span>
               ) : (
                 <Link
@@ -565,7 +580,7 @@ function buildColumns(
                     r.template && "text-muted-foreground",
                   )}
                 >
-                  {getValue()}
+                  <Highlight text={getValue()} />
                 </Link>
               )}
               <StateText status={state} />
@@ -747,6 +762,35 @@ function buildColumns(
 
 const PAGE_SIZE = 25;
 
+/** The quick filter's segments: every row, or one Status chip. */
+type QuickStatus = "all" | "running" | "stopped" | "other";
+
+const QUICK_FILTER: Record<"running" | "stopped", EnumFilter> = {
+  running: { field: "status", op: "is", values: ["Running"] },
+  stopped: { field: "status", op: "is", values: ["Stopped"] },
+};
+
+/**
+ * Which segment the Status filters press: All with none, Running or Stopped
+ * with that one alone, none for any other.
+ */
+function quickStatusOf(query: ListQuery): QuickStatus {
+  const status = query.filters.filter((f) => f.field === "status");
+  if (status.length === 0) return "all";
+  const [only] = status;
+  if (
+    status.length !== 1 ||
+    only === undefined ||
+    !isEnumFilter(only) ||
+    only.op !== "is" ||
+    only.values.length !== 1
+  ) {
+    return "other";
+  }
+  const value = only.values[0]?.toLowerCase();
+  return value === "running" || value === "stopped" ? value : "other";
+}
+
 /** The selection less any row not among `rows`; the same object when none goes. */
 function pruneSelection(
   selection: RowSelectionState,
@@ -786,11 +830,9 @@ export function ResourceTable({
   const isMobile = useIsMobile();
   const [sorting, setSorting] = useState<SortingState>([]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
-  const [query, setQuery] = useState<ParsedQuery>({
-    filters: [],
-    freeText: "",
-  });
-  const [quickStatus, setQuickStatus] = useState<QuickStatus>("all");
+  const [query, setQuery] = useState<ListQuery>(EMPTY_QUERY);
+  const searchHandle = useRef<ListSearchHandle>(null);
+  const filtersPanel = useFiltersPanel();
   const [contextMenu, setContextMenu] = useState<MenuState | null>(null);
 
   const openRowMenu = useCallback(
@@ -837,25 +879,27 @@ export function ResourceTable({
     [isMobile],
   );
 
-  // The search first, then the quick filter over what it left, so each
-  // segment can say how many rows it would show.
-  const searchedData = useMemo(() => applyFilter(data, query), [data, query]);
   const filteredData = useMemo(
-    () => filterByQuickStatus(searchedData, quickStatus),
-    [searchedData, quickStatus],
+    () => filterRows(inventorySearch, data, query),
+    [data, query],
   );
-  const quickCounts = useMemo(
-    () => ({
-      all: searchedData.length,
-      running: filterByQuickStatus(searchedData, "running").length,
-      stopped: filterByQuickStatus(searchedData, "stopped").length,
-    }),
-    [searchedData],
+  const words = useMemo(
+    () => liveWords(inventorySearch, query.text),
+    [query.text],
   );
-
-  const handleQueryChange = useCallback((parsed: ParsedQuery) => {
-    setQuery(parsed);
-  }, []);
+  // The quick filter is the Status chip: each segment counts the rows the
+  // rest of the search leaves, as that chip would.
+  const quickStatus = quickStatusOf(query);
+  const quickCounts = useMemo(() => {
+    const rest = filterRows(inventorySearch, data, query, "status");
+    const count = (filter: EnumFilter) =>
+      rest.filter((row) => matchesFilter(inventorySearch, row, filter)).length;
+    return {
+      all: rest.length,
+      running: count(QUICK_FILTER.running),
+      stopped: count(QUICK_FILTER.stopped),
+    };
+  }, [data, query]);
 
   // The selection is always a subset of the rows in view: a row that leaves
   // it (the search changed, or a guest stopped under status:running) is
@@ -871,7 +915,15 @@ export function ResourceTable({
   // one may have left the view since (it was stopped while only running
   // guests were listed) and would come back ticked, into the next bulk action.
   const handleQuickStatusChange = useCallback((next: QuickStatus) => {
-    setQuickStatus(next);
+    if (next === "other") return;
+    setQuery((prev) => ({
+      ...prev,
+      filters: setFieldFilter(
+        prev.filters,
+        "status",
+        next === "all" ? null : QUICK_FILTER[next],
+      ),
+    }));
     setRowSelection({});
   }, []);
 
@@ -917,15 +969,6 @@ export function ResourceTable({
   const selectedCount = table.getFilteredSelectedRowModel().rows.length;
   const pageCount = table.getPageCount() || 1;
   const isFiltered = data.length !== filteredData.length;
-  const searching = query.filters.length > 0 || query.freeText !== "";
-  const emptyText =
-    data.length === 0
-      ? "No resources found."
-      : searching || quickStatus === "all"
-        ? "No resources match this search."
-        : quickStatus === "running"
-          ? "No running guests."
-          : "No stopped guests.";
   // The counts go when the row is short of room: the filter matters more.
   const count = (n: number) => (
     <span className="hidden font-normal tabular-nums text-muted-foreground sm:inline">
@@ -936,8 +979,22 @@ export function ResourceTable({
   return (
     <Panel flush aria-label={label} bodyClassName="pb-0 pt-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-[18px] pb-3 pt-3.5">
-        <div className="min-w-[12rem] flex-[1_1_15rem] sm:max-w-md">
-          <SearchBar onQueryChange={handleQueryChange} />
+        <div className="flex min-w-[min(100%,16rem)] flex-[1_1_20rem] items-start gap-2 sm:max-w-2xl">
+          <ListSearch
+            handle={searchHandle}
+            schema={inventorySearch}
+            rows={data}
+            query={query}
+            onQueryChange={setQuery}
+            aria-label="Search resources"
+            placeholder="Search, or type a node, tag or state"
+            className="flex-1"
+          />
+          <FiltersToggle
+            open={filtersPanel.open}
+            onOpenChange={filtersPanel.setOpen}
+            count={query.filters.length}
+          />
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* Returns nothing until a row is selected, then takes the place of
@@ -946,7 +1003,7 @@ export function ResourceTable({
           <BulkActionToolbar table={table} />
           {selectedCount === 0 && (
             <>
-              <Segmented
+              <Segmented<QuickStatus>
                 aria-label="Show"
                 value={quickStatus}
                 onValueChange={handleQuickStatusChange}
@@ -969,144 +1026,166 @@ export function ResourceTable({
             </>
           )}
         </div>
-        {query.filters.length > 0 && (
-          <div className="basis-full">
-            <SearchFilterChips query={query} />
-          </div>
-        )}
       </div>
 
-      <Table>
-        <TableHeader>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <TableRow key={headerGroup.id} className="hover:bg-transparent">
-              {headerGroup.headers.map((header) => {
-                const sorted = header.column.getIsSorted();
-                return (
-                  <TableHead
-                    key={header.id}
-                    aria-sort={
-                      !header.column.getCanSort()
-                        ? undefined
-                        : sorted === "asc"
-                          ? "ascending"
-                          : sorted === "desc"
-                            ? "descending"
-                            : "none"
-                    }
-                    className={cn(
-                      "whitespace-nowrap px-2.5",
-                      header.column.id === "select" && "w-9",
-                      header.column.id === "actions" && "w-10",
-                    )}
-                  >
-                    {header.isPlaceholder
-                      ? null
-                      : flexRender(
-                          header.column.columnDef.header,
-                          header.getContext(),
-                        )}
-                  </TableHead>
-                );
-              })}
-            </TableRow>
-          ))}
-        </TableHeader>
-        <TableBody>
-          {table.getRowModel().rows.length > 0 ? (
-            table.getRowModel().rows.map((row) => {
-              const target = toContextTarget(row.original);
-              return (
-                <TableRow
-                  key={row.id}
-                  data-state={row.getIsSelected() ? "selected" : undefined}
-                  onContextMenu={
-                    target
-                      ? (e) => {
-                          e.preventDefault();
-                          setContextMenu({
-                            target,
-                            x: e.clientX,
-                            y: e.clientY,
-                            opener: menuOpener(e),
-                          });
+      <FacetLayout
+        open={filtersPanel.open}
+        onOpenChange={filtersPanel.setOpen}
+        panel={
+          <FacetPanel
+            schema={inventorySearch}
+            rows={data}
+            query={query}
+            onQueryChange={setQuery}
+          />
+        }
+      >
+        <HighlightWords words={words}>
+          <Table>
+            <TableHeader>
+              {table.getHeaderGroups().map((headerGroup) => (
+                <TableRow key={headerGroup.id} className="hover:bg-transparent">
+                  {headerGroup.headers.map((header) => {
+                    const sorted = header.column.getIsSorted();
+                    return (
+                      <TableHead
+                        key={header.id}
+                        aria-sort={
+                          !header.column.getCanSort()
+                            ? undefined
+                            : sorted === "asc"
+                              ? "ascending"
+                              : sorted === "desc"
+                                ? "descending"
+                                : "none"
                         }
-                      : undefined
-                  }
-                >
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell
-                      key={cell.id}
-                      className={cn(
-                        "whitespace-nowrap px-2.5 py-2",
-                        // The name is what gives way when the row runs out
-                        // of room, so the row stays one line tall.
-                        cell.column.id === "name" &&
-                          "max-w-[11rem] md:max-w-[15rem]",
-                        cell.column.id === "actions" && "w-10 py-1 pl-0",
-                      )}
-                    >
-                      {flexRender(
-                        cell.column.columnDef.cell,
-                        cell.getContext(),
-                      )}
-                    </TableCell>
-                  ))}
+                        className={cn(
+                          "whitespace-nowrap px-2.5",
+                          header.column.id === "select" && "w-9",
+                          header.column.id === "actions" && "w-10",
+                        )}
+                      >
+                        {header.isPlaceholder
+                          ? null
+                          : flexRender(
+                              header.column.columnDef.header,
+                              header.getContext(),
+                            )}
+                      </TableHead>
+                    );
+                  })}
                 </TableRow>
-              );
-            })
-          ) : (
-            <TableRow className="hover:bg-transparent">
-              <TableCell
-                colSpan={table.getVisibleLeafColumns().length}
-                className="h-24 text-center text-muted-foreground"
-              >
-                {emptyText}
-              </TableCell>
-            </TableRow>
-          )}
-        </TableBody>
-      </Table>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {table.getRowModel().rows.length > 0 ? (
+                table.getRowModel().rows.map((row) => {
+                  const target = toContextTarget(row.original);
+                  return (
+                    <TableRow
+                      key={row.id}
+                      data-state={row.getIsSelected() ? "selected" : undefined}
+                      onContextMenu={
+                        target
+                          ? (e) => {
+                              e.preventDefault();
+                              setContextMenu({
+                                target,
+                                x: e.clientX,
+                                y: e.clientY,
+                                opener: menuOpener(e),
+                              });
+                            }
+                          : undefined
+                      }
+                    >
+                      {row.getVisibleCells().map((cell) => (
+                        <TableCell
+                          key={cell.id}
+                          className={cn(
+                            "whitespace-nowrap px-2.5 py-2",
+                            // The name is what gives way when the row runs out
+                            // of room, so the row stays one line tall.
+                            cell.column.id === "name" &&
+                              "max-w-[11rem] md:max-w-[15rem]",
+                            cell.column.id === "actions" && "w-10 py-1 pl-0",
+                          )}
+                        >
+                          {flexRender(
+                            cell.column.columnDef.cell,
+                            cell.getContext(),
+                          )}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  );
+                })
+              ) : (
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
+                    colSpan={table.getVisibleLeafColumns().length}
+                    className="h-24 text-center text-muted-foreground"
+                  >
+                    {data.length === 0 ? (
+                      "No resources found."
+                    ) : (
+                      <NoMatches
+                        schema={inventorySearch}
+                        rows={data}
+                        query={query}
+                        onQueryChange={setQuery}
+                        onDone={() => {
+                          searchHandle.current?.focus();
+                        }}
+                      />
+                    )}
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </HighlightWords>
 
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-[18px] py-2.5">
-        <p className="text-[12.5px] text-muted-foreground">
-          {String(filteredData.length)} resource
-          {filteredData.length !== 1 ? "s" : ""} total
-          {isFiltered && ` (${String(data.length)} unfiltered)`}
-        </p>
-        {pageCount > 1 && (
-          <div className="flex items-center gap-1.5">
-            <p className="mr-1.5 text-[12.5px] tabular-nums text-muted-foreground">
-              Page {String(table.getState().pagination.pageIndex + 1)} of{" "}
-              {String(pageCount)}
-            </p>
-            <Button
-              aria-label="Previous page"
-              variant="outline"
-              size="sm"
-              className="h-7 w-7 p-0"
-              onClick={() => {
-                table.previousPage();
-              }}
-              disabled={!table.getCanPreviousPage()}
-            >
-              <ChevronLeft />
-            </Button>
-            <Button
-              aria-label="Next page"
-              variant="outline"
-              size="sm"
-              className="h-7 w-7 p-0"
-              onClick={() => {
-                table.nextPage();
-              }}
-              disabled={!table.getCanNextPage()}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
-        )}
-      </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-[18px] py-2.5">
+          <p className="text-[12.5px] text-muted-foreground">
+            {String(filteredData.length)} resource
+            {filteredData.length !== 1 ? "s" : ""} total
+            {isFiltered && ` (${String(data.length)} unfiltered)`}
+          </p>
+          {pageCount > 1 && (
+            <div className="flex items-center gap-1.5">
+              <p className="mr-1.5 text-[12.5px] tabular-nums text-muted-foreground">
+                Page {String(table.getState().pagination.pageIndex + 1)} of{" "}
+                {String(pageCount)}
+              </p>
+              <Button
+                aria-label="Previous page"
+                variant="outline"
+                size="sm"
+                className="h-7 w-7 p-0"
+                onClick={() => {
+                  table.previousPage();
+                }}
+                disabled={!table.getCanPreviousPage()}
+              >
+                <ChevronLeft />
+              </Button>
+              <Button
+                aria-label="Next page"
+                variant="outline"
+                size="sm"
+                className="h-7 w-7 p-0"
+                onClick={() => {
+                  table.nextPage();
+                }}
+                disabled={!table.getCanNextPage()}
+              >
+                <ChevronRight />
+              </Button>
+            </div>
+          )}
+        </div>
+      </FacetLayout>
 
       {contextMenu && (
         <RowContextMenu

@@ -55,6 +55,13 @@ describe("filterTree", () => {
       open: ["c1"],
     },
     {
+      // Each word on its own, as the lists' search matches them.
+      name: "words match apart, in any order",
+      query: "linux 101",
+      visible: ["c1", "g1", "n1"],
+      open: ["c1", "n1"],
+    },
+    {
       name: "the number in a label matches too",
       query: "103",
       visible: ["c1", "g3", "n2"],

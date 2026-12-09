@@ -80,6 +80,10 @@ function countOfKind(kind: string, n: number): string {
 
 const KIND_ORDER = Object.keys(CONTENT_KINDS);
 
+/** Each content kind's label, by Proxmox's name for it: `images` → "Disk images". */
+export const CONTENT_KIND_WORDS: Readonly<Record<string, string>> =
+  Object.fromEntries(KIND_ORDER.map((kind) => [kind, contentKindPlural(kind)]));
+
 /**
  * Content kinds in one order for every store: Proxmox lists them in the order
  * they were set, which differs from store to store.

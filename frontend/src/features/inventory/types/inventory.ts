@@ -49,19 +49,6 @@ export interface InventoryRow {
   netOutBps: number | null;
 }
 
-export type FilterOperator = "eq" | "neq" | "gt" | "lt";
-
-export interface FilterCriteria {
-  field: string;
-  operator: FilterOperator;
-  value: string;
-}
-
-export interface ParsedQuery {
-  filters: FilterCriteria[];
-  freeText: string;
-}
-
 export interface ColumnPreset {
   name: string;
   visibleColumns: string[];

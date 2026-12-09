@@ -1,8 +1,5 @@
 import type { InventoryRow } from "../types/inventory";
 
-/** The table's quick filter: every row, or the guests in one power state. */
-export type QuickStatus = "all" | "running" | "stopped";
-
 export interface InventoryCounts {
   /** VMs and containers that are not templates. */
   guests: number;
@@ -38,17 +35,4 @@ export function countInventory(rows: readonly InventoryRow[]): InventoryCounts {
     }
   }
   return counts;
-}
-
-/**
- * The rows a quick filter shows. A node is online or offline, never running
- * or stopped, so either state leaves nodes out.
- */
-export function filterByQuickStatus(
-  rows: readonly InventoryRow[],
-  quick: QuickStatus,
-): InventoryRow[] {
-  return quick === "all"
-    ? [...rows]
-    : rows.filter((row) => row.status === quick);
 }

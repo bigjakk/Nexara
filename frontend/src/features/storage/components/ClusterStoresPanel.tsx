@@ -11,6 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { StatusIcon } from "@/components/StatusIcon";
+import { Highlight, HighlightWords } from "@/components/list-search/Highlight";
 import { Panel } from "@/components/page/Panel";
 import { useClusterNodes } from "@/features/clusters/api/cluster-queries";
 import { formatBytes } from "@/lib/format";
@@ -49,6 +50,13 @@ interface ClusterStoresPanelProps {
   actions?: ReactNode;
   /** For a page that sums several panels: what this one has read. */
   onReport?: (clusterId: string, report: ClusterReport) => void;
+  /**
+   * While the page searches: the storage ids it leaves. The panel lists only
+   * those, and nothing at all when none of its own is left.
+   */
+  visible?: ReadonlySet<string> | undefined;
+  /** The search's words, marked in the store names. */
+  words?: readonly string[] | undefined;
 }
 
 function StoreStateCell({ state }: { state: StoreState }) {
@@ -74,6 +82,8 @@ function stateNote(state: StoreState): string {
   return state === "active" ? "" : `, ${STATE_LABEL[state].toLowerCase()}`;
 }
 
+const NO_WORDS: readonly string[] = [];
+
 /** One cluster's stores, each storage definition once, each row opening its store's page. */
 export function ClusterStoresPanel({
   clusterId,
@@ -81,6 +91,8 @@ export function ClusterStoresPanel({
   showTotals,
   actions,
   onReport,
+  visible,
+  words = NO_WORDS,
 }: ClusterStoresPanelProps) {
   const navigate = useNavigate();
   const storageQuery = useClusterStorage(clusterId);
@@ -99,6 +111,10 @@ export function ClusterStoresPanel({
     [storageQuery.data, nodesQuery.data],
   );
   const groups = useMemo(() => storeGroups(rows), [rows]);
+  const listed =
+    visible === undefined
+      ? groups
+      : groups.filter((group) => visible.has(group.lead.pool.storage));
   const totals = storageTotals(rows);
   // The storage ids whose node rows are open.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
@@ -115,6 +131,11 @@ export function ClusterStoresPanel({
   }, [clusterId, rows, isLoading, unread, onReport]);
 
   const storePath = (row: StoreRow) => `/storage/${clusterId}/${row.pool.id}`;
+
+  // Searching, a cluster with none of its stores left is not listed at all.
+  if (visible !== undefined && !isLoading && !unread && listed.length === 0) {
+    return null;
+  }
 
   /** A store that is one row: shared, or local to a single node. */
   const singleRow = ({ lead: row, state }: StoreGroup) => {
@@ -140,7 +161,7 @@ export function ClusterStoresPanel({
               e.stopPropagation();
             }}
           >
-            {row.pool.storage}
+            <Highlight text={row.pool.storage} />
           </Link>
           <div className="text-[12.5px] text-muted-foreground">
             {storageTypeLabel(row.pool.type)}
@@ -201,6 +222,7 @@ export function ClusterStoresPanel({
             <button
               type="button"
               aria-expanded={expanded}
+              aria-label={storage}
               className="-ml-1 inline-flex items-center gap-1 rounded-sm text-left font-medium [overflow-wrap:anywhere] hover:underline"
               onClick={(e) => {
                 e.stopPropagation();
@@ -214,7 +236,7 @@ export function ClusterStoresPanel({
                   expanded && "rotate-90",
                 )}
               />
-              {storage}
+              <Highlight text={storage} />
             </button>
             <div className="pl-[18px] text-[12.5px] text-muted-foreground">
               {storageTypeLabel(lead.pool.type)}
@@ -335,26 +357,30 @@ export function ClusterStoresPanel({
           ) : (
             // Fixed widths, so the columns line up from one cluster's panel to
             // the next.
-            <Table className="table-fixed">
-              <TableHeader>
-                <TableRow className="hover:bg-transparent">
-                  <TableHead className="w-[38%] sm:w-[22%]">Store</TableHead>
-                  <TableHead className="hidden w-[11%] sm:table-cell">
-                    Where
-                  </TableHead>
-                  <TableHead className="hidden lg:table-cell">Holds</TableHead>
-                  <TableHead className="lg:w-[27%]">Used</TableHead>
-                  <TableHead className="w-10 sm:w-[6.5rem]">
-                    <span className="sr-only sm:not-sr-only">State</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {groups.map((group) =>
-                  group.rows.length > 1 ? nodeRows(group) : singleRow(group),
-                )}
-              </TableBody>
-            </Table>
+            <HighlightWords words={words}>
+              <Table className="table-fixed">
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-[38%] sm:w-[22%]">Store</TableHead>
+                    <TableHead className="hidden w-[11%] sm:table-cell">
+                      Where
+                    </TableHead>
+                    <TableHead className="hidden lg:table-cell">
+                      Holds
+                    </TableHead>
+                    <TableHead className="lg:w-[27%]">Used</TableHead>
+                    <TableHead className="w-10 sm:w-[6.5rem]">
+                      <span className="sr-only sm:not-sr-only">State</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {listed.map((group) =>
+                    group.rows.length > 1 ? nodeRows(group) : singleRow(group),
+                  )}
+                </TableBody>
+              </Table>
+            </HighlightWords>
           )}
         </>
       )}

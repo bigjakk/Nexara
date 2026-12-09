@@ -340,24 +340,25 @@ describe("the cluster page when it moves to another cluster: Metrics", () => {
 });
 
 describe("the cluster page when it moves to another cluster: VMs", () => {
-  const FILTER = /^Search, or filter/;
+  const FILTER = /^Search, or type/;
+  const CHIP = { name: /^Change filter: Status is/ };
 
   it("does not carry a filter typed into the table over to the next cluster", async () => {
     const user = userEvent.setup();
     serve();
     renderPage(`/clusters/${CLUSTER_A}?tab=vms`);
     const box = await screen.findByPlaceholderText(FILTER);
-    await user.type(box, "name:web");
-    // The filter is on: the table has read it, and says what it made of it.
-    expect(box).toHaveValue("name:web");
-    expect(screen.getByText("name:web")).toBeInTheDocument();
+    await user.type(box, "status:running{Enter}web");
+    // The filter is on: a chip, and words typed after it.
+    expect(screen.getByRole("button", CHIP)).toBeInTheDocument();
+    expect(box).toHaveValue("web");
 
     await moveToB("vms");
 
     // The second cluster's table is its own, with nothing typed into it: a
     // filter that came along would hide its guests behind the first one's.
     expect(screen.getByPlaceholderText(FILTER)).toHaveValue("");
-    expect(screen.queryByText("name:web")).toBeNull();
+    expect(screen.queryByRole("button", CHIP)).toBeNull();
   });
 });
 

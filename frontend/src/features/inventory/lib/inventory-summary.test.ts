@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countInventory, filterByQuickStatus } from "./inventory-summary";
+import { countInventory } from "./inventory-summary";
 import type { InventoryRow } from "../types/inventory";
 
 function row(
@@ -54,17 +54,5 @@ describe("countInventory", () => {
       nodesOffline: 1,
       templates: 1,
     });
-  });
-});
-
-describe("filterByQuickStatus", () => {
-  // Nodes are online or offline, so neither power state shows one; a paused
-  // guest is in neither; a template is stopped and is listed as such.
-  it.each([
-    ["all", ROWS.map((r) => r.key)],
-    ["running", ["vm-running", "ct-running"]],
-    ["stopped", ["vm-stopped", "template"]],
-  ] as const)("%s", (quick, want) => {
-    expect(filterByQuickStatus(ROWS, quick).map((r) => r.key)).toEqual(want);
   });
 });
