@@ -6,14 +6,20 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5" // register "pgx5" scheme
+	"github.com/golang-migrate/migrate/v4/database"
+	migratepgx "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/bigjakk/nexara/migrations"
 )
@@ -25,12 +31,28 @@ import (
 // On first boot of a binary upgraded from the old bespoke schema runner, this
 // function seeds schema_migrations from the legacy applied_schema_files table
 // so the new tracker picks up where the old one left off (one-time, idempotent).
+//
+// golang-migrate needs a connection of its own (see NewMigrator), so a start
+// with nothing to apply reads the version through the pool and stops there: a
+// restart then needs one connection, not two, and starts on a server with one
+// free slot.
 func EnsureSchema(ctx context.Context, pool *pgxpool.Pool, databaseURL string, logger *slog.Logger) error {
+	if err := requireURLForm(databaseURL); err != nil {
+		return err
+	}
 	if err := seedFromLegacyTable(ctx, pool, logger); err != nil {
 		return fmt.Errorf("seed schema_migrations from legacy table: %w", err)
 	}
 
-	m, cleanup, err := NewMigrator(databaseURL)
+	version, current, err := schemaIsCurrent(ctx, pool)
+	if err != nil {
+		logger.Warn("could not read the schema version; opening the migrator", "error", err)
+	} else if current {
+		logger.Info("database schema up to date", "version", version, "dirty", false)
+		return nil
+	}
+
+	m, cleanup, err := NewMigrator(ctx, databaseURL, logger)
 	if err != nil {
 		return err
 	}
@@ -46,21 +68,58 @@ func EnsureSchema(ctx context.Context, pool *pgxpool.Pool, databaseURL string, l
 	return nil
 }
 
+// schemaIsCurrent reports whether schema_migrations records this binary's latest
+// migration, applied cleanly: the one state with nothing to do. It reads the row
+// as golang-migrate does (one row, LIMIT 1). No table, no row, a dirty row, an
+// older version or a newer one (an older image on a newer schema, which
+// golang-migrate refuses) all go to the migrator.
+func schemaIsCurrent(ctx context.Context, pool *pgxpool.Pool) (version int64, current bool, err error) {
+	latest, err := LatestMigrationVersion()
+	if err != nil {
+		return 0, false, err
+	}
+	var dirty bool
+	err = pool.QueryRow(ctx, `SELECT version, dirty FROM schema_migrations LIMIT 1`).Scan(&version, &dirty)
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, pgx.ErrNoRows), errors.As(err, &pgErr) && pgErr.Code == "42P01": // undefined_table
+		return 0, false, nil
+	case err != nil:
+		return 0, false, err
+	}
+	return version, version >= 0 && uint64(version) == latest && !dirty, nil
+}
+
+// requireURLForm refuses a DATABASE_URL that is not a URL. Only the URL form is
+// accepted. golang-migrate takes everything before the first ":" as a driver
+// name, so a keyword/value DATABASE_URL (host=… password=…) made it answer
+// "unknown driver <that text>", password included, into the startup fatal and
+// the CLI's stderr. It is refused, not converted: a second parse of the string
+// would be a second reading of the credentials beside the pool's (pgx). It is
+// checked on every start, migrator or not, so the refusal does not wait for the
+// next upgrade.
+func requireURLForm(databaseURL string) error {
+	if !strings.HasPrefix(databaseURL, "postgres://") && !strings.HasPrefix(databaseURL, "postgresql://") {
+		return errors.New("init migrate: DATABASE_URL must be a URL of the form " +
+			"postgres://user:password@host:5432/dbname?sslmode=disable; the keyword/value form (host=... password=...) " +
+			"is not supported (value withheld from logs)")
+	}
+	return nil
+}
+
 // NewMigrator constructs a migrate.Migrate over the embedded migration FS,
 // pointed at databaseURL. Shared by the automatic startup path (EnsureSchema)
 // and the `nexara migrate` operator CLI, so both always act on the exact
 // migration set baked into this binary. The returned cleanup releases the
 // source and database handles.
-func NewMigrator(databaseURL string) (*migrate.Migrate, func(), error) {
-	// Only the URL form is accepted. golang-migrate takes everything before the first
-	// ":" as a driver name, so a keyword/value DATABASE_URL (host=… password=…) made it
-	// answer "unknown driver <that text>", password included, into the startup fatal
-	// and the CLI's stderr. It is refused, not converted: a second parse of the string
-	// would be a second reading of the credentials beside the pool's (pgx).
-	if !strings.HasPrefix(databaseURL, "postgres://") && !strings.HasPrefix(databaseURL, "postgresql://") {
-		return nil, nil, errors.New("init migrate: DATABASE_URL must be a URL of the form " +
-			"postgres://user:password@host:5432/dbname?sslmode=disable; the keyword/value form (host=... password=...) " +
-			"is not supported (value withheld from logs)")
+//
+// The migrator has a connection of its own, not one of the pool's, because the
+// pool's sessions carry the backstops (pool_backstop.go) and a migration may
+// wait for a lock or run long. Its connect is retried like the pool's while the
+// server is full, starting or unreachable.
+func NewMigrator(ctx context.Context, databaseURL string, logger *slog.Logger) (*migrate.Migrate, func(), error) {
+	if err := requireURLForm(databaseURL); err != nil {
+		return nil, nil, err
 	}
 	// Pre-validate the URL ourselves: url.Error embeds the raw URL — password
 	// included — and the message below ends up in container logs via both the
@@ -70,23 +129,75 @@ func NewMigrator(databaseURL string) (*migrate.Migrate, func(), error) {
 	if err != nil {
 		return nil, nil, errors.New("init migrate: DATABASE_URL is not a valid URL (value withheld from logs)")
 	}
+	// golang-migrate's text is not ours to trust: anything in it that spells the
+	// URL or its password is replaced before it can be logged or printed.
+	scrubbed := func(err error) error { return errors.New(withoutSecrets(err.Error(), databaseURL, parsed)) }
+
+	connConfig, err := pgx.ParseConfig("postgres://" + strings.TrimPrefix(toPgx5URL(databaseURL), "pgx5://"))
+	if err != nil {
+		return nil, nil, fmt.Errorf("init migrate: %w", scrubbed(err))
+	}
+	if connConfig.RuntimeParams["application_name"] == "" {
+		connConfig.RuntimeParams["application_name"] = applicationName("nexara-migrate")
+	}
+	// Each try is bounded, so a host that drops packets costs seconds a try, not
+	// the kernel's two-minute connect timeout. The URL's connect_timeout wins.
+	if connConfig.ConnectTimeout == 0 {
+		connConfig.ConnectTimeout = 10 * time.Second
+	}
+
+	var driver database.Driver
+	err = retryConnect(ctx, logger, "migrator", func() (bool, error) {
+		sqlDB := stdlib.OpenDB(*connConfig)
+		// The database name is the URL's path, as golang-migrate's own Open passes
+		// it: it names the advisory lock that keeps two migrators apart, so every
+		// version of Nexara, and `nexara migrate`, must spell it alike.
+		d, err := migratepgx.WithInstance(sqlDB, &migratepgx.Config{DatabaseName: parsed.Path})
+		if err != nil {
+			_ = sqlDB.Close()
+			return migratorConnectRetryable(err), scrubbed(err)
+		}
+		driver = d
+		return false, nil
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("init migrate: %w", err)
+	}
 
 	src, err := iofs.New(migrations.FS, ".")
 	if err != nil {
+		_ = driver.Close()
 		return nil, nil, fmt.Errorf("init iofs migration source: %w", err)
 	}
-
-	m, err := migrate.NewWithSourceInstance("iofs", src, toPgx5URL(databaseURL))
+	m, err := migrate.NewWithInstance("iofs", src, "pgx5", driver)
 	if err != nil {
 		_ = src.Close()
-		// golang-migrate's text is not ours to trust: anything in it that spells the
-		// URL or its password is replaced before it can be logged or printed.
-		return nil, nil, errors.New("init migrate: " + withoutSecrets(err.Error(), databaseURL, parsed))
+		_ = driver.Close()
+		return nil, nil, fmt.Errorf("init migrate: %w", scrubbed(err))
 	}
 
 	// migrate.Close closes both the source and database drivers.
 	cleanup := func() { _, _ = m.Close() }
 	return m, cleanup, nil
+}
+
+// migratorConnectRetryable reports whether a failed connect of the migrator may
+// pass when tried again: the server has no free slot (53300), is starting or
+// stopping (57P03, 57P01, 57P02), the connection broke (class 08), or it failed
+// before the server answered (a dial, a reset, a timeout). A refused password
+// or a missing database stays refused.
+func migratorConnectRetryable(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "53300", "57P01", "57P02", "57P03":
+			return true
+		}
+		return strings.HasPrefix(pgErr.Code, "08")
+	}
+	var connectErr *pgconn.ConnectError
+	var netErr net.Error
+	return errors.As(err, &connectErr) || errors.As(err, &netErr)
 }
 
 // withoutSecrets replaces in msg every spelling of the configured URL and of its

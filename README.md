@@ -256,7 +256,7 @@ Nexara runs as a **single Go binary** serving the API, WebSocket, embedded React
 | `nexara-db` | `timescale/timescaledb:latest-pg16` | 5432 (internal) | Database with time-series |
 | `nexara-redis` | `redis:8-alpine` | 6379 (internal) | Pub/sub, cache, short-lived sign-in state |
 
-> **Running more than one replica?** Every instance serves API, WebSocket, and SPA traffic, but the collector and scheduler are each guarded by a Postgres heartbeat lease — exactly one instance runs each role at a time, and a hard-killed leader is taken over within ~40 s (a 30 s lease expiry plus the follower's 10 s retry interval). Nothing extra to configure on the Nexara side; note that the bundled `docker-compose.yml` pins `container_name` and the host port `80:8080`, so scaling out means an orchestrator (Swarm/Kubernetes) or a compose override that drops both.
+> **Running more than one replica?** Every instance serves API, WebSocket, and SPA traffic, but the collector and scheduler are each guarded by a Postgres heartbeat lease — exactly one instance runs each role at a time, and a hard-killed leader is taken over within ~40 s (a 30 s lease expiry plus the follower's 10 s retry interval). Each instance opens up to 10 database connections (`pool_max_conns` in `DATABASE_URL` changes that), and all instances' connections plus 2 must fit in PostgreSQL's `max_connections` (`SHOW max_connections;`): the bundled database allows 100, set with `POSTGRES_MAX_CONNECTIONS` in `.env`. Note that the bundled `docker-compose.yml` pins `container_name` and the host port `80:8080`, so scaling out means an orchestrator (Swarm/Kubernetes) or a compose override that drops both.
 
 How the pieces work inside, from the request path to live updates, is in [docs/architecture.md](docs/architecture.md).
 
@@ -270,6 +270,7 @@ All settings are environment variables. `docker-compose.yml` injects a curated s
 |----------|---------|-------------|
 | `NEXARA_VERSION` | `latest` | Image tag to run. Pin it (e.g. `1.17.0`, no leading `v`) to choose when you upgrade. An older image will not start on a newer schema, so rolling back also needs the backup from before the upgrade |
 | `POSTGRES_PASSWORD` | `changeme` | Database password (**change this**) |
+| `POSTGRES_MAX_CONNECTIONS` | `100` | The bundled database's `max_connections`. Each Nexara replica opens up to 10 connections, and all of them plus 2 must fit |
 | `JWT_SECRET` | auto-generated | JWT signing key |
 | `ENCRYPTION_KEY` | auto-generated | AES-256-GCM key for secrets at rest |
 | `API_PORT` | `8080` | Listen port *inside* the container. Compose maps host `80` → `8080`; to move the port, change the compose mapping, not this (unless you run the binary directly) |

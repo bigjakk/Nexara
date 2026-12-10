@@ -1,6 +1,8 @@
 package db
 
 import (
+	"context"
+	"log/slog"
 	"net/url"
 	"strings"
 	"testing"
@@ -120,7 +122,7 @@ func TestNewMigrator_ErrorsNeverCarryThePassword(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, cleanup, err := NewMigrator(tc.dsn)
+			_, cleanup, err := NewMigrator(context.Background(), tc.dsn, slog.New(slog.DiscardHandler))
 			if err == nil {
 				cleanup()
 				t.Fatalf("NewMigrator(%s) succeeded, want an error", tc.name)

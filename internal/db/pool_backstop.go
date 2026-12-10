@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -32,27 +35,72 @@ const (
 	defaultIdleInTransactionSessionTimeout = "1min"
 )
 
-// newAppPool opens the app's pool with the backstops.
-func newAppPool(ctx context.Context, databaseURL string, logger *slog.Logger) (*pgxpool.Pool, error) {
-	cfg, err := newAppPoolConfig(databaseURL, logger)
+// The pool's size and idle time when DATABASE_URL does not set them
+// (pool_max_conns, pool_max_conn_idle_time). pgx's own defaults, the larger of 4
+// and the CPU count and 30 minutes, size each replica's pool by its host rather
+// than by the server they share (three replicas on 12-CPU hosts open 36), and keep
+// a reconnect burst's connections half an hour. Ten covers the scheduler leader's
+// per-minute burst of about 8 queries. All replicas' pools plus 2 must fit in
+// max_connections (docs/admin-guide.md).
+const (
+	defaultMaxConns        = 10
+	defaultMaxConnIdleTime = 5 * time.Minute
+)
+
+// newAppPool opens the app's pool with the backstops. lastFull is the tracer's
+// once-a-minute clock (see backstopTracer); ConnectWithRetry shares one across
+// the pools its retries build.
+func newAppPool(ctx context.Context, databaseURL string, logger *slog.Logger, lastFull *atomic.Int64) (*pgxpool.Pool, error) {
+	cfg, err := newAppPoolConfig(databaseURL, logger, lastFull)
 	if err != nil {
 		return nil, err
 	}
 	return pgxpool.NewWithConfig(ctx, cfg)
 }
 
-// newAppPoolConfig parses databaseURL for the app's pool and adds the
-// backstops and the tracer that logs them firing.
-func newAppPoolConfig(databaseURL string, logger *slog.Logger) (*pgxpool.Config, error) {
+// newAppPoolConfig parses databaseURL for the app's pool and adds the pool's
+// size and idle defaults, its application_name, the backstops and the tracer
+// that logs them firing. A nil lastFull gives the tracer a clock of its own.
+func newAppPoolConfig(databaseURL string, logger *slog.Logger, lastFull *atomic.Int64) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
+	// ParseConfig removes the pool keys it reads, so whether DATABASE_URL gave one
+	// is asked of the same parser without the pool's layer, spelling for spelling.
+	given, err := pgconn.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
+	}
+	if _, set := given.RuntimeParams["pool_max_conns"]; !set {
+		cfg.MaxConns = max(defaultMaxConns, cfg.MinConns, cfg.MinIdleConns)
+	}
+	if _, set := given.RuntimeParams["pool_max_conn_idle_time"]; !set {
+		cfg.MaxConnIdleTime = defaultMaxConnIdleTime
+	}
+	// Kept when DATABASE_URL or PGAPPNAME names one.
+	if cfg.ConnConfig.RuntimeParams["application_name"] == "" {
+		cfg.ConnConfig.RuntimeParams["application_name"] = applicationName("nexara")
+	}
 	cfg.AfterConnect = applySessionBackstops
 	if cfg.ConnConfig.Tracer == nil {
-		cfg.ConnConfig.Tracer = backstopTracer{logger: logger}
+		if lastFull == nil {
+			lastFull = new(atomic.Int64)
+		}
+		cfg.ConnConfig.Tracer = &backstopTracer{logger: logger, maxConns: cfg.MaxConns, lastFull: lastFull}
 	}
 	return cfg, nil
+}
+
+// applicationName is the name pg_stat_activity shows for this process's
+// connections: prefix and the host name (a container's id, a pod's name), so
+// the connections can be counted per replica.
+func applicationName(prefix string) string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return prefix
+	}
+	return prefix + "/" + host
 }
 
 func applySessionBackstops(ctx context.Context, conn *pgx.Conn) error {
@@ -70,15 +118,41 @@ func applySessionBackstops(ctx context.Context, conn *pgx.Conn) error {
 // still gets the error, wrapped as usual: a 503 from a handler that classifies
 // database errors (isTransientDBError), a 500 from one that does not. The WARN
 // line names the query either way.
-type backstopTracer struct{ logger *slog.Logger }
+//
+// It also logs, at most once a minute, a new connection the server refused for
+// want of a free slot (53300: max_connections, or a role's or database's
+// CONNECTION LIMIT), with the rule that sizes the pools.
+type backstopTracer struct {
+	logger   *slog.Logger
+	maxConns int32
+	lastFull *atomic.Int64 // unix nanoseconds of the last "no free slot" line
+}
 
 type tracedSQLKey struct{}
 
-func (backstopTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+func (*backstopTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	return context.WithValue(ctx, tracedSQLKey{}, data.SQL)
 }
 
-func (t backstopTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+func (*backstopTracer) TraceConnectStart(ctx context.Context, _ pgx.TraceConnectStartData) context.Context {
+	return ctx
+}
+
+func (t *backstopTracer) TraceConnectEnd(_ context.Context, data pgx.TraceConnectEndData) {
+	var pgErr *pgconn.PgError
+	if data.Err == nil || !errors.As(data.Err, &pgErr) || pgErr.Code != "53300" {
+		return
+	}
+	now := time.Now().UnixNano()
+	last := t.lastFull.Load()
+	if (last != 0 && now-last < int64(time.Minute)) || !t.lastFull.CompareAndSwap(last, now) {
+		return
+	}
+	t.logger.Warn("database: the server has no free connection slot; every replica's pool plus 2 must fit in its max_connections",
+		"pool_max_conns", t.maxConns, "error", pgErr.Message)
+}
+
+func (t *backstopTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
 	var pgErr *pgconn.PgError
 	if data.Err == nil || !errors.As(data.Err, &pgErr) {
 		return

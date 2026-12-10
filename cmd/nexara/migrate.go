@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 
@@ -38,7 +40,8 @@ func runMigrateCLI(args []string) {
 		os.Exit(1)
 	}
 
-	m, cleanup, err := db.NewMigrator(databaseURL)
+	// Retries go to stderr like the rest of the CLI's output; Ctrl-C ends the wait.
+	m, cleanup, err := db.NewMigrator(context.Background(), databaseURL, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "migrate: %v\n", err)
 		os.Exit(1)

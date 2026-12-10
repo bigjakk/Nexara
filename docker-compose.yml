@@ -3,6 +3,10 @@ services:
   nexara-db:
     image: timescale/timescaledb:latest-pg16
     container_name: nexara-db
+    # On the command line, so it wins over postgresql.conf: the image's tuner wrote
+    # a limit there once, from the memory it saw when the database was created (25
+    # at 2 GB or less), and never again. Each Nexara replica opens up to 10.
+    command: ["postgres", "-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-100}"]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-nexara}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
