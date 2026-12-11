@@ -268,6 +268,8 @@ export function useSDNZones(clusterId: string, view: SDNListView = "plain") {
       apiClient.list<SDNZone>(
         apiPath`/api/v1/clusters/${clusterId}/sdn/zones?${viewParams(view)}`,
       ),
+    // Objects are made in Proxmox's own UI too; reopening the view re-reads.
+    staleTime: 0,
     enabled: clusterId.length > 0,
   });
 }
@@ -279,6 +281,8 @@ export function useSDNVNets(clusterId: string, view: SDNListView = "plain") {
       apiClient.list<SDNVNet>(
         apiPath`/api/v1/clusters/${clusterId}/sdn/vnets?${viewParams(view)}`,
       ),
+    // Objects are made in Proxmox's own UI too; reopening the view re-reads.
+    staleTime: 0,
     enabled: clusterId.length > 0,
   });
 }
@@ -627,6 +631,8 @@ export function useSDNControllers(
       apiClient.list<SDNController>(
         apiPath`/api/v1/clusters/${clusterId}/sdn/controllers?${viewParams(view)}`,
       ),
+    // Objects are made in Proxmox's own UI too; reopening the view re-reads.
+    staleTime: 0,
     enabled: clusterId.length > 0,
   });
 }
