@@ -57,6 +57,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
   const [nodeScores, setNodeScores] = useState<NodeScore[] | null>(null);
   const [heldNodes, setHeldNodes] = useState<HeldNode[]>([]);
   const [localDiskVMIDs, setLocalDiskVMIDs] = useState<number[]>([]);
+  const [autoRebalanceOff, setAutoRebalanceOff] = useState<number[]>([]);
   const [identityRefused, setIdentityRefused] = useState<IdentityRefusedNode[]>(
     [],
   );
@@ -80,6 +81,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
     setNodeScores(null);
     setHeldNodes([]);
     setLocalDiskVMIDs([]);
+    setAutoRebalanceOff([]);
     setIdentityRefused([]);
     setImbalance(0);
     setThreshold(0);
@@ -104,6 +106,7 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
         setNodeScores(data.node_scores);
         setHeldNodes(data.held_nodes ?? []);
         setLocalDiskVMIDs(data.local_disk_vmids ?? []);
+        setAutoRebalanceOff(data.auto_rebalance_off_vmids ?? []);
         setIdentityRefused(data.identity_refused_nodes ?? []);
         setImbalance(data.imbalance);
         setThreshold(data.threshold);
@@ -284,6 +287,16 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
               </p>
             )}
 
+            {/* HA guests with Auto-Rebalance off: automatic mode leaves them */}
+            {autoRebalanceOff.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {t("drsAutoRebalanceOffVMs", {
+                  count: autoRebalanceOff.length,
+                  vmids: autoRebalanceOff.join(", "),
+                })}
+              </p>
+            )}
+
             {/* Nodes a guest on 9.2.33 or later may not move to */}
             {identityRefused.map((n) => (
               <p key={n.node} className="text-sm text-muted-foreground">
@@ -298,7 +311,8 @@ export function EvaluateButton({ clusterId }: EvaluateButtonProps) {
             {/* Imbalanced but no moves help */}
             {isImbalancedNoMoves &&
               heldNodes.length === 0 &&
-              localDiskVMIDs.length === 0 && (
+              localDiskVMIDs.length === 0 &&
+              autoRebalanceOff.length === 0 && (
                 <p className="text-sm text-muted-foreground">
                   {t("drsEvaluateButton.loadVarianceImbalanceExceedsThe", {
                     imbalance: pct(imbalance),

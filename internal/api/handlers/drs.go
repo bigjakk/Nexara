@@ -533,16 +533,17 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 		details, _ := json.Marshal(map[string]any{"reason": result.BlockReason})
 		AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "drs", clusterID.String(), "evaluate_blocked_native_crs", details)
 		return c.JSON(fiber.Map{
-			"blocked":                true,
-			"block_reason":           result.BlockReason,
-			"recommendations":        []any{},
-			"count":                  0,
-			"node_scores":            []any{},
-			"held_nodes":             []any{},
-			"local_disk_vmids":       []int{},
-			"identity_refused_nodes": []any{},
-			"imbalance":              0,
-			"threshold":              0,
+			"blocked":                  true,
+			"block_reason":             result.BlockReason,
+			"recommendations":          []any{},
+			"count":                    0,
+			"node_scores":              []any{},
+			"held_nodes":               []any{},
+			"local_disk_vmids":         []int{},
+			"auto_rebalance_off_vmids": []int{},
+			"identity_refused_nodes":   []any{},
+			"imbalance":                0,
+			"threshold":                0,
 		})
 	}
 
@@ -630,6 +631,9 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 	heldNodes := []heldNodeResponse{}
 	// The running VMs DRS left in place because they have local disks.
 	localDiskVMIDs := []int{}
+	// The guests automatic mode left in place because their HA resource has
+	// Auto-Rebalance off.
+	autoRebalanceOff := []int{}
 	// The nodes no guest moves onto from a node at 9.2.33 or later.
 	type identityRefusedResponse struct {
 		Node            string `json:"node"`
@@ -646,6 +650,7 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 			heldNodes = append(heldNodes, heldNodeResponse{Node: h.Node, UptimeSeconds: h.UptimeSeconds, HoldoffSeconds: h.HoldoffSeconds})
 		}
 		localDiskVMIDs = append(localDiskVMIDs, result.LocalDiskVMIDs...)
+		autoRebalanceOff = append(autoRebalanceOff, result.AutoRebalanceOffVMIDs...)
 		for _, n := range result.IdentityRefusedNodes {
 			identityRefused = append(identityRefused, identityRefusedResponse{Node: n.Node, Version: n.Version, RequiredVersion: proxmox.CapNodeGuestIdentity})
 		}
@@ -669,15 +674,16 @@ func (h *DRSHandler) TriggerEvaluate(c fiber.Ctx, p *apischema.Params) error {
 	h.eventPub.ClusterEvent(c.Context(), clusterID.String(), events.KindDRSAction, "drs", clusterID.String(), "evaluate_triggered")
 
 	return c.JSON(fiber.Map{
-		"blocked":                false,
-		"recommendations":        resp,
-		"count":                  len(resp),
-		"node_scores":            nodeScores,
-		"held_nodes":             heldNodes,
-		"local_disk_vmids":       localDiskVMIDs,
-		"identity_refused_nodes": identityRefused,
-		"imbalance":              imbalance,
-		"threshold":              threshold,
+		"blocked":                  false,
+		"recommendations":          resp,
+		"count":                    len(resp),
+		"node_scores":              nodeScores,
+		"held_nodes":               heldNodes,
+		"local_disk_vmids":         localDiskVMIDs,
+		"auto_rebalance_off_vmids": autoRebalanceOff,
+		"identity_refused_nodes":   identityRefused,
+		"imbalance":                imbalance,
+		"threshold":                threshold,
 		// queued=true means an evaluation was queued for the scheduler
 		// leader. It re-plans against live state before executing, so these
 		// recommendations are a snapshot, not a committed work list — the UI
@@ -768,10 +774,10 @@ func haRuleToResponse(clusterID uuid.UUID, entry proxmox.HARuleEntry) drsRuleRes
 	nodeNamesJSON, _ := json.Marshal(nodeNames)
 
 	return drsRuleResponse{
-		ClusterID:  clusterID,
-		RuleType:   ruleType,
-		VMIDs:      vmIDsJSON,
-		NodeNames:  nodeNamesJSON,
+		ClusterID: clusterID,
+		RuleType:  ruleType,
+		VMIDs:     vmIDsJSON,
+		NodeNames: nodeNamesJSON,
 		// InEffect, not just enabled: a rule with errors is dropped before anything is scheduled.
 		Enabled:    entry.InEffect(),
 		Source:     "ha",

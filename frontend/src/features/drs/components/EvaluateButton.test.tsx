@@ -236,6 +236,29 @@ describe("EvaluateButton, VMs with local disks", () => {
   });
 });
 
+describe("EvaluateButton, guests automatic mode leaves", () => {
+  it("names the HA guests whose Auto-Rebalance is off", async () => {
+    mockEvaluation({
+      blocked: false,
+      recommendations: [],
+      count: 0,
+      node_scores: [],
+      auto_rebalance_off_vmids: [101, 102],
+      imbalance: 0.75,
+      threshold: 0.25,
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<EvaluateButton clusterId="c1" />);
+    await user.click(screen.getByRole("button", { name: /Run Evaluation/i }));
+
+    expect(
+      screen.getByText(
+        "Guests 101, 102 are left where they are: their HA resources have Auto-Rebalance off, so automatic mode does not move them.",
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("EvaluateButton, a partly upgraded cluster", () => {
   // A node older than a guest's identity needs gets no guest from an upgraded
   // node; the panel says which node and why.

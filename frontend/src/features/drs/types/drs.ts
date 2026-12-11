@@ -119,6 +119,8 @@ export interface EvaluateResponse {
   held_nodes?: HeldNode[];
   /** Running VMs DRS left where they are because they have local disks. */
   local_disk_vmids?: number[];
+  /** Guests automatic mode left where they are: their HA resource has Auto-Rebalance off. */
+  auto_rebalance_off_vmids?: number[];
   /** Nodes no guest moves onto from a node at 9.2.33 or later. */
   identity_refused_nodes?: IdentityRefusedNode[];
   /** True when DRS automatic migrations were suppressed by Proxmox native CRS. */
