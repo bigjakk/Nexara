@@ -331,6 +331,16 @@ func (h *HAHandler) CreateResource(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	// An omitted state is started (Proxmox's default), which starts the guest.
+	if req.State != "ignored" {
+		typed, err := h.requireHAStatePower(c, clusterID, sid, func(context.Context) (string, error) {
+			return "", errors.New("the resource does not exist yet")
+		})
+		if err != nil {
+			return err
+		}
+		req.SID = typed // exactly what the check decided on
+	}
 	if err := pxClient.CreateHAResource(c.Context(), req); err != nil {
 		return mapProxmoxError(err)
 	}
@@ -411,6 +421,13 @@ func (h *HAHandler) UpdateResource(c fiber.Ctx, p *apischema.Params) error {
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
+	}
+	if req.State != nil && *req.State != "ignored" {
+		typed, err := h.requireHAStatePower(c, clusterID, sid, haReportedSID(pxClient, sid))
+		if err != nil {
+			return err
+		}
+		sid = typed // exactly what the check decided on
 	}
 	read := func() map[string]json.RawMessage {
 		return readListed(c.Context(), pxClient, proxmox.ObserveHAResources(), haListed("sid", sid))

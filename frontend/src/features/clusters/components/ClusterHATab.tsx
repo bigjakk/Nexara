@@ -210,7 +210,8 @@ function vmToSID(vm: VMResponse): string {
 export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const { t } = useTranslation("clusters");
   const { canManage } = useAuth();
-  // Moving a resource is the guest's own execute permission as well as manage:ha.
+  // Moving a resource, or setting its requested state, is the guest's own
+  // execute permission as well as manage:ha.
   const { canExecute } = usePermissions();
   // PVE 9 deprecated HA groups in favor of node-affinity rules and soft-disables
   // the groups write API once migrated. Gate group creation/editing accordingly.
@@ -775,7 +776,8 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
                         {serviceBySID.get(res.sid)?.node ?? "—"}
                       </TableCell>
                       <TableCell>
-                        {canManage("ha") ? (
+                        {canManage("ha") &&
+                        canExecute(res.type === "ct" ? "container" : "vm") ? (
                           <Select
                             value={res.state || HA_RESOURCE_DEFAULTS.state}
                             onValueChange={(v) => {

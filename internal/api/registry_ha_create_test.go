@@ -265,7 +265,7 @@ func newHACreateApp(t *testing.T) (*fiber.App, *haCreatePVE, *haCreateDBTX) {
 	dbtx := &haCreateDBTX{}
 	e := declaredEndpoint(t, fiber.MethodPost, haScope+"/resources")
 	e.Handler = handlers.NewHAHandler(db.New(dbtx), haCreateEncKey, nil).CreateResource
-	return newHAStandInApp(t, e, pve, dbtx, map[string]bool{"manage:ha": true}), pve, dbtx
+	return newHAStandInApp(t, e, pve, dbtx, haPowerGrants), pve, dbtx
 }
 
 // newHAStandInApp mounts one real declaration, with its real permission, on a

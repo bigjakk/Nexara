@@ -37,6 +37,19 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ canManage: () => mockCanManage }),
 }));
 
+// The guest's own execute permission, which the state select needs as well.
+let mockCanExecute = true;
+vi.mock("@/hooks/usePermissions", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/usePermissions")>();
+  return {
+    usePermissions: () => ({
+      ...actual.usePermissions(),
+      canExecute: () => mockCanExecute,
+    }),
+  };
+});
+
 // A resource has a failback of its own only from PVE 9 (haResourceHasFailback).
 const PVE9 = "9.0.6";
 const PVE8 = "8.4.1";
@@ -703,6 +716,15 @@ describe("ClusterHATab — grid writes send a fresh digest", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockCanManage = true;
+    mockCanExecute = true;
+  });
+
+  it("offers no state select without execute on the guest", async () => {
+    mockCanExecute = false;
+    await openResources(PVE9, RESOURCES);
+    const row = screen.getByText("vm:101").closest("tr");
+    if (!(row instanceof HTMLElement)) throw new Error("no row for vm:101");
+    expect(within(row).queryByRole("combobox")).not.toBeInTheDocument();
   });
 
   it("sends the digest of the list read at the pick, not the one on screen", async () => {

@@ -181,9 +181,10 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Handler:     h.ListResources,
 	})
 	reg.Register(Endpoint{
-		Method:      fiber.MethodPost,
-		Path:        haScope + "/resources",
-		Description: "Put a guest under HA management.",
+		Method: fiber.MethodPost,
+		Path:   haScope + "/resources",
+		Description: "Put a guest under HA management. Needs execute:vm (execute:container for a container) as well " +
+			"as manage:ha unless state is ignored: the default state, started, starts the guest.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("manage", "ha"),
 		Parameters: clusterParams(apischema.Properties{
@@ -234,7 +235,9 @@ func registerHAEndpoints(reg *Registry, h *handlers.HAHandler) {
 		Path:   haScope + "/resources/:sid",
 		Description: "Change an HA resource's configuration. Every parameter is optional; " +
 			"the ones omitted are left as they are. 409 when digest no longer matches, the configuration having " +
-			"changed since it was read. An auto-rebalance of 1 and an emptied group go to Proxmox in one delete.",
+			"changed since it was read. An auto-rebalance of 1 and an emptied group go to Proxmox in one delete. " +
+			"Setting a state other than ignored needs execute:vm (execute:container for a container) as well as manage:ha, " +
+			"because HA starts, stops or moves the guest to reach it.",
 		Group:       "High Availability",
 		Permissions: clusterCheck("manage", "ha"),
 		Parameters: clusterParams(apischema.Properties{

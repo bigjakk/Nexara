@@ -95,6 +95,17 @@ func newHAResourceApp(t *testing.T, method, path string, pve *haResourcePVE,
 	pick func(*handlers.HAHandler) Handler,
 ) (*fiber.App, *haCreateDBTX) {
 	t.Helper()
+	return newHAResourceAppAs(t, method, path, pve, haPowerGrants, pick)
+}
+
+// haPowerGrants is a caller who may manage HA and power both kinds of guest.
+var haPowerGrants = map[string]bool{"view:ha": true, "manage:ha": true, "execute:vm": true, "execute:container": true}
+
+// newHAResourceAppAs is newHAResourceApp for a caller holding grants.
+func newHAResourceAppAs(t *testing.T, method, path string, pve *haResourcePVE, grants map[string]bool,
+	pick func(*handlers.HAHandler) Handler,
+) (*fiber.App, *haCreateDBTX) {
+	t.Helper()
 	baseURL := pve.serve(t)
 	encrypted, err := crypto.Encrypt("token-secret-value", haCreateEncKey)
 	if err != nil {
@@ -113,7 +124,7 @@ func newHAResourceApp(t *testing.T, method, path string, pve *haResourcePVE,
 	e := declaredEndpoint(t, method, path)
 	e.Handler = pick(handlers.NewHAHandler(db.New(dbtx), haCreateEncKey, nil))
 
-	authed := stubAuth(map[string]bool{"view:ha": true, "manage:ha": true})
+	authed := stubAuth(grants)
 	auth := func(c fiber.Ctx) error {
 		handlers.SetProxmoxCacheLocal(c, cache)
 		return authed(c)
@@ -408,4 +419,74 @@ func TestHADeleteResourceSendsPurgeOnlyToKeepTheRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+// HA starts, stops or moves the guest to reach a requested state, and Proxmox
+// asks no guest permission of it, so a state other than ignored needs the
+// guest's own execute permission as well as manage:ha. Nothing reaches Proxmox
+// on a refusal.
+func TestHAStateWritesNeedExecuteOnTheGuest(t *testing.T) {
+	t.Parallel()
+	manage := map[string]bool{"manage:ha": true}
+	for _, tt := range []struct {
+		name   string
+		grants map[string]bool
+		body   string
+		want   int
+	}{
+		{"manage:ha alone", manage, `{"state":"stopped"}`, fiber.StatusForbidden},
+		{"execute on the other kind", map[string]bool{"manage:ha": true, "execute:container": true}, `{"state":"started"}`, fiber.StatusForbidden},
+		{"execute on the guest's kind", map[string]bool{"manage:ha": true, "execute:vm": true}, `{"state":"stopped"}`, fiber.StatusOK},
+		{"ignored asks for no action", manage, `{"state":"ignored"}`, fiber.StatusOK},
+		{"no state, no power", manage, `{"comment":"note"}`, fiber.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &haResourcePVE{one: `{"sid":"vm:109","type":"vm","state":"started","digest":"0a1b"}`}
+			app, _ := newHAResourceAppAs(t, fiber.MethodPut, haScope+"/resources/:sid", pve, tt.grants,
+				func(h *handlers.HAHandler) Handler { return h.UpdateResource })
+			req := jsonRequest(http.MethodPut, haRoute(haScope+"/resources/:sid"), tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			status, env := send(t, app, req)
+			if status != tt.want {
+				t.Fatalf("status = %d (%q), want %d", status, env.Message, tt.want)
+			}
+			if status == fiber.StatusForbidden && len(pve.updates) != 0 {
+				t.Errorf("Proxmox received %v after a refusal", pve.updates)
+			}
+		})
+	}
+
+	t.Run("a create that omits the state starts the guest", func(t *testing.T) {
+		t.Parallel()
+		pve, dbtx := &haCreatePVE{}, &haCreateDBTX{}
+		e := declaredEndpoint(t, fiber.MethodPost, haScope+"/resources")
+		e.Handler = handlers.NewHAHandler(db.New(dbtx), haCreateEncKey, nil).CreateResource
+		app := newHAStandInApp(t, e, pve, dbtx, manage)
+		req := jsonRequest(http.MethodPost, haRoute(haScope+"/resources"), `{"sid":"vm:109"}`)
+		req.Header.Set("X-Test-User", "yes")
+		if status, env := send(t, app, req); status != fiber.StatusForbidden {
+			t.Fatalf("status = %d (%q), want 403", status, env.Message)
+		}
+	})
+
+	// Proxmox types a bare VMID again, and could name another kind than the
+	// inventory the check used: what is sent is the typed sid it was made on.
+	t.Run("a bare VMID is sent as the sid that was checked", func(t *testing.T) {
+		t.Parallel()
+		pve, dbtx := &haCreatePVE{}, &haCreateDBTX{models: map[string]any{
+			"GetVMByClusterAndVmid": db.Vm{Vmid: 109, Type: "lxc", Name: "linux01"},
+		}}
+		e := declaredEndpoint(t, fiber.MethodPost, haScope+"/resources")
+		e.Handler = handlers.NewHAHandler(db.New(dbtx), haCreateEncKey, nil).CreateResource
+		app := newHAStandInApp(t, e, pve, dbtx, map[string]bool{"manage:ha": true, "execute:container": true})
+		req := jsonRequest(http.MethodPost, haRoute(haScope+"/resources"), `{"sid":"109","state":"started"}`)
+		req.Header.Set("X-Test-User", "yes")
+		if status, env := send(t, app, req); status != fiber.StatusCreated {
+			t.Fatalf("status = %d (%q), want 201", status, env.Message)
+		}
+		if got := pve.only(t).Get("sid"); got != "ct:109" {
+			t.Errorf("sid reached Proxmox as %q, want ct:109", got)
+		}
+	})
 }

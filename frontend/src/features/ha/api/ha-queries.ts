@@ -558,3 +558,26 @@ export function useDisarmHA(clusterId: string) {
     },
   });
 }
+
+/** The RBAC resource of the guest kind an HA sid names (ct:N is a container). */
+export function haGuestKind(sid: string): "vm" | "container" {
+  return sid.startsWith("ct:") ? "container" : "vm";
+}
+
+/**
+ * The requested states a caller may pick. A state other than ignored makes HA
+ * start, stop or move the guest, which takes execute on it as well as
+ * manage:ha; without it only ignored (and the state already stored) is offered.
+ */
+export function haStateOptions(
+  canPower: boolean,
+  stored: string | undefined,
+): readonly string[] {
+  const all = ["started", "stopped", "disabled", "ignored"] as const;
+  if (canPower) return all;
+  return stored && stored !== "ignored" ? [stored, "ignored"] : ["ignored"];
+}
+
+/** Shown beside a State select that offers only ignored. */
+export const HA_STATE_NEEDS_EXECUTE =
+  "Starting, stopping or moving a guest also needs execute on it, which you do not have.";

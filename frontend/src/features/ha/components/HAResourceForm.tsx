@@ -21,6 +21,9 @@ import {
   HA_RESOURCE_DEFAULTS,
   haResourceHasAutoRebalance,
   haResourceHasFailback,
+  haGuestKind,
+  haStateOptions,
+  HA_STATE_NEEDS_EXECUTE,
   parseRetryCount,
   type HAResource,
   type UpdateHAResourceRequest,
@@ -28,6 +31,7 @@ import {
 import { ApiClientError } from "@/lib/api-client";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { usePermissions } from "@/hooks/usePermissions";
 import type { VMResponse } from "@/types/api";
 import { useTranslation } from "react-i18next";
 
@@ -36,8 +40,6 @@ function describeHAResourceError(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);
 }
-
-const HA_STATES = ["started", "stopped", "disabled", "ignored"] as const;
 
 function vmToSID(vm: VMResponse): string {
   return `${vm.type === "lxc" ? "ct" : "vm"}:${String(vm.vmid)}`;
@@ -189,7 +191,16 @@ export function HAResourceForm(props: Props) {
   const [sid, setSID] = useState(
     resource?.sid ?? (fixedGuest ? vmToSID(fixedGuest) : ""),
   );
-  const [state, setState] = useState(shown.state);
+  const [pickedState, setState] = useState(shown.state);
+  // A state other than ignored takes execute on the guest as well as manage:ha.
+  const { canExecute } = usePermissions();
+  const canPower = canExecute(haGuestKind(sid));
+  const stateOptions = haStateOptions(
+    canPower,
+    props.mode === "edit" ? shown.state : undefined,
+  );
+  // A create without the permission can only ask for ignored.
+  const state = !canPower && props.mode === "create" ? "ignored" : pickedState;
   const [group, setGroup] = useState(shown.group);
   const [maxRestart, setMaxRestart] = useState<string>(shown.maxRestart);
   const [maxRelocate, setMaxRelocate] = useState<string>(shown.maxRelocate);
@@ -367,13 +378,18 @@ export function HAResourceForm(props: Props) {
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {HA_STATES.map((s) => (
+            {stateOptions.map((s) => (
               <SelectItem key={s} value={s}>
                 {s}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        {!canPower && (
+          <p className="text-xs text-muted-foreground">
+            {HA_STATE_NEEDS_EXECUTE}
+          </p>
+        )}
       </div>
 
       <div className="space-y-2">

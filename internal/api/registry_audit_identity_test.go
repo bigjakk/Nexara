@@ -600,6 +600,7 @@ func TestClusterObjectAuditRowsFileUnderOneKey(t *testing.T) {
 			pve := &haCreatePVE{replies: tc.replies, sequence: tc.sequence}
 			app := newHAStandInApp(t, e, pve, dbtx, map[string]bool{
 				e.Permissions.Check.Action + ":" + e.Permissions.Check.Resource: true,
+				"execute:vm": true, "execute:container": true, // an HA state write asks for them too
 			})
 
 			target := strings.Replace(clusterScope, ":cluster_id", testClusterID, 1) + tc.target

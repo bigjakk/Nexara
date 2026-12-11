@@ -15,6 +15,19 @@ vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock(),
 );
 
+// The guest's own execute permission, which a state other than ignored needs.
+let mockCanExecute = true;
+vi.mock("@/hooks/usePermissions", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/usePermissions")>();
+  return {
+    usePermissions: () => ({
+      ...actual.usePermissions(),
+      canExecute: () => mockCanExecute,
+    }),
+  };
+});
+
 const mockedPut = vi.mocked(apiClient.put);
 const mockedGet = vi.mocked(apiClient.get);
 const mockedPost = vi.mocked(apiClient.post);
@@ -77,6 +90,7 @@ function renderEdit(
 describe("HAResourceForm — edit sends only what changed", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanExecute = true;
     mockedPut.mockResolvedValue(undefined);
     mockedList.mockImplementation((path: string) =>
       Promise.resolve(
@@ -253,6 +267,7 @@ async function createOn(pveVersion: string) {
 describe("HAResourceForm — per-version fields, unset state, re-seeding", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCanExecute = true;
     mockedPut.mockResolvedValue(undefined);
     mockedPost.mockResolvedValue(undefined);
     mockedList.mockResolvedValue([]);
@@ -496,5 +511,35 @@ describe("EditHAResourceForm — the read it opened with", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(onlyPut()).toEqual([PUT_PATH, { comment: "note", digest: "b" }]);
+  });
+});
+
+describe("HAResourceForm — without execute on the guest", () => {
+  it("offers only ignored on create, and sends it", async () => {
+    mockCanExecute = false;
+    mockedPost.mockResolvedValue(undefined);
+    mockedList.mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderWithProviders(
+      <HAResourceForm
+        mode="create"
+        clusterId={CLUSTER}
+        pveVersion={PVE9}
+        availableVMs={[UNMANAGED_VM]}
+        guest={UNMANAGED_VM}
+        onSuccess={() => undefined}
+      />,
+    );
+    const [stateTrigger] = screen.getAllByRole("combobox");
+    if (!stateTrigger) throw new Error("state select not rendered");
+    expect(stateTrigger).toHaveTextContent("ignored");
+    await user.click(stateTrigger);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "ignored",
+    ]);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    expect(mockedPost.mock.calls[0]?.[1]).toMatchObject({ state: "ignored" });
   });
 });

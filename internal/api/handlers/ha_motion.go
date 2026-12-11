@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 
@@ -113,6 +114,42 @@ func (h *HAHandler) requireHAMotion(c fiber.Ctx, pxClient *proxmox.Client, clust
 			return "", fiber.NewError(fiber.StatusForbidden,
 				what+" also moves "+other+", which requires execute:"+kind+" on this cluster")
 		}
+	}
+	return typed, nil
+}
+
+// requireHAStatePower holds a write that sets a resource's requested state to
+// the guest's own execute permission, as requireHAMotion does for a move: HA
+// starts, stops or moves the guest to reach the state, which Proxmox asks
+// Sys.Console on / for, a permission with no guest in it. "ignored" asks for no
+// action and is the caller's to skip. Refused before any lookup when the caller
+// holds neither execute permission. A sid whose kind cannot be told (a bare
+// VMID neither the inventory nor Proxmox knows) needs both.
+//
+// It returns the typed sid (vm:N or ct:N) the kind was decided on, for the
+// caller to send: a bare VMID sent on would be typed again by Proxmox, which
+// could name another kind than the inventory did.
+func (h *HAHandler) requireHAStatePower(c fiber.Ctx, clusterID uuid.UUID, sid string, reported func(context.Context) (string, error)) (string, error) {
+	canVM, err := hasClusterPerm(c, "execute", "vm", clusterID)
+	if err != nil {
+		return "", err
+	}
+	canCT, err := hasClusterPerm(c, "execute", "container", clusterID)
+	if err != nil {
+		return "", err
+	}
+	if !canVM && !canCT {
+		return "", fiber.NewError(fiber.StatusForbidden, "Setting an HA resource's requested state requires execute:vm or execute:container on this cluster")
+	}
+	typed := h.sidKey(c.Context(), clusterID, sid, reported)
+	switch haMotionResource(typed) {
+	case "vm":
+		canCT = canVM
+	case "container":
+		canVM = canCT
+	}
+	if !canVM || !canCT {
+		return "", fiber.NewError(fiber.StatusForbidden, "Setting this HA resource's requested state requires execute on its guest kind on this cluster")
 	}
 	return typed, nil
 }

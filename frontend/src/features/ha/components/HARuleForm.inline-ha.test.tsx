@@ -5,6 +5,19 @@ import { renderWithProviders } from "@/test/test-utils";
 import { HARuleForm } from "./HARuleForm";
 import type { VMResponse, NodeResponse } from "@/types/api";
 
+// The guest's own execute permission, which a state other than ignored needs.
+let mockCanExecute = true;
+vi.mock("@/hooks/usePermissions", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/usePermissions")>();
+  return {
+    usePermissions: () => ({
+      ...actual.usePermissions(),
+      canExecute: () => mockCanExecute,
+    }),
+  };
+});
+
 const mockCreateHARule = vi.fn();
 const mockCreateHAResource = vi.fn();
 const mockUpdateHARule = vi.fn();
@@ -80,6 +93,7 @@ const nodes = [makeNode("pve1"), makeNode("pve2")];
 
 describe("HARuleForm — inline HA management", () => {
   beforeEach(() => {
+    mockCanExecute = true;
     mockHAResources = { data: [], isSuccess: true };
     mockCreateHARule.mockReset();
     mockCreateHARule.mockResolvedValue(undefined);
@@ -152,6 +166,32 @@ describe("HARuleForm — inline HA management", () => {
     });
   });
 
+  it("adds a guest it may not power as ignored, with the hint", async () => {
+    mockCanExecute = false;
+    const user = userEvent.setup();
+    renderWithProviders(
+      <HARuleForm
+        mode="create"
+        clusterId="c1"
+        pveVersion="9.0.6"
+        allVMs={vms}
+        allNodes={nodes}
+        onSuccess={() => undefined}
+      />,
+    );
+    await user.type(screen.getByPlaceholderText("my-rule"), "keep-here");
+    await user.click(checkboxIn(screen.getByText("vm:100").closest("label")));
+    await user.click(checkboxIn(screen.getByText("pve1").closest("tr")));
+    expect(screen.getByText(/also needs execute on it/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(mockCreateHAResource).toHaveBeenCalledWith(
+        expect.objectContaining({ sid: "vm:100", state: "ignored" }),
+      );
+    });
+  });
+
   it("does not auto-create resources when 'Add to HA management' is unchecked", async () => {
     const user = userEvent.setup();
     const onSuccess = vi.fn();
@@ -212,6 +252,7 @@ async function createRuleOn(
 
 describe("HARuleForm — inline add-to-HA per version", () => {
   beforeEach(() => {
+    mockCanExecute = true;
     mockHAResources = { data: [], isSuccess: true };
     mockCreateHARule.mockReset();
     mockCreateHARule.mockResolvedValue(undefined);

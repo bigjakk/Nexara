@@ -22,6 +22,9 @@ import {
   useHARules,
   useUpdateHARule,
   haResourceHasFailback,
+  haGuestKind,
+  haStateOptions,
+  HA_STATE_NEEDS_EXECUTE,
   parseNodePriorities,
   parseRetryCount,
   serializeNodePriorities,
@@ -31,6 +34,7 @@ import { NodePriorityGrid } from "./NodePriorityGrid";
 import { ApiClientError, sessionScope } from "@/lib/api-client";
 import { usePinnedRead } from "@/hooks/usePinnedRead";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { usePermissions } from "@/hooks/usePermissions";
 import { everyNodeAtLeast, PVE_NODE_FEATURES } from "@/lib/pve-version";
 import type { VMResponse } from "@/types/api";
 import type { NodeResponse } from "@/types/api";
@@ -40,7 +44,6 @@ type RuleType = "node-affinity" | "resource-affinity";
 type Affinity = "positive" | "negative";
 
 /** Requested-state options offered when inline-adding a resource to HA management. */
-const HA_STATES = ["started", "stopped", "disabled", "ignored"] as const;
 
 function vmToSID(vm: VMResponse): string {
   return `${vm.type === "lxc" ? "ct" : "vm"}:${String(vm.vmid)}`;
@@ -250,6 +253,9 @@ export function HARuleForm(props: Props) {
     );
   }, [props.allVMs, vmFilter]);
 
+  // A state other than ignored takes execute on every guest it is set for.
+  const { canExecute } = usePermissions();
+
   // Pre-flight: which selected SIDs aren't yet HA-managed?
   const unmanagedSelected = useMemo(() => {
     if (!haResourcesQuery.isSuccess) return [] as string[];
@@ -259,6 +265,11 @@ export function HARuleForm(props: Props) {
     }
     return out;
   }, [selectedSIDs, managedSIDs, haResourcesQuery.isSuccess]);
+  const canPower = unmanagedSelected.every((sid) =>
+    canExecute(haGuestKind(sid)),
+  );
+  // Without the permission only ignored can be asked for.
+  const stateToSet = canPower ? resState : "ignored";
 
   const handleSubmit = (e: React.SyntheticEvent) => {
     e.preventDefault();
@@ -289,7 +300,7 @@ export function HARuleForm(props: Props) {
           if (ended()) return;
           await createResourceMut.mutateAsync({
             sid,
-            state: resState,
+            state: stateToSet,
             ...(groupValue ? { group: groupValue } : {}),
             ...(maxRestartNum !== undefined
               ? { max_restart: maxRestartNum }
@@ -507,18 +518,23 @@ export function HARuleForm(props: Props) {
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <Label className="text-xs">Requested state</Label>
-                    <Select value={resState} onValueChange={setResState}>
+                    <Select value={stateToSet} onValueChange={setResState}>
                       <SelectTrigger className="h-8">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {HA_STATES.map((s) => (
+                        {haStateOptions(canPower, undefined).map((s) => (
                           <SelectItem key={s} value={s}>
                             {s}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
+                    {!canPower && (
+                      <p className="text-xs text-muted-foreground">
+                        {HA_STATE_NEEDS_EXECUTE}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs">Group</Label>
