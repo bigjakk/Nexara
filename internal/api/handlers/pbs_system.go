@@ -331,7 +331,7 @@ func (h *BackupHandler) GetPBSWebAuthn(c fiber.Ctx, p *apischema.Params) error {
 	defer cancel()
 	cfg, err := client.GetWebAuthnConfig(ctx)
 	if err != nil {
-		return mapPBSHostError(err, "webauthn")
+		return mapPBSHostError(err, "")
 	}
 	return c.JSON(cfg)
 }
