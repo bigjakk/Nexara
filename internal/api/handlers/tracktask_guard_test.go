@@ -60,6 +60,7 @@ var upidMethods = map[string]bool{
 	// Ceph (internal/proxmox/client_storage.go). Note the OSD in/out mon
 	// commands are NOT here: they return no UPID, so their handlers AuditLog.
 	"CephServiceAction": true, "CreateCephService": true, "DestroyCephService": true,
+	"CreateCephFS": true, "DestroyCephFS": true,
 	"CreateCephPool": true, "DeleteCephPool": true, "SetCephPool": true,
 	"SetCephFlags":           true,
 	"CephRestartBulkCluster": true,

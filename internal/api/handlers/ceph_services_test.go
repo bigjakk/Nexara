@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -315,6 +317,71 @@ func TestCephServiceCreateAndDestroy(t *testing.T) {
 			}
 			if got := strings.Contains(string(audits[0].Details), `"ceph_safety_override":true`); got != tt.wantOverride {
 				t.Errorf("override recorded = %v, want %v", got, tt.wantOverride)
+			}
+		})
+	}
+}
+
+// A CephFS is created under Proxmox's default name when none is sent and sends
+// only the options given; destroy decodes the name and sends its two flags as
+// Proxmox spells them. Both are filed under the identity the collector uses.
+func TestCephFSCreateAndDestroy(t *testing.T) {
+	t.Parallel()
+	const upid = `"UPID:pve-01:0000A1B2:00000001:6A8CE407:cephfscreate:x:user@pam:"`
+	for _, tt := range []struct {
+		name, method, target, body string
+		wantStatus                 int
+		wantPath                   string
+		wantForm                   url.Values
+		wantAudit, wantID          string
+	}{
+		{"create, defaults", "POST", "", `{}`, 202, "/nodes/pve-01/ceph/fs/cephfs", url.Values{}, "fs_create", "cephfs"},
+		{"create with options", "POST", "", `{"name":"fs01","pg_num":64,"add-storage":true}`, 202, "/nodes/pve-01/ceph/fs/fs01",
+			url.Values{"pg_num": {"64"}, "add-storage": {"1"}}, "fs_create", "fs01"},
+		{"create under a name Proxmox refuses", "POST", "", `{"name":"a:b"}`, 400, "", nil, "", ""},
+		{"destroy with both flags", "DELETE", "/a%23b?remove-storages=true&remove-pools=false", "", 202, "/nodes/pve-01/ceph/fs/a#b",
+			url.Values{"remove-storages": {"1"}, "remove-pools": {"0"}}, "fs_destroy", "a#b"},
+		{"destroy, no flags", "DELETE", "/fs01", "", 202, "/nodes/pve-01/ceph/fs/fs01", url.Values{}, "fs_destroy", "fs01"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewUnstartedServer(nil)
+			reply := map[string]string{}
+			if tt.wantPath != "" {
+				reply["/api2/json"+tt.wantPath] = upid
+			}
+			member := cephMember(t, srv, reply)
+			srv.Start()
+			captured := &captureDBTX{}
+			nodes := []db.Node{{Name: "pve-01", Status: "online"}}
+			app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+			})
+			req := httptest.NewRequest(tt.method, "/api/v1/clusters/"+clusterID.String()+"/ceph/fs"+tt.target, strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status %d, want %d (Proxmox saw %v)", resp.StatusCode, tt.wantStatus, member.seen())
+			}
+			audits := captured.auditInserts(t)
+			if tt.wantPath == "" {
+				if len(member.seen()) != 0 || len(audits) != 0 {
+					t.Errorf("Proxmox saw %v, audits %v; want neither", member.seen(), audits)
+				}
+				return
+			}
+			if got := member.only(t); got != "/api2/json"+tt.wantPath {
+				t.Errorf("Proxmox got %q, want %q", got, tt.wantPath)
+			}
+			if got := member.sentForms()[0]; !maps.EqualFunc(got, tt.wantForm, slices.Equal) {
+				t.Errorf("sent %v, want %v", got, tt.wantForm)
+			}
+			if len(audits) != 1 || audits[0].Action != tt.wantAudit || audits[0].ResourceType != "ceph_fs" || audits[0].ResourceID != tt.wantID {
+				t.Errorf("audits %v; want one %s on ceph_fs/%s", audits, tt.wantAudit, tt.wantID)
 			}
 		})
 	}

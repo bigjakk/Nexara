@@ -26,6 +26,7 @@ import type {
   CephServiceActionResponse,
   CephServiceKind,
   CephFS,
+  CephFSActionResponse,
   CephConfigEntry,
   CephConfigText,
   CephLogResponse,
@@ -681,5 +682,40 @@ export function useCephLog(
     enabled: clusterId.length > 0,
     staleTime: 30_000,
     placeholderData: (prev) => prev,
+  });
+}
+
+interface CreateFSParams {
+  clusterId: string;
+  /** Proxmox's default, cephfs, when blank. */
+  name: string;
+  pgNum: number;
+  addStorage: boolean;
+}
+
+/** Create a CephFS: its pools, then (ticked) a storage of the same name. */
+export function useCreateCephFS() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, name, pgNum, addStorage }: CreateFSParams) =>
+      apiClient.post<CephFSActionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/fs`,
+        {
+          ...(name === "" ? {} : { name }),
+          pg_num: pgNum,
+          "add-storage": addStorage,
+        },
+      ),
+    onSuccess: (_data, variables) => {
+      // A task: its pools and metadata server settle a while after the answer.
+      const invalidate = () =>
+        queryClient.invalidateQueries({
+          queryKey: ["clusters", variables.clusterId, "ceph"],
+        });
+      void invalidate();
+      setTimeout(() => void invalidate(), POOL_SETTLE_MS);
+    },
   });
 }

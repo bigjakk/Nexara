@@ -334,6 +334,20 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 		app.Post(base+"/"+segment, withRequestParams(t, lifecycleCreate, []string{"cluster_id"}, fns[0]))
 		app.Delete(base+"/"+segment+"/:name", withRequestParams(t, lifecycleDestroy, []string{"cluster_id", "name"}, fns[1]))
 	}
+	fsCreate := compiledMirror(t, apischema.Properties{
+		"cluster_id":  apischema.StdOption("cluster-id"),
+		"name":        {Type: apischema.String, Optional: true},
+		"pg_num":      {Type: apischema.Integer, Optional: true},
+		"add-storage": {Type: apischema.Boolean, Optional: true},
+	})
+	fsDestroy := compiledMirror(t, apischema.Properties{
+		"cluster_id":      apischema.StdOption("cluster-id"),
+		"name":            {Type: apischema.String},
+		"remove-storages": {Type: apischema.Boolean, Optional: true},
+		"remove-pools":    {Type: apischema.Boolean, Optional: true},
+	})
+	app.Post(base+"/fs", withRequestParams(t, fsCreate, []string{"cluster_id"}, h.CreateFS))
+	app.Delete(base+"/fs/:name", withRequestParams(t, fsDestroy, []string{"cluster_id", "name"}, h.DestroyFS))
 	return app, cluster.ID
 }
 

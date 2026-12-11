@@ -30,6 +30,7 @@ import { PoolTable } from "@/features/ceph/components/PoolTable";
 import { PoolCreateDialog } from "@/features/ceph/components/PoolCreateDialog";
 import { MonitorList } from "@/features/ceph/components/MonitorList";
 import { ManagerList } from "@/features/ceph/components/ManagerList";
+import { CephFSCreateButton } from "@/features/ceph/components/CephFSCreateDialog";
 import { MDSList } from "@/features/ceph/components/MDSList";
 import { CrushTree } from "@/features/ceph/components/CrushTree";
 import { CephServicesPanel } from "@/features/ceph/components/CephServicesPanel";
@@ -334,6 +335,12 @@ export function ClusterCephTab({ clusterId }: ClusterCephTabProps) {
             <Panel
               flush
               title="CephFS"
+              actions={
+                <CephFSCreateButton
+                  clusterId={clusterId}
+                  servers={mdsServers}
+                />
+              }
               aside={
                 filesystems.length === 1
                   ? "1 file system"

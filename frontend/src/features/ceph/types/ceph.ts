@@ -316,6 +316,14 @@ export interface CephFS {
   data_pool_ids?: number[];
 }
 
+/** The answer to a CephFS create or destroy: a dispatched Proxmox task. */
+export interface CephFSActionResponse {
+  status: string;
+  name: string;
+  node: string;
+  upid: string;
+}
+
 export interface CephCrushRule {
   name: string;
 }

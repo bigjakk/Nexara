@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 50
+const cephRouteCount = 52
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -93,6 +93,8 @@ var cephLegacyPermissions = map[string]string{
 	"DELETE /api/v1/clusters/:cluster_id/ceph/monitors/:name":              "manage:ceph",
 	"DELETE /api/v1/clusters/:cluster_id/ceph/managers/:name":              "manage:ceph",
 	"DELETE /api/v1/clusters/:cluster_id/ceph/mds/:name":                   "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/fs":                            "manage:ceph",
+	"DELETE /api/v1/clusters/:cluster_id/ceph/fs/:name":                    "manage:ceph",
 }
 
 // The pool edit is one of the cluster page's object mutations
@@ -102,6 +104,8 @@ func init() {
 	clusterObjectAudits["CephHandler.UpdatePool"] = []string{"ceph_pool"}
 	clusterObjectAudits["CephHandler.SetHealthMute"] = []string{"ceph_health"}
 	clusterObjectAudits["CephHandler.SetFlags"] = []string{"ceph_osd"}
+	clusterObjectAudits["CephHandler.CreateFS"] = []string{"ceph_fs"}
+	clusterObjectAudits["CephHandler.DestroyFS"] = []string{"ceph_fs"}
 	for _, name := range []string{"RestartBulkCluster", "RestartBulkNode"} {
 		clusterObjectAudits["CephHandler."+name] = []string{"ceph_mon", "ceph_mgr", "ceph_mds", "ceph_osd"}
 	}

@@ -390,6 +390,7 @@ func registerCephEndpoints(reg *Registry, h *handlers.CephHandler) {
 	registerCephHealthEndpoints(reg, h)
 	registerCephBulkEndpoints(reg, h)
 	registerCephConfigEndpoints(reg, h)
+	registerCephFSEndpoints(reg, h)
 }
 
 // createCephPoolParams is the body of POST /clusters/:cluster_id/ceph/pools.

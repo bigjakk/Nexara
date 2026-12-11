@@ -296,5 +296,16 @@
     "next": "Next page",
     "last": "Last page",
     "from": "From {{node}}"
+  },
+  "fs": {
+    "create": "Create CephFS",
+    "createTitle": "Create CephFS",
+    "createDesc": "Makes the file system's data and metadata pools, and can add it as a storage.",
+    "needStandby": "A CephFS needs a metadata server on standby. Create another metadata server first.",
+    "name": "Name",
+    "nameInvalid": "The name cannot contain a colon, a slash or white space.",
+    "pgNum": "Placement groups",
+    "pgInvalid": "Enter a whole number from 8 to 32768.",
+    "addStorage": "Add as storage"
   }
 }
