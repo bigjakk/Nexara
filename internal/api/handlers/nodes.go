@@ -867,6 +867,31 @@ type evacuateMigration struct {
 	Error      string `json:"error,omitempty"`
 }
 
+// requireEvacuatePower refuses an Evacuate whose caller may not execute a guest
+// it would move, naming the first such guest, before anything is sent. Each kind
+// is asked once, as the guest's own migrate route asks it (execute:vm or
+// execute:container on the cluster).
+func requireEvacuatePower(c fiber.Ctx, clusterID uuid.UUID, guests []drs.Workload) error {
+	allowed := map[string]bool{}
+	for _, guest := range guests {
+		resource := guestResource(guest.Type == "lxc")
+		ok, seen := allowed[resource]
+		if !seen {
+			var err error
+			if ok, err = hasClusterPerm(c, "execute", resource, clusterID); err != nil {
+				return err
+			}
+			allowed[resource] = ok
+		}
+		if !ok {
+			return fiber.NewError(fiber.StatusForbidden, fmt.Sprintf(
+				"Evacuating a node migrates its guests, which needs execute:%s on this cluster, for %q (%d)",
+				resource, guest.Name, guest.VMID))
+		}
+	}
+	return nil
+}
+
 // EvacuateNode handles POST /api/v1/clusters/:cluster_id/nodes/:node_name/evacuate.
 // Distributes guests across available nodes using DRS-aware target selection.
 func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
@@ -898,6 +923,12 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 	guests := nodeWorkloads[nodeName]
 	if len(guests) == 0 {
 		return c.JSON(fiber.Map{"status": "ok", "migrations": []evacuateMigration{}, "message": "No running guests on this node"})
+	}
+
+	// Evacuating is a migration of each of these guests, which needs execute on
+	// its kind; manage:node alone must not move a guest its caller may not.
+	if err := requireEvacuatePower(c, clusterID, guests); err != nil {
+		return err
 	}
 
 	// Available target nodes.

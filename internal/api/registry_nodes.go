@@ -444,7 +444,9 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Description: "Migrate every running guest off a node. Nexara picks each target with the same " +
 			"HA and DRS constraints the rolling orchestrator uses, unless target_node names one. As in Proxmox's " +
 			"bulk migrate, a target node older than Proxmox VE 9.2.33 is refused for the guests of a source at " +
-			"9.2.33 or later: a target_node so refused answers 400, and message names the nodes left out.",
+			"9.2.33 or later: a target_node so refused answers 400, and message names the nodes left out. " +
+			"It migrates each guest, so besides manage:node it needs execute:vm for a VM and execute:container " +
+			"for a container on the node; a guest the caller may not execute answers 403 naming it, before anything is sent.",
 		Group:       "Nodes",
 		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(apischema.Properties{

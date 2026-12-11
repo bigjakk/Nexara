@@ -114,7 +114,7 @@ func TestEvacuate_LocalDiskMigrationOption(t *testing.T) {
 				"GET /nodes/pve-02/version":           `{"data":{"version":"9.3.1","release":"9.3","repoid":"0123abcd"}}`,
 			}}
 			path := clusterScope + "/nodes/:node_name/evacuate"
-			app, _ := newPVEAppAs(t, stub.pve(), grantsOf("manage:node"), fiber.MethodPost, path,
+			app, _ := newPVEAppAs(t, stub.pve(), grantsOf("manage:node", "execute:vm"), fiber.MethodPost, path,
 				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 					return handlers.NewNodeHandler(q, backupRunEncKey, nil).EvacuateNode
 				})
@@ -124,6 +124,49 @@ func TestEvacuate_LocalDiskMigrationOption(t *testing.T) {
 			}
 			if tt.wantError != "" && !strings.Contains(string(body), tt.wantError) {
 				t.Errorf("answered %s, want the VM's result to say %q", body, tt.wantError)
+			}
+		})
+	}
+}
+
+// Evacuate migrates each guest, so manage:node alone is refused before anything
+// is sent, naming the guest the caller may not execute.
+func TestEvacuate_NeedsExecuteOnTheGuestsItMoves(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name       string
+		grants     []string
+		wantStatus int
+	}{
+		{"manage:node alone", []string{"manage:node"}, http.StatusForbidden},
+		{"execute:container is not execute:vm", []string{"manage:node", "execute:container"}, http.StatusForbidden},
+		{"with execute:vm", []string{"manage:node", "execute:vm"}, http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			stub := &pve93Stub{answers: map[string]string{
+				"GET /nodes":                          `{"data":[{"node":"pve-01","status":"online"},{"node":"pve-02","status":"online"}]}`,
+				"GET /nodes/pve-01/qemu":              `{"data":[{"vmid":101,"name":"linux01","status":"running"}]}`,
+				"GET /nodes/pve-01/lxc":               `{"data":[]}`,
+				"GET /nodes/pve-02/qemu":              `{"data":[]}`,
+				"GET /nodes/pve-02/lxc":               `{"data":[]}`,
+				"GET /nodes/pve-01/qemu/101/migrate":  runningWithLocalDisk,
+				"POST /nodes/pve-01/qemu/101/migrate": `{"data":"` + migrateUPID + `"}`,
+				"GET /nodes/pve-01/version":           `{"data":{"version":"9.3.1","release":"9.3","repoid":"0123abcd"}}`,
+				"GET /nodes/pve-02/version":           `{"data":{"version":"9.3.1","release":"9.3","repoid":"0123abcd"}}`,
+			}}
+			path := clusterScope + "/nodes/:node_name/evacuate"
+			app, _ := newPVEAppAs(t, stub.pve(), grantsOf(tt.grants...), fiber.MethodPost, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewNodeHandler(q, backupRunEncKey, nil).EvacuateNode
+				})
+			status, body := sendAs(t, app, http.MethodPost, strings.Replace(backupRoute(path), ":node_name", "pve-01", 1),
+				`{"target_node":"pve-02"}`)
+			if status != tt.wantStatus {
+				t.Fatalf("answered %d %s, want %d", status, body, tt.wantStatus)
+			}
+			if status == http.StatusForbidden && (!strings.Contains(string(body), "linux01") || len(stub.sent()) != 0) {
+				t.Errorf("refusal %s must name linux01 and send nothing, sent %v", body, stub.sent())
 			}
 		})
 	}
@@ -194,7 +237,7 @@ func TestEvacuate_RefusesATargetThatWouldDropTheGuestsIdentity(t *testing.T) {
 		"GET /nodes/pve-02/version": `{"data":{"version":"9.2.32","release":"9.2","repoid":"0123abcd"}}`,
 	}}
 	path := clusterScope + "/nodes/:node_name/evacuate"
-	app, _ := newPVEAppAs(t, stub.pve(), grantsOf("manage:node"), fiber.MethodPost, path,
+	app, _ := newPVEAppAs(t, stub.pve(), grantsOf("manage:node", "execute:vm"), fiber.MethodPost, path,
 		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 			return handlers.NewNodeHandler(q, backupRunEncKey, nil).EvacuateNode
 		})

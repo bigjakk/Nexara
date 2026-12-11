@@ -148,8 +148,9 @@ var guestKindCrossoverExemptions = map[string]string{
 	"BackupHandler.stopForRestore": "a force restore's stop, behind manage:backup, which is a different authority " +
 		"from manage:vm — a backup covers both guest kinds by nature — and the execute check on the guest's own kind " +
 		"that restoreOverwriteOf makes before it is reached",
-	"NodeHandler.EvacuateNode": "gated manage:node: evacuating a node necessarily moves every guest on it, " +
-		"and demanding manage:container would make evacuation fail on any node hosting one",
+	"NodeHandler.EvacuateNode": "gated manage:node and execute on each kind it moves (requireEvacuatePower): " +
+		"evacuating a node necessarily moves every guest on it, and demanding manage:container " +
+		"would make evacuation fail on any node hosting one",
 }
 
 // TestGuard_GuestKindCrossoversRecheckThePermission is the call-site half of requireGuestKindPerm:
