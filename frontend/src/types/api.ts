@@ -725,7 +725,7 @@ export interface CephHealthCheckItem {
   detail: string[];
   /** Muted in Ceph: left out of the overall status. */
   muted?: boolean;
-  /** Per daemon type (osd, mon, mgr, mds), whether the check refuses its restart; Proxmox VE 9.2+. */
+  /** Per daemon type (osd, mon, mgr, mds), whether the check refuses its restart; pve-manager 9.2.12+. */
   blocks_restart?: Record<string, boolean>;
 }
 
