@@ -632,22 +632,6 @@ export function useInitializeGPT(clusterId: string, nodeName: string) {
   });
 }
 
-export function useWipeDisk(clusterId: string, nodeName: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (disk: string) =>
-      apiClient.put<{ status: string; upid: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/wipe`,
-        { disk },
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes"],
-      });
-    },
-  });
-}
-
 // --- Node Bulk Operations ---
 
 export interface EvacuateMigration {

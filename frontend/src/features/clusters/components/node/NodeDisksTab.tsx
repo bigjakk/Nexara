@@ -29,7 +29,6 @@ import {
   useInitializeGPT,
   useLiveDisks,
   useNodeDisks,
-  useWipeDisk,
   type LiveDiskResponse,
 } from "../../api/cluster-queries";
 import {
@@ -157,15 +156,14 @@ export function DisksTab({
     : (storedQuery.data ?? []).map((d) => ({ disk: d, live: null }));
   const [smartDisk, setSmartDisk] = useState<string | null>(null);
   const initGPT = useInitializeGPT(clusterId, nodeName);
-  const wipeDisk = useWipeDisk(clusterId, nodeName);
-  // Every write on this tab takes manage:node: a disk's GPT and wipe, and the
+  // Every write on this tab takes manage:node: a disk's GPT, and the
   // create and destroy of a pool, a volume group and a directory.
   const canEdit = usePermissions().canManage("node");
   const rowActions = isOnline && canEdit;
-  // Both row actions only set this; the disk is touched from its confirmation.
+  // The row action only sets this; the disk is touched from its confirmation.
   const [pending, setPending] = useState<{
     disk: string;
-    action: "gpt" | "wipe";
+    action: "gpt";
   } | null>(null);
   const count = rows.filter((r) => !r.live?.parent).length;
 
@@ -379,20 +377,13 @@ export function DisksTab({
           setPending(null);
         }}
         onConfirm={(p) => {
-          if (p.action === "gpt") initGPT.mutate(p.disk);
-          else wipeDisk.mutate(p.disk);
+          initGPT.mutate(p.disk);
         }}
-        title={(p) =>
-          p.action === "gpt"
-            ? `Initialize ${p.disk} with GPT?`
-            : `Wipe ${p.disk}?`
+        title={(p) => `Initialize ${p.disk} with GPT?`}
+        description={() =>
+          "This will create a new GPT partition table on the disk. All existing data will be lost."
         }
-        description={(p) =>
-          p.action === "gpt"
-            ? "This will create a new GPT partition table on the disk. All existing data will be lost."
-            : "This will wipe all data from the disk. This action cannot be undone."
-        }
-        confirmLabel={(p) => (p.action === "gpt" ? "Initialize" : "Wipe")}
+        confirmLabel={() => "Initialize"}
       />
     </div>
   );
