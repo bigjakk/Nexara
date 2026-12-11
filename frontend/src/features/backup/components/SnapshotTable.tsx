@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Table,
@@ -47,6 +47,7 @@ import {
 } from "../api/pbs-namespace-queries";
 import { usePBSGroupSnapshots } from "../api/pbs-group-snapshot-queries";
 import { PBS_FEATURES, pbsOffers, usePBSVersion } from "../lib/pbs-version";
+import { useNamespaceGone } from "../hooks/useNamespaceGone";
 import { nsLabel, pbsSnapshotKey } from "../lib/pbs-namespace";
 import {
   ALL_CONTENT,
@@ -231,10 +232,20 @@ export function SnapshotTable({
     view.store,
     view.store === null ? [] : (listedNamespaces ?? []).map((n) => n.ns),
   );
+  // A namespace removed outside the browser stays picked, and its groups read
+  // fail every poll: fall back to all namespaces once it was listed and is not.
+  const picked = view.ns !== null && view.ns !== "" ? view.ns : null;
+  const stale = useNamespaceGone(
+    picked === null ? null : `${view.store ?? ""}\u0000${picked}`,
+    picked !== null && namespaces.includes(picked),
+  );
+  useEffect(() => {
+    if (stale) setView((v) => ({ store: v.store, ns: null }));
+  }, [stale]);
   const shown = snapshots.filter((snap) => inView(snap, view));
   // With one datastore and one namespace shown, PBS's own list of its groups
   // adds their comments and the groups no snapshot Nexara has read is in.
-  const liveNS = view.store === null ? null : view.ns;
+  const liveNS = view.store === null || stale ? null : view.ns;
   const liveGroups = usePBSGroups(pbsId, view.store ?? "", liveNS).data;
   const groups = contentGroups(
     shown,

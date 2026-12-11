@@ -296,6 +296,29 @@ describe("SnapshotTable — namespaces, verification and encryption", () => {
   });
 });
 
+// A namespace removed elsewhere must not stay picked: its groups would read 502s.
+describe("SnapshotTable — a removed namespace", () => {
+  it("returns the filter to all namespaces", async () => {
+    const user = setupUser();
+    const inNs = { ...snapshot(1700000000), ns: "ns01" };
+    const view = renderTable([inNs], {});
+    const namespace = () => screen.getByRole("combobox", { name: "Namespace" });
+    await user.selectOptions(namespace(), "ns01");
+    expect(namespace()).toHaveValue("ns01");
+
+    view.rerender(
+      <SnapshotTable
+        snapshots={[snapshot(1700000000)]}
+        pbsId="pbs-1"
+        {...NONE}
+      />,
+    );
+    await waitFor(() => {
+      expect(namespace()).toHaveValue("*");
+    });
+  });
+});
+
 // The PBS is shared and one group can be in several namespaces of a datastore,
 // so a confirmation says which namespace it acts in.
 describe("SnapshotTable — the dialogs name the namespace", () => {
