@@ -68,7 +68,7 @@ async function sessionEnds() {
  * Fills the form for guest 101 on pve-01 and presses Create; `guestType` is
  * picked in place of the default, and `ready` awaited before Create.
  */
-async function pressCreate(guestType?: string, ready?: () => Promise<unknown>) {
+async function fillForm(guestType?: string, ready?: () => Promise<unknown>) {
   const user = userEvent.setup();
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -97,6 +97,11 @@ async function pressCreate(guestType?: string, ready?: () => Promise<unknown>) {
   }
   await user.type(screen.getByPlaceholderText("100"), "101");
   await ready?.();
+  return { user, view };
+}
+
+async function pressCreate(guestType?: string, ready?: () => Promise<unknown>) {
+  const { user, view } = await fillForm(guestType, ready);
   const button = screen.getByRole("button", {
     name: "Run pre-flight checks",
   });
@@ -204,7 +209,7 @@ describe("MigrateWizard, a container", () => {
   // follows its state in the cluster's guest list; running, restart=1.
   it("shows a running container's restart mode and sends it", async () => {
     let sent: Record<string, unknown> = {};
-    server.routes[`GET /api/v1/clusters/${CLUSTER}/vms`] = () =>
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/containers`] = () =>
       json({
         items: [{ id: "guest-01", vmid: 101, type: "lxc", status: "running" }],
         total: 1,
@@ -220,5 +225,19 @@ describe("MigrateWizard, a container", () => {
 
     expect(screen.queryByText("Live migration")).toBeNull();
     expect(sent).toMatchObject({ vm_type: "lxc", online: true });
+  });
+
+  // A refused container list leaves the state unknown, and Create must not
+  // default to offline for what may be a running container.
+  it("holds Create while the container's state is unknown", async () => {
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/containers`] = () =>
+      json({ error: "forbidden", message: "forbidden" }, 403);
+    await signInAs(ADMIN);
+    await fillForm("LXC container", () => screen.findByText(/needs view:container/));
+
+    expect(
+      screen.getByRole("button", { name: "Run pre-flight checks" }),
+    ).toBeDisabled();
+    expect(server.times(CREATE)).toBe(0);
   });
 });

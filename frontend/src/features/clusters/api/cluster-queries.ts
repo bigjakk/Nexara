@@ -1012,6 +1012,20 @@ export function useSetNodeMaintenance(
   });
 }
 
+/** The cluster's containers (view:container), the same rows as the guest list's. */
+export function useClusterContainers(clusterId: string) {
+  const refetchInterval = useRefreshInterval(60_000);
+  return useQuery({
+    queryKey: ["clusters", clusterId, "containers"],
+    queryFn: () =>
+      apiClient.list<VMResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/containers`,
+      ),
+    enabled: clusterId.length > 0,
+    refetchInterval,
+  });
+}
+
 export function useClusterVMs(clusterId: string) {
   const refetchInterval = useRefreshInterval(60_000);
   return useQuery({

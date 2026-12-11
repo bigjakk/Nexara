@@ -28,7 +28,7 @@ import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import {
   useClusterNodes,
   useClusterStorage,
-  useClusterVMs,
+  useClusterContainers,
   useNodeBridges,
 } from "@/features/clusters/api/cluster-queries";
 import { useClusterMetrics } from "@/hooks/useMetrics";
@@ -108,13 +108,34 @@ export function MigrateWizard() {
   );
   // A container has no live migration: as in Proxmox's Migrate window, a
   // running one moves in restart mode (restart=1), any other offline.
-  const { data: sourceGuests } = useClusterVMs(
-    vmType === "lxc" ? sourceClusterId : "",
-  );
-  const containerRunning =
+  // The state is read from the guest list (view:vm). Until that read has
+  // named the container's state the mode is unknown, never "offline": Create
+  // would send a running container offline.
+  // The container list (view:container), so a role without view:vm can still
+  // migrate a container.
+  const {
+    data: sourceGuests,
+    isPending: guestsPending,
+    isError: guestsFailed,
+  } = useClusterContainers(vmType === "lxc" ? sourceClusterId : "");
+  const containerStatus =
+    vmType === "lxc"
+      ? sourceGuests?.find((g) => g.vmid === parseInt(vmid, 10))?.status
+      : undefined;
+  // Why the mode is not known, for the line under it; none while no VMID is typed.
+  const unknownReason =
+    vmid === "" || sourceClusterId === ""
+      ? ""
+      : guestsFailed
+        ? "migrateModeDenied"
+        : guestsPending
+          ? "migrateModeLoading"
+          : "migrateModeUnknown";
+  const containerRunning = containerStatus === "running";
+  const containerStateUnknown =
     vmType === "lxc" &&
-    sourceGuests?.find((g) => g.type === "lxc" && g.vmid === parseInt(vmid, 10))
-      ?.status === "running";
+    containerStatus !== "running" &&
+    containerStatus !== "stopped";
 
   // Mutation hooks
   const createMutation = useCreateMigration();
@@ -251,6 +272,7 @@ export function MigrateWizard() {
 
   const isFormValid =
     !bwlimitInvalid &&
+    !containerStateUnknown &&
     sourceClusterId &&
     sourceNode &&
     vmid &&
@@ -560,9 +582,13 @@ export function MigrateWizard() {
                       {t("migrateMode")}
                     </span>
                     <span className="text-sm">
-                      {containerRunning
-                        ? t("migrateModeRestart")
-                        : t("migrateModeOffline")}
+                      {containerStateUnknown
+                        ? unknownReason
+                          ? t(unknownReason)
+                          : "—"
+                        : containerRunning
+                          ? t("migrateModeRestart")
+                          : t("migrateModeOffline")}
                     </span>
                   </div>
                   {containerRunning && (
