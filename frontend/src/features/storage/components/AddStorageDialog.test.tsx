@@ -4,6 +4,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import type { QueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/test-utils";
+import { createAppQueryClient } from "@/test/app-query-client";
 import { deferred } from "@/test/fake-server";
 import { fill, setupUser } from "@/test/user";
 import { makeNode } from "@/test/cluster.fixtures";
@@ -839,6 +840,24 @@ describe("AddStorageDialog — this cluster's Ceph", () => {
       type: "rbd",
       params: { pool: "store02", content: "images" },
     });
+  });
+
+  // A pool destroyed since the list was cached must not be offered again.
+  it("reads the pool list afresh, not from a cache that still holds a destroyed pool", async () => {
+    const client = createAppQueryClient(); // the app's cache times: 5 minutes fresh
+    client.setQueryData(
+      ["clusters", "c1", "ceph", "pools"],
+      [{ pool_name: "store03", application_metadata: { rbd: {} } }],
+    );
+    renderWithProviders(<AddStorageDialog clusterId="c1" />, { client });
+    await user.click(screen.getByRole("button", { name: "Add storage" }));
+    await chooseType("RBD (Ceph)");
+    const picker = await screen.findByRole("combobox", { name: "Ceph pool" });
+    await waitFor(() => {
+      expect(picker).toHaveTextContent("store01");
+    });
+    await user.click(picker);
+    expect(screen.queryByRole("option", { name: "store03" })).toBeNull();
   });
 
   // Proxmox keeps a text field of its own for another cluster's pool: the one

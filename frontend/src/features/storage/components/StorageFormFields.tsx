@@ -561,16 +561,22 @@ function rbdPool(pool: CephPool): boolean {
 }
 
 function CephPoolPicker(props: CephPickFieldProps) {
-  const pools = useCephPools(props.clusterId);
+  const pools = useCephPools(props.clusterId, true);
+  // The list cached before this picker opened is not offered, or a pool
+  // destroyed since would be the one chosen: wait for a read made now.
+  const [openedAt] = useState(() => Date.now());
+  const loading =
+    pools.isPending || (pools.isFetching && pools.dataUpdatedAt < openedAt);
   const names = useMemo(
-    () => (pools.data ?? []).filter(rbdPool).map((p) => p.pool_name),
-    [pools.data],
+    () =>
+      loading ? [] : (pools.data ?? []).filter(rbdPool).map((p) => p.pool_name),
+    [pools.data, loading],
   );
   return (
     <NameSelect
       {...props}
       names={names}
-      loading={pools.isPending}
+      loading={loading}
       failed={pools.isError}
     />
   );

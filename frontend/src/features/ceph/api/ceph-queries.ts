@@ -69,9 +69,14 @@ export function useCephOSDs(clusterId: string) {
   });
 }
 
-export function useCephPools(clusterId: string) {
+/**
+ * `fresh` reads the list again whenever a consumer mounts, for a picker that
+ * must not offer a pool destroyed since the list was cached.
+ */
+export function useCephPools(clusterId: string, fresh = false) {
   const refetchInterval = useRefreshInterval(60_000);
   return useQuery({
+    ...(fresh ? { staleTime: 0 } : {}),
     queryKey: ["clusters", clusterId, "ceph", "pools"],
     queryFn: () =>
       apiClient.list<CephPool>(
