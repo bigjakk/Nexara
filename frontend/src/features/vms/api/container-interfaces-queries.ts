@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api-client";
 import { apiPath } from "@/lib/api-path";
@@ -22,7 +23,7 @@ export function useContainerInterfaces(
 ) {
   const refetchInterval = useRefreshInterval(10_000);
   const failedInterval = useRefreshInterval(60_000);
-  return useQuery({
+  const query = useQuery({
     queryKey: containerInterfacesKey(clusterId, ctId),
     queryFn: () =>
       apiClient.list<GuestNetworkInterface>(
@@ -35,4 +36,30 @@ export function useContainerInterfaces(
     },
     retry: false,
   });
+  // A query that never had data goes back to pending while it refetches after
+  // a failure, which blinked the error away on every retry (a node older than
+  // 8.1 answers 501 each time). The failure stands until a read succeeds.
+  const [failure, setFailure] = useState<Error | null>(null);
+  const standing = !running
+    ? null
+    : query.isError
+      ? query.error
+      : query.isSuccess
+        ? null
+        : failure;
+  if (standing !== failure) setFailure(standing);
+  const data = query.data;
+  return standing !== null
+    ? {
+        data,
+        isPending: false as const,
+        isError: true as const,
+        error: standing,
+      }
+    : {
+        data,
+        isPending: query.isPending,
+        isError: false as const,
+        error: null,
+      };
 }
