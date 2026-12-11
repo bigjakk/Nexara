@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  countWith,
   filterRows,
   offeredFields,
   relaxations,
@@ -97,6 +98,14 @@ describe("parseTyped", () => {
   });
 });
 
+// A value no row holds still takes the case the field spells it in.
+it("spells a typed value no row holds as the field does", () => {
+  const running = rows.filter((r) => r.status === "Running");
+  expect(parseTyped(schema, running, "status:stopped").filters).toEqual([
+    { field: "status", op: "is", values: ["Stopped"] },
+  ]);
+});
+
 describe("suggest", () => {
   const first = (text: string) => {
     const out = suggest(schema, rows, { filters: [], text });
@@ -169,6 +178,19 @@ describe("counts and fields", () => {
       { value: "Running", count: 1 },
       { value: "Stopped", count: 0 },
     ]);
+  });
+
+  // Two bounds on a field: a preset replaces its own end and keeps the other.
+  it("counts a bound with the field's other end kept", () => {
+    const query = {
+      filters: [
+        { field: "cpu", op: "gt", value: 50 },
+        { field: "cpu", op: "lt", value: 80 },
+      ] as ListFilter[],
+      text: "",
+    };
+    const above = { field: "cpu", op: "gt", value: 10 } as const;
+    expect(countWith(schema, rows, query, above, 0)).toBe(2);
   });
 
   it("offers what to drop when nothing matches", () => {

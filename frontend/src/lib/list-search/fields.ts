@@ -84,7 +84,7 @@ export function orderedValues<Row>(
 /**
  * The value a typed word stands for, spelled as the rows spell it: a value
  * typed in another case, else a synonym's value (`zfs` is the ZFS value before
- * it is any synonym's). Undefined when it names none.
+ * it is any synonym's), else a value the field's order names. Undefined when it names none.
  */
 export function resolveValue<Row>(
   field: EnumField<Row>,
@@ -95,8 +95,11 @@ export function resolveValue<Row>(
   const held = tally.get(word);
   if (held !== undefined) return held.value;
   const synonym = field.synonyms?.[word];
-  if (synonym === undefined) return undefined;
-  return tally.get(synonym.toLowerCase())?.value ?? synonym;
+  if (synonym !== undefined) {
+    return tally.get(synonym.toLowerCase())?.value ?? synonym;
+  }
+  // A value no row holds, but the field names: spelled as the field spells it.
+  return field.order?.find((v) => v.toLowerCase() === word);
 }
 
 const byValueCache = new WeakMap<object, Map<string, string[]>>();

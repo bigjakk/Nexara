@@ -274,16 +274,34 @@ export function valueCounts<Row extends object>(
   }));
 }
 
-/** How many rows a filter would show beside the other fields' filters. */
+/** The filters with the one at `at` replaced, and no other of its field and op left. */
+export function putFilter(
+  filters: readonly ListFilter[],
+  at: number,
+  next: ListFilter,
+): ListFilter[] {
+  return filters.flatMap((f, i) =>
+    i === at ? [next] : f.field === next.field && f.op === next.op ? [] : [f],
+  );
+}
+
+/**
+ * How many rows a filter would show once it is set the way the editor sets it:
+ * in place of the filter at `at`, or joined to the others when `at` is below
+ * zero. The field's other bound, which the filter leaves in place, still counts.
+ */
 export function countWith<Row extends object>(
   schema: ListSearchSchema<Row>,
   rows: readonly Row[],
   query: ListQuery,
   filter: ListFilter,
+  at = -1,
 ): number {
-  return filterRows(schema, rows, query, filter.field).filter((row) =>
-    matchesFilter(schema, row, filter),
-  ).length;
+  const filters =
+    at >= 0
+      ? putFilter(query.filters, at, filter)
+      : withFilter(query.filters, filter);
+  return filterRows(schema, rows, { ...query, filters }).length;
 }
 
 export type Relaxation =

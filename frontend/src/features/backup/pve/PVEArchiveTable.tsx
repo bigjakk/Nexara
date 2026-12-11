@@ -19,10 +19,14 @@ import {
   filterRows,
   isSearching,
   sameFilter,
-  setFieldFilter,
 } from "@/lib/list-search/engine";
 import { liveWords } from "@/lib/list-search/parse";
-import type { EnumFilter, ListQuery } from "@/lib/list-search/types";
+import {
+  isEnumFilter,
+  type EnumFilter,
+  type ListFilter,
+  type ListQuery,
+} from "@/lib/list-search/types";
 import type { ColumnDef } from "@/hooks/useColumnLayout";
 import { useDataTable } from "@/hooks/useDataTable";
 import { DataTableFrame } from "@/components/DataTableFrame";
@@ -43,6 +47,13 @@ import { archiveSearch, NO_GUEST } from "../lib/archive-search";
 
 /** The "Only archives no guest holds" box, as the search's Guest chip. */
 const ORPHANS: EnumFilter = { field: "guest", op: "is", values: [NO_GUEST] };
+
+/** A Guest filter the orphans box replaces: an "is", or a "not" naming None. */
+const contradictsOrphans = (f: ListFilter) =>
+  f.field === "guest" &&
+  isEnumFilter(f) &&
+  (f.op === "is" ||
+    f.values.some((v) => v.toLowerCase() === NO_GUEST.toLowerCase()));
 
 /** Past this many rows the list asks for a search rather than drawing more. */
 const MAX_ROWS = 500;
@@ -206,11 +217,7 @@ export function PVEArchiveTable() {
   const archives = useMemo(() => data ?? [], [data]);
   // An archive no guest holds the VMID of is a cleanup candidate, or the only
   // copy of a guest that was deleted: one filter away.
-  const guestFilters = query.filters.filter((f) => f.field === "guest");
-  const orphansOnly =
-    guestFilters.length === 1 &&
-    guestFilters[0] !== undefined &&
-    sameFilter(guestFilters[0], ORPHANS);
+  const orphansOnly = query.filters.some((f) => sameFilter(f, ORPHANS));
   const orphans = useMemo(
     () => archives.filter((a) => a.guest_name === null).length,
     [archives],
@@ -259,13 +266,18 @@ export function PVEArchiveTable() {
                 type="checkbox"
                 checked={orphansOnly}
                 onChange={(e) => {
+                  // Only this filter changes: "Guest is not X" beside it stays.
+                  // Ticking replaces a Guest "is", and a "not" naming None.
                   setQuery({
                     ...query,
-                    filters: setFieldFilter(
-                      query.filters,
-                      "guest",
-                      e.target.checked ? ORPHANS : null,
-                    ),
+                    filters: e.target.checked
+                      ? [
+                          ...query.filters.filter(
+                            (f) => !contradictsOrphans(f),
+                          ),
+                          ORPHANS,
+                        ]
+                      : query.filters.filter((f) => !sameFilter(f, ORPHANS)),
                   });
                 }}
               />

@@ -9,6 +9,8 @@ import { cn } from "@/lib/utils";
 import {
   countWith,
   filterRows,
+  liveSearch,
+  putFilter,
   replaceFilter,
   toggleValue,
   valueCounts,
@@ -17,7 +19,6 @@ import {
 import {
   isEnumFilter,
   type EnumField,
-  type ListFilter,
   type ListQuery,
   type ListSearchSchema,
   type NumberField,
@@ -57,15 +58,26 @@ export function FilterEditor<Row extends object>(
 /** Values past which the editor offers a box to find one. */
 const FIND_FROM = 8;
 
-/** The filters with the one at `at` replaced, and no other of its field and op left. */
-function putFilter(
-  filters: readonly ListFilter[],
-  at: number,
-  next: ListFilter,
-): ListFilter[] {
-  return filters.flatMap((f, i) =>
-    i === at ? [next] : f.field === next.field && f.op === next.op ? [] : [f],
-  );
+/**
+ * The query, held at its previous object while nothing the counts read has
+ * changed: its filters, and the filters and words typed in full. A keystroke
+ * that only lengthens a filter being written leaves the counts alone.
+ */
+function useSettledQuery<Row extends object>(
+  schema: ListSearchSchema<Row>,
+  rows: readonly Row[],
+  query: ListQuery,
+): ListQuery {
+  const live = liveSearch(schema, rows, query);
+  const key = JSON.stringify([
+    query.filters,
+    live.filters,
+    live.words,
+    live.excludes,
+  ]);
+  const [kept, setKept] = useState({ key, query });
+  if (kept.key !== key) setKept({ key, query });
+  return kept.key === key ? kept.query : query;
 }
 
 function EnumEditor<Row extends object>({
@@ -87,9 +99,10 @@ function EnumEditor<Row extends object>({
   const [find, setFind] = useState("");
   const [expanded, setExpanded] = useState(false);
 
+  const settled = useSettledQuery(schema, rows, query);
   const counts = useMemo(
-    () => valueCounts(schema, rows, query, field),
-    [schema, rows, query, field],
+    () => valueCounts(schema, rows, settled, field),
+    [schema, rows, settled, field],
   );
   const ticked = (value: string) =>
     current?.values.some((v) => v.toLowerCase() === value.toLowerCase()) ??
@@ -285,6 +298,22 @@ function NumberEditor<Row extends object>({
   // with a bound typed in the box listed beside them.
   const typed = field.unit === "percent" || field.unit === "count";
   if (current !== undefined && !onPreset && !typed) choices.push(current);
+  const settled = useSettledQuery(schema, rows, query);
+  const anyCount = useMemo(
+    // Pressing Any drops only this bound; the field's other end stays.
+    () =>
+      filterRows(schema, rows, {
+        ...settled,
+        filters: replaceFilter(settled.filters, at, null),
+      }).length,
+    [schema, rows, settled, at],
+  );
+  const choiceCounts = useMemo(
+    () => choices.map((choice) => countWith(schema, rows, settled, choice, at)),
+    // `choices` is made again each render; its content follows these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [schema, rows, settled, at, field, current],
+  );
   const isCustom = current !== undefined && !onPreset;
   const [customOp, setCustomOp] = useState<"gt" | "lt">(current?.op ?? "gt");
   const [customText, setCustomText] = useState(
@@ -349,11 +378,11 @@ function NumberEditor<Row extends object>({
           onSelect={() => {
             choose(null);
           }}
-          count={filterRows(schema, rows, query, field.key).length}
+          count={anyCount}
         >
           {t("listSearch.any")}
         </BoundRow>
-        {choices.map((choice) => (
+        {choices.map((choice, i) => (
           <BoundRow
             key={`${choice.op}${String(choice.value)}`}
             pressed={
@@ -362,7 +391,7 @@ function NumberEditor<Row extends object>({
             onSelect={() => {
               choose(choice);
             }}
-            count={countWith(schema, rows, query, choice)}
+            count={choiceCounts[i] ?? 0}
           >
             {sentence(boundText(t, field.unit, choice.op, choice.value))}
           </BoundRow>
@@ -435,7 +464,7 @@ function NumberEditor<Row extends object>({
           )}
           {custom !== undefined && (
             <span className="ml-auto pl-1 text-[12px] tabular-nums text-muted-foreground">
-              {countWith(schema, rows, query, custom)}
+              {countWith(schema, rows, settled, custom, at)}
             </span>
           )}
         </div>

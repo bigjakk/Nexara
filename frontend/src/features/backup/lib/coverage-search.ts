@@ -1,5 +1,6 @@
 import type { ListSearchSchema } from "@/lib/list-search/types";
 import {
+  STATUS_ORDER,
   statusValues,
   TYPE_SYNONYMS,
 } from "@/features/inventory/lib/inventory-search";
@@ -54,6 +55,7 @@ export const coverageSearch: ListSearchSchema<BackupCoverageEntry> = {
       label: "Status",
       words: ["state"],
       values: (e) => statusValues(e.status, e.run_state),
+      order: STATUS_ORDER,
     },
     {
       kind: "enum",

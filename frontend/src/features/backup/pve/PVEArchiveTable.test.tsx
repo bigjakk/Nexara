@@ -116,3 +116,56 @@ it("filters to the archives no guest holds", async () => {
   expect(screen.queryByText("linux01")).not.toBeInTheDocument();
   expect(screen.getByText("No guest holds VMID 131")).toBeInTheDocument();
 });
+
+// "Guest is None" beside another Guest filter reads ticked, and unticking
+// drops only that filter.
+it("keeps a Guest filter beside the orphans box", async () => {
+  vi.mocked(apiClient.list).mockImplementation((path: string) =>
+    Promise.resolve(
+      path === "/api/v1/backup-archives"
+        ? [
+            archive("c1", "linux01"),
+            {
+              ...archive("c1", "linux02"),
+              guest_name: null,
+              vmid: 131,
+              volid: "store01:backup/b",
+            },
+            {
+              ...archive("c1", "linux03"),
+              vmid: 132,
+              volid: "store01:backup/c",
+            },
+          ]
+        : [],
+    ),
+  );
+  const user = setupUser();
+  renderWithProviders(<PVEArchiveTable />);
+  await screen.findByText("linux01");
+  const box = screen.getByRole("checkbox", {
+    name: "Only archives no guest holds (1)",
+  });
+  await user.type(
+    screen.getByRole("combobox", { name: "Search archives" }),
+    "-guest:linux01{Enter}",
+  );
+  await user.click(box);
+  expect(box).toBeChecked();
+  expect(screen.getByText("No guest holds VMID 131")).toBeInTheDocument();
+  await user.click(box);
+  expect(box).not.toBeChecked();
+  expect(
+    screen.getByRole("button", { name: "Change filter: Guest is not linux01" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("linux03")).toBeInTheDocument();
+
+  // A "Guest is not None" filter is replaced by ticking, not left to empty the list.
+  await user.type(
+    screen.getByRole("combobox", { name: "Search archives" }),
+    "-guest:none{Enter}",
+  );
+  await user.click(box);
+  expect(box).toBeChecked();
+  expect(screen.getByText("No guest holds VMID 131")).toBeInTheDocument();
+});

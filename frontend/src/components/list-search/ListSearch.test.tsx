@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { rows, schema } from "@/test/list-search.fixtures";
+import * as engine from "@/lib/list-search/engine";
 import { EMPTY_QUERY, filterRows } from "@/lib/list-search/engine";
 import type { ListQuery } from "@/lib/list-search/types";
 import { ListSearch } from "./ListSearch";
 import { FacetPanel } from "./FacetPanel";
+
+vi.mock("@/lib/list-search/engine", async (original) => {
+  const actual = await original<typeof import("@/lib/list-search/engine")>();
+  return { ...actual, valueCounts: vi.fn(actual.valueCounts) };
+});
 
 function Harness({ panel = false }: { panel?: boolean }) {
   const [query, setQuery] = useState<ListQuery>(EMPTY_QUERY);
@@ -163,5 +169,34 @@ describe("ListSearch", () => {
     expect(
       screen.getByRole("checkbox", { name: /^pve-03, 1 result/ }),
     ).not.toBeChecked();
+  });
+
+  // A filter still being written changes nothing the counts read.
+  it("keeps the panel's counts while a filter is being written", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Harness panel />);
+    const box = screen.getByRole("combobox", { name: "Search guests" });
+    await user.click(box);
+    const before = vi.mocked(engine.valueCounts).mock.calls.length;
+
+    await user.paste("node:");
+
+    expect(box).toHaveValue("node:");
+    expect(vi.mocked(engine.valueCounts).mock.calls.length).toBe(before);
+  });
+
+  // Pressing Any drops only the bound the editor shows; the other end stays.
+  it("counts Any with the field's other bound kept", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<Harness panel />);
+    await user.type(
+      screen.getByRole("combobox", { name: "Search guests" }),
+      "cpu>50 cpu<80{Enter}",
+    );
+
+    const [, group] = screen.getAllByRole("group", { name: "CPU" });
+    expect(
+      within(group as HTMLElement).getByRole("button", { name: /^Any\s*2$/ }),
+    ).toBeInTheDocument();
   });
 });

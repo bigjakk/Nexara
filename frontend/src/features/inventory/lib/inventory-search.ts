@@ -9,7 +9,7 @@ const TYPE_LABEL: Record<ResourceType, string> = {
   node: "Node",
 };
 
-const STATUS_ORDER = [
+export const STATUS_ORDER = [
   "Running",
   "Stopped",
   "Paused",
