@@ -639,14 +639,14 @@ export function useCephBulkRestart() {
 
 // --- Configuration (the server masks credentials) ---
 
-export function useCephConfigRaw(clusterId: string) {
+export function useCephConfigRaw(clusterId: string, enabled = true) {
   return useQuery({
     queryKey: ["clusters", clusterId, "ceph", "config", "raw"],
     queryFn: () =>
       apiClient.get<CephConfigText>(
         apiPath`/api/v1/clusters/${clusterId}/ceph/config/raw`,
       ),
-    enabled: clusterId.length > 0,
+    enabled: enabled && clusterId.length > 0,
   });
 }
 
@@ -661,14 +661,14 @@ export function useCephConfigDB(clusterId: string) {
   });
 }
 
-export function useCephCrushMap(clusterId: string) {
+export function useCephCrushMap(clusterId: string, enabled = true) {
   return useQuery({
     queryKey: ["clusters", clusterId, "ceph", "crush"],
     queryFn: () =>
       apiClient.get<CephConfigText>(
         apiPath`/api/v1/clusters/${clusterId}/ceph/crush`,
       ),
-    enabled: clusterId.length > 0,
+    enabled: enabled && clusterId.length > 0,
   });
 }
 

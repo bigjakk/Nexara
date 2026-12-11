@@ -66,8 +66,10 @@ function TextPanel({
   clusterId: string;
 }) {
   const { t } = useTranslation("ceph");
-  const file = useCephConfigRaw(clusterId);
-  const crush = useCephCrushMap(clusterId);
+  // Only the shown view is read: ceph.conf needs manage:ceph, so a view-only
+  // user's CRUSH view must not fire its 403.
+  const file = useCephConfigRaw(clusterId, kind === "file");
+  const crush = useCephCrushMap(clusterId, kind === "crush");
   const query = kind === "file" ? file : crush;
   const text = query.data?.text ?? "";
   return (

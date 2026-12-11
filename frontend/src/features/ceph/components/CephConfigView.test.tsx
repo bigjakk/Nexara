@@ -19,8 +19,11 @@ vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: vi.fn(() => ({ canManage: () => true })),
 }));
 
+const rawRead = vi.hoisted(() => vi.fn());
+
 vi.mock("../api/ceph-queries", () => ({
-  useCephConfigRaw: () => ok({ text: "[global]\n\tkey = (set)\n" }),
+  useCephConfigRaw: (...args: unknown[]) =>
+    ok((rawRead(...args), { text: "[global]\n\tkey = (set)\n" })),
   useCephCrushMap: () => ok({ text: "device 0 osd.0\n" }),
   useCephConfigDB: () =>
     ok([
@@ -64,11 +67,15 @@ describe("CephConfigView", () => {
   });
 
   it("offers only the CRUSH map without manage:ceph", () => {
+    rawRead.mockClear();
     vi.mocked(usePermissions).mockReturnValueOnce({
       canManage: () => false,
     } as unknown as ReturnType<typeof usePermissions>);
     renderWithProviders(<CephConfigView clusterId="c1" />);
     expect(screen.queryByRole("button", { name: "File" })).toBeNull();
     expect(screen.getByText(/device 0 osd.0/)).toBeInTheDocument();
+    // ceph.conf is not read for the CRUSH view: it would be a hidden 403.
+    expect(rawRead).toHaveBeenCalledWith("c1", false);
+    expect(rawRead.mock.calls.filter((c) => c[1] === true)).toEqual([]);
   });
 });
