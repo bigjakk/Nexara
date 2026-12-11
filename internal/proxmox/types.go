@@ -1215,7 +1215,7 @@ type StorageConfig struct {
 	ManagedMultipath      int    `json:"managed-multipath,omitempty"`
 	OnVolumeRemove        string `json:"on-volume-remove,omitempty"`
 
-	// Other holds the section's keys no field above models, set by GetStorageConfig only.
+	// Other holds the section's keys no field above models, set by GetStorageConfig and ListStorageConfigs.
 	Other map[string]string `json:"-"`
 }
 

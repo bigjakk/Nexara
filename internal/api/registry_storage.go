@@ -142,8 +142,8 @@ func registerStorageEndpoints(reg *Registry, h *handlers.StorageHandler) {
 		Description: "Read a storage pool's Proxmox-level configuration — its backing paths, servers and " +
 			"options: the fields Nexara models, and in other every other key Proxmox returned for the " +
 			"storage (a plugin's own included), as text. Credentials never: a password and a keyring are " +
-			"blanked, and a key whose name looks like a credential is left out of other; a read that " +
-			"withheld a value also leaves out digest.",
+			"blanked, and a key whose name looks like a credential is left out of other; digest is also " +
+			"left out when this read, any other storage.cfg section or the list read withheld a value.",
 		Group:       "Storage",
 		Permissions: clusterCheck("view", "storage"),
 		Parameters:  storageRowParams(nil),

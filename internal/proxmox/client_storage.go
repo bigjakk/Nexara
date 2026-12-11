@@ -705,9 +705,16 @@ func unmodelledKeys(raw json.RawMessage) map[string]string {
 	return out
 }
 func (c *Client) ListStorageConfigs(ctx context.Context) ([]StorageConfig, error) {
-	var cfgs []StorageConfig
-	if err := c.do(ctx, "/storage", &cfgs); err != nil {
+	var raws []json.RawMessage
+	if err := c.do(ctx, "/storage", &raws); err != nil {
 		return nil, fmt.Errorf("list storage configs: %w", err)
+	}
+	cfgs := make([]StorageConfig, len(raws))
+	for i, raw := range raws {
+		if err := json.Unmarshal(raw, &cfgs[i]); err != nil {
+			return nil, fmt.Errorf("decode storage config: %w", err)
+		}
+		cfgs[i].Other = unmodelledKeys(raw)
 	}
 	return cfgs, nil
 }

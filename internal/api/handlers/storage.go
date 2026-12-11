@@ -598,6 +598,42 @@ func mayHoldSecret(key string) bool {
 	return key != "skip-cert-verification" && isCredentialish(key)
 }
 
+// storageSectionMasks reports whether newStorageConfigResponse withholds a value of this section.
+func storageSectionMasks(cfg proxmox.StorageConfig) bool {
+	if cfg.Password != "" || cfg.Keyring != "" {
+		return true
+	}
+	if cfg.Type != "pbs" && (cfg.EncryptionKey != "" || cfg.MasterPubkey != "" || cfg.FingerprintPBS != "") {
+		return true
+	}
+	for k := range cfg.Other {
+		if mayHoldSecret(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// withholdDigestWhenAnySectionMasks drops the digest of a read when any section of storage.cfg
+// withholds a value: the digest covers the whole file (Config.pm), so an unmasked store's read would
+// otherwise let a guess at another store's withheld value be checked offline. A list that could not be
+// read (listErr) fails closed.
+func withholdDigestWhenAnySectionMasks(resp *storageConfigResponse, all []proxmox.StorageConfig, listErr error) {
+	if resp.Digest == "" {
+		return
+	}
+	if listErr != nil {
+		resp.Digest = ""
+		return
+	}
+	for _, s := range all {
+		if storageSectionMasks(s) {
+			resp.Digest = ""
+			return
+		}
+	}
+}
+
 // newStorageConfigResponse is the body of GET .../storage/:storage_id/config,
 // with password and keyring blanked — the same rule metric_servers.go applies
 // to the InfluxDB token, and the same reason: the route is gated on
@@ -632,13 +668,12 @@ func mayHoldSecret(key string) bool {
 //     1 in storage.cfg once set) — PBS encrypts a copy of the backup key to it
 //     so the private half can recover it.
 func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
-	masked := cfg.Password != "" || cfg.Keyring != ""
+	masked := storageSectionMasks(cfg)
 	cfg.Password = ""
 	cfg.Keyring = ""
 	// Only a pbs storage has a key of its own on this read; a plugin that reuses
 	// the name must not hand one out.
 	if cfg.Type != "pbs" {
-		masked = masked || cfg.EncryptionKey != "" || cfg.MasterPubkey != "" || cfg.FingerprintPBS != ""
 		cfg.EncryptionKey = ""
 		cfg.MasterPubkey = ""
 		cfg.FingerprintPBS = ""
@@ -648,7 +683,6 @@ func newStorageConfigResponse(cfg proxmox.StorageConfig) storageConfigResponse {
 	var other map[string]string
 	for k, v := range cfg.Other {
 		if mayHoldSecret(k) {
-			masked = true
 			continue
 		}
 		if other == nil {
@@ -746,7 +780,12 @@ func (h *StorageHandler) GetConfig(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
-	return c.JSON(newStorageConfigResponse(*cfg))
+	resp := newStorageConfigResponse(*cfg)
+	if resp.Digest != "" {
+		all, listErr := pxClient.ListStorageConfigs(c.Context())
+		withholdDigestWhenAnySectionMasks(&resp, all, listErr)
+	}
+	return c.JSON(resp)
 }
 
 // iscsiTargetResponse is one discovered target from an iSCSI portal scan.

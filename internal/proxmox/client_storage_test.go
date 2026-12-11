@@ -367,3 +367,13 @@ func TestListNodeStorageReadsEitherFormatShape(t *testing.T) {
 		})
 	}
 }
+
+// The list read keeps each section's unmodelled keys: the config read's digest check needs them to
+// see a plugin credential in a sibling section.
+func TestListStorageConfigs_KeepsUnmodelledKeys(t *testing.T) {
+	srv, _ := newCaptureServer(t, `{"data":[{"storage":"store01","type":"dir"},{"storage":"store02","type":"custom01","bindpass":"x"}]}`)
+	cfgs, err := newTestClient(t, srv.URL).ListStorageConfigs(context.Background())
+	if err != nil || len(cfgs) != 2 || cfgs[1].Other["bindpass"] != "x" {
+		t.Fatalf("cfgs = %+v, err %v; want store02's bindpass kept in Other", cfgs, err)
+	}
+}

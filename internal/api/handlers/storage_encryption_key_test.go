@@ -938,6 +938,33 @@ func TestNewStorageConfigResponseOther(t *testing.T) {
 	}
 }
 
+// storage.cfg's digest covers every section, so one store's read withholds it whenever any section
+// (or the list read itself) is masked.
+func TestWithholdDigestWhenAnySectionMasks(t *testing.T) {
+	t.Parallel()
+	clean := proxmox.StorageConfig{Type: "dir"}
+	masked := proxmox.StorageConfig{Type: "custom01", Other: map[string]string{"bindpass": "x"}}
+	for _, tt := range []struct {
+		name    string
+		all     []proxmox.StorageConfig
+		listErr error
+		want    string
+	}{
+		{"no section masks", []proxmox.StorageConfig{clean, clean}, nil, "d1"},
+		{"a sibling masks", []proxmox.StorageConfig{clean, masked}, nil, ""},
+		{"the list failed", nil, errors.New("boom"), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			resp := storageConfigResponse{StorageConfig: proxmox.StorageConfig{Digest: "d1"}}
+			withholdDigestWhenAnySectionMasks(&resp, tt.all, tt.listErr)
+			if resp.Digest != tt.want {
+				t.Errorf("digest = %q, want %q", resp.Digest, tt.want)
+			}
+		})
+	}
+}
+
 // A third-party storage type must be a plugin Proxmox lists as installed
 // separately, and a refusal of its write, a create or an update, must not repeat
 // its settings: the schema's sensitive ones, and (fail closed) any other value.

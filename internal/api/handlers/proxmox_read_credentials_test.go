@@ -444,6 +444,8 @@ type credentialRead struct {
 	// shaper is the function in this package that blanks the credential. Any
 	// handler calling clientCall must call it too.
 	shaper string
+	// alsoShaper, when set, must be called as well (a second shaper the read needs).
+	alsoShaper string
 	// exempt are functions that call clientCall but hand none of the struct
 	// back, mapped to why. Each entry must match a real call site: a stale
 	// exemption is an unguarded handler wearing a permission slip.
@@ -480,6 +482,8 @@ func TestGuard_CredentialReadsAreShapedBeforeResponding(t *testing.T) {
 		{
 			clientCall: "GetStorageConfig",
 			shaper:     "newStorageConfigResponse",
+			// The digest covers every section, so GetConfig also withholds it for a sibling's.
+			alsoShaper: "withholdDigestWhenAnySectionMasks",
 			exempt: map[string]string{
 				"DeleteImportSource": "reads cfg.Type and cfg.Content to decide whether the storage is an import source; never returns cfg",
 				"EnableImportContent": "reads cfg.Content to decide whether 'import' is already set, and echoes that one " +
@@ -520,6 +524,10 @@ func TestGuard_CredentialReadsAreShapedBeforeResponding(t *testing.T) {
 				if _, ok := read.exempt[fn.Name.Name]; ok {
 					exemptUsed[read.clientCall+"."+fn.Name.Name] = true
 					continue
+				}
+				if read.alsoShaper != "" && !called[read.alsoShaper] {
+					t.Errorf("%s: %s calls %s but never %s", fset.Position(fn.Pos()), fn.Name.Name,
+						read.clientCall, read.alsoShaper)
 				}
 				if !called[read.shaper] {
 					t.Errorf("%s: %s calls %s but never %s — the credential would reach the response, "+
