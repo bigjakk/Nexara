@@ -308,6 +308,7 @@ func TestValidateCephErasureCoding(t *testing.T) {
 		{"empty value", "k=2,m=1,profile=", false},
 		{"quoted value", `k=3,m=2,profile="a,b"`, false},
 		{"newline", "k=2,m=1\nprofile=x", false},
+		{"a whitespace-only part holding a newline", "k=2,m=1,\n", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

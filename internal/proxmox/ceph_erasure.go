@@ -25,18 +25,18 @@ var pveIntegerRe = regexp.MustCompile(`^[+-]?\d+$`)
 
 // ValidateCephErasureCoding checks an erasure-coding property string the way
 // pve-common's parse_property_string does against $ec_format: split on commas
-// (no quoting), blank parts skipped, a newline refused, each part
+// (no quoting), blank parts skipped, a newline in a part refused, each part
 // "key=value" with nothing trimmed and a non-empty value, known keys only,
 // each once, k and m present and within their minimum. Whether a named
 // profile exists is Proxmox's to answer.
 func ValidateCephErasureCoding(s string) error {
-	if strings.Contains(s, "\n") {
-		return fmt.Errorf("%w: erasure-coding: a newline is not allowed", ErrInvalidInput)
-	}
 	seen := map[string]bool{}
 	for _, part := range strings.Split(s, ",") {
 		if strings.TrimSpace(part) == "" {
 			continue
+		}
+		if strings.Contains(part, "\n") {
+			return fmt.Errorf("%w: erasure-coding: a newline is not allowed", ErrInvalidInput)
 		}
 		key, value, ok := strings.Cut(part, "=")
 		if !ok || key == "" || value == "" {
