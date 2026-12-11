@@ -46,12 +46,12 @@ export function CephServiceMenu({
   state,
 }: CephServiceMenuProps) {
   const { t } = useTranslation("ceph");
-  const { canManage, canView } = usePermissions();
+  const { canManage } = usePermissions();
   const [action, setAction] = useState<CephServiceAction | null>(null);
   const [logOpen, setLogOpen] = useState(false);
 
   const canAct = canManage("ceph") && host !== "";
-  const canLog = canView("node") && host !== "";
+  const canLog = canManage("node") && host !== "";
   if (!canAct && !canLog) return null;
 
   const stopped = state === "stopped";

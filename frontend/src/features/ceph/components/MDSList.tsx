@@ -30,9 +30,9 @@ export function MDSList({
   clusterId: string;
 }) {
   const { t } = useTranslation("ceph");
-  const { canManage, canView } = usePermissions();
+  const { canManage } = usePermissions();
   const mid = useMediaQuery("(min-width: 48rem)");
-  const hasMenu = canManage("ceph") || canView("node");
+  const hasMenu = canManage("ceph") || canManage("node");
   return (
     <Panel
       flush

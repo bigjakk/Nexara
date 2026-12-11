@@ -136,12 +136,26 @@ describe("the monitor, manager and metadata server panels", () => {
     expect(await screen.findByText("node unreachable")).toBeVisible();
   });
 
-  it("offers no menu without manage:ceph or view:node", () => {
-    grantPermissions("view:ceph");
+  // A daemon's syslog is a node journal, which needs manage:node (view:node is not enough).
+  it.each([
+    [["view:ceph", "view:node"], false],
+    [["view:ceph", "manage:node"], true],
+  ] as const)("syslog with %j: %s", async (perms, offered) => {
+    grantPermissions(...perms);
+    const user = setupUser();
     renderWithProviders(<ManagerList managers={[mgr]} clusterId={CLUSTER} />);
+    if (!offered) {
+      expect(
+        screen.queryByRole("button", { name: /Actions for/ }),
+      ).not.toBeInTheDocument();
+      return;
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Actions for mgr.pve-01" }),
+    );
     expect(
-      screen.queryByRole("button", { name: /Actions for/ }),
-    ).not.toBeInTheDocument();
+      await screen.findByRole("menuitem", { name: "Syslog" }),
+    ).toBeVisible();
   });
 });
 

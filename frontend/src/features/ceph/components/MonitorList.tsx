@@ -31,8 +31,8 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
   const { t } = useTranslation("ceph");
   // Tailwind's md, for the empty row that spans the live columns.
   const mid = useMediaQuery("(min-width: 48rem)");
-  const { canManage, canView } = usePermissions();
-  const hasMenu = canManage("ceph") || canView("node");
+  const { canManage } = usePermissions();
+  const hasMenu = canManage("ceph") || canManage("node");
   return (
     <Panel
       flush
