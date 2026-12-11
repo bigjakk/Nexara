@@ -786,6 +786,8 @@ var observedActionsExplainingNothing = map[string][]string{
 	"backup": {"backup", "backup_job_run", "backup_job_run_requested", "backup_restored", "backup_triggered",
 		"backup_archive_notes_updated", "backup_archive_protected", "backup_archive_unprotected", "file_restore_download"},
 	"network": {"network_applied"},
+	// A refused write changes nothing.
+	"metric_server": {"credential_redirect_refused"},
 	"node": {"acme_register", "apt_update", "create_directory", "create_lvm", "create_lvmthin", "create_zfs_pool",
 		"delete_directory", "delete_lvm", "delete_lvmthin", "delete_zfs_pool", "download", "download_report", "evacuate", "image_copy",
 		"initialize_gpt", "node_maintenance_enter", "node_maintenance_exit", "node_removed", "read_memory_modules", "reboot",

@@ -228,7 +228,9 @@ func registerMetricServerEndpoints(reg *Registry, h *handlers.MetricServerHandle
 			"left out keeps its stored value, and delete names the options to reset, comma-separated. Proxmox " +
 			"first tests the connection, as on create. If that fails it keeps none of the update but a new or " +
 			"cleared InfluxDB token, which it writes before the test (InfluxDB.pm on_update_hook). A blank " +
-			"token or otel-headers keeps the stored one.",
+			"token or otel-headers keeps the stored one, and a change that would send it to another address (server, " +
+			"port, protocol or path, or a certificate check turned off) is refused (400) until the token or " +
+			"headers are sent again or deleted; an InfluxDB UDP server sends no token and is not gated.",
 		Group:       "Metrics",
 		Permissions: clusterCheck("manage", "cluster"),
 		// server and port are required because Proxmox requires them: its

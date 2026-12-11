@@ -209,6 +209,7 @@ func TestMetricServerRequestsReachProxmoxAsProxmoxTakesThem(t *testing.T) {
 	headers := base64.StdEncoding.EncodeToString([]byte(`{"Authorization":"Bearer s3cret-otel"}`))
 	attrs := base64.StdEncoding.EncodeToString([]byte(`{"environment":"test"}`))
 	byID := metricServerScope + "/:server_id"
+	influx := `{"type":"influxdb","server":"192.0.2.30","port":8086,"influxdbproto":"https","verify-certificate":1,"api-path-prefix":"influx"}`
 	read := `{"type":"opentelemetry","server":"192.0.2.10","port":4318,"otel-protocol":"https","otel-timeout":5,` +
 		`"otel-verify-ssl":0,"otel-headers":"` + headers + `"}`
 	for _, tt := range []struct {
@@ -233,6 +234,24 @@ func TestMetricServerRequestsReachProxmoxAsProxmoxTakesThem(t *testing.T) {
 		{name: "an InfluxDB update behind a proxy", method: fiber.MethodPut, route: byID, target: "/influx01",
 			body:   `{"server":"192.0.2.30","port":8086,"api-path-prefix":"influx"}`,
 			status: fiber.StatusOK, want: url.Values{"server": {"192.0.2.30"}, "port": {"8086"}, "api-path-prefix": {"influx"}}},
+		{name: "an InfluxDB update moving the server without the token", method: fiber.MethodPut, route: byID,
+			target: "/influx01", body: `{"server":"198.51.100.7","port":8086}`, status: fiber.StatusBadRequest},
+		{name: "an InfluxDB update moving the server with the token", method: fiber.MethodPut, route: byID,
+			target: "/influx01", body: `{"server":"198.51.100.7","port":8086,"token":"new-token"}`, status: fiber.StatusOK,
+			want: url.Values{"server": {"198.51.100.7"}, "port": {"8086"}, "token": {"new-token"}}, withheld: "new-token"},
+		{name: "an InfluxDB UDP server moves without a token", method: fiber.MethodPut, route: byID, target: "/influxudp01",
+			body: `{"server":"198.51.100.7","port":8090}`, status: fiber.StatusOK,
+			want: url.Values{"server": {"198.51.100.7"}, "port": {"8090"}}},
+		{name: "an InfluxDB prefix deleted without the token", method: fiber.MethodPut, route: byID, target: "/influx01",
+			body: `{"server":"192.0.2.30","port":8086,"delete":"api-path-prefix"}`, status: fiber.StatusBadRequest},
+		{name: "an OpenTelemetry server moves without its headers", method: fiber.MethodPut, route: byID, target: "/otel01",
+			body: `{"server":"198.51.100.7","port":4318}`, status: fiber.StatusBadRequest},
+		{name: "an OpenTelemetry server with emptied headers moves", method: fiber.MethodPut, route: byID, target: "/otelnone01",
+			body: `{"server":"198.51.100.7","port":4318}`, status: fiber.StatusOK,
+			want: url.Values{"server": {"198.51.100.7"}, "port": {"4318"}}},
+		{name: "an OpenTelemetry server moves with its headers", method: fiber.MethodPut, route: byID, target: "/otel01",
+			body: `{"server":"198.51.100.7","port":4318,"otel-headers":"` + headers + `"}`, status: fiber.StatusOK,
+			want: url.Values{"server": {"198.51.100.7"}, "port": {"4318"}, "otel-headers": {headers}}, withheld: headers},
 		{name: "an update keeping the headers", method: fiber.MethodPut, route: byID, target: "/otel01",
 			body: `{"server":"192.0.2.10","port":4318,"otel-timeout":3}`, status: fiber.StatusOK,
 			want: url.Values{"server": {"192.0.2.10"}, "port": {"4318"}, "otel-timeout": {"3"}}, withheld: headers},
@@ -241,7 +260,11 @@ func TestMetricServerRequestsReachProxmoxAsProxmoxTakesThem(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pve, dbtx := &haCreatePVE{replies: map[string]string{"GET /api2/json/cluster/metrics/server/otel01": read}}, &haCreateDBTX{}
+			pve, dbtx := &haCreatePVE{replies: map[string]string{"GET /api2/json/cluster/metrics/server/otel01": read,
+				"GET /api2/json/cluster/metrics/server/influx01": influx,
+				"GET /api2/json/cluster/metrics/server/otelnone01": `{"type":"opentelemetry","server":"192.0.2.10","port":4318,"otel-headers":"` +
+					base64.StdEncoding.EncodeToString([]byte("{}")) + `"}`,
+				"GET /api2/json/cluster/metrics/server/influxudp01": `{"type":"influxdb","server":"192.0.2.30","port":8089}`}}, &haCreateDBTX{}
 			e := declaredEndpoint(t, tt.method, tt.route)
 			h := handlers.NewMetricServerHandler(db.New(dbtx), haCreateEncKey, nil)
 			e.Handler = map[string]Handler{fiber.MethodGet: h.GetServer, fiber.MethodPost: h.CreateServer,

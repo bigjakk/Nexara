@@ -1,7 +1,10 @@
 package handlers
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"regexp"
+	"strings"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -171,6 +174,9 @@ func (h *MetricServerHandler) UpdateServer(c fiber.Ctx, p *apischema.Params) err
 	if err != nil {
 		return err
 	}
+	if err := h.metricServerSecretRedirectGate(c, pxClient, clusterID, serverID, req); err != nil {
+		return err
+	}
 	before := readBefore(c.Context(), pxClient)(proxmox.ObserveMetricServer(serverID))
 	if err := pxClient.UpdateMetricServer(c.Context(), serverID, req); err != nil {
 		return mapMetricServerError(err)
@@ -262,4 +268,121 @@ func readMetricServerTransport(p *apischema.Params) metricServerTransport {
 // that leaves one blank keeps the stored value.
 func withholdMetricServerSecrets(s *proxmox.MetricServerConfig) {
 	s.Token, s.OTelHeaders = "", ""
+}
+
+// metricServerDeleteSplit splits an update's delete list as Proxmox does
+// (the property list format: NUL, semicolon, comma or whitespace).
+var metricServerDeleteSplit = regexp.MustCompile(`[\x00;,\s]+`)
+
+// metricServerSecretRedirectGate is the credential-redirect gate of a metric
+// server update (credential_redirect.go). The stored secret, an InfluxDB token
+// or OpenTelemetry headers, is only ever sent to the address it was saved for,
+// so moving the server, port, protocol or path, or turning the certificate
+// check off, takes the secret entered again (or cleared). Proxmox never returns
+// the token, so one stored by somebody else cannot be seen, only kept; the
+// OpenTelemetry headers are read from Proxmox, which does return them. An
+// InfluxDB server that speaks UDP after the update sends no token, so it is not
+// gated. The comparison is against a fresh read, unnormalised, and the refusal
+// is audited by field name alone.
+func (h *MetricServerHandler) metricServerSecretRedirectGate(c fiber.Ctx, pxClient *proxmox.Client,
+	clusterID uuid.UUID, serverID string, req proxmox.UpdateMetricServerParams) error {
+	deleted := map[string]bool{}
+	for _, name := range metricServerDeleteSplit.Split(req.Delete, -1) {
+		deleted[name] = true
+	}
+	influxResent := req.Token != "" || deleted["token"]
+	otelResent := req.OTelHeaders != "" || deleted["otel-headers"]
+	if influxResent && otelResent {
+		return nil
+	}
+	stored, err := pxClient.GetMetricServer(c.Context(), serverID)
+	if err != nil {
+		return mapMetricServerError(err)
+	}
+	field := ""
+	switch {
+	case stored.Type == "influxdb" && !influxResent:
+		field = influxRedirectField(stored, req, deleted)
+	case stored.Type == "opentelemetry" && !otelResent && otelHeadersStored(stored.OTelHeaders):
+		field = otelRedirectField(stored, req, deleted)
+	}
+	if field == "" {
+		return nil
+	}
+	details, _ := json.Marshal(map[string]string{"id": serverID, "field": field})
+	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "metric_server", serverID, "credential_redirect_refused", details)
+	if stored.Type == "influxdb" {
+		return errCredentialRedirect("server address or connection settings", "token")
+	}
+	return errCredentialRedirect("server address or connection settings", "headers")
+}
+
+// otelHeadersStored reports whether a stored otel-headers value holds any
+// header: Proxmox keeps base64 of JSON, and "{}" is how they are removed.
+func otelHeadersStored(b64 string) bool {
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return b64 != ""
+	}
+	t := strings.TrimSpace(string(raw))
+	return t != "" && t != "{}"
+}
+
+// certCheckOff reports an update turning a verification flag off that was on
+// (an unset one is on: Proxmox's default is 1).
+func certCheckOff(sent, stored *int) bool {
+	return sent != nil && *sent == 0 && (stored == nil || *stored != 0)
+}
+
+func influxRedirectField(stored *proxmox.MetricServerConfig, req proxmox.UpdateMetricServerParams, deleted map[string]bool) string {
+	proto := func(p string) string {
+		if p == "" {
+			return "udp"
+		}
+		return p
+	}
+	after := proto(stored.InfluxDBProto)
+	switch {
+	case req.InfluxDBProto != "":
+		after = req.InfluxDBProto
+	case deleted["influxdbproto"]:
+		after = "udp"
+	}
+	if after == "udp" {
+		return ""
+	}
+	switch {
+	case credentialRedirected(req.Server, stored.Server, "stored", ""):
+		return "server"
+	case req.Port != nil && *req.Port != stored.Port:
+		return "port"
+	case after != proto(stored.InfluxDBProto):
+		return "influxdbproto"
+	case req.Path != "" && req.Path != stored.Path:
+		return "path"
+	case (req.APIPathPrefix != "" && req.APIPathPrefix != stored.APIPathPrefix) ||
+		(deleted["api-path-prefix"] && stored.APIPathPrefix != ""):
+		return "api-path-prefix"
+	case certCheckOff(req.VerifyCert, stored.VerifyCert):
+		return "verify-certificate"
+	}
+	return ""
+}
+
+func otelRedirectField(stored *proxmox.MetricServerConfig, req proxmox.UpdateMetricServerParams, deleted map[string]bool) string {
+	switch {
+	case credentialRedirected(req.Server, stored.Server, "stored", ""):
+		return "server"
+	case req.Port != nil && *req.Port != stored.Port:
+		return "port"
+	case req.OTelProtocol != "" && req.OTelProtocol != stored.OTelProtocol:
+		return "otel-protocol"
+	case (req.OTelPath != "" && req.OTelPath != stored.OTelPath) || (deleted["otel-path"] && stored.OTelPath != ""):
+		return "otel-path"
+	case deleted["otel-protocol"] && stored.OTelProtocol != "":
+		return "otel-protocol"
+	case certCheckOff(req.OTelVerifySSL, stored.OTelVerifySSL):
+		return "otel-verify-ssl"
+	}
+	return ""
 }
