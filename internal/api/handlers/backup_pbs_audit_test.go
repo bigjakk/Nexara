@@ -270,7 +270,8 @@ func TestStopPBSTaskDeletesTheTaskAndAuditsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	if audits[0].ResourceType != "pbs_server" || audits[0].Action != "task_stopped" ||
-		details["stopped_upid"] != pbsUPIDSample || details["task_type"] != "garbage_collection" {
+		details["stopped_upid"] != pbsUPIDSample || details["task_type"] != "garbage_collection" ||
+		details["datastore"] != "datastore01" {
 		t.Errorf("row is (%s, %s) %v", audits[0].ResourceType, audits[0].Action, details)
 	}
 }
@@ -294,5 +295,23 @@ func TestStopPBSTaskAnswers403WhenPBSRefusesAnotherTokensTask(t *testing.T) {
 	}
 	if n := len(h.dbtx.auditInserts(t)); n != 0 {
 		t.Errorf("a refused stop wrote %d audit rows, want none", n)
+	}
+}
+
+// A PBS worker id is escape_id'd: a dash in a datastore name arrives as \x2d.
+func TestPBSTaskStoreFromUPID(t *testing.T) {
+	t.Parallel()
+	const tail = ":00000001:00000002:00000000:66F00000:"
+	for _, tc := range []struct{ typ, id, want string }{
+		{"garbage_collection", `datastore01`, "datastore01"},
+		{"garbage_collection", `data\x2dstore01`, "data-store01"},
+		{"verify_group", `data\x2dstore\x3avm\x2f100`, "data-store"},
+		{"s3-refresh", `datastore01`, "datastore01"},
+		{"syncjob", `remote01\x3adatastore01`, ""},
+		{"prune", `a\x3ab`, ""},
+	} {
+		if got := pbsTaskStoreFromUPID("UPID:pbs-01" + tail + tc.typ + ":" + tc.id + ":root@pam:"); got != tc.want {
+			t.Errorf("%s %s: store %q, want %q", tc.typ, tc.id, got, tc.want)
+		}
 	}
 }

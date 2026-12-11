@@ -617,6 +617,50 @@ func pbsTaskTypeFromUPID(upid string) string {
 	return ""
 }
 
+// pbsStoreFirstTasks are the worker types whose id starts with the datastore
+// (proxmox-backup's WorkerTask::new_thread/spawn calls), so a stop of one is
+// the datastore's History row.
+var pbsStoreFirstTasks = map[string]bool{
+	"garbage_collection": true, "verify": true, "verificationjob": true, "prune": true, "prunejob": true,
+	"backup": true, "reader": true, "move-group": true, "move-namespace": true, "mount-device": true,
+	"unmount-device": true, "create-datastore": true, "delete-datastore": true,
+	"verify_group": true, "verify_snapshot": true, "s3-refresh": true, "sync": true,
+}
+
+// pbsStoreName is DATASTORE_SCHEMA's id: PROXMOX_SAFE_ID, 3 to 32 characters.
+var pbsStoreName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{2,31}$`)
+
+// pbsUnescapeID undoes proxmox-schema's escape_id for one segment: every byte
+// outside [A-Za-z0-9_.] came out as \xNN, a dash in a datastore name too.
+func pbsUnescapeID(seg string) string {
+	var b strings.Builder
+	for i := 0; i < len(seg); i++ {
+		if seg[i] == '\\' && i+4 <= len(seg) && seg[i+1] == 'x' {
+			if n, err := strconv.ParseUint(seg[i+2:i+4], 16, 8); err == nil {
+				b.WriteByte(byte(n))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(seg[i])
+	}
+	return b.String()
+}
+
+// pbsTaskStoreFromUPID is the datastore a PBS UPID's worker id starts with, "" for
+// a type whose id does not. PBS escapes the id (colons as \x3a, a dash in the name as \x2d).
+func pbsTaskStoreFromUPID(upid string) string {
+	parts := strings.Split(upid, ":")
+	if len(parts) < 8 || !pbsStoreFirstTasks[parts[6]] {
+		return ""
+	}
+	store, _, _ := strings.Cut(parts[7], `\x3a`)
+	if store = pbsUnescapeID(store); pbsStoreName.MatchString(store) {
+		return store
+	}
+	return ""
+}
+
 // StopTask handles POST /api/v1/pbs-servers/:pbs_id/tasks/:upid/stop, the Stop
 // of PBS's task viewer. PBS lets a token stop its own tasks and any other only
 // with Sys.Modify on /system/tasks, and refuses the rest with a 403. A PBS UPID
@@ -648,7 +692,7 @@ func (h *BackupHandler) StopTask(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	taskType := pbsTaskTypeFromUPID(upid)
-	h.auditPBS(c, cluster, pbsID, "", "task_stopped",
+	h.auditPBS(c, cluster, pbsID, pbsTaskStoreFromUPID(upid), "task_stopped",
 		// stopped_upid, not pbs_upid: pbs_upid marks the task an entry STARTED,
 		// and the History folds that entry into the task's live row.
 		map[string]any{"stopped_upid": upid, "task_type": taskType, "resource_name": taskType})
