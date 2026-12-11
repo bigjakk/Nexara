@@ -1223,7 +1223,7 @@ strip below shows used, free and total space and its item count. Its tabs are
   filter in the list's title row: **All**, then one per kind, such as **ISO images**,
   **CT templates** or **Backups**. A backup shows its notes (their first line) and a shield when it is
   protected, and on a Proxmox Backup Server store whether it is **Encrypted** (hover for the key's fingerprint) and its **Verify state** (hover for when the
-  last verify task started; a warning marks one over 30 days old). A PBS store's page names the registered PBS
+  last verify task started). A PBS store's page names the registered PBS
   server it is, from Proxmox VE 9.2 with Proxmox Backup Server 4.1.10.
   A size Proxmox can only estimate (an inactive qcow2 volume on LVM) reads `~` before it, and a VM's
   saved state (from a snapshot with RAM or a hibernation) reads **VM state**.

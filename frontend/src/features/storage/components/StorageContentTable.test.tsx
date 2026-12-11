@@ -269,12 +269,10 @@ describe("StorageContentTable, a backup's attributes", () => {
     ).toBeInTheDocument();
     expect(row).toHaveTextContent("Yes");
     expect(row).toHaveTextContent("OK");
-    // Older than 30 days: the warning, and Proxmox's wording for it.
+    // An old verify gets no 30-day warning: Proxmox's reads a field PBS never sends.
+    expect(within(row).queryByLabelText(/over 30 days/)).toBeNull();
     expect(
-      within(row).getByLabelText("Verified over 30 days ago"),
-    ).toBeVisible();
-    expect(
-      within(row).getByTitle(/^Last verify task over 30 days ago: /),
+      within(row).getByTitle(/^Last verify task started on /),
     ).toBeInTheDocument();
     expect(
       within(row).getByTitle("Key fingerprint aa:bb:cc:dd:ee:ff:00:11"),

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ShieldCheck, Trash2 } from "lucide-react";
+import { ShieldCheck, Trash2 } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -45,8 +45,6 @@ function verifyStateText(state: string | undefined): string {
   return state === "ok" ? "OK" : "Failed";
 }
 
-const VERIFY_STALE_SECONDS = 30 * 24 * 60 * 60;
-
 /** Proxmox's Key fingerprint tooltip: its first 23 characters (render_pbs_fingerprint). */
 function fingerprintTip(item: StorageContentItem): string | undefined {
   return item.encryption_fingerprint
@@ -54,20 +52,13 @@ function fingerprintTip(item: StorageContentItem): string | undefined {
     : undefined;
 }
 
-/** Proxmox's verification tooltip and warning: an OK verify older than 30 days. */
-function verifyTip(item: StorageContentItem): {
-  tip?: string;
-  stale: boolean;
-} {
-  if (item.verify_state !== "ok" || !item.verified_at) return { stale: false };
-  const when = formatDate(item.verified_at);
-  const stale = Date.now() / 1000 - item.verified_at > VERIFY_STALE_SECONDS;
-  return {
-    stale,
-    tip: stale
-      ? `Last verify task over 30 days ago: ${when}`
-      : `Last verify task started on ${when}`,
-  };
+/**
+ * Proxmox's verification tooltip. Its 30-day warning reads `v.starttime`, which PBS's verification
+ * ({state, upid}) never carries, so Proxmox's GUI never shows it; neither does this.
+ */
+function verifyTip(item: StorageContentItem): string | undefined {
+  if (item.verify_state !== "ok" || !item.verified_at) return undefined;
+  return `Last verify task started on ${formatDate(item.verified_at)}`;
 }
 
 /** A disk image: content kinds whose volume belongs to a guest's disks. */
@@ -403,17 +394,11 @@ export function StorageContentTable({
                   </TableCell>
                   <TableCell
                     className="hidden text-muted-foreground md:table-cell"
-                    title={verifyTip(item).tip}
+                    title={verifyTip(item)}
                   >
                     {item.content === "backup"
                       ? verifyStateText(item.verify_state)
                       : "—"}
-                    {item.content === "backup" && verifyTip(item).stale && (
-                      <AlertTriangle
-                        aria-label="Verified over 30 days ago"
-                        className="ml-1 inline h-3.5 w-3.5 text-amber-500"
-                      />
-                    )}
                   </TableCell>
                 </>
               )}
