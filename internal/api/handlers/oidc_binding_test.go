@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -91,7 +93,9 @@ func TestOIDCCallback_RefusesASignInThisBrowserDidNotStart(t *testing.T) {
 func TestOIDCCallback_RedisDownIsNotAnotherBrowser(t *testing.T) {
 	t.Parallel()
 	a := newEpochApp(t, newEpochStore(), epochOptions{})
-	a.redis.Close()
+	// An error from the read itself: a closed miniredis leaves a port a parallel
+	// test's miniredis can take, and the read then reaches that one.
+	a.rdb.AddHook(newRedisCmdHook("get", func(context.Context) error { return errors.New("redis down") }))
 
 	resp := a.send(t, http.MethodGet, "/auth/oidc/callback?code=idp-code&state=some-state", "", nil, 10*time.Second)
 
