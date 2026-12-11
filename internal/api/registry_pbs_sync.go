@@ -102,8 +102,8 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/remotes/:remote/datastores",
 		Description: "List a remote's datastores, which the server reads from the remote itself, signing in " +
-			"with the remote's credentials, each as store and comment; a remote it cannot reach answers 502 " +
-			"in PBS's words. Requires " +
+			"with the remote's credentials, each as store and comment; a remote it cannot reach answers 502, " +
+			"in one fixed sentence. Requires " +
 			"view:backup on the server's cluster, or the instance-wide view:backup when it is standalone; PBS " +
 			"asks Nexara's token for Remote.Audit on the remote.",
 		Group:       "Backup",

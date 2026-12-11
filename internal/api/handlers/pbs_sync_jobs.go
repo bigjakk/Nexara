@@ -474,7 +474,7 @@ func (h *BackupHandler) ScanRemoteDatastores(c fiber.Ctx, p *apischema.Params) e
 	}
 	stores, err := client.ScanRemoteDatastores(c.Context(), p.String("remote"))
 	if err != nil {
-		return mapProxmoxError(err)
+		return pbsReachedHostError(err, "the remote", mapProxmoxError(err))
 	}
 	return RespondItems(c, stores)
 }
@@ -494,7 +494,7 @@ func (h *BackupHandler) ScanRemoteNamespaces(c fiber.Ctx, p *apischema.Params) e
 	}
 	namespaces, err := client.ScanRemoteNamespaces(c.Context(), p.String("remote"), p.String("store"))
 	if err != nil {
-		return mapProxmoxError(err)
+		return pbsReachedHostError(err, "the remote", mapProxmoxError(err))
 	}
 	return RespondItems(c, namespaces)
 }
@@ -516,7 +516,7 @@ func (h *BackupHandler) ScanRemoteGroups(c fiber.Ctx, p *apischema.Params) error
 	ns, _ := p.OptString("ns")
 	groups, err := client.ScanRemoteGroups(c.Context(), p.String("remote"), p.String("store"), ns)
 	if err != nil {
-		return mapProxmoxError(err)
+		return pbsReachedHostError(err, "the remote", mapProxmoxError(err))
 	}
 	return RespondItems(c, groups)
 }

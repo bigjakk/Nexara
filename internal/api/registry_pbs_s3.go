@@ -126,7 +126,7 @@ func registerPBSS3Endpoints(reg *Registry, h *handlers.BackupHandler) {
 	reg.Register(Endpoint{
 		Method: fiber.MethodGet,
 		Path:   pbsBackupScope + "/s3-endpoints/:endpoint_id/buckets",
-		Description: "List the buckets an S3 endpoint's credentials reach (PBS 4.0.8): PBS asks the object store. " +
+		Description: "List the buckets an S3 endpoint's credentials reach (PBS 4.0.8): PBS asks the object store; one it cannot connect to answers 502, in one fixed sentence. " +
 			"Requires view:pbs on the server's cluster, or the instance-wide view:pbs when it is standalone. PBS asks " +
 			"Nexara's token for Sys.Audit on /.",
 		Group:       "PBS Server",

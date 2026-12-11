@@ -213,3 +213,41 @@ func TestPBSS3EndpointRedirectNeedsTheSecretKey(t *testing.T) {
 		t.Errorf("audit rows %+v, want one pbs_credential_redirect_refused", audits)
 	}
 }
+
+// A host PBS cannot connect to is one fixed sentence, whatever PBS says of the
+// refusal, the silence or the TLS service it met: its text would let a caller
+// scan the network PBS sits on. Any other PBS error keeps its words.
+func TestPBSReachedHostErrorIsFixedForAConnectFailure(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, route, suffix, pbsBody, want string
+	}{
+		{"S3 refused", "/s3-endpoints/endpoint01/buckets", "/list-buckets",
+			`{"message":"error sending request for url (https://192.0.2.9:6379/): client error (Connect): tcp connect error: Connection refused (os error 111)"}`,
+			"PBS could not connect to the S3 endpoint."},
+		{"remote timeout", "/remotes/remote01/datastores", "/scan",
+			`{"message":"error trying to connect: operation timed out"}`, "PBS could not connect to the remote."},
+		{"remote TLS", "/remotes/remote01/datastores/datastore02/namespaces", "/namespaces",
+			`{"message":"error trying to connect: invalid peer certificate: UnknownIssuer"}`, "PBS could not connect to the remote."},
+		{"remote other", "/remotes/remote01/datastores", "/scan",
+			`{"message":"remote authentication failed"}`, "remote authentication failed"},
+		// PBS puts the remote's name in its message: one named like a TLS term is not a connect failure.
+		{"remote named pbs-tls", "/remotes/remote01/datastores", "/scan",
+			`{"message":"remote 'pbs-tls': authentication failed"}`, "remote 'pbs-tls': authentication failed"},
+	} {
+		h := newPBSHarness(t)
+		name := apischema.Property{Type: apischema.String}
+		h.mount(http.MethodGet, "/s3-endpoints/:endpoint_id/buckets", compiledMirror(t, apischema.Properties{"endpoint_id": name}), h.handler.ListPBSS3Buckets)
+		h.mount(http.MethodGet, "/remotes/:remote/datastores", compiledMirror(t, apischema.Properties{"remote": name}), h.handler.ScanRemoteDatastores)
+		h.mount(http.MethodGet, "/remotes/:remote/datastores/:store/namespaces",
+			compiledMirror(t, apischema.Properties{"remote": name, "store": name}), h.handler.ScanRemoteNamespaces)
+		h.answer(http.MethodGet, tt.suffix, pbsAnswer{status: http.StatusBadRequest, body: tt.pbsBody})
+
+		status, body := h.call(t, http.MethodGet, tt.route, "")
+		fixed := strings.HasPrefix(tt.want, "PBS could not")
+		if !strings.Contains(body, tt.want) || fixed && (status != http.StatusBadGateway || strings.Contains(body, "192.0.2.9") ||
+			strings.Contains(body, "refused") || strings.Contains(body, "certificate")) {
+			t.Errorf("%s: %d %s, want %q", tt.name, status, body, tt.want)
+		}
+	}
+}

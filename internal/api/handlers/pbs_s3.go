@@ -159,7 +159,7 @@ func (h *BackupHandler) ListPBSS3Buckets(c fiber.Ctx, p *apischema.Params) error
 	defer cancel()
 	buckets, err := client.ListS3Buckets(ctx, p.String("endpoint_id"))
 	if err != nil {
-		return mapPBSHostError(err, "s3-buckets")
+		return pbsReachedHostError(err, "the S3 endpoint", mapPBSHostError(err, "s3-buckets"))
 	}
 	return RespondItems(c, buckets)
 }
@@ -303,7 +303,7 @@ func (h *BackupHandler) pbsS3Operation(c fiber.Ctx, p *apischema.Params, action 
 	}
 	id, bucket, prefix := p.String("endpoint_id"), p.String("bucket"), optStr(p, prefixKey)
 	if err := call(client, c.Context(), id, bucket, prefix); err != nil {
-		return mapPBSHostError(err, "s3-check")
+		return pbsReachedHostError(err, "the S3 endpoint", mapPBSHostError(err, "s3-check"))
 	}
 	details := map[string]any{"resource_name": id, "bucket": auditSafe(bucket)}
 	if prefix != "" {

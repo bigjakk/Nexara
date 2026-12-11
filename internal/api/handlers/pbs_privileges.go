@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
@@ -213,4 +214,23 @@ func pbsClientRefusal(err, mapped error) error {
 		return mapped
 	}
 	return fiber.NewError(fiber.StatusBadRequest, strings.TrimSpace(apiErr.Message))
+}
+
+// pbsConnectFailureRe is how PBS's Rust clients (hyper, reqwest, rustls,
+// proxmox-s3-client) word a connection that did not complete: refused, timed out,
+// no route, no such host, a certificate PBS refuses.
+var pbsConnectFailureRe = regexp.MustCompile(`(?i)error trying to connect|tcp connect error|connection (?:refused|reset|timed out|closed)|timed out|no route to host|network is unreachable|dns error|failed to lookup|name or service not known|error sending request|client error \(connect|invalid peer certificate|certificate verify`)
+
+// pbsReachedHostError answers an error from a PBS route that makes PBS call a
+// host the caller named (a remote, an S3 endpoint). When PBS could not connect
+// to it, the answer is one fixed sentence: PBS's own text tells a refused port,
+// a silent one and a TLS service apart, which turns the route into a port
+// scanner of the network PBS sits on. Any other error keeps
+// mapped, the route's own answer.
+func pbsReachedHostError(err error, what string, mapped error) error {
+	var apiErr *proxmox.APIError
+	if errors.As(err, &apiErr) && apiErr.StatusCode >= 400 && pbsConnectFailureRe.MatchString(apiErr.Message) {
+		return fiber.NewError(fiber.StatusBadGateway, "PBS could not connect to "+what+".")
+	}
+	return mapped
 }
