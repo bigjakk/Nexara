@@ -53,6 +53,8 @@ func TestMigrateRoutes_LocalDisksAndVersionedOptions(t *testing.T) {
 			[]string{"bwlimit=10240&restart=1&skip-config-check=1&target=pve-02&target-storage=store02&timeout=60"}},
 		{"container skip_config_check, source on 9.2.32", "lxc", `{"target":"pve-02","skip_config_check":true}`,
 			old, now, http.StatusBadRequest, nil},
+		{"container skip_config_check, source of unknown version", "lxc", `{"target":"pve-02","skip_config_check":true}`,
+			"", now, http.StatusBadRequest, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

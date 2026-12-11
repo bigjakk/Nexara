@@ -249,8 +249,11 @@ func (h *ContainerHandler) MigrateContainer(c fiber.Ctx, p *apischema.Params) er
 		return err
 	}
 	if skip, _ := p.OptBool("skip_config_check"); skip {
-		if err := refuseOnOlderNode("skip_config_check", proxmox.CapNodeMigrateSkipConfigCheck, node); err != nil {
-			return err
+		// A node of unknown version is refused, as the VM route does: sent to
+		// one that lacks it, the parameter fails the whole request.
+		if !proxmox.NodeVersionAtLeast(node.PveVersion, proxmox.CapNodeMigrateSkipConfigCheck) {
+			return fiber.NewError(fiber.StatusBadRequest,
+				"skip_config_check requires Proxmox VE "+proxmox.CapNodeMigrateSkipConfigCheck+" or newer on "+node.Name)
 		}
 		params.SkipConfigCheck = true
 	}
