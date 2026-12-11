@@ -342,3 +342,18 @@ it("starts the Tasks screen afresh when another PBS server is picked", async () 
     expect(last).not.toContain("store=");
   });
 });
+
+// The list asks PBS for the newest 50 only, so a full list is "50+", not a count.
+it("labels a full task list 50+ on the Tasks tab", async () => {
+  LISTS["tasks"] = Array.from({ length: 50 }, (_, i) => ({
+    upid: `upid${String(i)}`,
+  }));
+  try {
+    await mountPage([pbsServer(null)], MANAGE, MANAGE);
+    expect(
+      await screen.findByRole("tab", { name: "Tasks (50+)" }),
+    ).toBeInTheDocument();
+  } finally {
+    delete LISTS["tasks"];
+  }
+});

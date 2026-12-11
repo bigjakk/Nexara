@@ -26,6 +26,7 @@ import {
   usePBSSyncJobs,
   usePBSVerifyJobs,
   usePBSTasks,
+  PBS_TASK_PAGE_SIZE,
   useBackupCoverage,
   usePVEBackupStorages,
   useVeeamServers,
@@ -458,7 +459,11 @@ export function BackupDashboardPage() {
                     {t("pruneJobs.tab", { count: pruneJobs.length })}
                   </TabsTrigger>
                   <TabsTrigger value="tasks">
-                    Tasks ({tasks.length})
+                    Tasks (
+                    {tasks.length >= PBS_TASK_PAGE_SIZE
+                      ? `${String(PBS_TASK_PAGE_SIZE)}+`
+                      : tasks.length}
+                    )
                   </TabsTrigger>
                   <HistoryTabTrigger
                     history={backupHistories.pbsServer(activeServerId)}

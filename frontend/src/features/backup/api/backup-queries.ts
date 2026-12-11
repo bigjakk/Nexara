@@ -186,7 +186,7 @@ export function usePBSTasks(pbsId: string) {
     queryKey: ["pbs-servers", pbsId, "tasks"],
     queryFn: () =>
       apiClient.list<PBSTask>(
-        apiPath`/api/v1/pbs-servers/${pbsId}/tasks?limit=50`,
+        apiPath`/api/v1/pbs-servers/${pbsId}/tasks?limit=${PBS_TASK_PAGE_SIZE}`,
       ),
     enabled: pbsId.length > 0,
     refetchInterval, // WS pbs_change events handle real-time; this is a fallback
