@@ -343,7 +343,12 @@ function FirewallSecurityGroupsSection({
               setPendingDelete(null);
             }}
             onConfirm={(g) => {
-              deleteGroup.mutate(g.group);
+              deleteGroup.mutate(g.group, {
+                // Its rules card goes with it, not on to read the deleted group.
+                onSuccess: () => {
+                  setSelectedGroup((cur) => (cur === g.group ? "" : cur));
+                },
+              });
             }}
             title={(g) => `Delete security group ${g.group}?`}
             description={(g) =>

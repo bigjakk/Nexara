@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { createTestQueryClient, createWrapper } from "@/test/test-utils";
 import { listOf, stubApi } from "@/test/fetch-stub";
-import { QueryClient } from "@tanstack/react-query";
+import { useFirewallRules } from "./firewall-rule-queries";
 import {
   useSDNControllers,
   useSDNVNets,
@@ -65,4 +66,26 @@ describe("an SDN list reopened", () => {
       unmount();
     }
   });
+});
+
+// A rule list is read again each time its grid mounts: a rule another admin or
+// a template apply removed must not stay on show for the 5-minute default.
+it("reads a rule list again on every mount", async () => {
+  const url = "/api/v1/clusters/c1/firewall/rules";
+  const api = stubApi({ [url]: listOf([]) });
+  // The app's own default, which the shared test client leaves at 0.
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 5 * 60_000 } },
+  });
+  const ref = { ruleSet: "cluster", clusterId: "c1", id: "" } as const;
+  for (let i = 0; i < 2; i++) {
+    const { result, unmount } = renderHook(() => useFirewallRules(ref), {
+      wrapper: createWrapper({ client, router: false }),
+    });
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    unmount();
+  }
+  expect(api.sent).toEqual([`GET ${url}`, `GET ${url}`]);
 });

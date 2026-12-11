@@ -171,7 +171,12 @@ export function useUpdateFirewallIPSet(scope: FirewallSetScope) {
       comment: string;
       digest: string;
     }) => apiClient.put(setPath(scope, "ipset", name), data),
-    onSuccess: () => {
+    onSuccess: (_data, { name, rename }) => {
+      // A rename takes the old name's entries with it: reading them again is a
+      // 502. A comment-only edit keeps them on show.
+      if (rename && rename.toLowerCase() !== name) {
+        qc.removeQueries({ queryKey: [...ipsetKey(scope), name] });
+      }
       void qc.invalidateQueries({ queryKey: ipsetKey(scope) });
     },
   });
@@ -182,7 +187,8 @@ export function useDeleteFirewallIPSet(scope: FirewallSetScope) {
   return useMutation({
     mutationFn: (name: string) =>
       apiClient.delete(setPath(scope, "ipset", name)),
-    onSuccess: () => {
+    onSuccess: (_data, name) => {
+      qc.removeQueries({ queryKey: [...ipsetKey(scope), name] });
       void qc.invalidateQueries({ queryKey: ipsetKey(scope) });
     },
   });
@@ -300,7 +306,14 @@ export function useUpdateFirewallSecurityGroup(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/firewall/groups/${group}`,
         data,
       ),
-    onSuccess: () => {
+    onSuccess: (_data, { group, rename }) => {
+      // A rename takes the old name's rule list with it: reading it again is a
+      // 502. A comment-only edit keeps it on show.
+      if (rename && rename.toLowerCase() !== group) {
+        qc.removeQueries({
+          queryKey: ["clusters", clusterId, "firewall", "groups", group],
+        });
+      }
       void qc.invalidateQueries({
         queryKey: ["clusters", clusterId, "firewall", "groups"],
       });
@@ -344,7 +357,10 @@ export function useDeleteFirewallSecurityGroup(clusterId: string) {
       apiClient.delete(
         apiPath`/api/v1/clusters/${clusterId}/firewall/groups/${group}`,
       ),
-    onSuccess: () => {
+    onSuccess: (_data, group) => {
+      qc.removeQueries({
+        queryKey: ["clusters", clusterId, "firewall", "groups", group],
+      });
       void qc.invalidateQueries({
         queryKey: ["clusters", clusterId, "firewall", "groups"],
       });

@@ -174,7 +174,8 @@ it("adds an IP set entry with its nomatch and comment", async () => {
 });
 
 // Renaming the selected IP set moves the selection with it, so its entries
-// stay on show and their actions address the set by its new name.
+// stay on show and their actions address the set by its new name: Proxmox
+// lower-cases it, and the old name's entries are never read again (a 502).
 it("keeps a renamed IP set selected under its new name", async () => {
   let renamed = false;
   const answer = (body: unknown) => () =>
@@ -210,12 +211,53 @@ it("keeps a renamed IP set selected under its new name", async () => {
   );
   const dialog = await screen.findByRole("dialog");
   await user.clear(within(dialog).getByLabelText("Name"));
-  await user.type(within(dialog).getByLabelText("Name"), "set03");
+  await user.type(within(dialog).getByLabelText("Name"), "Set03");
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
   await waitFor(() => {
     expect(api.sent).toContain(`GET ${FW}/ipset/set03/entries`);
   });
+  expect(
+    api.sent.filter((r) => r === `GET ${FW}/ipset/set02/entries`),
+  ).toHaveLength(1);
+});
+
+// A deleted group's rules card goes with it: the group's rules are never read
+// again (a 502 and a console error).
+it("drops a deleted security group's rules card without reading them again", async () => {
+  api = stubApi(LISTS, {
+    [`DELETE ${FW}/groups/grp02`]: () =>
+      new Response(JSON.stringify({ status: "ok" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+  });
+  const user = userEvent.setup();
+  renderWithProviders(<ClusterFirewallTab clusterId={CLUSTER} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Security groups" }),
+  );
+  await user.click(await screen.findByText("grp02"));
+  await waitFor(() => {
+    expect(api.sent).toContain(`GET ${FW}/groups/grp02/rules`);
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Delete security group grp02" }),
+  );
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "Delete group",
+    }),
+  );
+  await waitFor(() => {
+    expect(api.sent).toContain(`DELETE ${FW}/groups/grp02`);
+  });
+  await waitFor(() => {
+    expect(screen.queryByText(/Rules in/)).not.toBeInTheDocument();
+  });
+  expect(
+    api.sent.filter((r) => r === `GET ${FW}/groups/grp02/rules`),
+  ).toHaveLength(1);
 });
 
 async function renderOnTab(tab: string) {

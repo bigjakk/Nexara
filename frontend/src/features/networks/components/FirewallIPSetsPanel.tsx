@@ -235,7 +235,12 @@ export function FirewallIPSetsPanel({ scope }: { scope: FirewallSetScope }) {
           setPendingDelete(null);
         }}
         onConfirm={(s) => {
-          deleteSet.mutate(s.name);
+          deleteSet.mutate(s.name, {
+            // Its entries card goes with it, not on to read the deleted set.
+            onSuccess: () => {
+              setSelectedSet((cur) => (cur === s.name ? "" : cur));
+            },
+          });
         }}
         title={(s) => `Delete IP set ${s.name}?`}
         description={(s) =>
@@ -251,7 +256,8 @@ export function FirewallIPSetsPanel({ scope }: { scope: FirewallSetScope }) {
         }}
         onRenamed={(from, to) => {
           // The selection follows the set, whose entries go by its new name.
-          if (selectedSet === from) setSelectedSet(to);
+          // Proxmox lists it lower-cased (Firewall.pm parses [ipset <name>] with lc).
+          if (selectedSet === from) setSelectedSet(to.toLowerCase());
         }}
       />
       {shownSet && (

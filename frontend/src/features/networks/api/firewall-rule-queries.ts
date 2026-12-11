@@ -133,6 +133,9 @@ export function useFirewallRules(ref: RuleSetRef) {
     queryKey: rulesKey(ref),
     queryFn: () => apiClient.list<FirewallRule>(rulesPath(ref)),
     enabled: named(ref),
+    // Read again on every mount: a template apply or another admin's write
+    // would otherwise leave deleted rules on show for the default 5 minutes.
+    staleTime: 0,
   });
 }
 
