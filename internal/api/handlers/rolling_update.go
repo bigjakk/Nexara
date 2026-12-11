@@ -275,11 +275,27 @@ func (h *RollingUpdateHandler) ListJobs(c fiber.Ctx, p *apischema.Params) error 
 	return RespondItems(c, result)
 }
 
+// requireDrainPower holds a job that drains its nodes to execute on both kinds
+// of guest: draining migrates every guest off each node, as Evacuate does, and
+// the job's guests are not known until it runs. It is asked again at Start and
+// Resume, which another user may call.
+func requireDrainPower(c fiber.Ctx, clusterID uuid.UUID) error {
+	if err := requireGuestPowerPerm(c, "vm", clusterID, "A rolling update that drains its nodes migrates their VMs, which"); err != nil {
+		return err
+	}
+	return requireGuestPowerPerm(c, "container", clusterID, "A rolling update that drains its nodes migrates their containers, which")
+}
+
 // CreateJob creates a new rolling update job.
 func (h *RollingUpdateHandler) CreateJob(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
 		return err
+	}
+	if p.Bool("drain_guests") {
+		if err := requireDrainPower(c, clusterID); err != nil {
+			return err
+		}
 	}
 
 	// The node list's own bounds — at least one, at most 64, each one a valid
@@ -537,6 +553,11 @@ func (h *RollingUpdateHandler) StartJob(c fiber.Ctx, p *apischema.Params) error 
 	if job.Status != "pending" {
 		return fiber.NewError(fiber.StatusBadRequest, "Job is not in pending status")
 	}
+	if job.DrainGuests {
+		if err := requireDrainPower(c, clusterID); err != nil {
+			return err
+		}
+	}
 
 	if err := h.queries.StartRollingUpdateJob(c.Context(), jobID); err != nil {
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to start job")
@@ -627,8 +648,14 @@ func (h *RollingUpdateHandler) ResumeJob(c fiber.Ctx, p *apischema.Params) error
 		return err
 	}
 
-	if _, err := h.jobInCluster(c, jobID, clusterID); err != nil {
+	job, err := h.jobInCluster(c, jobID, clusterID)
+	if err != nil {
 		return err
+	}
+	if job.DrainGuests {
+		if err := requireDrainPower(c, clusterID); err != nil {
+			return err
+		}
 	}
 
 	if err := h.queries.ResumeRollingUpdateJob(c.Context(), jobID); err != nil {

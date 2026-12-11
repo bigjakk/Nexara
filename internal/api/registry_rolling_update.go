@@ -188,7 +188,8 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 			"pending, running or paused, and while a previous one still holds cluster state it could not " +
 			"release. A DRAINED job migrates each node's guests away before upgrading it; an in-place one " +
 			"(drain_guests=false) leaves them running and skips the HA and capacity pre-flight entirely, " +
-			"because neither has an answer worth acting on when nothing moves. The job carries ceph_wait, " +
+			"because neither has an answer worth acting on when nothing moves. A drained job also needs execute:vm and " +
+			"execute:container, here and at start and resume, as evacuate does. The job carries ceph_wait, " +
 			"ceph_noout, with_local_disks, ceph_present (null until Proxmox answered), ceph_noout_state " +
 			"(\"\", held, already_set, not_held or released), ceph_noout_reason (why noout is not held, or " +
 			"not cleared yet) and pause_reason (why Nexara paused it itself).",
@@ -238,7 +239,7 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 		Method: fiber.MethodPost,
 		Path:   rollingScope + "/:id/start",
 		Description: "Start a pending rolling update job. Only a job in the pending state can be started, " +
-			"and one belonging to another cluster answers 404.",
+			"and one belonging to another cluster answers 404. A drained job needs execute:vm and execute:container.",
 		Group:       "Rolling Updates",
 		Permissions: rollingManage(),
 		Parameters:  rollingJobParams(nil),
@@ -277,7 +278,7 @@ func registerRollingUpdateEndpoints(reg *Registry, h *handlers.RollingUpdateHand
 	reg.Register(Endpoint{
 		Method:      fiber.MethodPost,
 		Path:        rollingScope + "/:id/resume",
-		Description: "Resume a paused rolling update job. A job belonging to another cluster answers 404.",
+		Description: "Resume a paused rolling update job. A job belonging to another cluster answers 404. A drained job needs execute:vm and execute:container.",
 		Group:       "Rolling Updates",
 		Permissions: rollingManage(),
 		Parameters:  rollingJobParams(nil),

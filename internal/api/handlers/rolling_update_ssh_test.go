@@ -97,6 +97,7 @@ func TestCreateJob_RefusesAnAutomatedJobItsUpgradeCouldNotReach(t *testing.T) {
 		"nodes":        {Type: apischema.Array, Items: &apischema.Property{Type: apischema.String}},
 		"parallelism":  {Type: apischema.Integer, Optional: true, Default: 1},
 		"auto_upgrade": {Type: apischema.Boolean, Optional: true, Default: false},
+		"drain_guests": {Type: apischema.Boolean, Optional: true, Default: false},
 	})
 	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
 	app.Post("/clusters/:cluster_id/rolling-updates", withRequestParams(t, mirror, []string{"cluster_id"}, h.CreateJob))
@@ -139,6 +140,7 @@ func TestCreateJob_RefusalSaysWhatAnEarlierJobStillHolds(t *testing.T) {
 		"nodes":        {Type: apischema.Array, Items: &apischema.Property{Type: apischema.String}},
 		"parallelism":  {Type: apischema.Integer, Optional: true, Default: 1},
 		"auto_upgrade": {Type: apischema.Boolean, Optional: true, Default: false},
+		"drain_guests": {Type: apischema.Boolean, Optional: true, Default: false},
 	})
 	app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})
 	app.Post("/clusters/:cluster_id/rolling-updates", withRequestParams(t, mirror, []string{"cluster_id"}, h.CreateJob))

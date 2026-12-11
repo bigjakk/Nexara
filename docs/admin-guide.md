@@ -2558,7 +2558,7 @@ A cluster has one active job at a time, and any failed node fails the job; a nod
 
 Each node goes through these steps:
 
-1. **Draining** — migrates guests off the node: VMs live, containers by restart. A guest with a PCI or USB device cannot migrate, so it is shut down where it is and started again afterwards. A node at Proxmox VE 9.2.33 or later is never drained onto an older one, which would refuse a guest with an identity, and the pre-flight names a node this leaves with no target; in the usual order, an older node drained onto upgraded ones, nothing is refused
+1. **Draining** — migrates guests off the node (a job that drains needs `execute:vm` and `execute:container` as well as `manage:rolling_update`, to create, start or resume it, as an Evacuate does; an in-place job needs only the latter): VMs live, containers by restart. A guest with a PCI or USB device cannot migrate, so it is shut down where it is and started again afterwards. A node at Proxmox VE 9.2.33 or later is never drained onto an older one, which would refuse a guest with an identity, and the pre-flight names a node this leaves with no target; in the usual order, an older node drained onto upgraded ones, nothing is refused
 2. **Awaiting upgrade** — manual mode only; the job holds here until you click **Confirm upgrade** for that node
 3. **Upgrading** — applies package updates (manual or automated)
 4. **Rebooting** — reboots the node when **Reboot after update** is on or a reboot is owed (see above)
