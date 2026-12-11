@@ -26,7 +26,7 @@ function parse(file: string): ts.SourceFile {
     file,
     sources[file] ?? "",
     ts.ScriptTarget.Latest,
-    true,
+    false,
     file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
 }
@@ -157,8 +157,17 @@ interface Finding {
   hook: string;
 }
 
+/**
+ * Only a file that calls a hook and mentions a mutation or an error can hold a
+ * finding or a floor count, so the others are never parsed: the scan was most of
+ * a 15 s test budget under load.
+ */
+const relevant = (file: string) =>
+  /\buse[A-Z]\w*\s*[(<]/.test(sources[file] ?? "") &&
+  /mutat|error/i.test(sources[file] ?? "");
+
 function scan() {
-  const files = Object.keys(sources).map(parse);
+  const files = Object.keys(sources).filter(relevant).map(parse);
   const hooks = mutationHooks(files);
   const findings: Finding[] = [];
   const rendered: Finding[] = [];
