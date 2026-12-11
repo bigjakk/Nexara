@@ -710,6 +710,8 @@ var sweepRouteOverrides = map[string]sweepEndpointOverride{
 	"PUT " + sdnScope + "/dns/:dns":                         {values: map[string]any{"delete": []any{}}},
 	// The flags PUT needs at least one flag, and every one is optional.
 	"PUT " + clusterScope + "/ceph/flags": {forceRequired: []string{"noout"}},
+	// Back up now needs a selection, which every parameter of it is optional.
+	"POST " + clusterScope + "/backup": {forceRequired: []string{"vmid"}},
 	// A handler rule: the node must be the one the UPID names (the collector
 	// polls the task there), and sweepValueOverrides' upid names pve-01.
 	"POST " + taskHistoryScope: {values: map[string]any{"node": "pve-01"}},
@@ -980,6 +982,7 @@ var sweepExpectedFindings = map[string]string{
 	// the real branch.
 	// One route declares the settings of every kind of realm and the handler refuses another kind's:
 	// no single synthesized request names one kind's and no other's.
+	"POST " + clusterScope + "/backup":                           "the with-optional request names pool and exclude together, which the handler refuses as Proxmox ignores one",
 	"POST " + cephScope + "/restart-bulk":                        "only_outdated is an OSD-only option and the handler refuses it with another type, as Proxmox does",
 	"POST " + clusterScope + "/access/domains":                   "the settings of every kind are declared on one route; a request names one kind's",
 	"POST " + pathPrefix + "auth/totp/setup/verify":              "needs a real pending TOTP secret from a prior POST .../totp/setup in the same session",

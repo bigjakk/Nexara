@@ -132,6 +132,10 @@ var pbsTaskUPIDParam = apischema.Property{
 	Description: "PBS task id (UPID), percent-encoded.",
 }
 
+// vmidListPattern is vzdump's vmid and exclude list: digits split by commas,
+// semicolons or white space.
+var vmidListPattern = apischema.Rule("pve-vmid-list")
+
 // pveBackupJobIDParam is a PVE vzdump job id as a PATH parameter.
 //
 // Same anchor, different server: internal/proxmox/client_backup.go builds
@@ -777,12 +781,16 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 	reg.Register(Endpoint{
 		Method: fiber.MethodPost,
 		Path:   clusterScope + "/backup",
-		Description: "Run a one-off vzdump backup of a single guest on a node. Runs as a background task. " +
+		Description: "Run a one-off vzdump backup of a guest, a list of guests, a resource pool or every guest on a node " +
+			"(vmid, pool, all and exclude; Proxmox's window offers vmid only). Runs as a background task, unless " +
+			"stop leaves nothing to back up: the reply is then a 200 without a task. " +
 			"notification-mode on a node older than Proxmox VE 8.1.0, its none on one older than 9.2.27, " +
 			"pbs-change-detection-mode on one older than 8.2.4 and fleecing on one older than 8.1.11 are refused " +
 			"with a 400 naming the version, before Proxmox is asked. Proxmox needs Sys.Modify on / from the " +
 			"cluster's token for bwlimit, ionice and performance, and Datastore.Allocate on the storage for " +
-			"prune-backups. The audit entry records protected and both modes, of the notes and recipients only " +
+			"prune-backups. A backup that prunes (remove, which Proxmox defaults to on, or a retention keeping " +
+			"fewer than all backups) also needs delete:backup, stop needs manage:node, and an explicit mode of stop " +
+			"or suspend needs execute on the guests' kind. The audit entry records protected and both modes, of the notes and recipients only " +
 			"that they were set, and of the other options only their names (options).",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
@@ -792,11 +800,24 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			// comma-separated list.
 			"vmid": {
 				Type:        apischema.String,
+				Optional:    true,
+				Pattern:     vmidListPattern,
 				MinLength:   apischema.Ptr(1),
 				MaxLength:   apischema.Ptr(512),
 				Typetext:    "<vmid>[,<vmid>...]",
-				Description: "Proxmox VMID to back up, or a comma-separated list of them.",
+				Description: "Proxmox VMID to back up, or a list of them separated by commas, semicolons or spaces. Name one of vmid, all, pool or stop.",
 			},
+			// The selections Proxmox's Back up now window does not offer; its own
+			// 400s (vmid with all) pass through.
+			"all": optTristateBool("Back up every guest on the node. Not with vmid."),
+			"exclude": func() apischema.Property {
+				p := optString(512, "<vmid>[,<vmid>...]", "Guests to skip from an all-guests backup; sending it implies all. Not with pool, where Proxmox ignores it.")
+				p.Pattern = vmidListPattern
+				return p
+			}(),
+			"pool": optPoolID("Back up every guest in this resource pool that runs on the node."),
+			"stop": optTristateBool("Stop every backup already running on the node first (needs manage:node). Alone, it only " +
+				"stops them. Answers 200 without a task when none of the selected guests is on the node."),
 			"node":     requiredNode("Node to run the backup on."),
 			"storage":  optString(100, "<storage>", "Storage to write the archive to. Omitted lets Proxmox use the node's default."),
 			"mode":     optString(32, "<snapshot|suspend|stop>", "vzdump mode. Omitted leaves Proxmox's default."),
@@ -917,7 +938,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"relayed whatever the body named and let Proxmox refuse an unusable combination with a " +
 			"message of its own. There is no type: Proxmox takes none, and one sent is refused. Answers " +
 			"{status: created, id} with the id the job was created under. Proxmox refuses a token " +
-			"without Sys.Modify on / and Datastore.Allocate on the job's storage.",
+			"without Sys.Modify on / and Datastore.Allocate on the job's storage. A job that prunes (remove, which " +
+			"Proxmox defaults to on, or a retention keeping fewer than all backups) also needs delete:backup, and " +
+			"one with stop needs manage:node.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
 		Parameters:  clusterParams(withParams(backupJobParams(), apischema.Properties{"job_id": backupJobNewIDParam()})),
@@ -928,7 +951,9 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 		Path:   clusterScope + "/backup-jobs/:job_id",
 		Description: "Change a scheduled vzdump backup job. Naming one guest selection clears the " +
 			"others, an explicitly empty node or comment clears that property, and delete clears the " +
-			"options it names — anything the body leaves out stays as it is. Proxmox refuses a token " +
+			"options it names — anything the body leaves out stays as it is. Setting remove or a retention " +
+			"keeping fewer than all backups, or clearing either, also needs delete:backup, and so does any change to a " +
+			"job that prunes, as it is after the change; stop needs manage:node. Proxmox refuses a token " +
 			"without Sys.Modify on / and Datastore.Allocate on the job's storage.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
@@ -966,7 +991,8 @@ func registerBackupEndpoints(reg *Registry, h *handlers.BackupHandler, refreshLi
 			"vzdump stops any backup already running on every node that answered with a task or with " +
 			"nothing to back up, and possibly on a node refused afterwards). Answers 502 " +
 			"when no task was confirmed and a node failed or went unconfirmed, and 409 when the job's own " +
-			"node is not online, in which case nothing is sent.",
+			"node is not online, in which case nothing is sent. A job that prunes needs delete:backup, as saving " +
+			"it does, and one with stop needs manage:node.",
 		Group:       "Backup",
 		Permissions: clusterCheck("manage", "backup"),
 		Parameters:  clusterParams(apischema.Properties{"job_id": pveBackupJobIDParam}),
@@ -1624,7 +1650,11 @@ func backupJobParams() apischema.Properties {
 			Typetext:    "<name>",
 			Description: "Restrict the job to one node. An explicit empty value clears the restriction; omitting it leaves it as it is.",
 		},
-		"vmid": optString(512, "<vmid>[,<vmid>...]", "Guests to back up, as a comma-separated VMID list. Selecting this clears the other selections."),
+		"vmid": func() apischema.Property {
+			p := optString(512, "<vmid>[,<vmid>...]", "Guests to back up, as a VMID list separated by commas, semicolons or spaces. Selecting this clears the other selections.")
+			p.Pattern = vmidListPattern
+			return p
+		}(),
 		"all": {
 			Type:     apischema.Integer,
 			Optional: true,
@@ -1634,7 +1664,11 @@ func backupJobParams() apischema.Properties {
 			Typetext:    "<integer>",
 			Description: "1 backs up every guest. 0 is not a selection at all and leaves the job's current one alone.",
 		},
-		"exclude":          optString(512, "<vmid>[,<vmid>...]", "Guests to skip from an all-guests job. Sending it implies all=1, which is the one combination Proxmox allows."),
+		"exclude": func() apischema.Property {
+			p := optString(512, "<vmid>[,<vmid>...]", "Guests to skip from an all-guests job. Sending it implies all=1, which is the one combination Proxmox allows.")
+			p.Pattern = vmidListPattern
+			return p
+		}(),
 		"pool":             optPoolID("Back up every guest in this resource pool. Selecting this clears the other selections."),
 		"mode":             optString(32, "<snapshot|suspend|stop>", "vzdump mode."),
 		"compress":         optString(32, "<0|1|gzip|lzo|zstd>", "Compression for the archives."),
@@ -1714,7 +1748,7 @@ func backupJobParams() apischema.Properties {
 		"remove": optTristateBool("Prune the guest's older backups by the job's retention, else the storage's, " +
 			"after each backup: Proxmox's default. false keeps them, and Proxmox then refuses a backup once the " +
 			"retention's keep limit is reached."),
-		"stop": optTristateBool("Stop any backup already running on a node before the job's run starts there."),
+		"stop": optTristateBool("Stop any backup already running on a node before the job's run starts there. Needs manage:node."),
 	})
 }
 

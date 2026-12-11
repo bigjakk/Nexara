@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -1383,6 +1384,10 @@ func (h *BackupHandler) createPVEClient(c fiber.Ctx, clusterID uuid.UUID) (*prox
 
 type triggerBackupRequest struct {
 	VMID     string
+	All      *bool
+	Exclude  string
+	Pool     string
+	Stop     *bool
 	Node     string
 	Storage  string
 	Mode     string
@@ -1411,11 +1416,110 @@ func backupOptionsFromParams(p *apischema.Params) proxmox.BackupOptions {
 	}
 }
 
+// selectsGuests is whether the request names guests to back up: anything but
+// stop alone.
+func (r triggerBackupRequest) selectsGuests() bool {
+	return r.VMID != "" || r.Pool != "" || r.Exclude != "" || (r.All != nil && *r.All)
+}
+
+// selectionRefusal is the 400 for a request that names nothing to do, or a pool
+// with exclude, which vzdump ignores (PVE/VZDump.pm).
+func (r triggerBackupRequest) selectionRefusal() error {
+	switch {
+	case r.Pool != "" && r.Exclude != "":
+		return fiber.NewError(fiber.StatusBadRequest, "exclude does not narrow a pool: Proxmox ignores it. Name pool or exclude, not both.")
+	case !r.selectsGuests() && (r.Stop == nil || !*r.Stop):
+		return fiber.NewError(fiber.StatusBadRequest, "Name what to back up: vmid, all, pool, or stop alone.")
+	}
+	return nil
+}
+
+// requireBackupStopPerm is what stop needs: it kills every backup running on
+// the node, which Proxmox gates on Sys.Modify on the node.
+func requireBackupStopPerm(c fiber.Ctx, clusterID uuid.UUID) error {
+	return requireGuestActionPerm(c, "manage", "node", clusterID, "Stopping the node's running backups")
+}
+
+// requireBackupModePerms holds a backup in stop or suspend mode, which power-cycles
+// each guest it backs up, to execute on the kinds it reaches: the listed
+// guests' own, and both for a pool or all guests. A guest this cluster has no
+// row for counts as both. An omitted mode is vzdump.conf's, not asked here.
+func (h *BackupHandler) requireBackupModePerms(c fiber.Ctx, clusterID uuid.UUID, req triggerBackupRequest) error {
+	if req.Mode != "stop" && req.Mode != "suspend" {
+		return nil
+	}
+	kinds := map[string]bool{}
+	ids := strings.FieldsFunc(req.VMID, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+	if len(ids) == 0 {
+		kinds["vm"], kinds["container"] = true, true
+	}
+	for _, id := range ids {
+		vmid, err := strconv.Atoi(id)
+		var vm db.Vm
+		if err == nil {
+			vm, err = h.queries.GetVMByClusterAndVmid(c.Context(), db.GetVMByClusterAndVmidParams{ClusterID: clusterID, Vmid: int32(vmid)}) //nolint:gosec // a VMID, bounded by Proxmox's 999999999
+		}
+		switch {
+		case err != nil:
+			kinds["vm"], kinds["container"] = true, true
+		default:
+			kinds[guestResource(vm.Type == "lxc")] = true
+		}
+	}
+	for _, kind := range []string{"vm", "container"} {
+		if kinds[kind] {
+			if err := requireGuestPowerPerm(c, kind, clusterID, "A backup in "+req.Mode+" mode, which stops or suspends the guests it backs up,"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// target names what the backup selects, for its audit row and task: the VMIDs,
+// else the pool, else every guest of the node.
+func (r triggerBackupRequest) target() string {
+	switch {
+	case r.VMID != "":
+		return "VMID " + r.VMID
+	case r.Pool != "":
+		return "pool " + r.Pool
+	case !r.selectsGuests():
+		return "the node's running backups"
+	}
+	return "all guests"
+}
+
+// resourceID is the audit and task resource: the VMIDs, else the pool, else "all".
+func (r triggerBackupRequest) resourceID() string {
+	switch {
+	case r.VMID != "":
+		return r.VMID
+	case r.Pool != "":
+		return r.Pool
+	case !r.selectsGuests():
+		return "stop"
+	}
+	return "all"
+}
+
 // auditExtra is what the backup's audit row records of the request. The notes
 // and the recipients are the operator's own text: only that they were set. Of
 // the Options, which hold paths and other free text, only the names.
 func (r triggerBackupRequest) auditExtra() map[string]any {
 	extra := map[string]any{"vmid": r.VMID, "storage": r.Storage, "mode": r.Mode}
+	if r.All != nil {
+		extra["all"] = *r.All
+	}
+	if r.Stop != nil {
+		extra["stop"] = *r.Stop
+	}
+	if r.Exclude != "" {
+		extra["exclude"] = r.Exclude
+	}
+	if r.Pool != "" {
+		extra["pool"] = r.Pool
+	}
 	if r.Remove != nil {
 		extra["remove"] = *r.Remove
 	}
@@ -1490,6 +1594,10 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 
 	req := triggerBackupRequest{
 		VMID:     p.String("vmid"),
+		All:      optBoolPtr(p.OptBool("all")),
+		Exclude:  p.String("exclude"),
+		Pool:     p.String("pool"),
+		Stop:     optBoolPtr(p.OptBool("stop")),
 		Node:     p.String("node"),
 		Storage:  p.String("storage"),
 		Mode:     p.String("mode"),
@@ -1503,8 +1611,22 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		PBSChangeDetectionMode: p.String("pbs-change-detection-mode"),
 		Options:                backupOptionsFromParams(p),
 	}
-	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.Options.PruneBackups, nil, true)); err != nil {
+	if err := req.selectionRefusal(); err != nil {
 		return err
+	}
+	// A stop-only request backs nothing up, so nothing is pruned.
+	if req.selectsGuests() {
+		if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.Options.PruneBackups, nil, true)); err != nil {
+			return err
+		}
+		if err := h.requireBackupModePerms(c, clusterID, req); err != nil {
+			return err
+		}
+	}
+	if req.Stop != nil && *req.Stop {
+		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
 	}
 	if err := h.vzdumpVersionRefusal(c, clusterID, req); err != nil {
 		return err
@@ -1517,6 +1639,10 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 
 	upid, err := client.TriggerBackup(c.Context(), req.Node, proxmox.BackupParams{
 		VMID:     req.VMID,
+		All:      req.All,
+		Exclude:  req.Exclude,
+		Pool:     req.Pool,
+		Stop:     req.Stop,
 		Storage:  req.Storage,
 		Mode:     req.Mode,
 		Compress: req.Compress,
@@ -1538,24 +1664,32 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 	// carrying the "UPID:" prefix is a task, as RunBackupJob reads one; anything
 	// else is audited as the request it was and never recorded as a task.
 	if !strings.HasPrefix(upid, "UPID:") {
+		stopped := req.Stop != nil && *req.Stop && upid == "OK"
 		outcome := "unconfirmed"
-		if upid == "OK" {
+		switch {
+		case stopped:
+			// vzdump stopped the node's running backups and had no guest of its own.
+			outcome = "stop_requested"
+		case upid == "OK":
 			outcome = "nothing_to_back_up"
 		}
 		fields := req.auditExtra()
 		fields["node"], fields["outcome"] = req.Node, outcome
 		// Marshalling a map of strings and booleans cannot fail.
 		details, _ := json.Marshal(fields)
-		AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "backup", req.VMID, "backup_triggered", details)
+		AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "backup", req.resourceID(), "backup_triggered", details)
+		if stopped {
+			return c.JSON(fiber.Map{"upid": "", "outcome": outcome})
+		}
 		if upid == "OK" {
 			return fiber.NewError(fiber.StatusConflict,
-				"No backup started: vzdump found no guest "+req.VMID+" on node "+req.Node+". The guest may have moved; reload and try again.")
+				"No backup started: vzdump found no guest of "+req.target()+" on node "+req.Node+". The guest may have moved; reload and try again.")
 		}
 		return fiber.NewError(fiber.StatusBadGateway,
-			"Proxmox answered the backup of VMID "+req.VMID+" on "+req.Node+" without a task id, so whether it started cannot be told. Check the node's task list before backing up again.")
+			"Proxmox answered the backup of "+req.target()+" on "+req.Node+" without a task id, so whether it started cannot be told. Check the node's task list before backing up again.")
 	}
 
-	description := "Backup VMID " + req.VMID + " on " + req.Node
+	description := "Backup " + req.target() + " on " + req.Node
 	if req.Storage != "" {
 		description += " → " + req.Storage
 	}
@@ -1563,7 +1697,7 @@ func (h *BackupHandler) TriggerBackup(c fiber.Ctx, p *apischema.Params) error {
 		ClusterID:    clusterID,
 		Node:         req.Node,
 		ResourceType: "backup",
-		ResourceID:   req.VMID,
+		ResourceID:   req.resourceID(),
 		Action:       "backup_triggered",
 		UPID:         upid,
 		TaskType:     "vzdump",
@@ -1986,6 +2120,11 @@ func (h *BackupHandler) CreateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.PruneBackups, nil, true)); err != nil {
 		return err
 	}
+	if req.Stop != nil && *req.Stop {
+		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
+	}
 
 	client, err := h.createPVEClient(c, clusterID)
 	if err != nil {
@@ -2034,6 +2173,11 @@ func (h *BackupHandler) UpdateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 	req.Delete = p.Strings("delete") // declared on the update alone
 	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.PruneBackups, req.Delete, false)); err != nil {
 		return err
+	}
+	if req.Stop != nil && *req.Stop {
+		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
 	}
 
 	client, err := h.createPVEClient(c, clusterID)

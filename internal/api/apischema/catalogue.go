@@ -501,6 +501,22 @@ func patternRules() []RuleDoc {
 			Rejects:      []string{"", "a", ".", "..", "-lead", "Upper", "a/b", "a b"},
 		},
 		{
+			Name: "pve-vmid-list",
+			Kind: KindPattern,
+			Permits: "a list of VMIDs separated by commas, semicolons or white space, as vzdump's vmid and " +
+				"exclude take it. No NUL, which no list of numbers holds.",
+			Rule:         `^[\s,;]*[0-9]+([\s,;]+[0-9]+)*[\s,;]*$`,
+			RuleIsRegex:  true,
+			Origin:       OriginProxmox,
+			Upstream:     "pve-manager PVE/VZDump.pm check_vmids, pve-common src/PVE/Tools.pm split_list",
+			UpstreamRule: `split_list: split /[\0\s,;]+/ (pve-vmid-list)`,
+			Divergence: "NARROWER on purpose: only digits between the separators, where Proxmox checks each " +
+				"item as a VMID after the split, and no NUL, which Proxmox splits on but which cannot " +
+				"be stored in an audit row. Whether a VMID exists is Proxmox's to say.",
+			Accepts: []string{"101", "101,102", "101; 102 103", "101,"},
+			Rejects: []string{"", ",", "abc", "101,abc", "101\x00102", "-1"},
+		},
+		{
 			Name: "pve-object-id-colon",
 			Kind: KindPattern,
 			Permits: "pve-object-id widened with the colon, for the two ids that carry one: a network " +

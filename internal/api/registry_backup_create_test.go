@@ -212,8 +212,8 @@ func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			pve := &backupRunPVE{}
-			dbtx, auth := newPVEStack(t, pve, grantsOf("view:backup"))
+			pve := &backupRunPVE{job: `{}`}
+			dbtx, auth := newPVEStack(t, pve, grantsOf("view:backup", "manage:backup"))
 			e := declaredEndpoint(t, tt.method, tt.path)
 			e.Permissions = clusterCheck("view", "backup")
 			backup := handlers.NewBackupHandler(db.New(dbtx), backupRunEncKey, nil)
@@ -226,6 +226,60 @@ func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
 			}
 			if !tt.prunes && (status != fiber.StatusOK || len(pve.createdForms()) != 1) {
 				t.Errorf("status %d (%q), want the create made", status, env.Message)
+			}
+		})
+	}
+}
+
+// Each of these is refused by the handler itself, past a route gate lowered to view:backup, to
+// what the request needs beyond manage:backup: stop needs manage:node, stop or suspend mode
+// execute on the guests' kind, a stored job that prunes (Run now, or any change to it)
+// delete:backup. A stop-only backup prunes nothing, and a pool with exclude is a 400.
+func TestBackupHandlerHoldsWhatTheRequestNeeds(t *testing.T) {
+	t.Parallel()
+	const (
+		now   = "/backup"
+		jobs  = "/backup-jobs/:job_id"
+		prune = `{"id":"backup-1a2b3c4d","remove":1}`
+		keeps = `{"id":"backup-1a2b3c4d","prune-backups":"keep-all=1"}`
+	)
+	tests := []struct {
+		name, method, path, body, job string
+		handler                       func(*handlers.BackupHandler, fiber.Ctx, *apischema.Params) error
+		grants                        []string
+		status                        int
+		names                         string // the permission the 403 names
+	}{
+		{"stop needs manage:node", fiber.MethodPost, now, `{"node":"pve-01","stop":true}`, "",
+			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "delete:backup"}, fiber.StatusForbidden, "manage:node"},
+		{"stop alone prunes nothing", fiber.MethodPost, now, `{"node":"pve-01","stop":true}`, "",
+			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "manage:node"}, fiber.StatusOK, ""},
+		{"stop mode needs execute on the kind", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","mode":"stop","remove":false}`, "",
+			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup"}, fiber.StatusForbidden, "execute:vm"},
+		{"an omitted mode asks no execute", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","remove":false}`, "",
+			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup"}, fiber.StatusConflict, ""}, // past the checks: vzdump's "OK"
+		{"a pool with exclude", fiber.MethodPost, now, `{"node":"pve-01","pool":"pool01","exclude":"101"}`, "",
+			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "delete:backup"}, fiber.StatusBadRequest, ""},
+		{"nothing named", fiber.MethodPost, now, `{"node":"pve-01"}`, "",
+			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "delete:backup"}, fiber.StatusBadRequest, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &backupRunPVE{job: tt.job, replies: map[string]string{"pve-01": `"OK"`}, nodes: `[]`}
+			if tt.job == "" {
+				pve.job = `{}`
+			}
+			dbtx, auth := newPVEStack(t, pve, grantsOf(append([]string{"view:backup"}, tt.grants...)...))
+			e := declaredEndpoint(t, tt.method, clusterScope+tt.path)
+			e.Permissions = clusterCheck("view", "backup")
+			backup := handlers.NewBackupHandler(db.New(dbtx), backupRunEncKey, nil)
+			e.Handler = func(c fiber.Ctx, p *apischema.Params) error { return tt.handler(backup, c, p) }
+			req := jsonRequest(tt.method, backupRoute(clusterScope+tt.path), tt.body)
+			req.Header.Set("X-Test-User", "yes")
+			status, env := send(t, newRegistryApp(t, auth, e), req)
+			if status != tt.status || (tt.names != "" && !strings.Contains(env.Message, tt.names)) {
+				t.Errorf("status %d (%q), want %d naming %q", status, env.Message, tt.status, tt.names)
 			}
 		})
 	}

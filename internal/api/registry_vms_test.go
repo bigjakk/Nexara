@@ -1203,7 +1203,7 @@ func TestPoolParameterRejectsWhatProxmoxWouldBounce(t *testing.T) {
 // Proxmox path segment, but a pool id that is not a pool id is worth
 // refusing on all of them.
 //
-// TEN routes, from six declaration sites: backupJobParams serves both
+// ELEVEN routes, from seven declaration sites (Back up now is the seventh): backupJobParams serves both
 // POST /backup-jobs and PUT /backup-jobs/:job_id, and cloneParams the four
 // clone routes, which is exactly why the count is asserted over the REGISTRY
 // rather than over the source.
@@ -1220,8 +1220,8 @@ func TestEveryPoolParameterCarriesThePattern(t *testing.T) {
 				e.Method, e.Path, prop.Pattern)
 		}
 	}
-	if found != 10 {
-		t.Errorf("found %d routes taking a `pool` body parameter, want 10 — "+
+	if found != 11 {
+		t.Errorf("found %d routes taking a `pool` body parameter, want 11 — "+
 			"a new one must carry the pattern too", found)
 	}
 }

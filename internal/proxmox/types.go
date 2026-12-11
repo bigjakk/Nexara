@@ -3451,7 +3451,13 @@ type AptRepositoryError struct {
 
 // BackupParams holds parameters for triggering a vzdump backup.
 type BackupParams struct {
-	VMID     string `json:"vmid"`
+	// VMID, All and Pool select the guests; at least one is set (Exclude and
+	// Stop qualify the selection, and are sent only when given).
+	VMID     string `json:"vmid,omitempty"`
+	All      *bool  `json:"all,omitempty"`
+	Exclude  string `json:"exclude,omitempty"`
+	Pool     string `json:"pool,omitempty"`
+	Stop     *bool  `json:"stop,omitempty"`
 	Storage  string `json:"storage,omitempty"`
 	Mode     string `json:"mode,omitempty"`
 	Compress string `json:"compress,omitempty"`

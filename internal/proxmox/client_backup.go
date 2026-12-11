@@ -20,11 +20,21 @@ func (c *Client) TriggerBackup(ctx context.Context, node string, params BackupPa
 	if err := validateNodeName(node); err != nil {
 		return "", err
 	}
-	if params.VMID == "" {
-		return "", fmt.Errorf("vzdump requires vmid")
+	if params.VMID == "" && params.Pool == "" && params.Exclude == "" &&
+		(params.All == nil || !*params.All) && (params.Stop == nil || !*params.Stop) {
+		return "", fmt.Errorf("%w: vzdump needs vmid, all, exclude, pool or stop", ErrInvalidInput)
 	}
 	form := url.Values{}
-	form.Set("vmid", params.VMID)
+	for key, value := range map[string]string{"vmid": params.VMID, "exclude": params.Exclude, "pool": params.Pool} {
+		if value != "" {
+			form.Set(key, value)
+		}
+	}
+	for key, value := range map[string]*bool{"all": params.All, "stop": params.Stop} {
+		if value != nil {
+			form.Set(key, boolToPVE(*value))
+		}
+	}
 	if params.Storage != "" {
 		form.Set("storage", params.Storage)
 	}

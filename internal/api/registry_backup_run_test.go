@@ -459,7 +459,7 @@ func newBackupRunApp(t *testing.T, pve *backupRunPVE) (*fiber.App, *backupRunDBT
 func newBackupJobApp(t *testing.T, pve *backupRunPVE, method, path string,
 	handler func(*handlers.BackupHandler, fiber.Ctx, *apischema.Params) error) (*fiber.App, *backupRunDBTX) {
 	t.Helper()
-	return newBackupAppAs(t, pve, grantsOf("manage:backup"), method, path, handler)
+	return newBackupAppAs(t, pve, grantsOf("manage:backup", "delete:backup", "manage:node"), method, path, handler)
 }
 
 // newBackupAppAs is newBackupJobApp for a caller holding exactly grants.
@@ -1030,10 +1030,12 @@ func TestTriggerBackupTracksOnlyATaskID(t *testing.T) {
 	tests := []struct {
 		name, reply, outcome string
 		status               int
+		body                 string // extra keys; empty is the default storage
 	}{
-		{"a task id is tracked", `"` + backupRunUPID01 + `"`, "", fiber.StatusOK},
-		{"OK started nothing", `"OK"`, "nothing_to_back_up", fiber.StatusConflict},
-		{"any other reply is unconfirmed", `"done"`, "unconfirmed", fiber.StatusBadGateway},
+		{"a task id is tracked", `"` + backupRunUPID01 + `"`, "", fiber.StatusOK, ""},
+		{"OK started nothing", `"OK"`, "nothing_to_back_up", fiber.StatusConflict, ""},
+		{"OK after stop is a stop, not a failure", `"OK"`, "stop_requested", fiber.StatusOK, `,"stop":true`},
+		{"any other reply is unconfirmed", `"done"`, "unconfirmed", fiber.StatusBadGateway, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1041,7 +1043,7 @@ func TestTriggerBackupTracksOnlyATaskID(t *testing.T) {
 			pve := &backupRunPVE{replies: map[string]string{"pve-01": tt.reply}}
 			app, dbtx := newBackupJobApp(t, pve, fiber.MethodPost, clusterScope+"/backup", (*handlers.BackupHandler).TriggerBackup)
 			req := httptest.NewRequest(http.MethodPost, backupRoute(clusterScope+"/backup"),
-				strings.NewReader(`{"vmid":"101","node":"pve-01","storage":"store01"}`))
+				strings.NewReader(`{"vmid":"101","node":"pve-01","storage":"store01"`+tt.body+`}`))
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("X-Test-User", "yes")
 			resp, err := app.Test(req)
@@ -1150,6 +1152,44 @@ func TestTriggerBackupForwardsEachOptionOnlyWhenSet(t *testing.T) {
 				if !reflect.DeepEqual(audits[0].details[key], want) {
 					t.Errorf("audit %s = %v, want %v (%s)", key, audits[0].details[key], want, audits[0].raw)
 				}
+			}
+		})
+	}
+}
+
+// A one-off backup can select by pool, every guest or all-but, and stop the
+// node's running backups first; the vmid-less request reaches vzdump with
+// exactly those keys.
+func TestTriggerBackupSelectsWithoutAVMID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, body string
+		want       url.Values
+	}{
+		{"a pool", `"pool":"pool01"`, url.Values{"pool": {"pool01"}}},
+		{"all but some", `"all":true,"exclude":"101,102","stop":false`,
+			url.Values{"all": {"1"}, "exclude": {"101,102"}, "stop": {"0"}}},
+		{"the list stays", `"vmid":"101","stop":true`, url.Values{"vmid": {"101"}, "stop": {"1"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &backupRunPVE{replies: map[string]string{"pve-01": `"` + backupRunUPID01 + `"`}}
+			app, _ := newBackupJobApp(t, pve, fiber.MethodPost, clusterScope+"/backup", (*handlers.BackupHandler).TriggerBackup)
+			req := httptest.NewRequest(http.MethodPost, backupRoute(clusterScope+"/backup"),
+				strings.NewReader(`{"node":"pve-01",`+tt.body+`}`))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Test-User", "yes")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			_ = resp.Body.Close()
+			pve.mu.Lock()
+			forms := slices.Clone(pve.vzdumpForms)
+			pve.mu.Unlock()
+			if resp.StatusCode != fiber.StatusOK || len(forms) != 1 || !reflect.DeepEqual(forms[0], tt.want) {
+				t.Errorf("status %d, forms %v; want 200 and %v", resp.StatusCode, forms, tt.want)
 			}
 		})
 	}
