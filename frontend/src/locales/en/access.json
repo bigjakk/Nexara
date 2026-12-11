@@ -236,7 +236,7 @@
     "title": "Two factor",
     "aside_one": "{{count}} second factor",
     "aside_other": "{{count}} second factors",
-    "listOnly": "Proxmox lets only a signed-in user add, edit or remove second factors; change them in Proxmox's GUI.",
+    "listOnly": "Proxmox refuses an API token any change to second factors; change them in Proxmox's GUI.",
     "listNarrowed": "Proxmox lists only the second factors of users in groups Nexara's token may see.",
     "none": "No second factors are visible to Nexara's token.",
     "user": "User",

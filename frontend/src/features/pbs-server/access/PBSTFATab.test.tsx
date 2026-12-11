@@ -29,6 +29,7 @@ function mount(tokenId: string) {
         : [
             {
               userid: "alice@pbs",
+              "totp-locked": true,
               entries: [
                 { type: "totp", id: "e1", description: "phone", created: 1700000000 },
               ],
@@ -47,6 +48,7 @@ it("disables Edit and Remove, with PBS's reason, for a token that is not root@pa
   mount("nexara@pbs!token01");
 
   expect(await screen.findByText("phone")).toBeInTheDocument();
+  expect(screen.getByText("Locked")).toBeInTheDocument();
   expect(screen.getByText(/Nexara holds none/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Edit alice@pbs/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: /^Remove alice@pbs/ })).toBeDisabled();

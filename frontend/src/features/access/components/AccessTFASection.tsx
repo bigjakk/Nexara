@@ -11,6 +11,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatExactDateTime } from "@/lib/format";
+import { tfaEntryLocked } from "@/lib/tfa";
 
 import {
   type AccessCapabilities,
@@ -31,8 +32,9 @@ const TYPE_LABELS: Record<string, string> = {
 /**
  * Every second factor Proxmox shows Nexara's token, as Proxmox's Two Factor
  * view lists them (widget-toolkit panel/TfaView.js): one row per entry, never
- * a key or a code. List only: Proxmox lets only the signed-in user add, edit or
- * remove its own second factors, so there are no buttons for it here.
+ * a key or a code. List only: Proxmox refuses an API token any add, edit
+ * or remove of a second factor (allowtoken => 0), whoever holds User.Modify, so
+ * there are no buttons for it here.
  */
 export function AccessTFASection({
   clusterId,
@@ -50,8 +52,13 @@ export function AccessTFASection({
     privileges !== undefined &&
     !holdsPrivilege(privileges, "/access/groups", "User.Modify") &&
     !holdsPrivilege(privileges, "/access/groups", "Sys.Audit");
+  const nowSeconds = Date.now() / 1000;
   const rows = (query.data ?? []).flatMap((u) =>
-    u.entries.map((entry: AccessTFAEntry) => ({ userid: u.userid, entry })),
+    u.entries.map((entry: AccessTFAEntry) => ({
+      userid: u.userid,
+      entry,
+      locked: tfaEntryLocked(u, entry.type, nowSeconds),
+    })),
   );
 
   return (
@@ -92,13 +99,17 @@ export function AccessTFASection({
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(({ userid, entry }) => (
+            {rows.map(({ userid, entry, locked }) => (
               <TableRow key={`${userid}|${entry.id}`}>
                 <TableCell className="font-mono text-[12.5px] font-medium">
                   {userid}
                 </TableCell>
                 <TableCell className="text-muted-foreground">
-                  {entry.enable ? t("common:yes") : t("common:no")}
+                  {locked
+                    ? t("users.tfaLocked")
+                    : entry.enable
+                      ? t("common:yes")
+                      : t("common:no")}
                 </TableCell>
                 <TableCell>{TYPE_LABELS[entry.type] ?? entry.type}</TableCell>
                 <TableCell className="hidden text-muted-foreground md:table-cell">

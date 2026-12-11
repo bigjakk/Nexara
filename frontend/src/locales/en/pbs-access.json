@@ -132,6 +132,7 @@
     "created": "Created",
     "description": "Description",
     "empty": "PBS lists no second factors.",
+    "locked": "Locked",
     "edit": "Edit",
     "remove": "Remove",
     "needsRoot": "PBS asks for the password of the token's user here, and Nexara holds none.",

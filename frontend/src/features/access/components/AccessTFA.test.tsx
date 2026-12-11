@@ -65,7 +65,7 @@ beforeEach(() => {
               enable: false,
             },
           ],
-          "totp-locked": false,
+          "totp-locked": true,
           "tfa-locked-until": 0,
         },
       ]);
@@ -99,6 +99,11 @@ describe("second factors", () => {
     expect(screen.getByText("Recovery Keys")).toBeVisible();
     expect(screen.getByText("phone")).toBeVisible();
     expect(screen.queryByRole("button")).toBeNull();
+    // Proxmox's Enabled column reads Locked on the TOTP entry of a user whose TOTP is locked.
+    const totp = screen.getByRole("row", { name: /phone/ });
+    expect(within(totp).getByText("Locked")).toBeVisible();
+    const recovery = screen.getByRole("row", { name: /Recovery Keys/ });
+    expect(within(recovery).getByText("No")).toBeVisible();
   });
 
   it("unlocks a locked user after Proxmox's confirmation, and only a locked one", async () => {

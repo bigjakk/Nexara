@@ -28,6 +28,7 @@ import { Panel } from "@/components/page/Panel";
 import { usePBSServers } from "@/features/backup/api/backup-queries";
 import { useSaveOutcome } from "@/hooks/useSaveOutcome";
 import { describeError } from "@/lib/api-error";
+import { tfaEntryLocked } from "@/lib/tfa";
 import {
   useDeletePBSTFAEntry,
   usePBSTFA,
@@ -40,6 +41,7 @@ import { isEnabled, userOfAuthId } from "./lib/pbs-access";
 
 interface TFARow extends PBSTFAEntry {
   userid: string;
+  locked: boolean;
 }
 
 /**
@@ -65,8 +67,13 @@ export function PBSTFATab({ pbsId }: { pbsId: string }) {
   const isRoot = userOfAuthId(ownTokenId) === "root@pam";
   const writable = isRoot && can.server("manage", "pbs") && can.server("manage", "access");
   const removable = isRoot && can.server("delete", "pbs") && can.server("manage", "access");
+  const nowSeconds = Date.now() / 1000;
   const rows: TFARow[] = (query.data ?? []).flatMap((u) =>
-    u.entries.map((e) => ({ ...e, userid: u.userid })),
+    u.entries.map((e) => ({
+      ...e,
+      userid: u.userid,
+      locked: tfaEntryLocked(u, e.type, nowSeconds),
+    })),
   );
 
   return (
@@ -105,7 +112,11 @@ export function PBSTFATab({ pbsId }: { pbsId: string }) {
                     {row.userid}
                   </TableCell>
                   <TableCell>
-                    {isEnabled(row) ? t("common:yes") : t("common:no")}
+                    {row.locked
+                      ? t("tfa.locked")
+                      : isEnabled(row)
+                        ? t("common:yes")
+                        : t("common:no")}
                   </TableCell>
                   <TableCell>{row.type}</TableCell>
                   <TableCell>
