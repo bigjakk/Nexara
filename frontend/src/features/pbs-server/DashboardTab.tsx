@@ -1,4 +1,4 @@
-import { Suspense, useMemo } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,6 +19,9 @@ import {
 function DaysToShow() {
   const { t } = useTranslation("pbs-server");
   const days = useSummaryDays();
+  // What the field shows while it is typed in: emptied, or part way to a valid
+  // number, it is not yet a setting; the stored days come back on blur.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="flex items-center justify-end gap-2 text-sm text-muted-foreground lg:col-span-2">
       {t("dashboard.daysToShow")}
@@ -27,10 +30,14 @@ function DaysToShow() {
         inputMode="numeric"
         min={SUMMARY_DAYS_MIN}
         max={SUMMARY_DAYS_MAX}
-        value={days}
+        value={draft ?? days}
         onChange={(e) => {
+          setDraft(e.target.value);
           const next = validDays(e.target.value);
           if (next !== null) setSummaryDays(next);
+        }}
+        onBlur={() => {
+          setDraft(null);
         }}
         className="h-8 w-20"
       />
