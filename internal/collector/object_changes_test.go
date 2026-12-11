@@ -630,3 +630,23 @@ func TestSyncCephWalksPastNodesWithoutCeph(t *testing.T) {
 		})
 	}
 }
+
+// A cluster none of whose members runs Ceph is walked once per window, not every pass.
+func TestSyncCephRemembersAClusterWithoutCeph(t *testing.T) {
+	t.Parallel()
+	notInstalled := errors.New("500 binary not installed: /usr/bin/ceph-mon")
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	s := &Syncer{queries: newMockQueries(), logger: testLogger(), cephClock: func() time.Time { return at }}
+	client := &cephFakeClient{statusErr: map[string]error{"pve-01": notInstalled, "pve-02": notInstalled}}
+	cluster, nodes := uuid.New(), []string{"pve-01", "pve-02"}
+	s.syncCeph(context.Background(), client, cluster, nodes)
+	s.syncCeph(context.Background(), client, cluster, nodes)
+	if len(client.asked) != 2 {
+		t.Fatalf("asked %v, want each member once across two passes", client.asked)
+	}
+	at = at.Add(cephAbsentWindow)
+	s.syncCeph(context.Background(), client, cluster, nodes)
+	if len(client.asked) != 4 {
+		t.Errorf("asked %v after the window, want the walk again", client.asked)
+	}
+}

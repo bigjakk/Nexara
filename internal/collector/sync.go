@@ -398,6 +398,8 @@ type Syncer struct {
 	backupLogTimeouts         sync.Map                // backup job UPID → reads of its log that ran out their own time
 	cephMu                    sync.Mutex              // guards cephSeen
 	cephSeen                  map[uuid.UUID]*cephSeen // each cluster's last Ceph reading, for the change diff
+	cephAbsent                sync.Map                // cluster ID → cephAbsence: a walk that found no member running Ceph
+	cephClock                 func() time.Time        // nil is time.Now; tests set it
 	nodeAbsent                sync.Map                // cluster ID → map[string]bool: the nodes the last membership reading lacked (pruneRemovedNodes)
 
 	// objectObserveInterval is OBJECT_OBSERVE_INTERVAL, which bounds how far
@@ -1472,6 +1474,18 @@ type cephCollectionResult struct {
 	CephPools   []cephPoolMetricSnapshot
 }
 
+// cephAbsentWindow is how long a walk that found no member running Ceph is
+// trusted (the API handlers' noCephMemoWindow): a cluster without Ceph costs one
+// call per member every ten minutes, not every pass.
+const cephAbsentWindow = 10 * time.Minute
+
+// cephAbsence is one cluster's remembered "no member runs Ceph": the nodes that
+// were asked and when the answer stops being trusted.
+type cephAbsence struct {
+	nodes string
+	until time.Time
+}
+
 // syncCeph syncs Ceph data once per cluster. It asks nodeNames in order: a node
 // without ceph-mon ("binary not installed" is that node's answer alone) is
 // skipped for the next, while a cluster without Ceph (404, or pveceph not
@@ -1482,6 +1496,16 @@ func (s *Syncer) syncCeph(ctx context.Context, client ProxmoxClient, clusterID u
 		status   *proxmox.CephStatus
 		nodeName string
 	)
+	now := time.Now
+	if s.cephClock != nil {
+		now = s.cephClock
+	}
+	walked := strings.Join(nodeNames, ",")
+	if v, ok := s.cephAbsent.Load(clusterID); ok {
+		if a := v.(cephAbsence); a.nodes == walked && now().Before(a.until) {
+			return nil
+		}
+	}
 	for _, name := range nodeNames {
 		st, err := client.GetCephStatus(ctx, name)
 		if err == nil {
@@ -1502,8 +1526,14 @@ func (s *Syncer) syncCeph(ctx context.Context, client ProxmoxClient, clusterID u
 		return nil
 	}
 	if status == nil {
+		// Every node asked said "binary not installed": do not ask them all again
+		// each pass. A different set of askable nodes, or the window's end, asks again.
+		if len(nodeNames) > 0 {
+			s.cephAbsent.Store(clusterID, cephAbsence{nodes: walked, until: now().Add(cephAbsentWindow)})
+		}
 		return nil
 	}
+	s.cephAbsent.Delete(clusterID)
 
 	// Encode the per-issue health checks (the reasons behind the status) so the
 	// API/UI can explain *why* the cluster is in HEALTH_WARN/HEALTH_ERR.
