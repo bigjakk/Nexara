@@ -121,6 +121,10 @@ beforeEach(() => {
       if (url === `/api/v1/clusters/${CLUSTER}/vms`) {
         return Promise.resolve(json(200, { items: VMS, total: VMS.length }));
       }
+      // The move hint shows only on a cluster running 8.1 or later.
+      if (url === `/api/v1/clusters/${CLUSTER}`) {
+        return Promise.resolve(json(200, { id: CLUSTER, pve_version: "8.2" }));
+      }
       return Promise.resolve(json(200, { items: [], total: 0 }));
     }),
   );

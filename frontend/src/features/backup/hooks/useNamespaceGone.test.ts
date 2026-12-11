@@ -8,7 +8,7 @@ describe("useNamespaceGone", () => {
   it("is gone only once a listed pick stops being listed", () => {
     const { result, rerender } = renderHook(
       ({ key, listed }) => useNamespaceGone(key, listed),
-      { initialProps: { key: "s\0ns01" as string | null, listed: true } },
+      { initialProps: { key: "s\0ns01", listed: true } },
     );
     expect(result.current).toBe(false);
     rerender({ key: "s\0ns02", listed: false });
