@@ -71,6 +71,8 @@
     "datastore_s3_refresh_started": "S3 refresh started",
     "datastore_mount_started": "Datastore mount started",
     "datastore_unmount_started": "Datastore unmount started",
+    "datastore_pull_started": "Pull started",
+    "datastore_push_started": "Push started",
     "snapshot_deleted": "Snapshot deleted",
     "snapshot_protected": "Snapshot protected",
     "snapshot_unprotected": "Snapshot unprotected",

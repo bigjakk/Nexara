@@ -168,6 +168,26 @@ func registerPBSMetricEndpoints(reg *Registry, h *handlers.BackupHandler) {
 			Handler: k.del,
 		})
 	}
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   pbsBackupScope + "/pull-metrics",
+		Description: "Read PBS's own metrics, the ones it sends its metric servers (PBS 3.2.8; an older server " +
+			"answers 501), live: the latest of each, or with history the last 30 minutes of them, those after " +
+			"start-time. Answered as items {id, metric, timestamp, type, value}, id being host or " +
+			"datastore/<name>. PBS lists the host's to a token holding Sys.Audit on /system/status and a " +
+			"datastore's to Datastore.Audit, and nothing to one holding neither. Requires view:pbs and " +
+			"view:backup on the server's cluster, or the instance-wide ones when it is standalone.",
+		Group:       "PBS Server",
+		Permissions: Permissions{Deferred: pbsHostDeferredReason},
+		Parameters: pbsParams(apischema.Properties{
+			"history": optTristateBool("Include the last 30 minutes. Omitted, the latest values only."),
+			"start-time": {
+				Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(0.0), Typetext: "<unix time>",
+				Description: "With history, only the values after this time. Without it, no effect.",
+			},
+		}),
+		Handler: h.GetPBSPullMetrics,
+	})
 	registerPBSTrafficEndpoints(reg, h)
 }
 

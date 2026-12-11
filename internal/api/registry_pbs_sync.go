@@ -137,6 +137,7 @@ func registerPBSSyncEndpoints(reg *Registry, h *handlers.BackupHandler) {
 		})),
 		Handler: h.ScanRemoteGroups,
 	})
+	registerPBSOneOffSyncEndpoints(reg, h)
 }
 
 // pbsSyncJobDeletable are the options a sync job change may clear: PBS's own
