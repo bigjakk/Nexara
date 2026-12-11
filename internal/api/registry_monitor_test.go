@@ -188,3 +188,36 @@ func TestMonitorAndSendKeyShareAPerUserLimiter(t *testing.T) {
 		t.Errorf("bob's first call = %d, want 200", status)
 	}
 }
+
+// The monitor's sendkey command is the sendkey route's keystroke: a second one in the
+// same minute writes no monitor_command row, so that route cannot count keys either.
+func TestMonitorSendkeyAuditsOneRowAMinute(t *testing.T) {
+	t.Parallel()
+	all := map[string]bool{"console:vm": true, "manage:cluster": true, "manage:vm": true, "execute:vm": true, "delete:vm": true}
+	pve := &accessUpdatePVE{}
+	pve.reply(monitorPath, `{"data":""}`)
+	store := newClusterStore(t, pve.serve(t), "", "")
+	nodeID, guestID := uuid.New(), uuid.New()
+	d := blockJobsDB{
+		accessUpdateDB: store,
+		vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "qemu"},
+		node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+	}
+	path := clusterScope + "/vms/:vm_id/monitor"
+	e := declaredEndpoint(t, fiber.MethodPost, path)
+	e.Handler = handlers.NewVMHandler(db.New(d), accessUpdateEncKey, nil).RunMonitorCommand
+	app := newRegistryApp(t, stubAuth(all), e)
+	target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String()).Replace(path)
+	started := time.Now().Unix() / 60
+	for _, key := range []string{"a", "b"} {
+		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"command":"sendkey `+key+`"}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		req.Header.Set("X-Test-User", "yes")
+		if status, raw := sendBody(t, app, req); status != 200 {
+			t.Fatalf("answered %d %s", status, raw)
+		}
+	}
+	if time.Now().Unix()/60 == started && len(store.auditRows()) != 1 {
+		t.Errorf("%d audit rows, want 1: %v", len(store.auditRows()), store.auditRows())
+	}
+}

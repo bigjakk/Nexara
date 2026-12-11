@@ -50,7 +50,8 @@ func registerMonitorEndpoints(reg *Registry, h *handlers.VMHandler, limiter fibe
 		Method: fiber.MethodPut,
 		Path:   clusterScope + "/vms/:vm_id/sendkey",
 		Description: "Press a key or key combination on a running VM's keyboard, in QEMU's encoding (ctrl-alt-delete). " +
-			"Proxmox's sendkey; interactive session only, 60 calls a minute per user; the audit log gets no row naming a key and one row at most per user, guest and minute, so it cannot count keystrokes. " +
+			"Proxmox's sendkey; interactive session only, 60 calls a minute per user; the audit log gets no row naming a key and one row at most per user, guest and minute, so it cannot count keystrokes; " +
+			"the monitor's own sendkey command shares that row. " +
 			"Refuses a container.",
 		Group:           "Virtual Machines",
 		Permissions:     clusterCheck("console", "vm"),

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -99,7 +100,10 @@ func (h *VMHandler) RunMonitorCommand(c fiber.Ctx, p *apischema.Params) error {
 	if class == proxmox.HMPModify {
 		classLabel = "modify"
 	}
-	audit(classLabel, outcome, true)
+	// The monitor's own sendkey is the sendkey route's keystroke: one row a minute.
+	if name != "sendkey" || h.keyAuditAdmitted(c.Context(), c, vm.ID) {
+		audit(classLabel, outcome, true)
+	}
 	if runErr != nil {
 		return mapProxmoxError(runErr)
 	}
@@ -111,9 +115,7 @@ func monitorRefusal(err error) error {
 	return fiber.NewError(fiber.StatusBadRequest, err.Error())
 }
 
-// minuteGate admits the first call per key in each clock minute. It lives in the
-// process, so replicas each admit one: the row count still cannot follow the
-// keystrokes.
+// minuteGate admits the first call per key in each clock minute, in this process.
 type minuteGate struct {
 	mu   sync.Mutex
 	seen map[string]int64
@@ -140,6 +142,20 @@ func (g *minuteGate) first(key string, now time.Time) bool {
 	return true
 }
 
+// keyAuditAdmitted reports whether this is the first key of the minute from this
+// user to this guest, for both ways a key is sent (the sendkey route and the
+// monitor's sendkey command): only that one is audited, since a row per key would
+// tell a reader of the audit log how long what was typed is.
+func (h *VMHandler) keyAuditAdmitted(ctx context.Context, c fiber.Ctx, vmID uuid.UUID) bool {
+	uid, ok := c.Locals("user_id").(uuid.UUID)
+	if !ok {
+		return false
+	}
+	now := time.Now()
+	key := uid.String() + "/" + vmID.String()
+	return h.sendKeys.first(key, now)
+}
+
 // SendVMKey handles PUT /api/v1/clusters/:cluster_id/vms/:vm_id/sendkey. The
 // audit row names no key (keys can be a password typed into the guest) and
 // there is one a minute per user and guest (see minuteGate).
@@ -159,9 +175,7 @@ func (h *VMHandler) SendVMKey(c fiber.Ctx, p *apischema.Params) error {
 	if err := px.SendKey(c.Context(), node.Name, int(vm.Vmid), key); err != nil {
 		return mapProxmoxError(err)
 	}
-	// One row per user, guest and minute, the minute's first key: a row per key
-	// would tell a reader of the audit log how long what was typed is.
-	if uid, ok := c.Locals("user_id").(uuid.UUID); ok && h.sendKeys.first(uid.String()+"/"+vm.ID.String(), time.Now()) {
+	if h.keyAuditAdmitted(c.Context(), c, vm.ID) {
 		AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), "sendkey", json.RawMessage(`{}`))
 	}
 	return c.JSON(fiber.Map{"status": "ok"})
