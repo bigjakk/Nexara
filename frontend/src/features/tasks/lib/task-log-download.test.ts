@@ -40,4 +40,18 @@ describe("downloadTaskLog", () => {
     expect(text.split("\n").slice(0, -1)).toHaveLength(5002);
     expect(text.endsWith("line 5001\nline 5002\n")).toBe(true);
   });
+
+  // Proxmox answers an empty log with one placeholder line, not a file's lines.
+  it("saves an empty file for a log Proxmox reports as no content", async () => {
+    const log = `/api/v1/clusters/c1/tasks/${encodeURIComponent(UPID)}/log`;
+    stubApi({ [log]: listOf([{ n: 1, t: "no content" }]) });
+    const { blobs } = stubObjectUrls();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      () => undefined,
+    );
+
+    await downloadTaskLog("c1", UPID);
+
+    expect(await blobs[0]?.text()).toBe("");
+  });
 });

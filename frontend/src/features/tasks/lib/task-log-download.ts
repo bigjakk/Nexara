@@ -6,6 +6,8 @@ import type { TaskLogLine } from "../api/tasks-queries";
 /** The most lines one read of the log route returns (proxmox.TaskLogPageLines). */
 const TASK_LOG_PAGE_LINES = 5000;
 
+const NO_CONTENT = "no content";
+
 /**
  * The name Proxmox gives a downloaded task log, task-<node>-<type>-<start>.log
  * with the start in UTC (pve-manager PVE/API2/Tasks.pm read_task_log), read
@@ -39,6 +41,11 @@ export async function downloadTaskLog(
     const page = await apiClient.list<TaskLogLine>(
       apiPath`/api/v1/clusters/${clusterId}/tasks/${upid}/log?${params}`,
     );
+    // An empty log reads as this one line (pve-common Tools.pm dump_logfile
+    // "no content"); Proxmox's download=1 streams the file, which is empty.
+    if (lines.length === 0 && page.length === 1 && page[0]?.t === NO_CONTENT) {
+      break;
+    }
     for (const line of page) lines.push(line.t);
     if (page.length < TASK_LOG_PAGE_LINES) break;
   }
