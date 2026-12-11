@@ -101,4 +101,6 @@ export interface MigratePreconditions {
   /** A migration now copies local disks of the running VM (with-local-disks). */
   moves_local_disks: boolean;
   not_allowed_nodes: Record<string, MigrateNodeRefusal>;
+  /** A VM's allowed_nodes (null for a container): what Proxmox offers a stopped VM. */
+  allowed_nodes?: string[] | null;
 }

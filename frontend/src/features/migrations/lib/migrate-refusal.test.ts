@@ -77,3 +77,25 @@ describe("refusedTargets", () => {
     expect(refused.get("pve-02")).toBe(want);
   });
 });
+
+// A stopped VM is offered only its allowed_nodes: a node refused for a key
+// Nexara cannot decode ({} here) is refused, a running one is not judged by them.
+describe("refusedTargets, allowed_nodes", () => {
+  it.each([
+    [false, "Proxmox does not allow it there"],
+    [true, undefined],
+  ])("running %s", (running, want) => {
+    const refused = refusedTargets(
+      {
+        running,
+        local_disks: [],
+        moves_local_disks: false,
+        not_allowed_nodes: { "pve-02": {} },
+        allowed_nodes: ["pve-03"],
+      },
+      false,
+      t,
+    );
+    expect(refused.get("pve-02")).toBe(want);
+  });
+});

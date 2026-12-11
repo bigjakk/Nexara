@@ -1014,6 +1014,28 @@ type MigratePreconditions struct {
 	// NotAllowedNodes says why each node Proxmox refuses is refused: a VM's
 	// not_allowed_nodes, a container's not-allowed-nodes.
 	NotAllowedNodes MigrateRefusals `json:"not_allowed_nodes"`
+	// AllowedNodes is a VM's allowed_nodes: every node Proxmox's Migrate window
+	// offers a stopped VM (Migrate.js l.330). A node refused for a key Nexara
+	// does not decode is not in it.
+	AllowedNodes MigrateAllowedNodes `json:"allowed_nodes"`
+}
+
+// MigrateAllowedNodes is allowed_nodes; Known is false when the answer has none
+// (a container's) or it is not a list of names, so nothing is read from it.
+type MigrateAllowedNodes struct {
+	Nodes []string
+	Known bool
+}
+
+// UnmarshalJSON never fails: a value that is not a list of strings is unknown.
+func (a *MigrateAllowedNodes) UnmarshalJSON(b []byte) error {
+	var nodes []string
+	if json.Unmarshal(b, &nodes) != nil || nodes == nil {
+		*a = MigrateAllowedNodes{}
+		return nil
+	}
+	*a = MigrateAllowedNodes{Nodes: nodes, Known: true}
+	return nil
 }
 
 // MigrateRefusals is a preconditions answer's refused nodes, keyed by node. The

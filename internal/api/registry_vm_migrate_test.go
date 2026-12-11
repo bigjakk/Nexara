@@ -169,9 +169,9 @@ func TestMigratePreconditionsRoutes(t *testing.T) {
 				"VM": `{"running":true,"has_dbus_vmstate":false,"local_disks":[{"volid":"store01:vm-101-disk-0","cdrom":false,"unused":false}],` +
 					`"moves_local_disks":true,"not_allowed_nodes":{"pve-02":{"blocking_ha_resources":` +
 					`[{"sid":"vm:102","cause":"resource-affinity"}],"guest_identity_unsupported":` +
-					`{"version":"9.2.32","required_version":"9.2.33"}}}}`,
+					`{"version":"9.2.32","required_version":"9.2.33"}}},"allowed_nodes":["pve-03"]}`,
 				"container": `{"running":true,"has_dbus_vmstate":false,"local_disks":[],"moves_local_disks":false,"not_allowed_nodes":` +
-					`{"pve-02":{"guest_identity_unsupported":{"version":"9.2.32","required_version":"9.2.33"}}}}`,
+					`{"pve-02":{"guest_identity_unsupported":{"version":"9.2.32","required_version":"9.2.33"}}},"allowed_nodes":null}`,
 			}[tt.name]
 			if status != http.StatusOK || strings.TrimSpace(string(body)) != want {
 				t.Errorf("answered %d %s, want 200 %s", status, body, want)

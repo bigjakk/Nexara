@@ -143,7 +143,8 @@ func TestMigratePreconditions_NotAllowedNodes(t *testing.T) {
 				get = c.GetCTMigratePreconditions
 			}
 			pre, err := get(context.Background(), "pve-01", 101)
-			if err != nil || !reflect.DeepEqual(pre.NotAllowedNodes, tt.want) {
+			if err != nil || !reflect.DeepEqual(pre.NotAllowedNodes, tt.want) ||
+				pre.AllowedNodes.Known != (tt.kind == "qemu" && tt.name == "VM on 9.3") {
 				t.Errorf("NotAllowedNodes = %+v (err %v), want %+v", pre, err, tt.want)
 			}
 		})

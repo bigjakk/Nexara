@@ -1029,6 +1029,7 @@
   "migrateRefusedIdentity": "runs Proxmox VE {{version}}; this guest needs {{required}} or later",
   "migrateRefusedHAAffinity": "HA resource {{sid}} has negative affinity to this guest there",
   "migrateRefusedHANode": "HA resource {{sid}} is not allowed there",
+  "migrateRefusedOther": "Proxmox does not allow it there",
   "migrateRefusedHA": "HA resource {{sid}} keeps it off",
   "migrateRefusedResources": "mapped resources {{resources}} are not available there",
   "migrateRefusedStorages": "storage {{storages}} is not available there; started, the VM could move its disks",

@@ -20,6 +20,16 @@ export function refusedTargets(
   const stoppedVM = !isContainer && pre?.running === false;
   for (const [node, why] of Object.entries(pre?.not_allowed_nodes ?? {})) {
     const reasons = refusalReasons(why, stoppedVM, t);
+    // Proxmox's window offers a stopped VM only its allowed_nodes, so a node
+    // outside them is refused even for a reason Nexara cannot decode.
+    if (
+      reasons.length === 0 &&
+      stoppedVM &&
+      pre.allowed_nodes &&
+      !pre.allowed_nodes.includes(node)
+    ) {
+      reasons.push(t("migrateRefusedOther"));
+    }
     if (reasons.length > 0) refused.set(node, reasons.join("; "));
   }
   return refused;

@@ -778,7 +778,9 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 			"local disks, and why each node Proxmox refuses is refused. Answers running, local_disks (volid, cdrom, " +
 			"unused), moves_local_disks and not_allowed_nodes, per node the reasons Proxmox gives: " +
 			"unavailable_storages, unavailable_resources, blocking_ha_resources (sid, cause) and, on Proxmox VE 9.3, " +
-			"guest_identity_unsupported (version, required_version).",
+			"guest_identity_unsupported (version, required_version). Also allowed_nodes, the nodes Proxmox's " +
+			"Migrate window offers a stopped VM: a node in not_allowed_nodes that is not in it is refused even " +
+			"when no reason above is given.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),

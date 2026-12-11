@@ -2456,6 +2456,10 @@ type migratePreconditionsResponse struct {
 	// now copies local disks, so it is sent with-local-disks.
 	MovesLocalDisks bool                                  `json:"moves_local_disks"`
 	NotAllowedNodes map[string]migrateNodeRefusalResponse `json:"not_allowed_nodes"`
+	// AllowedNodes is a VM's allowed_nodes (null for a container): what the
+	// dialog offers a stopped VM, so a node refused for a reason this response
+	// does not carry is still not offered.
+	AllowedNodes *[]string `json:"allowed_nodes"`
 }
 
 // toMigratePreconditionsResponse is the answer of the VM and the container
@@ -2467,6 +2471,9 @@ func toMigratePreconditionsResponse(pre *proxmox.MigratePreconditions) migratePr
 		LocalDisks:      make([]migrateLocalDiskResponse, 0, len(pre.LocalDisks)),
 		MovesLocalDisks: pre.LiveLocalDisks(),
 		NotAllowedNodes: make(map[string]migrateNodeRefusalResponse, len(pre.NotAllowedNodes)),
+	}
+	if pre.AllowedNodes.Known {
+		resp.AllowedNodes = &pre.AllowedNodes.Nodes
 	}
 	for _, d := range pre.LocalDisks {
 		resp.LocalDisks = append(resp.LocalDisks, migrateLocalDiskResponse{VolID: d.VolID, CDROM: bool(d.CDROM), Unused: bool(d.Unused)})
