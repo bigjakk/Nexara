@@ -140,7 +140,10 @@ beforeEach(() => {
   created = deferred<Response>();
   checkCallers = [];
   server.routes["GET /api/v1/clusters"] = () =>
-    json({ items: [{ id: CLUSTER, name: CLUSTER }], total: 1 });
+    json({
+      items: [CLUSTER, "cluster02"].map((id) => ({ id, name: id })),
+      total: 2,
+    });
   server.routes[`GET /api/v1/clusters/${CLUSTER}/nodes`] = () =>
     json({ items: NODES, total: NODES.length });
   server.routes[CREATE] = () => created.promise;
@@ -233,11 +236,64 @@ describe("MigrateWizard, a container", () => {
     server.routes[`GET /api/v1/clusters/${CLUSTER}/containers`] = () =>
       json({ error: "forbidden", message: "forbidden" }, 403);
     await signInAs(ADMIN);
-    await fillForm("LXC container", () => screen.findByText(/needs view:container/));
+    await fillForm("LXC container", () =>
+      screen.findByText(/needs view:container/),
+    );
 
     expect(
       screen.getByRole("button", { name: "Run pre-flight checks" }),
     ).toBeDisabled();
     expect(server.times(CREATE)).toBe(0);
+  });
+});
+
+describe("MigrateWizard, the storage mapping", () => {
+  // Proxmox's Migrate window offers a target only a store that takes the
+  // guest's volumes: a store with no images content is not offered a VM's disks.
+  it("offers a VM's disks only the target stores that take images", async () => {
+    const store = (storage: string, content: string) => ({
+      storage,
+      type: "dir",
+      content,
+      active: true,
+      enabled: true,
+    });
+    server.routes[`GET /api/v1/clusters/cluster02/storage`] = server.routes[
+      `GET /api/v1/clusters/${CLUSTER}/storage`
+    ] = () =>
+      json({
+        items: [store("store01", "images"), store("store02", "iso")],
+        total: 2,
+      });
+    await signInAs(ADMIN);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MigrateWizard />
+      </QueryClientProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "New migration" }));
+    await user.click(
+      (await screen.findAllByRole("combobox"))[0] as HTMLElement,
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "To another cluster" }),
+    );
+    await user.click(
+      (await screen.findAllByRole("combobox"))[1] as HTMLElement,
+    );
+    await user.click(await screen.findByRole("option", { name: CLUSTER }));
+    await user.click(
+      (await screen.findAllByRole("combobox"))[2] as HTMLElement,
+    );
+    await user.click(await screen.findByRole("option", { name: "cluster02" }));
+    await user.click(
+      (await screen.findAllByText("Same name"))[0] as HTMLElement,
+    );
+
+    expect(
+      await screen.findByRole("option", { name: /store01/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /store02/ })).toBeNull();
   });
 });

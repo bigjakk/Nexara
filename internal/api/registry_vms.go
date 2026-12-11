@@ -776,7 +776,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Read what a migration of the VM would meet, from Proxmox's migration preconditions: " +
 			"whether it runs, its volumes on storage that is not shared, whether a migration now moves " +
 			"local disks, and why each node Proxmox refuses is refused. Answers running, local_disks (volid, cdrom, " +
-			"unused), moves_local_disks and not_allowed_nodes, per node the reasons Proxmox gives: " +
+			"unused, vmstate), moves_local_disks and not_allowed_nodes, per node the reasons Proxmox gives: " +
 			"unavailable_storages, unavailable_resources, blocking_ha_resources (sid, cause) and, on Proxmox VE 9.3, " +
 			"guest_identity_unsupported (version, required_version). Also allowed_nodes, the nodes Proxmox's " +
 			"Migrate window offers a stopped VM: a node in not_allowed_nodes that is not in it is refused even " +

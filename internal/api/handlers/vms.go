@@ -2423,9 +2423,10 @@ func (h *VMHandler) MigrateVM(c fiber.Ctx, p *apischema.Params) error {
 }
 
 type migrateLocalDiskResponse struct {
-	VolID  string `json:"volid"`
-	CDROM  bool   `json:"cdrom"`
-	Unused bool   `json:"unused"`
+	VolID   string `json:"volid"`
+	CDROM   bool   `json:"cdrom"`
+	Unused  bool   `json:"unused"`
+	VMState bool   `json:"vmstate"`
 }
 
 type migrateBlockingHAResponse struct {
@@ -2476,7 +2477,7 @@ func toMigratePreconditionsResponse(pre *proxmox.MigratePreconditions) migratePr
 		resp.AllowedNodes = &pre.AllowedNodes.Nodes
 	}
 	for _, d := range pre.LocalDisks {
-		resp.LocalDisks = append(resp.LocalDisks, migrateLocalDiskResponse{VolID: d.VolID, CDROM: bool(d.CDROM), Unused: bool(d.Unused)})
+		resp.LocalDisks = append(resp.LocalDisks, migrateLocalDiskResponse{VolID: d.VolID, CDROM: bool(d.CDROM), Unused: bool(d.Unused), VMState: bool(d.VMState)})
 	}
 	for node, why := range pre.NotAllowedNodes {
 		r := migrateNodeRefusalResponse{UnavailableStorages: why.UnavailableStorages, UnavailableResources: why.UnavailableResources}

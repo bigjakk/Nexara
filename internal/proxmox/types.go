@@ -1099,6 +1099,9 @@ type MigrateLocalDisk struct {
 	VolID  string   `json:"volid"`
 	CDROM  FlexBool `json:"cdrom"`
 	Unused FlexBool `json:"is_unused"`
+	// VMState marks the volume of a suspended state (a vmstate key or a
+	// snapshot's), which needs vm-state content on its target storage.
+	VMState FlexBool `json:"is_vmstate"`
 }
 
 // LiveLocalDisks reports whether a migration now moves local disks of a running

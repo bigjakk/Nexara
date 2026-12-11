@@ -561,12 +561,19 @@ export function MigrateJobDialog({
   // disk images, as in Proxmox's Migrate window. A store chosen on another
   // target is not sent.
   const targetNodeId = targetNodes?.find((n) => n.name === targetNode)?.id;
+  // A suspended state's volume needs vm-state content too (Migrate.js volumeTypes).
+  const localDiskTypes = new Set(
+    (preconditions?.local_disks ?? []).map((d) =>
+      d.vmstate ? "vm-state" : "vm-vol",
+    ),
+  );
+  if (localDiskTypes.size === 0) localDiskTypes.add("vm-vol");
   const localDiskStorage = (targetStorageList ?? []).filter(
     (s) =>
       s.node_id === targetNodeId &&
       s.active &&
       s.enabled &&
-      contentAllows(s.content, "vm-vol"),
+      [...localDiskTypes].every((type) => contentAllows(s.content, type)),
   );
   const liveTargetStorage =
     movesLocalDisks && localDiskStorage.some((s) => s.storage === targetStorage)
@@ -974,7 +981,7 @@ export function MigrateJobDialog({
                             <SelectValue placeholder="Same name" />
                           </SelectTrigger>
                           <SelectContent>
-                            {uniqueTargetStorage.map((tgt) => (
+                            {compatibleStorage.map((tgt) => (
                               <SelectItem key={tgt.storage} value={tgt.storage}>
                                 {tgt.storage} ({tgt.type})
                               </SelectItem>

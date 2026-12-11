@@ -81,6 +81,8 @@ export interface MigrateLocalDisk {
   volid: string;
   cdrom: boolean;
   unused: boolean;
+  /** A suspended state's volume: its target storage needs vm-state content. */
+  vmstate?: boolean;
 }
 
 /** Why Proxmox refuses one node as the guest's target, as it reports it. */

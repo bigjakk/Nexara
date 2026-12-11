@@ -23,6 +23,7 @@ import { UsageBar } from "@/components/UsageBar";
 import { MigrationStatusText } from "./MigrationStatusText";
 import { sessionScope } from "@/lib/api-client";
 import { DiskMoveOptions } from "@/features/storage/components/DiskMoveOptions";
+import { contentAllows } from "@/features/storage/lib/content-types";
 import { parseBwlimit } from "@/features/storage/lib/disk-move";
 import { useClusters } from "@/features/dashboard/api/dashboard-queries";
 import {
@@ -147,8 +148,17 @@ export function MigrateWizard() {
   const uniqueSourceStorage = sourceStorage
     ? Array.from(new Map(sourceStorage.map((s) => [s.storage, s])).values())
     : [];
+  // Only a store that takes the guest's volumes, as in Proxmox's Migrate window.
   const uniqueTargetStorage = targetStorage
-    ? Array.from(new Map(targetStorage.map((s) => [s.storage, s])).values())
+    ? Array.from(
+        new Map(
+          targetStorage
+            .filter((s) =>
+              contentAllows(s.content, vmType === "lxc" ? "ct-vol" : "vm-vol"),
+            )
+            .map((s) => [s.storage, s]),
+        ).values(),
+      )
     : [];
 
   function resetForm() {
@@ -403,6 +413,8 @@ export function MigrateWizard() {
                   value={vmType}
                   onValueChange={(v) => {
                     setVmType(v as VMType);
+                    // A pick the new type's content filter does not offer.
+                    setStorageMap({});
                   }}
                 >
                   <SelectTrigger>

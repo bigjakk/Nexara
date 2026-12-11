@@ -312,6 +312,53 @@ describe("MigrateJobDialog, a running VM with local disks", () => {
   });
 });
 
+describe("MigrateJobDialog, local disks of a suspended state", () => {
+  // Proxmox's Migrate window adds vm-state to the content a target store needs
+  // when a local volume holds the VM's state: a vm-vol-only store is not offered.
+  it("offers only stores that take vm-state content", async () => {
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/vms/guest-01/migrate`] =
+      () =>
+        json({
+          running: true,
+          local_disks: [
+            {
+              volid: "store01:vm-101-state-s1",
+              cdrom: false,
+              unused: false,
+              vmstate: true,
+            },
+          ],
+          moves_local_disks: true,
+        });
+    const store = (storage: string, content: string) => ({
+      node_id: "node-02",
+      storage,
+      type: "lvmthin",
+      content,
+      active: true,
+      enabled: true,
+      shared: false,
+    });
+    server.routes[`GET /api/v1/clusters/${CLUSTER}/storage`] = () =>
+      json({
+        items: [store("store02", "images"), store("store03", "vm-vol")],
+        total: 2,
+      });
+    await signInAs(ADMIN);
+    const user = userEvent.setup();
+    render(dialog("running"));
+
+    await user.click(
+      await screen.findByRole("combobox", { name: "Target storage" }),
+    );
+
+    expect(
+      await screen.findByRole("option", { name: /store02/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /store03/ })).toBeNull();
+  });
+});
+
 describe("MigrateJobDialog, a node Proxmox refuses", () => {
   // Proxmox's preconditions say why it refuses a node: the node is offered
   // disabled with that reason, and an allowed one is picked instead.
