@@ -1074,7 +1074,7 @@ A rule's **Type** is **Node affinity** or **Resource affinity**, and an existing
 
 ### Node Maintenance
 
-To service a node without fighting HA (you need `manage:node`; from Proxmox VE 9.2.33 Nexara sets maintenance through Proxmox's API, while an older cluster needs its [SSH credentials](#prerequisites), and without them a disabled **Maintenance** button says so. The page asks only whether the cluster has them, which `manage:node` is enough for, so a built-in Operator sees it too):
+To service a node without fighting HA (you need `manage:node`, and to enter maintenance also `execute:vm` and `execute:container` for the kinds of guest running on the node, as HA migrates them away like an Evacuate; from Proxmox VE 9.2.33 Nexara sets maintenance through Proxmox's API, while an older cluster needs its [SSH credentials](#prerequisites), and without them a disabled **Maintenance** button says so. The page asks only whether the cluster has them, which `manage:node` is enough for, so a built-in Operator sees it too):
 
 1. Open the node's detail page
 2. Click **Enter maintenance** — HA-managed guests are migrated away, and the node shows a maintenance indicator in the tree and node views

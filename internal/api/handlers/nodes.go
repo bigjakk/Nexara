@@ -92,6 +92,14 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 	ctx, cancel := context.WithTimeout(c.Context(), 45*time.Second)
 	defer cancel()
 
+	// Entering maintenance has HA migrate every HA-managed guest off the node, so
+	// it is an Evacuate and holds the caller to the same execute on those guests.
+	if enable {
+		if err := h.requireMaintenancePower(ctx, c, clusterID, nodeName); err != nil {
+			return err
+		}
+	}
+
 	done, refusal, err := h.setNodeMaintenanceViaAPI(ctx, c, clusterID, nodeName, enable)
 	if err != nil {
 		return err
@@ -123,6 +131,36 @@ func (h *NodeHandler) SetNodeMaintenance(c fiber.Ctx, p *apischema.Params) error
 	details, _ := json.Marshal(map[string]any{"enable": enable})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "node", nodeName, action, details)
 	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// requireMaintenancePower refuses entering maintenance to a caller who may not
+// execute a running guest on the node, as Evacuate does. A guest list that
+// cannot be read refuses the request: an empty one would let it through.
+func (h *NodeHandler) requireMaintenancePower(ctx context.Context, c fiber.Ctx, clusterID uuid.UUID, nodeName string) error {
+	pxClient, err := h.createProxmoxClient(c, clusterID)
+	if err != nil {
+		return err
+	}
+	vms, err := pxClient.GetVMs(ctx, nodeName)
+	if err != nil {
+		return mapNamedOpError("read the guests of "+nodeName, err)
+	}
+	cts, err := pxClient.GetContainers(ctx, nodeName)
+	if err != nil {
+		return mapNamedOpError("read the guests of "+nodeName, err)
+	}
+	var guests []drs.Workload
+	for _, vm := range vms {
+		if vm.Template != 1 && (vm.Status == "running" || vm.Status == "paused") {
+			guests = append(guests, drs.Workload{VMID: vm.VMID, Name: vm.Name, Type: "qemu", Node: nodeName})
+		}
+	}
+	for _, ct := range cts {
+		if ct.Status == "running" {
+			guests = append(guests, drs.Workload{VMID: ct.VMID, Name: ct.Name, Type: "lxc", Node: nodeName})
+		}
+	}
+	return requireEvacuatePower(c, clusterID, guests)
 }
 
 // errMaintenanceNotImplemented answers a 501 from the node that took the call

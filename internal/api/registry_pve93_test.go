@@ -123,6 +123,46 @@ func TestPoolVNetMember(t *testing.T) {
 	}
 }
 
+// Entering maintenance has HA move every guest off the node, so it needs execute on the
+// guests it moves, as Evacuate does; leaving it does not, and an unreadable list refuses.
+func TestNodeMaintenanceNeedsExecuteOnTheGuestsItMoves(t *testing.T) {
+	t.Parallel()
+	const path = clusterScope + "/nodes/:node_name/maintenance"
+	for _, tt := range []struct {
+		name, body string
+		grants     []string
+		guests     bool
+		want       int
+		wantSent   []string
+	}{
+		{"manage:node alone, entering", `{"enable":true}`, []string{"manage:node"}, true, http.StatusForbidden, nil},
+		{"with execute:vm, entering", `{"enable":true}`, []string{"manage:node", "execute:vm"}, true, http.StatusOK, []string{"maintenance-mode=enable"}},
+		{"manage:node alone, leaving", `{"enable":false}`, []string{"manage:node"}, true, http.StatusOK, []string{"maintenance-mode=disable"}},
+		{"the guest list cannot be read", `{"enable":true}`, []string{"manage:node"}, false, http.StatusBadGateway, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			answers := map[string]string{"PUT /nodes/pve-01/maintenance": `{"data":null}`, "GET /nodes/pve-01/lxc": `{"data":[]}`}
+			stub := &pve93Stub{answers: answers, statuses: map[string]int{}}
+			if tt.guests {
+				answers["GET /nodes/pve-01/qemu"] = `{"data":[{"vmid":101,"name":"linux01","status":"running"}]}`
+			} else {
+				answers["GET /nodes/pve-01/qemu"] = `{"data":null}`
+				stub.statuses["GET /nodes/pve-01/qemu"] = http.StatusInternalServerError
+			}
+			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf(tt.grants...), fiber.MethodPost, path,
+				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
+					return handlers.NewNodeHandler(q, backupRunEncKey, nil).SetNodeMaintenance
+				})
+			dbtx.lookups = map[string]any{"GetCluster": db.Cluster{ID: uuid.MustParse(testClusterID), PveVersion: "9.3"}}
+			status, body := sendAs(t, app, http.MethodPost, strings.Replace(backupRoute(path), ":node_name", "pve-01", 1), tt.body)
+			if status != tt.want || !slices.Equal(stub.sent(), tt.wantSent) {
+				t.Errorf("answered %d %s after sending %v; want %d after %v", status, body, stub.sent(), tt.want, tt.wantSent)
+			}
+		})
+	}
+}
+
 // From 9.2.33 node maintenance goes through Proxmox's API. A cluster known to be older, an API
 // node without the call (501) or a refusal (403) gets the ha-manager command over SSH, which
 // first reads the SSH credential; with none stored here, a refusal is answered as itself.
@@ -142,7 +182,10 @@ func TestNodeMaintenanceUsesTheAPIFrom93(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			stub := &pve93Stub{answers: map[string]string{"PUT /nodes/pve-01/maintenance": `{"data":null}`}, status: tt.status}
+			stub := &pve93Stub{answers: map[string]string{
+				"PUT /nodes/pve-01/maintenance": `{"data":null}`,
+				"GET /nodes/pve-01/qemu":        `{"data":[]}`, "GET /nodes/pve-01/lxc": `{"data":[]}`,
+			}, status: tt.status, statuses: map[string]int{"GET /nodes/pve-01/qemu": 200, "GET /nodes/pve-01/lxc": 200}}
 			app, dbtx := newPVEAppAs(t, stub.pve(), grantsOf("manage:node"), fiber.MethodPost, path,
 				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 					return handlers.NewNodeHandler(q, backupRunEncKey, nil).SetNodeMaintenance
