@@ -59,6 +59,8 @@ type fwRulePVE struct {
 	// total, when set, goes beside reply as Proxmox's total result attribute
 	// (a firewall log's, set_result_attrib in API2/Firewall/Host.pm).
 	total string
+	// setHasEntries makes a DELETE of an IP set without force die, as delete_ipset does.
+	setHasEntries bool
 }
 
 // fwRuleWrite is one write the stand-in received: where it went, and the
@@ -110,6 +112,18 @@ func (p *fwRulePVE) serve(t *testing.T) string {
 		if sent != "" && sent != fwCurrentDigest {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = w.Write([]byte(`{"data":null,"message":"detected modified configuration - file changed by other user? Try again.\n"}`))
+			return
+		}
+		// delete_ipset (IPSet.pm): a set with entries goes only with force.
+		if p.setHasEntries && r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/ipset/set01") && write.query.Get("force") == "" {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"data":null,"message":"IPSet 'set01' is not empty\n"}`))
+			return
+		}
+		// delete_security_group (Rules.pm): a group with rules does not go.
+		if p.setHasEntries && r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/groups/grp01") {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"data":null,"message":"Security group 'grp01' is not empty\n"}`))
 			return
 		}
 		if r.Method == http.MethodGet && p.reply != "" && p.total != "" {

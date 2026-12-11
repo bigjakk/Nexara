@@ -287,23 +287,30 @@ func TestFirewallDeletesSendForceAndTheListDigest(t *testing.T) {
 		r          fwRuleRoute
 		query      string
 		wantStatus int
+		hasEntries bool
 	}{
 		{"IP set with force", fwRuleRoute{path: firewallScope + "/ipset/:name", target: fw + "/ipset/set01",
 			pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteFirewallIPSet }},
-			"force=1", fiber.StatusOK},
+			"force=1", fiber.StatusOK, true},
+		{"IP set that still has entries", fwRuleRoute{path: firewallScope + "/ipset/:name", target: fw + "/ipset/set01",
+			pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteFirewallIPSet }},
+			"", fiber.StatusConflict, true},
+		{"security group that still has rules", fwRuleRoute{path: firewallScope + "/groups/:group", target: fw + "/groups/grp01",
+			pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteSecurityGroup }},
+			"", fiber.StatusConflict, true},
 		{"alias with its digest", fwRuleRoute{path: firewallScope + "/aliases/:name", target: fw + "/aliases/alias01",
-			pick: alias}, "digest=" + fwCurrentDigest, fiber.StatusOK},
+			pick: alias}, "digest=" + fwCurrentDigest, fiber.StatusOK, false},
 		{"alias with a stale digest", fwRuleRoute{path: firewallScope + "/aliases/:name", target: fw + "/aliases/alias01",
-			pick: alias}, "digest=" + fwStaleDigest, fiber.StatusConflict},
+			pick: alias}, "digest=" + fwStaleDigest, fiber.StatusConflict, false},
 		{"entry with its digest", fwRuleRoute{path: firewallScope + "/ipset/:name/entries/:cidr",
 			target: fw + "/ipset/set01/entries/192.0.2.0%2F24",
 			pick:   func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.DeleteFirewallIPSetEntry }},
-			"digest=" + fwCurrentDigest, fiber.StatusOK},
+			"digest=" + fwCurrentDigest, fiber.StatusOK, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			tt.r.method = fiber.MethodDelete
-			pve := &fwRulePVE{}
+			pve := &fwRulePVE{setHasEntries: tt.hasEntries}
 			app, _ := newFWRuleApp(t, tt.r, pve)
 			req := httptest.NewRequest(fiber.MethodDelete, tt.r.target+"?"+tt.query, nil)
 			req.Header.Set("X-Test-User", "yes")

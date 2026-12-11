@@ -808,7 +808,11 @@ func (h *NetworkHandler) deleteFirewallIPSet(c fiber.Ctx, p *apischema.Params, t
 		return err
 	}
 	if err := pxClient.DeleteFirewallIPSetIn(c.Context(), t.scope, name, force); err != nil {
-		return mapProxmoxError(err)
+		// delete_ipset dies "IPSet '<name>' is not empty" as a plain 500; the caller
+		// can resolve it (empty the set or send force), so it is a 409, not a 502.
+		return mapProxmoxDieError(fiber.StatusConflict,
+			"The IP set is not empty: remove its entries first.",
+			[]string{"is not empty"}, err)
 	}
 	detailMap := map[string]any{"name": name}
 	if force {
@@ -1022,7 +1026,11 @@ func (h *NetworkHandler) DeleteSecurityGroup(c fiber.Ctx, p *apischema.Params) e
 		return err
 	}
 	if err := pxClient.DeleteFirewallSecurityGroup(c.Context(), group); err != nil {
-		return mapProxmoxError(err)
+		// delete_security_group dies "Security group '<group>' is not empty" as a
+		// plain 500; the caller can resolve it by deleting the rules first.
+		return mapProxmoxDieError(fiber.StatusConflict,
+			"The security group still has rules: delete its rules first.",
+			[]string{"is not empty"}, err)
 	}
 	details, _ := json.Marshal(map[string]string{"group": group})
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_security_group", auditkey.FirewallName(group), "deleted", details)
