@@ -125,6 +125,18 @@ func (h *NodeHandler) ListZFSPools(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, pools)
 }
 
+// zfsDraidConfigPhrases is PVE's die in Disks/ZFS.pm: "draid-config set without
+// using dRAID level". It is the operator's own mistake, so a 400, not a 502.
+var zfsDraidConfigPhrases = []string{"draid-config set without using draid level"}
+
+func mapZFSCreateError(err error) error {
+	if proxmox.IsAlreadyExistsError(err) {
+		return mapDuplicateNameError("A ZFS pool with that name already exists", err)
+	}
+	return mapProxmoxDieError(fiber.StatusBadRequest,
+		"Proxmox refused the dRAID config: it needs a dRAID RAID level.", zfsDraidConfigPhrases, err)
+}
+
 // CreateZFSPool handles POST /api/v1/clusters/:cluster_id/nodes/:node_name/disks/zfs.
 func (h *NodeHandler) CreateZFSPool(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, nodeName, err := clusterAndNodeName(p)
@@ -149,7 +161,7 @@ func (h *NodeHandler) CreateZFSPool(c fiber.Ctx, p *apischema.Params) error {
 		AddStorage:  addStorage,
 	})
 	if err != nil {
-		return mapDuplicateNameError("A ZFS pool with that name already exists", err)
+		return mapZFSCreateError(err)
 	}
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
 		ClusterID:    clusterID,

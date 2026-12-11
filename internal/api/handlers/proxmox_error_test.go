@@ -870,3 +870,25 @@ func TestMapProxmoxError_RootOnlyRefusalIsExplained(t *testing.T) {
 		}
 	}
 }
+
+func TestMapZFSCreateError(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		err      error
+		wantCode int
+	}{
+		{"draid-config without a dRAID level is a 400", &proxmox.APIError{StatusCode: 500, Message: "draid-config set without using dRAID level\n"}, fiber.StatusBadRequest},
+		{"a duplicate pool is a 409", &proxmox.APIError{StatusCode: 500, Message: "pool 'store01' already exists"}, fiber.StatusConflict},
+		{"another refusal stays a 502", &proxmox.APIError{StatusCode: 500, Message: "At least 3 disks needed"}, fiber.StatusBadGateway},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var fe *fiber.Error
+			if !errors.As(mapZFSCreateError(tt.err), &fe) || fe.Code != tt.wantCode {
+				t.Errorf("got %v, want status %d", fe, tt.wantCode)
+			}
+		})
+	}
+}
