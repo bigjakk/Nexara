@@ -119,6 +119,19 @@ it.each<{
     },
   },
   {
+    name: "an edit of a zone with no IPAM keeps none, warns of none and sends no IPAM",
+    zone: { zone: "zone01", type: "simple", digest: "0f1e2d3c" },
+    steps: async (user) => {
+      await user.type(await screen.findByLabelText("MTU"), "1400");
+      expect(screen.queryByText(/editor requires this/)).toBeNull();
+    },
+    want: {
+      method: "PUT",
+      path: `${SDN}/zones/zone01`,
+      body: { mtu: 1400, digest: "0f1e2d3c" },
+    },
+  },
+  {
     name: "a simple zone's dedicated VRF with a static route, added in the dialog",
     steps: async (user) => {
       await user.type(screen.getByLabelText("ID"), "zone01");

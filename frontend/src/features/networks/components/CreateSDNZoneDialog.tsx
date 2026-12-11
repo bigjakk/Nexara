@@ -217,9 +217,11 @@ function zoneValues(
 }
 
 /** The fields Proxmox's editor of the draft's type requires, still empty. */
-function zoneMissing(d: ZoneDraft): (keyof ZoneDraft)[] {
+function zoneMissing(d: ZoneDraft, creating: boolean): (keyof ZoneDraft)[] {
   const missing: (keyof ZoneDraft)[] = [];
-  if (!d.ipam) missing.push("ipam");
+  // An edit keeps the zone's own IPAM, none included: Proxmox refuses to change
+  // it once the zone has a subnet, so an edit never presets or demands one.
+  if (creating && !d.ipam) missing.push("ipam");
   if ((d.type === "vlan" || d.type === "qinq") && !d.bridge) {
     missing.push("bridge");
   }
@@ -449,7 +451,7 @@ function ZoneForm({
       (opened?.["secondary-controllers"]?.length ?? 0) > 0,
     ),
   };
-  const missing = zoneMissing(draft);
+  const missing = zoneMissing(draft, creating);
   // Required on create, as Proxmox's editor has it; an edit only warns.
   const required = (field: keyof ZoneDraft) =>
     !creating && missing.includes(field)
@@ -680,7 +682,7 @@ function ZoneForm({
               id={field("ipam")}
               options={ipamNames}
               value={draft.ipam}
-              required
+              required={creating}
               emptyLabel={t("sdnPicker.choose")}
               disabled={readOnly}
               onChange={(ipam) => {
