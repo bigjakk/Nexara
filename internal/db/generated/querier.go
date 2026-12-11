@@ -1127,7 +1127,10 @@ type Querier interface {
 	// finished_at, and a row that somehow lacks one still gets counted rather than
 	// vanishing.
 	//
-	// exit_status 'vanished' is excluded. The collector writes it when a task has
+	// A row whose exit text is one of excluded_exits is not counted (the Go caller owns
+	// the list, pbsTaskNotFailureExits): "unknown" and "outcome unknown, check the
+	// server" are stored failed but the Tasks page shows them as Unknown, and
+	// 'vanished' is excluded. The collector writes it when a task has
 	// been running past staleTaskGrace and Proxmox can no longer report on it
 	// (see task_reconcile.go) — that is "we lost track of it", not "it failed", and
 	// an alert that says a backup failed on that evidence is claiming more than it

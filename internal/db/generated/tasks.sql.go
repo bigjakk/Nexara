@@ -177,9 +177,9 @@ WITH failed AS (
     FROM task_history
     WHERE cluster_id = $1::uuid
       AND status = 'failed'
-      AND exit_status <> 'vanished'
-      AND COALESCE(finished_at, started_at) >= $2::timestamptz
-      AND ($3::text = '' OR task_type = $3::text)
+      AND exit_status <> ALL($2::text[])
+      AND COALESCE(finished_at, started_at) >= $3::timestamptz
+      AND ($4::text = '' OR task_type = $4::text)
 ),
 distinct_names AS (
     SELECT description, max(ended_at) AS last_failed
@@ -195,9 +195,10 @@ SELECT
 `
 
 type GetClusterFailedTaskStatsParams struct {
-	ClusterID uuid.UUID `json:"cluster_id"`
-	Since     time.Time `json:"since"`
-	TaskType  string    `json:"task_type"`
+	ClusterID     uuid.UUID `json:"cluster_id"`
+	ExcludedExits []string  `json:"excluded_exits"`
+	Since         time.Time `json:"since"`
+	TaskType      string    `json:"task_type"`
 }
 
 type GetClusterFailedTaskStatsRow struct {
@@ -224,7 +225,10 @@ type GetClusterFailedTaskStatsRow struct {
 // finished_at, and a row that somehow lacks one still gets counted rather than
 // vanishing.
 //
-// exit_status 'vanished' is excluded. The collector writes it when a task has
+// A row whose exit text is one of excluded_exits is not counted (the Go caller owns
+// the list, pbsTaskNotFailureExits): "unknown" and "outcome unknown, check the
+// server" are stored failed but the Tasks page shows them as Unknown, and
+// 'vanished' is excluded. The collector writes it when a task has
 // been running past staleTaskGrace and Proxmox can no longer report on it
 // (see task_reconcile.go) — that is "we lost track of it", not "it failed", and
 // an alert that says a backup failed on that evidence is claiming more than it
@@ -242,7 +246,12 @@ type GetClusterFailedTaskStatsRow struct {
 // reads as the complete list, and an operator works three and never learns
 // about the other five.
 func (q *Queries) GetClusterFailedTaskStats(ctx context.Context, arg GetClusterFailedTaskStatsParams) (GetClusterFailedTaskStatsRow, error) {
-	row := q.db.QueryRow(ctx, getClusterFailedTaskStats, arg.ClusterID, arg.Since, arg.TaskType)
+	row := q.db.QueryRow(ctx, getClusterFailedTaskStats,
+		arg.ClusterID,
+		arg.ExcludedExits,
+		arg.Since,
+		arg.TaskType,
+	)
 	var i GetClusterFailedTaskStatsRow
 	err := row.Scan(&i.FailedCount, &i.FailedNames, &i.UnnamedCount)
 	return i, err

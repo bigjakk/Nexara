@@ -1,9 +1,14 @@
 package notifications
 
 import (
+	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -146,5 +151,22 @@ func TestPendingDurationLevelMetricsUnchanged(t *testing.T) {
 		if got := pendingDuration(rule); got != tt.want {
 			t.Errorf("pendingDuration(%s, %ds) = %v, want %v", tt.metric, tt.seconds, got, tt.want)
 		}
+	}
+}
+
+// pve_task_failed must not count a task the Tasks page shows as Unknown: the
+// stats query is handed the not-a-failure exit texts.
+func TestPVETaskFailedExcludesUnknownExits(t *testing.T) {
+	t.Parallel()
+	fake := &engineDB{}
+	e := &Engine{queries: db.New(fake)}
+	rule := db.AlertRule{Metric: MetricPVETaskFailed, ScopeType: "cluster", ClusterID: pgtype.UUID{Bytes: uuid.New(), Valid: true}}
+	_ = e.evaluatePVETaskFailedRule(context.Background(), rule, nil, "")
+	calls := fake.callsOf("GetClusterFailedTaskStats")
+	if len(calls) != 1 {
+		t.Fatalf("stats query ran %d times, want 1", len(calls))
+	}
+	if !slices.ContainsFunc(calls[0], func(a any) bool { x, ok := a.([]string); return ok && slices.Equal(x, pbsTaskNotFailureExits) }) {
+		t.Fatalf("query args %v lack the excluded exits %v", calls[0], pbsTaskNotFailureExits)
 	}
 }

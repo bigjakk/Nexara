@@ -64,6 +64,8 @@ func (e *Engine) evaluatePVETaskFailedRule(
 		ClusterID: clusterID,
 		Since:     since,
 		TaskType:  taskType,
+		// The Tasks page shows an unknown outcome as Unknown, so it is no failure here either.
+		ExcludedExits: pbsTaskNotFailureExits,
 	})
 	if err != nil {
 		return fmt.Errorf("cluster failed task stats: %w", err)

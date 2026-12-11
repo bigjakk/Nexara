@@ -412,7 +412,10 @@ WHERE (sqlc.narg('cluster_id')::uuid IS NULL OR t.cluster_id = sqlc.narg('cluste
 -- finished_at, and a row that somehow lacks one still gets counted rather than
 -- vanishing.
 --
--- exit_status 'vanished' is excluded. The collector writes it when a task has
+-- A row whose exit text is one of excluded_exits is not counted (the Go caller owns
+-- the list, pbsTaskNotFailureExits): "unknown" and "outcome unknown, check the
+-- server" are stored failed but the Tasks page shows them as Unknown, and
+-- 'vanished' is excluded. The collector writes it when a task has
 -- been running past staleTaskGrace and Proxmox can no longer report on it
 -- (see task_reconcile.go) — that is "we lost track of it", not "it failed", and
 -- an alert that says a backup failed on that evidence is claiming more than it
@@ -430,7 +433,7 @@ WITH failed AS (
     FROM task_history
     WHERE cluster_id = @cluster_id::uuid
       AND status = 'failed'
-      AND exit_status <> 'vanished'
+      AND exit_status <> ALL(@excluded_exits::text[])
       AND COALESCE(finished_at, started_at) >= @since::timestamptz
       AND (@task_type::text = '' OR task_type = @task_type::text)
 ),
