@@ -42,6 +42,7 @@ const NODES = [
 
 /** The jobs the stubbed list returns. */
 let served: ReplicationJob[] = JOBS;
+let nodesServed: typeof NODES = NODES;
 
 /** What GET …/replication/101-0 answers, in turn; the last one again after. */
 let jobReads: ReplicationJob[] = [];
@@ -73,6 +74,7 @@ beforeEach(() => {
   writes = [];
   bodies = [];
   served = JOBS;
+  nodesServed = NODES;
   jobReads = [];
   writeAnswer = undefined;
   logPages = {};
@@ -105,7 +107,7 @@ beforeEach(() => {
         url === JOBS_PATH
           ? served
           : url === `/api/v1/clusters/${CLUSTER}/nodes`
-            ? NODES
+            ? nodesServed
             : url === `/api/v1/clusters/${CLUSTER}/vms`
               ? [{ vmid: 101, name: "linux01", type: "qemu", node_id: "n1" }]
               : [];
@@ -398,6 +400,52 @@ describe("ClusterReplicationTab — a job's log", () => {
     }
   });
 
+  it("says a never-run job has no log yet", async () => {
+    served = [{ ...(JOBS[0] as ReplicationJob), status_known: true }];
+    logPages = {
+      [LOG]: {
+        items: [{ n: 1, t: "unable to open file - No such file or directory" }],
+        total: 1,
+      },
+    };
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Log of replication job 101-0",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(/has not run on this node/),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/rotated/)).toBeNull();
+  });
+
+  it("scrolls a log to its end as lines arrive", async () => {
+    // jsdom lays nothing out: give the log a height to scroll to.
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    served = [{ ...(JOBS[0] as ReplicationJob), status_known: true }];
+    logPages = { [LOG]: { items: [line(1), line(2)], total: 2 } };
+    renderWithProviders(<ClusterReplicationTab clusterId={CLUSTER} />, {
+      client: createTestQueryClient({ keepCache: true }),
+      router: false,
+    });
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Log of replication job 101-0",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const pre = await within(dialog).findByText(/line 1/);
+    expect(pre.scrollTop).toBe(900);
+    vi.restoreAllMocks();
+  });
+
   // Watching a sync end in its log and closing it shows the job done at once,
   // ahead of the next poll: closing re-reads the list, as Proxmox's does.
   it("re-reads the list as it closes", async () => {
@@ -535,5 +583,54 @@ describe("ReplicationJobsPanel — on a guest and on a node", () => {
     expect(
       screen.queryByRole("button", { name: "Delete replication job 101-0" }),
     ).toBeNull();
+  });
+});
+
+describe("ReplicationJobsPanel — status and chrome", () => {
+  const renderPanel = (props: { guest?: number } = {}) =>
+    renderWithProviders(
+      <ReplicationJobsPanel clusterId={CLUSTER} {...props} />,
+      { client: createTestQueryClient({ keepCache: true }), router: false },
+    );
+
+  // Proxmox shows "Removal Scheduled" whatever else holds of the job.
+  it.each<[string, Partial<ReplicationJob>]>([
+    ["disabled", { disable: 1, status_known: true }],
+    ["unreadable", { status_known: false }],
+  ])("shows a %s job marked for removal as scheduled", async (_n, extra) => {
+    served = [{ ...(JOBS[0] as ReplicationJob), remove_job: "full", ...extra }];
+    renderPanel();
+    expect(await screen.findByText("Removal scheduled")).toBeInTheDocument();
+  });
+
+  it("offers the cluster-wide History only on the cluster's panel", async () => {
+    renderPanel();
+    await screen.findByText("101-0");
+    expect(
+      screen.getByRole("button", { name: "History of replication jobs" }),
+    ).toBeInTheDocument();
+  });
+
+  it("has no cluster-wide History on a guest's panel", async () => {
+    renderPanel({ guest: 101 });
+    await screen.findByText("101-0");
+    expect(
+      screen.queryByRole("button", { name: "History of replication jobs" }),
+    ).toBeNull();
+  });
+
+  it("disables Create job on a single-node cluster", async () => {
+    nodesServed = [NODES[0] as (typeof NODES)[number]];
+    renderPanel();
+    await screen.findByText("101-0");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /create job/i }),
+      ).toBeDisabled();
+    });
+    // The hint sits on a wrapper: a disabled button takes no hover.
+    expect(
+      screen.getByTitle("Replication needs at least two nodes."),
+    ).toBeInTheDocument();
   });
 });

@@ -384,6 +384,9 @@
     "logLabel": "Log of replication job {{id}}",
     "logTitle": "Replication log: {{id}}",
     "logDescription": "Its last run, on {{node}}.",
+    "needTwo": "Replication needs at least two nodes.",
+    "logFailed": "The log could not be read from Proxmox.",
+    "logNever": "No log yet: this job has not run on this node.",
     "logCut_one": "The first line is not shown.",
     "logCut_other": "The first {{count}} lines are not shown."
   },

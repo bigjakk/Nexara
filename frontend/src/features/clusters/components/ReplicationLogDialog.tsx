@@ -50,6 +50,9 @@ export function ReplicationLogDialog({
           lines={lines}
           isLoading={query.isLoading}
           isError={query.isError}
+          followEnd
+          unavailableText={t("clusterReplicationTab.logNever")}
+          failedText={t("clusterReplicationTab.logFailed")}
         />
         {hidden > 0 && (
           <p className="text-xs text-muted-foreground">

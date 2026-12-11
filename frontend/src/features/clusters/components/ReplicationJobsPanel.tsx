@@ -89,6 +89,11 @@ export function ReplicationJobsPanel({
   const { t } = useTranslation("clusters");
   const { canManage } = useAuth();
   const jobsQuery = useReplicationJobs(clusterId);
+  // Proxmox masks replication on a standalone node: a job needs a target.
+  // Read only by a role that can create: a guest page's viewer may lack view:node.
+  const nodeCount = useClusterNodes(canManage("replication") ? clusterId : "")
+    .data?.length;
+  const standalone = nodeCount !== undefined && nodeCount < 2;
   const deleteJob = useDeleteReplicationJob(clusterId);
   const triggerJob = useTriggerReplication(clusterId);
 
@@ -124,18 +129,28 @@ export function ReplicationJobsPanel({
         }
         actions={
           <>
-            <ClusterHistoryButton
-              history={clusterHistories.replication(clusterId)}
-              title="replication jobs"
-            />
+            {/* The history is the cluster's: a guest's or node's panel has none of its own. */}
+            {guest === undefined && sourceNode === undefined && (
+              <ClusterHistoryButton
+                history={clusterHistories.replication(clusterId)}
+                title="replication jobs"
+              />
+            )}
             {canManage("replication") && (
               <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-                <DialogTrigger asChild>
-                  <Button size="sm">
-                    <Plus className="mr-2 h-4 w-4" />
-                    Create job
-                  </Button>
-                </DialogTrigger>
+                {/* A disabled button takes no hover: the title sits on a wrapper. */}
+                <span
+                  title={
+                    standalone ? t("clusterReplicationTab.needTwo") : undefined
+                  }
+                >
+                  <DialogTrigger asChild>
+                    <Button size="sm" disabled={standalone}>
+                      <Plus className="mr-2 h-4 w-4" />
+                      Create job
+                    </Button>
+                  </DialogTrigger>
+                </span>
                 <DialogContent className="max-w-md">
                   <DialogHeader>
                     <DialogTitle>Create replication job</DialogTitle>
@@ -221,7 +236,12 @@ export function ReplicationJobsPanel({
                     <NextRun at={job.next_sync} />
                   </TableCell>
                   <TableCell>
-                    {job.disable ? (
+                    {job.remove_job && (job.disable || !job.status_known) ? (
+                      // Proxmox shows a job marked for removal whatever else holds.
+                      <Badge variant="secondary" title={job.error}>
+                        Removal scheduled
+                      </Badge>
+                    ) : job.disable ? (
                       <Badge variant="secondary" title={job.error}>
                         Disabled
                       </Badge>
