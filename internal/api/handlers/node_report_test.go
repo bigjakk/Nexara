@@ -72,3 +72,49 @@ func TestNodeReportFilenameHasTimestampSuffix(t *testing.T) {
 		t.Errorf("nodeReportFilename = %q: timestamp %q is not YYYYMMDD-HHMMSS", got, stamp)
 	}
 }
+
+// TestRedactPVEReport proves each rule masks its secret in its own command's
+// output, and leaves the same words elsewhere (and the notes, for a manager).
+func TestRedactPVEReport(t *testing.T) {
+	t.Parallel()
+	const ceph = "# ceph config dump\n" +
+		"WHO     MASK  LEVEL     OPTION                  VALUE       RO\n" +
+		"global        advanced  auth_service_key        cephsecret\n" +
+		"global        advanced  osd_max_backfills       3\n"
+	for _, tt := range []struct {
+		name, in string
+		manager  bool
+		gone     []string
+		kept     []string
+	}{
+		{"subscription", "# pvesubscription get\nkey: pve2c-0123456789\nserverid: 0123456789ABCDEF\nstatus: active\n# pveversion\nkey: kept",
+			true, []string{"pve2c-0123456789", "0123456789ABCDEF"}, []string{"status: active", "key: kept"}},
+		{"url credentials", "deb https://user:hunter2@repo.example.com/pve main", true, []string{"hunter2"}, []string{"repo.example.com"}},
+		{"cipassword", "# cat /etc/pve/qemu-server/9001.conf\ncipassword: plainpw\ncores: 2", true, []string{"plainpw"}, []string{"cores: 2"}},
+		{"cipassword after a note that reads as a header", "# cat /etc/pve/qemu-server/9001.conf\n# note\ncipassword: plainpw\n[snap]\n cipassword: snappw",
+			true, []string{"plainpw", "snappw"}, nil},
+		{"sdn tokens", "# cat /etc/pve/sdn/ipams.cfg\nphpipam: ipam01\n\ttoken ipamtoken\n\turl https://192.0.2.9\n# cat /etc/pve/sdn/dns.cfg\npowerdns: dns01\n\tkey dnskey\n",
+			true, []string{"ipamtoken", "dnskey"}, []string{"url https://192.0.2.9"}},
+		{"env and mount options", "# cat /etc/pve/lxc/9002.conf\nlxc.environment.db: DB_PASSWORD=envpw\nmp0: x,mountoptions=noatime;password=mountpw,size=1G",
+			true, []string{"envpw", "mountpw"}, []string{"noatime", "size=1G"}},
+		{"ceph options", ceph, true, []string{"cephsecret"}, []string{"osd_max_backfills"}},
+		{"notes withheld", "# cat /etc/pve/datacenter.cfg\n#dc note\n#second\nkeyboard: en-us\n\n\n# cat /etc/pve/jobs.cfg\n#kept",
+			false, []string{"dc note", "second"}, []string{"keyboard: en-us", "# cat /etc/pve/jobs.cfg", "#kept"}},
+		{"notes shown to a manager", "# cat /etc/pve/datacenter.cfg\n#dc note\nkeyboard: en-us", true, nil, []string{"#dc note"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := redactPVEReport(tt.in, tt.manager)
+			for _, leaked := range tt.gone {
+				if strings.Contains(got, leaked) {
+					t.Errorf("the report still holds %q:\n%s", leaked, got)
+				}
+			}
+			for _, kept := range tt.kept {
+				if !strings.Contains(got, kept) {
+					t.Errorf("the report lost %q:\n%s", kept, got)
+				}
+			}
+		})
+	}
+}

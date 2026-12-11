@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -46,6 +47,13 @@ func (h *NodeHandler) GetNodeReport(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
+	// The datacenter notes in the bundle are read under manage:cluster elsewhere
+	// (GetDescription). A failed check fails the download.
+	canManageCluster, err := hasClusterPerm(c, "manage", "cluster", clusterID)
+	if err != nil {
+		return err
+	}
+
 	report, err := pxClient.GetNodeReport(c.Context(), nodeName)
 	if err != nil {
 		// Mapped rather than flattened to 502: the likeliest real failure is the
@@ -62,7 +70,7 @@ func (h *NodeHandler) GetNodeReport(c fiber.Ctx, p *apischema.Params) error {
 	c.Set("Content-Type", "text/plain; charset=utf-8")
 	c.Set("X-Content-Type-Options", "nosniff")
 	c.Set("Content-Disposition", "attachment; filename=\""+nodeReportFilename(nodeName)+"\"")
-	return c.SendString(report)
+	return c.SendString(redactPVEReport(report, canManageCluster))
 }
 
 // nodeReportFilename builds the download filename for a node's report.
@@ -95,4 +103,80 @@ func reportFilename(prefix, name string, t time.Time) string {
 		safe = "node"
 	}
 	return prefix + "-" + safe + "-" + t.UTC().Format("20060102-150405") + ".txt"
+}
+
+// pvereport redacts credentials itself only from pve-manager 9.2.29 (PVE/Report.pm
+// redact_credentials and the schema-driven config redaction), so the rules are
+// applied here on every version; on a newer one they find nothing left.
+var (
+	pveReportCipassword = regexp.MustCompile(`^(\s*cipassword:\s*)\S.*$`)
+	pveReportSDNSecret  = regexp.MustCompile(`^(\s+(?:token|key)\s+)\S.*$`)
+
+	// A credential-named name=value pair, as Report.pm's $credential_name_re.
+	// RE2 has no look-behind: group 1 is the character before the name.
+	pveReportCredName = `(?:(?:[a-z0-9]+_)*(?:password2?|passwd|pass|secret|token)(?:_[a-z0-9]+)*|(?:[a-z0-9]+_)+key)`
+	pveReportPair     = regexp.MustCompile(`(?i)(^|[^a-z0-9])(` + pveReportCredName + `=)(?:,,|[^\s,])+`)
+	pveReportEnv      = regexp.MustCompile(`(?i)^((?:lxc\.environment(?:\.\w+)?(?::|\s*=)|env:)\s*` + pveReportCredName + `=).+$`)
+	pveReportOption   = regexp.MustCompile(`(?i)password|passwd|secret|token|key`)
+)
+
+// redactPVEReport masks what the node's `pvereport` bundle prints in clear: the
+// subscription key, server ID and signature; the credentials of any URL; a
+// guest's cloud-init password; SDN IPAM and DNS tokens and keys; container
+// environment variables and name=value pairs (mount options) named like a
+// credential; and the values of `ceph config dump` options named like one. The
+// datacenter's notes (datacenter.cfg comment lines, readable under
+// manage:cluster) are blanked unless canManageCluster. Each command's rules
+// apply only to its own output.
+func redactPVEReport(report string, canManageCluster bool) string {
+	lines := strings.Split(report, "\n")
+	section, notes := "", false
+	cephValueFrom, cephOptionFrom, cephOptionTo := -1, -1, -1
+	for i, line := range lines {
+		if notes {
+			if strings.HasPrefix(line, "#") {
+				lines[i] = "#"
+				continue
+			}
+			notes = false
+		}
+		if strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "==== ") {
+			section = line
+			cephValueFrom = -1
+			notes = !canManageCluster && line == "# cat /etc/pve/datacenter.cfg"
+			if notes {
+				continue
+			}
+		}
+		switch {
+		case strings.HasPrefix(section, "# pvesubscription get") && pbsReportSubscriptionLine.MatchString(line):
+			line = pbsReportSubscriptionLine.ReplaceAllString(line, "${1}"+pbsReportMarker)
+		case strings.HasPrefix(section, "# cat /etc/pve/sdn/") && pveReportSDNSecret.MatchString(line) &&
+			(strings.HasSuffix(section, "/ipams.cfg") || strings.HasSuffix(section, "/dns.cfg")):
+			line = pveReportSDNSecret.ReplaceAllString(line, "${1}"+pbsReportMarker)
+		case section == "# ceph config dump":
+			line, cephOptionFrom, cephOptionTo, cephValueFrom = redactCephConfigRow(line, cephOptionFrom, cephOptionTo, cephValueFrom)
+		}
+		// Anywhere: a guest's own notes (stored as "# " lines) look like a command
+		// header and would end its section before a plain cipassword.
+		line = pveReportCipassword.ReplaceAllString(line, "${1}"+pbsReportMarker)
+		line = pveReportEnv.ReplaceAllString(line, "${1}"+pbsReportMarker)
+		line = pveReportPair.ReplaceAllString(line, "${1}${2}"+pbsReportMarker)
+		lines[i] = pbsReportURLUserinfo.ReplaceAllString(line, "${1}"+pbsReportMarker+"@")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// redactCephConfigRow masks the VALUE column of a `ceph config dump` row whose
+// OPTION names a credential. The header line gives the column offsets, which it
+// returns (option start, value start, and value end or -1 for none) for the rows.
+func redactCephConfigRow(line string, optFrom, optTo, valFrom int) (masked string, newOptFrom, newOptTo, newValFrom int) {
+	if o, v := strings.Index(line, "OPTION"), strings.Index(line, "VALUE"); strings.HasPrefix(strings.TrimSpace(line), "WHO") && o >= 0 && v > o {
+		optFrom, optTo, valFrom = o, v, v
+		return line, optFrom, optTo, valFrom
+	}
+	if valFrom < 0 || len(line) <= valFrom || !pveReportOption.MatchString(line[optFrom:min(optTo, len(line))]) {
+		return line, optFrom, optTo, valFrom
+	}
+	return line[:valFrom] + pbsReportMarker, optFrom, optTo, valFrom
 }

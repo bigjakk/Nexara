@@ -332,7 +332,7 @@ A node's tabs are **Summary**, **VMs**, **Network**, **Disks**, **Services**, **
 
 - **Shell** — see [Consoles](#consoles)
 - **Enter maintenance** / **Exit maintenance** — see [Node Maintenance](#node-maintenance)
-- **Support bundle** (`manage:node`, audited) — downloads its `pvereport`, which discloses storage paths, network layout, packages and every guest's configuration
+- **Support bundle** (`manage:node`, audited) — downloads its `pvereport`, which discloses storage paths, network layout, packages and every guest's configuration. Nexara replaces with `<redacted>` the subscription key, server ID and signature, URL credentials, guests' cloud-init passwords, SDN tokens and keys, container environment and mount-option secrets, and Ceph options named like a credential, whatever the Proxmox version; the datacenter notes are blanked unless you also hold `manage:cluster`
 - **Evacuate** — see [Node Evacuation](#node-evacuation)
 - **Reboot** and **Shutdown** (`manage:node`) — they ask first and do not migrate anything
 

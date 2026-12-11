@@ -1251,3 +1251,31 @@ func TestNodeNameClientAcceptsEveryNameTheFormatDoes(t *testing.T) {
 		})
 	}
 }
+
+// TestNodeReportIsRedactedOnItsWayOut follows the download through the real
+// declaration and handler: the subscription key leaves masked, and the
+// datacenter notes only to a caller holding manage:cluster.
+func TestNodeReportIsRedactedOnItsWayOut(t *testing.T) {
+	t.Parallel()
+	report := "# pvesubscription get\nkey: pve2c-0123456789\n\n# cat /etc/pve/datacenter.cfg\n#dc note\nkeyboard: en-us\n"
+	raw, _ := json.Marshal(report)
+	for _, manager := range []bool{false, true} {
+		pve := &haCreatePVE{replies: map[string]string{"GET /api2/json/nodes/pve-01/report": string(raw)}}
+		dbtx := &haCreateDBTX{}
+		e := declaredEndpoint(t, fiber.MethodGet, "/api/v1/clusters/:cluster_id/nodes/:node_name/report")
+		e.Handler = handlers.NewNodeHandler(db.New(dbtx), haCreateEncKey, nil).GetNodeReport
+		app := newHAStandInApp(t, e, pve, dbtx, map[string]bool{"manage:node": true, "manage:cluster": manager})
+		req := jsonRequest(fiber.MethodGet, "/api/v1/clusters/"+testClusterID+"/nodes/pve-01/report", "")
+		req.Header.Set("X-Test-User", "yes")
+		status, body := sendBody(t, app, req)
+		if status != fiber.StatusOK {
+			t.Fatalf("manager=%v: status %d %s", manager, status, body)
+		}
+		if strings.Contains(string(body), "pve2c-0123456789") {
+			t.Errorf("manager=%v: the subscription key left unmasked: %s", manager, body)
+		}
+		if has := strings.Contains(string(body), "dc note"); has != manager {
+			t.Errorf("manager=%v: the datacenter notes in the report = %v", manager, has)
+		}
+	}
+}
