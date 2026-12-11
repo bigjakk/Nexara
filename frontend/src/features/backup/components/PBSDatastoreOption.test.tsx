@@ -49,5 +49,10 @@ it.each([
     expect(within(option).queryByLabelText("Maintenance") !== null).toBe(
       wrench,
     );
+    // The name is never cut to a share of the option's width, and a long
+    // maintenance message truncates before the name does.
+    const name = within(option).getByText("datastore01");
+    expect(name).toHaveClass("max-w-full", "shrink-0");
+    if (wrench) expect(within(option).getByText(text)).toHaveClass("truncate");
   },
 );

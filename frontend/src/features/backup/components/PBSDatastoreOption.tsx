@@ -13,14 +13,16 @@ export function PBSDatastoreOption({ datastore }: { datastore: PBSDatastore }) {
   const maintenance = maintenanceLabel(datastore.maintenance);
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
-      <span className="truncate">{datastore.store}</span>
+      <span className="max-w-full shrink-0 truncate">{datastore.store}</span>
       {maintenance !== null && (
-        <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
+        <span className="inline-flex min-w-0 items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
           <Wrench
             aria-label={t("pbsDatastoreOption.maintenance")}
             className="h-3 w-3 shrink-0"
           />
-          {maintenance}
+          <span className="truncate" title={maintenance}>
+            {maintenance}
+          </span>
         </span>
       )}
       {datastore["mount-status"] === "notmounted" && (
