@@ -67,6 +67,9 @@ func (h *NetworkHandler) SetGuestFirewallOptions(c fiber.Ctx, p *apischema.Param
 		Delete:      p.Strings("delete"),
 		Digest:      digest,
 	}
+	if err := refuseSentAndDeleted(sentOptionKeys(req), req.Delete); err != nil {
+		return err
+	}
 	nodeName, guestType, err := h.resolveGuest(c, clusterID, safeconv.Int32(vmid))
 	if err != nil {
 		return err
@@ -82,6 +85,21 @@ func (h *NetworkHandler) SetGuestFirewallOptions(c fiber.Ctx, p *apischema.Param
 	AuditLog(c, h.queries, h.eventPub, ClusterUUID(clusterID), "firewall_options", fmt.Sprintf("vm/%d", vmid),
 		"firewall_options_updated", details)
 	return c.JSON(fiber.Map{"status": "ok"})
+}
+
+// sentOptionKeys names the options an update gives a value, as a set for
+// refuseSentAndDeleted: the update's own JSON keys, minus delete and digest.
+func sentOptionKeys(req any) map[string]string {
+	raw, _ := json.Marshal(req)
+	var fields map[string]any
+	_ = json.Unmarshal(raw, &fields)
+	delete(fields, "delete")
+	delete(fields, "digest")
+	set := make(map[string]string, len(fields))
+	for key := range fields {
+		set[key] = ""
+	}
+	return set
 }
 
 // guestFirewallOptionsAudit is what an options write set and reset, beside

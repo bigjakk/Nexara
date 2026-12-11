@@ -100,7 +100,7 @@ func nodeFirewallOptionsParams() apischema.Properties {
 			Items:    &apischema.Property{Type: apischema.String, Enum: proxmox.NodeFirewallOptionKeys()},
 			// One entry per option; a longer list can only repeat itself.
 			MaxLength:   apischema.Ptr(len(proxmox.NodeFirewallOptionKeys())),
-			Typetext:    "<option>[,<option>...]",
+			Typetext:    "<option>[]",
 			Description: "Options to reset to Proxmox's own value: " + strings.Join(proxmox.NodeFirewallOptionKeys(), ", ") + ".",
 		},
 		"digest": optString(64, "<digest>",

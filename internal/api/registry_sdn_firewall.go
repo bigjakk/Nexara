@@ -112,7 +112,7 @@ func vnetFirewallOptionsParams() apischema.Properties {
 			Type: apischema.Array, Optional: true,
 			Items:       &apischema.Property{Type: apischema.String, Enum: slices.Clone(proxmox.VNetFirewallOptionKeys)},
 			MaxLength:   apischema.Ptr(len(proxmox.VNetFirewallOptionKeys)),
-			Typetext:    "<option>[,<option>...]",
+			Typetext:    "<option>[]",
 			Description: "Options to reset to Proxmox's default: " + strings.Join(proxmox.VNetFirewallOptionKeys, ", ") + ".",
 		},
 		"digest": optString(64, "<digest>",

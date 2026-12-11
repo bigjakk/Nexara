@@ -174,6 +174,26 @@ func TestGuestFirewallOptionsReachTheGuestsTree(t *testing.T) {
 	}
 }
 
+// A guest option both given a value and in delete is a 400 before Proxmox.
+func TestGuestFirewallOptionsRefuseAKeySentAndDeleted(t *testing.T) {
+	t.Parallel()
+	target := "/api/v1/clusters/" + testClusterID + "/vms/101/firewall/options"
+	r := fwRuleRoute{method: fiber.MethodPut, path: guestFirewallScope + "/options", target: target,
+		pick: func(n *handlers.NetworkHandler, _ *handlers.NodeHandler) Handler { return n.SetGuestFirewallOptions }}
+	pve := &fwRulePVE{}
+	app, _ := newFWRuleAppForGuest(t, r, pve, "qemu")
+	req := jsonRequest(r.method, target, `{"policy_in":"DROP","delete":["policy_in"]}`)
+	req.Header.Set("X-Test-User", "yes")
+	if status, env := send(t, app, req); status != fiber.StatusBadRequest {
+		t.Fatalf("status = %d (%s: %q), want 400", status, env.Error, env.Message)
+	}
+	pve.mu.Lock()
+	defer pve.mu.Unlock()
+	if len(pve.writes) != 0 {
+		t.Errorf("Proxmox received %v, want nothing", pve.writes)
+	}
+}
+
 // A guest's alias and IP set routes reach its own qemu or lxc tree, as the
 // cluster's reach /cluster/firewall, and an object is filed under vm/<vmid>/.
 // The updates read the list or entries first, as the cluster's do.

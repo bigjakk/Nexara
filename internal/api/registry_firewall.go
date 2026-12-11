@@ -220,7 +220,7 @@ func firewallRuleUpdateBody() apischema.Properties {
 		Maximum:  apischema.Ptr(2147483647.0),
 		Typetext: "<integer>",
 		Description: "Move the rule in front of the rule at this position (past the last, to the end). " +
-			"Every other field of the request is then ignored, as Proxmox ignores it.",
+			"Every other field of the request is then ignored, as Proxmox ignores it, unless it equals the rule's own position: that is no move, and the other fields apply.",
 	}
 	return body
 }
@@ -274,7 +274,7 @@ func firewallOptionsParams() apischema.Properties {
 			Items:    &apischema.Property{Type: apischema.String, Enum: slices.Clone(proxmox.ClusterFirewallOptionKeys)},
 			// One entry per option; a longer list can only repeat itself.
 			MaxLength:   apischema.Ptr(len(proxmox.ClusterFirewallOptionKeys)),
-			Typetext:    "<option>[,<option>...]",
+			Typetext:    "<option>[]",
 			Description: "Options to reset to Proxmox's default: " + strings.Join(proxmox.ClusterFirewallOptionKeys, ", ") + ".",
 		},
 		"digest": optString(64, "<digest>",
@@ -319,7 +319,7 @@ func guestFirewallOptionsParams() apischema.Properties {
 			Items:    &apischema.Property{Type: apischema.String, Enum: slices.Clone(proxmox.GuestFirewallOptionKeys)},
 			// One entry per option; a longer list can only repeat itself.
 			MaxLength:   apischema.Ptr(len(proxmox.GuestFirewallOptionKeys)),
-			Typetext:    "<option>[,<option>...]",
+			Typetext:    "<option>[]",
 			Description: "Options to reset to Proxmox's own value: " + strings.Join(proxmox.GuestFirewallOptionKeys, ", ") + ".",
 		},
 		"digest": optString(64, "<digest>",

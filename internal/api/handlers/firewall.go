@@ -111,7 +111,7 @@ func firewallRuleFromParams(p *apischema.Params) proxmox.FirewallRuleParams {
 // body, a field the caller left out stays nil (not sent to Proxmox, so the rule
 // keeps it) and one sent as "" is non-nil (cleared). See proxmox.FirewallRuleUpdate.
 func firewallRuleUpdateFromParams(p *apischema.Params) proxmox.FirewallRuleUpdate {
-	return proxmox.FirewallRuleUpdate{
+	req := proxmox.FirewallRuleUpdate{
 		Type:     optStringPtr(p.OptString("type")),
 		Action:   optStringPtr(p.OptString("action")),
 		Source:   optStringPtr(p.OptString("source")),
@@ -127,6 +127,12 @@ func firewallRuleUpdateFromParams(p *apischema.Params) proxmox.FirewallRuleUpdat
 		IcmpType: optStringPtr(p.OptString("icmp-type")),
 		MoveTo:   optIntPtr(p.OptInt("moveto")),
 	}
+	// Proxmox moves only when moveto differs from pos; equal, it applies the
+	// other fields (Rules.pm), so the no-op move must not drop them here.
+	if req.MoveTo != nil && *req.MoveTo == int(p.Int("pos")) {
+		req.MoveTo = nil
+	}
+	return req
 }
 
 // firewallRuleUpdateAudit renders an update for the audit log: the fields it
@@ -533,6 +539,9 @@ func (h *NetworkHandler) SetFirewallOptions(c fiber.Ctx, p *apischema.Params) er
 		Digest:        digest,
 	}
 
+	if err := refuseSentAndDeleted(sentOptionKeys(req), req.Delete); err != nil {
+		return err
+	}
 	pxClient, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
