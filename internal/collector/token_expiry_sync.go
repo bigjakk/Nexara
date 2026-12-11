@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/bigjakk/nexara/internal/crypto"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
 
@@ -69,7 +70,11 @@ func (s *Syncer) syncClusterTokenExpiry(ctx context.Context, cluster db.Cluster)
 	ctx, cancel := context.WithTimeout(ctx, tokenExpirySyncTimeout)
 	defer cancel()
 
-	client, err := s.proxmoxClient(ctx, cluster)
+	// Built from the row itself, never from the cache: a cached client can
+	// outlive an edit of the credential or address (up to the cache's TTL when an
+	// invalidation is missed), and the expiry it reads would be written onto a row
+	// that now names another token or cluster.
+	client, err := s.rowClient(cluster)
 	if err != nil {
 		return fmt.Errorf("build client: %w", err)
 	}
@@ -87,4 +92,17 @@ func (s *Syncer) syncClusterTokenExpiry(ctx context.Context, cluster db.Cluster)
 		TokenID:        cluster.TokenID,
 		TokenExpiresAt: expires,
 	})
+}
+
+// rowClient builds a client from the cluster row's own address and credential.
+func (s *Syncer) rowClient(cluster db.Cluster) (ProxmoxClient, error) {
+	tokenSecret, err := crypto.Decrypt(cluster.TokenSecretEncrypted, s.encryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt token: %w", err)
+	}
+	client, err := s.clientFactory(cluster.ApiUrl, cluster.TokenID, tokenSecret, cluster.TlsFingerprint)
+	if err != nil {
+		return nil, fmt.Errorf("create client: %w", err)
+	}
+	return client, nil
 }
