@@ -1578,7 +1578,7 @@ The Backup page's top tabs are **Proxmox Backup Server**, **Veeam** and **Covera
 
    The other tabs hold Proxmox's own job options. A field left empty uses the storage's retention, the node's `vzdump.conf` or Proxmox's default, and an option the cluster's Proxmox VE release lacks is not shown:
    - **Notifications** — Proxmox's notification system (its targets and matchers decide who hears), email through the node's sendmail (recipients, and always or on failure only), or none (pve-manager 9.2.27 and later)
-   - **Retention** — keep all backups, or the last, hourly, daily, weekly, monthly and yearly ones; this replaces the storage's retention for the job
+   - **Retention** — keep all backups, or the last, hourly, daily, weekly, monthly and yearly ones; this replaces the storage's retention for the job. A job that prunes, which is any job unless it keeps every backup or sets **Remove** off, is created and changed only with `delete:backup` as well as `manage:backup`, and so is **Back up now** when it prunes
    - **Note Template** — notes added to each backup, with `{{cluster}}`, `{{guestname}}`, `{{node}}`, `{{uid}}` and `{{vmid}}` filled in; a new job starts with `{{guestname}}`, as in Proxmox. `{{uid}}` is offered when every node runs pve-manager 9.2.33 or later; notes using it on a cluster with an older node warn that its backups fail there
    - **Advanced** — the job's ID (new jobs only; left blank, Nexara makes one), a bandwidth limit, zstd threads, IO workers, fleecing to a fast storage, repeating a run missed while the node was off, and PBS change detection for containers
 

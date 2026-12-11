@@ -125,7 +125,7 @@ async function sentBackup(
 
 describe("GuestBackupVerdict", () => {
   beforeEach(() => {
-    grantPermissions("manage:backup");
+    grantPermissions("manage:backup", "delete:backup");
   });
 
   // The verdict is the Coverage report's own, asked for this one guest, and
@@ -220,6 +220,33 @@ describe("GuestBackupVerdict", () => {
       });
     },
   );
+
+  // Pruning needs delete:backup, so without it Prune is not offered and remove is false.
+  it("hides Prune from a caller without delete:backup", async () => {
+    grantPermissions("manage:backup");
+    serve(
+      [
+        {
+          storage: "store01",
+          type: "dir",
+          content: "backup",
+          active: true,
+          enabled: true,
+        },
+      ],
+      ENTRY,
+      [],
+      { "prune-backups": "keep-last=3" },
+    );
+    const { user, start } = await openBackupNow("vm");
+    await vi.waitFor(() => {
+      expect(start).toBeEnabled();
+    });
+    expect(
+      screen.queryByRole("checkbox", { name: "Prune older backups" }),
+    ).not.toBeInTheDocument();
+    expect(await sentBackup(user, start)).toMatchObject({ remove: false });
+  });
 
   // A container going to PBS gets Proxmox's own options: Protected, change
   // detection (a container to PBS only) and the {{guestname}} notes default,

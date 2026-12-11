@@ -1445,11 +1445,17 @@ func requireBackupStopPerm(c fiber.Ctx, clusterID uuid.UUID) error {
 // guests' own, and both for a pool or all guests. A guest this cluster has no
 // row for counts as both. An omitted mode is vzdump.conf's, not asked here.
 func (h *BackupHandler) requireBackupModePerms(c fiber.Ctx, clusterID uuid.UUID, req triggerBackupRequest) error {
-	if req.Mode != "stop" && req.Mode != "suspend" {
+	return h.requireModePerms(c, clusterID, req.Mode, req.VMID)
+}
+
+// requireModePerms is requireBackupModePerms for a mode and a VMID list, empty
+// when the backup reaches a pool or every guest.
+func (h *BackupHandler) requireModePerms(c fiber.Ctx, clusterID uuid.UUID, mode, vmids string) error {
+	if mode != "stop" && mode != "suspend" {
 		return nil
 	}
 	kinds := map[string]bool{}
-	ids := strings.FieldsFunc(req.VMID, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
+	ids := strings.FieldsFunc(vmids, func(r rune) bool { return r == ',' || r == ';' || unicode.IsSpace(r) })
 	if len(ids) == 0 {
 		kinds["vm"], kinds["container"] = true, true
 	}
@@ -1468,7 +1474,7 @@ func (h *BackupHandler) requireBackupModePerms(c fiber.Ctx, clusterID uuid.UUID,
 	}
 	for _, kind := range []string{"vm", "container"} {
 		if kinds[kind] {
-			if err := requireGuestPowerPerm(c, kind, clusterID, "A backup in "+req.Mode+" mode, which stops or suspends the guests it backs up,"); err != nil {
+			if err := requireGuestPowerPerm(c, kind, clusterID, "A backup in "+mode+" mode, which stops or suspends the guests it backs up,"); err != nil {
 				return err
 			}
 		}
@@ -1839,12 +1845,32 @@ func vzdumpOptionsFromParams(p *apischema.Params) vzdumpOptions {
 	return o
 }
 
+// retentionString is a stored job's prune-backups as the property string
+// backupPruneNeeds reads.
+func retentionString(o proxmox.PropertyObject) string {
+	parts := make([]string, 0, len(o))
+	for k, v := range o {
+		parts = append(parts, k+"="+v)
+	}
+	slices.Sort(parts)
+	return strings.Join(parts, ",")
+}
+
+// storedJobPrunes is whether a job as Proxmox stores it can make vzdump delete
+// backups: an unset remove is vzdump's 1, and an unset retention the storage's.
+func storedJobPrunes(job *proxmox.BackupJob) bool {
+	var remove *bool
+	if job.Remove != nil {
+		remove = new(bool(*job.Remove))
+	}
+	return backupPruneNeeds(remove, retentionString(job.PruneBackups), nil, true)
+}
+
 // BackupPrunePermission is what a request needs, on its cluster, when it can
-// make vzdump delete backups (backupPruneNeeds). It is manage:backup, the
-// routes' own, while the operator's decision 1 in HANDOFF.md §14 is open:
-// should configuring that deletion need delete:backup, as whatever makes PBS
-// delete backups does? Answering it is changing this line.
-const BackupPrunePermission = "manage:backup"
+// make vzdump delete backups (backupPruneNeeds): delete:backup, as whatever
+// makes PBS delete backups does (HANDOFF.md §14 decision 1, the operator's,
+// 2026-12-11), beside the route's own manage:backup.
+const BackupPrunePermission = "delete:backup"
 
 // backupPruneNeeds reports whether a request can make vzdump delete backups,
 // the one place that decides it: remove set, which prunes the guest's older
@@ -1975,6 +2001,21 @@ func (r backupJobRequest) selectionKeys() map[string]bool {
 		return map[string]bool{"vmid": true}
 	}
 	return nil
+}
+
+// jobVMIDs is the VMID list a job's backup reaches once this request is applied
+// over stored (nil on a create), or "" when it reaches a pool or every guest.
+func (r backupJobRequest) jobVMIDs(stored *proxmox.BackupJob) string {
+	if keys := r.selectionKeys(); keys != nil {
+		if keys["vmid"] {
+			return r.VMID
+		}
+		return ""
+	}
+	if stored == nil || stored.All != 0 || stored.Pool != "" || stored.Exclude != "" {
+		return ""
+	}
+	return stored.VMID
 }
 
 // clearedProperties lists the job properties to unset (PVE's "delete"
@@ -2125,6 +2166,9 @@ func (h *BackupHandler) CreateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 			return err
 		}
 	}
+	if err := h.requireModePerms(c, clusterID, req.Mode, req.jobVMIDs(nil)); err != nil {
+		return err
+	}
 
 	client, err := h.createPVEClient(c, clusterID)
 	if err != nil {
@@ -2171,18 +2215,54 @@ func (h *BackupHandler) UpdateBackupJob(c fiber.Ctx, p *apischema.Params) error 
 	jobID := p.String("job_id")
 	req := backupJobRequestFromParams(p)
 	req.Delete = p.Strings("delete") // declared on the update alone
-	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.PruneBackups, req.Delete, false)); err != nil {
-		return err
-	}
-	if req.Stop != nil && *req.Stop {
-		if err := requireBackupStopPerm(c, clusterID); err != nil {
-			return err
-		}
-	}
 
 	client, err := h.createPVEClient(c, clusterID)
 	if err != nil {
 		return err
+	}
+	// The job is judged as it will be after the update: the stored config, the
+	// body over it, the cleared options gone. So re-pointing a pruning job's
+	// storage, or widening its selection, needs delete:backup too.
+	stored, err := client.GetBackupJob(c.Context(), jobID)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	var remove *bool
+	if stored.Remove != nil {
+		remove = new(bool(*stored.Remove))
+	}
+	retention := retentionString(stored.PruneBackups)
+	if slices.Contains(req.Delete, "remove") {
+		remove = nil
+	}
+	if slices.Contains(req.Delete, "prune-backups") {
+		retention = ""
+	}
+	if req.Remove != nil {
+		remove = req.Remove
+	}
+	if req.PruneBackups != "" {
+		retention = req.PruneBackups
+	}
+	// The body is judged on its own too: two requests racing each read the
+	// same stored job, and each alone can pass the merged check.
+	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(req.Remove, req.PruneBackups, req.Delete, false)); err != nil {
+		return err
+	}
+	if err := requireBackupPrunePerm(c, clusterID, backupPruneNeeds(remove, retention, nil, true)); err != nil {
+		return err
+	}
+	mode := stored.Mode
+	if req.Mode != "" {
+		mode = req.Mode
+	}
+	if err := h.requireModePerms(c, clusterID, mode, req.jobVMIDs(stored)); err != nil {
+		return err
+	}
+	if (req.Stop != nil && *req.Stop) || (req.Stop == nil && stored.Stop != nil && bool(*stored.Stop) && !slices.Contains(req.Delete, "stop")) {
+		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
 	}
 
 	params := req.toParams()
@@ -2325,6 +2405,24 @@ func (h *BackupHandler) RunBackupJob(c fiber.Ctx, p *apischema.Params) error {
 
 	client, err := h.createPVEClient(c, clusterID)
 	if err != nil {
+		return err
+	}
+
+	// A stored job that prunes (remove defaults to on) is held to what saving
+	// one needs, and one that stops running backups to manage:node.
+	stored, err := client.GetBackupJob(c.Context(), jobID)
+	if err != nil {
+		return mapProxmoxError(err)
+	}
+	if err := requireBackupPrunePerm(c, clusterID, storedJobPrunes(stored)); err != nil {
+		return err
+	}
+	if stored.Stop != nil && bool(*stored.Stop) {
+		if err := requireBackupStopPerm(c, clusterID); err != nil {
+			return err
+		}
+	}
+	if err := h.requireModePerms(c, clusterID, stored.Mode, backupJobRequest{}.jobVMIDs(stored)); err != nil {
 		return err
 	}
 

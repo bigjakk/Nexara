@@ -185,10 +185,9 @@ func TestBackupJobDeleteRowSaysWhatTheJobWas(t *testing.T) {
 	}
 }
 
-// HANDOFF.md §14 decision 1 is open, so a job write or a one-off backup that can
-// make vzdump delete backups is held by the handler itself to
-// handlers.BackupPrunePermission, today the route's own manage:backup. The
-// route's gate is lowered to view:backup here, so the handler's check answers.
+// A job write or a one-off backup that can make vzdump delete backups is held
+// by the handler itself to handlers.BackupPrunePermission (delete:backup). The
+// caller holds manage:backup, which passes the route, and is refused for want of it.
 func TestBackupJobPruningIsHeldToThePrunePermission(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -262,6 +261,23 @@ func TestBackupHandlerHoldsWhatTheRequestNeeds(t *testing.T) {
 			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "delete:backup"}, fiber.StatusBadRequest, ""},
 		{"nothing named", fiber.MethodPost, now, `{"node":"pve-01"}`, "",
 			(*handlers.BackupHandler).TriggerBackup, []string{"manage:backup", "delete:backup"}, fiber.StatusBadRequest, ""},
+		{"run now of a job that prunes", fiber.MethodPost, jobs + "/run", ``, prune,
+			(*handlers.BackupHandler).RunBackupJob, []string{"manage:backup"}, fiber.StatusForbidden, "delete:backup"},
+		{"run now of a job that stops", fiber.MethodPost, jobs + "/run", ``, `{"id":"backup-1a2b3c4d","stop":1,"prune-backups":"keep-all=1"}`,
+			(*handlers.BackupHandler).RunBackupJob, []string{"manage:backup"}, fiber.StatusForbidden, "manage:node"},
+		{"a comment edit of a job that prunes", fiber.MethodPut, jobs, `{"comment":"nightly"}`, prune,
+			(*handlers.BackupHandler).UpdateBackupJob, []string{"manage:backup"}, fiber.StatusForbidden, "delete:backup"},
+		{"run now of a stop-mode job", fiber.MethodPost, jobs + "/run", ``, `{"id":"backup-1a2b3c4d","mode":"stop","prune-backups":"keep-all=1"}`,
+			(*handlers.BackupHandler).RunBackupJob, []string{"manage:backup"}, fiber.StatusForbidden, "execute:vm"},
+		{"a create in stop mode", fiber.MethodPost, "/backup-jobs", `{"mode":"stop","all":1,"prune-backups":"keep-all=1"}`, "",
+			(*handlers.BackupHandler).CreateBackupJob, []string{"manage:backup"}, fiber.StatusForbidden, "execute:vm"},
+		{"a change to suspend mode", fiber.MethodPut, jobs, `{"mode":"suspend"}`, keeps,
+			(*handlers.BackupHandler).UpdateBackupJob, []string{"manage:backup"}, fiber.StatusForbidden, "execute:vm"},
+		// The merged job keeps all, so only the body's own remove=true shows that it prunes.
+		{"a body alone that turns remove on", fiber.MethodPut, jobs, `{"remove":true}`, keeps,
+			(*handlers.BackupHandler).UpdateBackupJob, []string{"manage:backup"}, fiber.StatusForbidden, "delete:backup"},
+		{"a comment edit of a job that keeps all", fiber.MethodPut, jobs, `{"comment":"nightly"}`, keeps,
+			(*handlers.BackupHandler).UpdateBackupJob, []string{"manage:backup"}, fiber.StatusOK, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -282,5 +298,22 @@ func TestBackupHandlerHoldsWhatTheRequestNeeds(t *testing.T) {
 				t.Errorf("status %d (%q), want %d naming %q", status, env.Message, tt.status, tt.names)
 			}
 		})
+	}
+}
+
+// A storage's own prune-backups is what vzdump prunes by when a backup names no
+// retention, so setting one that keeps less than everything needs delete:backup.
+func TestStorageRetentionThatPrunesNeedsDeleteBackup(t *testing.T) {
+	t.Parallel()
+	dbtx, auth := newPVEStack(t, &backupRunPVE{job: `{}`}, grantsOf("manage:storage"))
+	e := declaredEndpoint(t, fiber.MethodPost, clusterScope+"/storage")
+	storage := handlers.NewStorageHandler(db.New(dbtx), backupRunEncKey, nil)
+	e.Handler = func(c fiber.Ctx, p *apischema.Params) error { return storage.Create(c, p) }
+	req := jsonRequest(fiber.MethodPost, backupRoute(clusterScope+"/storage"),
+		`{"storage":"store01","type":"dir","params":{"path":"/srv/store01","prune-backups":"keep-last=3"}}`)
+	req.Header.Set("X-Test-User", "yes")
+	status, env := send(t, newRegistryApp(t, auth, e), req)
+	if status != fiber.StatusForbidden || !strings.Contains(env.Message, "delete:backup") {
+		t.Errorf("status %d (%q), want 403 naming delete:backup", status, env.Message)
 	}
 }

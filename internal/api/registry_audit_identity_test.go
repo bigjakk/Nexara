@@ -258,7 +258,7 @@ func TestClusterObjectAuditRowsFileUnderOneKey(t *testing.T) {
 			},
 			// From every guest to two: all, which it clears, the job had.
 			replies: map[string]string{"GET /api2/json/cluster/backup/backup-0a1b2c3d-4e5f": `{"id":"backup-0a1b2c3d-4e5f",` +
-				`"type":"vzdump","schedule":"daily","storage":"store01","all":1}`},
+				`"type":"vzdump","schedule":"daily","storage":"store01","all":1,"prune-backups":"keep-all=1"}`},
 			wantType: "backup", wantID: "backup-0a1b2c3d-4e5f", wantAction: "backup_job_updated", wantFields: []string{"all", "vmid"},
 		},
 		{

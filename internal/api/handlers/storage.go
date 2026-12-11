@@ -933,6 +933,9 @@ func (h *StorageHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	form := storagePluginForm(params)
+	if err := requireStoragePrunePerm(c, clusterID, form); err != nil {
+		return err
+	}
 	var pxClient *proxmox.Client
 	pbsServerID, fromPBSServer := p.OptString("pbs_server_id")
 	if fromPBSServer {
@@ -987,6 +990,17 @@ func (h *StorageHandler) Create(c fiber.Ctx, p *apischema.Params) error {
 	})
 }
 
+// requireStoragePrunePerm holds a storage's own prune-backups, the retention
+// vzdump prunes by when a backup names none, to delete:backup when it would
+// prune: anything but keep-all, as a backup job's own retention is.
+func requireStoragePrunePerm(c fiber.Ctx, clusterID uuid.UUID, form url.Values) error {
+	retention := form.Get("prune-backups")
+	if retention == "" || pruneKeepsAll(retention) {
+		return nil
+	}
+	return requireBackupPrunePerm(c, clusterID, true)
+}
+
 const storageStaleMessage = "The storage configuration changed since it was read, so nothing was saved."
 
 // Update handles PUT /api/v1/clusters/:cluster_id/storage/:storage_id.
@@ -1001,6 +1015,9 @@ func (h *StorageHandler) Update(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 	form := storagePluginForm(params)
+	if err := requireStoragePrunePerm(c, pool.ClusterID, form); err != nil {
+		return err
+	}
 	// Read the way Proxmox reads its own lists, so the audit row's "removed"
 	// is decided on the names Proxmox will act on. Which names may be cleared
 	// is Proxmox's call; proxmox.UpdateStorage forwards any of them.

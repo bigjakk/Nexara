@@ -1,3 +1,4 @@
+import { usePermissions } from "@/hooks/usePermissions";
 import { useEffect, useMemo, useState } from "react";
 import {
   Dialog,
@@ -52,6 +53,15 @@ import { ScheduleBuilder } from "./ScheduleBuilder";
 // exclusion list, which is why it ships all=1 alongside the list.
 type GuestSelection = "all" | "include" | "exclude" | "pool";
 
+/** A new job starts at Keep all without delete:backup, which pruning needs. */
+function openingDraft(
+  from: BackupJob | undefined,
+  canPrune: boolean,
+): BackupJobOptionsDraft {
+  const draft = draftFromJob(from);
+  return from === undefined && !canPrune ? { ...draft, keepAll: true } : draft;
+}
+
 /** Proxmox VE's job editor tabs. */
 type JobTab = "general" | "notifications" | "retention" | "notes" | "advanced";
 
@@ -96,8 +106,12 @@ export function BackupJobDialog({
   const [enabled, setEnabled] = useState(true);
   const [comment, setComment] = useState("");
   const [tab, setTab] = useState<JobTab>("general");
+  // Pruning older backups needs delete:backup, as on PBS: without it a new job
+  // starts at Keep all and the retention is locked.
+  const { hasPermission } = usePermissions();
+  const canPrune = hasPermission("delete", "backup");
   const [options, setOptions] = useState<BackupJobOptionsDraft>(() =>
-    draftFromJob(undefined),
+    openingDraft(undefined, canPrune),
   );
   const patchOptions = (patch: Partial<BackupJobOptionsDraft>) => {
     setOptions((current) => ({ ...current, ...patch }));
@@ -136,7 +150,7 @@ export function BackupJobDialog({
     resetCreate();
     resetUpdate();
     setTab("general");
-    setOptions(draftFromJob(job ?? undefined));
+    setOptions(openingDraft(job ?? undefined, canPrune));
     if (job) {
       setSchedule(job.schedule ?? "");
       setStorage(job.storage ?? "");
@@ -175,7 +189,7 @@ export function BackupJobDialog({
     setCompress("zstd");
     setEnabled(true);
     setComment("");
-  }, [job, open, resetCreate, resetUpdate]);
+  }, [job, open, resetCreate, resetUpdate, canPrune]);
 
   // With a single backup target there is no choice to make — preselect it.
   useEffect(() => {
@@ -525,6 +539,7 @@ export function BackupJobDialog({
           </TabsContent>
           <TabsContent value="retention" className="py-2">
             <BackupJobRetentionTab
+              locked={!canPrune}
               draft={options}
               onChange={patchOptions}
               errors={optionErrors}

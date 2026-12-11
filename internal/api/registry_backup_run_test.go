@@ -127,6 +127,8 @@ func (p *backupRunPVE) serve(t *testing.T) string {
 		switch path := r.URL.Path; {
 		case r.Method == http.MethodGet && path == "/api2/json/cluster/backup/"+backupRunJobID:
 			write(http.StatusOK, `{"data":`+p.job+`}`)
+		case r.Method == http.MethodPut && path == "/api2/json/cluster/backup/"+backupRunJobID:
+			write(http.StatusOK, `{"data":null}`)
 		case r.Method == http.MethodPost && path == "/api2/json/cluster/backup":
 			// A create answers null, not the id it gave the job.
 			if err := r.ParseForm(); err != nil {

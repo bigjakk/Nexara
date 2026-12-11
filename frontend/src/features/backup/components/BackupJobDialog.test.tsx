@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import { apiClient } from "@/lib/api-client";
+import { grantPermissions } from "@/test/permissions";
 import { BackupJobDialog } from "./BackupJobDialog";
 
 vi.mock("@/lib/api-client", async () =>
@@ -29,6 +30,7 @@ const createFields = { ...commonFields, "notes-template": "{{guestname}}" };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  grantPermissions("manage:backup", "delete:backup");
   mockedGet.mockResolvedValue({ id: "cluster-1", pve_version: "9.2" });
   mockedList.mockImplementation((path: string) => {
     if (path.endsWith("/storage")) {
@@ -105,6 +107,26 @@ async function pickOption(
 }
 
 describe("BackupJobDialog", () => {
+  // Pruning needs delete:backup: without it a new job keeps all backups and
+  // its retention is locked, with the reason beside it.
+  it("starts a new job at Keep all, locked, without delete:backup", async () => {
+    grantPermissions("manage:backup");
+    const user = await openCreate();
+    await user.click(screen.getByRole("tab", { name: "Retention" }));
+    expect(screen.getByLabelText("Keep all backups")).toBeChecked();
+    expect(screen.getByLabelText("Keep all backups")).toBeDisabled();
+    expect(
+      screen.getByText(/needs the delete:backup permission/),
+    ).toBeInTheDocument();
+    await user.click(submitButton(/^Create$/));
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ "prune-backups": "keep-all=1" }),
+      );
+    });
+  });
+
   it("creates an all-guests job with the default daily schedule", async () => {
     const user = await openCreate();
     await user.click(submitButton(/^Create$/));

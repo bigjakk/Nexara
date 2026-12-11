@@ -1,3 +1,4 @@
+import { usePermissions } from "@/hooks/usePermissions";
 import { useState, useMemo, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -73,6 +74,7 @@ export function BackupNowDialog({
   const { t } = useTranslation("backup");
   const [storage, setStorage] = useState("");
   const [compress, setCompress] = useState("zstd");
+  const { hasPermission } = usePermissions();
   const [prune, setPrune] = useState(false);
   const [isProtected, setIsProtected] = useState(false);
   const [changeDetection, setChangeDetection] = useState<ChangeDetection>("");
@@ -138,8 +140,10 @@ export function BackupNowDialog({
   // Prune is offered only for a storage that keeps some backups and not all.
   const storedRetention = defaultsQuery.data?.["prune-backups"];
   const retention = parsePropString(storedRetention);
+  // Pruning older backups needs delete:backup, which Back up now's Prune does.
+  const canPrune = hasPermission("delete", "backup");
   const pruneOffered =
-    storedRetention !== undefined && retention["keep-all"] !== "1";
+    canPrune && storedRetention !== undefined && retention["keep-all"] !== "1";
   const keepCounts = RETENTION_KEYS.flatMap(([key, word]) =>
     retention[key] ? [`${word} ${retention[key]}`] : [],
   ).join(", ");

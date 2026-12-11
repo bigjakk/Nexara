@@ -122,12 +122,20 @@ export function BackupJobRetentionTab({
   draft,
   onChange,
   errors,
-}: OptionTabProps) {
+  locked = false,
+}: OptionTabProps & { locked?: boolean }) {
   return (
     <div className="space-y-4">
-      <RetentionFields draft={draft} onChange={onChange} errors={errors.keep} />
+      <RetentionFields
+        draft={draft}
+        onChange={onChange}
+        errors={errors.keep}
+        disabled={locked}
+      />
       <p className="text-xs text-muted-foreground">
-        Left empty, the storage&apos;s retention applies.
+        {locked
+          ? "Pruning older backups needs the delete:backup permission, which this account does not hold."
+          : "Left empty, the storage's retention applies."}
       </p>
     </div>
   );
