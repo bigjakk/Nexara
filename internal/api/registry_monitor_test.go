@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -137,6 +138,7 @@ func TestSendKeyRoute(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPut, target, strings.NewReader(fmt.Sprintf(`{"key":%q}`, tt.key)))
 		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
 		req.Header.Set("X-Test-User", "yes")
+		started := time.Now().Unix() / 60
 		status, raw := sendBody(t, app, req)
 		sent := pve.requests()
 		if status != tt.wantStatus || (len(sent) == 1) != tt.audit {
@@ -151,6 +153,15 @@ func TestSendKeyRoute(t *testing.T) {
 		}
 		if row := oneAccessAuditRow(t, store.auditRows()); row != auditRow("vm", guestID.String(), "sendkey", `{}`) {
 			t.Errorf("audit row = %+v, want sendkey with no key", row)
+		}
+		// A second key in the same minute writes no row, so the log cannot count keys.
+		if minute := time.Now().Unix() / 60; minute == started {
+			req2 := httptest.NewRequest(http.MethodPut, target, strings.NewReader(fmt.Sprintf(`{"key":%q}`, tt.key)))
+			req2.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+			req2.Header.Set("X-Test-User", "yes")
+			if status, raw := sendBody(t, app, req2); status != 200 || len(store.auditRows()) != 1 {
+				t.Errorf("second key: status %d (%s), %d audit rows; want 200 and still 1", status, raw, len(store.auditRows()))
+			}
 		}
 	}
 }

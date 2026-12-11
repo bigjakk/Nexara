@@ -35,6 +35,8 @@ type VMHandler struct {
 	// blockJobs shares one monitor read among the requests for a VM's block
 	// jobs that arrive while it runs (see GetBlockJobs).
 	blockJobs singleflight.Group
+	// sendKeys keeps SendVMKey's audit to one row per user, guest and minute.
+	sendKeys minuteGate
 }
 
 // NewVMHandler creates a new VM handler.

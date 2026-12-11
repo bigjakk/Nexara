@@ -3,8 +3,11 @@ package handlers
 import (
 	"encoding/json"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -108,8 +111,38 @@ func monitorRefusal(err error) error {
 	return fiber.NewError(fiber.StatusBadRequest, err.Error())
 }
 
+// minuteGate admits the first call per key in each clock minute. It lives in the
+// process, so replicas each admit one: the row count still cannot follow the
+// keystrokes.
+type minuteGate struct {
+	mu   sync.Mutex
+	seen map[string]int64
+}
+
+func (g *minuteGate) first(key string, now time.Time) bool {
+	minute := now.Unix() / 60
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.seen[key] == minute {
+		return false
+	}
+	if g.seen == nil {
+		g.seen = map[string]int64{}
+	}
+	if len(g.seen) >= 1024 {
+		for k, m := range g.seen {
+			if m != minute {
+				delete(g.seen, k)
+			}
+		}
+	}
+	g.seen[key] = minute
+	return true
+}
+
 // SendVMKey handles PUT /api/v1/clusters/:cluster_id/vms/:vm_id/sendkey. The
-// audit row names no key: keys can be a password typed into the guest.
+// audit row names no key (keys can be a password typed into the guest) and
+// there is one a minute per user and guest (see minuteGate).
 func (h *VMHandler) SendVMKey(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, vmID, err := guestIDs(p)
 	if err != nil {
@@ -126,6 +159,10 @@ func (h *VMHandler) SendVMKey(c fiber.Ctx, p *apischema.Params) error {
 	if err := px.SendKey(c.Context(), node.Name, int(vm.Vmid), key); err != nil {
 		return mapProxmoxError(err)
 	}
-	AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), "sendkey", json.RawMessage(`{}`))
+	// One row per user, guest and minute, the minute's first key: a row per key
+	// would tell a reader of the audit log how long what was typed is.
+	if uid, ok := c.Locals("user_id").(uuid.UUID); ok && h.sendKeys.first(uid.String()+"/"+vm.ID.String(), time.Now()) {
+		AuditLog(c, h.queries, h.eventPub, ClusterUUID(cluster.ID), "vm", vm.ID.String(), "sendkey", json.RawMessage(`{}`))
+	}
 	return c.JSON(fiber.Map{"status": "ok"})
 }
