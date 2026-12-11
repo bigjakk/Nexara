@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -190,5 +191,131 @@ func TestCephServiceListsWithoutCeph(t *testing.T) {
 	}
 	if got := cephNotInstalledError().(slugError).ErrorSlug(); got != "ceph_not_installed" {
 		t.Errorf("slug = %q, want ceph_not_installed", got)
+	}
+}
+
+// Create sends the id (the node's name by default) in Proxmox's path and
+// mon-address only for a monitor; destroy finds the daemon in Ceph's list, and
+// a monitor's is asked with action=destroy and refused without
+// override_ceph_safety, whose use is audited, also when the dispatch fails.
+// A manager's and metadata server's destroy asks nothing, as Proxmox's GUI.
+func TestCephServiceCreateAndDestroy(t *testing.T) {
+	t.Parallel()
+	const (
+		unsafe = `{"safe":0,"status":"Error EBUSY: the last monitor would leave quorum"}`
+		upid   = `"UPID:pve-02:0000A1B2:00000001:6A8CE407:ceph:x:user@pam:"`
+	)
+	lists := map[string]string{
+		"mon": `[{"name":"pve-01","host":"pve-01","state":"running"}]`,
+		"mgr": `[{"name":"pve-01","host":"pve-01","state":"active"}]`,
+		"mds": `[{"name":"pve-01","host":"pve-01","state":"up:standby"}]`,
+	}
+	for _, tt := range []struct {
+		name, method, segment, typ, target, body string
+		safety                                   string // cmd-safety reply; "" is unanswered
+		unanswered                               bool   // the daemon's own call is not answered (595)
+		wantStatus                               int
+		wantPath, wantAddr, wantAudit            string
+		wantAsked                                bool
+		wantOverride                             bool
+	}{
+		{name: "mon create", method: "POST", segment: "monitors", typ: "mon", body: `{"node":"pve-02","mon-address":"192.0.2.2"}`,
+			wantStatus: 202, wantPath: "/nodes/pve-02/ceph/mon/pve-02", wantAddr: "192.0.2.2", wantAudit: "mon_create"},
+		{name: "mgr create under an id", method: "POST", segment: "managers", typ: "mgr", body: `{"node":"pve-02","name":"mgr2"}`,
+			wantStatus: 202, wantPath: "/nodes/pve-02/ceph/mgr/mgr2", wantAudit: "mgr_create"},
+		{name: "mds id starting with a number", method: "POST", segment: "mds", typ: "mds", body: `{"node":"pve-02","name":"1a"}`,
+			wantStatus: 400},
+		{name: "mon destroy unsafe is refused", method: "DELETE", segment: "monitors", typ: "mon", target: "pve-01",
+			safety: unsafe, wantStatus: 409, wantAsked: true},
+		{name: "mon destroy unanswered is refused", method: "DELETE", segment: "monitors", typ: "mon", target: "pve-01",
+			wantStatus: 503, wantAsked: true},
+		{name: "mon destroy unsafe with the override", method: "DELETE", segment: "monitors", typ: "mon", target: "pve-01?override_ceph_safety=true",
+			safety: unsafe, wantStatus: 202, wantPath: "/nodes/pve-01/ceph/mon/pve-01",
+			wantAudit: "mon_destroy", wantAsked: true, wantOverride: true},
+		{name: "mon destroy refused by Proxmox after the override", method: "DELETE", segment: "monitors", typ: "mon", target: "pve-01?override_ceph_safety=true",
+			safety: unsafe, unanswered: true, wantStatus: 502,
+			wantAudit: "mon_destroy_failed", wantAsked: true, wantOverride: true},
+		{name: "mgr destroy asks nothing", method: "DELETE", segment: "managers", typ: "mgr", target: "pve-01",
+			wantStatus: 202, wantPath: "/nodes/pve-01/ceph/mgr/pve-01", wantAudit: "mgr_destroy"},
+		{name: "mds destroy of a name Ceph does not list", method: "DELETE", segment: "mds", typ: "mds", target: "nope", wantStatus: 404},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewUnstartedServer(nil)
+			reply := map[string]string{"/api2/json/nodes/pve-01/ceph/" + tt.typ: lists[tt.typ]}
+			if !tt.unanswered && tt.wantPath != "" {
+				reply["/api2/json"+tt.wantPath] = upid
+			}
+			if tt.safety != "" {
+				reply["/api2/json/nodes/pve-01/ceph/cmd-safety"] = tt.safety
+			}
+			member := cephMember(t, srv, reply)
+			srv.Start()
+			captured := &captureDBTX{}
+			nodes := []db.Node{{Name: "pve-01", Status: "online"}, {Name: "pve-02", Status: "online"}}
+			app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
+				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+			})
+			target := "/api/v1/clusters/" + clusterID.String() + "/ceph/" + tt.segment
+			if tt.target != "" {
+				target += "/" + tt.target
+			}
+			body := tt.body
+			if body == "" {
+				body = `{}`
+			}
+			req := httptest.NewRequest(tt.method, target, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req, fiber.TestConfig{Timeout: 0})
+			if err != nil {
+				t.Fatalf("app.Test: %v", err)
+			}
+			_ = resp.Body.Close()
+			seen := member.seen()
+			asked := slices.Contains(seen, "/api2/json/nodes/pve-01/ceph/cmd-safety")
+			if resp.StatusCode != tt.wantStatus || asked != tt.wantAsked {
+				t.Fatalf("status %d asked=%v; want %d asked=%v", resp.StatusCode, asked, tt.wantStatus, tt.wantAsked)
+			}
+			if tt.wantAsked {
+				var action string
+				for i, path := range seen {
+					if strings.HasSuffix(path, "/cmd-safety") {
+						action = member.sentForms()[i].Get("action")
+					}
+				}
+				if action != "destroy" {
+					t.Errorf("cmd-safety asked with action %q, want destroy", action)
+				}
+			}
+			if tt.wantPath != "" || tt.unanswered {
+				call := slices.Index(seen, "/api2/json"+tt.wantPath)
+				if tt.wantPath != "" && call < 0 {
+					t.Fatalf("Proxmox never got %s; saw %v", tt.wantPath, seen)
+				}
+				if tt.wantAddr != "" && member.sentForms()[call].Get("mon-address") != tt.wantAddr {
+					t.Errorf("mon-address sent %q, want %q", member.sentForms()[call].Get("mon-address"), tt.wantAddr)
+				}
+				if tt.typ != "mon" && member.sentForms()[call].Has("mon-address") {
+					t.Errorf("a %s was sent a mon-address", tt.typ)
+				}
+			}
+			audits := captured.auditInserts(t)
+			if tt.wantAudit == "" {
+				if len(audits) != 0 {
+					t.Errorf("audits %v, want none", audits)
+				}
+				return
+			}
+			id, _, _ := strings.Cut(tt.target, "?")
+			if id == "" {
+				id = path.Base(tt.wantPath)
+			}
+			if len(audits) != 1 || audits[0].Action != tt.wantAudit || audits[0].ResourceType != "ceph_"+tt.typ || audits[0].ResourceID != id {
+				t.Fatalf("audits %v; want one %s on ceph_%s/%s", audits, tt.wantAudit, tt.typ, id)
+			}
+			if got := strings.Contains(string(audits[0].Details), `"ceph_safety_override":true`); got != tt.wantOverride {
+				t.Errorf("override recorded = %v, want %v", got, tt.wantOverride)
+			}
+		})
 	}
 }

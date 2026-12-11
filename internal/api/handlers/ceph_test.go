@@ -315,6 +315,25 @@ func cephReadAppWith(t *testing.T, apiURL string, nodes []db.Node, endpoints []d
 			app.Post(base+"/"+segment+"/:name/"+verb, withRequestParams(t, serviceAction, []string{"cluster_id", "name"}, actions[i]))
 		}
 	}
+	lifecycleCreate := compiledMirror(t, apischema.Properties{
+		"cluster_id":  apischema.StdOption("cluster-id"),
+		"node":        apischema.StdOption("node-name"),
+		"name":        {Type: apischema.String, Optional: true},
+		"mon-address": {Type: apischema.String, Optional: true},
+	})
+	lifecycleDestroy := compiledMirror(t, apischema.Properties{
+		"cluster_id":           apischema.StdOption("cluster-id"),
+		"name":                 {Type: apischema.String},
+		"override_ceph_safety": {Type: apischema.Boolean, Optional: true},
+	})
+	for segment, fns := range map[string][2]func(fiber.Ctx, *apischema.Params) error{
+		"monitors": {h.CreateMonitor, h.DestroyMonitor},
+		"managers": {h.CreateManager, h.DestroyManager},
+		"mds":      {h.CreateMDS, h.DestroyMDS},
+	} {
+		app.Post(base+"/"+segment, withRequestParams(t, lifecycleCreate, []string{"cluster_id"}, fns[0]))
+		app.Delete(base+"/"+segment+"/:name", withRequestParams(t, lifecycleDestroy, []string{"cluster_id", "name"}, fns[1]))
+	}
 	return app, cluster.ID
 }
 

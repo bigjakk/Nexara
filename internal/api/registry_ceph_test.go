@@ -23,7 +23,7 @@ import (
 // cephRouteCount is how many endpoints registerCephEndpoints declares.
 // See vmRouteCount in registry_vms_test.go for why the registry total is a
 // sum of per-domain constants rather than one number.
-const cephRouteCount = 44
+const cephRouteCount = 50
 
 // cephRoute renders one Ceph route's path with the test ids substituted,
 // so a test can name the route the way the declaration does and still send
@@ -87,6 +87,12 @@ var cephLegacyPermissions = map[string]string{
 	"GET /api/v1/clusters/:cluster_id/ceph/crush":                          "view:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/log":                            "view:ceph",
 	"GET /api/v1/clusters/:cluster_id/ceph/metadata":                       "view:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/monitors":                      "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/managers":                      "manage:ceph",
+	"POST /api/v1/clusters/:cluster_id/ceph/mds":                           "manage:ceph",
+	"DELETE /api/v1/clusters/:cluster_id/ceph/monitors/:name":              "manage:ceph",
+	"DELETE /api/v1/clusters/:cluster_id/ceph/managers/:name":              "manage:ceph",
+	"DELETE /api/v1/clusters/:cluster_id/ceph/mds/:name":                   "manage:ceph",
 }
 
 // The pool edit is one of the cluster page's object mutations
@@ -102,7 +108,7 @@ func init() {
 	for _, kind := range []struct{ name, resource string }{
 		{"Monitor", "ceph_mon"}, {"Manager", "ceph_mgr"}, {"MDS", "ceph_mds"},
 	} {
-		for _, verb := range []string{"Start", "Stop", "Restart"} {
+		for _, verb := range []string{"Start", "Stop", "Restart", "Create", "Destroy"} {
 			clusterObjectAudits["CephHandler."+verb+kind.name] = []string{kind.resource}
 		}
 	}

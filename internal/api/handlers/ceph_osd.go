@@ -158,9 +158,15 @@ func askDaemonSafety(ctx context.Context, client *proxmox.Client, node, daemonTy
 	if (action != "stop" && action != "restart") || down {
 		return cephSafetyReport{}
 	}
+	return askCmdSafety(ctx, client, node, daemonType, id, "stop")
+}
+
+// askCmdSafety puts one cmd-safety question (action stop or destroy) and
+// words a failure to get an answer as a report.
+func askCmdSafety(ctx context.Context, client *proxmox.Client, node, daemonType, id, cmdAction string) cephSafetyReport {
 	ctx, cancel := context.WithTimeout(ctx, cephSafetyTimeout)
 	defer cancel()
-	verdict, err := client.CephCmdSafety(ctx, node, daemonType, id, "stop")
+	verdict, err := client.CephCmdSafety(ctx, node, daemonType, id, cmdAction)
 	if err != nil {
 		slog.Warn("ceph cmd-safety could not be asked", "node", node, "daemon", daemonType+"."+id, "error", err)
 		return cephSafetyReport{Asked: true, Error: "Ceph could not be asked whether this is safe " +

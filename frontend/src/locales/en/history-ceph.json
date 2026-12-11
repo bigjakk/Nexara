@@ -48,6 +48,7 @@
     "mon_restart": "Monitor restarted",
     "mon_stop_failed": "Monitor stop failed (override used)",
     "mon_restart_failed": "Monitor restart failed (override used)",
+    "mon_destroy_failed": "Monitor destroy failed (override used)",
     "mgr_start": "Manager started",
     "mgr_stop": "Manager stopped",
     "mgr_restart": "Manager restarted",

@@ -11,7 +11,8 @@
     "mon_stop": "Stopped",
     "mon_restart": "Restarted",
     "mon_stop_failed": "Stop failed (override used)",
-    "mon_restart_failed": "Restart failed (override used)"
+    "mon_restart_failed": "Restart failed (override used)",
+    "mon_destroy_failed": "Destroy failed (override used)"
   },
   "empty": "Nothing has been recorded for this monitor yet."
 }

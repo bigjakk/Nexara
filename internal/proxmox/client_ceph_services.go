@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 )
 
 // CephMgr is one row of GET /nodes/{node}/ceph/mgr (pve-manager
@@ -61,4 +62,63 @@ func (c *Client) GetCephMDS(ctx context.Context, node string) ([]CephMDS, error)
 		return nil, fmt.Errorf("get ceph metadata servers on %s: %w", node, err)
 	}
 	return mds, nil
+}
+
+// cephServiceKinds are the daemon types POST and DELETE /nodes/{node}/ceph/{kind}/{id}
+// create and destroy (MON.pm, MGR.pm, MDS.pm); the path segment is the type.
+var cephServiceKinds = map[string]bool{"mon": true, "mgr": true, "mds": true}
+
+// cephServiceIDPattern is PVE::Ceph::Services SERVICE_REGEX, capped as the
+// create parameters cap it (200).
+var cephServiceIDPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$`)
+
+func cephServiceLifecyclePath(node, kind, id string) (string, error) {
+	if err := validateNodeName(node); err != nil {
+		return "", err
+	}
+	if !cephServiceKinds[kind] {
+		return "", fmt.Errorf("%w: ceph service type %q", ErrInvalidInput, kind)
+	}
+	if len(id) > 200 || !cephServiceIDPattern.MatchString(id) {
+		return "", fmt.Errorf("%w: ceph %s id %q", ErrInvalidInput, kind, id)
+	}
+	return "/nodes/" + url.PathEscape(node) + "/ceph/" + kind + "/" + url.PathEscape(id), nil
+}
+
+// CreateCephService creates a monitor, manager or metadata server on node via
+// POST /nodes/{node}/ceph/{mon|mgr|mds}/{id} and returns the task's UPID. The
+// daemon is created on node itself (the call is proxied there), so node must be
+// the host the daemon is wanted on. monAddress is a monitor's `mon-address`
+// and is sent only when set.
+func (c *Client) CreateCephService(ctx context.Context, node, kind, id, monAddress string) (string, error) {
+	path, err := cephServiceLifecyclePath(node, kind, id)
+	if err != nil {
+		return "", err
+	}
+	var form url.Values
+	if monAddress != "" {
+		if kind != "mon" {
+			return "", fmt.Errorf("%w: mon-address is a monitor's parameter", ErrInvalidInput)
+		}
+		form = url.Values{"mon-address": {monAddress}}
+	}
+	var upid string
+	if err := c.doPost(ctx, path, form, &upid); err != nil {
+		return "", fmt.Errorf("create ceph %s %s on %s: %w", kind, id, node, err)
+	}
+	return upid, nil
+}
+
+// DestroyCephService destroys the monitor, manager or metadata server id on
+// node via DELETE /nodes/{node}/ceph/{mon|mgr|mds}/{id}; node must be its host.
+func (c *Client) DestroyCephService(ctx context.Context, node, kind, id string) (string, error) {
+	path, err := cephServiceLifecyclePath(node, kind, id)
+	if err != nil {
+		return "", err
+	}
+	var upid string
+	if err := c.doDelete(ctx, path, &upid); err != nil {
+		return "", fmt.Errorf("destroy ceph %s %s on %s: %w", kind, id, node, err)
+	}
+	return upid, nil
 }
