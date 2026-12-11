@@ -66,7 +66,10 @@ func TestPollTaskStatus_FollowsTheHAManagersMigration(t *testing.T) {
 
 			var execs []execCall
 			o := newCredTestOrchestrator(t, srv.URL, &execs)
-			o.pollInterval, o.haStartGrace = time.Millisecond, 50*time.Millisecond
+			// The grace must outlast the reads that set up each row (two at 1 ms for
+			// failAfter) by far more than a loaded box can stall a goroutine: at
+			// 50 ms a stall ended the wait before the failing read, giving "not moved".
+			o.pollInterval, o.haStartGrace = time.Millisecond, time.Second
 			mc := &migrationContext{job: db.MigrationJob{
 				SourceClusterID: uuid.New(), Vmid: credTestSourceVM, VmType: VMTypeQEMU, MigrationType: TypeIntraCluster,
 			}}
