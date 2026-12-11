@@ -69,18 +69,19 @@ export function BackupJobDetailDialog({
     if (volumes.data.children.length === 0) return message(t("jobDetail.none"));
     const out = volumes.data.children.flatMap((guest) => {
       const label = `${String(guest.id)}${guest.name ? ` (${guest.name})` : ""}`;
+      // The type as the row shows it, so a removed guest is found by what it says.
+      const typeText =
+        guest.type === "unknown"
+          ? t("jobDetail.unknown")
+          : guest.type.toUpperCase();
       const disks = (guest.children ?? []).filter((v) =>
-        matches(label, guest.type, v.id, v.name),
+        matches(label, typeText, v.id, v.name),
       );
       const guestRow =
-        disks.length > 0 || matches(label) ? (
+        disks.length > 0 || matches(label, typeText) ? (
           <TableRow key={`g${String(guest.id)}`} className="bg-muted/40">
             <TableCell className="font-medium">{label}</TableCell>
-            <TableCell>
-              {guest.type === "unknown"
-                ? t("jobDetail.unknown")
-                : guest.type.toUpperCase()}
-            </TableCell>
+            <TableCell>{typeText}</TableCell>
             <TableCell />
             <TableCell />
           </TableRow>

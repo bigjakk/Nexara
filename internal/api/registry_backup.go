@@ -143,12 +143,12 @@ var vmidListPattern = apischema.Rule("pve-vmid-list")
 // to read it back for a run — and the handlers only checked the segment was
 // non-empty. PVE assigns these ids itself (a "backup-" prefix and a uuid), so
 // the class is far wider than anything PVE produces — it is a traversal
-// anchor, not a format. The rule is the catalogue's pve-object-id, shared with
-// the firewall, SDN and metric-server ids that are anchored for the same
-// reason.
+// anchor, not a format. The rule is the catalogue's pve-object-id-colon: a job
+// still in vzdump.cron is listed under a "$digest:$counter" id (PVE/VZDump.pm),
+// which Proxmox accepts on every job route and the plain rule refuses.
 var pveBackupJobIDParam = apischema.Property{
 	Type:        apischema.String,
-	Pattern:     apischema.Rule("pve-object-id"),
+	Pattern:     apischema.Rule("pve-object-id-colon"),
 	MaxLength:   apischema.Ptr(128),
 	Typetext:    "<job id>",
 	Description: "PVE backup job id, as GET /clusters/{cluster_id}/backup-jobs reports it.",

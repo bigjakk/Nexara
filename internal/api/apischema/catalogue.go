@@ -435,8 +435,7 @@ func patternRules() []RuleDoc {
 			Name: "pve-object-id",
 			Kind: KindPattern,
 			Permits: "a PVE object id: a leading letter or digit, then letters, digits, dot, underscore and " +
-				"dash. Used for firewall aliases and IP sets, SDN objects, metric server sections and PVE " +
-				"backup job ids.",
+				"dash. Used for firewall aliases and IP sets, SDN objects and metric server sections.",
 			Rule:        `^[A-Za-z0-9][A-Za-z0-9._-]*$`,
 			RuleIsRegex: true,
 			Origin:      OriginNexara,
@@ -519,8 +518,8 @@ func patternRules() []RuleDoc {
 		{
 			Name: "pve-object-id-colon",
 			Kind: KindPattern,
-			Permits: "pve-object-id widened with the colon, for the two ids that carry one: a network " +
-				"interface name and an SDN subnet id.",
+			Permits: "pve-object-id widened with the colon, for the ids that carry one: a network " +
+				"interface name, an SDN subnet id and a PVE backup job id (a job from vzdump.cron is listed as digest:counter).",
 			Rule:        `^[A-Za-z0-9][A-Za-z0-9.:_-]*$`,
 			RuleIsRegex: true,
 			Origin:      OriginNexara,
@@ -1104,7 +1103,7 @@ func orEmptyRules(base map[string]RuleDoc) []RuleDoc {
 				`for putting a meaning here, not the strongest: node-name-or-empty was published with one `+
 				`route's meaning and turned out to be true at none of the thirteen it ended up with, and `+
 				`pve-object-id is the widest-reaching pattern here — its own Permits line lists firewall `+
-				`aliases and IP sets, SDN objects, metric server sections and PVE backup job ids — so the `+
+				`aliases and IP sets, SDN objects and metric server sections — so the `+
 				`next site is as likely to read "" as a listing filter.`),
 	}
 }

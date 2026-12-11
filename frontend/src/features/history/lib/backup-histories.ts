@@ -33,7 +33,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { TFunction } from "i18next";
-import { apiPath } from "@/lib/api-path";
+import { apiPath, keepColons } from "@/lib/api-path";
 import { parseDetails } from "@/components/layout/task-status";
 import backupJobStrings from "@/locales/en/history-backup-job.json";
 import pbsStrings from "@/locales/en/history-pbs.json";
@@ -325,7 +325,7 @@ export const backupHistories = {
     target: {
       clusterId,
       path: (query) =>
-        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${jobId}/history?${query}`,
+        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${keepColons(jobId)}/history?${query}`,
     },
   }),
 } as const;

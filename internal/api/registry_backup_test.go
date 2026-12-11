@@ -733,3 +733,17 @@ func TestEveryBackupEndpointIsDocumented(t *testing.T) {
 		}
 	}
 }
+
+// A job still in vzdump.cron is listed under a "$digest:$counter" id (PVE/VZDump.pm), which every PVE
+// job route must take, with the dot segments still refused.
+func TestPVEBackupJobIDTakesALegacyID(t *testing.T) {
+	t.Parallel()
+	re := regexp.MustCompile(pveBackupJobIDParam.Pattern)
+	for id, want := range map[string]bool{
+		"backup-1a2b3c4d": true, "0123456789abcdef0123456789abcdef01234567:1": true, ".": false, "..": false, "a/b": false,
+	} {
+		if re.MatchString(id) != want {
+			t.Errorf("job id %q: accepted = %v, want %v", id, !want, want)
+		}
+	}
+}

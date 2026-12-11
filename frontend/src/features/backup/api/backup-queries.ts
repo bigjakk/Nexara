@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { apiClient, sessionScope, type ListResponse } from "@/lib/api-client";
-import { apiPath, queryParams } from "@/lib/api-path";
+import { apiPath, keepColons, queryParams } from "@/lib/api-path";
 import { pbsHostKey } from "@/lib/host-ref";
 import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
 import { pbsTaskLogQueryOptions } from "./pbs-task-queries";
@@ -679,7 +679,7 @@ export function useBackupJobVolumes(
     queryKey: ["clusters", clusterId, "backup-jobs", jobId, "volumes"],
     queryFn: () =>
       apiClient.get<BackupJobVolumeTree>(
-        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${jobId}/included-volumes`,
+        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${keepColons(jobId)}/included-volumes`,
       ),
     enabled: enabled && clusterId !== "" && jobId !== "",
     staleTime: 0,
@@ -767,7 +767,7 @@ export function useUpdateBackupJob() {
       body: BackupJobParams;
     }) =>
       apiClient.put<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${jobId}`,
+        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${keepColons(jobId)}`,
         body,
       ),
     onSuccess: (_data, variables) => {
@@ -784,7 +784,7 @@ export function useDeleteBackupJob() {
   return useMutation({
     mutationFn: ({ clusterId, jobId }: { clusterId: string; jobId: string }) =>
       apiClient.delete<{ status: string }>(
-        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${jobId}`,
+        apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${keepColons(jobId)}`,
       ),
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({
@@ -824,7 +824,7 @@ export function useRunBackupJob() {
     }): Promise<BackupJobRunResult> =>
       normalizeBackupJobRun(
         await apiClient.post<BackupJobRunWire | null>(
-          apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${jobId}/run`,
+          apiPath`/api/v1/clusters/${clusterId}/backup-jobs/${keepColons(jobId)}/run`,
         ),
       ),
     onMutate: () => sessionScope(),

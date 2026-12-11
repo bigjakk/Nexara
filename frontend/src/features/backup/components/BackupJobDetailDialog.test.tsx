@@ -62,7 +62,33 @@ it("lists a job's guests and disks with Proxmox's reasons", async () => {
   expect(
     within(dialog).queryByText("store01:vm-101-disk-1", { exact: false }),
   ).not.toBeInTheDocument();
+  // A guest removed from the cluster is found by the type its row shows.
+  await user.clear(within(dialog).getByLabelText("Search guests and disks"));
+  await user.type(
+    within(dialog).getByLabelText("Search guests and disks"),
+    "Removed",
+  );
+  expect(within(dialog).getByText("109")).toBeInTheDocument();
   expect(api.sent).toEqual([
     "GET /api/v1/clusters/c1/backup-jobs/backup-1/included-volumes",
+  ]);
+});
+
+// A job still in vzdump.cron has a "<digest>:<counter>" id, whose colon the
+// server's job-id route takes literally and answers 400 when it arrives as %3A.
+it("sends a legacy job id with its colon", async () => {
+  const api = stubApi({
+    "/api/v1/clusters/c1/backup-jobs/0f1e2d:1/included-volumes": {
+      children: [],
+    },
+  });
+  const user = setupUser();
+  renderWithProviders(
+    <BackupJobDetailDialog clusterId="c1" jobId="0f1e2d:1" />,
+  );
+  await user.click(screen.getByRole("button", { name: "Job detail" }));
+  await screen.findByRole("dialog");
+  expect(api.sent).toEqual([
+    "GET /api/v1/clusters/c1/backup-jobs/0f1e2d:1/included-volumes",
   ]);
 });
