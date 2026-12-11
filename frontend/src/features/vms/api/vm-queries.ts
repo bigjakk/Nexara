@@ -595,7 +595,9 @@ export function useResizeDisk() {
         apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/disks/resize`,
         { disk, size },
       ),
-    onSuccess: (_data, variables) => {
+    // A task's caller reads the config again once it has ended.
+    onSuccess: (data, variables) => {
+      if (data.upid) return;
       void queryClient.invalidateQueries({
         queryKey: [
           "clusters",

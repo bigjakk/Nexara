@@ -1139,6 +1139,39 @@ describe("HardwarePanel dirty check", () => {
     expect(mockedPut).not.toHaveBeenCalled();
   });
 
+  // The resize is a task: "resized" waits for it to end, as the container
+  // tab's does, and a failed one is Proxmox's error.
+  it.each([
+    ["OK", "Disk resized successfully."],
+    ["lvextend failed", "Task failed: lvextend failed"],
+  ])("waits for the resize task, ending %s", async (exitStatus, said) => {
+    const task = deferred<unknown>();
+    mockedPost.mockResolvedValue({ upid: "UPID:pve-01:1", status: "ok" });
+    const save = await renderPanel(
+      nicVM({ scsi0: "store01:vm-101-disk-0,size=32G" }),
+    );
+    const base = mockedGet.getMockImplementation();
+    mockedGet.mockImplementation((path) =>
+      path.startsWith(`/api/v1/clusters/${CLUSTER}/tasks/`)
+        ? task.promise
+        : (base?.(path) ?? Promise.reject(new Error(`GET ${path}`))),
+    );
+
+    fill(control(diskCard("scsi0"), "Resize to"), "40G");
+    await user.click(save);
+    expect(await screen.findByText("Task running…")).toBeVisible();
+    expect(screen.queryByText("Disk resized successfully.")).toBeNull();
+    // A second Save while the task runs sends no second resize.
+    await user.click(save);
+    expect(mockedPost).toHaveBeenCalledTimes(1);
+
+    task.resolve({ status: "stopped", exit_status: exitStatus });
+    expect(await screen.findByText(said)).toBeVisible();
+    expect(screen.queryByText("Disk resized successfully.") !== null).toBe(
+      exitStatus === "OK",
+    );
+  });
+
   // 09.19: a config changed since the panel read it was overwritten. The
   // write carries the loaded digest, and a resize, which changes the digest,
   // waits for a write that succeeds.

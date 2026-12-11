@@ -27,6 +27,7 @@ import { formatBytes } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { TagInput } from "@/components/tags/TagInput";
 import { Input } from "@/components/ui/input";
+import { TaskProgressBanner } from "./TaskProgressBanner";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -701,6 +702,11 @@ function HardwarePanelBody({
   // so it has an instance of its own.
   const settleResize = useSaveOutcome();
   const [resizeErrors, setResizeErrors] = useState<string[]>([]);
+  // The resize task each disk's request started, and how it ended (null while
+  // it runs): "resized" waits for it, as the container tab's does.
+  const [resizeTasks, setResizeTasks] = useState<
+    Record<string, { upid: string; ok: boolean | null }>
+  >({});
   // A stale digest is answered by reading the config again, when the
   // operator asks: the query is kept 5 minutes, and nothing refreshes it
   // after a refused Save.
@@ -1568,6 +1574,7 @@ function HardwarePanelBody({
     )
       return;
     setResizeErrors([]);
+    setResizeTasks({});
     const fields: Record<string, string> = {};
     const deleteFields: string[] = [];
 
@@ -1799,6 +1806,19 @@ function HardwarePanelBody({
           }),
           {
             action: t("hardwarePanel.resizingDiskKey", { key }),
+            onSuccess: (data) => {
+              // Sent: a second Save must not send it again (+8G grows twice).
+              setDiskEdits((prev) => {
+                const cur = prev[key];
+                return cur ? { ...prev, [key]: { ...cur, newSize: "" } } : prev;
+              });
+              if (data.upid) {
+                setResizeTasks((prev) => ({
+                  ...prev,
+                  [key]: { upid: data.upid, ok: null },
+                }));
+              }
+            },
             onError: (err) => {
               const msg =
                 describeError(err) || t("hardwarePanel.theRequestFailed");
@@ -5234,9 +5254,10 @@ function HardwarePanelBody({
 
       <SaveBar
         dirty={hasChanges}
-        saving={setConfigMutation.isPending}
+        saving={setConfigMutation.isPending || resizeMutation.isPending}
         disabled={
           !hasChanges ||
+          resizeMutation.isPending ||
           memoryMissing ||
           nicInvalid ||
           limitsInvalid ||
@@ -5289,11 +5310,28 @@ function HardwarePanelBody({
             {t("hardwarePanel.resizeFailedMsg", { msg })}
           </span>
         ))}
-        {resizeMutation.isSuccess && (
-          <span className="text-muted-foreground">
-            {t("hardwarePanel.diskResizedSuccessfully")}
-          </span>
-        )}
+        {Object.entries(resizeTasks).map(([key, task]) => (
+          <TaskProgressBanner
+            key={`${key}:${task.upid}`}
+            clusterId={clusterId}
+            upid={task.upid}
+            onComplete={(ok) => {
+              setResizeTasks((prev) => ({
+                ...prev,
+                [key]: { upid: task.upid, ok },
+              }));
+              void queryClient.invalidateQueries({
+                queryKey: ["clusters", clusterId, "vms", vmId, "config"],
+              });
+            }}
+          />
+        ))}
+        {resizeMutation.isSuccess &&
+          Object.values(resizeTasks).every((task) => task.ok === true) && (
+            <span className="text-muted-foreground">
+              {t("hardwarePanel.diskResizedSuccessfully")}
+            </span>
+          )}
         {limitsInvalid && (
           <span className="text-destructive">
             {t("hardwarePanel.limitsInvalidSoSave")}
