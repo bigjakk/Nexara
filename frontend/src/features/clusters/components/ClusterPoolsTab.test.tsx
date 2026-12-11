@@ -182,6 +182,36 @@ describe("a nested pool", () => {
   });
 });
 
+describe("the Add VM dialog's move hint", () => {
+  // The server sends allow-move from 8.1 on; below it (or unknown) a guest in another pool is refused.
+  it.each([
+    ["8.2", true],
+    ["8.0", false],
+    ["", false],
+  ])("on a %s cluster shows it: %s", async (pveVersion, shown) => {
+    getMock.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === `/api/v1/clusters/${CLUSTER}`
+          ? { id: CLUSTER, pve_version: pveVersion }
+          : { poolid: "pool01", members: [] },
+      ),
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByText("web tier"));
+    await user.click(await screen.findByRole("button", { name: "Add VM" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => {
+      expect(getMock).toHaveBeenCalledWith(`/api/v1/clusters/${CLUSTER}`);
+    });
+    await waitFor(() => {
+      expect(
+        within(dialog).queryByText(/will be removed from it first/) !== null,
+      ).toBe(shown);
+    });
+  });
+});
+
 function reasonFor(name: string): string {
   const reason = unaddressableHint(name);
   if (reason === null) throw new Error(`${name} is addressable`);

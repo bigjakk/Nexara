@@ -49,6 +49,8 @@ export const PVE_FEATURES = {
   NODE_MAINTENANCE_API: "9.2.33",
   /** SDN zone, VNet and subnet updates that merge (partial body, `delete`). */
   SDN_PARTIAL_UPDATE: "8.1",
+  /** A pool's allow-move: a guest in another pool joins this one (pve-manager 8.0.6, released as 8.1). */
+  POOL_MOVE: "8.1",
   /** A backup job's notification-mode. */
   BACKUP_NOTIFICATION_MODE: "8.1",
   /** A backup job's fleecing, and its performance options in Proxmox's job editor. */

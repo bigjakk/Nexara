@@ -57,6 +57,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
+import { isPVEAtLeast, PVE_FEATURES } from "@/lib/pve-version";
 import { unaddressableHint } from "@/lib/api-path";
 import { useAuth } from "@/hooks/useAuth";
 import { ObjectPermissionsButton } from "@/features/access/components/ObjectPermissions";
@@ -70,6 +71,7 @@ import {
 } from "@/features/pools/api/pool-queries";
 import type { PoolMember } from "@/features/pools/api/pool-queries";
 import {
+  useCluster,
   useClusterVMs,
   useClusterStorage,
 } from "@/features/clusters/api/cluster-queries";
@@ -471,6 +473,8 @@ function AddVMDialog({
   const vmsQuery = useClusterVMs(clusterId);
   const updatePool = useUpdatePool(clusterId);
   const [open, setOpen] = useState(false);
+  // The server sends allow-move only to a cluster known to be on 8.1 or later.
+  const release = useCluster(open ? clusterId : "").data?.pve_version ?? "";
   const [selected, setSelected] = useState<number[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
 
@@ -603,10 +607,12 @@ function AddVMDialog({
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            Selected guests who are already part of a pool will be removed from
-            it first.
-          </p>
+          {isPVEAtLeast(release, PVE_FEATURES.POOL_MOVE) && (
+            <p className="text-xs text-muted-foreground">
+              Selected guests who are already part of a pool will be removed
+              from it first.
+            </p>
+          )}
 
           <div className="flex gap-2">
             <Button
