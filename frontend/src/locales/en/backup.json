@@ -469,6 +469,7 @@
     "groupOption": "{{type}}/{{id}} ({{count}})",
     "groupOptionInNamespace": "{{type}}/{{id}} in {{namespace}} ({{count}})",
     "noGroups": "This datastore has no backup groups.",
+    "readFailed": "The backup groups could not be read.",
     "keep": "Keep",
     "keepLast": "Last",
     "keepHourly": "Hourly",

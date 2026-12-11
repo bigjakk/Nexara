@@ -150,3 +150,49 @@ describe("PruneDialog", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("PruneDialog while the groups are unknown", () => {
+  // A row's group the snapshot list lacks is still previewable, and the picker
+  // does not claim "no backup groups" while the list loads.
+  it("previews a row's uncached group and says loading, not empty", async () => {
+    vi.mocked(apiClient.list).mockResolvedValue([]);
+    const user = setupUser();
+    renderWithProviders(
+      <PruneDialog
+        pbsId="pbs-1"
+        store="datastore01"
+        group={{ ns: "", backup_type: "vm", backup_id: "100" }}
+      />,
+    );
+    expect(
+      screen.queryByRole("option", {
+        name: "This datastore has no backup groups.",
+      }),
+    ).not.toBeInTheDocument();
+    await screen.findByRole("option", { name: "vm/100" });
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => {
+      expect(apiClient.post).toHaveBeenCalledWith(
+        "/api/v1/pbs-servers/pbs-1/datastores/datastore01/prune",
+        expect.objectContaining({ backup_type: "vm", backup_id: "100" }),
+      );
+    });
+  });
+
+  // No preset: the first option says Loading while the list is read, and that it
+  // failed when it is, never "no backup groups".
+  it.each([
+    ["loading", () => new Promise(() => undefined), "Loading..."],
+    [
+      "failed",
+      () => Promise.reject(new Error("down")),
+      "The backup groups could not be read.",
+    ],
+  ])("says %s instead of no backup groups", async (_, read, text) => {
+    vi.mocked(apiClient.list).mockImplementation(read);
+    const user = setupUser();
+    renderWithProviders(<PruneDialog pbsId="pbs-1" store="datastore01" />);
+    await user.click(screen.getByRole("button", { name: "Prune" }));
+    expect(await screen.findByRole("option", { name: text })).toBeVisible();
+  });
+});

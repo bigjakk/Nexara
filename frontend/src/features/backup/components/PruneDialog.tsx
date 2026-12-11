@@ -92,7 +92,11 @@ export function PruneDialog({
   } | null>(null);
 
   const pruneMutation = usePruneDatastore();
-  const { data: snapshots } = usePBSSnapshots(pbsId, store, open);
+  const {
+    data: snapshots,
+    isLoading,
+    isError,
+  } = usePBSSnapshots(pbsId, store, open);
   // A real prune takes delete:backup, a preview manage:backup (operator
   // decision 4), on the server's cluster or, for a standalone server,
   // install-wide (requirePBSPerm).
@@ -121,7 +125,20 @@ export function PruneDialog({
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [snapshots]);
 
-  const selected = groups.find(([key]) => key === group)?.[1];
+  // A row's group the snapshot list does not hold (not cached yet) is still
+  // the group to prune: PBS answers a preview for it.
+  const presetUncached =
+    preset !== undefined && !groups.some(([key]) => key === presetValue);
+  const selected =
+    groups.find(([key]) => key === group)?.[1] ??
+    (presetUncached && group === presetValue
+      ? {
+          ns: preset.ns,
+          type: preset.backup_type,
+          id: preset.backup_id,
+          n: 0,
+        }
+      : undefined);
 
   // The previewed values are the ones Remove sends, so any change to the group
   // or a count drops the preview rather than let Remove send what it never showed.
@@ -231,10 +248,17 @@ export function PruneDialog({
               }}
             >
               <option value="">
-                {groups.length === 0
-                  ? t("pruneDialog.noGroups")
-                  : t("pruneDialog.pickGroup")}
+                {isLoading
+                  ? t("common:loading")
+                  : isError
+                    ? t("pruneDialog.readFailed")
+                    : groups.length === 0 && !presetUncached
+                      ? t("pruneDialog.noGroups")
+                      : t("pruneDialog.pickGroup")}
               </option>
+              {presetUncached && (
+                <option value={presetValue}>{presetValue}</option>
+              )}
               {groups.map(([key, g]) => (
                 <option key={key} value={key}>
                   {g.ns === ""
