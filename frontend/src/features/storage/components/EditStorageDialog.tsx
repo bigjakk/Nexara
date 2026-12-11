@@ -279,7 +279,7 @@ export function EditStorageDialog({
   useEffect(() => {
     // Wait for the fresh read: a copy kept from the last open carries a
     // digest that any other storage write has since made stale.
-    if (configQuery.data && !configQuery.isFetching && !initialized) {
+    if (configQuery.isSuccess && !configQuery.isFetching && !initialized) {
       const cfg = configQuery.data;
       const p: Record<string, string> = {};
       for (const field of typeFields) {
@@ -317,7 +317,13 @@ export function EditStorageDialog({
       setInitialRetention(storageRetentionOf(cfg));
       setInitialized(true);
     }
-  }, [configQuery.data, configQuery.isFetching, initialized, typeFields]);
+  }, [
+    configQuery.data,
+    configQuery.isSuccess,
+    configQuery.isFetching,
+    initialized,
+    typeFields,
+  ]);
 
   const hasChanges = useMemo(() => {
     if (!configQuery.data) return false;
@@ -511,7 +517,7 @@ export function EditStorageDialog({
           </DialogTitle>
         </DialogHeader>
 
-        {configQuery.isLoading && (
+        {!initialized && !configQuery.isError && (
           <div className="space-y-3 pt-2">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-10 w-full" />
@@ -525,7 +531,7 @@ export function EditStorageDialog({
           </p>
         )}
 
-        {configQuery.data && (
+        {initialized && configQuery.data && (
           <Tabs
             value={shownTab}
             onValueChange={(v) => {

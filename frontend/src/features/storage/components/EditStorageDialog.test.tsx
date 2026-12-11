@@ -831,6 +831,43 @@ describe("EditStorageDialog — digest", () => {
     });
   });
 
+  it.each([
+    ["lands", true],
+    ["fails", false],
+  ])(
+    "offers no form on a reopen until the fresh read %s",
+    async (_name, lands) => {
+      const dir = { storage: "store01", type: "dir", path: "/srv/store01" };
+      const { user, queryClient } = await openEditor(dir, "dir");
+      const read = queryClient
+        .getQueryCache()
+        .find({ queryKey: ["clusters", "c1", "storage", "s1", "config"] });
+      read?.setOptions({ ...read.options, gcTime: 60_000 });
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      let settle: (c: typeof dir) => void = () => undefined;
+      let fail: (e: Error) => void = () => undefined;
+      mockedGet.mockReturnValue(
+        new Promise((resolve, reject) => {
+          settle = resolve;
+          fail = reject;
+        }),
+      );
+      await user.click(screen.getByRole("button", { name: "Edit" }));
+      // The cached copy is there, but a form filled from it would drop the Save.
+      expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+      if (lands) {
+        settle({ ...dir, path: "/srv/store02" });
+        await screen.findByRole("button", { name: "Save changes" });
+      } else {
+        fail(new Error("refresh failed"));
+        await screen.findByText("Failed to load storage configuration.");
+        expect(
+          screen.queryByRole("button", { name: "Save changes" }),
+        ).toBeNull();
+      }
+    },
+  );
+
   it("sends delete=options when an NFS store's options are blanked", async () => {
     const { user } = await openEditor(
       {
