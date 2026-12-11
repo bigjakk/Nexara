@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/url"
 	"slices"
@@ -186,6 +187,26 @@ func (h *BackupHandler) putVerifyJobRow(ctx context.Context, pbsID uuid.UUID, id
 	}
 }
 
+// pbsJobMissingPhrases are section-config's lookup failure ("no such verification
+// 'id'", "no such prune 'id'"), a plain 400 that would read as a gateway failure.
+var pbsJobMissingPhrases = []string{"no such verification '", "no such prune '"}
+
+const pbsJobMissingMessage = "That job no longer exists on the PBS server."
+
+// mapPBSJobError is mapProxmoxError for a job read, with a job PBS does not hold a 404.
+func mapPBSJobError(err error) error {
+	return mapProxmoxDieError(fiber.StatusNotFound, pbsJobMissingMessage, pbsJobMissingPhrases, err)
+}
+
+// mapPBSJobRemovalError is mapPBSConfigError for a removal, which also finds the job missing.
+func mapPBSJobRemovalError(err error) error {
+	var fe *fiber.Error
+	if mapped := mapPBSJobError(err); errors.As(mapped, &fe) && fe.Code == fiber.StatusNotFound {
+		return mapped
+	}
+	return mapPBSConfigError(err)
+}
+
 // GetVerifyJob handles GET /api/v1/pbs-servers/:pbs_id/verify-jobs/:job_id: the
 // job as PBS's config read answers it, and the digest a change sends back.
 func (h *BackupHandler) GetVerifyJob(c fiber.Ctx, p *apischema.Params) error {
@@ -202,7 +223,7 @@ func (h *BackupHandler) GetVerifyJob(c fiber.Ctx, p *apischema.Params) error {
 	}
 	cfg, err := client.GetVerifyJobConfig(c.Context(), p.String("job_id"))
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapPBSJobError(err)
 	}
 	return c.JSON(cfg)
 }
@@ -292,7 +313,7 @@ func (h *BackupHandler) DeleteVerifyJob(c fiber.Ctx, p *apischema.Params) error 
 	digest, _ := p.OptString("digest")
 	store := h.verifyJobStore(c.Context(), pbsID, id)
 	if err := client.DeleteVerifyJob(c.Context(), id, digest); err != nil {
-		return mapPBSConfigError(err)
+		return mapPBSJobRemovalError(err)
 	}
 
 	if err := h.queries.DeletePBSVerifyJob(c.Context(), db.DeletePBSVerifyJobParams{PbsServerID: pbsID, JobID: id}); err != nil {
@@ -321,7 +342,7 @@ func (h *BackupHandler) GetPruneJob(c fiber.Ctx, p *apischema.Params) error {
 	}
 	cfg, err := client.GetPruneJobConfig(c.Context(), p.String("job_id"))
 	if err != nil {
-		return mapProxmoxError(err)
+		return mapPBSJobError(err)
 	}
 	return c.JSON(cfg)
 }
@@ -411,7 +432,7 @@ func (h *BackupHandler) DeletePruneJob(c fiber.Ctx, p *apischema.Params) error {
 		return client.GetPruneJobConfig(ctx, id)
 	}))
 	if err := client.DeletePruneJob(c.Context(), id, digest); err != nil {
-		return mapPBSConfigError(err)
+		return mapPBSJobRemovalError(err)
 	}
 
 	h.auditPBS(c, cluster, pbsID, store, "prune_job_deleted",

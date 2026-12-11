@@ -348,3 +348,19 @@ func TestPBSPruneJobWritesTakeDelete(t *testing.T) {
 		}
 	}
 }
+
+// A verify or prune job PBS no longer holds is a 404 on read and removal, not the 502
+// of section-config's plain "no such" 400.
+func TestPBSMissingJobReadAndRemovalAre404(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ method, kind, cfg string }{
+		{http.MethodGet, "verify", "verification"}, {http.MethodDelete, "verify", "verification"},
+		{http.MethodGet, "prune", "prune"}, {http.MethodDelete, "prune", "prune"},
+	} {
+		h := newPBSJobHarness(t)
+		h.answer(tc.method, "/config/"+tc.kind+"/gone", pbsRefusal(http.StatusBadRequest, "no such "+tc.cfg+" 'gone'"))
+		if status, out := h.call(t, tc.method, "/"+tc.kind+"-jobs/gone", ""); status != http.StatusNotFound {
+			t.Errorf("%s %s job: status %d (%s), want 404", tc.method, tc.kind, status, out)
+		}
+	}
+}
