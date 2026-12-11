@@ -18,6 +18,10 @@ export const PBS_FEATURES = {
   GC_STATUS: "3.2",
   /** A datastore's notification-mode. */
   NOTIFICATION_MODE: "3.2",
+  /** A sync job's transfer-last ("partial fix #3701", changelog 2.4.2-1). */
+  SYNC_TRANSFER_LAST: "2.4.2",
+  /** A sync job pulling from a local datastore ("pull: add support for pulling from local datastore", 3.0.5-1). */
+  SYNC_LOCAL: "3.0.5",
   /** A sync job's resync-corrupt ("fix #3786", 3.2.12, released as 3.3). */
   SYNC_RESYNC_CORRUPT: "3.2.12",
   /** A sync job's sync-direction push. */

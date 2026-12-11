@@ -86,7 +86,10 @@ export function SyncJobDialog({
   onClose,
 }: SyncJobDialogProps) {
   const { t } = useTranslation("backup");
-  const push = target.direction === "push";
+  // A job the table has not read a configuration of is edited under its own
+  // direction, which the dialog's read knows.
+  const read = useSyncJob(pbsId, target.jobId ?? "").data;
+  const push = (read?.config["sync-direction"] ?? target.direction) === "push";
   return (
     <Dialog
       open
@@ -285,6 +288,21 @@ function SyncJobEditor({
   const update = useUpdateSyncJob();
   const settle = useSaveOutcome();
   const [form, setForm] = useState(initial);
+  // A value set before the version was read is dropped when PBS turns out to
+  // be too old for it, unless the job already used it.
+  useEffect(() => {
+    const noTransferLast =
+      !pbsOffers(version, PBS_FEATURES.SYNC_TRANSFER_LAST) &&
+      initial.transferLast === "";
+    const noLocal =
+      !pbsOffers(version, PBS_FEATURES.SYNC_LOCAL) && !initial.local;
+    if (!noTransferLast && !noLocal) return;
+    setForm((f) => ({
+      ...f,
+      ...(noTransferLast ? { transferLast: "" } : {}),
+      ...(noLocal ? { local: false } : {}),
+    }));
+  }, [version, initial.transferLast, initial.local]);
   const [scheduled, setScheduled] = useState(initial.schedule !== "");
   const [schedule, setSchedule] = useState(initial.schedule || "hourly");
   const [error, setError] = useState("");
@@ -533,7 +551,7 @@ function SyncJobEditor({
             </div>
 
             <div className="space-y-4">
-              {!push && (
+              {!push && offers(PBS_FEATURES.SYNC_LOCAL, form.local) && (
                 <Field
                   id={`${id}-location`}
                   label={t("syncJobs.dialog.location")}
@@ -720,23 +738,28 @@ function SyncJobEditor({
                     }}
                   />
                 </Field>
-                <Field
-                  id={`${id}-transfer-last`}
-                  label={t("syncJobs.dialog.transferLast")}
-                  error={fieldProblem("transferLast")}
-                  hint={t("syncJobs.dialog.transferLastHint")}
-                >
-                  <Input
+                {offers(
+                  PBS_FEATURES.SYNC_TRANSFER_LAST,
+                  initial.transferLast !== "",
+                ) && (
+                  <Field
                     id={`${id}-transfer-last`}
-                    type="number"
-                    min={1}
-                    value={form.transferLast}
-                    placeholder={t("syncJobs.dialog.transferLastAll")}
-                    onChange={(e) => {
-                      patch({ transferLast: e.target.value });
-                    }}
-                  />
-                </Field>
+                    label={t("syncJobs.dialog.transferLast")}
+                    error={fieldProblem("transferLast")}
+                    hint={t("syncJobs.dialog.transferLastHint")}
+                  >
+                    <Input
+                      id={`${id}-transfer-last`}
+                      type="number"
+                      min={1}
+                      value={form.transferLast}
+                      placeholder={t("syncJobs.dialog.transferLastAll")}
+                      onChange={(e) => {
+                        patch({ transferLast: e.target.value });
+                      }}
+                    />
+                  </Field>
+                )}
                 {offers(
                   PBS_FEATURES.SYNC_WORKER_THREADS,
                   initial.workerThreads !== "",
