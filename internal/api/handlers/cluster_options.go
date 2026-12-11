@@ -84,14 +84,62 @@ func (h *ClusterOptionsHandler) GetOptions(c fiber.Ctx, p *apischema.Params) err
 	if err != nil {
 		return mapProxmoxError(err)
 	}
-	// Proxmox's digest is nothing Nexara uses, and a Viewer has no use for it.
-	opts.Digest = ""
-	if !canManage {
-		opts.HTTPProxy = maskProxyCredentials(opts.HTTPProxy)
-		// The datacenter's notes are read under manage:cluster (GetDescription).
-		opts.Description = ""
+	return c.JSON(clusterOptionsView(*opts, canManage))
+}
+
+// clusterOptionsResponse is what GET .../options sends. It is its own type,
+// filled field by field by clusterOptionsView, rather than proxmox.ClusterOptions
+// with fields blanked: the other way round, a field added to ClusterOptions
+// reaches every Viewer until somebody remembers to blank it, and this way it
+// reaches nobody until somebody decides (TestClusterOptionsViewClassifiesEveryField).
+// The tags match proxmox.ClusterOptions, which the dialog reads.
+type clusterOptionsResponse struct {
+	Console        string                 `json:"console,omitempty"`
+	Keyboard       string                 `json:"keyboard,omitempty"`
+	Language       string                 `json:"language,omitempty"`
+	EmailFrom      string                 `json:"email_from,omitempty"`
+	HTTPProxy      string                 `json:"http_proxy,omitempty"`
+	MacPrefix      string                 `json:"mac_prefix,omitempty"`
+	Migration      interface{}            `json:"migration,omitempty"`
+	Replication    proxmox.PropertyObject `json:"replication,omitempty"`
+	BWLimit        interface{}            `json:"bwlimit,omitempty"`
+	NextID         interface{}            `json:"next-id,omitempty"`
+	HA             interface{}            `json:"ha,omitempty"`
+	Fencing        string                 `json:"fencing,omitempty"`
+	CRS            interface{}            `json:"crs,omitempty"`
+	MaxWorkers     proxmox.FlexInt        `json:"max_workers,omitempty"`
+	Description    string                 `json:"description,omitempty"`
+	U2F            proxmox.PropertyObject `json:"u2f,omitempty"`
+	WebAuthn       proxmox.PropertyObject `json:"webauthn,omitempty"`
+	TokenPolicy    proxmox.PropertyObject `json:"token-policy,omitempty"`
+	ConsentText    string                 `json:"consent-text,omitempty"`
+	Location       string                 `json:"location,omitempty"`
+	RegisteredTags proxmox.SemicolonList  `json:"registered-tags,omitempty"`
+	UserTagAccess  interface{}            `json:"user-tag-access,omitempty"`
+	TagStyle       interface{}            `json:"tag-style,omitempty"`
+	AllowedTags    []string               `json:"allowed-tags,omitempty"`
+}
+
+// clusterOptionsView shapes the options read. Proxmox's digest is nothing
+// Nexara uses and is never copied. view:cluster is every Viewer, so a Viewer
+// gets the http_proxy with its credentials masked (Proxmox shows it only to
+// Sys.Audit on /; manage:cluster stands in) and no notes (GetDescription).
+func clusterOptionsView(opts proxmox.ClusterOptions, canManage bool) clusterOptionsResponse {
+	view := clusterOptionsResponse{
+		Console: opts.Console, Keyboard: opts.Keyboard, Language: opts.Language, EmailFrom: opts.EmailFrom,
+		HTTPProxy: opts.HTTPProxy, MacPrefix: opts.MacPrefix, Migration: opts.Migration,
+		Replication: opts.Replication, BWLimit: opts.BWLimit, NextID: opts.NextID, HA: opts.HA,
+		Fencing: opts.Fencing, CRS: opts.CRS, MaxWorkers: opts.MaxWorkers, U2F: opts.U2F,
+		WebAuthn: opts.WebAuthn, TokenPolicy: opts.TokenPolicy, ConsentText: opts.ConsentText,
+		Location: opts.Location, RegisteredTags: opts.RegisteredTags, UserTagAccess: opts.UserTagAccess,
+		TagStyle: opts.TagStyle, AllowedTags: opts.AllowedTags,
 	}
-	return c.JSON(opts)
+	if canManage {
+		view.Description = opts.Description
+	} else {
+		view.HTTPProxy = maskProxyCredentials(opts.HTTPProxy)
+	}
+	return view
 }
 
 // maskProxyCredentials replaces everything of an http_proxy value before its
