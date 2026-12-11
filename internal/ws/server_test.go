@@ -78,6 +78,16 @@ func setupIntegrationEvery(t *testing.T, checkEvery time.Duration) *testEnv {
 	sub := NewRedisSubscriber(redisClient, hub, logger)
 	go sub.Run(ctx)
 
+	// A publish before the subscriber's PSUBSCRIBE lands is lost, and a test
+	// that publishes first then waits for the data message times out: wait for
+	// the patterns (a condition, not a delay).
+	for deadline := time.Now().Add(30 * time.Second); mr.PubSubNumPat() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("the Redis subscriber never subscribed")
+		}
+	}
+
 	// Registered before the server starts, not after: startTestServer fatals
 	// when the server never becomes reachable, and the hub goroutine and the
 	// Redis subscriber still need tearing down on that path. Order inside
