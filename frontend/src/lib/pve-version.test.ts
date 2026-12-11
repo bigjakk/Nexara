@@ -28,6 +28,7 @@ describe("isPVEAtLeast", () => {
   it("gates capabilities via PVE_FEATURES", () => {
     expect(isPVEAtLeast("9.2.1", PVE_FEATURES.CRS_DYNAMIC)).toBe(true);
     expect(isPVEAtLeast("9.1.8", PVE_FEATURES.CRS_DYNAMIC)).toBe(false);
+    expect(isPVEAtLeast("8.0.3", PVE_FEATURES.TFA_TOKEN_READ)).toBe(true);
     expect(isPVEAtLeast("9.0.0", PVE_FEATURES.HA_RULES)).toBe(true);
     expect(isPVEAtLeast("9.1.0", PVE_FEATURES.OCI_IMAGES)).toBe(true);
   });

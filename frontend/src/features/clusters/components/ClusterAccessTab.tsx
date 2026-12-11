@@ -49,7 +49,7 @@ export function ClusterAccessTab({ clusterId }: ClusterAccessTabProps) {
   // The panels are Radix tab panels, so only the view on show is mounted and
   // reads its data; the switch above them is what picks it.
   const [view, setView] = useState("users");
-  // Proxmox answers a token's read of the second factors from 8.1.
+  // Proxmox answers a token's read of the second factors from 8.0.
   const release = useCluster(clusterId).data?.pve_version ?? "";
   const offersTFA =
     !isPVEVersionKnown(release) ||

@@ -116,8 +116,8 @@ export const PVE_FEATURES = {
   FIREWALL_NFTABLES: "8.2",
   /** /sdn/fabrics as an ACL path (libpve-access-control 9.0.1, changelog:179). */
   ACL_SDN_FABRICS: "9.0",
-  /** TFA reads by a token (libpve-access-control 8.0.2, changelog:352). */
-  TFA_TOKEN_READ: "8.1",
+  /** TFA reads by a token (libpve-access-control 8.0.2, changelog:352, released with 8.0). */
+  TFA_TOKEN_READ: "8.0",
   /** Realm sync jobs (libpve-access-control changelog:390). */
   REALM_SYNC_JOBS: "8.0",
   /** unlock-tfa (libpve-access-control changelog:428). */
