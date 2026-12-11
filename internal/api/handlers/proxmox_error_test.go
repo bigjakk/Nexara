@@ -560,6 +560,14 @@ func TestMapMissingObjectError(t *testing.T) {
 			wantMsg:  haConfigStaleMessage,
 		},
 		{
+			// Resources.pm delete: service_is_configured fails.
+			name:     "deleting an HA resource that is already gone is not found",
+			mapper:   mapHAResourceDeleteError,
+			err:      &proxmox.APIError{StatusCode: 500, Message: "cannot delete service 'vm:101', not HA managed!"},
+			wantCode: fiber.StatusNotFound,
+			wantMsg:  "No HA resource by that name — the list may be out of date",
+		},
+		{
 			name:     "metric server read",
 			mapper:   mapMetricServerError,
 			err:      &proxmox.APIError{StatusCode: 500, Message: "status server entry 'influx1' does not exist"},
@@ -653,6 +661,7 @@ func TestMapMissingObjectError(t *testing.T) {
 func TestMissingObjectPhraseSets_RejectEachOthersNegatives(t *testing.T) {
 	sets := map[string][]string{
 		"haRuleMissingPhrases":       haRuleMissingPhrases,
+		"haResourceMissingPhrases":   haResourceMissingPhrases,
 		"metricServerMissingPhrases": metricServerMissingPhrases,
 		"firewallRuleMissingPhrases": firewallRuleMissingPhrases,
 		// Answers 409 rather than 404, but it reaches the same scan through

@@ -473,7 +473,7 @@ func (h *HAHandler) DeleteResource(c fiber.Ctx, p *apischema.Params) error {
 	snapshot, snapErr := pxClient.GetHAResource(snapCtx, sid)
 	cancelSnap()
 	if err := pxClient.DeleteHAResource(c.Context(), sid, keepInRules); err != nil {
-		return mapProxmoxError(err)
+		return mapHAResourceDeleteError(err)
 	}
 	// The snapshot is the only chance to ask Proxmox which resource a bare VMID
 	// was (see haSIDKey): once deleted there is nothing left to ask.
@@ -738,6 +738,19 @@ func mapHARuleError(err error) error {
 	}
 	return mapMissingObjectError("No HA rule by that name — the list may be out of date",
 		haRuleMissingPhrases, err)
+}
+
+// haResourceMissingPhrases are Proxmox's words for an HA resource that is not
+// there: DELETE /cluster/ha/resources/{sid} dies "cannot delete service '<sid>',
+// not HA managed!" (API2/HA/Resources.pm), and the other routes "no such
+// resource '<sid>'".
+var haResourceMissingPhrases = []string{"not ha managed", "no such resource"}
+
+// mapHAResourceDeleteError answers a delete of a resource that is already gone
+// with 404, as the rule delete does, instead of 502.
+func mapHAResourceDeleteError(err error) error {
+	return mapMissingObjectError("No HA resource by that name — the list may be out of date",
+		haResourceMissingPhrases, err)
 }
 
 // haConfigStaleMessage answers an HA resource, group or rule update whose

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ApiClientError } from "@/lib/api-client";
 
 import { ClusterHATab } from "./ClusterHATab";
 import { createTestQueryClient, renderWithProviders } from "@/test/test-utils";
@@ -17,6 +18,7 @@ const listMock = vi.fn();
 const getMock = vi.fn();
 const putMock = vi.fn();
 const postMock = vi.fn();
+const deleteMock = vi.fn();
 
 vi.mock("@/lib/api-client", async () =>
   (await import("@/test/mocks")).apiClientMock({
@@ -24,6 +26,7 @@ vi.mock("@/lib/api-client", async () =>
     get: (path: string) => getMock(path) as unknown,
     put: (path: string, body: unknown) => putMock(path, body) as unknown,
     post: (path: string, body: unknown) => postMock(path, body) as unknown,
+    delete: (path: string) => deleteMock(path) as unknown,
   }),
 );
 
@@ -664,4 +667,32 @@ describe("ClusterHATab — a State that stops the guest", () => {
       ]);
     },
   );
+});
+
+describe("ClusterHATab — deleting a resource that is already gone", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCanManage = true;
+  });
+
+  it("reads the list again when the resource it deletes is already gone", async () => {
+    const user = await openResources(PVE9, RESOURCES);
+    deleteMock.mockRejectedValue(
+      new ApiClientError(404, { error: "not_found", message: "gone" }),
+    );
+    const reads = () =>
+      listMock.mock.calls.filter(
+        ([path]) => path === `/api/v1/clusters/${CLUSTER}/ha/resources`,
+      ).length;
+    const before = reads();
+    await user.click(
+      screen.getByRole("button", { name: "Delete resource vm:101" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: /^Delete/ }));
+
+    await waitFor(() => {
+      expect(reads()).toBeGreaterThan(before);
+    });
+  });
 });

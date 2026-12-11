@@ -336,7 +336,11 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   // refused (409), and the list is read again.
   const handleResourceWriteError = (err: unknown) => {
     handleMutationError(err);
-    if (err instanceof ApiClientError && err.status === 409) {
+    // 404: the resource is already gone (a delete of it), so its row goes too.
+    if (
+      err instanceof ApiClientError &&
+      (err.status === 409 || err.status === 404)
+    ) {
       void resourcesQuery.refetch();
     }
   };
@@ -419,7 +423,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const handleDeleteResource = (sid: string, purge: boolean) => {
     settle(deleteResource.mutateAsync({ sid, purge }), {
       action: t("clusterHATabActions.removingSidFromHA", { sid }),
-      onError: handleMutationError,
+      onError: handleResourceWriteError,
     });
   };
 

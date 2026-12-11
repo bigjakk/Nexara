@@ -21,6 +21,8 @@ var dieStringMappers = map[string]string{
 	// 409 for a stale resources.cfg or groups.cfg digest (staleDigestPhrases).
 	"UpdateHAResource": "mapHAConfigError",
 	"UpdateHAGroup":    "mapHAConfigError",
+	// 404 for a resource that is already gone (not HA managed).
+	"DeleteHAResource": "mapHAResourceDeleteError",
 
 	// Not a 404 like the rest: a digest mismatch means the node config moved
 	// under the caller, which is 409. Same shape of bug though — PVE dies with
