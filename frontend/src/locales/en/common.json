@@ -133,6 +133,7 @@
   },
   "notesEdit": {
     "placeholder": "You can use Markdown for rich text formatting.",
+    "shownPlain": "Too long to format: shown as plain text.",
     "tooLong": "Notes can hold at most {{max}} characters; these have {{used}}.",
     "saveFailed": "Saving the notes failed."
   },
