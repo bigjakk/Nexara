@@ -64,3 +64,35 @@ func TargetURL(s string) string {
 	}
 	return scheme + "://" + authority + tail
 }
+
+// The credentials a task log can print outside a URL: an API token's header
+// value ("PVEAPIToken=user@realm!id=secret", or after a space), a bearer token,
+// a name holding "password", "secret", "token" or "key" with its value after "="
+// or ":" (a quoted value whole, any other to the white space, so a password
+// holding "," or ";" goes whole), the value of a "--password"-style flag, a
+// ceph-volume "auth(key=...)", an AWS access key id, and the rest of a line that
+// says a notification failed (its target's URL path can hold a token). Only a
+// value after the name stays out, so a UPID, a volume id, a path or a percentage
+// stays.
+var (
+	apiTokenRe  = regexp.MustCompile(`(?i)\b((?:PVE|PBS)APIToken(?:[=:][ \t]*|[ \t]+))[^\s"',;]+`)
+	bearerRe    = regexp.MustCompile(`(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}`)
+	assignRe    = regexp.MustCompile(`(?i)([\w.-]*(?:password|passwd|passphrase|secret|token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key)[\w.-]*["']?[ \t]*[=:][ \t]*)(?:"[^"\n]*"|'[^'\n]*'|\(set\)|\S+)`)
+	flagRe      = regexp.MustCompile(`(?i)(--[\w-]*(?:password|passwd|passphrase|secret|token|api-key)[\w-]*[ \t]+)[^\s-]\S*`)
+	cephAuthRe  = regexp.MustCompile(`(\bauth\(key=)(?:\(set\)|[^)\s]+)`)
+	accessKeyRe = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
+	notifyRe    = regexp.MustCompile(`(?i)(could not notify via target\b).*`)
+)
+
+// Text is s as URLs leaves it, with the other credentials a task log can print
+// kept as Set too: see apiTokenRe and its siblings.
+func Text(s string) string {
+	s = URLs(s)
+	s = notifyRe.ReplaceAllString(s, "${1} "+Set)
+	s = apiTokenRe.ReplaceAllString(s, "${1}"+Set)
+	s = bearerRe.ReplaceAllString(s, "${1}"+Set)
+	s = assignRe.ReplaceAllString(s, "${1}"+Set)
+	s = flagRe.ReplaceAllString(s, "${1}"+Set)
+	s = cephAuthRe.ReplaceAllString(s, "${1}"+Set)
+	return accessKeyRe.ReplaceAllString(s, Set)
+}

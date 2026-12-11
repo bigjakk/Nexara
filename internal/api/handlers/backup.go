@@ -33,6 +33,7 @@ import (
 	"github.com/bigjakk/nexara/internal/pbstie"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	"github.com/bigjakk/nexara/internal/pvefield"
+	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
@@ -736,6 +737,12 @@ func (h *BackupHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
+	// Each line is the worker's text, read at view:backup: a credential in it
+	// (a notification target's or an S3 store's error) is kept as "(set)".
+	for i := range entries {
+		entries[i].T = redact.Text(entries[i].T)
+	}
+
 	// total is the log's whole line count, which is more than the entries when
 	// the log was cut to its last page. active is answered only when asked for
 	// (test_status): whether the worker still runs, read as the log was.
@@ -953,6 +960,9 @@ func (h *BackupHandler) ListTasks(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
+	for i := range tasks {
+		tasks[i].Status = redact.Text(tasks[i].Status)
+	}
 	return RespondList(c, tasks, int64(total))
 }
 
@@ -1023,6 +1033,8 @@ func (h *BackupHandler) GetTaskStatus(c fiber.Ctx, p *apischema.Params) error {
 		return mapProxmoxError(err)
 	}
 
+	// PBS's exit status is the worker's text, read at view:backup like its log.
+	status.ExitStatus = redact.Text(status.ExitStatus)
 	return c.JSON(status)
 }
 

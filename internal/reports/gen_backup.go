@@ -13,6 +13,7 @@ import (
 	"github.com/bigjakk/nexara/internal/backupcoverage"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // Backup compliance: every guest on the cluster against every provider, the
@@ -339,7 +340,7 @@ func pveBackupRun(t db.TaskHistory, entries []backupcoverage.Entry) backupRun {
 	if t.FinishedAt.Valid {
 		when = t.FinishedAt.Time
 	}
-	run := backupRun{When: when, Provider: providerPVE, Detail: "vzdump · " + t.Node, Message: t.ExitStatus}
+	run := backupRun{When: when, Provider: providerPVE, Detail: "vzdump · " + t.Node, Message: redact.Text(t.ExitStatus)}
 	run.Job = t.Description
 	if run.Job == "" {
 		run.Job = "vzdump"

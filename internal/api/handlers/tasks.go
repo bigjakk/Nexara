@@ -22,6 +22,7 @@ import (
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
@@ -108,7 +109,7 @@ func mapTaskHistory(t db.TaskHistory) taskResponse {
 		UPID:        t.Upid,
 		Description: t.Description,
 		Status:      t.Status,
-		ExitStatus:  t.ExitStatus,
+		ExitStatus:  redact.Text(t.ExitStatus),
 		Node:        t.Node,
 		TaskType:    t.TaskType,
 		Source:      t.Source,

@@ -13,6 +13,7 @@ import (
 	"github.com/bigjakk/nexara/internal/backuparchive"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
@@ -331,7 +332,7 @@ func (l *backupJobLog) guestBackups(final bool, verdict string, zone *time.Locat
 		if !jobOK && (!p.sealed || !p.ok) {
 			row.Status, row.ExitStatus = "failed", ""
 			if p.sealed {
-				row.ExitStatus = p.errText
+				row.ExitStatus = redact.Text(p.errText)
 			}
 		}
 		start, startKnown := vzdumpTime(p.startedAt, zone)

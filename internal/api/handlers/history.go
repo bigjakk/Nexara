@@ -32,6 +32,7 @@ import (
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 	"github.com/bigjakk/nexara/internal/safeconv"
 )
 
@@ -1239,9 +1240,9 @@ func toHistoryEntry(r db.ListHistoryRow, visible map[string]bool, showExitText b
 	}
 	if r.Upid != "" {
 		e.Outcome = historyTaskOutcome(r.TaskStatus, r.TaskExitStatus, r.RecordedStatus)
-		e.ExitStatus = r.TaskExitStatus
+		e.ExitStatus = redact.Text(r.TaskExitStatus)
 		if r.TaskStatus == "" && e.Outcome != "" {
-			e.ExitStatus = r.RecordedStatus
+			e.ExitStatus = redact.Text(r.RecordedStatus)
 		}
 	}
 	if r.TaskProgress.Valid {

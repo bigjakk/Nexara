@@ -11,6 +11,7 @@ import (
 	"github.com/bigjakk/nexara/internal/events"
 	"github.com/bigjakk/nexara/internal/nodemember"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // staleTaskGrace bounds how long a task_history row may stay "running" once
@@ -195,5 +196,5 @@ func classifyTaskExit(exitStatus string) (status, exit string) {
 	if proxmox.TaskSucceeded(exitStatus) {
 		return "completed", exitStatus
 	}
-	return "failed", exitStatus
+	return "failed", redact.Text(exitStatus)
 }

@@ -16,7 +16,8 @@ import (
 // TestTaskRoutesRedactURLs drives the task log and status routes, which pass
 // Proxmox's text to every view:task holder, over a stand-in Proxmox: a download
 // task's source, which its log names on every line, comes back without its
-// userinfo or query, and so does an exit status naming it.
+// userinfo or query, and so does an exit status naming it; an API token or
+// password a line prints goes too.
 func TestTaskRoutesRedactURLs(t *testing.T) {
 	t.Parallel()
 	const probe = "PROBE-TASK-SECRET-NOT-A-REAL-VALUE"
@@ -29,9 +30,16 @@ func TestTaskRoutesRedactURLs(t *testing.T) {
 		handler                        func(*handlers.VMHandler) Handler
 	}{
 		{"a download's log", clusterScope + "/tasks/:upid/log", tasks + "/log",
-			`{"data":[{"n":1,"t":"downloading ` + source + ` to /var/lib/vz/template/iso/x.iso"}]}`,
-			`"t":"downloading ` + kept + ` to /var/lib/vz/template/iso/x.iso"`,
+			`{"data":[{"n":1,"t":"downloading ` + source + ` to /var/lib/vz/template/iso/x.iso"},` +
+				`{"n":2,"t":"auth failed: PVEAPIToken=alice@pve!tok01=` + probe + `, password=` + probe + `"}]}`,
+			`"t":"downloading ` + kept + ` to /var/lib/vz/template/iso/x.iso"},` +
+				`{"n":2,"t":"auth failed: PVEAPIToken=(set), password=(set)"}`,
 			func(h *handlers.VMHandler) Handler { return h.GetTaskLog }},
+		{"the node's task list", clusterScope + "/nodes/:node_name/tasks", "/api2/json/nodes/pve-01/tasks",
+			`{"data":[{"upid":"` + upid + `","node":"pve-01","type":"download","user":"user01@pve","starttime":1,"endtime":2,` +
+				`"status":"download of '` + source + `' failed, password=` + probe + `"}]}`,
+			`"status":"download of '` + kept + `' failed, password=(set)"`,
+			func(h *handlers.VMHandler) Handler { return h.ListNodeTasks }},
 		{"an exit status naming it", clusterScope + "/tasks/:upid", tasks + "/status",
 			`{"data":{"status":"stopped","exitstatus":"download of '` + source + `' failed","upid":"` + upid + `","node":"pve-01","type":"download"}}`,
 			`"exit_status":"download of '` + kept + `' failed"`,
@@ -48,7 +56,7 @@ func TestTaskRoutesRedactURLs(t *testing.T) {
 
 			escaped := strings.NewReplacer(":", "%3A", "@", "%40").Replace(upid)
 			resp, err := app.Test(authedRequest(http.MethodGet,
-				strings.NewReplacer(":cluster_id", testClusterID, ":upid", escaped).Replace(tt.route)))
+				strings.NewReplacer(":cluster_id", testClusterID, ":upid", escaped, ":node_name", "pve-01").Replace(tt.route)))
 			if err != nil {
 				t.Fatalf("app.Test: %v", err)
 			}

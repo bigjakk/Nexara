@@ -750,10 +750,10 @@ func (h *VMHandler) GetTaskStatus(c fiber.Ctx, p *apischema.Params) error {
 
 	// The exit status, like each log line GetTaskLog returns, is Proxmox's text
 	// passed to every view:task holder, Viewers included; a URL in it keeps no
-	// userinfo, query or fragment.
+	// userinfo, query or fragment, and no token or password stays (redact.Text).
 	resp := taskStatusResponse{
 		Status:     status.Status,
-		ExitStatus: redact.URLs(status.ExitStatus),
+		ExitStatus: redact.Text(status.ExitStatus),
 		Type:       status.Type,
 		UPID:       status.UPID,
 		Node:       status.Node,
@@ -776,8 +776,8 @@ func (h *VMHandler) GetTaskStatus(c fiber.Ctx, p *apischema.Params) error {
 }
 
 // GetTaskLog returns the log lines for a Proxmox task, each URL in them without
-// its userinfo, query or fragment (redact.URLs): a download's log names its source
-// on every line it prints ("downloading <url> to …", "download of '<url>' …").
+// its userinfo, query or fragment and no token or password in them (redact.Text):
+// a download's log names its source on every line it prints ("downloading <url> to …", "download of '<url>' …").
 func (h *VMHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
@@ -804,7 +804,7 @@ func (h *VMHandler) GetTaskLog(c fiber.Ctx, p *apischema.Params) error {
 	}
 	result := make([]logLine, len(entries))
 	for i, e := range entries {
-		result[i] = logLine{N: e.N, T: redact.URLs(e.T)}
+		result[i] = logLine{N: e.N, T: redact.Text(e.T)}
 	}
 
 	return RespondItems(c, result)
@@ -853,6 +853,10 @@ func (h *VMHandler) ListNodeTasks(c fiber.Ctx, p *apischema.Params) error {
 	tasks, total, err := pxClient.ListNodeTasks(c.Context(), p.String("node_name"), query)
 	if err != nil {
 		return mapProxmoxError(err)
+	}
+	// Each status is a worker's exit text, readable at view:task.
+	for i := range tasks {
+		tasks[i].Status = redact.Text(tasks[i].Status)
 	}
 	return RespondList(c, tasks, int64(total))
 }

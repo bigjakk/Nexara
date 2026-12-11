@@ -523,7 +523,7 @@ func toRecentAuditResponse(a db.ListRecentAuditLogEnrichedRow, visible map[strin
 	// task_status is "" when no task_history row matched the entry's upid.
 	if a.TaskStatus != "" {
 		ts := a.TaskStatus
-		es := a.TaskExitStatus
+		es := redact.Text(a.TaskExitStatus)
 		resp.TaskStatus = &ts
 		resp.TaskExitStatus = &es
 	}
@@ -640,7 +640,7 @@ func (h *AuditHandler) addTaskOutcomes(ctx context.Context, resp []auditLogRespo
 	}
 	for i := range resp {
 		if o, ok := byID[resp[i].ID]; ok {
-			status, exit := o.TaskStatus, redact.URLs(o.TaskExitStatus)
+			status, exit := o.TaskStatus, redact.Text(o.TaskExitStatus)
 			resp[i].TaskStatus, resp[i].TaskExitStatus = &status, &exit
 		}
 	}

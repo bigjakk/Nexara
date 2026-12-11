@@ -49,3 +49,46 @@ func TestTargetURL(t *testing.T) {
 		}
 	}
 }
+
+// TestText holds what a task log line loses (a credential) and keeps (a UPID,
+// a volume id, a path, a percentage, prose that merely names a token).
+func TestText(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ in, want string }{
+		{"Authorization: PVEAPIToken=alice@pve!tok01=0a1b2c3d-0000-1111-2222-333344445555", "Authorization: PVEAPIToken=(set)"},
+		{"header PBSAPIToken=nexara@pbs!token01:abcdef0123", "header PBSAPIToken=(set)"},
+		{"header PBSAPIToken nexara@pbs!token01:abcdef0123 sent", "header PBSAPIToken (set) sent"},
+		{"sent Authorization: Bearer abcDEF123456.xyz", "sent Authorization: Bearer (set)"},
+		{"login failed: password=hunter2 retrying", "login failed: password=(set) retrying"},
+		{"password=ab;cd,ef&gh next", "password=(set) next"},
+		{`password="a b c" next`, "password=(set) next"},
+		{`body {"secret": "abc 123", "id": 4}`, `body {"secret": (set), "id": 4}`},
+		{"access_token=abc client_secret: def smtp_password=ghi", "access_token=(set) client_secret: (set) smtp_password=(set)"},
+		{"PBS_PASSWORD=abc aws_secret_access_key=def SecretAccessKey: ghi api_token=jkl", "PBS_PASSWORD=(set) aws_secret_access_key=(set) SecretAccessKey: (set) api_token=(set)"},
+		{"running --password hunter2 --verbose", "running --password (set) --verbose"},
+		{"stdout: auth(key=AQBabcdefghijklmnop==) done", "stdout: auth(key=(set)) done"},
+		{"could not notify via target 'hook01': https://hooks.example.com/services/T000/B000/XXXX failed", "could not notify via target (set)"},
+		{"<AWSAccessKeyId>AKIAIOSFODNN7EXAMPLE</AWSAccessKeyId>", "<AWSAccessKeyId>(set)</AWSAccessKeyId>"},
+		{"download of 'https://u:p@h.example.com/f?sig=a' done", "download of 'https://(set)@h.example.com/f?(set)' done"},
+		// What stays: ordinary vzdump, PBS, apt and ceph lines.
+		{"UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!tok01:", "UPID:pve-01:000A1B2C:0123ABCD:67A0B1C2:qmstart:100:alice@pve!tok01:"},
+		{"transferred 1.2 GiB of 4.0 GiB (30.00%) to store01:vm-100-disk-0 at /var/lib/vz/dump", "transferred 1.2 GiB of 4.0 GiB (30.00%) to store01:vm-100-disk-0 at /var/lib/vz/dump"},
+		{"TASK OK; created API token alice@pve!tok01; no password was set; the token expires", "TASK OK; created API token alice@pve!tok01; no password was set; the token expires"},
+		{"INFO: starting new backup job: vzdump 100 --mode snapshot --storage store01 --compress zstd", "INFO: starting new backup job: vzdump 100 --mode snapshot --storage store01 --compress zstd"},
+		{"INFO: Starting Backup of VM 100 (qemu)", "INFO: Starting Backup of VM 100 (qemu)"},
+		{"INFO: creating Proxmox Backup Server archive 'vm/100/2026-12-01T00:00:00Z'", "INFO: creating Proxmox Backup Server archive 'vm/100/2026-12-01T00:00:00Z'"},
+		{"INFO: using fingerprint AA:BB:CC:DD, key encryption disabled, keyfile /etc/pve/priv/store01.enc", "INFO: using fingerprint AA:BB:CC:DD, key encryption disabled, keyfile /etc/pve/priv/store01.enc"},
+		{"Get:1 http://deb.example.com/debian trixie InRelease [43.3 kB]", "Get:1 http://deb.example.com/debian trixie InRelease [43.3 kB]"},
+		{"adding secret key to keyring for osd.3", "adding secret key to keyring for osd.3"},
+		{"pg 1.2f is active+clean, 128 pgs, token bucket full", "pg 1.2f is active+clean, 128 pgs, token bucket full"},
+		{"Bearer of bad news", "Bearer of bad news"},
+	} {
+		got := Text(tt.in)
+		if got != tt.want {
+			t.Errorf("Text(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+		if again := Text(got); again != got {
+			t.Errorf("Text(%q) a second time = %q, want it unchanged", got, again)
+		}
+	}
+}

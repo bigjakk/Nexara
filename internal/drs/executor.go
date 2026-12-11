@@ -479,7 +479,7 @@ func (e *Executor) resolveVMDBID(ctx context.Context, clusterID uuid.UUID, vmid 
 // details are readable by every Viewer, so a URL in it keeps no userinfo, query or
 // fragment, as when GetTaskStatus and GetTaskLog serve the same text.
 func failureDetails(text string) map[string]any {
-	return map[string]any{"error": redact.URLs(text)}
+	return map[string]any{"error": redact.Text(text)}
 }
 
 // auditLog inserts an audit log entry for a DRS action, with extra added to the

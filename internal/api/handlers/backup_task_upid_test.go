@@ -639,6 +639,33 @@ func TestPBSTaskLogPagesAsTheCallerAsks(t *testing.T) {
 	}
 }
 
+// A log line and an exit status are the worker's text, read at view:backup: a
+// token, a password and a URL's userinfo in them come back as "(set)".
+func TestPBSTaskTextKeepsNoCredential(t *testing.T) {
+	t.Parallel()
+	const probe = "PROBE-PBS-TASK-SECRET"
+	h := newPBSHarness(t)
+	h.mount(http.MethodGet, "/tasks/:upid/log", pbsTaskLogMirror(t), h.handler.GetTaskLog)
+	h.mount(http.MethodGet, "/tasks/:upid", pbsTaskUPIDMirror(t), h.handler.GetTaskStatus)
+	h.answer(http.MethodGet, "/log", pbsAnswer{status: http.StatusOK,
+		body: `{"data":[{"n":1,"t":"could not notify via target 'gotify01': token=` + probe + `"},` +
+			`{"n":2,"t":"fetch https://u:` + probe + `@s3.example.com/b: 403"},{"n":3,"t":"upload 42.00% of store01:ct/100"}],"total":3}`})
+	h.answer(http.MethodGet, "/status", pbsAnswer{status: http.StatusOK,
+		body: `{"data":{"upid":"` + pbsUPIDSample + `","status":"stopped","exitstatus":"ERROR: password=` + probe + `","type":"gc","starttime":1}}`})
+
+	upid := browserEncodeURIComponent(pbsUPIDSample)
+	status, body := h.call(t, http.MethodGet, "/tasks/"+upid+"/log", "")
+	wantLog := `{"items":[{"n":1,"t":"could not notify via target (set)"},` +
+		`{"n":2,"t":"fetch https://(set)@s3.example.com/b: 403"},{"n":3,"t":"upload 42.00% of store01:ct/100"}],"total":3}`
+	if status != http.StatusOK || !jsonEqual(body, wantLog) {
+		t.Errorf("log: %d %s, want %s", status, body, wantLog)
+	}
+	status, body = h.call(t, http.MethodGet, "/tasks/"+upid, "")
+	if status != http.StatusOK || strings.Contains(body, probe) || !strings.Contains(body, "ERROR: password=(set)") {
+		t.Errorf("status: %d %s", status, body)
+	}
+}
+
 // test_status goes to PBS as test-status=1, only when true, whichever way the log is read,
 // and PBS's active comes back beside the lines; without it the answer has no active.
 func TestPBSTaskLogTestStatus(t *testing.T) {

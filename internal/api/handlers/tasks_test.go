@@ -397,3 +397,12 @@ func TestPBSTaskVisible(t *testing.T) {
 		}
 	}
 }
+
+// A row stored before the credential scrub reaches the list scrubbed too.
+func TestMapTaskHistoryScrubsAStoredExitStatus(t *testing.T) {
+	t.Parallel()
+	got := mapTaskHistory(db.TaskHistory{ExitStatus: "ERROR: password=hunter2 and done"})
+	if got.ExitStatus != "ERROR: password=(set) and done" {
+		t.Errorf("exit status = %q, want the password kept as (set)", got.ExitStatus)
+	}
+}

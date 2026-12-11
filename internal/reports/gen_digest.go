@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // Cluster digest: the one-page "how was the period" for a reader who will not
@@ -162,7 +163,7 @@ func buildClusterDigest(in digestInput, data *ReportData) {
 		if desc == "" {
 			desc = t.TaskType
 		}
-		failedRows = append(failedRows, []Cell{mute(ts(when)), strong(desc), text(t.TaskType), text(t.Node), mute(t.ExitStatus)})
+		failedRows = append(failedRows, []Cell{mute(ts(when)), strong(desc), text(t.TaskType), text(t.Node), mute(redact.Text(t.ExitStatus))})
 	}
 
 	// KPIs: attention first, then one figure per domain lifted from the

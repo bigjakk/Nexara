@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -350,5 +351,9 @@ func TestClassifyTaskExit(t *testing.T) {
 		if got, _ := classifyTaskExit(tc.in); got != tc.wantStatus {
 			t.Errorf("classifyTaskExit(%q) = %q, want %q", tc.in, got, tc.wantStatus)
 		}
+	}
+	// The stored copy keeps no credential a worker printed in its exit text.
+	if _, exit := classifyTaskExit("ERROR: login failed, password=hunter2"); strings.Contains(exit, "hunter2") {
+		t.Errorf("classifyTaskExit stored %q, want no password", exit)
 	}
 }

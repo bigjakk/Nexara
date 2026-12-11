@@ -11,6 +11,7 @@ import (
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/proxmox"
+	"github.com/bigjakk/nexara/internal/redact"
 )
 
 // GetPBSNodeRRD handles GET /api/v1/pbs-servers/:pbs_id/rrd: the server's own
@@ -196,6 +197,9 @@ func (h *BackupHandler) GetPBSTaskSummary(c fiber.Ctx, p *apischema.Params) erro
 		truncated = page == pbsSummaryMaxPages-1
 	}
 	counts, longest := summarizeTasks(tasks)
+	for i := range longest {
+		longest[i].Status = redact.Text(longest[i].Status)
+	}
 	return c.JSON(pbsTaskSummary{Days: days, Since: since, Counts: counts, Longest: longest, Truncated: truncated})
 }
 
