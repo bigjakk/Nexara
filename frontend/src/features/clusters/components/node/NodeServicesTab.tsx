@@ -1,4 +1,5 @@
 import { usePermissions } from "@/hooks/usePermissions";
+import { TaskProgressBanner } from "@/features/vms/components/TaskProgressBanner";
 import { ServicesPanel } from "./ServicesPanel";
 
 // Proxmox refuses to stop these: the stop task dies with "refusing to stop
@@ -27,6 +28,15 @@ export function ServicesTab({
       restartCommand="reload"
       // Start, Restart and Stop take manage:node; without it the list is read-only.
       canAct={usePermissions().canManage("node")}
+      // A service action is a task: the list is read again when it ends, as
+      // Proxmox's view follows it, not when it is only queued.
+      taskBanner={(upid, onDone) => (
+        <TaskProgressBanner
+          clusterId={clusterId}
+          upid={upid}
+          onComplete={onDone}
+        />
+      )}
     />
   );
 }

@@ -666,12 +666,15 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
   ])(
     "$button asks first and sends only on confirm",
     async ({ button, says, sends }) => {
-      api = stubApi({
-        [SERVICES]: listOf([
-          svc("cron", "running"),
-          svc("pvestatd", "running"),
-        ]),
-      });
+      api = stubApi(
+        {
+          [SERVICES]: listOf([
+            svc("cron", "running"),
+            svc("pvestatd", "running"),
+          ]),
+        },
+        { [sends]: { status: "ok", upid: "UPID:pve-01:0:0:0:srv::" } },
+      );
       const user = setupUser();
       renderWithProviders(<ServicesTab clusterId={CLUSTER} nodeName={NODE} />);
 
@@ -693,6 +696,33 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
       });
     },
   );
+
+  // The action only queues a task: the list must be read again when the task
+  // has ended, or it keeps showing the unit mid-reload.
+  it("reads the services again when the action's task has ended", async () => {
+    const UPID = "UPID:pve-01:0:0:0:srvreload:pvestatd:alice@pve:";
+    api = stubApi(
+      {
+        [SERVICES]: listOf([svc("pvestatd", "running")]),
+        [`/api/v1/clusters/${CLUSTER}/tasks/${encodeURIComponent(UPID)}`]: {
+          status: "stopped",
+          exit_status: "OK",
+        },
+      },
+      { [`POST ${SERVICES}/pvestatd/reload`]: { status: "ok", upid: UPID } },
+    );
+    const user = setupUser();
+    renderWithProviders(<ServicesTab clusterId={CLUSTER} nodeName={NODE} />);
+    const row = (await screen.findByText("pvestatd")).closest("tr");
+    if (!(row instanceof HTMLElement)) throw new Error("no row for pvestatd");
+    await user.click(within(row).getByRole("button", { name: "Restart" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+    // The first read, the one after the POST, and the one the task's end adds.
+    await waitFor(() => {
+      expect(api.sent.filter((r) => r === `GET ${SERVICES}`)).toHaveLength(3);
+    });
+  });
 
   // Proxmox's stop task refuses pveproxy, pvedaemon and pve-cluster, so a
   // Stop there could only fail after a confirmation saying it would stop.

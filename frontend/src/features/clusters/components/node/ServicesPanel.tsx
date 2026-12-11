@@ -86,7 +86,7 @@ export function ServicesPanel({
   const send = (params: { service: string; action: string }) => {
     serviceAction.mutate(params, {
       onSuccess: (data) => {
-        // Only a host with tasks to follow (PBS) has a banner for the upid.
+        // A host with no banner for the upid has no task to follow.
         if (taskBanner) setUpid(data.upid);
       },
     });
