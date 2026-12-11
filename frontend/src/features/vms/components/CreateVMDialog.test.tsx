@@ -644,6 +644,8 @@ describe("CreateVMDialog, machine", () => {
   >([
     ["Linux sends no machine", {}, "machine", undefined],
     ["Windows 11 sends q35", { os: "win11" }, "machine", "q35"],
+    ["Windows 11 sends 4096 MiB", { os: "win11" }, "memory", 4096],
+    ["Linux sends 2048 MiB", {}, "memory", 2048],
     [
       "OVMF leaves the machine at Default",
       { bios: "ovmf" },
@@ -670,6 +672,27 @@ describe("CreateVMDialog, machine", () => {
       expect(sent.body).toBeDefined();
     });
     expect(sent.body?.[key]).toBe(want);
+  });
+
+  // Proxmox sets the wizard's memory once; a later OS change leaves a value
+  // the user typed.
+  it("keeps a typed memory when the OS is changed from Review", async () => {
+    const sent = captureCreate();
+    const { user, next } = await openFilledIn();
+    for (let step = 0; step < 5; step++) await next(); // to Memory
+    fireEvent.change(screen.getByLabelText("Memory (MiB)"), {
+      target: { value: "8192" },
+    });
+    for (let step = 0; step < 3; step++) await next(); // to Review
+    await user.click(screen.getByRole("button", { name: "Edit OS" }));
+    await user.selectOptions(screen.getByLabelText("OS type"), ["win11"]);
+    for (let step = 0; step < 7; step++) await next();
+    await user.click(screen.getByRole("button", { name: "Create VM" }));
+
+    await waitFor(() => {
+      expect(sent.body).toBeDefined();
+    });
+    expect(sent.body?.memory).toBe(8192);
   });
 });
 

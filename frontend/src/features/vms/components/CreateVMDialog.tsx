@@ -391,6 +391,8 @@ export function CreateVMDialog({
 
   // Memory
   const [memory, setMemory] = useState("2048");
+  // Set once the Memory field is typed in: an OS change then leaves it alone.
+  const [memoryTouched, setMemoryTouched] = useState(false);
   const [balloonEnabled, setBalloonEnabled] = useState(true);
   const [balloonMin, setBalloonMin] = useState("");
   const [shares, setShares] = useState("");
@@ -553,6 +555,10 @@ export function CreateVMDialog({
     // newest version on create (check_and_pin_machine_string), else the
     // Default, as Proxmox's wizard (qemu/OSDefaults.js).
     setMachine(defaults.machineBase === "q35" ? "q35" : "");
+
+    // Memory: the wizard's 4096 MiB for Windows 11, else 2048
+    // (qemu/MemoryEdit.js setMemory).
+    if (!memoryTouched) setMemory(newOstype === "win11" ? "4096" : "2048");
 
     // EFI disk
     setEfiDisk(defaults.efiDisk);
@@ -907,6 +913,7 @@ export function CreateVMDialog({
     setCiDriveTick(null);
     setCiStorage("");
     setMemory("2048");
+    setMemoryTouched(false);
     setBalloonEnabled(true);
     setBalloonMin("");
     setShares("");
@@ -2008,6 +2015,7 @@ export function CreateVMDialog({
                     value={memory}
                     onChange={(e) => {
                       setMemory(e.target.value);
+                      setMemoryTouched(true);
                     }}
                   />
                 </Field>
