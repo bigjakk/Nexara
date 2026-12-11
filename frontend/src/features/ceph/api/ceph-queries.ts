@@ -118,6 +118,7 @@ export function useCephPoolDefaults(clusterId: string, enabled: boolean) {
 }
 
 export function useCephMonitors(clusterId: string) {
+  const refetchInterval = useRefreshInterval(60_000);
   return useQuery({
     queryKey: ["clusters", clusterId, "ceph", "monitors"],
     queryFn: () =>
@@ -125,6 +126,7 @@ export function useCephMonitors(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/ceph/monitors`,
       ),
     enabled: clusterId.length > 0,
+    refetchInterval,
   });
 }
 
@@ -143,6 +145,7 @@ export function useCephMetadata(clusterId: string) {
 }
 
 export function useCephManagers(clusterId: string) {
+  const refetchInterval = useRefreshInterval(60_000);
   return useQuery({
     queryKey: ["clusters", clusterId, "ceph", "managers"],
     queryFn: () =>
@@ -150,24 +153,29 @@ export function useCephManagers(clusterId: string) {
         apiPath`/api/v1/clusters/${clusterId}/ceph/managers`,
       ),
     enabled: clusterId.length > 0,
+    refetchInterval,
   });
 }
 
 export function useCephMDS(clusterId: string) {
+  const refetchInterval = useRefreshInterval(60_000);
   return useQuery({
     queryKey: ["clusters", clusterId, "ceph", "mds"],
     queryFn: () =>
       apiClient.list<CephMDS>(apiPath`/api/v1/clusters/${clusterId}/ceph/mds`),
     enabled: clusterId.length > 0,
+    refetchInterval,
   });
 }
 
 export function useCephFS(clusterId: string) {
+  const refetchInterval = useRefreshInterval(60_000);
   return useQuery({
     queryKey: ["clusters", clusterId, "ceph", "fs"],
     queryFn: () =>
       apiClient.list<CephFS>(apiPath`/api/v1/clusters/${clusterId}/ceph/fs`),
     enabled: clusterId.length > 0,
+    refetchInterval,
   });
 }
 

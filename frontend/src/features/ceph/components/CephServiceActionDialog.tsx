@@ -30,8 +30,7 @@ interface CephServiceActionDialogProps {
 
 /**
  * Confirms one start, stop, restart or destroy of a monitor, manager or
- * metadata server. Stopping or restarting a monitor or metadata server, and
- * destroying a monitor, asks Ceph first
+ * metadata server. Stopping, restarting or destroying one asks Ceph first
  * (on the server); a "not safe" or an unanswered question is shown here in
  * Ceph's words, and the same action can then be sent again with the override.
  */
@@ -68,12 +67,9 @@ function Content({
   const verb = t(`services.${action}`);
   const title = t("services.title", { verb, service });
   const noun = CEPH_SERVICE_TYPE[kind].toUpperCase();
-  // A monitor's destroy is asked too (Proxmox's GUI does); a manager's and a
-  // metadata server's is not.
+  // A destroy is asked like a stop: Proxmox stops the daemon first.
   const asksCeph =
-    action === "stop" ||
-    action === "restart" ||
-    (action === "destroy" && kind === "monitors");
+    action === "stop" || action === "restart" || action === "destroy";
 
   function send(overrideCephSafety: boolean) {
     settle(

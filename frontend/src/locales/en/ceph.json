@@ -229,7 +229,8 @@
     "createDesc": "Creates the {{noun}} daemon on the host you pick, which needs Ceph installed.",
     "mdsId": "MDS ID",
     "mdsIdHint": "With different IDs a host can run several MDS, for more redundancy with more than one CephFS.",
-    "mdsIdInvalid": "The ID may contain letters, digits and hyphens. It cannot start with a number or end in a hyphen."
+    "mdsIdInvalid": "The ID may contain letters, digits and hyphens. It cannot start with a number or end in a hyphen.",
+    "exists": "A {{noun}} with this ID already exists."
   },
   "bulk": {
     "button": "Restart all",

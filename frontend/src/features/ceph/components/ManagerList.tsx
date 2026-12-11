@@ -39,7 +39,11 @@ export function ManagerList({
       title={t("services.managers")}
       actions={
         <>
-          <CephServiceCreateButton clusterId={clusterId} kind="managers" />
+          <CephServiceCreateButton
+            clusterId={clusterId}
+            kind="managers"
+            existing={managers.map((d) => d.name)}
+          />
           <CephBulkRestartButton clusterId={clusterId} type="mgr" />
         </>
       }

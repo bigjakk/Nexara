@@ -180,11 +180,11 @@ describe("creating and destroying a daemon", () => {
       const user = setupUser();
       renderWithProviders(
         kind === "monitors" ? (
-          <MonitorList monitors={[mon]} clusterId={CLUSTER} />
+          <MonitorList monitors={[]} clusterId={CLUSTER} />
         ) : kind === "managers" ? (
-          <ManagerList managers={[mgr]} clusterId={CLUSTER} />
+          <ManagerList managers={[]} clusterId={CLUSTER} />
         ) : (
-          <MDSList servers={[mds]} clusterId={CLUSTER} />
+          <MDSList servers={[]} clusterId={CLUSTER} />
         ),
       );
 
@@ -197,6 +197,20 @@ describe("creating and destroying a daemon", () => {
       );
     },
   );
+
+  // An id already listed fails only inside Proxmox's task, so the dialog stops it first.
+  it("flags a metadata server id that already exists and sends nothing", async () => {
+    const user = setupUser();
+    renderWithProviders(<MDSList servers={[mds]} clusterId={CLUSTER} />);
+
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    expect(await screen.findByText(/already exists/)).toBeVisible();
+    expect(
+      (await screen.findAllByRole("button", { name: "Create" })).at(-1),
+    ).toBeDisabled();
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
 
   it("destroys a monitor only after Ceph's refusal and the tick", async () => {
     vi.mocked(apiClient.delete)

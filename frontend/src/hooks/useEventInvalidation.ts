@@ -49,6 +49,22 @@ const DISK_TASKS = new Set([
   "dirremove",
 ]);
 
+/**
+ * The Ceph workers that create or destroy a monitor, manager, metadata server
+ * or file system: the lists on the Ceph tab change when one ends, however
+ * long it ran (task_mapping.go files the same names).
+ */
+const CEPH_LIFECYCLE_TASKS = new Set([
+  "cephcreatemon",
+  "cephdestroymon",
+  "cephcreatemgr",
+  "cephdestroymgr",
+  "cephcreatemds",
+  "cephdestroymds",
+  "cephfscreate",
+  "cephdestroyfs",
+]);
+
 /** An open throttle window: when it ends, and whether an event came in it. */
 interface ThrottleWindow {
   timer: ReturnType<typeof setTimeout>;
@@ -211,6 +227,14 @@ export function useEventInvalidation(clusterIds: string[]): void {
           if (cid) {
             scheduleInvalidation(["clusters", cid, "schedules"]);
             scheduleHistoryInvalidation(["history", cid]);
+          }
+          if (
+            event.kind === "task_update" &&
+            cid &&
+            event.resource_id &&
+            CEPH_LIFECYCLE_TASKS.has(upidWorkerType(event.resource_id))
+          ) {
+            scheduleInvalidation(["clusters", cid, "ceph"]);
           }
           // A finished task that rewrote a guest's config (a disk move, say)
           // re-reads the guest editors and the storage list, which the task

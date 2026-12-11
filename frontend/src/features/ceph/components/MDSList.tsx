@@ -39,7 +39,11 @@ export function MDSList({
       title={t("services.mds")}
       actions={
         <>
-          <CephServiceCreateButton clusterId={clusterId} kind="mds" />
+          <CephServiceCreateButton
+            clusterId={clusterId}
+            kind="mds"
+            existing={servers.map((d) => d.name)}
+          />
           <CephBulkRestartButton clusterId={clusterId} type="mds" />
         </>
       }

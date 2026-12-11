@@ -33,9 +33,12 @@ const MDS_ID = /^[a-zA-Z]([-a-zA-Z0-9]*[a-zA-Z0-9])?$/;
 export function CephServiceCreateButton({
   clusterId,
   kind,
+  existing,
 }: {
   clusterId: string;
   kind: CephServiceKind;
+  /** The ids already in the panel's list: a duplicate fails only inside Proxmox's task. */
+  existing: string[];
 }) {
   const { t } = useTranslation("ceph");
   const { canManage } = usePermissions();
@@ -56,6 +59,7 @@ export function CephServiceCreateButton({
         <CephServiceCreateDialog
           clusterId={clusterId}
           kind={kind}
+          existing={existing}
           onClose={() => {
             setOpen(false);
           }}
@@ -73,10 +77,12 @@ export function CephServiceCreateButton({
 function CephServiceCreateDialog({
   clusterId,
   kind,
+  existing,
   onClose,
 }: {
   clusterId: string;
   kind: CephServiceKind;
+  existing: string[];
   onClose: () => void;
 }) {
   const { t } = useTranslation("ceph");
@@ -93,6 +99,8 @@ function CephServiceCreateDialog({
   const isMds = kind === "mds";
   const typedId = mdsId ?? host;
   const idInvalid = isMds && !MDS_ID.test(typedId);
+  // A monitor or manager is named after its host, a metadata server by its ID.
+  const duplicate = existing.includes(isMds ? typedId : host);
   const noun = CEPH_SERVICE_TYPE[kind].toUpperCase();
   const title = t("services.createTitle", { noun });
 
@@ -170,6 +178,11 @@ function CephServiceCreateDialog({
               </p>
             </div>
           )}
+          {duplicate && (
+            <p className="text-sm text-destructive">
+              {t("services.exists", { noun })}
+            </p>
+          )}
           {error !== null && (
             <p className="text-sm text-destructive">{error}</p>
           )}
@@ -184,7 +197,9 @@ function CephServiceCreateDialog({
           </Button>
           <Button
             onClick={send}
-            disabled={mutation.isPending || host === "" || idInvalid}
+            disabled={
+              mutation.isPending || host === "" || idInvalid || duplicate
+            }
           >
             {mutation.isPending ? t("services.working") : t("services.create")}
           </Button>

@@ -339,6 +339,32 @@ describe("useEventInvalidation — task_update and guest configs", () => {
   });
 });
 
+// A monitor or CephFS create can outlast the panels' own re-reads; its end re-reads the Ceph tab.
+describe("useEventInvalidation — Ceph lifecycle tasks", () => {
+  it.each([
+    ["a monitor create", "cephcreatemon", true],
+    ["a CephFS destroy", "cephdestroyfs", true],
+    ["an OSD flag change", "cephsetflags", false],
+  ])("%s: re-read %s", (_name, worker, reread) => {
+    vi.useFakeTimers();
+    const key = ["clusters", CLUSTER, "ceph", "mds"];
+    const client = mount([key]);
+
+    act(() => {
+      deliver(`cluster:${CLUSTER}:events`, {
+        kind: "task_update",
+        cluster_id: CLUSTER,
+        resource_type: "task",
+        resource_id: `UPID:pve-01:0000A1B2:0001C3D4:66F4E3C0:${worker}:mon.pve-01:nexara@pve!api:`,
+        action: "completed",
+      });
+    });
+    flush();
+
+    expect(client.getQueryState(key)?.isInvalidated).toBe(reread);
+  });
+});
+
 describe("useEventInvalidation — schedule_change", () => {
   it("marks the event's cluster's schedule list stale, and nothing else", () => {
     vi.useFakeTimers();

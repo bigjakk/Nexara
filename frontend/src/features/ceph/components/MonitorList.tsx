@@ -39,7 +39,11 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
       title="Monitors"
       actions={
         <>
-          <CephServiceCreateButton clusterId={clusterId} kind="monitors" />
+          <CephServiceCreateButton
+            clusterId={clusterId}
+            kind="monitors"
+            existing={monitors.map((d) => d.name)}
+          />
           <CephBulkRestartButton clusterId={clusterId} type="mon" />
         </>
       }
