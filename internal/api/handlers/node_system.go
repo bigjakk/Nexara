@@ -121,7 +121,7 @@ const nodeSubscriptionTimeout = 60 * time.Second
 // write-only: it reaches Proxmox in this one body, is not logged and not in the
 // audit row, and Proxmox's error text is scrubbed of it by the client.
 func (h *NodeHandler) SetNodeSubscriptionKey(c fiber.Ctx, p *apischema.Params) error {
-	key := p.String("key")
+	key := strings.TrimSpace(p.String("key")) // Proxmox's pattern allows padding and it trims
 	return h.changeNodeSubscription(c, p, "subscription_key_set", func(ctx context.Context, px *proxmox.Client, node string) error {
 		return px.SetNodeSubscriptionKey(ctx, node, key)
 	})

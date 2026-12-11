@@ -218,7 +218,8 @@ func TestNodeSubscriptionKeyIsWriteOnly(t *testing.T) {
 	if status != http.StatusBadRequest || len(calls) != 0 {
 		t.Fatalf("a malformed key answered %d %s after %v, want 400 before any call", status, bad, calls)
 	}
-	status, answer := sendAs(t, app, http.MethodPut, nodeRoute(path), `{"key":"`+key+`"}`)
+	// Proxmox's pattern is \s*key\s* and it trims: the padded key is accepted and sent bare.
+	status, answer := sendAs(t, app, http.MethodPut, nodeRoute(path), `{"key":"  `+key+` \n"}`)
 	if status != http.StatusOK || put.Get("key") != key {
 		t.Fatalf("answered %d %s, Proxmox got %v", status, answer, put)
 	}

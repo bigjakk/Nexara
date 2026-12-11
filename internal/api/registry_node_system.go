@@ -85,11 +85,11 @@ func registerNodeSubscriptionEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Parameters: nodeParams(apischema.Properties{
 			"key": {
 				Type:      apischema.String,
-				Pattern:   `^pve[1248][cbsp]-(arm-)?[0-9a-f]{10}$`,
+				Pattern:   `^\s*pve[1248][cbsp]-(arm-)?[0-9a-f]{10}\s*$`,
 				MaxLength: apischema.Ptr(32),
 				Typetext:  "<pve?x-xxxxxxxxxx>",
-				Description: "The subscription key, trimmed, as Proxmox's key pattern (pve, the socket count 1, 2, 4 or 8, " +
-					"the level c, b, s or p, an optional arm- marker, then ten hexadecimal digits).",
+				Description: "The subscription key, as Proxmox's key pattern (pve, the socket count 1, 2, 4 or 8, " +
+					"the level c, b, s or p, an optional arm- marker, then ten hexadecimal digits), with whitespace around it allowed and trimmed.",
 			},
 		}),
 		Handler: h.SetNodeSubscriptionKey,
