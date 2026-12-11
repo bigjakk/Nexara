@@ -9,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
+	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/api/handlers"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 )
@@ -189,35 +192,65 @@ func TestMonitorAndSendKeyShareAPerUserLimiter(t *testing.T) {
 	}
 }
 
-// The monitor's sendkey command is the sendkey route's keystroke: a second one in the
-// same minute writes no monitor_command row, so that route cannot count keys either.
-func TestMonitorSendkeyAuditsOneRowAMinute(t *testing.T) {
+// Both ways of pressing a key (the sendkey route and the monitor's sendkey command) share
+// one audit row per user, guest and minute, across replicas through Redis; a Redis that
+// is down leaves each replica its own gate, so the row is written, not lost.
+func TestKeyAuditIsOneRowAMinuteAcrossReplicas(t *testing.T) {
 	t.Parallel()
 	all := map[string]bool{"console:vm": true, "manage:cluster": true, "manage:vm": true, "execute:vm": true, "delete:vm": true}
-	pve := &accessUpdatePVE{}
-	pve.reply(monitorPath, `{"data":""}`)
-	store := newClusterStore(t, pve.serve(t), "", "")
-	nodeID, guestID := uuid.New(), uuid.New()
-	d := blockJobsDB{
-		accessUpdateDB: store,
-		vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "qemu"},
-		node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
-	}
-	path := clusterScope + "/vms/:vm_id/monitor"
-	e := declaredEndpoint(t, fiber.MethodPost, path)
-	e.Handler = handlers.NewVMHandler(db.New(d), accessUpdateEncKey, nil).RunMonitorCommand
-	app := newRegistryApp(t, stubAuth(all), e)
-	target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String()).Replace(path)
-	started := time.Now().Unix() / 60
-	for _, key := range []string{"a", "b"} {
-		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(`{"command":"sendkey `+key+`"}`))
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set("X-Test-User", "yes")
-		if status, raw := sendBody(t, app, req); status != 200 {
-			t.Fatalf("answered %d %s", status, raw)
-		}
-	}
-	if time.Now().Unix()/60 == started && len(store.auditRows()) != 1 {
-		t.Errorf("%d audit rows, want 1: %v", len(store.auditRows()), store.auditRows())
+	for _, redisUp := range []bool{true, false} {
+		t.Run(fmt.Sprintf("redis up %v", redisUp), func(t *testing.T) {
+			t.Parallel()
+			mr := miniredis.RunT(t)
+			rdb := redis.NewClient(&redis.Options{Addr: mr.Addr(), MaxRetries: -1})
+			if !redisUp {
+				mr.Close()
+			}
+			pve := &accessUpdatePVE{}
+			pve.reply(monitorPath, `{"data":""}`)
+			pve.reply("/api2/json/nodes/pve-01/qemu/101/sendkey", `{"data":null}`)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			nodeID, guestID := uuid.New(), uuid.New()
+			d := blockJobsDB{
+				accessUpdateDB: store,
+				vm:             db.Vm{ID: guestID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "qemu"},
+				node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+			}
+			replica := func() *handlers.VMHandler {
+				h := handlers.NewVMHandler(db.New(d), accessUpdateEncKey, nil)
+				h.SetSendKeyGate(rdb)
+				return h
+			}
+			press := func(h *handlers.VMHandler, route, body string, fn func(fiber.Ctx, *apischema.Params) error) {
+				e := declaredEndpoint(t, fiber.MethodPut, clusterScope+"/vms/:vm_id/sendkey")
+				if route != "sendkey" {
+					e = declaredEndpoint(t, fiber.MethodPost, clusterScope+"/vms/:vm_id/monitor")
+				}
+				e.Handler = fn
+				app := newRegistryApp(t, stubAuth(all), e)
+				target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", guestID.String()).Replace(e.Path)
+				req := httptest.NewRequest(e.Method, target, strings.NewReader(body))
+				req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+				req.Header.Set("X-Test-User", "yes")
+				if status, raw := sendBody(t, app, req); status != 200 {
+					t.Fatalf("%s answered %d %s", route, status, raw)
+				}
+			}
+			started := time.Now().Unix() / 60
+			one, two := replica(), replica()
+			press(one, "sendkey", `{"key":"a"}`, one.SendVMKey)
+			press(two, "sendkey", `{"key":"b"}`, two.SendVMKey)
+			press(two, "monitor", `{"command":"sendkey c"}`, two.RunMonitorCommand)
+			if time.Now().Unix()/60 != started {
+				t.Skip("the minute changed mid-test")
+			}
+			want := 1
+			if !redisUp {
+				want = 2 // replica two has no memory of replica one's key
+			}
+			if rows := store.auditRows(); len(rows) != want {
+				t.Errorf("%d audit rows, want %d: %v", len(rows), want, rows)
+			}
+		})
 	}
 }

@@ -37,6 +37,9 @@ type VMHandler struct {
 	blockJobs singleflight.Group
 	// sendKeys keeps SendVMKey's audit to one row per user, guest and minute.
 	sendKeys minuteGate
+	// keyGate is the cross-replica form of sendKeys (SetSendKeyGate); nil keeps the
+	// in-process gate alone.
+	keyGate setNXer
 }
 
 // NewVMHandler creates a new VM handler.

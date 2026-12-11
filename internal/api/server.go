@@ -418,6 +418,9 @@ func (s *Server) registerInventory(d *serverDeps) {
 		s.nutHandler = handlers.NewNutHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.nutHandler.SetShutdownContext(d.shutdownCtx)
 		s.vmHandler = handlers.NewVMHandler(d.queries, d.encryptionKey, d.eventPub)
+		if d.rdb != nil {
+			s.vmHandler.SetSendKeyGate(d.rdb)
+		}
 		s.containerHandler = handlers.NewContainerHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.nodeHandler = handlers.NewNodeHandler(d.queries, d.encryptionKey, d.eventPub)
 		s.nodeHandler.SetNodeMemoryReader(d.app.NodeMemory)

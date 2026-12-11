@@ -3,12 +3,14 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -142,6 +144,15 @@ func (g *minuteGate) first(key string, now time.Time) bool {
 	return true
 }
 
+// setNXer is the part of Redis the key gate uses.
+type setNXer interface {
+	SetNX(ctx context.Context, key string, value any, expiration time.Duration) *redis.BoolCmd
+}
+
+// SetSendKeyGate shares the sendkey audit's one-row-a-minute gate across
+// replicas through Redis. A Redis that errors leaves each replica its own gate.
+func (h *VMHandler) SetSendKeyGate(store setNXer) { h.keyGate = store }
+
 // keyAuditAdmitted reports whether this is the first key of the minute from this
 // user to this guest, for both ways a key is sent (the sendkey route and the
 // monitor's sendkey command): only that one is audited, since a row per key would
@@ -153,6 +164,14 @@ func (h *VMHandler) keyAuditAdmitted(ctx context.Context, c fiber.Ctx, vmID uuid
 	}
 	now := time.Now()
 	key := uid.String() + "/" + vmID.String()
+	if h.keyGate != nil {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		won, err := h.keyGate.SetNX(ctx, "sendkey:"+key+":"+strconv.FormatInt(now.Unix()/60, 10), 1, 2*time.Minute).Result()
+		if err == nil {
+			return won
+		}
+	}
 	return h.sendKeys.first(key, now)
 }
 
