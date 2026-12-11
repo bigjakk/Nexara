@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 
 import { makeNode } from "@/test/cluster.fixtures";
 import { stubApi } from "@/test/fetch-stub";
@@ -125,5 +125,28 @@ describe("NodeSystemPanel", () => {
     await waitFor(() => {
       expect(value("Server time")).toHaveTextContent("2026-01-01 13:04:05");
     });
+  });
+
+  // Between reads the clock runs on, as Proxmox's does, a second at a time.
+  it("ticks the Server time each second between reads", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    try {
+      renderPanel({
+        [`${NODE}/time`]: {
+          timezone: "Etc/UTC",
+          time: 1_767_272_645,
+          localtime: 1_767_272_645,
+        },
+      });
+      await vi.waitFor(() => {
+        expect(value("Server time")).toHaveTextContent("2026-01-01 13:04:05");
+      });
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(value("Server time")).toHaveTextContent("2026-01-01 13:04:08");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Panel, PropertyList, PropertyRow } from "@/components/page/Panel";
 import {
@@ -35,6 +35,25 @@ function Value({ children, edit }: { children: string; edit?: ReactNode }) {
       {edit}
     </span>
   );
+}
+
+/**
+ * The node's clock read at `readAt` (ms) as of now, ticking each second as
+ * Proxmox's Server time does between its reads. 0 while there is no read.
+ */
+function useTickingClock(localtime: number | undefined, readAt: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (localtime === undefined) return;
+    const id = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(id);
+    };
+  }, [localtime, readAt]);
+  if (localtime === undefined) return 0;
+  return localtime + Math.max(0, Math.floor((now - readAt) / 1000));
 }
 
 /**
@@ -90,6 +109,7 @@ export function NodeSystemPanel({
   const sub = online ? subscription.data : undefined;
   const clock = useNodeClock(clusterId, node.name, online);
   const localtime = online ? clock.data?.localtime : undefined;
+  const serverTime = useTickingClock(localtime, clock.dataUpdatedAt);
   // The subscription the node reports, or the node list's copy without it.
   const subStatus = sub?.status ?? node.subscription_status;
   const subLevel = sub ? (sub.level ?? "") : node.subscription_level;
@@ -126,7 +146,7 @@ export function NodeSystemPanel({
           </Value>
         </PropertyRow>
         <PropertyRow label="Server time">
-          {formatNodeWallClock(localtime ?? 0)}
+          {formatNodeWallClock(serverTime)}
         </PropertyRow>
         <PropertyRow label="DNS servers">
           <Value
