@@ -126,7 +126,10 @@ function subjectOf(skip: readonly string[] = []) {
     if (skip.includes(entry.resource_type) || entry.resource_id === "") {
       return undefined;
     }
-    return entry.resource_type === "ceph_osd"
+    if (entry.resource_type !== "ceph_osd") return entry.resource_id;
+    // The global flags are filed under "flags", not an OSD number.
+    if (entry.resource_id === "flags") return undefined;
+    return /^\d+$/.test(entry.resource_id)
       ? `osd.${entry.resource_id}`
       : entry.resource_id;
   };

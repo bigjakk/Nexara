@@ -193,6 +193,26 @@ describe("how a cluster History names its rows", () => {
       "osd.12",
     ],
     [
+      "ceph",
+      {
+        resource_type: "ceph_osd",
+        resource_id: "flags",
+        action: "osd_flags_set",
+      },
+      "Global OSD flags changed",
+      "",
+    ],
+    [
+      "ceph",
+      {
+        resource_type: "ceph_osd",
+        resource_id: "noout",
+        action: "osd_flags_set",
+      },
+      "Global OSD flags changed",
+      "noout",
+    ],
+    [
       "options",
       {
         resource_type: "cluster_options",
