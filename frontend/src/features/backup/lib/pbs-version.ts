@@ -1,4 +1,5 @@
 import { isPVEAtLeast, isPVEVersionKnown } from "@/lib/pve-version";
+import { usePBSProbe } from "@/features/pbs-server/api/pbs-server-queries";
 import { usePBSNodeStatus } from "../api/backup-queries";
 
 /**
@@ -147,9 +148,13 @@ export function pbsOffers(version: string, floor: string): boolean {
 
 /**
  * The server's full version, "4.2.14" (`version` and `release` of PBS's
- * /version, through the node-status read), or "" until it answers.
+ * /version, through the node-status read), or "" until it answers. A role
+ * without view:backup is refused node-status; the probe, which view:pbs may
+ * read, carries the same version, so it is read once node-status fails.
  */
 export function usePBSVersion(pbsId: string): string {
-  const { data } = usePBSNodeStatus(pbsId);
-  return data ? `${data.version}.${data.release}` : "";
+  const { data, isError } = usePBSNodeStatus(pbsId);
+  const probe = usePBSProbe(pbsId, isError);
+  if (data) return `${data.version}.${data.release}`;
+  return probe.data?.version ?? "";
 }

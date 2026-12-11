@@ -32,7 +32,7 @@ export interface PBSProbe {
  * role that may not read the server's host (view:pbs) gets a 403 here, and the
  * page falls back to what it can read.
  */
-export function usePBSProbe(pbsId: string) {
+export function usePBSProbe(pbsId: string, allowed = true) {
   const refetchInterval = useRefreshInterval(60_000);
   return useQuery({
     queryKey: [...pbsHostKey(pbsId), "probe"],
@@ -40,7 +40,7 @@ export function usePBSProbe(pbsId: string) {
       apiClient.get<PBSProbe>(
         apiPath`/api/v1/pbs-servers/${pbsId}/permissions`,
       ),
-    enabled: pbsId.length > 0,
+    enabled: pbsId.length > 0 && allowed,
     staleTime: 60_000,
     refetchOnWindowFocus: true,
     refetchInterval,
