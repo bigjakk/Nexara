@@ -770,6 +770,7 @@ function HardwarePanelBody({
   const offersFrom = (min: string) =>
     !isPVEVersionKnown(pveRelease) || isPVEAtLeast(pveRelease, min);
   const offersRng = offersFrom(PVE_FEATURES.RNG_FOR_TOKENS);
+  const offersAllowKsm = offersFrom(PVE_FEATURES.ALLOW_KSM);
   const offersVirtiofs = offersFrom(PVE_FEATURES.VIRTIOFS);
   // Enroll Updated Certificates is the node's: pve-manager 9.1.7 offers it.
   const { data: clusterNodes } = useClusterNodes(clusterId);
@@ -1942,9 +1943,13 @@ function HardwarePanelBody({
       { key: "freeze", value: freeze, was: ob("freeze", false) },
       { key: "reboot", value: reboot, was: ob("reboot", true) },
       { key: "tdf", value: tdf, was: ob("tdf", false) },
-      { key: "allow-ksm", value: allowKsm, was: ob("allow-ksm", true) },
+      // Only where the toggle shows: one flipped before the cluster's
+      // version loaded must not be sent to a release that refuses it.
+      ...(offersAllowKsm
+        ? [{ key: "allow-ksm", value: allowKsm, was: ob("allow-ksm", true) }]
+        : []),
     ];
-  }, [original, freeze, reboot, tdf, allowKsm]);
+  }, [original, freeze, reboot, tdf, allowKsm, offersAllowKsm]);
 
   /**
    * The `boot` value Save sends, or null when it sends none: the ticked
@@ -2618,7 +2623,7 @@ function HardwarePanelBody({
                   </Field>
                 </FieldGrid>
                 {/* A token may set it from qemu-server 9.0.30, released as 9.1. */}
-                {offersFrom(PVE_FEATURES.ALLOW_KSM) && (
+                {offersAllowKsm && (
                   <Checks>
                     <Check
                       id="hw-allow-ksm"

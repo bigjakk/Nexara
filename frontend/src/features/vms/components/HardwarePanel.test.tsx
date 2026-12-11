@@ -1998,6 +1998,35 @@ describe("HardwarePanel options as Proxmox shows them", () => {
       ).toBe(offered);
     });
   });
+
+  // Offered while the version is unknown; a toggle made then must not be sent
+  // once the release turns out to be one that refuses it.
+  it("drops an Allow KSM toggle made before the cluster loaded as a 9.0 one", async () => {
+    let release: (v: unknown) => void = () => undefined;
+    mockedGet.mockImplementation((path: string) =>
+      path === CONFIG_URL
+        ? Promise.resolve({ ...serverConfig })
+        : path === `/api/v1/clusters/${CLUSTER}`
+          ? new Promise((resolve) => {
+              release = resolve;
+            })
+          : Promise.reject(new Error(`unexpected GET ${path}`)),
+    );
+    await renderPanel(nicVM());
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Allow KSM page merging" }),
+    );
+    release({ id: CLUSTER, pve_version: "9.0" });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("checkbox", { name: "Allow KSM page merging" }),
+      ).toBeNull();
+    });
+    expect(
+      screen.getByText("Save changes", { selector: "button" }),
+    ).toBeDisabled();
+  });
 });
 
 // A change Proxmox cannot make on a running VM waits for its next start, and
