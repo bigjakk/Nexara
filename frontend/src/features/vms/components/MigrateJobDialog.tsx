@@ -591,7 +591,7 @@ export function MigrateJobDialog({
     showMoveOptions &&
     isNodePVEAtLeast(
       sourceNodes?.find((n) => n.name === currentNode)?.pve_version ?? "",
-      PVE_NODE_FEATURES.GUEST_IDENTITY,
+      PVE_NODE_FEATURES.MIGRATE_SKIP_CONFIG_CHECK,
     );
   const liveVM = kind !== "ct" && showMoveOptions && isRunning && online;
   const sourceDBus = preconditions?.has_dbus_vmstate === true;

@@ -220,6 +220,8 @@ export const PVE_NODE_FEATURES = {
   AGENT_FREEZE_FS: "9.1.7",
   /** The agent's sync-time-on-resume (qemu-server 9.2.19, with skip-config-check): 9.2.33, as for CapNodeMigrateSkipConfigCheck. */
   AGENT_SYNC_TIME_ON_RESUME: "9.2.33",
+  /** A migration's skip-config-check (qemu-server 9.2.19, pve-container 6.1.24): 9.2.33, the first pve-manager that depends on them, as CapNodeMigrateSkipConfigCheck. */
+  MIGRATE_SKIP_CONFIG_CHECK: "9.2.33",
   /** "ui: qemu: tpm drive: non-raw image formats are now supported for TPM state" (qemu-server 9.0.26): 9.0.13. */
   TPM_FORMAT: "9.0.13",
   /** A token owner's privileges, asked by libpve-access-control 9.2.1 ("api server: drop the remaining support for legacy TFA tickets, which libpve-access-control 9.2.1 no longer accepts"): 9.2.28. */
