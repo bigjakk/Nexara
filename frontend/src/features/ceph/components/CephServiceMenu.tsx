@@ -6,6 +6,7 @@ import {
   RotateCw,
   ScrollText,
   Square,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,7 +36,7 @@ interface CephServiceMenuProps {
 /**
  * The row menu of one monitor, manager or metadata server, as Proxmox's
  * service lists offer it: Start while it is stopped or unknown, Stop unless it
- * is stopped, Restart always, and its journal. Every action asks first.
+ * is stopped, Restart always, Destroy, and its journal. Every action asks first.
  */
 export function CephServiceMenu({
   clusterId,
@@ -96,6 +97,17 @@ export function CephServiceMenu({
             >
               <RotateCw className="mr-2 h-4 w-4" />
               {t("services.restart")}
+            </DropdownMenuItem>
+          )}
+          {canAct && (
+            <DropdownMenuItem
+              className="text-destructive focus:text-destructive"
+              onSelect={() => {
+                setAction("destroy");
+              }}
+            >
+              <Trash2 className="mr-2 h-4 w-4" />
+              {t("services.destroy")}
             </DropdownMenuItem>
           )}
           {canAct && canLog && <DropdownMenuSeparator />}

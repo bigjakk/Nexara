@@ -392,11 +392,14 @@ interface ServiceActionParams {
   kind: CephServiceKind;
   name: string;
   action: CephServiceAction;
-  /** Stop and restart of a monitor or metadata server: go ahead although Ceph says it is not safe. */
+  /** Stop, restart or destroy of a monitor or metadata server: go ahead although Ceph says it is not safe. */
   overrideCephSafety?: boolean;
 }
 
-/** Start, stop or restart one monitor, manager or metadata server. */
+/**
+ * Start, stop, restart or destroy one monitor, manager or metadata server.
+ * Destroy is a DELETE, whose override travels in the query as DELETE's do.
+ */
 export function useCephServiceAction() {
   const queryClient = useQueryClient();
 
@@ -409,16 +412,53 @@ export function useCephServiceAction() {
       action,
       overrideCephSafety,
     }: ServiceActionParams) =>
-      apiClient.post<CephServiceActionResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/ceph/${kind}/${name}/${action}`,
-        overrideCephSafety === true ? { override_ceph_safety: true } : {},
-      ),
+      action === "destroy"
+        ? apiClient.delete<CephServiceActionResponse>(
+            apiPath`/api/v1/clusters/${clusterId}/ceph/${kind}/${name}?${queryParams(
+              { override_ceph_safety: overrideCephSafety ? "true" : undefined },
+            )}`,
+          )
+        : apiClient.post<CephServiceActionResponse>(
+            apiPath`/api/v1/clusters/${clusterId}/ceph/${kind}/${name}/${action}`,
+            overrideCephSafety === true ? { override_ceph_safety: true } : {},
+          ),
     onSuccess: (_data, variables) => {
       const invalidate = () =>
         queryClient.invalidateQueries({
           queryKey: ["clusters", variables.clusterId, "ceph"],
         });
       // The answer is a dispatched task: read again once the daemon has settled.
+      void invalidate();
+      setTimeout(() => void invalidate(), DAEMON_SETTLE_MS);
+    },
+  });
+}
+
+interface CreateServiceParams {
+  clusterId: string;
+  kind: CephServiceKind;
+  /** The node the daemon is made on. */
+  node: string;
+  /** A metadata server's id; the others take the node's name. */
+  name?: string | undefined;
+}
+
+/** Create a monitor, manager or metadata server on a node. */
+export function useCreateCephService() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: ({ clusterId, kind, node, name }: CreateServiceParams) =>
+      apiClient.post<CephServiceActionResponse>(
+        apiPath`/api/v1/clusters/${clusterId}/ceph/${kind}`,
+        name === undefined ? { node } : { node, name },
+      ),
+    onSuccess: (_data, variables) => {
+      const invalidate = () =>
+        queryClient.invalidateQueries({
+          queryKey: ["clusters", variables.clusterId, "ceph"],
+        });
       void invalidate();
       setTimeout(() => void invalidate(), DAEMON_SETTLE_MS);
     },

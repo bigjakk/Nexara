@@ -144,3 +144,72 @@ describe("the monitor, manager and metadata server panels", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+// Create asks for a host (and a metadata server's id) and posts to the segment;
+// Destroy confirms, then deletes; a monitor's refusal is sent again only with the override.
+describe("creating and destroying a daemon", () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.list).mockResolvedValue([
+      { name: "pve-01", pve_version: "9.3.1" },
+      { name: "pve-02", pve_version: "9.3.1" },
+    ]);
+    vi.mocked(apiClient.delete).mockResolvedValue({ status: "dispatched" });
+  });
+
+  it.each([
+    ["monitors", { node: "pve-01" }, "monitors"],
+    ["managers", { node: "pve-01" }, "managers"],
+    ["mds", { node: "pve-01", name: "pve-01" }, "mds"],
+  ] as const)(
+    "creates one through POST /ceph/%s",
+    async (kind, body, segment) => {
+      const user = setupUser();
+      renderWithProviders(
+        kind === "monitors" ? (
+          <MonitorList monitors={[mon]} clusterId={CLUSTER} />
+        ) : kind === "managers" ? (
+          <ManagerList managers={[mgr]} clusterId={CLUSTER} />
+        ) : (
+          <MDSList servers={[mds]} clusterId={CLUSTER} />
+        ),
+      );
+
+      await user.click(screen.getByRole("button", { name: "Create" }));
+      await user.click(await screen.findByRole("button", { name: "Create" }));
+
+      expect(apiClient.post).toHaveBeenCalledWith(
+        `/api/v1/clusters/${CLUSTER}/ceph/${segment}`,
+        body,
+      );
+    },
+  );
+
+  it("destroys a monitor only after Ceph's refusal and the tick", async () => {
+    vi.mocked(apiClient.delete)
+      .mockRejectedValueOnce(
+        new ApiClientError(409, {
+          error: "ceph_not_ok_to_stop",
+          message: `Ceph says it is not safe to destroy mon.pve-01: the last monitor.${API_HINT}`,
+        }),
+      )
+      .mockResolvedValueOnce({ status: "dispatched" });
+    const user = setupUser();
+    renderWithProviders(<MonitorList monitors={[mon]} clusterId={CLUSTER} />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Actions for mon.pve-01" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "Destroy" }));
+    await user.click(await screen.findByRole("button", { name: "Destroy" }));
+    await user.click(await screen.findByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Destroy anyway" }));
+
+    const paths = vi
+      .mocked(apiClient.delete)
+      .mock.calls.map((c) => String(c[0]));
+    expect(paths[0]).toBe(`/api/v1/clusters/${CLUSTER}/ceph/monitors/pve-01`);
+    expect(paths[1]).toBe(
+      `/api/v1/clusters/${CLUSTER}/ceph/monitors/pve-01?override_ceph_safety=true`,
+    );
+  });
+});

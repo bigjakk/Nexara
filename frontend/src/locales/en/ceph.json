@@ -221,7 +221,15 @@
     "countManagers_other": "{{count}} managers",
     "countMDS_one": "1 metadata server",
     "countMDS_other": "{{count}} metadata servers",
-    "noFilesystems": "No file systems found."
+    "noFilesystems": "No file systems found.",
+    "destroy": "Destroy",
+    "destroyDesc": "Destroys the {{noun}} daemon on {{host}} and removes it from the Ceph configuration. This cannot be undone.",
+    "create": "Create",
+    "createTitle": "Create Ceph {{noun}}",
+    "createDesc": "Creates the {{noun}} daemon on the host you pick, which needs Ceph installed.",
+    "mdsId": "MDS ID",
+    "mdsIdHint": "With different IDs a host can run several MDS, for more redundancy with more than one CephFS.",
+    "mdsIdInvalid": "The ID may contain letters, digits and hyphens. It cannot start with a number or end in a hyphen."
   },
   "bulk": {
     "button": "Restart all",

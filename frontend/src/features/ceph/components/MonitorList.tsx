@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { cephVersion } from "../lib/ceph-version";
 import type { CephMon } from "../types/ceph";
 import { CephBulkRestartButton } from "./CephBulkRestartDialog";
+import { CephServiceCreateButton } from "./CephServiceCreateDialog";
 import { CephServiceMenu } from "./CephServiceMenu";
 
 /** The columns that fold below md. */
@@ -36,7 +37,12 @@ export function MonitorList({ monitors, clusterId }: MonitorListProps) {
     <Panel
       flush
       title="Monitors"
-      actions={<CephBulkRestartButton clusterId={clusterId} type="mon" />}
+      actions={
+        <>
+          <CephServiceCreateButton clusterId={clusterId} kind="monitors" />
+          <CephBulkRestartButton clusterId={clusterId} type="mon" />
+        </>
+      }
       aside={
         monitors.length === 0
           ? undefined

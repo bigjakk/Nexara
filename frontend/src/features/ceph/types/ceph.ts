@@ -275,13 +275,13 @@ export interface CephMon {
 /** The Ceph daemons a service action addresses one at a time; the route's segment. */
 export type CephServiceKind = "monitors" | "managers" | "mds";
 
-export type CephServiceAction = "start" | "stop" | "restart";
+export type CephServiceAction = "start" | "stop" | "restart" | "destroy";
 
 export interface CephServiceActionResponse {
   status: string;
   /** "mon.pve-01". */
   service: string;
-  action: CephServiceAction;
+  action: CephServiceAction | "create";
   node?: string;
   upid?: string;
 }
