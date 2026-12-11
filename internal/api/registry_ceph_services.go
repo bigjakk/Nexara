@@ -113,7 +113,8 @@ func registerCephServiceLifecycleEndpoints(reg *Registry, h *handlers.CephHandle
 		create, destroy     Handler
 	}{
 		{"monitors", "monitor", " Proxmox makes the first monitor's manager as well. mon-address overrides the detected " +
-			"address(es), which must be in Ceph's public network.", h.CreateMonitor, h.DestroyMonitor},
+			"address(es), which must be in Ceph's public network. While another monitor create or destroy that Nexara " +
+			"tracked is still running, 409.", h.CreateMonitor, h.DestroyMonitor},
 		{"managers", "manager", "", h.CreateManager, h.DestroyManager},
 		{"mds", "metadata server", " The id cannot start with a number (400). A filesystem needs a standby one, so " +
 			"create another per host before a CephFS.", h.CreateMDS, h.DestroyMDS},
@@ -141,17 +142,22 @@ func registerCephServiceLifecycleEndpoints(reg *Registry, h *handlers.CephHandle
 		destroy := apischema.Properties{"name": cephServiceNameParam}
 		desc := "Destroy one Ceph " + kind.noun + " on its host, found in Ceph's list first (404 for a name that is " +
 			"not there, 422 for a host that is not a node of the cluster). The answer is 202 with the task's upid."
+		destroy["override_ceph_safety"] = cephServiceOverrideParam
 		switch kind.noun {
 		case "monitor":
-			destroy["override_ceph_safety"] = cephServiceOverrideParam
 			desc += " Ceph is asked first (GET /nodes/{host}/ceph/cmd-safety with action destroy, needing Sys.Audit on /), " +
 				"as Proxmox's GUI does: a \"not safe\" answer is refused with 409 ceph_not_ok_to_stop and Ceph's text, a " +
 				"question that could not be put with 503 ceph_safety_unavailable, and override_ceph_safety=true proceeds " +
-				"anyway. Proxmox refuses the last monitor of the cluster itself, whatever is sent."
+				"anyway. Proxmox refuses the last monitor of the cluster itself, whatever is sent. While another " +
+				"monitor create or destroy that Nexara tracked is still running, 409."
 		case "manager":
-			desc += " Proxmox asks nothing first; destroying the last manager stops the cluster's metrics and dashboard."
+			desc += " Proxmox stops the daemon first, so Nexara applies the manager Stop rule: destroying the active " +
+				"manager while none is on standby is refused with 409 ceph_not_ok_to_stop, and override_ceph_safety=true " +
+				"proceeds anyway."
 		default:
-			desc += " Proxmox asks nothing first; a filesystem loses its metadata server."
+			desc += " Proxmox stops the daemon first, so Nexara asks Ceph what a Stop asks (cmd-safety, unless the " +
+				"daemon is already stopped): the only active metadata server is refused with 409 ceph_not_ok_to_stop, " +
+				"an unanswered question with 503 ceph_safety_unavailable, and override_ceph_safety=true proceeds anyway."
 		}
 		reg.Register(Endpoint{
 			Method:      fiber.MethodDelete,

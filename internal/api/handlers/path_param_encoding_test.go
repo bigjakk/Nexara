@@ -165,13 +165,29 @@ func (pathParamDBTX) QueryRow(context.Context, string, ...any) pgx.Row {
 // queries select. A column added in the middle makes this report a type
 // mismatch rather than silently shifting a value into the wrong field.
 type nodeRows struct {
-	rows []db.Node
-	i    int
-	err  error
+	rows  []db.Node
+	tasks []db.TaskHistory // answers a task_history read instead of rows
+	i     int
+	err   error
+}
+
+// item is the row Scan copies from: rows[i] or tasks[i].
+func (r *nodeRows) item(i int) (any, bool) {
+	if r.tasks != nil {
+		return r.tasks[i], i < len(r.tasks)
+	}
+	return r.rows[i], i < len(r.rows)
+}
+
+func (r *nodeRows) size() int {
+	if r.tasks != nil {
+		return len(r.tasks)
+	}
+	return len(r.rows)
 }
 
 func (r *nodeRows) Next() bool {
-	if r.i >= len(r.rows) {
+	if r.i >= r.size() {
 		return false
 	}
 	r.i++
@@ -179,11 +195,12 @@ func (r *nodeRows) Next() bool {
 }
 
 func (r *nodeRows) Scan(dest ...any) error {
-	if r.i == 0 || r.i > len(r.rows) {
+	if r.i == 0 || r.i > r.size() {
 		r.err = fmt.Errorf("scan called without a preceding Next")
 		return r.err
 	}
-	row := reflect.ValueOf(r.rows[r.i-1])
+	item, _ := r.item(r.i - 1)
+	row := reflect.ValueOf(item)
 	if len(dest) != row.NumField() {
 		r.err = fmt.Errorf("scan got %d destinations, want %d", len(dest), row.NumField())
 		return r.err

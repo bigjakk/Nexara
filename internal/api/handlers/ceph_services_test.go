@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -200,7 +201,9 @@ func TestCephServiceListsWithoutCeph(t *testing.T) {
 // mon-address only for a monitor; destroy finds the daemon in Ceph's list, and
 // a monitor's is asked with action=destroy and refused without
 // override_ceph_safety, whose use is audited, also when the dispatch fails.
-// A manager's and metadata server's destroy asks nothing, as Proxmox's GUI.
+// A metadata server's destroy is asked what its Stop is asked, a manager's gets the
+// Stop standby rule (Proxmox stops the daemon first); a monitor create or destroy is
+// refused while another is running.
 func TestCephServiceCreateAndDestroy(t *testing.T) {
 	t.Parallel()
 	const (
@@ -220,6 +223,9 @@ func TestCephServiceCreateAndDestroy(t *testing.T) {
 		wantPath, wantAddr, wantAudit            string
 		wantAsked                                bool
 		wantOverride                             bool
+		list                                     string        // replaces the daemon list
+		running                                  string        // task_type of a running task
+		runningAge                               time.Duration // how long ago it started; 0 is just now
 	}{
 		{name: "mon create", method: "POST", segment: "monitors", typ: "mon", body: `{"node":"pve-02","mon-address":"192.0.2.2"}`,
 			wantStatus: 202, wantPath: "/nodes/pve-02/ceph/mon/pve-02", wantAddr: "192.0.2.2", wantAudit: "mon_create"},
@@ -237,14 +243,36 @@ func TestCephServiceCreateAndDestroy(t *testing.T) {
 		{name: "mon destroy refused by Proxmox after the override", method: "DELETE", segment: "monitors", typ: "mon", target: "pve-01?override_ceph_safety=true",
 			safety: unsafe, unanswered: true, wantStatus: 502,
 			wantAudit: "mon_destroy_failed", wantAsked: true, wantOverride: true},
-		{name: "mgr destroy asks nothing", method: "DELETE", segment: "managers", typ: "mgr", target: "pve-01",
+		{name: "mgr destroy with a standby asks nothing", method: "DELETE", segment: "managers", typ: "mgr", target: "pve-01",
+			list:       `[{"name":"pve-01","host":"pve-01","state":"active"},{"name":"b","host":"pve-01","state":"standby"}]`,
 			wantStatus: 202, wantPath: "/nodes/pve-01/ceph/mgr/pve-01", wantAudit: "mgr_destroy"},
+		{name: "mgr destroy of the only active one", method: "DELETE", segment: "managers", typ: "mgr", target: "pve-01", wantStatus: 409},
+		{name: "mgr destroy of the only active one, override", method: "DELETE", segment: "managers", typ: "mgr",
+			target: "pve-01?override_ceph_safety=true", wantStatus: 202, wantPath: "/nodes/pve-01/ceph/mgr/pve-01",
+			wantAudit: "mgr_destroy", wantOverride: true},
+		{name: "mds destroy unsafe is refused", method: "DELETE", segment: "mds", typ: "mds", target: "pve-01",
+			list: `[{"name":"pve-01","host":"pve-01","state":"up:active"}]`, safety: unsafe, wantStatus: 409, wantAsked: true},
+		{name: "mds destroy of a stopped one is not asked", method: "DELETE", segment: "mds", typ: "mds", target: "pve-01",
+			list: `[{"name":"pve-01","host":"pve-01","state":"stopped"}]`, safety: unsafe, wantStatus: 202,
+			wantPath: "/nodes/pve-01/ceph/mds/pve-01", wantAudit: "mds_destroy"},
+		{name: "mon create while a monitor task runs", method: "POST", segment: "monitors", typ: "mon", body: `{"node":"pve-02"}`,
+			running: "cephdestroymon", wantStatus: 409},
+		{name: "mon destroy while a monitor task runs", method: "DELETE", segment: "monitors", typ: "mon", target: "pve-01",
+			safety: `{"safe":1}`, running: "cephcreatemon", wantStatus: 409, wantAsked: true},
+		{name: "mon create beside a monitor task stuck for an hour", method: "POST", segment: "monitors", typ: "mon", body: `{"node":"pve-02"}`,
+			running: "cephdestroymon", runningAge: time.Hour, wantStatus: 202, wantPath: "/nodes/pve-02/ceph/mon/pve-02", wantAudit: "mon_create"},
+		{name: "mon create beside a running manager task", method: "POST", segment: "monitors", typ: "mon", body: `{"node":"pve-02"}`,
+			running: "cephcreatemgr", wantStatus: 202, wantPath: "/nodes/pve-02/ceph/mon/pve-02", wantAudit: "mon_create"},
 		{name: "mds destroy of a name Ceph does not list", method: "DELETE", segment: "mds", typ: "mds", target: "nope", wantStatus: 404},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewUnstartedServer(nil)
-			reply := map[string]string{"/api2/json/nodes/pve-01/ceph/" + tt.typ: lists[tt.typ]}
+			list := lists[tt.typ]
+			if tt.list != "" {
+				list = tt.list
+			}
+			reply := map[string]string{"/api2/json/nodes/pve-01/ceph/" + tt.typ: list}
 			if !tt.unanswered && tt.wantPath != "" {
 				reply["/api2/json"+tt.wantPath] = upid
 			}
@@ -256,7 +284,11 @@ func TestCephServiceCreateAndDestroy(t *testing.T) {
 			captured := &captureDBTX{}
 			nodes := []db.Node{{Name: "pve-01", Status: "online"}, {Name: "pve-02", Status: "online"}}
 			app, clusterID := cephReadAppWith(t, srv.URL, nodes, nil, func(h *CephHandler) {
-				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes}, captured})
+				var running []db.TaskHistory
+				if tt.running != "" {
+					running = []db.TaskHistory{{TaskType: tt.running, Status: "running", StartedAt: time.Now().Add(-tt.runningAge)}}
+				}
+				h.queries = db.New(cephAuditDBTX{cephNodesDBTX{nodes: nodes, running: running}, captured})
 			})
 			target := "/api/v1/clusters/" + clusterID.String() + "/ceph/" + tt.segment
 			if tt.target != "" {
@@ -285,8 +317,12 @@ func TestCephServiceCreateAndDestroy(t *testing.T) {
 						action = member.sentForms()[i].Get("action")
 					}
 				}
-				if action != "destroy" {
-					t.Errorf("cmd-safety asked with action %q, want destroy", action)
+				want := "stop" // a metadata server's destroy is asked as its Stop is
+				if tt.typ == "mon" {
+					want = "destroy"
+				}
+				if action != want {
+					t.Errorf("cmd-safety asked with action %q, want %s", action, want)
 				}
 			}
 			if tt.wantPath != "" || tt.unanswered {
@@ -334,19 +370,31 @@ func TestCephFSCreateAndDestroy(t *testing.T) {
 		wantPath                   string
 		wantForm                   url.Values
 		wantAudit, wantID          string
+		storages                   string // GET /storage reply; "" is none
 	}{
-		{"create, defaults", "POST", "", `{}`, 202, "/nodes/pve-01/ceph/fs/cephfs", url.Values{}, "fs_create", "cephfs"},
+		{"create, defaults", "POST", "", `{}`, 202, "/nodes/pve-01/ceph/fs/cephfs", url.Values{}, "fs_create", "cephfs", ""},
 		{"create with options", "POST", "", `{"name":"fs01","pg_num":64,"add-storage":true}`, 202, "/nodes/pve-01/ceph/fs/fs01",
-			url.Values{"pg_num": {"64"}, "add-storage": {"1"}}, "fs_create", "fs01"},
-		{"create under a name Proxmox refuses", "POST", "", `{"name":"a:b"}`, 400, "", nil, "", ""},
+			url.Values{"pg_num": {"64"}, "add-storage": {"1"}}, "fs_create", "fs01", ""},
+		{"create under a name Proxmox refuses", "POST", "", `{"name":"a:b"}`, 400, "", nil, "", "", ""},
 		{"destroy with both flags", "DELETE", "/a%23b?remove-storages=true&remove-pools=false", "", 202, "/nodes/pve-01/ceph/fs/a#b",
-			url.Values{"remove-storages": {"1"}, "remove-pools": {"0"}}, "fs_destroy", "a#b"},
-		{"destroy, no flags", "DELETE", "/fs01", "", 202, "/nodes/pve-01/ceph/fs/fs01", url.Values{}, "fs_destroy", "fs01"},
+			url.Values{"remove-storages": {"1"}, "remove-pools": {"0"}}, "fs_destroy", "a#b", ""},
+		{"destroy, no flags", "DELETE", "/fs01", "", 202, "/nodes/pve-01/ceph/fs/fs01", url.Values{}, "fs_destroy", "fs01", ""},
+		{"destroy under an enabled storage with remove-pools", "DELETE", "/fs01?remove-pools=true", "", 409, "", nil, "", "",
+			`[{"storage":"store01","type":"cephfs","fs-name":"fs01"}]`},
+		{"destroy under a storage with no fs-name", "DELETE", "/fs01?remove-pools=true", "", 409, "", nil, "", "",
+			`[{"storage":"store01","type":"cephfs"}]`},
+		{"destroy under that storage, removing storages", "DELETE", "/fs01?remove-storages=true", "", 202, "/nodes/pve-01/ceph/fs/fs01",
+			url.Values{"remove-storages": {"1"}}, "fs_destroy", "fs01", `[{"storage":"store01","type":"cephfs","fs-name":"fs01"}]`},
+		{"destroy beside a disabled and an unrelated storage", "DELETE", "/fs01", "", 202, "/nodes/pve-01/ceph/fs/fs01", url.Values{},
+			"fs_destroy", "fs01", `[{"storage":"a","type":"cephfs","fs-name":"fs01","disable":1},{"storage":"b","type":"cephfs","fs-name":"other"}]`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewUnstartedServer(nil)
-			reply := map[string]string{}
+			reply := map[string]string{"/api2/json/storage": "[]"}
+			if tt.storages != "" {
+				reply["/api2/json/storage"] = tt.storages
+			}
 			if tt.wantPath != "" {
 				reply["/api2/json"+tt.wantPath] = upid
 			}
@@ -369,15 +417,16 @@ func TestCephFSCreateAndDestroy(t *testing.T) {
 			}
 			audits := captured.auditInserts(t)
 			if tt.wantPath == "" {
-				if len(member.seen()) != 0 || len(audits) != 0 {
-					t.Errorf("Proxmox saw %v, audits %v; want neither", member.seen(), audits)
+				if slices.ContainsFunc(member.seen(), func(p string) bool { return strings.Contains(p, "/ceph/fs") }) || len(audits) != 0 {
+					t.Errorf("Proxmox saw %v, audits %v; want no fs call and no audit", member.seen(), audits)
 				}
 				return
 			}
-			if got := member.only(t); got != "/api2/json"+tt.wantPath {
+			seen := member.seen()
+			if got := seen[len(seen)-1]; got != "/api2/json"+tt.wantPath {
 				t.Errorf("Proxmox got %q, want %q", got, tt.wantPath)
 			}
-			if got := member.sentForms()[0]; !maps.EqualFunc(got, tt.wantForm, slices.Equal) {
+			if got := member.sentForms()[len(seen)-1]; !maps.EqualFunc(got, tt.wantForm, slices.Equal) {
 				t.Errorf("sent %v, want %v", got, tt.wantForm)
 			}
 			if len(audits) != 1 || audits[0].Action != tt.wantAudit || audits[0].ResourceType != "ceph_fs" || audits[0].ResourceID != tt.wantID {

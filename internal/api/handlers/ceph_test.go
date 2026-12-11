@@ -165,10 +165,14 @@ func cephPoolDeleteMirror(t *testing.T) apischema.Properties {
 // cephNodesDBTX is pathParamDBTX with a node list of its own.
 type cephNodesDBTX struct {
 	pathParamDBTX
-	nodes []db.Node
+	nodes   []db.Node
+	running []db.TaskHistory // the cluster's running tasks (none by default)
 }
 
 func (d cephNodesDBTX) Query(_ context.Context, sql string, _ ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, "FROM task_history") {
+		return &nodeRows{tasks: append([]db.TaskHistory{}, d.running...)}, nil
+	}
 	if !strings.Contains(sql, "FROM nodes") {
 		return nil, errPathParamUnexpectedQuery
 	}

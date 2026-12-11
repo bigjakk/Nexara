@@ -2,6 +2,9 @@ package handlers
 
 import (
 	"fmt"
+	"slices"
+	"sync"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
@@ -14,6 +17,40 @@ import (
 // start, stop and restart routes (ceph_services.go) each kind files its own
 // audit rows with the resource type written out, under the identity the
 // collector files the same Proxmox task under (task_mapping.go).
+
+// monTaskWindow bounds how long a running monitor task row counts: a task whose
+// node vanished stays "running" in task_history for a day, and must not block
+// every later monitor create or destroy.
+const monTaskWindow = 15 * time.Minute
+
+// monTaskLocks holds one mutex per cluster, taken from the running-task check
+// until TrackTask has recorded the new task, so two requests of this process
+// cannot both pass the check. Replicas can still race, as Proxmox itself does.
+var monTaskLocks sync.Map
+
+// lockMonTasks answers 409 while another monitor create or destroy that Nexara
+// tracked on the cluster started within monTaskWindow and still runs (two
+// destroys can each pass Ceph's ok-to-rm against the same monitor map and so
+// leave no quorum). On success the caller holds the cluster's lock and must
+// call the returned unlock after TrackTask.
+func (h *CephHandler) lockMonTasks(c fiber.Ctx, clusterID uuid.UUID) (unlock func(), err error) {
+	m, _ := monTaskLocks.LoadOrStore(clusterID, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	running, err := h.queries.ListRunningTaskHistoryByCluster(c.Context(), clusterID)
+	if err != nil {
+		mu.Unlock()
+		return nil, fiber.NewError(fiber.StatusInternalServerError, "Failed to check for a running monitor task")
+	}
+	for _, t := range running {
+		if (t.TaskType == "cephcreatemon" || t.TaskType == "cephdestroymon") && time.Since(t.StartedAt) < monTaskWindow {
+			mu.Unlock()
+			return nil, fiber.NewError(fiber.StatusConflict,
+				"Another monitor create or destroy is still running on this cluster. Wait for it to finish, then try again.")
+		}
+	}
+	return mu.Unlock, nil
+}
 
 // cephCreateTarget is a create request read: the node it is for (the registry
 // has already checked it is a node of the cluster) and the daemon's id, which
@@ -40,6 +77,11 @@ func (h *CephHandler) CreateMonitor(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := h.lockMonTasks(c, clusterID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	client, err := h.createProxmoxClient(c, clusterID)
 	if err != nil {
 		return err
@@ -108,6 +150,11 @@ func (h *CephHandler) DestroyMonitor(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
+	unlock, err := h.lockMonTasks(c, pl.clusterID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	upid, err := pl.client.DestroyCephService(c.Context(), pl.node, "mon", pl.name)
 	if err != nil {
 		if pl.overridden() {
@@ -123,12 +170,16 @@ func (h *CephHandler) DestroyMonitor(c fiber.Ctx, p *apischema.Params) error {
 }
 
 func (h *CephHandler) DestroyManager(c fiber.Ctx, p *apischema.Params) error {
-	pl, err := h.planCephDestroy(c, p, cephMgrKind, false)
+	override, _ := p.OptBool("override_ceph_safety")
+	pl, err := h.planCephDestroy(c, p, cephMgrKind, override)
 	if err != nil {
 		return err
 	}
 	upid, err := pl.client.DestroyCephService(c.Context(), pl.node, "mgr", pl.name)
 	if err != nil {
+		if pl.overridden() {
+			AuditLog(c, h.queries, h.eventPub, ClusterUUID(pl.clusterID), "ceph_mgr", pl.name, "mgr_destroy_failed", pl.failureDetails())
+		}
 		return mapProxmoxError(err)
 	}
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
@@ -139,12 +190,16 @@ func (h *CephHandler) DestroyManager(c fiber.Ctx, p *apischema.Params) error {
 }
 
 func (h *CephHandler) DestroyMDS(c fiber.Ctx, p *apischema.Params) error {
-	pl, err := h.planCephDestroy(c, p, cephMDSKind, false)
+	override, _ := p.OptBool("override_ceph_safety")
+	pl, err := h.planCephDestroy(c, p, cephMDSKind, override)
 	if err != nil {
 		return err
 	}
 	upid, err := pl.client.DestroyCephService(c.Context(), pl.node, "mds", pl.name)
 	if err != nil {
+		if pl.overridden() {
+			AuditLog(c, h.queries, h.eventPub, ClusterUUID(pl.clusterID), "ceph_mds", pl.name, "mds_destroy_failed", pl.failureDetails())
+		}
 		return mapProxmoxError(err)
 	}
 	TrackTask(c, h.queries, h.eventPub, TrackTaskParams{
@@ -192,18 +247,28 @@ func (h *CephHandler) planCephDestroy(c fiber.Ctx, p *apischema.Params, kind cep
 		return nil, err
 	}
 	extra := map[string]any{"service": service}
-	if kind.daemon == "mon" {
-		report := askCmdSafety(c.Context(), client, node, "mon", name, "destroy")
-		if report.Error != "" || !report.Safe {
-			if !override {
-				return nil, cephDaemonSafetyRefusal(service, "destroy", report)
-			}
-			extra["ceph_safety_override"] = true
-			extra["ceph_safe"] = report.Safe && report.Error == ""
-			extra["ceph_status"] = auditSafe(report.Status)
-			if report.Error != "" {
-				extra["ceph_status"] = "Ceph could not be asked"
-			}
+	// Proxmox's destroy_mds and destroy_mgr begin by stopping the daemon, so
+	// each is asked what its Stop is asked; a monitor is asked about the destroy.
+	var report cephSafetyReport
+	switch kind.daemon {
+	case "mon":
+		report = askCmdSafety(c.Context(), client, node, "mon", name, "destroy")
+	case "mds":
+		report = askDaemonSafety(c.Context(), client, node, "mds", name, target.state == "stopped", "stop")
+	case "mgr":
+		if target.state == "active" && !slices.ContainsFunc(rows, func(r cephDaemonRow) bool { return r.state == "standby" }) {
+			report = cephSafetyReport{Asked: true, Status: "no standby mgr available for failover, would cause mgr outage"}
+		}
+	}
+	if report.Asked && (report.Error != "" || !report.Safe) {
+		if !override {
+			return nil, cephDaemonSafetyRefusal(service, "destroy", report)
+		}
+		extra["ceph_safety_override"] = true
+		extra["ceph_safe"] = report.Safe && report.Error == ""
+		extra["ceph_status"] = auditSafe(report.Status)
+		if report.Error != "" {
+			extra["ceph_status"] = "Ceph could not be asked"
 		}
 	}
 	return &cephServicePlan{clusterID: clusterID, client: client, node: node, name: name, service: service, action: "destroy", extra: extra}, nil

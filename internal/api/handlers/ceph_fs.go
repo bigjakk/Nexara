@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -67,6 +68,13 @@ func (h *CephHandler) DestroyFS(c fiber.Ctx, p *apischema.Params) error {
 		RemoveStorages: optBoolPtr(p.OptBool("remove-storages")),
 		RemovePools:    optBoolPtr(p.OptBool("remove-pools")),
 	}
+	// Proxmox looks for an enabled cephfs storage only when remove-storages is
+	// set; without it remove-pools would take the pools from under one.
+	if params.RemoveStorages == nil || !*params.RemoveStorages {
+		if err := h.refuseWhileStorageUsesFS(c, clusterID, name); err != nil {
+			return err
+		}
+	}
 	upid, node, err := cephWrite(h, c, clusterID, func(px *proxmox.Client, ctx context.Context, node string) (string, error) {
 		return px.DestroyCephFS(ctx, node, name, params)
 	})
@@ -92,4 +100,23 @@ type cephFSActionResponse struct {
 	Name   string `json:"name"`
 	Node   string `json:"node"`
 	UPID   string `json:"upid"`
+}
+
+// refuseWhileStorageUsesFS answers 409 while an enabled cephfs storage uses the
+// file system: one whose fs-name is it, or with none, which mounts the default
+// file system (not told apart from this one, so counted).
+func (h *CephHandler) refuseWhileStorageUsesFS(c fiber.Ctx, clusterID uuid.UUID, name string) error {
+	cfgs, err := cephRead(h, c, clusterID, func(px *proxmox.Client, ctx context.Context, _ string) ([]proxmox.StorageConfig, error) {
+		return px.ListStorageConfigs(ctx)
+	})
+	if err != nil {
+		return err
+	}
+	for _, cfg := range cfgs {
+		if cfg.Type == "cephfs" && cfg.Disable == 0 && (cfg.FSName == name || cfg.FSName == "") {
+			return fiber.NewError(fiber.StatusConflict, fmt.Sprintf(
+				"The enabled storage %q uses this CephFS. Disable and unmount it first, or also set remove-storages. Nothing was done.", cfg.Storage))
+		}
+	}
+	return nil
 }

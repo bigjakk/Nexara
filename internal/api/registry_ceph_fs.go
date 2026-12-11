@@ -33,7 +33,7 @@ func registerCephFSEndpoints(reg *Registry, h *handlers.CephHandler) {
 				Description: "Placement groups of the data pool; the metadata pool gets a quarter, at least 8. Omitted: Proxmox's 128.",
 			},
 			"add-storage": optTristateBool("Also add the file system as a CephFS storage of the same name. The name " +
-				"must then be an unused storage ID, and the token needs Datastore.Allocate on /storage."),
+				"must then be an unused storage ID."),
 		}),
 		Handler: h.CreateFS,
 	})
@@ -44,7 +44,8 @@ func registerCephFSEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Method: fiber.MethodDelete,
 		Path:   cephScope + "/fs/:name",
 		Description: "Destroy a CephFS (Proxmox VE 9.1.18; an older node answers with its own refusal). Irreversible; " +
-			"Proxmox refuses while an enabled cephfs storage still uses it, and with remove-pools the metadata and " +
+			"Nexara refuses with 409 while an enabled cephfs storage uses it (its fs-name is this file system, or it has none) " +
+			"unless remove-storages is also set, which Proxmox then checks itself; with remove-pools the metadata and " +
 			"data pools and everything in them go too. Not offered in Proxmox's GUI. The answer is 202 with the " +
 			"task's upid.",
 		Group:       "Ceph",
@@ -52,8 +53,7 @@ func registerCephFSEndpoints(reg *Registry, h *handlers.CephHandler) {
 		Parameters: clusterParams(apischema.Properties{
 			"name": destroyName,
 			"remove-storages": optTristateBool("Also remove the storages Proxmox manages for this file system, as the " +
-				"pool destroy does; an external one (with monitor hosts) is kept. Each must be disabled first. The token " +
-				"needs Datastore.Allocate on /storage."),
+				"pool destroy does; an external one (with monitor hosts) is kept. Each must be disabled first."),
 			"remove-pools": optTristateBool("Also destroy the metadata and data pools of the file system."),
 		}),
 		Handler: h.DestroyFS,
