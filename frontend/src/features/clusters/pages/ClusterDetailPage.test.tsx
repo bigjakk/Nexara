@@ -281,6 +281,30 @@ describe("ClusterDetailPage", () => {
     ).toBeInTheDocument();
   });
 
+  // The cluster log holds sign-in failures, so its tab needs manage:node.
+  it.each([
+    { permissions: ["view:node"], shown: false },
+    { permissions: ["view:node", "manage:node"], shown: true },
+  ])(
+    "shows the Log tab with $permissions: $shown",
+    ({ permissions, shown }) => {
+      useAuthStore.setState({ user: null, permissions });
+      mockUseCluster.mockReturnValue({
+        data: makeCluster({ id: "test-cluster-id" }),
+        isLoading: false,
+        error: null,
+      });
+      mockUseClusterNodes.mockReturnValue({
+        data: [],
+        isLoading: false,
+        error: null,
+      });
+
+      renderWithProviders(<ClusterDetailPage />);
+      expect(screen.queryByRole("tab", { name: "Log" }) !== null).toBe(shown);
+    },
+  );
+
   // The server asks manage:cluster to edit a cluster and delete:cluster to
   // delete one: the header offers neither to a caller it would refuse.
   it("offers the header's Edit and Delete only with the permission each takes", () => {

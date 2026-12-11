@@ -73,7 +73,11 @@ func TestClusterLogRoute(t *testing.T) {
 		return true
 	}}
 	path := clusterScope + "/log"
-	app, dbtx := newPVEAppAs(t, pve, grantsOf("view:node"), fiber.MethodGet, path,
+	// The log holds sign-in failures, which Proxmox shows in full only with Sys.Syslog on /.
+	if got := declaredEndpoint(t, fiber.MethodGet, path).Permissions.Describe(); got != "manage:node" {
+		t.Fatalf("the cluster log declares %q, want manage:node", got)
+	}
+	app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:node"), fiber.MethodGet, path,
 		func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 			return handlers.NewVMHandler(q, backupRunEncKey, nil).GetClusterLog
 		})

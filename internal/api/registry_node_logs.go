@@ -90,9 +90,10 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"combined with cursor. The answer is Proxmox's: entries (time, utc-offset, auth-id, client, method, " +
 			"uri, status, size), gaps, invalid-lines, next-cursor, head-cursor and whether the page is complete. " +
 			"Proxmox redacts query values for every caller but root@pam, so a token reads them redacted. " +
-			"Proxmox asks Sys.Syslog on the node.",
+			"Proxmox asks Sys.Syslog on the node, so Nexara asks manage:node: pveproxy logs every request, " +
+			"which includes the keys a console sent.",
 		Group:       "Nodes",
-		Permissions: clusterCheck("view", "node"),
+		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(withParams(logParams, apischema.Properties{
 			"after":  accessLogCursor("Only the requests logged after this position, the head-cursor of an earlier page."),
 			"cursor": accessLogCursor("Continue with the requests logged before this position, the next-cursor of the previous page."),
@@ -106,9 +107,9 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Description: "Statistics of a node's API access log over the same filters: the totals, a histogram, and " +
 			"the clients, users, path groups and statuses with the most requests (Proxmox VE 9.2.31; an older " +
 			"node answers 501). bucket is the histogram's bucket length in seconds, top how many values each " +
-			"table lists (Proxmox's default is 10). Proxmox asks Sys.Syslog on the node.",
+			"table lists (Proxmox's default is 10). Proxmox asks Sys.Syslog on the node, so Nexara asks manage:node.",
 		Group:       "Nodes",
-		Permissions: clusterCheck("view", "node"),
+		Permissions: clusterCheck("manage", "node"),
 		Parameters: nodeParams(withParams(logParams, apischema.Properties{
 			"bucket": {
 				Type:        apischema.Integer,
@@ -166,9 +167,9 @@ func registerNodeLogEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Path:   nodeScope + "/:node_name/apt/termlog",
 		Description: "The terminal output of one apt transaction, answered as {\"text\"} with bold, dim and the basic " +
 			"colours kept as SGR escape sequences (Proxmox VE 9.2.31; an older node answers 501). Name the " +
-			"transaction by start_time and start_index from the history. Proxmox asks Sys.Syslog on the node.",
+			"transaction by start_time and start_index from the history. Proxmox asks Sys.Syslog on the node, so Nexara asks manage:node.",
 		Group:       "Nodes",
-		Permissions: clusterCheck("view", "node"),
+		Permissions: clusterCheck("manage", "node"),
 		Parameters:  nodeParams(aptTransactionParams()),
 		Handler:     h.GetNodeAptTermlog,
 	})

@@ -203,7 +203,8 @@ export function ClusterDetailPage() {
   const canHistory =
     hasPermission("view", "audit") && hasPermission("view", "task");
   // The cluster log is read under the node's view grant, as a node's syslog is.
-  const canLog = hasPermission("view", "node");
+  // The cluster log holds sign-in failures; Proxmox asks Sys.Syslog on / for all of it.
+  const canLog = hasPermission("manage", "node");
   // The header offers only what the server would allow: its Update and
   // Delete routes ask for these.
   const canEditCluster = hasPermission("manage", "cluster");

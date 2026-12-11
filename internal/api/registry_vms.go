@@ -1281,9 +1281,9 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		Description: "Read the cluster log, Proxmox's clog: task starts and ends of every node, sign-in failures, " +
 			"HA and replication messages, newest first, each with time, priority (pri, 3 and below an error), " +
 			"tag, pid, node, user and msg. Proxmox shows every entry only to a token with Sys.Syslog on /, and " +
-			"otherwise just the token's own.",
+			"otherwise just the token's own. Nexara asks manage:node for it.",
 		Group:       "Clusters",
-		Permissions: clusterCheck("view", "node"),
+		Permissions: clusterCheck("manage", "node"),
 		Parameters: clusterParams(apischema.Properties{
 			"max": {
 				Type: apischema.Integer, Optional: true, Minimum: apischema.Ptr(1.0),

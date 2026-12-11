@@ -18,14 +18,15 @@ import (
 const nodeLogRouteCount = 6
 
 // nodeLogPermissions is the permission of each route registerNodeLogEndpoints
-// declares: Proxmox asks Sys.Syslog or Sys.Audit, and Nexara's gate for a node
-// read is view:node. TestEveryDeclaredNodeRouteIsInTheTally defers to it.
+// declares: Proxmox asks Sys.Syslog or Sys.Audit; the access log and the termlog
+// need manage:node (pveproxy logs every sendkey, and a failed notification test's
+// error text), the apt history view:node. TestEveryDeclaredNodeRouteIsInTheTally defers to it.
 var nodeLogPermissions = map[string]string{
-	"GET " + nodeScope + "/:node_name/access-log":                 "view:node",
-	"GET " + nodeScope + "/:node_name/access-log/stats":           "view:node",
+	"GET " + nodeScope + "/:node_name/access-log":                 "manage:node",
+	"GET " + nodeScope + "/:node_name/access-log/stats":           "manage:node",
 	"GET " + nodeScope + "/:node_name/apt/history":                "view:node",
 	"GET " + nodeScope + "/:node_name/apt/transaction-changelogs": "view:node",
-	"GET " + nodeScope + "/:node_name/apt/termlog":                "view:node",
+	"GET " + nodeScope + "/:node_name/apt/termlog":                "manage:node",
 	"GET " + nodeScope + "/:node_name/apt/installed-changelog":    "view:node",
 }
 
@@ -95,7 +96,7 @@ func TestNodeLogRoutesReachProxmoxAsItSpellsThem(t *testing.T) {
 				return true
 			}}
 			path := nodeScope + "/:node_name/" + tt.route
-			app, _ := newPVEAppAs(t, pve, grantsOf("view:node"), fiber.MethodGet, path,
+			app, _ := newPVEAppAs(t, pve, grantsOf("view:node", "manage:node"), fiber.MethodGet, path,
 				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 					h := handlers.NewNodeHandler(q, backupRunEncKey, nil)
 					return map[string]func(fiber.Ctx, *apischema.Params) error{

@@ -109,6 +109,7 @@ export function NodeDetailPage() {
   const canHistory =
     hasPermission("view", "audit") && hasPermission("view", "task");
   const canReplication = hasPermission("view", "replication");
+  // Its access log and an apt transaction's terminal output are Sys.Syslog too.
   // The node's journal can hold a secret (a failed notification test's error
   // text), so Proxmox gates it at Sys.Syslog and the routes at manage:node.
   const canReadLog = canManage("node");
@@ -239,7 +240,7 @@ export function NodeDetailPage() {
           <TabsTrigger value="services">Services</TabsTrigger>
           <TabsTrigger value="firewall">Firewall</TabsTrigger>
           {canReadLog && <TabsTrigger value="syslog">Syslog</TabsTrigger>}
-          {offersAccessLog && (
+          {offersAccessLog && canReadLog && (
             <TabsTrigger value="access-log">Access log</TabsTrigger>
           )}
           <TabsTrigger value="pci">PCI devices</TabsTrigger>
@@ -402,7 +403,7 @@ export function NodeDetailPage() {
         )}
 
         {/* Access Log Tab */}
-        {offersAccessLog && (
+        {offersAccessLog && canReadLog && (
           <TabsContent value="access-log" className="mt-4">
             {online ? (
               <AccessLogView
@@ -441,6 +442,7 @@ export function NodeDetailPage() {
               {offersAptHistory && (
                 <AptHistoryView
                   host={{ kind: "pve-node", clusterId, node: node.name }}
+                  termLog={canReadLog}
                 />
               )}
             </>
