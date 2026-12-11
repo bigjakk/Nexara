@@ -298,7 +298,7 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   const [pendingState, setPendingState] = useState<{
     sid: string;
     state: "stopped" | "disabled";
-    digest: string | undefined;
+    resource: HAResource;
   } | null>(null);
 
   const existingHASIDs = useMemo(() => {
@@ -332,8 +332,18 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     }, 5000);
   };
 
-  // A grid control sends the digest of the list on screen; a stale one is
-  // refused (409), and the list is read again.
+  // The lists are not polled, and a guest start or stop rewrites resources.cfg,
+  // so a grid control reads the list again and sends that read's digest. A
+  // failed read keeps the one on screen, and a stale one is refused (409).
+  const freshResourceDigest = async (res: HAResource) => {
+    const read = await resourcesQuery.refetch();
+    return read.data?.find((r) => r.sid === res.sid)?.digest ?? res.digest;
+  };
+  const freshRuleDigest = async (rule: HARuleEntry) => {
+    const read = await rulesQuery.refetch();
+    return read.data?.find((r) => r.rule === rule.rule)?.digest ?? rule.digest;
+  };
+
   const handleResourceWriteError = (err: unknown) => {
     handleMutationError(err);
     // 404: the resource is already gone (a delete of it), so its row goes too.
@@ -378,17 +388,19 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
   // stopped and disabled make HA shut the guest down, so they confirm first;
   // started and ignored send at once.
   const handleQuickStateChange = (res: HAResource, state: string) => {
-    const { sid, digest } = res;
+    const { sid } = res;
     if (state === "stopped" || state === "disabled") {
-      setPendingState({ sid, state, digest });
+      setPendingState({ sid, state, resource: res });
       return;
     }
     settle(
-      updateResource.mutateAsync({
-        sid,
-        state,
-        ...(digest !== undefined ? { digest } : {}),
-      }),
+      freshResourceDigest(res).then((digest) =>
+        updateResource.mutateAsync({
+          sid,
+          state,
+          ...(digest !== undefined ? { digest } : {}),
+        }),
+      ),
       {
         action: t("clusterHATabActions.settingSidToState", { sid, state }),
         onError: handleResourceWriteError,
@@ -396,16 +408,18 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
     );
   };
 
-  // The switch sends the digest of the list on screen; a stale one is
-  // refused (409), and the list is read again.
+  // The switch sends a fresh read's digest (see freshResourceDigest); a stale
+  // one is refused (409), and the list is read again.
   const handleQuickRuleDisable = (rule: HARuleEntry, disabled: boolean) => {
     settle(
-      updateRule.mutateAsync({
-        rule: rule.rule,
-        type: rule.type,
-        disable: disabled ? 1 : 0,
-        ...(rule.digest !== undefined ? { digest: rule.digest } : {}),
-      }),
+      freshRuleDigest(rule).then((digest) =>
+        updateRule.mutateAsync({
+          rule: rule.rule,
+          type: rule.type,
+          disable: disabled ? 1 : 0,
+          ...(digest !== undefined ? { digest } : {}),
+        }),
+      ),
       {
         action: disabled
           ? t("clusterHATabActions.disablingHARule", { rule: rule.rule })
@@ -1496,11 +1510,13 @@ export function ClusterHATab({ clusterId, pveVersion }: ClusterHATabProps) {
         }}
         onConfirm={(p) => {
           settle(
-            updateResource.mutateAsync({
-              sid: p.sid,
-              state: p.state,
-              ...(p.digest !== undefined ? { digest: p.digest } : {}),
-            }),
+            freshResourceDigest(p.resource).then((digest) =>
+              updateResource.mutateAsync({
+                sid: p.sid,
+                state: p.state,
+                ...(digest !== undefined ? { digest } : {}),
+              }),
+            ),
             {
               action: t("clusterHATabActions.settingSidToState", {
                 sid: p.sid,

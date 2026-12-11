@@ -696,3 +696,62 @@ describe("ClusterHATab — deleting a resource that is already gone", () => {
     });
   });
 });
+
+// The lists are not polled and a guest start or stop rewrites resources.cfg, so
+// a grid control must send the digest of a read made when it was used.
+describe("ClusterHATab — grid writes send a fresh digest", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCanManage = true;
+  });
+
+  it("sends the digest of the list read at the pick, not the one on screen", async () => {
+    const user = await openResources(PVE9, RESOURCES);
+    const served = listMock.getMockImplementation();
+    listMock.mockImplementation((path: string) =>
+      path === `/api/v1/clusters/${CLUSTER}/ha/resources`
+        ? Promise.resolve(RESOURCES.map((r) => ({ ...r, digest: "fresh" })))
+        : (served?.(path) as unknown),
+    );
+    const row = screen.getByText("vm:101").closest("tr");
+    if (!(row instanceof HTMLElement)) throw new Error("no row for vm:101");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "ignored" }));
+
+    await waitFor(() => {
+      expect(putMock).toHaveBeenCalledTimes(1);
+    });
+    expect(putMock.mock.calls[0]?.[1]).toEqual({
+      state: "ignored",
+      digest: "fresh",
+    });
+  });
+
+  it("sends the rules' fresh digest from the rule switch", async () => {
+    const rule = { rule: "rule01", type: "node-affinity", resources: "vm:101" };
+    serve(RESOURCES);
+    const served = listMock.getMockImplementation();
+    let digest = "old";
+    listMock.mockImplementation((path: string) =>
+      path === `/api/v1/clusters/${CLUSTER}/ha/rules`
+        ? Promise.resolve([{ ...rule, nodes: "pve-01", digest }])
+        : (served?.(path) as unknown),
+    );
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ClusterHATab clusterId={CLUSTER} pveVersion={PVE9} />,
+      { client: createTestQueryClient({ keepCache: true }), router: false },
+    );
+    await user.click(screen.getByRole("button", { name: "Groups / Rules" }));
+    const toggle = await screen.findByRole("switch", {
+      name: "Rule rule01 enabled",
+    });
+    digest = "fresh";
+    await user.click(toggle);
+
+    await waitFor(() => {
+      expect(putMock).toHaveBeenCalledTimes(1);
+    });
+    expect(putMock.mock.calls[0]?.[1]).toMatchObject({ digest: "fresh" });
+  });
+});
