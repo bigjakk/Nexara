@@ -18,6 +18,7 @@ export function ServicesTab({
   clusterId: string;
   nodeName: string;
 }) {
+  const { canManage } = usePermissions();
   return (
     <ServicesPanel
       host={{ kind: "pve-node", clusterId, node: nodeName }}
@@ -27,7 +28,9 @@ export function ServicesTab({
       // cannot reload.
       restartCommand="reload"
       // Start, Restart and Stop take manage:node; without it the list is read-only.
-      canAct={usePermissions().canManage("node")}
+      canAct={canManage("node")}
+      // A service's System log reads the node's syslog, which needs manage:node too.
+      canReadLog={canManage("node")}
       // A service action is a task: the list is read again when it ends, as
       // Proxmox's view follows it, not when it is only queued.
       taskBanner={(upid, onDone) => (

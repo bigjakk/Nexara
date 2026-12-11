@@ -109,6 +109,9 @@ export function NodeDetailPage() {
   const canHistory =
     hasPermission("view", "audit") && hasPermission("view", "task");
   const canReplication = hasPermission("view", "replication");
+  // The node's journal can hold a secret (a failed notification test's error
+  // text), so Proxmox gates it at Sys.Syslog and the routes at manage:node.
+  const canReadLog = canManage("node");
   const canTasks = hasPermission("view", "task");
   // A failed action, and the note that a support bundle is on its way, get
   // the full width under the header; the buttons sit in the header's corner.
@@ -235,7 +238,7 @@ export function NodeDetailPage() {
           <TabsTrigger value="disks">Disks</TabsTrigger>
           <TabsTrigger value="services">Services</TabsTrigger>
           <TabsTrigger value="firewall">Firewall</TabsTrigger>
-          <TabsTrigger value="syslog">Syslog</TabsTrigger>
+          {canReadLog && <TabsTrigger value="syslog">Syslog</TabsTrigger>}
           {offersAccessLog && (
             <TabsTrigger value="access-log">Access log</TabsTrigger>
           )}
@@ -383,18 +386,20 @@ export function NodeDetailPage() {
         </TabsContent>
 
         {/* Syslog Tab */}
-        <TabsContent value="syslog" className="mt-4">
-          {online ? (
-            <SyslogTab
-              host={{ kind: "pve-node", clusterId, node: node.name }}
-              version={node.pve_version}
-            />
-          ) : (
-            <OfflineNote>
-              The system log can be read only while the node is online.
-            </OfflineNote>
-          )}
-        </TabsContent>
+        {canReadLog && (
+          <TabsContent value="syslog" className="mt-4">
+            {online ? (
+              <SyslogTab
+                host={{ kind: "pve-node", clusterId, node: node.name }}
+                version={node.pve_version}
+              />
+            ) : (
+              <OfflineNote>
+                The system log can be read only while the node is online.
+              </OfflineNote>
+            )}
+          </TabsContent>
+        )}
 
         {/* Access Log Tab */}
         {offersAccessLog && (

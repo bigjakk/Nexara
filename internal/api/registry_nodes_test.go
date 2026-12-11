@@ -97,8 +97,8 @@ var nodeLegacyPermissions = map[string]string{
 	"PUT /api/v1/clusters/:cluster_id/nodes/:node_name/disks/wipe":                  "manage:node",
 	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/services":                    "view:node",
 	"POST /api/v1/clusters/:cluster_id/nodes/:node_name/services/:service/:action":  "manage:node",
-	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/syslog":                      "view:node",
-	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/journal":                     "view:node",
+	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/syslog":                      "manage:node",
+	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/journal":                     "manage:node",
 	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/report":                      "manage:node",
 	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/sensors":                     "view:node",
 	"GET /api/v1/clusters/:cluster_id/nodes/:node_name/firewall/rules":              "view:firewall",
@@ -299,8 +299,8 @@ func TestNodeRoutesDeclareTheSamePermissionTheyEnforced(t *testing.T) {
 		permission string
 		calls      int
 	}{
-		{"view:node", 16},
-		{"manage:node", 17},
+		{"view:node", 14},
+		{"manage:node", 19},
 		{"view:network", 2},
 		{"manage:network", 2},
 		{"delete:network", 1},
@@ -783,7 +783,7 @@ func TestNodeJournalFiltersReachProxmox(t *testing.T) {
 				return true
 			}}
 			path := nodeScope + "/:node_name/journal"
-			app, dbtx := newPVEAppAs(t, pve, grantsOf("view:node"), fiber.MethodGet, path,
+			app, dbtx := newPVEAppAs(t, pve, grantsOf("manage:node"), fiber.MethodGet, path,
 				func(q *db.Queries) func(fiber.Ctx, *apischema.Params) error {
 					return handlers.NewNodeHandler(q, backupRunEncKey, nil).GetNodeJournal
 				})

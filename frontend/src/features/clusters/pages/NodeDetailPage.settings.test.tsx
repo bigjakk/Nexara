@@ -517,3 +517,18 @@ describe("NodeDetailPage timezone and DNS dialogs", () => {
     },
   );
 });
+
+// A node's journal can hold a secret, so its Syslog tab needs manage:node.
+describe("NodeDetailPage Syslog tab", () => {
+  it.each([
+    { permissions: ["view:node"], shown: false },
+    { permissions: ["view:node", "manage:node"], shown: true },
+  ])("with $permissions is shown: $shown", async ({ permissions, shown }) => {
+    useAuthStore.setState({ permissions });
+    api = stubApi({ [NODES]: listOf([node("n1", "pve-01")]) });
+    renderPage();
+
+    expect(await screen.findByRole("tab", { name: "Services" })).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Syslog" }) !== null).toBe(shown);
+  });
+});

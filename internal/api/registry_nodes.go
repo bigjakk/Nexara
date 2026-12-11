@@ -864,9 +864,10 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 		Path:   nodeScope + "/:node_name/syslog",
 		Description: "Read a node's syslog over a time window. since and until accept a Proxmox wall clock, " +
 			"a relative offset such as \"-1h\", or a unix timestamp, and the latter two are rendered against " +
-			"the node's own clock.",
+			"the node's own clock. Requires manage:node, as the journal does: Proxmox gates both at Sys.Syslog, " +
+			"and the log can hold a secret, such as the error text of a failed notification test.",
 		Group:       "Nodes",
-		Permissions: clusterCheck("view", "node"),
+		Permissions: clusterCheck("manage", "node"),
 		Parameters:  nodeParams(syslogParams()),
 		Handler:     h.GetNodeSyslog,
 	})
@@ -879,9 +880,11 @@ func registerNodeEndpoints(reg *Registry, h *handlers.NodeHandler) {
 			"units need Proxmox VE " + proxmox.CapNodeJournalFilters + " on the node, and are refused with a 400 " +
 			"on a node known to be older. With structured the answer is an object: first_cursor, " +
 			"last_cursor, host, identifiers, units and entries (time_us, identifier, pid, message, " +
-			"priority, or reboot); without it, the journal's text lines.",
+			"priority, or reboot); without it, the journal's text lines. Requires manage:node: Proxmox gates " +
+			"it at Sys.Syslog, and the journal can hold a secret, such as the error text of a failed " +
+			"notification test.",
 		Group:       "Nodes",
-		Permissions: clusterCheck("view", "node"),
+		Permissions: clusterCheck("manage", "node"),
 		Parameters:  nodeParams(journalParams()),
 		Handler:     h.GetNodeJournal,
 	})

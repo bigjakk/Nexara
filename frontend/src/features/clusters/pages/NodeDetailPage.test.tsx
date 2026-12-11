@@ -796,11 +796,24 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
     },
   );
 
+  it("offers a service's System log only with manage:node", async () => {
+    grantPermissions("view:node");
+    api = stubApi({ [SERVICES]: listOf([svc("pvestatd", "running")]) });
+    renderWithProviders(<ServicesTab clusterId={CLUSTER} nodeName={NODE} />);
+
+    await screen.findByText("pvestatd");
+    expect(screen.queryByRole("button", { name: "System log" })).toBeNull();
+  });
+
   // A node from pve-manager 9.2.4 has the journal's unit filter; an older one
   // has the syslog reader, which takes the service instead.
   it.each([
     { version: "pve-manager/9.3.1/0123abcd", route: "journal", param: "unit" },
-    { version: "pve-manager/9.2.3/0123abcd", route: "syslog", param: "service" },
+    {
+      version: "pve-manager/9.2.3/0123abcd",
+      route: "syslog",
+      param: "service",
+    },
   ])(
     "opens a service's System log through the $route, filtered to it",
     async ({ version, route, param }) => {
@@ -820,9 +833,9 @@ describe("NodeDetailPage Services tab — Stop and Restart", () => {
       const prefix = `GET /api/v1/clusters/${CLUSTER}/nodes/${NODE}/${route}?`;
       await waitFor(() => {
         const read = api.sent.find((r) => r.startsWith(prefix));
-        expect(
-          new URLSearchParams(read?.slice(prefix.length)).get(param),
-        ).toBe("pvestatd");
+        expect(new URLSearchParams(read?.slice(prefix.length)).get(param)).toBe(
+          "pvestatd",
+        );
       });
     },
   );
