@@ -1,15 +1,9 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Loader2,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { LogPager } from "@/components/page/LogPager";
 import { Panel } from "@/components/page/Panel";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
@@ -206,65 +200,35 @@ export function FirewallLogView(props: FirewallLogViewProps) {
             </pre>
           </div>
           {total > FIREWALL_LOG_PAGE && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-[18px] pt-3">
-              <span className="text-[12.5px] text-muted-foreground">
-                {t("firewallLogView.pageLines", {
-                  first: first ?? 0,
-                  last: last ?? 0,
-                  total,
-                })}
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  aria-label={t("firewallLogView.oldest")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={atOldest || busy}
-                  onClick={() => {
-                    setStart(0);
-                  }}
-                >
-                  <ChevronsLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label={t("firewallLogView.previous")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={atOldest || busy}
-                  onClick={() => {
-                    setStart(Math.max(0, shownFrom - FIREWALL_LOG_PAGE));
-                  }}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label={t("firewallLogView.next")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={atNewest || busy}
-                  onClick={() => {
-                    goTo(shownFrom + FIREWALL_LOG_PAGE);
-                  }}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label={t("firewallLogView.newest")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={start === null || busy}
-                  onClick={() => {
-                    setStart(null);
-                  }}
-                >
-                  <ChevronsRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
+            <LogPager
+              text={t("firewallLogView.pageLines", {
+                first: first ?? 0,
+                last: last ?? 0,
+                total,
+              })}
+              labels={{
+                oldest: t("firewallLogView.oldest"),
+                previous: t("firewallLogView.previous"),
+                next: t("firewallLogView.next"),
+                newest: t("firewallLogView.newest"),
+              }}
+              canPrevious={!atOldest}
+              canNext={!atNewest}
+              canNewest={start !== null}
+              busy={busy}
+              onOldest={() => {
+                setStart(0);
+              }}
+              onPrevious={() => {
+                setStart(Math.max(0, shownFrom - FIREWALL_LOG_PAGE));
+              }}
+              onNext={() => {
+                goTo(shownFrom + FIREWALL_LOG_PAGE);
+              }}
+              onNewest={() => {
+                setStart(null);
+              }}
+            />
           )}
         </>
       )}

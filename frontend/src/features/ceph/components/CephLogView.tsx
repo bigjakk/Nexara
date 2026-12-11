@@ -1,14 +1,8 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-} from "lucide-react";
+import { LogPager } from "@/components/page/LogPager";
 import { Panel } from "@/components/page/Panel";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -111,65 +105,33 @@ export function CephLogView({ clusterId }: { clusterId: string }) {
             </pre>
           </div>
           {total > PAGE_SIZE && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-[18px] py-3">
-              <span className="text-[12.5px] text-muted-foreground">
-                {t("log.range", {
-                  from: firstN.toLocaleString(),
-                  to: lastN.toLocaleString(),
-                  total: total.toLocaleString(),
-                })}
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  aria-label={t("log.first")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={firstN <= 1 || isFetching}
-                  onClick={() => {
-                    goTo(0);
-                  }}
-                >
-                  <ChevronsLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label={t("log.previous")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={firstN <= 1 || isFetching}
-                  onClick={() => {
-                    goPrevious();
-                  }}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label={t("log.next")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={lastN >= total || isFetching}
-                  onClick={() => {
-                    goTo(lastN);
-                  }}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label={t("log.last")}
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={start === null || isFetching}
-                  onClick={() => {
-                    setStart(null);
-                  }}
-                >
-                  <ChevronsRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
+            <LogPager
+              text={t("log.range", {
+                from: firstN.toLocaleString(),
+                to: lastN.toLocaleString(),
+                total: total.toLocaleString(),
+              })}
+              labels={{
+                oldest: t("log.first"),
+                previous: t("log.previous"),
+                next: t("log.next"),
+                newest: t("log.last"),
+              }}
+              canPrevious={firstN > 1}
+              canNext={lastN < total}
+              canNewest={start !== null}
+              busy={isFetching}
+              onOldest={() => {
+                goTo(0);
+              }}
+              onPrevious={goPrevious}
+              onNext={() => {
+                goTo(lastN);
+              }}
+              onNewest={() => {
+                setStart(null);
+              }}
+            />
           )}
         </>
       )}

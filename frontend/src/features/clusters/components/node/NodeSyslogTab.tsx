@@ -1,15 +1,9 @@
 import { useState, type ReactNode } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Loader2,
-} from "lucide-react";
+import { Loader2 } from "lucide-react";
 
+import { LogPager } from "@/components/page/LogPager";
 import { Panel } from "@/components/page/Panel";
 import { QueryStateNotice } from "@/components/QueryStateNotice";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { PBS_FEATURES, pbsOffers } from "@/features/backup/lib/pbs-version";
@@ -89,39 +83,44 @@ function SyslogReader({
 }) {
   const [serviceFilter, setServiceFilter] = useState(service ?? "");
   const [timespanHours, setTimespanHours] = useState<SyslogTimespan>("24");
-  // null page = "newest" (server resolves to last page)
-  const [page, setPage] = useState<number | null>(null);
+  // The first line wanted, 0-based; null is the newest page, the last
+  // SYSLOG_PAGE_SIZE lines whatever the total. A step back that stops short of
+  // the page after it asks for fewer lines, so none is shown twice.
+  const [{ start, limit }, setPage] = useState<{
+    start: number | null;
+    limit: number;
+  }>({ start: null, limit: SYSLOG_PAGE_SIZE });
   const since = `${timespanHours}h`;
 
-  const startParam = page === null ? undefined : page * SYSLOG_PAGE_SIZE;
   const syslogQuery = useNodeSyslog(host, {
-    limit: SYSLOG_PAGE_SIZE,
-    start: startParam,
+    limit,
+    start: start ?? undefined,
     service: serviceFilter || undefined,
     since,
   });
   const { data, isFetching } = syslogQuery;
   const entries = data?.items;
   const total = data?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(total / SYSLOG_PAGE_SIZE));
-  // When page is null (newest), we're on the last page
-  const currentPage = page ?? totalPages - 1;
-  const rangeStart = currentPage * SYSLOG_PAGE_SIZE + 1;
-  const rangeEnd = Math.min(rangeStart + (entries?.length ?? 0) - 1, total);
+  // The range and the steps come from the line numbers the server sent: the
+  // newest page holds the last lines, so it does not start on a page boundary.
+  const firstN = entries?.[0]?.n ?? 1;
+  const lastN = entries?.[entries.length - 1]?.n ?? 0;
 
-  const goToPage = (p: number) => {
-    const lastPage = totalPages - 1;
-    if (p >= lastPage) {
-      setPage(null); // use "newest" mode for last page
-    } else {
-      setPage(Math.max(0, p));
-    }
+  const goTo = (offset: number) => {
+    setPage({
+      start: offset + SYSLOG_PAGE_SIZE >= total ? null : Math.max(0, offset),
+      limit: SYSLOG_PAGE_SIZE,
+    });
+  };
+  const goPrevious = () => {
+    const offset = Math.max(0, firstN - 1 - SYSLOG_PAGE_SIZE);
+    setPage({ start: offset, limit: firstN - 1 - offset });
   };
 
-  // Reset to newest page when timespan or filter changes
+  // Reset to the newest page when the timespan changes
   const handleTimespanChange = (hours: SyslogTimespan) => {
     setTimespanHours(hours);
-    setPage(null);
+    setPage({ start: null, limit: SYSLOG_PAGE_SIZE });
   };
 
   return (
@@ -154,6 +153,7 @@ function SyslogReader({
               value={serviceFilter}
               onChange={(e) => {
                 setServiceFilter(e.target.value);
+                setPage({ start: null, limit: SYSLOG_PAGE_SIZE });
               }}
             />
           )}
@@ -187,66 +187,29 @@ function SyslogReader({
             </pre>
           </div>
           {total > SYSLOG_PAGE_SIZE && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-[18px] pt-3">
-              <span className="text-[12.5px] text-muted-foreground">
-                {rangeStart.toLocaleString()}–{rangeEnd.toLocaleString()} of{" "}
-                {total.toLocaleString()} entries
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  aria-label="First page"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={currentPage === 0 || isFetching}
-                  onClick={() => {
-                    goToPage(0);
-                  }}
-                >
-                  <ChevronsLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label="Previous page"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={currentPage === 0 || isFetching}
-                  onClick={() => {
-                    goToPage(currentPage - 1);
-                  }}
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <span className="px-2 text-[12.5px] text-muted-foreground">
-                  Page {(currentPage + 1).toLocaleString()} of{" "}
-                  {totalPages.toLocaleString()}
-                </span>
-                <Button
-                  aria-label="Next page"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={currentPage >= totalPages - 1 || isFetching}
-                  onClick={() => {
-                    goToPage(currentPage + 1);
-                  }}
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-                <Button
-                  aria-label="Last page"
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  disabled={page === null || isFetching}
-                  onClick={() => {
-                    goToPage(totalPages - 1);
-                  }}
-                >
-                  <ChevronsRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
+            <LogPager
+              text={`${firstN.toLocaleString()}–${lastN.toLocaleString()} of ${total.toLocaleString()} entries`}
+              labels={{
+                oldest: "Oldest lines",
+                previous: "Previous page",
+                next: "Next page",
+                newest: "Newest lines",
+              }}
+              canPrevious={firstN > 1}
+              canNext={lastN < total}
+              canNewest={start !== null}
+              busy={isFetching}
+              onOldest={() => {
+                goTo(0);
+              }}
+              onPrevious={goPrevious}
+              onNext={() => {
+                goTo(lastN);
+              }}
+              onNewest={() => {
+                setPage({ start: null, limit: SYSLOG_PAGE_SIZE });
+              }}
+            />
           )}
         </>
       )}
