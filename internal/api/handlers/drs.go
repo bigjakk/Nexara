@@ -772,7 +772,8 @@ func haRuleToResponse(clusterID uuid.UUID, entry proxmox.HARuleEntry) drsRuleRes
 		RuleType:   ruleType,
 		VMIDs:      vmIDsJSON,
 		NodeNames:  nodeNamesJSON,
-		Enabled:    entry.Disable == 0,
+		// InEffect, not just enabled: a rule with errors is dropped before anything is scheduled.
+		Enabled:    entry.InEffect(),
 		Source:     "ha",
 		HARuleName: entry.Rule,
 	}

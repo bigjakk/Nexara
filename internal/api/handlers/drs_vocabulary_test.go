@@ -88,3 +88,21 @@ func TestHARuleToResponse_AvoidRuleIsNotAPin(t *testing.T) {
 		}
 	}
 }
+
+// A rule Proxmox lists as enabled but with errors is not applied, so the DRS Rules list must not say Enabled.
+func TestHARuleToResponse_ErroredRuleIsNotEnabled(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name  string
+		entry proxmox.HARuleEntry
+		want  bool
+	}{
+		{"enabled", proxmox.HARuleEntry{Type: "node-affinity"}, true},
+		{"disabled", proxmox.HARuleEntry{Type: "node-affinity", Disable: 1}, false},
+		{"enabled with errors", proxmox.HARuleEntry{Type: "node-affinity", Errors: proxmox.HARuleErrors{"resources": {"vm:100 is gone"}}}, false},
+	} {
+		if got := haRuleToResponse(uuid.New(), tt.entry).Enabled; got != tt.want {
+			t.Errorf("%s: enabled = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
