@@ -33,6 +33,22 @@ const CONFIG_CHANGING_TASKS = new Set([
   "qmconfig",
 ]);
 
+/**
+ * The workers of a node's disk creates and destroys (pve-storage
+ * API2/Disks/*.pm fork_worker). The API call returns once the worker is
+ * forked, so the node's disks are read again when the task ends.
+ */
+const DISK_TASKS = new Set([
+  "zfscreate",
+  "zfsremove",
+  "lvmcreate",
+  "lvmremove",
+  "lvmthincreate",
+  "lvmthinremove",
+  "dircreate",
+  "dirremove",
+]);
+
 /** An open throttle window: when it ends, and whether an event came in it. */
 interface ThrottleWindow {
   timer: ReturnType<typeof setTimeout>;
@@ -211,6 +227,15 @@ export function useEventInvalidation(clusterIds: string[]): void {
               pendingConfigClusters.current.add(cid);
               scheduleInvalidation(["clusters", cid, "storage"]);
             }
+          }
+          if (
+            event.kind === "task_update" &&
+            cid &&
+            event.resource_id &&
+            DISK_TASKS.has(upidWorkerType(event.resource_id))
+          ) {
+            const node = event.resource_id.split(":")[1] ?? "";
+            scheduleInvalidation(["clusters", cid, "nodes", node, "disks"]);
           }
           break;
 

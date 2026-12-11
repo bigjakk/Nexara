@@ -145,6 +145,32 @@ describe("useEventInvalidation — task events and the schedule list", () => {
   });
 });
 
+// A disk create returns once its worker is forked: the node's disks (and the
+// create pickers under them) are read again when the task ends, not before.
+describe("useEventInvalidation — a node's disk task", () => {
+  it("marks that node's disks stale when the task ends, and no other node's", () => {
+    vi.useFakeTimers();
+    const mine = ["clusters", CLUSTER, "nodes", "pve-01", "disks", "live"];
+    const other = ["clusters", CLUSTER, "nodes", "pve-02", "disks", "live"];
+    const client = mount([mine, other]);
+
+    act(() => {
+      deliver(`cluster:${CLUSTER}:events`, {
+        kind: "task_update",
+        cluster_id: CLUSTER,
+        resource_type: "task",
+        resource_id:
+          "UPID:pve-01:0000A1B2:0001C3D4:66F4E3C0:zfscreate:store01:nexara@pve!api:",
+        action: "ok",
+      });
+    });
+    flush();
+
+    expect(client.getQueryState(mine)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+  });
+});
+
 // A PBS task event names the task, not its server: every server's task list is
 // stale, the activity feed and the Tasks page with them, and nothing else of it.
 describe("useEventInvalidation — a PBS task event", () => {

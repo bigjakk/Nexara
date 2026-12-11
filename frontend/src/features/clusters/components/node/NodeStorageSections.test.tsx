@@ -12,7 +12,7 @@ import {
 
 const NODE = "/api/v1/clusters/c1/nodes/pve-01";
 // What the create pickers read, as Proxmox's do.
-const UNUSED = `${NODE}/disks/list?type=unused&include-partitions=1`;
+const UNUSED = `${NODE}/disks/list?type=unused&include-partitions=1&skipsmart=1`;
 const DISK = {
   model: "",
   serial: "",
@@ -89,6 +89,28 @@ it.each([
   await user.click(create);
   await waitFor(() => {
     expect(bodiesOf("POST", `${NODE}/disks/zfs`)).toEqual([sent]);
+  });
+});
+
+// A create changes which disks are unused, so the pickers' list is read again.
+it("reads the create pickers' disks again after a create", async () => {
+  const api = stubApi(
+    {
+      [`${NODE}/disks/zfs`]: listOf([]),
+      [UNUSED]: listOf([{ ...DISK, dev_path: "/dev/sdb" }]),
+    },
+    { [`POST ${NODE}/disks/zfs`]: { status: "ok", upid: "UPID:x" } },
+  );
+  const user = setupUser();
+  renderWithProviders(
+    <ZFSPoolsSection clusterId="c1" nodeName="pve-01" canEdit />,
+  );
+  await user.click(screen.getByRole("button", { name: "Create ZFS" }));
+  fill(screen.getByPlaceholderText("e.g. mypool"), "store01");
+  await user.click(await screen.findByRole("checkbox", { name: /\/dev\/sdb/ }));
+  await user.click(screen.getByRole("button", { name: "Create" }));
+  await waitFor(() => {
+    expect(api.sent.filter((r) => r === `GET ${UNUSED}`).length).toBe(2);
   });
 });
 

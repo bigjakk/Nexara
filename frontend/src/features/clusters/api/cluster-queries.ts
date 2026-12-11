@@ -321,7 +321,7 @@ export function useUnusedDisks(clusterId: string, nodeName: string) {
     ],
     queryFn: () =>
       apiClient.list<LiveDiskResponse>(
-        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/list?type=unused&include-partitions=1`,
+        apiPath`/api/v1/clusters/${clusterId}/nodes/${nodeName}/disks/list?type=unused&include-partitions=1&skipsmart=1`,
       ),
     enabled: clusterId.length > 0 && nodeName.length > 0,
   });
@@ -378,6 +378,11 @@ export function useNodeZFSPoolDetail(
   });
 }
 
+// Everything read from a node's disks: a create or destroy changes each disk's
+// Usage and GPT and the create pickers' unused lists, not only its own list.
+const disksKey = (clusterId: string, nodeName: string) =>
+  ["clusters", clusterId, "nodes", nodeName, "disks"] as const;
+
 export function useCreateZFSPool(clusterId: string, nodeName: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -396,7 +401,7 @@ export function useCreateZFSPool(clusterId: string, nodeName: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "disks", "zfs"],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
@@ -420,7 +425,7 @@ export function useDeleteZFSPool(clusterId: string, nodeName: string) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "disks", "zfs"],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
@@ -451,7 +456,7 @@ export function useCreateLVM(clusterId: string, nodeName: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "disks", "lvm"],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
@@ -475,7 +480,7 @@ export function useDeleteLVM(clusterId: string, nodeName: string) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "disks", "lvm"],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
@@ -506,14 +511,7 @@ export function useCreateLVMThin(clusterId: string, nodeName: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: [
-          "clusters",
-          clusterId,
-          "nodes",
-          nodeName,
-          "disks",
-          "lvmthin",
-        ],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
@@ -539,14 +537,7 @@ export function useDeleteLVMThin(clusterId: string, nodeName: string) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: [
-          "clusters",
-          clusterId,
-          "nodes",
-          nodeName,
-          "disks",
-          "lvmthin",
-        ],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
@@ -586,7 +577,7 @@ export function useCreateDirectory(clusterId: string, nodeName: string) {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "disks"],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
@@ -610,7 +601,7 @@ export function useDeleteDirectory(clusterId: string, nodeName: string) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({
-        queryKey: ["clusters", clusterId, "nodes", nodeName, "disks"],
+        queryKey: disksKey(clusterId, nodeName),
       });
     },
   });
