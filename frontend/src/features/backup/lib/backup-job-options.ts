@@ -1,7 +1,6 @@
 import { checkInteger } from "@/features/clusters/lib/node-options";
 import { serializePropString } from "@/features/clusters/lib/prop-string";
 import {
-  everyNodeAtLeast,
   isNodePVEAtLeast,
   isPVEAtLeast,
   isPVEVersionKnown,
@@ -219,12 +218,15 @@ export function backupJobOptionSupport(
       PVE_FEATURES.BACKUP_CHANGE_DETECTION,
       job?.["pbs-change-detection-mode"] !== undefined,
     ),
+    // A node of unknown version counts as older, as for notifyNone: offering
+    // {{uid}} to a node that lacks it fails the backups.
     notesUid:
       nodeVersions.length > 0 &&
-      everyNodeAtLeast(nodeVersions, PVE_NODE_FEATURES.BACKUP_NOTES_UID),
-    notesUidOlderNode: !everyNodeAtLeast(
-      nodeVersions,
-      PVE_NODE_FEATURES.BACKUP_NOTES_UID,
+      nodeVersions.every((v) =>
+        isNodePVEAtLeast(v, PVE_NODE_FEATURES.BACKUP_NOTES_UID),
+      ),
+    notesUidOlderNode: nodeVersions.some(
+      (v) => !isNodePVEAtLeast(v, PVE_NODE_FEATURES.BACKUP_NOTES_UID),
     ),
   };
 }

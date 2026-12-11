@@ -251,6 +251,7 @@ describe("backupJobOptionSupport", () => {
     [["pve-manager/9.2.32/a"], "{{uid}}", false, true],
     [["pve-manager/9.3.1/a", "pve-manager/9.2.32/b"], "{{uid}}", false, true],
     [["pve-manager/9.3.1/a", "pve-manager/9.2.32/b"], "{{vmid}}", false, false],
+    [["pve-manager/9.3.1/a", ""], "{{uid}}", false, true],
   ])(
     "on nodes %j with notes %j offers uid: %s, warns: %s",
     (nodes, notes, offered, warns) => {
