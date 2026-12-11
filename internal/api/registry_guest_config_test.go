@@ -102,6 +102,50 @@ func TestGuestConfigAuditRow(t *testing.T) {
 	}
 }
 
+// A VM's config read gives the digest, the hash of a file that can hold a
+// cipassword, only to a caller who may save the config.
+func TestVMConfigReadWithholdsTheDigestFromViewers(t *testing.T) {
+	t.Parallel()
+	route := clusterScope + "/vms/:vm_id/config"
+	for _, tt := range []struct {
+		name   string
+		grants []string
+		digest string // "" when withheld
+	}{
+		{"a viewer", []string{"view:vm"}, ""},
+		{"whoever may change it", []string{"view:vm", "manage:vm"}, "d1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pve := &accessUpdatePVE{}
+			pve.replyEach(http.MethodGet+" /api2/json/nodes/pve-01/qemu/101/config",
+				`{"data":{"name":"linux01","memory":2048,"digest":"d1"}}`)
+			store := newClusterStore(t, pve.serve(t), "", "")
+			nodeID, vmID := uuid.New(), uuid.New()
+			queries := db.New(blockJobsDB{
+				accessUpdateDB: store,
+				vm:             db.Vm{ID: vmID, ClusterID: store.cluster.ID, NodeID: nodeID, Vmid: 101, Type: "qemu"},
+				node:           db.Node{ID: nodeID, ClusterID: store.cluster.ID, Name: "pve-01"},
+			})
+			app := mountReal(t, stubAuth(grantsOf(tt.grants...)), realRoute{fiber.MethodGet, route,
+				handlers.NewVMHandler(queries, accessUpdateEncKey, nil).GetVMConfig})
+
+			target := strings.NewReplacer(":cluster_id", testClusterID, ":vm_id", vmID.String()).Replace(route)
+			status, _, answer := sendFull(t, app, authedRequest(http.MethodGet, target))
+			var got struct {
+				Name   string `json:"name"`
+				Digest string `json:"digest"`
+			}
+			if status != fiber.StatusOK || json.Unmarshal(answer, &got) != nil {
+				t.Fatalf("status %d, answer %s", status, answer)
+			}
+			if got.Name != "linux01" || got.Digest != tt.digest {
+				t.Errorf("answer %s, want the config with digest %q", answer, tt.digest)
+			}
+		})
+	}
+}
+
 // A container's env (an OCI application container's environment, where its
 // secrets go) reaches only a caller who may change its configuration, as
 // Proxmox shows it only to VM.Config.Options: Nexara's token reads it either

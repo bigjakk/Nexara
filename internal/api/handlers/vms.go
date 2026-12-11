@@ -1772,6 +1772,17 @@ func (h *VMHandler) GetVMConfig(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return mapProxmoxError(err)
 	}
+	// The digest is the SHA1 of the whole config file, which holds a Windows
+	// guest's cipassword in plain text (qemu-server keeps it so): beside the rest
+	// of the config it would let a guess at it be checked offline. Only a caller
+	// who may save the config, and so needs it, gets it.
+	canWrite, err := hasClusterPerm(c, "manage", "vm", clusterID)
+	if err != nil {
+		return err
+	}
+	if !canWrite {
+		delete(config, "digest")
+	}
 
 	return c.JSON(config)
 }

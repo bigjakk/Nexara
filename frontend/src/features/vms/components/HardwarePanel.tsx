@@ -726,6 +726,7 @@ function HardwarePanelBody({
     clusterId,
     vmId,
     str(config?.["digest"]),
+    config !== undefined,
   );
   const queued = useMemo(() => pendingChanges(queuedRows), [queuedRows]);
   // A device whose removal is queued holds its slot until then: Proxmox's

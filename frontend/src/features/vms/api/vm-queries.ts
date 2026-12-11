@@ -675,16 +675,23 @@ export function useVMConfig(clusterId: string, vmId: string) {
  * is `digest`. Both describe one file, so keyed by it: a config read again
  * that has changed (a start applies the queue) has its pending rows read
  * again, and a config write, which invalidates the config's key, takes these
- * with it.
+ * with it. A read by someone without manage:vm has no digest (the server
+ * withholds it), so "" is a key too.
  */
-export function useVMPending(clusterId: string, vmId: string, digest: string) {
+export function useVMPending(
+  clusterId: string,
+  vmId: string,
+  digest: string,
+  configLoaded: boolean,
+) {
   return useQuery({
     queryKey: ["clusters", clusterId, "vms", vmId, "config", "pending", digest],
     queryFn: () =>
       apiClient.list<PendingConfigRow>(
         apiPath`/api/v1/clusters/${clusterId}/vms/${vmId}/pending`,
       ),
-    enabled: clusterId.length > 0 && vmId.length > 0 && digest.length > 0,
+    // Once the config read is in; a viewer's read has no digest, so "" is a key.
+    enabled: clusterId.length > 0 && vmId.length > 0 && configLoaded,
   });
 }
 

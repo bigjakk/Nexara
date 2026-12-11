@@ -1966,9 +1966,9 @@ describe("HardwarePanel Proxmox defaults on save", () => {
 describe("HardwarePanel options as Proxmox shows them", () => {
   it("shows a Windows VM without localtime at Proxmox's default", async () => {
     await renderPanel(nicVM({ ostype: "win11" }));
-    expect(
-      control(document.body, "Use local time for RTC"),
-    ).toHaveDisplayValue("Default (Enabled for Windows)");
+    expect(control(document.body, "Use local time for RTC")).toHaveDisplayValue(
+      "Default (Enabled for Windows)",
+    );
   });
 
   it("shows a CPU affinity read-only", async () => {
@@ -2099,6 +2099,25 @@ describe("HardwarePanel pending changes", () => {
         [CONFIG_URL, { fields: { revert: "cores" } }],
       ]);
     });
+  });
+
+  // A read without manage:vm has no digest; the queue is still read and shown.
+  it("shows a queued change on a config read that has no digest", async () => {
+    const pendingURL = `/api/v1/clusters/${CLUSTER}/vms/${VM}/pending`;
+    serverConfig = { ...vmConfig(), cores: 4 };
+    delete serverConfig["digest"];
+    mockedList.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === pendingURL
+          ? [{ key: "cores", value: "2", pending: "4" }]
+          : path === STORAGE_URL
+            ? [imageStorage]
+            : [],
+      ),
+    );
+    renderWithProviders(<HardwarePanel {...props} vmStatus="running" />);
+
+    expect(await screen.findByText("cores: 2 → 4")).toBeInTheDocument();
   });
 
   // A move rewrites only the current drive, so the queued value would bring the

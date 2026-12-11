@@ -854,9 +854,10 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 
 	// ── Configuration ─────────────────────────────────────────────────
 	reg.Register(Endpoint{
-		Method:      fiber.MethodGet,
-		Path:        clusterScope + "/vms/:vm_id/config",
-		Description: "Read a VM's live Proxmox configuration.",
+		Method: fiber.MethodGet,
+		Path:   clusterScope + "/vms/:vm_id/config",
+		Description: "Read a VM's live Proxmox configuration. Without manage:vm the digest is left out: it is the " +
+			"hash of the whole file, which can hold a guest's cloud-init password, so a guess at it could be tested against it.",
 		Group:       "Virtual Machines",
 		Permissions: clusterCheck("view", "vm"),
 		Parameters:  vmParams(nil),
