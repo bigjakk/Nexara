@@ -1321,7 +1321,7 @@ func registerVMEndpoints(reg *Registry, h *handlers.VMHandler, mappingUsageLimit
 		description string
 		handler     Handler
 	}{
-		{"/bridges", "List a node's network bridges, for picking a VM's NIC.", h.ListBridges},
+		{"/bridges", "List what a guest NIC can attach to on a node: the Linux and OVS bridges and the SDN VNets the token may use (type=any_bridge).", h.ListBridges},
 		{"/hardware/usb", "List a node's USB devices, for passthrough.", h.ListNodeUSBDevices},
 		{"/hardware/pci", "List a node's PCI devices, for passthrough, read live as Proxmox lists them: with the vendor, " +
 			"device and subsystem names from pci.ids (subsystem_vendor_name, subsystem_device_name) and, for SR-IOV " +

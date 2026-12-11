@@ -2075,8 +2075,10 @@ type NetworkInterface struct {
 	// Active is a FlexInt for the SDN VNets a type filter lists: Proxmox
 	// gives their active as the string "1" (pve-network SDN.pm
 	// get_local_vnets).
-	Active    FlexInt `json:"active"`
-	Autostart int     `json:"autostart"`
+	Active FlexInt `json:"active"`
+	// Autostart is a FlexInt as well: an SDN fabric's entry is built outside
+	// Perl's interfaces parser, and a strict int would fail the whole list.
+	Autostart FlexInt `json:"autostart"`
 	// Method and Method6, like BridgeSTP and BridgeFD, are read only:
 	// Proxmox's create and update take none of the four.
 	Method  string `json:"method,omitempty"`

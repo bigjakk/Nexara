@@ -10,19 +10,23 @@ import (
 	"strings"
 )
 
+// GetNetworkBridges lists what a guest's NIC can attach to, as Proxmox's
+// BridgeSelector asks it: type=any_bridge, the Linux and OVS bridges and the
+// SDN VNets the token may use (Network.pm index; pve-manager BridgeSelector.js).
+// Proxmox does the filtering but lists in hash order, and the pickers default to
+// the first entry, so the list is sorted by name as BridgeSelector's store is.
 func (c *Client) GetNetworkBridges(ctx context.Context, node string) ([]NetworkInterface, error) {
-	ifaces, err := c.GetNetworkInterfaces(ctx, node)
+	bridges, err := c.GetNetworkInterfacesOfType(ctx, node, "any_bridge")
 	if err != nil {
 		return nil, err
 	}
-	bridges := make([]NetworkInterface, 0)
-	for _, iface := range ifaces {
-		if iface.Type == "bridge" {
-			bridges = append(bridges, iface)
-		}
+	if bridges == nil {
+		bridges = []NetworkInterface{}
 	}
+	slices.SortStableFunc(bridges, func(a, b NetworkInterface) int { return strings.Compare(a.Iface, b.Iface) })
 	return bridges, nil
 }
+
 func (c *Client) GetNetworkInterfaces(ctx context.Context, node string) ([]NetworkInterface, error) {
 	return c.GetNetworkInterfacesOfType(ctx, node, "")
 }

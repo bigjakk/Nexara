@@ -510,3 +510,25 @@ func TestGetSDNDryRun(t *testing.T) {
 		})
 	}
 }
+
+// A guest's NIC picker asks what Proxmox's BridgeSelector asks, type=any_bridge,
+// so OVS bridges and VNets are offered; and the answer decodes whatever
+// autostart an entry Proxmox builds outside its interfaces parser carries.
+func TestGetNetworkBridges_AsksAnyBridgeAndDecodesVNets(t *testing.T) {
+	t.Parallel()
+	var query url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.Query()
+		_, _ = w.Write([]byte(`{"data":[{"iface":"vnet01","type":"vnet","active":"1","autostart":"1","ipam":1,"vlanaware":0},` +
+			`{"iface":"ovsbr0","type":"OVSBridge","active":1,"autostart":1}]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	got, err := newTestClient(t, srv.URL).GetNetworkBridges(context.Background(), "pve-01")
+	if err != nil {
+		t.Fatalf("GetNetworkBridges: %v", err)
+	}
+	if query.Get("type") != "any_bridge" || len(got) != 2 || got[0].Iface != "ovsbr0" || got[1].Iface != "vnet01" || got[1].Active != 1 || got[1].Autostart != 1 {
+		t.Errorf("asked type=%q and decoded %+v, want any_bridge and both entries sorted by name", query.Get("type"), got)
+	}
+}

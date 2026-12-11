@@ -506,7 +506,7 @@ func TestNodeNetworkListAndApplyForwardProxmoxsOptions(t *testing.T) {
 }
 
 // vrf and ip-forward reach only a node at pve-manager 9.2.34, regenerate-frr
-// one at 9.0: a node known older is refused before Proxmox is asked anything,
+// and the type=fabric filter one at 9.0: a node known older is refused before Proxmox is asked anything,
 // the update's read included. The one-interface read answers vrf-readonly;
 // Proxmox's has no name, ip-forward is 1 or 0 (Network.pm:932-940, pve-common
 // Network/Interfaces.pm:275-278).
@@ -521,6 +521,7 @@ func TestNodeNetworkParamsNeedTheNodeFloor(t *testing.T) {
 	update := func(n *handlers.NetworkHandler) Handler { return n.UpdateNetworkInterface }
 	get := func(n *handlers.NetworkHandler) Handler { return n.GetNetworkInterface }
 	apply := func(n *handlers.NetworkHandler) Handler { return n.ApplyNetworkConfig }
+	list := func(n *handlers.NetworkHandler) Handler { return n.ListNodeNetworkInterfaces }
 	for _, tt := range []struct {
 		name, method, path, target, body, version string
 		pick                                      func(*handlers.NetworkHandler) Handler
@@ -541,6 +542,9 @@ func TestNodeNetworkParamsNeedTheNodeFloor(t *testing.T) {
 		{"regenerate-frr on a PVE 8 node", fiber.MethodPost, networkScope + "/:node_name/apply", node + "/apply",
 			`{"regenerate-frr":false}`, "pve-manager/8.4.1/0123abcd", apply, fiber.StatusBadRequest, nil,
 			[]string{"regenerate-frr requires Proxmox VE 9.0.0 or newer on pve-01"}},
+		{"type=fabric on a PVE 8 node", fiber.MethodGet, networkScope + "/:node_name", node + "?type=fabric", "",
+			"pve-manager/8.4.1/0123abcd", list, fiber.StatusBadRequest, nil,
+			[]string{"type=fabric requires Proxmox VE 9.0.0 or newer on pve-01"}},
 		{"the read", fiber.MethodGet, networkScope + "/:node_name/:iface", node + "/vmbr0", "", older, get,
 			fiber.StatusOK, []string{"GET /api2/json/nodes/pve-01/network/vmbr0 "},
 			[]string{`{"iface":"vmbr0","type":"bridge",`, `"vrf":"vrf01","ip-forward":1,`,

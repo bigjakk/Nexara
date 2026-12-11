@@ -81,6 +81,9 @@ const (
 	// configuration using new parameter from SDN stack"); a PVE 8 node's schema
 	// refuses it.
 	CapNodeNetworkRegenerateFRR = "9.0.0"
+	// CapNodeNetworkFabric — the interface list's type=fabric filter, with the
+	// SDN fabrics (pve-manager 9.0.0~4); a PVE 8 node's schema refuses the value.
+	CapNodeNetworkFabric = "9.0.0"
 	// CapNodeRollbackSyncTime — sync-time-on-resume on a VM rollback
 	// (qemu-server 9.2.19); the first pve-manager with it is 9.2.33, as for
 	// CapNodeMigrateSkipConfigCheck.

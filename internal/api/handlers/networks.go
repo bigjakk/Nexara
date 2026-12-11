@@ -89,6 +89,11 @@ func (h *NetworkHandler) ListNodeNetworkInterfaces(c fiber.Ctx, p *apischema.Par
 	}
 
 	ifaceType, _ := p.OptString("type")
+	if ifaceType == "fabric" {
+		if err := h.refuseParamsOnOlderNode(c, clusterID, nodeName, "type=fabric", proxmox.CapNodeNetworkFabric); err != nil {
+			return err
+		}
+	}
 	ifaces, err := pxClient.GetNetworkInterfacesOfType(c.Context(), nodeName, ifaceType)
 	if err != nil {
 		return mapProxmoxError(err)

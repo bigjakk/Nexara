@@ -386,7 +386,7 @@ func registerNetworkInterfaceEndpoints(reg *Registry, h *handlers.NetworkHandler
 				Typetext: "<type|any_bridge|any_local_bridge|include_sdn>",
 				Description: "Only interfaces of this type, as Proxmox filters them: any_bridge is the Linux and OVS " +
 					"bridges and the SDN VNets the token may use, any_local_bridge the bridges alone, include_sdn " +
-					"every interface with the VNets and SDN fabrics.",
+					"every interface with the VNets and SDN fabrics. type=fabric needs Proxmox VE 9.0.",
 			},
 		}),
 		Handler: h.ListNodeNetworkInterfaces,

@@ -2098,7 +2098,8 @@ type networkBridgeResponse struct {
 	CIDR    string `json:"cidr,omitempty"`
 }
 
-// ListBridges handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/bridges.
+// ListBridges handles GET /api/v1/clusters/:cluster_id/nodes/:node_name/bridges:
+// what a NIC can attach to, the Linux and OVS bridges and SDN VNets (any_bridge).
 func (h *VMHandler) ListBridges(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, err := parseParamUUID(p.String("cluster_id"))
 	if err != nil {
@@ -2111,21 +2112,19 @@ func (h *VMHandler) ListBridges(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	ifaces, err := pxClient.GetNetworkInterfaces(c.Context(), nodeName)
+	ifaces, err := pxClient.GetNetworkBridges(c.Context(), nodeName)
 	if err != nil {
 		return mapProxmoxError(err)
 	}
 
 	var bridges []networkBridgeResponse
 	for _, iface := range ifaces {
-		if iface.Type == "bridge" {
-			bridges = append(bridges, networkBridgeResponse{
-				Iface:   iface.Iface,
-				Active:  iface.Active == 1,
-				Address: iface.Address,
-				CIDR:    iface.CIDR,
-			})
-		}
+		bridges = append(bridges, networkBridgeResponse{
+			Iface:   iface.Iface,
+			Active:  iface.Active == 1,
+			Address: iface.Address,
+			CIDR:    iface.CIDR,
+		})
 	}
 
 	return RespondItems(c, bridges)
