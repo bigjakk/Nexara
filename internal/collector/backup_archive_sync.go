@@ -27,8 +27,15 @@ func backupStorageTask(workerType string) bool {
 // a backup storage has finished. The type is read from the UPID: task_type
 // can hold a Nexara label instead (the scheduler's).
 func (s *Syncer) noteFinishedTask(upid string) {
-	if workerType, _, ok := upidTypeAndID(upid); ok && backupStorageTask(workerType) {
+	workerType, _, ok := upidTypeAndID(upid)
+	if !ok {
+		return
+	}
+	if backupStorageTask(workerType) {
 		s.backupArchiveTrigger.TriggerInventory()
+	}
+	if storageChangingTask(workerType) {
+		s.storageTrigger.TriggerInventory()
 	}
 }
 

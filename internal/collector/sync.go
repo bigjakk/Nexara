@@ -390,6 +390,7 @@ type Syncer struct {
 	// and the process's archive inventory (nil runs no pass)
 	backupArchiveSyncInFlight atomic.Bool
 	backupArchiveTrigger      *InventoryTrigger
+	storageTrigger            *InventoryTrigger // an early storage-row resync when a Ceph pool destroy ends (nil fires none)
 	backupArchives            *backuparchive.Inventory
 	disk                      diskCarry               // VMs' last reported disk counters
 	resourceStatus            sync.Map                // cluster ID → map[int32]string: each guest's status at the last fast tick

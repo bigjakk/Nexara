@@ -520,6 +520,8 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 	// wiring (InventoryTrigger's comment says why that matters elsewhere).
 	backupArchiveTrigger := collector.NewInventoryTrigger()
 	syncer.SetBackupArchiveTrigger(backupArchiveTrigger)
+	storageTrigger := collector.NewInventoryTrigger()
+	syncer.SetStorageTrigger(storageTrigger)
 	// The inventory an operator's Refresh shares, so a pass the trigger asks
 	// for never overlaps one a Refresh in this process is making. Another
 	// replica's Refresh can still overlap it; the next pass heals that.
@@ -598,6 +600,24 @@ func runCollector(ctx context.Context, cfg *config.Config, application *app.App,
 				}
 			}()
 		}
+
+		// Storage resync: drops the storage rows a destroyed Ceph pool took with
+		// it as soon as its task ends, without waiting for the stale prune.
+		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Error("storage resync loop panicked", "panic", r)
+				}
+			}()
+			for {
+				select {
+				case <-storageTrigger.C():
+					syncer.SyncAllStorageRows(ctx)
+				case <-ctx.Done():
+					return
+				}
+			}
+		}()
 
 		// Backup archive inventory loop: one listing per backup storage per
 		// pass, on its own cadence, and an early pass when a backup, prune or
