@@ -101,6 +101,9 @@ export function CreateRollingUpdateWizard({
   const [autoUpgrade, setAutoUpgrade] = useState(true);
   const [preflightReport, setPreflightReport] =
     useState<HAPreFlightReport | null>(null);
+  // Errors under "warn" are taken on only by ticking this, so none is passed
+  // over unread in a scrolled list.
+  const [acceptErrors, setAcceptErrors] = useState(false);
   const [notifyChannelId, setNotifyChannelId] = useState<string>("none");
   const [startImmediately, setStartImmediately] = useState(true);
   const [cephWait, setCephWait] = useState(true);
@@ -147,6 +150,7 @@ export function CreateRollingUpdateWizard({
     setHaPolicy("warn");
     setAutoUpgrade(true);
     setPreflightReport(null);
+    setAcceptErrors(false);
     setNotifyChannelId("none");
     setStartImmediately(true);
     setCephWait(true);
@@ -170,6 +174,7 @@ export function CreateRollingUpdateWizard({
           action: t("createRollingUpdateWizardActions.checkingHAConstraints"),
           onSuccess: (report) => {
             setPreflightReport(report);
+            setAcceptErrors(false);
           },
           onError: () => undefined, // shown below from the mutation's state
         },
@@ -250,9 +255,14 @@ export function CreateRollingUpdateWizard({
     setSelectedNodes((prev) => prev.filter((n) => n !== name));
   }, []);
 
+  const preflightErrors =
+    preflightReport?.conflicts.filter((c) => c.severity === "error") ?? [];
+  // Not while a re-run is pending: Back from Configure re-runs the pre-flight
+  // and the old report, and its tick, would still be on screen.
   const canProceedFromReview =
-    haPolicy === "warn" ||
-    (preflightReport !== null && !preflightReport.has_errors);
+    !preflight.isPending &&
+    preflightReport !== null &&
+    (!preflightReport.has_errors || (haPolicy === "warn" && acceptErrors));
 
   const stepTitle = {
     nodes: "Select nodes",
@@ -464,13 +474,32 @@ export function CreateRollingUpdateWizard({
               </div>
             ) : preflightReport !== null ? (
               <div className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  {preflightReport.has_errors
-                    ? "Hard constraints detected that will block migrations:"
-                    : "Soft constraints will be temporarily violated:"}
-                </p>
+                {preflightReport.has_errors ? (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
+                  >
+                    <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                    <p>
+                      {preflightErrors.length === 1
+                        ? "1 problem"
+                        : `${String(preflightErrors.length)} problems`}{" "}
+                      will make this job fail or overload a node.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Soft constraints will be temporarily violated:
+                  </p>
+                )}
                 <div className="max-h-64 space-y-2 overflow-auto">
-                  {preflightReport.conflicts.map((c, i) => (
+                  {/* Errors first, above the warnings they would sink among. */}
+                  {[
+                    ...preflightErrors,
+                    ...preflightReport.conflicts.filter(
+                      (c) => c.severity !== "error",
+                    ),
+                  ].map((c, i) => (
                     <ConflictCard
                       key={`${String(c.vmid)}-${c.node}-${String(i)}`}
                       conflict={c}
@@ -506,10 +535,21 @@ export function CreateRollingUpdateWizard({
                     </Button>
                   </div>
                   {haPolicy === "warn" && preflightReport.has_errors && (
-                    <p className="text-xs text-amber-500">
-                      Hard constraints exist — migrations may fail at the
-                      Proxmox level even with &quot;warn&quot; policy.
-                    </p>
+                    <div className="flex items-start gap-2">
+                      <Checkbox
+                        id="accept-preflight-errors"
+                        checked={acceptErrors}
+                        onCheckedChange={(v) => {
+                          setAcceptErrors(v === true);
+                        }}
+                      />
+                      <Label
+                        htmlFor="accept-preflight-errors"
+                        className="text-sm font-normal leading-snug"
+                      >
+                        Start anyway, knowing the problems above
+                      </Label>
+                    </div>
                   )}
                 </div>
               )}

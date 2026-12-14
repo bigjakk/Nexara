@@ -108,6 +108,7 @@ func AnalyzeHAConstraints(
 	}
 
 	// Detect passthrough devices on VMs across all nodes being drained.
+	stayPut := map[int]bool{} // passthrough VMs: shut down in place, never placed
 	for _, drainNode := range nodesToDrain {
 		wls := nodeWorkloads[drainNode]
 		for _, w := range wls {
@@ -119,6 +120,7 @@ func AnalyzeHAConstraints(
 				continue
 			}
 			if hasPassthrough(config) {
+				stayPut[w.VMID] = true
 				report.Conflicts = append(report.Conflicts, HAConflict{
 					Source:   "passthrough",
 					RuleName: "hardware_passthrough",
@@ -192,6 +194,11 @@ func AnalyzeHAConstraints(
 		targets = kept
 
 		for _, guest := range guests {
+			// The drain never picks a target for it, so no target rule applies:
+			// a VM pinned to its node by its passthrough device erred every run.
+			if guest.Type == "qemu" && stayPut[guest.VMID] {
+				continue
+			}
 			sid := guestSID(guest)
 
 			// Check HA group restricted constraints.
@@ -375,7 +382,8 @@ func checkDRSConflicts(report *HAPreFlightReport, guest drs.Workload, drainNode 
 }
 
 // SelectTarget picks the best target node for migrating a guest during drain.
-// Returns the target node name and any warnings generated.
+// A candidate without the free memory the guest holds now (per mem; nil checks
+// nothing) is refused like a hard rule: landing there OOM-kills guests.
 func SelectTarget(
 	guest GuestSnapshot,
 	source string,
@@ -383,6 +391,7 @@ func SelectTarget(
 	ha HAConstraints,
 	drsRules []drs.Rule,
 	nodeWorkloads map[string][]drs.Workload,
+	mem MemoryLedger,
 ) (string, error) {
 	// The choke point, deliberately: every caller that picks a target goes
 	// through here, so the check belongs here rather than in each of them. A
@@ -406,9 +415,16 @@ func SelectTarget(
 
 	results := make([]scored, 0, len(candidates))
 
+	need := guestMemoryNeed(nodeWorkloads, guest, source)
+	memShort := false // a candidate the rules allow was refused for memory
+	var roomiest string
+	var roomiestFree int64
+
 	for _, candidate := range candidates {
 		s := 100
 		hard := false
+		free, haveFree := mem.free(candidate)
+		short := haveFree && need > 0 && need > free
 
 		// HA group restricted check.
 		if res, ok := ha.resources[sid]; ok && res.Group != "" {
@@ -503,7 +519,13 @@ func SelectTarget(
 		wlCount := len(nodeWorkloads[candidate])
 		s -= wlCount
 
-		results = append(results, scored{node: candidate, score: s, hard: hard})
+		if short && !hard {
+			memShort = true
+			if roomiest == "" || free > roomiestFree {
+				roomiest, roomiestFree = candidate, free
+			}
+		}
+		results = append(results, scored{node: candidate, score: s, hard: hard || short})
 	}
 
 	// Pick the highest score among candidates Proxmox would accept.
@@ -517,6 +539,9 @@ func SelectTarget(
 		}
 	}
 	if best == nil {
+		if memShort {
+			return "", memoryShortError(guest, need, roomiest, roomiestFree)
+		}
 		return "", ErrNoAllowedTarget
 	}
 	return best.node, nil
@@ -544,6 +569,7 @@ func BuildNodeWorkloads(ctx context.Context, client *proxmox.Client, nodes []pro
 				Name: vm.Name,
 				Type: "qemu",
 				Node: node.Node,
+				Mem:  vmMemoryHeld(vm),
 			})
 		}
 
@@ -560,6 +586,7 @@ func BuildNodeWorkloads(ctx context.Context, client *proxmox.Client, nodes []pro
 				Name: ct.Name,
 				Type: "lxc",
 				Node: node.Node,
+				Mem:  ct.Mem,
 			})
 		}
 	}

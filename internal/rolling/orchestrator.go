@@ -652,6 +652,7 @@ func (o *Orchestrator) startNode(ctx context.Context, client *proxmox.Client, jo
 
 	// Build workload map for constraint checking.
 	nodeWorkloads := BuildNodeWorkloads(ctx, client, clusterNodes)
+	mem := NewMemoryLedger(clusterNodes)
 
 	// Migrate all guests using HA-aware target selection.
 	// Passthrough guests (PCI/USB) cannot be live-migrated — shut them down
@@ -706,7 +707,7 @@ func (o *Orchestrator) startNode(ctx context.Context, client *proxmox.Client, jo
 		}
 
 		gs := GuestSnapshot{VMID: guest.VMID, Name: guest.Name, Type: guest.Type, Status: guest.Status}
-		target, err := SelectTarget(gs, node.NodeName, targets, ha, drsRules, nodeWorkloads)
+		target, err := SelectTarget(gs, node.NodeName, targets, ha, drsRules, nodeWorkloads, mem)
 		if err != nil {
 			o.failNode(ctx, job, node, fmt.Sprintf("no valid target for %s %d: %v", guest.Type, guest.VMID, err))
 			return
@@ -746,8 +747,13 @@ func (o *Orchestrator) startNode(ctx context.Context, client *proxmox.Client, jo
 			o.failNode(ctx, job, node, fmt.Sprintf("%s %d still locked after migrate (status: %s)", guest.Type, guest.VMID, lockStatus))
 			return
 		}
+		if o.stillOnSource(ctx, client, node.NodeName, guest) {
+			o.failNode(ctx, job, node, migrationLeftGuest(guest, node.NodeName, target))
+			return
+		}
 
 		// Update workload map so next guest picks an accurate target.
+		mem.MoveGuest(nodeWorkloads, guest, node.NodeName, target)
 		w := drs.Workload{VMID: guest.VMID, Name: guest.Name, Type: guest.Type, Node: target}
 		nodeWorkloads[target] = append(nodeWorkloads[target], w)
 		// Remove from source.
@@ -872,6 +878,7 @@ func (o *Orchestrator) resumeDrain(ctx context.Context, client *proxmox.Client, 
 	dbRules, _ := o.queries.ListDRSRules(ctx, job.ClusterID)
 	drsRules := drs.ParseDBRules(dbRules)
 	nodeWorkloads := BuildNodeWorkloads(ctx, client, clusterNodes)
+	mem := NewMemoryLedger(clusterNodes)
 
 	for _, guest := range remaining {
 		if o.isJobCancelled(ctx, job.ID) {
@@ -912,7 +919,7 @@ func (o *Orchestrator) resumeDrain(ctx context.Context, client *proxmox.Client, 
 		}
 
 		gs := GuestSnapshot{VMID: guest.VMID, Name: guest.Name, Type: guest.Type, Status: guest.Status}
-		target, err := SelectTarget(gs, node.NodeName, targets, ha, drsRules, nodeWorkloads)
+		target, err := SelectTarget(gs, node.NodeName, targets, ha, drsRules, nodeWorkloads, mem)
 		if err != nil {
 			o.failNode(ctx, job, node, fmt.Sprintf("resume drain — no valid target for %s %d: %v", guest.Type, guest.VMID, err))
 			return
@@ -950,7 +957,12 @@ func (o *Orchestrator) resumeDrain(ctx context.Context, client *proxmox.Client, 
 			o.failNode(ctx, job, node, fmt.Sprintf("resume drain — %s %d still locked after migrate (status: %s)", guest.Type, guest.VMID, postLockStatus))
 			return
 		}
+		if o.stillOnSource(ctx, client, node.NodeName, guest) {
+			o.failNode(ctx, job, node, "resume drain — "+migrationLeftGuest(guest, node.NodeName, target))
+			return
+		}
 
+		mem.MoveGuest(nodeWorkloads, guest, node.NodeName, target)
 		w := drs.Workload{VMID: guest.VMID, Name: guest.Name, Type: guest.Type, Node: target}
 		nodeWorkloads[target] = append(nodeWorkloads[target], w)
 	}
@@ -1813,6 +1825,20 @@ func (o *Orchestrator) findGuestLocation(ctx context.Context, client *proxmox.Cl
 		}
 	}
 	return ""
+}
+
+// stillOnSource reports a migration that ended with the guest where it was.
+// An HA guest's hamigrate task is OK once the request is queued, and the
+// qmigrate Proxmox runs for it can still fail without our seeing a task.
+// A read error is not evidence: completeDrain's check runs again.
+func (o *Orchestrator) stillOnSource(ctx context.Context, client *proxmox.Client, source string, guest GuestSnapshot) bool {
+	_, found, err := o.guestStatusOnNode(ctx, client, source, guest)
+	return err == nil && found
+}
+
+func migrationLeftGuest(guest GuestSnapshot, source, target string) string {
+	return fmt.Sprintf("%s %d has not moved to %s: it is still on %s; its migration failed or, for an HA guest, may still be queued (see its task log and the HA status)",
+		guest.Type, guest.VMID, target, source)
 }
 
 // isGuestOnNode checks if a guest (VM/CT) is still present on the given node.
@@ -3032,7 +3058,7 @@ func (o *Orchestrator) waitForGuestUnlocked(_ context.Context, client *proxmox.C
 	pollCtx, cancel := context.WithTimeout(o.shutdownCtx, taskWaitTimeout)
 	defer cancel()
 
-	ticker := time.NewTicker(3 * time.Second)
+	ticker := time.NewTicker(o.every(3 * time.Second))
 	defer ticker.Stop()
 
 	matchesGuest := func(r proxmox.ClusterResource) bool {

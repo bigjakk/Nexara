@@ -1,8 +1,10 @@
 package rolling
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/bigjakk/nexara/internal/proxmox"
@@ -17,7 +19,7 @@ type guestResource struct {
 	VMID        int
 	Name        string
 	Type        string // "qemu" or "lxc"
-	MaxMem      int64  // configured maximum memory in bytes
+	Held        int64  // memory it holds now (vmMemoryHeld), as the drain counts it
 	CPUs        int    // configured vCPUs
 	Passthrough bool   // PCI/USB passthrough — won't be migrated
 }
@@ -26,9 +28,10 @@ type guestResource struct {
 type nodeCapacity struct {
 	Name          string
 	MaxMem        int64 // total physical RAM
+	Used          int64 // RAM in use now, ZFS ARC included
 	MaxCPU        int   // total logical CPUs
 	Guests        []guestResource
-	MigratableMem int64 // sum of MaxMem for non-passthrough running guests
+	MigratableMem int64 // sum of Held for non-passthrough running guests
 }
 
 // capacityTarget represents a potential migration target with its free resources.
@@ -40,7 +43,11 @@ type capacityTarget struct {
 // AnalyzeCapacity checks if remaining cluster nodes can absorb the workloads
 // when each batch of nodes is drained during a rolling update. It simulates
 // draining nodes in order (respecting parallelism) and verifies that the
-// remaining nodes have enough free memory to accept migrated guests.
+// remaining nodes have enough free memory to accept migrated guests. It counts
+// memory as the drain's MemoryLedger does (live use, the same reserve), so it
+// warns of what the drain will likely refuse; summed maxmem exceeds RAM on a
+// ballooned cluster. The drain places by score, not best fit, so it can still
+// refuse a guest this passes.
 //
 // Returns capacity conflicts using the HAConflict type so they integrate
 // seamlessly with the existing pre-flight report and frontend rendering.
@@ -68,6 +75,7 @@ func AnalyzeCapacity(
 		nc := &nodeCapacity{
 			Name:   cn.Node,
 			MaxMem: cn.MaxMem,
+			Used:   cn.Mem,
 			MaxCPU: cn.MaxCPU,
 		}
 
@@ -79,11 +87,11 @@ func AnalyzeCapacity(
 					continue
 				}
 				gr := guestResource{
-					VMID:   vm.VMID,
-					Name:   vm.Name,
-					Type:   "qemu",
-					MaxMem: vm.MaxMem,
-					CPUs:   vm.CPUs,
+					VMID: vm.VMID,
+					Name: vm.Name,
+					Type: "qemu",
+					Held: vmMemoryHeld(vm),
+					CPUs: vm.CPUs,
 				}
 				config, cfgErr := client.GetVMConfig(ctx, cn.Node, vm.VMID)
 				if cfgErr == nil && hasPassthrough(config) {
@@ -91,7 +99,7 @@ func AnalyzeCapacity(
 				}
 				nc.Guests = append(nc.Guests, gr)
 				if !gr.Passthrough {
-					nc.MigratableMem += gr.MaxMem
+					nc.MigratableMem += gr.Held
 				}
 			}
 		}
@@ -104,14 +112,14 @@ func AnalyzeCapacity(
 					continue
 				}
 				gr := guestResource{
-					VMID:   ct.VMID,
-					Name:   ct.Name,
-					Type:   "lxc",
-					MaxMem: ct.MaxMem,
-					CPUs:   int(ct.CPUs),
+					VMID: ct.VMID,
+					Name: ct.Name,
+					Type: "lxc",
+					Held: ct.Mem,
+					CPUs: int(ct.CPUs),
 				}
 				nc.Guests = append(nc.Guests, gr)
-				nc.MigratableMem += gr.MaxMem
+				nc.MigratableMem += gr.Held
 			}
 		}
 
@@ -145,7 +153,7 @@ func AnalyzeCapacity(
 				if g.Passthrough {
 					continue
 				}
-				batchMem += g.MaxMem
+				batchMem += g.Held
 				batchGuests = append(batchGuests, g)
 			}
 		}
@@ -154,8 +162,8 @@ func AnalyzeCapacity(
 			continue
 		}
 
-		// Calculate free capacity on remaining nodes.
-		// Free memory = total RAM - OS overhead - sum of all guest allocations.
+		// Calculate free capacity on remaining nodes: total RAM, less what is
+		// in use and the node's reserve.
 		var totalFreeMem int64
 		var targets []capacityTarget
 
@@ -163,11 +171,7 @@ func AnalyzeCapacity(
 			if batchSet[name] {
 				continue
 			}
-			var allocatedMem int64
-			for _, g := range nc.Guests {
-				allocatedMem += g.MaxMem
-			}
-			freeMem := nc.MaxMem - nodeRAMOverhead - allocatedMem
+			freeMem := nc.MaxMem - nc.Used - memoryReserve(nc.MaxMem)
 			if freeMem < 0 {
 				freeMem = 0
 			}
@@ -185,53 +189,54 @@ func AnalyzeCapacity(
 				Type:     "insufficient_memory",
 				Severity: "error",
 				Message: fmt.Sprintf(
-					"Insufficient memory to drain node(s) %s: guests require %s but remaining nodes only have %s free (short by %s; %s reserved per node for OS)",
+					"Insufficient memory to drain node(s) %s: guests hold %s but remaining nodes only have %s free (short by %s; each node keeps the larger of 5%% and 2 GiB)",
 					batchLabel,
 					formatBytes(batchMem),
 					formatBytes(totalFreeMem),
 					formatBytes(deficit),
-					formatBytes(nodeRAMOverhead),
 				),
 				Node: batch[0],
 			})
 			hasErrors = true
 		}
 
-		// Check 2: each guest individually — does it fit on any single target?
-		// A guest can't be split across nodes, so even if total free > total needed,
-		// a large guest might not fit on any individual node.
+		// Check 2: place the guests, largest first, each on the node with the
+		// most room, and take what it holds off that node: three 10 GiB guests
+		// do not fit two nodes with 15 GiB free each, though each fits alone.
+		slices.SortStableFunc(batchGuests, func(a, b guestResource) int { return cmp.Compare(b.Held, a.Held) })
 		for _, g := range batchGuests {
-			fitsAnywhere := false
-			var maxTargetFree int64
-			for _, t := range targets {
-				if t.freeMem > maxTargetFree {
-					maxTargetFree = t.freeMem
-				}
-				if t.freeMem >= g.MaxMem {
-					fitsAnywhere = true
-					break
+			var roomiest *capacityTarget
+			for i := range targets {
+				if roomiest == nil || targets[i].freeMem > roomiest.freeMem {
+					roomiest = &targets[i]
 				}
 			}
-			if !fitsAnywhere && len(targets) > 0 {
-				label := guestTypeLabel(g.Type)
-				gNode := findGuestNodeInBatch(g.VMID, batch, nodeMap)
-				conflicts = append(conflicts, HAConflict{
-					Source:   "capacity",
-					RuleName: "memory",
-					Type:     "guest_too_large",
-					Severity: "error",
-					VMID:     g.VMID,
-					VMName:   g.Name,
-					Message: fmt.Sprintf(
-						"%s %d (%s) requires %s memory but no remaining node has enough free capacity (largest available: %s)",
-						label, g.VMID, g.Name,
-						formatBytes(g.MaxMem),
-						formatBytes(maxTargetFree),
-					),
-					Node: gNode,
-				})
-				hasErrors = true
+			if roomiest == nil {
+				break
 			}
+			maxTargetFree := roomiest.freeMem
+			if maxTargetFree >= g.Held {
+				roomiest.freeMem -= g.Held
+				continue
+			}
+			label := guestTypeLabel(g.Type)
+			gNode := findGuestNodeInBatch(g.VMID, batch, nodeMap)
+			conflicts = append(conflicts, HAConflict{
+				Source:   "capacity",
+				RuleName: "memory",
+				Type:     "guest_too_large",
+				Severity: "error",
+				VMID:     g.VMID,
+				VMName:   g.Name,
+				Message: fmt.Sprintf(
+					"%s %d (%s) holds %s memory but no remaining node has that much free once the larger guests are placed (most left: %s)",
+					label, g.VMID, g.Name,
+					formatBytes(g.Held),
+					formatBytes(maxTargetFree),
+				),
+				Node: gNode,
+			})
+			hasErrors = true
 		}
 	}
 

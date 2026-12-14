@@ -409,6 +409,9 @@ type VirtualMachine struct {
 	PID       int     `json:"pid"`
 	Template  int     `json:"template"`
 	Tags      string  `json:"tags"`
+	// MemHost is the memory the QEMU process holds on the node (PVE 9's
+	// memhost; 0 before), which Mem understates when the guest reports its own.
+	MemHost int64 `json:"memhost"`
 	// BalloonInfo is present only in a running VM's full status
 	// (qemu?full=1, status/current) when it has a balloon device.
 	BalloonInfo *BalloonInfo `json:"ballooninfo,omitempty"`

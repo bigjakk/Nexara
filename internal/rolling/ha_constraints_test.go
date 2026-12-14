@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/drs"
 	"github.com/bigjakk/nexara/internal/proxmox"
 )
@@ -627,7 +628,7 @@ func TestSelectTarget_RefusesConstraintsNobodyLoaded(t *testing.T) {
 			{Rule: "pin-100", Type: "node-affinity", Resources: "vm:100", Nodes: "pve-02", Strict: 1},
 		},
 	}
-	target, err := SelectTarget(guest, "pve-03", candidates, pinned, nil, nil)
+	target, err := SelectTarget(guest, "pve-03", candidates, pinned, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("SelectTarget with loaded constraints: %v", err)
 	}
@@ -635,7 +636,7 @@ func TestSelectTarget_RefusesConstraintsNobodyLoaded(t *testing.T) {
 		t.Fatalf("target = %q, want pve-02 — the only node the strict node-affinity rule allows", target)
 	}
 
-	if target, err := SelectTarget(guest, "pve-03", candidates, HAConstraints{}, nil, nil); err == nil {
+	if target, err := SelectTarget(guest, "pve-03", candidates, HAConstraints{}, nil, nil, nil); err == nil {
 		t.Fatalf("SelectTarget scored a constraint set nobody loaded and chose %q; an unread rule set must not read as an absent one", target)
 	}
 
@@ -647,7 +648,7 @@ func TestSelectTarget_RefusesConstraintsNobodyLoaded(t *testing.T) {
 		resources: map[string]proxmox.HAResource{},
 		groups:    map[string]proxmox.HAGroup{},
 	}
-	if _, err := SelectTarget(guest, "pve-03", candidates, none, nil, nil); err != nil {
+	if _, err := SelectTarget(guest, "pve-03", candidates, none, nil, nil, nil); err != nil {
 		t.Fatalf("SelectTarget on a cluster with no HA configured: %v", err)
 	}
 }
@@ -673,7 +674,7 @@ func TestLoadHAConstraints_ExportedFormIsRequestScoped(t *testing.T) {
 			t.Fatalf("LoadHAConstraints: %v", err)
 		}
 		guest := GuestSnapshot{VMID: 100, Name: "linux01", Type: "qemu"}
-		if _, err := SelectTarget(guest, "pve-03", []string{"pve-01", "pve-02"}, ha, nil, nil); err != nil {
+		if _, err := SelectTarget(guest, "pve-03", []string{"pve-01", "pve-02"}, ha, nil, nil, nil); err != nil {
 			t.Fatalf("SelectTarget refused a constraint set LoadHAConstraints returned: %v", err)
 		}
 	})
@@ -708,7 +709,7 @@ func TestLoadHAConstraints_ExportedFormIsRequestScoped(t *testing.T) {
 		// The belt to the error's braces: a handler that ignored the error
 		// still cannot get a target out of what it was handed.
 		guest := GuestSnapshot{VMID: 100, Name: "linux01", Type: "qemu"}
-		if target, selErr := SelectTarget(guest, "pve-03", []string{"pve-01", "pve-02"}, ha, nil, nil); selErr == nil {
+		if target, selErr := SelectTarget(guest, "pve-03", []string{"pve-01", "pve-02"}, ha, nil, nil, nil); selErr == nil {
 			t.Errorf("SelectTarget chose %q from a failed load", target)
 		}
 	})
@@ -750,7 +751,7 @@ func TestSelectTarget_ReadsRulesAsProxmoxDoes(t *testing.T) {
 				groups:    map[string]proxmox.HAGroup{},
 				rules:     []proxmox.HARuleEntry{tt.rule},
 			}
-			got, err := SelectTarget(guest, cmp.Or(tt.source, "pve-04"), tt.candidates, ha, nil, tt.workloads)
+			got, err := SelectTarget(guest, cmp.Or(tt.source, "pve-04"), tt.candidates, ha, nil, tt.workloads, nil)
 			if tt.want == "" {
 				if !errors.Is(err, ErrNoAllowedTarget) {
 					t.Fatalf("got %q, %v; want ErrNoAllowedTarget", got, err)
@@ -759,6 +760,46 @@ func TestSelectTarget_ReadsRulesAsProxmoxDoes(t *testing.T) {
 			}
 			if err != nil || got != tt.want {
 				t.Fatalf("got %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// A passthrough VM is shut down in place, never placed, so a rule pinning it
+// to the node being drained is no error.
+func TestAnalyzeHAConstraints_LeavesPassthroughVMsOutOfTargetRules(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, config string
+		wantErrors   bool
+	}{
+		{"migrated VM pinned to the drained node", `{"data":{}}`, true},
+		{"passthrough VM pinned to the drained node", `{"data":{"hostpci0":"0000:01:00.0"}}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ha := haStub{resourcesBody: `{"data":[]}`, groupsBody: `{"data":[]}`,
+				rulesBody: `{"data":[{"rule":"r1","type":"node-affinity","resources":"vm:101","nodes":"pve-01","strict":1}]}`}.handler()
+			_, client, _ := engineOn(t, nil, nodeVersions(map[string]string{"pve-01": "9.3.1", "pve-02": "9.3.1"},
+				func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					switch r.URL.Path {
+					case "/api2/json/nodes":
+						_, _ = w.Write([]byte(`{"data":[{"node":"pve-01","status":"online"},{"node":"pve-02","status":"online"}]}`))
+					case "/api2/json/nodes/pve-01/qemu":
+						_, _ = w.Write([]byte(`{"data":[{"vmid":101,"name":"linux01","status":"running"}]}`))
+					case "/api2/json/nodes/pve-01/qemu/101/config":
+						_, _ = w.Write([]byte(tt.config))
+					case "/api2/json/nodes/pve-01/lxc", "/api2/json/nodes/pve-02/qemu", "/api2/json/nodes/pve-02/lxc":
+						_, _ = w.Write([]byte(`{"data":[]}`))
+					default:
+						ha(w, r)
+					}
+				}))
+			report, err := AnalyzeHAConstraints(context.Background(), client,
+				db.New(&memberDB{t: t, rowsFor: map[string][][]any{"ListDRSRules": {}}}), uuid.Nil, []string{"pve-01"})
+			if err != nil || report.HasErrors != tt.wantErrors {
+				t.Fatalf("HasErrors %v, err %v; want %v (%+v)", report.HasErrors, err, tt.wantErrors, report)
 			}
 		})
 	}

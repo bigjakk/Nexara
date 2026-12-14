@@ -957,6 +957,9 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 
 	// Build workload map for DRS-aware selection.
 	nodeWorkloads := rolling.BuildNodeWorkloads(ctx, pxClient, clusterNodes)
+	// Every migration is sent before any lands, so the ledger books each one
+	// as it goes: without it, every guest fits the same node's free memory.
+	mem := rolling.NewMemoryLedger(clusterNodes)
 
 	guests := nodeWorkloads[nodeName]
 	if len(guests) == 0 {
@@ -1056,13 +1059,9 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 		// the other. If they ever drift the failure is fail-closed and loud —
 		// SelectTarget refuses an unloaded set, so every guest comes back with
 		// an error rather than a silently unconstrained placement.
+		snapshot := rolling.GuestSnapshot{VMID: guest.VMID, Name: guest.Name, Type: guest.Type}
 		if target == "" {
-			snapshot := rolling.GuestSnapshot{
-				VMID: guest.VMID,
-				Name: guest.Name,
-				Type: guest.Type,
-			}
-			t, err := rolling.SelectTarget(snapshot, nodeName, candidates, ha, drsRules, nodeWorkloads)
+			t, err := rolling.SelectTarget(snapshot, nodeName, candidates, ha, drsRules, nodeWorkloads, mem)
 			if err != nil {
 				migrations = append(migrations, evacuateMigration{
 					VMID: guest.VMID, Name: guest.Name, Type: guest.Type,
@@ -1089,6 +1088,7 @@ func (h *NodeHandler) EvacuateNode(c fiber.Ctx, p *apischema.Params) error {
 		if migrateErr != nil {
 			m.Error = migrateErr.Error()
 		} else {
+			mem.MoveGuest(nodeWorkloads, snapshot, nodeName, target)
 			rtype := "vm"
 			if guest.Type == "lxc" {
 				rtype = "container"

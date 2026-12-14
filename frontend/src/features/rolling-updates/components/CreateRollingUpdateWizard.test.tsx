@@ -43,6 +43,48 @@ async function openWithBothNodes(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("CreateRollingUpdateWizard", () => {
+  // A pre-flight error under "warn" leads the review and needs an explicit
+  // tick before Next.
+  it("holds Next on a pre-flight error until Start anyway is ticked", async () => {
+    postMock.mockResolvedValue({
+      has_errors: true,
+      conflicts: [
+        {
+          source: "ha_rule",
+          type: "pin",
+          severity: "warning",
+          message: "a warning",
+          node: "pve-01",
+        },
+        {
+          source: "capacity",
+          type: "insufficient_memory",
+          severity: "error",
+          message: "Insufficient memory",
+          node: "pve-02",
+        },
+      ],
+    });
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<CreateRollingUpdateWizard clusterId={CLUSTER} />);
+    await openWithBothNodes(user);
+    await user.click(screen.getByRole("button", { name: "Next" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "1 problem will make this job fail",
+    );
+    const messages = screen.getAllByText(/^(a warning|Insufficient memory)$/);
+    expect(messages.map((m) => m.textContent)).toEqual([
+      "Insufficient memory",
+      "a warning",
+    ]);
+    const next = screen.getByRole("button", { name: "Next" });
+    expect(next).toBeDisabled();
+
+    await user.click(screen.getByLabelText(/Start anyway/));
+    expect(next).toBeEnabled();
+  });
+
   // The pre-flight's capacity check depends on how many nodes are drained at
   // once, so Parallelism is set before it runs, not on the step after it.
   it("runs the pre-flight with the parallelism the job will use", async () => {
