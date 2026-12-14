@@ -155,7 +155,7 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 - **Snapshot inventory** — every guest snapshot across all clusters on one page, with age filters, snapshot-age alerts, and a scheduled snapshot report
 - **Veeam Backup & Replication** (VBR 13.1+) — inventory collection, job and session control, per-guest protection, and orphaned-restore-point detection. Backup objects are correlated to Proxmox guests on the **SMBIOS UUID**, not the name, so a rebuilt VM is never reported as protected by a backup of the machine it replaced
 - **Unified backup coverage** — one report across Proxmox VE, PBS *and* Veeam, with eligibility so Veeam's own worker appliances aren't counted as unprotected guests
-- Ceph management — health, OSD, pool and CephFS monitoring, with health checks muted for a time (Proxmox VE 9.2.12+); pool create/delete; OSD details, scrubs, mark in/out and the global flags; start/stop/restart of every daemon with a redundancy pre-flight, and a rolling restart with a dry run (9.2.5+); each node's daemons and their versions; `ceph.conf`, the configuration database, the CRUSH map and the Ceph log
+- Ceph management — health, OSD, pool and CephFS monitoring, with health checks muted for a time (Proxmox VE 9.2.12+); pool create/delete; OSD details, scrubs, mark in/out and the global flags; create and destroy monitors, managers and metadata servers, and create a CephFS; start/stop/restart of every daemon with a redundancy pre-flight, and a rolling restart with a dry run (9.2.5+); each node's daemons and their versions; `ceph.conf`, the configuration database, the CRUSH map and the Ceph log
 
 </td>
 </tr>
@@ -164,7 +164,7 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 
 ### Automation
 - **DRS** — automatic workload balancing with affinity rules; coexists with Proxmox 9.2's native CRS dynamic balancer (defers automatic moves to it), and keeps off the guests Veeam owns so a worker isn't migrated mid-backup
-- **Rolling updates** — drain/upgrade/reboot/restore pipeline (pauses native CRS auto-rebalance while running)
+- **Rolling updates** — drain/upgrade/reboot/restore pipeline that sends each guest only to a node with free memory for it (pauses native CRS auto-rebalance while running)
 - **Alert engine** — threshold alerts, escalation chains, 7 notification channels (SMTP, Slack, Discord, Teams, Telegram, Webhook, PagerDuty); Proxmox's own notification targets and matchers are managed per cluster and per PBS server
 - **CVE scanning** — each node's pending updates checked against the Debian Security Tracker on a schedule, ranked with EPSS and CISA's known-exploited list
 - **Scheduled tasks** — cron-based guest snapshots and reboots
@@ -220,6 +220,7 @@ Either way, Proxmox's default self-signed certificate means you'll be shown its 
 - **Installable PWA** — add Nexara to your phone's home screen as an app
 - **Topology map** — interactive React Flow infrastructure view
 - **Command palette** — press Ctrl+K to search and jump anywhere
+- **One search for the lists** — Inventory, Storage and Backup filter by typing a value and picking its field, each filter a chip, with a panel of every field and its counts
 - **Built-in docs** — the Administration and Installation guides as the running version shipped them, with search; a page's **?** opens its section
 - **Markdown notes** — node, datacenter and guest notes render as Markdown, with raw HTML shown as text and remote images not loaded
 - **Theming** — dark/light mode, 9 accent colors
