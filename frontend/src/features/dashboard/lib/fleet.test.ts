@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { buildFleet, fleetGuestFromRow, loadLevel } from "./fleet";
+import {
+  buildFleet,
+  fleetGuestFromRow,
+  hottestNode,
+  loadLevel,
+  type FleetNode,
+} from "./fleet";
 import type { InventoryRow } from "@/features/inventory/types/inventory";
 import { makeCluster, makeNode, makeVM } from "@/test/cluster.fixtures";
 import type { AggregatedMetrics, VmLiveMetric } from "@/types/ws";
@@ -74,6 +80,10 @@ describe("buildFleet", () => {
     [
       "c1",
       {
+        cpuPercent: 30,
+        memPercent: 60,
+        memUsed: 600,
+        memTotal: 1000,
         nodeMetrics: new Map([["n1", reading(40, 50)]]),
         vmMetrics: new Map([["v1", reading(70, 10)]]),
       } as AggregatedMetrics,
@@ -114,6 +124,16 @@ describe("buildFleet", () => {
     }).toEqual({ cpu: 40, memUsed: 500, offline: [false, null, null] });
   });
 
+  it("reads the cluster's own load from its metric", () => {
+    expect([
+      cluster?.cpuPercent,
+      cluster?.memPercent,
+      cluster?.memUsedBytes,
+    ]).toEqual([30, 60, 600]);
+    const unreported = buildFleet([summary], nodes, vms, new Map());
+    expect(unreported.clusters[0]?.memUsedBytes).toBeNull();
+  });
+
   it("shades running guests by CPU, in VMID order, and links each to its page", () => {
     expect(
       first?.guests.map((g) => [g.vmid, g.kind, g.cpuPercent, g.load, g.href]),
@@ -124,6 +144,32 @@ describe("buildFleet", () => {
       // Running with no reading yet: the idle shade, and no invented 0%.
       [300, "vm", null, 1, "/inventory/vm/c1/v3"],
     ]);
+  });
+});
+
+describe("hottestNode", () => {
+  const node = (name: string, cpu: number | null, mem: number | null) =>
+    ({ name, cpuPercent: cpu, memPercent: mem }) as FleetNode;
+
+  it.each([
+    { name: "none at the line", nodes: [node("pve-01", 74, 74.9)], want: null },
+    { name: "no reading yet", nodes: [node("pve-01", null, null)], want: null },
+    {
+      name: "the higher reading names the metric",
+      nodes: [node("pve-01", 80, 50)],
+      want: { name: "pve-01", metric: "cpu", percent: 80, others: 0 },
+    },
+    {
+      name: "the busiest node, and how many more are past the line",
+      nodes: [
+        node("pve-01", 10, 76),
+        node("pve-02", 95, 20),
+        node("pve-03", 1, 2),
+      ],
+      want: { name: "pve-02", metric: "cpu", percent: 95, others: 1 },
+    },
+  ])("$name", ({ nodes, want }) => {
+    expect(hottestNode(nodes)).toEqual(want);
   });
 });
 

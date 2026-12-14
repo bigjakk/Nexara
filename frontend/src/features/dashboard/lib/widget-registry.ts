@@ -20,8 +20,9 @@ export const widgetTemplates: WidgetTemplate[] = [
   {
     type: "fleet-board",
     label: "Fleet",
-    description: "Every node with its load and one cell per guest",
-    defaultLayout: { w: 12, h: 10, minW: 6, minH: 5 },
+    description: "Each cluster's load, opening to its nodes and their guests",
+    // Its height follows its content once it is on the grid.
+    defaultLayout: { w: 12, h: 5, minW: 6, minH: 3 },
     category: "overview",
     perCluster: false,
   },
@@ -156,17 +157,70 @@ export interface ClusterInfo {
   nodeCount?: number;
 }
 
+/** The dashboard grid's row height, and the gap between rows and columns. */
+export const GRID_ROW_PX = 30;
+export const GRID_GAP_PX = 16;
+
+/** The fewest grid rows whose cell holds `px`: n rows are 46n - 16 px. */
+export function rowsToFit(px: number): number {
+  return Math.max(
+    1,
+    Math.ceil((px + GRID_GAP_PX) / (GRID_ROW_PX + GRID_GAP_PX)),
+  );
+}
+
 /**
- * Grid rows the Fleet widget needs to show every node without scrolling: a
- * header, a line per cluster and a row per node, at the grid's 30px row and
- * 16px gap. Clamped, because past that it scrolls inside its cell instead.
+ * `layouts` with each widget that reported its content height (see
+ * hooks/useFitCellToContent.ts) sized to fit it, and resizable by its side
+ * only: a height dragged by hand would snap straight back.
+ */
+export function fitReportedHeights(
+  layouts: readonly LayoutItem[],
+  heights: ReadonlyMap<string, number>,
+): LayoutItem[] {
+  return layouts.map((item): LayoutItem => {
+    const px = heights.get(item.i);
+    if (px === undefined) return item;
+    const h = rowsToFit(px);
+    return { ...item, h, minH: h, maxH: h, resizeHandles: ["e"] };
+  });
+}
+
+/**
+ * A layout the grid handed back, without what fitReportedHeights pinned: a
+ * fitted widget gets back its template's minimum height and no maxH or
+ * resize handles, so one browser's measurement is never saved to the layout
+ * every browser loads. Its height stays; the grid refits it as it shows it.
+ */
+export function unpinFittedHeights(
+  layouts: readonly LayoutItem[],
+  heights: ReadonlyMap<string, number>,
+): LayoutItem[] {
+  return layouts.map((item): LayoutItem => {
+    if (!heights.has(item.i)) return item;
+    const rest: LayoutItem = { ...item };
+    delete rest.maxH;
+    delete rest.resizeHandles;
+    delete rest.minH;
+    const minH = getTemplate(item.i)?.defaultLayout.minH;
+    if (minH !== undefined) rest.minH = minH;
+    return rest;
+  });
+}
+
+/**
+ * Grid rows the Fleet widget starts at, until it has measured itself: its
+ * header, a row per cluster, and the node rows of a lone cluster, which is the
+ * one case where a cluster opens by default (components/FleetBoard.tsx).
  */
 export function fleetBoardRows(clusters: ClusterInfo[]): number {
-  const px = clusters.reduce(
-    (sum, c) => sum + 54 + 40 * (c.nodeCount ?? 0),
-    96,
+  const lone = clusters.length === 1;
+  return rowsToFit(
+    clusters.reduce(
+      (sum, c) => sum + 46 + (lone ? 8 + 41 * (c.nodeCount ?? 0) : 0),
+      72,
+    ),
   );
-  return Math.min(20, Math.max(5, Math.ceil((px + 16) / 46)));
 }
 
 function makeLayoutItem(

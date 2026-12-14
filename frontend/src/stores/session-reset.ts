@@ -101,6 +101,7 @@ import { useVMContextMenuStore } from "@/stores/vm-context-menu-store";
  *
  *   kept (the browser's)   why
  *   sidebar-store (layout; its expanded keys are opaque ids),
+ *   fleet-store (which clusters the dashboard's Fleet shows open, by id),
  *   branding-store (the installation's, the same for everyone),
  *   changelog-store (which release notes this browser showed),
  *   preferences-store and theme-store: the last user's display settings,

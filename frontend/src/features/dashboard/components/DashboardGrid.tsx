@@ -20,13 +20,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
+  fitReportedHeights,
   getAllAvailableWidgets,
   getTemplate,
   getWidgetLabel,
+  GRID_GAP_PX,
+  GRID_ROW_PX,
+  unpinFittedHeights,
   widgetAllowed,
   type ClusterInfo,
   type DashboardPreset,
 } from "../lib/widget-registry";
+import { CellHeightContext } from "../hooks/useFitCellToContent";
 import { cn } from "@/lib/utils";
 
 export type { LayoutItem };
@@ -36,6 +41,34 @@ export type { LayoutItem };
 // shows; the narrower ones refit it to fewer columns.
 const BREAKPOINTS = { lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 } as const;
 const COLS = { lg: 12, md: 12, sm: 6, xs: 4, xxs: 2 } as const;
+
+// The content heights the widgets last reported, kept in this browser so that
+// a reload opens at them rather than at the saved height and then refits in
+// view. A widget's own state that sets its height (Fleet's open clusters) is
+// kept per browser too.
+const CONTENT_HEIGHTS_KEY = "nexara-dashboard-content-heights";
+
+function loadContentHeights(): Map<string, number> {
+  try {
+    const raw = localStorage.getItem(CONTENT_HEIGHTS_KEY);
+    const parsed: unknown = raw === null ? null : JSON.parse(raw);
+    if (
+      parsed === null ||
+      typeof parsed !== "object" ||
+      Array.isArray(parsed)
+    ) {
+      return new Map();
+    }
+    return new Map(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, number] =>
+          typeof entry[1] === "number" && Number.isFinite(entry[1]),
+      ),
+    );
+  } catch {
+    return new Map();
+  }
+}
 
 interface DashboardGridProps {
   preset: DashboardPreset;
@@ -76,15 +109,38 @@ export function DashboardGrid({
     measureBeforeMount: true,
   });
 
+  // Content heights the widgets that size themselves have reported, by id.
+  const [contentHeights, setContentHeights] =
+    useState<ReadonlyMap<string, number>>(loadContentHeights);
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CONTENT_HEIGHTS_KEY,
+        JSON.stringify(Object.fromEntries(contentHeights)),
+      );
+    } catch {
+      // Storage full or refused: the next load refits in view instead.
+    }
+  }, [contentHeights]);
+  const reportHeight = useCallback((widgetId: string, px: number) => {
+    setContentHeights((prev) =>
+      prev.get(widgetId) === px ? prev : new Map(prev).set(widgetId, px),
+    );
+  }, []);
+  const shownLayouts = useMemo(
+    () => fitReportedHeights(currentLayouts, contentHeights),
+    [currentLayouts, contentHeights],
+  );
+
   const handleLayoutChange = useCallback(
     (layout: Layout) => {
-      const mutableLayout = layout.map((item) => ({ ...item }));
+      const mutableLayout = unpinFittedHeights(layout, contentHeights);
       setCurrentLayouts(mutableLayout);
       if (editMode) {
         onLayoutChange(mutableLayout, activeWidgetIds);
       }
     },
-    [editMode, onLayoutChange, activeWidgetIds],
+    [editMode, onLayoutChange, activeWidgetIds, contentHeights],
   );
 
   // Whether the grid is wide enough to lay out the saved 12 columns as they
@@ -228,16 +284,16 @@ export function DashboardGrid({
         <ResponsiveGridLayout
           className="layout"
           width={width}
-          layouts={{ lg: currentLayouts }}
+          layouts={{ lg: shownLayouts }}
           breakpoints={BREAKPOINTS}
           cols={COLS}
-          rowHeight={30}
+          rowHeight={GRID_ROW_PX}
           dragConfig={{
             enabled: editMode && fullWidth,
             handle: ".widget-drag-handle",
           }}
           resizeConfig={{ enabled: editMode && fullWidth }}
-          margin={[16, 16]}
+          margin={[GRID_GAP_PX, GRID_GAP_PX]}
           containerPadding={[0, 0]}
           onLayoutChange={handleResponsiveLayoutChange}
         >
@@ -260,7 +316,9 @@ export function DashboardGrid({
                 />
               )}
               <div className="h-full w-full overflow-hidden rounded-[10px]">
-                {children(widgetId)}
+                <CellHeightReporter widgetId={widgetId} report={reportHeight}>
+                  {children(widgetId)}
+                </CellHeightReporter>
               </div>
             </div>
           ))}
@@ -268,6 +326,25 @@ export function DashboardGrid({
       )}
     </div>
   );
+}
+
+/** Gives one widget the grid's report, bound to the widget's id. */
+function CellHeightReporter({
+  widgetId,
+  report,
+  children,
+}: {
+  widgetId: string;
+  report: (widgetId: string, px: number) => void;
+  children: React.ReactNode;
+}) {
+  const reportThis = useCallback(
+    (px: number) => {
+      report(widgetId, px);
+    },
+    [widgetId, report],
+  );
+  return <CellHeightContext value={reportThis}>{children}</CellHeightContext>;
 }
 
 function WidgetOverlay({

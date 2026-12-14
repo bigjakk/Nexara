@@ -10,6 +10,7 @@ import {
 import { useBrandingStore } from "./branding-store";
 import { useChangelogStore } from "./changelog-store";
 import { useConsoleStore } from "./console-store";
+import { useFleetStore } from "./fleet-store";
 import { useHealthMuteStore } from "./health-mute-store";
 import { useMetricStore } from "./metric-store";
 import { usePBSKeyStore } from "./pbs-key-store";
@@ -60,6 +61,12 @@ const BROWSER_STORES: Record<string, { set: () => void; read: () => unknown }> =
         useHealthMuteStore.getState().mute("task_failed");
       },
       read: () => useHealthMuteStore.getState().mutedTypes,
+    },
+    "fleet-store.ts": {
+      set: () => {
+        useFleetStore.getState().setOpen("c1", true);
+      },
+      read: () => useFleetStore.getState().open,
     },
     "changelog-store.ts": {
       set: () => {

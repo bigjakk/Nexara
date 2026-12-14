@@ -1,8 +1,9 @@
 /**
- * The Fleet widget's view model: every cluster, its nodes with their live
- * load, and each node's guests. Pure, so the shading and counting rules are
- * tested without rendering anything.
+ * The Fleet widget's view model: every cluster with its live load, its nodes
+ * with theirs, and each node's guests. Pure, so the shading and counting
+ * rules are tested without rendering anything.
  */
+import { usageLevel } from "@/lib/usage-level";
 import type { NodeResponse, VMResponse } from "@/types/api";
 import type { AggregatedMetrics } from "@/types/ws";
 import type { ClusterSummary } from "../api/dashboard-queries";
@@ -40,6 +41,16 @@ export interface FleetNode {
   href: string;
 }
 
+/** A node at or past the amber line (75%) on CPU or memory. */
+export interface FleetHotNode {
+  name: string;
+  /** Its higher reading of the two, memory on a tie. */
+  metric: "cpu" | "memory";
+  percent: number;
+  /** How many more of the cluster's nodes are past the line. */
+  others: number;
+}
+
 export interface FleetCluster {
   id: string;
   name: string;
@@ -48,9 +59,17 @@ export interface FleetCluster {
   nodesOnline: number;
   vmCount: number;
   containerCount: number;
+  /** The cluster's live load. Null until its first metric arrives. */
+  cpuPercent: number | null;
+  memPercent: number | null;
+  /** Null without a reading, or when the reading has no memory total. */
+  memUsedBytes: number | null;
+  memTotalBytes: number;
   /** Null when the cluster reports no storage at all. */
   storagePercent: number | null;
   storageTotalBytes: number;
+  /** What a closed cluster names, so its average cannot hide a busy node. */
+  hotNode: FleetHotNode | null;
   nodes: FleetNode[];
   href: string;
 }
@@ -68,6 +87,22 @@ export function loadLevel(cpuPercent: number | null): FleetLoad {
   if (cpuPercent < 25) return 2;
   if (cpuPercent < 60) return 3;
   return 4;
+}
+
+/** The busiest node at or past the amber line, or null when none is. */
+export function hottestNode(nodes: readonly FleetNode[]): FleetHotNode | null {
+  const hot = nodes
+    .map((node) => {
+      const cpu = node.cpuPercent ?? 0;
+      const memory = node.memPercent ?? 0;
+      return memory >= cpu
+        ? { name: node.name, metric: "memory" as const, percent: memory }
+        : { name: node.name, metric: "cpu" as const, percent: cpu };
+    })
+    .filter((reading) => usageLevel(reading.percent) !== "ok")
+    .sort((a, b) => b.percent - a.percent);
+  const [first] = hot;
+  return first === undefined ? null : { ...first, others: hot.length - 1 };
 }
 
 /**
@@ -163,11 +198,17 @@ export function buildFleet(
       nodesOnline: nodes.filter((n) => n.online).length,
       vmCount: guests.filter((vm) => vm.type !== "lxc").length,
       containerCount: guests.filter((vm) => vm.type === "lxc").length,
+      cpuPercent: live?.cpuPercent ?? null,
+      memPercent: live?.memPercent ?? null,
+      memUsedBytes:
+        live !== undefined && live.memTotal > 0 ? live.memUsed : null,
+      memTotalBytes: live?.memTotal ?? 0,
       storagePercent:
         summary.storageTotalBytes > 0
           ? (summary.storageUsedBytes / summary.storageTotalBytes) * 100
           : null,
       storageTotalBytes: summary.storageTotalBytes,
+      hotNode: hottestNode(nodes),
       nodes,
       href: `/clusters/${cluster.id}`,
     };

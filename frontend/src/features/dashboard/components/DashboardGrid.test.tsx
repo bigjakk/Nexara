@@ -1,13 +1,16 @@
-import { beforeEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { renderWithProviders } from "@/test/test-utils";
 import { DashboardGrid } from "./DashboardGrid";
+import { useFitCellToContent } from "../hooks/useFitCellToContent";
 import type { DashboardPreset } from "../lib/widget-registry";
 import type { Layout, LayoutItem } from "react-grid-layout";
 
 // Capture the onLayoutChange callback that react-grid-layout would normally call.
 let capturedOnLayoutChange:
-  | ((layout: Layout, layouts: Partial<Record<string, Layout>>) => void)
-  | null = null;
+  ((layout: Layout, layouts: Partial<Record<string, Layout>>) => void) | null =
+  null;
+// The layouts the grid last handed the library.
+let capturedLayouts: Partial<Record<string, Layout>> | null = null;
 // The grid's container width, which picks the breakpoint.
 let mockWidth = 1200;
 
@@ -21,15 +24,18 @@ vi.mock("react-grid-layout", async () => {
     getBreakpointFromWidth: actual.getBreakpointFromWidth,
     ResponsiveGridLayout: ({
       children,
+      layouts,
       onLayoutChange,
     }: {
       children: React.ReactNode;
+      layouts: Partial<Record<string, Layout>>;
       onLayoutChange: (
         layout: Layout,
         layouts: Partial<Record<string, Layout>>,
       ) => void;
     }) => {
       capturedOnLayoutChange = onLayoutChange;
+      capturedLayouts = layouts;
       return React.createElement("div", { "data-testid": "grid" }, children);
     },
     useContainerWidth: () => ({
@@ -167,5 +173,83 @@ describe("DashboardGrid breakpoint handling", () => {
     });
 
     expect(onLayoutChange.mock.calls[0]?.[0]).toEqual(draggedMdLayout);
+  });
+});
+
+describe("DashboardGrid content-sized widgets", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+
+  // jsdom lays nothing out: here the observer reports as soon as it starts,
+  // and every element measures 260 px, which takes 6 rows.
+  class ReportAtOnce {
+    readonly #callback: () => void;
+    constructor(callback: () => void) {
+      this.#callback = callback;
+    }
+    observe() {
+      this.#callback();
+    }
+    disconnect() {}
+  }
+
+  function Measured() {
+    return <div ref={useFitCellToContent()} />;
+  }
+
+  it("fits the cell of a widget that measures its content, and only it", () => {
+    vi.stubGlobal("ResizeObserver", ReportAtOnce);
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ height: 260 } as DOMRect);
+    try {
+      renderWithProviders(
+        <DashboardGrid
+          preset={preset}
+          defaultPreset={preset}
+          clusters={[]}
+          clusterNames={new Map()}
+          onLayoutChange={vi.fn()}
+          onReset={vi.fn()}
+          editMode={false}
+        >
+          {(id) => (id === "cluster-cards" ? <Measured /> : <div>{id}</div>)}
+        </DashboardGrid>,
+      );
+    } finally {
+      rect.mockRestore();
+    }
+
+    expect(capturedLayouts?.["lg"]).toEqual([
+      originalLgLayout[0],
+      { ...originalLgLayout[1], h: 6, minH: 6, maxH: 6, resizeHandles: ["e"] },
+    ]);
+  });
+
+  // So a reload does not open at the saved height and then refit in view.
+  it("opens at the content height last measured in this browser", () => {
+    localStorage.setItem(
+      "nexara-dashboard-content-heights",
+      JSON.stringify({ "cluster-cards": 260 }),
+    );
+    renderWithProviders(
+      <DashboardGrid
+        preset={preset}
+        defaultPreset={preset}
+        clusters={[]}
+        clusterNames={new Map()}
+        onLayoutChange={vi.fn()}
+        onReset={vi.fn()}
+        editMode={false}
+      >
+        {(id) => <div>{id}</div>}
+      </DashboardGrid>,
+    );
+
+    expect(
+      capturedLayouts?.["lg"]?.find((l) => l.i === "cluster-cards")?.h,
+    ).toBe(6);
   });
 });

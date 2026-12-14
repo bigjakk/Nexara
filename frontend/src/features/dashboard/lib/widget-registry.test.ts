@@ -12,6 +12,9 @@ import {
   buildDefaultPreset,
   defaultPreset,
   fleetBoardRows,
+  fitReportedHeights,
+  rowsToFit,
+  unpinFittedHeights,
   unplacedDefaultWidgets,
   appendWidgets,
   type ClusterInfo,
@@ -307,16 +310,15 @@ describe("fleetBoardRows", () => {
   });
 
   it.each([
-    { name: "no clusters still gets the minimum", clusters: [], want: 5 },
     {
-      name: "two clusters of three nodes",
-      clusters: [cluster(3), cluster(3)],
-      want: 10,
+      name: "several clusters start closed: a row each",
+      clusters: [cluster(3), cluster(30)],
+      want: 4,
     },
     {
-      name: "a large estate is capped and scrolls inside its cell",
-      clusters: [cluster(40)],
-      want: 20,
+      name: "a lone cluster starts open: its node rows too",
+      clusters: [cluster(3)],
+      want: 6,
     },
   ])("$name", ({ clusters, want }) => {
     expect(fleetBoardRows(clusters)).toBe(want);
@@ -325,7 +327,41 @@ describe("fleetBoardRows", () => {
   it("sizes the Fleet widget in the default layout", () => {
     const clusters = [cluster(3), cluster(3)];
     const layout = getDefaultLayout(getDefaultWidgetIds(clusters), clusters);
-    expect(layout.find((l) => l.i === "fleet-board")?.h).toBe(10);
+    expect(layout.find((l) => l.i === "fleet-board")?.h).toBe(4);
+  });
+});
+
+// n rows are 30n px plus the 16 px gaps between them.
+describe("rowsToFit", () => {
+  it.each([
+    { px: 0, want: 1 },
+    { px: 76, want: 2 },
+    { px: 77, want: 3 },
+  ])("$px px takes $want rows", ({ px, want }) => {
+    expect(rowsToFit(px)).toBe(want);
+  });
+});
+
+describe("fitReportedHeights", () => {
+  it("fits a widget that reported its height and pins it there, leaving the rest", () => {
+    const layouts = [
+      { i: "fleet-board", x: 0, y: 0, w: 12, h: 10, minH: 3 },
+      { i: "top-consumers", x: 0, y: 10, w: 12, h: 5 },
+    ];
+    expect(
+      fitReportedHeights(layouts, new Map([["fleet-board", 164]])),
+    ).toEqual([
+      { ...layouts[0], h: 4, minH: 4, maxH: 4, resizeHandles: ["e"] },
+      layouts[1],
+    ]);
+  });
+
+  it("is undone before a layout is saved, back to the template's minimum", () => {
+    const heights = new Map([["fleet-board", 164]]);
+    const layouts = [{ i: "fleet-board", x: 0, y: 0, w: 12, h: 10, minH: 3 }];
+    expect(
+      unpinFittedHeights(fitReportedHeights(layouts, heights), heights),
+    ).toEqual([{ ...layouts[0], h: 4 }]);
   });
 });
 
