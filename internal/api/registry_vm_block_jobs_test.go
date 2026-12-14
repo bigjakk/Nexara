@@ -60,7 +60,7 @@ func TestBlockJobsRoute(t *testing.T) {
 		{"monitor failed", "qemu", func(p *accessUpdatePVE) {
 			p.reply(monitor, `{"data":"ERROR: VM 101 qmp command 'human-monitor-command' failed - got timeout\n"}`)
 		}, fiber.StatusBadGateway, "got timeout", 1},
-		{"container", "lxc", func(*accessUpdatePVE) {}, fiber.StatusBadRequest, "Only a QEMU VM has block jobs", 0},
+		{"container", "lxc", func(*accessUpdatePVE) {}, fiber.StatusNotFound, "VM not found", 0},
 	} {
 		pve := &accessUpdatePVE{}
 		tt.pve(pve)

@@ -110,10 +110,6 @@ func (h *VMHandler) ReassignDisk(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	// resolveVM takes any guest; a container's id is not a VM to move a disk from.
-	if vm.Type != reassignVM.guestType {
-		return fiber.NewError(fiber.StatusNotFound, "VM not found")
-	}
 	target, err := reassignTarget(c, h.queries, clusterID, reassignVM, vm, node, targetVMID)
 	if err != nil {
 		return err

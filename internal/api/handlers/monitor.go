@@ -73,9 +73,6 @@ func (h *VMHandler) RunMonitorCommand(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if vm.Type != "qemu" {
-		return fiber.NewError(fiber.StatusBadRequest, "Only a QEMU VM has a monitor")
-	}
 	audit := func(classLabel, outcome string, withLine bool) {
 		// An unlisted name is whatever was typed (a password, a pasted line): never stored.
 		shown := name
@@ -187,9 +184,6 @@ func (h *VMHandler) SendVMKey(c fiber.Ctx, p *apischema.Params) error {
 	vm, node, cluster, px, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
 		return err
-	}
-	if vm.Type != "qemu" {
-		return fiber.NewError(fiber.StatusBadRequest, "Only a QEMU VM has a keyboard to send keys to")
 	}
 	if err := px.SendKey(c.Context(), node.Name, int(vm.Vmid), key); err != nil {
 		return mapProxmoxError(err)

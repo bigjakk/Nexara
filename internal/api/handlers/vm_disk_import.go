@@ -173,9 +173,6 @@ func (h *VMHandler) ImportDisk(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if vm.Type != "qemu" {
-		return fiber.NewError(fiber.StatusBadRequest, "Only a QEMU VM takes an imported disk")
-	}
 	plan, err := planDiskImport(c.Context(), pxClient, node.Name, int(vm.Vmid), req)
 	if err != nil {
 		return err

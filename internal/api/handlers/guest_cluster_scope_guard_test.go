@@ -27,7 +27,7 @@ var guestLookupCallees = map[string]bool{
 // lookup without an adjacent ClusterID comparison, because they ARE the
 // comparison. Every other caller has to make it themselves.
 var clusterScopeChokePoints = map[string]bool{
-	"VMHandler.resolveVM":        true,
+	"VMHandler.resolveGuest":     true,
 	"VMHandler.guestInCluster":   true,
 	"ContainerHandler.resolveCT": true,
 }

@@ -34,10 +34,6 @@ func (h *NodeHandler) GetNodeRRD(c fiber.Ctx, p *apischema.Params) error {
 	return RespondItems(c, steps)
 }
 
-// vmRouteServesRRD is whether the VM route may answer a guest of this type: view:vm
-// does not reach a container's history.
-func vmRouteServesRRD(guestType string) bool { return guestType != "lxc" }
-
 // GetVMRRD handles GET /api/v1/clusters/:cluster_id/vms/:vm_id/rrddata.
 func (h *VMHandler) GetVMRRD(c fiber.Ctx, p *apischema.Params) error {
 	clusterID, vmID, err := guestIDs(p)
@@ -47,11 +43,6 @@ func (h *VMHandler) GetVMRRD(c fiber.Ctx, p *apischema.Params) error {
 	vm, node, _, pxClient, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
 		return err
-	}
-	// A container has its own route and permission: 404, as the snapshot
-	// routes answer a guest of the other class.
-	if !vmRouteServesRRD(vm.Type) {
-		return fiber.NewError(fiber.StatusNotFound, "VM not found")
 	}
 	timeframe, cf := rrdQuery(p)
 	steps, err := pxClient.GetGuestRRD(c.Context(), node.Name, "qemu", int(vm.Vmid), timeframe, cf)

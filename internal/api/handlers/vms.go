@@ -454,7 +454,7 @@ func (h *VMHandler) ConvertToTemplate(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	vm, node, cluster, pxClient, err := h.resolveVM(c, clusterID, vmID)
+	vm, node, cluster, pxClient, err := h.resolveGuest(c, clusterID, vmID)
 	if err != nil {
 		return err
 	}
@@ -517,7 +517,7 @@ func (h *VMHandler) CloneToTemplate(c fiber.Ctx, p *apischema.Params) error {
 		return err
 	}
 
-	vm, node, cluster, pxClient, err := h.resolveVM(c, clusterID, vmID)
+	vm, node, cluster, pxClient, err := h.resolveGuest(c, clusterID, vmID)
 	if err != nil {
 		return err
 	}
@@ -1127,7 +1127,23 @@ func (h *VMHandler) DetachDisk(c fiber.Ctx, p *apischema.Params) error {
 }
 
 // resolveVM loads the VM, its node, the cluster, and creates a Proxmox client.
+// A container's row is "VM not found": the vms table holds both kinds, and a
+// /vms route is gated as a VM, so it must not send a container's VMID to
+// Proxmox's qemu API under that permission. Only the two routes that serve both
+// kinds on purpose (requireGuestKindPerm) use resolveGuest.
 func (h *VMHandler) resolveVM(c fiber.Ctx, clusterID, vmID uuid.UUID) (db.Vm, db.Node, db.Cluster, *proxmox.Client, error) {
+	vm, node, cluster, px, err := h.resolveGuest(c, clusterID, vmID)
+	if err == nil && !vmRouteServes(vm.Type) {
+		return db.Vm{}, db.Node{}, db.Cluster{}, nil, fiber.NewError(fiber.StatusNotFound, "VM not found")
+	}
+	return vm, node, cluster, px, err
+}
+
+// vmRouteServes is whether a /vms route may act on a guest row of this type.
+func vmRouteServes(guestType string) bool { return guestType != "lxc" }
+
+// resolveGuest is resolveVM for a row of either kind.
+func (h *VMHandler) resolveGuest(c fiber.Ctx, clusterID, vmID uuid.UUID) (db.Vm, db.Node, db.Cluster, *proxmox.Client, error) {
 	var zeroVM db.Vm
 	var zeroNode db.Node
 	var zeroCluster db.Cluster
@@ -2229,9 +2245,6 @@ func (h *VMHandler) GetBlockJobs(c fiber.Ctx, p *apischema.Params) error {
 	vm, node, _, pxClient, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
 		return err
-	}
-	if vm.Type != "qemu" {
-		return fiber.NewError(fiber.StatusBadRequest, "Only a QEMU VM has block jobs")
 	}
 
 	// Every viewer of the VM polls; while one read is out, the others wait for

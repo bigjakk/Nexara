@@ -18,14 +18,6 @@ type guestAgentReadResponse struct {
 	Result  json.RawMessage `json:"result,omitempty"`
 }
 
-// requireQemuAgentGuest refuses a container: only a QEMU VM has a guest agent.
-func requireQemuAgentGuest(vmType string) error {
-	if vmType != "qemu" {
-		return fiber.NewError(fiber.StatusBadRequest, "Only a QEMU VM has a guest agent")
-	}
-	return nil
-}
-
 // agentNeeds9214 are the reads Proxmox added in qemu-server 9.2.14; an older
 // node answers 501 for them (no floor constant: the answer is the check).
 var agentNeeds9214 = map[string]bool{"get-load": true, "get-cpustats": true, "get-diskstats": true, "get-disks": true}
@@ -60,9 +52,6 @@ func (h *VMHandler) ReadGuestAgent(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return err
 	}
-	if err := requireQemuAgentGuest(vm.Type); err != nil {
-		return err
-	}
 	command := p.String("command")
 	result, err := px.GuestAgentRead(c.Context(), node.Name, int(vm.Vmid), command)
 	if err != nil {
@@ -89,9 +78,6 @@ func (h *VMHandler) guestAgentAction(c fiber.Ctx, p *apischema.Params, command s
 	}
 	vm, node, cluster, px, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
-		return err
-	}
-	if err := requireQemuAgentGuest(vm.Type); err != nil {
 		return err
 	}
 	result, err := px.GuestAgentAction(c.Context(), node.Name, int(vm.Vmid), command)
@@ -163,9 +149,6 @@ func (h *VMHandler) SetGuestUserPassword(c fiber.Ctx, p *apischema.Params) error
 
 	vm, node, cluster, px, err := h.resolveVM(c, clusterID, vmID)
 	if err != nil {
-		return err
-	}
-	if err := requireQemuAgentGuest(vm.Type); err != nil {
 		return err
 	}
 	if err := px.GuestAgentSetUserPassword(c.Context(), node.Name, int(vm.Vmid), username, password, crypted); err != nil {

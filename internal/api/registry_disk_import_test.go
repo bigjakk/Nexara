@@ -50,7 +50,7 @@ func TestDiskImportRoute(t *testing.T) {
 		{"listed image", `{"source":"store02:import/disk.qcow2","target_storage":"store01","bus":"scsi","format":"raw","options":"discard=on,cache=none"}`,
 			200, "store01:0,import-from=store02:import/disk.qcow2,format=raw,cache=none,discard=on",
 			[]string{"GET " + node + "storage/store02/content", "GET " + node + "qemu/101/config", "POST " + node + "qemu/101/config"}, "", 0, ""},
-		{name: "a container", guestType: "lxc", body: `{"source":"store02:import/disk.qcow2","target_storage":"store01","bus":"scsi"}`, wantStatus: 400},
+		{name: "a container", guestType: "lxc", body: `{"source":"store02:import/disk.qcow2","target_storage":"store01","bus":"scsi"}`, wantStatus: 404},
 		{name: "a stale digest at Proxmox", postStatus: 500, postBody: `{"data":null,"message":"checksum mismatch (file change by other user?)"}`,
 			body: `{"source":"store02:import/disk.qcow2","target_storage":"store01","bus":"scsi"}`, wantStatus: 409, wantPosted: "store01:0,import-from=store02:import/disk.qcow2"},
 		{"another volume", `{"source":"store02:import/other.qcow2","target_storage":"store01","bus":"scsi"}`, 400, "",
