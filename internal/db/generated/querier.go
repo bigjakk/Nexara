@@ -24,6 +24,9 @@ type Querier interface {
 	AcknowledgeAlert(ctx context.Context, arg AcknowledgeAlertParams) error
 	AddFavorite(ctx context.Context, arg AddFavoriteParams) error
 	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
+	// Once: only a record that has no uid yet takes one, and only if it still
+	// holds the guest_first_seen that Decide compared.
+	AdoptPortalMachineUID(ctx context.Context, arg AdoptPortalMachineUIDParams) (int64, error)
 	// ApplySessionTimeoutDefaults sets the app pool's backstops on a new connection
 	// (internal/db/pool_backstop.go), each only where nothing else has set it: a
 	// value from DATABASE_URL or PGOPTIONS (source 'client'), ALTER ROLE or ALTER
@@ -517,6 +520,7 @@ type Querier interface {
 	CountGuestToolsInFlightForCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	CountNodeStatusesByCluster(ctx context.Context) ([]CountNodeStatusesByClusterRow, error)
 	CountNotificationDLQByState(ctx context.Context, hiddenMetrics []string) (CountNotificationDLQByStateRow, error)
+	CountPortalMachinesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountResolvableFavorites is the user-facing half of the per-user bound: the
 	// number the "limit reached" message is about. The half that actually bounds the
@@ -974,6 +978,7 @@ type Querier interface {
 	// collector is about to remove, for ReattachNodeMaintenanceWindows. A window
 	// whose node_id names no row covers nothing (isInMaintenanceWindow).
 	DetachNodeMaintenanceWindows(ctx context.Context, arg DetachNodeMaintenanceWindowsParams) (int64, error)
+	DetachPortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
 	// DisableScheduledTaskForBadSchedule parks a task whose cron can never fire.
 	//
 	// Leaving it enabled is the busy loop: this table's due predicate counts NULL
@@ -1368,6 +1373,12 @@ type Querier interface {
 	GetPasswordHashForSettle(ctx context.Context, id uuid.UUID) (string, error)
 	GetPermission(ctx context.Context, id uuid.UUID) (Permission, error)
 	GetPermissionByActionResource(ctx context.Context, arg GetPermissionByActionResourceParams) (Permission, error)
+	// Self-service portal (migrations/000177). A machine is keyed on (cluster_id,
+	// vmid), not on a vms row: the sync drops and re-inserts those.
+	// One machine as one user sees it: the owner, or a member (permissions is NULL
+	// for an owner who is not also a member). No row for a detached machine or a
+	// user with no part in it, so the caller cannot tell the two apart.
+	GetPortalAccess(ctx context.Context, arg GetPortalAccessParams) (GetPortalAccessRow, error)
 	GetReportRun(ctx context.Context, id uuid.UUID) (ReportRun, error)
 	GetReportRunCSV(ctx context.Context, id uuid.UUID) (GetReportRunCSVRow, error)
 	// GetReportRunForEmail is what "email this run" reads: both renderings and
@@ -2618,6 +2629,7 @@ type Querier interface {
 	// The prune keep-set is built from this plus the newest release, so a pin held
 	// by one cluster protects that ISO on every cluster.
 	ListPinnedVirtioWinVersions(ctx context.Context) ([]string, error)
+	ListPortalMachinesForUser(ctx context.Context, userID uuid.UUID) ([]ListPortalMachinesForUserRow, error)
 	// ListRealmSyncTasks is a cluster's realm syncs since a time, newest first,
 	// whose logs say what each removed, purged, added and overwrote
 	// (readRealmSyncs). Only one an audit row carries — the task ingest's, or
@@ -3127,6 +3139,7 @@ type Querier interface {
 	// on the PBS, and its window starts here. Only syncPBSServer calls it, after a
 	// listing whose every row was written.
 	MarkPBSJobBaseline(ctx context.Context, arg MarkPBSJobBaselineParams) error
+	MarkPortalMachineReviewNeeded(ctx context.Context, id uuid.UUID) (int64, error)
 	// A UPS's runs nothing watches any more: unfinished well past the longest a
 	// run is watched, so the process that watched it stopped, or could not record
 	// the outcome. By age, not by process: every Nexara instance serves the API.
@@ -3216,6 +3229,7 @@ type Querier interface {
 	// A sync found again an account that a sync had deactivated. One deactivated by hand,
 	// or reactivated by an administrator in the meantime, is not touched.
 	ReactivateLDAPUserFromDirectory(ctx context.Context, id uuid.UUID) (int64, error)
+	ReanchorPortalMachineFirstSeen(ctx context.Context, arg ReanchorPortalMachineFirstSeenParams) (int64, error)
 	// Points the rules waiting for a removed node's name (DetachNodeAlertRules) at
 	// the cluster's node row of that name, turning back on the ones that were on.
 	// Only a rule whose node_id still names that row (the removal failed) or no row

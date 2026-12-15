@@ -12,6 +12,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type AccountSetupToken struct {
+	ID        uuid.UUID          `json:"id"`
+	UserID    uuid.UUID          `json:"user_id"`
+	TokenHash string             `json:"token_hash"`
+	Purpose   string             `json:"purpose"`
+	ExpiresAt time.Time          `json:"expires_at"`
+	UsedAt    pgtype.Timestamptz `json:"used_at"`
+	CreatedBy pgtype.UUID        `json:"created_by"`
+	CreatedAt time.Time          `json:"created_at"`
+}
+
 type AlertHistory struct {
 	ID                 uuid.UUID          `json:"id"`
 	RuleID             uuid.UUID          `json:"rule_id"`
@@ -1004,6 +1015,42 @@ type Permission struct {
 	Action      string    `json:"action"`
 	Resource    string    `json:"resource"`
 	Description string    `json:"description"`
+}
+
+type PortalMachine struct {
+	ID              uuid.UUID          `json:"id"`
+	ClusterID       uuid.UUID          `json:"cluster_id"`
+	Vmid            int32              `json:"vmid"`
+	GuestType       string             `json:"guest_type"`
+	PveUid          string             `json:"pve_uid"`
+	GuestFirstSeen  time.Time          `json:"guest_first_seen"`
+	OwnerID         pgtype.UUID        `json:"owner_id"`
+	SnapshotLimit   int32              `json:"snapshot_limit"`
+	MemorySnapshots bool               `json:"memory_snapshots"`
+	SuspendedAt     pgtype.Timestamptz `json:"suspended_at"`
+	ReviewNeededAt  pgtype.Timestamptz `json:"review_needed_at"`
+	DetachedAt      pgtype.Timestamptz `json:"detached_at"`
+	CreatedBy       pgtype.UUID        `json:"created_by"`
+	CreatedAt       time.Time          `json:"created_at"`
+	UpdatedAt       time.Time          `json:"updated_at"`
+}
+
+type PortalMachineUser struct {
+	MachineID     uuid.UUID          `json:"machine_id"`
+	UserID        uuid.UUID          `json:"user_id"`
+	Permissions   []string           `json:"permissions"`
+	AddedBy       pgtype.UUID        `json:"added_by"`
+	CreatedAt     time.Time          `json:"created_at"`
+	UpdatedAt     time.Time          `json:"updated_at"`
+	FirstOpenedAt pgtype.Timestamptz `json:"first_opened_at"`
+}
+
+type PortalSnapshot struct {
+	MachineID uuid.UUID   `json:"machine_id"`
+	Name      string      `json:"name"`
+	CreatedBy pgtype.UUID `json:"created_by"`
+	CreatedAt time.Time   `json:"created_at"`
+	State     string      `json:"state"`
 }
 
 type ProxmoxTaskSyncState struct {

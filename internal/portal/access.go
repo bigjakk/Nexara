@@ -1,0 +1,159 @@
+package portal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	db "github.com/bigjakk/nexara/internal/db/generated"
+)
+
+// Querier is the queries Load uses.
+type Querier interface {
+	GetPortalAccess(ctx context.Context, arg db.GetPortalAccessParams) (db.GetPortalAccessRow, error)
+	GetVMByClusterAndVmid(ctx context.Context, arg db.GetVMByClusterAndVmidParams) (db.Vm, error)
+	AdoptPortalMachineUID(ctx context.Context, arg db.AdoptPortalMachineUIDParams) (int64, error)
+	ReanchorPortalMachineFirstSeen(ctx context.Context, arg db.ReanchorPortalMachineFirstSeenParams) (int64, error)
+	DetachPortalMachine(ctx context.Context, id uuid.UUID) (int64, error)
+	MarkPortalMachineReviewNeeded(ctx context.Context, id uuid.UUID) (int64, error)
+}
+
+// Access is what one person may do with one machine right now.
+type Access struct {
+	MachineID   uuid.UUID
+	GuestType   string
+	IsOwner     bool
+	Permissions []Permission // the member's stored set, normalized
+	Suspended   bool
+	State       State
+
+	vm     *db.Vm // set only while State is Available; read through Guest
+	loaded bool   // set only by Load: a zero Access holds nothing
+}
+
+// Guest returns the guest's row, only once its identity is confirmed.
+func (a Access) Guest() (*db.Vm, error) {
+	if a.State != Available || a.vm == nil {
+		return nil, ErrUnavailable
+	}
+	return a.vm, nil
+}
+
+// Load resolves a person's access to a machine and settles the record's
+// identity against the guest, applying the side effect Decide asks for. It
+// returns ErrNoAccess when the person has no part in the machine or the guest
+// is a different one (the record is detached then). A query error comes back
+// wrapped, never as ErrNoAccess.
+func Load(ctx context.Context, q Querier, userID, machineID uuid.UUID) (Access, error) {
+	row, err := q.GetPortalAccess(ctx, db.GetPortalAccessParams{UserID: userID, MachineID: machineID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Access{}, ErrNoAccess
+	}
+	if err != nil {
+		return Access{}, fmt.Errorf("portal access: %w", err)
+	}
+
+	var guest *Guest
+	vm, err := q.GetVMByClusterAndVmid(ctx, db.GetVMByClusterAndVmidParams{ClusterID: row.ClusterID, Vmid: row.Vmid})
+	switch {
+	case err == nil:
+		guest = &Guest{UID: vm.Uid, CreatedAt: vm.CreatedAt, Type: vm.Type}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return Access{}, fmt.Errorf("portal guest: %w", err)
+	}
+
+	d := Decide(Record{
+		PveUID:         row.PveUid,
+		GuestFirstSeen: row.GuestFirstSeen,
+		GuestType:      row.GuestType,
+		ReviewNeeded:   row.ReviewNeededAt.Valid,
+	}, guest)
+
+	switch {
+	case d.Detach:
+		n, err := q.DetachPortalMachine(ctx, row.ID)
+		if err != nil {
+			return Access{}, fmt.Errorf("portal detach: %w", err)
+		}
+		if n == 1 {
+			return Access{}, ErrDetached
+		}
+		return Access{}, ErrNoAccess
+	case d.AdoptUID != "":
+		if _, err := q.AdoptPortalMachineUID(ctx, db.AdoptPortalMachineUIDParams{ID: row.ID, PveUid: d.AdoptUID, ExpectedFirstSeen: row.GuestFirstSeen}); err != nil {
+			return Access{}, fmt.Errorf("portal adopt uid: %w", err)
+		}
+	case d.Reanchor:
+		if _, err := q.ReanchorPortalMachineFirstSeen(ctx, db.ReanchorPortalMachineFirstSeenParams{ID: row.ID, GuestFirstSeen: guest.CreatedAt, ExpectedPveUid: row.PveUid}); err != nil {
+			return Access{}, fmt.Errorf("portal reanchor: %w", err)
+		}
+	case d.MarkReview:
+		if _, err := q.MarkPortalMachineReviewNeeded(ctx, row.ID); err != nil {
+			return Access{}, fmt.Errorf("portal mark review: %w", err)
+		}
+	}
+
+	a := Access{
+		MachineID:   row.ID,
+		GuestType:   row.GuestType,
+		IsOwner:     row.IsOwner,
+		Permissions: normalizeStored(row.MemberPermissions),
+		Suspended:   row.SuspendedAt.Valid,
+		State:       d.State,
+		loaded:      true,
+	}
+	if d.State == Available {
+		a.vm = &vm
+	}
+	return a, nil
+}
+
+// Holds reports whether the person holds p: machine.read always, an owner
+// every checkbox permission, a member their stored set. A permission outside
+// the vocabulary is held by nobody, and a zero Access holds nothing.
+func (a Access) Holds(p Permission) bool {
+	if !a.loaded {
+		return false
+	}
+	if p == MachineRead {
+		return true
+	}
+	if !slices.Contains(checkbox, p) {
+		return false
+	}
+	return a.IsOwner || slices.Contains(a.Permissions, p)
+}
+
+// Effective is the set to show as the person's own: every checkbox permission
+// for an owner, the stored set for a member.
+func (a Access) Effective() []Permission {
+	if !a.loaded {
+		return []Permission{}
+	}
+	if a.IsOwner {
+		return Checkbox()
+	}
+	return slices.Clone(a.Permissions)
+}
+
+// Allow checks that p may be used now: held, and for anything that is not a
+// read, the machine neither suspended nor unavailable.
+func (a Access) Allow(p Permission) error {
+	if !a.Holds(p) {
+		return ErrForbidden
+	}
+	if IsRead(p) {
+		return nil
+	}
+	if a.Suspended {
+		return ErrSuspended
+	}
+	if a.State != Available {
+		return ErrUnavailable
+	}
+	return nil
+}

@@ -1,0 +1,359 @@
+package portal
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	db "github.com/bigjakk/nexara/internal/db/generated"
+)
+
+func ps(s ...string) []Permission {
+	out := make([]Permission, len(s))
+	for i, v := range s {
+		out[i] = Permission(v)
+	}
+	return out
+}
+
+func TestNormalize(t *testing.T) {
+	t.Parallel()
+	if got := len(Checkbox()); got != 14 {
+		t.Fatalf("Checkbox has %d entries, want 14", got)
+	}
+	tests := []struct {
+		name    string
+		in      []Permission
+		want    []Permission
+		wantErr bool
+	}{
+		{"empty", nil, []Permission{}, false},
+		{"dedupe and order", ps("control.stop", "control.start", "control.stop"), ps("control.start", "control.stop"), false},
+		{"snapshot implies read", ps("snapshot.delete"), ps("snapshot.read", "snapshot.delete"), false},
+		{"user implies read", ps("user.update", "activity.read"), ps("user.read", "user.update", "activity.read"), false},
+		{"unknown", ps("control.fly"), nil, true},
+		{"machine.read is not a checkbox", ps("machine.read"), nil, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := Normalize(tc.in)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGrantRules(t *testing.T) {
+	t.Parallel()
+	held := ps("control.start", "snapshot.read")
+	tests := []struct {
+		name  string
+		owner bool
+		set   []Permission
+		want  bool
+	}{
+		{"owner anything", true, ps("user.delete"), true},
+		{"member within own set", false, ps("control.start"), true},
+		{"member empty set", false, nil, true},
+		{"member beyond own set", false, ps("control.start", "control.stop"), false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := MayGrant(tc.owner, held, tc.set); got != tc.want {
+				t.Errorf("MayGrant = %v, want %v", got, tc.want)
+			}
+			if got := MayManage(tc.owner, held, tc.set, false); got != tc.want {
+				t.Errorf("MayManage = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMayManageNeverTheOwner(t *testing.T) {
+	t.Parallel()
+	if MayManage(true, nil, nil, true) || MayManage(false, ps("user.delete"), nil, true) {
+		t.Fatal("the owner must not be manageable")
+	}
+}
+
+func TestDecide(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	t1 := t0.Add(time.Hour)
+	tests := []struct {
+		name string
+		rec  Record
+		g    *Guest
+		want Decision
+	}{
+		{"1 no vms row", Record{GuestType: "qemu"}, nil, Decision{State: Unavailable}},
+		{"2 type differs", Record{GuestType: "qemu"}, &Guest{Type: "lxc"}, Decision{Detach: true}},
+		{"3 uids differ", Record{PveUID: "a", GuestType: "qemu"}, &Guest{UID: "b", Type: "qemu"}, Decision{Detach: true}},
+		{"4 review needed", Record{PveUID: "a", GuestType: "qemu", ReviewNeeded: true}, &Guest{UID: "a", Type: "qemu"}, Decision{State: ReviewNeeded}},
+		{"5 uids equal", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t0, Type: "qemu"}, Decision{State: Available}},
+		{"5 uids equal, created_at moved", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t1, Type: "qemu"}, Decision{State: Available, Reanchor: true}},
+		{"6 adopt", Record{GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t0, Type: "qemu"}, Decision{State: Available, AdoptUID: "a"}},
+		{"6 no uid known yet", Record{GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{CreatedAt: t0, Type: "qemu"}, Decision{State: Available}},
+		{"6 created_at moved", Record{GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{UID: "a", CreatedAt: t1, Type: "qemu"}, Decision{State: ReviewNeeded, MarkReview: true}},
+		{"7 row uid blank, same age", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{CreatedAt: t0, Type: "qemu"}, Decision{State: Unavailable}},
+		{"7 row uid blank, other age", Record{PveUID: "a", GuestFirstSeen: t0, GuestType: "qemu"}, &Guest{CreatedAt: t1, Type: "qemu"}, Decision{State: Unavailable}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := Decide(tc.rec, tc.g); got != tc.want {
+				t.Errorf("got %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAllow(t *testing.T) {
+	t.Parallel()
+	member := Access{Permissions: ps("control.start", "snapshot.read"), State: Available, loaded: true}
+	owner := Access{IsOwner: true, State: Available, loaded: true}
+	with := func(a Access, s State, susp bool) Access { a.State, a.Suspended = s, susp; return a }
+	tests := []struct {
+		name string
+		a    Access
+		p    Permission
+		want error
+	}{
+		{"member holds", member, ControlStart, nil},
+		{"member lacks", member, ControlStop, ErrForbidden},
+		{"implicit read", member, MachineRead, nil},
+		{"owner holds all", owner, UserDelete, nil},
+		{"owner unknown permission", owner, Permission("control.fly"), ErrForbidden},
+		{"owner machine.read", owner, MachineRead, nil},
+		{"zero Access holds nothing", Access{IsOwner: true, State: Available}, MachineRead, ErrForbidden},
+		{"suspended write", with(member, Available, true), ControlStart, ErrSuspended},
+		{"suspended read", with(member, Available, true), SnapshotRead, nil},
+		{"unavailable write", with(owner, Unavailable, false), ControlStop, ErrUnavailable},
+		{"review needed write", with(owner, ReviewNeeded, false), ControlStop, ErrUnavailable},
+		{"unavailable read", with(owner, Unavailable, false), ActivityRead, nil},
+		{"forbidden before suspended", with(member, Available, true), ControlStop, ErrForbidden},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.a.Allow(tc.p); !errors.Is(got, tc.want) {
+				t.Errorf("Allow = %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if got := fmt.Sprint(owner.Effective()); got != fmt.Sprint(Checkbox()) {
+		t.Errorf("owner Effective = %s", got)
+	}
+	if got := fmt.Sprint(member.Effective()); got != "[control.start snapshot.read]" {
+		t.Errorf("member Effective = %s", got)
+	}
+	doubt := with(owner, ReviewNeeded, false)
+	doubt.vm = &db.Vm{}
+	if _, err := doubt.Guest(); !errors.Is(err, ErrUnavailable) {
+		t.Errorf("Guest on an unconfirmed machine = %v", err)
+	}
+}
+
+type fakeQ struct {
+	access     db.GetPortalAccessRow
+	accessErr  error
+	vm         db.Vm
+	vmErr      error
+	effectErr  error
+	detachRows int64
+	calls      []string
+}
+
+func (f *fakeQ) GetPortalAccess(context.Context, db.GetPortalAccessParams) (db.GetPortalAccessRow, error) {
+	return f.access, f.accessErr
+}
+
+func (f *fakeQ) GetVMByClusterAndVmid(context.Context, db.GetVMByClusterAndVmidParams) (db.Vm, error) {
+	return f.vm, f.vmErr
+}
+
+func (f *fakeQ) effect(name string) (int64, error) {
+	f.calls = append(f.calls, name)
+	return 1, f.effectErr
+}
+
+func (f *fakeQ) AdoptPortalMachineUID(_ context.Context, a db.AdoptPortalMachineUIDParams) (int64, error) {
+	return f.effect("adopt:" + a.PveUid + "@" + a.ExpectedFirstSeen.Format("15:04"))
+}
+
+func (f *fakeQ) ReanchorPortalMachineFirstSeen(_ context.Context, a db.ReanchorPortalMachineFirstSeenParams) (int64, error) {
+	return f.effect("reanchor:" + a.ExpectedPveUid)
+}
+
+func (f *fakeQ) DetachPortalMachine(context.Context, uuid.UUID) (int64, error) {
+	_, err := f.effect("detach")
+	return f.detachRows, err
+}
+
+func (f *fakeQ) MarkPortalMachineReviewNeeded(context.Context, uuid.UUID) (int64, error) {
+	return f.effect("review")
+}
+
+func TestLoad(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	boom := errors.New("boom")
+	base := func() *fakeQ {
+		return &fakeQ{
+			detachRows: 1,
+			access: db.GetPortalAccessRow{
+				ID: uuid.New(), Vmid: 100, GuestType: "qemu", GuestFirstSeen: t0,
+				IsOwner: false, MemberPermissions: []string{"snapshot.delete", "bogus", "control.start"},
+			},
+			vm: db.Vm{Vmid: 100, Type: "qemu", CreatedAt: t0},
+		}
+	}
+	tests := []struct {
+		name      string
+		mod       func(*fakeQ)
+		wantErr   error
+		wantState State
+		wantCalls string
+	}{
+		{"adopts the uid", func(f *fakeQ) { f.vm.Uid = "u1" }, nil, Available, "[adopt:u1@03:04]"},
+		{"reanchors", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.vm.CreatedAt = "u1", "u1", t0.Add(time.Hour) }, nil, Available, "[reanchor:u1]"},
+		{"marks review", func(f *fakeQ) { f.vm.CreatedAt = t0.Add(time.Hour) }, nil, ReviewNeeded, "[review]"},
+		{"detaches on a different guest", func(f *fakeQ) { f.access.PveUid, f.vm.Uid = "u1", "u2" }, ErrDetached, "", "[detach]"},
+		{"already detached by another request", func(f *fakeQ) { f.access.PveUid, f.vm.Uid, f.detachRows = "u1", "u2", 0 }, ErrNoAccess, "", "[detach]"},
+		{"row uid blanked", func(f *fakeQ) { f.access.PveUid = "u1" }, nil, Unavailable, "[]"},
+		{"no vms row", func(f *fakeQ) { f.vmErr = pgx.ErrNoRows }, nil, Unavailable, "[]"},
+		{"no access row", func(f *fakeQ) { f.accessErr = pgx.ErrNoRows }, ErrNoAccess, "", "[]"},
+		{"access query error", func(f *fakeQ) { f.accessErr = boom }, boom, "", "[]"},
+		{"guest query error", func(f *fakeQ) { f.vmErr = boom }, boom, "", "[]"},
+		{"side effect error", func(f *fakeQ) { f.vm.Uid, f.effectErr = "u1", boom }, boom, "", "[adopt:u1@03:04]"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := base()
+			tc.mod(f)
+			a, err := Load(context.Background(), f, uuid.New(), f.access.ID)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tc.wantErr)
+				}
+				if tc.wantErr == boom && errors.Is(err, ErrNoAccess) {
+					t.Fatal("a query error must not read as no access")
+				}
+				if tc.name == "already detached by another request" && errors.Is(err, ErrDetached) {
+					t.Fatal("only the request that detached gets ErrDetached")
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if got := fmt.Sprint(f.calls); got != tc.wantCalls {
+				t.Errorf("calls = %s, want %s", got, tc.wantCalls)
+			}
+			if tc.wantErr != nil {
+				return
+			}
+			if a.State != tc.wantState {
+				t.Errorf("state = %s, want %s", a.State, tc.wantState)
+			}
+			if _, gerr := a.Guest(); (gerr == nil) != (tc.wantState == Available) {
+				t.Errorf("Guest err = %v in state %s", gerr, a.State)
+			}
+			if got := fmt.Sprint(a.Permissions); got != "[control.start snapshot.read snapshot.delete]" {
+				t.Errorf("permissions = %s", got)
+			}
+		})
+	}
+}
+
+type fakeSettings struct {
+	val json.RawMessage
+	err error
+	got db.GetSettingParams
+}
+
+func (f *fakeSettings) GetSetting(_ context.Context, a db.GetSettingParams) (db.Setting, error) {
+	f.got = a
+	if f.err != nil {
+		return db.Setting{}, f.err
+	}
+	if f.val == nil {
+		return db.Setting{}, pgx.ErrNoRows
+	}
+	return db.Setting{Value: f.val}, nil
+}
+
+func TestEnabled(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("boom")
+	tests := []struct {
+		name    string
+		f       fakeSettings
+		want    bool
+		wantErr bool
+	}{
+		{"unset", fakeSettings{}, false, false},
+		{"true", fakeSettings{val: json.RawMessage(`true`)}, true, false},
+		{"false", fakeSettings{val: json.RawMessage(`false`)}, false, false},
+		{"string true is not a boolean", fakeSettings{val: json.RawMessage(`"true"`)}, false, false},
+		{"query error", fakeSettings{err: boom}, false, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := Enabled(context.Background(), &tc.f)
+			if (err != nil) != tc.wantErr || got != tc.want {
+				t.Fatalf("got %v, %v; want %v, err %v", got, err, tc.want, tc.wantErr)
+			}
+			if tc.f.got.Key != KeyEnabled || tc.f.got.Scope != "global" || tc.f.got.ScopeID != (pgtype.UUID{}) {
+				t.Errorf("read %+v", tc.f.got)
+			}
+		})
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	t.Parallel()
+	def := Defaults{SnapshotLimit: 3, MinFreePct: 15, InviteDays: 7}
+	tests := []struct {
+		name string
+		val  string
+		want Defaults
+	}{
+		{"unset", "", def},
+		{"not an object", `[1]`, def},
+		{"all null", `{"snapshot_limit":null,"memory_snapshots":null,"min_free_pct":null,"invite_days":null}`, def},
+		{"partial override", `{"snapshot_limit":5,"memory_snapshots":true}`, Defaults{5, true, 15, 7}},
+		{"out of range falls back", `{"snapshot_limit":-1,"min_free_pct":100,"invite_days":0}`, def},
+		{"wrong type falls back", `{"snapshot_limit":"5","invite_days":2.5,"memory_snapshots":1}`, def},
+		{"zero limit is valid", `{"snapshot_limit":0}`, Defaults{0, false, 15, 7}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := &fakeSettings{}
+			if tc.val != "" {
+				f.val = json.RawMessage(tc.val)
+			}
+			got, err := LoadDefaults(context.Background(), f)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %+v, %v; want %+v", got, err, tc.want)
+			}
+		})
+	}
+	if _, err := LoadDefaults(context.Background(), &fakeSettings{err: errors.New("boom")}); err == nil {
+		t.Fatal("a query error must be returned")
+	}
+}

@@ -1,0 +1,47 @@
+-- Self-service portal (migrations/000177). A machine is keyed on (cluster_id,
+-- vmid), not on a vms row: the sync drops and re-inserts those.
+
+-- name: GetPortalAccess :one
+-- One machine as one user sees it: the owner, or a member (permissions is NULL
+-- for an owner who is not also a member). No row for a detached machine or a
+-- user with no part in it, so the caller cannot tell the two apart.
+SELECT m.*, COALESCE(m.owner_id = sqlc.arg(user_id)::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+FROM portal_machines m
+LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = sqlc.arg(user_id)::uuid
+WHERE m.id = sqlc.arg(machine_id)::uuid
+  AND m.detached_at IS NULL
+  AND (m.owner_id = sqlc.arg(user_id)::uuid OR mu.user_id IS NOT NULL);
+
+-- name: ListPortalMachinesForUser :many
+SELECT m.*, COALESCE(m.owner_id = sqlc.arg(user_id)::uuid, false)::boolean AS is_owner, mu.permissions AS member_permissions
+FROM portal_machines m
+LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = sqlc.arg(user_id)::uuid
+WHERE m.detached_at IS NULL
+  AND (m.owner_id = sqlc.arg(user_id)::uuid OR mu.user_id IS NOT NULL)
+ORDER BY m.created_at, m.id;
+
+-- name: CountPortalMachinesForUser :one
+SELECT count(*)
+FROM portal_machines m
+LEFT JOIN portal_machine_users mu ON mu.machine_id = m.id AND mu.user_id = sqlc.arg(user_id)::uuid
+WHERE m.detached_at IS NULL
+  AND (m.owner_id = sqlc.arg(user_id)::uuid OR mu.user_id IS NOT NULL);
+
+-- name: AdoptPortalMachineUID :execrows
+-- Once: only a record that has no uid yet takes one, and only if it still
+-- holds the guest_first_seen that Decide compared.
+UPDATE portal_machines SET pve_uid = sqlc.arg(pve_uid)
+WHERE id = sqlc.arg(id) AND pve_uid = '' AND guest_first_seen = sqlc.arg(expected_first_seen)
+  AND detached_at IS NULL;
+
+-- name: ReanchorPortalMachineFirstSeen :execrows
+UPDATE portal_machines SET guest_first_seen = sqlc.arg(guest_first_seen)
+WHERE id = sqlc.arg(id) AND pve_uid = sqlc.arg(expected_pve_uid) AND detached_at IS NULL;
+
+-- name: DetachPortalMachine :execrows
+UPDATE portal_machines SET detached_at = now()
+WHERE id = $1 AND detached_at IS NULL;
+
+-- name: MarkPortalMachineReviewNeeded :execrows
+UPDATE portal_machines SET review_needed_at = now()
+WHERE id = $1 AND review_needed_at IS NULL AND detached_at IS NULL;
