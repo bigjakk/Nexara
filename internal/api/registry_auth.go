@@ -467,3 +467,44 @@ func consoleTokenParams() apischema.Properties {
 		},
 	}
 }
+
+// passwordSetupTokenParam is the token of an emailed set-password link, sent in the
+// body of a POST and never in a URL.
+var passwordSetupTokenParam = apischema.Property{
+	Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(256), Typetext: "<token>",
+	Description: "The token from the set-password link. Write-only: never returned, logged or recorded in an audit row.",
+}
+
+// registerPasswordSetupEndpoints declares the two public routes behind the set-password
+// link an invited person is emailed. Both share the sign-in limiter (authLimitedPaths).
+func registerPasswordSetupEndpoints(reg *Registry, h *handlers.PasswordSetupHandler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   authScope + "/password-setup/check",
+		Description: "Read the address a set-password link is for, without spending the link, so the page can " +
+			"show it. A POST, so a mail scanner that fetches the link spends nothing. 410 link_expired for a " +
+			"link that is unknown, already used or expired alike.",
+		Group:       "Authentication",
+		Permissions: Permissions{Public: "the person has no password yet; the single-use link's token in the body is the credential"},
+		Parameters:  apischema.Properties{"token": passwordSetupTokenParam},
+		Handler:     h.Check,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   authScope + "/password-setup",
+		Description: "Set the first password of an invited account with the link's token: one conditional " +
+			"statement spends the link and the password is set in the same transaction. Answers 204 and issues " +
+			"no session; the person then signs in. 410 link_expired for a link that is unknown, already used or " +
+			"expired alike; 422 weak_password, with the policy's message, leaves the link unspent.",
+		Group:       "Authentication",
+		Permissions: Permissions{Public: "the person has no password yet; the single-use link's token in the body is the credential"},
+		Parameters: apischema.Properties{
+			"token": passwordSetupTokenParam,
+			"password": {
+				Type: apischema.String, MinLength: apischema.Ptr(1), MaxLength: apischema.Ptr(1024), Typetext: "<string>",
+				Description: "The new password. Write-only: never returned, logged or recorded in an audit row.",
+			},
+		},
+		Handler: h.Setup,
+	})
+}

@@ -175,7 +175,10 @@ func registerRBACEndpoints(reg *Registry, h *handlers.RBACHandler) {
 		Path:   rbacScope + "/users/:user_id/roles",
 		Description: "Assign a role to a user, instance-wide or on one cluster. A cluster-scoped " +
 			"assignment needs scope_id, which must name an existing cluster (400 otherwise); it is deleted " +
-			"with that cluster. The system account cannot be assigned roles.",
+			"with that cluster. The system account cannot be assigned roles. An account that owns or was added to " +
+			"machines in the self-service portal and holds no role yet is refused with 422 " +
+			"portal_account_ack_required (details.portal_machines and details.acknowledge_field), because a role " +
+			"gives that customer the admin side; resend with acknowledge_portal_account to proceed.",
 		Group:       "Roles & Permissions",
 		Permissions: roleManage(),
 		Parameters:  assignUserRoleParams(),
@@ -303,5 +306,6 @@ func assignUserRoleParams() apischema.Properties {
 			Typetext:    "<uuid>",
 			Description: "Cluster the grant applies to, an existing one. Required when scope_type is \"cluster\", and meaningless otherwise.",
 		},
+		"acknowledge_portal_account": optFlag("Confirm giving a role to an account that is a self-service portal customer."),
 	}
 }

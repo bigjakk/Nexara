@@ -71,6 +71,8 @@ func statusText(code int) string {
 		return "request_timeout"
 	case 409:
 		return "conflict"
+	case 410:
+		return "gone"
 	case 411:
 		return "length_required"
 	case 412:

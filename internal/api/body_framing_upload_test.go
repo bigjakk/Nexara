@@ -75,6 +75,13 @@ type structRow struct{ v any }
 
 func (r structRow) Scan(dest ...any) error {
 	row := reflect.ValueOf(r.v)
+	if row.Kind() != reflect.Struct { // a query that selects one column, such as a count
+		if len(dest) != 1 || reflect.ValueOf(dest[0]).Elem().Type() != row.Type() {
+			return fmt.Errorf("scan of one column got %d destinations of %T, want *%s", len(dest), dest[0], row.Type())
+		}
+		reflect.ValueOf(dest[0]).Elem().Set(row)
+		return nil
+	}
 	if len(dest) != row.NumField() {
 		return fmt.Errorf("scan got %d destinations, want %d", len(dest), row.NumField())
 	}

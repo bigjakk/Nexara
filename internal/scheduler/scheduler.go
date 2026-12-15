@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/bigjakk/nexara/internal/audit"
 	"github.com/bigjakk/nexara/internal/auth"
@@ -47,6 +49,9 @@ type Scheduler struct {
 	guestTools    *guesttools.Engine
 	eventPub      *events.Publisher
 	cache         *proxmox.ClientCache // nil-safe; passed through to sub-engines
+
+	// inTx runs fn in one transaction on the database pool; nil without a pool.
+	inTx func(ctx context.Context, fn func(*db.Queries) error) error
 
 	// drsLastEval is when this process last evaluated each cluster. drsMu
 	// guards it, because clusters are evaluated side by side.
@@ -85,6 +90,7 @@ type Deps struct {
 	Logger        *slog.Logger
 	EventPub      *events.Publisher
 	Cache         *proxmox.ClientCache
+	Pool          *pgxpool.Pool // for the jobs that need a transaction
 
 	DRSEngine   *drs.Engine
 	DRSExecutor *drs.Executor
@@ -102,7 +108,22 @@ func New(d Deps) *Scheduler {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	var inTx func(ctx context.Context, fn func(*db.Queries) error) error
+	if d.Pool != nil {
+		inTx = func(ctx context.Context, fn func(*db.Queries) error) error {
+			tx, err := d.Pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+			if err != nil {
+				return err
+			}
+			defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+			if err := fn(d.Queries.WithTx(tx)); err != nil {
+				return err
+			}
+			return tx.Commit(ctx)
+		}
+	}
 	return &Scheduler{
+		inTx:          inTx,
 		queries:       d.Queries,
 		encryptionKey: d.EncryptionKey,
 		taskRetention: d.TaskRetention,
@@ -695,6 +716,51 @@ func (s *Scheduler) RunSessionRetention(ctx context.Context) {
 		return
 	}
 	s.logger.Debug("session retention complete", "deleted_sessions", deleted)
+}
+
+// RunPendingAccountCleanup deletes the local accounts an invite created that never
+// got a password: no password, no role, no live set-password link and no part in an
+// active portal machine. Each deletion
+// is audited, as a routine row: it stays in the audit log and out of the activity feed.
+func (s *Scheduler) RunPendingAccountCleanup(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.logger.Error("pending account cleanup panicked", "panic", r)
+		}
+	}()
+	if s.inTx == nil {
+		s.logger.Warn("pending account cleanup has no database transaction to run in")
+		return
+	}
+	var removed []uuid.UUID
+	// Two statements in one transaction: the first locks the candidates (skipping any
+	// an invite holds), the second deletes them and re-checks every condition on a
+	// fresh snapshot, so an invite that committed in between keeps its account.
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		ids, err := q.ListStalePendingAccountCandidates(ctx)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		removed, err = q.DeleteStalePendingAccounts(ctx, ids)
+		return err
+	})
+	if err != nil {
+		s.logger.Warn("pending account cleanup failed", "error", err)
+		return
+	}
+	details, _ := json.Marshal(map[string]string{"reason": "invite expired without a password"})
+	for _, id := range removed {
+		if err := audit.Write(ctx, s.queries, s.eventPub, db.InsertAuditLogParams{
+			UserID:       pgtype.UUID{Bytes: auth.SystemUserID, Valid: true},
+			ResourceType: "user", ResourceID: id.String(), Action: "pending_account_removed",
+			Details: details, Routine: true,
+		}); err != nil {
+			s.logger.Warn("pending account cleanup: could not record a removal", "user_id", id, "error", err)
+		}
+	}
+	if len(removed) > 0 {
+		s.logger.Info("pending account cleanup complete", "removed", len(removed))
+	}
 }
 
 // cveScanHistoryKeep is how many of each cluster's newest CVE scans

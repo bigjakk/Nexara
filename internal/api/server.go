@@ -18,6 +18,7 @@ import (
 	"github.com/bigjakk/nexara/internal/config"
 	db "github.com/bigjakk/nexara/internal/db/generated"
 	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/portal"
 	"github.com/bigjakk/nexara/internal/proxmox"
 	proxsyslog "github.com/bigjakk/nexara/internal/syslog"
 )
@@ -104,6 +105,8 @@ type Server struct {
 	apiDocsHandler         *handlers.APIDocsHandler
 	changelogHandler       *handlers.ChangelogHandler
 	portalHandler          *handlers.PortalHandler
+	portalAdminHandler     *handlers.PortalAdminHandler
+	passwordSetupHandler   *handlers.PasswordSetupHandler
 	portalDirectory        handlers.PortalDirectory
 	rbacEngine             *auth.RBACEngine
 	eventPub               *events.Publisher
@@ -514,6 +517,13 @@ func (s *Server) registerSettingsAndKeys(d *serverDeps) {
 		s.apiKeyHandler = handlers.NewAPIKeyHandler(d.queries, d.eventPub)
 		s.portalDirectory = handlers.NewPortalDirectory(d.queries, d.eventPub)
 		s.portalHandler = handlers.NewPortalHandler(s.portalDirectory)
+		// The test email needs the channel's decryption key; without one it answers 409.
+		var mailer portal.Mailer
+		if d.hasCrypto() {
+			mailer = &portal.SMTPMailer{Q: d.queries, EncryptionKey: d.encryptionKey}
+		}
+		s.portalAdminHandler = handlers.NewPortalAdminHandler(d.pool, d.queries, d.eventPub, mailer)
+		s.passwordSetupHandler = handlers.NewPasswordSetupHandler(d.pool, d.queries, d.eventPub)
 	}
 	s.apiDocsHandler = handlers.NewAPIDocsHandler()
 

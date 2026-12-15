@@ -17,6 +17,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/bigjakk/nexara/internal/api/apischema"
@@ -985,7 +986,7 @@ func TestUpdateChannel_PrivateTarget(t *testing.T) {
 		{"a type change from before v1.18.0", `{"channel_type":"slack"}`, grandfathered, http.StatusOK, false, false},
 	} {
 		existing := tt.existing
-		dbtx := &auditRowsDBTX{rowFor: map[string]any{"GetNotificationChannel": existing, "UpdateNotificationChannel": existing},
+		dbtx := &auditRowsDBTX{rowFor: map[string]any{"GetNotificationChannel": existing, "UpdateNotificationChannel": existing, "GetSetting": pgx.ErrNoRows},
 			execOK: map[string]bool{"InsertAuditLog": true}}
 		h := NewAlertHandler(db.New(dbtx), testEncryptionKey, nil, nil)
 		app := fiber.New(fiber.Config{ErrorHandler: testErrorHandler})

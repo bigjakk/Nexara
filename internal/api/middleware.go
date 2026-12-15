@@ -1217,6 +1217,8 @@ var (
 		"/api/v1/auth/totp/recovery-codes/regenerate": true,
 		"/api/v1/auth/oidc/authorize":                 true,
 		"/api/v1/auth/oidc/callback":                  true,
+		"/api/v1/auth/password-setup":                 true,
+		"/api/v1/auth/password-setup/check":           true,
 	}
 )
 

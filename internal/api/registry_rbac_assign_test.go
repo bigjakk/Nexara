@@ -34,19 +34,19 @@ func TestAssignUserRole_ClusterScopeNamesAnExistingCluster(t *testing.T) {
 		wantAsked   []string
 	}{
 		{"a cluster that exists", "cluster",
-			map[string]any{"GetCluster": cluster, "AssignUserRole": assigned}, http.StatusCreated, "", []string{"GetCluster", "AssignUserRole"}},
+			map[string]any{"GetCluster": cluster, "CountPortalMachinesForUser": int64(0), "AssignUserRole": assigned}, http.StatusCreated, "", []string{"GetCluster", "CountPortalMachinesForUser", "AssignUserRole"}},
 		{"a cluster that does not exist", "cluster",
 			map[string]any{"AssignUserRole": assigned}, http.StatusBadRequest, missing, []string{"GetCluster"}},
 		{"a cluster removed before the insert", "cluster",
-			map[string]any{"GetCluster": cluster, "AssignUserRole": violation("user_roles_scope_id_fkey")},
-			http.StatusBadRequest, missing, []string{"GetCluster", "AssignUserRole"}},
+			map[string]any{"GetCluster": cluster, "CountPortalMachinesForUser": int64(0), "AssignUserRole": violation("user_roles_scope_id_fkey")},
+			http.StatusBadRequest, missing, []string{"GetCluster", "CountPortalMachinesForUser", "AssignUserRole"}},
 		{"a role that does not exist is not the cluster's mistake", "cluster",
-			map[string]any{"GetCluster": cluster, "AssignUserRole": violation("user_roles_role_id_fkey")},
-			http.StatusInternalServerError, "", []string{"GetCluster", "AssignUserRole"}},
+			map[string]any{"GetCluster": cluster, "CountPortalMachinesForUser": int64(0), "AssignUserRole": violation("user_roles_role_id_fkey")},
+			http.StatusInternalServerError, "", []string{"GetCluster", "CountPortalMachinesForUser", "AssignUserRole"}},
 		{"a lookup that fails", "cluster",
 			map[string]any{"GetCluster": errors.New("the database is down")}, http.StatusInternalServerError, "", []string{"GetCluster"}},
 		{"an instance-wide assignment asks about no cluster", "global",
-			map[string]any{"AssignUserRole": assigned}, http.StatusCreated, "", []string{"AssignUserRole"}},
+			map[string]any{"CountPortalMachinesForUser": int64(0), "AssignUserRole": assigned}, http.StatusCreated, "", []string{"CountPortalMachinesForUser", "AssignUserRole"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

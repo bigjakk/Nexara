@@ -1,0 +1,125 @@
+-- Self-service portal accounts and invites (migrations/000177). Tokens are
+-- stored as their SHA-256 only (auth.HashToken) and are never selected back.
+
+-- name: LockPortalInviter :exec
+-- Serialises one inviter's invites for the transaction, so the hourly cap that
+-- follows counts every invite already committed.
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(inviter)::text, 0));
+
+-- name: CountPortalInvitesSince :one
+-- The inviter's invites since the cut-off, read from the audit rows each
+-- invite writes (portal_invite): the count survives restarts and replicas.
+SELECT count(*) FROM audit_log
+WHERE user_id = sqlc.arg(user_id)::uuid AND action = 'portal_invite' AND created_at > sqlc.arg(since)::timestamptz;
+
+-- name: GetPortalMachineForInvite :one
+-- The machine an invite is for, locked for the transaction so the people cap
+-- cannot be passed by two invites at once. name is the guest's Proxmox name
+-- when its row exists; no row for a detached or unknown machine.
+SELECT m.id, m.cluster_id, m.vmid, m.owner_id, COALESCE(v.name, '')::text AS guest_name
+FROM portal_machines m
+LEFT JOIN vms v ON v.cluster_id = m.cluster_id AND v.vmid = m.vmid
+WHERE m.id = sqlc.arg(machine_id)::uuid AND m.detached_at IS NULL
+FOR UPDATE OF m;
+
+-- name: CountPortalMachineMembers :one
+SELECT count(*) FROM portal_machine_users WHERE machine_id = $1;
+
+-- name: FindInviteeAccounts :many
+-- The accounts an address names, ignoring case between plain-ASCII addresses
+-- (the rule of EmailTakenIgnoringCase), the exactly spelled one first. The rows
+-- are locked FOR UPDATE: the cleanup job selects its candidates FOR UPDATE SKIP
+-- LOCKED, so it skips an account an invite is working on. (The lock alone does
+-- not stop a DELETE that already holds its own snapshot; the cleanup's second
+-- statement re-checks everything after the locks are held.)
+SELECT id, email, auth_source, is_active, (password_hash = '')::boolean AS pending
+FROM users
+WHERE email = sqlc.arg(email)::text
+   OR (octet_length(sqlc.arg(email)::text) = char_length(sqlc.arg(email)::text)
+       AND octet_length(email) = char_length(email)
+       AND lower(email) = lower(sqlc.arg(email)::text))
+ORDER BY (email = sqlc.arg(email)::text) DESC, created_at
+LIMIT 2
+FOR UPDATE;
+
+-- name: SupersedePendingSetupTokens :exec
+-- Spends every unused link of the account: a new link replaces them.
+UPDATE account_setup_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL;
+
+-- name: InsertAccountSetupToken :exec
+INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at, created_by)
+VALUES ($1, $2, 'invite', $3, $4);
+
+-- name: SetPortalMachineOwner :execrows
+UPDATE portal_machines SET owner_id = $2 WHERE id = $1 AND detached_at IS NULL;
+
+-- name: AddPortalMachineMember :execrows
+-- An existing member keeps what they hold: an invite never edits a person.
+INSERT INTO portal_machine_users (machine_id, user_id, permissions, added_by)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (machine_id, user_id) DO NOTHING;
+
+-- name: CheckAccountSetupToken :one
+-- The address a set-password link is for, without spending it. No row when the
+-- link is unknown, used or expired, or its account is not waiting for a password
+-- or is deactivated (the setup would refuse it, so the page must not show it).
+SELECT u.email
+FROM account_setup_tokens t
+JOIN users u ON u.id = t.user_id
+WHERE t.token_hash = $1 AND t.used_at IS NULL AND t.expires_at > now()
+  AND u.password_hash = '' AND u.auth_source = 'local' AND u.is_active;
+
+-- name: SpendAccountSetupToken :one
+-- The one statement that spends a link: of two requests presenting it, one
+-- gets the row and the other none.
+UPDATE account_setup_tokens SET used_at = now()
+WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
+RETURNING user_id;
+
+-- name: SetInvitedAccountPassword :execrows
+-- Compare-and-set on the empty hash: an account that already has a password
+-- is never overwritten by a link, and a deactivated one gets none.
+UPDATE users SET password_hash = sqlc.arg(password_hash)
+WHERE id = sqlc.arg(id) AND password_hash = '' AND auth_source = 'local' AND is_active;
+
+-- name: ListStalePendingAccountCandidates :many
+-- Step one of the cleanup: local accounts an invite once created (they have had a
+-- link) that never got a password, hold no role, have no live link and no part in
+-- an active machine, locked so a concurrent invite is skipped, not raced. The
+-- caller deletes in a second statement of the same transaction.
+SELECT u.id FROM users u
+WHERE u.password_hash = '' AND u.auth_source = 'local' AND u.role <> 'admin'
+  AND u.id <> '00000000-0000-0000-0000-000000000001'
+  AND EXISTS (SELECT 1 FROM account_setup_tokens t WHERE t.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM account_setup_tokens t
+                  WHERE t.user_id = u.id AND t.used_at IS NULL AND t.expires_at > now())
+  AND NOT EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = u.id)
+FOR UPDATE OF u SKIP LOCKED;
+
+-- name: DeleteStalePendingAccounts :many
+-- Step two: the candidates' rows are locked by this transaction, and this new
+-- statement takes a new snapshot, so a link or a membership an invite committed
+-- since step one is seen and the account is kept. Every condition is checked again.
+DELETE FROM users u
+WHERE u.id = ANY(sqlc.arg(ids)::uuid[])
+  AND u.password_hash = '' AND u.auth_source = 'local' AND u.role <> 'admin'
+  AND u.id <> '00000000-0000-0000-0000-000000000001'
+  AND EXISTS (SELECT 1 FROM account_setup_tokens t WHERE t.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM account_setup_tokens t
+                  WHERE t.user_id = u.id AND t.used_at IS NULL AND t.expires_at > now())
+  AND NOT EXISTS (SELECT 1 FROM portal_machines m WHERE m.owner_id = u.id AND m.detached_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM portal_machine_users mu
+                  JOIN portal_machines m ON m.id = mu.machine_id AND m.detached_at IS NULL
+                  WHERE mu.user_id = u.id)
+RETURNING u.id;
+
+-- name: CountUserRoleAssignments :one
+-- The role assignments an account holds at any scope, for the portal-account
+-- acknowledgement. Only real user_roles rows count: the legacy users.role column
+-- grants nothing by itself.
+SELECT count(*) FROM user_roles WHERE user_id = $1;

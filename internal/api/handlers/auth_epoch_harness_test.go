@@ -3,6 +3,7 @@ package handlers
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +67,8 @@ type epochStore struct {
 	roleUsers map[uuid.UUID][]db.ListDirectoryConfigsUsingRoleRow
 	// userRoles are the user_roles rows ListUserRoles answers, by user.
 	userRoles map[uuid.UUID][]db.ListUserRolesRow
+	// portal is what the portal's account and settings statements read and write.
+	portal portalFakeState
 	// stepUpProofs are totp_step_up_proofs: the expiry of each, by session and purpose,
 	// for the user it holds.
 	stepUpProofs map[stepUpProofKey]stepUpProof
@@ -367,6 +370,9 @@ func (s *epochStore) doExec(name string, args []any, remember func(func())) (pgc
 		delete(s.roles, args[0].(uuid.UUID))
 		return pgconn.NewCommandTag("DELETE 1"), nil
 	default:
+		if tag, ok := s.portalExec(name, args, remember); ok {
+			return tag, nil
+		}
 		return pgconn.CommandTag{}, fmt.Errorf("unexpected Exec: %s", name)
 	}
 }
@@ -646,6 +652,9 @@ func (s *epochStore) doQueryRow(name string, args []any, remember func(func())) 
 		}
 		return authFakeScalar{value: live}
 	default:
+		if row, ok := s.portalQueryRow(name, args, remember); ok {
+			return row
+		}
 		return authFakeRow{err: fmt.Errorf("unexpected QueryRow: %s", name)}
 	}
 }
@@ -755,6 +764,10 @@ type epochApp struct {
 	oidc  *OIDCHandler
 	users *UserHandler
 
+	portalAdmin *PortalAdminHandler
+	setup       *PasswordSetupHandler
+	mail        *fakeMailer
+
 	// probe is what GET /probe runs, for the tests that drive a function no route reaches.
 	probe fiber.Handler
 }
@@ -786,7 +799,8 @@ func epochUser(t *testing.T, email string, epoch int64) db.User {
 func authErrorHandler(c fiber.Ctx, err error) error {
 	code := fiber.StatusInternalServerError
 	message := "Internal Server Error"
-	if e, ok := err.(*fiber.Error); ok {
+	var e *fiber.Error
+	if errors.As(err, &e) {
 		code = e.Code
 		message = e.Message
 	}
@@ -911,6 +925,7 @@ func newEpochApp(t *testing.T, store *epochStore, opts epochOptions) *epochApp {
 	app.Post("/auth/console-token", withRequestParams(t, consoleTokenMirror(), nil, ah.ConsoleToken))
 	app.Post("/auth/ws-token", withRequestParams(t, apischema.Properties{}, nil, ah.WSToken))
 	app.Get("/probe", func(c fiber.Ctx) error { return a.probe(c) })
+	a.mountPortalAccounts(t, app, rdb)
 
 	a.app = app
 	return a

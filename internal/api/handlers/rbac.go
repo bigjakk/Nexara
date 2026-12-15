@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -423,6 +425,40 @@ const (
 	scopeClusterKey        = "user_roles_scope_id_fkey"
 )
 
+// confirmPortalAccountRequired is the code of the refusal to give a staff role to an
+// account that is a portal customer.
+const confirmPortalAccountRequired = "portal_account_ack_required"
+
+// portalAccountGate refuses, as a confirm gate, a role for an account that owns or
+// belongs to an active portal machine and holds no role yet: the role would give a
+// customer the admin side, which is rarely meant. Resent with
+// acknowledge_portal_account it goes through. Only role assignments made here count: a
+// directory or SSO role sync is configuration and does not ask (note for the release
+// notes), and the legacy users.role column grants nothing, so it is not read.
+func (h *RBACHandler) portalAccountGate(ctx context.Context, userID uuid.UUID) error {
+	machines, err := h.queries.CountPortalMachinesForUser(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("count portal machines: %w", err)
+	}
+	if machines == 0 {
+		return nil
+	}
+	roles, err := h.queries.CountUserRoleAssignments(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("count roles: %w", err)
+	}
+	if roles > 0 {
+		return nil
+	}
+	return &confirmRequiredError{
+		Code: confirmPortalAccountRequired,
+		Message: "This account owns or was added to machines in the self-service portal. " +
+			"A role gives it access to the admin side as well.",
+		AcknowledgeField: "acknowledge_portal_account",
+		Fields:           map[string]any{"portal_machines": machines},
+	}
+}
+
 // AssignUserRole handles POST /api/v1/rbac/users/:user_id/roles.
 func (h *RBACHandler) AssignUserRole(c fiber.Ctx, p *apischema.Params) error {
 	userID, err := parseParamUUID(p.String("user_id"))
@@ -465,6 +501,17 @@ func (h *RBACHandler) AssignUserRole(c fiber.Ctx, p *apischema.Params) error {
 		scopeID = pgtype.UUID{Bytes: sid, Valid: true}
 	}
 
+	acknowledged := p.Bool("acknowledge_portal_account")
+	if !acknowledged {
+		if err := h.portalAccountGate(c.Context(), userID); err != nil {
+			var confirm *confirmRequiredError
+			if errors.As(err, &confirm) {
+				return renderConfirmRequired(c, err)
+			}
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to assign role")
+		}
+	}
+
 	assignment, err := h.queries.AssignUserRole(c.Context(), db.AssignUserRoleParams{
 		UserID:    userID,
 		RoleID:    roleID,
@@ -485,11 +532,15 @@ func (h *RBACHandler) AssignUserRole(c fiber.Ctx, p *apischema.Params) error {
 
 	h.rbac.InvalidateUser(c.Context(), userID)
 
-	details, _ := json.Marshal(map[string]interface{}{
+	auditDetails := map[string]interface{}{
 		"user_id":    userID.String(),
 		"role_id":    roleID.String(),
 		"scope_type": scopeType,
-	})
+	}
+	if acknowledged {
+		auditDetails["acknowledged_portal_account"] = true
+	}
+	details, _ := json.Marshal(auditDetails)
 	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, "role", assignment.ID.String(), "role_assigned", details)
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{

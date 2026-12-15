@@ -330,6 +330,11 @@ type taskRunRecorder struct {
 	nodeLookupErr error
 	// sessionPurges counts DeleteExpiredSessions calls.
 	sessionPurges int
+	// pendingRemoved is what DeleteStalePendingAccounts answers; auditRows counts the audit
+	// inserts and routineAudit those written as routine.
+	pendingRemoved []uuid.UUID
+	auditRows      int
+	routineAudit   int
 }
 
 // runWrite is one UPDATE of a scheduled_tasks row: the sqlc query that sent it,
@@ -353,6 +358,10 @@ func (r *taskRunRecorder) Exec(_ context.Context, sql string, args ...any) (pgco
 	defer r.mu.Unlock()
 	switch {
 	case strings.Contains(sql, "INSERT INTO audit_log"):
+		r.auditRows++
+		if routine, _ := args[len(args)-1].(bool); routine {
+			r.routineAudit++
+		}
 		return pgconn.NewCommandTag("INSERT 0 1"), nil
 	case strings.Contains(sql, "-- name: DeleteExpiredSessions "):
 		r.sessionPurges++
@@ -394,6 +403,12 @@ func (r *taskRunRecorder) Query(_ context.Context, sql string, args ...any) (pgx
 	switch {
 	case strings.Contains(sql, "-- name: ReconcileDispatchedScheduledTasks "):
 		return &structRows{}, nil
+	case strings.Contains(sql, "-- name: ListStalePendingAccountCandidates "), strings.Contains(sql, "-- name: DeleteStalePendingAccounts "):
+		rows := make([]any, 0, len(r.pendingRemoved))
+		for _, id := range r.pendingRemoved {
+			rows = append(rows, struct{ ID uuid.UUID }{id})
+		}
+		return &structRows{rows: rows}, nil
 	case strings.Contains(sql, "-- name: ClaimDueTasks "):
 		var out []uuid.UUID
 		for _, a := range args {
@@ -836,5 +851,18 @@ func TestRunSessionRetention_DeletesTheExpiredSessions(t *testing.T) {
 	newRecordingScheduler(recorder).RunSessionRetention(context.Background())
 	if recorder.err != nil || recorder.sessionPurges != 1 {
 		t.Fatalf("DeleteExpiredSessions sent %d times, want once (recorder error: %v)", recorder.sessionPurges, recorder.err)
+	}
+}
+
+// TestRunPendingAccountCleanup_AuditsEachRemovalAsRoutine: one audit row per account the
+// statement deleted, kept out of the activity feed.
+func TestRunPendingAccountCleanup_AuditsEachRemovalAsRoutine(t *testing.T) {
+	t.Parallel()
+	recorder := &taskRunRecorder{pendingRemoved: []uuid.UUID{uuid.New(), uuid.New()}}
+	s := newRecordingScheduler(recorder)
+	s.inTx = func(_ context.Context, fn func(*db.Queries) error) error { return fn(s.queries) }
+	s.RunPendingAccountCleanup(context.Background())
+	if recorder.err != nil || recorder.auditRows != 2 || recorder.routineAudit != 2 {
+		t.Fatalf("audit rows %d (routine %d), want 2 routine ones (recorder error: %v)", recorder.auditRows, recorder.routineAudit, recorder.err)
 	}
 }

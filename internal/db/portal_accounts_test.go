@@ -1,0 +1,126 @@
+package db
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	gen "github.com/bigjakk/nexara/internal/db/generated"
+)
+
+// TestAccountSetupTokenQueries: the set-password link is spent by one conditional
+// statement (two racing requests: one wins; used, expired and unknown links match
+// nothing), the password is a compare-and-set on the empty hash, and the cleanup
+// deletes only a pending account with no live link and no part in a machine.
+// Skipped without NEXARA_TEST_DB_URL.
+func TestAccountSetupTokenQueries(t *testing.T) {
+	env := setupMigration(t)
+	defer env.Cleanup()
+	migrateUp(t, env.Migrate)
+	ctx, pool, q := env.Ctx, env.Pool, gen.New(env.Pool)
+
+	ids := map[string]uuid.UUID{}
+	for _, n := range []string{"live", "expired", "kept", "setpw", "bare"} {
+		ids[n] = uuid.New()
+	}
+	purge := func() {
+		pctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for _, id := range ids {
+			_, _ = pool.Exec(pctx, `DELETE FROM users WHERE id = $1`, id)
+		}
+	}
+	purge()
+	defer purge()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("seed %q: %v", sql, err)
+		}
+	}
+	for n, id := range ids {
+		exec(`INSERT INTO users (id, email, password_hash) VALUES ($1, $2, '')`, id, "setup-token-"+n+"@example.com")
+	}
+	token := func(user uuid.UUID, hash string, expires time.Time, used bool) {
+		exec(`INSERT INTO account_setup_tokens (user_id, token_hash, purpose, expires_at, used_at)
+		      VALUES ($1, $2, 'invite', $3, CASE WHEN $4 THEN now() END)`, user, hash, expires, used)
+	}
+	soon, past := time.Now().Add(time.Hour), time.Now().Add(-time.Hour)
+	token(ids["live"], "hash-live", soon, false)
+	token(ids["live"], "hash-used", soon, true)
+	token(ids["expired"], "hash-expired", past, false)
+	token(ids["setpw"], "hash-setpw", soon, false)
+
+	// Two requests presenting one link: exactly one is given the account.
+	var wg sync.WaitGroup
+	wins := make(chan uuid.UUID, 2)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if id, err := q.SpendAccountSetupToken(ctx, "hash-live"); err == nil {
+				wins <- id
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				t.Errorf("spend: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	close(wins)
+	if got := len(wins); got != 1 {
+		t.Errorf("%d requests spent the same link, want exactly 1", got)
+	}
+	for _, h := range []string{"hash-live", "hash-used", "hash-expired", "hash-unknown"} {
+		if _, err := q.SpendAccountSetupToken(ctx, h); !errors.Is(err, pgx.ErrNoRows) {
+			t.Errorf("spend %s after the race: err = %v, want no rows", h, err)
+		}
+	}
+
+	// check reads without spending, and answers nothing for a spent or expired link.
+	if email, err := q.CheckAccountSetupToken(ctx, "hash-setpw"); err != nil || email != "setup-token-setpw@example.com" {
+		t.Errorf("check = %q, %v", email, err)
+	}
+	if _, err := q.CheckAccountSetupToken(ctx, "hash-setpw"); err != nil {
+		t.Errorf("a second check spent the link: %v", err)
+	}
+	if _, err := q.CheckAccountSetupToken(ctx, "hash-expired"); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("check of an expired link: %v", err)
+	}
+
+	// The password is set once: the second set finds a hash and changes nothing.
+	for i, want := range []int64{1, 0} {
+		n, err := q.SetInvitedAccountPassword(ctx, gen.SetInvitedAccountPasswordParams{ID: ids["setpw"], PasswordHash: "hash-" + string(rune('a'+i))})
+		if err != nil || n != want {
+			t.Errorf("set password #%d: %d rows, %v; want %d", i+1, n, err, want)
+		}
+	}
+
+	// Cleanup: "expired" has no live link and no access, so it goes; "live" (its link was
+	// spent but the account is not set up) goes too; "kept" holds a machine; "setpw" has a password.
+	clusterID, machine := uuid.New(), uuid.New()
+	defer func() { _, _ = pool.Exec(context.Background(), `DELETE FROM clusters WHERE id = $1`, clusterID) }()
+	exec(`INSERT INTO clusters (id, name, api_url, token_id, token_secret_encrypted)
+	      VALUES ($1, 'setup-token-test', 'https://invalid.local', 'tok', 'enc')`, clusterID)
+	exec(`INSERT INTO portal_machines (id, cluster_id, vmid, guest_type, guest_first_seen, owner_id)
+	      VALUES ($1, $2, 101, 'qemu', now(), $3)`, machine, clusterID, ids["kept"])
+	ids2, err := q.ListStalePendingAccountCandidates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := q.DeleteStalePendingAccounts(ctx, ids2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[uuid.UUID]bool{}
+	for _, id := range deleted {
+		got[id] = true
+	}
+	if !got[ids["expired"]] || !got[ids["live"]] || got[ids["kept"]] || got[ids["setpw"]] || got[ids["bare"]] {
+		t.Errorf("cleanup deleted %v; want expired and live gone, kept, setpw and bare (never invited) left", got)
+	}
+}

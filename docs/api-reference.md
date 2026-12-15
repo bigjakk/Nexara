@@ -468,7 +468,7 @@ Nearly all errors return a consistent envelope. The exceptions are a rate limite
 
 `error` is a stable slug derived from the status code (`bad_request`,
 `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`,
-`request_timeout`, `conflict`, `length_required`, `precondition_failed`,
+`request_timeout`, `conflict`, `gone`, `length_required`, `precondition_failed`,
 `request_entity_too_large`, `unsupported_media_type`, `unprocessable_entity`,
 `locked`, `upgrade_required`, `too_many_requests`, `request_header_fields_too_large`,
 `internal_server_error`, `not_implemented`, `bad_gateway`,
@@ -876,6 +876,8 @@ gives each parameter's type, bounds and description.
 | GET | `/auth/oidc/authorize` | public | — | Begin the OIDC login redirect: build the provider's authorization URL with state, nonce and PKCE, and return it for the browser to follow. Answers 404 when no configuration is enabled. |
 | GET | `/auth/oidc/callback` | — | not declared | OIDC callback redirect target |
 | POST | `/auth/oidc/token-exchange` | public | body: `code` | Trade the one-time code the OIDC callback redirected with for an access token and a refresh cookie. The code is consumed atomically, so a replay finds nothing. The session is created against the state of the account the callback read: a revoke-all of the account's sessions since then refuses the sign-in with a 401 that says to sign in again. The request must carry the cookie the callback set with the code (a nexara_oidc_exchange\_… cookie): a code no such cookie holds — one from another browser's sign-in — is refused with a 401, unspent. |
+| POST | `/auth/password-setup` | public | body: `password` `token` | Set the first password of an invited account with the link's token: one conditional statement spends the link and the password is set in the same transaction. Answers 204 and issues no session; the person then signs in. 410 link_expired for a link that is unknown, already used or expired alike; 422 weak_password, with the policy's message, leaves the link unspent. |
+| POST | `/auth/password-setup/check` | public | body: `token` | Read the address a set-password link is for, without spending the link, so the page can show it. A POST, so a mail scanner that fetches the link spends nothing. 410 link_expired for a link that is unknown, already used or expired alike. |
 | PUT | `/auth/profile` | self-service, interactive session only | body: `display_name` | Change the caller's own display name. Refused for an account provisioned from LDAP or OIDC, whose profile is owned by the identity provider. |
 | POST | `/auth/refresh` | public | body: `refresh_token?` | Exchange a refresh token for a new access token and rotate the refresh token. The HttpOnly cookie is the delivery path browsers use; the body field is retained for API clients. A role change since the session was created forces a fresh login. A refresh token is single-use: of two refreshes presenting the same token one wins, and the other answers 409 with the error code refresh_superseded and leaves the cookie alone — retry once with the newest cookie, the one the winning refresh set, which a browser's cookie jar already holds or is about to (a refresh token is only ever delivered in Set-Cookie, never in a response body). A token that is unknown, older than that, revoked or expired answers 401 and the cookie is cleared, and so does a cookie token longer than 1024 characters, which is refused without being looked up (the body field is limited to the same length, and a longer one is a 400); a refresh the database could not complete answers 503 and changes nothing — except at its last step, the commit, whose outcome is then unconfirmed: the session may have been rotated although the client never received the new cookie. Allow up to 30 seconds in all: the database work that decides the answer gets 15 seconds, and each step that follows a refusal (the rollback of the refresh's transaction, the race check, the revoke of a refused account's session, the audit entry of a changed role) at up to 5 seconds each. |
 | POST | `/auth/register` | — | not declared | Register a new user account. The first registration is anonymous and signs the new administrator in (access token plus refresh cookie); every later one needs a caller holding the instance-wide manage:user, creates a plain user and signs nobody in: 201 with the new account's record, no session, no token, no cookie |
@@ -3173,7 +3175,7 @@ and re-run. The CSV and syslog forms are line-based and carry no such marker.
 | PUT | `/rbac/roles/:id` | `manage:role` | body: `description?` `name?` `permission_ids?` | Change a custom role. Every field is optional and an omitted one is left alone; sending permission_ids as an EMPTY array strips every permission from the role. Built-in roles are refused. |
 | DELETE | `/rbac/roles/:id` | `manage:role` | — | Delete a custom role. Built-in roles are refused, and every user holding the role has their cached permissions invalidated first. 409 role_in_use, with nothing deleted, while an LDAP or OIDC config names it as its default role, with details.used_by listing each config's kind (ldap or oidc) and name. |
 | GET | `/rbac/users/:user_id/roles` | `view:role` | — | List the roles assigned to one user, with the scope each assignment applies at. |
-| POST | `/rbac/users/:user_id/roles` | `manage:role` | body: `role_id` `scope_id?` `scope_type?` | Assign a role to a user, instance-wide or on one cluster. A cluster-scoped assignment needs scope_id, which must name an existing cluster (400 otherwise); it is deleted with that cluster. The system account cannot be assigned roles. |
+| POST | `/rbac/users/:user_id/roles` | `manage:role` | body: `role_id` `acknowledge_portal_account?` `scope_id?` `scope_type?` | Assign a role to a user, instance-wide or on one cluster. A cluster-scoped assignment needs scope_id, which must name an existing cluster (400 otherwise); it is deleted with that cluster. The system account cannot be assigned roles. An account that owns or was added to machines in the self-service portal and holds no role yet is refused with 422 portal_account_ack_required (details.portal_machines and details.acknowledge_field), because a role gives that customer the admin side; resend with acknowledge_portal_account to proceed. |
 | DELETE | `/rbac/users/:user_id/roles/:id` | `manage:role` | — | Revoke one role assignment. The assignment id is the row's own id, not the role's, so revoking a cluster-scoped grant leaves an instance-wide one in place. |
 
 <!-- END GENERATED ROUTES: Roles & Permissions -->
@@ -3269,6 +3271,21 @@ storage, pool, tag, HA state or task id.
 | GET | `/portal/me` | self-service | — | The caller's own portal status: whether the portal is on, whether the account holds any staff permission, and how many machines it owns or was added to (0 while the portal is off). Answers while the portal is off. An interactive session only: an API key gets 403. |
 
 <!-- END GENERATED ROUTES: Portal -->
+
+### Portal administration
+
+The staff side of the self-service portal: its install-wide settings. Staff need
+`manage:portal`, which only the built-in Admin role holds.
+
+<!-- BEGIN GENERATED ROUTES: Portal administration -->
+
+| Method | Path | Permission | Parameters | Description |
+|--------|------|------------|------------|-------------|
+| GET | `/portal-admin/settings` | `manage:portal` | — | Read the portal's install-wide settings: whether it is on, the public address links point at, the email channel invites go through, the defaults a handed-over machine starts with, and whether invites can be sent yet (ready). |
+| PUT | `/portal-admin/settings` | `manage:portal` | body: `allow_insecure_url?` `defaults?` `enabled?` `mail_channel_id?` `public_url?` | Change any subset of the portal's settings. public_url is an http or https address with a host and no credentials, query or fragment (stored without a trailing slash); mail_channel_id is an enabled email channel, and an empty string or null clears it; defaults takes any subset of snapshot_limit (0 to 100), memory_snapshots, min_free_pct (0 to 99) and invite_days (1 to 30). Answers 422 with one message per field under details, and writes nothing, when any field is invalid. A plain-http public_url answers 422 insecure_url_confirmation_required until the body carries allow_insecure_url true. |
+| POST | `/portal-admin/settings/test-mail` | `manage:portal` | — | Send a fixed test email to the caller's own address through the chosen channel. 409 invites_not_set_up when no usable email channel is chosen; 502 send_failed, with a fixed message, when the mail server refuses it. |
+
+<!-- END GENERATED ROUTES: Portal administration -->
 
 ### API Documentation
 

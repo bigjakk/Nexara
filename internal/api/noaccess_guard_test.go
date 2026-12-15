@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -35,20 +37,22 @@ import (
 // is safe. The test fails on a route not listed and on a stale entry.
 var reachableWithNoRole = map[string]string{
 	// Public
-	"POST /api/v1/auth/login":               "public: issues the session",
-	"POST /api/v1/auth/refresh":             "public: exchanges the refresh cookie",
-	"GET /api/v1/auth/setup-status":         "public: a bool, whether an admin exists",
-	"GET /api/v1/auth/sso-status":           "public: a bool and the provider's display name",
-	"GET /api/v1/auth/oidc/authorize":       "public: starts the redirect flow",
-	"GET /api/v1/auth/oidc/callback":        "public (legacy): the provider's callback",
-	"POST /api/v1/auth/oidc/token-exchange": "public: exchanges a one-time code",
-	"POST /api/v1/auth/totp/verify-login":   "public: second factor of a login",
-	"POST /api/v1/auth/logout":              "public (legacy): revokes the caller's own session",
-	"POST /api/v1/auth/register":            "public (legacy): first user only; afterwards the handler needs a caller who may create accounts",
-	"GET /api/v1/version":                   "public: the build version",
-	"GET /api/v1/changelog":                 "public: the project's public release notes",
-	"GET /api/v1/downloads/:ticket":         "public: a one-use ticket bound to the minting browser, whose mint checked every permission",
-	"GET /healthz":                          "public (legacy): container health check",
+	"POST /api/v1/auth/login":                "public: issues the session",
+	"POST /api/v1/auth/refresh":              "public: exchanges the refresh cookie",
+	"GET /api/v1/auth/setup-status":          "public: a bool, whether an admin exists",
+	"GET /api/v1/auth/sso-status":            "public: a bool and the provider's display name",
+	"GET /api/v1/auth/oidc/authorize":        "public: starts the redirect flow",
+	"GET /api/v1/auth/oidc/callback":         "public (legacy): the provider's callback",
+	"POST /api/v1/auth/oidc/token-exchange":  "public: exchanges a one-time code",
+	"POST /api/v1/auth/totp/verify-login":    "public: second factor of a login",
+	"POST /api/v1/auth/password-setup":       "public: the single-use link's token is the credential; the account has no password yet",
+	"POST /api/v1/auth/password-setup/check": "public: reads the address behind a single-use link, spending nothing",
+	"POST /api/v1/auth/logout":               "public (legacy): revokes the caller's own session",
+	"POST /api/v1/auth/register":             "public (legacy): first user only; afterwards the handler needs a caller who may create accounts",
+	"GET /api/v1/version":                    "public: the build version",
+	"GET /api/v1/changelog":                  "public: the project's public release notes",
+	"GET /api/v1/downloads/:ticket":          "public: a one-use ticket bound to the minting browser, whose mint checked every permission",
+	"GET /healthz":                           "public (legacy): container health check",
 	// SelfService: the caller's own identity and sessions
 	"GET /api/v1/auth/me":                              "self: the caller's own profile",
 	"GET /api/v1/portal/me":                            "self: the caller's own portal status; a bool, a bool and a count, no backend field",
@@ -224,6 +228,16 @@ func pbsServerRoutes(t *testing.T) map[string]Endpoint {
 // or answered exactly an empty list. An attempt, whatever the answer: the route must be
 // listed (noRoleReadsBeforeDeciding, or the PBS server family) with the test that covers it.
 func TestGuard_NoRoleSweep(t *testing.T) {
+	// The handlers log their failures against a database that is not there; a line
+	// carrying "coverage:" would be mistaken by go test's summary for its own. Not parallel
+	// (it swaps the process's logger), and parallel tests do not run until it is over.
+	savedLogger, savedWriter, savedFlags := slog.Default(), log.Writer(), log.Flags()
+	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(savedLogger)
+		log.SetOutput(savedWriter)
+		log.SetFlags(savedFlags)
+	})
 	sweepOutbound.arm(t)
 	var connects atomic.Int64
 	s := newSweepServerCounting(t, &connects)

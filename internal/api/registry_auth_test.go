@@ -99,7 +99,8 @@ func declaredAuthEndpoints(t *testing.T) map[string]Endpoint {
 		if !strings.HasPrefix(e.Path, authScope+"/") && e.Path != authScope {
 			return false
 		}
-		return !strings.HasPrefix(e.Path, totpScope) && e.Path != oidcAuthorizePath
+		// The password-setup routes are tallied with the portal admin's (registry_portal_admin_test.go).
+		return !strings.HasPrefix(e.Path, totpScope) && e.Path != oidcAuthorizePath && !strings.HasPrefix(e.Path, authScope+"/password-setup")
 	})
 }
 

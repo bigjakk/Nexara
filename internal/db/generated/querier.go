@@ -23,6 +23,8 @@ type Querier interface {
 	AcceptClusterCorosyncName(ctx context.Context, arg AcceptClusterCorosyncNameParams) (int64, error)
 	AcknowledgeAlert(ctx context.Context, arg AcknowledgeAlertParams) error
 	AddFavorite(ctx context.Context, arg AddFavoriteParams) error
+	// An existing member keeps what they hold: an invite never edits a person.
+	AddPortalMachineMember(ctx context.Context, arg AddPortalMachineMemberParams) (int64, error)
 	AddRolePermission(ctx context.Context, arg AddRolePermissionParams) error
 	// Once: only a record that has no uid yet takes one, and only if it still
 	// holds the guest_first_seen that Decide compared.
@@ -76,6 +78,10 @@ type Querier interface {
 	CancelMigrationJob(ctx context.Context, id uuid.UUID) (int64, error)
 	CancelRollingUpdateJob(ctx context.Context, id uuid.UUID) (int64, error)
 	CancelVMImportJob(ctx context.Context, id uuid.UUID) error
+	// The address a set-password link is for, without spending it. No row when the
+	// link is unknown, used or expired, or its account is not waiting for a password
+	// or is deactivated (the setup would refuse it, so the page must not show it).
+	CheckAccountSetupToken(ctx context.Context, tokenHash string) (string, error)
 	CheckUserPermission(ctx context.Context, arg CheckUserPermissionParams) (bool, error)
 	// Atomically claims due tasks so concurrent schedulers (e.g. during leader
 	// takeover) don't double-run the same row. SKIP LOCKED makes each
@@ -520,6 +526,10 @@ type Querier interface {
 	CountGuestToolsInFlightForCluster(ctx context.Context, clusterID uuid.UUID) (int64, error)
 	CountNodeStatusesByCluster(ctx context.Context) ([]CountNodeStatusesByClusterRow, error)
 	CountNotificationDLQByState(ctx context.Context, hiddenMetrics []string) (CountNotificationDLQByStateRow, error)
+	// The inviter's invites since the cut-off, read from the audit rows each
+	// invite writes (portal_invite): the count survives restarts and replicas.
+	CountPortalInvitesSince(ctx context.Context, arg CountPortalInvitesSinceParams) (int64, error)
+	CountPortalMachineMembers(ctx context.Context, machineID uuid.UUID) (int64, error)
 	CountPortalMachinesForUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	CountRecoveryCodes(ctx context.Context, userID uuid.UUID) (int64, error)
 	// CountResolvableFavorites is the user-facing half of the per-user bound: the
@@ -557,6 +567,10 @@ type Querier interface {
 	// sync with ListTaskHistoryFiltered — in particular accessible_cluster_ids, or
 	// the Total leaks other clusters' task counts to scoped users.
 	CountTaskHistoryFiltered(ctx context.Context, arg CountTaskHistoryFilteredParams) (int64, error)
+	// The role assignments an account holds at any scope, for the portal-account
+	// acknowledgement. Only real user_roles rows count: the legacy users.role column
+	// grants nothing by itself.
+	CountUserRoleAssignments(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Counts every login-capable row in users, including deactivated accounts.
 	// Excludes only the well-known system actor seeded by 000013_system_user —
 	// that row exists for audit/task attribution and is not a real account, so
@@ -851,6 +865,10 @@ type Querier interface {
 	DeleteStalePBSSyncJobs(ctx context.Context, arg DeleteStalePBSSyncJobsParams) error
 	// DeleteStalePBSSyncJobs for the verify jobs.
 	DeleteStalePBSVerifyJobs(ctx context.Context, arg DeleteStalePBSVerifyJobsParams) error
+	// Step two: the candidates' rows are locked by this transaction, and this new
+	// statement takes a new snapshot, so a link or a membership an invite committed
+	// since step one is seen and the account is kept. Every condition is checked again.
+	DeleteStalePendingAccounts(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error)
 	// DeleteStaleReplicationJobs prunes jobs no longer reported by Proxmox (their
 	// last_seen_at falls behind once they stop being upserted each sync).
 	DeleteStaleReplicationJobs(ctx context.Context, clusterID uuid.UUID) error
@@ -1049,6 +1067,13 @@ type Querier interface {
 	// return a row. vmid arrives as an int rather than being cast from the text ref,
 	// which keeps this free of the ordering question ListFavoriteVMs has to fence.
 	FavoriteTargetExists(ctx context.Context, arg FavoriteTargetExistsParams) (bool, error)
+	// The accounts an address names, ignoring case between plain-ASCII addresses
+	// (the rule of EmailTakenIgnoringCase), the exactly spelled one first. The rows
+	// are locked FOR UPDATE: the cleanup job selects its candidates FOR UPDATE SKIP
+	// LOCKED, so it skips an account an invite is working on. (The lock alone does
+	// not stop a DELETE that already holds its own snapshot; the cleanup's second
+	// statement re-checks everything after the locks are held.)
+	FindInviteeAccounts(ctx context.Context, email string) ([]FindInviteeAccountsRow, error)
 	// FinishGuestToolsUpdate records a terminal outcome and clears the borrowed
 	// CD-ROM bookkeeping, which the reconciler has restored by this point.
 	FinishGuestToolsUpdate(ctx context.Context, arg FinishGuestToolsUpdateParams) error
@@ -1379,6 +1404,10 @@ type Querier interface {
 	// for an owner who is not also a member). No row for a detached machine or a
 	// user with no part in it, so the caller cannot tell the two apart.
 	GetPortalAccess(ctx context.Context, arg GetPortalAccessParams) (GetPortalAccessRow, error)
+	// The machine an invite is for, locked for the transaction so the people cap
+	// cannot be passed by two invites at once. name is the guest's Proxmox name
+	// when its row exists; no row for a detached or unknown machine.
+	GetPortalMachineForInvite(ctx context.Context, machineID uuid.UUID) (GetPortalMachineForInviteRow, error)
 	GetReportRun(ctx context.Context, id uuid.UUID) (ReportRun, error)
 	GetReportRunCSV(ctx context.Context, id uuid.UUID) (GetReportRunCSVRow, error)
 	// GetReportRunForEmail is what "email this run" reads: both renderings and
@@ -1567,6 +1596,7 @@ type Querier interface {
 	// on a single answer that is confirmed by an address or by the guests.
 	IdentifyVeeamCluster(ctx context.Context, arg IdentifyVeeamClusterParams) ([]IdentifyVeeamClusterRow, error)
 	IncrementJobCleanupAttempts(ctx context.Context, id uuid.UUID) (int32, error)
+	InsertAccountSetupToken(ctx context.Context, arg InsertAccountSetupTokenParams) error
 	// Alert History
 	// vm_vmid is the stable Proxmox guest identity (from alert_rules.vm_vmid) —
 	// vm_id is the churn-prone vms.id surrogate kept for compat; see migration
@@ -2786,6 +2816,11 @@ type Querier interface {
 	// fold direction — GetBranding builds a last-wins map, so it would need ASC
 	// where GetSetting needs DESC — which is a sharper edge than leaving it off.
 	ListSettingsByScope(ctx context.Context, arg ListSettingsByScopeParams) ([]Setting, error)
+	// Step one of the cleanup: local accounts an invite once created (they have had a
+	// link) that never got a password, hold no role, have no live link and no part in
+	// an active machine, locked so a concurrent invite is skipped, not raced. The
+	// caller deletes in a second statement of the same transaction.
+	ListStalePendingAccountCandidates(ctx context.Context) ([]uuid.UUID, error)
 	// Active storage at or above 85% usage. De-duplicate shared pools.
 	ListStorageNearFull(ctx context.Context) ([]ListStorageNearFullRow, error)
 	ListStoragePoolsByCluster(ctx context.Context, clusterID uuid.UUID) ([]StoragePool, error)
@@ -3116,6 +3151,11 @@ type Querier interface {
 	// "NXFL").
 	LockClusterFolders(ctx context.Context, clusterID uuid.UUID) error
 	LockPBSServerForUpdate(ctx context.Context, id uuid.UUID) (PbsServer, error)
+	// Self-service portal accounts and invites (migrations/000177). Tokens are
+	// stored as their SHA-256 only (auth.HashToken) and are never selected back.
+	// Serialises one inviter's invites for the transaction, so the hourly cap that
+	// follows counts every invite already committed.
+	LockPortalInviter(ctx context.Context, inviter string) error
 	MarkAlertNotificationSent(ctx context.Context, id uuid.UUID) error
 	// Changes to the cluster page's objects that reach no audit row (migrations/000119,
 	// 000120): a replication job edited in the Proxmox GUI, an OSD that went down, a
@@ -3527,6 +3567,9 @@ type Querier interface {
 	// guest's CD-ROM looked like before we borrowed it.
 	SetGuestToolsStage(ctx context.Context, arg SetGuestToolsStageParams) error
 	SetGuestToolsUptime(ctx context.Context, arg SetGuestToolsUptimeParams) error
+	// Compare-and-set on the empty hash: an account that already has a password
+	// is never overwritten by a link, and a deactivated one gets none.
+	SetInvitedAccountPassword(ctx context.Context, arg SetInvitedAccountPasswordParams) (int64, error)
 	// 'held' is written before noout is set, as the HA rules are recorded before
 	// they are disabled; see holdNoout.
 	SetJobCephNooutState(ctx context.Context, arg SetJobCephNooutStateParams) error
@@ -3618,6 +3661,7 @@ type Querier interface {
 	SetPBSSyncJobConfig(ctx context.Context, arg SetPBSSyncJobConfigParams) error
 	// SetPBSSyncJobConfig for a verify job.
 	SetPBSVerifyJobConfig(ctx context.Context, arg SetPBSVerifyJobConfigParams) error
+	SetPortalMachineOwner(ctx context.Context, arg SetPortalMachineOwnerParams) (int64, error)
 	SetRolePermissions(ctx context.Context, roleID uuid.UUID) error
 	SetTOTPSecret(ctx context.Context, arg SetTOTPSecretParams) error
 	// A listing of the UPS's logins was taken on mains, so the nodes it powers can
@@ -3709,8 +3753,13 @@ type Querier interface {
 	ShowUnclassifiedObservedChanges(ctx context.Context, before time.Time) (int64, error)
 	SkipRollingUpdateNode(ctx context.Context, arg SkipRollingUpdateNodeParams) (int64, error)
 	SkipRollingUpdateNodeAny(ctx context.Context, arg SkipRollingUpdateNodeAnyParams) error
+	// The one statement that spends a link: of two requests presenting it, one
+	// gets the row and the other none.
+	SpendAccountSetupToken(ctx context.Context, tokenHash string) (uuid.UUID, error)
 	StartRollingUpdateJob(ctx context.Context, id uuid.UUID) error
 	StartVMImportJob(ctx context.Context, id uuid.UUID) error
+	// Spends every unused link of the account: a new link replaces them.
+	SupersedePendingSetupTokens(ctx context.Context, userID uuid.UUID) error
 	// RecordTOTPStepUpProof's test of auth_time alone, to tell a refusal for a sign-in
 	// that was not recent from one for a session that ended.
 	TOTPStepUpAuthTimeIsFresh(ctx context.Context, arg TOTPStepUpAuthTimeIsFreshParams) (bool, error)

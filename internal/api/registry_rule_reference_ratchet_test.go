@@ -84,6 +84,7 @@ var ruleReferenceSites = []string{
 	"registry_notification_dlq.go registerNotificationDLQEndpoints [channel_id] = uuid-or-empty",
 	"registry_oidc.go oidcConfigParams [default_role_id] = uuid-or-empty",
 	"registry_pbs.go pbsAttachedClusterParam = uuid-or-empty",
+	"registry_portal_admin.go registerPortalAdminEndpoints [mail_channel_id] = uuid-or-empty",
 	"registry_pbs_admin.go pbsServiceParam = service-id",
 	"registry_access_tfa.go accessTFAIDParam = tfa-entry-id",
 	"registry_pbs_access.go registerPBSAccessEndpoints [entry_id] = tfa-entry-id",

@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -24,6 +27,14 @@ const (
 type SettingsQuerier interface {
 	GetSetting(ctx context.Context, arg db.GetSettingParams) (db.Setting, error)
 }
+
+// The ranges of the defaults, as LoadDefaults and the settings route accept them.
+const (
+	MaxSnapshotLimit = 100
+	MaxMinFreePct    = 99
+	MinInviteDays    = 1
+	MaxInviteDays    = 30
+)
 
 // Defaults are copied onto a machine at handover.
 type Defaults struct {
@@ -83,12 +94,178 @@ func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
 			*dst = *v
 		}
 	}
-	setInt("snapshot_limit", &d.SnapshotLimit, 0, 100)
-	setInt("min_free_pct", &d.MinFreePct, 0, 99)
-	setInt("invite_days", &d.InviteDays, 1, 30)
+	setInt("snapshot_limit", &d.SnapshotLimit, 0, MaxSnapshotLimit)
+	setInt("min_free_pct", &d.MinFreePct, 0, MaxMinFreePct)
+	setInt("invite_days", &d.InviteDays, MinInviteDays, MaxInviteDays)
 	var mem *bool
 	if json.Unmarshal(m["memory_snapshots"], &mem) == nil && mem != nil {
 		d.MemorySnapshots = *mem
 	}
 	return d, nil
+}
+
+// Settings is the install-wide portal configuration as the admin page shows it.
+type Settings struct {
+	Enabled       bool
+	PublicURL     string    // "" until set; stored without a trailing slash
+	MailChannelID uuid.UUID // uuid.Nil: none chosen
+	Defaults      Defaults
+}
+
+// ConfigQuerier reads the settings and the channel the portal mails through.
+type ConfigQuerier interface {
+	SettingsQuerier
+	GetNotificationChannel(ctx context.Context, id uuid.UUID) (db.NotificationChannel, error)
+}
+
+// LoadSettings reads the four rows. A row that is unset, or holds a value of
+// the wrong shape, reads as its default; a query error is returned.
+func LoadSettings(ctx context.Context, q SettingsQuerier) (Settings, error) {
+	var s Settings
+	var err error
+	if s.Enabled, err = Enabled(ctx, q); err != nil {
+		return Settings{}, err
+	}
+	if s.Defaults, err = LoadDefaults(ctx, q); err != nil {
+		return Settings{}, err
+	}
+	raw, ok, err := global(ctx, q, db.GetSettingParams{Key: KeyPublicURL, Scope: "global", ScopeID: pgtype.UUID{}})
+	if err != nil {
+		return Settings{}, err
+	}
+	if ok {
+		var u string
+		if json.Unmarshal(raw, &u) == nil {
+			if n, nerr := NormalizePublicURL(u); nerr == nil {
+				s.PublicURL = n
+			}
+		}
+	}
+	raw, ok, err = global(ctx, q, db.GetSettingParams{Key: KeyMailChannel, Scope: "global", ScopeID: pgtype.UUID{}})
+	if err != nil {
+		return Settings{}, err
+	}
+	if ok {
+		var id string
+		if json.Unmarshal(raw, &id) == nil {
+			if parsed, perr := uuid.Parse(id); perr == nil {
+				s.MailChannelID = parsed
+			}
+		}
+	}
+	return s, nil
+}
+
+// Ready says whether invites can go out: the address a link points at is set,
+// and the chosen channel is an enabled email channel.
+type Ready struct {
+	PublicURL bool
+	Mail      bool
+}
+
+// Invites reports whether both halves are in place.
+func (r Ready) Invites() bool { return r.PublicURL && r.Mail }
+
+// CheckReady computes Ready for s. The channel is read now, not trusted from
+// the setting: the setting has no foreign key (it can name a deleted or
+// disabled channel). A lookup that cannot answer is an error.
+func CheckReady(ctx context.Context, q ConfigQuerier, s Settings) (Ready, error) {
+	r := Ready{PublicURL: s.PublicURL != ""}
+	if s.MailChannelID == uuid.Nil {
+		return r, nil
+	}
+	ch, err := q.GetNotificationChannel(ctx, s.MailChannelID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, nil
+	}
+	if err != nil {
+		return Ready{}, fmt.Errorf("read mail channel: %w", err)
+	}
+	r.Mail = ch.Enabled && ch.ChannelType == "email"
+	return r, nil
+}
+
+// NormalizePublicURL checks the address portal links point at and returns it
+// without a trailing slash: http or https, a host, an optional port and path,
+// and no credentials, query or fragment. "" is valid and means unset.
+func NormalizePublicURL(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if len(raw) > 2048 {
+		return "", errors.New("is too long")
+	}
+	for _, r := range raw {
+		if r <= ' ' || r == 0x7f || r == '\\' || r == '#' || r == '?' {
+			return "", errors.New("must be an http or https address with no spaces, query or fragment")
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
+		return "", errors.New("must be an http or https address with a host, and no credentials, query or fragment")
+	}
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// SettingsWriter is the query the portal's settings are written with.
+type SettingsWriter interface {
+	UpsertSetting(ctx context.Context, arg db.UpsertSettingParams) (db.Setting, error)
+}
+
+// SettingsUpdate is a subset of the writable settings; nil leaves a field
+// alone. MailChannelID points at uuid.Nil to clear the channel.
+type SettingsUpdate struct {
+	Enabled       *bool
+	PublicURL     *string // already normalized
+	MailChannelID *uuid.UUID
+	Defaults      *Defaults // the complete merged set
+}
+
+// SaveSettings writes the update. These four keys are written only here (the
+// generic settings routes refuse them), and the caller has validated every
+// field; run it in one transaction so a partial write cannot be seen.
+func SaveSettings(ctx context.Context, w SettingsWriter, u SettingsUpdate) error {
+	put := func(p db.UpsertSettingParams, v any) error {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("encode %s: %w", p.Key, err)
+		}
+		p.Value = raw
+		if _, err := w.UpsertSetting(ctx, p); err != nil {
+			return fmt.Errorf("save %s: %w", p.Key, err)
+		}
+		return nil
+	}
+	if u.Enabled != nil {
+		if err := put(db.UpsertSettingParams{Key: KeyEnabled, Scope: "global", ScopeID: pgtype.UUID{}}, *u.Enabled); err != nil {
+			return err
+		}
+	}
+	if u.PublicURL != nil {
+		if err := put(db.UpsertSettingParams{Key: KeyPublicURL, Scope: "global", ScopeID: pgtype.UUID{}}, *u.PublicURL); err != nil {
+			return err
+		}
+	}
+	if u.MailChannelID != nil {
+		var v any // JSON null clears
+		if *u.MailChannelID != uuid.Nil {
+			v = u.MailChannelID.String()
+		}
+		if err := put(db.UpsertSettingParams{Key: KeyMailChannel, Scope: "global", ScopeID: pgtype.UUID{}}, v); err != nil {
+			return err
+		}
+	}
+	if u.Defaults != nil {
+		d := map[string]any{
+			"snapshot_limit":   u.Defaults.SnapshotLimit,
+			"memory_snapshots": u.Defaults.MemorySnapshots,
+			"min_free_pct":     u.Defaults.MinFreePct,
+			"invite_days":      u.Defaults.InviteDays,
+		}
+		if err := put(db.UpsertSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}}, d); err != nil {
+			return err
+		}
+	}
+	return nil
 }

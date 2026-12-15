@@ -1,0 +1,64 @@
+package api
+
+import (
+	"github.com/gofiber/fiber/v3"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	"github.com/bigjakk/nexara/internal/api/handlers"
+)
+
+// portalAdminScope is the staff side of the self-service portal: its install-wide
+// settings here, and the machine list in registry_portal_staff.go.
+const portalAdminScope = pathPrefix + "portal-admin"
+
+// registerPortalAdminEndpoints declares the portal's install-wide settings routes. All
+// three need manage:portal instance-wide, which only the built-in Admin role holds. The
+// four settings rows behind them are reserved from the generic settings routes.
+func registerPortalAdminEndpoints(reg *Registry, h *handlers.PortalAdminHandler) {
+	reg.Register(Endpoint{
+		Method: fiber.MethodGet,
+		Path:   portalAdminScope + "/settings",
+		Description: "Read the portal's install-wide settings: whether it is on, the public address links point " +
+			"at, the email channel invites go through, the defaults a handed-over machine starts with, and " +
+			"whether invites can be sent yet (ready).",
+		Group:       "Portal administration",
+		Permissions: globalCheck("manage", "portal"),
+		Handler:     h.GetSettings,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPut,
+		Path:   portalAdminScope + "/settings",
+		Description: "Change any subset of the portal's settings. public_url is an http or https address with a host " +
+			"and no credentials, query or fragment (stored without a trailing slash); mail_channel_id is an enabled " +
+			"email channel, and an empty string or null clears it; defaults takes any subset of snapshot_limit " +
+			"(0 to 100), memory_snapshots, min_free_pct (0 to 99) and invite_days (1 to 30). Answers 422 with one " +
+			"message per field under details, and writes nothing, when any field is invalid. A plain-http public_url " +
+			"answers 422 insecure_url_confirmation_required until the body carries allow_insecure_url true.",
+		Group:       "Portal administration",
+		Permissions: globalCheck("manage", "portal"),
+		Parameters: apischema.Properties{
+			"enabled":    {Type: apischema.Boolean, Optional: true, Typetext: "<boolean>", Description: "Switch the portal on or off."},
+			"public_url": optString(2048, "<url>", "The address links in portal emails point at. An empty value clears it."),
+			"mail_channel_id": {
+				Type: apischema.String, Optional: true, Pattern: emptyOrUUID, Typetext: "<uuid>",
+				Description: "The email channel invites are sent through. An empty string or null clears it.",
+			},
+			"allow_insecure_url": optFlag("Confirm a plain-http public_url: the set-password links in invite emails then lead to a page that is not encrypted."),
+			"defaults": {
+				Type: apischema.Object, Optional: true, Typetext: "<object>",
+				Description: "A subset of snapshot_limit, memory_snapshots, min_free_pct and invite_days.",
+			},
+		},
+		Handler: h.UpdateSettings,
+	})
+	reg.Register(Endpoint{
+		Method: fiber.MethodPost,
+		Path:   portalAdminScope + "/settings/test-mail",
+		Description: "Send a fixed test email to the caller's own address through the chosen channel. 409 " +
+			"invites_not_set_up when no usable email channel is chosen; 502 send_failed, with a fixed message, " +
+			"when the mail server refuses it.",
+		Group:       "Portal administration",
+		Permissions: globalCheck("manage", "portal"),
+		Handler:     h.TestMail,
+	})
+}

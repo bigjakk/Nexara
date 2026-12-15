@@ -12,7 +12,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -511,6 +513,12 @@ func (h *UserHandler) withFollowUp(c fiber.Ctx, fn func()) {
 	runFollowUp(c, h.followUpDuration(), fn)
 }
 
+// portalOwnsMachinesKey is the check constraint (000177) that refuses to leave an active
+// portal machine without an owner.
+const portalOwnsMachinesKey = "portal_machines_owner_or_detached"
+
+const ownsMachinesMessage = "This account owns machines: hand them to someone else or detach them first"
+
 // Delete handles DELETE /api/v1/users/:id.
 func (h *UserHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	id, err := parseParamUUID(p.String("id"))
@@ -537,6 +545,11 @@ func (h *UserHandler) Delete(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	if err := h.queries.DeleteUser(c.Context(), id); err != nil {
+		// The check of 000177: an account that owns an active portal machine cannot go.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.CheckViolation && pgErr.ConstraintName == portalOwnsMachinesKey {
+			return slugError{err: fiber.NewError(fiber.StatusConflict, ownsMachinesMessage), slug: "owns_machines"}
+		}
 		return fiber.NewError(fiber.StatusInternalServerError, "Failed to delete user")
 	}
 

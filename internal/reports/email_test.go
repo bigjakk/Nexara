@@ -28,6 +28,9 @@ func TestBuildMIMEMessage_RoundTrips(t *testing.T) {
 	if err != nil {
 		t.Fatalf("message does not parse: %v\n%s", err, raw)
 	}
+	if _, err := msg.Header.Date(); err != nil || !strings.HasSuffix(msg.Header.Get("Message-ID"), "@example.com>") {
+		t.Errorf("Date %q (%v) and Message-ID %q are required headers", msg.Header.Get("Date"), err, msg.Header.Get("Message-ID"))
+	}
 	// Header injection is neutralised: the CRLF is stripped, so no Bcc line exists.
 	if msg.Header.Get("Bcc") != "" {
 		t.Error("CRLF in the subject produced a Bcc header")

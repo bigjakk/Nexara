@@ -1,0 +1,317 @@
+package handlers
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/bigjakk/nexara/internal/api/apischema"
+	db "github.com/bigjakk/nexara/internal/db/generated"
+	"github.com/bigjakk/nexara/internal/events"
+	"github.com/bigjakk/nexara/internal/portal"
+)
+
+// PortalAdminHandler is the staff side of the self-service portal's install-wide
+// settings: the switch, the address links point at, the mail channel and the
+// defaults. The four settings rows are written only here (the generic settings
+// routes refuse them).
+type PortalAdminHandler struct {
+	pool     txOptionsBeginner
+	queries  *db.Queries
+	eventPub *events.Publisher
+	mailer   portal.Mailer // nil: no encryption key, so no way to read a channel
+}
+
+// NewPortalAdminHandler creates the handler. pool begins the settings
+// transaction; mailer sends the test email.
+func NewPortalAdminHandler(pool *pgxpool.Pool, queries *db.Queries, eventPub *events.Publisher, mailer portal.Mailer) *PortalAdminHandler {
+	h := &PortalAdminHandler{queries: queries, eventPub: eventPub, mailer: mailer}
+	if pool != nil { // a nil *pgxpool.Pool in the interface would not compare equal to nil
+		h.pool = pool
+	}
+	return h
+}
+
+type portalDefaultsJSON struct {
+	SnapshotLimit   int  `json:"snapshot_limit"`
+	MemorySnapshots bool `json:"memory_snapshots"`
+	MinFreePct      int  `json:"min_free_pct"`
+	InviteDays      int  `json:"invite_days"`
+}
+
+type portalSettingsResponse struct {
+	Enabled       bool               `json:"enabled"`
+	PublicURL     string             `json:"public_url"`
+	MailChannelID *uuid.UUID         `json:"mail_channel_id"`
+	Defaults      portalDefaultsJSON `json:"defaults"`
+	Ready         struct {
+		PublicURL bool `json:"public_url"`
+		Mail      bool `json:"mail"`
+	} `json:"ready"`
+}
+
+func (h *PortalAdminHandler) settingsResponse(c fiber.Ctx) (portalSettingsResponse, error) {
+	s, err := portal.LoadSettings(c.Context(), h.queries)
+	if err != nil {
+		return portalSettingsResponse{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+	}
+	ready, err := portal.CheckReady(c.Context(), h.queries, s)
+	if err != nil {
+		return portalSettingsResponse{}, fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+	}
+	resp := portalSettingsResponse{
+		Enabled: s.Enabled, PublicURL: s.PublicURL,
+		Defaults: portalDefaultsJSON{s.Defaults.SnapshotLimit, s.Defaults.MemorySnapshots, s.Defaults.MinFreePct, s.Defaults.InviteDays},
+	}
+	if s.MailChannelID != uuid.Nil {
+		resp.MailChannelID = &s.MailChannelID
+	}
+	resp.Ready.PublicURL, resp.Ready.Mail = ready.PublicURL, ready.Mail
+	return resp, nil
+}
+
+// GetSettings handles GET /api/v1/portal-admin/settings.
+func (h *PortalAdminHandler) GetSettings(c fiber.Ctx, _ *apischema.Params) error {
+	resp, err := h.settingsResponse(c)
+	if err != nil {
+		return err
+	}
+	return c.JSON(resp)
+}
+
+// portalFieldErrors answers 422 with one message per field.
+func portalFieldErrors(c fiber.Ctx, fields map[string]string) error {
+	return c.Status(fiber.StatusUnprocessableEntity).JSON(fiber.Map{
+		"error": "invalid_settings", "message": "Some of the settings are not valid.", "details": fields,
+	})
+}
+
+// bodyHasNull reports whether the JSON body names key with the value null. The
+// parameter engine reads null as "not sent", which cannot tell clearing the mail
+// channel from leaving it alone.
+func bodyHasNull(c fiber.Ctx, key string) bool {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(c.Body(), &m) != nil {
+		return false
+	}
+	return bytes.Equal(bytes.TrimSpace(m[key]), []byte("null"))
+}
+
+// defaultsFromObject applies the sent subset of defaults over base.
+func defaultsFromObject(obj map[string]any, base portal.Defaults) (merged portal.Defaults, errs map[string]string) {
+	errs = map[string]string{}
+	ranged := func(key string, v any, lo, hi int, dst *int) {
+		var n float64
+		switch x := v.(type) {
+		case json.Number:
+			f, err := x.Float64()
+			if err != nil {
+				errs["defaults."+key] = "must be a whole number"
+				return
+			}
+			n = f
+		case float64:
+			n = x
+		default:
+			errs["defaults."+key] = "must be a whole number"
+			return
+		}
+		if n != math.Trunc(n) || n < float64(lo) || n > float64(hi) {
+			errs["defaults."+key] = "must be a whole number from " + strconv.Itoa(lo) + " to " + strconv.Itoa(hi)
+			return
+		}
+		*dst = int(n)
+	}
+	for key, v := range obj {
+		switch key {
+		case "snapshot_limit":
+			ranged(key, v, 0, portal.MaxSnapshotLimit, &base.SnapshotLimit)
+		case "min_free_pct":
+			ranged(key, v, 0, portal.MaxMinFreePct, &base.MinFreePct)
+		case "invite_days":
+			ranged(key, v, portal.MinInviteDays, portal.MaxInviteDays, &base.InviteDays)
+		case "memory_snapshots":
+			b, ok := v.(bool)
+			if !ok {
+				errs["defaults."+key] = "must be true or false"
+				continue
+			}
+			base.MemorySnapshots = b
+		default:
+			errs["defaults."+key] = "is not a setting"
+		}
+	}
+	return base, errs
+}
+
+// UpdateSettings handles PUT /api/v1/portal-admin/settings: any subset of the
+// writable fields. Validated whole, then written in one transaction; an invalid
+// field answers 422 and writes nothing.
+func (h *PortalAdminHandler) UpdateSettings(c fiber.Ctx, p *apischema.Params) error {
+	if h.pool == nil {
+		return fiber.NewError(fiber.StatusServiceUnavailable, "Settings are unavailable")
+	}
+	current, err := portal.LoadSettings(c.Context(), h.queries)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+	}
+
+	var upd portal.SettingsUpdate
+	changed := map[string]any{}
+	errs := map[string]string{}
+
+	if v, ok := p.OptBool("enabled"); ok {
+		upd.Enabled = &v
+		changed["enabled"] = v
+	}
+	if v, ok := p.OptString("public_url"); ok {
+		n, err := portal.NormalizePublicURL(v)
+		if err != nil {
+			errs["public_url"] = err.Error()
+		} else {
+			upd.PublicURL = &n
+			changed["public_url"] = n
+		}
+	}
+	if v, ok := p.OptString("mail_channel_id"); ok || bodyHasNull(c, "mail_channel_id") {
+		id := uuid.Nil
+		if v != "" {
+			id, err = uuid.Parse(v)
+			if err != nil {
+				errs["mail_channel_id"] = "must be a channel id"
+			} else {
+				ch, cerr := h.queries.GetNotificationChannel(c.Context(), id)
+				switch {
+				case errors.Is(cerr, pgx.ErrNoRows):
+					errs["mail_channel_id"] = "must be an enabled email channel"
+				case cerr != nil:
+					return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the mail channel")
+				case !ch.Enabled || ch.ChannelType != "email":
+					errs["mail_channel_id"] = "must be an enabled email channel"
+				}
+			}
+		}
+		if errs["mail_channel_id"] == "" {
+			upd.MailChannelID = &id
+			if id == uuid.Nil {
+				changed["mail_channel_id"] = nil
+			} else {
+				changed["mail_channel_id"] = id.String()
+			}
+		}
+	}
+	if p.Has("defaults") {
+		merged, derrs := defaultsFromObject(p.Object("defaults"), current.Defaults)
+		for k, m := range derrs {
+			errs[k] = m
+		}
+		if len(derrs) == 0 {
+			upd.Defaults = &merged
+			changed["defaults"] = portalDefaultsJSON{merged.SnapshotLimit, merged.MemorySnapshots, merged.MinFreePct, merged.InviteDays}
+		}
+	}
+	if len(errs) > 0 {
+		return portalFieldErrors(c, errs)
+	}
+	// Plain http puts the set-password link, which is a credential, in mail that points at
+	// an unencrypted page: asked for deliberately, as the virtio-win mirror asks.
+	if upd.PublicURL != nil && strings.HasPrefix(*upd.PublicURL, "http://") && !p.Bool("allow_insecure_url") {
+		return renderConfirmRequired(c, &confirmRequiredError{
+			Code: "insecure_url_confirmation_required",
+			Message: "This address uses plain http, so the set-password links in invite emails lead to a page " +
+				"that is not encrypted. Re-submit with allow_insecure_url=true to confirm.",
+			AcknowledgeField: "allow_insecure_url",
+		})
+	}
+
+	if len(changed) > 0 {
+		tx, err := h.pool.BeginTx(c.Context(), pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+		if err != nil {
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
+		}
+		defer func() { _ = tx.Rollback(c.Context()) }()
+		if err := portal.SaveSettings(c.Context(), h.queries.WithTx(tx), upd); err != nil {
+			slog.Error("portal settings: save failed", "error", err)
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
+		}
+		if err := tx.Commit(c.Context()); err != nil {
+			return fiber.NewError(fiber.StatusInternalServerError, "Failed to save the portal settings")
+		}
+		details, _ := json.Marshal(map[string]any{"changed": changed})
+		AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, settingResourceType, "portal", "portal_settings_update", details)
+	}
+
+	resp, err := h.settingsResponse(c)
+	if err != nil {
+		return err
+	}
+	return c.JSON(resp)
+}
+
+// portalTestMailFailed is the only thing a failed test send tells the caller: the
+// mail server's own answer can name hosts and accounts.
+const portalTestMailFailed = "The test email could not be sent. Check the mail channel."
+
+// TestMail handles POST /api/v1/portal-admin/settings/test-mail: a fixed message to
+// the caller's own address through the chosen channel.
+func (h *PortalAdminHandler) TestMail(c fiber.Ctx, _ *apischema.Params) error {
+	callerID, _ := c.Locals("user_id").(uuid.UUID)
+	s, err := portal.LoadSettings(c.Context(), h.queries)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+	}
+	ready, err := portal.CheckReady(c.Context(), h.queries, s)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+	}
+	if !ready.Mail || h.mailer == nil {
+		return portalInvitesNotSetUp(c)
+	}
+	user, err := h.queries.GetUserByID(c.Context(), callerID)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read your account")
+	}
+	msg, err := portal.RenderTest(portal.ProviderName(c.Context(), h.queries))
+	if err == nil {
+		err = h.mailer.Send(c.Context(), user.Email, msg)
+	}
+	if err != nil {
+		slog.Warn("portal test email failed", "user_id", callerID, "error", err)
+		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": "send_failed", "message": portalTestMailFailed})
+	}
+	details, _ := json.Marshal(map[string]any{})
+	AuditLog(c, h.queries, h.eventPub, pgtype.UUID{}, settingResourceType, "portal", "portal_test_mail", details)
+	return c.JSON(fiber.Map{"sent": true})
+}
+
+// portalInvitesNotSetUp is the 409 for a mail the install cannot send yet.
+func portalInvitesNotSetUp(c fiber.Ctx) error {
+	return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+		"error": "invites_not_set_up", "message": "Set the portal address and an email channel first.",
+	})
+}
+
+// requirePortalForMailChannel adds a second check to changing or deleting the notification
+// channel the portal sends invites through: the portal reads that channel's host and
+// credentials at send time, so whoever may edit it could route every invite link to a server
+// of their own. It then needs manage:portal as well. A setting that cannot be read fails closed.
+func requirePortalForMailChannel(c fiber.Ctx, q portal.SettingsQuerier, channelID uuid.UUID) error {
+	s, err := portal.LoadSettings(c.Context(), q)
+	if err != nil {
+		return fiber.NewError(fiber.StatusInternalServerError, "Failed to read the portal settings")
+	}
+	if s.MailChannelID != channelID {
+		return nil
+	}
+	return requirePerm(c, "manage", "portal")
+}

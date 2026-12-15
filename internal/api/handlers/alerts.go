@@ -1617,6 +1617,9 @@ func (h *AlertHandler) UpdateChannel(c fiber.Ctx, p *apischema.Params) error {
 	if err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "Channel not found")
 	}
+	if err := requirePortalForMailChannel(c, h.queries, id); err != nil {
+		return err
+	}
 
 	// Every field reads the EMPTY value as absent rather than as a clear,
 	// which is what the pre-migration `if req.X != ""` tests did. `enabled` is
@@ -1697,6 +1700,9 @@ func (h *AlertHandler) DeleteChannel(c fiber.Ctx, p *apischema.Params) error {
 
 	if _, err := h.queries.GetNotificationChannel(c.Context(), id); err != nil {
 		return fiber.NewError(fiber.StatusNotFound, "Channel not found")
+	}
+	if err := requirePortalForMailChannel(c, h.queries, id); err != nil {
+		return err
 	}
 
 	if err := h.queries.DeleteNotificationChannel(c.Context(), id); err != nil {

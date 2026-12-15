@@ -975,6 +975,7 @@ func runScheduler(ctx context.Context, cfg *config.Config, application *app.App,
 	// API-triggered CVE scan behaves identically to its scheduled twin.
 	sched := scheduler.New(scheduler.Deps{
 		Queries:       queries,
+		Pool:          application.Pool,
 		EncryptionKey: cfg.EncryptionKey,
 		TaskRetention: cfg.TaskHistoryRetention,
 		Logger:        logger,
@@ -1031,6 +1032,7 @@ func runScheduler(ctx context.Context, cfg *config.Config, application *app.App,
 			{name: "report_retention", every: 24 * time.Hour, run: sched.RunReportRetention},
 			{name: "task_retention", every: 1 * time.Hour, run: sched.RunTaskRetention},
 			{name: "session_retention", every: 1 * time.Hour, run: sched.RunSessionRetention},
+			{name: "pending_account_cleanup", every: 1 * time.Hour, run: sched.RunPendingAccountCleanup},
 			// Hourly, as scans can be: each pass then has a scan or so per
 			// cluster to delete, not a day's worth.
 			{name: "cve_scan_retention", every: 1 * time.Hour, run: sched.RunCVEScanRetention},

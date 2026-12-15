@@ -2,11 +2,40 @@ package notifications
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
+	"net/mail"
 	"strings"
+	"time"
 )
+
+// DateAndMessageIDHeaders returns the Date and Message-ID header lines (each
+// ending in CRLF) every outgoing message carries: mail servers and spam
+// filters expect both, and a message without them is the likelier to be
+// junked. The Message-ID's domain is the From address's, reduced to hostname
+// characters, so nothing in it can break a header.
+func DateAndMessageIDHeaders(from string, now time.Time) string {
+	domain := "localhost"
+	if a, err := mail.ParseAddress(from); err == nil {
+		if _, d, ok := strings.Cut(a.Address, "@"); ok {
+			var b strings.Builder
+			for _, r := range d {
+				if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
+					b.WriteRune(r)
+				}
+			}
+			if b.Len() > 0 {
+				domain = b.String()
+			}
+		}
+	}
+	var id [16]byte
+	_, _ = rand.Read(id[:]) // crypto/rand does not return an error on supported platforms
+	return "Date: " + now.Format(time.RFC1123Z) + "\r\nMessage-ID: <" + hex.EncodeToString(id[:]) + "@" + domain + ">\r\n"
+}
 
 type smtpConfig struct {
 	Host            string   `json:"host"`
@@ -59,8 +88,8 @@ func (d *SMTPDispatcher) Send(ctx context.Context, config json.RawMessage, paylo
 	safeTo := sanitizeHeader(strings.Join(cfg.To, ", "))
 	safeSubject := sanitizeHeader(subject)
 
-	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n%s",
-		safeFrom, safeTo, safeSubject, body)
+	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\n%sMIME-Version: 1.0\r\nContent-Type: text/html; charset=\"UTF-8\"\r\n\r\n%s",
+		safeFrom, safeTo, safeSubject, DateAndMessageIDHeaders(cfg.From, time.Now()), body)
 
 	return SendSMTPMessage(ctx, SMTPSendOptions{
 		Host:        cfg.Host,

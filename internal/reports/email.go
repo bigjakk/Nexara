@@ -12,6 +12,7 @@ import (
 	"net/textproto"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -121,6 +122,7 @@ func BuildMIMEMessage(from string, to []string, msg Message) ([]byte, error) {
 	fmt.Fprintf(&buf, "From: %s\r\n", sanitizeHeader(from))
 	fmt.Fprintf(&buf, "To: %s\r\n", sanitizeHeader(strings.Join(to, ", ")))
 	fmt.Fprintf(&buf, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", sanitizeHeader(msg.Subject)))
+	buf.WriteString(notifications.DateAndMessageIDHeaders(from, time.Now()))
 	buf.WriteString("MIME-Version: 1.0\r\n")
 	fmt.Fprintf(&buf, "Content-Type: multipart/mixed; boundary=%q\r\n\r\n", mw.Boundary())
 

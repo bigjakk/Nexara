@@ -74,6 +74,7 @@ var statusNamesTheAPISends = map[string]int{
 	"StatusForbidden":            fiber.StatusForbidden,
 	"StatusNotFound":             fiber.StatusNotFound,
 	"StatusConflict":             fiber.StatusConflict,
+	"StatusGone":                 fiber.StatusGone,
 	"StatusLengthRequired":       fiber.StatusLengthRequired,
 	"StatusPreconditionFailed":   fiber.StatusPreconditionFailed,
 	"StatusUnsupportedMediaType": fiber.StatusUnsupportedMediaType,

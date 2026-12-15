@@ -207,6 +207,9 @@ type txBeginner interface {
 
 // AuthHandler handles authentication endpoints.
 type AuthHandler struct {
+	// dummyBcrypt replaces auth.RunDummyBcrypt on the pending-account path; a test seam.
+	dummyBcrypt func(string)
+
 	pool           txBeginner
 	queries        *db.Queries
 	jwtService     *auth.JWTService
@@ -898,6 +901,21 @@ func (h *AuthHandler) Login(c fiber.Ctx, p *apischema.Params) error {
 	}
 
 	// auth_source == "local" from here.
+	//
+	// An invited account that has not set its password yet (an empty hash) is refused
+	// as an address that names no account: the same dummy bcrypt, the same 401 and the
+	// same recorded reason, so a pending invite does not show in the answer or in the
+	// bcrypt time (CheckPassword would fail at once on the empty hash). It is not full
+	// parity: with LDAP enabled an unknown address also costs a directory round trip,
+	// which every local account (this one included) skips; that is pre-existing.
+	if user.PasswordHash == "" {
+		if h.dummyBcrypt != nil {
+			h.dummyBcrypt(password)
+		} else {
+			auth.RunDummyBcrypt(password)
+		}
+		return h.refuseSignIn(c, attempt, nil, "unknown_account")
+	}
 	if !user.IsActive {
 		auth.RunDummyBcrypt(password)
 		return h.refuseSignIn(c, attempt, &user, "account_disabled")
