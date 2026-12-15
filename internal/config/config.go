@@ -13,7 +13,7 @@ import (
 // defaultTaskHistoryRetention mirrors the `default:` tag on
 // Config.TaskHistoryRetention. Named so the tag and the clamp fallback in
 // Validate cannot drift apart — they did, back when both were 24h literals.
-const defaultTaskHistoryRetention = 168 * time.Hour
+const defaultTaskHistoryRetention = 30 * 24 * time.Hour
 
 // Config holds all configuration for the application.
 type Config struct {
@@ -120,12 +120,12 @@ type Config struct {
 	// TaskHistoryRetention bounds how far back /api/v1/tasks can answer. The
 	// hourly sweep deletes terminal rows older than this.
 	//
-	// 7d, not the 24h it defaulted to through v1.9.x: at 24h the task history
-	// aged out before the incident it was being used to investigate did, which
-	// is the opposite of what a forensics entry point is for. Rows are small
-	// and only terminal ones are swept, so the cost of the longer window is a
-	// table roughly 7x larger and still measured in megabytes.
-	TaskHistoryRetention time.Duration `envconfig:"TASK_HISTORY_RETENTION" default:"168h"`
+	// 30 days: an incident is often looked into weeks later, and a swept node
+	// task can lose its outcome (a guest's moves to task_history_archive). At
+	// some 100 tasks a day that is 3,000 rows, a few MB. The Tasks list walks the
+	// started_at index at any size; its total and the per-cluster scans for
+	// running and failed tasks grow with the table.
+	TaskHistoryRetention time.Duration `envconfig:"TASK_HISTORY_RETENTION" default:"720h"`
 	WSPingInterval       time.Duration `envconfig:"WS_PING_INTERVAL" default:"25s"`
 	WSPongTimeout        time.Duration `envconfig:"WS_PONG_TIMEOUT" default:"30s"`
 	// WSAllowedOrigins is a comma-separated list of origins (scheme +
@@ -229,8 +229,8 @@ func (c *Config) validate() error {
 	// land at or after now, deleting every finished task_history row each tick.
 	// Warn and clamp to the default rather than silently wiping task history.
 	if c.TaskHistoryRetention <= 0 {
-		slog.Warn("TASK_HISTORY_RETENTION must be positive — clamping to 168h to avoid purging all finished task history",
-			"configured", c.TaskHistoryRetention)
+		slog.Warn("TASK_HISTORY_RETENTION must be positive — clamping to the default to avoid purging all finished task history",
+			"configured", c.TaskHistoryRetention, "default", defaultTaskHistoryRetention)
 		c.TaskHistoryRetention = defaultTaskHistoryRetention
 	}
 	// A negative interval would read as "off" to the loop's > 0 check, turning

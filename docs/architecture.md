@@ -305,7 +305,7 @@ When leadership is acquired, every row of the `engines` table gets a goroutine o
 | `alert_evaluation` | 60 s | `RunAlertEvaluation` | Evaluates every enabled alert rule (respecting maintenance windows), fires, resolves and dispatches, then escalates alerts still unacknowledged. |
 | `report_generation` | 60 s | `RunReportGeneration` | Generates the reports whose schedule is due, and emails them when configured. |
 | `report_retention` | 24 h | `RunReportRetention` | Deletes scheduled-report runs older than 90 days; on-demand runs are kept. |
-| `task_retention` | 1 h | `RunTaskRetention` | Deletes finished `task_history` rows older than `TASK_HISTORY_RETENTION` (default 168 h), moving the guest tasks among them into `task_history_archive`, and drops the guest status changes a task explained. Running tasks are never deleted. |
+| `task_retention` | 1 h | `RunTaskRetention` | Deletes finished `task_history` rows older than `TASK_HISTORY_RETENTION` (default 720 h, 30 days), moving the guest tasks among them into `task_history_archive`, and drops the guest status changes a task explained. Running tasks are never deleted. |
 | `session_retention` | 1 h | `RunSessionRetention` | Deletes expired sessions. Nothing reads an expired session as anything but absent, so this only keeps the table small. |
 | `cve_scan_retention` | 1 h | `RunCVEScanRetention` | Keeps each cluster's newest 20 CVE scans, plus its latest completed scan and any scan still running or pending, and deletes the rest with their node results and findings. |
 | `rolling_updates` | 15 s | `RunRollingUpdates` | Advances every running rolling-update job's state machine. |

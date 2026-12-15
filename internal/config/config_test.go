@@ -129,7 +129,7 @@ func TestLoad_CompressionEnabled(t *testing.T) {
 }
 
 func TestLoad_TaskHistoryRetention(t *testing.T) {
-	t.Run("defaults to 7d", func(t *testing.T) {
+	t.Run("defaults to 30 days", func(t *testing.T) {
 		setRequiredEnv(t)
 		cfg, err := Load()
 		if err != nil {
