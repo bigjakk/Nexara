@@ -92,9 +92,14 @@ export function useUserRoles(userId: string) {
   });
 }
 
+/**
+ * Its failures are not toasted: RoleAssignDialog shows them, and answers the
+ * portal-account confirmation with a prompt.
+ */
 export function useAssignRole() {
   const qc = useQueryClient();
   return useMutation({
+    ...errorsHandledLocally,
     mutationFn: ({
       userId,
       ...data
@@ -103,6 +108,8 @@ export function useAssignRole() {
       role_id: string;
       scope_type: string;
       scope_id?: string;
+      /** Confirms giving a role to an account that uses the portal. */
+      acknowledge_portal_account?: boolean;
     }) => apiClient.post(apiPath`/api/v1/rbac/users/${userId}/roles`, data),
     onSuccess: (_data, vars) => {
       void qc.invalidateQueries({

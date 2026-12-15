@@ -54,6 +54,8 @@ export interface UserListItem {
   display_name: string;
   role: string;
   roles: string[];
+  /** Active portal machines the account owns or belongs to. */
+  portal_machines?: number;
   is_active: boolean;
   auth_source: "local" | "ldap" | "oidc";
   totp_enabled: boolean;
@@ -1519,4 +1521,78 @@ export interface EsxiSourceRequest {
   /** Set when the host's API is not on 443. */
   port?: number;
   nodes?: string;
+}
+
+// -- Self-service portal: staff side --
+
+export type PortalAccountStatus = "invited" | "active";
+export type PortalMachineState = "available" | "unavailable" | "review_needed";
+/** What became of the email a handover or an invite sent. */
+export type PortalMailOutcome = "sent" | "failed" | "skipped" | "none";
+
+export interface PortalPerson {
+  user_id: string;
+  email: string;
+  display_name: string;
+  status: PortalAccountStatus;
+}
+
+export interface StaffPortal {
+  handed_over: boolean;
+  machine?: {
+    id: string;
+    name: string;
+    state: PortalMachineState;
+    suspended: boolean;
+    snapshot_limit: number;
+    memory_snapshots: boolean;
+    created_at: string;
+  };
+  owner?: PortalPerson;
+  people?: (PortalPerson & { permissions: string[] })[];
+  /** The install's defaults for a handover; sent while the guest is not handed over. */
+  defaults?: { snapshot_limit: number; memory_snapshots: boolean };
+  /** Only on the answer to a PUT. */
+  mail?: PortalMailOutcome;
+}
+
+export interface UpdateStaffPortal {
+  owner_email?: string;
+  snapshot_limit?: number;
+  memory_snapshots?: boolean;
+}
+
+export interface PortalDefaults {
+  snapshot_limit: number;
+  memory_snapshots: boolean;
+  min_free_pct: number;
+  invite_days: number;
+}
+
+export interface PortalSettings {
+  enabled: boolean;
+  public_url: string;
+  mail_channel_id: string | null;
+  defaults: PortalDefaults;
+  ready: { public_url: boolean; mail: boolean };
+}
+
+export type UpdatePortalSettings = Partial<
+  Pick<PortalSettings, "enabled" | "public_url" | "mail_channel_id"> & {
+    defaults: Partial<PortalDefaults>;
+  }
+>;
+
+export interface PortalMachineRow {
+  id: string;
+  cluster_id: string;
+  cluster_name: string;
+  vmid: number;
+  guest_name: string;
+  kind: string;
+  owner_email: string;
+  owner_status: PortalAccountStatus;
+  people_count: number;
+  state: PortalMachineState;
+  suspended: boolean;
 }

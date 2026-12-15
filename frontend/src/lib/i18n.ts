@@ -56,6 +56,8 @@ import pbsMetricsEN from "@/locales/en/pbs-metrics.json";
 import pbsS3EN from "@/locales/en/pbs-s3.json";
 import pbsRemotesEN from "@/locales/en/pbs-remotes.json";
 import pbsEncryptionKeysEN from "@/locales/en/pbs-encryption-keys.json";
+import portalAdminEN from "@/locales/en/portal-admin.json";
+import portalSetupEN from "@/locales/en/portal-setup.json";
 
 export const defaultNS = "common";
 
@@ -113,6 +115,8 @@ export const resources = {
     "pbs-s3": pbsS3EN,
     "pbs-remotes": pbsRemotesEN,
     "pbs-encryption-keys": pbsEncryptionKeysEN,
+    "portal-admin": portalAdminEN,
+    "portal-setup": portalSetupEN,
   },
 } as const;
 

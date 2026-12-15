@@ -80,6 +80,7 @@ import { GuestBackupVerdict } from "../components/GuestBackupVerdict";
 import { PVEArchivePanel } from "../components/PVEArchivePanel";
 import { VeeamProtectionCard } from "../components/VeeamProtectionCard";
 import { GuestHistoryTab } from "../components/GuestHistoryTab";
+import { GuestPortalTab } from "@/features/portal-admin/components/GuestPortalTab";
 import { GuestFirewallTab } from "../components/GuestFirewallTab";
 import { MonitorTab } from "../components/MonitorTab";
 import { ReplicationJobsPanel } from "@/features/clusters/components/ReplicationJobsPanel";
@@ -136,6 +137,8 @@ export function VMDetailPage() {
   const canMonitor = kind === "vm" && canConsole("vm");
   // The guest's ACL entries, as the cluster's Access control lists them.
   const canViewAccess = hasPermission("view", "access");
+  // Handing the guest to a portal owner takes manage:portal on its cluster.
+  const canPortal = hasPermission("manage", "portal");
   const validTabs = [
     ...(kind === "vm"
       ? [
@@ -152,6 +155,7 @@ export function VMDetailPage() {
     ...(canMonitor ? ["monitor"] : []),
     ...(canViewAccess ? ["permissions"] : []),
     ...(canHistory ? ["history"] : []),
+    ...(canPortal ? ["portal"] : []),
   ];
   const initialTab =
     requestedTab && validTabs.includes(requestedTab)
@@ -514,6 +518,7 @@ export function VMDetailPage() {
               History
             </TabsTrigger>
           )}
+          {canPortal && <TabsTrigger value="portal">Portal</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="overview" className="mt-5">
@@ -743,6 +748,16 @@ export function VMDetailPage() {
               vmId={vmId}
               vmid={vm.vmid}
               showBlockJobs={kind === "vm" && normalizedStatus === "running"}
+            />
+          </TabsContent>
+        )}
+
+        {canPortal && (
+          <TabsContent value="portal" className="mt-4">
+            <GuestPortalTab
+              clusterId={clusterId}
+              vmid={vm.vmid}
+              guestName={vm.name}
             />
           </TabsContent>
         )}

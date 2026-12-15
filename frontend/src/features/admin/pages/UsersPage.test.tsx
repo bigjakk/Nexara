@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
 import type { UserListItem } from "@/types/api";
@@ -34,7 +34,10 @@ vi.mock("../api/rbac-queries", () => ({
     data: [
       account("alice@example.com", "oidc", true),
       account("carol@example.com", "oidc", false),
-      account("dave@example.com", "ldap", true),
+      {
+        ...account("dave@example.com", "ldap", true),
+        portal_machines: 2,
+      },
       account("erin@example.com", "ldap", false),
     ],
     isLoading: false,
@@ -77,6 +80,14 @@ describe("UsersPage", () => {
       ).toHaveLength(rows);
     },
   );
+
+  it("marks only an account with portal machines", () => {
+    renderWithProviders(<UsersPage />);
+    const row = (email: string) =>
+      within(screen.getByText(email).closest("tr") as HTMLElement);
+    expect(row("dave@example.com").getByText("Portal")).toBeVisible();
+    expect(row("erin@example.com").queryByText("Portal")).toBeNull();
+  });
 
   // Each reset is offered for a linked account of its source only, and confirms first.
   it.each([

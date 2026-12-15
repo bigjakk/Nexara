@@ -9,6 +9,7 @@ import { LoadSavedPreferences } from "@/features/settings/components/LoadSavedPr
 import { PageLoader } from "@/components/PageLoader";
 import { CONSOLE_SESSION_PATH } from "@/features/console/lib/console-session";
 import { LoginPage } from "@/features/auth/pages/LoginPage";
+import { SetupPasswordPage } from "@/features/auth/pages/SetupPasswordPage";
 import { RegisterPage } from "@/features/auth/pages/RegisterPage";
 import { DashboardPage } from "@/features/dashboard/pages/DashboardPage";
 import { OIDCCallbackPage } from "@/features/auth/pages/OIDCCallbackPage";
@@ -119,6 +120,11 @@ const BrandingPage = lazy(() =>
     default: m.BrandingPage,
   })),
 );
+const AdminPortalPage = lazy(() =>
+  import("@/features/portal-admin/pages/AdminPortalPage").then((m) => ({
+    default: m.AdminPortalPage,
+  })),
+);
 const SecurityPage = lazy(() =>
   import("@/features/settings/pages/SecurityPage").then((m) => ({
     default: m.SecurityPage,
@@ -193,6 +199,10 @@ const router = createBrowserRouter([
   {
     path: "/login",
     element: <LoginPage />,
+  },
+  {
+    path: "/setup",
+    element: <SetupPasswordPage />,
   },
   {
     path: "/register",
@@ -396,6 +406,16 @@ const router = createBrowserRouter([
               <RequirePermission action="manage" resource="settings" global>
                 <LazyPage>
                   <BrandingPage />
+                </LazyPage>
+              </RequirePermission>
+            ),
+          },
+          {
+            path: "admin/portal",
+            element: (
+              <RequirePermission action="manage" resource="portal" global>
+                <LazyPage>
+                  <AdminPortalPage />
                 </LazyPage>
               </RequirePermission>
             ),

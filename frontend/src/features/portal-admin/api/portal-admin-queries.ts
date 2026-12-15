@@ -1,0 +1,149 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { apiClient } from "@/lib/api-client";
+import { apiPath } from "@/lib/api-path";
+import { errorsHandledLocally } from "@/hooks/useSaveOutcome";
+import { useRefreshInterval } from "@/lib/refresh-interval";
+import type {
+  PortalMachineRow,
+  PortalMailOutcome,
+  PortalSettings,
+  StaffPortal,
+  UpdatePortalSettings,
+  UpdateStaffPortal,
+} from "@/types/api";
+
+const GUEST_KEY = "guest-portal";
+const SETTINGS_KEY = ["portal-admin", "settings"] as const;
+const MACHINES_KEY = ["portal-admin", "machines"] as const;
+
+// -- One guest's handover (the Portal tab) --
+
+export function useGuestPortal(clusterId: string, vmid: number) {
+  return useQuery({
+    queryKey: [GUEST_KEY, clusterId, vmid],
+    queryFn: () =>
+      apiClient.get<StaffPortal>(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal`,
+      ),
+  });
+}
+
+/**
+ * Hands the guest over or changes its owner and limits. The Portal tab shows a
+ * failure inline (a 409 explains what to set up), so it opts out of the toast.
+ */
+export function useUpdateGuestPortal(clusterId: string, vmid: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (body: UpdateStaffPortal) =>
+      apiClient.put<StaffPortal>(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal`,
+        body,
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
+      void qc.invalidateQueries({ queryKey: MACHINES_KEY });
+    },
+  });
+}
+
+type GuestAction = "suspend" | "resume" | "confirm-identity";
+
+/** The row actions: a failure is the app's toast, which names the server's words. */
+export function useGuestPortalAction(clusterId: string, vmid: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (action: GuestAction) =>
+      apiClient.post(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/${action}`,
+      ),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
+      void qc.invalidateQueries({ queryKey: MACHINES_KEY });
+    },
+  });
+}
+
+export function useDetachGuestPortal(clusterId: string, vmid: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () =>
+      apiClient.delete(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal`,
+      ),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
+      void qc.invalidateQueries({ queryKey: MACHINES_KEY });
+    },
+  });
+}
+
+export function useRemovePortalPerson(clusterId: string, vmid: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) =>
+      apiClient.delete(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/users/${userId}`,
+      ),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: [GUEST_KEY, clusterId, vmid] });
+      void qc.invalidateQueries({ queryKey: MACHINES_KEY });
+    },
+  });
+}
+
+export function useResendPortalInvite(clusterId: string, vmid: number) {
+  return useMutation({
+    mutationFn: (userId: string) =>
+      apiClient.post<{ mail: Exclude<PortalMailOutcome, "skipped"> }>(
+        apiPath`/api/v1/clusters/${clusterId}/guests/${vmid}/portal/users/${userId}/resend`,
+      ),
+  });
+}
+
+// -- The Admin Portal page --
+
+export function usePortalSettings() {
+  return useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: () =>
+      apiClient.get<PortalSettings>(apiPath`/api/v1/portal-admin/settings`),
+  });
+}
+
+/** The page shows a refusal's per-field details beside their fields, so no toast. */
+export function useUpdatePortalSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: (body: UpdatePortalSettings) =>
+      apiClient.put<PortalSettings>(
+        apiPath`/api/v1/portal-admin/settings`,
+        body,
+      ),
+    onSuccess: (data) => {
+      qc.setQueryData(SETTINGS_KEY, data);
+    },
+  });
+}
+
+export function useSendPortalTestMail() {
+  return useMutation({
+    ...errorsHandledLocally,
+    mutationFn: () =>
+      apiClient.post<{ sent: boolean }>(
+        apiPath`/api/v1/portal-admin/settings/test-mail`,
+      ),
+  });
+}
+
+export function usePortalMachines() {
+  const interval = useRefreshInterval(30_000);
+  return useQuery({
+    queryKey: MACHINES_KEY,
+    queryFn: () =>
+      apiClient.page<PortalMachineRow>(apiPath`/api/v1/portal-admin/machines`),
+    refetchInterval: interval,
+  });
+}

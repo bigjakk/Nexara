@@ -1,0 +1,653 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { Loader2 } from "lucide-react";
+
+import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { WarningCallout } from "@/components/WarningCallout";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Panel } from "@/components/page/Panel";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { usePermissions } from "@/hooks/usePermissions";
+import { ApiClientError } from "@/lib/api-client";
+import { describeError } from "@/lib/api-error";
+import type {
+  PortalAccountStatus,
+  PortalPerson,
+  StaffPortal,
+} from "@/types/api";
+import {
+  useDetachGuestPortal,
+  useGuestPortal,
+  useGuestPortalAction,
+  useRemovePortalPerson,
+  useResendPortalInvite,
+  useUpdateGuestPortal,
+} from "../api/portal-admin-queries";
+import { fieldErrorsOf, mailOutcomeKey } from "../lib/portal-mail";
+
+interface GuestPortalTabProps {
+  clusterId: string;
+  vmid: number;
+  /** The guest's name, for the confirmations that name it. */
+  guestName: string;
+}
+
+/** The Portal tab of a guest: hand it over, or run what is handed over. */
+export function GuestPortalTab({
+  clusterId,
+  vmid,
+  guestName,
+}: GuestPortalTabProps) {
+  const { t } = useTranslation("portal-admin");
+  const query = useGuestPortal(clusterId, vmid);
+  // What the last action's email did: the tab outlives the handover form.
+  const [notice, setNotice] = useState<string | null>(null);
+
+  if (query.isLoading) {
+    return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
+  }
+  if (query.data === undefined) {
+    return (
+      <QueryStateNotice
+        query={query}
+        subject={t("guest.subject")}
+        empty={t("guest.loadFailed")}
+      />
+    );
+  }
+  const data = query.data;
+
+  return (
+    <div className="max-w-3xl space-y-4">
+      {notice !== null && (
+        <p role="status" className="rounded-md border p-3 text-sm">
+          {notice}
+        </p>
+      )}
+      {data.handed_over && data.machine && data.owner ? (
+        <HandedOver
+          clusterId={clusterId}
+          vmid={vmid}
+          guestName={guestName}
+          portal={data}
+          onNotice={setNotice}
+        />
+      ) : (
+        <HandoverForm
+          clusterId={clusterId}
+          vmid={vmid}
+          guestName={guestName}
+          defaults={data.defaults}
+          onDone={(mail) => {
+            setNotice(mailSentence(t, mail));
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The sentence for an email's outcome, or null when none was involved. */
+function mailSentence(t: (key: string) => string, mail: StaffPortal["mail"]) {
+  const key = mailOutcomeKey(mail);
+  return key === null ? null : t(key);
+}
+
+/** A refusal's words beside the field it names. */
+function FieldError({ message }: { message: string | undefined }) {
+  if (message === undefined) return null;
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
+
+/** What a refused handover or owner change says; the 409 points at the settings. */
+function SaveError({ error }: { error: unknown }) {
+  const { t } = useTranslation("portal-admin");
+  const { hasGlobalPermission } = usePermissions();
+  // A 422 that names its fields shows them beside the fields instead.
+  if (Object.keys(fieldErrorsOf(error)).length > 0) return null;
+  if (
+    error instanceof ApiClientError &&
+    error.body.error === "invites_not_set_up"
+  ) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {t("notSetUp")}{" "}
+        {hasGlobalPermission("manage", "portal") && (
+          <Link to="/admin/portal" className="underline">
+            {t("notSetUpLink")}
+          </Link>
+        )}
+      </p>
+    );
+  }
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {describeError(error)}
+    </p>
+  );
+}
+
+function HandoverForm({
+  clusterId,
+  vmid,
+  guestName,
+  defaults,
+  onDone,
+}: {
+  clusterId: string;
+  vmid: number;
+  guestName: string;
+  defaults: StaffPortal["defaults"];
+  onDone: (mail: StaffPortal["mail"]) => void;
+}) {
+  const { t } = useTranslation("portal-admin");
+  const update = useUpdateGuestPortal(clusterId, vmid);
+  const settle = useSaveOutcome();
+  const [email, setEmail] = useState("");
+  const [limit, setLimit] = useState<string | null>(null);
+  const [memory, setMemory] = useState<boolean | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [pending, setPending] = useState<string | null>(null);
+
+  // Untouched fields follow the install's defaults, which the guest's own read carries.
+  const limitText =
+    limit ?? (defaults === undefined ? "" : String(defaults.snapshot_limit));
+  const memoryOn = memory ?? defaults?.memory_snapshots ?? false;
+  const limitValue = Number.parseInt(limitText, 10);
+  const valid =
+    email.trim() !== "" && Number.isInteger(limitValue) && limitValue >= 0;
+
+  const send = (ownerEmail: string) => {
+    setError(null);
+    settle(
+      update.mutateAsync({
+        owner_email: ownerEmail,
+        snapshot_limit: limitValue,
+        memory_snapshots: memoryOn,
+      }),
+      {
+        action: `Handing over guest ${String(vmid)}`,
+        onSuccess: (result) => {
+          onDone(result.mail);
+        },
+        onError: setError,
+      },
+    );
+  };
+
+  const fields = fieldErrorsOf(error);
+
+  return (
+    <Panel title={t("tab")}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (valid) setPending(email.trim());
+        }}
+        className="space-y-4"
+      >
+        <p className="max-w-[65ch] text-sm text-muted-foreground">
+          {t("guest.intro")}
+        </p>
+        <div className="space-y-2">
+          <Label htmlFor="portal-owner-email">{t("guest.ownerEmail")}</Label>
+          <Input
+            id="portal-owner-email"
+            type="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+            }}
+          />
+          <FieldError message={fields["owner_email"]} />
+        </div>
+        <LimitFields
+          idPrefix="portal-handover"
+          limit={limitText}
+          memory={memoryOn}
+          onLimit={setLimit}
+          onMemory={setMemory}
+          errors={fields}
+        />
+        {error !== null && <SaveError error={error} />}
+        <Button type="submit" disabled={!valid || update.isPending}>
+          {update.isPending ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : null}
+          {update.isPending ? t("guest.handingOver") : t("guest.handOver")}
+        </Button>
+      </form>
+      <ConfirmDeleteDialog
+        target={pending}
+        onClose={() => {
+          setPending(null);
+        }}
+        onConfirm={send}
+        title={() => t("guest.handOverTitle", { guest: guestName })}
+        description={(address) => t("guest.handOverBody", { email: address })}
+        confirmLabel={t("guest.handOver")}
+        destructive={false}
+      />
+    </Panel>
+  );
+}
+
+function LimitFields({
+  idPrefix,
+  limit,
+  memory,
+  onLimit,
+  onMemory,
+  errors,
+}: {
+  errors: Record<string, string>;
+  idPrefix: string;
+  limit: string;
+  memory: boolean;
+  onLimit: (v: string) => void;
+  onMemory: (v: boolean) => void;
+}) {
+  const { t } = useTranslation("portal-admin");
+  return (
+    <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <div className="space-y-2">
+        <Label htmlFor={`${idPrefix}-limit`}>{t("guest.snapshotLimit")}</Label>
+        <Input
+          id={`${idPrefix}-limit`}
+          type="number"
+          min={0}
+          className="w-28"
+          value={limit}
+          onChange={(e) => {
+            onLimit(e.target.value);
+          }}
+        />
+        <FieldError message={errors["snapshot_limit"]} />
+      </div>
+      <div className="flex items-center gap-2 pb-2">
+        <Switch
+          id={`${idPrefix}-memory`}
+          checked={memory}
+          onCheckedChange={onMemory}
+        />
+        <Label htmlFor={`${idPrefix}-memory`}>
+          {t("guest.memorySnapshots")}
+        </Label>
+        <FieldError message={errors["memory_snapshots"]} />
+      </div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: PortalAccountStatus }) {
+  const { t } = useTranslation("portal-admin");
+  return (
+    <Badge variant={status === "invited" ? "warning" : "healthy"}>
+      {t(`status.${status}`)}
+    </Badge>
+  );
+}
+
+function PersonRow({
+  person,
+  actions,
+}: {
+  person: PortalPerson;
+  actions: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2.5">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="break-all text-sm font-medium">{person.email}</span>
+          <StatusBadge status={person.status} />
+        </div>
+        {person.display_name !== "" && (
+          <div className="text-[12.5px] text-muted-foreground">
+            {person.display_name}
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">{actions}</div>
+    </div>
+  );
+}
+
+function HandedOver({
+  clusterId,
+  vmid,
+  guestName,
+  portal,
+  onNotice,
+}: {
+  clusterId: string;
+  vmid: number;
+  guestName: string;
+  portal: StaffPortal;
+  onNotice: (text: string | null) => void;
+}) {
+  const { t } = useTranslation("portal-admin");
+  const machine = portal.machine;
+  const owner = portal.owner;
+  const update = useUpdateGuestPortal(clusterId, vmid);
+  const act = useGuestPortalAction(clusterId, vmid);
+  const detach = useDetachGuestPortal(clusterId, vmid);
+  const removePerson = useRemovePortalPerson(clusterId, vmid);
+  const resend = useResendPortalInvite(clusterId, vmid);
+  const settle = useSaveOutcome();
+
+  const [limit, setLimit] = useState(String(machine?.snapshot_limit ?? 0));
+  const [memory, setMemory] = useState(machine?.memory_snapshots ?? false);
+  const [newOwner, setNewOwner] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const [pendingOwner, setPendingOwner] = useState<string | null>(null);
+  const [pendingDetach, setPendingDetach] = useState<true | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<true | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<PortalPerson | null>(null);
+
+  if (!machine || !owner) return null;
+
+  const fields = fieldErrorsOf(error);
+  const limitValue = Number.parseInt(limit, 10);
+  const limitsValid = Number.isInteger(limitValue) && limitValue >= 0;
+  const limitsChanged =
+    limitValue !== machine.snapshot_limit ||
+    memory !== machine.memory_snapshots;
+
+  const save = (
+    body: Parameters<typeof update.mutateAsync>[0],
+    done: () => void,
+  ) => {
+    setError(null);
+    onNotice(null);
+    settle(update.mutateAsync(body), {
+      action: `Updating the portal for guest ${String(vmid)}`,
+      onSuccess: (result) => {
+        done();
+        if (body.owner_email !== undefined) {
+          onNotice(mailSentence(t, result.mail));
+        }
+      },
+      onError: setError,
+    });
+  };
+
+  return (
+    <>
+      {machine.state === "unavailable" && (
+        <WarningCallout>{t("guest.unavailable")}</WarningCallout>
+      )}
+      {machine.state === "review_needed" && (
+        <WarningCallout>
+          <p>{t("guest.reviewNeeded")}</p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="mt-1.5"
+            disabled={act.isPending}
+            onClick={() => {
+              setPendingConfirm(true);
+            }}
+          >
+            {t("guest.confirmIdentity")}
+          </Button>
+        </WarningCallout>
+      )}
+      {machine.suspended && (
+        <WarningCallout>{t("guest.suspendedBanner")}</WarningCallout>
+      )}
+
+      <Panel
+        title={t("tab")}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={act.isPending}
+              onClick={() => {
+                act.mutate(machine.suspended ? "resume" : "suspend");
+              }}
+            >
+              {machine.suspended ? t("guest.resume") : t("guest.suspend")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPendingDetach(true);
+              }}
+            >
+              {t("guest.detach")}
+            </Button>
+          </div>
+        }
+      >
+        <h3 className="text-sm font-medium">{t("guest.owner")}</h3>
+        <div className="divide-y">
+          <PersonRow
+            person={owner}
+            actions={
+              owner.status === "invited" && (
+                <ResendButton
+                  person={owner}
+                  pending={resend.isPending}
+                  onResend={() => {
+                    resend.mutate(owner.user_id, {
+                      onSuccess: (r) => {
+                        onNotice(
+                          t(
+                            r.mail === "sent"
+                              ? "mail.resent"
+                              : "mail.resendFailed",
+                          ),
+                        );
+                      },
+                    });
+                  }}
+                />
+              )
+            }
+          />
+        </div>
+
+        <h3 className="mt-4 text-sm font-medium">{t("guest.people")}</h3>
+        {(portal.people ?? []).length === 0 ? (
+          <p className="py-2 text-sm text-muted-foreground">
+            {t("guest.noPeople")}
+          </p>
+        ) : (
+          <div className="divide-y">
+            {(portal.people ?? []).map((p) => (
+              <PersonRow
+                key={p.user_id}
+                person={p}
+                actions={
+                  <>
+                    {p.status === "invited" && (
+                      <ResendButton
+                        person={p}
+                        pending={resend.isPending}
+                        onResend={() => {
+                          resend.mutate(p.user_id, {
+                            onSuccess: (r) => {
+                              onNotice(
+                                t(
+                                  r.mail === "sent"
+                                    ? "mail.resent"
+                                    : "mail.resendFailed",
+                                ),
+                              );
+                            },
+                          });
+                        }}
+                      />
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={t("guest.removeFor", { email: p.email })}
+                      onClick={() => {
+                        setPendingRemove(p);
+                      }}
+                    >
+                      {t("guest.remove")}
+                    </Button>
+                  </>
+                }
+              />
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel title={t("guest.limits")}>
+        <div className="space-y-4">
+          <LimitFields
+            idPrefix="portal-limits"
+            limit={limit}
+            memory={memory}
+            onLimit={setLimit}
+            onMemory={setMemory}
+            errors={fields}
+          />
+          <Button
+            disabled={!limitsValid || !limitsChanged || update.isPending}
+            onClick={() => {
+              save(
+                { snapshot_limit: limitValue, memory_snapshots: memory },
+                () => undefined,
+              );
+            }}
+          >
+            {t("guest.saveLimits")}
+          </Button>
+        </div>
+      </Panel>
+
+      <Panel title={t("guest.changeOwner")}>
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (newOwner.trim() !== "") setPendingOwner(newOwner.trim());
+          }}
+        >
+          <div className="min-w-0 flex-1 space-y-2 basis-64">
+            <Label htmlFor="portal-new-owner">{t("guest.newOwnerEmail")}</Label>
+            <Input
+              id="portal-new-owner"
+              type="email"
+              autoComplete="off"
+              value={newOwner}
+              onChange={(e) => {
+                setNewOwner(e.target.value);
+              }}
+            />
+            <FieldError message={fields["owner_email"]} />
+          </div>
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={newOwner.trim() === "" || update.isPending}
+          >
+            {t("guest.changeOwner")}
+          </Button>
+        </form>
+      </Panel>
+
+      {error !== null && <SaveError error={error} />}
+
+      <ConfirmDeleteDialog
+        target={pendingOwner}
+        onClose={() => {
+          setPendingOwner(null);
+        }}
+        onConfirm={(email) => {
+          save({ owner_email: email }, () => {
+            setNewOwner("");
+          });
+        }}
+        title={(email) =>
+          t("guest.changeOwnerTitle", { guest: guestName, email })
+        }
+        description={() => t("guest.changeOwnerBody")}
+        confirmLabel={t("guest.changeOwner")}
+      />
+      <ConfirmDeleteDialog
+        target={pendingConfirm}
+        onClose={() => {
+          setPendingConfirm(null);
+        }}
+        onConfirm={() => {
+          act.mutate("confirm-identity");
+        }}
+        title={() => t("guest.confirmIdentityTitle", { guest: guestName })}
+        description={() =>
+          t("guest.confirmIdentityBody", { email: owner.email })
+        }
+        confirmLabel={t("guest.confirmIdentity")}
+        destructive={false}
+      />
+      <ConfirmDeleteDialog
+        target={pendingRemove}
+        onClose={() => {
+          setPendingRemove(null);
+        }}
+        onConfirm={(p) => {
+          removePerson.mutate(p.user_id);
+        }}
+        title={(p) => t("guest.removeTitle", { email: p.email })}
+        description={() => t("guest.removeBody")}
+        confirmLabel={t("guest.remove")}
+      />
+      <ConfirmDeleteDialog
+        target={pendingDetach}
+        onClose={() => {
+          setPendingDetach(null);
+        }}
+        onConfirm={() => {
+          detach.mutate();
+        }}
+        title={() => t("guest.detachTitle")}
+        description={() => t("guest.detachBody")}
+        confirmLabel={t("guest.detach")}
+      />
+    </>
+  );
+}
+
+function ResendButton({
+  person,
+  pending,
+  onResend,
+}: {
+  person: PortalPerson;
+  pending: boolean;
+  onResend: () => void;
+}) {
+  const { t } = useTranslation("portal-admin");
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={pending}
+      aria-label={t("guest.resendFor", { email: person.email })}
+      onClick={onResend}
+    >
+      {t("guest.resend")}
+    </Button>
+  );
+}

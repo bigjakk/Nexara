@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/test-utils";
-import { listOf, stubApi } from "@/test/fetch-stub";
+import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
 import { useAuthStore } from "@/stores/auth-store";
 import type { RBACUserRole } from "@/types/api";
 import { RoleAssignDialog } from "./RoleAssignDialog";
@@ -148,5 +148,97 @@ describe("RoleAssignDialog — revoke", () => {
     expect(api.writes()).toEqual([
       `DELETE /api/v1/rbac/users/${OTHER}/roles/ur-2`,
     ]);
+  });
+});
+
+describe("RoleAssignDialog - portal account", () => {
+  const ROLES = `/api/v1/rbac/users/${OTHER}/roles`;
+  const gate = () =>
+    new Response(
+      JSON.stringify({
+        error: "portal_account_ack_required",
+        message: "This account uses the portal.",
+        details: { portal_machines: 1 },
+      }),
+      { status: 422, headers: { "Content-Type": "application/json" } },
+    );
+
+  it("asks first, then assigns again with the acknowledgement", async () => {
+    let asked = 0;
+    api = stubApi(
+      {
+        "/api/v1/rbac/roles": listOf([
+          { id: "r1", name: "Operator", description: "", is_builtin: true },
+        ]),
+        [ROLES]: listOf([]),
+      },
+      {
+        [`POST ${ROLES}`]: () =>
+          asked++ === 0 ? gate() : new Response(null, { status: 204 }),
+      },
+    );
+    const user = userEvent.setup();
+    renderFor(OTHER);
+    await user.click(await screen.findByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Operator" }));
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+
+    await user.click(
+      await screen.findByRole("button", { name: "Assign anyway" }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", ROLES)).toEqual([
+        { role_id: "r1", scope_type: "global" },
+        {
+          role_id: "r1",
+          scope_type: "global",
+          acknowledge_portal_account: true,
+        },
+      ]);
+    });
+  });
+
+  // The prompt resends the role the server answered for, even when the
+  // selection moved while that request was out.
+  it("acknowledges the role that was asked about, not the one now selected", async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let asked = 0;
+    api = stubApi(
+      {
+        "/api/v1/rbac/roles": listOf([
+          { id: "r1", name: "Operator", description: "", is_builtin: true },
+          { id: "r2", name: "Viewer", description: "", is_builtin: true },
+        ]),
+        [ROLES]: listOf([]),
+      },
+      {
+        [`POST ${ROLES}`]: () =>
+          (asked++ === 0
+            ? held.then(gate)
+            : Promise.resolve(new Response(null, { status: 204 }))) as never,
+      },
+    );
+    const user = userEvent.setup();
+    renderFor(OTHER);
+    await user.click(await screen.findByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Operator" }));
+    await user.click(screen.getByRole("button", { name: "Assign" }));
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Viewer" }));
+    release();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Assign anyway" }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("POST", ROLES).at(-1)).toEqual({
+        role_id: "r1",
+        scope_type: "global",
+        acknowledge_portal_account: true,
+      });
+    });
   });
 });

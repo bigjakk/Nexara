@@ -16,6 +16,7 @@ describe("AdminNav", () => {
     [["manage:user"], ["manage:user"], ["Users", "LDAP", "OIDC / SSO"]],
     [["manage:role"], ["manage:role"], ["Roles"]],
     [["manage:settings"], ["manage:settings"], ["Branding"]],
+    [["manage:portal"], ["manage:portal"], ["Portal"]],
   ])(
     "with %j, %j install-wide, offers %j",
     (permissions, globalPermissions, offered) => {

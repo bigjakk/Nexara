@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,13 @@ import {
 } from "../api/rbac-queries";
 import { useAuth } from "@/hooks/useAuth";
 import { ConfirmDeleteDialog } from "@/components/ConfirmDeleteDialog";
+import { ConfirmRequiredWarning } from "@/components/ConfirmRequiredWarning";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { describeError } from "@/lib/api-error";
+import {
+  confirmRequiredFromError,
+  type ConfirmRequired,
+} from "@/lib/confirm-gate";
 import type { RBACUserRole } from "@/types/api";
 
 interface RoleAssignDialogProps {
@@ -44,18 +52,41 @@ export function RoleAssignDialog({
   const [pendingRevoke, setPendingRevoke] = useState<RBACUserRole | null>(null);
 
   const [selectedRoleId, setSelectedRoleId] = useState("");
+  const { t } = useTranslation("portal-admin");
+  const settle = useSaveOutcome(open);
+  const [confirm, setConfirm] = useState<ConfirmRequired | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [askedRole, setAskedRole] = useState("");
 
-  const handleAssign = () => {
-    if (!selectedRoleId) return;
-    assignRole.mutate(
-      {
+  // `acknowledged` is the answer to the portal-account prompt, which the server
+  // asks for when the account owns or belongs to a portal machine.
+  // The role is the one the request was sent for, and the prompt resends that
+  // one: the selection may have moved while the request was out.
+  const handleAssign = (roleId: string, acknowledged = false) => {
+    if (!roleId) return;
+    setError(null);
+    settle(
+      assignRole.mutateAsync({
         userId,
-        role_id: selectedRoleId,
+        role_id: roleId,
         scope_type: "global",
-      },
+        ...(acknowledged ? { acknowledge_portal_account: true } : {}),
+      }),
       {
+        action: "Assigning the role",
         onSuccess: () => {
           setSelectedRoleId("");
+          setConfirm(null);
+        },
+        onError: (err) => {
+          const gate = confirmRequiredFromError(
+            err,
+            ["portal_account_ack_required"],
+            userId,
+          );
+          setConfirm(gate);
+          setAskedRole(roleId);
+          if (gate === null) setError(describeError(err));
         },
       },
     );
@@ -115,7 +146,14 @@ export function RoleAssignDialog({
           <div className="space-y-2">
             <h3 className="text-sm font-medium">Assign new role</h3>
             <div className="flex items-center gap-2">
-              <Select value={selectedRoleId} onValueChange={setSelectedRoleId}>
+              <Select
+                value={selectedRoleId}
+                onValueChange={(id) => {
+                  // The acknowledgement was for the role asked about.
+                  setConfirm(null);
+                  setSelectedRoleId(id);
+                }}
+              >
                 <SelectTrigger className="flex-1">
                   <SelectValue placeholder="Select a role..." />
                 </SelectTrigger>
@@ -128,13 +166,34 @@ export function RoleAssignDialog({
                 </SelectContent>
               </Select>
               <Button
-                onClick={handleAssign}
+                onClick={() => {
+                  handleAssign(selectedRoleId);
+                }}
                 disabled={!selectedRoleId || assignRole.isPending}
                 size="sm"
               >
                 Assign
               </Button>
             </div>
+            {error !== null && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            {confirm !== null && confirm.target === userId && (
+              <ConfirmRequiredWarning
+                title={t("roleAck.title")}
+                message={confirm.message}
+                confirmLabel={t("roleAck.confirm")}
+                pending={assignRole.isPending}
+                onConfirm={() => {
+                  handleAssign(askedRole, true);
+                }}
+                onCancel={() => {
+                  setConfirm(null);
+                }}
+              />
+            )}
           </div>
         </div>
         <ConfirmDeleteDialog

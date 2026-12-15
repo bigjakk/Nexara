@@ -1,0 +1,358 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderWithProviders } from "@/test/test-utils";
+import { bodiesOf, stubApi } from "@/test/fetch-stub";
+import { grantPermissions } from "@/test/permissions";
+import { useAuthStore } from "@/stores/auth-store";
+import type { StaffPortal } from "@/types/api";
+import { GuestPortalTab } from "./GuestPortalTab";
+
+const PORTAL = "/api/v1/clusters/cluster-1/guests/100/portal";
+
+// What a guest that is not handed over answers: the install's defaults ride along.
+const notHandedOver = {
+  handed_over: false,
+  defaults: { snapshot_limit: 5, memory_snapshots: true },
+};
+
+const handedOver = (
+  over: Partial<StaffPortal["machine"]> = {},
+): StaffPortal => ({
+  handed_over: true,
+  machine: {
+    id: "m1",
+    name: "linux01",
+    state: "available",
+    suspended: false,
+    snapshot_limit: 3,
+    memory_snapshots: false,
+    created_at: "2026-12-01T00:00:00Z",
+    ...over,
+  },
+  owner: {
+    user_id: "u-owner",
+    email: "alice@example.com",
+    display_name: "Alice",
+    status: "invited",
+  },
+  people: [
+    {
+      user_id: "u-bob",
+      email: "bob@example.com",
+      display_name: "",
+      permissions: ["control.start"],
+      status: "active",
+    },
+  ],
+});
+
+// The form asks first, naming the guest and the address.
+async function confirmHandOver(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Hand over" }));
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog).toHaveTextContent("Hand over linux01?");
+  await user.click(within(dialog).getByRole("button", { name: "Hand over" }));
+}
+
+function renderTab() {
+  return renderWithProviders(
+    <GuestPortalTab clusterId="cluster-1" vmid={100} guestName="linux01" />,
+  );
+}
+
+beforeEach(() => {
+  grantPermissions("manage:portal");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  useAuthStore.setState({ permissions: [], globalPermissions: [] });
+});
+
+describe("GuestPortalTab - not handed over", () => {
+  it("prefills the limits from the portal defaults and hands over", async () => {
+    const api = stubApi(
+      { [PORTAL]: notHandedOver },
+      { [`PUT ${PORTAL}`]: { ...handedOver(), mail: "sent" } },
+    );
+    const user = userEvent.setup();
+    renderTab();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Snapshots allowed")).toHaveValue(5);
+    });
+    await user.type(
+      screen.getByLabelText("Owner's email"),
+      "alice@example.com",
+    );
+    await confirmHandOver(user);
+
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`PUT ${PORTAL}`]);
+    });
+    expect(bodiesOf("PUT", PORTAL)).toEqual([
+      {
+        owner_email: "alice@example.com",
+        snapshot_limit: 5,
+        memory_snapshots: true,
+      },
+    ]);
+    // The defaults come on the guest's own read: no settings request.
+    expect(api.sent.some((x) => x.includes("portal-admin"))).toBe(false);
+  });
+
+  it("sends nothing until the confirmation is answered", async () => {
+    const api = stubApi({ [PORTAL]: notHandedOver });
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("Owner's email"),
+      "alice@example.com",
+    );
+    await user.click(screen.getByRole("button", { name: "Hand over" }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "alice@example.com",
+    );
+    expect(api.writes()).toEqual([]);
+  });
+
+  it("says nothing about mail when none was involved", async () => {
+    stubApi(
+      { [PORTAL]: notHandedOver },
+      { [`PUT ${PORTAL}`]: { ...handedOver(), mail: "none" } },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("Owner's email"),
+      "alice@example.com",
+    );
+    await confirmHandOver(user);
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("shows a 422's details beside the fields they name", async () => {
+    stubApi(
+      { [PORTAL]: notHandedOver },
+      {
+        [`PUT ${PORTAL}`]: () =>
+          new Response(
+            JSON.stringify({
+              error: "invalid_request",
+              message: "Check the form.",
+              details: {
+                owner_email: "Not an address.",
+                snapshot_limit: "At most 20.",
+              },
+            }),
+            { status: 422, headers: { "Content-Type": "application/json" } },
+          ),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(await screen.findByLabelText("Owner's email"), "x@y");
+    await confirmHandOver(user);
+    expect(await screen.findByText("Not an address.")).toBeInTheDocument();
+    expect(screen.getByText("At most 20.")).toBeInTheDocument();
+  });
+
+  // The sentence after a handover or a change of owner, per what the mail did.
+  it.each([
+    ["sent", "Invite sent."],
+    ["failed", "Added; the email could not be sent: use Resend."],
+    ["skipped", "Added; mail is not set up, so no email was sent."],
+  ])("says what a %s email was", async (mail, sentence) => {
+    stubApi(
+      { [PORTAL]: notHandedOver },
+      { [`PUT ${PORTAL}`]: { ...handedOver(), mail } },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("Owner's email"),
+      "alice@example.com",
+    );
+    await confirmHandOver(user);
+    expect(await screen.findByRole("status")).toHaveTextContent(sentence);
+  });
+
+  it("explains a 409 invites_not_set_up and links to the settings", async () => {
+    stubApi(
+      { [PORTAL]: notHandedOver },
+      {
+        [`PUT ${PORTAL}`]: () =>
+          new Response(
+            JSON.stringify({ error: "invites_not_set_up", message: "x" }),
+            { status: 409, headers: { "Content-Type": "application/json" } },
+          ),
+      },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("Owner's email"),
+      "alice@example.com",
+    );
+    await confirmHandOver(user);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("mail channel must be set");
+    expect(
+      within(alert).getByRole("link", { name: "Open the portal settings" }),
+    ).toHaveAttribute("href", "/admin/portal");
+  });
+});
+
+describe("GuestPortalTab - handed over", () => {
+  it("shows each account's status and offers Resend to an invited one only", async () => {
+    stubApi({ [PORTAL]: handedOver() });
+    renderTab();
+    expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
+    expect(screen.getByText("Invited")).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Resend invite to alice@example.com",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: "Resend invite to bob@example.com",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("resends an invite", async () => {
+    const api = stubApi(
+      { [PORTAL]: handedOver() },
+      { [`POST ${PORTAL}/users/u-owner/resend`]: { mail: "sent" } },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Resend invite to alice@example.com",
+      }),
+    );
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Invite sent again.",
+    );
+    expect(api.writes()).toEqual([`POST ${PORTAL}/users/u-owner/resend`]);
+  });
+
+  // A state that holds access back says so; review also offers the confirm.
+  it.each([
+    [{ state: "unavailable" as const }, "not reachable through the portal"],
+    [{ state: "review_needed" as const }, "does not look like the machine"],
+    [{ suspended: true }, "Access is suspended"],
+  ])("warns for %j", async (machine, text) => {
+    stubApi({ [PORTAL]: handedOver(machine) });
+    renderTab();
+    expect(await screen.findByText(new RegExp(text))).toBeInTheDocument();
+  });
+
+  it("confirms the identity of a machine in review", async () => {
+    const api = stubApi({ [PORTAL]: handedOver({ state: "review_needed" }) });
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Confirm it's the same machine",
+      }),
+    );
+    const dialog = screen.getByRole("alertdialog");
+    expect(dialog).toHaveTextContent("linux01");
+    expect(dialog).toHaveTextContent("alice@example.com");
+    expect(api.writes()).toEqual([]);
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Confirm it's the same machine",
+      }),
+    );
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`POST ${PORTAL}/confirm-identity`]);
+    });
+  });
+
+  it.each([
+    [false, "Suspend", "suspend"],
+    [true, "Resume", "resume"],
+  ])("with suspended=%s offers %s", async (suspended, label, path) => {
+    const api = stubApi({ [PORTAL]: handedOver({ suspended }) });
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("button", { name: label }));
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`POST ${PORTAL}/${path}`]);
+    });
+  });
+
+  it("saves edited limits without an owner", async () => {
+    stubApi({ [PORTAL]: handedOver() }, { [`PUT ${PORTAL}`]: handedOver() });
+    const user = userEvent.setup();
+    renderTab();
+    const input = await screen.findByLabelText("Snapshots allowed");
+    await user.clear(input);
+    await user.type(input, "8");
+    await user.click(screen.getByRole("button", { name: "Save limits" }));
+    await waitFor(() => {
+      expect(bodiesOf("PUT", PORTAL)).toEqual([
+        { snapshot_limit: 8, memory_snapshots: false },
+      ]);
+    });
+  });
+
+  // Each of these loses someone their access, so it asks first and sends
+  // nothing until the dialog's own button is pressed.
+  it.each([
+    ["Detach", "DELETE", PORTAL],
+    ["Remove bob@example.com", "DELETE", `${PORTAL}/users/u-bob`],
+  ])("asks before %s", async (button, method, url) => {
+    const api = stubApi({ [PORTAL]: handedOver() });
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByRole("button", { name: button }));
+    expect(api.writes()).toEqual([]);
+    const dialog = screen.getByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: /^(Detach|Remove)$/ }),
+    );
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`${method} ${url}`]);
+    });
+  });
+
+  it("asks before changing the owner, then sends only the new address", async () => {
+    const api = stubApi(
+      { [PORTAL]: handedOver() },
+      { [`PUT ${PORTAL}`]: { ...handedOver(), mail: "sent" } },
+    );
+    const user = userEvent.setup();
+    renderTab();
+    await user.type(
+      await screen.findByLabelText("New owner's email"),
+      "carol@example.com",
+    );
+    await user.click(
+      screen
+        .getAllByRole("button", { name: "Change owner" })
+        .at(0) as HTMLElement,
+    );
+    expect(api.writes()).toEqual([]);
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Change owner",
+      }),
+    );
+    await waitFor(() => {
+      expect(bodiesOf("PUT", PORTAL)).toEqual([
+        { owner_email: "carol@example.com" },
+      ]);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Invite sent.");
+  });
+});

@@ -1,0 +1,223 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { renderWithProviders } from "@/test/test-utils";
+import { bodiesOf, listOf, stubApi } from "@/test/fetch-stub";
+import { grantPermissions } from "@/test/permissions";
+import { useAuthStore } from "@/stores/auth-store";
+import type { PortalSettings } from "@/types/api";
+import { AdminPortalPage } from "./AdminPortalPage";
+
+const SETTINGS = "/api/v1/portal-admin/settings";
+
+const settings: PortalSettings = {
+  enabled: false,
+  public_url: "",
+  mail_channel_id: null,
+  defaults: {
+    snapshot_limit: 3,
+    memory_snapshots: false,
+    min_free_pct: 15,
+    invite_days: 7,
+  },
+  ready: { public_url: false, mail: false },
+};
+
+const channel = (id: string, type: string, enabled = true) => ({
+  id,
+  name: `${type}-${id}`,
+  channel_type: type,
+  enabled,
+});
+
+const machine = {
+  id: "m1",
+  cluster_id: "c1",
+  cluster_name: "cluster01",
+  vmid: 100,
+  guest_name: "linux01",
+  kind: "qemu",
+  owner_email: "alice@example.com",
+  owner_status: "invited",
+  people_count: 2,
+  state: "review_needed",
+  suspended: true,
+};
+
+function stub(writes: Record<string, unknown> = {}) {
+  return stubApi(
+    {
+      [SETTINGS]: settings,
+      "/api/v1/notification-channels": listOf([
+        channel("a", "email"),
+        channel("b", "webhook"),
+        channel("c", "email", false),
+      ]),
+      "/api/v1/portal-admin/machines": listOf([machine]),
+    },
+    writes,
+  );
+}
+
+beforeEach(() => {
+  grantPermissions("manage:portal");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  useAuthStore.setState({ permissions: [], globalPermissions: [] });
+});
+
+describe("AdminPortalPage", () => {
+  it("lists the handed-over guests with their owner status and state", async () => {
+    stub();
+    renderWithProviders(<AdminPortalPage />);
+    const row = (await screen.findByText("linux01")).closest(
+      "tr",
+    ) as HTMLElement;
+    expect(within(row).getByText("alice@example.com")).toBeInTheDocument();
+    expect(within(row).getByText("Invited")).toBeInTheDocument();
+    expect(within(row).getByText("Needs review")).toBeInTheDocument();
+    expect(within(row).getByText("Suspended")).toBeInTheDocument();
+  });
+
+  it("offers only enabled email channels, and saves the access settings", async () => {
+    const api = stub({ [`PUT ${SETTINGS}`]: settings });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+
+    await user.click(await screen.findByLabelText("Portal enabled"));
+    await user.type(
+      screen.getByLabelText("Portal address"),
+      "https://portal.example.com",
+    );
+    await user.click(screen.getByLabelText("Mail channel"));
+    const options = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["None", "email-a"]);
+    await user.click(screen.getByRole("option", { name: "email-a" }));
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(0) as HTMLElement,
+    );
+
+    await waitFor(() => {
+      expect(api.writes()).toEqual([`PUT ${SETTINGS}`]);
+    });
+    expect(bodiesOf("PUT", SETTINGS)).toEqual([
+      {
+        enabled: true,
+        public_url: "https://portal.example.com",
+        mail_channel_id: "a",
+      },
+    ]);
+  });
+
+  // The server stores the address without its trailing slash; the form
+  // follows, so it is not left dirty (Save on, the test email held).
+  it("settles on the stored form after a save", async () => {
+    stub({
+      [`PUT ${SETTINGS}`]: {
+        ...settings,
+        public_url: "https://portal.example.com",
+      },
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    await user.type(
+      await screen.findByLabelText("Portal address"),
+      "https://portal.example.com/",
+    );
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(0) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText("Portal address")).toHaveValue(
+        "https://portal.example.com",
+      );
+    });
+    expect(
+      screen.getByRole("button", { name: "Send a test email" }),
+    ).toBeEnabled();
+    expect(
+      screen.getAllByRole("button", { name: "Save" }).at(0),
+    ).toBeDisabled();
+  });
+
+  it("shows a 422's details beside the field they name", async () => {
+    stub({
+      [`PUT ${SETTINGS}`]: () =>
+        new Response(
+          JSON.stringify({
+            error: "invalid_settings",
+            message: "Check the settings.",
+            details: { "defaults.min_free_pct": "At most 90." },
+          }),
+          { status: 422, headers: { "Content-Type": "application/json" } },
+        ),
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    const field = await screen.findByLabelText("Minimum free space (%)");
+    await user.clear(field);
+    await user.type(field, "95");
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(1) as HTMLElement,
+    );
+    expect(await screen.findByText("At most 90.")).toBeInTheDocument();
+  });
+
+  it("saves the defaults as a group", async () => {
+    stub({ [`PUT ${SETTINGS}`]: settings });
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    const days = await screen.findByLabelText("Invite lifetime (days)");
+    await user.clear(days);
+    await user.type(days, "14");
+    await user.click(
+      screen.getAllByRole("button", { name: "Save" }).at(1) as HTMLElement,
+    );
+    await waitFor(() => {
+      expect(bodiesOf("PUT", SETTINGS)).toEqual([
+        {
+          defaults: {
+            snapshot_limit: 3,
+            memory_snapshots: false,
+            min_free_pct: 15,
+            invite_days: 14,
+          },
+        },
+      ]);
+    });
+  });
+
+  // 409 and 502 are the two answers the test mail has besides success.
+  it.each([
+    [200, { sent: true }, "A test email was sent to your address."],
+    [
+      409,
+      { error: "invites_not_set_up", message: "x" },
+      "mail channel must be set",
+    ],
+    [502, { error: "send_failed", message: "x" }, "could not be sent"],
+  ])("a test email answered %i is reported", async (status, body, sentence) => {
+    stubApi(
+      {
+        [SETTINGS]: { ...settings, enabled: true },
+        "/api/v1/notification-channels": listOf([]),
+        "/api/v1/portal-admin/machines": listOf([]),
+      },
+      {
+        [`POST ${SETTINGS}/test-mail`]: () =>
+          new Response(JSON.stringify(body), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          }),
+      },
+    );
+    const user = userEvent.setup();
+    renderWithProviders(<AdminPortalPage />);
+    await user.click(
+      await screen.findByRole("button", { name: "Send a test email" }),
+    );
+    expect(await screen.findByText(new RegExp(sentence))).toBeInTheDocument();
+  });
+});

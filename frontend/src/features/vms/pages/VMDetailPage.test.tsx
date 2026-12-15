@@ -429,6 +429,16 @@ describe("VMDetailPage", () => {
     useAuthStore.setState({ user: null, permissions: [] });
   });
 
+  // Handing a guest over takes manage:portal on its cluster.
+  it.each([
+    [["manage:portal"], true],
+    [["view:vm"], false],
+  ])("offers the Portal tab with %o: %s", (permissions, shown) => {
+    grantPermissions(...permissions);
+    renderPage();
+    expect(screen.queryByRole("tab", { name: "Portal" }) !== null).toBe(shown);
+  });
+
   // The block-job route asks only view:vm; without the History tab, where
   // the live jobs sit, they show on the Overview, and never twice.
   it.each([

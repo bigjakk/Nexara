@@ -44,6 +44,7 @@ const SOURCE_LABEL_KEYS: Record<string, "local" | "ldap" | "oidc"> = {
 
 export function UsersPage() {
   const { t } = useTranslation("admin");
+  const { t: tp } = useTranslation("portal-admin");
   const { data: rawUsers, isLoading } = useUsers();
   const users = rawUsers?.filter((u) => u.id !== SYSTEM_USER_ID);
   // Your own row offers nothing the server refuses on your own account:
@@ -149,6 +150,11 @@ export function UsersPage() {
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap gap-1">
+                      {(user.portal_machines ?? 0) > 0 && (
+                        <Badge variant="outline" title={tp("usersBadgeTitle")}>
+                          {tp("usersBadge")}
+                        </Badge>
+                      )}
                       {user.roles.length > 0 ? (
                         user.roles.map((roleName) => (
                           <Badge key={roleName} variant="secondary">

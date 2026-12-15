@@ -1,0 +1,436 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Loader2 } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { QueryStateNotice } from "@/components/QueryStateNotice";
+import { WarningCallout } from "@/components/WarningCallout";
+import { PageHeader } from "@/components/page/PageHeader";
+import { Panel } from "@/components/page/Panel";
+import {
+  SettingRow,
+  SettingsFooter,
+  SettingsSection,
+} from "@/components/page/Settings";
+import { useNotificationChannels } from "@/features/alerts/api/alert-queries";
+import { AdminNav } from "@/features/admin/components/AdminNav";
+import { useSaveOutcome } from "@/hooks/useSaveOutcome";
+import { ApiClientError } from "@/lib/api-client";
+import { describeError } from "@/lib/api-error";
+import type { PortalSettings } from "@/types/api";
+import { fieldErrorsOf } from "../lib/portal-mail";
+import {
+  usePortalMachines,
+  usePortalSettings,
+  useSendPortalTestMail,
+  useUpdatePortalSettings,
+} from "../api/portal-admin-queries";
+
+const NO_CHANNEL = "none";
+
+export function AdminPortalPage() {
+  const { t } = useTranslation("portal-admin");
+  const settings = usePortalSettings();
+
+  return (
+    <div>
+      <AdminNav />
+      <div className="max-w-5xl space-y-5">
+        <PageHeader title={t("page.title")} summary={t("page.summary")} />
+        {settings.data === undefined ? (
+          <QueryStateNotice
+            query={settings}
+            subject={t("page.subject")}
+            empty={t("page.loadFailed")}
+          />
+        ) : (
+          <>
+            <AccessSection settings={settings.data} />
+            <DefaultsSection settings={settings.data} />
+          </>
+        )}
+        <MachinesTable />
+      </div>
+    </div>
+  );
+}
+
+function AccessSection({ settings }: { settings: PortalSettings }) {
+  const { t } = useTranslation("portal-admin");
+  const update = useUpdatePortalSettings();
+  const testMail = useSendPortalTestMail();
+  const settle = useSaveOutcome();
+  const channels = useNotificationChannels();
+  const emailChannels =
+    channels.data?.filter((c) => c.channel_type === "email" && c.enabled) ?? [];
+
+  const [enabled, setEnabled] = useState(settings.enabled);
+  const [url, setUrl] = useState(settings.public_url);
+  const [channel, setChannel] = useState(
+    settings.mail_channel_id ?? NO_CHANNEL,
+  );
+  const [error, setError] = useState<unknown>(null);
+  const [saved, setSaved] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
+
+  const dirty =
+    enabled !== settings.enabled ||
+    url.trim() !== settings.public_url ||
+    channel !== (settings.mail_channel_id ?? NO_CHANNEL);
+
+  const save = () => {
+    setError(null);
+    setSaved(false);
+    settle(
+      update.mutateAsync({
+        enabled,
+        public_url: url.trim(),
+        mail_channel_id: channel === NO_CHANNEL ? null : channel,
+      }),
+      {
+        action: "Saving the portal settings",
+        onSuccess: (data) => {
+          // The server stores the address in its own form: show that one.
+          setEnabled(data.enabled);
+          setUrl(data.public_url);
+          setChannel(data.mail_channel_id ?? NO_CHANNEL);
+          setSaved(true);
+        },
+        onError: setError,
+      },
+    );
+  };
+
+  const fields = fieldErrorsOf(error);
+  const sendTest = () => {
+    setTestResult(null);
+    settle(testMail.mutateAsync(), {
+      action: "Sending the test email",
+      onSuccess: () => {
+        setTestResult(t("page.testMailSent"));
+      },
+      onError: (e) => {
+        setTestResult(
+          e instanceof ApiClientError && e.body.error === "invites_not_set_up"
+            ? t("notSetUp")
+            : t("page.testMailFailed"),
+        );
+      },
+    });
+  };
+
+  return (
+    <SettingsSection title={t("page.access")}>
+      {(!settings.ready.public_url || !settings.ready.mail) && (
+        <div className="space-y-2 pb-3">
+          {!settings.ready.public_url && (
+            <WarningCallout>{t("page.notReadyUrl")}</WarningCallout>
+          )}
+          {!settings.ready.mail && (
+            <WarningCallout>{t("page.notReadyMail")}</WarningCallout>
+          )}
+        </div>
+      )}
+      <SettingRow
+        label={t("page.enabled")}
+        description={t("page.enabledHint")}
+        htmlFor="portal-enabled"
+      >
+        <Switch
+          id="portal-enabled"
+          checked={enabled}
+          onCheckedChange={setEnabled}
+        />
+        <FieldError message={fields["enabled"]} />
+      </SettingRow>
+      <SettingRow
+        label={t("page.publicUrl")}
+        description={t("page.publicUrlHint")}
+        htmlFor="portal-public-url"
+      >
+        <Input
+          id="portal-public-url"
+          type="url"
+          placeholder="https://portal.example.com"
+          value={url}
+          onChange={(e) => {
+            setUrl(e.target.value);
+          }}
+        />
+        <FieldError message={fields["public_url"]} />
+      </SettingRow>
+      <SettingRow
+        label={t("page.mailChannel")}
+        description={t("page.mailChannelHint")}
+        htmlFor="portal-mail-channel"
+      >
+        <Select value={channel} onValueChange={setChannel}>
+          <SelectTrigger id="portal-mail-channel">
+            <SelectValue placeholder={t("page.selectChannel")} />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_CHANNEL}>{t("page.noChannel")}</SelectItem>
+            {emailChannels.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {c.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <FieldError message={fields["mail_channel_id"]} />
+      </SettingRow>
+      <SettingsFooter>
+        {error !== null && Object.keys(fields).length === 0 && (
+          <span role="alert" className="mr-auto text-sm text-destructive">
+            {describeError(error)}
+          </span>
+        )}
+        {error === null && saved && !dirty && (
+          <span role="status" className="mr-auto text-sm text-muted-foreground">
+            {t("page.saved")}
+          </span>
+        )}
+        {testResult !== null && (
+          <span role="status" className="text-sm text-muted-foreground">
+            {testResult}
+          </span>
+        )}
+        {/* The test goes by the saved settings, so unsaved edits hold it. */}
+        <Button
+          variant="outline"
+          onClick={sendTest}
+          disabled={dirty || testMail.isPending}
+        >
+          {t("page.testMail")}
+        </Button>
+        <Button onClick={save} disabled={!dirty || update.isPending}>
+          {update.isPending ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : null}
+          {t("page.save")}
+        </Button>
+      </SettingsFooter>
+    </SettingsSection>
+  );
+}
+
+function DefaultsSection({ settings }: { settings: PortalSettings }) {
+  const { t } = useTranslation("portal-admin");
+  const update = useUpdatePortalSettings();
+  const settle = useSaveOutcome();
+  const d = settings.defaults;
+  const [limit, setLimit] = useState(String(d.snapshot_limit));
+  const [memory, setMemory] = useState(d.memory_snapshots);
+  const [minFree, setMinFree] = useState(String(d.min_free_pct));
+  const [days, setDays] = useState(String(d.invite_days));
+  const [error, setError] = useState<unknown>(null);
+  const fields = fieldErrorsOf(error);
+
+  const numbers = [limit, minFree, days].map((v) => Number.parseInt(v, 10));
+  const valid = numbers.every((n) => Number.isInteger(n) && n >= 0);
+  const dirty =
+    limit !== String(d.snapshot_limit) ||
+    memory !== d.memory_snapshots ||
+    minFree !== String(d.min_free_pct) ||
+    days !== String(d.invite_days);
+
+  const save = () => {
+    setError(null);
+    settle(
+      update.mutateAsync({
+        defaults: {
+          snapshot_limit: numbers[0] ?? 0,
+          memory_snapshots: memory,
+          min_free_pct: numbers[1] ?? 0,
+          invite_days: numbers[2] ?? 0,
+        },
+      }),
+      {
+        action: "Saving the portal defaults",
+        onSuccess: (data) => {
+          setLimit(String(data.defaults.snapshot_limit));
+          setMemory(data.defaults.memory_snapshots);
+          setMinFree(String(data.defaults.min_free_pct));
+          setDays(String(data.defaults.invite_days));
+        },
+        onError: setError,
+      },
+    );
+  };
+
+  const number = (
+    id: string,
+    label: string,
+    value: string,
+    set: (v: string) => void,
+    field: string,
+    hint?: string,
+  ) => (
+    <SettingRow label={label} description={hint} htmlFor={id}>
+      <Input
+        id={id}
+        type="number"
+        min={0}
+        className="w-28"
+        value={value}
+        onChange={(e) => {
+          set(e.target.value);
+        }}
+      />
+      <FieldError message={fields[`defaults.${field}`]} />
+    </SettingRow>
+  );
+
+  return (
+    <SettingsSection title={t("page.defaults")}>
+      {number(
+        "portal-def-limit",
+        t("page.snapshotLimit"),
+        limit,
+        setLimit,
+        "snapshot_limit",
+      )}
+      <SettingRow label={t("page.memorySnapshots")} htmlFor="portal-def-memory">
+        <Switch
+          id="portal-def-memory"
+          checked={memory}
+          onCheckedChange={setMemory}
+        />
+        <FieldError message={fields["defaults.memory_snapshots"]} />
+      </SettingRow>
+      {number(
+        "portal-def-free",
+        t("page.minFreePct"),
+        minFree,
+        setMinFree,
+        "min_free_pct",
+        t("page.minFreePctHint"),
+      )}
+      {number(
+        "portal-def-days",
+        t("page.inviteDays"),
+        days,
+        setDays,
+        "invite_days",
+      )}
+      <SettingsFooter>
+        {error !== null && Object.keys(fields).length === 0 && (
+          <span role="alert" className="mr-auto text-sm text-destructive">
+            {describeError(error)}
+          </span>
+        )}
+        <Button onClick={save} disabled={!dirty || !valid || update.isPending}>
+          {update.isPending ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : null}
+          {t("page.save")}
+        </Button>
+      </SettingsFooter>
+    </SettingsSection>
+  );
+}
+
+function FieldError({ message }: { message: string | undefined }) {
+  if (message === undefined) return null;
+  return (
+    <p role="alert" className="w-full text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
+
+function MachinesTable() {
+  const { t } = useTranslation("portal-admin");
+  const query = usePortalMachines();
+  const rows = query.data?.items ?? [];
+
+  return (
+    <Panel title={t("page.machines")} flush>
+      {rows.length === 0 ? (
+        <div className="px-[18px] pb-1">
+          <QueryStateNotice
+            query={query}
+            subject={t("page.machines").toLowerCase()}
+            empty={t("page.machinesEmpty")}
+            skeletonClassName="h-20 w-full"
+          />
+        </div>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("page.guest")}</TableHead>
+              <TableHead className="hidden md:table-cell">
+                {t("page.cluster")}
+              </TableHead>
+              <TableHead>{t("page.owner")}</TableHead>
+              <TableHead>{t("page.status")}</TableHead>
+              <TableHead className="hidden md:table-cell">
+                {t("page.people")}
+              </TableHead>
+              <TableHead>{t("page.state")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((m) => (
+              <TableRow key={m.id}>
+                <TableCell className="font-medium">
+                  {m.guest_name !== "" ? m.guest_name : String(m.vmid)}
+                  <span className="ml-1.5 text-[12.5px] text-muted-foreground">
+                    {m.vmid}
+                  </span>
+                </TableCell>
+                <TableCell className="hidden md:table-cell">
+                  {m.cluster_name}
+                </TableCell>
+                <TableCell className="break-all">{m.owner_email}</TableCell>
+                <TableCell>
+                  <Badge
+                    variant={
+                      m.owner_status === "invited" ? "warning" : "healthy"
+                    }
+                  >
+                    {t(`status.${m.owner_status}`)}
+                  </Badge>
+                </TableCell>
+                <TableCell className="hidden md:table-cell">
+                  {m.people_count}
+                </TableCell>
+                <TableCell>
+                  <Badge
+                    variant={m.state === "available" ? "healthy" : "warning"}
+                  >
+                    {t(`state.${m.state}`)}
+                  </Badge>
+                  {m.suspended && (
+                    <Badge variant="secondary" className="ml-1.5">
+                      {t("state.suspended")}
+                    </Badge>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </Panel>
+  );
+}
