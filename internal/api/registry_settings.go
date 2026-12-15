@@ -28,8 +28,10 @@ const settingsScope = pathPrefix + "settings"
 //
 // So:
 //
-//	GET  /settings            write=false → NO permission check runs, ever.
-//	GET  /settings/:key       write=false → NO permission check runs, ever.
+//	GET  /settings            write=false → settingScopeID checks nothing; the handler
+//	                          answers the shared scope as empty to a caller holding no
+//	                          permission at all (globalReadIsEmptyForCaller).
+//	GET  /settings/:key       write=false → the same, as "not found".
 //	PUT  /settings/:key       write=true  → manage:settings, but ONLY when the
 //	                                        scope is shared (global). A
 //	                                        user-scoped write is keyed on the
@@ -43,8 +45,8 @@ const settingsScope = pathPrefix + "settings"
 //
 // That conditional is the LIVE INSTANCE named in rbac_route_guard_test.go's own
 // LIMITATION note: the call-graph guard proves a check is REACHABLE, and
-// settingScopeID is reachable from the reads — so the settings reads have
-// always passed a guard they never satisfy.
+// settingScopeID is reachable from the reads — so the settings reads pass a
+// guard that settingScopeID itself never satisfies on them.
 //
 // # What is declared, and why the rest is not
 //
@@ -59,7 +61,9 @@ const settingsScope = pathPrefix + "settings"
 //     the only rule the handler applies — while apischema's Type vocabulary has
 //     no "any JSON value" member. Declaring it Object would reject the branding
 //     title; declaring it String would reject every preferences blob.
-//   - The two generic READS perform no check on any path, so there is nothing
+//   - The two generic READS check only that the caller holds some permission
+//     (a caller with none gets an empty answer), a rule that is no gate on a
+//     permission and that Permissions has no shape for, so there is nothing
 //     for Deferred to describe: its own doc comment requires the reason to say
 //     what the handler checks, and Describe() renders it as "deferred", which
 //     an operator reads as "a check is computed at runtime". Claiming that

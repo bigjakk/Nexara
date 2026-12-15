@@ -32,9 +32,9 @@ const (
 // entries name who did what to which user, setting, role or API key, so the
 // audit stream is gated on view:audit at subscribe time (see
 // Client.canSubscribe). Operational system events — task updates, report
-// completion, PBS changes — carry no such subject and stay open to any
-// authenticated session, which is what keeps the task feed working for roles
-// that cannot read the audit log.
+// completion, PBS changes — carry no such subject and need only some permission,
+// at any scope, which keeps the task feed working for roles that cannot read
+// the audit log while an account holding none gets nothing.
 var channelPattern = regexp.MustCompile(
 	`^(cluster:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:(metrics|alerts|events|audit)|system:(events|audit))$`,
 )

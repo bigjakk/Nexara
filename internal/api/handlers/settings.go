@@ -25,8 +25,8 @@ import (
 // THREE of these nine routes are declared in
 // internal/api/registry_settings.go — the two branding uploads and the delete.
 // The other six stay in router.go, and that file's long comment is the reason,
-// per route. The short version: the two generic READS perform no permission
-// check on any path, the three branding reads are instance-shared, and the PUT
+// per route. The short version: the two generic READS check no named permission
+// (for the shared scope a caller holding none is answered as if nothing were stored), the three branding reads are instance-shared, and the PUT
 // carries a `value` that is arbitrary JSON, which apischema's Type vocabulary
 // cannot describe.
 //
@@ -81,8 +81,8 @@ type settingScope struct {
 	// NULL and the row is shared by every user.
 	perUser bool
 	// adminOnly gates writes (create/update/delete) on manage:settings.
-	// Reads stay open — the SPA fetches global settings (branding, etc.)
-	// for every signed-in user.
+	// Reads need no named permission; an account holding none at all gets
+	// nothing of the shared scope (branding has its own ungated routes).
 	adminOnly bool
 }
 

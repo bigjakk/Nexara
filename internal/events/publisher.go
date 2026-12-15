@@ -164,7 +164,7 @@ func publishChannel(event Event) string {
 		// action — the user whose password changed, the setting that was
 		// written, the role that was granted. They ride a separate room the WS
 		// layer gates on view:audit, rather than the general system room every
-		// authenticated session may join.
+		// user holding some permission may join.
 		return SystemAuditRedisChannel
 	default:
 		return SystemRedisChannel

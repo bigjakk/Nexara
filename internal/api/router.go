@@ -387,15 +387,15 @@ func (s *Server) setupRoutes() {
 	// registerSettingsEndpoints for the full account and
 	// TestSettingsReadsAreStillLegacy, which pins every one of them.
 	//
-	//   - GET /settings and GET /settings/:key perform NO permission check on
-	//     any path: settingScopeID gates only when `write && adminOnly`, and
-	//     both pass write=false. They are instanceSharedRoutes-shaped for
+	//   - GET /settings and GET /settings/:key check no named permission:
+	//     settingScopeID gates only when `write && adminOnly`, and both pass
+	//     write=false. For the shared scope they answer a caller holding no
+	//     permission at all as if nothing were stored. They are instanceSharedRoutes-shaped for
 	//     ?scope=global and self-service for ?scope=user, chosen per request,
 	//     and Permissions has no shape for either half — declaring them Deferred
 	//     would render as "deferred" to an operator, which claims a runtime
-	//     check that does not exist. The reads being ungated is reported as a
-	//     GAP in its own right rather than closed here: adding a gate is a
-	//     behaviour change that could break a working deployment, and it is not
+	//     check that does not exist. Any further gate on the reads is a
+	//     behaviour change that could break a working deployment, and is not
 	//     this migration's to make.
 	//   - PUT /settings/:key is the same conditional as the delete and would
 	//     declare the same Deferred, but its `value` is arbitrary JSON — the

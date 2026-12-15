@@ -429,7 +429,7 @@ The hub (`internal/ws/hub.go`) owns every client connection on its replica. All 
 
 A browser does not open `/ws` with its access token. It asks `POST /api/v1/auth/ws-token` for a short-lived token scoped to the hub and passes it in the `Sec-WebSocket-Protocol` header (`nexara.token, nexara.token.<jwt>`), which keeps it out of URLs and logs. An access token is refused on every WebSocket route. Only a live interactive session can mint the hub token; an API key gets `403`. Console and VNC upgrades take a separate token, minted for one cluster, node and guest.
 
-Permissions are checked when a client subscribes, not when a message is published. The WebSocket server is given the API's RBAC engine, so each check runs once per subscription and shares its cached lookups. A refused subscribe gets a generic `forbidden`. If RBAC is not wired at startup the server logs a warning and refuses every cluster and `system:audit` subscription; only `system:events` stays open. An error in the RBAC check also refuses.
+Permissions are checked when a client subscribes, not when a message is published. The WebSocket server is given the API's RBAC engine, so each check runs once per subscription and shares its cached lookups. A refused subscribe gets a generic `forbidden`. If RBAC is not wired at startup the server logs a warning and refuses every subscription, `system:events` included. An error in the RBAC check also refuses.
 
 | Client room | Redis channel | Published by | Who may subscribe |
 |---|---|---|---|
@@ -437,7 +437,7 @@ Permissions are checked when a client subscribes, not when a message is publishe
 | `cluster:<id>:events` | `nexara:events:<cluster_id>` | `events.Publisher.ClusterEvent` | `view:cluster` on that cluster |
 | `cluster:<id>:alerts` | `nexara:alerts:<cluster_id>` | `collector.HealthMonitor`, when a node goes offline | `view:cluster` on that cluster |
 | `cluster:<id>:audit` | `nexara:audit:<cluster_id>` | `events.Publisher`, for a cluster's `audit_entry` | `view:audit` on that cluster |
-| `system:events` | `nexara:events:system` | `events.Publisher.SystemEvent` | any signed-in session |
+| `system:events` | `nexara:events:system` | `events.Publisher.SystemEvent` | any session whose user holds a permission at any scope |
 | `system:audit` | `nexara:events:system-audit` | `events.Publisher`, for an `audit_entry` with no cluster | `view:audit` install-wide |
 
 An empty or all-zero cluster ID counts as no cluster. Audit entries ride rooms of their own because they name who did what to which user, setting or role.

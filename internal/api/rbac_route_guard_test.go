@@ -24,7 +24,7 @@ import (
 // registered route to the function that serves it and walks the handlers package's call graph to decide
 // whether it can reach a permission check at all. LIMITATION: that proves a check is REACHABLE, not that it
 // executes on every path (settingScopeID calls requirePerm only when write is true, so the settings READ
-// routes pass while performing no check); catching that needs type-aware dataflow, a much larger dependency.
+// routes pass although it names no permission on them; TestGuard_NoRoleSweep covers what they answer); catching that needs type-aware dataflow, a much larger dependency.
 
 // permissionLeaves are the package-level functions that actually consult the
 // RBAC engine. Reaching any of them counts as enforcing.
