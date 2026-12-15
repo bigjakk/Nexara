@@ -33,13 +33,16 @@ type Defaults struct {
 	InviteDays      int
 }
 
-func global(ctx context.Context, q SettingsQuerier, key string) (value json.RawMessage, found bool, err error) {
-	s, err := q.GetSetting(ctx, db.GetSettingParams{Key: key, Scope: "global", ScopeID: pgtype.UUID{}})
+// global reads one shared-scope row. Each caller builds the params itself so
+// that the key is a constant at the query call, which is how
+// TestGuard_GlobalSettingKeysClassified sees it.
+func global(ctx context.Context, q SettingsQuerier, p db.GetSettingParams) (value json.RawMessage, found bool, err error) {
+	s, err := q.GetSetting(ctx, p)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("read setting %s: %w", key, err)
+		return nil, false, fmt.Errorf("read setting %s: %w", p.Key, err)
 	}
 	return s.Value, true, nil
 }
@@ -47,7 +50,7 @@ func global(ctx context.Context, q SettingsQuerier, key string) (value json.RawM
 // Enabled reports whether the portal is on. Unset, or a value that is not a
 // JSON boolean, is off; a query error is returned so callers fail closed.
 func Enabled(ctx context.Context, q SettingsQuerier) (bool, error) {
-	raw, ok, err := global(ctx, q, KeyEnabled)
+	raw, ok, err := global(ctx, q, db.GetSettingParams{Key: KeyEnabled, Scope: "global", ScopeID: pgtype.UUID{}})
 	if err != nil || !ok {
 		return false, err
 	}
@@ -62,7 +65,7 @@ func Enabled(ctx context.Context, q SettingsQuerier) (bool, error) {
 // field the stored value has and that is in range laid over them.
 func LoadDefaults(ctx context.Context, q SettingsQuerier) (Defaults, error) {
 	d := Defaults{SnapshotLimit: 3, MemorySnapshots: false, MinFreePct: 15, InviteDays: 7}
-	raw, ok, err := global(ctx, q, KeyDefaults)
+	raw, ok, err := global(ctx, q, db.GetSettingParams{Key: KeyDefaults, Scope: "global", ScopeID: pgtype.UUID{}})
 	if err != nil || !ok {
 		return d, err
 	}

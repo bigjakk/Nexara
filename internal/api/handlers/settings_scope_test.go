@@ -1196,16 +1196,16 @@ var settingParamsTypes = map[string]bool{
 }
 
 // TestGuard_GlobalSettingKeysClassified is the drift guard behind the reserved list: it parses
-// internal/api and internal/api/handlers and fails on any global setting key in neither
+// internal/api, internal/api/handlers and internal/portal and fails on any global setting key in neither
 // reservedGlobalSettings nor unreservedGlobalSettings. Without it the reservation covers only keys
 // someone remembered: shared-scope reads on the generic endpoints are ungated, so the next global key
 // holding a secret is world-readable the day it lands. Only statically resolvable keys are checked (a
 // string literal, or an identifier bound to a package-level string const); a global write whose key it
-// cannot resolve is itself a failure. Limits: it reads the two packages that write settings today, and
+// cannot resolve is itself a failure. Limits: it reads the three packages that write settings today, and
 // cannot see keys the SPA writes through the generic PUT (branding.app_title is one), classified by hand
 // in unreservedGlobalSettings.
 func TestGuard_GlobalSettingKeysClassified(t *testing.T) {
-	for _, dir := range []string{".", ".."} {
+	for _, dir := range []string{".", "..", "../../portal"} {
 		fset, files := parseGoFiles(t, dir)
 		consts := packageStringConsts(files)
 
